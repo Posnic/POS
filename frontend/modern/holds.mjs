@@ -22,8 +22,8 @@ export function mountHolds(root,{notes,unfinishedSearch,showPaymentStatus,recove
         <input type="search" maxlength="120" autocomplete="off" autofocus dir="auto"><p aria-live="polite"></p><div></div>
         <footer><button id="more-parked" hidden></button><button id="close-parked">Back</button><button id="reload-parked">Refresh</button></footer>`;
     const open=get('#parked'), search=list.querySelector('input');
-    search.placeholder=t('lang_search_customer_or_invoice','Search customer or invoice #');
-    search.setAttribute('aria-label',search.placeholder);
+    search.placeholder=[t('lang_customer','Customer'),t('lang_invoice','Invoice'),t('lang_item','Item')].join(' · ');
+    search.setAttribute('aria-label',t('lang_search','Search')+' · '+search.placeholder);
     list.querySelectorAll('p,h2').forEach(node=>node.dir='auto');
     root.append(list);
     get('#close-parked').textContent=t('lang_back_title','Back');
@@ -127,6 +127,12 @@ export function mountHolds(root,{notes,unfinishedSearch,showPaymentStatus,recove
                     if(detail.childElementCount)detail.append(' · ');
                     detail.append(count);
                 }
+                if(entry.matched_item){
+                    const match=document.createElement('bdi');
+                    match.className='parked-match';
+                    match.textContent=entry.matched_item;
+                    detail.append(document.createElement('br'),match);
+                }
                 button.append(buyer,detail,amount);
                 if((previewHold && !reviewHold) || inspectOnly || pendingCash.has(entry.sales_document_id)){
                     button.setAttribute('aria-haspopup','dialog');
@@ -169,8 +175,6 @@ export function mountHolds(root,{notes,unfinishedSearch,showPaymentStatus,recove
         list.querySelector('p').textContent=inspectOnly?t('lang_read_only','Read only')+' · '+finish:ordinaryHint;
         focusFirst=false;
         search.value='';
-        search.placeholder=matchMedia('(max-width: 30em)').matches?
-            t('lang_search','Search'):search.getAttribute('aria-label');
         readPendingCash();
         list.showModal();
         search.focus();

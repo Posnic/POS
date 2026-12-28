@@ -3253,10 +3253,30 @@ describe('SalesService', () => {
       expect(first.$match.$and[0].$or).toContainEqual({
         customer_name: { $regex: 'A\\+B\\.', $options: 'i' },
       });
+      expect(first.$match.$and[0].$or).toHaveLength(3);
       await salesService.getLatestSales({ ...options, holdOnly: false });
       expect(salesRepository.aggregate.mock.calls[1][0][0].$match.$and).toBeUndefined();
       expect(await salesService.getLatestSales({ ...options, branchId: null })).toEqual([]);
       expect(salesRepository.aggregate).toHaveBeenCalledTimes(2);
+    });
+    test('paged hold search explains only item-only hits with one literal matching name', async () => {
+      const sale = {
+        sales_id: 'H-101',
+        items: [null, { item_name: 'AxBz' }, { item_name: 'Tea a+b. 1' }, { item_name: 'A+B. 2' }],
+        sales_description: 'Private note',
+      };
+      salesRepository.aggregate.mockResolvedValue([sale, { ...sale, customer_name: 'A+B.' }]);
+      const options = { branchId: BRANCH_ID, licenseId: LICENSE_ID, holdOnly: true, holdBefore: '' };
+      const [item, customer] = await salesService.getLatestSales({ ...options, holdSearch: ' A+B. ' });
+      const [first] = salesRepository.aggregate.mock.calls[0][0];
+      expect(first.$match.$and[0].$or).toContainEqual({
+        'items.item_name': { $regex: 'A\\+B\\.', $options: 'i' },
+      });
+      expect(item.matched_item).toBe('Tea a+b. 1');
+      expect(item).not.toHaveProperty('items');
+      expect(item).not.toHaveProperty('sale_note');
+      expect(customer).not.toHaveProperty('matched_item');
+      expect((await salesService.getLatestSales(options))[0]).not.toHaveProperty('matched_item');
     });
     test.each([true, false])(
       'cleared holds are filtered before the page limit (%s)',

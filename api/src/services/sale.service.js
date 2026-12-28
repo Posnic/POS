@@ -3996,6 +3996,7 @@ const getLatestSales = async (
     }
   }
 
+  let itemSearch;
   // Match before limiting the latest holds. Keep the branch alternatives intact.
   if (holdOnly && typeof holdSearch === 'string' && holdSearch.trim()) {
     if (!branchMatch.length || !licenseId) return [];
@@ -4003,9 +4004,14 @@ const getLatestSales = async (
       .trim()
       .slice(0, 120)
       .replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
+    const fields = ['customer_name', 'sales_id', 'invoice_number'];
+    if (paged) {
+      fields.push('items.item_name');
+      itemSearch = new RegExp(literal, 'iu');
+    }
     baseFilter.$and = [
       {
-        $or: ['customer_name', 'sales_id', 'invoice_number'].map((field) => ({
+        $or: fields.map((field) => ({
           [field]: { $regex: literal, $options: 'i' },
         })),
       },
@@ -4031,9 +4037,17 @@ const getLatestSales = async (
           ? sale.items.length
           : 0;
 
+    // Explain an item-only match without returning the basket in the list.
+    const matches = (value) => typeof value === 'string' && itemSearch.test(value);
+    const matchedItem = itemSearch && Array.isArray(sale.items) &&
+      ![sale.customer_name, sale.sales_id || sale.invoice_number].some(matches)
+      ? sale.items.find((line) => matches(line?.item_name))?.item_name
+      : null;
+
     // Parked list and detail must agree even after the branch changes currency.
     // Keep older recent-sales responses unchanged and never convert the amount.
     return {
+      ...(matchedItem ? { matched_item: matchedItem } : {}),
       ...(paged || preview ? parkedDenomination(sale) : {}),
       ...(paged || preview ? require('../helpers/receipt-picker').customerLink(sale) : {}),
       ...(preview

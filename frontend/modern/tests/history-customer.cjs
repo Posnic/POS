@@ -16,7 +16,7 @@ module.exports=async(page,db,snap,desktop=false,routeHistory)=>{
                 customer_id:linked?customer:null,customer_name:name,customer_phone:linked?'2025550189':'',
                 date,created_date:date,updated_date:date,currencyCode:'INR',currencyDigits:2,
                 sale_process:process,payment_status:process==='Hold'?'Unpaid':'Paid',
-                items:[{item_name:'Croissant',item_quantity:1,item_unit:'Pc',total_amount:40}],
+                items:[{item_name:suffix==='C'?'Plum + Fig · 焼菓子':'Croissant',item_quantity:1,item_unit:'Pc',total_amount:40}],
                 number_of_items:1,sales_total:40,items_total:40});
         }
     }
@@ -44,6 +44,7 @@ module.exports=async(page,db,snap,desktop=false,routeHistory)=>{
             const rows=receipt?result.data.list:result.data?JSON.parse(result.data):[];
             for(const row of rows.filter(r=>r.sales_id?.startsWith(prefix))){
                 const linked=row.sales_id.endsWith('A');
+                if(!receipt && !url.searchParams.has('holdId') && ('items' in row || 'sale_note' in row))return false;
                 const fields=['customer_id','customer_phone','customer_email','customer_address'];
                 if(fields.some(key=>Object.hasOwn(row,key)) || JSON.stringify(row).includes(String(customer)) ||
                     JSON.stringify(row).includes('2025550189') || row.customer_linked!==(linked?true:undefined))
@@ -104,6 +105,30 @@ module.exports=async(page,db,snap,desktop=false,routeHistory)=>{
         const field='#parked-list input';
         const ready='#reload-parked:enabled';
         await page.setViewport({width:360,height:640});
+        const replaceSearch=async value=>{
+            await page.focus(field);
+            await page.keyboard.down('Control');
+            await press('a');
+            await page.keyboard.up('Control');
+            await page.keyboard.sendCharacter(value);
+            await wait(ready);
+        };
+        await replaceSearch('uM + f');
+        await snap('collect');
+        assert.deepEqual(await page.$$eval(row,buttons=>buttons.map(b=>[
+            b.innerText.includes('QA3874-HoldC'),b.querySelector('.parked-match')?.textContent
+        ])),[[true,'Plum + Fig · 焼菓子']]);
+        const offset=await page.$eval(row,button=>{
+            const label=button.querySelector('bdi').getBoundingClientRect();
+            const range=document.createRange();
+            range.selectNodeContents(button.querySelector('.parked-match'));
+            const edge=getComputedStyle(button).direction==='rtl'?'right':'left';
+            return Math.abs(range.getBoundingClientRect()[edge]-label[edge]);
+        });
+        console.log('Parked item alignment',offset);
+        assert.ok(offset<2);
+        await replaceSearch(prefix);
+        await read(row,'Hold','bdi');
         await page.focus(ready);
         await press('Enter');
         await read(row,'Hold','bdi');

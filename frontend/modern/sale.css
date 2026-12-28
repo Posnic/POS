@@ -1019,6 +1019,7 @@
     text-align: start;
     align-content: center;
 }
+.modern-sale .parked-entry .parked-match { font-weight: 600; }
 .modern-sale .parked-entry button > bdi:first-child { justify-self: start; }
 .modern-sale .parked-entry .parked-amount {
     grid-column: 2;

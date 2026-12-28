@@ -138,9 +138,11 @@ module.exports=async(page,{db})=>{
         await page.click('.kb-menu #parked');
         await waitCount(20);
         assert.match(await page.$eval('#parked-list p',el=>el.textContent),/read only/i);
-        await page.keyboard.sendCharacter('L-601');
+        await page.keyboard.sendCharacter('கோப்பை · 23');
         await press('Enter');
         await page.waitForSelector(row+':focus',{timeout:6000});
+        assert.equal(await page.$eval(row+':focus .parked-match',el=>el.textContent),longItems[23].item_name);
+        assert.ok(await page.$eval(row+':focus',el=>el.innerText.includes('L-601')));
         await press('Enter');
         await page.waitForSelector('#resume-hold[open] #held-find',{visible:true,timeout:6000});
         await page.focus('#held-find');
