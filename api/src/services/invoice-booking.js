@@ -396,6 +396,8 @@ async function issueInvoice(invoiceId, context = {}, { payment, checkOnly, revie
     } catch {
       throw new Error('Customer credit could not be verified. Retry the invoice.');
     }
+    if (limit?.code === 'CREDIT_CURRENCY_REVIEW')
+      throw Object.assign(new Error(limit.error), { code: limit.code });
     if (limit?.allowed === false)
       throw Object.assign(new Error('Credit limit exceeded. Review the customer account.'), {
         code: 'CREDIT_LIMIT',
@@ -444,7 +446,7 @@ async function issueInvoice(invoiceId, context = {}, { payment, checkOnly, revie
     await repo.releaseIssue(invoice, attempt, context);
     return {
       status: false,
-      ...(e.code === 'CREDIT_LIMIT' ? { code: e.code } : {}),
+      ...(['CREDIT_LIMIT', 'CREDIT_CURRENCY_REVIEW'].includes(e.code) ? { code: e.code } : {}),
       data: null,
       message: e.message,
     };

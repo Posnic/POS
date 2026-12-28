@@ -393,7 +393,7 @@ class CreditService {
 
   // Limits span the company. A reminder can only cover this branch and
   // must be backed by its own ledger, never just by a replicated receipt.
-  async balanceRows({ customerId, customerIds, branchId } = {}) {
+  async balanceRows({ customerId, customerIds, branchId, byCurrency = false } = {}) {
     const db = await BaseModel.getDb();
     const scope = {
       license: BaseModel.license,
@@ -401,10 +401,18 @@ class CreditService {
       ...(branchId ? { branch_id: oid(branchId) } : {}),
     };
     const local = { $eq: [{ $type: '$_syncMeta.src' }, 'missing'] };
+    // Use the original receipt for a linked debt, even when the ledger
+    // reached this installation first. Never infer a missing unit from the
+    // customer's current branch or merge unrelated units into a limit.
+    const unit = {
+      code: { $ifNull: ['$currencyCode', '$currency_code', null] },
+      digits: { $ifNull: ['$currencyDigits', '$currency_digits', null] },
+    };
     return db.collection('transaction').aggregate([
       { $match: { ...scope, pending: { $ne: 0 } } },
       { $project: {
         customer_id: 1, name: '$customer_name', pending: 1, local,
+        ...(byCurrency && { ledgerUnit: unit }),
         linked: { $ne: [{ $ifNull: ['$sale_id', null] }, null] },
         receipt: { $convert: { input: '$sale_id', to: 'objectId', onError: '$sale_id', onNull: '$_id' } },
       } },
@@ -431,16 +439,26 @@ class CreditService {
             payment_status: /^(unpaid|pending|partial|partial[l]?y paid)$/i,
             payment_pending: { $gt: 0 },
           } },
-          { $project: { customer_id: 1, name: '$customer_name', receipt: '$_id', unpaid: '$payment_pending', local } },
+          { $project: { customer_id: 1, name: '$customer_name', receipt: '$_id', unpaid: '$payment_pending', local,
+            ...(byCurrency && { receiptUnit: unit }) } },
         ],
       } },
       { $group: {
         _id: { customer: '$customer_id', receipt: '$receipt' }, name: { $first: '$name' },
         ledger: { $sum: '$pending' }, unpaid: { $max: '$unpaid' },
+        ...(byCurrency && {
+          receiptUnit: { $max: '$receiptUnit' },
+          ledgerUnits: { $addToSet: '$ledgerUnit' },
+        }),
         local: { $min: '$local' }, linked: { $max: '$linked' },
       } },
       { $group: {
-        _id: '$_id.customer', name: { $first: '$name' },
+        _id: byCurrency ? { customer: '$_id.customer', unit: { $ifNull: [
+          '$receiptUnit',
+          { $cond: [
+            { $eq: [{ $size: '$ledgerUnits' }, 1] }, { $first: '$ledgerUnits' }, null,
+          ] },
+        ] } } : '$_id.customer', name: { $first: '$name' },
         due: { $sum: { $ifNull: ['$unpaid', '$ledger'] } },
         canRemind: { $min: { $and: [
           '$local',
@@ -512,8 +530,29 @@ class CreditService {
     const settings = await this.getSettings(branchId);
     const custLimit = cust && Number(cust.creditLimit) > 0 ? Number(cust.creditLimit) : 0;
     const limit = custLimit > 0 ? custLimit : Number(settings.default_credit_limit) || 0;
-    const outstanding = await this.checkoutDue(customerId);
-    const r = CreditService.withinLimit(limit, outstanding, addAmount);
+    const rows = await this.balanceRows({ customerId, byCurrency: true });
+    const open = rows.filter(row => row.due !== 0);
+    if (open.length) {
+      const outlet = branchId && await require('../helpers/customer-wallet').walletCurrency(
+        db.collection('branches'), branchId, BaseModel.license
+      );
+      const unit = open[0]._id?.unit;
+      if (open.length !== 1 || !outlet?.currencyCode || unit?.code !== outlet.currencyCode ||
+          unit.digits !== outlet.currencyDigits || !Number.isFinite(open[0].due)) {
+        return { allowed: false, code: 'CREDIT_CURRENCY_REVIEW',
+          error: 'Check the currency of outstanding bills before adding credit.' };
+      }
+      // Compare minor units so a three-decimal debt survives and a payment
+      // exactly at the limit is not rejected by floating-point addition.
+      const { toMinor, fromMinor } = require('../utils/currency');
+      const due = toMinor(open[0].due, outlet);
+      const next = due + toMinor(addAmount, outlet);
+      if (!Number.isSafeInteger(next)) throw new Error('Invalid credit total');
+      const allowed = limit <= 0 || next <= toMinor(limit, outlet);
+      return { allowed, limit, outstanding: fromMinor(due, outlet), wouldBe: fromMinor(next, outlet),
+        error: allowed ? null : 'Credit limit exceeded' };
+    }
+    const r = CreditService.withinLimit(limit, 0, addAmount);
     return { ...r, error: r.allowed ? null : 'Credit limit exceeded' };
   }
 

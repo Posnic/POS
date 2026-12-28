@@ -3128,6 +3128,8 @@
   "lang_wallet_currency_hold": "Wallet nicht verfügbar. Bitten Sie den Inhaber, die Wallet-Währung zu prüfen.",
   "lang_till_currency_review": "Die Währung der Filiale hat sich geändert. Zahlung angehalten.",
   "lang_recheck_currency": "Währung erneut prüfen",
+  "lang_wallet_credit_currency_hold": "Guthaben und Kredit pausiert. Bitten Sie den Inhaber, die Währungen des Guthabens und der offenen Rechnungen zu prüfen.",
+  "lang_credit_currency_review": "Kredit pausiert. Bitten Sie den Inhaber, die Währung offener Rechnungen zu prüfen.",
   "lang_wallet_entry": "Wallet-Buchung",
   "lang_wallet_time_check": "Datum und Uhrzeit der Filiale prüfen. Wählen Sie eine eindeutige Uhrzeit.",
   "lang_wallet_mismatch": "Der Buchungsverlauf der Geldbörse weicht zwischen den Kassen ab. Prüfen Sie zuerst die ursprüngliche Kasse.",

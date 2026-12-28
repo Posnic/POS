@@ -340,17 +340,21 @@ test('an issued invoice books nothing twice', async () => {
   expect(mockSync).toHaveBeenCalled();
 });
 
-test.each(['busy', 'declined', 'unknown', 'displaced', 'unavailable'])(
+test.each(['busy', 'declined', 'currency', 'unknown', 'displaced', 'unavailable'])(
   'an unpaid issue with %s credit creates no instant items or sale',
   async (reason) => {
     if (reason === 'busy') mockClaim.mockResolvedValue(null);
     if (reason === 'declined') mockLimit.mockResolvedValue({ allowed: false });
+    if (reason === 'currency') mockLimit.mockResolvedValue({
+      allowed: false, code: 'CREDIT_CURRENCY_REVIEW', error: 'Check outstanding bills.',
+    });
     if (reason === 'unknown') mockLimit.mockResolvedValue(null);
     if (reason === 'displaced') mockPosting.mockResolvedValue(false);
     if (reason === 'unavailable') mockLimit.mockRejectedValue(new Error('offline'));
     const result = await booking.issueInvoice(INVOICE, ctx);
     expect(result.status).toBe(false);
     if (reason === 'declined') expect(result.code).toBe('CREDIT_LIMIT');
+    if (reason === 'currency') expect(result.code).toBe('CREDIT_CURRENCY_REVIEW');
     expect(mockClaim).toHaveBeenCalledWith(CUSTOMER, BRANCH);
     expect(mockRelease).toHaveBeenCalledTimes(reason === 'busy' ? 0 : 1);
     expect(mockCreateInstant).not.toHaveBeenCalled();

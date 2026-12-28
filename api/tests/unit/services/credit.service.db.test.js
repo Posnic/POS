@@ -24,6 +24,7 @@ function matches(doc, query) {
     const qv = query[k];
     const dv = doc[k];
     if (qv && typeof qv === 'object' && !(qv instanceof ObjectId)) {
+      if ('$ne' in qv) return dv !== qv.$ne;
       if ('$in' in qv) return qv.$in.map(String).includes(String(dv));
       if ('$gt' in qv) return Number(dv) > Number(qv.$gt);
     }
@@ -98,15 +99,37 @@ describe('CreditService settings + limit', () => {
     expect(out.reminder_enabled).toBe(true);
   });
 
+  const creditDb = (customers, transaction) => makeDb({
+    customers, transaction, credit_settings: makeCollection([]),
+    branches: makeCollection([{ _id: new ObjectId(BRANCH), license: 'lic-test', currency: 'INR' }]),
+  });
+  const debt = (due, code = 'INR', digits = 2) => ({
+    _id: { customer: new ObjectId(CUST), unit: { code, digits } }, due,
+  });
+
+  test.each([
+    [debt(100), debt(150, 'USD')],
+    [debt(150, 'USD')],
+    [debt(150, 'INR', 0)],
+    [debt(150, null, null)],
+  ])('never reports a combined credit amount for unverifiable debt %#', async (...rows) => {
+    const customers = makeCollection([{ _id: new ObjectId(CUST), license: 'lic-test', creditLimit: 500 }]);
+    BaseModel.getDb = jest.fn().mockResolvedValue(creditDb(customers, makeCollection([], rows)));
+    const result = await svc.checkCreditLimit(CUST, 200, BRANCH);
+    expect(result).toMatchObject({ allowed: false, code: 'CREDIT_CURRENCY_REVIEW' });
+    expect(result.outstanding).toBeUndefined();
+    expect(result.wouldBe).toBeUndefined();
+  });
+
   test('checkCreditLimit blocks over the customer limit, allows under', async () => {
     const customers = makeCollection([
       { _id: new ObjectId(CUST), license: 'lic-test', name: 'Asha', creditLimit: 10000 },
     ]);
-    const txn = makeCollection([], [{ _id: new ObjectId(CUST), due: 6000 }]); // outstanding 6000
+    const txn = makeCollection([], [debt(6000)]); // outstanding 6000
     BaseModel.getDb = jest
       .fn()
       .mockResolvedValue(
-        makeDb({ customers, transaction: txn, credit_settings: makeCollection([]) })
+        creditDb(customers, txn)
       );
 
     const over = await svc.checkCreditLimit(CUST, 5000, BRANCH); // 6000+5000 > 10000
@@ -119,11 +142,11 @@ describe('CreditService settings + limit', () => {
     const customers = makeCollection([
       { _id: new ObjectId(CUST), license: 'lic-test', creditLimit: 0 },
     ]);
-    const txn = makeCollection([], [{ _id: new ObjectId(CUST), due: 99999 }]);
+    const txn = makeCollection([], [debt(99999)]);
     BaseModel.getDb = jest
       .fn()
       .mockResolvedValue(
-        makeDb({ customers, transaction: txn, credit_settings: makeCollection([]) })
+        creditDb(customers, txn)
       );
     const r = await svc.checkCreditLimit(CUST, 100000, BRANCH);
     expect(r.allowed).toBe(true);

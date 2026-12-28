@@ -1728,7 +1728,7 @@ export function mountSale(root, { loadBasketFields, displayCheck, branchCountry,
             }
         }
         let due=selected ? wallet.remaining : quote.total;
-        later.hidden=selected || !quote.pricing.customerCredit || due<=0;
+        later.hidden=selected || !!quote.creditBlocked || !quote.pricing.customerCredit || due<=0;
         if(later.hidden) creditPanel.hidden=true;
         const partial=!creditPanel.hidden;
         const manual=split.review(due,partial || selected);
@@ -1969,6 +1969,7 @@ export function mountSale(root, { loadBasketFields, displayCheck, branchCountry,
         separate.textContent=separate.hidden?'':tipLabel(t,false)+' '+money(staffTip.amount);
         creditPanel.hidden=true;
         quote.creditCap=undefined;
+        quote.creditBlocked=false;
         received.value='';
         split.reset(quote.pricing.manualMethods);
         split.lock(false);
@@ -2051,7 +2052,7 @@ export function mountSale(root, { loadBasketFields, displayCheck, branchCountry,
             return;
         }
         const change=changePanel.hidden ? 0 : amounts.change(given.value,quote.cashDue);
-        let correctCredit=false, declined=false;
+        let correctCredit=false, declined=false, blockedCredit=false;
         notes.lock(true);
         saleTime?.lock(true);
         pending = given.disabled = confirm.disabled = get('#cancel').disabled = true;
@@ -2291,6 +2292,15 @@ export function mountSale(root, { loadBasketFields, displayCheck, branchCountry,
                 get('#edit-sale-customer').focus();
                 return;
             }
+            if (declined && quote.credit && !quote.approval && refusal.credit_currency_review) {
+                // Retain only what the cashier entered. Never prefill the missing
+                // amount or resubmit credit after a definitive refusal.
+                blockedCredit=true;
+                quote.creditBlocked=true;
+                cashEdited=true;
+                given.value=amounts.format(quote.credit.cash);
+                return;
+            }
             if (declined && quote.credit && !quote.approval &&
                 Number.isFinite(refusal.maximum_credit_due) && refusal.maximum_credit_due>=0 &&
                 refusal.maximum_credit_due<quote.credit.due) {
@@ -2364,7 +2374,19 @@ export function mountSale(root, { loadBasketFields, displayCheck, branchCountry,
                 details.scrollTop=details.scrollHeight;
                 body.scrollTop=body.scrollHeight;
             }
-            if (correctCredit) {
+            if (blockedCredit) {
+                showTender(false);
+                const combined=quote.walletWarning===walletWarning('currency') && !walletHold.hidden;
+                if (combined) {
+                    quote.walletWarning=t('lang_wallet_credit_currency_hold',
+                        'Wallet and credit paused. Ask the owner to check the currencies of the wallet and unpaid bills.');
+                    walletHold.textContent=quote.walletWarning;
+                }
+                get('#cash [role=alert]').textContent=combined?'':t('lang_credit_currency_review',
+                    'Credit paused. Ask the owner to check the currency of outstanding bills.');
+                given.focus();
+                given.select();
+            } else if (correctCredit) {
                 showTender(!!quote.wallet);
                 received.focus();
                 received.select();
