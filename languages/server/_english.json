@@ -651,6 +651,9 @@
   "Check the stock log before retrying this transfer.": [
     "src/services/ai-assist-transfer.js"
   ],
+  "Check the supplier and purchase cost for ": [
+    "src/services/ai-assist-purchase-budget.js"
+  ],
   "Check your account permissions at the original outlet.": [
     "src/services/ai-assist-open-accounts.js"
   ],
@@ -662,6 +665,9 @@
   ],
   "Checkout could not be verified. Check inventory and Sales History before retrying.": [
     "src/services/sale.service.js"
+  ],
+  "Choose a Buy quantity from 0 to ": [
+    "src/services/ai-assist-purchase-budget.js"
   ],
   "Choose a PNG, JPEG or WebP signature under 400 KB.": [
     "src/models/setting.model.js",
@@ -4136,6 +4142,9 @@
   ],
   "Use an item owned only by this branch.": [
     "src/services/linked-variants.js"
+  ],
+  "Use multiples of ": [
+    "src/services/ai-assist-purchase-budget.js"
   ],
   "Use the latest return request in this chat.": [
     "src/services/ai-assist-receipts.js"
