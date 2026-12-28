@@ -1,8 +1,8 @@
 const assert=require('node:assert/strict');
 
-exports.seed=async db=>{
+exports.seed=async (db,length=1200)=>{
     const {_id,...sample}=await db.collection('items').findOne({name:'Croissant'});
-    await db.collection('items').insertMany(Array.from({length:1200},(_,i)=>{
+    await db.collection('items').insertMany(Array.from({length},(_,i)=>{
         const sku='SKU'+String(i).padStart(4,'0');
         const name=i===1199?'Zürich 茶 [特]':'Tea '+sku;
         return {...sample,name,item_name:name,itemid:sku,barcode_id:String(8123000000000+i),
@@ -53,12 +53,14 @@ exports.exercise=async(page,db,session)=>{
     await db.collection('items').updateOne({name:'Croissant'},{$set:{selling_price:47,price:47}});
     await page.select('.layout-choice','modern');
     await wait('#next-products');
+    await page.$eval('.shelf',el=>{el.scrollLeft=el.scrollWidth;});
+    await page.waitForFunction(()=>document.querySelector('.shelf').scrollLeft>100);
     await page.click('#next-products');
-    await page.waitForFunction(()=>document.querySelector('#pages span').textContent==='49–72');
+    await exports.checkRange(page,'49–72',true);
     await page.click('#previous-products');
     await page.waitForFunction(()=>document.querySelector('#pages span').textContent==='25–48');
     await page.click('#previous-products');
-    await page.waitForFunction(()=>document.querySelector('#pages span').textContent==='1–24');
+    await exports.checkRange(page,'1–24',true);
     assert.match(await page.$eval('.shelf',el=>el.textContent),/Croissant.*47[.]00/);
     await page.select('.layout-choice','keyboard');
     const first=await page.$('.shelf button');
@@ -165,4 +167,84 @@ exports.exercise=async(page,db,session)=>{
     assert.equal(await db.collection('stocklogs').countDocuments(),1);
     assert.equal((await db.collection('items').findOne({itemid:'SKU1199'})).available_quantity,198);
     console.log('1204 products, paging, literal search, shared barcode, exact scan and sale passed');
+};
+
+// Exercise actual glyph positions. Logical textContent is identical when
+// an RTL paragraph visually reverses the ends of an unisolated range.
+exports.checkRange=async(page,expected,focused=false)=>{
+    await page.waitForFunction(text=>document.querySelector('#pages span').textContent===text,{},expected);
+    const state=await page.evaluate(()=>{
+        const pages=document.querySelector('#pages'), label=pages.querySelector('span');
+        const grid=document.querySelector('.shelf'),first=grid.querySelector('button');
+        const bounds=grid.getBoundingClientRect(),item=first.getBoundingClientRect();
+        const walker=document.createTreeWalker(label,NodeFilter.SHOW_TEXT);
+        const glyphs=[];
+        for(let node=walker.nextNode();node;node=walker.nextNode()){
+            for(let i=0;i<node.length;i++){
+                const range=document.createRange();
+                range.setStart(node,i);range.setEnd(node,i+1);
+                glyphs.push(range.getBoundingClientRect().left);
+            }
+        }
+        return {
+            rtl:getComputedStyle(pages).direction==='rtl',
+            mirrored:pages.firstElementChild.getBoundingClientRect().left>pages.lastElementChild.getBoundingClientRect().left,
+            ascending:glyphs[0]<glyphs.at(-1),
+            fits:item.left>=bounds.left-1 && item.right<=bounds.right+1 && item.top>=bounds.top-1 && item.bottom<=bounds.bottom+1,
+            focused:first===document.activeElement,
+            width:label.clientWidth,overflow:document.documentElement.scrollWidth-innerWidth
+        };
+    });
+    console.log('STATE catalogue',expected,JSON.stringify(state));
+    assert.equal(state.rtl,state.mirrored);
+    assert.ok(state.width>0 && state.overflow<=1);
+    if(expected.includes('–'))assert.ok(state.ascending,'range endpoints must progress left to right');
+    if(focused)assert.ok(state.fits && state.focused,'first product must be visible and focused after paging');
+};
+exports.rtl=async(page,db)=>{
+    const press=k=>page.keyboard.press(k);
+    const photo=async name=>{
+        if(process.env.BOARD)await page.screenshot({path:require('node:path').join(process.env.BOARD,name+'.png')});
+    };
+    const turn=async(direction,text)=>{
+        const button='#'+direction+'-products';
+        await page.focus(button);
+        await press('Enter');
+        await exports.checkRange(page,text,true);
+    };
+    await page.waitForSelector('.keyboard-sale');
+    await page.select('.layout-choice','grid');
+    await page.setViewport({width:800,height:480});
+    await page.waitForSelector('#pages:not([hidden])');
+    assert.equal(await page.evaluate(()=>document.documentElement.dir),'rtl');
+    await photo('touch');
+    await exports.checkRange(page,'1–24');
+    await turn('next','25–48');
+    await turn('next','49');
+    assert.ok(await page.$('#next-products:disabled'));
+    await photo('last');
+    await turn('previous','25–48');
+    await page.setViewport({width:1366,height:768});
+    await page.select('.layout-choice','modern');
+    await page.waitForSelector('[data-view=modern]');
+    await page.$eval('.shelf',el=>{el.scrollLeft=-el.scrollWidth;});
+    await page.waitForFunction(()=>document.querySelector('.shelf').scrollLeft < -100);
+    await turn('previous','1–24');
+    await photo('modern');
+    await press('F2');
+    await page.keyboard.type('SKU0020');
+    await page.waitForSelector('#pages[hidden]');
+    await page.waitForFunction(()=>document.querySelector('.shelf').innerText.includes('SKU0020'));
+    await press('Escape');
+    await exports.checkRange(page,'1–24');
+    await press('F2');
+    await page.keyboard.type('8123000000020');
+    await press('Enter');
+    await page.waitForFunction(()=>document.activeElement.id==='product-query' &&
+        document.querySelector('.lines').innerText.includes('SKU0020'));
+    await exports.checkRange(page,'1–24');
+    await photo('scanned');
+    assert.equal(await db.collection('sales').countDocuments(),0);
+    assert.equal(await db.collection('stocklogs').countDocuments(),0);
+    console.log('RTL touch and modern paging, search dismissal, exact scan and focus passed');
 };

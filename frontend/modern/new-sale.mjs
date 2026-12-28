@@ -89,7 +89,7 @@ export function mountSale(root, { loadBasketFields, displayCheck, branchCountry,
         </div>
         <div class="shelf" id="product-results"></div>
         <nav id="pages" aria-label="Product pages" hidden>
-          <button id="previous-products">Previous</button><span aria-live="polite"></span><button id="next-products">Next</button>
+          <button id="previous-products">Previous</button><span aria-live="polite" aria-atomic="true"></span><button id="next-products">Next</button>
         </nav>
       </section>
       <button id="open-cart" class="primary" aria-controls="sale-cart">
@@ -655,7 +655,16 @@ export function mountSale(root, { loadBasketFields, displayCheck, branchCountry,
         renderedBusy=paging;
         previous.disabled=paging || !page.offset;
         next.disabled=paging || page.next===null;
-        pages.querySelector('span').textContent=paging ? t('lang_loading_2','Loading...') : number(page.offset+1)+'–'+number(page.offset+families(page.products).length);
+        const range=pages.querySelector('span');
+        // Mirror the controls, but keep both numeric endpoints in reading
+        // order. The loading message still follows the operator language.
+        range.dir=paging?'auto':'ltr';
+        if(paging){
+            range.textContent=t('lang_loading_2','Loading...');
+            return;
+        }
+        const length=families(page.products).length;
+        range.textContent=length ? number(page.offset+1)+(length>1?'–'+number(page.offset+length):'') : '';
     }
     async function load(offset, refresh=false) {
         if (paging || offset===null) return;
@@ -677,8 +686,10 @@ export function mountSale(root, { loadBasketFields, displayCheck, branchCountry,
                 return;
             }
             shelf();
-            get('.shelf').scrollTop=0;
-            (get('.shelf button') || search).focus({preventScroll:true});
+            // Touch pages scroll vertically, Modern pages horizontally.
+            // Zero is the inline start in both LTR and RTL scroll containers.
+            grid.scrollTo({left:0,top:0,behavior:'instant'});
+            (grid.querySelector('button') || search).focus({preventScroll:true});
         } catch (error) {
             if (token===searchVersion && !life.signal.aborted) {
                 get('#scan-notice').textContent=t('lang_could_not_load_try_again','Could not load - try again.');
