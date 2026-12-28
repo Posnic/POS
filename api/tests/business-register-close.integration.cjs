@@ -1425,3 +1425,108 @@ test('fresh and parked payments recheck drawer permission after opening', async 
   assert.ok(writer);
   await writer.cancel();
 });
+
+async function pendingDrawer() {
+  const f = await fixture();
+  const drawers = db.collection('cashregister'), products = db.collection('items');
+  const key = { _id: new ObjectId(f.sessionId) };
+  const original = await drawers.findOne(key);
+  const scope = { license: original.license, branch_id: original.branch_id };
+  const item = new ObjectId();
+  await products.insertOne({ _id: item, ...scope, available_quantity: 8, track_inventory: true });
+  const attempt = {
+    registerId: f.sessionId, branchId: scope.branch_id, licenseId: scope.license,
+    userId: f.user._id, deviceId: 'till-a', sale: new ObjectId(),
+    entry: { register_amount: 42, register_paymentmode: 'Cash' },
+    reservedStock: [{ itemId: item, quantity: 2 }],
+  };
+  const writer = await f.repository.reserveCheckout(attempt);
+  assert.ok(writer);
+  return {
+    writer, item, products, attempt, scope,
+    read: () => drawers.findOne(key),
+    balance: async () => (await products.findOne({ _id: item })).available_quantity,
+    age: () => drawers.updateOne(key, { $set: { 'checkout_locks.0.started': new Date(Date.now() - 300000) } }),
+    close: (device = 'till-a') => f.repository.registercloseUpdate({
+      cash_register_id: f.sessionId, lock_device_id: device,
+    }),
+  };
+}
+
+test('an expired checkout before insert restores stock and fences a delayed writer', async () => {
+  const f = await pendingDrawer();
+  assert.equal((await f.close()).statusCode, 409);
+  assert.equal(await f.balance(), 8);
+  await f.age();
+  // Inventory can be downloaded even though the drawer must be local.
+  await f.products.updateOne({ _id: f.item }, { $set: { '_syncMeta.src': 'remote' } });
+  const before = await f.read();
+  assert.equal((await f.close('wrong-device')).statusCode, 409);
+  assert.deepEqual(await f.read(), before);
+  await db.collection('items').updateOne({ _id:f.item }, { $inc:{ available_quantity: -1 } });
+  assert.equal((await f.close()).statusCode, 409);
+  assert.equal(await f.balance(), 9);
+  const restored = await f.products.findOne({ _id: f.item });
+  assert.deepEqual(restored.parked_stock, {});
+  assert.equal(restored.parked_stock_revision, 1);
+  assert.equal(restored._syncMeta.src, 'remote');
+  assert.deepEqual((await f.read()).parked_stock_cleanup, []);
+  assert.equal(await f.writer.beginInsert(), false);
+  assert.equal((await f.read()).checkout_locks.length, 0);
+  assert.equal((await f.read()).register_sales.length, 0);
+  assert.equal((await f.close()).data.closing_expected, 100);
+  assert.equal(await f.balance(), 9);
+});
+
+test('an insert in progress stays reserved irrespective of age until the original invoice exists', async () => {
+  const f = await pendingDrawer();
+  assert.equal(await f.writer.beginInsert(), true);
+  await f.age();
+  assert.equal((await f.close()).statusCode, 409);
+  assert.equal(await f.balance(), 8);
+  assert.equal((await f.read()).checkout_locks.length, 1);
+  await db.collection('sales').insertOne({ ...f.scope, _id: f.attempt.sale,
+    cashregister_id: f.attempt.registerId, sales_id: 'C1' });
+  assert.equal((await f.close('wrong-device')).statusCode, 409);
+  assert.equal((await f.read()).register_sales.length, 0);
+  assert.equal((await f.close()).statusCode, 409);
+  assert.equal((await f.writer.finish('C1')).matchedCount, 0);
+  assert.equal((await f.close()).data.closing_expected, 142);
+  assert.equal(await f.balance(), 8);
+});
+
+test('interrupted stock release resumes without a second credit', async (t) => {
+  const f = await pendingDrawer();
+  await f.age();
+  const stock = require('../src/services/parked-sale-stock');
+  const finish = stock.finish;
+  t.mock.method(stock, 'finish', async (...args) => {
+    await finish(...args);
+    throw new Error('Interrupted after stock movement');
+  }, { times: 1 });
+  await f.close().catch(error => assert.match(error.message, /Interrupted after stock movement/));
+  assert.equal(await f.balance(), 10);
+  assert.equal((await f.read()).checkout_locks[0].phase, 'releasing');
+  assert.equal(await f.writer.beginInsert(), false);
+  await Promise.all([f.close(), f.close()]);
+  assert.equal(await f.balance(), 10);
+  const drawer = await f.read();
+  assert.equal(drawer.checkout_locks.length, 0);
+  assert.equal(drawer.checkout_recoveries.length, 1);
+  assert.deepEqual(drawer.parked_stock_cleanup, []);
+});
+
+test('a lost insert permission reply permits exactly one writer', async (t) => {
+  const f = await pendingDrawer();
+  const proto = Object.getPrototypeOf(db.collection('cashregister'));
+  const update = proto.updateOne;
+  t.mock.method(proto, 'updateOne', async function (...args) {
+    const result = await update.apply(this, args);
+    throw new Error('Reply lost after claim');
+  }, { times: 1 });
+  assert.equal(await f.writer.beginInsert(), true);
+  assert.equal(await f.writer.beginInsert(), false);
+  await f.age();
+  assert.equal((await f.close()).statusCode, 409);
+  assert.equal(await f.balance(), 8);
+});

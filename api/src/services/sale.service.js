@@ -2257,7 +2257,25 @@ const processSale = async (
             deviceId: context.deviceId,
             sale: reservedSaleId,
             entry: registerEntry,
+            // Only an ordinary new cash bill has no separate payment coordinator.
+            reservedStock:
+              !finalSaleData._id &&
+              !assistPosting &&
+              !creditReservation &&
+              !beforeStockCommit &&
+              !beforeCommit &&
+              !extensionStock &&
+              !useSeating &&
+              paymentStatus === 'Paid' &&
+              registerEntry.register_paymentmode === 'Cash' &&
+              Object.keys(registerEntry.multi_payment).every((key) => key === 'Cash')
+                ? Array.from(stockReservations.values(), ({ itemId, quantity }) => ({
+                    itemId,
+                    quantity,
+                  }))
+                : undefined,
           });
+          if (checkout?.beginInsert) beforeInsert = checkout.beginInsert;
           if (!checkout)
             throw Object.assign(new Error('Register changed before payment.'), {
               registerChanged: true,
@@ -2274,6 +2292,13 @@ const processSale = async (
           { beforeInsert, reservedSaleId }
         );
       } catch (error) {
+        if (checkout?.beginInsert && error.reservationInterrupted)
+          return {
+            status: false,
+            stockUncertain: true,
+            message:
+              'Checkout could not be verified. Check inventory and Sales History before retrying.',
+          };
         if (checkout) {
           if (
             error.code === 11000 ||

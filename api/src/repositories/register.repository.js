@@ -1121,6 +1121,13 @@ class RegisterRepository {
         const override =
           String(session.current_user_id || '') !== String(currentUserId) ||
           session.lock_device_id !== String(data.lock_device_id || 'unknown');
+        // Recovery mutates the journal before the final close predicate runs.
+        if (override && !manager)
+          return {
+            status: false,
+            statusCode: 409,
+            message: ERROR_MESSAGES.REGISTER_SESSION_LOCKED,
+          };
         if (override && manager) {
           if (typeof data.closing_reason !== 'string' || !data.closing_reason.trim())
             return {
@@ -1131,12 +1138,6 @@ class RegisterRepository {
           registerCollectionData.closing_override = true;
         }
         if (session.invoice_payment_locks?.length) {
-          if (override && !manager)
-            return {
-              status: false,
-              statusCode: 409,
-              message: ERROR_MESSAGES.REGISTER_SESSION_LOCKED,
-            };
           const sales = await this.model.getCollection('sales');
           const sources = { registers: collection, sales };
           for (const lock of session.invoice_payment_locks)
@@ -1148,12 +1149,6 @@ class RegisterRepository {
           };
         }
         if (session.refund_locks?.length) {
-          if (override && !manager)
-            return {
-              status: false,
-              statusCode: 409,
-              message: ERROR_MESSAGES.REGISTER_SESSION_LOCKED,
-            };
           const sales = await this.model.getCollection('sales');
           const { recoverRefund } = require('../services/business-return-register');
           let recovered = false;
@@ -1197,7 +1192,9 @@ class RegisterRepository {
               },
               { projection: { sales_id: 1 } }
             );
-            if (sale) await this.finishCheckout(session, lock, sale.sales_id);
+            if (lock.phase === 'prepared' || lock.phase === 'releasing') {
+              if (!sale) await this.releaseUnstartedCheckout(session, lock, currentUserId);
+            } else if (sale) await this.finishCheckout(session, lock, sale.sales_id);
           }
           return {
             status: false,
@@ -2072,14 +2069,14 @@ class RegisterRepository {
     const collection = await this.model.getCollection(
       session.register_status ? 'cashregister' : 'sales'
     );
+    // A local drawer can sell items downloaded from another device.
     const scope = {
-      ...(session.register_status ? localRegister : {}),
       license: session.license,
       branch_id: session.branch_id,
     };
     await require('../services/parked-sale-stock').retire(await BaseModel.getDb(), scope, marker);
     await collection.updateOne(
-      { ...scope, _id: session._id },
+      { ...scope, ...(session.register_status ? localRegister : {}), _id: session._id },
       {
         ...(session.register_status ? { $currentDate: { updated_date: true } } : {}),
         $pull: { parked_stock_cleanup: { attempt: marker.attempt } },
@@ -2290,28 +2287,148 @@ class RegisterRepository {
     }
   }
 
-  async reserveCheckout({ registerId, branchId, licenseId, userId, deviceId, sale, entry }) {
+  async releaseUnstartedCheckout(session, lock, actor) {
+    const collection = await this.model.getCollection('cashregister');
+    const scope = { branch_id: session.branch_id, license: session.license };
+    const drawer = {
+      ...scope,
+      _id: session._id,
+      ...localRegister,
+      register_status: REGISTER_STATUS.OPENED,
+    };
+    const attempt = lock.attempt;
+    if (lock.phase === 'prepared') {
+      // Compete with beginInsert in a single drawer write. Age alone never
+      // permits releasing a legacy checkout or a writer past this boundary.
+      const claimed = await collection.updateOne(
+        {
+          ...drawer,
+          checkout_locks: {
+            $elemMatch: {
+              attempt,
+              phase: 'prepared',
+              started: { $lte: new Date(Date.now() - PARKED_TIMEOUT_MS) },
+            },
+          },
+        },
+        { $set: { 'checkout_locks.$.phase': 'releasing' }, $currentDate: { updated_date: true } }
+      );
+      if (!claimed.modifiedCount) return;
+    }
+    const lines = lock.rollback;
+    const marker = { attempt, lines: lines.map(({ id, forward }) => ({ id, forward })) };
+    if (lines.length)
+      await require('../services/parked-sale-stock').finish(
+        await BaseModel.getDb(),
+        scope,
+        {
+          lines,
+          audit: { register: true, document: session._id, attempt, checkoutRelease: true },
+        },
+        true
+      );
+    const result = await collection.updateOne(
+      { ...drawer, checkout_locks: { $elemMatch: { attempt, phase: 'releasing' } } },
+      {
+        $pull: { checkout_locks: { attempt } },
+        $push: {
+          ...(lines.length ? { parked_stock_cleanup: marker } : {}),
+          checkout_recoveries: {
+            attempt,
+            sale: lock.sale,
+            actor,
+            at: new Date(),
+            reason: 'before-insert',
+          },
+        },
+        $inc: { payment_correction_revision: 1 },
+        $currentDate: { updated_date: true },
+      }
+    );
+    if (result.modifiedCount && lines.length) await this.clearParkedReceipts(session, marker);
+  }
+
+  async reserveCheckout({
+    registerId,
+    branchId,
+    licenseId,
+    userId,
+    deviceId,
+    sale,
+    entry,
+    reservedStock,
+  }) {
     const collection = await this.model.getCollection('cashregister');
     const session = { _id: new ObjectId(registerId), branch_id: branchId, license: licenseId };
     if (!(await this.canStartPayment(registerId, branchId, licenseId, userId, deviceId)))
       return null;
     const lock = { sale, entry, started: new Date(), attempt: new ObjectId() };
+    if (reservedStock) {
+      lock.phase = 'prepared';
+      lock.rollback = reservedStock.map(({ itemId, quantity }) => {
+        const milli = Math.round(quantity * 1000);
+        if (!Number.isSafeInteger(milli) || milli <= 0 || milli / 1000 !== quantity)
+          throw new Error('Invalid stock quantity.');
+        return { id: new ObjectId(itemId), milli, forward: new ObjectId() };
+      });
+    }
     const ids = [sale, String(sale)];
-    const result = await collection.updateOne(
-      {
+    let result;
+    try {
+      result = await collection.updateOne(
+        {
+          ...session,
+          ...localRegister,
+          register_status: REGISTER_STATUS.OPENED,
+          current_user_id: userId,
+          lock_device_id: String(deviceId || 'unknown'),
+          'checkout_locks.sale': { $nin: ids },
+          'register_sales.sales_id': { $nin: ids },
+          'register_sales.sale_id': { $nin: ids },
+        },
+        { $currentDate: { updated_date: true }, $push: { checkout_locks: lock } }
+      );
+    } catch (error) {
+      // A prepared lock can arrive after the connection fails. Only its
+      // recovery path may compensate the same stock.
+      if (reservedStock) error.checkoutUncertain = true;
+      throw error;
+    }
+    if (!result.matchedCount) return null;
+    let attempted = false;
+    const beginInsert = async () => {
+      if (attempted) return false;
+      attempted = true;
+      const drawer = {
         ...session,
         ...localRegister,
         register_status: REGISTER_STATUS.OPENED,
         current_user_id: userId,
         lock_device_id: String(deviceId || 'unknown'),
-        'checkout_locks.sale': { $nin: ids },
-        'register_sales.sales_id': { $nin: ids },
-        'register_sales.sale_id': { $nin: ids },
-      },
-      { $currentDate: { updated_date: true }, $push: { checkout_locks: lock } }
-    );
-    if (!result.matchedCount) return null;
+      };
+      const match = (phase) => ({
+        ...drawer,
+        checkout_locks: { $elemMatch: { attempt: lock.attempt, phase } },
+      });
+      try {
+        const claim = await collection.updateOne(match('prepared'), {
+          $set: { 'checkout_locks.$.phase': 'writing' },
+          $currentDate: { updated_date: true },
+        });
+        return claim.modifiedCount === 1;
+      } catch {
+        // Only this invocation could have moved this attempt to writing.
+        // Verify a lost reply on the primary before permitting an insert.
+        return Boolean(
+          await collection.findOne(match('writing'), {
+            projection: { _id: 1 },
+            readPreference: 'primary',
+          })
+        );
+      }
+    };
     return {
+      beginInsert: reservedStock ? beginInsert : undefined,
       finish: (number) => this.finishCheckout(session, lock, number),
       cancel: () => this.finishCheckout(session, lock, null),
     };
@@ -2332,7 +2449,9 @@ class RegisterRepository {
         branch_id: session.branch_id,
         ...localRegister,
         register_status: REGISTER_STATUS.OPENED,
-        'checkout_locks.attempt': lock.attempt,
+        checkout_locks: {
+          $elemMatch: { attempt: lock.attempt, phase: { $nin: ['prepared', 'releasing'] } },
+        },
       },
       { ...update, $currentDate: { updated_date: true } }
     );
