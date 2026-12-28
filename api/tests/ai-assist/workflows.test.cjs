@@ -83817,3 +83817,39 @@ test('Current till status includes fresh sessions without widening overdue alert
  for(const question of ['Open a till','Close every open register','Are any tills open for 12 hours?','Monitor tills still open daily','Show open tills yesterday','Show the cash balance of open tills'])
    assert.notEqual(registers.intentFrom(question),'open_registers',question);
 });
+
+test('Branch switch guidance stays separate from branch edits and never changes outlet or register state',async()=>{
+ const directory=require('../../src/services/assist-directory');
+ const q='How do I switch my active branch?';
+ const snapshot=async()=>Promise.all(['branches','cashregister','users'].map(async name=>{
+  const filter=name==='users'?{_id:{$in:[owner,cashier]}}:{license};
+  const opts=name==='users'?{projection:{branch_access:1,branch_id:1,active_branch:1}}:{};
+  return db.collection(name).find(filter,opts).sort({_id:1}).toArray();
+ }));
+ const before=await snapshot();
+ for(const edition of [true,false]){
+  cloud=edition;if(!edition)subscriptionState='community';
+  for(const [question,expected] of [
+   [q,/top bar.*\n.*assigned outlet/i],
+   ['Where can we change to another outlet?',/top bar/i],
+   ['How to switch between branches?',/top bar/i],
+   ['Where is the outlet selector?',/top bar/i],
+   ['How can I select a different branch in Posnic?',/top bar/i],
+   ['Why is the branch switcher missing?',/two assigned.*\n.*billing window/i],
+   ['Why can’t I switch outlets?',/two assigned.*\n.*register/i],
+   ['Can I change branches with an open register?',/open register.*\n.*switch/i]
+  ]){
+    const r=await ask(question);
+    assert.match(r.answer,expected,question+' '+r.answer);
+    assert.equal(r.mode,'directory');
+    assert.ok(!r.action&&!r.tool&&!r.proposal&&!r.presentation&&!r.link&&!r.metrics);
+  }
+  const staff=await post('ask',{question:q},{bearer:staffToken});
+  assert.match(staff.answer,/assigned outlet/);
+  assert.doesNotMatch(staff.answer,/Test outlet|Destination|Outlet 2/);
+ }
+ for(const question of ['Switch to South branch','How do I change the branch address?','Can I move stock between branches?','Switch my active branch','Where do I change my default branch for receipts?','How can I change the branch on a paid bill?','How do I switch between users?']){
+   assert.doesNotMatch(directory.productGuide({body:{}},question)?.answer||'',/top bar|assigned outlet|billing window/,question);
+ }
+ assert.deepEqual(await snapshot(),before);
+});

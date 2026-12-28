@@ -405,6 +405,41 @@ function pageDirections(question, user, features, destination = directionDestina
   }
   return null;
 }
+// The header lists assigned outlets even for staff without branch administration.
+// Never infer the active register, expose branch names or switch on the user's behalf.
+function branchSwitcher(question, mobile) {
+  const text = directionQuestion(question);
+  const missing =
+    /^why (?:is (?:my |the )?(?:branch|outlet) (?:switcher|selector|picker) (?:missing|hidden)|(?:can t|cant|cannot) (?:i|we) (?:change|switch) (?:branches|outlets))$/.test(
+      text
+    );
+  if (missing)
+    return 'You need at least two assigned outlets.\nCheck for a fixed billing window or an open register.';
+  const action = text.replace(
+    /^(?:(?:how|where) (?:(?:can|do|should) (?:i|we)|to)|can (?:i|we)|where is) /,
+    ''
+  );
+  if (action === text) return;
+  const task = action.replace(
+    / (?:with (?:an? |my |the )?open (?:cash )?(?:register|till)|while (?:my |the )?(?:register|till) is open)$/,
+    ''
+  );
+  if (
+    !/^(?:(?:switch|change|select|choose) (?:to |between )?(?:(?:my|our|the|a|an) )?(?:(?:active|current|different|another) )?(?:branch|branches|outlets?)|(?:the |my )?(?:outlet|branch) (?:switcher|selector|picker))$/.test(
+      task
+    )
+  )
+    return;
+  if (task !== action)
+    return 'An open register blocks switching.\nFinish your shift and close your own till before you switch.';
+  return (
+    (mobile
+      ? 'In web POS, select the outlet name in the top bar.'
+      : 'Select the outlet name in the top bar.') +
+    '\nSearch for your assigned outlet and select it.'
+  );
+}
+
 // The About dialog reads the client version. A paired desktop and its
 // server can run different releases, so never substitute the server build.
 function productGuide(req, question, env = process.env) {
@@ -420,6 +455,8 @@ function productGuide(req, question, env = process.env) {
     .replace(/^(?:find|view|see|open|check|show|display|access|locate) (?:me )?/, '')
     .replace(/^(?:my|our|the|this|current) /, '');
   const mobile = req.body?.client?.surface === 'mobile';
+  const switchHelp = branchSwitcher(question, mobile);
+  if (switchHelp) return { answer: switchHelp };
   if (
     /^(?:(?:what|which) (?:is )?(?:the |my |our )?)?(?:(?:posnic |pos )?(?:app |desktop |server |software )?version|version of (?:the |my )?(?:app|posnic|pos|software))(?: (?:am i|are we|i m|i am|we re) (?:running|using))?$/.test(
       topic
