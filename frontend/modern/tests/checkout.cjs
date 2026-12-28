@@ -142,6 +142,27 @@ module.exports=async function checkout(page,db,session){
             const shot=async name=>{
                 if(process.env.BOARD)await page.screenshot({path:require('node:path').join(process.env.BOARD,name+'.png')});
             };
+            const visibleReceipts=async()=>page.$eval('#receipt-picker',dialog=>{
+                const box=dialog.getBoundingClientRect();
+                const top=Math.max(0,box.top,dialog.firstElementChild.getBoundingClientRect().bottom);
+                const bottom=Math.min(innerHeight,box.bottom);
+                const rows=[...dialog.querySelectorAll('li > button')];
+                return {
+                    complete:rows.filter(row=>{
+                        const rect=row.getBoundingClientRect();
+                        return rect.top>=top && rect.bottom<=bottom && rect.height>=44;
+                    }).length,
+                    clipped:[...dialog.querySelectorAll('li > button,form,input,select,summary')]
+                        .filter(el=>el.scrollWidth>el.clientWidth+1).map(el=>el.tagName),
+                    first:Math.round(rows[0].getBoundingClientRect().top),
+                    height:rows[0].offsetHeight
+                };
+            });
+            await page.evaluate(()=>document.fonts.ready.then(()=>true));
+            const geometry=await visibleReceipts();
+            console.log('Receipt geometry',JSON.stringify(geometry));
+            assert.ok(geometry.complete>=3,'Show at least three complete touch targets');
+            assert.deepEqual(geometry.clipped,[]);
             await shot('narrow');
             assert.ok(await page.$eval(list,d=>d.scrollWidth<=d.clientWidth+1),'No sideways scroll');
             const first=list+' li:first-child button';

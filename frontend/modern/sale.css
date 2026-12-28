@@ -1256,14 +1256,29 @@
 .modern-sale #receipt-picker li :is(time,bdi:nth-child(2)) { text-align:end; font-variant-numeric:tabular-nums; }
 .modern-sale #receipt-picker :is(bdi,time) { overflow-wrap:anywhere; }
 @media(max-width:540px) {
-    .modern-sale #receipt-picker form>label { grid-column:1/-1; }
+    .modern-sale #receipt-picker form { gap:6px 10px; margin-block:6px; }
+    .modern-sale #receipt-picker form :is(input,select,label span) { min-width:0; max-width:100%; overflow-wrap:anywhere; }
+    .modern-sale #receipt-picker ol { margin-block:8px; }
+    .modern-sale #receipt-picker li > button { gap:4px 8px; padding:8px 10px; min-height:48px; }
+    .modern-sale #receipt-picker li time { text-wrap:balance; }
+    .modern-sale #receipt-picker .receipt-lines button { scroll-margin-block:12px; }
     .modern-sale #receipt-picker details>div { grid-template-columns:minmax(0,1fr); }
     .modern-sale #receipt-picker form button { padding-inline:6px; overflow-wrap:anywhere; }
+}
+@media (min-width:320px) and (max-width:540px) {
+    /* Long totals and localized dates must leave room for the receipt number. */
+    .modern-sale #receipt-picker li > button { grid-template-columns:minmax(36%,1fr) minmax(0,auto); }
+    .modern-sale #receipt-picker li > button[aria-expanded] { grid-template-columns:auto minmax(36%,1fr) minmax(0,auto); }
+}
+@media (min-width:320px) and (max-width:349px) {
+    .modern-sale #receipt-picker li > button { column-gap:5px; padding-inline:6px; }
+}
+@media(max-width:319px) {
+    .modern-sale #receipt-picker form>label { grid-column:1/-1; }
     .modern-sale #receipt-picker li button { grid-template-columns:1fr; }
     .modern-sale #receipt-picker li button[aria-expanded] { grid-template-columns:auto minmax(0,1fr); }
     .modern-sale #receipt-picker li button[aria-expanded]::before { grid-row:1/5; }
     .modern-sale #receipt-picker li button > :is(time,bdi) { justify-self:start; text-align:start; }
-    .modern-sale #receipt-picker .receipt-lines button { scroll-margin-block:12px; }
 }
 @media (min-width:960px) {
     .modern-sale #receipt-picker { width:min(60rem,96vw); }

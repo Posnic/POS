@@ -69,6 +69,30 @@ module.exports=async(page,db,snap,desktop=false)=>{
         await press('Enter');
         const receiptLabels=await read('#receipt-picker li > button','Add','bdi:nth-child(3)');
         await snap('keyboard-list');
+        for(const width of [360,320]){
+            await page.setViewport({width,height:640});
+            await page.focus(receipt);
+            await page.evaluate(()=>document.fonts.ready.then(()=>true));
+            const fit=await page.$eval('#receipt-picker',dialog=>({
+                width:innerWidth,
+                overflow:dialog.scrollWidth-dialog.clientWidth,
+                rows:[...dialog.querySelectorAll('li > button')].map(row=>row.offsetHeight)
+            }));
+            console.log('Narrow history',JSON.stringify(fit));
+            await snap(width===360?'keyboard-review':'grid-review');
+            assert.equal(fit.width,width);
+            assert.ok(fit.overflow<=1 && fit.rows.every(height=>height>=44));
+        }
+        const person='#receipt-picker input[name=customer]';
+        await press('Tab');
+        await wait(person+':focus');
+        await page.type(person,'Willow');
+        await press('Enter');
+        await wait('#receipt-picker li:only-child > button:focus');
+        assert.match(await page.$eval('#receipt-picker li',el=>el.textContent),/Willow/);
+        await press('ArrowUp');
+        await wait(person+':focus');
+        await page.setViewport({width:1366,height:768});
         await press('Escape');
         await page.waitForSelector('#receipt-picker',{hidden:true,timeout:5000});
         await page.click('#parked');
