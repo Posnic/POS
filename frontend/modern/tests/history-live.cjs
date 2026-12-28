@@ -14,6 +14,35 @@ async function signal(page) {
     });
 }
 
+async function checkRecovery(page) {
+    await page.waitForFunction(() => document.activeElement.id === 'sales_filter_btn', {timeout:8000});
+    await page.evaluate(() => new Promise(r => requestAnimationFrame(() => requestAnimationFrame(r))));
+    const state = await page.evaluate(() => {
+        const box = s => document.querySelector(s).getBoundingClientRect();
+        const title = box('#sales .page-title');
+        const filter = box('#sales_filter_btn');
+        const header = box('.topbar');
+        const toolbar = box('#sales .row_filter');
+        const notice = document.getElementById('offline_recovery_notice');
+        return {
+            width:innerWidth, height:innerHeight, header:header.bottom, title:title.top,
+            controls:toolbar.height, filter:filter.bottom,
+            recoveryTop:notice?.offsetHeight ? notice.querySelector('button')?.getBoundingClientRect().top : null,
+            gap:notice?.offsetHeight ? title.top-notice.getBoundingClientRect().bottom : null,
+            filterVisible:document.elementFromPoint(filter.x+filter.width/2,filter.y+filter.height/2)
+                ?.closest('#sales_filter_btn') != null,
+            overflow:document.documentElement.scrollWidth - innerWidth,
+        };
+    });
+    console.log('STATE history recovery', JSON.stringify(state));
+    assert.ok(state.title >= state.header && state.filter <= state.height && state.filterVisible);
+    assert.ok(state.overflow <= 1);
+    if (state.gap != null) {
+        assert.ok(state.gap >= 0 && state.gap <= 60);
+        assert.ok(state.recoveryTop >= state.header);
+    }
+}
+
 exports.watch = async page => {
     await page.waitForSelector(input, {visible:true, timeout:10000});
     const filtered = page.waitForResponse(r => {
@@ -47,6 +76,22 @@ exports.receive = async (page, sales, bill) => {
     await page.waitForFunction(sel => document.querySelector(sel)?.textContent.includes('QA-WALLET-03'),
         {timeout:8500},button);
     assert.equal(await page.$eval(input, el => el.value), 'WALLET');
+    // A corrected business date can move the only result out of Today's list.
+    // Keep the synthetic record intact for the following deletion checks.
+    const previous = page.viewport();
+    await page.setViewport({width:800,height:600});
+    try {
+        await page.focus(button);
+        await sales.updateOne({_id:bill}, {$set:{date:new Date(row.date.getTime()-7*86400000)}});
+        await signal(page);
+        await checkRecovery(page);
+        await page.screenshot({path:require('node:path').join(process.env.BOARD,'sale-filter-focus.png')});
+    } finally {
+        await sales.updateOne({_id:bill}, {$set:{date:row.date}});
+        if (previous) await page.setViewport(previous);
+    }
+    await signal(page);
+    await page.waitForSelector(button, {visible:true,timeout:8500});
     console.log('STATE live history first sale, same-ID correction, filter and focus verified');
 };
 
@@ -78,6 +123,7 @@ exports.observeRemoval = async (page, remove) => {
             !document.querySelector('#sales_list_rows .sl-bill button') &&
             PosnicPro.sales._histRows?.length === 0, {timeout:10000});
         assert.equal(await observer.evaluate(() => document.activeElement.id), 'sales_filter_btn');
+        await checkRecovery(observer);
         assert.deepEqual(errors, []);
         await observer.screenshot({path:require('node:path').join(process.env.BOARD,'sale-observer.png')});
         console.log('STATE second window received actual sale removal, empty list and filter focus');

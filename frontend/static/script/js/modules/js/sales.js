@@ -1153,7 +1153,14 @@ PosnicPro.sales = {
                 $('#sales_list_rows').html('<div class="text-center text-muted p-t-20 p-b-20">'
                     + (filtered ? PosnicPro.i18n.t('lang_no_sales_match_this_filter', 'No sales match this filter.') : PosnicPro.i18n.t('lang_no_sales_yet_the_first_bill_will_appear_he', 'No sales yet - the first bill will appear here.')) + '</div>');
                 $('#sales_list_paging').html('');
-                if (focused) document.getElementById('sales_filter_btn')?.focus({preventScroll:true});
+                if (focused) {
+                    // Losing the final row can leave the title under the fixed app bar.
+                    // Follow the keyboard only when it was on the row that disappeared.
+                    const filter = document.getElementById('sales_filter_btn');
+                    filter?.focus({preventScroll:true});
+                    window.scrollTo({top:0, behavior:'instant'});
+                    filter?.scrollIntoView({block:'nearest'});
+                }
                 return;
             }
             var restaurant = PosnicPro.local.get('table_options') === 'enable';

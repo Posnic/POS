@@ -8459,6 +8459,31 @@ tr.s-doc-purchase-row:hover td { background: rgba(9, 105, 218, 0.05); }
 }
 #settings .settings-heading-tools:not(:has(> :not([hidden]))),
 #sales .sales-history-tools:empty { display:none; }
+/* Sales History shares the available width with the navigation and optional tools. */
+@media screen {
+    /* The recovery notice already occupies the space below the fixed header. */
+    #offline_recovery_notice:not([hidden]) ~ #sales > #containerbar > .breadcrumbbar {
+        margin-top:12px !important;
+    }
+    #sales .breadcrumbbar .row_filter { margin-inline:0; gap:4px 8px; }
+    #sales .breadcrumbbar .row_filter > .col { display:none; }
+    #sales .breadcrumbbar .row_filter > .col-auto { min-width:0; padding-inline:0; }
+    #sales .breadcrumbbar .page-title { max-width:100%; overflow-wrap:anywhere; }
+    #sales .breadcrumbbar .row_filter > .text-right { flex:1 1 auto; }
+    #sales .breadcrumbbar .widgetbar {
+        display:flex; flex-wrap:wrap; align-items:center; justify-content:flex-end; gap:4px;
+    }
+    #sales .breadcrumbbar .widgetbar > :not(.sr-only) { max-width:100%; margin:0; }
+    #sales .breadcrumbbar .widgetbar > .btn,
+    #sales .breadcrumbbar #sales_sort_host .btn {
+        min-width:44px; padding-inline:6px; white-space:normal; overflow-wrap:anywhere;
+    }
+    #sales .breadcrumbbar .sales-history-tools { padding-inline-end:0; }
+    #sales :is(.breadcrumbbar .page-title, #sales_filter_btn, .sl-bill button) {
+        scroll-margin-block-start:calc(var(--posnic-header-height, 70px) + 12px);
+    }
+}
+
 :is(#sales_new .sale-header-time, #sales .sales-history-tools, #settings .settings-heading-tools) :is(#ai-assist-launch,#posnic-desktop-fab) {
     position:relative; inset:auto; z-index:30; flex:none; box-shadow:none;
 }
