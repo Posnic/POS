@@ -1055,7 +1055,12 @@
     }
     for (const page of pages) {
       if (!/^[a-z][\w/-]*$/i.test(page.hash)) continue;
-      for (const label of [page.name, ...(page.phrases || [])]) register(label, page.hash);
+      for (const label of [page.name, ...(page.phrases || [])]) {
+        // The Add menu abbreviates "Add Branch" to "Branch". Keep the
+        // complete action link, never the field name in "Choose Branch".
+        if (page.create && page.name.toLowerCase().endsWith(' ' + label.toLowerCase())) continue;
+        register(label, page.hash);
+      }
       if (page.hash === 'stocklogs') register('Inventory logs', page.hash);
       if (page.hash === 'sales/new') register('Sales \u2192 New Sale', page.hash);
       if (page.hash === 'sales') register('Sales', page.hash);
