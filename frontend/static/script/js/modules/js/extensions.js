@@ -393,7 +393,29 @@
     };
     note.textContent =
       "Check for published updates. POSNIC downloads and verifies them for you, then applies them on your next restart.";
-    checkUpdates.onclick();
+    if (!state.offlineKit) checkUpdates.onclick();
+    else {
+      checkUpdates.textContent = "Check online for updates";
+      note.textContent = "Check the signed setup kit on this till. Installing a new extension requires access review.";
+    }
+    if (state.offlineKit) {
+      var kit = document.createElement("button");
+      kit.className = "btn btn-outline-primary my-2";
+      kit.textContent = "Check offline setup kit";
+      kit.onclick = async function () {
+        try {
+          current();
+          kit.disabled = true;
+          await request("/installation/offline-kit", {});
+          current();
+          await PosnicPro.extensions.showDataTablePage("installation");
+        } catch (error) {
+          note.textContent = error.message;
+          kit.disabled = false;
+        }
+      };
+      body.append(kit);
+    }
     if (state.assignments) {
       var assignments = document.createElement("div");
       body.append(assignments);
@@ -403,7 +425,7 @@
           var row = document.createElement("div");
           row.className = "border rounded p-3 mb-2";
           var label = document.createElement("p");
-          label.textContent = item.id + " · " + (item.mode === "required" ? "Required by Posnic" : "Recommended") + " · " + item.state.replace(/-/g, " ");
+          label.textContent = item.id + (item.version ? " " + item.version : "") + " · " + (item.mode === "required" ? "Required by Posnic" : "Recommended") + " · " + item.state.replace(/-/g, " ");
           row.append(label);
           if (item.state === "needs-approval") {
             var consent = document.createElement("button");
@@ -1020,7 +1042,7 @@
         state.onchange = renderInstalled;
         search.oninput = renderInstalled;
         renderInstalled();
-        if (data.canManage && data.extensions.some(item => item.installed !== false)) {
+        if (data.canManage && !data.offlineKit && data.extensions.some(item => item.installed !== false)) {
           var updateNotice = document.createElement('div');
           updateNotice.className = 'alert alert-light border';
           updateNotice.setAttribute('role', 'status');

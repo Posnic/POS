@@ -63,6 +63,31 @@ function createRouter({ authenticate = protect, registry = runtime, executor = e
       }
     }
   );
+  installer.post('/offline-kit', async (req, res) => {
+    if (
+      req.app?.locals?.extensionSafeMode ||
+      !process.env.POSNIC_EXTENSION_KIT_DIR ||
+      process.env.POSNIC_EXTENSION_POLICY_SYNC === '1'
+    )
+      return res.status(409).json({
+        error: { code: 'kit_unavailable', message: 'Offline setup is unavailable on this host.' },
+      });
+    try {
+      const items = await require('../services/extension-offline-kit').provision(
+        req.db,
+        req.installScope
+      );
+      res.set('Cache-Control', 'no-store').json({ items });
+    } catch {
+      res.status(409).json({
+        error: {
+          code: 'kit_invalid',
+          message:
+            'Check the offline kit, trusted keys, expiry and branch. Review existing assignments before retrying.',
+        },
+      });
+    }
+  });
   installer.get('/assignments', async (req, res) => {
     try {
       const items = await require('../services/extension-device-policy').pending(
@@ -238,7 +263,13 @@ function createRouter({ authenticate = protect, registry = runtime, executor = e
         available: true,
         safeMode: !!req.app?.locals?.extensionSafeMode,
         github: github.configured,
-        assignments: process.env.POSNIC_EXTENSION_POLICY_SYNC === '1',
+        assignments:
+          process.env.POSNIC_EXTENSION_POLICY_SYNC === '1' ||
+          !!process.env.POSNIC_EXTENSION_KIT_DIR,
+        offlineKit:
+          !!process.env.POSNIC_EXTENSION_KIT_DIR &&
+          process.env.POSNIC_EXTENSION_POLICY_SYNC !== '1' &&
+          !req.app?.locals?.extensionSafeMode,
         pending: owned ? { id: pending.id, version: pending.version } : null,
         busy: !!pending,
       });
@@ -421,7 +452,13 @@ function createRouter({ authenticate = protect, registry = runtime, executor = e
     try {
       const { extensions, canManage } =
         await require('../services/extension-directory').visibleExtensions(req, registry);
-      res.set('Cache-Control', 'no-store').json({ extensions, canManage });
+      const offlineKit =
+        canManage &&
+        !!process.env.POSNIC_EXTENSION_KIT_DIR &&
+        process.env.POSNIC_EXTENSION_POLICY_SYNC !== '1';
+      res
+        .set('Cache-Control', 'no-store')
+        .json({ extensions, canManage, ...(offlineKit ? { offlineKit: true } : {}) });
     } catch (error) {
       respondError(res, error);
     }

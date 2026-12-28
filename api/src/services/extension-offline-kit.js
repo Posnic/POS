@@ -1,0 +1,130 @@
+'use strict';
+const crypto = require('node:crypto');
+const path = require('node:path');
+const fs = require('node:fs');
+const { ObjectId } = require('mongodb');
+const semver = require('semver');
+const { readExtensionFileAsync: read } = require('../../../src/extension-file');
+const feed = require('../../../src/extension-update-feed');
+const { MAX_ARCHIVE_BYTES, readExtensionArchive } = require('./extension-archive');
+const runtime = require('./extension-runtime');
+const queue = require('./extension-install-queue');
+const policy = require('./extension-device-policy');
+
+function check(value) {
+  if (!value) throw Error('offline_kit_invalid');
+}
+async function provision(db, scope) {
+  const directory = process.env.POSNIC_EXTENSION_KIT_DIR;
+  const keyFile = process.env.POSNIC_EXTENSION_POLICY_PUBLIC_KEY_FILE;
+  check(path.isAbsolute(directory || '') && path.isAbsolute(keyFile || ''));
+  const stat = await fs.promises.lstat(directory);
+  check(stat.isDirectory() && !stat.isSymbolicLink());
+  const config = queue.configuration();
+  const policyKey = crypto.createPublicKey(await read(keyFile, 8192));
+  const publisherKey = crypto.createPublicKey(config.publicKey);
+  check(policyKey.asymmetricKeyType === 'ed25519' && !policyKey.equals(publisherKey));
+  const envelope = JSON.parse(await read(path.join(directory, 'kit.json'), 1024 * 1024));
+  check(
+    typeof envelope.payload === 'string' &&
+      typeof envelope.signature === 'string' &&
+      crypto.verify(
+        null,
+        Buffer.from(envelope.payload),
+        policyKey,
+        Buffer.from(envelope.signature, 'base64')
+      )
+  );
+  const { kind, license, branchId, issuedAt, expiresAt, assignments } = JSON.parse(
+    envelope.payload
+  );
+  const now = Date.now();
+  check(
+    kind === 'posnic.extension-kit.v1' &&
+      Number.isSafeInteger(issuedAt) &&
+      issuedAt <= now &&
+      Number.isSafeInteger(expiresAt) &&
+      expiresAt > now &&
+      expiresAt - issuedAt <= 7 * 86400000
+  );
+  check([license, branchId].every((v) => typeof v === 'string' && /^[a-f0-9]{24}$/.test(v)));
+  if (scope) check(String(scope.license) === license && String(scope.branchId) === branchId);
+  const target = { license: new ObjectId(license), branch_id: new ObjectId(branchId) };
+  check(
+    await db.collection('branches').findOne({ _id: target.branch_id, license: target.license })
+  );
+  check(Array.isArray(assignments) && assignments.length && assignments.length <= 20);
+  const seen = new Set(),
+    bundles = new Map();
+  let total = 0;
+  // Validate the full signed inventory before any write. Reconciliation is resumable per release.
+  for (const row of assignments) {
+    const { extensionId: id, revision, releaseId, mode } = row;
+    check(
+      row.license === license &&
+        row.branchId === branchId &&
+        typeof id === 'string' &&
+        /^[a-z][a-z0-9.-]{2,99}$/.test(id) &&
+        !seen.has(id)
+    );
+    seen.add(id);
+    check(
+      Number.isSafeInteger(revision) &&
+        revision > 0 &&
+        ['required', 'optional', 'recommended'].includes(mode)
+    );
+    const prior = await db
+      .collection('extension_device_assignments')
+      .findOne({ ...target, extensionId: id });
+    check(
+      !prior ||
+        prior.revision < revision ||
+        (prior.revision === revision && prior.mode === mode && prior.releaseId === releaseId)
+    );
+    if (mode !== 'required') continue;
+    check(typeof releaseId === 'string' && /^[a-f0-9]{64}$/.test(releaseId));
+    const entry = feed
+      .verify(row.catalogue, config.publicKey)
+      .extensions.find((e) => e.id === id && e.sha256 === releaseId);
+    check(
+      entry?.allowOfflineKit === true &&
+        semver.satisfies(
+          process.env.POSNIC_DESKTOP_VERSION || require('../../package.json').version,
+          entry.posnicVersions
+        )
+    );
+    check(
+      !(require('./extension-release-review').approvals() || []).some(
+        (r) => r.status === 'blocked' && r.sha256 === releaseId
+      )
+    );
+    const bytes = await read(
+      path.join(directory, releaseId + '.zip'),
+      Math.min(MAX_ARCHIVE_BYTES, 64 * 1024 * 1024 - total)
+    );
+    total += bytes.length;
+    check(crypto.createHash('sha256').update(bytes).digest('hex') === releaseId);
+    const verified = await readExtensionArchive(bytes, {
+      ...config,
+      capabilities: runtime.capabilities,
+    });
+    check(
+      verified.metadata.id === id &&
+        verified.metadata.version === entry.version &&
+        verified.metadata.accessPolicy
+    );
+    bundles.set(id, bytes);
+  }
+  const results = [];
+  for (const row of assignments) {
+    const source = {
+      publicKey: config.publicKey,
+      offlineBytes: bundles.get(row.extensionId),
+      kitExpiresAt: expiresAt,
+    };
+    const state = await policy.reconcile(db, row, source, config);
+    results.push({ id: row.extensionId, state });
+  }
+  return results;
+}
+module.exports = { provision };

@@ -231,9 +231,12 @@ test('paired assignment pins a signed package, preserves emergency disable and n
   const root = fs.mkdtempSync(path.join(os.tmpdir(), 'assignment-'));
   t.after(() => fs.rmSync(root, { recursive: true, force: true }));
   const mongo = await MongoMemoryServer.create();
-  t.after(() => mongo.stop());
-  const client = await MongoClient.connect(mongo.getUri());
-  t.after(() => client.close());
+  const client = new MongoClient(mongo.getUri());
+  t.after(async () => {
+    await client.close();
+    await mongo.stop();
+  });
+  await client.connect();
   const db = client.db('fixture');
   const license = new ObjectId(),
     branchId = new ObjectId(),
@@ -304,4 +307,128 @@ test('paired assignment pins a signed package, preserves emergency disable and n
   assert.equal(await reconcile(), 'disabled');
   assert.equal(await reconcile({ revision: 3, mode: 'optional' }), 'optional');
   assert.equal(await policy.required(db, scope, id), false);
+});
+test('offline kit verifies branch, entitlement metadata, independent policy signature and all bytes before writing', async (t) => {
+  const { MongoMemoryServer } = require('mongodb-memory-server');
+  const { MongoClient, ObjectId } = require('mongodb');
+  const { provision } = require('../api/src/services/extension-offline-kit');
+  const root = fs.mkdtempSync(path.join(os.tmpdir(), 'kit-'));
+  t.after(() => fs.rmSync(root, { recursive: true, force: true }));
+  const mongo = await MongoMemoryServer.create();
+  const client = new MongoClient(mongo.getUri());
+  t.after(async () => {
+    await client.close();
+    await mongo.stop();
+  });
+  await client.connect();
+  const db = client.db('fixture'),
+    license = new ObjectId(),
+    branchId = new ObjectId(),
+    scope = { license, branchId };
+  await db.collection('branches').insertOne({ _id: branchId, license });
+  const central = crypto.generateKeyPairSync('ed25519');
+  const pem = (key) => key.export({ format: 'pem', type: 'spki' });
+  const env = {
+    POSNIC_EXTENSION_KIT_DIR: root,
+    POSNIC_EXTENSION_POLICY_PUBLIC_KEY_FILE: path.join(root, 'policy.pem'),
+    POSNIC_EXTENSIONS_PUBLIC_KEY: pem(publicKey),
+    POSNIC_EXTENSIONS_ROOT: path.join(root, 'installed'),
+  };
+  for (const [k, v] of Object.entries(env)) {
+    const old = process.env[k];
+    process.env[k] = v;
+    t.after(() => {
+      if (old === undefined) delete process.env[k];
+      else process.env[k] = old;
+    });
+  }
+  fs.writeFileSync(env.POSNIC_EXTENSION_POLICY_PUBLIC_KEY_FILE, pem(central.publicKey));
+  const bytes = await zip(),
+    releaseId = AssetUpdater.hash(bytes);
+  const sign = (data, key) => {
+    const payload = JSON.stringify(data);
+    return { payload, signature: crypto.sign(null, Buffer.from(payload), key).toString('base64') };
+  };
+  const entry = {
+    id,
+    version,
+    sha256: releaseId,
+    posnicVersions: '*',
+    url: 'https://example.test/release.zip',
+    allowOfflineKit: true,
+  };
+  const catalogue = () =>
+    sign(
+      {
+        schemaVersion: 1,
+        expiresAt: new Date(Date.now() + 60000),
+        extensions: [entry],
+        appReleases: [],
+      },
+      privateKey
+    );
+  const target = { license: String(license), branchId: String(branchId) };
+  const row = { ...target, extensionId: id, mode: 'required', revision: 3, releaseId };
+  const write = (options = {}, key = central.privateKey) =>
+    fs.writeFileSync(
+      path.join(root, 'kit.json'),
+      JSON.stringify(
+        sign(
+          {
+            kind: 'posnic.extension-kit.v1',
+            ...target,
+            issuedAt: Date.now() - 5000,
+            expiresAt: Date.now() + 30000,
+            assignments: [{ ...row, catalogue: catalogue() }],
+            ...options,
+          },
+          key
+        )
+      )
+    );
+  const archive = path.join(root, releaseId + '.zip');
+  fs.writeFileSync(archive, bytes);
+  t.mock.method(global, 'fetch', () => assert.fail('offline kit must not fetch'));
+  write({}, privateKey);
+  await assert.rejects(provision(db, scope));
+  write({ expiresAt: Date.now() - 1000 });
+  await assert.rejects(provision(db, scope));
+  entry.allowOfflineKit = false;
+  write();
+  await assert.rejects(provision(db, scope));
+  entry.allowOfflineKit = true;
+  write();
+  await assert.rejects(provision(db, { license, branchId: new ObjectId() }));
+  fs.writeFileSync(archive, 'invalid');
+  await assert.rejects(provision(db, scope));
+  assert.equal(await db.collection('extension_device_assignments').countDocuments(), 0);
+  assert.equal(fs.existsSync(env.POSNIC_EXTENSIONS_ROOT), false);
+  fs.writeFileSync(archive, bytes);
+  for (let i = 0; i < 2; i++)
+    assert.deepEqual(await provision(db, scope), [{ id, state: 'needs-approval' }]);
+  assert.equal(await db.collection('extension_device_assignments').countDocuments(), 1);
+  assert.equal(
+    require('../api/src/services/extension-install-queue').read(env.POSNIC_EXTENSIONS_ROOT),
+    null
+  );
+  const service = require('../api/src/services/extension-device-policy');
+  const review = await service.review(db, scope, id);
+  await db
+    .collection('extension_device_assignments')
+    .updateOne({ extensionId: id }, { $set: { kitExpiresAt: Date.now() - 1 } });
+  await assert.rejects(service.review(db, scope, id), /Refresh/);
+  await assert.rejects(service.assertPinned(db, scope, review), /Refresh/);
+  row.revision = 2;
+  write();
+  await assert.rejects(provision(db, scope));
+  row.revision = 3;
+  row.mode = 'optional';
+  write();
+  await assert.rejects(provision(db, scope));
+  row.mode = 'required';
+  write();
+  await db
+    .collection('extension_namespaces')
+    .insertOne({ license, branch_id: branchId, extensionId: id, lifecycle: { enabled: false } });
+  assert.deepEqual(await provision(db), [{ id, state: 'disabled' }]);
 });

@@ -5757,6 +5757,10 @@ function startServer() {
         if (!process.argv.includes(extensionSafeFlag) && !fs.existsSync(path.join(app.getPath('userData'), '.setup-review'))) Promise.resolve((async () => {
           const hostRoot = app.isPackaged ? process.resourcesPath : path.join(__dirname, '..');
           const registry = require(path.join(hostRoot, 'api/src/services/extension-runtime'));
+          if (global.mongooseConnection?.db && process.env.POSNIC_EXTENSION_KIT_DIR && process.env.POSNIC_EXTENSION_POLICY_SYNC !== '1') {
+            require(path.join(hostRoot, 'api/src/services/extension-offline-kit')).provision(global.mongooseConnection.db)
+              .catch(() => console.warn('[Extensions] Offline setup pending. Check the signed kit and branch.'));
+          }
           if (global.mongooseConnection?.db && process.env.POSNIC_EXTENSION_POLICY_SYNC === '1') {
             require(path.join(hostRoot, 'api/src/services/extension-device-policy')).sync(global.mongooseConnection.db)
               .catch(() => console.warn('[Extensions] Central policies unavailable. Keeping the last verified state.'));

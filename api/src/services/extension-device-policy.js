@@ -15,8 +15,21 @@ const collection = (db) => db.collection('extension_device_assignments');
 async function required(db, scope, id) {
   return Boolean(await collection(db).findOne({ ...access.key(scope, { id }), mode: 'required' }));
 }
+function assertAvailable(row) {
+  if (
+    row &&
+    ((row.kitExpiresAt && row.kitExpiresAt <= Date.now()) ||
+      (require('./extension-release-review').approvals() || []).some(
+        (r) => r.status === 'blocked' && r.sha256 === row.releaseId
+      ))
+  )
+    throw Object.assign(Error('Refresh the assignment before installing this release.'), {
+      status: 409,
+    });
+}
 async function assertPinned(db, scope, descriptor) {
   const row = await collection(db).findOne({ ...access.key(scope, descriptor), mode: 'required' });
+  assertAvailable(row);
   if (row && (!row.packageDigest || row.packageDigest !== descriptor.packageDigest))
     throw Object.assign(Error('Only the version assigned by Posnic may be installed.'), {
       status: 409,
@@ -38,6 +51,7 @@ async function review(db, scope, id) {
   const key = access.key(scope, { id });
   const row = await collection(db).findOne({ ...key, mode: 'required', state: 'needs-approval' });
   if (!row?.packageDigest || !row.accessReview) throw Error('assignment_unavailable');
+  assertAvailable(row);
   const installed = await db.collection('extension_installations').findOne(key);
   return {
     id,
@@ -64,9 +78,16 @@ async function reconcile(db, row, source, config) {
   const key = access.key(scope, { id });
   const _id = JSON.stringify([license, branchId, id]);
   const previous = await collection(db).findOne({ _id });
-  if (previous && previous.revision > revision) return 'conflict';
+  if (
+    previous &&
+    (previous.revision > revision ||
+      (previous.revision === revision &&
+        (previous.mode !== mode || previous.releaseId !== releaseId)))
+  )
+    return 'conflict';
   const save = async (state, details = {}) => {
     const value = { _id, ...key, mode, revision, state, releaseId, ...details };
+    if (source.kitExpiresAt) value.kitExpiresAt = source.kitExpiresAt;
     const result = await collection(db).replaceOne({ _id, revision: { $lte: revision } }, value, {
       upsert: true,
     });
@@ -87,12 +108,14 @@ async function reconcile(db, row, source, config) {
     return save('unavailable');
   const { version } = entry;
   if (
-    !source.authorization ||
-    entry.url !==
-      new URL(
-        '/v1/extension-releases/' + id + '/' + releaseId + '/bundle',
-        source.authorization.url
-      ).href ||
+    (source.offlineBytes
+      ? entry.allowOfflineKit !== true
+      : !source.authorization ||
+        entry.url !==
+          new URL(
+            '/v1/extension-releases/' + id + '/' + releaseId + '/bundle',
+            source.authorization.url
+          ).href) ||
     (require('./extension-release-review').approvals() || []).some(
       (r) => r.status === 'blocked' && r.sha256 === releaseId
     )
@@ -120,6 +143,7 @@ async function reconcile(db, row, source, config) {
     return save('conflict', { version });
   if (
     previous?.releaseId === releaseId &&
+    !source.offlineBytes &&
     previous.state === 'needs-approval' &&
     !installed?.pendingAccessConsent &&
     !installed?.enabled
@@ -129,7 +153,9 @@ async function reconcile(db, row, source, config) {
       packageDigest: previous.packageDigest,
       accessReview: previous.accessReview,
     });
-  const bytes = await feed.download(entry.url, MAX_ARCHIVE_BYTES, undefined, source.authorization);
+  const bytes =
+    source.offlineBytes ||
+    (await feed.download(entry.url, MAX_ARCHIVE_BYTES, undefined, source.authorization));
   if (crypto.createHash('sha256').update(bytes).digest('hex') !== releaseId)
     return save('unavailable', { version });
   const verified = await readExtensionArchive(bytes, {
@@ -164,7 +190,17 @@ async function reconcile(db, row, source, config) {
     !access.valid(descriptor, installed?.accessConsent)
   )
     return save('needs-approval', { version, packageDigest, accessReview: staged.accessReview });
-  if (queue.read(config.root)) return save('conflict', { version, packageDigest });
+  const queued = queue.read(config.root);
+  if (queued)
+    return save(
+      queued.id === id &&
+        queued.packageDigest === packageDigest &&
+        queued.license === license &&
+        queued.branchId === branchId
+        ? 'queued'
+        : 'conflict',
+      { version, packageDigest }
+    );
   await queue.queue({
     ...config,
     id,
