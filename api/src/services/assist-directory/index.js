@@ -87,6 +87,8 @@ function permittedDirections(user, route, text, workflow, features) {
   if (
     workflow?.readOnlyGuide &&
     (!workflow.actionAccess.some((permission) => moduleAccessAllowed(user, ...permission)) ||
+      (workflow.reportIntent &&
+        !require('../ai-assist-product-ranking').canRead(user, workflow.reportIntent)) ||
       (workflow.posPermission &&
         user.access?.pos?.[workflow.posPermission] === false &&
         !require('../../utils/account-authority').moduleAdminType(user.usertype || user.role)))
@@ -184,7 +186,7 @@ function approvalGuide(question) {
 }
 // Fully scoped guides may mention reports or transactions excluded from general navigation.
 const scopedGuides = helpWorkflows.filter(
-  (w) => w.contextWords && ['users', 'quickreport'].includes(w.page)
+  (w) => w.contextWords && (['users', 'quickreport'].includes(w.page) || w.reportIntent)
 );
 function workflowDirections(topic) {
   const scopedGuide = matchedGuide(topic, false, scopedGuides);
@@ -240,11 +242,25 @@ function alternateSupplier(topic) {
     )
   );
 }
+// Recognize a receiving error stated before the question. Keep the quantity
+// context so an unrelated receipt or an instruction to change data cannot match.
+const receivingGuides = helpWorkflows.filter((w) => w.page === 'purchaseorders' && w.contextWords);
+function receivingCorrection(topic) {
+  // Move a short first-person problem statement after the question so
+  // the same workflow vocabulary checks both clauses in full.
+  const normalized = topic.replace(
+    /^(?:i|we) (.{1,100}?) ((?:how|where) (?:do|can|should) (?:i|we) .+)$/,
+    '$2 $1'
+  );
+  return matchedGuide(normalized, true, receivingGuides);
+}
 // Handle general supplier instructions before sales returns or customer names
 // can absorb the words "return" and "purchase history".
 function purchaseDirections(req, question) {
   if (privateCredentialQuestion(question)) return null;
   const topic = directionQuestion(question);
+  const correction = receivingCorrection(topic);
+  if (correction) return pageDirections(question, req.user, req.assistFeatureValues, correction);
   if (
     !/^(?:how|where|can (?:i|we)|could (?:i|we)|is it possible|what can i do)\b/.test(topic) ||
     /\d|\b(?:customer|sales|sold|latest|last|today|yesterday|this week|number|ref|send to|email|delete|cancel|refund|pay|payment|paid|unpaid|amount|total|match|compare|edit|change)\b/.test(

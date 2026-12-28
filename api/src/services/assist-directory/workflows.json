@@ -134,6 +134,19 @@
   },
   {
     "page": "purchaseorders",
+    "aliases": ["received quantity correction"],
+    "helpTerms": [
+      ["correct", "fix", "edit", "change"],
+      ["purchase", "supplier", "delivery", "received", "receiving"],
+      ["quantity", "quantities", "too many", "too few", "unit count"]
+    ],
+    "contextWords": ["on", "for", "in", "of", "a", "the", "my", "our", "receipt", "invoice", "units", "items", "wrong", "incorrect", "it", "this", "that", "accidentally", "entered", "recorded", "stock", "by", "mistake", "fully", "partially", "partial"],
+    "actionAccess": [["receiving", "write"]],
+    "readOnlyGuide": "Ask someone with receiving access to check the receipt and stock log.",
+    "guide": "Purchases → Received → Edit quantity.\nIf partial, check stock with a manager."
+  },
+  {
+    "page": "purchaseorders",
     "aliases": ["alternate item supplier"],
     "guide": "An item saves one supplier. For another supplier, open Purchases → Receive stock.\nChoose the supplier for this delivery, then add the item.",
     "actionAccess": [["receiving", "write"]],
@@ -421,6 +434,35 @@
     "actionAccess": [["branch", "write"]],
     "guide": "For an Indian outlet, open Branches and edit the branch.\nUnder Pay by UPI, enter the UPI ID and display name, then save.",
     "readOnlyGuide": "Ask a branch administrator to set up Pay by UPI for your Indian outlet."
+  },
+  {
+    "page": "settings/cashbook",
+    "operation": "get_expenses",
+    "aliases": ["expense category entry"],
+    "helpTerms": [
+      ["expense", "expenses", "money out", "cash book", "cashbook"],
+      ["add", "enter", "create", "set up", "type"],
+      ["category", "categories"]
+    ],
+    "contextWords": ["for", "in", "to", "on", "my", "new", "another", "name", "custom"],
+    "actionAccess": [["expense", "write"]],
+    "readOnlyGuide": "Ask your shop admin for permission to record expenses in Cash Book.",
+    "guide": "Open Cash Book → Add → Money Out.\nType the new name in Category (3 to 20 characters) when recording the expense."
+  },
+  {
+    "page": "itemreport",
+    "aliases": ["item profit instructions"],
+    "reportIntent": "product_profit",
+    "helpTerms": [
+      ["profit", "profits", "profitability"],
+      ["item", "items", "product", "products"],
+      ["see", "view", "check", "find", "look up"],
+      ["per", "each", "individual", "by", "every", "breakdown", "item profit", "product profit", "product profitability", "item profitability"]
+    ],
+    "contextWords": ["the", "gross", "on", "for", "of", "from", "report", "my", "sold", "in", "sales", "made"],
+    "actionAccess": [["report", "read"]],
+    "readOnlyGuide": "Ask your shop admin for item, sales, report and financial access.",
+    "guide": "Reports → Inventory → Item.\nApply dates. Turn off Group by family for profit per item."
   },
   {
     "page": "settings/cashbook",

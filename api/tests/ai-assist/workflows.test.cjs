@@ -84686,3 +84686,59 @@ test('Day-End export directions distinguish output formats from files to upload'
   assert.doesNotMatch(directory.pageDirections(q)||'',/Day-End/,q);
  }
 });
+test('Item profit and expense category directions distinguish help from live reports and writes',async()=>{
+ const directory=require('../../src/services/assist-directory');
+ const users=db.collection('users');
+ await users.updateOne({_id:owner},{$set:{'access.report.read':true,'access.item.read':true,'access.sales.read':true,'access.dashboard.financials':true,'access.expense.write':true}});
+ const snapshot=()=>Promise.all(['expenses','categories','items','sales'].map(name=>db.collection(name).find({license}).sort({_id:1}).toArray()));
+ const before=await snapshot();
+ const profit='Where can I see the profit on each item?';
+ const category='Where can I add an expense category?';
+ for(const edition of [true,false]){
+  cloud=edition;if(!edition)subscriptionState='community';
+  for(const [question,expected] of [
+   [profit,/Reports.*Inventory.*Item.*\nApply dates.*off Group by family.*profit per item/],
+   ['How do we check gross profit by product?',/Group by family/],
+   ['Where can I view product profitability?',/Group by family/],
+   [category,/Cash Book.*Money Out.*\n.*Category.*3 to 20/],
+   ['How do I create a new category for expenses?',/Money Out.*\n.*Category/],
+   ['Where can we enter a category in Cash Book?',/Money Out.*\n.*Category/]
+  ]){
+   const r=await ask(question);
+   assert.match(r.answer,expected,question+' '+r.answer);
+   assert.equal(r.mode,'directory');
+   assert.ok(!r.action&&!r.tool&&!r.proposal&&!r.presentation);
+  }
+ }
+ assert.deepEqual(await snapshot(),before);
+ for(const [module,key] of [['item','read'],['report','read'],['sales','read'],['dashboard','financials']]){
+  const access={item:{read:true},report:{read:true},sales:{read:true},dashboard:{financials:true}};
+  access[module][key]=false;
+  assert.match(directory.pageDirections(profit,{access}),/shop admin/);
+ }
+ assert.match(directory.pageDirections(category,{access:{expense:{read:true,write:false}}}),/shop admin/);
+ for(const q of ['Calculate product profitability.','Show gross profit by product today','How to change product prices?','How do I add an item category?','Add a new expense category','How can I see the profit on each item after tax?']){
+  assert.doesNotMatch(directory.pageDirections(q)||'',/Group by family|3 to 20/,q);
+ }
+});
+test('Receiving correction directions distinguish mistakes from returns and new inventory changes',async()=>{
+ const directory=require('../../src/services/assist-directory');
+ const snapshot=()=>Promise.all(['receivings','items','stocklogs','purchase_orders'].map(name=>db.collection(name).find({license}).sort({_id:1}).toArray()));
+ const before=await snapshot();
+ const q='I received too many units by mistake. How do I correct the receipt?';
+ for(const edition of [true,false]){
+  cloud=edition;if(!edition)subscriptionState='community';
+  for(const question of [q,'We received too few items. How can we fix this?',
+   'I entered the wrong quantity on a purchase. Where can I correct it?','How do I edit the quantity on a purchase receipt?','How can I fix an incorrect quantity on a supplier invoice?']){
+   const r=await ask(question);
+   assert.match(r.answer,/Purchases.*Received.*edit quantity.*\n.*partial.*check stock/i,question+' '+r.answer);
+   assert.equal(r.mode,'purchase_guide');
+   assert.ok(!r.action&&!r.tool&&!r.proposal&&!r.presentation);
+  }
+ }
+ assert.deepEqual(await snapshot(),before);
+ assert.match(directory.purchaseDirections({user:{access:{receiving:{read:true,write:false}}}},q),/receiving access|shop admin/);
+ for(const question of ['How do I fix a sales receipt quantity?','I received too many payments. How do I fix this?','How can I edit the amount on a supplier invoice?','Correct my purchase receipt quantity','How do I return too many items to the supplier?','How do I edit the quantity on purchase #345?']){
+  assert.doesNotMatch(directory.purchaseDirections({user:{}},question)||'',/edit quantity|check stock|receiving access/,question);
+ }
+});
