@@ -247,6 +247,7 @@ for (const change of ['missing', 'replaced']) {
     assert.match(result.error, /Restore incomplete/);
     assert.equal(result.restored.length, 1);
     assert.equal(result.restored[0].name, 'sales');
+    assert.equal(manager.loadHistory()[0].collections, 0);
     assert.deepEqual(writes, []);
   });
 }

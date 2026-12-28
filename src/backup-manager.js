@@ -885,26 +885,35 @@ class BackupManager {
         const durationMs = Date.now() - startTime;
         const totalDocuments = restored.reduce((sum, r) => sum + (r.documents || 0), 0);
         const failures = restored.filter(r => r.error);
+        const completed = restored.length - failures.length;
+        let recovery;
+        if (failures.length) {
+          if (failures.some(r => r.name === '_posnic_sync' || r.name === 'sync_outbox')) {
+            recovery = 'Restore incomplete. Keep this shop closed. Preserve both the backup and this device. Reconcile pending sync work before retrying or restore to an empty installation.';
+          } else if (options.dropExisting && completed === 0) {
+            recovery = 'Restore incomplete. The replacement could not be confirmed. Check the backup, available space and pending sync work before retrying.';
+          } else {
+            recovery = 'Restore incomplete. Keep this shop closed. Review the data and retry from the same backup before selling.';
+          }
+        }
         
         this.appendHistory({
           timestamp: new Date().toISOString(),
           status: failures.length ? 'failed' : 'restored',
           ...(failures.length ? { error: 'Restore incomplete: ' + failures.map(r => r.name).join(', ') } : {}),
           source: backupFolder,
-          collections: restored.length,
+          collections: completed,
           totalDocuments: totalDocuments,
           size: backupSize,
           durationMs: durationMs,
           dropExisting: !!options.dropExisting
         });
         
-        console.log(`[BackupManager] Restore ${failures.length ? 'incomplete' : 'complete'}: ${restored.length} collections, ${totalDocuments} docs, ${(backupSize / 1024 / 1024).toFixed(2)} MB, ${(durationMs / 1000).toFixed(1)}s`);
+        console.log(`[BackupManager] Restore ${failures.length ? 'incomplete' : 'complete'}: ${completed} collections, ${totalDocuments} docs, ${(backupSize / 1024 / 1024).toFixed(2)} MB, ${(durationMs / 1000).toFixed(1)}s`);
         
         return { 
           success: failures.length === 0,
-          ...(failures.length ? { error: options.dropExisting && restored.length === 1
-            ? 'Restore incomplete. The replacement could not be confirmed. Check the backup, available space and pending sync work before retrying.'
-            : 'Restore incomplete. Keep this shop closed. Review the data and retry from the same backup before selling.' } : {}),
+          ...(recovery ? { error: recovery } : {}),
           restored, 
           manifest,
           size: backupSize,
