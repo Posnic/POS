@@ -178,7 +178,7 @@ export function mountReceiptPicker(root,lookup,{on,t,locale,digits,browseReceipt
                             if(full)return;
                             // A failed optional return check never hides a readable receipt.
                             if(returnAction){
-                                const start=await returnAction(record).catch(()=>null);
+                                const start=await returnAction(record,term).catch(()=>null);
                                 if(!start || seq!==request || version!==current || !dialog.open)return;
                                 const action=document.createElement('button');
                                 action.type='button';

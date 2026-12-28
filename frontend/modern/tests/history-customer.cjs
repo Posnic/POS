@@ -9,6 +9,8 @@ module.exports=async(page,db,snap,desktop=false,routeHistory)=>{
     const id=()=>new branch._id.constructor();
     const customer=id(),sales=db.collection('sales'),date=new Date();
     const prefix='QA3874-';
+    const cashier=await db.collection('users').findOne({username:'bakery',license:scope.license},{projection:{_id:1}});
+    assert.ok(cashier);
     const records=[];
     for(const process of ['Add','Hold']){
         for(const [suffix,name,linked] of [['A','',true],['B','',false],['C','Willow',true]]){
@@ -17,15 +19,19 @@ module.exports=async(page,db,snap,desktop=false,routeHistory)=>{
                 customer_id:linked?customer:null,customer_name:name,customer_phone:linked?'2025550189':'',
                 date,created_date:date,updated_date:date,currencyCode:'INR',currencyDigits:2,
                 sale_process:process,payment_status:process==='Hold'?'Unpaid':'Paid',
+                ...(suffix!=='A' && process==='Add'?{
+                    user_id:cashier._id,customer_id:null,customer_phone:'',payment_mode:'Cash',multi_payment:{Cash:40}
+                }:{}),
                 items:Array.from({length:count},(_,i)=>({
-                    item_name:i===9?'Plum + Fig · 焼菓子':'Croissant '+(i+1),item_quantity:1,item_unit:'Pc',total_amount:40/count
+                    item_id:id(),
+                    item_name:i===9?'Plum + Fig · 焼菓子':suffix==='B'?'Pear tart':'Croissant '+(i+1),item_quantity:1,item_unit:'Pc',total_amount:40/count
                 })),
                 number_of_items:count,sales_total:40,items_total:40});
         }
     }
     assert.equal(await sales.countDocuments({...scope,sales_id:/^QA3874-/}),0);
     for(let i=0;i<11;i++){
-        records.push({...records[1],_id:id(),sales_id:'QA3966-'+i,date:new Date(date.getTime()+i+1)});
+        records.push({...records[1],items:records[0].items,_id:id(),sales_id:'QA3966-'+i,date:new Date(date.getTime()+i+1)});
     }
     const initial=await page.$eval('.layout-choice',el=>el.value);
     const wait=selector=>page.waitForSelector(selector,{visible:true,timeout:15000});
@@ -98,8 +104,33 @@ module.exports=async(page,db,snap,desktop=false,routeHistory)=>{
             return el.contains(document.elementFromPoint(r.x+r.width/2,r.y+r.height/2));
         }),'matched receipt item is in view');
         await snap('partial');
+        const action='#receipt-picker .return-items';
+        await wait(action);
+        await press('Tab');await wait(action+':focus');await press('Enter');
+        await wait('#refund-find:focus');
+        assert.equal(await page.$eval('#refund-find',el=>el.value),'uM + f');
+        await wait('#refund .refund-line[data-match]');
+        await snap('confirm-down');
+        await press('Enter');
+        await wait('#refund .refund-line[data-match] input:focus');
+        assert.match(await page.$eval('#refund input:focus',el=>el.getAttribute('aria-label')),/Plum/);
+        assert.equal(await page.$$eval('#refund .refund-line input',els=>els.filter(el=>!/^([0٠])$/.test(el.value)).length),0);
+        await press('Escape');
+        await wait(action+':focus');
+        await page.keyboard.down('Shift');await press('Tab');await page.keyboard.up('Shift');
+        await wait(hit);
         await press('ArrowUp');
         await wait(product+':focus');
+        await page.keyboard.down('Control');await press('a');await page.keyboard.up('Control');
+        await page.keyboard.sendCharacter('Pear');
+        await press('Enter');await wait(hit);
+        await press('Enter');await wait(action);
+        await press('Tab');await wait(action+':focus');await press('Enter');
+        await wait('#refund .refund-line input:focus');
+        assert.equal(await page.$('#refund-find'),null);
+        assert.match(await page.$eval('#refund input:focus',el=>el.getAttribute('aria-label')),/Pear tart/);
+        await snap('quote-up');
+        await press('Escape');await wait(action+':focus');
         await page.click('#receipt-picker form button[type=button]');
         assert.equal(await page.$eval(product,el=>el.value),'');
         await page.click('#receipt-picker summary');

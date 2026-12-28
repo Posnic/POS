@@ -161,10 +161,12 @@ module.exports=async function cashReturn(page,{db},session){
             await page.click('.'+menu+' summary');
             await page.click('#browse-receipts');
             await wait('#receipt-picker li > button');
-            await page.keyboard.type(sale.sales_id);
+            if(i===0){
+                await page.click('#receipt-picker summary');
+                await page.type('#receipt-picker input[name=product]','roiss');
+            }else await page.keyboard.type(sale.sales_id);
             await key('Enter');
-            await wait('#receipt-picker li > button');
-            await page.focus('#receipt-picker li > button');
+            await wait('#receipt-picker li > button:focus');
             await key('Enter');
             await wait('#receipt-picker .return-items');
             await capture('from-history'+i);
@@ -332,7 +334,9 @@ module.exports=async function cashReturn(page,{db},session){
         assert.equal(await page.$('.sandbox-preview'),null);
         if(fromHistory){
             await wait('#receipt-picker li > button:focus .return-state');
-            assert.equal(await page.$eval('#receipt-picker input[name=number]',el=>el.value),sale.sales_id);
+            assert.equal(await page.$eval('#receipt-picker input[name=number]',el=>el.value),i===0?'':sale.sales_id);
+            assert.equal(await page.$eval('#receipt-picker input[name=product]',el=>el.value),i===0?'roiss':'');
+            assert.ok(await page.$eval('#receipt-picker li > button:focus',(el,id)=>el.innerText.includes(id),sale.sales_id));
             await key('Escape');
             await page.waitForFunction(()=>!document.querySelector('#receipt-picker').open);
             await key('F2');

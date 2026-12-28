@@ -299,7 +299,7 @@ export function mountSale(root, { loadBasketFields, displayCheck, branchCountry,
         const canStartReturn=()=>refund && !refund.find.disabled && !refund.pending &&
             !pending && !uncertain && !cart.size && !life.signal.aborted;
         const picker=mountReceiptPicker(root,null,{on,t,locale,digits,browseReceipts,
-            async returnAction(record){
+            async returnAction(record,itemQuery){
                 if(!canStartReturn() || !refundClient.cashOnly || record.currencyCode!==currency ||
                     record.currencyDigits!==digits)return;
                 // Only an explicitly opened receipt gets a read-only eligibility check.
@@ -309,7 +309,7 @@ export function mountSale(root, { loadBasketFields, displayCheck, branchCountry,
                     review.number!==record.sales_id || !canStartReturn())return;
                 return ()=>{
                     if(canStartReturn())refund.open({_id:record._id,sale_number:record.sales_id},
-                        ()=>picker.refresh(record._id));
+                        ()=>picker.refresh(record._id),itemQuery);
                 };
             }
         });

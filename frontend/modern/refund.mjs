@@ -161,7 +161,7 @@ export function mountRefund(root,{on,t,money,locale,digits=2,client,receipt,refr
         if(info.history.length>1)summary(words.totalRefunded,
             info.history.reduce((sum,row)=>sum+Number(row.amount),0));
     }
-    function select(previous=[]) {
+    function select(previous=[],itemQuery='') {
         splitQuote=null;
         show('select',words.chooseReturn,
             words.reviewReturn);
@@ -192,7 +192,10 @@ export function mountRefund(root,{on,t,money,locale,digits=2,client,receipt,refr
             selectionReview=review;
             lastLine=null;
         }
-        if(review.lines.length>=6)finder.show();
+        // The search is a visual hint. Only an explicit quantity edit selects a return.
+        const onlyItem=review.lines.length===1 && itemQuery &&
+            review.lines[0].name.normalize().toLowerCase().includes(itemQuery.normalize().toLowerCase());
+        if(review.lines.length>=6 || (itemQuery && !onlyItem))finder.show(itemQuery);
         if(client.cashOnly && review.history.length){
             const details=add(area,'details','');
             const heading=add(details,'summary',words.priorReturns+' · ');
@@ -228,7 +231,7 @@ export function mountRefund(root,{on,t,money,locale,digits=2,client,receipt,refr
         return review?.manualCard||command?.cardRefundConfirmed?words.manualCardUnknown:
             words.refundUnknown;
     }
-    async function load(checkOnly=false,number,pointsOnly=false) {
+    async function load({checkOnly=false,number,pointsOnly=false,itemQuery=''}={}) {
         show('load',t('lang_loading_3','Loading…'));
         lock(true);
         try {
@@ -258,7 +261,7 @@ export function mountRefund(root,{on,t,money,locale,digits=2,client,receipt,refr
                 const pending=client.pendingReturn(saved._id);
                 if(pending){
                     command=pending;
-                    return await load(true);
+                    return await load({checkOnly:true});
                 }
             }
             if(review.pointsRecovery && client.finishPoints){
@@ -304,7 +307,7 @@ export function mountRefund(root,{on,t,money,locale,digits=2,client,receipt,refr
                 }
                 history(review);
                 refresh();
-            } else select();
+            } else select([],itemQuery);
         } catch (error) {
             if(number){
                 lookup(number);
@@ -469,10 +472,10 @@ export function mountRefund(root,{on,t,money,locale,digits=2,client,receipt,refr
         if(state==='points'){
             if(review.approval)approve(finishLabel+' · #'+saved.sale_number,finishPoints);
             else finishPoints();
-        } else if(state==='checkPoints')load(false,undefined,true);
+        } else if(state==='checkPoints')load({pointsOnly:true});
         else if(state==='lookup'){
             const number=get('input').value.trim().replace(/^#/,'').trim();
-            if(number) load(false,number);
+            if(number) load({number});
             else get('input').focus();
         } else if(state==='select'){
             const lines=[];
@@ -514,7 +517,7 @@ export function mountRefund(root,{on,t,money,locale,digits=2,client,receipt,refr
                 ' · '+(review.wallet?walletLabel:t('lang_card','Card'))+' '+money(review.allocation.Wallet??review.allocation.Card):'';
             if(review.approval)approve('\u2066#'+saved.sale_number+'\u2069 · '+money(review.amount)+detail,record);
             else record();
-        } else load(state==='unknown');
+        } else load({checkOnly:state==='unknown'});
     });
     on(dialog,'cancel',event=>{ if(busy)event.preventDefault(); });
     on(back,'click',()=>{
@@ -549,7 +552,7 @@ export function mountRefund(root,{on,t,money,locale,digits=2,client,receipt,refr
         if(state==='done' && !root.querySelector('dialog[open]'))resumeScan?.();
         attempted=false;
     });
-    function open(sale,afterAttempt){
+    function open(sale,afterAttempt,itemQuery=''){
         if(busy || dialog.open)return;
         saved=sale;
         attempted=false;
@@ -557,7 +560,7 @@ export function mountRefund(root,{on,t,money,locale,digits=2,client,receipt,refr
         add(get('h2'),'bdi','#'+sale.sale_number).dir='ltr';
         dialog.showModal();
         refreshReceipt=afterAttempt;
-        load();
+        load({itemQuery});
     }
     return {dialog,find,open,get pending(){return busy||!!exchange?.pending;},offer(sale,...targets){
         for(const target of targets){
