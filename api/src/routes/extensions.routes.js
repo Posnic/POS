@@ -63,6 +63,42 @@ function createRouter({ authenticate = protect, registry = runtime, executor = e
       }
     }
   );
+  installer.get('/marketplace', async (req, res) => {
+    try {
+      const rows = await req.db
+        .collection('extension_installations')
+        .find({
+          license: req.installScope.license,
+          branch_id: req.installScope.branchId,
+          enabled: true,
+        })
+        .toArray();
+      const installed = new Set(rows.map((row) => row.extensionId));
+      const listings = await require('../services/extension-marketplace').browse(installed);
+      res.set('Cache-Control', 'no-store').json({ listings });
+    } catch (error) {
+      updateError(res, error);
+    }
+  });
+  installer.post('/marketplace', async (req, res) => {
+    try {
+      const input = req.body;
+      if (typeof input?.id !== 'string' || !/^[a-z][a-z0-9.-]{2,99}$/.test(input.id))
+        access.fail('Invalid extension.', 422);
+      const scope = req.installScope;
+      const installation = await req.db
+        .collection('extension_installations')
+        .findOne(extensionAccess.key(scope, input));
+      const download = input.action === 'download';
+      if (!download && installation?.enabled)
+        access.fail('Use the installed extension update workflow.', 409);
+      const result = await require('../services/extension-marketplace').acquire(input, download);
+      if (!download) result.accessRevision = installation?.accessRevision || 0;
+      res.set('Cache-Control', 'no-store').json(result);
+    } catch (error) {
+      updateError(res, error);
+    }
+  });
   installer.get('/updates', async (req, res) => {
     try {
       const rows = await req.db

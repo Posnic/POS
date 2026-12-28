@@ -26,6 +26,25 @@ test('private releases show warnings, scope changes stop staging and disconnect 
         local: { get: () => window.branch },
         request(p, done) {
           if (p.url.endsWith('/status')) return done({ available: true, github: true });
+          if (p.url.endsWith('/marketplace')) {
+            if (p.method === 'POST')
+              return done({
+                id: 'example.orders',
+                version: '1.0.1',
+                accessReview: { permissions: [] },
+              });
+            return done({
+              listings: [
+                {
+                  displayName: 'Example Orders',
+                  category: 'Sales',
+                  compatible: true,
+                  id: 'example.orders',
+                  version: '1.0.1',
+                },
+              ],
+            });
+          }
           if (p.url.endsWith('/updates')) return done({ updates: [] });
           if (!p.url.endsWith('/github')) return done({ canManage: true, extensions: [] });
           const input = JSON.parse(p.data);
@@ -85,6 +104,13 @@ test('private releases show warnings, scope changes stop staging and disconnect 
     await button('Apply on next restart').waitFor();
     await button('Disconnect').click();
     assert.equal(await button('Apply on next restart').count(), 0);
+    await button('Marketplace').click();
+    await page.getByLabel('Search marketplace').fill('rDeR');
+    await button('Install').click();
+    await button('Apply on next restart').waitFor();
+    await button('Install or update').click();
+    await page.getByText('Connect a GitHub repository').click();
+    await page.getByLabel('GitHub repository URL').fill('https://github.com/example/orders');
     await page.evaluate(() => (window.branch = 'other'));
     await button('Connect with GitHub').click();
     assert.deepEqual(await page.evaluate(() => window.calls), [

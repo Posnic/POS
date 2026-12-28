@@ -60,6 +60,54 @@ async function zip() {
   await done;
   return Buffer.concat(chunks);
 }
+test('empty shops see only opt-in listings and a reviewed ZIP stages without automatic activation', async (t) => {
+  const root = fs.mkdtempSync(path.join(os.tmpdir(), 'marketplace-'));
+  t.after(() => fs.rmSync(root, { recursive: true, force: true }));
+  const bytes = await zip();
+  const queue = require('../api/src/services/extension-install-queue');
+  const feed = require('../src/extension-update-feed');
+  const market = require('../api/src/services/extension-marketplace');
+  t.mock.method(queue, 'configuration', () => ({ root, publicKey }));
+  t.mock.method(feed, 'configuration', () => ({
+    publicKey,
+    url: 'https://example.test/catalogue',
+  }));
+  const item = {
+    id,
+    version,
+    sha256: AssetUpdater.hash(bytes),
+    posnicVersions: '*',
+    url: 'https://example.test/orders.zip',
+    displayName: 'Example Orders',
+  };
+  t.mock.method(global, 'fetch', async (url) => {
+    if (url === item.url) return new Response(bytes);
+    const payload = JSON.stringify({
+      schemaVersion: 1,
+      extensions: [item],
+      appReleases: [],
+      expiresAt: new Date(Date.now() + 60000),
+    });
+    return Response.json({
+      payload,
+      signature: crypto.sign(null, Buffer.from(payload), privateKey).toString('base64'),
+    });
+  });
+  assert.deepEqual(await market.browse(new Set()), []);
+  item.marketplace = true;
+  const [listing] = await market.browse(new Set());
+  assert.equal(listing.installed, false);
+  assert.equal(listing.url, undefined);
+  await assert.rejects(market.acquire(listing, true), /distribution/);
+  await assert.rejects(market.acquire({ ...listing, version: '2.0.0' }), /Listing changed/);
+  item.allowDownload = true;
+  assert.deepEqual(Buffer.from((await market.acquire(listing, true)).zip, 'base64'), bytes);
+  assert.deepEqual(fs.readdirSync(root), []);
+  const result = await market.acquire(listing);
+  assert.equal(result.id, id);
+  assert.equal(result.accessReview.permissions[0].id, 'orders.read');
+  assert.equal(queue.read(root), null);
+});
 test('strict repository URL and independent signed approval expiry', () => {
   assert.equal(review.repository(repository), 'example/orders');
   for (const bad of [

@@ -136,7 +136,7 @@
   function status(value) {
     document.getElementById("extensions_status").textContent = value;
   }
-  async function installationControls(run) {
+  async function installationControls(run, marketplace) {
     var openingBranch = String(PosnicPro.local.get("branch_id_set") || "");
     var state = await request("/installation/status");
     if (run !== generation) return;
@@ -195,6 +195,100 @@
         };
         body.append(cancel);
       }
+      return;
+    }
+    var pinnedBranch = openingBranch;
+    if (marketplace) {
+      section.style.maxWidth = "none";
+      heading.textContent = "Explore extensions";
+      note.textContent = "Loading the signed catalogue…";
+      var tools = document.createElement("div");
+      tools.className = "d-flex flex-wrap mb-3";
+      var query = document.createElement("input");
+      query.type = "search";
+      query.className = "form-control mr-2 mb-2";
+      query.style.maxWidth = "360px";
+      query.placeholder = "Search by extension, publisher or category";
+      query.setAttribute("aria-label", "Search marketplace");
+      var uploadLink = document.createElement("button");
+      uploadLink.className = "btn btn-light mb-2";
+      uploadLink.textContent = "Install from file or repository";
+      uploadLink.onclick = function () { PosnicPro.extensions.showDataTablePage("installation"); };
+      var grid = document.createElement("div");
+      grid.className = "row";
+      tools.append(query, uploadLink);
+      body.append(tools, grid);
+      try {
+        var catalogue = await request("/installation/marketplace");
+        current();
+        var entries = catalogue.listings || [];
+        function showListings() {
+          grid.textContent = "";
+          var term = query.value.trim().toLowerCase();
+          var filtered = entries.filter(function (item) {
+            return [item.displayName, item.id, item.category, item.description, item.publisher].join(" ").toLowerCase().includes(term);
+          });
+          note.textContent = !entries.length ? "No marketplace releases have been published for this shop yet." :
+            filtered.length ? "Review access before installing. Existing installations keep their settings." : "No matching extensions.";
+          filtered.forEach(function (item) {
+            var col = document.createElement("div");
+            col.className = "col-12 col-md-6 col-xl-4 mb-3";
+            var card = document.createElement("article");
+            card.className = "border rounded p-3 h-100";
+            var name = document.createElement("h5");
+            name.textContent = item.displayName;
+            var meta = document.createElement("small");
+            meta.textContent = [item.category, item.publisher, item.version].filter(Boolean).join(" · ");
+            var description = document.createElement("p");
+            description.className = "my-2";
+            description.textContent = item.description || item.id;
+            card.append(name,meta,description);
+            col.append(card);
+            grid.append(col);
+            var condition = document.createElement("p");
+            condition.className = "small";
+            condition.textContent = item.blocked ? "Blocked by publisher review" : !item.compatible ? "Incompatible with this version of Posnic" : item.installed ? "Installed" : "Signed catalogue";
+            card.append(condition);
+            if (!item.compatible || item.blocked) return;
+            function action(download) {
+              var button = document.createElement("button");
+              button.className = download ? "btn btn-light mb-2" : "btn btn-primary mr-2 mb-2";
+              button.textContent = download ? "Download ZIP" : "Install";
+              button.onclick = async function () {
+                try {
+                  current();
+                  query.disabled = button.disabled = true;
+                  condition.textContent = "Downloading and verifying…";
+                  var result = await request("/installation/marketplace", {id:item.id,version:item.version,sha256:item.sha256,action:download?"download":"stage"});
+                  current();
+                  if (download) {
+                    var binary = atob(result.zip);
+                    var bytes = new Uint8Array(binary.length);
+                    for (var n=0;n<binary.length;n++) bytes[n]=binary.charCodeAt(n);
+                    var link = document.createElement("a");
+                    link.href = URL.createObjectURL(new Blob([bytes],{type:"application/zip"}));
+                    link.download = item.id+"-"+item.version+".zip";
+                    link.click();
+                    setTimeout(function () { URL.revokeObjectURL(link.href); }, 10000);
+                    condition.textContent = "Signed ZIP verified. Download requested.";
+                    button.disabled = false;
+                  } else {
+                    condition.textContent = "Package verified";
+                    reviewAccess(result,card,button);
+                    button.focus();
+                  }
+                } catch (error) { condition.textContent = error.message; button.disabled=false; }
+                finally { query.disabled=false; }
+              };
+              card.append(button);
+            }
+            if (!item.installed) action(false);
+            if (item.allowDownload) action(true);
+          });
+        }
+        query.oninput = showListings;
+        showListings();
+      } catch (error) { note.textContent = error.message; }
       return;
     }
     var checkUpdates = document.createElement('button');
@@ -446,7 +540,6 @@
       review.disabled = !validSelection();
       note.textContent = !file.files.length ? "Choose a signed ZIP package to continue." : validSelection() ? "Package selected. Ready to verify." : "Choose a non-empty ZIP file no larger than 24 MB.";
     };
-    var pinnedBranch = String(PosnicPro.local.get("branch_id_set") || "");
     function current() {
       if (
         run !== generation ||
@@ -663,9 +756,16 @@
           };
           tabs.append(button);
         }
-        tab("Your extensions (" + data.extensions.length + ")", "installed", !installing);
+        var marketplace = selectedTab === "marketplace" && data.canManage;
+        if (data.canManage) tab("Marketplace", "marketplace", marketplace);
+        tab("Your extensions (" + data.extensions.length + ")", "installed", !installing && !marketplace);
         if (data.canManage) tab("Install or update", "installation", installing);
         content.append(tabs);
+        if (marketplace) {
+          status("Browse published extensions for this shop.");
+          await installationControls(run, true);
+          return;
+        }
         if (installing) {
           status("Check for updates to your installed extensions.");
           await installationControls(run);
