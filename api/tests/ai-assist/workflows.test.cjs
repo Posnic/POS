@@ -82921,3 +82921,35 @@ test('Basket questions respect exact plural items and access for stock, estimate
  await db.collection('users').updateOne({_id:cashier},{$set:{'access.item.read':false,'access.sales.read':false,'access.sales.write':false}});
  for(const question of [price,enough,bill])await post('ask',{question},{bearer:staffToken,status:403});
 });
+
+test('Checkout guidance keeps payment and print instructions separate from actions',async t=>{
+  await useReportTestZone(t,'Asia/Kolkata');
+  await setMode('ask');
+  const directory=require('../../src/services/assist-directory');
+  const examples=[
+    ['Can I get a printout for a parked bill?',/New Sale → Parked/],
+    ['Could I have a printed copy of the settled bill?',/Sales History/],
+    ['Where can I adjust the invoice paper size?',/Paper size/],
+    ['How do I change the size of the invoice paper?',/Sales receipts/],
+    ['Can I make an invoice without selecting a customer?',/Walk-in/],
+    ['Is it possible to create an invoice when no customer is chosen?',/Walk-in/],
+    ['I received more cash than the bill. Where is the change shown?',/Return balance/],
+    ['Can you tell me where my change is displayed since I gave more cash than the total?',/Tender/],
+    ['How do I accept a partial payment?',/Pay amount/],
+    ['How can I process a partial payment?',/Due/],
+  ];
+  for(const [question,expected] of examples){
+    const result=await ask(question);
+    assert.equal(result.intent,'help',question);
+    assert.match(result.answer,expected);
+    assert.equal(result.answer.split('\n').length,2);
+    assert.ok(!result.cash_review&&!result.inspect_device&&!result.action);
+  }
+  for(const q of ['Print the paid bill','How can I print paid bill INV123?',
+    'How do I accept a partial payment for a supplier?',
+    'How can I print a faded paid receipt?', 'How do I record a partial payment on purchase invoices?']){
+    assert.doesNotMatch(directory.pageDirections(q)||'',/paid bill by number|Pay amount|New Sale → Parked/);
+  }
+  assert.match(directory.pageDirections('How do I accept a partial payment?',{usertype:'staff',access:{sales:{write:false}}}),/admin/);
+  for(const name of ['sales','transaction','stocklogs'])assert.equal(await db.collection(name).countDocuments({}),0);
+});
