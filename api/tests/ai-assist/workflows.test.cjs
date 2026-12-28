@@ -6934,6 +6934,63 @@ test('menu visibility lists explicit exclusions independently of selling channel
   await db.collection('users').updateOne({_id:cashier},{$set:{'access.item.read':false}});
   await post('ask',{question:q},{bearer:staffToken,status:403});
 });
+test('catalog questions after sales and creation distinguish an existing listing, tax quote and low stock help',async()=>{
+ const {read,items}=await taxCorrectionFixture();
+ const sales=await ask('what is the sales today ?');
+ const chat=question=>post('ask',{conversation_id:sales.conversation_id,question});
+ const created=await chat('add coke to the items price 40rs plus tax');
+ assert.match(created.answer,/18% default tax/);
+ const before=await read();
+ assert.equal(before.selling_price,40);
+ await setMode('read');
+ const assertRead=r=>assert.ok(!r.action&&!r.cash_review&&!r.proposal&&!r.catalog_review&&!r.citations,r.answer);
+ for(const question of ['we have coke already ?','Did we add Coke already?','Was Coke added already?','Have I created Coke before?',
+   'Check if Coke exists','Is Coke in the system?','We got Coke or not?','Coke is there or not?',
+   'Coke already there?','Has Coke been added yet?','Is there Coke in the catalog?','Does this shop carry Coke?',
+   'Can you check for Coke in items?','Is Coke added to items?']){
+   const r=await chat(question);
+   assert.equal(r.intent,'item_availability',question+' '+r.answer);
+   assert.match(r.answer,/coke .*already exists/i,question);
+   assertRead(r);
+ }
+ for(const question of ['Check Coke price including GST','How much with tax for Coke?','How much after GST for two Coke?']){
+   const r=await chat(question);
+   assert.equal(r.intent,'price_estimate',question+' '+r.answer);
+   assert.match(r.answer,question.includes('two')?/94\.40/:/47\.20/);
+   assertRead(r);
+ }
+ for(const question of ['How to see all low stock products?','Where can I find low stock items?','How to find low stock?']){
+   const r=await chat(question);
+   assert.match(r.answer,/Open Low Stock/,question+' '+r.answer);
+   assert.ok(r.answer.split('\n').length<=2);
+   assertRead(r);
+ }
+ for(const question of ['Did we add Coke to the cart?','Did we add Coke yesterday?','Was Coke added to my bill?','Has Coke been added to the order?']){
+   const r=await chat(question);
+   assert.doesNotMatch(r.answer,/already exists|no exact match/i,question);
+ }
+ assert.deepEqual(await read(),before);
+ assert.equal(await items.countDocuments(scope),1);
+ assert.equal(await db.collection('sales').countDocuments(scope),0);
+});
+
+test('catalog paraphrases use the full name, active outlet and item read permission',async()=>{
+ await setMode('read');
+ await item('GT01',{name:'Green Tea',available_quantity:0});
+ await item('GT02',{name:'Green Tea',available_quantity:50,branch_id:otherBranch});
+ await item('S07',{name:'7 Up',available_quantity:3});
+ for(const question of ['Is there Green Tea in our catalogue?','Did we add Green Tea?','Check whether Green Tea exists']){
+   const r=await ask(question);
+   assert.match(r.answer,/Green Tea .*GT01.*already exists/,question+' '+r.answer);
+   assert.doesNotMatch(r.answer,/GT02|50 on hand/);
+ }
+ assert.match((await ask('Already have 7 Up?')).answer,/7 Up .*S07/);
+ const unknown=await ask('Is there Orange Juice in the catalog?');
+ assert.match(unknown.answer,/no exact match for “Orange Juice”/i);
+ await db.collection('users').updateOne({_id:owner},{$set:{'access.item.read':false}});
+ await post('ask',{question:'Check if Green Tea exists'},{status:403});
+});
+
 test('counter product questions after a sales report distinguish catalog, availability and quantities',async()=>{
   await setMode('read');
   await item('CK01',{name:'Coke',available_quantity:7,selling_price:40});
