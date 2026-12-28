@@ -9,6 +9,7 @@
  */
 
 const {
+  checkoutCurrency,
   parseCurrencyLabel,
   currencySymbol,
   currencyCode,
@@ -78,5 +79,30 @@ describe('the shapes older and self-hosted installs have stored', () => {
       code: '',
       symbol: 'Indian Rupee',
     });
+  });
+});
+
+describe('checkout currency on sign-in and branch switch', () => {
+  test('every stored signup label yields the catalog symbol and preserves a chosen text code', () => {
+    for (const { value, symbol, text } of require('../../../src/json/currency.json').currency) {
+      expect(checkoutCurrency({ currency: value }).currency_type).toBe(symbol.trim());
+      expect(checkoutCurrency({ currency: symbol, currency_type: text, currency_text: value }).currency_type)
+        .toBe(text.trim());
+    }
+  });
+
+  test.each([
+    [{ currency: '₹' }, '₹', 2],
+    [{ currency_type: 'Rs.', currency: 'INR' }, 'Rs.', 2],
+    [{ currency_type: [], currency: 'Japan Yen / JPY or ¥' }, '¥', 0],
+    [{ currency_type: ['€'], currency: 'EUR' }, '€', 2],
+    [{ currency_type: [{ currency_sign: 'KD' }], currency_code: 'KWD' }, 'KD', 3],
+    [{ currency_symbol: 'د.ك', currency_code: 'KWD' }, 'د.ك', 3],
+    [{ currency_text: 'US Dollar / USD or $' }, '$', 2],
+    [{ currency_type: '  ', currency_code: 'CLF' }, 'CLF', 4],
+    [{ currency_type: '<i>', currency: 'EUR', currency_digits: 3 }, 'EUR', 3],
+    [{}, '', 2],
+  ])('reads %j without writing to the branch', (branch, sign, digits) => {
+    expect(checkoutCurrency(Object.freeze(branch))).toEqual({ currency_type: sign, checkout_currency_digits: digits });
   });
 });

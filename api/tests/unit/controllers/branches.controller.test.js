@@ -784,6 +784,28 @@ describe('BranchesController — getOneStore', () => {
     }
   );
 
+  test('switching stores replaces the currency sign and precision together', async () => {
+    for (const [id, currency, sign, digits] of [
+      ['b1', 'Kuwaiti Dinar / KWD or KD', 'KD', 3],
+      ['b2', 'Japan Yen / JPY or ¥', '¥', 0],
+      ['br001', '', '', 2],
+    ]) {
+      branchesService.normalizeBranchId.mockReturnValue(id);
+      bm.getBranchDetails.mockResolvedValue({ status: true, data: { currency, currency_type: [] } });
+      const res = mockRes();
+      await ctrl.getOneStore(mockReq({ query: { id } }), res);
+      expect(res.json.mock.calls[0][0].data).toMatchObject({ currency_type: sign, checkout_currency_digits: digits });
+    }
+  });
+
+  test('a store outside the assigned outlets cannot supply display currency', async () => {
+    branchesService.normalizeBranchId.mockReturnValue('b3');
+    const res = mockRes();
+    await ctrl.getOneStore(mockReq({ query: { id: 'b3' } }), res);
+    expect(res.status).toHaveBeenCalledWith(404);
+    expect(bm.getBranchDetails).not.toHaveBeenCalled();
+  });
+
   test('returns 200 with store data on success', async () => {
     branchesService.normalizeBranchId.mockReturnValue('b1');
     bm.getBranchDetails.mockResolvedValue({ status: true, data: { branch_name: 'Main' } });

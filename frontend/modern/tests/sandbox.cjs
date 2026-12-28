@@ -108,6 +108,7 @@ async function run(){
         if(returnLayout)await returnLayout.seed(fixture.db);
         const headerBranches=process.argv.includes('--header-languages') ? require('./header-languages.cjs') :
             process.argv.includes('--header-add') ? require('./header-add.cjs') :
+            process.argv.includes('--branch-currency') ? require('./branch-currency.cjs') :
             process.argv.includes('--header-branches') && require('./header-branches.cjs');
         if(headerBranches)await headerBranches.seed(fixture.db);
         const outlets=branchReview && await branchReview.seed(fixture.db);

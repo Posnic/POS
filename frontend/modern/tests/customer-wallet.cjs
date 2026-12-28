@@ -473,7 +473,8 @@ module.exports = async function walletCheck(page, db, capture, restricted = fals
     await page.focus('#history-retry button');
     await page.keyboard.press('Enter');
     await page.waitForSelector(csvButton, { visible: true, timeout: 5000 });
-    assert.match(await page.$eval('.transaction_details_wallet', el => el.textContent), /10[.]00$/);
+    assert.equal(await page.$eval('.transaction_details_wallet', el => el.textContent.trim()), '₹ 10.00');
+    assert.equal(await page.$eval('#view_transactiondetails tbody .entry-amount', el => el.textContent.trim()), '+₹ 3.00');
     assert.equal(await page.$$eval('#view_transactiondetails tbody tr', list => list.length), 2);
     assert.ok(await page.$('#customer-transaction-tab:focus'));
     await capture('wallet-recovered');
@@ -552,7 +553,7 @@ module.exports = async function walletCheck(page, db, capture, restricted = fals
   assert.ok(await page.$('#walletsubmitbutton:disabled'));
   assert.match(await page.$eval('#wallet-remaining', el => el.textContent), /5[.]00$/);
   await page.keyboard.press('Space');
-  assert.match(await page.$eval('#wallet-selected', el => el.textContent), /5[.]00$/);
+  assert.equal(await page.$eval('#wallet-selected', el => el.textContent.trim()), '₹ 5.00');
   assert.match(await page.$eval('#wallet-remaining', el => el.textContent), /0[.]00$/);
   await capture('wallet-picked');
   // The local ledger has no available credit when the cashier submits.

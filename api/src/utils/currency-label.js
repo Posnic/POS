@@ -89,4 +89,24 @@ function currencyFractionDigits(label) {
     : 2;
 }
 
-module.exports = { parseCurrencyLabel, currencySymbol, currencyCode, currencyFractionDigits };
+// Sign-in and branch switching must produce the same display values. Read
+// legacy representations without changing the stored branch or receipt data.
+function checkoutCurrency(branch = {}) {
+  const { policy } = require('./currency');
+  const { currencyCode, currencyDigits } = policy(branch);
+  const configured = Array.isArray(branch.currency_type) ? branch.currency_type[0] : branch.currency_type;
+  const candidates = [
+    configured?.currency_sign, configured, branch.currencySymbol, branch.currency_symbol,
+    branch.currency, branch.currency_value?.[0]?.currency_sign, branch.currency_text, currencyCode,
+  ];
+  for (const value of candidates) {
+    if (typeof value !== 'string') continue;
+    // A legacy catalog entry omits the space after the separator (AFN or؋).
+    const symbol = currencySymbol(value.replace(/(\/\s*[A-Z]{3}\s+or)(?=\S)/, '$1 '));
+    if (!symbol || symbol.length > 32 || /[<>&"'\x00-\x1f]/.test(symbol)) continue;
+    return { currency_type: symbol, checkout_currency_digits: currencyDigits };
+  }
+  return { currency_type: '', checkout_currency_digits: currencyDigits };
+}
+
+module.exports = { checkoutCurrency, parseCurrencyLabel, currencySymbol, currencyCode, currencyFractionDigits };

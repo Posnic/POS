@@ -577,9 +577,7 @@ class UsersController extends BaseController {
         branch_address: checkUserBranch.store_address,
         branch_timezone: checkUserBranch.time_zone,
         branch_timeformat: checkUserBranch.time_format || 'enable',
-        currency_type: checkUserBranch.currency_type,
-        checkout_currency_digits:
-          require('../utils/currency').policy(checkUserBranch).currencyDigits,
+        ...require('../utils/currency-label').checkoutCurrency(checkUserBranch),
         branchCount: branchAccess.length,
         branchId: String(branchId),
         print_type: user.printing_design,
@@ -2447,9 +2445,7 @@ class UsersController extends BaseController {
         branch_address: checkUserBranch.store_address,
         branch_timezone: checkUserBranch.time_zone,
         branch_timeformat: checkUserBranch.time_format || 'enable',
-        currency_type: checkUserBranch.currency_type,
-        checkout_currency_digits:
-          require('../utils/currency').policy(checkUserBranch).currencyDigits,
+        ...require('../utils/currency-label').checkoutCurrency(checkUserBranch),
         branchCount: branchLength,
         branchId: String(branchId),
         print_type: recordsFiltered.printing_design,
