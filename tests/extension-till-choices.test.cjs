@@ -188,6 +188,43 @@ test('a scheduled check still covers all branches after a manual retry', async (
   assert.deepEqual(runs, [undefined, scope, undefined]);
   watcher.stop();
 });
+test('managed startup stops local readiness checks on shutdown and never calls the gateway early', async (t) => {
+  const previous = process.env.POSNIC_MANAGED_PROFILE;
+  process.env.POSNIC_MANAGED_PROFILE = 'fixture';
+  t.after(() => {
+    if (previous === undefined) delete process.env.POSNIC_MANAGED_PROFILE;
+    else process.env.POSNIC_MANAGED_PROFILE = previous;
+  });
+  const profile = require('../api/src/utils/managed-profile');
+  const ready = t.mock.method(profile, 'assignmentFor', async () => false);
+  const db = {};
+  const calls = [];
+  const delays = [];
+  let pending, cleared;
+  const watcher = policy.watch(db, {
+    interval: 0, manual: true,
+    run: async () => calls.push('unexpected'),
+    schedule(fn, delay) {
+      delays.push(delay);
+      pending = fn;
+      return { fn };
+    },
+    clear(timer) { cleared = timer.fn; },
+  });
+  await watcher.ready;
+  assert.deepEqual(calls, []);
+  await assert.rejects(
+    policy.refresh(db, { license: 'a'.repeat(24), branchId: 'b'.repeat(24) }),
+    { status: 503 }
+  );
+  for (let n = 0; n < 6; n++) await pending();
+  assert.deepEqual(delays, [5000, 10000, 20000, 40000, 60000, 60000, 60000]);
+  watcher.stop();
+  assert.equal(cleared, pending);
+  await pending();
+  assert.equal(ready.mock.callCount(), 8);
+  assert.deepEqual(calls, []);
+});
 test('recheck after offline boot is opt-in, serialized and stoppable', async () => {
   let attempt = 0,
     pending,

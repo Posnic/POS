@@ -626,6 +626,10 @@ function watch(
       release = resolve;
     });
     try {
+      if (scope && process.env.POSNIC_MANAGED_PROFILE) {
+        await assertDeviceBranches(db, [scope.branchId]);
+        if (!handle.active()) throw Error('unavailable');
+      }
       return await run(db, scope);
     } finally {
       busy = undefined;
@@ -669,7 +673,18 @@ function watch(
       timer.unref?.();
     }
   }
-  const ready = check();
+  // First sync may finish after desktop startup. Only poll local state until then.
+  let delay = 5000;
+  async function startup() {
+    if (!handle.active()) return;
+    const assignment = await require('../utils/managed-profile').assignmentFor(db);
+    if (!handle.active()) return;
+    if (assignment?.branches?.length) return check();
+    timer = schedule(startup, delay);
+    timer.unref?.();
+    delay = Math.min(60000, delay * 2);
+  }
+  const ready = process.env.POSNIC_MANAGED_PROFILE ? startup() : check();
   return {
     ready,
     stop() {

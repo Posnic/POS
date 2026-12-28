@@ -25,6 +25,8 @@ for (const mode of ['required', 'optional', 'mixed'])
   );
 test('partial delivery reports the missing required package and retries only its download', (t) =>
   runJourney(t, 'partial'));
+test('a paired Windows till waits for the local replica before its one automatic check', (t) =>
+  runJourney(t, 'replica'));
 test('mixed offline kit installs two assignments separately without network access', (t) =>
   runJourney(t, 'kit'));
 test('repository lock contains all verified packages and replays without a range lookup', (t) =>
@@ -351,7 +353,8 @@ async function runJourney(t, paired = false) {
     const source = { publicKey, authorization: { url: base + 'catalogue', token: 'fixture' } };
     const offline = paired === 'kit';
     const partial = paired === 'partial';
-    const mixed = offline || paired === 'mixed' || partial;
+    const managed = paired === 'replica';
+    const mixed = managed || offline || paired === 'mixed' || partial;
     const mode = mixed ? 'required' : paired;
     const otherId = 'example.deliveries';
     const otherBytes = mixed && (await zip(version, true, false, otherId));
@@ -425,7 +428,9 @@ async function runJourney(t, paired = false) {
     };
     let connected = false;
     const reports = [];
+    let gatewayCalls = 0;
     const gateway = async (url, options) => {
+      gatewayCalls++;
       if (!connected) throw Error('offline');
       if (String(url) === base + 'assignments')
         return Response.json({
@@ -501,7 +506,20 @@ async function runJourney(t, paired = false) {
         throw Error('offline');
       });
     } else {
+      let fixture, nextCheck;
+      if (managed) {
+        fixture = require('./helpers/extension-managed-fixture.cjs')(root, db, [branchId]);
+        t.after(fixture.restore);
+        connected = true;
+      }
       watcher = policy.watch(db, {
+        ...(managed && {
+          schedule(fn, delay) {
+            assert.ok(!nextCheck && delay > 0 && delay <= 60000);
+            nextCheck = fn;
+            return {};
+          },
+        }),
         manual: true,
         interval: 0,
         warn: () => {},
@@ -510,13 +528,33 @@ async function runJourney(t, paired = false) {
       });
       t.after(() => watcher.stop());
       await watcher.ready;
+      if (managed) {
+        assert.equal(gatewayCalls, 0);
+        const tick = async () => {
+          const check = nextCheck;
+          nextCheck = undefined;
+          await check();
+        };
+        await fixture.ready([branchId], 2); // mismatched revision
+        await tick();
+        await fixture.ready([]);
+        await tick();
+        assert.equal(gatewayCalls, 0);
+        await fixture.ready([branchId]);
+        await tick();
+        assert.equal(nextCheck, undefined);
+        assert.deepEqual(requests, [id, otherId]);
+        assert.deepEqual(reports.map((r) => r.state), ['needs-approval', 'needs-approval', 'recommended']);
+        assert.ok(reports.every((r) => r.branchId === String(branchId)));
+        assert.equal(queue.read(root), null);
+      }
     }
     await open();
     const retry = button(offline ? 'Check offline setup kit' : 'Check branch assignments');
     const consent = button(
       mode === 'required' ? 'Review required extension' : 'Review assigned extension'
     );
-    if (!offline) {
+    if (!offline && !managed) {
       await retry.click();
       await page.getByText(/Could not check assignments/).waitFor();
       assert.equal(download.mock.callCount(), 0);
@@ -541,7 +579,7 @@ async function runJourney(t, paired = false) {
       assert.equal(fs.existsSync(path.join(root, id)), false);
       assert.equal(await db.collection('extension_installations').countDocuments(), 0);
     }
-    await retry.click();
+    if (!managed) await retry.click();
     await consent.waitFor();
     if (mixed) {
       const assigned = button('Review assigned extension');
