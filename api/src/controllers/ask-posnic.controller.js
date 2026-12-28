@@ -1176,6 +1176,18 @@ class AskPosnicController {
       }
       const checkSchedules = req.assistAccess.cloud && !requestedViews && !directions;
       if (!req.assistAccess.cloud && !req.body.checkout_draft && !directions) {
+        const instruction = schedules.managementDirections(question);
+        if (instruction) {
+          const data = {
+            intent: 'help',
+            answer: 'Posnic Cloud: AI Assist → Schedules.\n' + instruction,
+          };
+          data.conversation_id = await platform.saveMessage(req, req.body.conversation_id, 'user', {
+            question,
+          });
+          await platform.saveMessage(req, data.conversation_id, 'assistant', data);
+          return res.json({ type: 'success', data });
+        }
         const requested =
           (schedules.recurringReview(question) ||
             /\b(?:schedule|send|forward me|email|notify|alert|monitor|remind|automatically)\b/i.test(
@@ -4075,6 +4087,10 @@ class AskPosnicController {
             req.body?.client
           );
         if (data.cloud_offer === 'signup' || unverifiedCloud) {
+          if (intent === 'open_registers')
+            data.answer = registers.allowed(req)
+              ? 'I can’t check live till status here.\nAsk each cashier to confirm whether their register is open.'
+              : 'Ask your shop admin for register report access.';
           if (intent === 'overdue_customers')
             data.answer =
               'Open Invoices and check unpaid or partly paid bills.\nCount overdue days from each bill’s due date.';
@@ -5905,7 +5921,11 @@ class AskPosnicController {
         if (flow) delete data.flow_rows;
         if (!flow) {
           if (intent === 'stale_registers') data.scope.hours = hours;
-          if (intent === 'stale_registers' || (intent === 'cash_balance' && period === 'today'))
+          if (
+            intent === 'open_registers' ||
+            intent === 'stale_registers' ||
+            (intent === 'cash_balance' && period === 'today')
+          )
             data.scope.asOf = new Date().toISOString();
           if (result.presentation?.rows.length)
             data.register_export = registers.fingerprint(

@@ -573,6 +573,13 @@ test('changed starter settings save before the first-run decision closes', () =>
         'the removed edit-and-redirect flag should not return');
 });
 
+test('first-run shift instructions have a working clock immediately after setup', () => {
+    const save = block(settingsCode, 'saveIntro: function', "$(document).on('click', '#feature_intro_skip'");
+    const stored = save.indexOf("PosnicPro.local.set('general_settings'");
+    const refresh = save.indexOf('PosnicPro.shiftWidget.applyEnabled()');
+    assert.ok(stored >= 0 && refresh > stored && refresh < save.indexOf('PosnicPro.features.startSelling()'));
+});
+
 test('a failed save goes nowhere', () => {
     /* Same rule the tour already follows: a shop that did not save must not be
        walked away from the screen that still holds its unsaved choices. */

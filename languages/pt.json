@@ -6517,5 +6517,6 @@
   "lang_wallet_return_unknown": "Verifique o histórico de reembolsos e a carteira do cliente antes de realizar qualquer outra ação. Não credite duas vezes.",
   "lang_refund_currency_check": "Confira a moeda e o número de casas decimais do recibo no histórico de vendas.",
   "lang_sl_label_position": "Etiqueta {current} de {total}",
-  "lang_sl_pending": "Impressão pendente. Verifique a impressora e a fila antes de imprimir novamente."
+  "lang_sl_pending": "Impressão pendente. Verifique a impressora e a fila antes de imprimir novamente.",
+  "lang_po_converted_copy": "PDFs de até 20 páginas. Apenas uma cópia convertida é salva. Guarde o original."
 }

@@ -663,7 +663,46 @@ function attentionSummary(rows, question, context, mode) {
   };
 }
 
+// Explain the controls without querying a delivery address or assuming
+// which subscription the operator means. Commands still use the full manager.
+const scheduleControls = [
+  [/\b(?:pause|suspend|disable|turn off)\b/, 'Select Pause and confirm to stop future checks.'],
+  [/\b(?:resume|restart|turn on)\b/, 'Select Resume and confirm. Missed runs stay skipped.'],
+  [/\bdelete\b/, 'Delete → confirm. This cannot be undone.'],
+  [
+    /\b(?:recipient|destination|email address|phone number|whatsapp number)\b/,
+    'Edit → Email or phone → Save schedule.',
+    true,
+  ],
+  [/\b(?:time zone|timezone)\b/, 'Edit → Delivery timezone → Save schedule.', true],
+  [/\btime\b(?! zone)/, 'Edit → Time → Save schedule.', true],
+];
+function managementDirections(question) {
+  const text = question.toLowerCase().replace(/\s+/g, ' ').trim();
+  if (
+    !/^(?:please )?(?:how to|(?:where|how) (?:do|can|should) (?:i|we)) /.test(text) ||
+    /\b(?:not|cannot|and|or|then|failed|why|missing|history|retry|retries|without|except|wrong|instead|unconfirmed|queued)\b/.test(
+      text
+    ) ||
+    !managementRequest(text)
+  )
+    return null;
+  const matches = scheduleControls.filter(([pattern]) => pattern.test(text));
+  if (matches.length !== 1) return null;
+  const [, instruction, edit = false] = matches[0];
+  if (edit !== /\b(?:change|update|edit)\b/.test(text)) return null;
+  return instruction;
+}
+
 async function managementSummary(context, question = '') {
+  const instruction = managementDirections(question);
+  if (instruction)
+    return {
+      intent: 'schedule_management',
+      answer: 'Manage schedules → your report.\n' + instruction,
+      link: '#/settings/ai',
+      schedule_owner: { branch_id: context.branchId, user_id: context.userId },
+    };
   const rows = await list(context, true, {
     _id: 0,
     report: 1,
@@ -2042,6 +2081,7 @@ module.exports = {
   committedStockPage,
   monitors,
   managementRequest,
+  managementDirections,
   managementSummary,
   setupFromQuestion,
   recurringReview,

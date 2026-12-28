@@ -5,6 +5,7 @@ const moment = require('moment-timezone');
 const { policy, toMinor, fromMinor } = require('../utils/currency');
 const { REGISTER_STATUS } = require('../constants/registers.constants');
 const intents = [
+  'open_registers',
   'stale_registers',
   'cash_balance',
   'register_outliers',
@@ -97,17 +98,22 @@ function staleTopic(text) {
 // review signal, never proof that money is missing or authority to close it.
 async function openReview(req, model, at = new Date(), hours = 24) {
   if (!Number.isInteger(hours) || hours < 1 || hours > 168) throw Error('Choose 1 to 168 hours.');
-  const label = 'Open ' + hours + 'h+',
-    duration = hours + (hours === 1 ? ' hour' : ' hours');
+  return registerSessions(req, model, at, hours);
+}
+
+async function registerSessions(req, model, at, hours) {
+  const current = hours === undefined;
+  const label = current ? 'Open' : 'Open ' + hours + 'h+',
+    duration = current ? '' : hours + (hours === 1 ? ' hour' : ' hours');
   const { branchId: branch_id, licenseId: license } = req.tenantContext;
   const base = {
-    source: 'Open register review',
+    source: current ? 'Current till status' : 'Open register review',
     link: '#/registerreport',
     metrics: [],
     needsAttention: true,
   };
   const limit = 500,
-    cutoff = new Date(+at - hours * 3600000);
+    cutoff = current ? null : new Date(+at - hours * 3600000);
   const active = { $ne: true };
   const records = await req.db
     .collection('cashregister')
@@ -120,9 +126,14 @@ async function openReview(req, model, at = new Date(), hours = 24) {
         is_training: active,
         deleted: active,
         is_deleted: active,
-        $nor: [
-          { register_opendate: { $gt: cutoff, $lte: at }, register_closedate: { $in: [null, ''] } },
-        ],
+        ...(!current && {
+          $nor: [
+            {
+              register_opendate: { $gt: cutoff, $lte: at },
+              register_closedate: { $in: [null, ''] },
+            },
+          ],
+        }),
       },
       { projection: { register_name: 1, register_opendate: 1, register_closedate: 1 } }
     )
@@ -140,20 +151,21 @@ async function openReview(req, model, at = new Date(), hours = 24) {
     return {
       ...base,
       needsAttention: false,
-      answer:
-        'No tills have been open for ' +
-        duration +
-        ' or longer. All open sessions have valid timestamps.',
+      answer: current
+        ? 'There are no open tills at this outlet.'
+        : 'No tills have been open for ' +
+          duration +
+          ' or longer. All open sessions have valid timestamps.',
     };
-  let stale = 0;
+  let verified = 0;
   const rows = records.map((record) => {
     const opened = record.register_opendate;
     const dated = opened instanceof Date && Number.isFinite(+opened) && opened <= at;
     const valid =
       dated &&
-      opened <= cutoff &&
+      (current || opened <= cutoff) &&
       (record.register_closedate == null || record.register_closedate === '');
-    if (valid) stale++;
+    if (valid) verified++;
     return [
       String(record.register_name || 'Register'),
       dated
@@ -164,31 +176,38 @@ async function openReview(req, model, at = new Date(), hours = 24) {
       valid ? label : 'Check records',
     ];
   });
-  const gaps = rows.length - stale;
+  const gaps = rows.length - verified;
   const stats = [
-    [label, String(stale)],
+    [current ? 'Open tills' : label, String(verified)],
     ['Unverified', String(gaps)],
   ];
   return {
     ...base,
+    needsAttention: !current || gaps > 0,
     metrics: stats.map(([label, value]) => ({ label, value })),
-    answer:
-      stale +
-      (stale === 1 ? ' till has' : ' tills have') +
-      ' been open for at least ' +
-      duration +
-      '. ' +
-      (gaps
-        ? gaps + (gaps === 1 ? ' session needs' : ' sessions need') + ' a timestamp check. '
-        : '') +
-      'Confirm the shift with the cashier before closing any drawer.',
+    answer: current
+      ? (verified
+          ? verified + (verified === 1 ? ' till is' : ' tills are') + ' open at this outlet.'
+          : 'No confirmed open tills at this outlet.') +
+        (gaps
+          ? ' ' + gaps + (gaps === 1 ? ' session needs' : ' sessions need') + ' a timestamp check.'
+          : '')
+      : verified +
+        (verified === 1 ? ' till has' : ' tills have') +
+        ' been open for at least ' +
+        duration +
+        '. ' +
+        (gaps
+          ? gaps + (gaps === 1 ? ' session needs' : ' sessions need') + ' a timestamp check. '
+          : '') +
+        'Confirm the shift with the cashier before closing any drawer.',
     presentation: {
       version: 1,
-      title: 'Open tills needing review',
+      title: current ? 'Current till status' : 'Open tills needing review',
       layout: 'visitHistory',
       paginate: true,
       stats,
-      columns: ['Register', 'Opened', 'Review'],
+      columns: ['Register', 'Opened', current ? 'Status' : 'Review'],
       rows,
       note:
         'Opening times use ' +
@@ -198,7 +217,19 @@ async function openReview(req, model, at = new Date(), hours = 24) {
   };
 }
 
+// Current status is a snapshot. A threshold belongs only to an overdue review.
+function currentTills(text) {
+  const q = text
+    .trim()
+    .replace(/[?.!]+$/, '')
+    .replace(/\s+/g, ' ');
+  return /^(?:please )?(?:(?:are (?:there )?(?:any |the )?|(?:which|what|how many) (?:of (?:our|the) )?)(?:cash )?(?:tills|drawers|registers) (?:are )?(?:still |currently )?open|(?:are there (?:any )?|(?:show|list|find)(?: me)? (?:all |the )?)(?:currently |still )?open (?:cash )?(?:tills|drawers|registers))(?: (?:right now|now|at this (?:outlet|branch)))?$/i.test(
+    q
+  );
+}
+
 function intentFrom(text) {
+  if (currentTills(text)) return 'open_registers';
   if (
     staleTopic(text) &&
     !/\b(?:send|email|adjust|transfer|delete|pay|close (?:the|my|all)|automatically)\b/i.test(text)
@@ -404,6 +435,15 @@ async function read(req, model, intent, period, range, hours = 24) {
   const { branchId: branch_id, licenseId: license } = req.tenantContext;
   const branch = await req.db.collection('branches').findOne({ _id: branch_id, license });
   if (!branch) throw Error('Outlet unavailable');
+  if (intent === 'open_registers') {
+    if (period !== 'today')
+      return {
+        answer: 'Open till status is available for right now only.',
+        metrics: [],
+        source: 'Register report',
+      };
+    return registerSessions(req, model, new Date());
+  }
   if (intent === 'stale_registers') return openReview(req, model, new Date(), hours);
   const money = policy(branch);
   const amount = (x) => {

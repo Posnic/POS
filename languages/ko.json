@@ -6439,5 +6439,6 @@
   "lang_wallet_return_unknown": "추가 조치를 취하기 전에 환불 내역과 고객 지갑을 확인하세요.두 번 입금하지 마세요.",
   "lang_refund_currency_check": "판매 내역에서 영수증의 통화와 소수 자릿수를 확인하세요.",
   "lang_sl_label_position": "전체 {total}개 중 {current}번째 라벨",
-  "lang_sl_pending": "인쇄 대기 중입니다. 다시 인쇄하기 전에 프린터와 인쇄 대기열을 확인하세요."
+  "lang_sl_pending": "인쇄 대기 중입니다. 다시 인쇄하기 전에 프린터와 인쇄 대기열을 확인하세요.",
+  "lang_po_converted_copy": "PDF는 최대 20페이지까지 가능합니다. 변환된 사본만 저장됩니다. 원본을 보관하세요."
 }

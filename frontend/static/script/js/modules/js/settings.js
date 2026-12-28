@@ -6991,6 +6991,7 @@ PosnicPro.features = {
                 PosnicPro.features._savedIntro = true;
                 PosnicPro.features._decided = true;
                 PosnicPro.local.set('general_settings', JSON.stringify(blob));
+                PosnicPro.shiftWidget.applyEnabled();
                 PosnicPro.sales?.syncSalesperson?.();
                 if (PosnicPro.settings && PosnicPro.settings.applyModuleNav) { PosnicPro.settings.applyModuleNav(); }
                 else if (PosnicPro.applyModuleSidebar) { PosnicPro.applyModuleSidebar(); }

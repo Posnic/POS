@@ -2889,9 +2889,11 @@ $(function () {
                     }
                 }
                 let registerFilter='';
-                if(['register_variance','tender_reconciliation','stale_registers'].includes(intent)){
+                const sessionStatus=intent==='open_registers'||intent==='stale_registers';
+                if(sessionStatus||['register_variance','tender_reconciliation'].includes(intent)){
                     const group=$('<div class="assist-display-options" role="group" aria-label="Register results" data-t-aria-label="lang_register_results">').insertBefore(toolbar);
-                    for(const label of intent==='stale_registers'?['All','Open '+(report?.scope?.hours||24)+'h+','Check records']:['All','Differences','Unverified','Balanced']){
+                    const openLabel=intent==='open_registers'?'Open':'Open '+(report?.scope?.hours||24)+'h+';
+                    for(const label of sessionStatus?['All',openLabel,'Check records']:['All','Differences','Unverified','Balanced']){
                         $('<button type="button">').text(label).attr('aria-pressed',String(label==='All')).appendTo(group).on('click',function(){
                             registerFilter=label==='All'?'':label;
                             group.children().attr('aria-pressed','false');
@@ -3035,7 +3037,7 @@ $(function () {
                         if(accountCurrency && view.rows[i][1]!==accountCurrency)return false;
                         if(registerFilter){
                             const result=view.rows[i][3];
-                            const category=intent==='stale_registers'?view.rows[i][2]:result==='Balanced'?result:/^(Over|Short) /.test(result)?'Differences':'Unverified';
+                            const category=sessionStatus?view.rows[i][2]:result==='Balanced'?result:/^(Over|Short) /.test(result)?'Differences':'Unverified';
                             if(category!==registerFilter)return false;
                         }
                         if(supplier && String(view.supplierGroups[i])!==supplier)return false;
@@ -5380,7 +5382,7 @@ $(function () {
             });
             return;
         }
-        if(['stale_registers','cash_balance','register_variance','tender_reconciliation','register_outliers'].includes(report.intent) && report.link==='#/registerreport'){
+        if(['open_registers','stale_registers','cash_balance','register_variance','tender_reconciliation','register_outliers'].includes(report.intent) && report.link==='#/registerreport'){
             const actions=$('<div class="assist-record-actions">').appendTo(feed);
             recordLink(actions,report.link,'View register report');
             if(report.register_export && report.scope?.branch_id)downloadButton(actions,report.scope.branch_id,async current=>{
@@ -5389,7 +5391,7 @@ $(function () {
                 if(!current())return 0;
                 const view=verified?.view;
                 if(verified?.check!==report.register_export || !Array.isArray(view?.rows)||!view.rows.length)throw Error('Run the register report again.');
-                if(report.intent==='stale_registers'){
+                if(report.intent==='stale_registers'||report.intent==='open_registers'){
                     await current.saveCsv(['\uFEFF',csvRow([...view.columns,'Checked UTC','Coverage']),
                         ...view.rows.map(row=>csvRow([...row,asOf,view.note]))],'open-tills');
                     return view.rows.length;

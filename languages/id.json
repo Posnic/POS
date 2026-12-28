@@ -6517,5 +6517,6 @@
   "lang_wallet_return_unknown": "Periksa riwayat pengembalian dana dan dompet pelanggan sebelum mengambil tindakan lebih lanjut. Jangan kredit dua kali.",
   "lang_refund_currency_check": "Periksa mata uang dan jumlah angka desimal pada struk di riwayat penjualan.",
   "lang_sl_label_position": "Label {current} dari {total}",
-  "lang_sl_pending": "Pencetakan tertunda. Periksa printer dan antrean sebelum mencetak lagi."
+  "lang_sl_pending": "Pencetakan tertunda. Periksa printer dan antrean sebelum mencetak lagi.",
+  "lang_po_converted_copy": "PDF hingga 20 halaman. Hanya salinan hasil konversi yang disimpan. Simpan berkas asli."
 }
