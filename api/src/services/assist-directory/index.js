@@ -40,15 +40,20 @@ function rank(rows, terms, names) {
 function directionQuestion(question) {
   // Strip courtesy phrases only around a question. "Show me low stock" still
   // asks for live data, and a branch or product name remains part of the query.
-  return words(question)
-    .replace(/^please /, '')
-    .replace(/^(?:(?:can|could|would) you (?:please )?)?(?:tell|show) me (?=where |how )/, '')
-    .replace(/^where s /, 'where is ')
-    .replace(/^what (?:s|is) the way to (?:see|find|check) /, 'how to see ')
-    .replace(/^where (?:do (?:i|we) go )?to /, 'where can i ')
-    .replace(/ please$/, '')
-    .replace(/ (?:in|on) posnic$/, '')
-    .replace(/^(?:can (?:i|we) see )?where (.+) (is|are)$/, 'where $2 $1');
+  return (
+    words(question)
+      .replace(/^please /, '')
+      .replace(/^(?:(?:can|could|would) you (?:please )?)?(?:tell|show) me (?=where |how )/, '')
+      // At the counter people often name the page before asking how to open it.
+      // Only invert an explicit navigation question, never a plain data request.
+      .replace(/^(.+?) (where to|how to) (find|check|see|view|open|access)$/, '$2 $3 $1')
+      .replace(/^where s /, 'where is ')
+      .replace(/^what (?:s|is) the way to (?:see|find|check) /, 'how to see ')
+      .replace(/^where (?:do (?:i|we) go )?to /, 'where can i ')
+      .replace(/ please$/, '')
+      .replace(/ (?:in|on) posnic$/, '')
+      .replace(/^(?:can (?:i|we) see )?where (.+) (is|are)$/, 'where $2 $1')
+  );
 }
 const pageAccess = new Map(inventory.pageAccess);
 const pageLabels = new Map(inventory.pages);
@@ -371,6 +376,18 @@ function directionDestination(question) {
   if (!condition) return null;
   const subject = condition
     .replace(/^lowstock\b/, 'low stock')
+    // Limit typo correction to the stock page, never product names or SKUs.
+    .replace(
+      /^low ([a-z]{5})(?= (?:list|report|alerts?|option|items|products)$|$)/,
+      (original, word) => {
+        for (let i = 1; i < word.length; i++) {
+          if (word.slice(0, i - 1) + word[i] + word[i - 1] + word.slice(i + 1) === 'stock')
+            return 'low stock';
+        }
+        return original;
+      }
+    )
+    .replace(/^low stock (?:option|menu|button|tab)$/, 'low stock')
     .replace(/ (?:in (?:my|our) (?:shop|store|branch|outlet)|on mobile|in (?:the )?pos)$/, '')
     .replace(/ (?:page|screen)$/, '');
   // Strip the list prefix only for stock navigation. The whole condition
@@ -383,6 +400,9 @@ function directionDestination(question) {
   if (
     (destination &&
       /^(?:stock alerts?|(?:all (?:the )?)?low stock (?:products|items|skus))$/.test(subject)) ||
+    /^(?:what to (?:refill|replenish|restock)|(?:less|low) stock (?:items|products)|(?:what )?stock (?:is )?(?:getting over|running out))$/.test(
+      subject
+    ) ||
     /^(?:low stocks?|(?:if |whether )?stock is low)$/.test(subject) ||
     /^(?:what(?: ?s| is)|(?:items|products)(?: (?:are|that are))?) (?:running low(?: on stock)?|low (?:in|on) stock)$/.test(
       subject

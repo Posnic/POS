@@ -7152,16 +7152,32 @@ test('catalog paraphrases use the full name, active outlet and item read permiss
  await item('GT01',{name:'Green Tea',available_quantity:0});
  await item('GT02',{name:'Green Tea',available_quantity:50,branch_id:otherBranch});
  await item('S07',{name:'7 Up',available_quantity:3});
- for(const question of ['Is there Green Tea in our catalogue?','Did we add Green Tea?','Check whether Green Tea exists']){
+ for(const question of ['Is there Green Tea in our catalogue?','Did we add Green Tea?','Check whether Green Tea exists',
+   'Is Green Tea there in items?', 'Green Tea in the list?', 'Can I check if Green Tea is already in my items?',
+   'Is Green Tea in our inventory?']){
    const r=await ask(question);
    assert.match(r.answer,/Green Tea .*GT01.*already exists/,question+' '+r.answer);
    assert.doesNotMatch(r.answer,/GT02|50 on hand/);
  }
+ assert.match((await ask('7 Up stock how much?')).answer,/7 Up.*3 on hand/);
  assert.match((await ask('Already have 7 Up?')).answer,/7 Up .*S07/);
  const unknown=await ask('Is there Orange Juice in the catalog?');
  assert.match(unknown.answer,/no exact match for “Orange Juice”/i);
  await db.collection('users').updateOne({_id:owner},{$set:{'access.item.read':false}});
- await post('ask',{question:'Check if Green Tea exists'},{status:403});
+ for(const question of ['Check if Green Tea exists','Green Tea in the list?','7 Up stock how much?'])
+   await post('ask',{question},{status:403});
+});
+
+for(const state of ['community','unknown'])test('counter stock directions without live catalog access '+state,async()=>{
+ cloud=false;subscriptionState=state;
+ await item('GT01',{name:'Green Tea',available_quantity:47});
+ for(const question of ['Is Green Tea there in items?','Green Tea in the list?','Green Tea stock how much?']){
+   const r=await ask(question);
+   assert.match(r.answer,/Open Inventory → Items/);
+   assert.doesNotMatch(r.answer,/GT01|47|already exists/);
+   assert.equal(r.answer.split('\n').length,2);
+   assert.ok(!r.action&&!r.proposal&&!r.presentation);
+ }
 });
 
 test('counter product questions after a sales report distinguish catalog, availability and quantities',async()=>{
@@ -15126,7 +15142,9 @@ test('informal stock directions preserve product, branch and time qualifiers',as
     'How do I find low stock on mobile?', 'How to check low stock in POS?',
     'Where can I see items low in stock?', 'How do I see whats low on stock?',
     'Where to find stock alerts?', 'Where can I see products that are low on stock?',
-    'How do I see which items need reordering?']){
+    'Low stock where to see?', 'Low stock report how to open?', 'How to find low stcok?',
+    'How to check less stock items?', 'How do I know what to refill?', 'How to see what stock is getting over?',
+    'Where is the low stock option in Posnic?', 'How do I see which items need reordering?']){
     const reply=await post('ask',{question,client});
     assert.equal(reply.mode,'directory',question);
     assert.deepEqual(reply.suggestions,['Show low stock'],question);
@@ -15135,7 +15153,7 @@ test('informal stock directions preserve product, branch and time qualifiers',as
   }
   for(const question of ['How to find low stock for Coke?', 'Which products are running low?',
     'Where can I check items below reorder level in Delhi?', 'How do I restock an item tomorrow?',
-    'How to find lowstock for Coke?', 'How do I restock Tea?',
+    'Low stock for Coke where to see?', 'Low stock yesterday how to open?', 'How to find lowstock for Coke?', 'How do I restock Tea?',
     'Where to find stock alerts for Tea?', 'How do I see whats low on stock in Delhi?',
     'How do I see which items need reordering today?', 'How do I check if stock is low in Delhi?',
     'How do I know which items are running low and order them?', 'How to get stock for Coke?'])
