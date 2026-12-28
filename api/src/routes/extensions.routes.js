@@ -242,11 +242,11 @@ function createRouter({ authenticate = protect, registry = runtime, executor = e
         .find({
           license: req.installScope.license,
           branch_id: req.installScope.branchId,
-          enabled: true,
-        })
+          $or: [{ enabled: true }, { 'quarantinedDigests.0': { $exists: true } }],
+        }, { projection: { extensionId: 1, enabled: 1, version: 1, quarantinedDigests: 1 } })
         .toArray();
-      const installed = new Set(rows.map((row) => row.extensionId));
-      const listings = await require('../services/extension-marketplace').browse(installed);
+      const installed = new Set(rows.filter((row) => row.enabled).map((row) => row.extensionId));
+      const listings = await require('../services/extension-marketplace').browse(installed, rows);
       const choices = await require('../services/extension-till-choices').list(
         req.db,
         req.installScope
@@ -268,7 +268,7 @@ function createRouter({ authenticate = protect, registry = runtime, executor = e
       const download = input.action === 'download';
       if (!download && installation?.enabled)
         access.fail('Use the installed extension update workflow.', 409);
-      const result = await require('../services/extension-marketplace').acquire(input, download);
+      const result = await require('../services/extension-marketplace').acquire(input, download, installation);
       if (!download) await sharedUpdate.attach(req, result, registry);
       if (!download) result.accessRevision = installation?.accessRevision || 0;
       res.set('Cache-Control', 'no-store').json(result);
@@ -422,6 +422,8 @@ function createRouter({ authenticate = protect, registry = runtime, executor = e
         const installation = await req.db
           .collection('extension_installations')
           .findOne(extensionAccess.key(req.installScope, { id: staged.id }));
+        if (installation?.quarantinedDigests?.includes(staged.packageDigest))
+          access.fail('This release was rolled back in this branch. Choose a different release.', 409);
         await sharedUpdate.attach(req, staged, registry);
         res.json({
           shared: staged.shared,

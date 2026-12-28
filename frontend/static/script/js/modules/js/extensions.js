@@ -472,7 +472,7 @@
                 current();
                 choices.items = choices.items.filter(function (v) {return v.id !== item.id;}).concat(saved);
                 row.remove();
-                if (saved.assigned || (item.compatible && !item.blocked)) {
+                if (saved.assigned || (item.compatible && !item.blocked && !item.quarantined)) {
                   var nextAction = tillChoice(card, item, saved);
                   if (nextAction.isConnected) nextAction.focus();
                 }
@@ -596,6 +596,9 @@
           query.focus();
         });
         tools.append(clearFilters);
+        function rollbackNotice(item) {
+          return "Version " + item.version + " was rolled back in this branch. Choose a different release for installation or till delivery.";
+        }
         function reviewLabel(item) {
           if (item.withdrawn) return "No longer listed";
           if (item.blocked) return "Blocked by publisher review";
@@ -613,6 +616,8 @@
           function row(label, value) {
             rows.append(element("dt", "", label), element("dd", "", value || "Not specified"));
           }
+          if (item.installedVersion) row("Installed version", item.installedVersion);
+          if (item.quarantined) row("This branch", rollbackNotice(item));
           row("Publisher", item.publisher);
           row("Source", [item.source, item.visibility].filter(Boolean).join(" · "));
           row("Version", item.version);
@@ -692,7 +697,8 @@
               [item.category, item.publisher, item.version].filter(Boolean).join(" · ")));
             top.append(icon, summary);
             var trust = element("p", item.review === "approved" ? "small text-success" : "small px-warning",
-              reviewLabel(item) + (item.withdrawn ? "" : !item.compatible ? " · Incompatible with this version of Posnic" : item.installed ? " · Installed" : ""));
+              reviewLabel(item) + (item.withdrawn ? "" : !item.compatible ? " · Incompatible with this version of Posnic" : item.installedVersion ? " · Installed version " + item.installedVersion : item.installed ? " · Already in your extensions" : ""));
+            if (item.quarantined) trust.append(element("span", "d-block px-warning mt-2", rollbackNotice(item)));
             var condition = element("p", "small");
             condition.setAttribute("role", "status");
             var footer = element("div", "px-foot");
@@ -712,7 +718,7 @@
             grid.append(card);
             if (choices) {
               var choice = choices.items.find(function (v) {return v.id === item.id;});
-              if ((choice && choice.assigned) || (item.compatible && !item.blocked)) tillChoice(card,item,choice);
+              if ((choice && choice.assigned) || (item.compatible && !item.blocked && !item.quarantined)) tillChoice(card,item,choice);
             }
             if (!item.compatible || item.blocked) return;
             function action(download) {
@@ -750,7 +756,7 @@
               footer.append(button);
               return button;
             }
-            if (!item.installed) controls.install = action(false);
+            if (!item.installed && !item.quarantined) controls.install = action(false);
             if (item.allowDownload) controls.download = action(true);
           });
         }

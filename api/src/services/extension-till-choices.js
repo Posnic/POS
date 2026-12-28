@@ -112,11 +112,19 @@ async function choose(db, scope, actor, input) {
   }
   let version = prior?.version;
   if (assigned) {
-    const entry = (await marketplace.browse(new Set())).find(
+    const installation = await db.collection('extension_installations').findOne(
+      require('./extension-access').key(scope, { id }),
+      { projection: { extensionId: 1, quarantinedDigests: 1 } }
+    );
+    const history = installation ? [installation] : [];
+    const entry = (await marketplace.browse(new Set(), history)).find(
       (item) => item.id === id && item.sha256 === releaseId
     );
+    if (entry?.quarantined)
+      fail('This release was rolled back in this branch. Choose a different release.');
     if (!entry || entry.blocked || !entry.compatible)
       fail('Refresh and review an available signed release.');
+    await marketplace.verifyDelivery(entry, installation);
     version = entry.version;
   }
   const event = {

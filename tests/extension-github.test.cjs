@@ -94,6 +94,14 @@ test('empty shops see only opt-in listings and a reviewed ZIP stages without aut
   assert.deepEqual(fs.readdirSync(root), []);
   const result = await market.acquire(listing);
   assert.equal(result.id, id);
+  const affected = { extensionId: id, quarantinedDigests: [result.packageDigest] };
+  const [held] = await market.browse(new Set(), [affected]);
+  assert.equal(held.quarantined, true);
+  assert.equal((await browse()).quarantined, undefined);
+  await assert.rejects(market.acquire(listing, false, affected), /rolled back/);
+  await assert.rejects(market.verifyDelivery(listing, affected), /rolled back/);
+  assert.deepEqual(Buffer.from((await market.acquire(held, true, affected)).zip, 'base64'), bytes);
+  await market.verifyDelivery(listing, { extensionId: id, quarantinedDigests: ['f'.repeat(64)] });
   assert.deepEqual(result.archiveReview, { sha256: item.sha256, status: 'unreviewed' });
   assert.throws(
     () => review.checkReceipt(root, result, { ...result.archiveReview, sha256: '0'.repeat(64) }),

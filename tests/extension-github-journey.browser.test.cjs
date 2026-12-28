@@ -872,6 +872,57 @@ async function runJourney(t, paired = false) {
   assert.equal(repair.status, 409);
   assert.match((await repair.json()).error.message, /rolled back/);
   assert.equal(download.mock.callCount(), 0);
+
+  // Publisher approval remains separate from this branch's rollback.
+  const savedTills = process.env.POSNIC_EXTENSION_ASSIGN_TILLS;
+  process.env.POSNIC_EXTENSION_ASSIGN_TILLS = '1';
+  try {
+    const entry = {
+      ...published[0],
+      marketplace: true,
+      featured: true,
+      allowDownload: true,
+      displayName: 'Orders',
+      url: 'https://example.test/orders.zip',
+    };
+    published = [entry];
+    await button('Marketplace').click();
+    await page.getByText(/Version 1.0.1 was rolled back in this branch/).waitFor();
+    await page.getByText(/Installed version 1.0.0/).waitFor();
+    assert.equal(await button('Assign to branch tills').count(), 0);
+    assert.equal(await button('View details').count(), 0);
+    await button('Manage').waitFor();
+    await button('Details').click();
+    const details = page.getByRole('dialog');
+    await details.getByText('Approved by Posnic').waitFor();
+    await details.getByText(/rolled back in this branch/).waitFor();
+    await details.getByRole('button', { name: 'Download ZIP' }).waitFor();
+    await button('Close').click();
+    if (process.env.PRINT_EVIDENCE_DIR)
+      await page.screenshot({
+        path: path.join(process.env.PRINT_EVIDENCE_DIR, 'Marketplace-rollback.png'),
+        fullPage: true,
+      });
+    const choice = await post('till-choices', {
+      id, branchId: String(branchId), releaseId: entry.sha256, assigned: true, revision: 0,
+    });
+    assert.equal(choice.status, 409);
+    assert.match((await choice.json()).error.message, /rolled back/);
+    assert.equal(await db.collection('extension_till_choices').countDocuments(), 0);
+    const upload = await fetch(endpoint + 'stage', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/octet-stream' },
+      body: files.get(13),
+    });
+    assert.equal(upload.status, 409);
+    assert.match((await upload.json()).error.message, /rolled back/);
+    assert.equal(queue.read(root), null);
+    assert.deepEqual((await states.findOne(key)).data, data);
+    assert.equal(download.mock.callCount(), 0);
+  } finally {
+    if (savedTills === undefined) delete process.env.POSNIC_EXTENSION_ASSIGN_TILLS;
+    else process.env.POSNIC_EXTENSION_ASSIGN_TILLS = savedTills;
+  }
   await require('../api/src/services/extension-namespace').setEnabled(
     db,
     { license, branchId },
@@ -943,6 +994,22 @@ async function runJourney(t, paired = false) {
   assert.equal(duplicateFeed.status, 409);
   assert.match((await duplicateFeed.json()).error.message, /rolled back/);
   assert.equal(download.mock.callCount(), 1);
+  // An alternate ZIP digest must not let the same package through to tills.
+  published[0].marketplace = true;
+  published[0].url = 'https://example.test/repacked.zip';
+  process.env.POSNIC_EXTENSION_ASSIGN_TILLS = '1';
+  try {
+    const choice = await post('till-choices', {
+      id, branchId: String(branchId), releaseId: sha256, assigned: true, revision: 0,
+    });
+    assert.equal(choice.status, 409);
+    assert.match((await choice.json()).error.message, /rolled back/);
+    assert.equal(download.mock.callCount(), 2);
+    assert.equal(await db.collection('extension_till_choices').countDocuments(), 0);
+  } finally {
+    if (savedTills === undefined) delete process.env.POSNIC_EXTENSION_ASSIGN_TILLS;
+    else process.env.POSNIC_EXTENSION_ASSIGN_TILLS = savedTills;
+  }
   assert.equal(runtime.get(id).packageDigest, current);
   assert.deepEqual((await states.findOne(key)).data, data);
   const replacement = await post('github', {

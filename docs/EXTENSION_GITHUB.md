@@ -34,6 +34,12 @@ A Posnic approval applies to the release. Each branch also keeps its own record 
 
 A repackaged ZIP may have an unfamiliar file fingerprint. In that case Posnic must download and verify it before comparing its signed contents with the branch’s rollback record. If they match, Posnic stops before staging. A rollback in one branch does not revoke the publisher’s approval in other shops.
 
+### Marketplace and linked tills after rollback
+
+Check the **Installed version** separately from the release number on the listing. A release may still be approved by Posnic while this branch has rolled it back. Posnic hides new installation and till assignment actions for known matches. Manual ZIP verification also checks the signed package against the branch record. A repacked ZIP may need to be read before Posnic identifies it. For an extension with a rollback history, new till assignments may require downloading and verifying the package before the assignment can be saved.
+
+Rollback does not cancel previously saved delivery instructions. To stop an existing shop assignment, open the affected branch’s Marketplace and choose **Stop future delivery**, then **Confirm stop**. Check the status of each linked till separately. Central policies stay in effect. **Download ZIP** can remain available where the publisher permits it. Downloading a copy does not remove a branch restriction.
+
 ## Configure a pilot
 
 1. Register a GitHub App with device flow enabled. Limit it to read-only Contents plus required repository metadata. Have the repository owner install it on selected repositories only. Set the public client ID in `POSNIC_EXTENSIONS_GITHUB_CLIENT_ID`. Keep private keys and access tokens out of the client, configuration files and URLs.

@@ -57,8 +57,9 @@ function listing(entry, installed, decisions, privateFeed) {
       : '',
   };
 }
-async function browse(installed) {
-  queue.configuration();
+async function browse(installed, history = []) {
+  const config = queue.configuration();
+  const rows = new Map(history.map((row) => [row.extensionId, row]));
   const source = feed.configuration();
   const { data } = await feed.read(source);
   const decisions = reviews.approvals();
@@ -66,15 +67,30 @@ async function browse(installed) {
     fail('Release review unavailable. Refresh the signed approval list.');
   return data.extensions
     .filter((e) => e.marketplace === true)
-    .map((e) => listing(e, installed, decisions, Boolean(source.authorization)));
+    .map((e) => {
+      const item = listing(e, installed, decisions, Boolean(source.authorization));
+      const row = rows.get(e.id);
+      if (row?.enabled && semver.valid(row.version)) item.installedVersion = row.version;
+      if (reviews.quarantined(config.root, row, e)) {
+        item.quarantined = true;
+        item.featured = false;
+      }
+      return item;
+    });
 }
-async function acquire(input, asDownload = false) {
-  return acquireSigned(input, asDownload, false);
+async function acquire(input, asDownload = false, installation) {
+  return acquireSigned(input, asDownload, false, installation);
 }
-async function acquireRecommendation(input) {
-  return acquireSigned(input, false, true);
+async function acquireRecommendation(input, installation) {
+  return acquireSigned(input, false, true, installation);
 }
-async function acquireSigned(input, asDownload, recommendation) {
+async function verifyDelivery(entry, installation) {
+  if (!installation?.quarantinedDigests?.length) return;
+  // An unfamiliar ZIP may contain a previously rolled-back signed package.
+  // Verify it before changing delivery, without staging or exporting a ZIP.
+  await acquireSigned(entry, false, false, installation, true);
+}
+async function acquireSigned(input, asDownload, recommendation, installation, verifyOnly = false) {
   const config = queue.configuration();
   const source = feed.configuration();
   const { data } = await feed.read(source);
@@ -100,6 +116,13 @@ async function acquireSigned(input, asDownload, recommendation) {
     )
   )
     fail('This version requires a different Posnic version.');
+  // A branch rollback restricts installation independently of the
+  // publisher's distribution rights. Check repacked ZIPs by digest too.
+  function checkRollback(packageDigest) {
+    if (!asDownload && reviews.quarantined(config.root, installation, { ...entry, packageDigest }))
+      fail('This release was rolled back in this branch. Choose a different release.');
+  }
+  checkRollback();
   const decision = reviews.checkArchive(entry, input.review);
   if (asDownload && entry.allowDownload !== true)
     fail('Offline distribution is not enabled for this release.');
@@ -116,6 +139,7 @@ async function acquireSigned(input, asDownload, recommendation) {
     !verified.metadata.accessPolicy
   )
     fail('The package identity or access declaration is invalid.');
+  checkRollback(verified.packageDigest);
   reviews.assertAllowed({
     root: config.root,
     id: entry.id,
@@ -123,6 +147,7 @@ async function acquireSigned(input, asDownload, recommendation) {
     sha256: entry.sha256,
   });
   reviews.checkArchive(entry, decision.status);
+  if (verifyOnly) return;
   if (asDownload) return { zip: bytes.toString('base64') };
   const staged = await stageExtensionArchive(bytes, config);
   return {
@@ -133,4 +158,4 @@ async function acquireSigned(input, asDownload, recommendation) {
     archiveReview: reviews.checkArchive(entry, decision.status),
   };
 }
-module.exports = { browse, acquire, acquireRecommendation };
+module.exports = { browse, acquire, acquireRecommendation, verifyDelivery };

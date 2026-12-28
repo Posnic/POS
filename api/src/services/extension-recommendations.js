@@ -134,11 +134,10 @@ async function respond(db, scope, actor, input) {
     throw Object.assign(Error('This version or a newer version is already installed.'), {
       status: 409,
     });
-  const staged = await require('./extension-marketplace').acquireRecommendation({
-    id,
-    version: row.version,
-    sha256: releaseId,
-  });
+  const staged = await require('./extension-marketplace').acquireRecommendation(
+    { id, version: row.version, sha256: releaseId },
+    installation
+  );
   if (
     !(await assignments.findOne(filter)) ||
     (await decisions(db).findOne({ _id, dismissed: true })) ||
