@@ -1,0 +1,148 @@
+'use strict';
+
+const { ObjectId } = require('mongodb');
+const { isDeepStrictEqual } = require('node:util');
+const { canSeeFinancials } = require('../utils/access-resolver');
+const { allowed } = require('./ai-assist-operator');
+const money = require('../utils/currency');
+const { decimal } = require('./ai-assist-stock-value');
+const { sellableCatalog } = require('./ask-posnic-catalog');
+const { priceBasket, quoteBasis } = require('./ai-assist-cash-sales');
+const platform = require('./ask-posnic-platform.service');
+
+function requested(text) {
+  return /^(?:(?:what(?:['’]?s| is| would be) (?:my |our |the )?|how much )?(?:gross )?(?:profit|margin|profit margin) (?:on|for|from|in) (?:that|this|it|them|these|those)(?: quote| price| basket)?|how much (?:would|will|do) (?:i|we) (?:make|earn) (?:on|from) (?:that|this|it|them))$/i.test(
+    text
+  );
+}
+
+function permitted(req, prefs) {
+  return (
+    req.assistAccess.cloud &&
+    canSeeFinancials(req.user) &&
+    allowed(req.user, 'item', 'read') &&
+    allowed(req.user, 'sales', 'read') &&
+    !req.user.access?.sales?.session_filter &&
+    platform.capabilityAllowed(prefs, 'insights', req.user)
+  );
+}
+
+async function answer(req, question, prefs) {
+  const previous =
+    req.body.conversation_id &&
+    !req.body.cart_review &&
+    !req.body.checkout_draft &&
+    (await platform.previousAnswer(req, req.body.conversation_id, { requireLastMessage: true }));
+  const quote =
+    previous?.intent === 'price_estimate' &&
+    !previous.taxReviewId &&
+    require('./ai-assist-product-context').productForRead(req, previous);
+  const ref = quote && previous.basket_context[0];
+  const basis = ref?.quote
+    ? ref.quote.mode === 'discount' && ref.quote.basis
+    : previous?.quote_basis;
+  async function help(answer) {
+    const conversation_id = await platform.saveMessage(req, req.body.conversation_id, 'user', {
+      question,
+    });
+    const data = { intent: 'help', answer, conversation_id };
+    await platform.saveMessage(req, conversation_id, 'assistant', data);
+    return data;
+  }
+  if (!req.assistAccess.cloud)
+    return help(
+      'In New Sale, check the discounted total and tax.\nSubtract the tax and purchase cost to estimate gross profit.'
+    );
+  if (!permitted(req, prefs))
+    throw Object.assign(
+      new Error('Item, sales and financial access are required for estimated profit.'),
+      { statusCode: 403 }
+    );
+  if (ref?.quote && ref.quote.mode !== 'discount')
+    return help(
+      'That price used a hypothetical tax. Ask for the item price with its saved tax first.'
+    );
+  if (!quote || !basis || !/^[a-f0-9]{24}$/.test(quote))
+    return help('Which item and quantity should I use? Ask for a single product price first.');
+  const model = await require('../controllers/dashboard.controller').ensureContext(req);
+  const branch = await req.db.collection('branches').findOne(
+    { _id: req.tenantContext.branchId, license: req.tenantContext.licenseId },
+    {
+      projection: {
+        currency: 1,
+        currencyCode: 1,
+        currency_code: 1,
+        currencyDigits: 1,
+        currency_digits: 1,
+        roundOff: 1,
+      },
+    }
+  );
+  const item = await req.db
+    .collection('items')
+    .findOne(model.getContextMatch({ _id: new ObjectId(quote), ...sellableCatalog('pos') }), {
+      projection: { company_price: 1 },
+    });
+  const retry = () =>
+    help('The quoted item or price has changed. Ask for the current price before checking profit.');
+  if (!item || !branch) return retry();
+  const cost = decimal(item.company_price, 10);
+  if (!cost || cost.units < 0n)
+    return help(
+      'I need a recorded purchase cost to estimate gross profit. Check the item in Inventory.'
+    );
+  const { lines } = await require('./ask-posnic-sale-draft.service').prepare(
+    model,
+    { lines_text: ref.qty + ' x @item:' + quote },
+    true,
+    'pos',
+    { requireStock: false }
+  );
+  const { currency, header, tax } = priceBasket(branch, lines, ref.quote?.rate ?? 0);
+  if (lines.length !== 1 || !isDeepStrictEqual(basis, quoteBasis(branch, lines[0], currency)))
+    return retry();
+  const net = money.toMinor(header.salesTotalForDoc, currency) - money.toMinor(tax, currency);
+  // Round the extended cost once, including fractional quantities.
+  const count = decimal(ref.qty, 3);
+  if (!count || count.units <= 0n) return retry();
+  const divisor = cost.divisor * count.divisor;
+  const expense = Number(
+    (cost.units * count.units * BigInt(currency.factor) + divisor / 2n) / divisor
+  );
+  const profit = net - expense;
+  if (![net, expense, profit].every(Number.isSafeInteger))
+    return help('Check the purchase cost and quantity before estimating profit.');
+  const format = (n) =>
+    [currency.currencyCode, money.fromMinor(n, currency).toFixed(currency.currencyDigits)]
+      .filter(Boolean)
+      .join(' ');
+  const margin = net > 0 ? ((profit / net) * 100).toFixed(2) + '%' : 'unavailable';
+  const data = {
+    intent: 'price_estimate',
+    scope: previous.scope,
+    answer:
+      ref.qty +
+      ' × ' +
+      lines[0].item_name +
+      ' · Estimated gross profit ' +
+      format(profit) +
+      ' · Margin ' +
+      margin +
+      '.\nSales excluding tax ' +
+      format(net) +
+      ' less current cost ' +
+      format(expense) +
+      '.',
+  };
+  const conversation_id = await platform.saveMessage(req, req.body.conversation_id, 'user', {
+    question,
+  });
+  await platform.saveMessage(req, conversation_id, 'assistant', {
+    ...data,
+    quote_profit: true,
+    basket_context: previous.basket_context,
+    ...(previous.quote_basis ? { quote_basis: previous.quote_basis } : {}),
+  });
+  return { ...data, conversation_id };
+}
+module.exports = { requested, permitted, answer };

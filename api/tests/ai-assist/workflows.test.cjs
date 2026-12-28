@@ -83108,6 +83108,72 @@ test('manual checkout after a price check explains payment without pretending to
  }
  assert.equal(await db.collection('sales').countDocuments(scope),0);
 });
+test('quoted profit uses the discounted tax-exclusive proceeds and keeps checkout in review',async()=>{
+ const {start,id,items}=await discountedQuoteFixture();
+ const chat=await start('How much for 3 Coke with 10% discount?');
+ const profit=await chat('what is the profit on that?');
+ assert.equal(profit.intent,'price_estimate',profit.answer);
+ assert.match(profit.answer,/gross profit INR 30\.84 .*Margin 29\.14%\.\nSales excluding tax INR 105\.84 less current cost INR 75\.00/);
+ assert.ok(!profit.proposal&&!profit.cash_review&&!profit.action);
+ assert.equal((await items.findOne({_id:id})).available_quantity,10);
+ const review=await chat('sell them for cash');
+ assert.equal(review.receipt_summary.total,127.44);
+ assert.equal(review.receipt_summary.discount_percent,10);
+ assert.equal(review.receipt_summary.lines[0].qty,3);
+ await post('cash-sales/'+review.cash_review+'/cancel',{revision:0});
+ assert.equal(await db.collection('sales').countDocuments(scope),0);
+ assert.equal((await ask('What is the profit today?')).intent,'profit');
+});
+test('quoted profit checks cost precision, losses, changed prices and missing context',async()=>{
+ const {start,id,items}=await discountedQuoteFixture();
+ const q='what is my margin on it?';
+ const chat=await start('How much for 3 Coke including tax?');
+ assert.match((await chat(q)).answer,/profit INR 45\.00 .*Margin 37\.50%/);
+ await items.updateOne({_id:id},{$set:{company_price:42.125}});
+ assert.match((await chat(q)).answer,/profit INR -6\.38 .*Margin -5\.32%/);
+ await items.updateOne({_id:id},{$set:{selling_price:50}});
+ assert.match((await chat(q)).answer,/changed/);
+ for(const cost of [null,'',false,-1]){
+   await items.updateOne({_id:id},{$set:{company_price:cost}});
+   const follow=await start();
+   assert.match((await follow(q)).answer,/recorded purchase cost/);
+ }
+ assert.match((await ask(q)).answer,/Which item/);
+ const simulated=await start('How much for 3 Coke with 5% tax?');
+ assert.match((await simulated(q)).answer,/hypothetical tax/);
+ const removed=await start();
+ await items.updateOne({_id:id},{$set:{is_active:false}});
+ assert.match((await removed(q)).answer,/changed/);
+ assert.equal(await db.collection('sales').countDocuments(scope),0);
+});
+for(const state of ['community','unknown'])
+test('quoted profit explains the calculation without shop figures in '+state,async()=>{
+ cloud=false;
+ subscriptionState=state;
+ const price=await ask('whats the price of coke after tax?');
+ const answer=await post('ask',{question:'what is the profit on that?',conversation_id:price.conversation_id});
+ assert.equal(answer.conversation_id,price.conversation_id);
+ assert.match(answer.answer,/New Sale.*tax\.\nSubtract.*purchase cost/);
+ assert.doesNotMatch(answer.answer,/\d|today/);
+ assert.ok(!answer.cash_review&&!answer.proposal&&!answer.action&&!answer.presentation);
+});
+
+test('quoted profit requires financial access on every read and when reopening history',async t=>{
+ const users=db.collection('users');
+ const old=await users.findOneAndUpdate({_id:cashier},{$set:{'access.sales.read':true,'access.sales.session_filter':false,
+   'access.item.read':true,'access.dashboard.financials':true,'access.report.read':true}});
+ t.after(()=>users.replaceOne({_id:cashier},old));
+ await discountedQuoteFixture();
+ const auth={bearer:staffToken};
+ const {conversation_id}=await post('ask',{question:'How much for 3 Coke with 10% discount?'},auth);
+ const question='how much would I make on that?';
+ assert.match((await post('ask',{question,conversation_id},auth)).answer,/30\.84/);
+ const history=async()=>JSON.stringify((await call(assistant+'history/'+conversation_id,auth)).messages);
+ assert.match(await history(),/30\.84/);
+ await users.updateOne({_id:cashier},{$set:{'access.dashboard.financials':false}});
+ await post('ask',{question,conversation_id},{...auth,status:403});
+ assert.doesNotMatch(await history(),/30\.84|75\.00|quote_basis|basket_context|quoted_price/);
+});
 test('a quoted sale asks for a method, requires review, and reconciles partial returns on retry',async()=>{
  const {id,items,start}=await discountedQuoteFixture();
  await items.updateOne({_id:id},{$set:{company_price:20}});
