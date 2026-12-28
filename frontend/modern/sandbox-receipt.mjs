@@ -26,8 +26,9 @@ export function savedPreview({root,search,saved,basket,total,tax,chargeTax=0,sho
         const title=append(dialog,'h2','');
         title.id='sandbox-slip';
         append(title,'bdi',shop||'Posnic');
-        title.append(' · '+t('lang_preview','Preview'));
-        const bill=append(dialog,'p',t('lang_sale_saved',t('lang_modern_recorded','Sale recorded'))+' · ');
+        append(title,'span',' · '+t('lang_preview','Preview'));
+        const bill=append(dialog,'p','');
+        append(bill,'span',t('lang_sale_saved',t('lang_modern_recorded','Sale recorded'))+' · ');
         append(bill,'bdi','#'+saved.sale_number).dir='ltr';
         const body=append(dialog,'section','');
         body.tabIndex=0;

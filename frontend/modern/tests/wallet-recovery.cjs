@@ -85,6 +85,57 @@ module.exports = async function walletRecovery(page, { db, origin }) {
         assert.equal(Number(saved.multi_payment.Cash || 0), 40 - used);
         assert.equal(Number(saved.multi_payment.Wallet || 0), used);
         if (used < 40) assert.deepEqual([saved.cash_received, saved.change_due], [50, 10 + used]);
+        await press('F7');
+        const slip = '.sandbox-receipt[open]';
+        await wait(slip);
+        if (process.env.BOARD) await page.screenshot({ path: process.env.BOARD + '/receipt-' + used + '.png' });
+        await wait(slip + ' section:not([hidden])');
+        assert.match(await page.$eval(slip + ' h2', el => el.innerText), /Preview/);
+        assert.equal(await page.$eval(slip + ' p bdi', el => el.textContent), '#' + saved.sales_id);
+        const rows = await page.$$eval(slip + ' dl:last-of-type dt', labels =>
+            labels.map(el => [el.textContent, Number(el.nextElementSibling.textContent.replace(/[^0-9.]/g, ''))]));
+        const expected = [];
+        if (used) expected.push(['Wallet', used]);
+        if (used < 40) expected.push(['Cash', 40 - used], ['Cash received', 50], ['Change to return', 10 + used]);
+        assert.deepEqual(rows.sort(), expected.sort());
+        if (used > 0 && used < 40) {
+            await require('./preview-paper.cjs').printProof(page, null, async () => {
+                const original = page.viewport();
+                try {
+                    for (const width of [219, 302, 794]) {
+                        await page.setViewport({ ...original, width, height: 800 });
+                        const paper = await page.$eval(slip, el => {
+                            const rect = el.getBoundingClientRect();
+                            return {
+                                offset: Math.abs(rect.left - (innerWidth - rect.right)),
+                                overflow: [el, ...el.querySelectorAll('dl, dt, dd')].some(n => n.scrollWidth > n.clientWidth + 1),
+                                text: el.innerText,
+                            };
+                        });
+                        if (process.env.BOARD) {
+                            await page.screenshot({ path: process.env.BOARD + '/wallet-print-' + width + '.png' });
+                            if (typeof page.pdf === 'function') {
+                                const mm = Math.round(width * 25.4 / 96);
+                                await page.pdf({ path: process.env.BOARD + '/wallet-' + mm + '.pdf',
+                                    width: mm + 'mm', height: mm === 210 ? '297mm' : '110mm', printBackground: true });
+                            }
+                        }
+                        assert.ok(paper.offset <= 1, 'Uneven receipt margins at ' + width);
+                        assert.ok(!paper.overflow, 'Receipt overflow at ' + width);
+                        assert.match(paper.text, /Sandbox/);
+                        assert.doesNotMatch(paper.text, /Preview|Sale recorded|Sale saved/);
+                        assert.ok(paper.text.includes(saved.sales_id));
+                        for (const [method, amount] of expected)
+                            assert.ok(paper.text.includes(method) && paper.text.includes('₹' + amount.toFixed(2)));
+                    }
+                } finally {
+                    await page.setViewport(original);
+                }
+            });
+        }
+        await press('Escape');
+        await wait('#product-query:focus');
+        assert.equal(await sales.countDocuments(), initial + 1);
         assert.equal(await db.collection('stocklogs').countDocuments({ reference: saved.sales_id }), 1);
         assert.equal((await customers.findOne({ _id: customer })).balance, balance - used);
         assert.deepEqual(await ledger.findOne({ _id: entry._id }), entry);

@@ -2643,7 +2643,20 @@
         display:block; position:static; height:auto; max-height:none; overflow:visible;
         color:black; background:white; border:0; box-shadow:none; width:auto; padding:0; margin:0;
     }
-    .modern-sale .sandbox-receipt[open] { padding: 5mm; box-sizing:border-box; max-width:none; }
+    /* Keep the shop (including Sandbox) and bill number on paper. */
+    .modern-sale .sandbox-receipt[open] {
+        padding: 3mm min(4mm, 4%); box-sizing:border-box; max-width:125mm; margin-inline:auto;
+    }
+    .modern-sale .sandbox-receipt > :is(h2,p) { text-align:center; }
+    .modern-sale .sandbox-receipt > :is(h2,p) > span { display:none; }
+    .modern-sale .sandbox-receipt dl + dl { border-color:currentColor; }
+    .modern-sale .sandbox-receipt dl > div { column-gap:2mm; }
+    @media (max-width:85mm) {
+        .modern-sale .sandbox-receipt[open] { font-size:10pt; }
+        .modern-sale .sandbox-receipt h2 { font-size:12pt; }
+        .modern-sale .sandbox-receipt .receipt-total { font-size:1.1em; }
+        .modern-sale .sandbox-receipt dl > div { padding-block:1mm; }
+    }
     .modern-sale .sandbox-receipt > section:focus { outline:none; }
     .modern-sale .sandbox-receipt::backdrop { background:none; }
 }
