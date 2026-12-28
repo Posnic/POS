@@ -394,6 +394,26 @@ describe('SalesController', () => {
     expect(context.userId).toBe(VALID_ID);
   });
 
+  test('counter wallet requires local authority, financial visibility and customer and sales access', () => {
+    const branch = { module_credit_enable: true, currencyDigits: 3 };
+    const local = jest.spyOn(require('../../../src/services/loyalty-checkout'), 'localCounterPoints');
+    try {
+      local.mockReturnValue(true);
+      expect(ctrl.canReviewCounterWallet(adminUser(), branch)).toBe(true);
+      expect(ctrl.canReviewCounterWallet(adminUser(), {})).toBe(false);
+      const staff = { role: 'staff', access: {
+        customer: { read: true }, sales: { read: true, write: true }, dashboard: { financials: true },
+      } };
+      expect(ctrl.canReviewCounterWallet(staff, branch)).toBe(true);
+      for (const key of ['customer', 'sales', 'sale', 'customers', 'dashboard']) {
+        const denied = { ...staff, access: { ...staff.access, [key]: { financials: false, read: false } } };
+        expect(ctrl.canReviewCounterWallet(denied, branch)).toBe(false);
+      }
+      local.mockReturnValue(false);
+      expect(ctrl.canReviewCounterWallet(adminUser(), branch)).toBe(false);
+    } finally { local.mockRestore(); }
+  });
+
   test('counter credit requires an explicit branch choice, readable customer and authoritative ledger', () => {
     const branch = { module_credit_enable: true, currencyDigits: 2 };
     const local = jest.spyOn(require('../../../src/services/loyalty-checkout'), 'localCounterPoints');

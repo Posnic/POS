@@ -830,6 +830,10 @@ async function keyboardSale(req, res, next, operation) {
       // proofs here. Saving independently enforces approval on the final basket.
       let discountPolicy;
       const context = { ...scope };
+      if (customer_id && operation === 'sale' && !reviewedQuote && !tip && !req.body.redeem_points &&
+          !req.body.sales_id && sales.canReviewCounterWallet(req.user, branch)) {
+        context.counterWalletPreview = req.body.review_wallet === true ? 'review' : 'available';
+      }
       if (reviewedQuote) {
         context.allowCounterPriceOverride = sales.canOverrideCounterPrice(req, payload);
         context.reviewQuoteBuyer = true;

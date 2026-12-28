@@ -1602,6 +1602,18 @@ const processSaleWithWalletAccess = async (
     if (preview && context.reviewQuoteBuyer) decisionPricing.quoteBuyerName = data.customer_name;
     if (preview && pointsOffer) decisionPricing.pointsOffer = pointsOffer;
     if (preview && loyalty) decisionPricing.loyalty = loyalty;
+    if (preview && counter && context.counterWalletPreview && pricingCustomer?.balance > 0 &&
+        decisionPricing.header.salesTotalForDoc > 0) {
+      // A product scan never queries the wallet ledger.
+      decisionPricing.walletReview = true;
+      if (context.counterWalletPreview === 'review') {
+        decisionPricing.wallet = await require('../helpers/customer-wallet').counterWalletOffer(
+          await BaseModel.getDb(), { license: licenseId, branchId, customer: pricingCustomer,
+            currency: require('../utils/currency').counterPolicy(counterBranch),
+            total: decisionPricing.header.salesTotalForDoc }
+        );
+      }
+    }
     if (preview) return { status: true, data: decisionPricing };
 
     // Do not post a different debt than the one authorized under the customer claim.
@@ -1938,6 +1950,24 @@ const processSaleWithWalletAccess = async (
         status: false, data: missingItemOutcome, code: 'WALLET_REVIEW_REQUIRED',
         message: 'Check the wallet balance and currency before continuing.',
       };
+    }
+
+    if (data.counter_wallet !== undefined) {
+      const reviewed = data.counter_wallet;
+      const tender = data.multi_payment;
+      const remaining = walletPlan && currency.fromMinor(
+        currency.toMinor(effectiveDue, currencyPolicy) - currency.toMinor(walletPlan.amount, currencyPolicy), currencyPolicy
+      );
+      if (!counter || !context.reviewCounterWallet || !walletPlan || !reviewed ||
+          effectiveDue !== data.sales_total || effectiveDue !== data.partial_balance || paymentStatus !== 'Paid' ||
+          reviewed.currency !== currencyPolicy.currencyCode || reviewed.digits !== currencyPolicy.currencyDigits ||
+          reviewed.amount !== walletPlan.amount || reviewed.remaining !== remaining ||
+          reviewed.available !== data.customer_current_balance ||
+          !tender || tender.Wallet !== walletPlan.amount ||
+          Object.keys(tender).length !== (remaining ? 2 : 1) ||
+          (remaining && tender.Cash !== remaining) || data.payment_mode !== (remaining ? 'Wallet, Cash' : 'Wallet')) {
+        return { status: false, data: amountReview, message: 'Review the wallet and cash amounts again.' };
+      }
     }
 
     if (quickDocument && (paymentStatus !== 'Paid' || paidAmount !== submittedPayload.sales_total))

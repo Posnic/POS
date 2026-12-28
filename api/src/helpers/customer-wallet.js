@@ -204,6 +204,24 @@ function walletBillCurrency(bill, outlet) {
 }
 
 // Direct checkout and later bill settlement use the same branch ledger.
+// Preview only at tender review. Reuse the same eligibility, precision,
+// snapshot and available-funds checks that run again before posting.
+async function counterWalletOffer(db, { license, branchId, customer, currency, total }) {
+  const money = require('../utils/currency');
+  const available = customer?.balance;
+  if (!Number.isFinite(available) || available <= 0 || !Number.isFinite(total) || total <= 0) return null;
+  const units = money.toMinor(total, currency);
+  if (!Number.isSafeInteger(units) || money.fromMinor(units, currency) !== total) return null;
+  const plan = await checkoutWallet(db, {
+    license, branchId, customerId: customer._id, displayed: available, currency, total, paid: total,
+  });
+  if (!plan) return null;
+  return {
+    available, amount: plan.amount, remaining: money.fromMinor(units - money.toMinor(plan.amount, currency), currency),
+    currency: currency.currencyCode, digits: currency.currencyDigits,
+  };
+}
+
 // The amount displayed by the till is a freshness check, never a grant.
 async function checkoutWallet(db, { license, branchId, customerId, displayed, currency, sale, total, paid }) {
   if (!ObjectId.isValid(String(customerId)) || !Number.isFinite(total) || total <= 0 ||
@@ -305,4 +323,4 @@ async function reverseSettlement(db, sale, entry) {
   });
 }
 
-module.exports = { checkoutWallet, walletUnitDifference, walletUnitConflict, walletCurrency, walletBillCurrency, walletSnapshot, needsWalletCheck, walletMismatch, withWalletWrite, settlementForRemoval, reverseSettlement };
+module.exports = { counterWalletOffer, checkoutWallet, walletUnitDifference, walletUnitConflict, walletCurrency, walletBillCurrency, walletSnapshot, needsWalletCheck, walletMismatch, withWalletWrite, settlementForRemoval, reverseSettlement };

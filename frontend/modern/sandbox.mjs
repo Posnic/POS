@@ -3,6 +3,7 @@ import { availableTables } from './available-tables.mjs';
 import { tableOrders } from './table-orders.mjs';
 import { language, direction, checkoutText } from './language.mjs';
 import { savedPreview } from './sandbox-receipt.mjs';
+import { walletPayment } from './tender.mjs';
 import { mountSale } from './new-sale.mjs';
 
 async function start(client) {
@@ -681,7 +682,13 @@ async function start(client) {
         authorizeCheckoutDiscount:session.checkoutApproval===true ? authorizeCheckoutDiscount : undefined,
         async pay(draft,total,key,lines,approval,merchandise,wallet,credit,allocation){
             check();
-            if(wallet || (credit && (allocation || !draft.customer_id || total!==merchandise)))
+            if(wallet){
+                const reviewed=walletPayment(draft,total,wallet,session.currency,session.digits);
+                if(!reviewed || credit || allocation || merchandise!==total)
+                    throw Error(t('lang_wallet_check_again','Check wallet again'));
+                return submit(reviewed.draft,total,key,reviewed.payments,approval);
+            }
+            if(credit && (allocation || !draft.customer_id || total!==merchandise))
                 throw Error('Use Classic for this payment.');
             if(credit){
                 const paid=credit.cash;

@@ -2,7 +2,7 @@ import { mountBasketFinder } from './basket-finder.mjs';
 import { sellerSearch } from './seller-search.mjs';
 import { cartLabels, cashLabels } from './layout.labels.mjs';
 import { mountKeyboard, cashCount, receiptAction } from './keyboard.mjs';
-import { tenderAmounts, splitEditor, saleConfirmation, tenderLabel } from './tender.mjs';
+import { walletPayment, tenderAmounts, splitEditor, saleConfirmation, tenderLabel } from './tender.mjs';
 import { mountRefund } from './refund.mjs';
 import { mountBalance } from './balance.mjs';
 import { mountDocumentBrowser, quotationReason } from './quote-browser.mjs';
@@ -1630,11 +1630,38 @@ export function mountSale(root, { loadBasketFields, displayCheck, branchCountry,
         cashEdited=true;
         checkCash();
     });
+    let walletRequest;
+    async function checkWallet() {
+        const current=quote;
+        const request=walletRequest={};
+        const active=()=>walletRequest===request && current===quote && dialog.open &&
+            !pending && !uncertain && !life.signal.aborted;
+        walletButton.hidden=false;
+        walletButton.disabled=true;
+        walletButton.textContent=t('lang_wallet_balance_2','Wallet Balance')+' …';
+        try {
+            const fresh=await preview({...current.draft,review_wallet:true});
+            if(!active())return;
+            if(fresh.wallet && fresh.header.salesTotalForDoc===current.total &&
+                walletPayment(current.draft,current.total,fresh.wallet,currency,precision)){
+                current.pricing.wallet=fresh.wallet;
+            }
+        } catch { /* Cash remains available during an interrupted balance check. */ }
+        if(!active())return;
+        walletButton.disabled=false;
+        renderWallet(false);
+    }
+    function renderWallet(selected) {
+        const wallet=quote.pricing.wallet;
+        walletButton.hidden=(!wallet && !quote.pricing.walletReview) || !creditPanel.hidden || !get('#split-panel').hidden;
+        walletButton.setAttribute('aria-pressed',String(selected));
+        if(walletButton.hidden)return;
+        const label=tenderLabel(t,'Wallet');
+        walletButton.textContent=wallet ? (selected?t('lang_remove','Remove')+' · '+label:label+' · '+money(wallet.available))
+            : t('lang_wallet_check_again','Check wallet again');
+    }
     function showTender(selected) {
         const wallet=quote.total>0 && quote.pricing.wallet;
-        walletButton.hidden=!wallet;
-        walletButton.setAttribute('aria-pressed',String(selected));
-        walletButton.textContent=wallet ? (selected?t('lang_modern_remove_wallet', 'Remove wallet payment'):t('lang_modern_wallet', 'Use wallet · {amount} available').replace('{amount}',money(wallet.available))) : '';
         quote.wallet=selected ? wallet : undefined;
         for(const el of get('#cash dl').querySelectorAll('[data-tender]')) el.remove();
         function tender(label,value) {
@@ -1646,10 +1673,11 @@ export function mountSale(root, { loadBasketFields, displayCheck, branchCountry,
             }
         }
         let due=selected ? wallet.remaining : quote.total;
-        later.hidden=!quote.pricing.customerCredit || due<=0;
+        later.hidden=selected || !quote.pricing.customerCredit || due<=0;
         if(later.hidden) creditPanel.hidden=true;
         const partial=!creditPanel.hidden;
-        const manual=split.review(due,partial);
+        const manual=split.review(due,partial || selected);
+        renderWallet(selected);
         quote.allocation=manual?.allocation;
         get('#split-due').hidden=!quote.allocation;
         get('#split-due bdi').textContent=quote.allocation?money(manual.cash):'';
@@ -1662,7 +1690,7 @@ export function mountSale(root, { loadBasketFields, displayCheck, branchCountry,
         quote.credit=undefined;
         confirm.disabled=!!saleTime?.rejected;
         if (selected || partial || manual) tender(t('lang_total_title', 'Total'),quote.total);
-        if (selected) tender(t('lang_modern_from_wallet', 'From wallet'),wallet.amount);
+        if (selected) tender(tenderLabel(t,'Wallet'),wallet.amount);
         if (partial) {
             const raw=received.value.trim();
             const minor=amounts.parse(raw);
@@ -1695,10 +1723,10 @@ export function mountSale(root, { loadBasketFields, displayCheck, branchCountry,
             return;
         }
         const zero=quote.total===0;
-        get('#cash-title').textContent=zero?t('lang_modern_no_payment_due','No payment due'):selected?'Wallet payment':cashText.payment;
+        get('#cash-title').textContent=zero?t('lang_modern_no_payment_due','No payment due'):selected?tenderLabel(t,'Wallet'):cashText.payment;
         confirm.textContent=zero
             ? (quote.printRequested?receiptAction(t,!!savedPreview):t('lang_finish','Complete sale'))
-            : selected ? (due?'Confirm wallet and cash':'Confirm wallet') : cashText.confirm;
+            : selected ? t('lang_modern_confirm_payments','Confirm payments') : cashText.confirm;
         if(manual){
             get('#cash-title').textContent=split.labels.title;
             confirm.textContent=split.labels.confirm;
@@ -1724,7 +1752,8 @@ export function mountSale(root, { loadBasketFields, displayCheck, branchCountry,
     });
     on(received,'input',()=>{ if(quote && !pending && !uncertain) showTender(!!quote.wallet); });
     on(walletButton,'click',()=>{
-        if (!quote || pending || uncertain || !quote.pricing.wallet) return;
+        if (!quote || pending || uncertain || !creditPanel.hidden || !get('#split-panel').hidden) return;
+        if (!quote.pricing.wallet) return checkWallet();
         showTender(!quote.wallet);
     });
     // A quotation opens the same tender review without populating or
@@ -1889,6 +1918,8 @@ export function mountSale(root, { loadBasketFields, displayCheck, branchCountry,
         split.lock(false);
         cashEdited=false;
         given.disabled=later.disabled=received.disabled=false;
+        walletRequest=null;
+        if(quote.pricing.walletReview) delete quote.pricing.wallet;
         walletButton.disabled=false;
         saleTime?.open(!quote.fromQuotation);
         showTender(false);
@@ -1920,6 +1951,7 @@ export function mountSale(root, { loadBasketFields, displayCheck, branchCountry,
             return;
         }
         dialog.showModal();
+        if(dialog.open && quote?.pricing.walletReview) checkWallet();
         if((byKey || keyboard.active()) && quote.total===0 && !confirm.disabled){
             confirm.focus();
         } else if((byKey || keyboard.active()) && !changePanel.hidden && !quote.fromQuotation){
@@ -1978,7 +2010,7 @@ export function mountSale(root, { loadBasketFields, displayCheck, branchCountry,
             if ((quote.fromQuotation || allocation || credit || wallet || total===0 || draft.tip_amount || draft.charges || draft.redeem_points || draft.coupon_code) && !uncertain) {
                 let fresh;
                 try {
-                    fresh=await preview(quote.fromQuotation?{fromQuotation:quote.fromQuotation}:draft);
+                    fresh=await preview(quote.fromQuotation?{fromQuotation:quote.fromQuotation}:wallet?{...draft,review_wallet:true}:draft);
                     if(quote.fromQuotation && (JSON.stringify(fresh.saleDraft)!==JSON.stringify(draft) ||
                         JSON.stringify(fresh.items)!==JSON.stringify(quote.pricing.items) ||
                         JSON.stringify(fresh.discountPolicy)!==JSON.stringify(quote.pricing.discountPolicy) ||
@@ -2019,10 +2051,11 @@ export function mountSale(root, { loadBasketFields, displayCheck, branchCountry,
                     return;
                 }
                 if (wallet && (fresh.wallet?.available!==wallet.available || fresh.wallet.amount!==wallet.amount ||
-                    fresh.wallet.remaining!==wallet.remaining)) {
+                    fresh.wallet.remaining!==wallet.remaining || fresh.wallet.currency!==wallet.currency ||
+                    fresh.wallet.digits!==wallet.digits)) {
                     dialog.close();
                     await update();
-                    status.textContent='Wallet or total changed. No payment submitted. Review again.';
+                    status.textContent=t('lang_wallet_check_again','Check wallet again');
                     focusPayment();
                     return;
                 }

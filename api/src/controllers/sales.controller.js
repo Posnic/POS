@@ -668,6 +668,14 @@ class SalesController extends BaseController {
   }
 
   // An offline copy of another server's balance cannot authorize new debt.
+  canReviewCounterWallet(user, branch) {
+    const { canSeeFinancials, moduleAccessAllowed } = require('../utils/access-resolver');
+    return branch?.module_credit_enable === true && canSeeFinancials(user) &&
+      moduleAccessAllowed(user, 'customer', 'read') && moduleAccessAllowed(user, 'sales', 'read') &&
+      moduleAccessAllowed(user, 'sales', 'write') && user.access?.customers?.read !== false &&
+      require('../services/loyalty-checkout').localCounterPoints();
+  }
+
   canReviewCounterCredit(user, branch) {
     return (
       branch?.module_credit_enable === true &&
@@ -1063,6 +1071,17 @@ class SalesController extends BaseController {
           ...details,
         } : undefined);
       };
+      if (payload.counter_wallet !== undefined) {
+        const key = req.headers?.['idempotency-key'];
+        if (processValue !== 'Add' || counterCredit || !this.canReviewCounterWallet(user, context.branchSettings) ||
+            !payload.customer_id || payload.sales_id || payload.source_quote_revision || payload.redeem_points ||
+            payload.tip_amount || payload.business_decision_id || payload.cash_received !== undefined ||
+            payload.wallet_check !== true || payload.partial_check !== true || payload.unpaid ||
+            typeof key !== 'string' || key !== payload.idempotencyKey || !/^[a-f0-9-]{36}$/i.test(key)) {
+          return creditRefusal(403, 'Review the customer and payment again.');
+        }
+        context.reviewCounterWallet = true;
+      }
       if (counterCredit) {
         const paid = payload.partial_balance;
         const factor = require('../utils/currency').policy(context.branchSettings).factor;

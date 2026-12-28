@@ -70,6 +70,25 @@ export function tenderLabel(t,value) {
     return Object.hasOwn(methods,value)?methods[value]:value;
 }
 
+// Carry the reviewed split through the same durable journal as cash.
+// The server independently verifies the balance, currency and allocation.
+export function walletPayment(draft,total,wallet,currency,digits) {
+    const scale=10**digits;
+    const units=n=>Math.round(n*scale);
+    if(!draft.customer_id || !wallet || !/^[A-Z]{3}$/.test(currency) || !Number.isInteger(digits) ||
+        digits<0 || digits>4 || wallet.currency!==currency || wallet.digits!==digits ||
+        ![total,wallet.amount,wallet.remaining,wallet.available].every(n=>
+            Number.isFinite(n) && Number.isSafeInteger(units(n)) && units(n)/scale===n) ||
+        wallet.amount<=0 || wallet.amount!==Math.min(total,wallet.available) ||
+        units(wallet.amount)+units(wallet.remaining)!==units(total)) return null;
+    return {
+        draft:{...draft,counter_wallet:{available:wallet.available,amount:wallet.amount,
+            remaining:wallet.remaining,currency,digits},wallet_check:true,customer_current_balance:wallet.available,
+            partial_check:true,partial_balance:total,unpaid:false},
+        payments:{Wallet:wallet.amount,...(wallet.remaining?{Cash:wallet.remaining}:{})}
+    };
+}
+
 export function saleConfirmation(t,money,{total,wallet,allocation,credit,change,points}) {
     const parts=[t('lang_modern_recorded','Sale recorded')];
     if (credit) {
