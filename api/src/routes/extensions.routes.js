@@ -341,6 +341,7 @@ function createRouter({ authenticate = protect, registry = runtime, executor = e
       }
       res.json({
         withdrawal,
+        queueStatus: owned || withdrawal ? await queue.reviewPending(req.db, config.root, pending) : undefined,
         available: true,
         safeMode: !!req.app?.locals?.extensionSafeMode,
         github: github.configured,
@@ -379,6 +380,7 @@ function createRouter({ authenticate = protect, registry = runtime, executor = e
           version: staged.version,
           packageDigest: staged.packageDigest,
           existing: staged.existing,
+          archiveReview: require('../services/extension-release-review').checkArchive(staged),
           accessReview: staged.accessReview,
           accessRevision: installation?.accessRevision || 0,
         });
@@ -448,7 +450,19 @@ function createRouter({ authenticate = protect, registry = runtime, executor = e
             descriptor,
             { userId: String(req.user._id || req.user.id), permissions: ['manage'] },
             req.body?.approval,
-            { pending: true, sharedPlan: impact?.plan, reviewedSource }
+            {
+              pending: true,
+              sharedPlan: impact?.plan,
+              reviewedSource,
+              archiveReview:
+                req.body.archiveReview === undefined
+                  ? undefined
+                  : require('../services/extension-release-review').checkReceipt(
+                      options.root,
+                      descriptor,
+                      req.body.archiveReview
+                    ),
+            }
           );
           if (impact) {
             const updated = await sharedUpdate.inspect(

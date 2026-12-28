@@ -53,6 +53,9 @@ test(
     await zip.finalize();
     await done;
     const bytes = Buffer.concat(chunks);
+    const approval = { id, version, sha256: AssetUpdater.hash(bytes), status: 'approved' };
+    let reviews = null;
+    t.mock.method(local('api/src/services/extension-release-review'), 'approvals', () => reviews);
     const payload = JSON.stringify({
       schemaVersion: 1,
       extensions: [
@@ -161,18 +164,44 @@ test(
     await download.delete();
     assert.equal(queue.read(root), null);
     assert.equal(fs.existsSync(path.join(root, id)), false);
+    reviews = [approval];
     await details();
     await button('Verify and review access').click();
+    await p.getByText(/Posnic approval changed/).waitFor();
+    assert.equal(fs.existsSync(path.join(root, id)), false);
+    await tab('marketplace');
+    await details();
+    await button('Verify and review access').click();
+    await p.getByText('Approved by Posnic for this ZIP.').waitFor();
     await p.locator('fieldset:focus').waitFor();
     await button('Apply on next restart').waitFor();
     assert.equal(queue.read(root), null);
     assert.equal(await db.collection('extension_installations').countDocuments(), 0);
     await details();
     await button('Return to access review').click();
+    reviews = [];
+    await button('Apply on next restart').click();
+    await p.getByText(/Posnic approval changed/).waitFor();
     assert.equal(queue.read(root), null);
+    assert.equal(await db.collection('extension_installations').countDocuments(), 0);
+    reviews = [approval];
+    await tab('marketplace');
+    await button('Install').click();
+    await button('Apply on next restart').waitFor();
     await button('Apply on next restart').click();
     await button('Cancel queued installation').waitFor();
     const digest = queue.read(root).packageDigest;
+    reviews = null;
+    await assert.rejects(queue.apply({ root, publicKey, db }), {
+      code: 'extension_review_changed',
+    });
+    assert.equal(queue.read(root).packageDigest, digest);
+    assert.equal(fs.existsSync(path.join(root, id, 'current')), false);
+    assert.equal(fs.existsSync(path.join(root, id, 'activation.pending.json')), false);
+    await tab('installation');
+    await p.getByText(/Release approval changed or could not be verified/).waitFor();
+    assert.equal(await p.getByText(/is ready to install/).count(), 0);
+    reviews = [];
     await button('Cancel queued installation').click();
     await p.getByText('Advanced: install a package from a file').waitFor();
     assert.equal(queue.read(root), null);
@@ -182,6 +211,12 @@ test(
       .locator('input[type=file]')
       .setInputFiles({ name: 'sample.zip', mimeType: 'application/zip', buffer: bytes });
     await button('Verify package').click();
+    await p.getByText(/Not reviewed by Posnic. Only continue/).waitFor();
+    if (process.env.PRINT_EVIDENCE_DIR)
+      await p.screenshot({
+        path: path.join(process.env.PRINT_EVIDENCE_DIR, 'Local-archive-review.png'),
+        fullPage: true,
+      });
     await button('Apply on next restart').waitFor();
     await button('Apply on next restart').click();
     await button('Cancel queued installation').waitFor();
@@ -196,6 +231,10 @@ test(
     assert.equal(installed.enabled, true);
     assert.equal(installed.packageDigest, digest);
     assert.equal(installed.accessConsent.packageDigest, digest);
+    assert.deepEqual(installed.accessConsent.archiveReview, {
+      status: 'unreviewed',
+      sha256: approval.sha256,
+    });
     assert.deepEqual(installed.accessConsent.permissions.slice().sort(), [
       'state.read',
       'state.write',

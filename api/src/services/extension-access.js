@@ -89,7 +89,7 @@ async function save(
   descriptor,
   actor,
   input,
-  { pending = false, sharedPlan, reviewedSource } = {}
+  { pending = false, sharedPlan, reviewedSource, archiveReview } = {}
 ) {
   if (!descriptor.accessPolicy) policy.fail('extension_access_legacy_migration_required', 409);
   if (!actor?.permissions?.includes('manage') || !/^[a-f0-9]{24}$/i.test(actor.userId || ''))
@@ -119,6 +119,7 @@ async function save(
     packageDigest: descriptor.packageDigest,
     policyDigest: policy.digest(descriptor.accessPolicy),
     permissions: selected,
+    ...(pending && archiveReview ? { archiveReview } : {}),
     ...(pending && sharedPlan ? { sharedPlan, reviewedSource: reviewedSource === true } : {}),
     approvedBy: actor.userId,
     approvedAt: new Date(),

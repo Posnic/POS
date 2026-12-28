@@ -67,11 +67,19 @@ test('single-shop recovery warning distinguishes legacy upgrades from new instal
     );
   assert.equal((await review()).rollbackUnavailable, undefined);
   const old = 'a'.repeat(64);
-  const row = { license: scope.license, branch_id: scope.branchId, enabled: true, packageDigest: old };
+  const row = {
+    license: scope.license,
+    branch_id: scope.branchId,
+    enabled: true,
+    packageDigest: old,
+  };
   rows.push(row);
   assert.equal((await review()).rollbackUnavailable, true);
   assert.equal((await review({ packageDigest: old })).rollbackUnavailable, undefined);
-  assert.equal((await review({ recovery: true, currentDigest: old })).rollbackUnavailable, undefined);
+  assert.equal(
+    (await review({ recovery: true, currentDigest: old })).rollbackUnavailable,
+    undefined
+  );
   row.accessConsent = { packageDigest: 'c'.repeat(64) };
   assert.equal((await review()).rollbackUnavailable, true);
   row.accessConsent = { packageDigest: old };
@@ -459,10 +467,19 @@ test(
     const warning = await stage();
     assert.equal(warning.rollbackUnavailable, true);
     assert.equal(JSON.stringify(warning).includes(String(shops[2].branchId)), false);
-    await installations.updateOne(owner, { $set: { accessConsent: { ...accessConsent, revoked: true } } });
+    await installations.updateOne(owner, {
+      $set: { accessConsent: { ...accessConsent, revoked: true } },
+    });
     assert.equal((await stage()).rollbackUnavailable, true);
     await installations.updateOne(owner, { $set: { accessConsent } });
     assert.equal(queue.read(root), null);
+    const zipDigest = crypto.createHash('sha256').update(Buffer.concat(chunks)).digest('hex');
+    let decisions = [{ id, version, sha256: zipDigest, status: 'approved' }];
+    t.mock.method(
+      require('../api/src/services/extension-release-review'),
+      'approvals',
+      () => decisions
+    );
     const impact = (await shared.attach({ db, installScope: active }, target)).shared;
     assert.equal(target.rollbackUnavailable, undefined);
     assert.deepEqual(Object.keys(impact).sort(), [
@@ -483,6 +500,7 @@ test(
           id,
           version,
           sharedPlan: plan,
+          archiveReview: index === 1 ? { sha256: zipDigest, status: 'approved' } : undefined,
           approval: {
             packageDigest,
             policyDigest: target.accessReview.digest,
@@ -510,6 +528,12 @@ test(
     assert.equal((await approve(0, 2)).restartRequired, true);
     await post(0, 'withdraw-shared', withdrawal, 409);
 
+    const approvedDecisions = decisions;
+    decisions = [];
+    assert.equal(await queue.reviewPending(db, root, queue.read(root)), 'review-required');
+    await assert.rejects(queue.apply(config), { code: 'extension_review_changed' });
+    assert.equal(fs.readFileSync(current, 'utf8'), '1.0.0');
+    decisions = approvedDecisions;
     const first = { branch_id: shops[0].branchId };
     await installations.updateOne(first, {
       $set: { 'pendingAccessConsent.approvedAt': new Date(0) },

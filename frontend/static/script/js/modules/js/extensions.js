@@ -177,6 +177,14 @@
         : "An installation is queued for another shop on this host.";
       if (state.withdrawal) note.textContent = state.withdrawal.id + " " + state.withdrawal.version +
         " is queued for all approving branches. You can withdraw your approval before restart.";
+      if (state.queueStatus === "recovering") {
+        note.textContent = "An interrupted installation needs recovery. Restart Posnic to resume it before changing approvals.";
+        return;
+      }
+      if (state.queueStatus === "review-required") {
+        note.textContent = "Release approval changed or could not be verified. The queued version has not been applied. " +
+          (state.withdrawal ? "Withdraw your approval and review the release again." : "Cancel the queued installation and review the release again.");
+      }
       if (state.pending || state.withdrawal) {
         var cancel = document.createElement("button");
         cancel.className = "btn btn-light";
@@ -598,7 +606,7 @@
                   tools.inert = true;
                   query.disabled = button.disabled = true;
                   condition.textContent = "Downloading and verifying…";
-                  var result = await request("/installation/marketplace", {id:item.id,version:item.version,sha256:item.sha256,action:download?"download":"stage"});
+                  var result = await request("/installation/marketplace", {id:item.id,version:item.version,sha256:item.sha256,review:item.review,action:download?"download":"stage"});
                   current();
                   if (download) {
                     var binary = atob(result.zip);
@@ -1013,6 +1021,15 @@
       legend.textContent = "Access for this shop";
       legend.className = "h6";
       permissionPanel.append(legend);
+      if (staged.archiveReview) {
+        var decision = document.createElement("p");
+        var approved = staged.archiveReview.status === "approved";
+        decision.className = approved ? "text-success" : "alert alert-warning";
+        decision.textContent = approved ? "Approved by Posnic for this ZIP." :
+          (staged.archiveReview.status === "unreviewed" ? "Not reviewed by Posnic. " : "Posnic approval unavailable. ") +
+          "Only continue if you trust the publisher and understand the requested access.";
+        permissionPanel.append(decision);
+      }
       if (staged.rollbackUnavailable && !staged.recovery) {
         var warning = document.createElement("p");
         warning.className = "alert alert-warning mb-3";
@@ -1109,6 +1126,7 @@
           var activation = await request("/installation/activate", {
             sharedPlan: staged.shared && staged.shared.plan,
             recommendation: staged.recommendation,
+            archiveReview: staged.archiveReview,
             id: staged.id,
             version: staged.version,
             recovery: staged.recovery || undefined,

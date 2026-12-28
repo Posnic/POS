@@ -80,8 +80,12 @@ test('empty shops see only opt-in listings and a reviewed ZIP stages without aut
     url: 'https://example.test/orders.zip',
     displayName: 'Example Orders',
   };
+  let onTransfer;
   t.mock.method(global, 'fetch', async (url) => {
-    if (url === item.url) return new Response(bytes);
+    if (url === item.url) {
+      onTransfer?.();
+      return new Response(bytes);
+    }
     const payload = JSON.stringify({
       schemaVersion: 1,
       extensions: [item],
@@ -95,7 +99,7 @@ test('empty shops see only opt-in listings and a reviewed ZIP stages without aut
   });
   assert.deepEqual(await market.browse(new Set()), []);
   item.marketplace = true;
-  const [listing] = await market.browse(new Set());
+  let [listing] = await market.browse(new Set());
   assert.equal(listing.installed, false);
   assert.equal(listing.url, undefined);
   assert.equal(listing.source, 'Publisher host');
@@ -117,13 +121,29 @@ test('empty shops see only opt-in listings and a reviewed ZIP stages without aut
   assert.equal((await browse()).review, 'blocked');
   assert.equal((await browse()).featured, false);
   decisions.length = 0;
+  await assert.rejects(market.acquire(listing, true), { code: 'extension_review_changed' });
+  listing = await browse();
   await assert.rejects(market.acquire(listing, true), /distribution/);
   await assert.rejects(market.acquire({ ...listing, version: '2.0.0' }), /Listing changed/);
   item.allowDownload = true;
+  decisions.push({ id, version, sha256: item.sha256, status: 'approved' });
+  const approvedListing = await browse();
+  onTransfer = () => { decisions.length = 0; };
+  await assert.rejects(market.acquire(approvedListing, true), { code: 'extension_review_changed' });
+  onTransfer = undefined;
   assert.deepEqual(Buffer.from((await market.acquire(listing, true)).zip, 'base64'), bytes);
   assert.deepEqual(fs.readdirSync(root), []);
   const result = await market.acquire(listing);
   assert.equal(result.id, id);
+  assert.deepEqual(result.archiveReview, { sha256: item.sha256, status: 'unreviewed' });
+  assert.throws(
+    () => review.checkReceipt(root, result, { ...result.archiveReview, sha256: '0'.repeat(64) }),
+    { code: 'extension_review_changed' }
+  );
+  assert.throws(
+    () => review.checkReceipt(root, result, { ...result.archiveReview, status: 'approved' }),
+    { code: 'extension_review_changed' }
+  );
   assert.equal(result.accessReview.permissions[0].id, 'orders.read');
   assert.equal(queue.read(root), null);
 });

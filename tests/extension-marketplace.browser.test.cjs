@@ -194,6 +194,7 @@ test('marketplace filters, review details, shortcuts and offline retry', async (
     id: 'sample.0',
     version: '1.2.0',
     sha256: 'a'.repeat(64),
+    review: 'approved',
     action: 'stage',
   });
   const optional = page.getByRole('checkbox', { name: /Save settings/ });

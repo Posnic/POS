@@ -271,7 +271,19 @@ async function activateStagedVersion({
         rollbackFrom
       );
     }
-    if (!resuming) atomicWrite(journalFile, JSON.stringify(journal));
+    if (!resuming) {
+      // Check each new grant before switching the host, leaving existing and
+      // offline installations alone. A journal already in progress must finish.
+      for (const { row, grant } of consentRows) {
+        if (grant === row.pendingAccessConsent && grant.archiveReview)
+          require('./extension-release-review').checkReceipt(
+            root,
+            targetDescriptor,
+            grant.archiveReview
+          );
+      }
+      atomicWrite(journalFile, JSON.stringify(journal));
+    }
     if (journal.previous && journal.previous !== version)
       atomicWrite(path.join(directory, 'previous'), journal.previous + '\n');
     atomicWrite(path.join(directory, 'current'), version + '\n');

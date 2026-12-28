@@ -138,6 +138,34 @@ async function checkSource(db, scope, id, packageDigest, required = false) {
     );
   return true;
 }
+// Report only the outcome to members of this queue. Never return another
+// branch's approval, repository or archive identity to the requesting shop.
+async function reviewPending(db, root, request) {
+  validate(request);
+  if (fs.existsSync(path.join(root, request.id, 'activation.pending.json'))) return 'recovering';
+  try {
+    const review = require('./extension-release-review');
+    const { id, packageDigest, sharedPlan } = request;
+    review.assertAllowed({ root, id, packageDigest });
+    await checkSource(db, request, id, packageDigest, request.reviewedSource);
+    const filter = sharedPlan
+      ? { extensionId: id, 'pendingAccessConsent.sharedPlan': sharedPlan }
+      : require('./extension-access').key(request, request);
+    const rows = await db
+      .collection('extension_installations')
+      .find(
+        { ...filter, 'pendingAccessConsent.packageDigest': packageDigest },
+        { projection: { 'pendingAccessConsent.archiveReview': 1 } }
+      )
+      .toArray();
+    for (const row of rows) {
+      const decision = row.pendingAccessConsent?.archiveReview;
+      if (decision) review.checkReceipt(root, request, decision);
+    }
+  } catch {
+    return 'review-required';
+  }
+}
 async function apply({ root, publicKey, db }) {
   const request = read(root);
   if (!request) return null;
@@ -170,4 +198,13 @@ async function apply({ root, publicKey, db }) {
   fs.unlinkSync(file(root));
   return result;
 }
-module.exports = { configuration, read, queue, cancel, apply, checkSource, assertCancellable };
+module.exports = {
+  configuration,
+  read,
+  queue,
+  cancel,
+  apply,
+  checkSource,
+  assertCancellable,
+  reviewPending,
+};

@@ -12,11 +12,9 @@ function fail(message) {
   throw Object.assign(new Error(message), { status: 409 });
 }
 function listing(entry, installed, decisions, privateFeed) {
-  const matches = (decisions || []).filter((e) => e.sha256 === entry.sha256);
-  const blocked = matches.some((e) => e.status === 'blocked');
-  const approved = matches.some(
-    (e) => e.status === 'approved' && e.id === entry.id && e.version === entry.version
-  );
+  const review = reviews.archiveStatus(decisions, entry);
+  const blocked = review === 'blocked';
+  const approved = review === 'approved';
   const label = (key, max) =>
     typeof entry[key] === 'string' ? entry[key].trim().slice(0, max) : '';
   const compatible = semver.satisfies(
@@ -35,7 +33,7 @@ function listing(entry, installed, decisions, privateFeed) {
     compatible,
     installed: installed.has(entry.id),
     blocked,
-    review: blocked ? 'blocked' : approved ? 'approved' : decisions ? 'unreviewed' : 'unknown',
+    review,
     source: privateFeed
       ? 'Posnic Gateway'
       : new URL(entry.url).hostname === 'github.com'
@@ -102,9 +100,7 @@ async function acquireSigned(input, asDownload, recommendation) {
     )
   )
     fail('This version requires a different Posnic version.');
-  if ((reviews.approvals() || []).some((e) => e.status === 'blocked' && e.sha256 === entry.sha256))
-    fail('This release is blocked.');
-  reviews.assertAllowed({ sha256: entry.sha256 });
+  const decision = reviews.checkArchive(entry, input.review);
   if (asDownload && entry.allowDownload !== true)
     fail('Offline distribution is not enabled for this release.');
   const bytes = await feed.download(entry.url, MAX_ARCHIVE_BYTES, undefined, source.authorization);
@@ -126,6 +122,7 @@ async function acquireSigned(input, asDownload, recommendation) {
     packageDigest: verified.packageDigest,
     sha256: entry.sha256,
   });
+  reviews.checkArchive(entry, decision.status);
   if (asDownload) return { zip: bytes.toString('base64') };
   const staged = await stageExtensionArchive(bytes, config);
   return {
@@ -133,6 +130,7 @@ async function acquireSigned(input, asDownload, recommendation) {
     version: staged.version,
     packageDigest: staged.packageDigest,
     accessReview: staged.accessReview,
+    archiveReview: reviews.checkArchive(entry, decision.status),
   };
 }
 module.exports = { browse, acquire, acquireRecommendation };

@@ -60,6 +60,7 @@ async function install(id, scope, registry = runtime) {
         version: staged.version,
         packageDigest: staged.packageDigest,
         accessReview: staged.accessReview,
+        archiveReview: require('./extension-release-review').checkArchive(staged),
         restartRequired: false,
       };
     }

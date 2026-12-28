@@ -76,6 +76,47 @@ function assertAllowed({ root, id, packageDigest, sha256 }) {
       { status: 409, code: 'extension_release_withdrawn' }
     );
 }
+function archiveStatus(entries, { id, version, sha256 }) {
+  if (!entries) return 'unknown';
+  const matches = entries.filter((entry) => entry.sha256 === sha256);
+  if (matches.some((entry) => entry.status === 'blocked')) return 'blocked';
+  return matches.some(
+    (entry) => entry.status === 'approved' && entry.id === id && entry.version === version
+  )
+    ? 'approved'
+    : 'unreviewed';
+}
+function checkArchive(entry, expected) {
+  const entries = module.exports.approvals();
+  const status = archiveStatus(entries, entry);
+  if (!entries && process.env.POSNIC_EXTENSION_REVIEWS_FILE)
+    throw Object.assign(Error('Release review unavailable. Refresh the signed approval list.'), {
+      status: 409,
+      code: 'extension_review_unavailable',
+    });
+  if (status === 'blocked' || (expected !== undefined && expected !== status))
+    throw Object.assign(
+      Error('Posnic approval changed. Reopen Extensions and review the release again.'),
+      { status: 409, code: 'extension_review_changed' }
+    );
+  return { sha256: entry.sha256, status };
+}
+// A displayed decision can only constrain installation. It never grants trust.
+function checkReceipt(root, descriptor, decision) {
+  const { id, version, packageDigest } = descriptor;
+  const sha256 = decision?.sha256;
+  if (
+    typeof sha256 !== 'string' ||
+    !/^[a-f0-9]{64}$/.test(sha256) ||
+    typeof decision.status !== 'string' ||
+    !require('node:fs').existsSync(path.join(root, id, '.archive-receipts', packageDigest, sha256))
+  )
+    throw Object.assign(Error('The verified ZIP changed. Review the package again.'), {
+      status: 409,
+      code: 'extension_review_changed',
+    });
+  return checkArchive({ id, version, sha256 }, decision.status);
+}
 function verdict(entries, asset) {
   if (!entries) return { status: 'unknown' };
   const same = entries.filter(
@@ -127,4 +168,14 @@ function releases(repo, items, records) {
   }
   return assets;
 }
-module.exports = { repository, verifyReview, approvals, verdict, releases, assertAllowed };
+module.exports = {
+  archiveStatus,
+  checkArchive,
+  checkReceipt,
+  repository,
+  verifyReview,
+  approvals,
+  verdict,
+  releases,
+  assertAllowed,
+};

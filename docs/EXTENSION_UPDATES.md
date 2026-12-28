@@ -206,4 +206,12 @@ Use **Extensions → Marketplace** to search by name, publisher or category. **C
 
 Open **Details** to check compatibility, publisher, hosting, visibility, permissions and the release decision. **Download ZIP** saves an allowed archive without scheduling installation. **Verify and review access** checks the package and focuses its permissions. Reopening the listing lets you return to that review without submitting it. Only the separate approval action requests activation. **Manage** opens an installed extension in Your extensions.
 
+### When approval changes
+
+Checking the package signature establishes who signed the contents. Posnic reviews the exact ZIP separately. The permission panel shows the decision for a marketplace package, manual upload, recommendation or signed update. An unreviewed package or one without a configured review list carries a warning. An explicitly blocked release cannot proceed. Private GitHub imports still require a positive decision for the repository and asset.
+
+If the decision changes during a marketplace download, reopen the listing. If it changes after staging, review the ZIP again. A new approval records the ZIP hash and decision with the branch permission grant. Before starting activation, Posnic checks that the same archive was verified for the package and the decision still matches. On a shared host, one changed decision stops the switch for everyone.
+
+When **Install or update** reports a changed or unverifiable approval, cancel the queue or withdraw the branch approval and repeat review. If an installation was interrupted after the switch began, follow the recovery prompt instead. Existing installed versions do not require a new online review to work offline. Older grants without a recorded decision retain the existing withdrawal checks.
+
 On a connection failure, retry or use an authorized local ZIP. Existing installations and emergency recovery remain separate.
