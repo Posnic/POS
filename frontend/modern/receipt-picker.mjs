@@ -580,15 +580,21 @@ export function mountReceiptPicker(root,lookup,{on,t,locale,digits,browseReceipt
         }else if(key==='ArrowDown' && field){
             event.preventDefault();
             if(rows.children.length)rowAt(0).focus();
-            else searchRows(retryPage??1,requestedRow+1);
+            // Paging parks focus here during the read. A held arrow must
+            // not queue extra movement past the first receipt on arrival.
+            else if(!event.repeat || !rows.hasAttribute('aria-busy'))searchRows(retryPage??1,requestedRow+1);
         }else if(key==='ArrowUp' && field && requestedRow){
             event.preventDefault();
             requestedRow--;
+        }else if(item && (key==='Home' || key==='End')){
+            event.preventDefault();
+            rowAt(key==='Home'?0:rows.children.length-1)?.focus();
         }else if(item && (key==='ArrowUp' || key==='ArrowDown')){
             event.preventDefault();
             const row=item.parentElement;
             if(key==='ArrowUp')(row.previousElementSibling?.firstElementChild || (searchField===fields.product && !more.open?get('summary'):searchField)).focus();
-            else row.nextElementSibling?.firstElementChild.focus();
+            else if(row.nextElementSibling)row.nextElementSibling.firstElementChild.focus();
+            else if(!event.repeat && !footer.hidden && !next.disabled)searchRows(page+1);
         }
     });
     return {trigger,dialog,async refresh(id){

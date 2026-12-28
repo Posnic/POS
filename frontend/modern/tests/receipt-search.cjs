@@ -17,10 +17,12 @@ module.exports = async function receiptSearch(page, snap) {
     };
     page.on('request', watch);
     try {
-        await page.focus('.kb-extra > summary');
-        await press('Enter');
-        await wait('#browse-receipts');
-        await page.focus('#browse-receipts');
+        await press('F2');
+        await wait('#product-query:focus');
+        await page.keyboard.down('Alt');await press('a');await page.keyboard.up('Alt');
+        await wait('.kb-extra[open] button:focus');
+        for(let i=0;i<40 && !(await page.$('#browse-receipts:focus'));i++)await press('Tab');
+        await wait('#browse-receipts:focus');
         await press('Enter');
         await wait(number+':focus');
         await wait(receipt+' li:nth-child(10)');
@@ -32,9 +34,19 @@ module.exports = async function receiptSearch(page, snap) {
         await snap('live-number');
         await press('Enter');
         await wait(row+':focus');
+        assert.equal(queries.filter(q => q.get('sales_id')==='QA3966-' && q.get('page')==='1').length,1);
+        await press('End');
+        await wait(receipt+' li:nth-child(10) > button:focus');
+        await press('Home');
+        await wait(receipt+' li:first-child > button:focus');
+        await press('End');
+        await press('ArrowDown');
+        await wait(receipt+' li:only-child > button:focus');
+        await press('PageUp');
+        await wait(receipt+' li:nth-child(10)');
+        await wait(receipt+' li:first-child > button:focus');
         await press('PageDown');
         await wait(receipt+' li:only-child > button:focus');
-        assert.equal(queries.filter(q => q.get('sales_id')==='QA3966-' && q.get('page')==='1').length,1);
         await press('ArrowUp');
         await wait(number+':focus');
         await page.keyboard.down('Control');await press('a');await page.keyboard.up('Control');
@@ -61,6 +73,8 @@ module.exports = async function receiptSearch(page, snap) {
         assert.equal(queries.filter(q=>[...q.values()].includes('0012390814259') && !q.has('receipt_id')).length,1);
         await press('Escape');
         await page.waitForSelector(receipt,{hidden:true});
+        await press('F2');
+        await wait('#product-query:focus');
         for(const layout of ['grid','modern']){
             await page.select('.layout-choice',layout);
             const menu=await page.$eval('#browse-receipts',b=>b.closest('details').className);
