@@ -8117,7 +8117,7 @@ PosnicPro.settings.demoProgress = {
         }
         if (!$('#demo_progress_modal').length) {
             $('body').append(
-                '<div class="modal fade" id="demo_progress_modal" tabindex="-1" role="dialog"' +
+                '<div class="modal" id="demo_progress_modal" tabindex="-1" role="dialog"' +
                 ' data-backdrop="static" data-keyboard="false">' +
                 '  <div class="modal-dialog modal-dialog-centered modal-sm" role="document">' +
                 '    <div class="modal-content">' +
