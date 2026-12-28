@@ -257,6 +257,23 @@ test('independent till databases replay only one sale and enforce a shared refun
   assert.equal(await one.replay(a, sharedRefund), 'posted');
   assert.equal(await receipts.countDocuments({ jobId: company + ':' + sharedRefund }), 1);
 
+  // Settlement evidence can change after a sale or earlier credit was
+  // posted. Do not reserve another refund until the discrepancy is resolved.
+  const before = await receipts.countDocuments();
+  events.get(event).settled = false;
+  await assert.rejects(two.replay(c, 'demo-early-refund'), /settled demo event/);
+  events.get(event).settled = true;
+  events.get(sharedRefund).accountId = '33';
+  await assert.rejects(two.replay(c, 'demo-early-refund'), /Original settlement changed/);
+  events.get(sharedRefund).accountId = '27';
+  assert.equal(await receipts.countDocuments(), before);
+  assert.equal(
+    await shared.collection('practice_export_journal').countDocuments({
+      'jobs.jobId': company + ':demo-early-refund',
+    }),
+    0
+  );
+
   const refunds = ['demo-refund-a', 'demo-refund-b'];
   await Promise.all([a.preview(refunds[0], 1500, event), b.preview(refunds[1], 1500, event)]);
   await Promise.all([a.approve(refunds[0]), b.approve(refunds[1])]);
@@ -317,6 +334,61 @@ test('independent till databases replay only one sale and enforce a shared refun
   assert.equal(await two.replay(a, interrupted), 'posted');
   const key = { jobId: company + ':' + interrupted };
   assert.equal(await receipts.countDocuments(key), 1);
+
+  // Pause one reader after its snapshot while the other till completes the
+  // same event. Its later receipt lookup must not report a false orphan.
+  const concurrent = 'demo-race';
+  events.set(concurrent, { ...events.get(event), eventId: concurrent });
+  for (const local of [a, b]) {
+    await local.preview(concurrent, 2500);
+    await local.approve(concurrent);
+  }
+  const journal = shared.collection('practice_export_journal');
+  const afterSnapshot = (pause) => coordinator({
+    collection(name) {
+      if (name !== 'practice_export_journal') return shared.collection(name);
+      let first = true;
+      return {
+        updateOne: journal.updateOne.bind(journal),
+        async findOne(...args) {
+          const snapshot = await journal.findOne(...args);
+          if (first) {
+            first = false;
+            await pause();
+          }
+          return snapshot;
+        },
+      };
+    },
+  });
+  const delayed = afterSnapshot(async () => {
+    assert.equal(await two.replay(b, concurrent), 'posted');
+  });
+  assert.equal(await delayed.replay(a, concurrent), 'posted');
+  const raceKey = { jobId: company + ':' + concurrent };
+  assert.equal(await receipts.countDocuments(raceKey), 1);
+
+  // A matching provider record with no shared claim is a real conflict.
+  const otherJournal = await database('practice_missing_journal');
+  const orphan = coordinator(otherJournal);
+  await orphan.connect(mapping);
+  await otherJournal
+    .collection('practice_provider_receipts')
+    .insertOne(await receipts.findOne(raceKey));
+  await c.preview(concurrent, 2500);
+  await c.approve(concurrent);
+  await assert.rejects(orphan.replay(c, concurrent), /Receipt without a journal entry/);
+  assert.equal(await otherJournal.collection('practice_provider_receipts').countDocuments(), 1);
+
+  // A different till has already posted this sale. Disconnecting the
+  // shared company during readback must still pause local acknowledgement.
+  const paused = afterSnapshot(() => two.disconnect());
+  await assert.rejects(paused.replay(c, concurrent), /disconnected/);
+  const pending = (await c.read()).state.jobs.find((job) => job.jobId === raceKey.jobId);
+  assert.equal(pending.status, 'queued');
+  await two.connect(mapping);
+  assert.equal(await one.replay(c, concurrent), 'posted');
+  assert.equal(await receipts.countDocuments(raceKey), 1);
 
   // Conflicting or duplicate provider evidence needs human review.
   const { _id, ...copy } = await receipts.findOne(key);

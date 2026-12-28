@@ -39,6 +39,15 @@ function practiceOutbox(db, shop, company, readEvent) {
     );
     return quickbooks.receiptId(job.request, rows[0].provider, job.receiptId);
   }
+  async function verifyOriginal(job) {
+    // Refunds depend on the original settlement and every earlier credit.
+    // Never calculate the balance from an obsolete event snapshot alone.
+    const source = await readEvent(job.jobId.slice(company.length + 1));
+    requireDemo(
+      same(job.request, quickbooks.prepare(shop, company, job, source)),
+      'Original settlement changed'
+    );
+  }
   async function replay(till, eventId, simulation = {}) {
     requireDemo(demo(eventId), 'Invalid demo event');
     const { state, revision, busy } = await till.read();
@@ -94,6 +103,9 @@ function practiceOutbox(db, shop, company, readEvent) {
             }
           );
           if (!result.modifiedCount) continue;
+        } else if (!(await journal.findOne(expected, { projection: { _id: 1 } }))) {
+          // The shared connection or mapping changed during receipt lookup.
+          continue;
         }
         if (job.status !== 'posted') {
           const result = await till.acknowledge(company, eventId, revision);
@@ -106,7 +118,13 @@ function practiceOutbox(db, shop, company, readEvent) {
         'Check the practice journal'
       );
       const request = quickbooks.prepare(shop, company, job, source);
-      requireDemo(!(await match({ ...job, request })), 'Receipt without a journal entry');
+      if (await match({ ...job, request })) {
+        // A second till can claim and post between the journal read and
+        // receipt lookup. Reconcile its claim through the normal checks.
+        const latest = await journal.findOne({ _id: key });
+        if (latest?.jobs.some((entry) => entry.jobId === jobId)) continue;
+        throw Error('Receipt without a journal entry');
+      }
       if (saleId) {
         const sale = current.jobs.find((j) => j.jobId === saleId);
         requireDemo(
@@ -120,9 +138,11 @@ function practiceOutbox(db, shop, company, readEvent) {
             (await match(sale)),
           'Original sale is not confirmed'
         );
+        await verifyOriginal(sale);
         let remaining = sale.document.amountMinor;
         for (const refund of current.jobs.filter((j) => j.document.saleId === saleId)) {
           requireDemo(refund.posted && (await match(refund)), 'Reconcile the pending refund');
+          await verifyOriginal(refund);
           remaining -= refund.document.amountMinor;
         }
         requireDemo(amountMinor <= remaining, 'Refund exceeds the shared balance');
