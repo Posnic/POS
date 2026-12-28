@@ -25,6 +25,17 @@ function criteria(query, branch, zone) {
       [field]: { $regex: value.trim().replace(/[.*+?^$\x7b\x7d()|[\]\\]/g, '\\$&'), $options: 'i' },
     });
   }
+  if (query.receipt_item !== undefined) {
+    const value = query.receipt_item;
+    if (typeof value !== 'string' || !value.trim() || value.length > 128) return null;
+    // Match the supported receipt line snapshots before counting or paginating.
+    const literal = value.trim().replace(/[.*+?^$\x7b\x7d()|[\]\\]/g, '\\$&');
+    clauses.push({
+      $or: ['items.name', 'items.item_name', 'items.product_name'].map((field) => ({
+        [field]: { $regex: literal, $options: 'i' },
+      })),
+    });
+  }
   if (query.business_day) {
     if (typeof query.business_day !== 'string') return null;
     const start = moment.tz(query.business_day, 'YYYY-MM-DD', true, zone);

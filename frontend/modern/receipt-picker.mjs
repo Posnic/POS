@@ -23,7 +23,8 @@ export function mountReceiptPicker(root,lookup,{on,t,locale,digits,browseReceipt
     dialog.innerHTML='<div><h2 id="receipt-picker-title"></h2><button type="button"></button></div>'+
         '<form><label><span></span><input name="number" dir="ltr" maxlength="128" autocomplete="off"></label>'+
         '<label><span></span><input name="customer" dir="auto" maxlength="128" autocomplete="off"></label>'+
-        '<details><summary></summary><div><label><span></span><input name="day" type="date"></label>'+
+        '<details><summary></summary><div><label><span></span><input name="product" dir="auto" maxlength="128" autocomplete="off"></label>'+
+        '<label><span></span><input name="day" type="date"></label>'+
         '<label><span></span><select name="sort"></select></label></div></details>'+
         '<button type="button"></button><button class="primary"></button></form>'+
         '<p role="status" tabindex="-1"></p><small></small><div role="alert"></div><ol></ol>'+
@@ -33,14 +34,25 @@ export function mountReceiptPicker(root,lookup,{on,t,locale,digits,browseReceipt
     const form=get('form'),fields=form.elements,rows=get('ol'),status=get('[role=status]'),error=get('[role=alert]');
     const footer=get('footer'),prev=get('footer button'),next=get('footer button:last-child');
     const labels=[t('lang_rd_receipt_number','Receipt number'),t('lang_customer_name','Customer name'),
-        t('lang_receipt_sale_day',t('lang_date_title','Sale date')),t('lang_sort','Sort')];
+        t('lang_item','Item'),t('lang_receipt_sale_day',t('lang_date_title','Sale date')),t('lang_sort','Sort')];
     dialog.querySelectorAll('label span').forEach((node,i)=>node.textContent=labels[i]);
     fields.sort.add(new Option(t('lang_newest_first','Newest first'),'date_desc'));
     fields.sort.add(new Option(t('lang_oldest_first','Oldest first'),'date_asc'));
     get('h2').textContent=trigger.textContent;
     get('button').textContent=t('lang_close','Close');
     const more=get('details');
-    get('summary').textContent=labels.slice(2).join(' · ');
+    function updateSummary(){
+        const summary=get('summary');
+        if(more.open){
+            summary.textContent=t('lang_filter','Filter');
+            return;
+        }
+        const item=document.createElement('bdi');
+        item.textContent=fields.product.value.trim() || labels[2];
+        const sort=fields.sort.selectedIndex?fields.sort.selectedOptions[0].textContent:labels[4];
+        summary.replaceChildren(item,' · ',fields.day.value||labels[3],' · ',sort);
+    }
+    on(more,'toggle',updateSummary);
     get('form button').textContent=t('lang_clear_filters','Clear filters');
     const search=t('lang_search','Search');
     get('.primary').textContent=search;
@@ -54,7 +66,8 @@ export function mountReceiptPicker(root,lookup,{on,t,locale,digits,browseReceipt
     }
     let version=0,page=1,retryPage,requestedRow=0,searchField=fields.number;
     const rowAt=index=>rows.children[index]?.firstElementChild;
-    for(const field of [fields.number,fields.customer]){
+    const textFields=[fields.number,fields.customer,fields.product];
+    for(const field of textFields){
         on(field,'focus',()=>{searchField=field;});
         on(field,'blur',()=>{requestedRow=0;});
     }
@@ -84,7 +97,8 @@ export function mountReceiptPicker(root,lookup,{on,t,locale,digits,browseReceipt
         status.textContent=t('lang_loading_3','Loading…');
         rows.setAttribute('aria-busy','true');
         try{
-            const result=await browseReceipts({page:target,sort:fields.sort.value,
+            const term=fields.product.value.trim();
+            const result=await browseReceipts({page:target,sort:fields.sort.value,product:term,
                 number:fields.number.value.trim().replace(/^#/,'').trim(),
                 customer:fields.customer.value.trim(),day:fields.day.value});
             if(!dialog.open||version!==current)return;
@@ -152,13 +166,15 @@ export function mountReceiptPicker(root,lookup,{on,t,locale,digits,browseReceipt
                                 const row=document.createElement('div');
                                 const product=document.createElement('bdi');
                                 product.textContent=line.name || '—';
+                                if(term && product.textContent.normalize().toLowerCase().includes(term.normalize().toLowerCase()))
+                                    row.dataset.match='';
                                 row.append(line.quantity==null?'':qty.format(line.quantity)+' × ',product);
                                 return row;
                             }));
                             // Reveal the start of the receipt, even on the last row. A slow
                             // response must not pull the cashier back to a previous receipt.
                             if(document.activeElement===button)
-                                detail.firstElementChild?.scrollIntoView({block:'nearest'});
+                                (detail.querySelector('[data-match]') || detail.firstElementChild)?.scrollIntoView({block:'nearest'});
                             if(full)return;
                             // A failed optional return check never hides a readable receipt.
                             if(returnAction){
@@ -250,7 +266,7 @@ export function mountReceiptPicker(root,lookup,{on,t,locale,digits,browseReceipt
         searchField=fields.number;
         form.reset();
         more.open=!!lookup && window.matchMedia('(min-width:541px)').matches;
-        get('summary').textContent=labels.slice(2).join(' · ');
+        updateSummary();
         fields.number.value=lookup?.querySelector('input').value.trim() || '';
         dialog.showModal();
         fields.number.focus();
@@ -260,12 +276,13 @@ export function mountReceiptPicker(root,lookup,{on,t,locale,digits,browseReceipt
     on(dialog,'close',()=>{if(!dialog.open){form.reset();resetResults();}});
     on(form,'input',()=>{
         resetResults();
-        get('summary').textContent=[fields.day.value||labels[2],fields.sort.selectedOptions[0].textContent].join(' · ');
+        if(!more.open)updateSummary();
     });
-    on(get('form button'),'click',()=>{form.reset();get('summary').textContent=labels.slice(2).join(' · ');query(1);});
+    on(get('form button'),'click',()=>{form.reset();updateSummary();query(1);});
     // Editing a filter clears the failed page in resetResults. Retrying
     // unchanged filters must resume the page the cashier asked for.
     function searchRows(target,position=1){
+        if(searchField===fields.product && !more.open)searchField=fields.number;
         searchField.focus({preventScroll:true});
         if(rows.hasAttribute('aria-busy'))requestedRow=position;
         else void query(target,undefined,position);
@@ -280,7 +297,7 @@ export function mountReceiptPicker(root,lookup,{on,t,locale,digits,browseReceipt
     on(dialog,'keydown',event=>{
         if(event.defaultPrevented || event.isComposing || event.altKey || event.ctrlKey ||
             event.metaKey || event.shiftKey || form.hidden)return;
-        const field=event.target===fields.number || event.target===fields.customer;
+        const field=textFields.includes(event.target);
         const item=event.target.closest('li > button');
         const key=event.key;
         // Leave dates, sorting and nested return or retry buttons alone.
@@ -301,7 +318,7 @@ export function mountReceiptPicker(root,lookup,{on,t,locale,digits,browseReceipt
         }else if(item && (key==='ArrowUp' || key==='ArrowDown')){
             event.preventDefault();
             const row=item.parentElement;
-            if(key==='ArrowUp')(row.previousElementSibling?.firstElementChild || searchField).focus();
+            if(key==='ArrowUp')(row.previousElementSibling?.firstElementChild || (searchField===fields.product && !more.open?get('summary'):searchField)).focus();
             else row.nextElementSibling?.firstElementChild.focus();
         }
     });

@@ -24,6 +24,9 @@ module.exports=async(page,db,snap,desktop=false,routeHistory)=>{
         }
     }
     assert.equal(await sales.countDocuments({...scope,sales_id:/^QA3874-/}),0);
+    for(let i=0;i<11;i++){
+        records.push({...records[1],_id:id(),sales_id:'QA3966-'+i,date:new Date(date.getTime()+i+1)});
+    }
     const initial=await page.$eval('.layout-choice',el=>el.value);
     const wait=selector=>page.waitForSelector(selector,{visible:true,timeout:15000});
     const press=key=>page.keyboard.press(key);
@@ -45,6 +48,11 @@ module.exports=async(page,db,snap,desktop=false,routeHistory)=>{
         if(!receipt && !held)return;
         responses.push(response.json().then(result=>{
             const rows=receipt?result.data.list:result.data?JSON.parse(result.data):[];
+            if(receipt && url.searchParams.get('receipt_item')==='uM + f'){
+                if(result.data.total!==1 || result.data.summary?.count!==1 || result.data.receiptItemFiltered!==true ||
+                    rows.some(row=>'items' in row || 'lines' in row))return false;
+                checked.add('item');
+            }
             for(const row of rows.filter(r=>r.sales_id?.startsWith(prefix))){
                 const linked=row.sales_id.endsWith('A');
                 if(!receipt && !url.searchParams.has('holdId') && ('items' in row || 'sale_note' in row))return false;
@@ -69,6 +77,33 @@ module.exports=async(page,db,snap,desktop=false,routeHistory)=>{
         await page.click('#browse-receipts');
         const receipt='#receipt-picker input[name=number]';
         await wait(receipt);
+        await wait('#receipt-picker li:nth-child(10)');
+        assert.ok(!(await page.$eval('#receipt-picker ol',el=>el.innerText.includes('QA3874-AddC'))));
+        const product='#receipt-picker input[name=product]';
+        await press('Tab');await press('Tab');await press('Enter');await press('Tab');
+        await wait(product+':focus');
+        await page.keyboard.sendCharacter('uM + f');
+        await press('Enter');
+        const hit='#receipt-picker li:only-child > button:focus';
+        await wait(hit);
+        assert.match(await page.$eval(hit,el=>el.innerText),/QA3874-AddC/);
+        await snap('confirm-up');
+        await page.setViewport({width:360,height:640});
+        await press('Enter');
+        const line='#receipt-picker .receipt-lines [data-match]';
+        await wait(line);
+        assert.match(await page.$eval(line,el=>el.innerText),/Plum \+ Fig/);
+        assert.ok(await page.$eval(line,el=>{
+            const r=el.getBoundingClientRect();
+            return el.contains(document.elementFromPoint(r.x+r.width/2,r.y+r.height/2));
+        }),'matched receipt item is in view');
+        await snap('partial');
+        await press('ArrowUp');
+        await wait(product+':focus');
+        await page.click('#receipt-picker form button[type=button]');
+        assert.equal(await page.$eval(product,el=>el.value),'');
+        await page.click('#receipt-picker summary');
+        await page.setViewport({width:1366,height:768});
         await page.type(receipt,prefix);
         await press('Enter');
         const receiptLabels=await read('#receipt-picker li > button','Add','bdi:nth-child(3)');
@@ -286,7 +321,7 @@ module.exports=async(page,db,snap,desktop=false,routeHistory)=>{
             assert.ok(!value.includes('0189')&&!value.includes(String(customer)));
         }
         assert.ok((await Promise.all(responses)).every(Boolean));
-        assert.deepEqual([...checked].sort(),['parked','preview','receipt']);
+        assert.deepEqual([...checked].sort(),['item','parked','preview','receipt']);
         console.log('Receipt and hold customer classification and minimized responses passed');
     }finally{
         page.off('response',inspect);

@@ -906,6 +906,7 @@ describe('SalesController', () => {
           query: {
             ...pickerQuery,
             business_day: '2026-03-08',
+            receipt_item: ' a+b. ',
             customer_name: 'Ali',
             sales_id: 'A.1',
           },
@@ -934,6 +935,12 @@ describe('SalesController', () => {
       );
       const data = res.json.mock.calls[0][0].data;
       expect(data.receiptZone).toBe('America/New_York');
+      expect(data.receiptItemFiltered).toBe(true);
+      expect(filter.$and).toContainEqual({
+        $or: ['items.name', 'items.item_name', 'items.product_name'].map((field) => ({
+          [field]: { $regex: 'a\\+b\\.', $options: 'i' },
+        })),
+      });
       expect(data.list[0]).toMatchObject({ sales_id: 'A.10', customer_name: 'Ali' });
       expect(new Date(data.list[0].order_revision).toISOString()).toBe('2026-03-08T14:00:00.345Z');
       expect(data.list[0]).not.toHaveProperty('customer_phone');
@@ -1006,6 +1013,17 @@ describe('SalesController', () => {
         { name: 'Rice', quantity: 3 },
       ]);
     });
+
+    test.each([' ', 'x'.repeat(129), ['Tea'], { name: 'Tea' }])(
+      'rejects invalid receipt item search before listing (%j)',
+      async (value) => {
+        salesService.getBranchById.mockResolvedValue({ time_zone: 'UTC' });
+        const res = mockRes();
+        await ctrl.getAll(mockReq({ query: { ...pickerQuery, receipt_item: value } }), res, mockNext());
+        expect(res.status).toHaveBeenCalledWith(400);
+        expect(salesService.listSales).not.toHaveBeenCalled();
+      }
+    );
 
     test('receipt picker requires reprint access and a valid date before listing', async () => {
       const user = {

@@ -1712,6 +1712,7 @@ class SalesController extends BaseController {
         )
           payload.list[0].lines = lines(docs[0]);
         payload.receiptZone = receiptZone;
+        if (req.query.receipt_item !== undefined) payload.receiptItemFiltered = true;
       }
       if (req.query.include_summary === 'true') {
         // Reuse the fully scoped and filtered history query, including session restrictions.
