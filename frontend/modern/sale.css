@@ -1121,6 +1121,7 @@
 .modern-sale .parked-preview #held-note strong { font-size: inherit; font-weight: 600; }
 .modern-sale .parked-preview #held-note bdi { white-space: pre-wrap; }
 .modern-sale .parked-preview #held-alert:empty { display:none; }
+.modern-sale .parked-preview dt small { display:block; font-size:.8em; font-weight:400; overflow-wrap:anywhere; }
 .modern-sale #resume-hold footer .primary { flex-basis: 100%; }
 
 .modern-sale #resume-hold [hidden] { display: none; }

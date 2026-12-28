@@ -711,10 +711,56 @@ export function mountHolds(root,{notes,unfinishedSearch,showPaymentStatus,recove
     // A lost reply can leave a paid ticket in the old list. Refresh on
     // either Back or Escape without replaying the payment or opening Classic.
     on(detail,'close',()=>{
-        if(detail.open || !list.open || !pendingCash.has(chosen?.info.id))return;
+        if(detail.open || !list.open || (!chosen?.refreshList && !pendingCash.has(chosen?.info.id)))return;
         search.focus();
         load();
     });
+    function showPreview(info,previous){
+        present({...info,eligible:false,canCancel:false});
+        detail.classList.add('parked-preview');
+        if(info.items.length>=6)finder.show();
+        detail.querySelector('ul').scrollTop=0;
+        get('#resume-title').textContent=info.items.length?t('lang_item_details','Item Details'):t('lang_no_items','No items');
+        detail.querySelector('dt').textContent=t('lang_total','Total');
+        edit.textContent=t('lang_edit_sale','Edit sale')+' · '+t('lang_modern_keys_classic','Classic');
+        const mismatch=info.currencyCode && (info.currencyCode!==currency || info.currencyDigits!==digits);
+        edit.hidden=!!(inspectOnly || activeBasket || mismatch);
+        const difference=mismatch?[t('lang_read_only','Read only'),t('lang_currency','Currency'),
+            info.currencyCode===currency?formatAmount(1)+' ≠ '+money(1):info.currencyCode+' ≠ '+currency].join(' · '):'';
+        get('#resume-help').textContent=[difference,info.currencyCode===''?unspecified:'',
+            inspectOnly || activeBasket?finish:''].filter(Boolean).join(' · ');
+        if(pendingCash.has(info.id)){
+            edit.hidden=true;
+            alert.textContent=t('lang_check_payment_status','Check payment status');
+        }else if(info.items.length && !recoveryUnavailable && !edit.hidden && info.cashRevision && settleHold){
+            collect.hidden=false;
+            collect.textContent=t('lang_cash_received','Cash received')+' · '+money(info.total);
+            if(amounts && cashRecovery){
+                tender.hidden=false;
+                given.value=amounts.format(info.total);
+                collect.textContent=t('lang_modern_confirm_cash','Confirm cash')+' · '+money(info.total);
+                checkTender();
+            }
+            get('#resume-help').textContent=t('lang_have_you_received_the_cash','Have you received the cash?');
+        }
+        if(previous){
+            get('#resume-title').textContent=t('lang_held_order_changed','This sale has changed');
+            if(previous.total!==info.total && previous.currencyCode===info.currencyCode &&
+                previous.currencyDigits===info.currencyDigits && !mismatch && info.currencyCode){
+                const prior=document.createElement('small'), amount=document.createElement('bdi');
+                amount.textContent=money(previous.total);
+                prior.append(t('lang_previous','Previous')+' ',amount);
+                detail.querySelector('dt').replaceChildren(t('lang_current','Current'),prior);
+            }
+        }else detail.showModal();
+        detail.scrollTop=0;
+        const lines=detail.querySelector('ul');
+        lines.tabIndex=lines.scrollHeight>lines.clientHeight?0:-1;
+        const note=get('#held-note');
+        note.scrollTop=0;
+        note.tabIndex=note.scrollHeight>note.clientHeight?0:-1;
+        leave.focus({preventScroll:true});
+    }
     async function inspectHold(id,trigger){
         if(!list.open || open.disabled || !rows.contains(trigger) || reload.disabled || detail.open || trigger.hasAttribute('aria-busy'))return;
         trigger.focus();
@@ -726,41 +772,7 @@ export function mountHolds(root,{notes,unfinishedSearch,showPaymentStatus,recove
             if(request!==sequence || !list.open || open.disabled || !rows.contains(trigger))return;
             message.textContent=showing(rows.childElementCount);
             if(document.activeElement!==trigger)return;
-            present({...info,eligible:false,canCancel:false});
-            detail.classList.add('parked-preview');
-            if(info.items.length>=6)finder.show();
-            detail.querySelector('ul').scrollTop=0;
-            get('#resume-title').textContent=info.items.length?t('lang_item_details','Item Details'):t('lang_no_items','No items');
-            detail.querySelector('dt').textContent=t('lang_total','Total');
-            edit.textContent=t('lang_edit_sale','Edit sale')+' · '+t('lang_modern_keys_classic','Classic');
-            const mismatch=info.currencyCode && (info.currencyCode!==currency || info.currencyDigits!==digits);
-            edit.hidden=!!(inspectOnly || activeBasket || mismatch);
-            const difference=mismatch?[t('lang_read_only','Read only'),t('lang_currency','Currency'),
-                info.currencyCode===currency?formatAmount(1)+' ≠ '+money(1):info.currencyCode+' ≠ '+currency].join(' · '):'';
-            get('#resume-help').textContent=[difference,info.currencyCode===''?unspecified:'',
-                inspectOnly || activeBasket?finish:''].filter(Boolean).join(' · ');
-            if(pendingCash.has(id)){
-                edit.hidden=true;
-                alert.textContent=t('lang_check_payment_status','Check payment status');
-            }else if(info.items.length && !recoveryUnavailable && !edit.hidden && info.cashRevision && settleHold){
-                collect.hidden=false;
-                collect.textContent=t('lang_cash_received','Cash received')+' · '+money(info.total);
-                if(amounts && cashRecovery){
-                    tender.hidden=false;
-                    given.value=amounts.format(info.total);
-                    collect.textContent=t('lang_modern_confirm_cash','Confirm cash')+' · '+money(info.total);
-                    checkTender();
-                }
-                get('#resume-help').textContent=t('lang_have_you_received_the_cash','Have you received the cash?');
-            }
-            detail.showModal();
-            detail.scrollTop=0;
-            const lines=detail.querySelector('ul');
-            lines.tabIndex=lines.scrollHeight>lines.clientHeight?0:-1;
-            const note=get('#held-note');
-            note.scrollTop=0;
-            note.tabIndex=note.scrollHeight>note.clientHeight?0:-1;
-            leave.focus({preventScroll:true});
+            showPreview(info);
         }catch{
             if(request===sequence && list.open)message.textContent=words.load_failed;
         }finally{
@@ -815,13 +827,50 @@ export function mountHolds(root,{notes,unfinishedSearch,showPaymentStatus,recove
             adjust.focus();
         }else{detail.close();if(!list.open)open.focus();}
     });
-    on(edit,'click',()=>{
-        if(edit.hidden || !detail.open || activeBasket || inspectOnly)return;
-        if(resumeClassic)resumeClassic(chosen.info.id);
-        else classic(chosen.info.id);
+    on(edit,'keydown',event=>{
+        if(event.repeat && (event.key==='Enter' || event.key===' '))event.preventDefault();
+    });
+    on(edit,'click',async()=>{
+        if(edit.hidden || !detail.open || activeBasket || inspectOnly || saving || edit.hasAttribute('aria-busy'))return;
+        const selected=chosen, info=selected.info;
+        const label=edit.textContent;
+        edit.setAttribute('aria-busy','true');
+        edit.textContent=t('lang_loading_3','Loading…');
+        try{
+            // Recheck only on Edit. Keep the fresh lines in the preview for
+            // review, including note-only changes at the same total.
+            if(previewHold && detail.classList.contains('parked-preview')){
+                const fresh=await previewHold(info.id);
+                if(chosen!==selected || !detail.open || activeBasket || inspectOnly || !detail.isConnected ||
+                    open.disabled || pendingCash.has(info.id))return;
+                if(fresh.parkedAt!==info.parkedAt || fresh.total!==info.total || fresh.note!==info.note ||
+                    fresh.customer!==info.customer || fresh.currencyCode!==info.currencyCode ||
+                    fresh.currencyDigits!==info.currencyDigits || JSON.stringify(fresh.items)!==JSON.stringify(info.items)){
+                    showPreview(fresh,info);
+                    return;
+                }
+            }
+            if(resumeClassic)resumeClassic(info.id);
+            else classic(info.id);
+        }catch{
+            if(detail.open && chosen===selected){
+                // A failed read invalidates the cash offer. Refresh the
+                // filtered list on dismissal, including keyboard Escape.
+                selected.refreshList=true;
+                edit.hidden=collect.hidden=tender.hidden=true;
+                get('#resume-help').textContent='';
+                get('#resume-title').textContent=t('lang_unavailable','Unavailable');
+                alert.textContent=t('lang_check_payment_status','Check payment status');
+                leave.textContent=t('lang_refresh','Refresh');
+                leave.focus();
+            }
+        }finally{
+            if(chosen===selected)edit.textContent=label;
+            edit.removeAttribute('aria-busy');
+        }
     });
     on(collect,'click',async()=>{
-        if(!chosen || saving || collect.hidden || !detail.open)return;
+        if(!chosen || saving || collect.hidden || !detail.open || edit.hasAttribute('aria-busy'))return;
         const {info,key}=chosen;
         if(info.cashRevision && (inspectOnly || activeBasket || pendingCash.has(info.id)))return;
         if(!tender.hidden){

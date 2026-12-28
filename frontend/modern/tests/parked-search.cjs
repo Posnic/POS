@@ -405,22 +405,70 @@ module.exports=async(page,{db})=>{
         assert.ok(await page.$eval(row,e=>e===document.activeElement));
         await press('Enter');
         await page.waitForSelector('#leave-hold:focus');
-        const completedElsewhere=process.argv.includes('--parked-completed');
-        if(completedElsewhere){
-            const result=await sales.updateOne({_id:chosen,sale_process:'Hold'},
-                {$set:{sale_process:'Add',payment_status:'Paid',updated_date:new Date()}});
+        const revised=process.argv.includes('--parked-revised');
+        if(revised){
+            const line={...items[0],item_quantity:3,total_amount:items[0].item_price*3};
+            const update={items:[line,items[1]],sales_total:total+line.item_price,items_total:total+line.item_price,
+                updated_date:new Date(),sales_description:'Revised at counter'};
+            const result=await sales.updateOne({_id:chosen,sale_process:'Hold'},{$set:update});
             assert.equal(result.modifiedCount,1);
+            Object.assign(before.find(sale=>sale._id.equals(chosen)),update);
         }
+        const completedElsewhere=process.argv.includes('--parked-completed');
         const retryResume=process.argv.includes('--parked-retry');
         let reads=0;
-        const interrupt=req=>{
-            if(req.method()==='GET' && new URL(req.url()).pathname==='/sales/'+chosen && ++reads===1)
-                return req.respond({status:503,contentType:'application/json',body:'{}'});
+        const interrupt=async req=>{
+            if(req.method()==='GET' && new URL(req.url()).pathname==='/sales/'+chosen && ++reads===1){
+                if(retryResume)return req.respond({status:503,contentType:'application/json',body:'{}'});
+                // Simulate another till finishing after the last preview
+                // check, before the Classic editor reads the same order.
+                await sales.updateOne({_id:chosen,sale_process:'Hold'},
+                    {$set:{sale_process:'Add',payment_status:'Paid',updated_date:new Date()}});
+            }
             return req.continue();
         };
-        if(retryResume){
+        if(retryResume || completedElsewhere){
             await page.setRequestInterception(true);
             page.on('request',interrupt);
+        }
+        if(revised){
+            await page.focus('#edit-held');
+            await press('Enter');
+            await page.waitForSelector('#leave-hold:focus',{visible:true,timeout:6000});
+            await snap('revised');
+            assert.match(await page.$eval('#resume-title',el=>el.textContent),/sale has changed/i);
+            assert.match(await page.$eval('#resume-hold dt',el=>el.textContent),/150/);
+            assert.match(await page.$eval('#resume-hold dd',el=>el.textContent),/190/);
+            assert.match(await page.$eval('#held-note',el=>el.textContent),/Revised at counter/);
+            const failPreview=req=>{
+                const url=new URL(req.url());
+                if(url.pathname==='/sales/getLatestSales' && url.searchParams.get('holdId')===String(chosen))
+                    return req.respond({status:503,contentType:'application/json',body:'{}'});
+                return req.continue();
+            };
+            await page.setRequestInterception(true);
+            page.on('request',failPreview);
+            try{
+                await page.focus('#edit-held');
+                await press('Enter');
+                await page.waitForSelector('#held-alert:not(:empty)',{visible:true,timeout:8000});
+                assert.equal(await page.$eval('#leave-hold:focus',el=>el.textContent),'Refresh');
+                for(const selector of ['#edit-held','#collect-held','#held-tender'])
+                    assert.ok(await page.$eval(selector,el=>el.hidden));
+                await snap('preview-unavailable');
+            }finally{
+                page.off('request',failPreview);
+                await page.setRequestInterception(false);
+            }
+            await press('Enter');
+            await page.waitForSelector(box+':focus',{timeout:6000});
+            await waitCount(1);
+            assert.equal(await page.$eval(box,el=>el.value),'9012');
+            await press('Enter');
+            await page.waitForSelector(row+':focus');
+            await press('Enter');
+            await page.waitForSelector('#leave-hold:focus');
+            console.log('STATE revised preview and failed edit recovered with filter and focus');
         }
         await page.focus('#edit-held');
         await Promise.all([page.waitForNavigation({waitUntil:'domcontentloaded',timeout:60000}),press('Enter')]);
@@ -470,14 +518,15 @@ module.exports=async(page,{db})=>{
             };
         });
         assert.equal(restored.customer,sample.customer_name);
-        assert.equal(restored.note,sample.sales_description);
-        assert.equal(restored.total,total);
-        assert.deepEqual(restored.quantities,Object.fromEntries(items.map(item=>[String(item.item_id),item.item_quantity])));
+        const expected=before.find(sale=>sale._id.equals(chosen));
+        assert.equal(restored.note,expected.sales_description);
+        assert.equal(restored.total,expected.sales_total);
+        assert.deepEqual(restored.quantities,Object.fromEntries(expected.items.map(item=>[String(item.item_id),item.item_quantity])));
         for(const source of [restored.tiles,restored.suggestions]){
             assert.match(source,/Croissant/i);
             assert.doesNotMatch(source,/Unavailable/);
         }
-        console.log('STATE hydrated',total,restored.quantities);
+        console.log('STATE hydrated',restored.total,restored.quantities);
         assert.deepEqual(await stock(),stockBefore);
         await snap('reopened');
         assert.deepEqual(await sales.find().sort({_id:1}).toArray(),before);
