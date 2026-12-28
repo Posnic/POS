@@ -4,7 +4,7 @@ const os = require('node:os');
 const path = require('node:path');
 const assert = require('node:assert/strict');
 const nativeDownloads = new WeakMap();
-async function renderer(t, viewport) {
+async function renderer(t, viewport, configureDesktop) {
   const { chromium, _electron } = require(process.env.PLAYWRIGHT_MODULE || 'playwright');
   const executablePath = process.env.POSNIC_TEST_EXTENSION_ELECTRON;
   if (!executablePath) {
@@ -61,6 +61,12 @@ async function renderer(t, viewport) {
     require('../../package-lock.json').packages['node_modules/electron'].version,
   ]);
   t.diagnostic('Offscreen Electron ' + state[7] + ' · sandboxed Posnic renderer');
+  if (viewport) {
+    await app.evaluate(({ BrowserWindow }, size) => {
+      BrowserWindow.getAllWindows()[0].setContentSize(size.width, size.height);
+    }, viewport);
+  }
+  if (configureDesktop) await configureDesktop(app);
   nativeDownloads.set(page, { app, profile });
   return page;
 }
