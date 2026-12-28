@@ -2664,20 +2664,26 @@ $('.sales_id_print').click(function () {
 let lastSalesId;
 let lastSalesBranch;
 let saleCheckSequence = 0;
-function checkNewSaleAndRefresh() {
+function checkNewSaleAndRefresh(event) {
     const branch = PosnicPro.local.get('branch_id_set');
     const check = ++saleCheckSequence;
+    // A debounced change can be an edit, refund or removal of an older bill.
+    // The newest ID alone cannot tell whether the visible rows or totals changed.
+    if (event?.type === 'change' && event.entity === 'sales') {
+        PosnicPro.sales.loadHistory(undefined, undefined, true);
+        return;
+    }
     PosnicPro.get('sales/getNewSale', function (response) {
         if (check !== saleCheckSequence || branch !== PosnicPro.local.get('branch_id_set') ||
             document.hidden || window.location.hash !== '#/sales' || !PosnicPro.userACL?.sales?.write ||
             response.type !== 'success' || !response.data) return;
         const currentId = response.data.sales_document_id;
         if (currentId === undefined) return;
-        const changed = branch === lastSalesBranch && lastSalesId !== undefined && currentId !== lastSalesId;
+        const changed = branch !== lastSalesBranch || currentId !== lastSalesId;
         lastSalesBranch = branch;
         lastSalesId = currentId;
         // Sales History owns the list and its filters. The old DataTable no longer exists.
-        if (changed) PosnicPro.sales.loadHistory();
+        if (changed) PosnicPro.sales.loadHistory(undefined, undefined, true);
     });
 }
 
@@ -2704,13 +2710,13 @@ setInterval(function () {
  * for users who can pass getNewSale's sales.write gate - anyone else would
  * collect an Unauthorized toast every interval.
  */
-function refreshSalesScreensIfWatching() {
+function refreshSalesScreensIfWatching(event) {
     if (document.hidden) return;
     var hash = window.location.hash.slice(1);
     if (hash === '/sales') {
         var acl = PosnicPro.userACL;
         if (!acl || !acl.sales || acl.sales.write !== true) return;
-        checkNewSaleAndRefresh();
+        checkNewSaleAndRefresh(event);
     } else if (hash === '/kothistory'
         && PosnicPro.local.get('table_options') === 'enable'
         && localStorage.getItem('kot_auto_refresh') === 'enable') {

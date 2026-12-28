@@ -1095,7 +1095,8 @@ PosnicPro.sales = {
         if (!summary.currencies.length) chip(t('lang_total', 'Total'), (PosnicPro.local.get('currencySign') || '') + ' 0.00');
         if (summary.cancelled) chip(t('lang_cancelled', 'Cancelled'), summary.cancelled);
     },
-    loadHistory: function (page, resume) {
+    loadHistory: function (page, resume, background) {
+        const outlet = PosnicPro.local.get('branch_id_set');
         clearTimeout(PosnicPro.sales._orderFilterTimer);
         PosnicPro.sales.mountHistoryFilters();
         PosnicPro.sales.mountProvenanceHistory();
@@ -1136,6 +1137,11 @@ PosnicPro.sales = {
             var data = (response && response.data) || {};
             var list = data.list || [];
             if (requestId !== self._historyRequestId) return;
+            if (background && (outlet !== PosnicPro.local.get('branch_id_set') ||
+                window.location.hash !== '#/sales' || self._openDocId)) return;
+            // The cashier can move focus while the response is in flight.
+            const focused = background && document.activeElement?.closest('#sales_list_rows tr.sales-row');
+            if (focused) resume = {outlet, id: focused.dataset.id};
             if (list.length && (!response.type || response.type === 'success')) {
                 self._lastHistoryQuery = requested;
                 $('#sales_export_filtered').prop('disabled', false);
@@ -1147,6 +1153,7 @@ PosnicPro.sales = {
                 $('#sales_list_rows').html('<div class="text-center text-muted p-t-20 p-b-20">'
                     + (filtered ? PosnicPro.i18n.t('lang_no_sales_match_this_filter', 'No sales match this filter.') : PosnicPro.i18n.t('lang_no_sales_yet_the_first_bill_will_appear_he', 'No sales yet - the first bill will appear here.')) + '</div>');
                 $('#sales_list_paging').html('');
+                if (focused) document.getElementById('sales_filter_btn')?.focus({preventScroll:true});
                 return;
             }
             var restaurant = PosnicPro.local.get('table_options') === 'enable';

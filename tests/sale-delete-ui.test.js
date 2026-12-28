@@ -99,23 +99,32 @@ test('history refresh handles first and last sales, late responses and branch ch
         w.eval(script.slice(script.indexOf('let lastSalesId;'),script.indexOf('// Auto-refresh for KOT'))+
             ';window.checkHistory = checkNewSaleAndRefresh;');
         const read = () => { w.checkHistory(); return requests.shift(); };
+        const push = () => w.checkHistory({type:'change', entity:'sales'});
+        push(); // the first change before any poll
+        push(); // same-ID correction, no newest-ID request needed
+        assert.equal(refreshes,2);
+        assert.equal(requests.length,0);
         read()(null);
         read()('first');
         read()('first');
-        assert.equal(refreshes,1);
+        assert.equal(refreshes,4);
         const late = read();
         read()(null);
         late('stale');
-        assert.equal(refreshes,2);
+        assert.equal(refreshes,5);
         const oldBranch = read();
         branch = 'B';
         oldBranch('wrong');
         read()('second');
         w.location.hash = '#/sales/second';
         read()('third');
-        assert.equal(refreshes,2);
+        assert.equal(refreshes,6);
         w.location.hash = '#/sales';
         read()('third');
-        assert.equal(refreshes,3);
+        assert.equal(refreshes,7);
+        const superseded = read();
+        push();
+        superseded('stale');
+        assert.equal(refreshes,8);
     } finally { dom.window.close(); }
 });

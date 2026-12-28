@@ -11,6 +11,10 @@ module.exports = async function walletSaleRemoval(page, {origin, db}) {
   assert.ok(user && branch && branch.allow_sale_hard_delete && branch.module_recyclebin_enable);
   const sales = db.collection('sales');
   assert.equal(await sales.countDocuments(), 0);
+  await page.waitForFunction(() => location.hash === '#/dashboard' && window.PosnicPro?.sales);
+  await page.waitForFunction(() => PosnicPro.local.get('allow_sale_hard_delete') === 'true');
+  await page.evaluate(() => document.querySelector('#view_sales_page').click());
+  await require('./history-live.cjs').watch(page);
   const customers = db.collection('customers');
   const ledger = db.collection('transaction');
   const scope = {license: branch.license, branch_id: branch._id};
@@ -37,9 +41,7 @@ module.exports = async function walletSaleRemoval(page, {origin, db}) {
     await page.focus(selector);
     await page.keyboard.press('Enter');
   };
-  await page.waitForFunction(() => location.hash === '#/dashboard' && window.PosnicPro?.sales);
-  await page.waitForFunction(() => PosnicPro.local.get('allow_sale_hard_delete') === 'true');
-  await page.evaluate(() => document.querySelector('#view_sales_page').click());
+  await require('./history-live.cjs').receive(page, sales, bill);
   await enter('#sales_list_rows .sl-bill button');
   await page.waitForSelector('#sales_doc .p-doc-toolbar', {visible: true, timeout: 15000});
   const menu = '#sales_doc .btn-group:has(.lang_tab_more) > .dropdown-toggle';
@@ -81,7 +83,11 @@ module.exports = async function walletSaleRemoval(page, {origin, db}) {
   await capture('sale-conflict');
   await ledger.updateOne({_id: bill}, {$set: {amount: 3}});
   await review(1);
-  await confirm(200);
+  if (process.argv.includes('--watch-history')) {
+    await require('./history-live.cjs').observeRemoval(page, () => confirm(200));
+  } else {
+    await confirm(200);
+  }
   await page.waitForFunction(() => !PosnicPro.sales._openDocId &&
     !document.querySelector('#sales_list_rows .sl-bill button'), {timeout: 10000});
   await capture('sale-removed');
