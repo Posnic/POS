@@ -3928,6 +3928,7 @@ function confirmFullAccountRemoval() {
 // Only the local setup page can initiate a fresh setup. No business data is synced
 // by these handlers; recovery files stay local and outside the active database.
 let setupExistingShop = false;
+let pendingExtensionStartup = null;
 function assertSetupPage(event) {
   if (!mainWindow || mainWindow.isDestroyed() || event.sender !== mainWindow.webContents ||
       event.senderFrame !== event.sender.mainFrame) {
@@ -3991,7 +3992,13 @@ ipcMain.handle('install:fresh', async (event, options = {}) => {
 // IPC handler for page navigation from install wizard
 ipcMain.on('load-page', (event, page) => {
   if (page === 'login' && mainWindow) {
+    if (pendingExtensionStartup) {
+      try { assertSetupPage(event); } catch { return; }
+    }
     fs.rmSync(path.join(app.getPath('userData'), '.setup-review'), { force: true });
+    const start = pendingExtensionStartup;
+    pendingExtensionStartup = null;
+    if (start) start();
     redirectToLogin();
   }
 });
@@ -5794,7 +5801,9 @@ function startServer() {
         const adopt = fs.existsSync(sevenZip)
           ? { extract: (zip, dest) => extractZip(sevenZip, zip, dest), loadTree: (d) => loadTree(d, d) }
           : {};
-        if (!extensionStartup.reason && !fs.existsSync(path.join(app.getPath('userData'), '.setup-review'))) Promise.resolve((async () => {
+        const startExtensionServices = async () => {
+          if (shutdownInProgress || extensionStartup.reason ||
+              fs.existsSync(path.join(app.getPath('userData'), '.setup-review'))) return;
           const hostRoot = app.isPackaged ? process.resourcesPath : path.join(__dirname, '..');
           const registry = require(path.join(hostRoot, 'api/src/services/extension-runtime'));
           if (global.mongooseConnection?.db && process.env.POSNIC_EXTENSION_KIT_DIR && process.env.POSNIC_EXTENSION_POLICY_SYNC !== '1') {
@@ -5842,9 +5851,18 @@ function startServer() {
             preparationFinished = true;
             markPrepared();
           }
-        })()).catch((e) =>
+        };
+        const launch = () => startExtensionServices().catch((e) =>
           console.warn('[connectors] failed to start:', e.message)
         );
+        // A new shop has no branch to match until the wizard finishes.
+        // Retain one launch for the wizard, including when polling is off.
+        if (result.needsWizard && (process.env.POSNIC_EXTENSION_KIT_DIR ||
+            process.env.POSNIC_EXTENSION_POLICY_SYNC === '1')) {
+          pendingExtensionStartup = launch;
+        } else {
+          launch();
+        }
       } catch (connErr) {
         console.warn('[connectors] runtime unavailable:', connErr.message);
       }

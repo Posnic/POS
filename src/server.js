@@ -390,7 +390,7 @@ module.exports = async function startServer(options = {}) {
         .initializeInstalledExtensions({
           db: mongoose.connection.db,
           safeMode: app.locals.extensionSafeMode,
-          desktopPolicy: fs.existsSync(path.join(electronApp.getPath('userData'), '.setup-review'))
+          desktopPolicy: needsWizard || fs.existsSync(path.join(electronApp.getPath('userData'), '.setup-review'))
             ? 'setup'
             : process.env.POSNIC_EXTENSION_POLICY_SYNC === '1' ? 'paired'
             : process.env.POSNIC_EXTENSION_KIT_DIR ? 'kit' : 'unconfigured',

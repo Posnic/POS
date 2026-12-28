@@ -712,8 +712,18 @@ test('offline kit verifies branch, entitlement metadata, independent policy sign
     require('../api/src/services/extension-installation'),
     'stageExtensionArchive'
   );
-  for (let i = 0; i < 2; i++)
-    assert.deepEqual(await provision(db, scope), [{ id, state: 'needs-approval' }]);
+  // Before a fresh wizard creates the branch, the signed kit cannot be resolved.
+  await db.collection('branches').deleteOne({ _id: branchId, license });
+  const launch = t.mock.fn(provision);
+  const desktop = require('./helpers/extension-setup-delivery.cjs')({
+    root, db, env, provision: launch,
+  });
+  assert.equal(launch.mock.callCount(), 0);
+  await db.collection('branches').insertOne({ _id: branchId, license });
+  desktop.finish();
+  assert.equal(launch.mock.callCount(), 1);
+  assert.deepEqual(await launch.mock.calls[0].result, [{ id, state: 'needs-approval' }]);
+  assert.deepEqual(await provision(db, scope), [{ id, state: 'needs-approval' }]);
   assert.equal(staging.mock.callCount(), 1);
   // A cached copy never excuses invalid bytes on the supplied kit.
   fs.writeFileSync(archive, 'invalid');
