@@ -1183,7 +1183,7 @@ PosnicPro.users = {
                     PosnicPro.local.set('branch_has_no_registers', 'true');
                     $('.loginform_card').hide();
                     PosnicPro.users.createCookie('loginuser', 'yes', 1);
-                    window.location = 'dashboard.html#/dashboard';
+                    window.location = typeof posnicDashboardPath === 'function' ? posnicDashboardPath() : 'dashboard.html#/dashboard';
                     return;
                 }
 
@@ -1192,7 +1192,7 @@ PosnicPro.users = {
                     // Continue to dashboard without showing modal
                     $('.loginform_card').hide();
                     PosnicPro.users.createCookie('loginuser', 'yes', 1);
-                    window.location = 'dashboard.html#/dashboard';
+                    window.location = typeof posnicDashboardPath === 'function' ? posnicDashboardPath() : 'dashboard.html#/dashboard';
                 } else if (data.register_data.length > 0) {
                     // No open register - show modal to select one
                     let loader = $(".loader-login");
@@ -1206,7 +1206,7 @@ PosnicPro.users = {
                     PosnicPro.local.set('RegisterId', '');
                     $('.loginform_card').hide();
                     PosnicPro.users.createCookie('loginuser', 'yes', 1);
-                    window.location = 'dashboard.html#/dashboard';
+                    window.location = typeof posnicDashboardPath === 'function' ? posnicDashboardPath() : 'dashboard.html#/dashboard';
                 }
             } else {
                 PosnicPro.alert(response.type, response.message);
@@ -1239,7 +1239,7 @@ PosnicPro.users = {
                 PosnicPro.local.set('hourAlertregister', 'false');
                 $('.loginform_card').hide();
                 PosnicPro.users.createCookie('loginuser', 'yes', 1);
-                window.location = 'dashboard.html#/dashboard';
+                window.location = typeof posnicDashboardPath === 'function' ? posnicDashboardPath() : 'dashboard.html#/dashboard';
             } else {
                 PosnicPro.alert(response.type, response.message);
             }
@@ -1358,7 +1358,7 @@ PosnicPro.users = {
                     PosnicPro.users.selectedRegisterActiveBranchUser(response.data.branch_id);
                 } else {
                     PosnicPro.users.createCookie('loginuser', 'yes', 1);
-                    window.location = 'dashboard.html#/dashboard';
+                    window.location = typeof posnicDashboardPath === 'function' ? posnicDashboardPath() : 'dashboard.html#/dashboard';
                 }
             }).catch(function () {
                 PosnicPro.users.selectedRegisterActiveBranchUser(response.data.branch_id);

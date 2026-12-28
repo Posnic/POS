@@ -13,4 +13,12 @@
             return false;
         }
     }
+    // Carry only the two local branch forms. The shop still authorizes every read and write.
+    function posnicBranchHash() {
+        var hash = window.location.hash;
+        return /^#\/branches\/(?:new|[0-9a-f]{24}\/edit)$/.test(hash) ? hash : '';
+    }
+    function posnicDashboardPath() {
+        return 'dashboard.html' + (posnicBranchHash() || '#/dashboard');
+    }
 </script>
