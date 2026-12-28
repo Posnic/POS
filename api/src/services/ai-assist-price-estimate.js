@@ -1470,6 +1470,14 @@ function stockTarget(text) {
 
 // Keep only the purpose of the last manual check. A guide is never a saved
 // product, a live quote or an instruction to edit a checkout.
+function manualQuantityGuide(qty) {
+  return (
+    'In an empty New Sale, set the item quantity to ' +
+    qty +
+    ' and check the total with tax.\nRemove the item when you finish checking.'
+  );
+}
+
 async function manualPriceFollowUp(req, text) {
   if (!req.body.conversation_id) return;
   const count = /^(?:and for|what about|how about) (.+)$/i.exec(text);
@@ -1492,9 +1500,7 @@ async function manualPriceFollowUp(req, text) {
   });
   if (prior?.intent !== 'help' || prior.manualPriceGuide !== true) return;
   return validQuantity(qty)
-    ? 'In an empty New Sale, set the item quantity to ' +
-        qty +
-        ' and check the total with tax.\nRemove the item when you finish checking.'
+    ? manualQuantityGuide(qty)
     : 'In an empty New Sale, search for the other item and check its total with tax.\nRemove it when you finish checking.';
 }
 
@@ -1517,14 +1523,15 @@ function shortProductRead(text) {
   )
     return { query: 'How much stock is left' };
   if (
-    /^(?:how much (?:each|apiece|per (?:item|unit|piece))|(?:what(?:'s|s| is) )?(?:the |its )?(?:selling |unit )?price)$/.test(
+    /^(?:how much (?:each|apiece|per (?:item|unit|piece))|(?:what(?:'s|s| is) )?the (?:selling |unit )?price|(?:selling |unit )price)$/.test(
       phrase
     )
   )
-    return { query: 'How much for 1 of them including tax', unit: true };
+    return { query: 'How much for 1 of them including tax', qty: 1, unit: true };
   const count = /^(?:how much|(?:the )?price) for (.+?) of (?:those|these|them)$/.exec(phrase);
   const qty = count && standaloneQuantity(count[1]);
-  if (qty && validQuantity(qty)) return { query: 'How much for ' + qty + ' of them including tax' };
+  if (qty && validQuantity(qty))
+    return { query: 'How much for ' + qty + ' of them including tax', qty };
 }
 
 async function fromChat(req, question, prefs, selected) {
@@ -1596,7 +1603,10 @@ async function fromChat(req, question, prefs, selected) {
       return data;
     }
     // Unverified access permits manual guidance only. Never resolve a product or quote here.
-    const guide = readPrice && !simulation && (await manualPriceFollowUp(req, text));
+    const guide =
+      readPrice &&
+      !simulation &&
+      (fragment?.qty ? manualQuantityGuide(fragment.qty) : await manualPriceFollowUp(req, text));
     const manualPrice =
       guide ||
       (readPrice && comparison?.mode === 'discount') ||

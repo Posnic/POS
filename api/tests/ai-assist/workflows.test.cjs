@@ -38197,7 +38197,8 @@ test('Short product reads respect the current speaker, access and topic',async()
   await post('ask',{question:'How many can we sell?',conversation_id:staff.conversation_id},{bearer:staffToken,status:403});
   for(const state of ['community','unknown']){
     cloud=false;subscriptionState=state;
-    for(const [q,expected] of [['How many in hand?',/Inventory.*Items/],['And the price?',/New Sale/]]){
+    for(const [q,expected] of [['How many in hand?',/Inventory.*Items/],['And the price?',/New Sale.*quantity to 1/],
+      ['And how much for 3 of those?',/New Sale.*quantity to 3/],['How much each?',/New Sale.*quantity to 1/]]){
       const r=await read(q);
       assert.match(r.answer,expected);
       assert.equal(r.answer.split('\n').length,2);
