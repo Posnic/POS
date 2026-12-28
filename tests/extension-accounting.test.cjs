@@ -123,6 +123,173 @@ test('build, verify and run the accounting sample without external access', asyn
     ['SalesReceipt', 'RefundReceipt']
   );
 });
+test('independent till databases replay only one sale and enforce a shared refund balance', async (t) => {
+  const { MongoMemoryServer } = require('mongodb-memory-server');
+  const { MongoClient, ObjectId } = require('mongodb');
+  const { readNamespace, executeNamespace } = require('../api/src/services/extension-namespace');
+  const { practiceOutbox } = require('../examples/extensions/accounting-practice-outbox.cjs');
+  const descriptor = await sample(t);
+  const mongo = await MongoMemoryServer.create();
+  const clients = [];
+  t.after(async () => {
+    await Promise.all(clients.map((client) => client.close()));
+    await mongo.stop();
+  });
+  async function database(name) {
+    const client = await MongoClient.connect(mongo.getUri());
+    clients.push(client);
+    return client.db(name);
+  }
+  const scope = { license: new ObjectId(), branchId: new ObjectId() };
+  const company = 'demo-company';
+  const mapping = { consent: true, item: 'demo-item', account: 'demo-account' };
+  const event = 'demo-sale';
+  async function till(name) {
+    const db = await database(name);
+    const actor = { userId: new ObjectId(), permissions: ['read', 'write', 'manage'] };
+    const read = () => readNamespace(db, scope, descriptor, actor);
+    async function run(command, revision) {
+      return executeNamespace(
+        db,
+        scope,
+        descriptor,
+        actor,
+        {
+          requestKey: crypto.randomUUID(),
+          expectedRevision: revision ?? (await read()).revision,
+          command: { company, ...command },
+        },
+        {}
+      );
+    }
+    const preview = (eventId, cents, saleId) =>
+      run({
+        type: 'preview',
+        eventId,
+        settled: true,
+        currency: 'USD',
+        cents,
+        ...(saleId ? { kind: 'refund', saleId } : { kind: 'sale' }),
+      });
+    const approve = (eventId) => run({ type: 'approve', eventId, confirmed: true });
+    const acknowledge = (company, eventId, revision) =>
+      run({ type: 'flush', company, eventId, online: true }, revision);
+    await run({ type: 'connect', ...mapping });
+    return { read, run, preview, approve, acknowledge };
+  }
+  const a = await till('practice_till_a');
+  const b = await till('practice_till_b');
+  const shared = await database('practice_coordinator');
+  const receipts = shared.collection('practice_provider_receipts');
+  const coordinator = (db) => practiceOutbox(db, 'demo-shop', company);
+  const one = coordinator(shared);
+  const two = coordinator(await database('practice_coordinator'));
+  await one.connect(mapping);
+  await a.preview(event, 2500);
+  await assert.rejects(one.replay(a, event), /Approval/);
+  await a.approve(event);
+  await b.preview(event, 2500);
+  await b.approve(event);
+  assert.equal(await one.replay(a, event, { offline: true }), 'offline');
+  assert.equal(await receipts.countDocuments(), 0);
+  assert.equal(await one.replay(a, event, { loseReply: true }), 'uncertain');
+  assert.equal((await a.read()).state.receipts.length, 0);
+  await two.disconnect();
+  await assert.rejects(one.replay(a, event), /disconnected/);
+  await two.connect({ ...mapping, item: 'demo-changed' });
+  await assert.rejects(one.replay(a, event), /mapping/);
+  await two.connect(mapping);
+  assert.equal(await two.replay(b, event), 'posted');
+  assert.equal(await coordinator(shared).replay(a, event), 'posted');
+  assert.equal(await receipts.countDocuments(), 1);
+  for (const local of [a, b]) assert.equal((await local.read()).state.receipts.length, 1);
+
+  // Both local ledgers approve the same refund offline. Until a matching
+  // receipt is found the shared reservation blocks any other refund.
+  const sharedRefund = 'demo-shared-refund';
+  await Promise.all([a, b].map((local) => local.preview(sharedRefund, 500, event)));
+  await Promise.all([a, b].map((local) => local.approve(sharedRefund)));
+  assert.equal(await one.replay(a, sharedRefund, { loseReply: true }), 'uncertain');
+  const c = await till('practice_till_c');
+  await c.preview(event, 2500);
+  await c.approve(event);
+  assert.equal(await one.replay(c, event), 'posted');
+  await c.preview('demo-early-refund', 100, event);
+  await c.approve('demo-early-refund');
+  await assert.rejects(two.replay(c, 'demo-early-refund'), /pending refund/);
+  assert.equal(await two.replay(b, sharedRefund), 'posted');
+  assert.equal(await one.replay(a, sharedRefund), 'posted');
+  assert.equal(await receipts.countDocuments({ jobId: company + ':' + sharedRefund }), 1);
+
+  const refunds = ['demo-refund-a', 'demo-refund-b'];
+  await Promise.all([a.preview(refunds[0], 1500, event), b.preview(refunds[1], 1500, event)]);
+  await Promise.all([a.approve(refunds[0]), b.approve(refunds[1])]);
+  const race = await Promise.allSettled([one.replay(a, refunds[0]), two.replay(b, refunds[1])]);
+  assert.equal(race.filter((r) => r.value === 'posted').length, 1);
+  const loser = race.findIndex((r) => r.status === 'rejected');
+  assert.match(race[loser].reason.message, /shared balance|pending refund/);
+  await assert.rejects(one.replay([a, b][loser], refunds[loser]), /shared balance/);
+  const credits = await receipts.find({ 'document.kind': 'RefundReceipt' }).toArray();
+  assert.equal(credits.length, 2);
+  assert.equal(
+    credits.reduce((total, row) => total + row.document.amountMinor, 0),
+    2000
+  );
+
+  const next = 'demo-second';
+  for (const local of [a, b]) {
+    await local.preview(next, 600);
+    await local.approve(next);
+  }
+  const replies = await Promise.all([one.replay(a, next), two.replay(b, next)]);
+  assert.ok(replies.includes('posted'));
+  for (const local of [a, b]) assert.equal(await one.replay(local, next), 'posted');
+  assert.equal(await receipts.countDocuments({ jobId: company + ':' + next }), 1);
+  const uncertain = 'demo-stopped';
+  await a.preview(uncertain, 125);
+  await a.approve(uncertain);
+  assert.equal(await one.replay(a, uncertain, { stopBeforeWrite: true }), 'uncertain');
+  assert.equal(await two.replay(a, uncertain), 'uncertain');
+  assert.equal(await receipts.countDocuments(), 4);
+
+  // A changed amount for an already claimed event cannot reuse its receipt.
+  const altered = 'demo-amount';
+  await a.preview(altered, 350);
+  await b.preview(altered, 450);
+  for (const local of [a, b]) await local.approve(altered);
+  assert.equal(await one.replay(a, altered), 'posted');
+  await assert.rejects(two.replay(b, altered), /Event conflict/);
+  assert.equal(await receipts.countDocuments({ jobId: company + ':' + altered }), 1);
+
+  // Disconnect after the provider write but before the local acknowledgement.
+  // The old local revision must fail. Reconnecting reconciles the same receipt.
+  const interrupted = 'demo-disconnect';
+  await a.preview(interrupted, 900);
+  await a.approve(interrupted);
+  const switching = {
+    ...a,
+    async acknowledge(...args) {
+      await a.run({ type: 'disconnect' });
+      return a.acknowledge(...args);
+    },
+  };
+  await assert.rejects(one.replay(switching, interrupted), /revision_conflict/);
+  await assert.rejects(one.replay(a, interrupted), /disconnected/);
+  await a.run({ type: 'connect', ...mapping });
+  assert.equal(await two.replay(a, interrupted), 'posted');
+  const key = { jobId: company + ':' + interrupted };
+  assert.equal(await receipts.countDocuments(key), 1);
+
+  // Conflicting or duplicate provider evidence needs human review.
+  const { _id, ...copy } = await receipts.findOne(key);
+  await receipts.updateOne({ _id }, { $inc: { 'document.amountMinor': 1 } });
+  await assert.rejects(one.replay(a, interrupted), /Receipt conflict/);
+  await receipts.updateOne({ _id }, { $set: { document: copy.document } });
+  await receipts.insertOne(copy);
+  await assert.rejects(one.replay(a, interrupted), /Receipt conflict/);
+  assert.equal(await receipts.countDocuments(key), 2);
+});
+
 test('two tills review the same synthetic company through the signed frame and durable branch namespace', async (t) => {
   const descriptor = await sample(t);
   const { MongoMemoryServer } = require('mongodb-memory-server');

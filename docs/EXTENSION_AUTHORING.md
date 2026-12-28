@@ -56,4 +56,30 @@ The practice page uses the host’s isolated extension frame. It needs both stat
 
 The simulator can distinguish non-acceptance because it controls both sides of the exercise. Do not infer non-acceptance from a timeout or an empty search in a real provider.
 
-The simulator coordinates browser sessions through one branch database. Separate offline databases still need a shared outbox and remote reconciliation. The fixture uses no real sales, OAuth or Intuit requests. Before any sandbox pilot, implement per-company authorization and revocation, protected token storage, verified source events, provider-specific mapping, remote receipt matching and testing of tax, rounding and expired consent. Keep production endpoints disabled.
+### Rehearse exports from independent till databases
+
+The practice page shares a single branch database across browser sessions. A separate command-line exercise runs the signed worker against **three independent till databases** and a fourth database for a shared queue and simulated provider receipts. They use one temporary MongoDB process. The companion lives in `examples/extensions/accounting-practice-outbox.cjs` outside the signed ZIP. It is limited to 100 practice events per shop and company. The browser page and installed tills do not call this companion.
+
+With the root and API dependencies available, point `MONGOMS_SYSTEM_BINARY` to a local MongoDB executable and use a disposable test directory. Run from the POS checkout.
+
+```powershell
+$env:MONGOMS_RUNTIME_DOWNLOAD = "false"
+node --test --test-name-pattern="independent till" tests/extension-accounting.test.cjs
+```
+
+The test creates the databases, runs the worker and checks these outcomes.
+
+| Situation | Expected outcome |
+|---|---|
+| Two tills approve the same $25 sale. One loses its reply. | One provider receipt. Both tills can reconcile it after reconnecting to the original company and mapping. |
+| A $5 refund loses its reply. Another till requests a new refund. | The new refund waits until the original $5 receipt is matched. |
+| Two separate $15 refunds compete for the remaining $20. | Only one succeeds. Total refunds are $20 and the sale has $5 remaining. |
+| A writer stops after claiming an event and no receipt is visible. | Keep the event uncertain. An empty lookup never authorizes a second write. |
+| A till disconnects before it records a successful provider response. | Reject the stale local revision. Reconnect and acknowledge the original receipt. |
+| An event changes amount or a provider returns mismatched or duplicate receipts. | Hold the event for review without posting again. |
+
+Every till must supply the same stable event identity for the same business transaction. The shared journal reserves the event and refund balance together before the simulated provider write. The receipt collection allows duplicates so the test can detect accidental extra writes. A local acknowledgement uses the till revision captured before dispatch.
+
+### Before the QuickBooks Online sandbox
+
+The exercise uses synthetic records only. A real connector still needs a supervised shared service, authenticated till and company binding, Intuit authorization and revocation, protected token storage, verified source events, provider-specific mappings, remote receipt matching, and checks for tax, rounding and expired consent. Keep production endpoints disabled.
