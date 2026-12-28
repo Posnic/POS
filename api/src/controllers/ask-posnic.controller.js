@@ -1174,6 +1174,10 @@ class AskPosnicController {
         question
       );
       if (cartAnswer) return res.json({ type: 'success', data: cartAnswer });
+      if (!req.body.cart_review && !req.body.checkout_draft) {
+        const taxGuide = await require('../services/ai-assist-item-tax').directions(req, question);
+        if (taxGuide) return res.json({ type: 'success', data: taxGuide });
+      }
       // An item's alert level is a stock read, even when scheduling is enabled.
       const estimates = require('../services/ai-assist-price-estimate');
       if (!req.body.cart_review && !directions && estimates.thresholdRead(question)) {
@@ -3340,9 +3344,8 @@ class AskPosnicController {
             (op.kind === 'cost'
               ? 'Under Price & Stock, update Cost and save.'
               : 'Update the selling price and save.');
-        if (state === 'community' && op?.kind === 'item_tax')
-          answer =
-            'Nothing changed. Open Inventory → Items.\nEdit the product, choose its tax and save.';
+        if (['community', 'unknown'].includes(state) && op?.kind === 'item_tax')
+          answer = require('../services/ai-assist-item-tax').guide(op);
         if (manualPair === 'gross' || manualPair === 'net') {
           answer =
             'Filter Sales History by date for total sales. ' +

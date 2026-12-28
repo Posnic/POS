@@ -6213,6 +6213,69 @@ test('catalog review status keeps a pending tax review through its price and dro
   assert.doesNotMatch((await chat('what did you change?')).answer, /coke/i);
 });
 
+const productTaxPrompts=["change Coke GST to 5%","no, make it 5% GST","tax should be 5%","set the GST on Coke to 5 percent","make Coke 5% tax","how to change tax to 5%?","use default tax instead","remove tax","make it tax free"];
+for(const state of ['community','unknown'])test('product GST guidance stays read-only in '+state,async()=>{
+ cloud=false;subscriptionState=state;
+ for(const [i,question] of productTaxPrompts.entries()){
+   const result=await ask(question);
+   assert.equal(result.intent,'help',question);
+   assert.match(result.answer,/^Nothing changed\. Open Inventory → Items\.\nEdit the product[^\n]+\.$/,question);
+   if(i<6)assert.match(result.answer,/choose its tax and save/);
+   if(i===6)assert.match(result.answer,/branch default tax/);
+   assert.ok(!result.proposal&&!result.action&&!result.presentation);
+ }
+ assert.equal(await db.collection('assist_proposals').countDocuments(),0);
+});
+test('product GST corrections prepare exact configured rates and require confirmation',async()=>{
+ const {items,standard,read,reduced}=await taxCorrectionFixture();
+ const created=await ask('add coke to the items price 40rs plus tax');
+ const original=await read();
+ assert.equal(original.tax,18);
+ for(const question of productTaxPrompts.slice(0,5)){
+   const start=await ask('we have coke already ?');
+   const review=await post('ask',{question,conversation_id:start.conversation_id});
+   assert.match(review.answer,/coke .*18%.*Reduced GST.*5%/i,question);
+   assert.equal(review.catalog_kind,'item_tax');
+   assert.ok(review.proposal);
+   assert.deepEqual(await read(),original);
+   await post('reviews/'+review.proposal+'/cancel');
+ }
+ for(const question of ['how to change tax to 5%?','what if gst is 5%?', "don't change tax to 5%", 'is gst 5%?']){
+   const response=await post('ask',{question,conversation_id:created.conversation_id});
+   assert.ok(!response.proposal,question);
+   if(question.startsWith('how'))assert.match(response.answer,/Inventory → Items.*\n.*choose its tax/);
+   assert.deepEqual(await read(),original);
+ }
+ const review=await ask('change coke gst to 5%');
+ const confirm=()=>post('reviews/'+review.proposal+'/confirm');
+ await confirm();
+ const saved=await read();
+ assert.equal(saved.tax,5);
+ assert.equal(String(saved.tax_id),String(reduced));
+ assert.equal(saved.selling_price,40);
+ await confirm();
+ assert.deepEqual(await read(),saved);
+ assert.equal(String((await db.collection('branches').findOne({_id:branch})).default_tax),String(standard));
+ assert.equal(await items.countDocuments(scope),1);
+});
+test('product GST review checks assignment before showing a product and before saving',async()=>{
+ const {items,read}=await taxCorrectionFixture();
+ await ask('add coke to the items price 40rs plus tax');
+ const item=await read();
+ const assign=ids=>items.updateOne({_id:item._id},{$set:{branch_access:ids.map(branch_id=>({branch_id}))}});
+ await assign([branch]);
+ const review=await ask('change Coke GST to 5%');
+ assert.ok(review.proposal);
+ await assign([otherBranch]);
+ await post('reviews/'+review.proposal+'/confirm',{},{status:409});
+ for(const ids of [[otherBranch],[branch,otherBranch]]){
+   await assign(ids);
+   const reply=await ask('change Coke GST to 5%');
+   assert.ok(!reply.proposal);
+   assert.doesNotMatch(reply.answer,/SKU|18%/);
+   assert.equal((await read()).tax,18);
+ }
+});
 test('item tax correction binds the recent product, rate and component fields without changing the outlet default',async()=>{
  const {standard,reduced,items,fields,read}=await taxCorrectionFixture();
  const created=await ask('add coke to the items price 40rs plus tax');
@@ -57421,6 +57484,12 @@ test('earnings statement separates gross net tax and expenses by currency across
 
 test('GST summary reconciles outlet-local tax heads and credits against posted records',async t=>{
   await db.collection('users').updateOne({_id:owner},{$set:{'access.report.read':true}});
+  // Midnight in Kolkata is still the previous month in UTC. Set the
+  // outlet zone explicitly, including when this test runs by itself.
+  const outlets=db.collection('branches');
+  const original=await outlets.findOneAndUpdate({_id:branch},{$set:{time_zone:'Asia/Kolkata'}},{projection:{time_zone:1}});
+  t.after(()=>outlets.updateOne({_id:branch},Object.hasOwn(original,'time_zone')?
+    {$set:{time_zone:original.time_zone}}:{$unset:{time_zone:''}}));
   const month=require('moment-timezone').tz('Asia/Kolkata').startOf('month');
   const date=month.toDate();
   const record=(igst_tax,cgst_tax,sgst_tax,extra={})=>({...scope,date,items:[{igst_tax,cgst_tax,sgst_tax}],...extra});
