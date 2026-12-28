@@ -36,7 +36,7 @@ async function bounded(response, max) {
 }
 // Derive shortcuts from the currently installed digest only. Unapplied
 // packages, another branch's pins and removed tools are not saved sources.
-async function installedSources(db, scope) {
+async function installedSources(db, scope, { includePin = false } = {}) {
   const filter = { license: scope.license, branch_id: scope.branchId };
   const rows = await db
     .collection('extension_installations')
@@ -78,6 +78,12 @@ async function installedSources(db, scope) {
           'source.repository': 1,
           'source.id': 1,
           'source.version': 1,
+          ...(includePin && {
+            'source.assetId': 1,
+            'source.sha256': 1,
+            'source.asset': 1,
+            'source.tag': 1,
+          }),
         },
       }
     )
@@ -98,7 +104,7 @@ async function installedSources(db, scope) {
     } catch {
       continue;
     }
-    sources.push({ id, version: row.version, repository, packageDigest });
+    sources.push({ id, version: row.version, repository, packageDigest, ...(includePin && { pin: source }) });
   }
   return sources.sort((a, b) => a.id.localeCompare(b.id));
 }
@@ -280,6 +286,7 @@ function createSource({
         const update = await current(s.update, s.repo);
         const ids = [...new Set(assets.filter((a) => a.status === 'approved').map((a) => a.id))];
         const rows = ids.length ? await history(ids) : [];
+        const local = !update && assets.some((a) => a.lockedDigest) ? await installed() : [];
         check(key, s);
         s.assets = update
           ? assets
@@ -300,6 +307,24 @@ function createSource({
             ? { ...asset, status: 'quarantined' }
             : asset
         );
+        // Replaying a lock after restart must not refetch or requeue an
+        // already loaded branch package. Require its exact local release pin.
+        for (const asset of s.assets) {
+          if (asset.status !== 'approved' || !asset.lockedDigest) continue;
+          const match = local.find(
+            (row) =>
+              row.id === asset.id &&
+              row.repository === s.repo &&
+              row.version === asset.version &&
+              row.packageDigest === asset.lockedDigest &&
+              row.pin?.assetId === asset.assetId &&
+              row.pin.sha256 === asset.sha256 &&
+              row.pin.asset === asset.asset &&
+              row.pin.tag === asset.tag
+          );
+          if (match && require('./extension-runtime').get(asset.id)?.packageDigest === match.packageDigest)
+            asset.installedLock = dependencies.lock(asset, match.packageDigest);
+        }
         return {
           assets: s.assets,
           ...(warnings?.length && { warnings }),
@@ -314,6 +339,7 @@ function createSource({
         input.sha256 !== asset.sha256
       )
         fail('Only a reviewed release can be installed.');
+      if (asset.installedLock) fail('This locked release is already installed. Refresh releases.');
       if (s.update && asset.change !== 'newer')
         fail('Choose a newer approved release. Use Recovery to restore a previous version.');
       await current(s.update, s.repo);

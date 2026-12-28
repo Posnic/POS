@@ -1084,6 +1084,7 @@
         results.textContent = "";
         message.textContent = unresolved ? "No unique approved match for this manifest. Check the requested versions and release files." :
           warnings?.length ? "Other releases use the requested filename. Posnic could not verify their versions against your manifest." :
+          manifest.value.trim() && assets.length ? "Releases matching this manifest" :
           assets.length ? "Recent release packages" : "No eligible ZIP files in the latest 20 releases.";
         // Each refresh starts a fresh selection. Only use pins from verified
         // server responses for this repository, never pasted manifest fields.
@@ -1127,6 +1128,11 @@
           card.append(name, badge);
           results.append(card);
           if (!approved) return;
+          if (asset.installedLock) {
+            badge.textContent += " · Already installed in this branch";
+            recordPin(asset, asset.installedLock);
+            return;
+          }
           if (selectedUpdate) {
             badge.textContent += " · " + (asset.change === "newer" ? "Update from " + asset.installedVersion :
               asset.change === "current" ? "Same version as installed" : "Older version");
@@ -1185,6 +1191,7 @@
               }
             }
             saved.disabled = repo.disabled = manifest.disabled = true;
+            manifest.scrollTop = 0;
             var start = await githubCall(input);
             connection = start.ref;
             disconnect.hidden = false;

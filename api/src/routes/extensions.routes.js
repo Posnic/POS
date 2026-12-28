@@ -59,7 +59,7 @@ function createRouter({ authenticate = protect, registry = runtime, executor = e
           key,
           req.body,
           require('../services/extension-install-queue').configuration(),
-          () => require('../services/extension-github').installedSources(req.db, scope),
+          () => require('../services/extension-github').installedSources(req.db, scope, { includePin: true }),
           (ids) => req.db.collection('extension_installations').find(
             { license: scope.license, branch_id: scope.branchId, extensionId: { $in: ids } },
             { projection: { extensionId: 1, quarantinedDigests: 1 } }

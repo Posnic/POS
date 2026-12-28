@@ -224,7 +224,7 @@ async function runJourney(t, paired = false) {
       sha256: AssetUpdater.hash(bytes),
     });
     publish(releases);
-    const connect = async (input) => {
+    const connect = async (input, matched = 0) => {
       await open();
       await page.getByText('Connect a GitHub repository').click();
       await page.getByLabel('GitHub repository URL').fill(repository);
@@ -233,7 +233,10 @@ async function runJourney(t, paired = false) {
       await page.getByText(/DEMO-CODE/).waitFor();
       clock += 6000;
       await button('Check authorization').click();
-      await page.getByText(/Verify all 2 packages/).waitFor();
+      if (matched) {
+        await page.getByText(matched + ' of 2 packages verified.').waitFor();
+        assert.equal(await page.getByText(/Already installed in this branch/).count(), matched);
+      } else await page.getByText(/Verify all 2 packages/).waitFor();
     };
     await connect(JSON.stringify({
       schemaVersion: 1,
@@ -278,7 +281,66 @@ async function runJourney(t, paired = false) {
     await save.waitFor();
     assert.equal(downloads, 5);
     assert.equal(queue.read(root), null);
-    assert.equal(await db.collection('extension_installations').countDocuments(), 0);
+    const installations = db.collection('extension_installations');
+    assert.equal(await installations.countDocuments(), 0);
+    const activate = async (expected, loaded) => {
+      await button('Apply on next restart').first().click();
+      await page.getByText(/is ready to install/).waitFor();
+      assert.equal(queue.read(root).id, expected);
+      await started?.release();
+      started = await loader.initializeInstalledExtensions({ ...config, db });
+      assert.deepEqual(started.failures, []);
+      assert.deepEqual(started.loaded.sort(), loaded.slice().sort());
+      assert.equal(queue.read(root), null);
+      for (const name of loaded) {
+        const pin = parsed.find((entry) => entry.id === name);
+        assert.equal(runtime.get(name).packageDigest, pin.packageDigest);
+      }
+    };
+    await activate(id, [id]);
+    const key = { license, branch_id: branchId, extensionId: id };
+    const first = await installations.findOne(key);
+    const data = { records: ['preserve-on-replay'] };
+    const namespaces = db.collection('extension_namespaces');
+    await namespaces.updateOne(key, { $set: { data } }, { upsert: true });
+    await connect(saved, 1);
+    assert.equal(await verify.count(), 1);
+    assert.equal(downloads, 5);
+    if (process.env.PRINT_EVIDENCE_DIR)
+      await page.screenshot({
+        path: path.join(process.env.PRINT_EVIDENCE_DIR, 'Repository-lock-resume.png'),
+        fullPage: true,
+      });
+    await verify.click();
+    await save.waitFor();
+    await activate(secondId, [id, secondId]);
+    await connect(saved, 2);
+    assert.equal(await verify.count(), 0);
+    assert.equal(await button('Apply on next restart').count(), 0);
+    assert.equal(downloads, 6);
+    assert.equal(recentLookups, before);
+    assert.equal(await installations.countDocuments(), 2);
+    assert.equal((await installations.findOne(key)).accessRevision, first.accessRevision);
+    assert.deepEqual((await namespaces.findOne(key)).data, data);
+    assert.equal(queue.read(root), null);
+    publish([releases[0], { ...releases[1], status: 'blocked' }, releases[2]]);
+    await button('Refresh releases').click();
+    await page.getByText(/Posnic approval for a locked release is missing or withdrawn/).waitFor();
+    assert.equal(await page.getByText(/Already installed in this branch/).count(), 0);
+    assert.equal(await save.count(), 0);
+    assert.equal(downloads, 6);
+    assert.equal(runtime.get(id).packageDigest, first.packageDigest);
+    assert.equal(runtime.get(secondId).packageDigest, parsed[1].packageDigest);
+    publish(releases);
+    // Same version, different pin must not be reported as installed.
+    const mismatch = JSON.parse(saved);
+    mismatch.extensions[id].packageDigest = 'f'.repeat(64);
+    await connect(JSON.stringify(mismatch), 1);
+    assert.equal(await verify.count(), 1);
+    await verify.click();
+    await page.getByText(/Locked package identity changed/).waitFor();
+    assert.equal(queue.read(root), null);
+    assert.deepEqual((await namespaces.findOne(key)).data, data);
     return;
   }
   if (paired) {
