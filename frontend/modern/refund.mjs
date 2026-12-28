@@ -323,6 +323,7 @@ export function mountRefund(root,{on,t,money,locale,digits=2,client,receipt,refr
                     pending?words.walletReturnPending:
                     review.complete?t('lang_refunded','Refunded'):
                     review.loyaltyRestricted?words.returnPointsIssuer:
+                    review.walletReadOnly?words.walletReadOnly:
                     review.walletRestricted?words.walletReturnUnavailable:
                     review.payment?.due?words.returnDue:
                     words.cashOnlyReturn,

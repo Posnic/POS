@@ -6498,6 +6498,7 @@
   "lang_wallet_return_finish": "Finish wallet update",
   "lang_wallet_return_interrupted": "Return saved. Finish the wallet update before handing back cash. Do not repeat the return.",
   "lang_wallet_return_pending": "Another wallet transaction is pending. Check its status before continuing. Do not repeat the payment or refund.",
+  "lang_wallet_return_read_only": "Wallet payment is read-only here. Ask the owner to review the original sale before issuing a refund.",
   "lang_wallet_return_review": "Return saved. Check the wallet, stock and register before taking any further action. Do not refund again.",
   "lang_wallet_return_split": "Enter the cash refund to see the amount to credit to the wallet.",
   "lang_wallet_return_unavailable": "Wallet return unavailable. Check the original payment and wallet ledger on the issuing till.",

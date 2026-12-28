@@ -80,6 +80,7 @@ module.exports = async function tillCashReturn(req, res, context) {
     return res.status(409).json({ code: 'RECEIPT_CURRENCY_MISMATCH' });
   // Recheck the saved account on each visit, including the final submission.
   // Never accept a customer identity from the till or send account data back.
+  let syncedCustomer = false;
   if (sale.customer_id) {
     if (!context.canFind) return res.sendStatus(403);
     const customerId = String(sale.customer_id);
@@ -91,9 +92,10 @@ module.exports = async function tillCashReturn(req, res, context) {
         branch_id: branchId,
         is_deleted: { $ne: true },
       },
-      { projection: { _id: 1 } }
+      { projection: { _id: 1, '_syncMeta.src': 1 } }
     );
     if (!customer) return res.sendStatus(404);
+    syncedCustomer = !!customer._syncMeta?.src;
   }
   const revision = version(sale);
   const history = (sale.return_refund_transactions || []).map((row) => ({
@@ -240,9 +242,13 @@ module.exports = async function tillCashReturn(req, res, context) {
   }
   if (operation === 'review' && input.lines === undefined) {
     if (!eligible) {
-      const payment = wallet && await walletReview(db, sale, sale.currencyDigits);
+      // Paired tills may inspect a verified receipt without gaining write authority.
+      const pairedReceipt = !wallet && !points && sale.customer_id && sale.wallet_amount > 0 &&
+        process.env.POSNIC_SYNC_PAIRED === '1' && sales.canReadCounterWalletReceipt(req.user, context.branch);
+      const payment = (wallet || pairedReceipt) && await walletReview(db, sale, sale.currencyDigits);
       return res.json({
-        ...(wallet && { walletRestricted: true }),
+        ...((wallet || pairedReceipt) && { walletRestricted: true }),
+        ...(payment && (syncedCustomer || sale._syncMeta?.src || pairedReceipt) && { walletReadOnly: true }),
         ...(payment && { payment }),
         ...info,
         unavailable: true,

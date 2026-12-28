@@ -6538,6 +6538,7 @@
   "lang_wallet_return_finish": "Aktualisierung des Wallet-Guthabens abschließen",
   "lang_wallet_return_confirm": "Bei der Erfassung wird der Betrag dem ursprünglichen Kundenkonto gutgeschrieben. Prüfe die Beträge, bevor du fortfährst.",
   "lang_wallet_return_pending": "Eine weitere Guthabenbuchung steht aus. Prüfe zuerst ihren Status. Wiederhole weder Zahlung noch Erstattung.",
+  "lang_wallet_return_read_only": "Die Wallet-Zahlung kann hier nur angezeigt werden. Bitte die Geschäftsleitung, vor einer Erstattung den ursprünglichen Verkauf zu prüfen.",
   "lang_wallet_return_review": "Rückgabe gespeichert. Prüfe Kundenguthaben, Bestand und Kasse, bevor du fortfährst. Nicht erneut erstatten.",
   "lang_wallet_return_split": "Gib den Barbetrag ein, um die Gutschrift auf das Kundenkonto zu sehen.",
   "lang_wallet_return_unavailable": "Gutschrift nicht verfügbar. Prüfe die ursprüngliche Zahlung und den Guthabenverlauf an der ursprünglichen Kasse.",

@@ -4,9 +4,10 @@ const assert = require('node:assert/strict');
 const { ObjectId } = require('node:module').createRequire(require.resolve('../../../api/package.json'))('mongodb');
 
 // Run sandbox.cjs --wallet-recovery against the isolated shop only.
-module.exports = async function walletRecovery(page, { db, origin }) {
+module.exports = async function walletRecovery(page, { db, origin, walletTransport }) {
     assert.equal(new URL(page.url()).origin, origin);
     assert.equal(new URL(origin).hostname, '127.0.0.1');
+    const peer = process.argv.includes('--wallet-peer');
     const branch = await db.collection('branches').findOne({ branch_name: 'Test Bakery' });
     const sales = db.collection('sales');
     assert.equal(await sales.countDocuments(), 0);
@@ -28,19 +29,21 @@ module.exports = async function walletRecovery(page, { db, origin }) {
     for (const [name, verified, balance] of [
         ['Willow Wallet', false, 25],
         ['Meadow Wallet', true, 25],
-        ['Fern Wallet', true, 50],
+        ...(peer ? [] : [['Fern Wallet', true, 50]]),
     ]) {
         const initial = await sales.countDocuments();
         const before = reviews.length;
         const customer = (await customers.insertOne({ ...scope, name, balance, is_deleted: false })).insertedId;
         const entry = { ...scope, customer_id: customer, amount: balance, type: 'in', created_date: new Date() };
         if (verified) Object.assign(entry, { wallet_unit_v1: true, currencyCode: 'INR', currencyDigits: 2 });
-        const delayed = verified && balance === 25 && process.argv.includes('--wallet-delayed');
-        if (delayed) {
+        const delayed = verified && balance === 25 && (peer || process.argv.includes('--wallet-delayed'));
+        if (delayed && walletTransport) await walletTransport.begin(entry);
+        else if (delayed) {
             // The customer snapshot arrived before the matching deposit on this till.
             entry._id = new ObjectId();
             await customers.updateOne({ _id: customer }, { $set: {
                 wallet_history: { entries: 1, highest: String(entry._id) },
+                ...(peer ? { _syncMeta: { src: 'remote' } } : {}),
             } });
         } else await ledger.insertOne(entry);
         await page.select('.layout-choice', 'keyboard');
@@ -74,7 +77,8 @@ module.exports = async function walletRecovery(page, { db, origin }) {
             await wait('#wallet-hold');
             assert.equal(reviews.length, before + 2);
             if (process.env.BOARD) await page.screenshot({ path: process.env.BOARD + '/waiting.png' });
-            await ledger.insertOne(entry);
+            if (walletTransport) await walletTransport.arrive(entry);
+            else await ledger.insertOne(entry);
             await page.keyboard.down('Enter');
             try {
                 await wait('#use-wallet:focus:not([aria-busy])');
@@ -177,6 +181,7 @@ module.exports = async function walletRecovery(page, { db, origin }) {
         await press('Escape');
         await wait('#product-query:focus');
         assert.equal(await sales.countDocuments(), initial + 1);
+        if (delayed && walletTransport) await walletTransport.prove(0, 2);
         if (used) {
             const layout = process.argv.includes('--wallet-layouts') ? (used === 25 ? 'grid' : 'modern') : 'keyboard';
             await page.select('.layout-choice', layout);
@@ -185,9 +190,68 @@ module.exports = async function walletRecovery(page, { db, origin }) {
             await press('Enter');
             await wait('#refund-number:focus');
             await page.keyboard.type(saved.sales_id);
-            const lookup = page.waitForResponse(r => new URL(r.url()).pathname === '/sales/keyboard-return-review');
-            await press('Enter');
-            const result = await (await lookup).json();
+            // Review an existing bill after this isolated shop pairs.
+            const previousPairing = process.env.POSNIC_SYNC_PAIRED;
+            if (peer) process.env.POSNIC_SYNC_PAIRED = '1';
+            let result;
+            try {
+                const lookup = page.waitForResponse(r => new URL(r.url()).pathname === '/sales/keyboard-return-review');
+                await press('Enter');
+                result = await (await lookup).json();
+                if (delayed && peer) {
+                    assert.equal(result.walletReadOnly, true);
+                    assert.equal(result.unavailable, true);
+                    assert.equal(result.lines, undefined);
+                    assert.deepEqual(result.payment.methods, [{ method: 'Wallet', amount: 25 }, { method: 'Cash', amount: 15 }]);
+                    assert.ok(!JSON.stringify(result).includes(String(customer)));
+                    await wait('#refund button[type=button]:focus');
+                    assert.match(await page.$eval('#refund p', el => el.textContent), /read-only/);
+                    assert.ok(await page.$eval('#refund .primary', el => el.hidden));
+                    if (process.env.BOARD) await page.screenshot({ path: process.env.BOARD + '/peer-review.png' });
+                    await press('Enter');
+                    await wait('#find-return:focus');
+                    const proof = { register_id: saved.cashregister_id, id: result.id,
+                        expectedBranch: String(saved.branch_id), expectedUser: String(saved.user_id),
+                        currency: saved.currencyCode, digits: saved.currencyDigits };
+                    const request = (suffix, data) => page.evaluate(({ suffix, data }) => new Promise(resolve =>
+                        window.PosnicPro.post({ url: 'sales/keyboard-return' + suffix, data: JSON.stringify(data),
+                            quietStatuses: [403, 409] }, resolve, xhr => resolve(xhr.status))), { suffix, data });
+                    assert.equal(await request('', { ...proof, revision: result.revision, count: 0, lines: [] }), 409);
+                    const debit = await ledger.findOne({ sale_id: saved._id, type: 'out' });
+                    try {
+                        await ledger.updateOne({ _id: debit._id }, { $set: { pending: 1 } });
+                        const incomplete = await request('-review', proof);
+                        assert.equal(incomplete.walletRestricted, true);
+                        assert.equal(incomplete.payment, undefined);
+                        assert.equal(incomplete.walletReadOnly, undefined);
+                    } finally {
+                        await ledger.replaceOne({ _id: debit._id }, debit);
+                    }
+                    const users = db.collection('users');
+                    const cashier = await users.findOne({ _id: saved.user_id });
+                    try {
+                        await users.updateOne({ _id: cashier._id }, { $set: {
+                            usertype: 'cashier', 'access.pos.refund': true, 'access.dashboard.financials': false,
+                        } });
+                        const limited = await request('-review', proof);
+                        assert.equal(limited.unavailable, true);
+                        for (const field of ['payment', 'walletReadOnly', 'walletRestricted', 'lines'])
+                            assert.equal(limited[field], undefined);
+                    } finally {
+                        await users.updateOne({ _id: cashier._id }, { $set: { usertype: cashier.usertype, access: cashier.access } });
+                    }
+                    console.log('STATE paired incomplete debit and restricted role withheld payment details');
+                    assert.deepEqual(await sales.findOne({ _id: saved._id }), saved);
+                    assert.equal(await ledger.countDocuments({ customer_id: customer }), 2);
+                    assert.equal((await customers.findOne({ _id: customer })).balance, 0);
+                    if (walletTransport) await walletTransport.prove(0, 2);
+                    console.log('STATE read-only peer payment, no second posting, keyboard focus restored');
+                    continue;
+                }
+            } finally {
+                if (previousPairing === undefined) delete process.env.POSNIC_SYNC_PAIRED;
+                else process.env.POSNIC_SYNC_PAIRED = previousPairing;
+            }
             if (process.argv.includes('--wallet-returns') || process.argv.includes('--wallet-standalone')) {
                 assert.equal(result.wallet, true, JSON.stringify(result));
                 await wait('#refund .refund-line input:focus');

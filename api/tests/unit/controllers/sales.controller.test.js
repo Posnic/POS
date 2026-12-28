@@ -407,9 +407,12 @@ describe('SalesController', () => {
       expect(ctrl.canReviewCounterWallet(staff, branch)).toBe(true);
       for (const key of ['customer', 'sales', 'sale', 'customers', 'dashboard']) {
         const denied = { ...staff, access: { ...staff.access, [key]: { financials: false, read: false } } };
+        expect(ctrl.canReadCounterWalletReceipt(denied, branch)).toBe(false);
         expect(ctrl.canReviewCounterWallet(denied, branch)).toBe(false);
       }
       local.mockReturnValue(false);
+      expect(ctrl.canReadCounterWalletReceipt(adminUser(), branch)).toBe(true);
+      expect(ctrl.canReadCounterWalletReceipt(staff, {})).toBe(false);
       expect(ctrl.canReviewCounterWallet(adminUser(), branch)).toBe(false);
     } finally { local.mockRestore(); }
   });
@@ -1002,12 +1005,12 @@ describe('SalesController', () => {
       expect(data.receiptItemFiltered).toBe(true);
       expect(filter.$and).toContainEqual({
         $or: [
-          ...['items.name', 'items.item_name', 'items.product_name', 'items.item_sku', 'items.barcode_id', 'items.sku', 'items.barcode'].map((field) => ({
+          ...['items.name', 'items.item_name', 'items.product_name', 'items.item_sku', 'items.barcode_id', 'items.sku', 'items.barcode', 'items.barcode_aliases'].map((field) => ({
             [field]: { $regex: 'a\\+b\\.', $options: 'i' },
           })),
           {
             sale_process: { $in: ['PartialReturn', 'FullReturn'] },
-            $or: ['item_name', 'item_sku', 'barcode_id', 'sku', 'barcode'].map((field) => ({
+            $or: ['item_name', 'item_sku', 'barcode_id', 'sku', 'barcode', 'barcode_aliases'].map((field) => ({
               ['items_return.returnArray.returnValue.' + field]: { $regex: 'a\\+b\\.', $options: 'i' },
             })),
           },

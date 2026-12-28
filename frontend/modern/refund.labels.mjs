@@ -61,6 +61,7 @@ export function refundLabels(t) {
         walletReturnPending: t('lang_wallet_return_pending', 'Another wallet transaction is pending. Check its status before continuing. Do not repeat the payment or refund.'),
         walletReturnReview: t('lang_wallet_return_review', 'Return saved. Check the wallet, stock and register before taking any further action. Do not refund again.'),
         walletReturnSplit: t('lang_wallet_return_split', 'Enter the cash refund to see the amount to credit to the wallet.'),
+        walletReadOnly: t('lang_wallet_return_read_only', 'Wallet payment is read-only here. Ask the owner to review the original sale before issuing a refund.'),
         walletReturnUnavailable: t('lang_wallet_return_unavailable', 'Wallet return unavailable. Check the original payment and wallet ledger on the issuing till.'),
         walletReturnUnknown: t('lang_wallet_return_unknown', 'Check refund history and the customer wallet before taking any further action. Do not credit twice.'),
     };

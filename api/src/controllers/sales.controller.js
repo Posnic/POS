@@ -670,12 +670,16 @@ class SalesController extends BaseController {
     }
   }
 
-  // An offline copy of another server's balance cannot authorize new debt.
-  canReviewCounterWallet(user, branch) {
+  // Receipt access alone cannot authorize a wallet debit or refund.
+  canReadCounterWalletReceipt(user, branch) {
     const { canSeeFinancials, moduleAccessAllowed } = require('../utils/access-resolver');
     return branch?.module_credit_enable === true && canSeeFinancials(user) &&
       moduleAccessAllowed(user, 'customer', 'read') && moduleAccessAllowed(user, 'sales', 'read') &&
-      moduleAccessAllowed(user, 'sales', 'write') && user.access?.customers?.read !== false &&
+      moduleAccessAllowed(user, 'sales', 'write') && user.access?.customers?.read !== false;
+  }
+
+  canReviewCounterWallet(user, branch) {
+    return this.canReadCounterWalletReceipt(user, branch) &&
       require('../services/loyalty-checkout').localCounterPoints();
   }
 
