@@ -83853,3 +83853,37 @@ test('Branch switch guidance stays separate from branch edits and never changes 
  }
  assert.deepEqual(await snapshot(),before);
 });
+
+test('Shift attendance guidance distinguishes clocking out from closing a drawer without changing either',async t=>{
+ const shifts=db.collection('shifts'),tills=db.collection('cashregister'),branches=db.collection('branches');
+ const at=new Date(Date.now()-3600000);
+ await shifts.insertMany([owner,cashier].map(user_id=>({...scope,user_id,status:'open',clock_in:at,clock_out:null})));
+ await tills.insertMany([owner,cashier].map((current_user_id,i)=>({...scope,current_user_id,register_name:'Test till '+i,register_status:'Opened',register_opendate:at})));
+ const snapshot=async()=>Promise.all([shifts,tills,db.collection('assist_proposals')].map(c=>c.find({}).sort({_id:1}).toArray()));
+ const before=await snapshot();
+ const q='How do I end the shift without closing another register?';
+ const directory=require('../../src/services/assist-directory');
+ for(const question of ['Clock me out','How do I close another register?','How do I clock out another cashier?','How do I edit the shift time?','How can I clock out and close the register?']){
+   const answer=await directory.answer({body:{},user:{}},question);
+   assert.doesNotMatch(answer||'',/clock icon/,question);
+ }
+ const old=await branches.findOneAndUpdate({_id:branch},{$set:{staff_shifts_enable:true}});
+ t.after(()=>branches.replaceOne({_id:branch},old));
+ for(const edition of [true,false]){
+   cloud=edition;if(!edition)subscriptionState='community';
+   for(const [question,button] of [[q,'Clock Out'],['How do I finish my shift?','Clock Out'],['Where can I clock out without closing my till?','Clock Out'],['How do I clock in?','Clock In'],['Where do I start my shift?','Clock In']]){
+    const r=await ask(question);
+    assert.match(r.answer,/clock icon.*\n.*registers/i,question+' '+r.answer);
+    assert.ok(r.answer.split('\n')[0].endsWith(button+'.'),r.answer);
+    assert.ok(!r.action&&!r.proposal&&!r.presentation&&!r.metrics&&!r.tool);
+   }
+   const staff=await post('ask',{question:q},{bearer:staffToken});
+   assert.match(staff.answer,/Clock Out/);
+   assert.doesNotMatch(staff.answer,/Test till/);
+ }
+ await branches.updateOne({_id:branch},{$set:{staff_shifts_enable:false}});
+ const off=await ask(q);
+ assert.match(off.answer,/off at this outlet/);
+ assert.doesNotMatch(off.answer,/clock icon/i);
+ assert.deepEqual(await snapshot(),before);
+});

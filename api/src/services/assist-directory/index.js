@@ -516,8 +516,53 @@ async function trackingDirections(req, workflow) {
   return workflow.guide;
 }
 
+// Attendance is a personal header action. A register close or a manager's
+// timecard correction must not be interpreted as a request for these steps.
+const attendanceControls = inventory.operations.filter(
+  ([method, path]) => method === 'post' && /^\/shifts\/clock-(?:in|out)$/.test(path)
+);
+function attendanceControl(question) {
+  const topic = directionQuestion(question);
+  const task = topic.replace(
+    /^(?:(?:how|where) (?:to|(?:do|can|should) (?:i|we))|can (?:i|we)) /,
+    ''
+  );
+  if (task === topic) return;
+  const action = task.replace(
+    / without (?:closing|affecting) (?:(?:my|the|another|any|a different|someone else s) )?(?:cash )?(?:registers?|drawers?|tills?)$/,
+    ''
+  );
+  const direction = /^(?:clock in|punch in|(?:start|begin) (?:my |the |a )?shift)$/.test(action)
+    ? 'in'
+    : /^(?:clock out|punch out|(?:finish|end) (?:my |the |a )?shift)$/.test(action)
+      ? 'out'
+      : null;
+  if (direction)
+    return attendanceControls.find(([, path]) => path === '/shifts/clock-' + direction);
+}
+async function attendanceDirections(req, control) {
+  const { branchId, licenseId } = req.tenantContext;
+  const outlet = await req.db
+    .collection('branches')
+    .findOne({ _id: branchId, license: licenseId }, { projection: { staff_shifts_enable: 1 } });
+  if (!outlet) return 'Check your current outlet before using the time clock.';
+  if (outlet.staff_shifts_enable === false)
+    return 'Workforce is off at this outlet.\nAsk your shop admin about recording your shift.';
+  const button = control[1].endsWith('-out') ? 'Clock Out' : 'Clock In';
+  const location =
+    req.body?.client?.surface === 'mobile'
+      ? 'In desktop POS, use the clock icon'
+      : 'Select the clock icon in the top bar';
+  const result = button === 'Clock Out' ? 'ends' : 'starts';
+  return (
+    location + ' → ' + button + '.\nThis ' + result + ' your shift without changing any registers.'
+  );
+}
+
 async function answer(req, question, extensions = visibleExtensions) {
   if (privateCredentialQuestion(question)) return null;
+  const attendance = attendanceControl(question);
+  if (attendance) return attendanceDirections(req, attendance);
   const destination = workflowDirections(directionQuestion(question));
   const trackingGuide =
     destination && helpWorkflows.find((w) => w.requiresTracking && w.aliases.includes(destination));
