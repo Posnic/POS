@@ -178,6 +178,10 @@ const helpWorkflows = workflows.filter((w) => w.helpTerms);
 const settingsGuides = helpWorkflows.filter(
   (w) => w.contextWords && w.page.startsWith('settings/')
 );
+const approvalGuides = helpWorkflows.filter((w) => w.contextWords && w.page === 'onlineorders');
+function approvalGuide(question) {
+  return matchedGuide(directionQuestion(question), false, approvalGuides);
+}
 function workflowDirections(topic) {
   if (
     !/^(?:how|where|can (?:i|we)|could (?:i|we)|is there a way)\b/.test(topic) ||
@@ -782,6 +786,7 @@ function needsDirections(question) {
   );
 }
 module.exports = {
+  approvalGuide,
   purchaseDirections,
   expiryDirections,
   productGuide,
