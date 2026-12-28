@@ -53,6 +53,7 @@ async function activateStagedVersion({
   capabilities = runtime.capabilities,
   afterPointer,
   requestedByShop = false,
+  sharedPlan,
   rollbackFrom,
 } = {}) {
   if (
@@ -154,6 +155,7 @@ async function activateStagedVersion({
     if (fs.existsSync(journalFile)) {
       journal = JSON.parse(readExtensionFile(journalFile, 32768).toString('utf8'));
       if (
+        journal.sharedPlan !== sharedPlan ||
         journal.id !== id ||
         journal.version !== version ||
         journal.packageDigest !== verified.packageDigest ||
@@ -177,6 +179,7 @@ async function activateStagedVersion({
       // An existing journal still needs to finish under the original rules.
       if (
         requestedByShop &&
+        !sharedPlan &&
         previous !== version &&
         installations.some(
           (row) =>
@@ -233,6 +236,7 @@ async function activateStagedVersion({
       )
         fail('extension_recovery_version_changed');
       journal = {
+        sharedPlan,
         rollbackFrom,
         id,
         version,
@@ -241,8 +245,30 @@ async function activateStagedVersion({
         previousDigest,
         enableScopes: normalized,
       };
-      atomicWrite(journalFile, JSON.stringify(journal));
     }
+    const resuming = fs.existsSync(journalFile);
+    if (sharedPlan) {
+      if (
+        !requestedByShop ||
+        normalized.length !== 1 ||
+        rollbackFrom ||
+        !journal.previousDigest ||
+        (!resuming &&
+          installations.some(
+            (row) => row.packageDigest && row.packageDigest !== journal.previousDigest
+          ))
+      )
+        fail('extension_shared_review_required');
+      await require('./extension-shared-update').verify(
+        db,
+        installations,
+        targetDescriptor,
+        sharedPlan,
+        normalized[0],
+        resuming ? journal : null
+      );
+    }
+    if (!resuming) atomicWrite(journalFile, JSON.stringify(journal));
     if (journal.previous && journal.previous !== version)
       atomicWrite(path.join(directory, 'previous'), journal.previous + '\n');
     atomicWrite(path.join(directory, 'current'), version + '\n');

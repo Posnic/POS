@@ -126,3 +126,33 @@ is pending, resolve it first. Do not repeat a payment to clear a pending state.
 Emergency recovery can stop a saved installation even if its package or host
 configuration is missing. To restore service, use the regular Extensions page
 and review a signed repair or an eligible previously approved version.
+
+## Approving a shared host update
+
+When several installations use the same host version, each affected branch
+must independently review the same signed release. Open **Install or update**,
+review the release, confirm the branch and permissions, and choose **Approve
+for this branch**. The count includes other shops without identifying them.
+Each manager needs their own access to the release. Approval at one shop
+never grants another shop repository access.
+
+The final approval queues the update. Choose **Withdraw branch approval**
+to withdraw before activation. While waiting, reopen the same release to
+withdraw. After queueing, the manager who queued it can cancel and other
+approvers can withdraw from the installation screen. Withdrawing stops the
+shared queue. Other valid approvals remain in place.
+
+Activation requires all approvals to be less than 24 hours old when the
+journal begins. Each binds the installed digest, new digest, branch set,
+selected permissions, actor and revision. A changed branch set, expired
+approval, incompatible policy, quarantine or withdrawn source blocks a new
+activation. Cancel the stale queue and review again. Once the journal starts,
+finish recovery before changing consent. A restart can resume the same
+journal without renewing approvals midway through the write.
+
+This flow covers up to 100 existing installations on the same version with
+a signed access declaration. A new branch can join after the existing group
+finishes updating. A branch that disabled an extension keeps that lifecycle
+state. Mixed versions, shared rollback, archived installation records and
+legacy packages require separate host maintenance. Do not force the pointer
+or distribute a private package to another shop.

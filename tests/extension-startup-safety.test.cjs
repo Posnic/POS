@@ -315,3 +315,181 @@ test('staging alone, manual safe launch and clean starts do not consume crash at
   assert.equal(damaged.exitSafeMode(), true);
   assert.equal(fs.existsSync(marker), false);
 });
+test(
+  'shared update requires fresh independent approvals across shops and survives interruption',
+  { skip: !process.env.MONGOMS_SYSTEM_BINARY },
+  async (t) => {
+    const express = require('express');
+    const { MongoMemoryServer } = require('mongodb-memory-server');
+    const { MongoClient, ObjectId } = require('mongodb');
+    const shared = require('../api/src/services/extension-shared-update');
+    const { createRouter } = require('../api/src/routes/extensions.routes');
+    const policy = require('../src/extension-access-policy');
+    const root = fs.mkdtempSync(path.join(os.tmpdir(), 'extension-shared-'));
+    t.after(() => fs.rmSync(root, { recursive: true, force: true }));
+    const mongo = await MongoMemoryServer.create();
+    const client = new MongoClient(mongo.getUri());
+    t.after(async () => {
+      await client.close();
+      await mongo.stop();
+    });
+    const db = client.db('shared');
+    const config = { root, publicKey, db };
+    t.mock.method(queue, 'configuration', () => config);
+    const old = signed(root, '1.0.0', true),
+      version = '1.1.0',
+      packageDigest = signed(root, version, true);
+    const current = path.join(root, id, 'current');
+    fs.writeFileSync(current, '1.0.0');
+    const descriptor = loader.loadVerifiedDirectory(
+      path.join(root, id, 'versions', version),
+      publicKey
+    ).descriptor;
+    const target = {
+      id,
+      version,
+      packageDigest,
+      accessReview: policy.review(descriptor.accessPolicy),
+    };
+    const shops = ['North', 'South', 'Private'].map((branch_name) => ({
+      license: new ObjectId(),
+      branchId: new ObjectId(),
+      actor: new ObjectId(),
+      branch: { branch_name },
+    }));
+    shops[1].license = shops[0].license;
+    const installations = db.collection('extension_installations');
+    for (const shop of shops) {
+      await db
+        .collection('branches')
+        .insertOne({ _id: shop.branchId, license: shop.license, ...shop.branch });
+      await installations.insertOne({
+        license: shop.license,
+        branch_id: shop.branchId,
+        extensionId: id,
+        enabled: true,
+        packageDigest: old,
+        version: '1.0.0',
+      });
+    }
+    let active = shops[0];
+    const app = express();
+    app.use(
+      express.json(),
+      createRouter({
+        authenticate(req, res, next) {
+          req.db = db;
+          req.user = { _id: active.actor, usertype: 'owner' };
+          req.tenantContext = { licenseId: active.license, branchId: active.branchId };
+          next();
+        },
+      })
+    );
+    const server = await new Promise((resolve) => {
+      const s = app.listen(0, '127.0.0.1', () => resolve(s));
+    });
+    t.after(() => server.close());
+    const post = async (index, route, body, status = 200) => {
+      active = shops[index];
+      const res = await fetch(
+        'http://127.0.0.1:' + server.address().port + '/installation/' + route,
+        {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify(body),
+        }
+      );
+      const data = await res.json();
+      assert.equal(res.status, status, JSON.stringify(data));
+      return data;
+    };
+    const impact = (await shared.attach({ db, installScope: active }, target)).shared;
+    assert.deepEqual(Object.keys(impact).sort(), [
+      'approved',
+      'branch',
+      'count',
+      'plan',
+      'waiting',
+    ]);
+    assert.equal(impact.branch, 'North');
+    assert.equal(impact.count, 3);
+    const sharedPlan = impact.plan;
+    const approve = (index, expectedRevision, plan = sharedPlan, status) =>
+      post(
+        index,
+        'activate',
+        {
+          id,
+          version,
+          sharedPlan: plan,
+          approval: {
+            packageDigest,
+            policyDigest: target.accessReview.digest,
+            expectedRevision,
+            permissions: ['orders.read'],
+          },
+        },
+        status
+      );
+    await approve(0, 0, null, 409);
+    assert.equal((await approve(0, 0)).waiting, 2);
+    assert.equal(queue.read(root), null);
+    assert.equal((await approve(1, 0)).waiting, 1);
+    assert.equal((await approve(2, 0)).restartRequired, true);
+    const withdrawal = { id, packageDigest, sharedPlan, expectedRevision: 1 };
+    active = shops[0];
+    const status = await (
+      await fetch('http://127.0.0.1:' + server.address().port + '/installation/status')
+    ).json();
+    assert.deepEqual(status.withdrawal, { ...withdrawal, version });
+    assert.equal(status.pending, null);
+    await post(0, 'withdraw-shared', withdrawal);
+    assert.equal(queue.read(root), null);
+    assert.equal(fs.readFileSync(current, 'utf8'), '1.0.0');
+    assert.equal((await approve(0, 2)).restartRequired, true);
+    await post(0, 'withdraw-shared', withdrawal, 409);
+
+    const first = { branch_id: shops[0].branchId };
+    await installations.updateOne(first, {
+      $set: { 'pendingAccessConsent.approvedAt': new Date(0) },
+    });
+    await assert.rejects(queue.apply(config), /Shared installations/);
+    assert.equal(fs.readFileSync(current, 'utf8'), '1.0.0');
+    await installations.updateOne(first, {
+      $set: { 'pendingAccessConsent.approvedAt': new Date() },
+    });
+    const fourth = await installations.insertOne({
+      license: new ObjectId(),
+      branch_id: new ObjectId(),
+      extensionId: id,
+      enabled: true,
+      packageDigest: old,
+    });
+    await assert.rejects(queue.apply(config), /approval_required/);
+    await installations.deleteOne({ _id: fourth.insertedId });
+    const scope = { license: String(shops[0].license), branchId: String(shops[0].branchId) };
+    await assert.rejects(
+      require('../api/src/services/extension-activation').activateStagedVersion({
+        ...config,
+        id,
+        version,
+        enableScopes: [scope],
+        requestedByShop: true,
+        sharedPlan,
+        afterPointer() {
+          throw Error('interrupted');
+        },
+      }),
+      /interrupted/
+    );
+    await queue.apply(config);
+    assert.equal(queue.read(root), null);
+    assert.equal(fs.readFileSync(current, 'utf8').trim(), version);
+    for (const shop of shops) {
+      const row = await installations.findOne({ branch_id: shop.branchId });
+      assert.equal(row.packageDigest, packageDigest);
+      assert.equal(row.accessConsent.approvedBy, String(shop.actor));
+      assert.equal(row.pendingAccessConsent, undefined);
+    }
+  }
+);

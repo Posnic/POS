@@ -175,10 +175,12 @@
           state.pending.version +
           " is ready to install. Finish any open sale, then right-click the Posnic icon beside the Windows clock and choose Restart App. Clicking X only hides Posnic; it does not restart it."
         : "An installation is queued for another shop on this host.";
-      if (state.pending) {
+      if (state.withdrawal) note.textContent = state.withdrawal.id + " " + state.withdrawal.version +
+        " is queued for all approving branches. You can withdraw your approval before restart.";
+      if (state.pending || state.withdrawal) {
         var cancel = document.createElement("button");
         cancel.className = "btn btn-light";
-        cancel.textContent = "Cancel queued installation";
+        cancel.textContent = state.withdrawal ? "Withdraw branch approval" : "Cancel queued installation";
         cancel.onclick = async function () {
           if (run !== generation || openingBranch !== String(PosnicPro.local.get("branch_id_set") || "")) {
             note.textContent = "The shop changed. Reopen Extensions before installing.";
@@ -186,7 +188,7 @@
           }
           cancel.disabled = true;
           try {
-            await request("/installation/cancel", {});
+            await request(state.withdrawal ? "/installation/withdraw-shared" : "/installation/cancel", state.withdrawal || {});
             if (run === generation) await PosnicPro.extensions.showDataTablePage("installation");
           } catch (error) {
             note.textContent = error.message;
@@ -689,12 +691,45 @@
         ". Apply this version to the current shop on the next restart?";
       if (staged.recovery) note.textContent = "Restore " + staged.id + " " + staged.version + " on restart? The replaced version will be blocked. Disabled extensions stay disabled.";
       apply.textContent = staged.recovery ? "Restore on next restart" : "Apply on next restart";
+      var withdraw;
+      function offerWithdrawal(revision) {
+        if (withdraw) withdraw.remove();
+        withdraw = document.createElement("button");
+        withdraw.className = "btn btn-outline-secondary ml-2";
+        withdraw.textContent = "Withdraw branch approval";
+        withdraw.onclick = async function () {
+          try {
+            current();
+            withdraw.disabled = true;
+            await request("/installation/withdraw-shared", {
+              id: staged.id, packageDigest: staged.packageDigest,
+              sharedPlan: staged.shared.plan, expectedRevision: revision
+            });
+            current();
+            note.textContent = "Branch approval withdrawn. Review the package again to approve it.";
+            apply.disabled = true;
+            withdraw.remove();
+          } catch (error) {
+            note.textContent = error.message;
+            withdraw.disabled = false;
+          }
+        };
+        panel.append(withdraw);
+      }
+      if (staged.shared) {
+        note.textContent = staged.id + " " + staged.version + " runs on a shared host. " +
+          staged.shared.count + " branches must approve this exact release within 24 hours. " +
+          "You are approving only " + staged.shared.branch + ". The last approval queues the update for restart.";
+        apply.textContent = "Approve for this branch";
+        if (staged.shared.approved) offerWithdrawal(staged.accessRevision);
+      }
       apply.disabled = false;
       apply.onclick = async function () {
         try {
           current();
           apply.disabled = true;
-          await request("/installation/activate", {
+          var activation = await request("/installation/activate", {
+            sharedPlan: staged.shared && staged.shared.plan,
             id: staged.id,
             version: staged.version,
             recovery: staged.recovery || undefined,
@@ -705,6 +740,13 @@
               permissions: choices.filter(function (choice) { return choice.checkbox.checked; }).map(function (choice) { return choice.id; }),
             },
           });
+          if (activation && activation.waiting && staged.shared) {
+            current();
+            note.textContent = "Approved for " + staged.shared.branch + ". Waiting for " + activation.waiting +
+              (activation.waiting === 1 ? " more branch approval." : " more branch approvals.") + " The installed version is unchanged.";
+            offerWithdrawal(staged.accessRevision + 1);
+            return;
+          }
           if (run === generation) await PosnicPro.extensions.showDataTablePage("installation");
         } catch (error) {
           note.textContent = error.message;

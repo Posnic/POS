@@ -75,7 +75,14 @@ async function assertCurrent(db, scope, descriptor, required) {
   authorize(descriptor, row, required);
   return row;
 }
-async function save(db, scope, descriptor, actor, input, { pending = false } = {}) {
+async function save(
+  db,
+  scope,
+  descriptor,
+  actor,
+  input,
+  { pending = false, sharedPlan, reviewedSource } = {}
+) {
   if (!descriptor.accessPolicy) policy.fail('extension_access_legacy_migration_required', 409);
   if (!actor?.permissions?.includes('manage') || !/^[a-f0-9]{24}$/i.test(actor.userId || ''))
     policy.fail('extension_access_manager_required', 403);
@@ -104,6 +111,7 @@ async function save(db, scope, descriptor, actor, input, { pending = false } = {
     packageDigest: descriptor.packageDigest,
     policyDigest: policy.digest(descriptor.accessPolicy),
     permissions: selected,
+    ...(pending && sharedPlan ? { sharedPlan, reviewedSource: reviewedSource === true } : {}),
     approvedBy: actor.userId,
     approvedAt: new Date(),
     revision: revision + 1,
@@ -159,9 +167,11 @@ async function save(db, scope, descriptor, actor, input, { pending = false } = {
   if (result.matchedCount !== 1) policy.fail('extension_access_revision_conflict', 409);
   return { revision: revision + 1, permissions: selected };
 }
-async function cancelPending(db, scope, request, actorId) {
+async function cancelPending(db, scope, request, actorId, expectedRevision) {
   const filter = key(scope, { id: request.id }),
     row = await db.collection('extension_installations').findOne(filter);
+  if (expectedRevision !== undefined && expectedRevision !== row?.accessRevision)
+    policy.fail('extension_access_revision_conflict', 409);
   if (
     !row?.pendingAccessConsent ||
     row.pendingAccessConsent.packageDigest !== request.packageDigest

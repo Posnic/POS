@@ -191,6 +191,12 @@ async function reconcile(db, row, source, config) {
   )
     return save('needs-approval', { version, packageDigest, accessReview: staged.accessReview });
   const queued = queue.read(config.root);
+  if (installed?.pendingAccessConsent?.sharedPlan) {
+    if (queued?.sharedPlan === installed.pendingAccessConsent.sharedPlan &&
+        queued.packageDigest === packageDigest && queued.id === id)
+      return save('queued', { version, packageDigest });
+    return save('needs-approval', { version, packageDigest, accessReview: staged.accessReview });
+  }
   if (queued)
     return save(
       queued.id === id &&

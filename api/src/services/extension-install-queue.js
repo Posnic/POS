@@ -73,6 +73,8 @@ function queue({ root, publicKey, id, version, scope, beforeQueue }) {
   if (beforeQueue) {
     const descriptor = { ...verified.descriptor, packageDigest: verified.packageDigest };
     return Promise.resolve(beforeQueue(descriptor)).then((result) => {
+      if (result?.waiting) return { id, version, waiting: result.waiting };
+      if (result?.sharedPlan) request.sharedPlan = result.sharedPlan;
       if (result?.reviewedSource === true) request.reviewedSource = true;
       if (result?.rollbackFrom) request.rollbackFrom = result.rollbackFrom;
       return persist(root, request);
@@ -84,6 +86,14 @@ function persist(root, request) {
   const existing = read(root);
   if (existing) {
     if (JSON.stringify(existing) === JSON.stringify(request)) return existing;
+    // Concurrent final approvals can observe the same complete set of grants.
+    if (
+      request.sharedPlan &&
+      existing.sharedPlan === request.sharedPlan &&
+      existing.id === request.id &&
+      existing.packageDigest === request.packageDigest
+    )
+      return existing;
     throw Object.assign(new Error('extension_install_already_queued'), { status: 409 });
   }
   const temporary = path.join(root, `.activation-${crypto.randomUUID()}.tmp`);
@@ -101,14 +111,17 @@ function persist(root, request) {
   }
   return request;
 }
+function assertCancellable(root, request) {
+  if (fs.existsSync(path.join(root, request.id, 'activation.pending.json')))
+    throw Object.assign(new Error('extension_activation_recovery_required'), { status: 409 });
+}
 function cancel({ root, scope }) {
   const request = read(root);
   if (!request) return;
   validate(request);
   if (request.license !== String(scope.license) || request.branchId !== String(scope.branchId))
     throw Object.assign(new Error('extension_install_scope_mismatch'), { status: 403 });
-  if (fs.existsSync(path.join(root, request.id, 'activation.pending.json')))
-    throw Object.assign(new Error('extension_activation_recovery_required'), { status: 409 });
+  assertCancellable(root, request);
   fs.unlinkSync(file(root));
 }
 async function checkSource(db, scope, id, packageDigest, required = false) {
@@ -150,10 +163,11 @@ async function apply({ root, publicKey, db }) {
     id: request.id,
     version: request.version,
     requestedByShop: true,
+    sharedPlan: request.sharedPlan,
     rollbackFrom: request.rollbackFrom,
     enableScopes: [{ license: request.license, branchId: request.branchId }],
   });
   fs.unlinkSync(file(root));
   return result;
 }
-module.exports = { configuration, read, queue, cancel, apply, checkSource };
+module.exports = { configuration, read, queue, cancel, apply, checkSource, assertCancellable };

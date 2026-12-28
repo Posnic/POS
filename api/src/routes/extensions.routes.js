@@ -8,6 +8,7 @@ const runtime = require('../services/extension-runtime');
 const effects = require('../services/extension-effects');
 const catalogue = require('../services/extension-catalog');
 const extensionAccess = require('../services/extension-access');
+const sharedUpdate = require('../services/extension-shared-update');
 const accessPolicy = require('../../../src/extension-access-policy');
 
 function createRouter({ authenticate = protect, registry = runtime, executor = effects } = {}) {
@@ -53,6 +54,7 @@ function createRouter({ authenticate = protect, registry = runtime, executor = e
           const filter = extensionAccess.key(scope, result);
           const installation = await req.db.collection('extension_installations').findOne(filter);
           result.accessRevision = installation?.accessRevision || 0;
+          await sharedUpdate.attach(req, result);
           const pin = { ...filter, packageDigest: result.packageDigest };
           await req.db
             .collection('extension_release_pins')
@@ -107,7 +109,7 @@ function createRouter({ authenticate = protect, registry = runtime, executor = e
         req.installScope,
         req.body?.id
       );
-      res.set('Cache-Control', 'no-store').json(staged);
+      res.set('Cache-Control', 'no-store').json(await sharedUpdate.attach(req, staged));
     } catch {
       res.status(409).json({
         error: {
@@ -125,12 +127,10 @@ function createRouter({ authenticate = protect, registry = runtime, executor = e
         req.installScope,
         actor
       );
-      res
-        .set('Cache-Control', 'no-store')
-        .json({
-          branch: req.installScope.branch.branch_name || String(req.installScope.branchId),
-          items,
-        });
+      res.set('Cache-Control', 'no-store').json({
+        branch: req.installScope.branch.branch_name || String(req.installScope.branchId),
+        items,
+      });
     } catch (error) {
       respondError(res, error);
     }
@@ -210,6 +210,7 @@ function createRouter({ authenticate = protect, registry = runtime, executor = e
       if (!download && installation?.enabled)
         access.fail('Use the installed extension update workflow.', 409);
       const result = await require('../services/extension-marketplace').acquire(input, download);
+      if (!download) await sharedUpdate.attach(req, result);
       if (!download) result.accessRevision = installation?.accessRevision || 0;
       res.set('Cache-Control', 'no-store').json(result);
     } catch (error) {
@@ -278,13 +279,14 @@ function createRouter({ authenticate = protect, registry = runtime, executor = e
         req.installScope,
         registry
       );
+      await sharedUpdate.attach(req, result);
       if (result.accessReview) result.accessRevision = row.accessRevision || 0;
       res.json(result);
     } catch (error) {
       updateError(res, error);
     }
   });
-  installer.get('/status', (req, res) => {
+  installer.get('/status', async (req, res) => {
     try {
       const queue = require('../services/extension-install-queue'),
         config = queue.configuration();
@@ -293,7 +295,22 @@ function createRouter({ authenticate = protect, registry = runtime, executor = e
         pending &&
         pending.license === String(req.installScope.license) &&
         pending.branchId === String(req.installScope.branchId);
+      let withdrawal;
+      if (pending?.sharedPlan && !owned) {
+        const row = await req.db
+          .collection('extension_installations')
+          .findOne(extensionAccess.key(req.installScope, pending));
+        if (row?.pendingAccessConsent?.sharedPlan === pending.sharedPlan)
+          withdrawal = {
+            id: pending.id,
+            version: pending.version,
+            packageDigest: pending.packageDigest,
+            sharedPlan: pending.sharedPlan,
+            expectedRevision: row.accessRevision,
+          };
+      }
       res.json({
+        withdrawal,
         available: true,
         safeMode: !!req.app?.locals?.extensionSafeMode,
         github: github.configured,
@@ -324,7 +341,9 @@ function createRouter({ authenticate = protect, registry = runtime, executor = e
         const installation = await req.db
           .collection('extension_installations')
           .findOne(extensionAccess.key(req.installScope, { id: staged.id }));
+        await sharedUpdate.attach(req, staged);
         res.json({
+          shared: staged.shared,
           id: staged.id,
           version: staged.version,
           packageDigest: staged.packageDigest,
@@ -341,6 +360,8 @@ function createRouter({ authenticate = protect, registry = runtime, executor = e
     try {
       const queue = require('../services/extension-install-queue');
       const options = queue.configuration();
+      if (queue.read(options.root))
+        access.fail('An installation is already queued. Refresh Extensions.', 409);
       const pending = await queue.queue({
         ...options,
         id: req.body?.id,
@@ -370,6 +391,9 @@ function createRouter({ authenticate = protect, registry = runtime, executor = e
               access.fail('The saved version changed.', 409);
             rollbackFrom = recovery.currentDigest;
           }
+          const impact = await sharedUpdate.inspect(req.db, req.installScope, descriptor);
+          if (impact?.plan !== req.body?.sharedPlan || (impact && rollbackFrom))
+            sharedUpdate.conflict();
           const reviewedSource = await queue.checkSource(
             req.db,
             req.installScope,
@@ -382,12 +406,58 @@ function createRouter({ authenticate = protect, registry = runtime, executor = e
             descriptor,
             { userId: String(req.user._id || req.user.id), permissions: ['manage'] },
             req.body?.approval,
-            { pending: true }
+            { pending: true, sharedPlan: impact?.plan, reviewedSource }
           );
+          if (impact) {
+            const updated = await sharedUpdate.inspect(req.db, req.installScope, descriptor);
+            if (updated?.plan !== impact.plan) sharedUpdate.conflict();
+            return { reviewedSource, sharedPlan: impact.plan, waiting: updated.waiting };
+          }
           return { reviewedSource, rollbackFrom };
         },
       });
+      if (pending.waiting) return res.json({ ...pending, restartRequired: false });
       res.json({ id: pending.id, version: pending.version, restartRequired: true });
+    } catch (error) {
+      respondError(res, error);
+    }
+  });
+  installer.post('/withdraw-shared', async (req, res) => {
+    try {
+      const { id, packageDigest, sharedPlan } = req.body || {};
+      if (
+        typeof id !== 'string' ||
+        typeof packageDigest !== 'string' ||
+        typeof sharedPlan !== 'string' ||
+        !sharedPlan
+      )
+        sharedUpdate.conflict();
+      const row = await req.db
+        .collection('extension_installations')
+        .findOne(extensionAccess.key(req.installScope, { id }));
+      if (
+        row?.pendingAccessConsent?.sharedPlan !== sharedPlan ||
+        row.pendingAccessConsent.packageDigest !== packageDigest ||
+        row.accessRevision !== req.body.expectedRevision
+      )
+        sharedUpdate.conflict();
+      const queue = require('../services/extension-install-queue');
+      const { root } = queue.configuration();
+      const pending = queue.read(root);
+      if (
+        pending?.sharedPlan === sharedPlan &&
+        pending.id === id &&
+        pending.packageDigest === packageDigest
+      )
+        queue.cancel({ root, scope: pending });
+      await extensionAccess.cancelPending(
+        req.db,
+        req.installScope,
+        { id, packageDigest },
+        String(req.user._id || req.user.id),
+        row.accessRevision
+      );
+      res.json({ cancelled: true });
     } catch (error) {
       respondError(res, error);
     }
@@ -403,6 +473,7 @@ function createRouter({ authenticate = protect, registry = runtime, executor = e
           pending.branchId !== String(req.installScope.branchId))
       )
         access.fail('Installation belongs to another shop.', 403);
+      if (pending) queue.assertCancellable(options.root, pending);
       if (pending)
         await extensionAccess.cancelPending(
           req.db,
