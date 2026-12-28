@@ -1548,7 +1548,20 @@ test('cash collection rejects stale and ambiguous receipts and replaces one pend
     assert.equal(await read({ confirmation }), null);
     assert.deepEqual((await registers.findOne(shift)).parked_checkout_locks || [], []);
     const current = await read();
-    const both = await Promise.allSettled([read({ confirmation: current }), read({ confirmation: current })]);
+    assert.equal(current.cashTender, true);
+    for (const received of [null, '50', 39.99, 40.001, Infinity, Number.MAX_SAFE_INTEGER]) {
+      assert.equal(await read({ confirmation: { ...current, received } }), null);
+    }
+    assert.deepEqual((await registers.findOne(shift)).parked_checkout_locks || [], []);
+    const tender = { ...current, received: 50.25 };
+    const both = await Promise.allSettled([read({ confirmation: tender }), read({ confirmation: tender })]);
+    const collected = both.find(r => r.value?.total === 40)?.value;
+    assert.equal(collected.received, 50.25);
+    assert.equal(collected.change, 10.25);
+    const settled = await sales.findOne({ _id: sale });
+    assert.equal(settled.cash_received, 50.25);
+    assert.equal(settled.change_due, 10.25);
+    assert.deepEqual(settled.multi_payment, { Cash: 40 });
     assert.equal(both.filter(r => r.value?.total === 40).length, 1);
     assert.equal(await read({ confirmation: current }), null);
     const saved = await registers.findOne(shift);

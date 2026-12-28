@@ -1279,7 +1279,14 @@
 .modern-sale #balance footer .primary { flex: 1 1 11em; }
 .modern-sale #balance-amount { margin-bottom: 12px; }
 .modern-sale #balance-amount label { font-weight: 600; }
-.modern-sale #balance-left { display: block; text-align: end; font-variant-numeric: tabular-nums; }
+.modern-sale #balance #balance-received {
+    text-align: end; font-size: 1.15em; font-weight: 600; font-variant-numeric: tabular-nums;
+}
+.modern-sale #balance-left {
+    display: block; text-align: end; font-variant-numeric: tabular-nums;
+    margin-block-start: 10px; font-size: 1em; line-height: 1.4;
+}
+.modern-sale #balance-left[data-change] { font-size: 1.12em; font-weight: 700; }
 .modern-sale #balance-received[aria-invalid=true] { border: 2px dashed var(--ink); }
 .modern-sale #balance-split-toggle { width: 100%; }
 .modern-sale #balance-split-panel { margin-top: 12px; }

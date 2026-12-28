@@ -497,22 +497,25 @@ async function start(client) {
                 check();
                 return response.data;
             },
-            async settleBalance({id,number,revision,total},request){
+            async settleBalance({id,number,revision,total},request,allocation,amount,received){
                 check();
                 const key=cashPrefix+id;
+                if(allocation || amount!==total)throw Error();
                 const verifyOnly=checkingCredit.has(request) || localStorage.getItem(key)!==null;
-                if(!verifyOnly)localStorage.setItem(key,JSON.stringify({number,total,source:'credit'}));
+                if(!verifyOnly)localStorage.setItem(key,JSON.stringify({number,total,received,source:'credit'}));
                 checkingCredit.add(request);
                 try{
                     if(!verifyOnly){
                         const {data}=await post('sales/keyboard-credit-cash',{
-                            ...shift,id,number,revision,total,expectedBranch:session.branch,expectedUser:session.user,
+                            ...shift,id,number,revision,total,received,expectedBranch:session.branch,expectedUser:session.user,
                             currency:session.currency,digits:session.digits
                         },request);
-                        if(data?.id!==id || data.number!==number || data.total!==total)throw Error();
+                        if(data?.id!==id || data.number!==number || data.total!==total ||
+                            (received!==undefined && (data.received!==received ||
+                                data.change!==expectedChange(received,total))))throw Error();
                     }else{
                         // A retry only reads proof from the receipt and the receiving register.
-                        await cashRecovery.verify({id,number,total});
+                        await cashRecovery.verify({id,number,total,received});
                     }
                     cashRecovery.clear({id});
                     checkingCredit.delete(request);

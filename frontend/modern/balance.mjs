@@ -45,7 +45,14 @@ export function mountBalance(root,{on,reviewBalance,settleBalance,hasDraft=()=>f
     const received=get('#balance-received'),left=get('#balance-left');
     const remaining=t('lang_captain_remaining_balance','Remaining balance');
     get('label[for="balance-received"]').textContent=t('lang_amount_received','Amount received');
+    const changeLabel=t('lang_captain_change_to_return','Change to return');
     on(received,'input',refresh);
+    on(received,'focus',()=>received.select());
+    on(received,'keydown',event=>{
+        if(event.key!=='Enter' || event.isComposing)return;
+        event.preventDefault();
+        if(!event.repeat && !action.disabled)action.focus();
+    });
     const panel=get('#balance-split-panel');
     const remainder=panel.querySelector('strong');
     on(panel,'input',()=>{
@@ -83,6 +90,23 @@ export function mountBalance(root,{on,reviewBalance,settleBalance,hasDraft=()=>f
         if(!attempt || unknown || inspect)return;
         const {info}=attempt;
         const due=Math.round(info.due*scale);
+        if(info.cashTender){
+            const gross=amounts.parse(received.value);
+            const valid=gross!==null && gross>=due;
+            attempt.received=valid?gross/scale:undefined;
+            attempt.amount=info.due;
+            attempt.change=valid?(gross-due)/scale:0;
+            received.setAttribute('aria-invalid',String(!valid));
+            left.toggleAttribute('data-change',attempt.change>0);
+            left.textContent=gross===null?t('lang_enter_a_valid_amount','Enter a valid amount.'):
+                !valid?t('lang_balance_due_2','Balance due')+' · '+money((due-gross)/scale):
+                attempt.change?changeLabel+' · '+money(attempt.change):t('lang_exact_amount','Exact amount');
+            get('dl dt:last-of-type').textContent=cashDue;
+            action.disabled=loading || !valid;
+            action.textContent=t('lang_modern_confirm_cash','Confirm cash')+' '+money(info.due);
+            return;
+        }
+        left.removeAttribute('data-change');
         const minor=info.partialRevision ? amounts.parse(received.value) : due;
         const valid=minor!==null && minor>0 && minor<=due;
         attempt.amount=valid ? minor/scale : 0;
@@ -179,7 +203,9 @@ export function mountBalance(root,{on,reviewBalance,settleBalance,hasDraft=()=>f
             return;
         }
         back.textContent=t('lang_back_title','Back');
-        get('#balance-amount').hidden=!info.partialRevision;
+        get('#balance-amount').hidden=!info.partialRevision && !info.cashTender;
+        get('label[for="balance-received"]').textContent=info.cashTender?
+            t('lang_cash_received','Cash received'):t('lang_amount_received','Amount received');
         received.value=amounts.format(info.due);
         split.reset(info.manualRevision ? info.manualMethods : []);
         refresh();
@@ -210,7 +236,7 @@ export function mountBalance(root,{on,reviewBalance,settleBalance,hasDraft=()=>f
                 return;
             }
             const {info,key,allocation,amount}=attempt;
-            const result=await settleBalance(info,key,allocation,amount);
+            const result=await settleBalance(info,key,allocation,amount,attempt.received);
             recent=attempt.remaining ? info.number : '';
             unknown=false;
             dialog.close();
@@ -219,6 +245,7 @@ export function mountBalance(root,{on,reviewBalance,settleBalance,hasDraft=()=>f
             const status=result.balance_changed ? t('lang_modern_balance_changed','Payment already saved. Reopen the receipt to check the latest balance.') :
                 attempt.remaining ? t('lang_modern_part_saved','Partial payment saved')+' · '+remaining+' '+money(attempt.remaining) : t('lang_modern_balance_paid','Balance paid');
             const message=status+' · '+breakdown+
+                (attempt.change?' · '+changeLabel+' '+money(attempt.change):'')+
                 (result.collection_review_required?' · '+t('lang_modern_balance_review','Check the ledger and register. Do not collect again.'):'');
             if(source)Object.assign(source,{refresh:true,message});
             saved(message,{_id:info.id,sale_number:info.number});

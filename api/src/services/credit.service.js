@@ -97,11 +97,18 @@ class CreditService {
     if (await ledger.findOne(ref)) return null;
     const revision = require('crypto').createHash('sha256').update(JSON.stringify(bill)).digest('hex');
     if (!confirmation) return {
-      id, number, revision, total, paid: 0, due: total, customer: bill.customer_name,
+      id, number, revision, total, paid: 0, due: total, cashTender: true, customer: bill.customer_name,
       items: bill.items.map(row => ({ name: row.item_name, quantity: row.item_quantity, unit: row.item_unit })),
     };
     if (confirmation.id !== id || confirmation.revision !== revision || confirmation.total !== total)
       return null;
+    // Only the billed amount enters the drawer. Retain the gross tender
+    // and change on the same receipt for reprint and lost-reply recovery.
+    const received = confirmation.received === undefined ? total : confirmation.received;
+    if (typeof received !== 'number' || !Number.isFinite(received) || received < total) return null;
+    const gross = Math.round(received * factor);
+    if (!Number.isSafeInteger(gross) || gross / factor !== received) return null;
+    const change = (gross - Math.round(total * factor)) / factor;
     const now = new Date();
     const claim = await new Register().beginParkedCheckout({
       postingGuard,
@@ -116,6 +123,7 @@ class CreditService {
     // A thrown write may have committed. Leave its lock for register recovery.
     const result = await sales.updateOne(eligible, { $set: {
       payment_status: 'Paid', payment_pending: 0, payment_mode: 'Cash', multi_payment: { Cash: total },
+      cash_received: received, change_due: change,
       updated_date: now, updated_by_id: userId, sale_process: 'Edit', cashregister_id: registerId,
       parked_checkout_attempt: claim.attempt,
     } });
@@ -124,7 +132,7 @@ class CreditService {
       return null;
     }
     await claim.finish();
-    return { id, number, total };
+    return { id, number, total, received, change };
   }
 
   // ============================ pure ============================
