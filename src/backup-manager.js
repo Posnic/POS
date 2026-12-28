@@ -59,7 +59,12 @@ class BackupManager {
   _getDefaultBackupPath() {
     try {
       const homeDir = require('os').homedir();
-      return path.join(homeDir, 'Documents', 'Posnic-Backups');
+      const root = path.join(homeDir, 'Documents', 'Posnic-Backups');
+      // A secondary shop must not inherit the original till's default list.
+      if (path.basename(path.dirname(this.userDataPath)) === 'shop-profiles') {
+        return path.join(root, 'shops', path.basename(this.userDataPath));
+      }
+      return root;
     } catch (e) {
       return path.join(this.userDataPath, 'backups');
     }
@@ -303,7 +308,15 @@ class BackupManager {
         duration: manifest.durationMs
       });
       
-      // Clean up old backups based on retention
+      // A directory can be shared by multiple shops. Record local ownership
+      // separately from the portable files and the rotating display history.
+      try {
+        const receipt = this._retentionReceipt(backupFolder);
+        fs.mkdirSync(path.dirname(receipt), { recursive: true });
+        fs.writeFileSync(receipt, crypto.createHash('sha256').update(manifestText).digest('hex'), { flag: 'wx' });
+      } catch {
+        console.warn('[BackupManager] Copy retained without automatic expiry');
+      }
       if (!options._ownerCopy) this._cleanupOldBackups(config.path, config.retentionDays);
       
       console.log(`[BackupManager] ✅ Backup complete: ${collections.length} collections, ${totalDocs} docs, ${(totalSize / 1024 / 1024).toFixed(2)} MB`);
@@ -1058,6 +1071,26 @@ class BackupManager {
     return `${date.getFullYear()}-${pad(date.getMonth() + 1)}-${pad(date.getDate())}_${pad(date.getHours())}-${pad(date.getMinutes())}-${pad(date.getSeconds())}`;
   }
 
+  _retentionReceipt(folder) {
+    const key = crypto.createHash('sha256').update(fs.realpathSync(folder)).digest('hex');
+    const directory = path.join(this.userDataPath, 'backup-retention');
+    if (fs.existsSync(directory) && !fs.lstatSync(directory).isDirectory()) {
+      throw new Error('Invalid local retention directory');
+    }
+    return path.join(directory, key);
+  }
+
+  _ownsRetentionCopy(root, folder) {
+    const receipt = this._retentionReceipt(folder);
+    if (!fs.existsSync(receipt) || !fs.lstatSync(receipt).isFile()) return false;
+    const bytes = this._readBackupFile(folder, 'manifest.json', root);
+    if (fs.readFileSync(receipt, 'utf8') !== crypto.createHash('sha256').update(bytes).digest('hex')) return false;
+    const files = new Set(['manifest.json']);
+    for (const row of JSON.parse(bytes.toString('utf8')).collections) files.add(row.name + '.json.gz');
+    const entries = fs.readdirSync(folder, { withFileTypes: true });
+    return entries.length === files.size && entries.every(entry => entry.isFile() && files.has(entry.name));
+  }
+
   _cleanupOldBackups(rootPath, retentionDays) {
     if (!retentionDays || retentionDays <= 0) return;
     
@@ -1069,8 +1102,8 @@ class BackupManager {
       for (const folder of folders) {
         const folderPath = path.join(rootPath, folder);
         try {
-          const stat = fs.statSync(folderPath);
-          if (stat.isDirectory() && stat.mtime.getTime() < cutoff) {
+          const stat = fs.lstatSync(folderPath);
+          if (stat.isDirectory() && stat.mtime.getTime() < cutoff && this._ownsRetentionCopy(rootPath, folderPath)) {
             if (this.deleteBackup(folderPath).success) removedCount++;
           }
         } catch (e) {
@@ -1222,7 +1255,11 @@ class BackupManager {
       if (!path.basename(target).startsWith('posnic-backup-') || !Array.isArray(manifest.collections) || !manifest.timestamp) {
         return { success: false, error: 'Invalid backup manifest' };
       }
+      const receipt = this._retentionReceipt(target);
       this._deleteFolder(target);
+      try { fs.unlinkSync(receipt); } catch (error) {
+        if (error.code !== 'ENOENT') console.warn('[BackupManager] Could not remove retention receipt');
+      }
       return { success: true };
     } catch (err) {
       return { success: false, error: err.message };
