@@ -188,7 +188,14 @@ function approvalGuide(question) {
 const scopedGuides = helpWorkflows.filter(
   (w) => w.contextWords && (['users', 'quickreport'].includes(w.page) || w.reportIntent)
 );
+const invoiceGuides = helpWorkflows.filter((w) => w.page === 'invoices' && w.contextWords);
 function workflowDirections(topic) {
+  const invoiceGuide = matchedGuide(
+    topic.replace(/^(?:can|could) (i|we) /, 'how can $1 '),
+    false,
+    invoiceGuides
+  );
+  if (invoiceGuide) return invoiceGuide;
   const scopedGuide = matchedGuide(topic, false, scopedGuides);
   if (scopedGuide) return scopedGuide;
   if (

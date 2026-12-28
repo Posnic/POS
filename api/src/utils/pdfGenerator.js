@@ -451,6 +451,33 @@ function generateInvoicePDF(options) {
   const totalQty = items.reduce((sum, item) => sum + parseFloat(item.item_quantity || 0), 0);
   const saleExtraDiscount = Math.abs(parseFloat(data.sale_extra_discount || 0));
 
+  // The sale stores the tax amount, while each line displays a rate.
+  // A partial return already updates tax to the amount on retained lines.
+  const savedTax = typeof data.tax === 'string' ? Number(data.tax) : data.tax;
+  const showTax =
+    data.sale_process !== 'FullReturn' &&
+    Number.isFinite(savedTax) &&
+    savedTax > 0 &&
+    Number(savedTax.toFixed(digits)) > 0;
+
+  // Legacy returns may still carry the original discount. Only show a
+  // retained discount when it reconciles the printed lines to the balance.
+  const retainedDiscount = () => {
+    if (
+      data.sale_process !== 'PartialReturn' ||
+      data.return_extra_discount == null ||
+      !items.length
+    )
+      return false;
+    const minor = (value) => Money.toMinor(value, { currencyDigits: digits });
+    try {
+      const lines = items.reduce((sum, item) => sum + minor(item.total_amount), 0);
+      return Number.isSafeInteger(lines) && lines - minor(saleExtraDiscount) === minor(remaining);
+    } catch {
+      return false;
+    }
+  };
+
   const labelX = 330;
   const labelW = 120;
   const valueX = 455;
@@ -462,6 +489,7 @@ function generateInvoicePDF(options) {
     212 +
     (comparison ? 38 : 0) +
     (saleExtraDiscount ? 15 : 0) +
+    (showTax ? 15 : 0) +
     (data.partial_check === true || data.partial_check === 'true' ? 30 : 0) +
     Math.max(0, payCount - 1) * 12;
   if (y > doc.page.height - reserve) {
@@ -485,7 +513,8 @@ function generateInvoicePDF(options) {
 
   totalRow(wording('lang_bill_print_total_qty', 'Total qty'), String(totalQty));
   if (!afterReturn) totalRow(wording('lang_subtotal', 'Subtotal'), money(subtotal));
-  if (!afterReturn && saleExtraDiscount > 0)
+  if (showTax) totalRow(wording('lang_module_tax', 'Tax'), money(savedTax));
+  if (saleExtraDiscount > 0 && (!afterReturn || retainedDiscount()))
     totalRow(wording('lang_extra_discount', 'Extra discount'), `- ${money(saleExtraDiscount)}`);
 
   // the heavy rule before TOTAL - the q-grand border
