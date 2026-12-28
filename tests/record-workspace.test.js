@@ -180,3 +180,32 @@ test('category swatches update every shape preview and clearing restores theme c
   methods.setCatTileColor('');assert.equal(d.getElementById('category_tile_shapes').style.getPropertyValue('--record-shape-color'),'var(--theme-primary-color)');
   dom.window.close();
 });
+
+test('background settings reads leave the branch dialog open and saves close their own editor', () => {
+  const {w,d,dom}=fixture();
+  const source=read('frontend/static/script/js/modules/js/settings.js');
+  const requests=[];
+  w.PosnicPro.get=params=>requests.push(params.url);
+  w.PosnicPro.HideSideBarModal=()=>w.$('.infobar-settings-sidebar').removeClass('sidebarshow');
+  const branch=d.getElementById('infobar-settings-sidebar-branch');
+  branch.classList.add('sidebarshow');
+  for (const [name,editor,url] of [['denomTable','denomcash','setting/getDenomAll'],['tableOrdersTable','tableorder','setting/getTableOrderAll']]) {
+    const start=source.indexOf(name+': function');
+    const end=source.indexOf('\n    },',start);
+    const refresh=w.eval('({'+source.slice(start,end)+'\n}})')[name];
+    refresh();
+    assert.equal(requests.at(-1),url);
+    assert.ok(branch.classList.contains('sidebarshow'));
+    refresh(true);
+    assert.ok(branch.classList.contains('sidebarshow'));
+    branch.classList.remove('sidebarshow');
+    const panel=d.getElementById('infobar-settings-sidebar-'+editor);
+    panel.classList.add('sidebarshow');
+    refresh();
+    assert.ok(panel.classList.contains('sidebarshow'));
+    refresh(true);
+    assert.ok(!panel.classList.contains('sidebarshow'));
+    branch.classList.add('sidebarshow');
+  }
+  dom.window.close();
+});
