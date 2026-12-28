@@ -1,6 +1,7 @@
 'use strict';
 const crypto = require('node:crypto');
 const semver = require('semver');
+const { permissions } = require('../../../src/extension-access-policy');
 const feed = require('../../../src/extension-update-feed');
 const queue = require('./extension-install-queue');
 const runtime = require('./extension-runtime');
@@ -10,7 +11,12 @@ const reviews = require('./extension-release-review');
 function fail(message) {
   throw Object.assign(new Error(message), { status: 409 });
 }
-function listing(entry, installed, blocked) {
+function listing(entry, installed, decisions, privateFeed) {
+  const matches = (decisions || []).filter((e) => e.sha256 === entry.sha256);
+  const blocked = matches.some((e) => e.status === 'blocked');
+  const approved = matches.some(
+    (e) => e.status === 'approved' && e.id === entry.id && e.version === entry.version
+  );
   const label = (key, max) =>
     typeof entry[key] === 'string' ? entry[key].trim().slice(0, max) : '';
   const compatible = semver.satisfies(
@@ -28,7 +34,29 @@ function listing(entry, installed, blocked) {
     publisher: label('publisher', 80),
     compatible,
     installed: installed.has(entry.id),
-    blocked: blocked.has(entry.sha256),
+    blocked,
+    review: blocked ? 'blocked' : approved ? 'approved' : decisions ? 'unreviewed' : 'unknown',
+    source: privateFeed
+      ? 'Posnic Gateway'
+      : new URL(entry.url).hostname === 'github.com'
+        ? 'GitHub'
+        : 'Publisher host',
+    visibility: privateFeed ? 'Private' : entry.visibility === 'public' ? 'Public' : 'Unspecified',
+    featured: entry.featured === true && compatible && !blocked && approved,
+    posnicVersions: entry.posnicVersions,
+    support: label('support', 180),
+    offline: label('offline', 180),
+    requirements: label('requirements', 240),
+    permissions: Array.isArray(entry.permissionIds)
+      ? entry.permissionIds
+          .slice(0, 40)
+          .map((id) =>
+            typeof id === 'string' && Object.hasOwn(permissions, id)
+              ? permissions[id]
+              : 'Unknown permission'
+          )
+          .join(', ')
+      : '',
   };
 }
 async function browse(installed) {
@@ -38,12 +66,9 @@ async function browse(installed) {
   const decisions = reviews.approvals();
   if (!decisions && process.env.POSNIC_EXTENSION_REVIEWS_FILE)
     fail('Release review unavailable. Refresh the signed approval list.');
-  const blocked = new Set(
-    (decisions || []).filter((e) => e.status === 'blocked').map((e) => e.sha256)
-  );
   return data.extensions
     .filter((e) => e.marketplace === true)
-    .map((e) => listing(e, installed, blocked));
+    .map((e) => listing(e, installed, decisions, Boolean(source.authorization)));
 }
 async function acquire(input, asDownload = false) {
   return acquireSigned(input, asDownload, false);

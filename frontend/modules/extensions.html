@@ -1,4 +1,52 @@
 <div class="vertical-layout page_loader" id="extensions" style="display: none">
+  <style>
+    #extensions .px-market {background:#f6f8fb;color:#1b3248;border:0;border-radius:14px;overflow-wrap:anywhere}
+    .px-market .px-bar,.px-market .px-top,.px-market .px-foot,.px-market .px-feature {display:flex;align-items:center;gap:12px}
+    .px-market .px-bar {flex-wrap:wrap;margin-bottom:16px}
+    .px-market .px-bar h5 {margin:0 auto 0 0;font-weight:650}
+    .px-market .px-bar>input {flex:1 1 230px;min-width:0;border-radius:8px}
+    .px-market .btn {border-radius:8px;font-size:14px;font-weight:500}
+    .px-market .btn-light {background:white;color:#243952;border:1px solid #d3dce6}
+    .px-market .btn-light:hover {background:#e4edf4}
+    .px-market .btn-primary {background:#106d60;border-color:#106d60}
+    .px-market .btn-primary:hover {background:#084e45}
+    .px-market .px-grid {display:grid;gap:16px;grid-template-columns:repeat(auto-fit,minmax(min(100%,310px),1fr))}
+    .px-market .px-listing {display:flex;flex-direction:column;min-width:0;padding:20px;background:white;border:1px solid #dce5ed;border-radius:12px;font-size:14px}
+    .px-market .px-top {margin-bottom:6px}
+    .px-market .px-top h5 {font-size:17px;font-weight:650;margin:0}
+    .px-market .px-top small {font-size:13px;color:#526477}
+    .px-market .px-icon {display:grid;place-items:center;flex:none;width:46px;height:46px;border-radius:13px;font:bold 22px sans-serif;background:#d7f4eb;color:#0f6a5c}
+    .px-market article:nth-child(3n+2) .px-icon {background:#ede8ff;color:#6249a8}
+    .px-market article:nth-child(3n) .px-icon {background:#dfedff;color:#2f62aa}
+    .px-market .px-foot {flex-wrap:wrap;margin-top:auto;border-top:1px solid #e6ebef;padding-top:14px;gap:6px}
+    .px-market .px-foot fieldset {width:100%;min-width:0}
+    .px-market .px-foot .btn {margin:0!important}
+    .px-market .px-foot .btn-link {padding-left:0;color:#176459;margin-right:auto!important}
+    .px-market .px-warning {color:#8b4908}
+    .px-market .small {font-size:13px;font-weight:500}
+    .px-market .text-success {color:#106655!important}
+    .px-market .px-listing>p:empty {display:none}
+    .px-market .px-feature {background:linear-gradient(105deg,#e5f8f4,#daf3ef);color:#104f49;padding:24px 30px;border-radius:14px;justify-content:space-between;margin-bottom:20px}
+    .px-market .px-feature small {font-weight:700;letter-spacing:.12em}
+    .px-market .px-feature h3 {margin:6px 0;font-weight:650}
+    .px-market .px-art {flex:0 0 30%;max-width:280px;color:#168578}
+    .px-market .px-choice {position:relative;max-width:100%}
+    .px-market .px-choice button {white-space:normal;overflow-wrap:anywhere;max-width:100%}
+    .px-market .px-choice button:after {content:" \25be"}
+    .px-market .px-choice section {position:absolute;right:0;top:100%;z-index:5;background:white;border:1px solid #dae3eb;border-radius:10px;padding:10px;width:min(240px,75vw);box-shadow:0 8px 24px #23384c20}
+    .px-market [role=listbox] {max-height:220px;overflow:auto}
+    .px-market [role=option] {padding:9px;cursor:pointer}
+    .px-market [data-highlight],.px-market [role=option]:hover {background:#def3ee}
+    .px-market .px-details {margin:auto;width:min(520px,92vw);max-height:85vh;border:none;border-radius:16px;padding:24px;color:#1b3248}
+    .px-market .px-details::backdrop {background:#102b4266}
+    .px-market .px-details dl {margin:16px 0;display:grid;grid-template-columns:35% 1fr;gap:8px;font-size:14px}
+    .px-market .px-details dd {margin:0}
+    @media(max-width:620px) {
+      .px-market .px-art {display:none}
+      .px-market .px-choice section {left:0;right:auto}
+      .px-market .px-bar>input,.px-market .px-bar h5 {flex-basis:100%}
+    }
+  </style>
   <div class="crumbbar_padding" style="padding: 10px 20px; margin-left: 0; margin-right: 0">
     <div>
       <div>

@@ -98,6 +98,25 @@ test('empty shops see only opt-in listings and a reviewed ZIP stages without aut
   const [listing] = await market.browse(new Set());
   assert.equal(listing.installed, false);
   assert.equal(listing.url, undefined);
+  assert.equal(listing.source, 'Publisher host');
+  item.featured = true;
+  item.review = 'approved';
+  const decisions = [];
+  t.mock.method(
+    require('../api/src/services/extension-release-review'),
+    'approvals',
+    () => decisions
+  );
+  const browse = async () => (await market.browse(new Set()))[0];
+  assert.equal((await browse()).review, 'unreviewed');
+  decisions.push({ id, version: '2.0.0', sha256: item.sha256, status: 'approved' });
+  assert.equal((await browse()).featured, false);
+  decisions[0].version = version;
+  assert.equal((await browse()).featured, true);
+  decisions.push({ sha256: item.sha256, status: 'blocked' });
+  assert.equal((await browse()).review, 'blocked');
+  assert.equal((await browse()).featured, false);
+  decisions.length = 0;
   await assert.rejects(market.acquire(listing, true), /distribution/);
   await assert.rejects(market.acquire({ ...listing, version: '2.0.0' }), /Listing changed/);
   item.allowDownload = true;

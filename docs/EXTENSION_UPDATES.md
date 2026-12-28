@@ -180,3 +180,13 @@ or distribute a private package to another shop.
 If interrupted after activation begins, resume the same journal on restart.
 Each recorded branch transition includes the quarantine in the same database
 write. Recovery preserves namespace data and does not undo sales or payments.
+
+## Marketplace listing and review
+
+Set `marketplace` to true on the signed release only when the intended audience may discover it. Keep private releases on the authenticated channel. A public feed entry can declare `visibility` as `public`. Set `allowDownload` only when the shop may keep a ZIP. Offline kit rights remain separate.
+
+Include a short `displayName`, `publisher`, `category`, `description`, `requirements`, `offline` limitations and a `support` contact. Use plain text without account details, credentials or private download links. Public feed publishers should copy `permissionIds` from the signed package access policy. The private publishing tool extracts those IDs from the verified package. Posnic supplies the labels. Details open without downloading any code. Always check the verified package's full permissions and destinations before applying.
+
+A listing may request placement with `featured` set to true. The banner requires host compatibility and an independent signed approval matching the ID, version and ZIP SHA-256. A blocked digest takes precedence. A repository connection, publisher name or catalogue signature alone confers no approval. With no review list the shop sees an approval warning. A configured but unreadable or expired list stops browsing until refreshed.
+
+Use **Extensions → Marketplace** to search by name, publisher or category. **Connect GitHub** opens repository authorization when configured. **Upload ZIP** opens local file review. Neither shortcut installs anything. On a connection failure, retry or use an authorized local ZIP. Existing installations and emergency recovery remain separate.

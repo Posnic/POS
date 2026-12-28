@@ -252,22 +252,44 @@
       section.style.maxWidth = "none";
       heading.textContent = "Explore extensions";
       note.textContent = "Loading the signed catalogue…";
-      var tools = document.createElement("div");
-      tools.className = "d-flex flex-wrap mb-3";
-      var query = document.createElement("input");
+      section.classList.add("px-market");
+      function element(tag, css, label) {
+        var node = document.createElement(tag);
+        node.className = css || "";
+        if (label) node.textContent = label;
+        return node;
+      }
+      function command(label, fn, css) {
+        var button = element("button", css || "btn btn-light", label);
+        button.type = "button";
+        button.onclick = fn;
+        return button;
+      }
+      function shortcut(label, target) {
+        return command(label, async function () {
+          current();
+          await PosnicPro.extensions.showDataTablePage("installation");
+          var panel = document.getElementById(target);
+          if (panel) {
+            panel.open = true;
+            panel.querySelector("input").focus();
+          }
+        });
+      }
+      var actions = element("div", "px-bar");
+      actions.append(heading);
+      if (state.github) actions.append(shortcut("Connect GitHub", "px-repository"));
+      actions.append(shortcut("Upload ZIP", "px-upload"));
+      var tools = element("div", "px-bar");
+      var query = element("input", "form-control");
       query.type = "search";
-      query.className = "form-control mr-2 mb-2";
-      query.style.maxWidth = "360px";
       query.placeholder = "Search by extension, publisher or category";
       query.setAttribute("aria-label", "Search marketplace");
-      var uploadLink = document.createElement("button");
-      uploadLink.className = "btn btn-light mb-2";
-      uploadLink.textContent = "Install from file or repository";
-      uploadLink.onclick = function () { PosnicPro.extensions.showDataTablePage("installation"); };
-      var grid = document.createElement("div");
-      grid.className = "row";
-      tools.append(query, uploadLink);
-      body.append(tools, grid);
+      var grid = element("div", "px-grid");
+      var featured = element("div", "px-feature");
+      featured.hidden = true;
+      tools.append(query);
+      body.append(actions, featured, tools, note, grid);
       try {
         var catalogue = await request("/installation/marketplace");
         current();
@@ -425,33 +447,111 @@
           if (v.assigned && !entries.some(function (entry) {return entry.id === v.id;}))
             entries.push({id:v.id,displayName:v.id,version:v.version,withdrawn:true});
         });
+        var category, categories = Array.from(new Set(entries.map(function (v) {
+          return v.category;
+        }).filter(Boolean))).sort();
+        if (categories.length) {
+          try {
+            var controls = await import(new URL("script/modern/searchable-choice.mjs", document.baseURI).href);
+            current();
+            var host = element("div", "px-choice");
+            host.innerHTML = '<label class="sr-only"></label><button type="button" class="btn btn-light" aria-haspopup="listbox"></button><section hidden><input class="form-control" role="combobox" aria-autocomplete="list"><div role="listbox"></div><div role="status"></div></section>';
+            tools.append(host);
+            category = controls.searchableChoice(host, {
+              id: "px-category", label: "Category", changed: showListings,
+              t: function (_, fallback) { return fallback; },
+              on: function (node, type, fn) { (node || section).addEventListener(type, fn); }
+            });
+            category.set([["", "All categories"]].concat(categories.map(function (v) { return [v, v]; })));
+          } catch (_) {
+            // Hosts without the modern controls still have category text search.
+            if (host) host.remove();
+          }
+        }
+        current();
+        var clearFilters = command("Clear filters", function () {
+          query.value = "";
+          if (category) category.set([["", "All categories"]].concat(categories.map(function (v) {return [v,v];})));
+          showListings();
+          query.focus();
+        });
+        tools.append(clearFilters);
+        function reviewLabel(item) {
+          if (item.withdrawn) return "No longer listed";
+          if (item.blocked) return "Blocked by publisher review";
+          return item.review === "approved" ? "Approved by Posnic" :
+            item.review === "unreviewed" ? "Not reviewed by Posnic" : "Posnic approval unavailable";
+        }
+        function details(item) {
+          var panel = element("dialog", "px-details");
+          panel.setAttribute("aria-label", item.displayName);
+          var close = command("Close", function () {panel.close();});
+          panel.append(element("h4", "", item.displayName), element("p", "", item.description || item.id),
+            element("strong", item.review === "approved" ? "text-success" : "px-warning", reviewLabel(item)));
+          var rows = element("dl");
+          function row(label, value) {
+            rows.append(element("dt", "", label), element("dd", "", value || "Not specified"));
+          }
+          row("Publisher", item.publisher);
+          row("Source", [item.source, item.visibility].filter(Boolean).join(" · "));
+          row("Version", item.version);
+          row("Posnic versions", item.posnicVersions === "*" ? "All versions" : item.posnicVersions);
+          row("Access preview", item.permissions || "Review the verified package for requested permissions.");
+          row("Requirements", item.requirements);
+          row("Offline use", item.offline);
+          row("ZIP download", item.allowDownload && item.compatible && !item.blocked ? "Available" : "Unavailable");
+          row("Support", item.support);
+          row("SHA-256", item.sha256);
+          panel.append(rows, close);
+          panel.onclose = function () {panel.remove();};
+          section.append(panel);
+          panel.showModal();
+        }
         function showListings() {
           grid.textContent = "";
           var term = query.value.trim().toLowerCase();
+          clearFilters.hidden = !(term || (category && category.value));
+          var spot = entries.find(function (v) { return v.featured && v.compatible && !v.blocked && v.review === "approved"; });
+          featured.hidden = !spot || !clearFilters.hidden;
+          featured.replaceChildren();
+          if (!featured.hidden) {
+            var copy = element("div");
+            copy.append(element("small", "", "FEATURED INTEGRATION"), element("h3", "", spot.displayName),
+              element("p", "", spot.description), command("View details", function () { details(spot); }, "btn btn-primary"));
+            var art = element("div", "px-art");
+            art.setAttribute("aria-hidden", "true");
+            art.innerHTML = '<svg viewBox="0 0 260 124" fill="none" stroke="currentColor" stroke-width="3" stroke-linejoin="round" stroke-linecap="round"><circle cx="194" cy="61" r="60" fill="#c6ebe1" stroke="none"/><rect x="12" y="26" width="82" height="56" rx="7" fill="white"/><path d="M46 82v12h-18v5h52v-5h-18V82M29 65l14-12 11 5 24-20M68 38h10v10M112 50h37l-8-8m8 31h-37l8 8"/><rect x="166" y="19" width="68" height="86" fill="white" rx="8"/><path d="M180 36h39M180 47h21M183 87V75m16 12V65m16 22V57" /></svg>';
+            featured.append(copy, art);
+          }
           var filtered = entries.filter(function (item) {
+            if (category && category.value && category.value !== item.category) return false;
             return [item.displayName, item.id, item.category, item.description, item.publisher].join(" ").toLowerCase().includes(term);
           });
           note.textContent = !entries.length ? "No marketplace releases have been published for this shop yet." :
             filtered.length ? "Review access before installing. Existing installations keep their settings." : "No matching extensions.";
           filtered.forEach(function (item) {
-            var col = document.createElement("div");
-            col.className = "col-12 col-md-6 col-xl-4 mb-3";
-            var card = document.createElement("article");
-            card.className = "border rounded p-3 h-100";
-            var name = document.createElement("h5");
-            name.textContent = item.displayName;
-            var meta = document.createElement("small");
-            meta.textContent = [item.category, item.publisher, item.version].filter(Boolean).join(" · ");
-            var description = document.createElement("p");
-            description.className = "my-2";
-            description.textContent = item.description || item.id;
-            card.append(name,meta,description);
-            col.append(card);
-            grid.append(col);
-            var condition = document.createElement("p");
-            condition.className = "small";
-            condition.textContent = item.withdrawn ? "No longer listed" : item.blocked ? "Blocked by publisher review" : !item.compatible ? "Incompatible with this version of Posnic" : item.installed ? "Installed" : "Signed catalogue";
-            card.append(condition);
+            var card = element("article", "px-listing");
+            var top = element("div", "px-top");
+            var icon = element("span", "px-icon", Array.from(item.displayName)[0].toUpperCase());
+            icon.setAttribute("aria-hidden", "true");
+            var summary = element("div");
+            summary.append(element("h5", "", item.displayName), element("small", "",
+              [item.category, item.publisher, item.version].filter(Boolean).join(" · ")));
+            top.append(icon, summary);
+            var trust = element("p", item.review === "approved" ? "small text-success" : "small px-warning",
+              reviewLabel(item) + (item.withdrawn ? "" : !item.compatible ? " · Incompatible with this version of Posnic" : item.installed ? " · Installed" : ""));
+            var condition = element("p", "small");
+            condition.setAttribute("role", "status");
+            var footer = element("div", "px-foot");
+            footer.append(command("Details", function () {details(item);}, "btn btn-link"));
+            if (item.installed) footer.append(command("Manage", async function () {
+              current();
+              await PosnicPro.extensions.showDataTablePage("installed");
+              var box = document.querySelector('#extensions_content input[aria-label="Search installed extensions"]');
+              if (box) { box.value = item.id; box.dispatchEvent(new Event("input")); box.focus(); }
+            }));
+            card.append(top, element("p", "my-2", item.description || item.id), trust, condition, footer);
+            grid.append(card);
             if (choices) {
               var choice = choices.items.find(function (v) {return v.id === item.id;});
               if ((choice && choice.assigned) || (item.compatible && !item.blocked)) tillChoice(card,item,choice);
@@ -464,6 +564,7 @@
               button.onclick = async function () {
                 try {
                   current();
+                  tools.inert = true;
                   query.disabled = button.disabled = true;
                   condition.textContent = "Downloading and verifying…";
                   var result = await request("/installation/marketplace", {id:item.id,version:item.version,sha256:item.sha256,action:download?"download":"stage"});
@@ -481,13 +582,13 @@
                     button.disabled = false;
                   } else {
                     condition.textContent = "Package verified";
-                    reviewAccess(result,card,button);
+                    reviewAccess(result,footer,button);
                     button.focus();
                   }
                 } catch (error) { condition.textContent = error.message; button.disabled=false; }
-                finally { query.disabled=false; }
+                finally { query.disabled=false; tools.inert=false; }
               };
-              card.append(button);
+              footer.append(button);
             }
             if (!item.installed) action(false);
             if (item.allowDownload) action(true);
@@ -495,7 +596,11 @@
         }
         query.oninput = showListings;
         showListings();
-      } catch (error) { note.textContent = error.message; }
+      } catch (error) {
+        tools.hidden = true;
+        note.textContent = navigator.onLine === false ? "You’re offline. Reconnect to browse or upload a signed ZIP." : error.message;
+        note.append(command("Try again", function () {PosnicPro.extensions.showDataTablePage("marketplace");}, "btn btn-link"));
+      }
       return;
     }
     var checkUpdates = document.createElement('button');
@@ -663,6 +768,7 @@
     }
     if (state.github) {
       var sourcePanel = document.createElement("details");
+      sourcePanel.id = "px-repository";
       sourcePanel.className = "border rounded p-3 my-3";
       var summary = document.createElement("summary");
       summary.textContent = "Connect a GitHub repository";
@@ -815,6 +921,7 @@
     var manual = document.createElement('details');
     var manualTitle = document.createElement('summary');
     manualTitle.textContent = 'Advanced: install a package from a file';
+    manual.id = "px-upload";
     manual.append(manualTitle);
     body.append(manual);
     var upload = document.createElement("div");
