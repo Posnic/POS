@@ -805,6 +805,12 @@ PosnicPro.registers = {
             }
             inOutAmountType.movement_id = register.movementKey;
             register.movementPending = true;
+            const buttons = $('#cash_button_Incheck,#cash_button_Outcheck');
+            buttons.prop('disabled', true);
+            const release = () => {
+                register.movementPending = false;
+                buttons.prop('disabled', false);
+            };
             var method = 'POST';
             var url = 'registers/registerInDetail';
             var params = {
@@ -813,7 +819,7 @@ PosnicPro.registers = {
                 data: JSON.stringify(Object.assign(inOutAmountType))
             };
             PosnicPro.request(params, function (response) {
-                register.movementPending = false;
+                release();
                 if (response.type === 'success') {
                     register.movementSignature = null;
                     register.movementKey = null;
@@ -884,9 +890,9 @@ PosnicPro.registers = {
                     }
                 }
             }, function (xhr) {
-                register.movementPending = false;
-                var response = jQuery.parseJSON(xhr.responseText);
-                PosnicPro.alert(response.type, response.message);
+                release();
+                PosnicPro.alert('error', xhr?.responseJSON?.message ||
+                    PosnicPro.i18n.t('lang_verify_cash_entry', 'Check cash movements before trying again.'));
             });
             return false;
         }
