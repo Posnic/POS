@@ -1,4 +1,9 @@
 {
+  "lang_register_close_reason": "Razlog razlike u gotovini",
+  "lang_register_close_unconfirmed": "Zatvaranje nije potvrđeno. Provjerite blagajnu prije novog pokušaja.",
+  "lang_register_count_precision": "Unesite nenegativan iznos. Najveći broj decimalnih mjesta",
+  "lang_register_count_unconfirmed": "Brojanje nije potvrđeno. Ponovno učitajte blagajnu i provjerite spremljeni iznos.",
+  "lang_verify_cash_entry": "Prije novog pokušaja provjerite promet gotovine.",
   "lang_read_only": "Samo za čitanje",
   "lang_invoice_caption": "Hvala na kupnji! Ovo je vaš račun.",
   "lang_invoice_attachment": "PDF privitak",

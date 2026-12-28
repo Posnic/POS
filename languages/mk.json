@@ -1,4 +1,9 @@
 {
+  "lang_register_close_reason": "Причина за разликата во готовина",
+  "lang_register_close_unconfirmed": "Затворањето не е потврдено. Проверете ја касата пред да се обидете повторно.",
+  "lang_register_count_precision": "Внесете ненегативен износ. Максимален број децимални места",
+  "lang_register_count_unconfirmed": "Броењето не е потврдено. Вчитајте ја касата повторно и проверете го зачуваниот износ.",
+  "lang_verify_cash_entry": "Проверете го движењето на готовината пред нов обид.",
   "lang_read_only": "Само за читање",
   "lang_invoice_caption": "Ви благодариме за купувањето! Еве ја вашата фактура.",
   "lang_invoice_attachment": "PDF прилог",

@@ -1,4 +1,9 @@
 {
+  "lang_register_close_reason": "මුදල් වෙනසට හේතුව",
+  "lang_register_close_unconfirmed": "වසා දැමීම තහවුරු වී නැත. නැවත උත්සාහ කිරීමට පෙර මුදල් ලේඛනය පරීක්ෂා කරන්න.",
+  "lang_register_count_precision": "බිංදුව හෝ ඊට වැඩි මුදලක් ඇතුළත් කරන්න. උපරිම දශම ස්ථාන ගණන",
+  "lang_register_count_unconfirmed": "ගණනය තහවුරු වී නැත. මුදල් ලේඛනය නැවත පූරණය කර සුරැකි මුදල පරීක්ෂා කරන්න.",
+  "lang_verify_cash_entry": "නැවත උත්සාහයට පෙර මුදල් ගනුදෙනු බලන්න.",
   "lang_read_only": "කියවන්න විතරයි",
   "lang_invoice_caption": "මිලදී ගැනීම ගැන ස්තූතියි! මෙන්න ඔබේ බිල්පත.",
   "lang_invoice_attachment": "අමුණා ඇති PDF ගොනුව",

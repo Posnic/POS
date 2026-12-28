@@ -1,4 +1,9 @@
 {
+  "lang_register_close_reason": "Ástæða sjóðsmismunar",
+  "lang_register_close_unconfirmed": "Lokun var ekki staðfest. Athugaðu kassann áður en þú reynir aftur.",
+  "lang_register_count_precision": "Sláðu inn núll eða jákvæða upphæð. Hámarksfjöldi aukastafa",
+  "lang_register_count_unconfirmed": "Talning var ekki staðfest. Endurhladdu kassanum og athugaðu vistuðu upphæðina.",
+  "lang_verify_cash_entry": "Athugaðu sjóðshreyfingar áður en þú reynir aftur.",
   "lang_read_only": "Lesa aðeins",
   "lang_invoice_caption": "Takk fyrir kaupin! Hér er reikningurinn þinn.",
   "lang_invoice_attachment": "PDF-viðhengi",

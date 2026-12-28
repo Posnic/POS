@@ -1,4 +1,5 @@
 {
+  "lang_verify_cash_entry": "راجع الحركات النقدية قبل إعادة المحاولة.",
   "lang_read_only": "للقراءة فقط",
   "lang_invoice_caption": "شكرًا لشرائك! إليك فاتورتك.",
   "lang_invoice_attachment": "مرفق PDF",
@@ -5639,6 +5640,7 @@
   "lang_recovery_still_need_help": "لا تزال بحاجة إلى مساعدة؟ اتصل بنا بخصوص إعادة تعيين كلمة المرور",
   "lang_reference_ending_7890": "تاريخ انتهاء المرجع 7890",
   "lang_register_count_unconfirmed": "لم يتم تأكيد المبلغ المعدود. أعد تحميل الدرج وتحقق من المبلغ المحفوظ.",
+  "lang_register_close_reason": "سبب فرق النقد",
   "lang_register_close_unconfirmed": "لم يتم تأكيد الإغلاق. تحقق من حالة الدرج قبل المحاولة مجددًا.",
   "lang_register_count_precision": "أدخل مبلغًا غير سالب. الحد الأقصى للمنازل العشرية",
   "lang_register_load_failed": "غير قادر على تحميل هذا التسجيل. لم يتم إجراء أي تغييرات. أعد المحاولة، أو حدد سجلاً مفتوحًا من القائمة.",

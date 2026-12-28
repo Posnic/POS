@@ -1,4 +1,9 @@
 {
+  "lang_register_close_reason": "Lý do chênh lệch tiền mặt",
+  "lang_register_close_unconfirmed": "Chưa xác nhận đóng quầy. Hãy kiểm tra quầy thu ngân trước khi thử lại.",
+  "lang_register_count_precision": "Nhập số tiền không âm. Số chữ số thập phân tối đa",
+  "lang_register_count_unconfirmed": "Chưa xác nhận kiểm đếm. Tải lại quầy thu ngân và kiểm tra số tiền đã lưu.",
+  "lang_verify_cash_entry": "Kiểm tra các giao dịch tiền mặt trước khi thử lại.",
   "lang_read_only": "Chỉ đọc",
   "lang_invoice_caption": "Cảm ơn bạn đã mua hàng! Đây là hóa đơn của bạn.",
   "lang_invoice_attachment": "Tệp PDF đính kèm",

@@ -1,4 +1,5 @@
 {
+  "lang_verify_cash_entry": "फिर कोशिश करने से पहले नकद लेनदेन देखें।",
   "lang_read_only": "सिर्फ पढ़ने के लिए",
   "lang_invoice_caption": "खरीदारी के लिए धन्यवाद! यह रहा आपका बिल।",
   "lang_invoice_attachment": "संलग्न PDF",
@@ -5641,6 +5642,7 @@
   "lang_recovery_still_need_help": "अभी भी मदद चाहिए? पासवर्ड रीसेट के बारे में हमसे संपर्क करें",
   "lang_reference_ending_7890": "7890 को समाप्त होने वाला संदर्भ",
   "lang_register_count_unconfirmed": "गिनती की पुष्टि नहीं हुई। रजिस्टर फिर से लोड करें और सहेजी गई गिनती जाँचें।",
+  "lang_register_close_reason": "नकद अंतर का कारण",
   "lang_register_close_unconfirmed": "रजिस्टर बंद होने की पुष्टि नहीं हुई। फिर से कोशिश करने से पहले रजिस्टर जाँचें।",
   "lang_register_count_precision": "शून्य या अधिक राशि दर्ज करें। दशमलव के बाद अधिकतम अंक",
   "lang_register_load_failed": "इस रजिस्टर को लोड करने में असमर्थ। कोई बदलाव नहीं किया गया। फिर से कोशिश करें, या सूची से एक खुला रजिस्टर चुनें।",

@@ -161,6 +161,9 @@ PosnicPro.registers = {
     cashReportRegister: function (id) {
         var requestId = (PosnicPro.registers.reportRequestId || 0) + 1;
         PosnicPro.registers.reportRequestId = requestId;
+        var outlet = PosnicPro.local.get('branch_id_set');
+        PosnicPro.registers.reportBranch = outlet;
+        $('#register_close_reason').val('').removeAttr('aria-invalid');
         PosnicPro.registers.reportReady = false;
         $('.register_details_data,.register_details_visibledata').hide();
         $('#register_cloeButton').prop('disabled', true);
@@ -198,7 +201,7 @@ PosnicPro.registers = {
             }
         };
         PosnicPro.get(params, function (response) {
-            if (requestId !== PosnicPro.registers.reportRequestId) return;
+            if (requestId !== PosnicPro.registers.reportRequestId || outlet !== PosnicPro.local.get('branch_id_set')) return;
             try {
                 if (!response || response.type !== 'success' || !response.data) {
                     failLoad(response && typeof response.message === 'string' ? response.message : PosnicPro.i18n.t('lang_the_register_response_was_incomplete', 'The register response was incomplete.'));
@@ -652,23 +655,42 @@ PosnicPro.registers = {
         });
     },
     //register closing form when click close button on cash register
-    registercloseFormSubmit: function () {
+    registercloseFormSubmit: function (approvalToken) {
         if (PosnicPro.registers.reportReady !== true) return false;
         const session = PosnicPro.registers.reportSession;
         const report = PosnicPro.registers.reportRequestId;
         if (!session || PosnicPro.registers.closingSession || session !== PosnicPro.local.get('cash_register_id')) return false;
+        const current = () => report === PosnicPro.registers.reportRequestId &&
+            PosnicPro.registers.reportBranch === PosnicPro.local.get('branch_id_set') &&
+            session === PosnicPro.local.get('cash_register_id');
+        if (!current()) return false;
+        const reason = String($('#register_close_reason').val() || '').trim();
+        const cash = PosnicPro.registers.reviewedCash;
+        if (cash && Number.isFinite(cash.counted) && cash.counted !== cash.expected && !reason) {
+            $('#register_close_reason').attr('aria-invalid', 'true').trigger('focus');
+            PosnicPro.alert('error', PosnicPro.i18n.t('lang_register_close_reason', 'Reason for cash difference'));
+            return false;
+        }
+        if (!approvalToken && PosnicPro.posCan && !PosnicPro.posCan('register_close')) {
+            PosnicPro.requireManagerApproval('register_close', {}, function (approval) {
+                if (current() && approval && approval.approval_token) PosnicPro.registers.registercloseFormSubmit(approval.approval_token);
+            });
+            return false;
+        }
         PosnicPro.registers.closingSession = session;
         PosnicPro.registers.reportReady = false;
         $('#register_cloeButton').prop('disabled', true);
         function sameReport() {
             PosnicPro.registers.closingSession = null;
-            return report === PosnicPro.registers.reportRequestId && session === PosnicPro.local.get('cash_register_id');
+            return current();
         }
         function refreshClose() {
             PosnicPro.registers.cashReportRegister(PosnicPro.local.get('register_id'));
         }
         let registerCloseData = {
             cash_register_id: session,
+            closing_reason: reason,
+            approval_token: approvalToken || undefined,
             reviewed_cash: PosnicPro.registers.reviewedCash || undefined
         };
         let params = {
@@ -679,6 +701,7 @@ PosnicPro.registers = {
         PosnicPro.request(params, function (response) {
             if (!sameReport()) return;
             if (response.type === 'success') {
+                $('#register_status').val('Closed');
                 db.currentregister.put({id: '1', register_id: PosnicPro.local.get('register_id'),
                     register_name: PosnicPro.local.get('register_name'), register_status: 'close'});
                 $(".cash_Intable").empty('');
@@ -1198,10 +1221,7 @@ jQuery('#open_register_log').click(function () {
     $(this).data('clicked', true);
     $("#register_status").val("Opened");
 });
-jQuery('#register_cloeButton').click(function () {
-    $(this).data('clicked', true);
-    $("#register_status").val("Closed");
-});
+
 
 jQuery('.close_cashinOutbutton').click(function () {
     $('#cash_button_amount').val('');

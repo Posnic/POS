@@ -88,6 +88,9 @@ test('local shift ownership and simultaneous till handoff', async (t) => {
         assert.equal((await shifts.findOne(key)).register_status, 'Opened');
       }
       assert.equal((await count(valid)).status, true);
+      const otherDevice = { ...fields, request_user_role: 'manager', lock_device_id: 'review' };
+      assert.equal((await repo.registercloseUpdate(otherDevice)).statusCode, 409);
+      assert.equal((await shifts.findOne(key)).register_status, 'Opened');
       const stale = await repo.registercloseUpdate({...fields,reviewed_cash:{expected: Number(valid)+1,counted:Number(valid)}});
       assert.equal(stale.statusCode,409);
       assert.equal((await shifts.findOne(key)).register_status,'Opened');
@@ -301,10 +304,14 @@ test('local shift ownership and simultaneous till handoff', async (t) => {
           await repo.registercloseUpdate({
             cash_register_id: first.data,
             request_user_role: 'manager',
+            closing_reason: 'Review after device replacement',
           })
         ).status,
         true
       );
+      const closed = await shifts.findOne(key);
+      assert.equal(closed.closing_override, true);
+      assert.equal(closed.closing_reason, 'Review after device replacement');
       assert.equal((await repo.registeraddInsert(stale)).status, false);
       assert.equal(await shifts.countDocuments(), 1);
       const fresh = await open(register, 'replacement');

@@ -1,4 +1,9 @@
 {
+  "lang_register_close_reason": "نقد رقم میں فرق کی وجہ",
+  "lang_register_close_unconfirmed": "بند ہونے کی تصدیق نہیں ہوئی۔ دوبارہ کوشش سے پہلے کیش رجسٹر دیکھیں۔",
+  "lang_register_count_precision": "صفر یا زیادہ رقم درج کریں۔ اعشاریے کے بعد زیادہ سے زیادہ ہندسے",
+  "lang_register_count_unconfirmed": "گنتی کی تصدیق نہیں ہوئی۔ کیش رجسٹر دوبارہ لوڈ کریں اور محفوظ رقم دیکھیں۔",
+  "lang_verify_cash_entry": "دوبارہ کوشش سے پہلے نقد لین دین دیکھیں۔",
   "lang_read_only": "صرف پڑھیں",
   "lang_invoice_caption": "خریداری کا شکریہ! یہ رہا آپ کا بل۔",
   "lang_invoice_attachment": "منسلک PDF",

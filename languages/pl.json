@@ -1,4 +1,9 @@
 {
+  "lang_register_close_reason": "Powód różnicy w gotówce",
+  "lang_register_close_unconfirmed": "Nie potwierdzono zamknięcia. Sprawdź kasę przed ponowną próbą.",
+  "lang_register_count_precision": "Wpisz kwotę nieujemną. Maksymalna liczba miejsc po przecinku",
+  "lang_register_count_unconfirmed": "Nie potwierdzono przeliczenia. Odśwież kasę i sprawdź zapisaną kwotę.",
+  "lang_verify_cash_entry": "Przed kolejną próbą sprawdź operacje gotówkowe.",
   "lang_read_only": "Tylko do odczytu",
   "lang_invoice_caption": "Dziękujemy za zakup! Oto faktura.",
   "lang_invoice_attachment": "Załącznik PDF",

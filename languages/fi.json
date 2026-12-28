@@ -1,4 +1,9 @@
 {
+  "lang_register_close_reason": "Käteiseron syy",
+  "lang_register_close_unconfirmed": "Sulkemista ei vahvistettu. Tarkista kassa ennen uutta yritystä.",
+  "lang_register_count_precision": "Anna nolla tai positiivinen summa. Desimaalien enimmäismäärä",
+  "lang_register_count_unconfirmed": "Laskentaa ei vahvistettu. Lataa kassa uudelleen ja tarkista tallennettu summa.",
+  "lang_verify_cash_entry": "Tarkista käteistapahtumat ennen uutta yritystä.",
   "lang_read_only": "Vain luettavaksi",
   "lang_invoice_caption": "Kiitos ostoksestasi! Tässä on laskusi.",
   "lang_invoice_attachment": "PDF-liite",

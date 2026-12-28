@@ -1,4 +1,9 @@
 {
+  "lang_register_close_reason": "Motivo della differenza di cassa",
+  "lang_register_close_unconfirmed": "Chiusura non confermata. Controlla la cassa prima di riprovare.",
+  "lang_register_count_precision": "Inserisci un importo non negativo. Numero massimo di decimali",
+  "lang_register_count_unconfirmed": "Conteggio non confermato. Ricarica la cassa e controlla l’importo salvato.",
+  "lang_verify_cash_entry": "Verifica i movimenti di contante prima di riprovare.",
   "lang_read_only": "Sola lettura",
   "lang_invoice_caption": "Grazie per l'acquisto! Ecco la sua fattura.",
   "lang_invoice_attachment": "PDF allegato",

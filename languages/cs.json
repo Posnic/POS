@@ -1,4 +1,9 @@
 {
+  "lang_register_close_reason": "Důvod rozdílu v hotovosti",
+  "lang_register_close_unconfirmed": "Uzavření nebylo potvrzeno. Před dalším pokusem zkontrolujte pokladnu.",
+  "lang_register_count_precision": "Zadejte nezápornou částku. Nejvyšší počet desetinných míst",
+  "lang_register_count_unconfirmed": "Přepočet nebyl potvrzen. Znovu načtěte pokladnu a zkontrolujte uloženou částku.",
+  "lang_verify_cash_entry": "Před dalším pokusem zkontrolujte pohyby hotovosti.",
   "lang_read_only": "Pouze ke čtení",
   "lang_invoice_caption": "Děkujeme za nákup! Zde je vaše faktura.",
   "lang_invoice_attachment": "Příloha PDF",

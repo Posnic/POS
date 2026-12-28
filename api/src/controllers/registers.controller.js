@@ -1,3 +1,5 @@
+const { canPos } = require('../utils/pos-permission.util');
+const { isApprovedFor } = require('../utils/approval-token.util');
 const accountAuthority = require('../utils/account-authority');
 // src/controllers/registers_controller.js
 // Complete 1:1 replica of PHP registers.php controller
@@ -378,6 +380,12 @@ class RegistersController extends BaseController {
       await this.setRequestContext(req);
       req.body.lock_device_id = getRequestDeviceId(req);
       req.body.request_user_role = req.user?.usertype || req.user?.role || '';
+      if (
+        !canPos(req.user, 'register_close') &&
+        !isApprovedFor(req.body.approval_token, 'register_close', req.user?._id)
+      )
+        return this.error(res, 'Manager approval required to close this register.', 403);
+      req.body.require_close_reason = true;
       const result = await this.service.registercloseUpdate(req.body);
 
       if (result.status === true) {
@@ -392,6 +400,8 @@ class RegistersController extends BaseController {
             closing_expected: result.data?.closing_expected,
             closing_counted: result.data?.closing_counted,
             over_short: result.data?.over_short,
+            closing_reason: result.data?.closing_reason,
+            closing_override: !!result.data?.closing_override,
           },
         });
         return this.success(res, result.data, result.message);

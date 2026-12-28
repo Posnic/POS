@@ -1,4 +1,9 @@
 {
+  "lang_register_close_reason": "Reden voor het kasverschil",
+  "lang_register_close_unconfirmed": "Sluiting niet bevestigd. Controleer de kassa voordat u het opnieuw probeert.",
+  "lang_register_count_precision": "Voer een bedrag van nul of hoger in. Maximaal aantal decimalen",
+  "lang_register_count_unconfirmed": "Telling niet bevestigd. Laad de kassa opnieuw en controleer het opgeslagen bedrag.",
+  "lang_verify_cash_entry": "Controleer de kasmutaties voordat je het opnieuw probeert.",
   "lang_read_only": "Alleen lezen",
   "lang_invoice_caption": "Bedankt voor uw aankoop! Hier is uw factuur.",
   "lang_invoice_attachment": "PDF-bijlage",

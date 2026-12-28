@@ -854,6 +854,12 @@
   "Enter a question up to 1,000 characters.": [
     "src/controllers/ask-posnic.controller.js"
   ],
+  "Enter a reason for the cash difference before closing.": [
+    "src/repositories/register.repository.js"
+  ],
+  "Enter a reason of up to 500 characters before closing another till.": [
+    "src/repositories/register.repository.js"
+  ],
   "Enter a valid email address": [
     "app.js"
   ],

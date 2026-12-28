@@ -1,4 +1,9 @@
 {
+  "lang_register_close_reason": "नगद फरकको कारण",
+  "lang_register_close_unconfirmed": "बन्द भएको पुष्टि भएन। फेरि प्रयास गर्नुअघि क्यास रजिस्टर जाँच्नुहोस्।",
+  "lang_register_count_precision": "शून्य वा सोभन्दा बढी रकम राख्नुहोस्। दशमलवपछि अधिकतम अङ्क",
+  "lang_register_count_unconfirmed": "गणना पुष्टि भएन। क्यास रजिस्टर फेरि लोड गरी सुरक्षित रकम जाँच्नुहोस्।",
+  "lang_verify_cash_entry": "फेरि प्रयास गर्नुअघि नगद कारोबार हेर्नुहोस्।",
   "lang_read_only": "पढ्न मात्र",
   "lang_invoice_caption": "किनमेलका लागि धन्यवाद! यो तपाईंको बिल हो।",
   "lang_invoice_attachment": "संलग्न PDF",

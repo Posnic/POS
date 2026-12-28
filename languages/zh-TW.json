@@ -1,4 +1,9 @@
 {
+  "lang_register_close_reason": "現金差異原因",
+  "lang_register_close_unconfirmed": "尚未確認關帳。請先檢查收銀機再重試。",
+  "lang_register_count_precision": "請輸入非負金額。最大小數位數",
+  "lang_register_count_unconfirmed": "尚未確認清點結果。請重新載入收銀機並核對已儲存的金額。",
+  "lang_verify_cash_entry": "請先檢查現金交易紀錄再重試。",
   "lang_read_only": "唯讀",
   "lang_invoice_caption": "感謝您的購買！這是您的發票。",
   "lang_invoice_attachment": "PDF 附件",

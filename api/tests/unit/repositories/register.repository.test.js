@@ -499,9 +499,17 @@ describe('RegisterRepository', () => {
     });
 
     test('closes register', async () => {
-      col.findOne.mockResolvedValue({ _id: FAKE_ID, register_status: REGISTER_STATUS.OPENED });
+      col.findOne.mockResolvedValue({
+        _id: FAKE_ID,
+        current_user_id: FAKE_USER,
+        lock_device_id: 'west',
+        register_status: REGISTER_STATUS.OPENED,
+      });
       modelMock.getCollection = jest.fn().mockResolvedValue(col);
-      const r = await repo.registercloseUpdate({ cash_register_id: FAKE_ID });
+      const r = await repo.registercloseUpdate({
+        cash_register_id: FAKE_ID,
+        lock_device_id: 'west',
+      });
       expect(r.status).toBe(true);
       expect(r.message).toBe(SUCCESS_MESSAGES.REGISTER_CLOSED);
       expect(r.data.register_status).toBe(REGISTER_STATUS.CLOSED);
@@ -510,6 +518,8 @@ describe('RegisterRepository', () => {
     test('persists expected/counted/over_short from the session at close', async () => {
       col.findOne.mockResolvedValue({
         _id: FAKE_ID,
+        current_user_id: FAKE_USER,
+        lock_device_id: 'west',
         register_status: REGISTER_STATUS.OPENED,
         opening_float: '100',
         register_sales: [
@@ -521,7 +531,10 @@ describe('RegisterRepository', () => {
         countedAmount: [{ paymenttype: 'Cash', value: '340' }],
       });
       modelMock.getCollection = jest.fn().mockResolvedValue(col);
-      const r = await repo.registercloseUpdate({ cash_register_id: FAKE_ID });
+      const r = await repo.registercloseUpdate({
+        cash_register_id: FAKE_ID,
+        lock_device_id: 'west',
+      });
       expect(r.status).toBe(true);
       // 100 float + 250 cash + 50 multi-cash + 20 in - 70 out = 350 expected
       expect(r.data.closing_expected).toBe(350);
@@ -532,6 +545,8 @@ describe('RegisterRepository', () => {
     test('a blind close (nothing counted) stores expected with null counted', async () => {
       col.findOne.mockResolvedValue({
         _id: FAKE_ID,
+        current_user_id: FAKE_USER,
+        lock_device_id: 'west',
         register_status: REGISTER_STATUS.OPENED,
         opening_float: 100,
         register_sales: [],
@@ -539,7 +554,10 @@ describe('RegisterRepository', () => {
         countedAmount: [],
       });
       modelMock.getCollection = jest.fn().mockResolvedValue(col);
-      const r = await repo.registercloseUpdate({ cash_register_id: FAKE_ID });
+      const r = await repo.registercloseUpdate({
+        cash_register_id: FAKE_ID,
+        lock_device_id: 'west',
+      });
       expect(r.status).toBe(true);
       expect(r.data.closing_expected).toBe(100);
       expect(r.data.closing_counted).toBeNull();

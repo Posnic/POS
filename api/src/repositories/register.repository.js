@@ -1197,6 +1197,22 @@ class RegisterRepository {
             statusCode: 409,
             message: ERROR_MESSAGES.REGISTER_SESSION_LOCKED,
           };
+        const reason = typeof data.closing_reason === 'string' ? data.closing_reason.trim() : '';
+        const override =
+          String(session.current_user_id || '') !== String(currentUserId) ||
+          session.lock_device_id !== String(data.lock_device_id || 'unknown');
+        if (reason.length > 500 || (override && (!managerOverride || !reason))) {
+          return {
+            status: false,
+            statusCode: 409,
+            message: 'Enter a reason of up to 500 characters before closing another till.',
+          };
+        }
+        if (override) registerCollectionData.closing_override = true;
+        Object.assign(
+          ownership,
+          this.journalSnapshot(session, ['current_user_id', 'lock_device_id'])
+        );
         if (session.payment_correction_locks?.length)
           return {
             status: false,
@@ -1213,7 +1229,7 @@ class RegisterRepository {
                 session,
                 lock,
                 currentUserId,
-                data.closing_reason?.trim() || null
+                reason || null
               )
             )
               recovered = true;
@@ -1283,8 +1299,18 @@ class RegisterRepository {
             statusCode: 409,
             message: 'Register changed. Refresh and review the cash count before closing.',
           };
-        registerCollectionData.closing_reason =
-          typeof data.closing_reason === 'string' ? data.closing_reason.trim() : '';
+        if (
+          data.require_close_reason &&
+          cash.counted !== null &&
+          cash.counted !== cash.expected &&
+          !reason
+        )
+          return {
+            status: false,
+            statusCode: 409,
+            message: 'Enter a reason for the cash difference before closing.',
+          };
+        registerCollectionData.closing_reason = reason;
         registerCollectionData.closing_expected = cash.expected;
         registerCollectionData.closing_counted = cash.counted;
         registerCollectionData.over_short = cash.difference;

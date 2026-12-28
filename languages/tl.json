@@ -1,4 +1,9 @@
 {
+  "lang_register_close_reason": "Dahilan ng pagkakaiba sa cash",
+  "lang_register_close_unconfirmed": "Hindi nakumpirma ang pagsasara. Suriin ang kaha bago subukang muli.",
+  "lang_register_count_precision": "Maglagay ng halagang zero o higit pa. Pinakamaraming puwesto ng desimal",
+  "lang_register_count_unconfirmed": "Hindi nakumpirma ang bilang. I-reload ang kaha at suriin ang naitalang halaga.",
+  "lang_verify_cash_entry": "Suriin ang mga transaksyon sa cash bago subukang muli.",
   "lang_read_only": "Basahin lamang",
   "lang_invoice_caption": "Salamat sa pagbili! Narito ang iyong invoice.",
   "lang_invoice_attachment": "Kalakip na PDF",

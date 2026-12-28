@@ -1,4 +1,9 @@
 {
+  "lang_register_close_reason": "Grund der Kassendifferenz",
+  "lang_register_close_unconfirmed": "Abschluss nicht bestätigt. Prüfen Sie die Kasse vor dem nächsten Versuch.",
+  "lang_register_count_precision": "Geben Sie einen Betrag ab null ein. Maximale Anzahl an Nachkommastellen",
+  "lang_register_count_unconfirmed": "Zählung nicht bestätigt. Laden Sie die Kasse neu und prüfen Sie den gespeicherten Betrag.",
+  "lang_verify_cash_entry": "Prüfen Sie vor einem erneuten Versuch die Bargeldbewegungen.",
   "lang_read_only": "Nur lesen",
   "lang_invoice_caption": "Vielen Dank für Ihren Einkauf! Hier ist Ihre Rechnung.",
   "lang_invoice_attachment": "PDF-Anhang",

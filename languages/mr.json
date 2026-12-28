@@ -1,4 +1,9 @@
 {
+  "lang_register_close_reason": "रोख रकमेतील फरकाचे कारण",
+  "lang_register_close_unconfirmed": "बंद केल्याची पुष्टी झाली नाही. पुन्हा प्रयत्न करण्यापूर्वी कॅश रजिस्टर तपासा.",
+  "lang_register_count_precision": "शून्य किंवा अधिक रक्कम नोंदवा. दशांशानंतर जास्तीत जास्त अंक",
+  "lang_register_count_unconfirmed": "मोजणीची पुष्टी झाली नाही. कॅश रजिस्टर पुन्हा लोड करून जतन केलेली रक्कम तपासा.",
+  "lang_verify_cash_entry": "पुन्हा प्रयत्न करण्यापूर्वी रोख व्यवहार तपासा.",
   "lang_read_only": "फक्त वाचा",
   "lang_invoice_caption": "खरेदीबद्दल धन्यवाद! हे तुमचे बिल आहे.",
   "lang_invoice_attachment": "जोडलेली PDF",

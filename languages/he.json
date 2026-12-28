@@ -1,4 +1,9 @@
 {
+  "lang_register_close_reason": "סיבת ההפרש במזומן",
+  "lang_register_close_unconfirmed": "הסגירה לא אושרה. יש לבדוק את הקופה לפני ניסיון נוסף.",
+  "lang_register_count_precision": "יש להזין סכום שאינו שלילי. מספר ספרות מרבי אחרי הנקודה",
+  "lang_register_count_unconfirmed": "הספירה לא אושרה. יש לטעון מחדש את הקופה ולבדוק את הסכום שנשמר.",
+  "lang_verify_cash_entry": "יש לבדוק את תנועות המזומן לפני ניסיון נוסף.",
   "lang_read_only": "לקריאה בלבד",
   "lang_invoice_caption": "תודה על הקנייה! הנה החשבונית שלך.",
   "lang_invoice_attachment": "קובץ PDF מצורף",

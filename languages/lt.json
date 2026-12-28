@@ -1,4 +1,9 @@
 {
+  "lang_register_close_reason": "Grynųjų skirtumo priežastis",
+  "lang_register_close_unconfirmed": "Uždarymas nepatvirtintas. Prieš bandydami dar kartą patikrinkite kasą.",
+  "lang_register_count_precision": "Įveskite neneigiamą sumą. Didžiausias skaitmenų skaičius po kablelio",
+  "lang_register_count_unconfirmed": "Skaičiavimas nepatvirtintas. Iš naujo įkelkite kasą ir patikrinkite išsaugotą sumą.",
+  "lang_verify_cash_entry": "Prieš bandydami dar kartą patikrinkite grynųjų judėjimą.",
   "lang_read_only": "Tik skaityti",
   "lang_invoice_caption": "Ačiū, kad pirkote! Štai jūsų sąskaita.",
   "lang_invoice_attachment": "PDF priedas",

@@ -1,4 +1,9 @@
 {
+  "lang_register_close_reason": "Motivo de la diferencia de efectivo",
+  "lang_register_close_unconfirmed": "No se confirmó el cierre. Revise la caja antes de volver a intentarlo.",
+  "lang_register_count_precision": "Introduzca un importe no negativo. Máximo de decimales",
+  "lang_register_count_unconfirmed": "No se confirmó el recuento. Vuelva a cargar la caja y revise el importe guardado.",
+  "lang_verify_cash_entry": "Revise los movimientos de efectivo antes de volver a intentarlo.",
   "lang_read_only": "Solo lectura",
   "lang_invoice_caption": "¡Gracias por su compra! Aquí tiene su factura.",
   "lang_invoice_attachment": "PDF adjunto",
