@@ -1080,10 +1080,10 @@ class CustomerController extends BaseController {
       // History is a report, separate from the one-row checkout balance lookup.
       // Recheck the snapshot on export in case another till has posted since opening it.
       const history = req.query.history;
-      let reportBranch;
+      let reportBranch, reviewScope;
       const access = {};
       if (history) {
-        const { canSeeFinancials, moduleAccessAllowed } = require('../utils/access-resolver');
+        const { canSeeFinancials, moduleAccessAllowed, isShopAdmin } = require('../utils/access-resolver');
         const { assignedBranches, includesBranch } = require('../utils/assigned-branches');
         const { requestScope } = require('../utils/record-scope');
         const forbidden = () => res.status(403).json({ type: 'error', message: 'History unavailable' });
@@ -1094,6 +1094,13 @@ class CustomerController extends BaseController {
         const allowed = assignedBranches(req.user, { validated: true, branchId: branch_id });
         const selected = [branchid].flat().filter(Boolean);
         if (selected.some(id => !ObjectId.isValid(id) || !includesBranch(allowed, id))) return forbidden();
+        // Inspect only the active outlet. A multi-outlet report can include
+        // historical rows that have no known branch or currency.
+        if (report && isShopAdmin(req.user) && selected.length === 1 &&
+            String(selected[0]) === String(branch_id)) {
+          reviewScope = { license: { $in: [license, String(license)] }, branch_id, customer_id: new ObjectId(data.customer_id) };
+        }
+        if (history === 'review' && !reviewScope) return forbidden();
         data.branchid = selected.length ? selected : allowed;
         if (allowed && !allowed.length) return forbidden();
         const CustomerRepository = require('../repositories/customer.repository');
@@ -1101,7 +1108,7 @@ class CustomerController extends BaseController {
         if (!customer) return forbidden();
         reportBranch = branch_id;
         access.wallet_mismatch = await walletMismatch(customer, transactionCollection, license);
-        if (history === 'csv' && access.wallet_mismatch) return walletConflict(res);
+        if (['csv', 'review'].includes(history) && access.wallet_mismatch) return walletConflict(res);
         access.can_export = report && !access.wallet_mismatch;
       }
 
@@ -1134,7 +1141,28 @@ class CustomerController extends BaseController {
           reportBranch, BaseModel.license);
         const difference = await walletUnitDifference(transactionCollection, data.customer_id, BaseModel.license,
           reportBranch, outlet, filters);
-        if (difference) return currencyConflict(res, difference);
+        if (history === 'review') {
+          // Recheck on each page. Never fall through to the ordinary report,
+          // including if the original conflict was resolved on another till.
+          res.set('Cache-Control', 'private, no-store');
+          if (!difference?.unverified || !reviewScope) return currencyConflict(res, difference);
+          const size = 5;
+          if (!Number.isSafeInteger(page * size)) return res.sendStatus(400);
+          const rows = await transactionCollection.find({
+            ...reviewScope, wallet_unit_v1: { $ne: true }, amount: { $ne: 0 }, is_deleted: { $ne: true },
+          }, { projection: { _id: 0, date: 1, created_date: 1, type: 1, amount: 1 } })
+            .sort({ _id: -1 }).skip((page - 1) * size).limit(size + 1).toArray();
+          const entries = rows.slice(0, size).map(row => ({
+            date: row.date instanceof Date ? row.date : row.created_date instanceof Date ? row.created_date : null,
+            type: ['in', 'out'].includes(row.type) ? row.type : null,
+            amount: Number.isFinite(row.amount) ? row.amount : null,
+          }));
+          return res.status(200).json({ type: 'success', data: { entries, page, more: rows.length > size } });
+        }
+        if (difference) {
+          if (history === 'view' && difference.unverified && reviewScope) difference.canReview = true;
+          return currencyConflict(res, difference);
+        }
       }
 
       // Get paginated transactions

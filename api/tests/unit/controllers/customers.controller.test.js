@@ -1896,6 +1896,8 @@ describe('CustomerController — transactionDetails', () => {
   });
 
   it.each([
+    ['staff with report access', 'review', {}, BRANCH_ID],
+    ['staff requesting all branches', 'review', {}, undefined],
     ['hidden financials', 'view', { dashboard: { financials: false } }, BRANCH_ID],
     ['no customer read', 'view', { customer: { read: false } }, BRANCH_ID],
     ['no report read', 'csv', { report: { read: false } }, BRANCH_ID],
@@ -1929,6 +1931,54 @@ describe('CustomerController — transactionDetails', () => {
     const res = mockResponse();
     await ctrl.transactionDetails(mockRequest({ query: { customer_id: VALID_ID, history: 'view' } }), res);
     expect(res.json.mock.calls[0][0].data).toMatchObject({ wallet_mismatch: mismatch, can_export: !mismatch });
+  });
+
+  it('limits unverified amounts to a read-only active outlet page and rechecks the hold', async () => {
+    const repo = require('../../../src/repositories/customer.repository');
+    jest.spyOn(repo.prototype, 'findById').mockResolvedValue({ _id: VALID_ID });
+    const tx = makeTxnCollection();
+    const rows = tx.find();
+    tx.find.mockClear();
+    const date = new Date('2024-07-11T12:00:00Z');
+    rows.toArray.mockResolvedValue(Array(6).fill({
+      _id: VALID_ID, amount: 12.25, type: 'in', date, currencyCode: 'USD', description: 'private',
+      wallet_attachment: { content: 'private' },
+    }));
+    tx.findOne.mockResolvedValue({});
+    tx.aggregate.mockReturnValue({ toArray: async () => [{ invalid: 0 }] });
+    mockGetCollection.mockImplementation(async name => name === 'branches' ? { findOne: async () => ({ currency: 'INR' }) } : tx);
+    const read = async (history, branch = BRANCH_ID, user = adminUser) => {
+      const res = mockResponse();
+      res.set = jest.fn();
+      await ctrl.transactionDetails(mockRequest({
+        user, query: { customer_id: VALID_ID, history, branch, page: '2', limit: '999' },
+      }), res);
+      return res;
+    };
+    for (const branch of [[], [BRANCH_ID, REFERRER_ID], REFERRER_ID]) {
+      expect((await read('review', branch)).status).toHaveBeenCalledWith(403);
+    }
+    expect((await read('review', BRANCH_ID, { ...adminUser, access: { report: { read: false } } })).status)
+      .toHaveBeenCalledWith(403);
+    const view = await read('view');
+    expect(view.json.mock.calls[0][0].data.walletCurrencyConflict.canReview).toBe(true);
+    expect(tx.find).not.toHaveBeenCalled();
+    const review = await read('review');
+    expect(review.set).toHaveBeenCalledWith('Cache-Control', 'private, no-store');
+    expect(review.json).toHaveBeenCalledWith({ type: 'success', data: {
+      entries: Array(5).fill({ amount: 12.25, date, type: 'in' }), page: 2, more: true,
+    } });
+    const [scope, options] = tx.find.mock.calls[0];
+    expect(String(scope.branch_id)).toBe(BRANCH_ID);
+    expect(String(scope.customer_id)).toBe(VALID_ID);
+    expect(scope.license.$in.map(String)).toEqual([LICENSE_ID, LICENSE_ID]);
+    expect(scope.wallet_unit_v1).toEqual({ $ne: true });
+    expect(options.projection).toEqual({ date: 1, created_date: 1, type: 1, amount: 1, _id: 0 });
+    expect(rows.skip).toHaveBeenCalledWith(5);
+    expect(rows.limit).toHaveBeenCalledWith(6);
+    tx.findOne.mockResolvedValue(null);
+    expect((await read('review')).status).toHaveBeenCalledWith(409);
+    expect(tx.find).toHaveBeenCalledTimes(1);
   });
 
   it('rechecks the synced wallet before exporting, even after a successful view', async () => {

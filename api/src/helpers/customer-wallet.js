@@ -165,14 +165,20 @@ async function walletUnitDifference(collection, customerId, license, branchId, o
       { $match: { $or: [{ invalid: 1 }, { $expr: { $ne: ['$incoming', '$outgoing'] } }] } },
       { $limit: 1 }, { $project: { _id: 0, invalid: 1 } },
     ]).toArray();
-    conflict = unresolved.length ? {} : await collection.findOne({ $and: [scope, different] }, fields);
+    if (unresolved.length) return {
+      unverified: true, entry: { code: null, digits: null }, outlet: displayWalletUnit(outlet),
+    };
+    conflict = await collection.findOne({ $and: [scope, different] }, fields);
   }
   if (!conflict) return null;
-  const unit = ({ currencyCode, currencyDigits }) => ({
+  return { entry: displayWalletUnit(conflict), outlet: displayWalletUnit(outlet) };
+}
+
+function displayWalletUnit({ currencyCode, currencyDigits }) {
+  return {
     code: typeof currencyCode === 'string' && /^[A-Z]{3}$/.test(currencyCode) ? currencyCode : null,
     digits: Number.isInteger(currencyDigits) && currencyDigits >= 0 && currencyDigits <= 4 ? currencyDigits : null,
-  });
-  return { entry: unit(conflict), outlet: unit(outlet) };
+  };
 }
 
 // Historical amounts without a recorded precision use the existing bill

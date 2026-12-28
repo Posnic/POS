@@ -317,6 +317,41 @@ test('wallet review distinguishes unknown units from precision conflicts and cle
     assert.equal($('#customer_transaction dl').hasClass('d-none'), false);
     requests.shift().success(conflict('USD', 2));
     assert.deepEqual(values(), ['USD', 'INR']);
+    assert.equal($('.wallet-review').length, 0);
+    w.PosnicPro.customers = { walletDate: () => '01/01/2026' };
+    w.PosnicPro.i18n.code = () => 'en_US';
+    readHistory();
+    const held = conflict(null, null);
+    held.data.walletCurrencyConflict.canReview = true;
+    requests.shift().fail({ responseJSON: held });
+    const open = $('button.wallet-review');
+    const rows = $('#wallet-review-rows');
+    open.trigger('click');
+    assert.equal(open.attr('aria-expanded'), 'true');
+    const first = { data: { entries: [{ type: 'in', amount: 1234.5678 }], more: true, page: 1 } };
+    requests.shift().success(first);
+    assert.equal(rows.find('td:last').text(), '1,234.5678');
+    assert.equal(rows.find('td:eq(1)').text(), 'Credit');
+    assert.equal(rows.find('button:first').prop('disabled'), true);
+    rows.find('button:last').trigger('click');
+    requests.shift().success({ data: { entries: [{ type: 'out', amount: 2 }], page: 2, more: false } });
+    assert.equal(rows.find('td:eq(1)').text(), 'Debit');
+    assert.equal(rows.find('button:last').prop('disabled'), true);
+    rows.find('button:first').trigger('click');
+    rows.find('[role="status"]').trigger($.Event('keydown', { key: 'Escape' }));
+    requests.shift().success(first);
+    assert.equal(rows.text(), '');
+    assert.equal(rows.prop('hidden'), true);
+    assert.equal(w.document.activeElement, open[0]);
+    open.trigger('click');
+    requests.shift().fail({});
+    assert.match(rows.text(), /Retry/);
+    open.trigger('click');
+    open.trigger('click');
+    readHistory();
+    requests.shift().success(first);
+    assert.equal($('.wallet-review').length, 0);
+
   } finally {
     dom.window.close();
   }

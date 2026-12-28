@@ -1386,6 +1386,7 @@ PosnicPro.transactiondetails = {
         const outlet = PosnicPro.local.get('branch_id_set');
         const request = {};
         panel.data('historyRequest', request);
+        panel.find('.wallet-review').remove();
         const spinner = $("<div class='loadingSpinner'></div>").appendTo(panel.find('.loader-transactionactivity'));
         const current = () => {
             spinner.remove();
@@ -1429,6 +1430,9 @@ PosnicPro.transactiondetails = {
                     };
                     describe(t('lang_wallet_entry', 'Wallet entry'), entry);
                     describe(t('lang_outlet', 'Outlet'), currentUnit);
+                    if (difference.canReview) {
+                        PosnicPro.transactiondetails.openWalletReview(panel, current, route, outlet, t);
+                    }
                 } else warning.text(PosnicPro.closesalesdetails.unitWarning());
             }
             const restoreFocus = exportButton.is(':focus');
@@ -1588,6 +1592,81 @@ PosnicPro.transactiondetails = {
             if (xhr.responseJSON?.code === 'WALLET_UNIT_CONFLICT') return showConflict(true, xhr.responseJSON?.data?.walletCurrencyConflict);
             if (xhr.responseJSON?.code === 'WALLET_HISTORY_MISMATCH') return showConflict();
             PosnicPro.alert('error', xhr.responseJSON?.message || PosnicPro.i18n.t('lang_about_unavailable', 'Unavailable'));
+        });
+    },
+    openWalletReview: function (panel, current, route, outlet, t) {
+        const retry = panel.find('#history-retry');
+        const label = t('lang_view_details', 'View details');
+        const open = $('<button type="button" class="wallet-review btn mx-1 my-1">')
+            .text(label).attr({ 'aria-controls': 'wallet-review-rows', 'aria-expanded': 'false' })
+            .prependTo(retry);
+        const body = $('<div class="wallet-review my-2" id="wallet-review-rows" hidden>').insertAfter(retry);
+        let sequence = 0;
+        const close = () => {
+            sequence++;
+            body.empty().prop('hidden', true);
+            open.text(label).attr('aria-expanded', 'false').trigger('focus');
+        };
+        const read = page => {
+            const token = ++sequence;
+            open.text(t('lang_close', 'Close')).attr('aria-expanded', 'true');
+            const status = $('<div class="p-2 font-weight-bold" role="status" tabindex="-1">')
+                .text(t('lang_loading_3', 'Loading…')).appendTo(body.empty().prop('hidden', false));
+            status.trigger('focus');
+            const fresh = () => sequence === token && body[0].isConnected && current();
+            const failed = () => {
+                if (!fresh()) return;
+                status.text(t('lang_about_unavailable', 'Unavailable') + ' · ' + t('lang_retry', 'Retry'));
+            };
+            PosnicPro.get({
+                url: 'customers/transactionDetails', quietStatuses: [403, 409],
+                data: { history: 'review', branch: [outlet], customer_id: route.split('/')[1], page },
+            }, response => {
+                if (!fresh()) return;
+                const rows = response.data?.entries;
+                if (!Array.isArray(rows) || response.data.page !== page) return failed();
+                status.text(t('lang_read_only', 'Read only') + ' · ' + t('lang_currency_title', 'Currency') +
+                    ' · ' + t('lang_about_unavailable', 'Unavailable'));
+                const grid = $('<table class="table table-sm mb-2">').attr('aria-label', t('lang_transaction_history', 'Transaction History'))
+                    .css({ tableLayout: 'fixed', overflowWrap: 'anywhere', fontVariantNumeric: 'tabular-nums' })
+                    .appendTo(body);
+                const head = $('<tr>').appendTo($('<thead>').appendTo(grid));
+                const credit = t('lang_credit_title', 'Credit');
+                const debit = t('lang_debit_title', 'Debit');
+                [t('lang_date_title', 'Date'), t('lang_type_title', 'Type'), t('lang_amount', 'Amount')]
+                    .forEach((text, index) => $('<th scope="col">').text(text)
+                        .css('text-align', index === 2 ? 'end' : 'start').appendTo(head));
+                const list = $('<tbody>').appendTo(grid);
+                let formatter;
+                try {
+                    formatter = new Intl.NumberFormat(PosnicPro.i18n.code().replace('_', '-'),
+                        { maximumSignificantDigits: 21 });
+                } catch { /* Preserve the raw number if the locale is unavailable. */ }
+                for (const row of rows) {
+                    const tr = $('<tr>').appendTo(list);
+                    const cell = (value, align = 'start') => $('<td>').css('text-align', align)
+                        .append($('<bdi>').text(value)).appendTo(tr);
+                    cell(PosnicPro.customers.walletDate(row));
+                    cell(row.type === 'in' ? credit : row.type === 'out' ? debit : '—');
+                    cell(Number.isFinite(row.amount) ? formatter?.format(row.amount) ?? String(row.amount) : '—', 'end');
+                }
+                if (!rows.length) $('<p>').text(t('lang_no_records', 'No Records')).appendTo(body);
+                if (page > 1 || response.data.more) {
+                    const nav = $('<div class="d-flex flex-wrap align-items-center justify-content-center">').appendTo(body);
+                    const step = (title, target, disabled) => $('<button type="button" class="btn btn-outline-primary my-1">')
+                        .text(title).prop('disabled', disabled).on('click', () => read(target)).appendTo(nav);
+                    step(t('lang_previous', 'Previous'), page - 1, page === 1);
+                    $('<span class="mx-2">').text(t('lang_page', 'Page') + ' ' + page).appendTo(nav);
+                    step(t('lang_next', 'Next'), page + 1, !response.data.more);
+                }
+            }, failed);
+        };
+        open.on('click', () => body.prop('hidden') ? read(1) : close());
+        body.on('keydown', event => {
+            if (event.key !== 'Escape') return;
+            event.preventDefault();
+            event.stopPropagation();
+            close();
         });
     },
     transactiondetailsreportexport: function (index) {

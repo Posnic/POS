@@ -4041,3 +4041,54 @@ dialog.seller-picker::backdrop { background: rgb(17 33 68 / 12%); }
         overflow-wrap: anywhere;
     }
 }
+
+/* A held wallet needs a readable warning even with a dark or branded palette. */
+#customer_transaction #history-mismatch {
+    text-align: start;
+    background-color: var(--theme-card-bg, #fff);
+    color: var(--theme-text-primary, #212529) !important;
+    border-color: var(--theme-border-color, #ced4da);
+    border-inline-start: 4px solid var(--theme-primary-color, #506fe4);
+    overflow-wrap: anywhere;
+}
+#customer_transaction #history-retry button,
+#customer_transaction #wallet-review-rows button {
+    min-height: 44px;
+    white-space: normal;
+    overflow-wrap: anywhere;
+    background-color: var(--theme-card-bg, #fff) !important;
+    color: var(--theme-text-primary, #212529) !important;
+    border-color: currentColor !important;
+}
+#customer_transaction #history-retry button:is(:hover, [aria-expanded="true"]),
+#customer_transaction #wallet-review-rows button:enabled:hover {
+    background-color: var(--theme-text-primary, #212529) !important;
+    color: var(--theme-card-bg, #fff) !important;
+}
+#customer_transaction #history-retry button:focus-visible,
+#customer_transaction #wallet-review-rows button:focus-visible {
+    outline: 2px solid var(--theme-text-primary, #212529);
+    outline-offset: 2px;
+}
+#customer_transaction #wallet-review-rows [role="status"] {
+    text-align: start;
+    color: var(--theme-text-primary, #212529);
+    background-color: var(--theme-card-bg, #fff);
+}
+#customer_transaction #wallet-review-rows :is(th, td) {
+    color: var(--theme-text-primary, #212529) !important;
+    background-color: var(--theme-card-bg, #fff) !important;
+}
+
+#customer_transaction #wallet-review-rows {
+    container-type: inline-size;
+}
+#customer_transaction #wallet-review-rows th:first-child {
+    width: 40%;
+}
+@container (max-width: 25rem) {
+    #customer_transaction #wallet-review-rows :is(th, td) {
+        padding-inline: 2px;
+        white-space: normal;
+    }
+}
