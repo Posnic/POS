@@ -785,6 +785,8 @@ PosnicPro.customers = {
         var message = response.code === 'WALLET_HISTORY_MISMATCH'
             ? PosnicPro.i18n.t('lang_wallet_mismatch', response.message)
             : response.message || PosnicPro.i18n.t('lang_unavailable', 'Unavailable');
+        if (response.code === 'WALLET_CHANGED') message = PosnicPro.i18n.t('lang_refresh_balance', 'Refresh balance');
+        if (response.code === 'WALLET_REMOVAL_FAILED') message = PosnicPro.i18n.t('lang_unavailable', 'Unavailable');
         PosnicPro.alert('error', message);
     },
     showTransaction: function (id) {
@@ -1323,11 +1325,8 @@ PosnicPro.customerdetails = {
 };
 
 PosnicPro.transactiondetails = {
-    deleteConfirmation: false,
-    callbackRegistry: {
-        name: '',
-        arguments: ''
-    },
+    removal: null,
+    removing: false,
     entryDetails: function (row) {
         const standalone = !row.sale_id && !Number(row.pending) && !Number(row.sale_total);
         const description = standalone && row.description === 'Add transaction'
@@ -1465,8 +1464,11 @@ PosnicPro.transactiondetails = {
                         let row = response.data.table.data.list[i];
                         let salesPending = row.pending !== undefined ? row.pending : 0.00;
                         let saleTotal = row.sale_total !== undefined ? row.sale_total : 0.00;
-                        let deleteTransaction = '<span data-module="customers" data-access="delete" data-toggle="tooltip" title="Delete Transaction" data-t-title="lang_delete_transaction" onclick="return PosnicPro.transactiondetails.removeTransactionDetails(\'' + row._id + '\');" class="point-cursor mobile_tooltip text-danger"><i class="feather icon-trash"></i></a>';
-                        let deleteSaleTransaction = '<span data-module="customers" data-access="delete" data-toggle="tooltip" title="Connected with sale" data-t-title="lang_connected_with_sale" class="point-cursor mobile_tooltip text-secondary" style="cursor: default;"><i class="feather icon-link"></i></a>';
+                        const deleteTransaction = '<button type="button" data-module="customers" data-access="delete" ' +
+                            'class="btn btn-link text-danger wallet-remove p-2"><i aria-hidden="true" class="feather icon-trash"></i></button>';
+                        const deleteSaleTransaction = '<span data-module="customers" data-access="delete" data-toggle="tooltip" ' +
+                            'title="Connected with sale" data-t-title="lang_connected_with_sale" class="mobile_tooltip text-secondary">' +
+                            '<i class="feather icon-link"></i></span>';
                         let row_no = (table.data('current_page') - 1) * table.data('per_page') + i + 1;
                         const { standalone, description, tone, label } = PosnicPro.transactiondetails.entryDetails(row);
                         const type = $('<span>').addClass('badge badge-' + tone + '-inverse').text(label)[0].outerHTML;
@@ -1485,6 +1487,9 @@ PosnicPro.transactiondetails = {
                             tr.find('.entry-paid').text(standalone ? '—' : amount(saleTotal - salesPending));
                             tr.find('.entry-pending').text(standalone ? '—' : amount(salesPending));
                             tr.find('.entry-total').text(standalone ? '—' : amount(saleTotal));
+                            const removeLabel = PosnicPro.i18n.t('lang_delete_transaction', 'Delete Transaction');
+                            tr.find('.wallet-remove').attr({ title: removeLabel, 'aria-label': removeLabel + ' ' + row_no })
+                                .on('click', event => PosnicPro.transactiondetails.removeTransactionDetails(row._id, event.currentTarget));
                             const cell = tr.find('.wallet-image');
                             if (row.has_wallet_image) {
                                 cell.append(PosnicPro.transactiondetails.walletImage(row.customer_id, row._id));
@@ -1549,39 +1554,69 @@ PosnicPro.transactiondetails = {
         var type = $(index).data('id');
         PosnicPro.transactiondetails.transactiondetailsTable(type);
     },
-    removeTransactionDetails: function (id) {
-        if (PosnicPro.transactiondetails.deleteConfirmation) {
-            let customer_id = currentHash.split('/');
-            var params = {
-                url: 'customers/deleteTransaction',
-                data: JSON.stringify({
-                    id: id,
-                    customer_id: customer_id[1]
-                })
-            };
-            PosnicPro.delete(params, function (response) {
-                if (response.type === 'success') {
-                    PosnicPro.transactiondetails.transactiondetailsTable();
-                } else {
-                    PosnicPro.alert(response.type, response.message);
-                }
-                PosnicPro.transactiondetails.deleteConfirmation = false;
-            }, function (xhr) {
-                PosnicPro.transactiondetails.deleteConfirmation = false;
-                PosnicPro.customers.walletError(xhr);
-            });
-        } else {
-            PosnicPro.transactiondetails.callbackRegistry = {
-                name: 'removeTransactionDetails',
-                arguments: id
-            };
-            $('#delete_transaction_modal').modal('show');
-        }
+    removeTransactionDetails: function (id, trigger) {
+        const state = PosnicPro.transactiondetails;
+        if (state.removal || state.removing) return;
+        const route = currentHash;
+        const branch = PosnicPro.local.get('branch_id_set');
+        const current = () => route === currentHash && branch === PosnicPro.local.get('branch_id_set');
+        const dialog = $('#delete_transaction_modal');
+        const request = { id, customer_id: route.split('/')[1] };
+        const cancel = dialog.find('.modal-footer [data-dismiss]');
+        const proceed = dialog.find('.modal-footer button[onclick]');
+        const row = $(trigger).closest('tr');
+        // Both customer report templates use this confirmation. Keep the
+        // signed amount isolated from translated dates and mixed-direction names.
+        const t = (key, fallback) => PosnicPro.i18n.t(key, fallback);
+        dialog.attr({ 'aria-labelledby': 'wallet-remove-title', 'aria-describedby': 'wallet-remove-summary' });
+        dialog.find('.modal-title').attr('id', 'wallet-remove-title').text(t('lang_delete_transaction', 'Delete Transaction'));
+        cancel.removeClass('btn-outline-danger').addClass('border text-body px-3').text(t('lang_cancel', 'Cancel'));
+        proceed.removeClass('btn-outline-primary').addClass('btn-danger px-3').text(t('lang_delete', 'Delete'));
+        const summary = $('<div id="wallet-remove-summary" class="wallet-removal-summary text-center mb-3">');
+        const amount = $('<bdi dir="ltr" class="d-block h4 text-body mb-2">')
+            .text(row.find('.entry-amount').text()).css('white-space', 'nowrap');
+        summary.append(amount,
+            $('<bdi class="d-block font-weight-bold">').text($('#history-customer-name').text()),
+            $('<bdi class="d-block">').text(row.find('.entry-date').text()));
+        dialog.find('.modal-body').prepend(summary);
+        state.removal = { current, request, ready: false };
+        proceed.prop('disabled', true);
+        dialog.one('shown.bs.modal', () => {
+            if (!state.removal || !current()) return dialog.modal('hide');
+            state.removal.ready = true;
+            proceed.prop('disabled', false);
+            cancel.trigger('focus');
+        }).one('hide.bs.modal', () => {
+            state.removal = null;
+        }).one('hidden.bs.modal', () => {
+            summary.remove();
+            if (!current()) return;
+            if (trigger?.isConnected) trigger.focus();
+            else $('#customer-transaction-tab').trigger('focus');
+        }).modal('show');
     },
     deleteConfirmed: function () {
+        const state = PosnicPro.transactiondetails;
+        const pending = state.removal;
+        if (!pending?.ready || state.removing) return;
+        state.removal = null;
         $('#delete_transaction_modal').modal('hide');
-        PosnicPro.transactiondetails.deleteConfirmation = true;
-        window['PosnicPro']['transactiondetails']['' + PosnicPro.transactiondetails.callbackRegistry.name](PosnicPro.transactiondetails.callbackRegistry.arguments);
+        if (!pending.current()) return;
+        state.removing = true;
+        PosnicPro.delete({
+            url: 'customers/deleteTransaction',
+            data: JSON.stringify(pending.request)
+        }, function (response) {
+            state.removing = false;
+            if (!pending.current()) return;
+            if (response.type === 'success') {
+                state.transactiondetailsTable();
+                $('#customer-transaction-tab').trigger('focus');
+            } else PosnicPro.alert(response.type, response.message);
+        }, function (xhr) {
+            state.removing = false;
+            if (pending.current()) PosnicPro.customers.walletError(xhr);
+        });
     }
 };
 

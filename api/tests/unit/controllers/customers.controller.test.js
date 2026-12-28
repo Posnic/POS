@@ -2029,8 +2029,6 @@ describe('CustomerController — deleteTransaction', () => {
     return res;
   };
 
-  /* Two collections come back from getCollection in call order: transaction,
-     then customers. */
   const wire = (txnDoc, balance = 0) => {
     const txn = {
       findOne: jest.fn().mockResolvedValue(txnDoc),
@@ -2041,11 +2039,15 @@ describe('CustomerController — deleteTransaction', () => {
     };
     const customers = {
       findOne: jest.fn().mockResolvedValue({ _id: CUST }),
-      updateOne: jest.fn().mockResolvedValue({}),
+      updateOne: jest.fn().mockResolvedValue({ matchedCount: 1 }),
+    };
+    const removals = {
+      findOne: jest.fn().mockResolvedValue(null),
+      updateOne: jest.fn().mockResolvedValue({ matchedCount: 1 }),
     };
     mockGetCollection.mockReset();
-    mockGetCollection.mockResolvedValueOnce(txn).mockResolvedValueOnce(customers);
-    return { txn, customers };
+    mockGetCollection.mockResolvedValueOnce(txn).mockResolvedValueOnce(customers).mockResolvedValueOnce(removals);
+    return { txn, customers, removals };
   };
 
   test('it exists at all - the route had been calling a missing method', () => {
@@ -2054,19 +2056,52 @@ describe('CustomerController — deleteTransaction', () => {
 
   test('both ids are required, so an id alone cannot delete anything', async () => {
     const res = mkRes();
-    await ctrl.deleteTransaction({ body: { id: OID } }, res);
+    await ctrl.deleteTransaction({ user: adminUser, body: { id: OID } }, res);
     expect(res.status).toHaveBeenCalledWith(400);
   });
 
   test('the lookup is scoped by customer AND license, never by id alone', async () => {
     const { txn } = wire({ _id: OID, amount: 50, type: 'in' }, 120);
-    await ctrl.deleteTransaction({ body: { id: OID, customer_id: CUST } }, mkRes());
+    await ctrl.deleteTransaction({ user: adminUser, body: { id: OID, customer_id: CUST } }, mkRes());
 
     const scope = txn.findOne.mock.calls[0][0];
     expect(scope).toHaveProperty('customer_id');
     expect(scope).toHaveProperty('license');
     // and the delete uses the same scope, not a looser one
-    expect(txn.deleteOne.mock.calls[0][0]).toEqual(scope);
+    expect(String(scope.branch_id)).toBe(BRANCH_ID);
+    expect(txn.deleteOne.mock.calls[0][0]).toEqual({
+      ...scope, sale_id: { $in: ['', null] }, updated_date: null,
+    });
+  });
+
+  test('rejects a read-only user before touching the ledger', async () => {
+    const { txn } = wire({ _id: OID });
+    const res = mkRes();
+    await ctrl.deleteTransaction({ user: { ...adminUser, role: 'staff', access: { customer: { read: true } } },
+      body: { id: OID, customer_id: CUST } }, res);
+    expect(res.status).toHaveBeenCalledWith(403);
+    expect(txn.findOne).not.toHaveBeenCalled();
+  });
+
+  test('a failed reservation leaves the deposit and balance untouched', async () => {
+    const { txn, customers, removals } = wire({ _id: OID, amount: 50 });
+    removals.updateOne.mockRejectedValueOnce(Error('storage unavailable'));
+    const res = mkRes();
+    await ctrl.deleteTransaction({ user: adminUser, body: { id: OID, customer_id: CUST } }, res);
+    expect(res.status).toHaveBeenCalledWith(500);
+    expect(txn.deleteOne).not.toHaveBeenCalled();
+    expect(customers.updateOne).not.toHaveBeenCalled();
+  });
+
+  test('a changed deposit never publishes a removal', async () => {
+    const { txn, customers, removals } = wire({ _id: OID, amount: 50 });
+    txn.deleteOne.mockResolvedValueOnce({ deletedCount: 0 });
+    const res = mkRes();
+    await ctrl.deleteTransaction({ user: adminUser, body: { id: OID, customer_id: CUST } }, res);
+    expect(res.status).toHaveBeenCalledWith(409);
+    expect(removals.updateOne).toHaveBeenCalledTimes(1);
+    expect(removals.updateOne.mock.calls[0][1].$setOnInsert.document_name).toBeUndefined();
+    expect(customers.updateOne).not.toHaveBeenCalled();
   });
 
   test('a transaction belonging to a sale is refused, not deleted', async () => {
@@ -2075,7 +2110,7 @@ describe('CustomerController — deleteTransaction', () => {
        paid while the ledger disagrees, with nothing flagging the gap. */
     const { txn } = wire({ _id: OID, sale_id: 'S-1', amount: 50, type: 'out' });
     const res = mkRes();
-    await ctrl.deleteTransaction({ body: { id: OID, customer_id: CUST } }, res);
+    await ctrl.deleteTransaction({ user: adminUser, body: { id: OID, customer_id: CUST } }, res);
 
     expect(txn.deleteOne).not.toHaveBeenCalled();
     expect(res.status).toHaveBeenCalledWith(400);
@@ -2085,7 +2120,7 @@ describe('CustomerController — deleteTransaction', () => {
   test('a missing transaction is a 404, not a silent recalculation', async () => {
     const { txn, customers } = wire(null);
     const res = mkRes();
-    await ctrl.deleteTransaction({ body: { id: OID, customer_id: CUST } }, res);
+    await ctrl.deleteTransaction({ user: adminUser, body: { id: OID, customer_id: CUST } }, res);
 
     expect(res.status).toHaveBeenCalledWith(404);
     expect(txn.deleteOne).not.toHaveBeenCalled();
@@ -2095,7 +2130,7 @@ describe('CustomerController — deleteTransaction', () => {
   test('the balance is re-derived after the delete, not adjusted by hand', async () => {
     const { txn, customers } = wire({ _id: OID, amount: 50, type: 'in' }, 70);
     const res = mkRes();
-    await ctrl.deleteTransaction({ body: { id: OID, customer_id: CUST } }, res);
+    await ctrl.deleteTransaction({ user: adminUser, body: { id: OID, customer_id: CUST } }, res);
 
     // it re-runs the same sum(in) - sum(out) aggregate the add path uses
     const pipeline = txn.aggregate.mock.calls[0][0];
@@ -2111,7 +2146,7 @@ describe('CustomerController — deleteTransaction', () => {
     const { customers, txn } = wire({ _id: OID, amount: 2, type: 'in' }, 2);
     customers.findOne.mockResolvedValue({ _id: CUST, balance: -3, _syncMeta: { src: 'remote' } });
     const res = mkRes();
-    await ctrl.deleteTransaction({ body: { id: OID, customer_id: CUST } }, res);
+    await ctrl.deleteTransaction({ user: adminUser, body: { id: OID, customer_id: CUST } }, res);
     expect(res.status).toHaveBeenCalledWith(409);
     expect(txn.deleteOne).not.toHaveBeenCalled();
     expect(customers.updateOne).not.toHaveBeenCalled();
@@ -2119,7 +2154,7 @@ describe('CustomerController — deleteTransaction', () => {
 
   test('deleting the last transaction leaves a balance of zero, not undefined', async () => {
     const { customers } = wire({ _id: OID, amount: 50, type: 'in' }, null);
-    await ctrl.deleteTransaction({ body: { id: OID, customer_id: CUST } }, mkRes());
+    await ctrl.deleteTransaction({ user: adminUser, body: { id: OID, customer_id: CUST } }, mkRes());
     expect(customers.updateOne.mock.calls[0][1].$set.balance).toBe(0);
   });
 });

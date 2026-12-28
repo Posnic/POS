@@ -608,6 +608,42 @@ module.exports = async function walletCheck(page, db, capture, restricted = fals
   }), 56);
   console.log('STATE 56 bills, literal match, 2 selected, removed first, Escape, 25/50/56, no payment');
   console.log('STATE single linked deposit, private image retrieved on demand, no bytes in list');
+  await activate('#customer-transaction-tab');
+  const remove = '#view_transactiondetails tbody .wallet-remove';
+  await page.waitForSelector(remove, {visible: true, timeout: 8000});
+  const dialog = '#delete_transaction_modal';
+  await activate(remove);
+  await page.waitForSelector(dialog + ' .modal-footer [data-dismiss]:focus', {visible: true, timeout: 5000});
+  await page.keyboard.press('Enter');
+  await page.waitForSelector(dialog, {hidden: true, timeout: 5000});
+  await page.waitForSelector(remove + ':focus', {timeout: 4000});
+  assert.ok(await db.collection('transaction').findOne({ _id: entries[0]._id }));
+  await activate(remove);
+  await page.waitForSelector(dialog + ' .modal-footer [data-dismiss]:focus', {visible: true, timeout: 5000});
+  assert.match(await page.$eval(dialog + ' .wallet-removal-summary', el => el.textContent), /7[.]00/);
+  await page.waitForFunction(() => {
+    const dialog = document.querySelector('#delete_transaction_modal');
+    return getComputedStyle(dialog).opacity === '1' && dialog.getAnimations({subtree: true})
+      .every(animation => animation.playState !== 'running');
+  }, {timeout: 6000});
+  await page.evaluate(() => new Promise(resolve => requestAnimationFrame(() => requestAnimationFrame(resolve))));
+  await capture('wallet-confirm');
+  const deletion = page.waitForResponse(r => r.url().includes('/customers/deleteTransaction') &&
+    r.request().method() === 'DELETE', {timeout: 10000});
+  await page.keyboard.press('Tab');
+  assert.ok(await page.$(dialog + ' .modal-footer button[onclick]:focus'));
+  await page.keyboard.press('Enter');
+  assert.equal((await deletion).status(), 200);
+  await page.waitForSelector(remove, {hidden: true, timeout: 8000});
+  assert.equal(await db.collection('transaction').findOne({ _id: entries[0]._id }), null);
+  assert.equal((await customers.findOne({ _id: customerId })).balance, 0);
+  const marker = await db.collection('recycle_bin').findOne({ _id: entries[0]._id });
+  assert.equal(marker.document_name, 'transaction');
+  assert.deepEqual(Object.keys(marker).sort(), [
+    '_id', 'body_discarded', 'branch_id', 'customer_id', 'document_backup_date',
+    'document_name', 'license', 'updated_date',
+  ]);
+  console.log('STATE keyboard cancel retained deposit, confirmed removal 7 to 0, scoped marker without attachment');
   assert.deepEqual(
     await db
       .collection('sales')

@@ -22,7 +22,7 @@ async function withWalletWrite(license, customerId, operation) {
   }
 }
 
-async function walletSnapshot(transactionCollection, customerId, license, branchId) {
+async function walletSnapshot(transactionCollection, customerId, license, branchId, options = {}) {
   // Sale-linked entries have their own lifecycle. Track only manual wallet
   // entries here, in the same pass that calculates the full customer balance.
   const standalone = { $eq: [{ $ifNull: ['$sale_id', ''] }, ''] };
@@ -53,7 +53,7 @@ async function walletSnapshot(transactionCollection, customerId, license, branch
           balance: { $subtract: ['$totalIn', '$totalOut'] },
         },
       },
-    ])
+    ], options)
     .toArray();
   const { balance = 0, entries = 0, highest } = aggregateResult[0] || {};
   return { balance, wallet_history: { entries, highest: highest == null ? null : String(highest) } };

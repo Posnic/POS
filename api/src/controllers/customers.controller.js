@@ -1384,26 +1384,14 @@ class CustomerController extends BaseController {
         });
       }
 
-      const transactionCollection = await new BaseModel('transaction').getCollection('transaction');
-
-      /* Scoped by customer AND license, never by id alone: an id on its own
-         would let one customer's row be deleted from another's screen. */
-      const scope = {
-        _id: new ObjectId(id),
-        customer_id: new ObjectId(customer_id),
-        license: BaseModel.license,
-      };
-
-      const existing = await transactionCollection.findOne(scope);
-      if (!existing) {
-        return res.status(404).json({
-          type: 'error',
-          message: 'Transaction not found',
-          data: null,
-        });
+      if (!this.checkPermission('customer', 'delete', req.user)) {
+        return this.sendError(res, 'Permission denied', 403);
       }
-
-      if (existing.sale_id) {
+      const { license, branch_id } = require('../utils/record-scope').requestScope(req);
+      const scope = { _id: new ObjectId(id), customer_id: new ObjectId(customer_id), license, branch_id };
+      const transactionCollection = await new BaseModel('transaction').getCollection('transaction');
+      const existing = await transactionCollection.findOne(scope);
+      if (existing?.sale_id) {
         return res.status(400).json({
           type: 'error',
           message: 'This transaction belongs to a sale. Cancel the sale instead.',
@@ -1412,19 +1400,50 @@ class CustomerController extends BaseController {
       }
 
       const customerCollection = await new BaseModel('customers').getCollection('customers');
-      const customer = await customerCollection.findOne(
-        { _id: scope.customer_id, license: scope.license },
+      const removals = await new BaseModel('recycle_bin').getCollection('recycle_bin');
+      // An unfinished local removal has no target collection. It cannot
+      // command a deletion on a peer or carry a copy of the customer's data.
+      const pending = {
+        ...scope, wallet_removal_pending: true, document_name: { $exists: false },
+        '_syncMeta.src': { $exists: false },
+      };
+      if (!existing && !(await removals.findOne(pending))) {
+        return res.status(404).json({ type: 'error', message: 'Transaction not found', data: null });
+      }
+      const owner = { _id: scope.customer_id, license };
+      const customer = await customerCollection.findOne(owner,
         { projection: { balance: 1, wallet_history: 1, '_syncMeta.src': 1 } }
       );
       if (!customer) return res.status(404).json({ type: 'error', message: 'Customer not found', data: null });
-      if (await walletMismatch(customer, transactionCollection, scope.license)) return walletConflict(res);
+      if (await walletMismatch(customer, transactionCollection, license)) return walletConflict(res);
 
-      await transactionCollection.deleteOne(scope);
-      const snapshot = await walletSnapshot(transactionCollection, customer_id, scope.license);
-      await customerCollection.updateOne(
-        { _id: new ObjectId(customer_id), license: BaseModel.license },
-        { $set: { ...snapshot, updated_date: new Date() } }
-      );
+      const writeTogether = require('../utils/write-stock-movement');
+      const snapshot = await writeTogether(async options => {
+        if (existing) {
+          const now = new Date();
+          if (existing.updated_date instanceof Date && existing.updated_date > now) throw Error('order_changed');
+          await removals.updateOne(pending, { $setOnInsert: {
+            ...scope, body_discarded: true, wallet_removal_pending: true, updated_date: now,
+          } }, { ...options, upsert: true });
+          const deleted = await transactionCollection.deleteOne({
+            ...scope, sale_id: { $in: ['', null] }, updated_date: existing.updated_date ?? null,
+          }, options);
+          if (deleted.deletedCount !== 1) throw Error('order_changed');
+        }
+        const fresh = await walletSnapshot(transactionCollection, customer_id, license, null, options);
+        const updated = await customerCollection.updateOne(owner, {
+          $set: { ...fresh, updated_date: new Date() },
+        }, options);
+        if (!updated.matchedCount) throw Error('order_changed');
+        // Advance the incremental cursor even when both writes share a millisecond.
+        const final = await removals.updateOne(pending, [
+          { $set: { document_name: 'transaction', document_backup_date: '$$NOW',
+            updated_date: { $max: ['$$NOW', { $add: ['$updated_date', 1] }] } } },
+          { $unset: 'wallet_removal_pending' },
+        ], options);
+        if (!final.matchedCount) throw Error('order_changed');
+        return fresh;
+      });
 
       return res.status(200).json({
         type: 'success',
@@ -1432,10 +1451,12 @@ class CustomerController extends BaseController {
         data: snapshot.balance,
       });
     } catch (error) {
-      console.error('Error in deleteTransaction:', error);
-      return res.status(500).json({
+      const changed = error.message === 'order_changed';
+      if (!changed) console.error('Error in deleteTransaction:', error.name);
+      return res.status(changed ? 409 : 500).json({
         type: 'error',
-        message: error.message,
+        code: changed ? 'WALLET_CHANGED' : 'WALLET_REMOVAL_FAILED',
+        message: changed ? 'Refresh balance' : 'Unavailable',
         data: null,
       });
     }
