@@ -41,6 +41,7 @@ async function install(id, scope, registry = runtime) {
       throw new Error('This extension is already up to date.');
     if (!semver.satisfies(version(), entry.posnicVersions))
       throw new Error('Update POSNIC before installing this extension version.');
+    require('./extension-release-review').assertAllowed({ sha256: entry.sha256 });
     const bytes = await feed.download(entry.url, 24 * 1024 * 1024, undefined, source.authorization);
     if (crypto.createHash('sha256').update(bytes).digest('hex') !== entry.sha256)
       throw new Error('Extension download verification failed. Please try again.');

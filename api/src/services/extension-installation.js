@@ -48,6 +48,22 @@ async function stageExtensionArchive(
   if (!safePath(metadata.id) || metadata.id.includes('/'))
     fail('extension_install_identity_invalid');
   const base = path.resolve(root);
+  const sha256 = crypto.createHash('sha256').update(input).digest('hex');
+  const receipt = path.join(base, metadata.id, '.archive-receipts', packageDigest);
+  function recordArchive() {
+    require('./extension-release-review').assertAllowed({
+      root: base,
+      id: metadata.id,
+      packageDigest,
+      sha256,
+    });
+    ensureDirectory(receipt);
+    try {
+      durableFile(path.join(receipt, sha256), Buffer.alloc(0));
+    } catch (error) {
+      if (error.code !== 'EEXIST') throw error;
+    }
+  }
   const versions = path.join(base, metadata.id, 'versions');
   const target = path.resolve(versions, metadata.version);
   if (!target.startsWith(base + path.sep)) fail('extension_install_identity_invalid');
@@ -66,7 +82,11 @@ async function stageExtensionArchive(
     };
   };
   ensureDirectory(versions);
-  if (fs.existsSync(target)) return existing();
+  if (fs.existsSync(target)) {
+    const result = existing();
+    recordArchive();
+    return result;
+  }
   const staging = path.join(base, `.staging-${crypto.randomUUID()}`);
   fs.mkdirSync(staging, { mode: 0o700 });
   let moved = false;
@@ -80,6 +100,7 @@ async function stageExtensionArchive(
     // Validate the executable contract as well as the signature before this
     // version is eligible for activation. The loader creates no worker here.
     loadVerifiedDirectory(staging, publicKey, capabilities);
+    recordArchive();
     try {
       fs.renameSync(staging, target);
       moved = true;

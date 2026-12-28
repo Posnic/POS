@@ -43,6 +43,7 @@ A GitHub grant only authorizes reading releases. Posnic approval uses a separate
       "repository": "example/orders",
       "tag": "v1.0.1",
       "asset": "orders.zip",
+      "assetId": 12,
       "sha256": "<64 lowercase hex characters>",
       "id": "example.orders",
       "version": "1.0.1",
@@ -53,6 +54,18 @@ A GitHub grant only authorizes reading releases. Posnic approval uses a separate
 ```
 
 Use a lowercase repository identifier. Approval is tied to the exact reviewed archive. Set status to `blocked` for a withdrawal. Missing, expired or invalid review data cannot authorize an import. Never reuse an approved version for different bytes. The manager sees explicit unreviewed, unavailable or blocked warnings. The API verifies the downloaded digest and package against host trust before staging. The signed access policy and current shop revision remain required. The local pin is checked again at approval and queued startup. Existing offline installations do not need a live GitHub connection.
+
+### Issue an approval or withdrawal
+
+Use a controlled publisher machine with the POS and API dependencies installed. A central reviewer must first inspect the exact archive, access request, license, audience and release identity. The signing tool checks the supplied decision and bytes. It cannot decide whether a release deserves approval.
+
+1. Prepare a complete audience-specific JSON document as above. Include the numeric GitHub asset ID and the exact ZIP hash. Include outstanding withdrawals when refreshing the list. For an approved entry put the signed archive in a private folder named by the lowercase SHA-256 followed by .zip. Use one file per approval.
+2. Supply the absolute path to the protected signing key through POSNIC_EXTENSION_REVIEW_SIGNING_KEY_FILE on the publisher machine only. It must match the existing Posnic extension trust key. Do not use a GitHub App key, access token or device-policy key.
+3. Run `node scripts/sign-extension-reviews.cjs decisions.json private-archives signed-reviews.json` with a new output filename. The tool checks the archive hash, signature, immutable product ID, stable version and declared access. It adds the verified manifest digest to each approval. A duplicate or conflicting decision fails. The command does not upload anything.
+4. For a withdrawal retain the original identifiers, archive hash and packageDigest from the previous signed entry. Change status to blocked. No archive is required for withdrawal. Distribute the complete signed list through the existing restricted operator channel. Verify its audience and replace the configured file atomically. Disconnected tills learn of changes only after receiving that file.
+5. A host configured with an expired or invalid review file refuses new staging and activation until a valid list is restored. Already loaded versions remain usable. Cancel the pending queue if a withdrawal prevents restart activation. Approval of a GitHub release also requires the original source pin. Removing the app configuration does not remove the pin.
+
+Newly staged ZIPs record their archive hash against the verified manifest digest under the local extension directory. A blocked archive is checked again when queued and on restart. For older packages without a local receipt or for repackaged ZIPs, include packageDigest to block that signed package across channels. Previously installed software is not remotely disabled by this mechanism.
 
 ## Recovery and limits
 

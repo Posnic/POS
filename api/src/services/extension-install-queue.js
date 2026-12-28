@@ -65,6 +65,11 @@ function queue({ root, publicKey, id, version, scope, beforeQueue }) {
     branchId: String(scope.branchId),
     packageDigest: verified.packageDigest,
   };
+  require('./extension-release-review').assertAllowed({
+    root,
+    id,
+    packageDigest: verified.packageDigest,
+  });
   if (beforeQueue) {
     const descriptor = { ...verified.descriptor, packageDigest: verified.packageDigest };
     return Promise.resolve(beforeQueue(descriptor)).then((result) => {
@@ -107,12 +112,6 @@ function cancel({ root, scope }) {
   fs.unlinkSync(file(root));
 }
 async function checkSource(db, scope, id, packageDigest, required = false) {
-  if (
-    !required &&
-    !process.env.POSNIC_EXTENSIONS_GITHUB_CLIENT_ID &&
-    !process.env.POSNIC_EXTENSION_REVIEWS_FILE
-  )
-    return;
   const filter = require('./extension-access').key(scope, { id });
   const pin = await db.collection('extension_release_pins').findOne({ ...filter, packageDigest });
   if (!pin && !required) return;
@@ -136,6 +135,11 @@ async function apply({ root, publicKey, db }) {
   );
   if (verified.packageDigest !== request.packageDigest)
     throw new Error('extension_install_digest_changed');
+  require('./extension-release-review').assertAllowed({
+    root,
+    id: request.id,
+    packageDigest: verified.packageDigest,
+  });
   if (!request.rollbackFrom)
     await require('./extension-device-policy').assertPinned(db, request, request);
   await checkSource(db, request, request.id, request.packageDigest, request.reviewedSource);

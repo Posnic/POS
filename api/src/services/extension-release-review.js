@@ -48,6 +48,34 @@ function approvals() {
     return null;
   }
 }
+// ZIP bytes and manifest bytes have different digests. Keep their association
+// outside the executable version tree, including when a ZIP is imported twice.
+function assertAllowed({ root, id, packageDigest, sha256 }) {
+  const entries = module.exports.approvals();
+  if (!entries && process.env.POSNIC_EXTENSION_REVIEWS_FILE)
+    throw Object.assign(
+      new Error('Release review unavailable. Refresh the signed approval list.'),
+      { status: 409, code: 'extension_review_unavailable' }
+    );
+  if (!entries) return;
+  const fs = require('node:fs');
+  const blocked = entries.some((entry) => {
+    if (entry?.status !== 'blocked') return false;
+    if (entry.packageDigest === packageDigest && packageDigest) return true;
+    if (!/^[a-f0-9]{64}$/.test(entry.sha256)) return false;
+    return (
+      entry.sha256 === sha256 ||
+      (root &&
+        packageDigest &&
+        fs.existsSync(path.join(root, id, '.archive-receipts', packageDigest, entry.sha256)))
+    );
+  });
+  if (blocked)
+    throw Object.assign(
+      new Error('This release was withdrawn. Choose a different approved version.'),
+      { status: 409, code: 'extension_release_withdrawn' }
+    );
+}
 function verdict(entries, asset) {
   if (!entries) return { status: 'unknown' };
   const same = entries.filter(
@@ -65,6 +93,7 @@ function verdict(entries, asset) {
     entry.status !== 'approved' ||
     !asset.sha256 ||
     entry.sha256 !== asset.sha256 ||
+    (entry.assetId !== undefined && entry.assetId !== asset.assetId) ||
     !/^[a-z][a-z0-9.-]{2,99}$/.test(entry.id) ||
     !semver.valid(entry.version)
   )
@@ -98,4 +127,4 @@ function releases(repo, items, records) {
   }
   return assets;
 }
-module.exports = { repository, verifyReview, approvals, verdict, releases };
+module.exports = { repository, verifyReview, approvals, verdict, releases, assertAllowed };

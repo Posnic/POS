@@ -77,6 +77,11 @@ async function activateStagedVersion({
     const verified = loadVerifiedDirectory(target, publicKey, capabilities);
     if (verified.descriptor.id !== id || verified.descriptor.version !== version)
       fail('extension_identity_mismatch');
+    require('./extension-release-review').assertAllowed({
+      root,
+      id,
+      packageDigest: verified.packageDigest,
+    });
     const targetDescriptor = { ...verified.descriptor, packageDigest: verified.packageDigest };
     const normalized = enableScopes
       .map((scope) => {

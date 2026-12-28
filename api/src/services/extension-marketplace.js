@@ -35,8 +35,11 @@ async function browse(installed) {
   queue.configuration();
   const source = feed.configuration();
   const { data } = await feed.read(source);
+  const decisions = reviews.approvals();
+  if (!decisions && process.env.POSNIC_EXTENSION_REVIEWS_FILE)
+    fail('Release review unavailable. Refresh the signed approval list.');
   const blocked = new Set(
-    (reviews.approvals() || []).filter((e) => e.status === 'blocked').map((e) => e.sha256)
+    (decisions || []).filter((e) => e.status === 'blocked').map((e) => e.sha256)
   );
   return data.extensions
     .filter((e) => e.marketplace === true)
@@ -63,6 +66,7 @@ async function acquire(input, asDownload = false) {
     fail('This version requires a different Posnic version.');
   if ((reviews.approvals() || []).some((e) => e.status === 'blocked' && e.sha256 === entry.sha256))
     fail('This release is blocked.');
+  reviews.assertAllowed({ sha256: entry.sha256 });
   if (asDownload && entry.allowDownload !== true)
     fail('Offline distribution is not enabled for this release.');
   const bytes = await feed.download(entry.url, MAX_ARCHIVE_BYTES, undefined, source.authorization);
@@ -78,6 +82,12 @@ async function acquire(input, asDownload = false) {
     !verified.metadata.accessPolicy
   )
     fail('The package identity or access declaration is invalid.');
+  reviews.assertAllowed({
+    root: config.root,
+    id: entry.id,
+    packageDigest: verified.packageDigest,
+    sha256: entry.sha256,
+  });
   if (asDownload) return { zip: bytes.toString('base64') };
   const staged = await stageExtensionArchive(bytes, config);
   return {

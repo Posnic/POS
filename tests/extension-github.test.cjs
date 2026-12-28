@@ -13,7 +13,7 @@ const id = 'example.orders';
 const version = '1.0.1';
 const repository = 'https://github.com/example/orders';
 const clientId = 'Iv' + '1'.repeat(18);
-async function zip() {
+async function zip(version = '1.0.1') {
   const metadata = {
     id,
     version,
@@ -198,6 +198,7 @@ test('GitHub authorization and release approval are independent and a new digest
     [null, 'unknown'],
     [[], 'unreviewed'],
     [[{ ...entry, status: 'blocked' }], 'blocked'],
+    [[{ ...entry, assetId: 42 }], 'blocked'],
     [[{ ...entry, sha256: 'f'.repeat(64) }], 'blocked'],
   ]) {
     entries = records;
@@ -431,4 +432,133 @@ test('offline kit verifies branch, entitlement metadata, independent policy sign
     .collection('extension_namespaces')
     .insertOne({ license, branch_id: branchId, extensionId: id, lifecycle: { enabled: false } });
   assert.deepEqual(await provision(db), [{ id, state: 'disabled' }]);
+});
+test('withdrawal after ZIP queue leaves the previous verified worker active, reversible and unchanged', async (t) => {
+  const queue = require('../api/src/services/extension-install-queue');
+  const { stageExtensionArchive } = require('../api/src/services/extension-installation');
+  const loader = require('../api/src/services/extension-package-loader');
+  const runtime = require('../api/src/services/extension-runtime');
+  const root = fs.mkdtempSync(path.join(os.tmpdir(), 'withdrawal-'));
+  t.after(() => fs.rmSync(root, { recursive: true, force: true }));
+  let entries = [];
+  t.mock.method(review, 'approvals', () => entries);
+  const scope = { license: '1'.repeat(24), branchId: '2'.repeat(24) };
+  const db = {
+    collection() {
+      return { findOne: async () => null };
+    },
+  };
+  const options = { root, publicKey, db };
+  const old = await stageExtensionArchive(await zip('1.0.0'), options);
+  const pointer = path.join(root, id, 'current');
+  fs.writeFileSync(pointer, '1.0.0');
+  const bytes = await zip(),
+    sha256 = AssetUpdater.hash(bytes);
+  const candidate = await stageExtensionArchive(bytes, options);
+  const request = { ...options, id, version, scope };
+  queue.queue(request);
+  entries = [{ status: 'blocked', sha256 }];
+  const started = await loader.initializeInstalledExtensions(options);
+  try {
+    assert.deepEqual(started.loaded, [id]);
+    assert.equal(runtime.get(id).packageDigest, old.packageDigest);
+    assert.equal(started.failures[0].code, 'extension_release_withdrawn');
+    assert.equal(fs.readFileSync(pointer, 'utf8'), '1.0.0');
+    assert.equal(queue.read(root).packageDigest, candidate.packageDigest);
+  } finally {
+    await started.release();
+    runtime.clear();
+  }
+  queue.cancel({ root, scope });
+  await assert.rejects(stageExtensionArchive(bytes, options), {
+    code: 'extension_release_withdrawn',
+  });
+  assert.throws(() => queue.queue(request), { code: 'extension_release_withdrawn' });
+  entries = [{ status: 'blocked', packageDigest: candidate.packageDigest }];
+  assert.throws(() => queue.queue(request), { code: 'extension_release_withdrawn' });
+  entries = [{ status: 'blocked', sha256: 'a'.repeat(64) }];
+  queue.queue(request);
+  queue.cancel({ root, scope });
+  const original = process.env.POSNIC_EXTENSION_REVIEWS_FILE;
+  try {
+    process.env.POSNIC_EXTENSION_REVIEWS_FILE = path.join(root, 'missing.json');
+    entries = null;
+    assert.throws(() => queue.queue(request), { code: 'extension_review_unavailable' });
+  } finally {
+    if (original === undefined) delete process.env.POSNIC_EXTENSION_REVIEWS_FILE;
+    else process.env.POSNIC_EXTENSION_REVIEWS_FILE = original;
+  }
+});
+test('a pinned GitHub release must retain its approval when the source configuration is removed', async (t) => {
+  const queue = require('../api/src/services/extension-install-queue');
+  const scope = { license: '1'.repeat(24), branchId: '2'.repeat(24) };
+  const source = {
+    repository: 'example/orders',
+    asset: 'orders.zip',
+    tag: 'v1',
+    id,
+    version,
+    sha256: 'c'.repeat(64),
+    assetId: 12,
+  };
+  let entries = [{ ...source, status: 'approved' }];
+  t.mock.method(review, 'approvals', () => entries);
+  const db = {
+    collection(name) {
+      assert.equal(name, 'extension_release_pins');
+      return { findOne: async () => ({ source }) };
+    },
+  };
+  assert.equal(await queue.checkSource(db, scope, id, 'd'.repeat(64)), true);
+  entries = null;
+  await assert.rejects(queue.checkSource(db, scope, id, 'd'.repeat(64)), /withdrawn/);
+});
+test('offline approval issuer binds ZIP, package, GitHub asset and expiry without signing conflicting decisions', async () => {
+  const { signReviews } = require('../scripts/sign-extension-reviews.cjs');
+  const bytes = await zip(),
+    sha256 = AssetUpdater.hash(bytes);
+  const entry = {
+    repository: 'example/orders',
+    tag: 'v1.0.1',
+    asset: 'orders.zip',
+    assetId: 12,
+    id,
+    version,
+    sha256,
+    status: 'approved',
+  };
+  const issue = (releases, opts = {}) =>
+    signReviews({
+      document: {
+        kind: 'posnic-extension-reviews-v1',
+        expiresAt: new Date(60000).toISOString(),
+        releases,
+      },
+      now: 0,
+      privateKey,
+      publicKey,
+      loadArchive: () => bytes,
+      ...opts,
+    });
+  const signed = await issue([{ ...entry, extra: 'not included' }]);
+  const [record] = review.verifyReview(signed, publicKey, 1);
+  assert.match(record.packageDigest, /^[a-f0-9]{64}$/);
+  assert.equal(record.extra, undefined);
+  assert.equal(review.verdict([record], entry).status, 'approved');
+  assert.equal(review.verdict([record], { ...entry, assetId: 22 }).status, 'blocked');
+  await assert.rejects(issue([entry], { loadArchive: () => Buffer.from('changed') }));
+  await assert.rejects(issue([{ ...entry, version: '1.0.2' }]));
+  await assert.rejects(issue([entry, entry]));
+  await assert.rejects(issue([entry, { ...entry, tag: 'other', status: 'blocked' }]));
+  await assert.rejects(issue([entry], { now: 60001 }));
+  await assert.rejects(
+    issue([entry], { privateKey: crypto.generateKeyPairSync('ed25519').privateKey })
+  );
+  const withdrawal = await issue([{ ...record, status: 'blocked' }], {
+    loadArchive: () => assert.fail('withdrawal requires no archive'),
+  });
+  assert.equal(
+    review.verdict(review.verifyReview(withdrawal, publicKey, 1), entry).status,
+    'blocked'
+  );
 });
