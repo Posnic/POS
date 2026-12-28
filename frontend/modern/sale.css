@@ -707,7 +707,9 @@
 .modern-sale #unit-options button span:nth-child(3) { grid-column: 1 / -1; font-weight: 400; }
 .modern-sale #unit-options button:disabled { opacity: 1; border-style: dashed; background: var(--theme-body-bg); }
 .modern-sale #weigh label { margin-block: 14px 6px; }
-.modern-sale #weigh .weight-source { display: flex; gap: 8px; flex-wrap: wrap; }
+.modern-sale #weigh { width:min(420px,95vw); max-height:calc(100dvh - 16px); overflow:auto; overflow-wrap:anywhere; }
+.modern-sale #weigh button { min-width:0; white-space:normal; }
+.modern-sale #weigh .weight-source:not([hidden]) { display: flex; gap: 8px; flex-wrap: wrap; }
 .modern-sale #weigh .weight-source button { flex: 1 1 auto; }
 .modern-sale #weigh button[aria-pressed=true] { background: var(--ink); color: var(--paper); }
 .modern-sale #weigh .total { flex-wrap: wrap; justify-content: space-between; margin-block: 14px; }

@@ -949,7 +949,7 @@ export function mountSale(root, { loadBasketFields, displayCheck, branchCountry,
     }
     const chooseUnit = mountUnits(root,{t,money,locale,remaining,on,signal:life.signal});
     const weigh = mountWeight(root,{
-        on,signal:life.signal,scale,locale,digits,money,remaining,
+        on,signal:life.signal,scale,locale,digits,money,remaining,t,
         async price(item,quantity) {
             const quote = await preview({
                 items:[{item_id:item.id,item_quantity:quantity,item_unit:item.selectedUnit,line_id:'weight_preview'}],
@@ -1001,7 +1001,7 @@ export function mountSale(root, { loadBasketFields, displayCheck, branchCountry,
         const key = lineKey(product);
         const previous = cart.get(key);
         const qty = Number(((previous?.count || 0) + delta).toFixed(3));
-        if (askQuantity && qty > 100000) {
+        if ((askQuantity || product.weighed) && qty > 100000) {
             get(compact.matches && !root.classList.contains('show-cart') ? '#scan-notice' : '#stock-notice').textContent =
                 product.name + ' · The line limit is 100,000.';
             return false;
@@ -1060,13 +1060,15 @@ export function mountSale(root, { loadBasketFields, displayCheck, branchCountry,
             line.showPrice(item.price);
             if (item.weighed) {
                 const countText = new Intl.NumberFormat(locale,{maximumFractionDigits:3}).format(count);
-                const edit = button('Edit weight for ' + label, countText + ' ' + item.selectedUnit, async () => {
+                const edit = button(t('lang_exchange_weight','Edit weight')+' · '+label, countText + ' ' + item.selectedUnit, async () => {
                     const value = await weigh(item,count);
                     if (value) change(item,value-count);
                 });
                 edit.className = 'edit-weight';
                 edit.setAttribute('aria-haspopup','dialog');
-                row.append(heading,amount,edit,button('Remove ' + label,'Remove',()=>change(item,-count)));
+                const remove=button(t('lang_remove','Remove')+' · '+label,'×',()=>change(item,-count));
+                remove.title=t('lang_remove','Remove')+' · '+label;
+                row.append(heading,amount,edit,remove);
                 lines.append(row);
                 if (!scanning && product === item) edit.focus();
                 continue;
@@ -1365,7 +1367,7 @@ export function mountSale(root, { loadBasketFields, displayCheck, branchCountry,
             message.push(t('lang_retail_short','Not enough stock. Reduce the quantity and check any cash received.'));
             const notice=get('#stock-notice'),text=message.join(' · ');
             if(notice.textContent!==text)notice.textContent=text;
-            const action=line.row.querySelector(':scope > button:not(.edit-weight)');
+            const action=line.row.querySelector(':scope > button');
             action.setAttribute('aria-describedby','stock-notice');
             return action;
         }

@@ -1,3 +1,4 @@
+import { counterScale } from './counter-scale.mjs';
 import { historyCustomer } from './customer.mjs';
 import { availableTables } from './available-tables.mjs';
 import { tableOrders } from './table-orders.mjs';
@@ -451,7 +452,7 @@ async function start(client) {
         }}:{}),
         invoiceClient:documentClient(session.invoiceAccess,true),
         quotationClient:documentClient(session.quoteAccess,false),
-        ...session,displayCheck:check,sellerClient,branchCountry:local.get('country_setting'),shop:/\bsandbox\b/i.test(session.shop)?session.shop:session.shop+' · Sandbox',locale,t,
+        ...session,scale:counterScale(session.scaleEnabled,window.electronAPI?.hardware),displayCheck:check,sellerClient,branchCountry:local.get('country_setting'),shop:/\bsandbox\b/i.test(session.shop)?session.shop:session.shop+' · Sandbox',locale,t,
         browseReceipts:session.canPreview?async ({page,sort,number,customer,day,id,product,history})=>{
             verifyReceiptScope();
             const result=await new Promise((resolve,reject)=>client.get({

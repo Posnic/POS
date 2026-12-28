@@ -1,23 +1,8 @@
 import { wholeUnitMessage } from './quantity.labels.mjs';
 import { fitsStock } from './units.mjs';
-import { decimalValue } from './weight.mjs';
+import { quantityValue } from './weight.mjs';
 
 const invalidQuantity = 'Enter a positive quantity with up to three decimal places. The line limit is 100,000.';
-
-// Match keyboard.mjs even when the keyboard's digits differ from the
-// outlet's default numbering system. Unicode decimal sets run from 0 to 9
-// in order, with some sets adjacent. Leave barcode and money input alone.
-const decimalDigit = /\p{Nd}/u;
-function quantityValue(text, locale) {
-    const normalized = text.replace(/\p{Nd}/gu, digit => {
-        if (digit <= '9') return digit;
-        const point = digit.codePointAt(0);
-        let start = point;
-        while (decimalDigit.test(String.fromCodePoint(start - 1))) start--;
-        return String((point - start) % 10);
-    });
-    return decimalValue(normalized.replace('٫', '.'), locale, 3);
-}
 
 function wholeError(t, locale) {
     if (!t) return 'This unit needs a whole number.';

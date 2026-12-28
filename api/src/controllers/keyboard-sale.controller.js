@@ -21,6 +21,15 @@ const {
 const SettingsRepository = require('../repositories/settings.repository');
 const validId = (value) => typeof value === 'string' && /^[a-f0-9]{24}$/.test(value);
 const amount = (value) => Number.isFinite(value) && value >= 0;
+const weighed = (item) => [true, 'true', 1, '1'].includes(item.item_weight_machine_based);
+const measured = (line) => line.item_unit !== undefined;
+function validQuantity(line) {
+  const value = line.item_quantity;
+  if (!measured(line)) return Number.isSafeInteger(value) && value > 0;
+  return typeof line.item_unit === 'string' &&
+    /^(kg|kgs|kilograms?|g|gm|grams?|tonnes?)$/i.test(line.item_unit) &&
+    Number.isFinite(value) && value > 0 && value <= 100000 && Number(value.toFixed(3)) === value;
+}
 
 // Read only the identifiers needed to open an existing kitchen ticket.
 async function tableOrders(req, res, scope) {
@@ -833,9 +842,11 @@ async function keyboardSale(req, res, next, operation) {
           ({
             item_id,
             item_quantity,
+            item_unit,
             sale_inline_discount_value,
             sale_inline_discount_pervalue,
           }) => ({
+            ...(item_unit !== undefined ? { item_unit } : {}),
             item_id,
             item_quantity,
             sale_inline_discount_value,
@@ -873,6 +884,14 @@ async function keyboardSale(req, res, next, operation) {
       }
       const result = await service.previewSale(payload, context, pointsPreview);
       if (!result.status) return result;
+      // Only measured lines have a submitted unit in a regular basket.
+      // The scoped catalogue check below has already verified that unit.
+      if (!reviewedQuote && items.some(measured)) {
+        const units = new Map(items.filter(measured).map((line) => [line.item_id, line.item_unit]));
+        for (const line of result.data.items) {
+          if (units.has(line.itemId)) line.unit = units.get(line.itemId);
+        }
+      }
       // Record only manual tenders, never initiate a provider charge.
       const manualMethods =
         branch.enable_multi_payment === true
@@ -927,6 +946,8 @@ async function keyboardSale(req, res, next, operation) {
             item_name: 1,
             name: 1,
             selling_price: 1,
+            item_weight_machine_based: 1,
+            unit: 1,
             itemid: 1,
             barcode_id: 1,
             barcodes: 1,
@@ -955,7 +976,7 @@ async function keyboardSale(req, res, next, operation) {
       // The exact lookup has already applied the item, shop and branch filters.
       // Only a unique match can price one ordinary walk-in unit. No writes.
       let firstPricing;
-      if (kind === 'barcode' && req.query.firstUnit === 'true' && rows.length === 1) {
+      if (kind === 'barcode' && req.query.firstUnit === 'true' && rows.length === 1 && !weighed(rows[0])) {
         const preview = await price({
           items: [{ item_id: String(rows[0]._id), item_quantity: 1 }],
           customer_id: '',
@@ -976,6 +997,7 @@ async function keyboardSale(req, res, next, operation) {
         currency: currencyCode,
         currencySymbol: money.currencySymbol,
         askQuantity: branch.sales_ask_quantity === true,
+        scaleEnabled: [true, 'true'].includes(branch.hardware_weight_machine_enable),
         // Follow the role's explicit manager workflow. Preview and save still
         // enforce the actual discount limits independently.
         checkoutApproval:
@@ -1021,8 +1043,9 @@ async function keyboardSale(req, res, next, operation) {
         catalog: rows.slice(0, size).map((item) => ({
           id: String(item._id),
           name: String(item.item_name || item.name),
-          // This checkout endpoint accepts positive integer quantities only.
-          whole: true,
+          ...(weighed(item)
+            ? { weighed: true, baseUnit: String(item.unit || ''), whole: false }
+            : { whole: true }),
           price: Number(item.selling_price),
           sku: String(item.itemid || codes(item)[0] || ''),
           barcodes: codes(item),
@@ -1074,8 +1097,7 @@ async function keyboardSale(req, res, next, operation) {
       items.some(
         (line) =>
           !validId(line?.item_id) ||
-          !Number.isSafeInteger(line.item_quantity) ||
-          line.item_quantity < 1 ||
+          !validQuantity(line) ||
           !amount(line.sale_inline_discount_value ?? 0) ||
           !amount(line.sale_inline_discount_pervalue ?? 0)
       )
@@ -1085,10 +1107,18 @@ async function keyboardSale(req, res, next, operation) {
     // deletion rules as saving. A second home-branch check here would reject
     // customers explicitly shared with this till after the picker found them.
     const ids = items.map((line) => new ObjectId(line.item_id));
-    if (
-      (await db.collection('items').countDocuments({ ...filter, _id: { $in: ids } })) !== ids.length
-    )
-      return res.status(422).json({ message: 'Check item availability.' });
+    // One scoped catalogue read. Only an actual weighed item may use a
+    // fractional quantity, and only in its current base unit.
+    const products = await db.collection('items').find(
+      { ...filter, _id: { $in: ids } },
+      { projection: { item_weight_machine_based: 1, unit: 1 } }
+    ).toArray();
+    const byId = new Map(products.map((item) => [String(item._id), item]));
+    if (products.length !== ids.length || items.some((line) => {
+      const product = byId.get(line.item_id);
+      return !product || weighed(product) !== measured(line) ||
+        (measured(line) && line.item_unit !== product.unit);
+    })) return res.status(422).json({ message: 'Check item availability.' });
     const { coupon_code } = req.body;
     // Only identify an adjustment already submitted by this cashier.
     if (coupon_code && !couponsEnabled)

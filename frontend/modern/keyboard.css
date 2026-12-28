@@ -126,7 +126,9 @@
 .keyboard-sale .search>div:first-child{margin:0;pointer-events:none}
 .keyboard-sale #sale-cart .checkout-actions:has(#review:only-child){display:none}
 .keyboard-sale #sale-cart .lines .line-heading{padding-inline-end:14px}
-.keyboard-sale #sale-cart .lines>div>button:last-child:is(.edit-weight+button){grid-column:5;grid-row:1;font-size:.75em}
+/* Keep the weight and removal controls in separate cells at any zoom. */
+.keyboard-sale #sale-cart .lines>div>button.edit-weight:first-of-type{grid-column:5 / 7;max-width:100%;overflow-wrap:anywhere}
+.keyboard-sale #sale-cart .lines>div>button.edit-weight+button{grid-column:7;grid-row:1;font-size:1.15em}
 .keyboard-sale #sale-cart .cart-heading .line-count:empty{display:block;background:none}
 .keyboard-sale #sale-cart .cart-heading{flex-wrap:wrap}
 /* Parked opens only before adding a line. Keep Hold in that same position

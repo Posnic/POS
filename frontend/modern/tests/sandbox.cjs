@@ -20,6 +20,8 @@ async function run(){
     let browser,page;
     try{
         const branches=fixture.db.collection('branches');
+        const weightSale=process.argv.includes('--weight-sale') && require('./weight-sale.cjs');
+        if(weightSale)await weightSale.seed(fixture.db);
         if(process.argv.includes('--scan-draft'))await branches.updateOne({branch_name:'Test Bakery'},
             {$set:{invoices_enable:true,quotes_enable:true}});
         if(process.argv.includes('--paired-invoices'))process.env.POSNIC_SYNC_PAIRED='1';
@@ -337,6 +339,7 @@ async function run(){
         }
         if(rtlCatalogue || process.argv.includes('--quote-split-ar') || process.argv.includes('--quantity-ar'))await page.evaluate(()=>localStorage.setItem('language_code','ar'));
         if(process.argv.includes('--wrapped-cash') || process.argv.includes('--zero-due') || process.argv.includes('--scan-draft'))await page.evaluate(()=>localStorage.setItem('language_code','ta'));
+        if(weightSale && process.argv.includes('--scale-sim'))await weightSale.simulate(page);
         const [first]=await Promise.all([response(),open()]);
         assert.equal(first.status(),restricted?403:200);
         if(restricted){
@@ -781,6 +784,11 @@ async function run(){
         }
         if(process.argv.includes('--sale-labels')){
             await require('./sale-labels.cjs')(page);
+            assert.deepEqual(errors,[]);
+            return;
+        }
+        if(weightSale){
+            await weightSale.exercise(page,fixture,session);
             assert.deepEqual(errors,[]);
             return;
         }
