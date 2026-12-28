@@ -2205,7 +2205,7 @@ $(function () {
             Number.isFinite(value) && value!==0 && Math.abs(value)<0.000001 && Math.abs(value)>=1e-9
             ? value.toFixed(9).replace(/0+$/,'') : value;
         const adjustmentReview=intent==='stock_movements' && report?.stock_direction==='outliers' && view?.layout==='visitHistory';
-        const productEarnings = ['product_revenue','product_profit','product_margin','product_loss'].includes(intent);
+        const productEarnings = ['product_revenue','product_profit','product_margin','negative_product_margin','zero_tax_sales','product_loss'].includes(intent);
         const moneyCell=(value,column)=>Number.isFinite(value)&&(view.currencyColumn===column||
             (view.layout==='profitReconciliation' && column>0)||
             (view.currencyColumns?.includes(column) ?? (productEarnings && column>=2 && column!==view.percentageColumn)))&&

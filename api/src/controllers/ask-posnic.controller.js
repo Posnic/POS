@@ -5601,10 +5601,7 @@ class AskPosnicController {
           'customer_segments',
           'customer_average',
           'category_performance',
-          'product_revenue',
-          'product_profit',
-          'product_loss',
-          'product_margin',
+          ...ranking.financial,
           opportunities.intent,
           ...earnings.intents,
           ...employeeReportIntents,
@@ -6081,15 +6078,7 @@ class AskPosnicController {
               parts.push(part);
               continue;
             }
-            if (
-              [
-                'product_revenue',
-                'product_profit',
-                'product_margin',
-                'product_loss',
-                opportunities.intent,
-              ].includes(component)
-            ) {
+            if ([...ranking.financial, opportunities.intent].includes(component)) {
               parts.push(
                 await require('../services/ask-posnic-product-profit').productProfit(
                   model,
@@ -6921,9 +6910,7 @@ class AskPosnicController {
           (intent !== opportunities.intent ||
             (opportunities.allowed(req.user) &&
               message.payload.scope?.branch_id === String(req.tenantContext.branchId))) &&
-          (!['product_revenue', 'product_profit', 'product_margin', 'product_loss'].includes(
-            intent
-          ) ||
+          (!ranking.financial.includes(intent) ||
             message.payload.scope?.branch_id === String(req.tenantContext.branchId)) &&
           (!sessionRestricted || intent !== 'sales_forecast') &&
           (!sessionRestricted ||
@@ -6941,10 +6928,7 @@ class AskPosnicController {
                 'comparison',
                 'tax',
                 ...earnings.intents,
-                'product_revenue',
-                'product_profit',
-                'product_loss',
-                'product_margin',
+                ...ranking.financial,
               ].includes(intent)
             ) ||
             (coversSavedPeriod(message.payload.scope, 'from', 'to') &&

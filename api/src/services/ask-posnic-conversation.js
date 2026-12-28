@@ -3,6 +3,7 @@
 const assistant = require('./ask-posnic.service');
 // Only read-only reports can inherit context. Never repeat a write/action.
 const { employeeReportIntents } = require('./ai-assist-report-capabilities');
+const { financial: productMeasures } = require('./ai-assist-product-ranking');
 const REPORTS = new Set([
   'business_performance',
   'inventory_health',
@@ -26,11 +27,8 @@ const REPORTS = new Set([
   'slow_items',
   'no_sale_items',
   'category_performance',
-  'product_revenue',
-  'product_profit',
+  ...productMeasures,
   'profit_opportunities',
-  'product_loss',
-  'product_margin',
   'customer_average',
   'customer_segments',
   'promotion_performance',
@@ -318,9 +316,7 @@ function resolve(question, previous, { community = false } = {}) {
     };
   }
   if (
-    ['product_margin', 'product_profit', 'product_revenue', 'product_loss'].includes(
-      previous?.intent
-    ) &&
+    productMeasures.includes(previous?.intent) &&
     previous.scope?.from &&
     previous.scope.to &&
     previous.period

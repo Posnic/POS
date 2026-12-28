@@ -1019,13 +1019,82 @@ function combinedSales(question) {
   );
 }
 
+// A recorded zero is a property of a sale line, not a catalog tax rule.
+function zeroTaxSales(question) {
+  const subject = question
+    .trim()
+    .toLowerCase()
+    .replace(/[?.!]+$/, '')
+    .replace(/\s+/g, ' ')
+    .replace(/^(?:please )?(?:(?:show|list|find|give)(?: me)?|which|what|are|were|have|did) /, '')
+    .replace(/^(?:any |all )?(?:of )?(?:my |our |the )?/, '')
+    .replace(
+      / (?:for |in )?(?:today|yesterday|(?:this|last|previous) (?:week|month|year)|last \d+ days?)$/,
+      ''
+    );
+  const goods = '(?:products?|items?|skus?)';
+  const zero =
+    '(?:(?:tax|gst|vat)[ -]free|without (?:any )?(?:tax|gst|vat)|with (?:no|zero|0%?) (?:tax|gst|vat))';
+  return new RegExp(
+    '^(?:' +
+      goods +
+      ' (?:(?:were |are |been )?sold|sell) ' +
+      zero +
+      '|' +
+      zero +
+      ' ' +
+      goods +
+      ' (?:sales|sold)|' +
+      goods +
+      ' sales ' +
+      zero +
+      ')$'
+  ).test(subject);
+}
+
 // An amount, a share of total profit and a return on cost can all rank
 // different products first. Only revenue-based ratios use the margin report.
+function negativeMarginRequest(text) {
+  if (
+    !/\b(?:products?|items?|skus?)\b/.test(text) ||
+    !/\bmargins?\b/.test(text) ||
+    !/\b(?:negative|below|under|less than)\b/.test(text) ||
+    /\b(?:how to|why|change|set|adjust|monitor|schedule|send|notify|alert)\b/.test(text)
+  )
+    return;
+  // Consume the whole request so a net, category or nonzero threshold
+  // cannot silently become an unfiltered ranking.
+  const subject = text
+    .replace(/[?.!]+$/, '')
+    .replace(
+      /^(?:please )?(?:(?:show|list|find|give)(?: me)?|which|what|are there)(?: all| any| the)? /,
+      ''
+    )
+    .replace(
+      / (?:for |in )?(?:today|yesterday|(?:this|last|previous) (?:week|month|year)|last \d+ days?)$/,
+      ''
+    );
+  const name = '(?:products?|items?|skus?)';
+  const margin = '(?:gross (?:profit )?|profit )?margins?';
+  const filter =
+    '(?:negative[ -]' +
+    margin +
+    '|' +
+    margin +
+    ' (?:below|under|less than) (?:zero|0)(?:%| percent)?)';
+  const match = new RegExp(
+    '^(?:' + filter + ' ' + name + '|' + name + ' (?:with|have|had|showing) (?:a )?' + filter + ')$'
+  );
+  return match.test(subject) ? 'negative_product_margin' : 'clarify';
+}
+
 function productProfitRatio(question) {
   const text = question
     .toLowerCase()
     .replace(/\s+/g, ' ')
     .replace(/\bproduct costs?\b/g, 'cogs');
+  const filtered = negativeMarginRequest(text.trim());
+  if (filtered) return filtered;
   if (
     !/\b(?:products?|items?|skus?)\b/.test(text) ||
     !/\b(?:margins?|profits?|profitability)\b/.test(text) ||
@@ -1483,6 +1552,7 @@ module.exports = {
   salesActivity,
   unresolvedQuantity,
   quantityLeaderScope,
+  zeroTaxSales,
   productProfitRatio,
   revenueRanking,
   tradingWindow,

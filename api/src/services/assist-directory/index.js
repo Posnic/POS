@@ -581,8 +581,36 @@ async function attendanceDirections(req, control) {
   );
 }
 
+// A register session, not the active till, identifies where an older sale was made.
+function saleRegisterGuide(question) {
+  const topic = directionQuestion(question);
+  const start =
+    /^(?:how|where) (?:(?:can|do|could) (?:i|we)|to) (?:see|find(?: out)?|check|tell|identify) (?:which |what |the )?(?:cash )?(?:register|till) /;
+  if (!start.test(topic)) return false;
+  const relation = topic.replace(start, '');
+  return (
+    /^(?:a|the|my) (?:sale|bill|receipt|transaction) was (?:made|issued|processed|recorded|rung up) (?:on|at)$/.test(
+      relation
+    ) ||
+    /^(?:was used for|processed|recorded|issued) (?:a|the|my) (?:sale|bill|receipt|transaction)$/.test(
+      relation
+    )
+  );
+}
+
 async function answer(req, question, extensions = visibleExtensions) {
   if (privateCredentialQuestion(question)) return null;
+  if (saleRegisterGuide(question)) {
+    const prefix = req.body?.client?.surface === 'mobile' ? 'In web POS, open ' : 'Open ';
+    return permittedDirections(
+      req.user,
+      'registerreport',
+      prefix +
+        'Register Report for the closing date (opening date if still open).\nChoose a register name and match the sale ID in the Sale column.',
+      null,
+      req.assistFeatureValues
+    );
+  }
   const attendance = attendanceControl(question);
   if (attendance) return attendanceDirections(req, attendance);
   const destination = workflowDirections(directionQuestion(question));

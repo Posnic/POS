@@ -33,6 +33,8 @@ test.each(keys)(
     const catalogRankings = [
       'productRevenue',
       'productMargin',
+      'negativeProductMargin',
+      'zeroTaxSales',
       'productProfit',
       'productLoss',
       'slow',
