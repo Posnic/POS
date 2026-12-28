@@ -25,6 +25,30 @@ test('alternate scans remain tied to the receipt across edits and returns', () =
   assert.ok(filter.includes('items_return.returnArray.returnValue.barcode_aliases'));
 });
 
+test('receipt history preserves units and separates whole refund amounts from filtered hits', () => {
+  const tea = { item_name: 'Tea', item_quantity: 0.125, item_unit: 'kg' };
+  const pack = { item_name: 'Coffee', item_quantity: 1, unit_conversion: { unit: 'box' } };
+  const sale = { sale_process: 'PartialReturn', currencyCode: 'KWD', currencyDigits: 3,
+    items_return_total: 1.235, items: [tea, pack, { item_name: 'Legacy', item_unit: 'qty' }],
+    items_return: [
+      { returnArray: { itemsTotalAmount: 1.115, returnValue: [tea, pack] } },
+      { returnArray: { itemsTotalAmount: 0.12, returnValue: [tea] } },
+    ] };
+  assert.deepEqual(lines(sale).map(row => row.unit), ['kg', 'box', undefined]);
+  const history = returnedMatches(sale, '', true);
+  assert.deepEqual(history.map(line => line.eventTotal), [1.115, undefined, 0.12]);
+  assert.deepEqual(history.map(line => line.unit), ['kg', 'box', 'kg']);
+  assert.deepEqual(returnedMatches(sale, 'Coffee', true), [
+    { name: 'Coffee', quantity: 1, unit: 'box', event: 1 },
+  ]);
+  for (const changed of [{ currencyDigits: 2 }, { currencyDigits: 9 }, { currencyCode: '' },
+    { items_return_total: 1.236 }, { refund_reconciliation_pending: {} },
+    { items_return: [{ returnArray: { returnValue: [tea] } }] }]) {
+    const rows = returnedMatches({ ...sale, ...changed }, '', true);
+    assert.ok(rows.length && rows.every(row => !('eventTotal' in row)));
+  }
+});
+
 test('receipt code lookup keeps leading zeros and treats SKU punctuation literally', () => {
   const saved = { item_name: 'Tea', item_sku: 'XY+6.', barcode_id: '000031', sku: 'XY+6.',
     barcode: null, item_id: 'private-id', supplier_code: 'private-supplier' };

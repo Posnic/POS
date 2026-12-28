@@ -298,6 +298,61 @@ exports.exercise=async(page,{db},session)=>{
                 console.log('STATE unverified edits and corrections denied, verified parked receipt selectable');
             }
             await press('Escape');
+            const inspectReceipt=async stage=>{
+                await wait('#product-query:focus');
+                const menu=await page.$eval('#browse-receipts',b=>b.closest('details').className);
+                await page.click('.'+menu+' summary');
+                await page.focus('#browse-receipts');
+                await press('Enter');
+                const row='#receipt-picker li:only-child';
+                await wait(row+' > button');
+                await page.focus(row+' > button');
+                await press('Enter');
+                if(stage){
+                    await wait(row+' .receipt-history summary');
+                    await page.focus(row+' .receipt-history summary');
+                    await press('Enter');
+                    await wait(row+' .receipt-event .receipt-line');
+                }else await wait(row+' .receipt-lines > .receipt-line');
+                await shot('history-'+stage);
+                const read=selector=>page.$$eval(row+selector,els=>els.map(e=>e.innerText));
+                const active=await read(' .receipt-lines > .receipt-line');
+                const history=await read(' .receipt-event .receipt-line');
+                console.log('STATE receipt',stage,JSON.stringify({active,history}));
+                assert.equal(active.length,stage===2?0:1);
+                if(stage<2)assert.ok(active[0].includes(stage?'0.205 kg × Croissant':'0.305 kg × Croissant'));
+                assert.deepEqual(history,['0.1 kg × Croissant','0.205 kg × Croissant'].slice(0,stage));
+                const totals=await read(' .receipt-event .refund-event-total');
+                const money=new Intl.NumberFormat('en',{style:'currency',currency:'INR',currencyDisplay:'code'});
+                assert.deepEqual(totals,[40,82].slice(0,stage).map(money.format));
+                assert.equal(await page.$eval('#receipt-picker',el=>el.scrollWidth>el.clientWidth+1),false);
+                if(stage===2){
+                    const original=page.viewport();
+                    for(const width of [320,768,1024]){
+                        await page.setViewport({width,height:width===320?568:768});
+                        await page.evaluate(()=>new Promise(resolve=>requestAnimationFrame(()=>requestAnimationFrame(resolve))));
+                        const layout=await page.$eval('#receipt-picker',el=>{
+                            const box=el.getBoundingClientRect();
+                            const amounts=[...el.querySelectorAll('.receipt-refund-total bdi,.refund-event-total')];
+                            return document.activeElement===el.querySelector('.receipt-history > summary') &&
+                                amounts.length===3 && el.scrollWidth<=el.clientWidth+1 &&
+                                amounts.every(node=>{
+                                    const r=node.getBoundingClientRect();
+                                    const visible=node.contains(document.elementFromPoint(r.left+r.width/2,r.top+r.height/2));
+                                    return r.left>=box.left && r.right<=box.right && r.width>0 &&
+                                        (!node.matches('.refund-event-total') || visible);
+                                });
+                        });
+                        assert.ok(layout,'Refund history must fit '+width);
+                        if(width===320)await shot('history-narrow');
+                    }
+                    await page.setViewport(original);
+                }
+                await press('Escape');
+                await press('F2');
+            };
+            const history=process.argv.includes('--weight-history');
+            if(history)await inspectReceipt(0);
             const refund=async(qty,amount,index,expectedStock,changeUnit=false)=>{
                 await wait('#find-return:enabled');
                 await page.focus('#find-return');
@@ -363,7 +418,9 @@ exports.exercise=async(page,{db},session)=>{
             };
             await refund('0.100',40,1,.295,true);
             await refund('٠٫١٠٠',40,1,.295);
+            if(history)await inspectReceipt(1);
             await refund('௦.௨௦௫',82,2,.5);
+            if(history)await inspectReceipt(2);
         }
     }catch(error){
         await shot('failure');

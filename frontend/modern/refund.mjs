@@ -1,4 +1,4 @@
-import { wholeUnitMessage } from './quantity.labels.mjs';
+import { appendQuantity, wholeUnitMessage } from './quantity.labels.mjs';
 import { mountLineFinder } from './line-finder.mjs';
 import { refundLabels } from './refund.labels.mjs';
 import { mountExchange } from './exchange.mjs';
@@ -118,15 +118,6 @@ export function mountRefund(root,{on,t,money,locale,digits=2,client,receipt,refr
         back.textContent=['allocate','confirm'].includes(step)?words.back:close;
     }
     const lineLabel=line=>[line.name,line.unit,...(line.codes||[])].filter(Boolean).join(' · ');
-    function quantityLabel(parent,line){
-        // Keep the quantity together with its selling unit in mixed-direction rows.
-        const label=add(parent,'bdi',number(line.quantity));
-        label.dir='ltr';
-        if(line.unit){
-            label.append(' ');
-            add(label,'bdi',line.unit);
-        }
-    }
     function summary(name,amount) {
         const row=add(area,'div','');
         add(row,'span',name).dir='auto';
@@ -196,7 +187,7 @@ export function mountRefund(root,{on,t,money,locale,digits=2,client,receipt,refr
                 for(const code of line.codes)add(codes,'bdi',code);
             }
             const available=add(item,'small','');
-            quantityLabel(available,line);
+            appendQuantity(available,line,number);
             available.append(' · ');
             add(available,'bdi',money(line.amount));
             const controls=add(row,'span','');
@@ -424,7 +415,7 @@ export function mountRefund(root,{on,t,money,locale,digits=2,client,receipt,refr
             for(const line of result.selected){
                 const row=add(area,'div','');
                 const label=add(row,'span','');
-                quantityLabel(label,line);
+                appendQuantity(label,line,number);
                 label.append(' × ');
                 add(label,'bdi',line.name);
                 for(const code of line.codes||[]){

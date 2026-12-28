@@ -1,3 +1,4 @@
+import { appendQuantity } from './quantity.labels.mjs';
 import { receiptPrintKey } from './receipt-output.mjs';
 import { tenderLabel } from './tender.mjs';
 import { lineDiscountText } from './line-discount.mjs';
@@ -8,7 +9,7 @@ export { receiptAmount };
 
 // A single receipt can have several identical returns. Keep each event
 // together and use the shop clock, even on a till in another time zone.
-function refundGroups(lines,renderLine,t,count,locale,zone){
+function refundGroups(lines,renderLine,t,count,locale,zone,formatTotal){
     const clock=new Intl.DateTimeFormat(locale,{dateStyle:'medium',timeStyle:'medium',timeZone:zone});
     const groups=document.createElement('div');
     groups.className='receipt-events';
@@ -30,6 +31,12 @@ function refundGroups(lines,renderLine,t,count,locale,zone){
                     time.dateTime=line.returned_at;
                     time.textContent=clock.format(new Date(line.returned_at));
                     title.append(time);
+                }
+                if(formatTotal && Number.isFinite(line.eventTotal)){
+                    const total=document.createElement('bdi');
+                    total.className='refund-event-total';
+                    total.textContent=formatTotal(line.eventTotal);
+                    title.append(total);
                 }
                 group.append(title);
             }
@@ -315,7 +322,8 @@ export function mountReceiptPicker(root,lookup,{on,t,locale,digits,browseReceipt
                                 const info=document.createElement('div');
                                 const value=document.createElement('bdi');
                                 value.textContent=amount(record,record.items_return_total);
-                                info.append(t('lang_return_amount','Return amount')+' · ',value);
+                                info.className='receipt-refund-total';
+                                info.append(t('lang_return_amount','Return amount'),value);
                                 detail.append(info);
                             }
                             const needle=term.normalize().toLowerCase();
@@ -331,7 +339,11 @@ export function mountReceiptPicker(root,lookup,{on,t,locale,digits,browseReceipt
                                 const code=exactCode(line) || (term && line.codes?.find(matches));
                                 if(term && (code || matches(product.textContent)))row.dataset.match='';
                                 const label=document.createElement('span');
-                                label.append(line.quantity==null?'':qty.format(line.quantity)+' × ',product);
+                                if(line.quantity!=null){
+                                    appendQuantity(label,line,qty.format);
+                                    label.append(' × ');
+                                }
+                                label.append(product);
                                 if(code){
                                     const identifier=document.createElement('bdi');
                                     identifier.textContent=code;
@@ -364,11 +376,11 @@ export function mountReceiptPicker(root,lookup,{on,t,locale,digits,browseReceipt
                                 heading.textContent=t('lang_refunded','Refunded');
                                 past.append(heading,refundGroups(record.returned_matches,renderLine,t,count,locale,fresh.receiptZone));
                                 detail.append(past);
-                                if(!full){
-                                    const currentLabel=document.createElement('strong');
-                                    currentLabel.textContent=t('lang_current','Current');
-                                    detail.append(currentLabel);
-                                }
+                            }
+                            if(returned && !full && record.lines.length){
+                                const currentLabel=document.createElement('strong');
+                                currentLabel.textContent=t('lang_current','Current');
+                                detail.append(currentLabel);
                             }
                             if(!full)detail.append(...record.lines.map(renderLine));
                             let disclosure=null;
@@ -383,13 +395,9 @@ export function mountReceiptPicker(root,lookup,{on,t,locale,digits,browseReceipt
                                 history.ontoggle=()=>{
                                     if(!history.open || !history.isConnected || !dialog.open || detail.hidden)return;
                                     if(!history.querySelector('.receipt-events'))
-                                        history.append(refundGroups(record.return_history,renderLine,t,count,locale,fresh.receiptZone));
-                                    if(document.activeElement!==label)return;
-                                    // Keep the control in view with short histories. Long ones start at the first event.
-                                    const available=Math.min(dialog.clientHeight-get('h2').parentElement.offsetHeight-32,
-                                        rows.clientHeight);
-                                    const target=history.offsetHeight<=available?history:history.querySelector('.receipt-event');
-                                    target?.scrollIntoView({block:'nearest'});
+                                        history.append(refundGroups(record.return_history,renderLine,t,count,locale,fresh.receiptZone,
+                                            value=>amount(record,value)));
+                                    revealHistory(history);
                                 };
                                 detail.append(history);
                             }
@@ -514,6 +522,18 @@ export function mountReceiptPicker(root,lookup,{on,t,locale,digits,browseReceipt
             }
         }
     }
+    function revealHistory(history){
+        if(!dialog.open || !history?.open || !history.isConnected ||
+            document.activeElement!==history.firstElementChild)return;
+        // Resizing can move expanded amounts below the fold while focus stays on the summary.
+        const available=Math.min(dialog.clientHeight-get('h2').parentElement.offsetHeight-32,rows.clientHeight);
+        const target=history.offsetHeight<=available?history:history.querySelector('.receipt-event');
+        target?.scrollIntoView({block:'nearest'});
+    }
+    on(window,'resize',()=>{
+        if(dialog.open && rows.contains(document.activeElement))
+            revealHistory(document.activeElement.closest('.receipt-history'));
+    });
     on(trigger,'click',()=>{
         form.hidden=false;
         composing=false;

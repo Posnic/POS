@@ -146,10 +146,40 @@ function lineDiscount(item) {
     : {};
 }
 
+function savedUnit(line) {
+  const unit = line.item_unit || line.unit_conversion?.unit || line.unit;
+  return typeof unit === 'string' && unit.trim() && unit.trim() !== 'qty' ? { unit: unit.trim() } : {};
+}
+
+// An event total belongs to the entire return, never to one search hit.
+// Older receipts may have incomplete allocations or no currency snapshot.
+function reconciledEvents(sale) {
+  if (!/^[A-Z]{3}$/.test(sale.currencyCode) || !Number.isInteger(sale.currencyDigits) ||
+      sale.currencyDigits < 0 || sale.currencyDigits > 4 ||
+      !Number.isFinite(sale.items_return_total) || sale.refund_reconciliation_pending) return false;
+  const { toMinor, fromMinor } = require('../utils/currency');
+  let total = 0;
+  try {
+    for (const block of sale.items_return) {
+      const amount = block?.returnArray?.itemsTotalAmount;
+      const rows = block?.returnArray?.returnValue;
+      if (!Number.isFinite(amount) || amount < 0 || !Array.isArray(rows) || !rows.length ||
+          rows.some(line => typeof line?.item_name !== 'string' || !line.item_name.trim())) return false;
+      const minor = toMinor(amount, sale);
+      if (fromMinor(minor, sale) !== amount) return false;
+      total += minor;
+    }
+    return Number.isSafeInteger(total) && fromMinor(total, sale) === sale.items_return_total;
+  } catch {
+    return false;
+  }
+}
+
 function lines(sale) {
   return (sale.items || []).map((item) => ({
     name: String(item.name || item.item_name || item.product_name || ''),
     quantity: item.quantity ?? item.item_quantity ?? item.qty ?? null,
+    ...savedUnit(item),
     ...savedCodes(item),
     ...lineDiscount(item),
     // The saved line total already accounts for changes to this line.
@@ -163,6 +193,7 @@ function lines(sale) {
 function returnedMatches(sale, term, history = false) {
   if ((!term && !history) || !['PartialReturn', 'FullReturn'].includes(sale.sale_process) ||
       !Array.isArray(sale.items_return)) return [];
+  const includeTotals = !term && history && reconciledEvents(sale);
   const match = term && new RegExp(literalText(term), 'iu');
   return sale.items_return.flatMap((block, index) => {
     const rows = block?.returnArray?.returnValue;
@@ -174,8 +205,10 @@ function returnedMatches(sale, term, history = false) {
     return rows
       .filter((line) => typeof line?.item_name === 'string' && line.item_name.trim() &&
         (!match || match.test(line.item_name) || savedCodes(line).codes?.some((code) => match.test(code))))
-      .map((line) => ({
+      .map((line, position) => ({
+        ...(includeTotals && position === 0 ? { eventTotal: block.returnArray.itemsTotalAmount } : {}),
         name: line.item_name,
+        ...savedUnit(line),
         ...savedCodes(line),
         quantity: line.item_quantity ?? null,
         event: index + 1,

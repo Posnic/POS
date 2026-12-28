@@ -181,7 +181,7 @@ module.exports=async function findReturn(page,{db}){
     assert.ok(await page.$('#receipt-picker li:only-child > button:focus .return-state'),'returned product still finds its receipt');
     await press('Enter');
     await wait('#receipt-picker .receipt-returned [data-match]');
-    assert.match(await page.$eval('#receipt-picker .receipt-returned',el=>el.innerText),/1 × Orange juice/);
+    assert.match(await page.$eval('#receipt-picker .receipt-returned',el=>el.innerText),/1 Pc × Orange juice/);
     assert.equal(await page.$('#receipt-picker .receipt-lines > [data-match]'),null);
     assert.equal(await page.$('#receipt-picker .receipt-returned .receipt-line-amount'),null);
     assert.equal((await page.$$('#receipt-picker .receipt-line-amount')).length,11);

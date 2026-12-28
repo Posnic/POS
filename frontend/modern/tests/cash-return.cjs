@@ -408,7 +408,7 @@ module.exports=async function cashReturn(page,{db},session){
             assert.ok(info.includes(money.format(40*(2-i))), 'Remaining receipt total');
             if(i===2)assert.ok(!await page.$(row+' .receipt-lines button'),'A fully returned bill is not a network failure');
             if(i<2){
-                assert.ok(info.includes(digits(2-i)+' × Croissant'));
+                assert.ok(info.includes(digits(2-i)+' Pc × Croissant'));
                 assert.equal(await page.$eval(row+' .receipt-line-amount',el=>el.textContent),money.format(40*(2-i)));
             }else {
                 assert.equal(await page.$(row+' .receipt-line-amount'),null);
@@ -420,8 +420,9 @@ module.exports=async function cashReturn(page,{db},session){
                 await key('Enter');
                 await wait(row+' .receipt-returned [data-match]');
                 assert.deepEqual(await page.$$eval(row+' .receipt-returned [data-match]',els=>els.map(el=>el.innerText)),
-                    Array(3).fill(digits(1)+' × Croissant'));
+                    Array(3).fill(digits(1)+' Pc × Croissant'));
                 assert.equal(await page.$(row+' .receipt-lines button'),null);
+                assert.equal(await page.$(row+' .refund-event-total'),null,'Item hits cannot show a whole event amount');
                 assert.equal(await page.$$eval(row+' .receipt-event time',els=>els.length),3);
                 assert.equal(await page.$$eval(row+' .receipt-event-label bdi',els=>new Set(els.map(el=>el.innerText)).size),3);
                 await capture('returned-history');
