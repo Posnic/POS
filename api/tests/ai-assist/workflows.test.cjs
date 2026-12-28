@@ -20561,7 +20561,7 @@ test('combined tender subtotal counts split portions once and excludes other pay
   const bill=(total,methods,extra={})=>({...scope,sale_process:'Add',payment_status:'Paid',date:new Date(),
     sales_total:total,items_total:total,payment_mode:'Cash',multi_payment:methods,...extra});
   const {insertedIds}=await sales.insertMany([
-    bill(50,{Cash:5,Card:20,UPI:25},{date:require('moment-timezone').tz('Asia/Kolkata').subtract(1,'day').hour(12).toDate()}),
+    bill(50,{Cash:5,Card:20,UPI:25},{date:new Date(Date.now()-86400000)}),
     bill(50,{Cash:10.25,Card:19.75,UPI:20}),bill(12,{Cash:12}),bill(900,{Cash:900},{branch_id:otherBranch}),
   ]);
   const filter={_id:{$in:Object.values(insertedIds)}};
@@ -82034,6 +82034,55 @@ for (const first of ['Coke', 'Chips'])
       assert.equal(cents, 0);
     }
   );
+
+test('spoken split applies only to the current open checkout and requires confirmation',async()=>{
+ await setMode('ask');
+ const customer=new ObjectId();
+ await db.collection('customers').insertOne({...scope,_id:customer,name:'Walk-in'});
+ await db.collection('branches').updateOne({_id:branch},{$set:{country:'India',stock_movement_log:true,default_customer:customer,currency:'INR',roundOff:false,register:[],stock_management:true}});
+ await item('PEPSI',{name:'Pepsi',selling_price:40,company_price:25,unit:'bottle',tax:18,tax_type:'exclusive'});
+ await item('CHIPS',{name:'Chips',selling_price:21,company_price:10,unit:'packet',tax:5,tax_type:'inclusive'});
+ await db.collection('ask_posnic_preferences').updateOne({license:String(license)},{$addToSet:{allowed_actions:{$each:['sale_checkout','sale_draft','sale_refund']}}},{upsert:true});
+
+ const start=await ask('Create a bill for 5 Pepsi and 3 packets of chips.');
+ const basket=await post('checkout/preview',{lines_text:start.action.lines_text});
+ const checkout_draft={branch_id:String(branch),lines_text:basket.payload.lines.map(l=>l.qty+' x '+l.item_id).join('\n')};
+ const conversation_id=start.conversation_id;
+ const follow=question=>post('ask',{conversation_id,question});
+ const review=await post('ask',{conversation_id,question:'Apply a 10% discount and complete the sale.',checkout_draft});
+ const prompt=()=>follow('Split payment between cash, card and UPI.');
+ const amounts={conversation_id,question:'100 cash 100 card balance upi'};
+ assert.equal((await prompt()).split_amounts.total,269.1);
+ const setCheckout=enabled=>call(assistant+'preferences',{method:'PUT',body:{allowed_actions:enabled?['sale_draft','sale_checkout','sale_refund']:['sale_draft']}});
+ await setCheckout(false);
+ await post('ask',amounts,{status:403});
+ await setCheckout(true);
+ await post('ask',{...amounts,question:'100 cash 169.10 card'},{status:400});
+ await post('ask',{...amounts,cart_review:review.cash_review+':99'},{status:409});
+ assert.ok(!(await ask(amounts.question)).cash_review);
+ const payment=await follow(amounts.question);
+ assert.deepEqual(payment.receipt_summary.allocation,{Cash:100,Card:100,Upi:69.1});
+ assert.equal(payment.cash_review,review.cash_review);
+ assert.doesNotMatch(JSON.stringify(await call(assistant+'history/'+conversation_id)),/pendingTender/);
+ await prompt();
+ const equal=await follow('equally');
+ assert.deepEqual(equal.receipt_summary.allocation,{Cash:89.7,Card:89.7,Upi:89.7});
+ await prompt();
+ await post('cash-sales/'+equal.cash_review+'/cancel',{revision:equal.revision});
+ await post('ask',amounts,{status:409});
+ assert.equal(await db.collection('sales').countDocuments(scope),0);
+ assert.equal(await db.collection('stocklogs').countDocuments(scope),0);
+});
+for(const state of ['community','unknown'])test('split amount help without checkout '+state,async()=>{
+ cloud=false;subscriptionState=state;
+ for(const question of ["Split payment between cash, card and UPI.","100 cash 100 card balance upi","Cash 100 card 100 UPI 69.10","₹100 cash, ₹100 card, rest by UPI."]){
+  const reply=await ask(question);
+  assert.match(reply.answer,/open Pay and split/i);
+  assert.equal(reply.answer.split('\n').length,2);
+  assert.ok(!reply.cash_review&&!reply.split_amounts);
+ }
+ assert.equal(await db.collection('sales').countDocuments(scope),0);
+});
 
 test('mixed tax split checkout reconciles the bill discount, payment retry and partial refund',async()=>{
   await setMode('ask');
