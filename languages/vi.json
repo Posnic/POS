@@ -6439,5 +6439,6 @@
   "lang_wallet_return_unknown": "Kiểm tra lịch sử hoàn tiền và ví của khách hàng trước khi thực hiện bất kỳ hành động nào khác. Đừng ghi nợ hai lần",
   "lang_refund_currency_check": "Kiểm tra loại tiền và số chữ số thập phân của biên lai trong lịch sử bán hàng.",
   "lang_sl_label_position": "Nhãn {current} trên {total}",
-  "lang_sl_pending": "Lệnh in đang chờ. Kiểm tra máy in và hàng đợi trước khi in lại."
+  "lang_sl_pending": "Lệnh in đang chờ. Kiểm tra máy in và hàng đợi trước khi in lại.",
+  "lang_po_converted_copy": "Tệp PDF tối đa 20 trang. Chỉ bản sao đã chuyển đổi được lưu. Hãy giữ lại bản gốc."
 }
