@@ -6693,6 +6693,27 @@ test('product tax questions respect item and sales access, local prices and sele
   assert.equal(await db.collection('sales').countDocuments(scope),0);
 });
 
+for(const state of ['community','unknown'])
+test('manual price follow-ups stay read-only and stop after a topic change in '+state,async()=>{
+  cloud=false;
+  subscriptionState=state;
+  const {conversation_id}=await ask('whats the price of coke after tax?');
+  const chat=question=>post('ask',{conversation_id,question});
+  for(const [question,expected] of [['and for 3?',/quantity to 3/],['what about Pepsi?',/other item/],
+    ['what if i give a 10% discount?',/discount reduces the total after item tax/]]){
+    const reply=await chat(question);
+    assert.match(reply.answer,expected,question+' '+reply.answer);
+    assert.equal(reply.answer.split('\n').length,2);
+    assert.doesNotMatch(reply.answer,/INR|USD|already exists|was saved/);
+    assert.ok(!reply.action&&!reply.proposal&&!reply.presentation&&!reply.cash_review);
+  }
+  await chat('whats the price of coke after tax?');
+  assert.doesNotMatch((await chat('what about sales yesterday?')).answer,/other item/);
+  await chat('how to find low stock?');
+  assert.doesNotMatch((await chat('and for 3?')).answer,/quantity to 3/);
+  assert.equal(await db.collection('sales').countDocuments(scope),0);
+});
+
 test('unverified Cloud gives manual tax price directions without quoting an item',async()=>{
   cloud=false;
   subscriptionState='unknown';

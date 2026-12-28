@@ -1344,6 +1344,36 @@ function stockTarget(text) {
   return { name, qty };
 }
 
+// Keep only the purpose of the last manual check. A guide is never a saved
+// product, a live quote or an instruction to edit a checkout.
+async function manualPriceFollowUp(req, text) {
+  if (!req.body.conversation_id) return;
+  const count = /^(?:and for|what about|how about) (.+)$/i.exec(text);
+  const qty = count && standaloneQuantity(count[1].toLowerCase());
+  const change = /^(?:(?:what|how) about|and) ([\p{L}\d][\p{L}\d .'-]{0,79})$/iu.exec(text);
+  if (qty != null && !validQuantity(qty)) return;
+  if (!validQuantity(qty)) {
+    if (
+      !change ||
+      /\b(?:for|it|this|that|last|next|month|week|year|gst|expenses?|purchases?|staff|ytd|then|also|or)\b/i.test(
+        change[1]
+      )
+    )
+      return;
+    // Use the same product-name exclusions as a catalog presence question.
+    if (!productQuestion('do we sell ' + change[1], text)) return;
+  }
+  const prior = await platform.previousAnswer(req, req.body.conversation_id, {
+    requireLastMessage: true,
+  });
+  if (prior?.intent !== 'help' || prior.manualPriceGuide !== true) return;
+  return validQuantity(qty)
+    ? 'In an empty New Sale, set the item quantity to ' +
+        qty +
+        ' and check the total with tax.\nRemove the item when you finish checking.'
+    : 'In an empty New Sale, search for the other item and check its total with tax.\nRemove it when you finish checking.';
+}
+
 async function fromChat(req, question, prefs, selected) {
   let text = question
     .trim()
@@ -1390,10 +1420,15 @@ async function fromChat(req, question, prefs, selected) {
     );
   if (!req.assistAccess.cloud) {
     // Unverified access permits manual guidance only. Never resolve a product or quote here.
+    const guide = readPrice && !simulation && (await manualPriceFollowUp(req, text));
     const manualPrice =
-      readPrice &&
-      !simulation &&
-      (detail || productPrice.possibleCount(text) || (priceSubject(text) !== text && basket(text)));
+      guide ||
+      (readPrice && comparison?.mode === 'discount') ||
+      (readPrice &&
+        !simulation &&
+        (detail ||
+          productPrice.possibleCount(text) ||
+          (priceSubject(text) !== text && basket(text))));
     if (
       selected ||
       req.body.cart_review ||
@@ -1465,7 +1500,16 @@ async function fromChat(req, question, prefs, selected) {
         check.quantity +
         ' requested.';
     }
-    await platform.saveMessage(req, conversation_id, 'assistant', data);
+    if (guide) data.answer = guide;
+    const manualPriceGuide = Boolean(
+      manualPrice && !stock && !estimate && !coverage && !simulation
+    );
+    await platform.saveMessage(
+      req,
+      conversation_id,
+      'assistant',
+      manualPriceGuide ? { ...data, manualPriceGuide } : data
+    );
     return data;
   }
   const local =
