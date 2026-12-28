@@ -134,6 +134,19 @@
   },
   {
     "page": "purchaseorders",
+    "aliases": ["received quantity correction"],
+    "helpTerms": [
+      ["correct", "fix", "edit", "change"],
+      ["purchase", "supplier", "delivery", "received", "receiving"],
+      ["quantity", "quantities", "too many", "too few", "unit count"]
+    ],
+    "contextWords": ["on", "for", "in", "of", "a", "the", "my", "our", "receipt", "invoice", "units", "items", "wrong", "incorrect", "it", "this", "that", "accidentally", "entered", "recorded", "stock", "by", "mistake", "fully", "partially", "partial"],
+    "actionAccess": [["receiving", "write"]],
+    "readOnlyGuide": "Ask someone with receiving access to check the receipt and stock log.",
+    "guide": "Purchases → Received → Edit quantity.\nIf partial, check stock with a manager."
+  },
+  {
+    "page": "purchaseorders",
     "aliases": ["alternate item supplier"],
     "guide": "An item saves one supplier. For another supplier, open Purchases → Receive stock.\nChoose the supplier for this delivery, then add the item.",
     "actionAccess": [["receiving", "write"]],

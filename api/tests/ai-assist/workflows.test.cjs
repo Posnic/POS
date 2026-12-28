@@ -84721,3 +84721,24 @@ test('Item profit and expense category directions distinguish help from live rep
   assert.doesNotMatch(directory.pageDirections(q)||'',/Group by family|3–20/,q);
  }
 });
+test('Receiving correction directions distinguish mistakes from returns and new inventory changes',async()=>{
+ const directory=require('../../src/services/assist-directory');
+ const snapshot=()=>Promise.all(['receivings','items','stocklogs','purchase_orders'].map(name=>db.collection(name).find({license}).sort({_id:1}).toArray()));
+ const before=await snapshot();
+ const q='I received too many units by mistake. How do I correct the receipt?';
+ for(const edition of [true,false]){
+  cloud=edition;if(!edition)subscriptionState='community';
+  for(const question of [q,'We received too few items. How can we fix this?',
+   'I entered the wrong quantity on a purchase. Where can I correct it?','How do I edit the quantity on a purchase receipt?','How can I fix an incorrect quantity on a supplier invoice?']){
+   const r=await ask(question);
+   assert.match(r.answer,/Purchases.*Received.*edit quantity.*\n.*partial.*check stock/i,question+' '+r.answer);
+   assert.equal(r.mode,'purchase_guide');
+   assert.ok(!r.action&&!r.tool&&!r.proposal&&!r.presentation);
+  }
+ }
+ assert.deepEqual(await snapshot(),before);
+ assert.match(directory.purchaseDirections({user:{access:{receiving:{read:true,write:false}}}},q),/receiving access|shop admin/);
+ for(const question of ['How do I fix a sales receipt quantity?','I received too many payments. How do I fix this?','How can I edit the amount on a supplier invoice?','Correct my purchase receipt quantity','How do I return too many items to the supplier?','How do I edit the quantity on purchase #345?']){
+  assert.doesNotMatch(directory.purchaseDirections({user:{}},question)||'',/edit quantity|check stock|receiving access/,question);
+ }
+});
