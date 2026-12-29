@@ -104,25 +104,42 @@ function datedEarnings(question, previous, branch) {
     .replace(/[?.!]+$/, '')
     .replace(/\s+/g, ' ');
   const subject = incomeSubject.exec(text);
-  if (
+  const pending =
     !subject &&
-    !(previous?.intent === 'clarification' && previous.pending_earnings_day === branch && branch)
-  )
-    return;
+    previous?.intent === 'clarification' &&
+    branch &&
+    previous.pending_earnings_day === branch;
+  const paired =
+    !subject &&
+    previous?.paired_sales &&
+    previous.scope?.branch_id === branch &&
+    branch &&
+    ['gross_profit', 'profit'].includes(previous.intent);
+  if (!subject && !pending && !paired) return;
+  const intent = paired
+    ? previous.intent
+    : pending && previous.pending_earnings_basis === 'gross_profit'
+      ? 'gross_profit'
+      : 'profit';
   const when = text
     .slice(subject?.[0].length || 0)
     .trim()
+    .replace(/^(?:and|what about|how about) /i, '')
     .replace(/^(?:(?:in|over|for|during|on) )?(?:the )?/i, '')
     .replace(/^past (day|week)$/i, 'past one $1');
   if (!when) return;
   const day = require('./ai-assist-weekday').request('profit on ' + when);
   if (day?.intent === 'profit' && Number.isInteger(day.weekday))
-    return { ...day, includeSales: 'en' };
+    return { ...day, intent, includeSales: 'en' };
   if (day?.clarification && day.suggestions?.length === 1 && /^[a-z]+$/i.test(when)) {
     return {
       clarification: day.clarification,
-      earningsDay: true,
-      suggestions: [(subject?.[0] || 'How much did I earn') + ' last ' + when],
+      earningsDay: intent,
+      suggestions: [
+        (intent === 'gross_profit' ? 'Show gross profit' : subject?.[0] || 'How much did I earn') +
+          ' last ' +
+          when,
+      ],
     };
   }
   const calendar = require('./ai-assist-largest-bill');
@@ -131,7 +148,7 @@ function datedEarnings(question, previous, branch) {
     (rolling.length === 1 && rolling[0][0] === when) ||
     calendar.calendarOnly.test(when.replace(/^from /i, ''))
   )
-    return { intent: 'profit', includeSales: 'en', earningsWindow: when };
+    return { intent, includeSales: 'en', earningsWindow: when };
 }
 
 const visitWindow =

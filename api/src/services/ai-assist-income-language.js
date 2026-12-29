@@ -187,6 +187,19 @@ function expenseBasis(question) {
 }
 // A basis-only reply can refine a report, but cannot supply a date,
 // employee, product or payment filter of its own.
+// Named measures only inherit a period after a paired earnings result.
+function pairedMeasure(question) {
+  const match =
+    /^(?:(?:and|what about|how about|show me|show|just) )?(?:(?:the|only) )?(gross profit|net profit|(?:total |recorded )?sales)(?: only)?[?.!]*$/i.exec(
+      question.trim()
+    );
+  if (!match) return null;
+  return /^gross/i.test(match[1])
+    ? 'gross_profit'
+    : /^net/i.test(match[1])
+      ? 'profit'
+      : 'recorded_total';
+}
 function basisReply(question) {
   const text = question
     .trim()
@@ -332,6 +345,7 @@ function periodComparison(question, previous) {
 }
 
 module.exports = {
+  pairedMeasure,
   periodComparison,
   soldCost,
   basisReply,

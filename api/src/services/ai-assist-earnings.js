@@ -456,6 +456,30 @@ function refineBasis(intent, previous, branch) {
   const sales = list || ['sales', 'recorded_total'].includes(previous?.intent);
   if (!sales && !['profit', 'gross_profit'].includes(previous?.intent)) return null;
   const period = previous.period;
+  const paired = previous.paired_sales && intent !== 'recorded_total' ? { includeSales: 'en' } : {};
+  // Only full, paired earnings reports carry a reusable server-side label.
+  // Keep the original cutoff even if the follow-up happens after midnight.
+  if (
+    !sales &&
+    period === 'custom' &&
+    previous.paired_sales &&
+    previous.earnings_window_label &&
+    scope?.branch_id === branch &&
+    branch &&
+    scope.timezone &&
+    Date.parse(scope.from) <= Date.parse(scope.to) &&
+    !previous.sales_hours &&
+    !scope.tender &&
+    !scope.measure
+  ) {
+    return {
+      intent,
+      receiptBranch: branch,
+      ...paired,
+      expenseRefinement: true,
+      earningsScope: { ...scope, label: previous.earnings_window_label },
+    };
+  }
   if (
     !scope?.branch_id ||
     scope.branch_id !== branch ||
@@ -487,7 +511,12 @@ function refineBasis(intent, previous, branch) {
             !previous.recent_sales.day
           : scope.period_label !== period)))
   ) {
-    const metric = intent === 'profit' ? 'net profit' : 'gross profit';
+    const metric =
+      intent === 'profit'
+        ? 'net profit'
+        : intent === 'recorded_total'
+          ? 'recorded sales'
+          : 'gross profit';
     return {
       clarification:
         'I can’t apply those filters to ' + metric + '. Choose a full outlet report instead.',
@@ -499,7 +528,7 @@ function refineBasis(intent, previous, branch) {
     period,
     receiptBranch: branch,
     expenseRefinement: true,
-    ...(previous.paired_sales ? { includeSales: 'en' } : {}),
+    ...paired,
   };
 }
 // Match a whole glossary question. Dates, possessives and filters belong to

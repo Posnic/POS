@@ -49853,7 +49853,8 @@ test('report choices follow current module access in new and reopened chats',asy
   assert.deepEqual((await saved(options)).suggestions,options.suggestions);
 });
 
-test('earnings clarification keeps the chosen period and distinguishes revenue, net profit and missing cost',async()=>{
+test('earnings clarification keeps the chosen period and distinguishes revenue, net profit and missing cost',async t=>{
+  await useDailyReportClock(t);
   const previous=require('moment-timezone').tz('Asia/Kolkata').subtract(1,'day').hour(12).toDate();
   const sales=db.collection('sales');
   const bill={...scope,date:previous,sale_process:'Add',payment_mode:'Cash',payment_status:'Paid',items_total:125,sales_total:125,total_companyprice:60};
@@ -85328,7 +85329,7 @@ async function useDailyReportClock(t){
     {$set:{time_zone:previous.time_zone}}:{$unset:{time_zone:''}}));
 }
 
-test('dated earnings use outlet days, resolve a weekday clarification and exclude unrelated bills',async t=>{
+async function datedEarningsFixture(t){
   await setMode('ask');
   await useDailyReportClock(t);
   const local=require('moment-timezone').tz('Asia/Kolkata').startOf('day');
@@ -85343,6 +85344,10 @@ test('dated earnings use outlet days, resolve a weekday clarification and exclud
     {...bill,license:new ObjectId()},{...bill,date:local.toDate()},{...bill,date:local.clone().subtract(14,'days').toDate()}]);
   await db.collection('expenses').insertOne({...scope,date:monday.toDate(),amount:15});
   const before=await sales.find({}).toArray();
+  return {local,monday,sales,before};
+}
+test('dated earnings use outlet days, resolve a weekday clarification and exclude unrelated bills',async t=>{
+  const {local,monday,sales,before}=await datedEarningsFixture(t);
   for(const q of ['How much did I earn in the last 14 days?','Show our earnings over the past two weeks']){
     const result=await ask(q);
     assert.match(result.answer,/Recorded sales INR 440\.00\nNet profit INR 325\.00/);
@@ -85370,6 +85375,41 @@ test('dated earnings use outlet days, resolve a weekday clarification and exclud
   for(const q of ['How much did I earn on Tea last Monday?','How much did I earn in cash last 14 days?','Show our earnings last 7 days for Lee'])
     assert.ok(!datedEarnings(q));
   assert.ok(!datedEarnings('last Monday',{intent:'clarification',pending_earnings_day:String(otherBranch)},String(branch)));
+  assert.deepEqual(await sales.find({}).toArray(),before);
+});
+
+test('paired earnings retain a custom cutoff when changing measures and switch periods explicitly',async t=>{
+  const {local,monday,sales,before}=await datedEarningsFixture(t);
+  const first=await ask('How much did I earn in the last 14 days?');
+  const chat=question=>post('ask',{question,conversation_id:first.conversation_id});
+  for(const [q,value] of [['and gross profit?',/Gross profit INR 340\.00/],['after expenses?',/Net profit INR 325\.00/],['before expenses?',/Gross profit INR 340\.00/]]){
+    const answer=await chat(q);
+    assert.match(answer.answer,value);
+    assert.equal(answer.scope.from,first.scope.from);
+    assert.equal(answer.scope.to,first.scope.to);
+  }
+  const longer=await chat('What about the last 30 days?');
+  assert.match(longer.answer,/Recorded sales INR 660\.00\nGross profit INR 510\.00/);
+  assert.equal(longer.scope.from,local.clone().subtract(29,'days').toISOString());
+  const day=await chat('How about last Monday?');
+  assert.match(day.answer,/Gross profit INR 170\.00/);
+  assert.equal(day.scope.from,monday.toISOString());
+  const net=await chat('and net profit?');
+  assert.match(net.answer,/Net profit INR 155\.00/);
+  assert.equal(net.scope.to,day.scope.to);
+  const date=await chat('What about '+local.format('YYYY-MM-DD')+'?');
+  assert.match(date.answer,/Net profit INR 170\.00/);
+  assert.equal(date.scope.from,local.toISOString());
+  const total=await chat('Show sales only');
+  assert.equal(total.intent,'recorded_total');
+  assert.equal(total.scope.from,date.scope.from);
+  assert.match(total.answer,/220\.00/);
+  assert.doesNotMatch(total.answer,/profit/i);
+  await chat('How much did I earn over the past two weeks?');
+  await db.collection('users').updateOne({_id:owner},{$set:{'access.expense.read':false}});
+  const denied=await chat('after expenses?');
+  assert.match(denied.answer,/permission/i);
+  assert.ok(!denied.metrics?.length&&!denied.earnings_export&&!denied.presentation);
   assert.deepEqual(await sales.find({}).toArray(),before);
 });
 

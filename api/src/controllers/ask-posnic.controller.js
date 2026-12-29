@@ -2337,14 +2337,16 @@ class AskPosnicController {
         !req.body.period &&
         preferences.store_conversations &&
         daily.totalChoice(question);
-      const basisReply =
+      const incomeLanguage = require('../services/ai-assist-income-language');
+      const incomeReply =
         req.assistAccess.cloud &&
         req.body.conversation_id &&
         preferences.store_conversations &&
         !req.body.period &&
         !req.body.checkout_draft &&
-        !req.body.cart_review &&
-        require('../services/ai-assist-income-language').basisReply(question);
+        !req.body.cart_review;
+      const basisReply = incomeReply && incomeLanguage.basisReply(question);
+      const namedBasis = incomeReply && incomeLanguage.pairedMeasure(question);
       const groupingReply =
         req.assistAccess.cloud &&
         req.body.conversation_id &&
@@ -2354,16 +2356,17 @@ class AskPosnicController {
         !req.body.cart_review &&
         conversation.groupingReply(question);
       const choiceContext =
-        (selection || basisReply || groupingReply) &&
+        (selection || basisReply || groupingReply || namedBasis) &&
         (await platform.previousAnswer(req, req.body.conversation_id, {
           requireLastMessage: true,
         }));
       const choiceBranch = String(req.tenantContext.branchId);
+      const measureReply = basisReply || (choiceContext?.paired_sales && namedBasis);
       const selectedReport =
         choiceContext &&
         (conversation.resolveGrouping(groupingReply, choiceContext, choiceBranch) ||
-          (basisReply
-            ? earnings.refineBasis(basisReply, choiceContext, choiceBranch)
+          (measureReply
+            ? earnings.refineBasis(measureReply, choiceContext, choiceBranch)
             : selection && daily.resolveTotalChoice(selection, choiceContext, choiceBranch)));
       const coverProduct = reorder.coverProduct(question);
       let requestedProduct = coverProduct || reorder.productRequest(question);
@@ -2388,7 +2391,8 @@ class AskPosnicController {
         weekdayReports.needsContext(question) ||
         (req.body.conversation_id &&
           preferences.store_conversations &&
-          require('../services/ai-assist-largest-bill').calendarOnly.test(question));
+          (require('../services/ai-assist-largest-bill').calendarOnly.test(question) ||
+            require('../services/ai-assist-largest-bill').rollingWindows(question).length > 0));
       const balanceFollowup =
         ageReply &&
         (req.assistAccess.cloud
@@ -2503,7 +2507,7 @@ class AskPosnicController {
             comparisonBranch: priorAnswer.scope.branch_id,
           }) ||
         weekdayReports.request(question, priorAnswer) ||
-        require('../services/ai-assist-income-language').periodComparison(question, priorAnswer) ||
+        incomeLanguage.periodComparison(question, priorAnswer) ||
         stockFollowup ||
         (totalPrompt &&
           daily.totalFollowup(
@@ -4703,7 +4707,10 @@ class AskPosnicController {
         const data = await reportChoices(req, preferences, {
           ...response,
           ...(followup.earningsDay && preferences.store_conversations
-            ? { pending_earnings_day: String(req.tenantContext.branchId) }
+            ? {
+                pending_earnings_day: String(req.tenantContext.branchId),
+                pending_earnings_basis: followup.earningsDay,
+              }
             : {}),
           ...(followup.pendingReceiptCount
             ? {
@@ -5512,7 +5519,22 @@ class AskPosnicController {
           )
         : null;
       let measureRange, measureContext;
-      if (intent === 'profit' && followup.earningsWindow) {
+      if (followup.earningsScope) {
+        const saved = followup.earningsScope;
+        if (saved.timezone !== model.timeZone || saved.branch_id !== String(model.branchId))
+          return res
+            .status(409)
+            .json({
+              type: 'error',
+              message: 'Run the report again for this outlet and time zone.',
+            });
+        measureRange = {
+          start_date: new Date(saved.from),
+          end_date: new Date(saved.to),
+          label: saved.label,
+          period: 'custom',
+        };
+      } else if (['profit', 'gross_profit'].includes(intent) && followup.earningsWindow) {
         const branch = await req.db
           .collection('branches')
           .findOne(
@@ -5529,12 +5551,10 @@ class AskPosnicController {
           branch
         );
         if (measureRange.period !== 'custom' || +measureRange.start_date > Date.now())
-          return res
-            .status(400)
-            .json({
-              type: 'error',
-              message: 'Choose a valid earnings period ending today or earlier.',
-            });
+          return res.status(400).json({
+            type: 'error',
+            message: 'Choose a valid earnings period ending today or earlier.',
+          });
       }
       if (
         ['recorded_total', 'receipt_average', 'gross_profit'].includes(intent) &&
@@ -7058,7 +7078,7 @@ class AskPosnicController {
       let answer;
       if (earnings.intents.includes(intent)) {
         const label =
-          followup.earningsWindow && measureRange
+          (followup.earningsWindow || followup.earningsScope) && measureRange
             ? measureRange.label
             : weekdayRange
               ? weekdayRange.label
@@ -7093,6 +7113,12 @@ class AskPosnicController {
         if (sessionWindow)
           answer.answer = 'Current session only · ' + sessionWindow + '\n\n' + answer.answer;
         if (weekdayRange) answer.weekday_report = true;
+        if (
+          answer.paired_sales &&
+          !session &&
+          (weekdayRange || followup.earningsWindow || followup.earningsScope)
+        )
+          answer.earnings_window_label = label;
         if (measureRange || weekdayRange) period = 'custom';
       } else if (!assistant.supportsOverview(intent)) {
         const data = {
