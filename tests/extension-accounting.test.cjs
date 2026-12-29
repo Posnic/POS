@@ -14,7 +14,9 @@ async function sample(t, connector = false) {
   const folder = path.join(__dirname, '../examples/extensions/accounting-fixture');
   const metadata = require(path.join(folder, 'extension.json'));
   const variant = connector
-    ? require('../examples/extensions/accounting-practice-connector.cjs').connectorManifest(metadata)
+    ? require('../examples/extensions/accounting-practice-connector.cjs').connectorManifest(
+        metadata
+      )
     : metadata;
   const { id, version } = variant;
   const { privateKey, publicKey } = crypto.generateKeyPairSync('ed25519');
@@ -33,6 +35,11 @@ async function sample(t, connector = false) {
   ]) {
     let bytes = fs.readFileSync(path.join(folder, name));
     if (connector && name === 'extension.json') bytes = Buffer.from(JSON.stringify(variant));
+    if (connector && name === 'review.js')
+      bytes = Buffer.concat([
+        Buffer.from("'use strict';\nconst practiceConnectorEnabled = true;\n"),
+        bytes,
+      ]);
     manifest.files.push({ path: name, sha256: AssetUpdater.hash(bytes) });
     zip.append(bytes, { name });
   }
@@ -349,23 +356,24 @@ test('independent till databases replay only one sale and enforce a shared refun
     await local.approve(concurrent);
   }
   const journal = shared.collection('practice_export_journal');
-  const afterSnapshot = (pause) => coordinator({
-    collection(name) {
-      if (name !== 'practice_export_journal') return shared.collection(name);
-      let first = true;
-      return {
-        updateOne: journal.updateOne.bind(journal),
-        async findOne(...args) {
-          const snapshot = await journal.findOne(...args);
-          if (first) {
-            first = false;
-            await pause();
-          }
-          return snapshot;
-        },
-      };
-    },
-  });
+  const afterSnapshot = (pause) =>
+    coordinator({
+      collection(name) {
+        if (name !== 'practice_export_journal') return shared.collection(name);
+        let first = true;
+        return {
+          updateOne: journal.updateOne.bind(journal),
+          async findOne(...args) {
+            const snapshot = await journal.findOne(...args);
+            if (first) {
+              first = false;
+              await pause();
+            }
+            return snapshot;
+          },
+        };
+      },
+    });
   const delayed = afterSnapshot(async () => {
     assert.equal(await two.replay(b, concurrent), 'posted');
   });
@@ -407,7 +415,10 @@ test('independent till databases replay only one sale and enforce a shared refun
   const beforeSend = 'demo-before-send';
   const beforeKey = { jobId: company + ':' + beforeSend };
   events.set(beforeSend, {
-    ...events.get(sharedRefund), eventId: beforeSend, saleId: concurrent, amountMinor: 100,
+    ...events.get(sharedRefund),
+    eventId: beforeSend,
+    saleId: concurrent,
+    amountMinor: 100,
   });
   await a.preview(beforeSend, 100, concurrent);
   await a.approve(beforeSend);
@@ -415,25 +426,42 @@ test('independent till databases replay only one sale and enforce a shared refun
   await assert.rejects(afterSnapshot(reconnect).replay(a, beforeSend), /disconnected/);
   assert.equal(await receipts.countDocuments(beforeKey), 0);
   assert.equal(await journal.countDocuments({ 'jobs.jobId': beforeKey.jobId }), 0);
-  const afterClaim = (pause) => coordinator({
-    collection(name) {
-      if (name !== 'practice_export_journal') return shared.collection(name);
-      return {
-        findOne: journal.findOne.bind(journal),
-        async updateOne(filter, change, ...args) {
-          const result = await journal.updateOne(filter, change, ...args);
-          if (result.modifiedCount && change.$push?.jobs) await pause();
-          return result;
-        },
-      };
-    },
-  });
+  const afterClaim = (pause) =>
+    coordinator({
+      collection(name) {
+        if (name !== 'practice_export_journal') return shared.collection(name);
+        return {
+          findOne: journal.findOne.bind(journal),
+          async updateOne(filter, change, ...args) {
+            const result = await journal.updateOne(filter, change, ...args);
+            if (result.modifiedCount && change.$push?.jobs) await pause();
+            return result;
+          },
+        };
+      },
+    });
   for (const [pause, reason] of [
     [() => two.disconnect(), /Company disconnected/],
-    [async () => { await two.disconnect(); await two.connect(mapping); }, /Company disconnected/],
+    [
+      async () => {
+        await two.disconnect();
+        await two.connect(mapping);
+      },
+      /Company disconnected/,
+    ],
     [() => a.run({ type: 'disconnect' }), /Till disconnected/],
-    [() => { events.get(beforeSend).settled = false; }, /settled demo event/],
-    [() => { events.get(concurrent).settled = false; }, /settled demo event/],
+    [
+      () => {
+        events.get(beforeSend).settled = false;
+      },
+      /settled demo event/,
+    ],
+    [
+      () => {
+        events.get(concurrent).settled = false;
+      },
+      /settled demo event/,
+    ],
   ]) {
     await assert.rejects(afterClaim(pause).replay(a, beforeSend), reason);
     assert.equal(await receipts.countDocuments(beforeKey), 0);
@@ -452,13 +480,22 @@ test('independent till databases replay only one sale and enforce a shared refun
   const early = 'demo-early-refund';
   const earlyKey = { jobId: company + ':' + early };
   const earlier = await receipts.findOne({ jobId: company + ':' + sharedRefund });
-  await assert.rejects(afterClaim(() => {
-    events.get(sharedRefund).settled = false;
-  }).replay(c, early), /settled demo event/);
+  await assert.rejects(
+    afterClaim(() => {
+      events.get(sharedRefund).settled = false;
+    }).replay(c, early),
+    /settled demo event/
+  );
   events.get(sharedRefund).settled = true;
-  await assert.rejects(afterClaim(() => receipts.updateOne(
-    { _id: earlier._id }, { $inc: { 'provider.response.RefundReceipt.TotalAmt': 1 } }
-  )).replay(c, early), /Receipt conflict/);
+  await assert.rejects(
+    afterClaim(() =>
+      receipts.updateOne(
+        { _id: earlier._id },
+        { $inc: { 'provider.response.RefundReceipt.TotalAmt': 1 } }
+      )
+    ).replay(c, early),
+    /Receipt conflict/
+  );
   assert.equal(await journal.countDocuments({ 'jobs.jobId': earlyKey.jobId }), 0);
   assert.equal(await receipts.countDocuments(earlyKey), 0);
   await receipts.updateOne({ _id: earlier._id }, { $set: { provider: earlier.provider } });
@@ -478,15 +515,24 @@ test('independent till databases replay only one sale and enforce a shared refun
   // response bodies separately match and the new claim lost its reply.
   const lost = await receipts.findOne(earlyKey);
   const idField = 'provider.response.RefundReceipt.Id';
-  await receipts.updateOne(earlyKey, { $set: { [idField]: earlier.provider.response.RefundReceipt.Id } });
+  await receipts.updateOne(earlyKey, {
+    $set: { [idField]: earlier.provider.response.RefundReceipt.Id },
+  });
   const collisions = await one.reconcile();
   for (const id of [early, sharedRefund]) assert.equal(statusOf(collisions, id), 'duplicate');
   await assert.rejects(two.replay(c, early), /Receipt conflict/);
   assert.equal(await receipts.countDocuments(earlyKey), 1);
-  assert.equal((await c.read()).state.jobs.find((job) => job.jobId === earlyKey.jobId).status, 'queued');
+  assert.equal(
+    (await c.read()).state.jobs.find((job) => job.jobId === earlyKey.jobId).status,
+    'queued'
+  );
   await receipts.updateOne(earlyKey, { $set: { provider: lost.provider } });
   // Another company can use the same receipt ID independently.
-  const unrelated = await receipts.insertOne({ ...lost, _id: undefined, scope: 'demo-other-company' });
+  const unrelated = await receipts.insertOne({
+    ...lost,
+    _id: undefined,
+    scope: 'demo-other-company',
+  });
   assert.deepEqual(await one.reconcile(), report);
   assert.equal(await two.replay(c, early), 'posted');
   await receipts.deleteOne({ _id: unrelated.insertedId });
@@ -520,13 +566,22 @@ test('independent till databases replay only one sale and enforce a shared refun
   const outbox = coordinator(isolated);
   await outbox.connect(mapping);
   await require('./helpers/extension-accounting-transport.cjs')({
-    db: isolated, uri: mongo.getUri(), descriptor: linked, scope,
-    till: await till('practice_linked_till', linked), events, outbox,
+    db: isolated,
+    uri: mongo.getUri(),
+    descriptor: linked,
+    scope,
+    till: await till('practice_linked_till', linked),
+    events,
+    outbox,
   });
 });
 
-test('two tills review the same synthetic company through the signed frame and durable branch namespace', async (t) => {
-  const descriptor = await sample(t);
+test('two tills review the same synthetic company through the signed frame and durable branch namespace', (t) =>
+  browserFlow(t, false));
+test('signed accounting frame exports and reconciles through the host connector route', (t) =>
+  browserFlow(t, true));
+async function browserFlow(t, linked) {
+  const descriptor = await sample(t, linked);
   const { MongoMemoryServer } = require('mongodb-memory-server');
   const { MongoClient, ObjectId } = require('mongodb');
   const { readNamespace, executeNamespace } = require('../api/src/services/extension-namespace');
@@ -590,6 +645,8 @@ test('two tills review the same synthetic company through the signed frame and d
     enabled: true,
     accessConsent: grant,
   });
+  if (linked)
+    app.get('/', (req, res) => res.sendFile(path.resolve('frontend/modules/extensions.html')));
   const server = app.listen(0, '127.0.0.1');
   await require('node:events').once(server, 'listening');
   t.after(() => new Promise((resolve) => server.close(resolve)));
@@ -612,7 +669,11 @@ test('two tills review the same synthetic company through the signed frame and d
             'Idempotency-Key': input?.requestKey || 'demo-accounting-read',
           },
           body: input
-            ? JSON.stringify({ command: input.command, expectedRevision: input.expectedRevision })
+            ? JSON.stringify(
+                endpoint === 'connector'
+                  ? input
+                  : { command: input.command, expectedRevision: input.expectedRevision }
+              )
             : undefined,
         }
       );
@@ -622,38 +683,89 @@ test('two tills review the same synthetic company through the signed frame and d
     }
     const { view } = await api('view');
     await api('state');
-    const page = await browser.newPage({ viewport: { width: 960, height: 725 } });
+    const viewport = { width: 960, height: 810 };
+    const page =
+      linked && user === actor
+        ? await require('./helpers/extension-renderer.cjs').renderer(t, viewport)
+        : await browser.newPage({ viewport });
     page.setDefaultTimeout(9000);
     page.on('pageerror', (e) => errors.push(e.message));
-    await page.route('**/*', (route) =>
-      route.fulfill({ contentType: 'text/html', body: '<!doctype html><main></main>' })
-    );
-    await page.goto('http://localhost/');
-    await page.addScriptTag({ path: 'frontend/static/script/js/core/extension-frame.js' });
-    await page.exposeFunction('bridge', async (method, input) => {
-      if (method === 'bootstrap')
-        return {
-          namespace: await api('state'),
-          capabilities: await api('capabilities'),
-        };
-      assert.equal(method, 'command');
-      return api('commands', input);
-    });
-    await page.evaluate(
-      ({ id, view }) => {
-        window.PosnicExtensionFrame.mount({
-          container: document.querySelector('main'),
-          extensionId: id,
-          view,
-          request: window.bridge,
+    if (linked) {
+      const origin = 'http://127.0.0.1:' + server.address().port;
+      await page.route('**/*', (route) =>
+        route
+          .request()
+          .url()
+          .startsWith(origin + '/')
+          ? route.continue({ headers: { ...route.request().headers(), authorization: auth } })
+          : route.abort()
+      );
+      await page.goto(origin);
+      await page.addStyleTag({ path: path.resolve('frontend/static/style/css/bootstrap.min.css') });
+      await page.evaluate((branch) => {
+        window.$ = (selector) => ({
+          hide() {
+            document.querySelectorAll(selector).forEach((n) => (n.style.display = 'none'));
+          },
+          show() {
+            document.querySelectorAll(selector).forEach((n) => (n.style.display = 'block'));
+          },
         });
-      },
-      { id: descriptor.id, view }
-    );
+        window.PosnicPro = {
+          HideSideBarModal() {},
+          local: { get: () => branch },
+          i18n: { t: (key, fallback) => fallback },
+          async request(p, done, fail) {
+            const res = await fetch('/' + p.url.replace('extensions/v1', 'extensions'), {
+              method: p.method,
+              body: p.data,
+              headers: {
+                'Content-Type': 'application/json',
+                'Idempotency-Key': p.idempotencyKey || 'demo-read',
+              },
+            });
+            const data = await res.json();
+            if (res.ok) done(data);
+            else fail({ responseJSON: data });
+          },
+        };
+      }, String(scope.branchId));
+      await page.addScriptTag({ path: 'frontend/static/script/js/core/extension-frame.js' });
+      await page.addScriptTag({ path: 'frontend/static/script/js/modules/js/extensions.js' });
+      await page.evaluate((id) => PosnicPro.extensions.showDetails(id), descriptor.id);
+    } else {
+      await page.route('**/*', (route) =>
+        route.fulfill({ contentType: 'text/html', body: '<!doctype html><main></main>' })
+      );
+      await page.goto('http://localhost/');
+      await page.addScriptTag({ path: 'frontend/static/script/js/core/extension-frame.js' });
+      await page.exposeFunction('bridge', async (method, input) => {
+        if (method === 'bootstrap')
+          return {
+            namespace: await api('state'),
+            capabilities: await api('capabilities'),
+          };
+        assert.equal(method, 'command');
+        return api('commands', input);
+      });
+      await page.evaluate(
+        ({ id, view }) => {
+          window.PosnicExtensionFrame.mount({
+            container: document.querySelector('main'),
+            extensionId: id,
+            view,
+            request: window.bridge,
+          });
+        },
+        { id: descriptor.id, view }
+      );
+    }
     const frame = page.frameLocator('iframe');
     const button = (name) => frame.getByRole('button', { name, exact: true });
     const click = async (name, expected) => {
-      await button(name).click();
+      if (linked && user === actor && process.env.POSNIC_TEST_EXTENSION_ELECTRON)
+        await button(name).press('Enter');
+      else await button(name).click();
       await frame.getByText(expected, { exact: true }).first().waitFor();
     };
     return { page, frame, button, click, api };
@@ -677,6 +789,106 @@ test('two tills review the same synthetic company through the signed frame and d
     /forbidden/
   );
   await a.click('Approve export', 'Approved. The receipt is queued.');
+  if (linked) {
+    const company = 'demo-company';
+    const shared = client.db('practice_connector');
+    const source = {
+      shop: 'demo-shop',
+      company,
+      currency: 'USD',
+      settled: true,
+      taxMinor: 0,
+      account: 'demo-account',
+      accountId: '27',
+      item: 'demo-item',
+      itemId: '51',
+    };
+    const events = new Map([
+      [
+        'demo-sale-1',
+        { ...source, eventId: 'demo-sale-1', amountMinor: 2500, date: '2026-11-01', kind: 'sale' },
+      ],
+      [
+        'demo-refund-2',
+        {
+          ...source,
+          eventId: 'demo-refund-2',
+          amountMinor: 500,
+          date: '2026-11-02',
+          kind: 'refund',
+          saleId: 'demo-sale-1',
+        },
+      ],
+    ]);
+    const outbox = require('../examples/extensions/accounting-practice-outbox.cjs').practiceOutbox(
+      shared,
+      source.shop,
+      company,
+      (id) => events.get(id)
+    );
+    await outbox.connect({ consent: true, item: source.item, account: source.account });
+    const acknowledge = (company, eventId, expectedRevision) =>
+      executeNamespace(
+        db,
+        scope,
+        descriptor,
+        actor,
+        {
+          requestKey: crypto.randomUUID(),
+          expectedRevision,
+          command: { type: 'flush', company, eventId, online: true },
+        },
+        {}
+      );
+    await require('./helpers/extension-accounting-transport.cjs')({
+      db: shared,
+      uri: mongo.getUri(),
+      descriptor,
+      scope,
+      events,
+      outbox,
+      till: { actor, db, read, acknowledge },
+      async browserCheck(receipts) {
+        assert.equal(await a.button('Post to simulator').count(), 0);
+        await assert.rejects(
+          readOnly.api('connector', {
+            operation: 'practice.export',
+            payload: { eventId: 'demo-sale-1' },
+          }),
+          /permission|denied/
+        );
+        assert.equal(await receipts.countDocuments(), 0);
+        const posted = 'Posted to the practice company through the local connector.';
+        await a.click('Reconcile receipts', 'No practice receipts to reconcile.');
+        await a.click('Export through connector', posted);
+        await a.click('Reconcile receipts', '1 practice receipt matched.');
+        await a.click('Preview refund · $5.00', 'Review the refund against its original sale.');
+        await a.click('Approve export', 'Approved. The receipt is queued.');
+        await a.click('Export through connector', posted);
+        await a.click('Reconcile receipts', '2 practice receipts matched.');
+        await a.frame.getByText('$20.00', { exact: true }).waitFor();
+        assert.equal(await receipts.countDocuments(), 2);
+        assert.equal((await read()).state.receipts.length, 2);
+        if (process.env.PRINT_EVIDENCE_DIR)
+          await a.page.screenshot({
+            path: path.join(process.env.PRINT_EVIDENCE_DIR, 'QuickBooks-connector.png'),
+          });
+        const before = await read();
+        await receipts.updateOne(
+          { jobId: company + ':demo-refund-2' },
+          { $inc: { 'provider.response.RefundReceipt.TotalAmt': 1 } }
+        );
+        await a.click(
+          'Reconcile receipts',
+          'Check these practice receipts: demo-company:demo-refund-2 · conflict'
+        );
+        assert.equal(await receipts.countDocuments(), 2);
+        assert.deepEqual(await read(), before);
+      },
+    });
+    assert.deepEqual(errors, []);
+    return;
+  }
   await a.click('Simulate offline', 'Offline. The receipt remains queued.');
   assert.equal((await read()).state.receipts.length, 0);
   await a.click('Simulate lost reply', 'Response lost. Reconcile before retrying.');
@@ -754,4 +966,4 @@ test('two tills review the same synthetic company through the signed frame and d
     .updateOne({ extensionId: descriptor.id }, { $set: { 'accessConsent.revoked': true } });
   await assert.rejects(a.api('state'), /approval_required/i);
   assert.deepEqual(errors, []);
-});
+}

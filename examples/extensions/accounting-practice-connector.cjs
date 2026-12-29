@@ -13,7 +13,7 @@ function connectorManifest(metadata) {
   if (metadata.id !== 'example.accounting') throw Error('Expected the practice package');
   return {
     ...metadata,
-    version: '1.2.1-connector.1',
+    version: '1.3.0-connector.1',
     requiredCapabilities: [...metadata.requiredCapabilities, 'connector.requests.v1'],
     connectorOperations: operations,
     accessPolicy: {

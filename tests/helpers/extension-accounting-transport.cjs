@@ -6,7 +6,16 @@ const path = require('node:path');
 const { fork } = require('node:child_process');
 const { requestConnector } = require('../../api/src/services/extension-connector');
 
-module.exports = async function exercise({ db, uri, descriptor, scope, till, events, outbox }) {
+module.exports = async function exercise({
+  db,
+  uri,
+  descriptor,
+  scope,
+  till,
+  events,
+  outbox,
+  browserCheck,
+}) {
   const folder = fs.mkdtempSync(path.join(require('node:os').tmpdir(), 'practice-binding-'));
   const secretFile = path.join(folder, 'binding');
   const secret = crypto.randomBytes(32);
@@ -19,13 +28,18 @@ module.exports = async function exercise({ db, uri, descriptor, scope, till, eve
   };
   const installations = till.db.collection('extension_installations');
   const key = access.key(scope, descriptor);
-  await installations.insertOne({ ...key, packageDigest: descriptor.packageDigest, enabled: true });
+  if (!browserCheck)
+    await installations.insertOne({
+      ...key,
+      packageDigest: descriptor.packageDigest,
+      enabled: true,
+    });
   const authorize = () =>
     access.assertCurrent(
       till.db,
       scope,
       descriptor,
-      descriptor.accessPolicy.connectorOperations['practice.export'],
+      descriptor.accessPolicy.connectorOperations['practice.export']
     );
   const binding = {
     extensionId: descriptor.id,
@@ -47,7 +61,7 @@ module.exports = async function exercise({ db, uri, descriptor, scope, till, eve
       env: Object.fromEntries(
         ['NODE_PATH', 'SystemRoot', 'PATH', 'TEMP', 'TMP']
           .filter((key) => process.env[key])
-          .map((key) => [key, process.env[key]]),
+          .map((key) => [key, process.env[key]])
       ),
       execArgv: [],
     });
@@ -92,6 +106,18 @@ module.exports = async function exercise({ db, uri, descriptor, scope, till, eve
   try {
     fs.writeFileSync(secretFile, secret, { flag: 'wx', mode: 0o600 });
     await start();
+    if (browserCheck) {
+      const file = path.join(folder, 'connector.json');
+      const previous = process.env.POSNIC_EXTENSION_CONNECTORS_FILE;
+      fs.writeFileSync(file, JSON.stringify([{ ...binding, endpoint, secretFile, enabled: true }]));
+      process.env.POSNIC_EXTENSION_CONNECTORS_FILE = file;
+      try {
+        return await browserCheck(receipts);
+      } finally {
+        if (previous === undefined) delete process.env.POSNIC_EXTENSION_CONNECTORS_FILE;
+        else process.env.POSNIC_EXTENSION_CONNECTORS_FILE = previous;
+      }
+    }
     await till.preview(sale, 2500);
     await assert.rejects(send(sale), failed);
     await installations.updateOne(key, { $set: { accessConsent: grant } });
@@ -108,7 +134,7 @@ module.exports = async function exercise({ db, uri, descriptor, scope, till, eve
       send(sale, {
         input: { operation: 'practice.export', payload: { eventId: sale, amountMinor: 1 } },
       }),
-      failed,
+      failed
     );
     assert.equal(await receipts.countDocuments(), 0);
     let captured;
@@ -122,7 +148,7 @@ module.exports = async function exercise({ db, uri, descriptor, scope, till, eve
           throw Error('Lost response');
         },
       }),
-      { code: 'extension_connector_unavailable' },
+      { code: 'extension_connector_unavailable' }
     );
     assert.ok(captured);
     assert.equal(await receipts.countDocuments(), 1);
@@ -144,7 +170,7 @@ module.exports = async function exercise({ db, uri, descriptor, scope, till, eve
     assert.equal(await receipts.countDocuments(), 2);
     assert.deepEqual(
       (await send()).map((row) => row.status),
-      ['matched', 'matched'],
+      ['matched', 'matched']
     );
   } finally {
     await stop();

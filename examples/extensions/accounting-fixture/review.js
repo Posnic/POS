@@ -1,4 +1,5 @@
 'use strict';
+const linked = typeof practiceConnectorEnabled !== 'undefined' && practiceConnectorEnabled === true;
 const get = (id) => document.getElementById(id);
 const node = (tag, text) => {
   const el = document.createElement(tag);
@@ -44,7 +45,18 @@ async function refresh(input, message) {
   get('message').textContent = input ? 'Checking the branch revision…' : 'Reading branch records…';
   document.querySelectorAll('button').forEach((b) => (b.disabled = true));
   try {
-    if (input) {
+    let report;
+    if (linked && input?.operation) {
+      const result = await request('connector', input);
+      if (input.operation === 'practice.export') {
+        message =
+          result.status === 'posted'
+            ? 'Posted to the practice company through the local connector.'
+            : 'Receipt unconfirmed. Reconcile receipts before retrying.';
+      } else {
+        report = result;
+      }
+    } else if (input) {
       const result = await request('command', input);
       if (result.needsApproval)
         message =
@@ -56,6 +68,26 @@ async function refresh(input, message) {
         message = 'Receipt details conflict. Check the practice records before continuing.';
     }
     const { namespace, capabilities } = await request('bootstrap');
+    if (report) {
+      const statuses = new Map(report.map((row) => [row.jobId, row.status]));
+      const issues = report
+        .filter((row) => row.status !== 'matched')
+        .map((row) => row.jobId + ' · ' + row.status);
+      for (const job of namespace.state.jobs) {
+        if (!job.jobId.startsWith(namespace.state.company?.id + ':')) continue;
+        if (job.status === 'posted' && !statuses.has(job.jobId))
+          issues.push(job.jobId + ' · missing from connector');
+        if (job.status === 'queued' && statuses.get(job.jobId) === 'matched')
+          issues.push(job.jobId + ' · awaiting local confirmation');
+      }
+      message = issues.length
+        ? 'Check these practice receipts: ' + issues.join(', ')
+        : report.length === 0
+          ? 'No practice receipts to reconcile.'
+          : report.length === 1
+            ? '1 practice receipt matched.'
+            : report.length + ' practice receipts matched.';
+    }
     render(namespace, capabilities.permissions);
     get('message').textContent = namespace.busy
       ? 'Another operation is in progress. Refresh shortly.'
@@ -127,6 +159,11 @@ function render({ state, revision, busy: locked }, rights) {
       { type: 'disconnect' },
       'Disconnected. The queue is preserved.'
     );
+  if (linked && manage && !locked) {
+    const reconcile = node('button', 'Reconcile receipts');
+    reconcile.onclick = () => refresh({ operation: 'practice.reconcile', payload: {} });
+    companyBox.append(reconcile);
+  }
   const prefix = company.id + ':';
   const jobs = state.jobs.filter((j) => j.jobId.startsWith(prefix));
   const posted = jobs.filter((j) => j.status === 'posted');
@@ -193,7 +230,13 @@ function render({ state, revision, busy: locked }, rights) {
         true
       );
     const flush = { type: 'flush', eventId, online: true };
-    if (manage && job.status === 'queued') {
+    if (linked && manage && !locked && ['queued', 'uncertain'].includes(job.status)) {
+      const send = node('button', 'Export through connector');
+      send.className = 'primary';
+      send.onclick = () => refresh({ operation: 'practice.export', payload: { eventId } });
+      buttons.append(send);
+    }
+    if (!linked && manage && job.status === 'queued') {
       action(
         buttons,
         'Simulate offline',
@@ -214,7 +257,7 @@ function render({ state, revision, busy: locked }, rights) {
       );
       action(buttons, 'Post to simulator', flush, 'Posted to the practice company.', true);
     }
-    if (manage && job.status === 'uncertain')
+    if (!linked && manage && job.status === 'uncertain')
       action(
         buttons,
         'Reconcile',

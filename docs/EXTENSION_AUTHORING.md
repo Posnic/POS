@@ -90,13 +90,21 @@ Every till must supply the same stable event identity for the same business tran
 
 ### Run the local QuickBooks connector exercise
 
-The independent till command above also builds a separate signed practice variant, `1.2.1-connector.1`. The normal accounting ZIP keeps its existing permissions. The variant declares `practice.export` and `practice.reconcile`, requires manager access and adds `reports.export` to the review. The connector implementation is in `examples/extensions/accounting-practice-connector.cjs`. Leave it outside the ZIP.
+The independent till command above also builds a separate signed practice variant, `1.3.0-connector.1`. The normal accounting ZIP keeps its existing permissions. The variant declares `practice.export` and `practice.reconcile`, requires manager access and adds `reports.export` to the review. The connector implementation is in `examples/extensions/accounting-practice-connector.cjs`. Leave it outside the ZIP.
 
 The test launches an isolated child process on loopback. Posnic signs each request for the selected shop, branch, manager and package. The export payload accepts a synthetic event ID only. The supervisor supplies the till and settlement callbacks, which check current branch consent. The child uses a separate practice database and rejects repeated request IDs even after a restart.
 
 The test loses a reply after a $25 practice sale, restarts the child, rejects the repeated transport request and reconciles the sale through a new request. A $5 refund waits during a company disconnect. After reconnecting, two refund attempts leave a single refund receipt. The final report contains two matched transactions.
 
 This test calls the host transport directly. Its supervisor, grants, event feed and provider are fixtures. The standard browser sample still runs locally without the connector. Do not use the test harness with live records or Intuit credentials.
+
+### Check the signed page through the connector
+
+Run `node --test --test-name-pattern="signed accounting frame" tests/extension-accounting.test.cjs` with the same local database and Playwright configuration. The test signs the connector variant with the connector controls enabled in its review script. It opens the Extensions module, loads the signed frame and uses the host connector API with a synthetic manager session. The separate connector process uses a disposable grant. A read-only staff request must be denied.
+
+Choose **Connect demo company**, preview the $25 sale, choose **Approve export**, then **Export through connector**. Preview the $5 refund on that sale and repeat the approval and export. Choose **Reconcile receipts**. Expect two matched receipts, $20 net and zero pending. Changing the simulated refund total must identify a conflict without changing either local receipt. The test feed contains only this sale and refund.
+
+The normal sample at version 1.2.1 keeps its simulator controls and permissions. Neither exercise connects to Intuit. Live authorization, provider records, a production supervisor and installed desktop verification remain separate.
 
 ### Check QuickBooks Online practice documents
 
