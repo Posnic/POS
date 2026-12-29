@@ -3394,10 +3394,10 @@ PosnicPro.denom = {
     triggerTaxDelete: function (id) {
         PosnicPro.denom.deleteDenomField(id);
     },
-    denomTable: function () {
+    denomTable: function (closeEditor) {
         var loader = $(".loader-table-tax");
         $("<div class='loadingSpinner'></div>").appendTo(loader);
-        PosnicPro.HideSideBarModal();
+        if (closeEditor === true && $('#infobar-settings-sidebar-denomcash.sidebarshow').length) PosnicPro.HideSideBarModal();
         var table = $('#view_denom');
         var params = {
             url: 'setting/getDenomAll'
@@ -3444,7 +3444,7 @@ PosnicPro.denom = {
             PosnicPro.post(params, function (response) {
                 if (response.type === 'success') {
                     PosnicPro.denom.denomClearForm();
-                    PosnicPro.denom.denomTable();
+                    PosnicPro.denom.denomTable(true);
                     hasher.setHash('settings');
                     loader.find(".loadingSpinner:first").remove();
                 }
@@ -3464,7 +3464,7 @@ PosnicPro.denom = {
         };
         PosnicPro.put(params, function (response) {
             if (response.type === 'success') {
-                PosnicPro.denom.denomTable();
+                PosnicPro.denom.denomTable(true);
                 PosnicPro.getBranchTaxList();
                 $(".infobar-settings-sidebar-overlay").css({ "background": "transparent", "position": "initial" });
                 $("#infobar-settings-sidebar-tax").removeClass("sidebarshow");
@@ -3485,7 +3485,7 @@ PosnicPro.denom = {
                 if (response.type === 'success') {
                     PosnicPro.deleteConfirmation = false;
                     $("#denom_add_form").trigger("reset");
-                    PosnicPro.denom.denomTable();
+                    PosnicPro.denom.denomTable(true);
                     PosnicPro.getBranchTaxList();
                     $(".infobar-settings-sidebar-overlay").css({ "background": "transparent", "position": "initial" });
                     $("#infobar-settings-sidebar-tax").removeClass("sidebarshow");
@@ -3579,10 +3579,10 @@ PosnicPro.tableOrders = {
     triggerTaxDelete: function (id) {
         PosnicPro.tableOrders.deleteTableOrderField(id);
     },
-    tableOrdersTable: function () {
+    tableOrdersTable: function (closeEditor) {
         var loader = $(".loader-table-tableorder");
         $("<div class='loadingSpinner'></div>").appendTo(loader);
-        PosnicPro.HideSideBarModal();
+        if (closeEditor === true && $('#infobar-settings-sidebar-tableorder.sidebarshow').length) PosnicPro.HideSideBarModal();
         var table = $('#view_tableorder');
         var params = {
             url: 'setting/getTableOrderAll'
@@ -3727,7 +3727,7 @@ PosnicPro.tableOrders = {
                 if (response.type === 'success') {
                     PosnicPro.tableOrders.tableOrdersClearForm();
                     PosnicPro.tableOrders.currentPage = 1;
-                    PosnicPro.tableOrders.tableOrdersTable();
+                    PosnicPro.tableOrders.tableOrdersTable(true);
                     hasher.setHash('settings');
                     loader.find(".loadingSpinner:first").remove();
                 }
@@ -3747,7 +3747,7 @@ PosnicPro.tableOrders = {
         };
         PosnicPro.put(params, function (response) {
             if (response.type === 'success') {
-                PosnicPro.tableOrders.tableOrdersTable();
+                PosnicPro.tableOrders.tableOrdersTable(true);
                 $(".infobar-settings-sidebar-overlay").css({ "background": "transparent", "position": "initial" });
                 $("#infobar-settings-sidebar-tableorder").removeClass("sidebarshow");
                 hasher.setHash('settings');
@@ -3768,7 +3768,7 @@ PosnicPro.tableOrders = {
                     PosnicPro.deleteConfirmation = false;
                     $("#tableorder_add_form").trigger("reset");
                     PosnicPro.tableOrders.currentPage = 1;
-                    PosnicPro.tableOrders.tableOrdersTable();
+                    PosnicPro.tableOrders.tableOrdersTable(true);
                     $(".infobar-settings-sidebar-overlay").css({ "background": "transparent", "position": "initial" });
                     $("#infobar-settings-sidebar-tableorder").removeClass("sidebarshow");
                     hasher.setHash('settings');
