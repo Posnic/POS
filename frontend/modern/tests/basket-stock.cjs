@@ -7,6 +7,43 @@ module.exports=async function basketStock(page,db,session){
     assert.equal(before.length,4);
     assert.equal(await db.collection('sales').countDocuments(),0);
     const press=key=>page.keyboard.press(key);
+    const remap=process.argv.includes('--cash-key');
+    const ctrl=async key=>{
+        await page.keyboard.down('Control');
+        try{await press(key);}finally{await page.keyboard.up('Control');}
+    };
+    const wait=selector=>page.waitForSelector(selector,{visible:true,timeout:6000});
+    const editCashKey=async()=>{
+        await page.keyboard.down('Alt');
+        try{await press('/');}finally{await page.keyboard.up('Alt');}
+        await wait('#close-guide:focus');
+        await press('Tab');await press('Tab');await press('Enter');
+        await wait('#key-action:focus');
+        await press('Enter');
+        await page.keyboard.type('cash received');
+        await press('Enter');
+        assert.match(await page.$eval('#key-action',el=>el.textContent),/Cash received/);
+        await press('Tab');
+        await wait('#key-choice:focus');
+    };
+    if(remap){
+        await editCashKey();
+        for(const key of ['5','ArrowUp','F2']){
+            await press(key);
+            assert.ok(await page.$('#key-save:disabled'));
+        }
+        await ctrl('F8');
+        await press('Tab');
+        await wait('#key-save:focus');
+        await press('Enter');
+        await wait('#key-choice:focus');
+        if(process.env.BOARD)await page.screenshot({path:process.env.BOARD+'/key.png'});
+        await press('Escape');
+        await page.reload();
+        await wait('#product-query:focus');
+        await ctrl('F8');
+        assert.ok(await page.$('#product-query:focus'));
+    }
     await press('F2');
     for(const [i,name] of names.entries()){
         await page.keyboard.sendCharacter(name);
@@ -165,8 +202,24 @@ module.exports=async function basketStock(page,db,session){
             }
             if(correct){
                 const method='#split-panel label:last-child input';
-                await page.keyboard.down('Control');
-                try{await press('ArrowUp');}finally{await page.keyboard.up('Control');}
+                const chord=remap?'Control+F8':'Control+ArrowUp';
+                assert.ok(await page.$('#cash-count input:focus[aria-keyshortcuts="'+chord+'"]'));
+                await press('F1');
+                await settle();
+                assert.ok(await page.$$eval('#cash .sale-keytip',(tips,key)=>tips.some(tip=>{
+                    const box=tip.getBoundingClientRect();
+                    const field=document.activeElement.getBoundingClientRect();
+                    return tip.textContent===key && box.bottom<=innerHeight &&
+                        (box.bottom<=field.top || box.top>=field.bottom);
+                }),
+                    chord.replace('Control+','Ctrl+')));
+                if(process.env.BOARD)await page.screenshot({path:process.env.BOARD+'/cash-key.png'});
+                await press('Escape');
+                if(remap){
+                    await ctrl('ArrowUp');
+                    assert.ok(await page.$('#cash-count input:focus'));
+                }
+                await ctrl(remap?'F8':'ArrowUp');
                 assert.ok(await page.$('#cash-given:focus'));
                 await page.keyboard.down('Shift');
                 let steps=0;
@@ -418,6 +471,32 @@ module.exports=async function basketStock(page,db,session){
         assert.equal(log.action,'subtract');
         assert.equal(Number(log.opening_balance),prior.available_quantity);
         assert.equal(Number(log.closing_balance),current.available_quantity);
+    }
+    if(remap){
+        await page.setViewport({width:1366,height:768});
+        await editCashKey();
+        await press('Tab');
+        await wait('#key-reset:focus');
+        await press('Enter');
+        assert.match(await page.$eval('#key-message',el=>el.textContent),/Ctrl[+]ArrowUp/);
+        await press('Escape');
+        await page.reload();
+        await wait('#product-query:focus');
+        await press('F2');
+        await page.keyboard.sendCharacter(names[0]);
+        await press('Enter');
+        await wait('#review:enabled');
+        await press('F9');
+        await wait('#cash-given:focus');
+        await press('ArrowDown');
+        await wait('#cash-count input:focus');
+        await ctrl('F8');
+        assert.ok(await page.$('#cash-count input:focus'));
+        await ctrl('ArrowUp');
+        assert.ok(await page.$('#cash-given:focus'));
+        await press('Escape');
+        assert.equal(await db.collection('sales').countDocuments(),1);
+        console.log('STATE cash key restored and verified after reload');
     }
     console.log('STATE verified 255 sale',correct?'55 UPI and 200 cash':split?'50 UPI and 205 cash':'cash',
         'four stock balances and movements, scanner ready');

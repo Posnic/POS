@@ -16,6 +16,12 @@ export function mountShortcuts(root, bindings, on, showCart, compact, t = (_,fal
     const parkedId='page:keyboard-sale.parked';
     const parked=get('#parked');
     const optionalDefaults=new Map();
+    const cashId='page:keyboard-sale.cash-received';
+    const counters='fieldset[data-cash-target]';
+    if(get(counters)){
+        actions.push([cashId,t('lang_cash_received','Cash received')+' · '+t('lang_denominations','Count denominations'),counters]);
+        optionalDefaults.set(cashId,'Ctrl+ArrowUp');
+    }
     const basketId='page:keyboard-sale.find-basket-line';
     const basket=get('#find-basket-line');
     if(basket){
@@ -147,9 +153,22 @@ export function mountShortcuts(root, bindings, on, showCart, compact, t = (_,fal
         }
         return map;
     }
+    // Count rows load on demand in checkout, held sales and balance collection.
+    function cashHints(map){
+        const key=map.get(cashId)?.replace('Ctrl+','Control+');
+        for(const input of root.querySelectorAll(counters+' input')){
+            if(input.getAttribute('aria-keyshortcuts')===(key || null))continue;
+            if(key)input.setAttribute('aria-keyshortcuts',key);
+            else input.removeAttribute('aria-keyshortcuts');
+        }
+    }
+    if(get(counters))on(root,'focusin',event=>{
+        if(event.target.matches(counters+' input') && !event.target.closest(counters).contains(event.relatedTarget))cashHints(keys());
+    });
     function refresh() {
         const map = keys();
         keyboard?.hints(map);
+        cashHints(map);
         // A layout switch changes which summary owns the assignment.
         for(const summary of root.querySelectorAll('.kb-extra > summary, .coupon-more > summary')){
             summary.removeAttribute('aria-keyshortcuts');
@@ -168,7 +187,7 @@ export function mountShortcuts(root, bindings, on, showCart, compact, t = (_,fal
         const list = get('.guide-list');
         list.replaceChildren();
         for (const [id, label, selector] of actions) {
-            const target = get(selector);
+            const target = id===cashId ? null : get(selector);
             if (!map.has(id)) {
                 target?.removeAttribute('aria-keyshortcuts');
                 continue;
@@ -193,6 +212,8 @@ export function mountShortcuts(root, bindings, on, showCart, compact, t = (_,fal
         const map = keys();
         const targets = modal ? [['Esc',modal.querySelector('#held-quantities:not([hidden]) #cancel-held-edit, #leave-hold') || modal.querySelector('#cancel-tip, #cancel-coupon, #cancel-charges, #cancel-line, #cancel-scan, #cancel-unit, #cancel-weight, #cancel-quantity, #cancel-customer') || modal.querySelector('#cancel, #cancel-find, #cancel-balance') || modal.querySelector('button:not([hidden])')]] :
             actions.map(([id,,selector]) => [map.get(id), keyboard?.previewTarget?.(id) || get(selector)]);
+        if(modal && document.activeElement?.matches(counters+' input'))
+            targets.push([map.get(cashId),document.activeElement]);
         if (modal?.id==='customer-picker' && get('#new-customer'))
             targets.push([map.get('F3'),get('#new-customer')]);
         for (const [key, target] of targets) {
@@ -210,7 +231,11 @@ export function mountShortcuts(root, bindings, on, showCart, compact, t = (_,fal
             const x = quantity ? box.left+(box.width-tip.offsetWidth)/2 :
                 document.dir === 'rtl' ? box.left : box.right - tip.offsetWidth;
             tip.style.left = Math.max(4, Math.min(x, innerWidth-tip.offsetWidth-4)) + 'px';
-            tip.style.top = Math.max(4, box.top-tip.offsetHeight*(quantity ? 1 : 0.5)) + 'px';
+            const offset=tip.offsetHeight+5;
+            const y=target.matches(counters+' input')
+                ? (box.top-offset>=4 ? box.top-offset : box.bottom+5)
+                : box.top-tip.offsetHeight*(quantity ? 1 : 0.5);
+            tip.style.top = Math.max(4, y) + 'px';
             tips.push(tip);
         }
     }
@@ -276,7 +301,9 @@ export function mountShortcuts(root, bindings, on, showCart, compact, t = (_,fal
         const key = bindings.chord(e);
         if (!key || e.repeat) return;
         choice.value = key;
-        const {owner:existing,reserved} = bindings.check(select.value,key);
+        const check=bindings.check(select.value,key);
+        const existing=check.owner;
+        const reserved=check.reserved || (select.value===cashId && editingText(e,key));
         const owner=existing || [...keys()].some(([id,value])=>value===key && id!==select.value);
         save.disabled = !!owner || reserved;
         message.textContent = reserved ? t('lang_modern_keys_reserved','Reserved shortcut. Try another combination.') :
@@ -288,7 +315,7 @@ export function mountShortcuts(root, bindings, on, showCart, compact, t = (_,fal
     }
     function assigned(key) {
         const map=keys();
-        return actions.find(([id])=>map.get(id)===key);
+        return actions.find(([id])=>id!==cashId && map.get(id)===key);
     }
     // Only yield basket and menu navigation to a shortcut this till can run.
     // A Classic page, an unavailable extension or an editor must not eat arrows.
@@ -320,6 +347,15 @@ export function mountShortcuts(root, bindings, on, showCart, compact, t = (_,fal
             e.preventDefault();
             if (guide.open) guide.close();
             showTips();
+            return;
+        }
+        if(e.target.matches(counters+' input') && keys().get(cashId)===key){
+            const modal=e.target.closest('dialog[open]');
+            const target=modal?.querySelector('#'+CSS.escape(e.target.closest(counters).dataset.cashTarget));
+            if(target && !target.disabled && target.offsetWidth){
+                e.preventDefault();
+                target.focus();
+            }
             return;
         }
         const picking = get('#customer-picker[open]') && !get('#customer-entry[open]');

@@ -638,6 +638,7 @@ export function cashCount({given,on,amounts,scaleMoney,money,load,t,dialog,
     const summary=document.createElement('summary');
     summary.textContent=cashLabels(t).denominations;
     const fields=document.createElement('fieldset');
+    fields.dataset.cashTarget=given.id;
     details.append(summary,fields);
     host.append(details);
     // Keep the next Tab inside the count while the branch values are in flight.
@@ -696,7 +697,6 @@ export function cashCount({given,on,amounts,scaleMoney,money,load,t,dialog,
             input.dir='ltr';
             input.placeholder='0';
             input.dataset.minor=minor;
-            input.setAttribute('aria-keyshortcuts','Control+ArrowUp');
             label.append(input);
             fields.append(label);
         }
@@ -721,17 +721,9 @@ export function cashCount({given,on,amounts,scaleMoney,money,load,t,dialog,
     const firstInvalid=()=>fields.querySelector('input[aria-invalid=true]');
     on(fields,'keydown',event=>{
         const input=event.target;
-        if(event.defaultPrevented || event.isComposing || event.altKey || event.metaKey ||
+        if(event.defaultPrevented || event.isComposing || event.altKey || event.ctrlKey || event.metaKey ||
             (event.shiftKey && event.key!=='+') || given.disabled || input.tagName!=='INPUT')return;
         const key=event.key;
-        // Jump back to cash without tabbing through every remaining note.
-        if(event.ctrlKey){
-            if(key==='ArrowUp'){
-                event.preventDefault();
-                if(!event.repeat)given.focus();
-            }
-            return;
-        }
         if(key==='+' || key==='-' || key==='−'){
             event.preventDefault();
             if(event.repeat)return;
