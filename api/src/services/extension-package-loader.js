@@ -254,13 +254,24 @@ async function initializeInstalledExtensions({
       const verified = loadVerifiedDirectory(path.join(directory, 'versions', version), publicKey);
       if (verified.descriptor.id !== entry.name || verified.descriptor.version !== version)
         throw new Error('extension_identity_mismatch');
-      // A previously active pointer is not evidence that a release is still allowed.
-      require('./extension-release-review').assertAllowed({
-        root,
-        id: entry.name,
-        packageDigest: verified.packageDigest,
-      });
-      runtime.registerVerified(verified.descriptor, verified.packageDigest);
+      const { packageDigest } = verified;
+      const identity = { id: entry.name, version, packageDigest };
+      const assertRelease = () =>
+        require('./extension-release-review').assertApprovedPackage(root, identity);
+      assertRelease();
+      // The pointer and cached descriptor do not authorize future invocations.
+      // Re-read the signed files before dispatching from a long-lived process.
+      const descriptor = { ...verified.descriptor, assertRelease };
+      for (const method of ['plan', 'finalize', 'readContext', 'readReceipt']) {
+        if (typeof descriptor[method] !== 'function') continue;
+        descriptor[method] = async (...args) => {
+          assertRelease();
+          const current = loadVerifiedDirectory(path.join(directory, 'versions', version), publicKey);
+          if (current.packageDigest !== packageDigest) throw Error('extension_install_digest_changed');
+          return current.descriptor[method](...args);
+        };
+      }
+      runtime.registerVerified(descriptor, packageDigest);
       loaded.push(entry.name);
     } catch (error) {
       failures.push({ id: entry.name, code: error.code || error.message });

@@ -93,3 +93,103 @@ test('100 interrupted signed version switches recover without rewriting shop sta
   for (const count of Object.values(totals)) assert.equal(count, 20);
   t.diagnostic(JSON.stringify(totals));
 });
+
+test('maintenance, restart and active worker dispatch require current release evidence', async t => {
+  const root = fs.mkdtempSync(path.join(os.tmpdir(), 'maintenance-review-'));
+  const runtime = require('../api/src/services/extension-runtime');
+  const loader = require('../api/src/services/extension-package-loader');
+  t.after(() => {
+    runtime.clear();
+    fs.rmSync(root, { recursive: true, force: true });
+  });
+  const db = { collection: () => ({ find: () => ({ toArray: async () => [] }) }) };
+  const version = '1.0.0';
+  let entries = [];
+  t.mock.method(review, 'approvals', () => entries);
+  const staged = await stageExtensionArchive(await zip(version), { root, publicKey });
+  const { sha256, packageDigest } = staged;
+  const approved = { id, version, status: 'approved', sha256, packageDigest };
+  const activate = () => activateStagedVersion({ root, publicKey, db, id, version, enableScopes: [] });
+  const directory = path.join(root, id);
+  for (const decision of [null, [], [{ ...approved, version: '1.0.2' }],
+    [{ ...approved, packageDigest: '0'.repeat(64) }], [{ ...approved, id: 'example.other' }]]) {
+    entries = decision;
+    await assert.rejects(activate(), { code: 'extension_review_required' });
+    assert.equal(pointer(directory, 'current'), null);
+    assert.equal(fs.existsSync(path.join(directory, 'activation.pending.json')), false);
+  }
+  entries = [approved];
+  await activate();
+  entries = [];
+  const refused = await loader.initializeInstalledExtensions({ root, publicKey });
+  try {
+    assert.deepEqual(refused.failures, [{ id, code: 'extension_review_required' }]);
+    assert.equal(runtime.get(id), null);
+    assert.equal(pointer(directory, 'current'), version);
+  } finally {
+    await refused.release();
+  }
+  const legacy = { id, version, sha256, status: 'approved' };
+  entries = [legacy];
+  const started = await loader.initializeInstalledExtensions({ root, publicKey });
+  try {
+    assert.deepEqual(started.loaded, [id]);
+    const worker = runtime.get(id);
+    entries = [];
+    await assert.rejects(worker.plan({}), { code: 'extension_review_required' });
+    entries = [approved, { packageDigest, status: 'blocked' }];
+    await assert.rejects(worker.finalize({}, []), { code: 'extension_release_withdrawn' });
+    entries = [legacy];
+    const receipt = path.join(directory, '.archive-receipts', packageDigest, sha256);
+    fs.writeFileSync(receipt, 'invalid receipt');
+    await assert.rejects(worker.plan({}), { code: 'extension_review_required' });
+    entries = [approved];
+    fs.writeFileSync(path.join(staged.directory, 'worker.js'), 'changed fixture');
+    await assert.rejects(worker.plan({}), { code: 'extension_hash_invalid' });
+  } finally {
+    await started.release();
+  }
+});
+
+test('preflight checks both saved versions without running code or exposing queue contents', async t => {
+  const { preflight } = require('../api/src/services/extension-preflight');
+  const root = fs.mkdtempSync(path.join(os.tmpdir(), 'preflight-'));
+  t.after(() => fs.rmSync(root, { recursive: true, force: true }));
+  const config = { root, publicKey };
+  const releases = [];
+  t.mock.method(review, 'approvals', () => releases);
+  const directory = path.join(root, id);
+  for (const [version, slot] of [['1.0.0', 'previous'], ['1.0.1', 'current']]) {
+    const staged = await stageExtensionArchive(await zip(version), config);
+    releases.push({ id, version, packageDigest: staged.packageDigest, status: 'approved' });
+    fs.writeFileSync(path.join(directory, slot), version);
+  }
+  const scan = () => preflight(config);
+  assert.equal(scan().ready, true);
+  releases[0].status = 'blocked';
+  assert.deepEqual(scan().checks.map(row => row.status), ['approved', 'extension_release_withdrawn']);
+  releases.pop();
+  assert.equal(scan().checks[0].status, 'extension_review_required');
+  const journal = path.join(directory, 'activation.pending.json');
+  const queue = path.join(root, '.activation-request.json');
+  for (const file of [journal, queue]) fs.writeFileSync(file, 'synthetic-private-marker');
+  const before = fs.readdirSync(directory);
+  const result = scan();
+  assert.equal(result.ready, false);
+  assert.deepEqual(result.checks.slice(0, 2), [
+    { status: 'pending-queue' }, { id, status: 'unfinished-activation' },
+  ]);
+  assert.deepEqual(fs.readdirSync(directory), before);
+  for (const file of [journal, queue]) assert.equal(fs.readFileSync(file, 'utf8'), 'synthetic-private-marker');
+  const { spawnSync } = require('node:child_process');
+  const cli = spawnSync(process.execPath, ['api/scripts/extensions.cjs', 'preflight'], {
+    windowsHide: true, encoding: 'utf8', timeout: 15000,
+    env: { ...process.env, POSNIC_ENV_FILE: path.join(root, 'no-env'),
+      POSNIC_EXTENSIONS_ROOT: root, POSNIC_EXTENSION_REVIEWS_FILE: path.join(root, 'absent'),
+      POSNIC_EXTENSIONS_PUBLIC_KEY: publicKey.export({ type: 'spki', format: 'pem' }) },
+  });
+  assert.equal(cli.status, 2);
+  assert.ok(!cli.stdout.includes('synthetic-private-marker'));
+  assert.ok(!cli.stdout.includes(root));
+  assert.equal(JSON.parse(cli.stdout).checks[2].status, 'extension_review_unavailable');
+});

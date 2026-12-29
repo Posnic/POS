@@ -1195,7 +1195,8 @@ test('withdrawal after ZIP queue leaves the previous verified worker active, rev
   const candidate = await stageExtensionArchive(bytes, options);
   const request = { ...options, id, version, scope };
   queue.queue(request);
-  entries = [{ status: 'blocked', sha256 }];
+  entries = [{ id, version: old.version, sha256: old.sha256, status: 'approved' },
+    { status: 'blocked', sha256 }];
   const started = await loader.initializeInstalledExtensions(options);
   try {
     assert.deepEqual(started.loaded, [id]);
@@ -1291,6 +1292,22 @@ test('offline approval issuer binds ZIP, package, GitHub asset and expiry withou
       loadArchive: () => bytes,
       ...opts,
     });
+  const archive = { source: 'archive', id, version, sha256, status: 'approved' };
+  const records = review.verifyReview(await issue([archive]), publicKey, 1);
+  assert.match(records[0].packageDigest, /^[a-f0-9]{64}$/);
+  assert.equal(records[0].source, 'archive');
+  assert.equal(records[0].repository, undefined);
+  assert.equal(review.archiveStatus(records, archive), 'approved');
+  assert.equal(review.verdict(records, entry).status, 'unreviewed');
+  await assert.rejects(issue([{ ...archive, repository: entry.repository }]));
+  await assert.rejects(issue([{ ...archive, source: 'other' }]));
+  await assert.rejects(issue([archive, archive]));
+  await assert.rejects(issue([archive], { loadArchive: () => Buffer.from('changed') }));
+  await assert.rejects(issue([entry, { ...archive, status: 'blocked' }]));
+  const archiveBlock = await issue([{ ...records[0], status: 'blocked' }], {
+    loadArchive: () => assert.fail('archive withdrawal requires no package'),
+  });
+  assert.equal(review.archiveStatus(review.verifyReview(archiveBlock, publicKey, 1), archive), 'blocked');
   const tagged = { ...entry, tag: 'releases/pos+v1.0.1' };
   assert.equal(review.verifyReview(await issue([tagged]), publicKey, 1)[0].tag, tagged.tag);
   for (const tag of ['.', '..', 'v1/../v2', 'v1//v2', 'v1/']) {

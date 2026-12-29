@@ -182,7 +182,12 @@ test('safe launch skips the queue and shared activation cannot switch a second b
   });
   const current = path.join(root, id, 'current');
   const old = signed(root, '1.0.0');
-  signed(root, '1.1.0');
+  const next = signed(root, '1.1.0');
+  t.mock.method(require('../api/src/services/extension-release-review'), 'approvals',
+    () => [
+      { id, version: '1.0.0', packageDigest: old, status: 'approved' },
+      { id, version: '1.1.0', packageDigest: next, status: 'approved' },
+    ]);
   fs.writeFileSync(current, '1.0.0');
   const other = {
     extensionId: id,
@@ -278,6 +283,12 @@ for (const damage of ['none', 'before-first-use', 'with-data'])
       await db.collection('branches').insertOne({ _id: shop.branchId, license: shop.license });
       const original = signed(root, '1.0.0', true),
         bad = signed(root, '1.1.0', true);
+      const approved = [
+        { id, version: '1.0.0', packageDigest: original, status: 'approved' },
+        { id, version: '1.1.0', packageDigest: bad, status: 'approved' },
+      ];
+      let releases = approved;
+      t.mock.method(require('../api/src/services/extension-release-review'), 'approvals', () => releases);
       let revision = 0;
       async function apply(version, rollbackFrom) {
         await queue.queue({
@@ -321,6 +332,10 @@ for (const damage of ['none', 'before-first-use', 'with-data'])
         fs.writeFileSync(path.join(root, id, 'versions', '1.1.0', 'worker.js'), 'damaged');
       await recovery.recover(db, shop, actor.userId, { id, action: 'disable' });
       const before = await db.collection('extension_namespaces').findOne({ extensionId: id });
+      releases = [approved[1]];
+      await assert.rejects(recovery.recover(db, shop, actor.userId, { id, action: 'previous' }),
+        { code: 'extension_review_required' });
+      releases = approved;
       const prior = await recovery.recover(db, shop, actor.userId, { id, action: 'previous' });
       assert.equal(prior.packageDigest, original);
       assert.equal(prior.currentDigest, bad);
@@ -356,7 +371,9 @@ test('two interrupted desktop launches pause before activation until an explicit
     fs.rmSync(profile, { recursive: true, force: true });
   });
   const root = path.join(profile, 'extensions');
-  signed(root, '1.0.0');
+  const original = signed(root, '1.0.0');
+  t.mock.method(require('../api/src/services/extension-release-review'), 'approvals',
+    () => [{ id, version: '1.0.0', packageDigest: original, status: 'approved' }]);
   signed(root, '1.1.0');
   const pointer = path.join(root, id, 'current');
   fs.writeFileSync(pointer, '1.0.0');
@@ -771,6 +788,10 @@ test(
       }),
       /interrupted/
     );
+    decisions = githubOnly;
+    await assert.rejects(queue.apply(config), { code: 'extension_review_changed' });
+    assert.ok(fs.existsSync(path.join(root, id, 'activation.pending.json')));
+    decisions = approvedDecisions;
     await queue.apply(config);
     assert.equal(queue.read(root), null);
     assert.equal(fs.readFileSync(current, 'utf8').trim(), version);
@@ -781,6 +802,7 @@ test(
       assert.equal(row.pendingAccessConsent, undefined);
       assert.equal(row.previousApprovedDigest, old);
     }
+    decisions = [...approvedDecisions, { id, version: '1.0.0', packageDigest: old, status: 'approved' }];
     const review = { id, action: 'previous' };
     await post(0, 'recovery', review, 409);
     const states = db.collection('extension_namespaces');

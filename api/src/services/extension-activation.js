@@ -321,9 +321,14 @@ async function activateStagedVersion({
             .filter(({ row, grant }) => grant === row.pendingAccessConsent)
             .map(({ row }) => row.branch_id),
         ]);
+    }
+    {
       // Startup may have waited for device or branch checks. Finish all asynchronous
       // reads before evaluating release decisions and committing the journal.
-      const pending = consentRows.filter(({ row, grant }) => grant === row.pendingAccessConsent);
+      // A partial commit may already have promoted some grants. Those grants
+      // still need their exact source and receipt checked during recovery.
+      const pending = resuming ? consentRows :
+        consentRows.filter(({ row, grant }) => grant === row.pendingAccessConsent);
       const sources = sharedPlan
         ? pending.filter(({ grant }) => grant.reviewedSource)
             .map(({ row }) => ({ license: row.license, branchId: row.branch_id }))
@@ -341,10 +346,10 @@ async function activateStagedVersion({
         const decisions = review.approvals();
         for (const source of pins) queue.assertSource(id, source, decisions);
       }
-      review.assertAllowed({ root, id, packageDigest: verified.packageDigest });
       for (const { grant } of pending)
         if (grant.archiveReview) review.checkReceipt(root, targetDescriptor, grant.archiveReview);
-      atomicWrite(journalFile, JSON.stringify(journal));
+      review.assertApprovedPackage(root, targetDescriptor);
+      if (!resuming) atomicWrite(journalFile, JSON.stringify(journal));
     }
     if (journal.previous && journal.previous !== version)
       atomicWrite(path.join(directory, 'previous'), journal.previous + '\n');

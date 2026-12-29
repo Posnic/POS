@@ -165,6 +165,10 @@ In **Your extensions**, managers see a warning when the signed list withdraws an
 
 When you choose **Review previous version**, Posnic checks the saved package and its ZIP receipts against the current signed withdrawal list before asking for permissions. This includes packages uploaded directly without a GitHub connection. If the backup was withdrawn, leave the extension disabled and choose an approved repair. Your records stay in place. Posnic checks again when scheduling and applying a restore.
 
+### Approve packages that have no GitHub release
+
+For a direct ZIP or a Posnic-hosted package, a central reviewer can issue an archive decision without a repository or GitHub asset. Use an entry in the same signed releases list with source set to `archive`, the extension id, version, ZIP sha256 and status. Omit repository, tag, asset and assetId. The issuer reads the authorized ZIP locally, verifies its signature, metadata and access declaration and adds the manifest digest. This action does not upload or publish the ZIP, approve a repository, grant distribution rights or give a shop permission to execute it. Never transfer a customer package for review without explicit authorization.
+
 ### Issue an approval or withdrawal
 
 Use a controlled publisher machine with the POS and API dependencies installed. A central reviewer must first inspect the exact archive, access request, license, audience and release identity. The signing tool checks the supplied decision and bytes. It cannot decide whether a release deserves approval.
@@ -173,7 +177,7 @@ Use a controlled publisher machine with the POS and API dependencies installed. 
 2. Supply the absolute path to the protected signing key through POSNIC_EXTENSION_REVIEW_SIGNING_KEY_FILE on the publisher machine only. It must match the existing Posnic extension trust key. Do not use a GitHub App key, access token or device-policy key.
 3. Run `node scripts/sign-extension-reviews.cjs decisions.json private-archives signed-reviews.json` with a new output filename. The tool checks the archive hash, signature, immutable product ID, eligible version and declared access. It adds the verified manifest digest to each approval. A duplicate or conflicting decision fails. The command does not upload anything.
 4. For a withdrawal retain the original identifiers, archive hash and packageDigest from the previous signed entry. Change status to blocked. No archive is required for withdrawal. Distribute the complete signed list through the existing restricted operator channel. Verify its audience and replace the configured file atomically. Disconnected tills learn of changes only after receiving that file.
-5. A host configured with an expired or invalid review file refuses new staging and activation until a valid list is restored. Already loaded versions remain usable. Cancel the pending queue if a withdrawal prevents restart activation. Approval of a GitHub release also requires the original source pin. Removing the app configuration does not remove the pin.
+5. A host configured with an expired or invalid review file refuses new staging and activation until a valid list is restored. On restart, only versions with a current matching decision load. Protected API calls and worker dispatch also recheck approval. Keep the complete approval list available locally for offline use. Cancel the pending queue if a withdrawal prevents restart activation. Approval of a GitHub release also requires the original source pin. Removing the app configuration does not remove the pin.
 
 Newly staged ZIPs record their archive hash against the verified manifest digest under the local extension directory. A blocked archive is checked again when queued and on restart. For older packages without a local receipt or for repackaged ZIPs, include packageDigest to block that signed package across channels. Previously installed software is not remotely disabled by this mechanism.
 

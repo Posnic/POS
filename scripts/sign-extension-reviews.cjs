@@ -33,8 +33,12 @@ async function signReviews({ document, loadArchive, privateKey, publicKey, now =
     blocked = new Set();
   for (const item of document.releases) {
     const { repository, tag, asset, assetId, sha256, id, version, status } = item;
-    check(
-      typeof repository === 'string' &&
+    const archiveOnly = item.source === 'archive';
+    if (archiveOnly) {
+      check([repository, tag, asset, assetId].every(value => value === undefined));
+    } else check(
+      item.source === undefined &&
+        typeof repository === 'string' &&
         review.repository('https://github.com/' + repository) === repository &&
         typeof tag === 'string' &&
         tag.length <= 100 &&
@@ -44,8 +48,10 @@ async function signReviews({ document, loadArchive, privateKey, publicKey, now =
         typeof asset === 'string' &&
         /^[-a-z0-9_.]{1,140}\.zip$/i.test(asset) &&
         Number.isSafeInteger(assetId) &&
-        assetId > 0 &&
-        typeof sha256 === 'string' &&
+        assetId > 0
+    );
+    check(
+      typeof sha256 === 'string' &&
         /^[a-f0-9]{64}$/.test(sha256) &&
         typeof id === 'string' &&
         /^[a-z][a-z0-9.-]{2,99}$/.test(id) &&
@@ -53,7 +59,7 @@ async function signReviews({ document, loadArchive, privateKey, publicKey, now =
         (/^\d+\.\d+\.\d+$/.test(version) || review.isPilot(version)) &&
         ['approved', 'blocked'].includes(status)
     );
-    const key = JSON.stringify([repository, tag, asset]);
+    const key = archiveOnly ? 'archive:' + sha256 : JSON.stringify([repository, tag, asset]);
     check(!seen.has(key));
     seen.add(key);
     let packageDigest = item.packageDigest;
@@ -77,7 +83,8 @@ async function signReviews({ document, loadArchive, privateKey, publicKey, now =
         blocked.add(packageDigest);
       }
     }
-    releases.push({ repository, tag, asset, assetId, sha256, id, version, status, packageDigest });
+    const source = archiveOnly ? { source: 'archive' } : { repository, tag, asset, assetId };
+    releases.push({ ...source, sha256, id, version, status, packageDigest });
   }
   for (const digest of approved) check(!blocked.has(digest));
   const payload = JSON.stringify({ kind: document.kind, expiresAt: document.expiresAt, releases });

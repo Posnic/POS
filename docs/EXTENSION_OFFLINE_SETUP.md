@@ -63,7 +63,7 @@ After checking the source, Posnic rechecks the local license of each branch appr
 - **Setup pending**. Finish setup and configure the extension source before restarting. Safe mode skips the queue.
 - **Withdrawn or changed assignment**. Cancel the queued installation or withdraw the affected branch approval. Refresh the assignments and review the current version. Reconnecting alone never authorizes a changed assignment.
 
-These checks apply to new assignment approvals. They do not initiate a download or provider operation. Existing installations, independent ZIP uploads and recovery of a switch that already started retain their existing behavior.
+These checks apply to new assignment approvals. They do not initiate a download or provider operation. Separately, every activation, including a resumed switch, requires a current signed release decision. Provide the complete local review list alongside offline provisioning. See [the pre-upgrade inventory check](EXTENSION_UPDATES.md#before-upgrading-a-host-with-existing-extensions).
 
 ### Check the source before another restart
 

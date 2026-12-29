@@ -120,11 +120,7 @@ async function recover(db, scope, userId, input, emergency = false) {
     fail('No previously approved version with a signed access policy is available for this shop.');
   // Direct ZIP installs may have no repository pin. Check the signed decisions
   // against the saved package and its archive receipts before offering consent.
-  require('./extension-release-review').assertAllowed({
-    root: config.root,
-    id,
-    packageDigest: previous.packageDigest,
-  });
+  require('./extension-release-review').assertApprovedPackage(config.root, previous);
   await queue.checkSource(db, scope, id, previous.packageDigest);
   return {
     id,

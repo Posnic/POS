@@ -34,7 +34,8 @@ function valid(descriptor, grant) {
 function authorize(descriptor, installation, required = []) {
   // A signed withdrawal can arrive after startup or while a command is waiting.
   // Keep the management and recovery routes outside this execution check.
-  require('./extension-release-review').assertAllowed({
+  if (descriptor.assertRelease) descriptor.assertRelease();
+  else require('./extension-release-review').assertAllowed({
     root: process.env.POSNIC_EXTENSIONS_ROOT,
     id: descriptor.id,
     packageDigest: descriptor.packageDigest,

@@ -23,6 +23,13 @@ async function main() {
       fs.readFileSync(process.env.POSNIC_EXTENSIONS_PUBLIC_KEY_FILE, 'utf8'));
   if (!root || !path.isAbsolute(root) || !publicKey)
     throw Error('Configure an absolute POSNIC_EXTENSIONS_ROOT and the publisher public key.');
+  if (command === 'preflight') {
+    if (process.argv.length !== 3) throw Error('Usage: extensions.cjs preflight');
+    const result = require('../src/services/extension-preflight').preflight({ root, publicKey });
+    console.log(JSON.stringify(result));
+    if (!result.ready) process.exitCode = 2;
+    return;
+  }
   if (command === 'stage') {
     if (!first || second || rest.length)
       throw Error('Usage: extensions.cjs stage <signed-package.zip>');

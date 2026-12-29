@@ -87,6 +87,32 @@ function checkWithdrawal(entries, { root, id, packageDigest, sha256 }) {
       { status: 409, code: 'extension_release_withdrawn' }
     );
 }
+// Maintenance, rollback and interrupted switches cannot rely on shop consent
+// alone. Older signed lists identify the ZIP only. Accept those only with the
+// matching host-created receipt under the verified manifest digest.
+function hasReceipt(root, id, packageDigest, sha256) {
+  if (!/^[a-f0-9]{64}$/.test(sha256) || !/^[a-f0-9]{64}$/.test(packageDigest)) return false;
+  try {
+    readExtensionFile(path.join(root, id, '.archive-receipts', packageDigest, sha256), 0);
+    return true;
+  } catch {
+    return false;
+  }
+}
+function assertApprovedPackage(root, { id, version, packageDigest }) {
+  const entries = module.exports.approvals();
+  checkWithdrawal(entries, { root, id, packageDigest });
+  const approved = entries?.some((entry) =>
+    entry?.status === 'approved' && entry.id === id && entry.version === version &&
+    (entry.packageDigest === undefined
+      ? hasReceipt(root, id, packageDigest, entry.sha256)
+      : entry.packageDigest === packageDigest)
+  );
+  if (!approved)
+    throw Object.assign(Error('Refresh the signed approval list for this extension version.'), {
+      status: 409, code: 'extension_review_required',
+    });
+}
 // A directory lookup shares a single signed snapshot. Enabling always reads a fresh one.
 function installedWarnings() {
   const entries = module.exports.approvals();
@@ -134,7 +160,7 @@ function checkReceipt(root, descriptor, decision) {
     typeof sha256 !== 'string' ||
     !/^[a-f0-9]{64}$/.test(sha256) ||
     typeof decision.status !== 'string' ||
-    !require('node:fs').existsSync(path.join(root, id, '.archive-receipts', packageDigest, sha256))
+    !hasReceipt(root, id, packageDigest, sha256)
   )
     throw Object.assign(Error('The verified ZIP changed. Review the package again.'), {
       status: 409,
@@ -237,5 +263,6 @@ module.exports = {
   verdict,
   releases,
   assertAllowed,
+  assertApprovedPackage,
   installedWarnings,
 };

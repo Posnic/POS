@@ -1205,7 +1205,11 @@ async function runJourney(t, paired = false) {
         );
         const before = await snapshot();
         const active = runtime.get(otherId).packageDigest;
-        publish([{ ...releases[1], id: otherId, status: 'blocked', sha256: otherRelease }]);
+        // Keep the unaffected package on the signed list while withdrawing its sibling.
+        publish([...releases, { ...releases[1], id: otherId, repository: 'example/deliveries',
+          status: 'blocked', sha256: otherRelease }]);
+        assert.throws(() => runtime.get(otherId).assertRelease(), { code: 'extension_release_withdrawn' });
+        runtime.get(id).assertRelease();
         await retry.click();
         await page.getByText(/kit contains a withdrawn release/).waitFor();
         assert.deepEqual(await snapshot(), before);

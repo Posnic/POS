@@ -194,6 +194,16 @@ If interrupted after activation begins, resume the same journal on restart.
 Each recorded branch transition includes the quarantine in the same database
 write. Recovery preserves namespace data and does not undo sales or payments.
 
+## Before upgrading a host with existing extensions
+
+From the candidate checkout, configure the actual extension root, publisher public key and absolute POSNIC_EXTENSION_REVIEWS_FILE for the intended audience. Supply the proposed signed list before upgrading. Run `node api/scripts/extensions.cjs preflight` against a stable read-only inventory. Do not start the updated host until the inventory matches the expected installation and every required version is accounted for. An empty inventory on a machine with extensions means the operator must check the configured root.
+
+The command checks current and previous packages, pending work and the local approval list. It does not execute workers or contact a database. Exit code 0 means the scanned entries passed. Exit code 2 means the report contains a hold. Other errors mean the scan did not complete. Compare the inventory against existing assignments separately. This scan does not validate shop entitlement or runtime isolation.
+
+- If a version needs approval, obtain the signed decision for those exact bytes. Refresh the complete list before expiry, retaining trusted current and recovery versions. A disconnected till needs a valid local list.
+- For a withdrawn or damaged version, keep the extension stopped. Obtain an approved compatible repair and preserve pending transactions. Do not reapprove an unsafe release just to clear a hold.
+- Resolve staged or queued work through the extension manager. If activation was interrupted, recover the same transaction with a currently approved version. Never remove the journal manually. If the target was withdrawn, keep extension safe mode active and escalate for assisted recovery.
+
 ## Marketplace listing and review
 
 Set `marketplace` to true on the signed release only when the intended audience may discover it. Keep private releases on the authenticated channel. A public feed entry can declare `visibility` as `public`. Set `allowDownload` only when the shop may keep a ZIP. Offline kit rights remain separate.
@@ -212,6 +222,6 @@ Checking the package signature establishes who signed the contents. Posnic revie
 
 If the decision changes during a marketplace download, reopen the listing. If it changes after staging, review the ZIP again. A new approval records the ZIP hash and decision with the branch permission grant. Before starting activation, Posnic checks that the same archive was verified for the package and the decision still matches. On a shared host, one changed decision stops the switch for everyone.
 
-When **Install or update** reports a changed or unverifiable approval, cancel the queue or withdraw the branch approval and repeat review. If an installation was interrupted after the switch began, follow the recovery prompt instead. Existing installed versions do not require a new online review to work offline. At startup a withdrawn package stays out of the runtime registry. The host also checks for withdrawal at protected API requests and guarded operations, including for older grants. A device must receive the updated signed list before it can enforce a new withdrawal. Completed operations are not reversed.
+When **Install or update** reports a changed or unverifiable approval, cancel the queue or withdraw the branch approval and repeat review. If an installation was interrupted after the switch began, follow the recovery prompt instead. Offline operation requires a valid local approval list. At startup the host skips any package without a matching approval. Protected requests and guarded operations check that decision again. Before invoking a worker the host also re-reads the verified directory and compares the manifest digest. A device must receive the updated signed list before it can enforce a new withdrawal. Completed operations are not reversed.
 
 On a connection failure, retry or use an authorized local ZIP. Existing installations and emergency recovery remain separate.
