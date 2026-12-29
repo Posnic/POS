@@ -8424,3 +8424,8 @@ dialog.lf-options-panel header button[aria-label="Close"] {
     color: var(--theme-primary-color); border-color: currentColor;
     background: color-mix(in srgb, var(--theme-primary-color) 6%, var(--theme-card-bg));
 }
+
+/* Keep floating shortcuts clear of label actions. */
+body:has(#view_print_lable.show) :is(#ai-assist-launch, #posnic-desktop-fab) {
+    display: none !important;
+}

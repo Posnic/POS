@@ -5656,5 +5656,7 @@
   "lang_could_not_save_whatsapp_receipt_settings": "A WhatsApp-nyugták beállításait nem sikerült menteni.",
   "lang_manage_whatsapp_templates": "WhatsApp-sablonok kezelése",
   "lang_purchase_stock_hint": "Törölje a jelölést, ha ezeket a tételeket már hozzáadta a Quick Stock vagy a Készlet menüben.",
-  "lang_purchase_stock_separate": "Készlet külön rögzítve"
+  "lang_purchase_stock_separate": "Készlet külön rögzítve",
+  "lang_sl_label_position": "{current}. címke, összesen {total}",
+  "lang_sl_pending": "A nyomtatási feladat várakozik. Újbóli nyomtatás előtt ellenőrizze a nyomtatót és a nyomtatási sort."
 }

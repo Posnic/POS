@@ -5656,5 +5656,7 @@
   "lang_could_not_save_whatsapp_receipt_settings": "Postavke računa za WhatsApp nisu sačuvane.",
   "lang_manage_whatsapp_templates": "Upravljaj WhatsApp predlošcima",
   "lang_purchase_stock_hint": "Uklonite kvačicu ako ste ove artikle već dodali putem Quick Stock ili u zalihama.",
-  "lang_purchase_stock_separate": "Zalihe su evidentirane zasebno"
+  "lang_purchase_stock_separate": "Zalihe su evidentirane zasebno",
+  "lang_sl_label_position": "Etiketa {current} od {total}",
+  "lang_sl_pending": "Štampanje je na čekanju. Provjerite štampač i red za štampanje prije ponovnog štampanja."
 }

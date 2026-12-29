@@ -5737,5 +5737,7 @@
   "lang_could_not_save_whatsapp_receipt_settings": "บันทึกการตั้งค่าใบเสร็จ WhatsApp ไม่ได้",
   "lang_manage_whatsapp_templates": "จัดการเทมเพลต WhatsApp",
   "lang_purchase_stock_hint": "เอาเครื่องหมายถูกออกหากเพิ่มรายการเหล่านี้ใน Quick Stock หรือคลังสินค้าแล้ว",
-  "lang_purchase_stock_separate": "บันทึกสต็อกแยกแล้ว"
+  "lang_purchase_stock_separate": "บันทึกสต็อกแยกแล้ว",
+  "lang_sl_label_position": "ป้ายที่ {current} จาก {total}",
+  "lang_sl_pending": "งานพิมพ์รอดำเนินการ ตรวจสอบเครื่องพิมพ์และคิวก่อนพิมพ์อีกครั้ง"
 }

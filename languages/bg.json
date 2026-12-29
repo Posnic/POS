@@ -5656,5 +5656,7 @@
   "lang_could_not_save_whatsapp_receipt_settings": "Настройките за бележки в WhatsApp не бяха запазени.",
   "lang_manage_whatsapp_templates": "Управление на шаблони за WhatsApp",
   "lang_purchase_stock_hint": "Махнете отметката, ако вече сте добавили тези артикули чрез Quick Stock или в склада.",
-  "lang_purchase_stock_separate": "Наличността е записана отделно"
+  "lang_purchase_stock_separate": "Наличността е записана отделно",
+  "lang_sl_label_position": "Етикет {current} от {total}",
+  "lang_sl_pending": "Заявката за печат изчаква. Проверете принтера и опашката, преди да печатате отново."
 }
