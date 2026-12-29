@@ -8,7 +8,7 @@ const fs = require('node:fs'),
 const { AssetUpdater } = require('../src/asset-updater');
 const { stageExtensionArchive } = require('../api/src/services/extension-installation');
 const { loadVerifiedDirectory } = require('../api/src/services/extension-package-loader');
-async function sample(t, connector = false) {
+async function sample(t, connector = false, archiveOnly = false) {
   const root = fs.mkdtempSync(path.join(os.tmpdir(), 'accounting-'));
   t.after(() => fs.rmSync(root, { recursive: true, force: true }));
   const folder = path.join(__dirname, '../examples/extensions/accounting-fixture');
@@ -49,6 +49,7 @@ async function sample(t, connector = false) {
   zip.append(JSON.stringify(manifest), { name: 'manifest.json' });
   await zip.finalize();
   await done;
+  if (archiveOnly) return { id, version, root, publicKey, bytes: Buffer.concat(chunks) };
   const staged = await stageExtensionArchive(Buffer.concat(chunks), { root, publicKey });
   const { descriptor, packageDigest } = loadVerifiedDirectory(staged.directory, publicKey);
   return { ...descriptor, packageDigest };
@@ -581,7 +582,21 @@ test('two tills review the same synthetic company through the signed frame and d
 test('signed accounting frame exports and reconciles through the host connector route', (t) =>
   browserFlow(t, true));
 async function browserFlow(t, linked) {
-  const descriptor = await sample(t, linked);
+  let descriptor = await sample(t, linked, linked);
+  if (linked) {
+    const saved = process.env;
+    process.env = {
+      ...saved,
+      POSNIC_EXTENSIONS_ROOT: descriptor.root,
+      POSNIC_EXTENSIONS_PUBLIC_KEY: descriptor.publicKey.export({ format: 'pem', type: 'spki' }),
+    };
+    t.after(() => {
+      process.env = saved;
+    });
+    delete process.env.POSNIC_EXTENSION_UPDATE_FEED;
+    delete process.env.POSNIC_EXTENSIONS_GITHUB_CLIENT_ID;
+    t.mock.method(require('../api/src/services/extension-release-review'), 'approvals', () => []);
+  }
   const { MongoMemoryServer } = require('mongodb-memory-server');
   const { MongoClient, ObjectId } = require('mongodb');
   const { readNamespace, executeNamespace } = require('../api/src/services/extension-namespace');
@@ -606,7 +621,7 @@ async function browserFlow(t, linked) {
   app.use(require('express').json());
   const sessions = new Map();
   const registry = require('../api/src/services/extension-runtime');
-  registry.registerVerified(descriptor, descriptor.packageDigest);
+  if (!linked) registry.registerVerified(descriptor, descriptor.packageDigest);
   t.after(() => registry.clear());
   app.use(
     '/extensions',
@@ -632,19 +647,21 @@ async function browserFlow(t, linked) {
     currency: 'USD',
     time_zone: 'America/New_York',
   });
-  const grant = {
-    packageDigest: descriptor.packageDigest,
-    policyDigest: require('../src/extension-access-policy').digest(descriptor.accessPolicy),
-    permissions: descriptor.accessPolicy.permissions.map((p) => p.id),
-  };
-  await db.collection('extension_installations').insertOne({
-    license: scope.license,
-    branch_id: scope.branchId,
-    extensionId: descriptor.id,
-    packageDigest: descriptor.packageDigest,
-    enabled: true,
-    accessConsent: grant,
-  });
+  if (!linked) {
+    const grant = {
+      packageDigest: descriptor.packageDigest,
+      policyDigest: require('../src/extension-access-policy').digest(descriptor.accessPolicy),
+      permissions: descriptor.accessPolicy.permissions.map((p) => p.id),
+    };
+    await db.collection('extension_installations').insertOne({
+      license: scope.license,
+      branch_id: scope.branchId,
+      extensionId: descriptor.id,
+      packageDigest: descriptor.packageDigest,
+      enabled: true,
+      accessConsent: grant,
+    });
+  }
   if (linked)
     app.get('/', (req, res) => res.sendFile(path.resolve('frontend/modules/extensions.html')));
   const server = app.listen(0, '127.0.0.1');
@@ -681,8 +698,7 @@ async function browserFlow(t, linked) {
       if (!response.ok) throw Error(data.error.code);
       return data;
     }
-    const { view } = await api('view');
-    await api('state');
+
     const viewport = { width: 960, height: 810 };
     const page =
       linked && user === actor
@@ -720,7 +736,7 @@ async function browserFlow(t, linked) {
               method: p.method,
               body: p.data,
               headers: {
-                'Content-Type': 'application/json',
+                'Content-Type': p.contentType || 'application/json',
                 'Idempotency-Key': p.idempotencyKey || 'demo-read',
               },
             });
@@ -732,8 +748,69 @@ async function browserFlow(t, linked) {
       }, String(scope.branchId));
       await page.addScriptTag({ path: 'frontend/static/script/js/core/extension-frame.js' });
       await page.addScriptTag({ path: 'frontend/static/script/js/modules/js/extensions.js' });
+      if (user === actor) {
+        const { root, publicKey, bytes, id, version } = descriptor;
+        const queue = require('../api/src/services/extension-install-queue');
+        const loader = require('../api/src/services/extension-package-loader');
+        const action = (name) => page.getByRole('button', { name, exact: true });
+        await page.evaluate(() => PosnicPro.extensions.showDataTablePage('upload'));
+        await page.locator('#px-upload[open] input[type=file]').setInputFiles({
+          name: 'accounting-practice.zip',
+          mimeType: 'application/zip',
+          buffer: bytes,
+        });
+        await action('Verify package').press('Enter');
+        await page.getByText(/Not reviewed by Posnic. Only continue/).waitFor();
+        await page.getByText(/Send reviewed demo event IDs/).waitFor();
+        assert.equal(queue.read(root), null);
+        assert.equal(
+          await db.collection('extension_installations').countDocuments({ extensionId: id }),
+          0
+        );
+        const required = page.locator('input[type=checkbox]:checked:disabled');
+        assert.equal(await required.count(), 3);
+        if (process.env.PRINT_EVIDENCE_DIR)
+          await page.screenshot({
+            path: path.join(process.env.PRINT_EVIDENCE_DIR, 'QuickBooks-install.png'),
+            fullPage: true,
+          });
+        await action('Apply on next restart').press('Enter');
+        await action('Cancel queued installation').waitFor();
+        const pending = queue.read(root);
+        assert.equal(pending.id, id);
+        assert.ok(!registry.get(id));
+        const started = await loader.initializeInstalledExtensions({ root, publicKey, db });
+        if (started.release) t.after(() => started.release());
+        assert.deepEqual(started.failures, []);
+        assert.deepEqual(started.loaded, [id]);
+        descriptor = registry.get(id);
+        assert.equal(descriptor.packageDigest, pending.packageDigest);
+        const installed = await db.collection('extension_installations').findOne({
+          extensionId: id,
+          license: scope.license,
+          branch_id: scope.branchId,
+        });
+        assert.equal(installed.enabled, true);
+        assert.equal(installed.accessConsent.packageDigest, pending.packageDigest);
+        assert.deepEqual(installed.accessConsent.archiveReview, {
+          status: 'unreviewed',
+          sha256: AssetUpdater.hash(bytes),
+        });
+        assert.deepEqual(installed.accessConsent.permissions.slice().sort(), [
+          'reports.export',
+          'state.read',
+          'state.write',
+        ]);
+        await page.evaluate(() => PosnicPro.extensions.showDataTablePage('installed'));
+        await page
+          .getByRole('link', { name: 'Accounting practice · ' + version, exact: true })
+          .press('Enter');
+        await page.waitForURL('**/#/extensions/' + id);
+      }
       await page.evaluate((id) => PosnicPro.extensions.showDetails(id), descriptor.id);
     } else {
+      const { view } = await api('view');
+      await api('state');
       await page.route('**/*', (route) =>
         route.fulfill({ contentType: 'text/html', body: '<!doctype html><main></main>' })
       );
