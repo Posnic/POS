@@ -495,6 +495,47 @@ test('branch change and daily reminders lead to reconciliation without posting a
   }
 });
 
+test('custom tender labels keep independent editors, counts and text on reload', () => {
+  const s = screen();
+  try {
+    s.$.fn.editable = function (options) {
+      if (typeof options === 'object') this.data('editor', options);
+      return this;
+    };
+    const paymentTally = { Cash: 15, 'Gift card': 10, Gift_card: 20, 'Qr / 店 (A)': 30,
+      'Club "gold" & <express>': 40 };
+    const amounts = Object.entries(paymentTally);
+    s.registers.cashReportRegister('till');
+    respond(s, data({ paymentTally }));
+    loaded(s);
+    const rows = s.$('#payment_tally_tbody tr');
+    assert.equal(rows.length, amounts.length);
+    assert.equal(new Set(rows.find('[id]').toArray().map(el => el.id)).size, rows.find('[id]').length);
+    const countedAmount = [];
+    for (const [i, [name, value]] of amounts.entries()) {
+      const row = rows.eq(i);
+      assert.equal(row.find('th').text(), name);
+      assert.equal(row.find('th express').length, 0);
+      const editor = row.find('a').data('editor');
+      assert.ok(editor, name);
+      editor.url({ value: String(value + 1) });
+      const [request, done] = s.writes.at(-1);
+      const payload = JSON.parse(request.data);
+      assert.equal(payload.payment_Type, name.toLowerCase());
+      assert.equal(payload.countedAmount, value + 1);
+      done({ type: 'success' });
+      editor.success(null, String(value + 1));
+      assert.equal(row.find('[id^=diffrent_]').text(), '1.00');
+      countedAmount.push({ paymenttype: name.toLowerCase(), value: value + 1 });
+    }
+    s.registers.cashReportRegister('till');
+    respond(s, data({ paymentTally, countedAmount }));
+    loaded(s);
+    assert.deepEqual(s.$('#payment_tally_tbody a').toArray().map(el => el.textContent).join('/'),
+      '16.00/11.00/21.00/31.00/41.00');
+  } finally { s.dom.window.close(); }
+});
+
 test('a pending or unconfirmed count cannot be closed with the previous value', () => {
   const s = screen();
   s.$.fn.editable = function (options) {

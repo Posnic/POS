@@ -406,11 +406,11 @@ PosnicPro.registers = {
                     $('#payment_tally_tbody').empty();
 
                     // Store counted amounts from database
-                    var countedAmounts = {};
+                    var countedAmounts = Object.create(null);
                     if (data.countedAmount && Array.isArray(data.countedAmount)) {
                         data.countedAmount.forEach(function(item) {
                             if (item.paymenttype) {
-                                countedAmounts[item.paymenttype.toLowerCase()] = item.value || 0;
+                                countedAmounts[item.paymenttype.trim().toLowerCase()] = item.value || 0;
                             }
                         });
                     }
@@ -448,10 +448,12 @@ PosnicPro.registers = {
                             data._id === PosnicPro.local.get('cash_register_id');
                     }
 
-                    // Build rows for each payment method in paymentTally
+                    // Keep the built-in IDs used by close review. Custom names can
+                    // contain punctuation, or differ only by a space vs underscore.
+                    var nextTender = 0;
                     $.each(data.paymentTally, function(method, expectedAmount) {
-                        var methodLower = method.toLowerCase();
-                        var methodId = methodLower.replace(/\s+/g, '_');
+                        var methodLower = method.trim().toLowerCase();
+                        var methodId = /^[a-z][a-z0-9]*$/.test(methodLower) ? methodLower : 'tender_' + nextTender++;
                         var hasCount = Object.prototype.hasOwnProperty.call(countedAmounts, methodLower);
                         var countedAmount = countedAmounts[methodLower] || 0;
                         var difference = countedAmount - expectedAmount;
@@ -462,18 +464,23 @@ PosnicPro.registers = {
                         }
 
                         var trow = '<tr>' +
-                            '<th>' + displayName + '</th>' +
-                            '<td><span class="sign display-currency">' + currency + '</span>&nbsp;<span class="expected_' + methodId + ' register_price_fields" id="expected_' + methodId + '_amount">' + expectedAmount.toFixed(digits) + '</span></td>' +
+                            '<th scope="row"><bdi></bdi></th>' +
+                            '<td><span class="sign display-currency"></span>&nbsp;<span class="expected_' + methodId + ' register_price_fields" id="expected_' + methodId + '_amount">' + expectedAmount.toFixed(digits) + '</span></td>' +
                             '<td><div class="form-group mb-0">' +
-                            '<a href="#" id="counted_' + methodId + '_amount" data-type="text" data-pk="1" data-title="Enter ' + method + ' Amount" class="editable editable-click profile_username">' + (hasCount ? countedAmount.toFixed(digits) : '—') + '</a>' +
-                            '</div></td>' +
-                            '<td><span class="sign display-currency">' + currency + '</span>&nbsp;<span class="diffrence_' + methodId + ' register_price_fields" id="diffrent_' + methodId + '_amount">' + (hasCount ? difference.toFixed(digits) : '—') + '</span></td>' +
+                            '<a href="#" id="counted_' + methodId + '_amount" data-type="text" data-pk="1" class="editable editable-click profile_username">' + (hasCount ? countedAmount.toFixed(digits) : '—') + '</a>' +
                             '<input type="hidden" class="form-control cart-qty" name="return_' + methodId + '_amount" id="return_' + methodId + '_amount">' +
+                            '</div></td>' +
+                            '<td><span class="sign display-currency"></span>&nbsp;<span class="diffrence_' + methodId + ' register_price_fields" id="diffrent_' + methodId + '_amount">' + (hasCount ? difference.toFixed(digits) : '—') + '</span></td>' +
                             '</tr>';
                         
                         var tally = $('#payment_tally_tbody');
                         var header = tally.siblings('thead').children('tr').addClass('d-none d-md-table-row');
                         var row = $(trow).addClass('d-block d-md-table-row').appendTo(tally);
+                        row.find('th bdi').text(displayName);
+                        row.find('.display-currency').text(currency);
+                        var countLink = row.find('a.editable');
+                        var differenceCell = row.find('#diffrent_' + methodId + '_amount');
+                        countLink.attr('aria-label', PosnicPro.i18n.t('lang_counted', 'Counted') + ' · ' + displayName);
                         row.children('th,td').addClass('d-block d-md-table-cell text-wrap').each(function (index) {
                             if (!index) return;
                             // Reuse the translated column names when the row stacks on small screens.
@@ -483,7 +490,7 @@ PosnicPro.registers = {
                         });
                         
                         // Initialize editable for counted amount with backend save
-                        $('#counted_' + methodId + '_amount').editable({
+                        countLink.editable({
                             type: 'text',
                             pk: 1,
                             mode: 'inline',
@@ -556,7 +563,7 @@ PosnicPro.registers = {
                             success: function (_, val) {
                                 var counted = Number(val);
                                 if (currentReport() && $('#reg_upd_id').val() === data._id) {
-                                    $('#diffrent_' + methodId + '_amount').text((counted - expectedAmount).toFixed(digits));
+                                    differenceCell.text((counted - expectedAmount).toFixed(digits));
                                 }
                                 return { newValue: counted.toFixed(digits) };
                             }
@@ -575,7 +582,7 @@ PosnicPro.registers = {
                             });
                         });
 
-                        $('#counted_' + methodId + '_amount').editable('setValue', hasCount ? countedAmount.toFixed(digits) : null);
+                        countLink.editable('setValue', hasCount ? countedAmount.toFixed(digits) : null);
                         
                         if (methodLower === 'cash') {
                             var cashLink = $('#counted_cash_amount');

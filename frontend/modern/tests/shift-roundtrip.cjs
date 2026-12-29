@@ -386,6 +386,57 @@ module.exports = async function verifyShift(page, { origin, db }) {
     const sale = await sales.findOne();
     assert.equal(String(sale.cashregister_id), sessionId);
     console.log('STATE posted one sale to opened register');
+    if (process.argv.includes('--custom-counts')) {
+        // Synthetic tender history only in this disposable test register.
+        const tenders = [['Gift card', 11], ['Gift_card', 22], ['QR / 店 (A)', 33], ['Club "Gold" & More', 44]];
+        await registers.updateOne({ _id: shift._id }, {
+            $push: { register_sales: { $each: tenders.map(([register_paymentmode, register_amount]) =>
+                ({ register_paymentmode, register_amount })) } }
+        });
+        await page.goto(origin + '/public/dashboard.html#/registers');
+        const readRows = async () => {
+            await page.waitForSelector('#counted_cash_amount', { visible: true, timeout: 60000 });
+            const rows = await page.$$eval('#payment_tally_tbody tr', list => list.map(row => ({
+                name: row.querySelector('th').textContent.trim().toLowerCase(),
+                id: row.querySelector('a.editable').id,
+                counted: row.querySelector('a.editable').textContent.trim(),
+                difference: row.lastElementChild.querySelector('.register_price_fields').textContent.trim()
+            })));
+            assert.equal(new Set(rows.map(r => r.id)).size, rows.length);
+            return Object.fromEntries(rows.map(r => [r.name, r]));
+        };
+        const initial = await readRows();
+        for (const [name, amount] of tenders) {
+            const key = name.toLowerCase();
+            assert.ok(initial[key], JSON.stringify(initial));
+            await page.focus('#' + initial[key].id);
+            await press('Enter');
+            const input = '#payment_tally_tbody .editable-input input';
+            await page.waitForSelector(input + ':focus', { visible: true, timeout: 6000 });
+            await page.keyboard.type(String(amount + 1));
+            const written = watch('/registers/registerCountedAmount');
+            await press('Enter');
+            assert.equal((await written).status(), 200);
+            await page.waitForSelector(input, { hidden: true, timeout: 6000 });
+            assert.equal(Number((await readRows())[key].difference), 1);
+        }
+        await page.reload();
+        const rows = await readRows();
+        const saved = await registers.findOne({ _id: shift._id });
+        assert.equal(saved.register_status, 'Opened');
+        assert.equal(saved.countedAmount.length, tenders.length);
+        assert.equal(rows.cash.counted, initial.cash.counted);
+        for (const [name, amount] of tenders) {
+            const key = name.toLowerCase();
+            assert.equal(Number(saved.countedAmount.find(c => c.paymenttype.toLowerCase() === key).value), amount + 1);
+            assert.equal(Number(rows[key].counted), amount + 1);
+            assert.equal(Number(rows[key].difference), 1);
+        }
+        await page.$eval('#payment_tally_tbody', el => el.scrollIntoView({ block: 'center' }));
+        await capture('custom-counts');
+        console.log('STATE shift custom counts survived reload and cash remained unchanged');
+        return;
+    }
     if (process.argv.includes('--shift-reports')) {
         await require('./shift-reports.cjs')(page, { origin, sale, physical, capture });
     }
