@@ -995,7 +995,7 @@ async function paymentAvailability(req, requested) {
 
 // A tender is a request for a review, never confirmation of a payment.
 // Only use a bare method after we explicitly asked how to pay.
-async function quotedCheckout(req, input) {
+async function quotedCheckout(req, input, wholeQuote) {
   if (!req.body.conversation_id || req.body.cart_review || req.body.checkout_draft) return;
   const text = checkoutWording(input);
   const choice = /^(?:by |in )?(cash|card|upi)$/.exec(text);
@@ -1005,7 +1005,22 @@ async function quotedCheckout(req, input) {
   const prompt = checkoutPrompt(text) || deal;
   const sale = checkoutSale(text);
   const inquiry = paymentQuestion(text);
+  // Whole-order price follow-ups use the same refresh as an explicit
+  // requote so the basket discount survives a read or payment prompt.
+  const reference = totalReference(text);
+  const whole =
+    /^(?:how much|(?:what(?:'s| is) )?(?:the )?(?:price|total)) for (them|those|these|both items|both products)$/.exec(
+      priceSubject(text)
+    );
+  const catalogTotal =
+    /^(?:how much|(?:what(?:'s| is) )?(?:the )?(?:price|total)) (?:without|before) (?:the |that )?(?:bill )?discount$/.test(
+      text
+    );
   const refresh =
+    wholeQuote ||
+    reference ||
+    whole ||
+    catalogTotal ||
     /^(?:(?:get|give|show|prepare|calculate)(?: me)? (?:a |the )?(?:fresh|updated|revised) (?:quote|price estimate|total)|(?:fresh|updated|revised) (?:quote|price estimate)|(?:refresh|recalculate|recheck) (?:the |this |that |my )?(?:quote|price estimate|total)|re-?quote(?: (?:it|them|that))?)(?: please)?$/.test(
       text
     );
@@ -1033,7 +1048,27 @@ async function quotedCheckout(req, input) {
     const rows = prior.basket_context;
     if (rows.some((row) => !validQuantity(row.qty) || !/^[a-f0-9]{24}$/i.test(row.id))) return;
     if (line.quote && line.quote.mode !== 'discount') return;
-    const rate = basket ? prior.quote_basis.rate : line.quote?.rate;
+    if (
+      reference?.count !== undefined &&
+      (!validQuantity(reference.count) ||
+        rows.reduce((sum, row) => sum + Math.round(row.qty * 1000), 0) !==
+          Math.round(reference.count * 1000))
+    ) {
+      return {
+        refresh: {
+          kind: 'price',
+          clarify: 'That count differs from the quote. Which items and quantities should I price?',
+        },
+      };
+    }
+    if (whole?.[1].startsWith('both ') && rows.length !== 2)
+      return {
+        refresh: {
+          kind: 'price',
+          clarify: 'Which two items should I price? Include each quantity.',
+        },
+      };
+    const rate = catalogTotal ? 0 : basket ? prior.quote_basis.rate : line.quote?.rate;
     return {
       refresh: {
         kind: 'price',
@@ -1150,7 +1185,7 @@ async function followUp(req, text, subject, local, fragment, conversation) {
   if (pair) return replacement(req, { kind: pair[1], text: pair[2] });
   const named = /^(?:use|take|try|choose|check|pick|go with) (.+ instead(?: of .+)?)$/.exec(input);
   if (named) return replacement(req, { kind: 'named', text: named[1] });
-  const checkout = await quotedCheckout(req, input);
+  const checkout = await quotedCheckout(req, input, fragment?.whole);
   if (checkout?.refresh) return checkout.refresh;
   if (checkout?.inquiry)
     return { kind: 'price', askMethod: checkout.prior, inquiry: checkout.inquiry };

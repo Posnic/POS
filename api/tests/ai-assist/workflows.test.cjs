@@ -87719,6 +87719,59 @@ test('Fresh quotes retain requested discounts but discard payment choices and re
  assert.equal(await db.collection('sales').countDocuments(scope),0);
  assert.equal(await db.collection('assist_cash_reviews').countDocuments({}),0);
 });
+test('Quoted total references check counts and distinguish removing a bill discount from payment',async()=>{
+ const {quote}=await mixedProfitFixture();
+ const next=await quote();
+ await next('What if I give a 10% discount?');
+ for(const q of ["What's the total?",'What is the final total?','How much will that be?','How much for them?','What is the total for both items?', "What's the total for all 5?"]){
+  const result=await next(q);
+  assert.equal(result.intent,'price_estimate',q+' '+result.answer);
+  assert.match(result.answer,/152\.46/,q+' '+result.answer);
+  assert.ok(!result.cash_review&&!result.action&&!result.proposal);
+ }
+ const wrong=await next('Total for all 4?');
+ assert.match(wrong.answer,/count differs/);
+ assert.doesNotMatch(wrong.answer,/152\.46|169\.40/);
+ const full=await next('How much without the discount?');
+ assert.match(full.answer,/169\.40/,full.answer);
+ assert.doesNotMatch(full.answer,/152\.46/);
+ assert.equal(await db.collection('assist_cash_reviews').countDocuments({}),0);
+ assert.equal(await db.collection('sales').countDocuments(scope),0);
+});
+test('Whole basket totals preserve quoted discounts and quantities through repricing and payment',async()=>{
+ const {quote,id,second,items}=await mixedProfitFixture();
+ const next=await quote();
+ assert.match((await next('What if I give a 10% discount?')).answer,/152\.46/);
+ const whole=await next('How much for all of them?');
+ assert.equal(whole.intent,'price_estimate',whole.answer);
+ assert.match(whole.answer,/152\.46/,whole.answer);
+ assert.ok(!whole.action&&!whole.proposal&&!whole.cash_review);
+ await items.updateOne({_id:second},{$set:{selling_price:30}});
+ const changed=await next('What is the total for all of these?');
+ assert.match(changed.answer,/165\.96/,changed.answer);
+ const profit=await next('What is the profit on that?');
+ assert.match(profit.answer,/65\.56/,profit.answer);
+ const afterProfit=await next('How much for all of those including tax?');
+ assert.match(afterProfit.answer,/165\.96/,afterProfit.answer);
+ const method=await next('Bill them');
+ assert.match(method.answer,/How will the customer pay/);
+ const afterMethod=await next('How much for all of them?');
+ assert.match(afterMethod.answer,/165\.96/,afterMethod.answer);
+ assert.equal(await db.collection('assist_cash_reviews').countDocuments({}),0);
+ assert.equal(await db.collection('sales').countDocuments(scope),0);
+ await next('Bill them');
+ const review=await next('card');
+ assert.equal(review.receipt_summary.total,165.96);
+ assert.equal(review.receipt_summary.discount_percent,10);
+ assert.deepEqual(review.receipt_summary.lines.map(row=>row.qty),[2,3]);
+ const pay=()=>post('cash-sales/'+review.cash_review+'/confirm',{revision:0});
+ const paid=await pay();
+ assert.equal((await pay()).sales_id,paid.sales_id);
+ const bills=await db.collection('sales').find(scope).toArray();
+ assert.deepEqual(bills.map(b=>[b.sales_total,b.sale_extra_discount,b.tax]),[[165.96,18.44,14.4]]);
+ assert.equal((await items.findOne({_id:id})).available_quantity,8);
+ assert.equal((await items.findOne({_id:second})).available_quantity,5);
+});
 test('mixed quote retains quantities and tax through profit and payment review',async()=>{
  const {quote,id,second,items}=await mixedProfitFixture();
  const chat=await quote();
