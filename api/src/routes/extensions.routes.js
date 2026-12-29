@@ -50,6 +50,25 @@ function createRouter({ authenticate = protect, registry = runtime, executor = e
       access.fail('Access changed. Sign in and review extension permissions again.', 403);
     };
   }
+  function lifecycleActor(req, scope, recovery = false) {
+    const revalidate = managerGuard(req, scope);
+    return {
+      userId: String(req.user._id || req.user.id),
+      permissions: ['manage'],
+      async beforeWrite(descriptor, action) {
+        const approved = await req.db.collection('extension_installations').findOne({
+          ...extensionAccess.key(scope, descriptor),
+          packageDigest: descriptor.packageDigest,
+          enabled: true,
+        });
+        if (!approved) access.fail('Extension is not approved for this shop.', 403);
+        if (!recovery && (action === 'removed' || action === 'disabled') &&
+            await require('../services/extension-device-policy').required(req.db, scope, descriptor.id))
+          access.fail('This extension is required by Posnic. Use Recovery in an emergency.', 409);
+        await revalidate();
+      },
+    };
+  }
   const router = express.Router();
   router.use(
     rateLimit({ windowMs: 60000, limit: 600, standardHeaders: 'draft-8', legacyHeaders: false })
@@ -242,7 +261,8 @@ function createRouter({ authenticate = protect, registry = runtime, executor = e
         req.installScope,
         actor,
         req.body,
-        true
+        true,
+        lifecycleActor(req, req.installScope, true).beforeWrite
       );
       res.set('Cache-Control', 'no-store').json(result);
     } catch (error) {
@@ -264,7 +284,9 @@ function createRouter({ authenticate = protect, registry = runtime, executor = e
         req.db,
         req.installScope,
         actor,
-        req.body
+        req.body,
+        false,
+        lifecycleActor(req, req.installScope, true).beforeWrite
       );
       res.set('Cache-Control', 'no-store').json(await sharedUpdate.attach(req, result, registry));
     } catch (error) {
@@ -839,7 +861,7 @@ function createRouter({ authenticate = protect, registry = runtime, executor = e
             req.db,
             scope,
             descriptor,
-            { userId: String(req.user._id || req.user.id), permissions: ['manage'] },
+            lifecycleActor(req, scope),
             req.body?.installed
           )
         );
@@ -878,7 +900,7 @@ function createRouter({ authenticate = protect, registry = runtime, executor = e
             req.db,
             scope,
             descriptor,
-            { userId: String(req.user._id || req.user.id), permissions: ['manage'] },
+            lifecycleActor(req, scope),
             req.body?.enabled
           )
         );

@@ -53,6 +53,7 @@ test('dashboard-independent emergency stop checks browser, actor, branch and sav
   app.use(
     '/api/extensions/v1',
     createRouter({
+      operator: { revalidateOperator: async req => req.user },
       authenticate(req, res, next) {
         if (!usertype) return res.sendStatus(401);
         req.db = db;

@@ -238,7 +238,13 @@ source and fresh approval. Reconcile uncertain transactions before restarting.
 
 1. Complete or reconcile pending work in each affected branch. In **Recovery**
    choose **Disable and retain data**. Use the independent emergency page if
-   the dashboard cannot start.
+   the dashboard cannot start. If the installation or branch state changed
+   during confirmation, reload Recovery and verify the branch and version
+   before trying again. A failed response can mean the stop was saved but
+   its audit event still needs to be archived. Check the current state first.
+   If disabled, leave it disabled. Repeating the stop with a fresh confirmation
+   retries the pending audit without creating another transition. Never delete
+   a pending payment or operation to force removal.
 2. In each branch, select **Review previous version**. Confirm the branch,
    target version and access, then choose **Approve rollback for this branch**.
    A normal update approval cannot authorize this operation. The 24-hour

@@ -46,6 +46,7 @@ before(async () => {
   app.use(
     '/api/extensions/v1',
     createRouter({
+      operator: { revalidateOperator: async req => req.user },
       registry: {
         get: (id) => (id === descriptor.id ? descriptor : null),
         list: () => [descriptor, { ...descriptor, id: 'posnic.disabled' }],

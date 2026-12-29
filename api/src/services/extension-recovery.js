@@ -60,7 +60,7 @@ async function list(db, scope, actor) {
     ];
   });
 }
-async function recover(db, scope, userId, input, emergency = false) {
+async function recover(db, scope, userId, input, emergency = false, beforeWrite) {
   const id = input?.id;
   if (typeof id !== 'string' || !/^[a-z][a-z0-9.-]{2,99}$/.test(id)) fail('Invalid extension.');
   const filter = key(scope, { id });
@@ -87,7 +87,7 @@ async function recover(db, scope, userId, input, emergency = false) {
       db,
       scope,
       { id, version: row.version, packageDigest: row.packageDigest },
-      { userId, permissions: ['manage'] },
+      { userId, permissions: ['manage'], beforeWrite, expectedGeneration: state?.lifecycle?.generation || 0 },
       false
     );
   }
@@ -104,7 +104,7 @@ async function recover(db, scope, userId, input, emergency = false) {
     }
     if (current.packageDigest !== row.packageDigest)
       fail('The installation changed. Reopen Recovery.');
-    return namespace.setEnabled(db, scope, current, { userId, permissions: ['manage'] }, false);
+    return namespace.setEnabled(db, scope, current, { userId, permissions: ['manage'], beforeWrite }, false);
   }
   if (input.action !== 'previous') fail('Unknown recovery action.');
   const config = queue.configuration();

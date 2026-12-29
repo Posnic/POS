@@ -437,27 +437,47 @@ async function changeLifecycle(db, scope, descriptor, actor, action) {
   const key = identity(scope, descriptor.id);
   const actorId = String(objectId(actor.userId));
   const collection = db.collection('extension_namespaces');
-  try {
-    // A manager may need to disable a corrupt package before first use.
-    // Only verified code may supply the initial state when it is re-enabled.
-    const deferred = action === 'disabled' && descriptor.initialState === undefined;
-    await collection.insertOne({
-      ...key,
-      revision: 0,
-      ...(deferred ? {} : { data: json(descriptor.initialState) }),
-    });
-  } catch (error) {
-    if (error.code !== 11000) throw error;
-  }
   await flushLifecycleAudit(db, key);
-  const row = await collection.findOne(key);
+  const existing = await collection.findOne(key);
+  const row = existing || {};
+  async function insertInitial(fields) {
+    // A first-use stop and its audit record must be visible together. Recovery
+    // may have no verified initial data until a later explicit re-enable.
+    const deferred = action === 'disabled' && descriptor.initialState === undefined;
+    try {
+      await collection.insertOne({
+        ...key,
+        revision: 0,
+        ...(deferred ? {} : { data: json(descriptor.initialState) }),
+        ...fields,
+      });
+    } catch (error) {
+      if (error.code === 11000) fail('extension_lifecycle_conflict');
+      throw error;
+    }
+  }
   if (row.pending) fail('extension_operation_in_progress');
-  if (action === 'restored' && row.lifecycle?.installed !== false)
+  if (actor.expectedGeneration !== undefined &&
+      actor.expectedGeneration !== (row.lifecycle?.generation || 0))
+    fail('extension_lifecycle_conflict');
+  if (!existing && (action === 'enabled' || action === 'restored')) {
+    if (actor.beforeWrite) await actor.beforeWrite(descriptor, action);
+    require('./extension-release-review').assertAllowed({
+      root: process.env.POSNIC_EXTENSIONS_ROOT,
+      id: descriptor.id,
+      packageDigest: descriptor.packageDigest,
+    });
+    await insertInitial({});
+    return { enabled: true, installed: true, generation: 0 };
+  }
+  if (action === 'restored' && row.lifecycle?.installed !== false) {
+    if (actor.beforeWrite) await actor.beforeWrite(descriptor, action);
     return {
       enabled: row.lifecycle?.enabled !== false,
       installed: true,
       generation: row.lifecycle?.generation || 0,
     };
+  }
   const installed =
     action === 'removed'
       ? false
@@ -470,15 +490,10 @@ async function changeLifecycle(db, scope, descriptor, actor, action) {
     (row.lifecycle?.enabled !== false) === enabled &&
     (row.lifecycle?.installed !== false) === installed
   ) {
+    if (actor.beforeWrite) await actor.beforeWrite(descriptor, action);
     if (!enabled) require('./extension-desktop-grants').revokeForScope(db, scope, descriptor.id);
     return { enabled, generation: row.lifecycle?.generation || 0 };
   }
-  if (enabled)
-    require('./extension-release-review').assertAllowed({
-      root: process.env.POSNIC_EXTENSIONS_ROOT,
-      id: descriptor.id,
-      packageDigest: descriptor.packageDigest,
-    });
   if (action === 'removed') {
     const unresolved = await db.collection('extension_payments').findOne({
       license: key.license,
@@ -490,31 +505,34 @@ async function changeLifecycle(db, scope, descriptor, actor, action) {
   }
   const generation = (row.lifecycle?.generation || 0) + 1;
   if (!Number.isSafeInteger(generation)) fail('extension_lifecycle_sequence_exhausted');
+  if (actor.beforeWrite) await actor.beforeWrite(descriptor, action);
+  if (enabled)
+    require('./extension-release-review').assertAllowed({
+      root: process.env.POSNIC_EXTENSIONS_ROOT,
+      id: descriptor.id,
+      packageDigest: descriptor.packageDigest,
+    });
   const changedAt = new Date();
-  const changed = await collection.updateOne(
-    {
-      ...key,
-      pending: { $exists: false },
-      lifecycleAuditPending: { $exists: false },
-      ...(enabled && row.data === undefined ? { data: { $exists: false } } : {}),
-      'lifecycle.generation':
-        row.lifecycle?.generation === undefined ? { $exists: false } : row.lifecycle.generation,
-    },
-    {
-      $set: {
-        ...(enabled && row.data === undefined ? { data: json(descriptor.initialState) } : {}),
-        lifecycle: { enabled, installed, generation, actorId, changedAt },
-        lifecycleAuditPending: {
-          generation,
-          actorId,
-          changedAt,
-          action,
-          version: descriptor.version,
-        },
+  const fields = {
+    ...(enabled && row.data === undefined ? { data: json(descriptor.initialState) } : {}),
+    lifecycle: { enabled, installed, generation, actorId, changedAt },
+    lifecycleAuditPending: { generation, actorId, changedAt, action, version: descriptor.version },
+  };
+  if (!existing) await insertInitial(fields);
+  else {
+    const changed = await collection.updateOne(
+      {
+        ...key,
+        pending: { $exists: false },
+        lifecycleAuditPending: { $exists: false },
+        ...(enabled && row.data === undefined ? { data: { $exists: false } } : {}),
+        'lifecycle.generation':
+          row.lifecycle?.generation === undefined ? { $exists: false } : row.lifecycle.generation,
       },
-    }
-  );
-  if (changed.modifiedCount !== 1) fail('extension_lifecycle_conflict');
+      { $set: fields }
+    );
+    if (changed.modifiedCount !== 1) fail('extension_lifecycle_conflict');
+  }
   if (!enabled) require('./extension-desktop-grants').revokeForScope(db, scope, descriptor.id);
   await flushLifecycleAudit(db, key);
   return { enabled, installed, generation };
