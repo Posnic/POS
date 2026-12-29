@@ -94,6 +94,9 @@
     #extensions .px-fields>textarea[hidden] {display:none!important}
     #extensions .px-fields>textarea.form-control {font:13px/1.6 Consolas,monospace;resize:vertical;min-height:68px;background:color-mix(in srgb,var(--px-ink) 2%,var(--px-paper))}
     #extensions .px-trust {display:flex;gap:7px;align-items:flex-start;margin:14px 0 18px;font-size:13px;color:var(--px-muted)}
+    /* Resolve mixed-language messages independently of the surrounding control layout. */
+    #extensions_status,#extensions :is(.px-trust span,.px-source>h5 small,.px-connection-status,.px-zip-help,.px-file-status,.px-release p) {unicode-bidi:plaintext}
+    #extensions :is(.px-repo-option,.px-lock-preview)>span {direction:ltr;text-align:match-parent;unicode-bidi:isolate}
     #extensions .px-trust svg {color:#14816a;margin-top:1px}
     #extensions .px-saved {border:0;min-width:0;margin:0;padding:0}
     #extensions .px-saved>div {font-size:14px;background:var(--px-wash);border-radius:9px;padding:12px;display:flex;align-items:center;gap:11px;flex-wrap:wrap}
@@ -119,7 +122,7 @@
     #extensions .px-connection-status {margin:15px 0 0;font-size:14px}
     #extensions .px-access-warning:not([hidden]),#extensions .px-access-warning:not([hidden])+.px-connection-status {border:1px solid #f3d494;background:#fff8e9;color:#77430a;line-height:1.55}
     #extensions .px-access-warning:not([hidden]) {display:flex;gap:8px;align-items:center;border-bottom:0;border-radius:9px 9px 0 0;margin-top:16px;padding:12px 14px 3px;font-weight:650}
-    #extensions .px-access-warning:not([hidden])+.px-connection-status {border-top:0;border-radius:0 0 9px 9px;padding:0 14px 12px 40px;margin:0;font-size:13px}
+    #extensions .px-access-warning:not([hidden])+.px-connection-status {border-top:0;border-radius:0 0 9px 9px;padding:0 14px 12px;padding-inline-start:40px;margin:0;font-size:13px}
     #extensions .px-versions {color:var(--px-muted);font-size:14px}
     #extensions .px-version {border-top:1px solid var(--px-line);padding:16px 0 0}
     #extensions .px-version+.px-version {margin-top:14px}

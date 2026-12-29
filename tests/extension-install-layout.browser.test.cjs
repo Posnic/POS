@@ -5,8 +5,10 @@ const fs = require('node:fs');
 const path = require('node:path');
 
 test('installation shows both sources and catalogue without clipping or hidden steps', async t => {
-  const { chromium } = require(process.env.PLAYWRIGHT_MODULE || 'playwright');
-  const browser = await chromium.launch({ headless: true });
+  const playwright = require(process.env.PLAYWRIGHT_MODULE || 'playwright');
+  const engine = process.env.POSNIC_TEST_LAYOUT_BROWSER || 'chromium';
+  assert.ok(['chromium', 'webkit', 'firefox'].includes(engine));
+  const browser = await playwright[engine].launch({ headless: true });
   t.after(() => browser.close());
   const page = await browser.newPage({ viewport: { width: 1100, height: 880 } });
   page.setDefaultTimeout(4000);
@@ -50,6 +52,37 @@ test('installation shows both sources and catalogue without clipping or hidden s
       'html, #extensions, .px-source, .px-catalogue, .px-fields, .px-repo-option, .nav-tabs'
     )].filter(n => n.scrollWidth > n.clientWidth + 1).map(n => n.className || n.id || n.tagName));
     assert.deepEqual(overflow, [], width + ' ' + dir + ' overflow in ' + overflow.join(', '));
+    if (dir === 'rtl') {
+      // English fallback messages must keep their final period after the last letter.
+      for (const selector of ['#extensions_status', '.px-trust span', '.px-zip-help']) {
+        assert.ok(await page.locator(selector).evaluate(el => {
+          const text = el.firstChild;
+          const range = document.createRange();
+          const x = i => {
+            range.setStart(text, i);
+            range.setEnd(text, i + 1);
+            return range.getBoundingClientRect().x;
+          };
+          return text.data.endsWith('.') && x(text.length - 1) > x(text.length - 2);
+        }), selector);
+      }
+      assert.equal(await page.locator('.px-repo-option>span').evaluate(el => getComputedStyle(el).direction), 'ltr');
+      const trust = page.locator('.px-trust span');
+      assert.ok(await trust.evaluate(el => {
+        const original = el.textContent;
+        try {
+          el.textContent = 'للقراءة فقط.';
+          const range = document.createRange();
+          range.selectNodeContents(el);
+          const line = range.getBoundingClientRect();
+          range.setStart(el.firstChild, el.textContent.length - 1);
+          return range.getBoundingClientRect().x <= line.x + 1;
+        } finally {
+          el.textContent = original;
+        }
+      }), 'Arabic punctuation stays at the left edge');
+
+    }
     if (evidence) await page.screenshot({
       path: path.join(evidence, 'install-' + width + '.png'), fullPage: true, animations: 'disabled',
     });
