@@ -177,3 +177,28 @@ test('large reference lists refresh once per picker and never simulate user chan
   assert.equal($('#time_zone option:selected').attr('data-timezone-name'), 'Asia/Calcutta');
   dom.window.close();
 });
+
+test('the current branch reaches both ready and late report selectors', () => {
+  const options = Array.from({length: 12}, (_, i) => '<option value="' + i + '">Outlet ' + i + '</option>').join('');
+  const dom = new JSDOM('<select multiple class="display-current-branch">' + options +
+    '</select><select class="display-current-branch">' + options + '</select>', {runScripts: 'outside-only'});
+  const w = dom.window;
+  try {
+    w.eval(read('frontend/static/script/js/jquery.min.js'));
+    w.eval(read('frontend/static/script/js/plugins/select2/select2.min.js'));
+    const fields = w.jQuery('select');
+    const apply = method(w, emailSource, 'selectCurrentBranch', 'setBranchDropdownOption');
+    fields.last().select2();
+    let changed = 0;
+    fields.on('change', () => {
+      changed++;
+      assert.equal(fields.first().val()[0], fields.last().val());
+    });
+    apply('11');
+    fields.first().select2();
+    for (const field of fields) assert.equal(w.jQuery(field).select2('data')[0].text, 'Outlet 11');
+    apply('3');
+    for (const field of fields) assert.equal(w.jQuery(field).select2('data')[0].text, 'Outlet 3');
+    assert.equal(changed, 4);
+  } finally { w.close(); }
+});

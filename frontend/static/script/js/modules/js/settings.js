@@ -532,7 +532,7 @@ PosnicPro.settings = {
             $('#card_recycle').css({ "display": "block", "background-color": "#fff", "margin-bottom": "30px" });
             $("#Select_backup_Branch").select2('focus');
             var branch_id = PosnicPro.local.get('branch_id_set');
-            $('.display-current-branch').select2('val', [branch_id]);
+            PosnicPro.selectCurrentBranch(branch_id);
         }
     },
     showDataTablePage: function (section) {
@@ -2879,10 +2879,8 @@ if ($("#sale_quick_edit").is(":checked")) {
                     PosnicPro.sales.itemCache.clear();
                 }
                 //PosnicPro.users.emptyRegisterbrachListuser(id);
-                var branchOption = [];
-                branchOption.push(id);
                 let data = response.data;
-                $('.display-current-branch').select2('val', [branchOption]);
+                PosnicPro.selectCurrentBranch(id);
                 PosnicPro.local.set('branchname', data.branch_name);
                 PosnicPro.local.set('branchemail', data.branch_email);
                 PosnicPro.local.setVolatile('branchphone', data.branch_phone);

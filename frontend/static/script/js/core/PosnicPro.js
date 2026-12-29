@@ -73,8 +73,7 @@ function __posnicRepairInflatedPanes() {
     if (!__panesInflatedLate) { return Promise.resolve(); }
     __panesInflatedLate = false;
     try { $('.display-currency').html(PosnicPro.local.get('currencySign') || ''); } catch (e) { }
-    /* selects born after boot never met select2 - the branch setter calls
-       .select2('val', ...) and select2 throws at uninitialised elements */
+    /* Initialise search on selects created after boot. */
     try {
         $('select.select2').each(function () {
             if (!$(this).data('select2')) { $(this).select2(); }
@@ -702,6 +701,11 @@ PosnicPro = {
             return resize.apply(this, arguments);
         };
     },
+    selectCurrentBranch: function (id) {
+        // Report panes may arrive before their Select2 widgets. Set the
+        // underlying fields together so every change handler sees the same branch.
+        $('.display-current-branch').val([id]).trigger('change');
+    },
     setBranchDropdownOption: function (data) {
         PosnicPro.renderBranchSwitcher(data);
         var allbranch = [];
@@ -852,7 +856,7 @@ PosnicPro = {
         $('.load-branch').html(listBranch);
         $('.load-select-branch').html(branchOption);
         var branch_id = PosnicPro.local.get('branch_id_set');
-        $('.display-current-branch').select2('val', [branch_id]);
+        PosnicPro.selectCurrentBranch(branch_id);
 
         addNewBranch = '<option data-page="branches/new" class="page_url" value="true" data-t="lang_add_new_branch">Add New Branch</option>';
         if (PosnicPro.authority.installationOwner(PosnicPro.local.get('usertype'))) {
