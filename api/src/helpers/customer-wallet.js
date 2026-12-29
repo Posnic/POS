@@ -129,11 +129,15 @@ async function walletCurrency(branches, branchId, license) {
 // Check stamped units and unresolved older funds. Never backfill old rows
 // from the outlet's current currency or take currency data from a form.
 async function walletUnitConflict(...args) {
-  return Boolean(await walletUnitDifference(...args));
+  return Boolean(await inspectWalletUnits(false, ...args));
 }
 
 // Return only display-safe units from one conflicting entry, never ledger data.
-async function walletUnitDifference(collection, customerId, license, branchId, outlet, filters, options = {}) {
+function walletUnitDifference(...args) {
+  return inspectWalletUnits(true, ...args);
+}
+
+async function inspectWalletUnits(review, collection, customerId, license, branchId, outlet, filters, options = {}) {
   if (!outlet) return {};
   const scope = filters || { customer_id: new ObjectId(customerId), license, branch_id: new ObjectId(branchId) };
   const different = {
@@ -146,7 +150,10 @@ async function walletUnitDifference(collection, customerId, license, branchId, o
   const legacy = { wallet_unit_v1: { $ne: true }, amount: { $ne: 0 } };
   const fields = { ...options, projection: { wallet_unit_v1: 1, currencyCode: 1, currencyDigits: 1, _id: 0 } };
   let conflict = await collection.findOne({ $and: [scope], $or: [different, legacy] }, fields);
-  if (conflict && conflict.wallet_unit_v1 !== true) {
+  // A stamped conflict already blocks checkout. For the owner's report,
+  // check unresolved deposits before offering any indicative exchange rate,
+  // regardless of which matching document the database returned first.
+  if (conflict && (review || conflict.wallet_unit_v1 !== true)) {
     // Never assign today's currency to an old balance. Fully offset historical
     // entries can stay archived. Do not offset amounts across different outlets.
     const sum = type => ({ $sum: { $cond: [
@@ -168,7 +175,7 @@ async function walletUnitDifference(collection, customerId, license, branchId, o
     if (unresolved.length) return {
       unverified: true, entry: { code: null, digits: null }, outlet: displayWalletUnit(outlet),
     };
-    conflict = await collection.findOne({ $and: [scope, different] }, fields);
+    if (conflict.wallet_unit_v1 !== true) conflict = await collection.findOne({ $and: [scope, different] }, fields);
   }
   if (!conflict) return null;
   return { entry: displayWalletUnit(conflict), outlet: displayWalletUnit(outlet) };

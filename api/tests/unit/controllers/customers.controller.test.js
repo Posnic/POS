@@ -2000,6 +2000,14 @@ describe('CustomerController — transactionDetails', () => {
       const result = await read({});
       expect(result.json).toHaveBeenCalledWith({ type: 'success', data: { reference } });
       expect(provider).toHaveBeenCalledWith('USD', 'INR');
+      // A foreign entry is still present, but an older deposit now needs review.
+      tx.aggregate.mockReturnValue({ toArray: async () => [{ invalid: 0 }] });
+      const mixed = await read({ history: 'view' });
+      const conflict = mixed.json.mock.calls[0][0].data.walletCurrencyConflict;
+      expect(conflict.canReview).toBe(true);
+      expect(conflict.canCompare).toBeUndefined();
+      expect((await read({})).status).toHaveBeenCalledWith(409);
+      expect(provider).toHaveBeenCalledTimes(1);
       tx.findOne.mockResolvedValue(null);
       expect((await read({})).status).toHaveBeenCalledWith(409);
       expect(provider).toHaveBeenCalledTimes(1);

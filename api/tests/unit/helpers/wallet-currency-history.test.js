@@ -97,3 +97,14 @@ test('an unverified deposit cannot be offset across outlets or by an unrelated s
   expect(units.entry).toEqual({ code: null, digits: null });
   expect(await difference()).toEqual(units);
 });
+
+test.each([true, false])('unverified deposits take priority over a reference rate, foreign first %s', async foreignFirst => {
+  const foreign = { ...scope, ...usd, type: 'in', amount: 1, wallet_unit_v1: true, currencyCode: 'INR', currencySymbol: '₹' };
+  const unknown = { ...scope, type: 'in', amount: 4 };
+  await ledger.insertMany(foreignFirst ? [foreign, unknown] : [unknown, foreign]);
+  expect(await difference()).toMatchObject({ unverified: true, entry: { code: null, digits: null } });
+  expect(await checkout()).toBeNull();
+  expect(await ledger.countDocuments()).toBe(2);
+  await ledger.insertOne({ ...scope, type: 'out', amount: 4 });
+  expect(await difference()).toEqual({ entry: { code: 'INR', digits: 2 }, outlet: { code: 'USD', digits: 2 } });
+});
