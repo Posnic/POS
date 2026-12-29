@@ -861,13 +861,21 @@ export function mountHolds(root,{notes,unfinishedSearch,showPaymentStatus,offerC
             recoveryUnavailable=false;
         }catch{recoveryUnavailable=true;}
         checkCash.hidden=!pendingCash.size && !recoveryUnavailable;
-        const credit=[...pendingCash.values()].some(info=>info.credit);
+        const receipts=[...pendingCash.values()].filter(info=>info.credit);
+        const credit=receipts.length>0;
         interrupted.hidden=!credit;
         const query=get('#product-query');
         if(credit)query.setAttribute('aria-describedby',interrupted.id);
         else if(query?.getAttribute('aria-describedby')===interrupted.id)query.removeAttribute('aria-describedby');
         if(credit){
-            interrupted.textContent=[t('lang_payment_unknown','Payment unknown'),checkCash.textContent].join(' · ');
+            interrupted.textContent=t('lang_payment_unknown','Payment unknown');
+            // Keep a different pending bill distinct from the last paid receipt.
+            if(receipts.length===1 && !recoveryUnavailable){
+                const reference=document.createElement('bdi');
+                reference.textContent=receipts[0].number;
+                interrupted.append(' · ',reference);
+            }
+            interrupted.append(' · ',checkCash.textContent);
             if(!interrupted.isConnected)get('#products .search').before(interrupted);
         }
     }
@@ -895,13 +903,16 @@ export function mountHolds(root,{notes,unfinishedSearch,showPaymentStatus,offerC
         panel.querySelector('h2').textContent=checkCash.textContent;
         const close=panel.querySelector('footer button'),notice=panel.querySelector('p');
         close.textContent=direct?t('lang_back_to_sale','Back to sale'):back.textContent;
+        // After a confirmed receipt, resume scanning even if a different
+        // reference still needs attention. A failed check returns to Retry.
+        let confirmed=false;
         close.onclick=()=>panel.close();
         panel.onclose=()=>{
             panel.remove();
             readPendingCash();
             if(list.open && checkCash.hidden)search.focus();
             if(direct && !root.querySelector('dialog[open]'))
-                (interrupted.hidden?query:interrupted).focus({preventScroll:true});
+                (confirmed || interrupted.hidden?query:interrupted).focus({preventScroll:true});
         };
         const warning=direct?t('lang_modern_balance_unknown',
             'Payment unconfirmed. Do not take cash again. Check this payment or reopen the till.'):
@@ -932,6 +943,7 @@ export function mountHolds(root,{notes,unfinishedSearch,showPaymentStatus,offerC
             action.onclick=async()=>{
                 if(panel.getAttribute('aria-busy'))return;
                 panel.setAttribute('aria-busy','true');
+                confirmed=false;
                 notice.textContent=t('lang_loading_3','Loading…');
                 action.setAttribute('aria-disabled','true');
                 try{
@@ -953,6 +965,7 @@ export function mountHolds(root,{notes,unfinishedSearch,showPaymentStatus,offerC
                         else if(items?.length)recoveredReceipt?.(result,updateSummary,
                             {_id:info.id,sale_number:info.number},{items,total:info.total});
                     }
+                    confirmed=true;
                     action.remove();
                     close.focus();
                 }catch{
