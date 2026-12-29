@@ -636,6 +636,22 @@ describe('RegisterRepository', () => {
       }
     });
 
+    test('the open report identifies legacy card counts without changing the stored label', async () => {
+      const countedAmount = [{ paymenttype: 'Credit Card', value: 50 }];
+      col.findOne.mockResolvedValue({
+        register_status: 'Opened',
+        register_sales: [{ register_paymentmode: 'Debit Card', register_amount: 55 }],
+        countedAmount,
+      });
+      modelMock.getCollection = jest.fn().mockResolvedValue(col);
+      const opened = await repo.cashRegisterOpenManualModel(FAKE_ID);
+      expect(opened.data.paymentTally.Card).toBe(55);
+      expect(opened.data.countedAmount).toEqual([
+        { paymenttype: 'Credit Card', value: 50, tenderKey: 'card' },
+      ]);
+      expect(countedAmount).toEqual([{ paymenttype: 'Credit Card', value: 50 }]);
+    });
+
     test('legacy sessions retain hundredths and custom tender labels remain distinct', async () => {
       const session = {
         register_status: 'Opened',

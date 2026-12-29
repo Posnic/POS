@@ -1334,6 +1334,13 @@ class RegisterRepository {
 
       const simplifiedDoc = BaseModel.simplifyFields(document, { timeZone: this.model.timeZone });
       simplifiedDoc.paymentTally = paymentTally;
+      // Share the reconciliation key with the editor without rewriting historical labels.
+      if (Array.isArray(simplifiedDoc.countedAmount)) {
+        simplifiedDoc.countedAmount = simplifiedDoc.countedAmount.map((entry) => ({
+          ...entry,
+          tenderKey: tender(entry.paymenttype),
+        }));
+      }
       simplifiedDoc.billedTotal = reconciliation(document).total;
       if (document.cashInOutDetail == null) simplifiedDoc.cashInOutDetail = movements(document);
 

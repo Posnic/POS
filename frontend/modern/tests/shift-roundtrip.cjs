@@ -386,10 +386,12 @@ module.exports = async function verifyShift(page, { origin, db }) {
     const sale = await sales.findOne();
     assert.equal(String(sale.cashregister_id), sessionId);
     console.log('STATE posted one sale to opened register');
+    const tenders = [];
     if (process.argv.includes('--custom-counts')) {
         // Synthetic tender history only in this disposable test register.
-        const tenders = [['Gift card', 11], ['Gift_card', 22], ['QR / 店 (A)', 33], ['Club "Gold" & More', 44]];
+        tenders.push(['Gift card', 11], ['Gift_card', 22], ['QR / 店 (A)', 33], ['Club "Gold" & More', 44], ['Card', 55]);
         await registers.updateOne({ _id: shift._id }, {
+            $set: { countedAmount: [{ paymenttype: 'Credit Card', value: 50 }] },
             $push: { register_sales: { $each: tenders.map(([register_paymentmode, register_amount]) =>
                 ({ register_paymentmode, register_amount })) } }
         });
@@ -406,6 +408,7 @@ module.exports = async function verifyShift(page, { origin, db }) {
             return Object.fromEntries(rows.map(r => [r.name, r]));
         };
         const initial = await readRows();
+        assert.equal(initial.card.counted, '50.00');
         for (const [name, amount] of tenders) {
             const key = name.toLowerCase();
             assert.ok(initial[key], JSON.stringify(initial));
@@ -413,6 +416,9 @@ module.exports = async function verifyShift(page, { origin, db }) {
             await press('Enter');
             const input = '#payment_tally_tbody .editable-input input';
             await page.waitForSelector(input + ':focus', { visible: true, timeout: 6000 });
+            await page.keyboard.down('Control');
+            await press('a');
+            await page.keyboard.up('Control');
             await page.keyboard.type(String(amount + 1));
             const written = watch('/registers/registerCountedAmount');
             await press('Enter');
@@ -428,14 +434,14 @@ module.exports = async function verifyShift(page, { origin, db }) {
         assert.equal(rows.cash.counted, initial.cash.counted);
         for (const [name, amount] of tenders) {
             const key = name.toLowerCase();
-            assert.equal(Number(saved.countedAmount.find(c => c.paymenttype.toLowerCase() === key).value), amount + 1);
+            const stored = name === 'Card' ? 'Credit Card' : key;
+            assert.equal(Number(saved.countedAmount.find(c => c.paymenttype === stored).value), amount + 1);
             assert.equal(Number(rows[key].counted), amount + 1);
             assert.equal(Number(rows[key].difference), 1);
         }
         await page.$eval('#payment_tally_tbody', el => el.scrollIntoView({ block: 'center' }));
         await capture('custom-counts');
         console.log('STATE shift custom counts survived reload and cash remained unchanged');
-        return;
     }
     if (process.argv.includes('--shift-reports')) {
         await require('./shift-reports.cjs')(page, { origin, sale, physical, capture });
@@ -666,6 +672,9 @@ module.exports = async function verifyShift(page, { origin, db }) {
         PosnicPro.registers.printSummaryFrame = html => {
             const doc = new DOMParser().parseFromString(html, 'text/html');
             window.capturedShift = doc.body.textContent;
+            window.shiftPrints ||= [];
+            window.shiftPrints.push(Array.from(doc.querySelectorAll('#payment_types_print_tbody tr'),
+                row => Array.from(row.cells, cell => cell.textContent.trim())));
         };
     });
     const closing = watch('/registers/registerClose');
@@ -677,6 +686,19 @@ module.exports = async function verifyShift(page, { origin, db }) {
     console.log('STATE captured saved report for the same shift before printing');
     assert.equal(await registers.countDocuments(), 1);
     assert.equal((await registers.findOne()).register_status, 'Closed');
+    if (tenders.length) {
+        const expected = [['cash', '140.00', '140.00', '0.00'], ...tenders.map(([name, amount]) =>
+            [name.toLowerCase(), amount.toFixed(2), (amount + 1).toFixed(2), '1.00'])];
+        const printed = await page.evaluate(() => window.shiftPrints);
+        assert.equal(printed.length, 1);
+        assert.deepEqual(printed[0].sort(), expected.sort());
+        await page.evaluate(id => PosnicPro.registers.printRegisterscreen(id), sessionId);
+        await page.waitForFunction(() => window.shiftPrints.length === 2);
+        const repeats = await page.evaluate(() => window.shiftPrints);
+        assert.deepEqual(repeats[1], repeats[0]);
+        assert.equal(closes, 1);
+        console.log('STATE shift custom expected, counted and difference matched on close and reprint');
+    }
     const blocked = watch('/sales/keyboard-preview');
     await page.goto(origin + '/public/keyboard-sale.html');
     assert.equal((await (await blocked).json()).code, 'REGISTER_REQUIRED');

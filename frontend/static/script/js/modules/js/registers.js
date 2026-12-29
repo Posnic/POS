@@ -410,7 +410,8 @@ PosnicPro.registers = {
                     if (data.countedAmount && Array.isArray(data.countedAmount)) {
                         data.countedAmount.forEach(function(item) {
                             if (item.paymenttype) {
-                                countedAmounts[item.paymenttype.trim().toLowerCase()] = item.value || 0;
+                                var key = item.tenderKey || item.paymenttype.trim().toLowerCase();
+                                countedAmounts[key] = item.value || 0;
                             }
                         });
                     }

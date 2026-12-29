@@ -495,6 +495,19 @@ test('branch change and daily reminders lead to reconciliation without posting a
   }
 });
 
+test('the register displays a historical count under the server reconciliation key', () => {
+  const s = screen();
+  try {
+    s.registers.cashReportRegister('till');
+    respond(s, data({ paymentTally: { Cash: 15, Card: 55 },
+      countedAmount: [{ paymenttype: 'Credit Card', tenderKey: 'card', value: 50 }] }));
+    loaded(s);
+    assert.equal(s.$('#counted_card_amount').text(), '50.00');
+    assert.equal(s.$('#diffrent_card_amount').text(), '-5.00');
+    assert.equal(s.$('#counted_cash_amount').text(), '—');
+  } finally { s.dom.window.close(); }
+});
+
 test('custom tender labels keep independent editors, counts and text on reload', () => {
   const s = screen();
   try {
