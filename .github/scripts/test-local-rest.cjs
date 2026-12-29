@@ -5,7 +5,10 @@
 const { spawn } = require('node:child_process');
 const { once } = require('node:events');
 const { resolve } = require('node:path');
-const { MongoMemoryServer } = require('mongodb-memory-server');
+const { createRequire } = require('node:module');
+const api = resolve(__dirname, '../../api');
+const loadApi = createRequire(resolve(api, 'package.json'));
+const { MongoMemoryServer } = loadApi('mongodb-memory-server');
 
 // Let the parent keep draining mongod output while the route sweep runs.
 async function run(args, options) {
@@ -20,7 +23,7 @@ async function main() {
     const uri = server.getUri();
     if (!/^mongodb:\/\/127\.0\.0\.1:\d+\/$/.test(uri)) throw new Error('Expected loopback MongoDB');
     const options = {
-      cwd: resolve(__dirname, '..'),
+      cwd: api,
       env: { ...process.env, CI_MONGODB_URI: uri, LOCAL_MONGODB_URI: uri, MONGODB_URI: uri },
       stdio: 'inherit',
       windowsHide: true,
@@ -28,7 +31,7 @@ async function main() {
     await run(['scripts/check-ci-database.js'], options);
     await run([
       '--experimental-vm-modules',
-      require.resolve('jest/bin/jest'),
+      loadApi.resolve('jest/bin/jest'),
       'tests/api',
       '--ci',
       '--forceExit',

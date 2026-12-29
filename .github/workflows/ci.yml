@@ -165,7 +165,7 @@ jobs:
       - name: REST smoke tests on isolated MongoDB
         if: github.event_name == 'pull_request' || (github.event_name == 'push' && startsWith(github.ref, 'refs/heads/'))
         working-directory: api
-        run: node scripts/test-local-rest.cjs
+        run: node ../.github/scripts/test-local-rest.cjs
 
       # Checking the secret is non-empty is not enough either. A cluster whose
       # allowlist excludes the runner, a user scoped to one database, or a free
