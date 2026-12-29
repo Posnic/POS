@@ -5,9 +5,19 @@ export function lineKey(item) {
 }
 // Compare full nine-place stock steps. A whole extra step is a shortage.
 const stockSteps=value=>Math.round(value*1e9);
-export function fitsStock(quantity,factor,balance) {
-    const steps=stockSteps(quantity*factor);
+// The service rounds each receipt line once. Incrementing a pack must
+// compare the revised line with the reserved line, even for 1/3 kg.
+export function fitsStock(quantity,factor,balance,current=0) {
+    const next=current ? Number((current+quantity).toFixed(3)) : quantity;
+    const steps=stockSteps(next*factor)-stockSteps(current*factor);
     return steps>0 && steps<=stockSteps(balance);
+}
+export function availablePacks(balance,factor,current=0) {
+    if(!(factor>0) || balance<=0)return 0;
+    if(!Number.isFinite(balance))return balance;
+    const limit=stockSteps(balance)+stockSteps(current*factor);
+    const estimate=Math.max(0,Math.floor((limit+.5)/(factor*1e9)-current));
+    return estimate>0 && !fitsStock(estimate,factor,balance,current)?estimate-1:estimate;
 }
 export function remainingBase(item, cart) {
     let stock = item.available ?? Infinity;
@@ -41,10 +51,11 @@ export function showStock(item) {
     return !item.fields || item.fields.includes('stock');
 }
 
-export function canSell(item, available, prompt = false) {
+export function canSell(item, available, prompt = false, countFor) {
     if (item.weighed) return available > 0;
     if (prompt && available >= .001) return true;
-    return available >= 1 || !!item.units?.some(unit => unit.factor > 0 && unit.factor <= available);
+    return available >= 1 || !!item.units?.some(unit =>
+        fitsStock(1,unit.factor,available,countFor?.(item,unit.unit)));
 }
 export function unitChoices(item) {
     return [{unit:item.baseUnit, factor:1, price:item.price}, ...item.units].map(choice => ({
@@ -81,7 +92,7 @@ export function mountUnits(root, {t, money, locale, remaining, on, signal}) {
         const next=event.key==='Home'?0:event.key==='End'?choices.length-1:index+(event.key==='ArrowDown'?1:-1);
         choices[next]?.focus();
     });
-    return (item,prompt = false,stock = remaining) => new Promise(resolve=>{
+    return (item,prompt = false,stock = remaining,countFor) => new Promise(resolve=>{
         let selected;
         dialog.querySelector('p').textContent = item.name;
         const balance = stock(item);
@@ -98,11 +109,12 @@ export function mountUnits(root, {t, money, locale, remaining, on, signal}) {
                 parts.push(number.format(choice.factor) + ' × ' + item.baseUnit);
             const fractional = (item.weighed || prompt) && !choice.whole;
             const minimum = fractional ? .001 : 1;
-            const needed = item.weighed && fractional ? 1 : Math.max(1,stockSteps(choice.factor*minimum));
-            button.disabled = !(choice.factor > 0 && stockSteps(balance)>=needed);
+            const current=countFor?.(item,choice.selectedUnit)??0;
+            button.disabled = !(choice.factor>0 && (item.weighed && fractional ?
+                stockSteps(balance)>=1 : fitsStock(minimum,choice.factor,balance,current)));
             if (button.disabled) parts.push(t('lang_about_unavailable','Unavailable'));
             else if (Number.isFinite(balance) && showStock(item))
-                parts.push(t('lang_available','Available')+' '+number.format(fractional ? balance / choice.factor : Math.floor((balance + 1e-10) / choice.factor)));
+                parts.push(t('lang_available','Available')+' '+number.format(fractional ? balance / choice.factor : availablePacks(balance,choice.factor,current)));
             button.append(label,price);
             if (parts.length) {
                 detail.textContent = parts.join(' · ');

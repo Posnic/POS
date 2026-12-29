@@ -21,7 +21,7 @@ export function productDetails(item,t,number,duplicate=false){
     return parts;
 }
 
-export function mountBarcode(root, { stockForm, seller, number=String, t = (_, english) => english, lookup, saving = () => false, search, shelf, add, remaining, money, on, busy, signal, ready }) {
+export function mountBarcode(root, { stockForm, seller, number=String, t = (_, english) => english, lookup, saving = () => false, search, shelf, add, remaining, countFor, money, on, busy, signal, ready }) {
     const find = selector => root.querySelector(selector);
     const mode = find('#barcode-mode'), notice = find('#scan-notice');
     const dialog = find('#barcode-picker'), list = find('#barcode-options');
@@ -154,7 +154,7 @@ export function mountBarcode(root, { stockForm, seller, number=String, t = (_, e
                 const parts = [];
                 if (show('price')) parts.push(money(item.price));
                 parts.push(...productDetails(item,t,number,true));
-                if (!canSell(item, available)) {
+                if (!canSell(item, available,false,countFor)) {
                     option.disabled = true;
                     parts.push(t('lang_unavailable','Unavailable'));
                 } else if (show('stock') && !Number.isFinite(item.stockSnapshot) && Number.isFinite(available)) parts.push(available + ' ' + t('lang_available','available'));
@@ -206,7 +206,7 @@ export function mountBarcode(root, { stockForm, seller, number=String, t = (_, e
                     const item = matches.length === 1 ? matches[0] : await choose(matches, code);
                     if (!item) {
                         failures.push(code + ' · ' + t('lang_cancelled','Cancelled'));
-                    } else if (!canSell(item, remaining(item))) {
+                    } else if (!canSell(item, remaining(item),false,countFor)) {
                         changed=true;
                         missed.set(code,item.name+' · '+t('lang_out_of_stock_2','Out of stock'));
                     } else {

@@ -236,7 +236,7 @@ export function mountSale(root, { stockEntry, quickSale, loadSaleGuides, loadBas
             }
         },receiptShare,receiptDesign,previewReceiptQr,onBusy:controls});
     const refund=refundClient && mountRefund(root,{on,t,money,locale,digits,client:refundClient,receipt,
-        pickUnit:(item,stock)=>chooseUnit(item,false,stock),
+        pickUnit:(item,stock,countFor)=>chooseUnit(item,false,stock,countFor),
         measure:(item,before,options)=>weigh(item,before,options),refresh:refreshPrices,
         resumeScan(){if(!cart.size && !pending && !scanning)search.focus();},
         recorded(sale,result){
@@ -707,7 +707,8 @@ export function mountSale(root, { stockEntry, quickSale, loadSaleGuides, loadBas
     const tileProducts=new WeakMap();
     let visibleCatalogue, pageTiles, catalogueDeferred=false;
     const number=new Intl.NumberFormat(locale,{maximumFractionDigits:9}).format;
-    const variants=mountVariants(root,{askQuantity,t,number,money,remaining,on,signal:life.signal,choose:selectProduct});
+    const countFor=(item,unit)=>cart.get(lineKey({id:item.id,selectedUnit:unit}))?.count??0;
+    const variants=mountVariants(root,{askQuantity,countFor,t,number,money,remaining,on,signal:life.signal,choose:selectProduct});
     const pages=get('#pages'), previous=get('#previous-products'), next=get('#next-products');
     pages.setAttribute('aria-label',t('lang_product_pages','Product pages'));
     previous.textContent=t('lang_previous','Previous');
@@ -1124,7 +1125,7 @@ export function mountSale(root, { stockEntry, quickSale, loadSaleGuides, loadBas
     }
     async function addProduct(product,manual=false) {
         let item=product;
-        if (product.pickPack || product.units?.length) item=await chooseUnit(product,manual && askQuantity);
+        if (product.pickPack || product.units?.length) item=await chooseUnit(product,manual && askQuantity,remaining,countFor);
         if (!item) return false;
         if (!item.weighed) {
             if (!manual || !promptQuantity) return change(item,1);
@@ -1138,13 +1139,13 @@ export function mountSale(root, { stockEntry, quickSale, loadSaleGuides, loadBas
     function change(product, delta) {
         get('#stock-notice').textContent = '';
         get('#scan-notice').textContent = '';
-        if (delta > 0 && !fitsStock(delta,product.factor??1,remaining(product))) {
-            const message = product.name + ' · Not enough stock';
+        const key = lineKey(product);
+        const previous = cart.get(key);
+        if (delta > 0 && !fitsStock(delta,product.factor??1,remaining(product),previous?.count)) {
+            const message = [product.name,t('lang_stock','Stock'),t('lang_insufficient','Insufficient')].join(' · ');
             get(compact.matches && !root.classList.contains('show-cart') ? '#scan-notice' : '#stock-notice').textContent = message;
             return false;
         }
-        const key = lineKey(product);
-        const previous = cart.get(key);
         const qty = Number(((previous?.count || 0) + delta).toFixed(3));
         if ((askQuantity || product.weighed) && qty > 100000) {
             get(compact.matches && !root.classList.contains('show-cart') ? '#scan-notice' : '#stock-notice').textContent =
@@ -1787,7 +1788,7 @@ export function mountSale(root, { stockEntry, quickSale, loadSaleGuides, loadBas
             }
             return catalog;
         },
-        seller, t, search, shelf, ready, add:addProduct, remaining, money, on, signal:life.signal,
+        seller, t, search, shelf, ready, add:addProduct, remaining, countFor, money, on, signal:life.signal,
         busy(value) {
             scanning = value;
             root.toggleAttribute('data-scanning',value);

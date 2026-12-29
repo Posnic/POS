@@ -139,7 +139,7 @@ export function mountWeight(root,{on,signal,scale,locale,digits,money,price,rema
         try {
             const kg=state.auto ? state.reading : quantityValue(input.value,locale);
             quantity=toQuantity(kg,state.item.selectedUnit,state.item.whole,t);
-            if (quantity>state.before && !fitsStock(quantity-state.before,state.item.factor||1,state.stock(state.item)))
+            if (quantity>state.before && !fitsStock(quantity-state.before,state.item.factor||1,state.stock(state.item),state.before))
                 throw Error(t('lang_measured_weight_exceeds_available_stock','Measured weight exceeds available stock.'));
         } catch (error) { feedback.textContent=error.message; return; }
         feedback.textContent=t('lang_item_price_calculating','Checking price…');

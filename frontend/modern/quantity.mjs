@@ -15,7 +15,7 @@ export function readQuantity(text, locale, item, balance, current = 0, t) {
     if (!(value > 0) || value > 100000 || value + current > 100000)
         throw Error(t?.('lang_restock_quantity_invalid',invalidQuantity) ?? invalidQuantity);
     if (item.whole && !Number.isInteger(value)) throw Error(wholeError(t,locale));
-    if (!fitsStock(value,item.factor??1,balance))
+    if (!fitsStock(value,item.factor??1,balance,current))
         throw Error(t ? t('lang_stock','Stock')+' · '+t('lang_insufficient','Insufficient') : 'Not enough stock. Enter a smaller quantity.');
     return value;
 }
@@ -70,7 +70,7 @@ export function mountQuantity(root, {on, signal, locale, money, remaining, t = (
     }
     function validate(text) {
         const {item,current,edit} = active;
-        const credit = edit ? current * (item.factor ?? 1) : 0;
+        const credit = edit ? Math.round(current * (item.factor ?? 1)*1e9)/1e9 : 0;
         return readQuantity(text,locale,item,remaining(item)+credit,edit ? 0 : current,t);
     }
     function step(delta) {

@@ -2,7 +2,29 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import {counterScale} from '../counter-scale.mjs';
 import {quantityValue,toQuantity} from '../weight.mjs';
-import {canSell} from '../units.mjs';
+import {availablePacks,canSell,fitsStock} from '../units.mjs';
+import {readQuantity} from '../quantity.mjs';
+
+test('a scan, the quantity form and remaining pack count agree with the rounded receipt',()=>{
+    const item={whole:true,factor:1/3,units:[{unit:'Box',factor:1/3}]};
+    assert.equal(availablePacks(.333333333,item.factor,2),1);
+    assert.equal(canSell(item,.333333333,false,()=>2),true);
+    assert.equal(canSell(item,.333333333,false,()=>1),false);
+    assert.equal(readQuantity('1','en',item,.333333333,2),1);
+    assert.throws(()=>readQuantity('1','en',item,.333333333,1));
+    assert.equal(availablePacks(.333333333,item.factor,1),0);
+    for(const factor of [1/3,2/3,1/7,.45359237,.3048,1,6,12]){
+        for(const current of [0,1,2,9,1000]){
+            for(const add of [1,2,5,99]){
+                const steps=Math.round((current+add)*factor*1e9)-Math.round(current*factor*1e9);
+                assert.ok(fitsStock(add,factor,steps/1e9,current));
+                assert.equal(availablePacks(steps/1e9,factor,current),add);
+                assert.equal(fitsStock(add,factor,(steps-1)/1e9,current),false);
+                assert.equal(availablePacks((steps-1)/1e9,factor,current),add-1);
+            }
+        }
+    }
+});
 
 test('weighing supports native digits and exact conversions without rounding stock',()=>{
     for(const [value,language] of [['௦.௩௦௫','ta'],['٠٫٣٠٥','en'],['0,305','de'],['０.３０５','ja']]){

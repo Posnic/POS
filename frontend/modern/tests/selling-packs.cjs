@@ -1,13 +1,15 @@
 const assert=require('node:assert/strict');
 const code='8123000002186';
 const packs=factor=>[{unit:'Box',factor,price:210,whole_units:true}];
-const thirds=process.argv.includes('--third-box');
+const lastBox=process.argv.includes('--last-box');
+const thirds=lastBox || process.argv.includes('--third-box');
+const opening=lastBox?1:2.000000009;
 const fractional=thirds||process.argv.includes('--pound-box');
 const kg=thirds?1/3:0.45359237;
 exports.seed=async db=>{
     assert.equal((await db.collection('items').updateOne({name:'Croissant'},{$set:{
         barcodes:[code],...(fractional
-            ? {unit:'kg',available_quantity:2.000000009,quantity:2.000000009,selling_units:packs(kg)}
+            ? {unit:'kg',available_quantity:opening,quantity:opening,selling_units:packs(kg)}
             : {unit:'Pc',available_quantity:8,quantity:8,selling_units:packs(6)})
     }})).matchedCount,1);
 };
@@ -133,6 +135,48 @@ exports.exercise=async(page,db,session)=>{
         return;
     }
     await page.setViewport({width:1024,height:768});
+    if(lastBox){
+        const due=amount=>page.waitForFunction(value=>document.querySelector('.total output').innerText.includes(value)
+            && !document.querySelector('#kb-save').disabled,{timeout:6000},amount+'.00');
+        for(const n of [1,2,3]){
+            await scan();
+            const option='#unit-options button:nth-child(2)';
+            await capture('box-'+n);
+            assert.ok(await page.$(option+':enabled'));
+            assert.match(await page.$eval(option,el=>el.innerText),new RegExp('Available '+(4-n)+'$'));
+            await press('End');
+            await wait(option+':focus');
+            await press('Enter');
+            await due(n*210);
+        }
+        await page.focus('#product-query');
+        await press('ArrowDown');
+        await press('+');
+        await due(630);
+        await press('-');
+        await due(420);
+        await press('Enter');
+        await wait('#quantity-value:focus');
+        await page.keyboard.sendCharacter('4');
+        await press('Enter');
+        await wait('#quantity-value[aria-invalid=true]');
+        await page.keyboard.down('Control');
+        await press('a');
+        await page.keyboard.up('Control');
+        await page.keyboard.sendCharacter('3');
+        await press('Enter');
+        await due(630);
+        await save();
+        await page.waitForFunction(()=>!document.querySelector('.lines>div'),{timeout:9000});
+        const sale=await db.collection('sales').findOne();
+        assert.equal(sale.sales_total,630);
+        assert.equal(sale.items[0].item_quantity,3);
+        assert.equal(sale.payment_status,'Paid');
+        assert.equal(await stock(),0);
+        assert.equal(await db.collection('stocklogs').countDocuments(),1);
+        console.log('STATE three scans and direct edit agree, extra box refused, stock zero');
+        return;
+    }
     await scan();
     await capture('choose');
     await press('Escape');

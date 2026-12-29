@@ -29,7 +29,7 @@ export function matrix(items) {
     return groups.size>1 ? {axes,groups} : null;
 }
 
-export function mountVariants(root,{askQuantity,t,number,money,remaining,on,signal,choose}) {
+export function mountVariants(root,{askQuantity,t,number,money,remaining,countFor,on,signal,choose}) {
     const panel=document.createElement('dialog');
     panel.id='variants';
     panel.setAttribute('aria-labelledby','family-name');
@@ -94,7 +94,7 @@ export function mountVariants(root,{askQuantity,t,number,money,remaining,on,sign
                 value.textContent=label;
                 price.textContent=money(item.price);
                 const stock=remaining(item);
-                b.disabled=!canSell(item,stock,askQuantity);
+                b.disabled=!canSell(item,stock,askQuantity,countFor);
                 if (item.sku) {
                     const code=document.createElement('bdi');
                     code.textContent=item.sku;

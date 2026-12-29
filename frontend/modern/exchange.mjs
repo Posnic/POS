@@ -1,4 +1,4 @@
-import {canSell,lineKey,remainingBase} from './units.mjs';
+import {canSell,fitsStock,lineKey,remainingBase} from './units.mjs';
 import {decimalValue} from './weight.mjs';
 import {mountApproval} from './approval.mjs';
 
@@ -148,6 +148,7 @@ export function mountExchange(root,{on,t,money,locale,digits,client,approve,fini
         next.disabled=value || !!get('.return-checks input:not(:checked)') || (state==='edit'&&!lines.size) || (state==='review'&&card()&&!verified());
     }
     const stock=item=>remainingBase(item,lines);
+    const countFor=(item,unit)=>lines.get(lineKey({id:item.id,selectedUnit:unit}))?.count??0;
     const label=item=>item.name+(item.selectedUnit?' · '+item.selectedUnit:'');
     function entry({item,count,lineId}){
         return {item_id:item.id,item_name:item.name,item_quantity:count,
@@ -165,7 +166,7 @@ export function mountExchange(root,{on,t,money,locale,digits,client,approve,fini
         if(value)change(item,value-before);
     }
     async function select(product){
-        const item=product.units.length?await pickUnit(product,stock):product;
+        const item=product.units.length?await pickUnit(product,stock,countFor):product;
         if(!item||!dialog.open||state!=='edit')return;
         if(item.weighed){
             const choice=item.selectedUnit?item:{...item,selectedUnit:item.baseUnit,get available(){return product.available;}};
@@ -195,7 +196,7 @@ export function mountExchange(root,{on,t,money,locale,digits,client,approve,fini
                 const button=add(controls,'button',delta===1?'+':'−');
                 button.type='button';
                 button.setAttribute('aria-label',(delta===1?t('lang_exchange_add','Add one'):t('lang_exchange_remove','Remove one'))+' · '+label(item));
-                button.disabled=delta===1 && stock(item)+1e-9<(item.factor??1);
+                button.disabled=delta===1 && !fitsStock(1,item.factor??1,stock(item),count);
                 button.onclick=()=>change(item,delta);
             }
         }
@@ -206,7 +207,7 @@ export function mountExchange(root,{on,t,money,locale,digits,client,approve,fini
         if(busy||state!=='edit')return;
         const key=lineKey(item),previous=lines.get(key);
         const count=Number(((previous?.count||0)+step).toFixed(3));
-        if(step>0 && step*(item.factor??1)>stock(item)+1e-9){
+        if(step>0 && !fitsStock(step,item.factor??1,stock(item),previous?.count)){
             alert.textContent=t('lang_exchange_stock','No more available');
             return;
         }
@@ -227,7 +228,7 @@ export function mountExchange(root,{on,t,money,locale,digits,client,approve,fini
                 const button=add(list,'button','');
                 button.type='button';
                 add(button,'bdi',item.name+(item.sku?' · '+item.sku:''));
-                button.disabled=!canSell(item,stock(item));
+                button.disabled=!canSell(item,stock(item),false,countFor);
                 add(button,'bdi',button.disabled?t('lang_exchange_stock','No more available'):
                     money(item.price)+(item.weighed||item.units.length?' / '+item.baseUnit:''));
                 button.onclick=()=>select(item);
