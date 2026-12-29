@@ -39,6 +39,39 @@ function create({origin,fetch:send}){
  }
  async function approveRecovery(value,input){const expected=approvalInput(value,input);return approvalResult(value,input,expected,await request(expected.route+'/recovery-confirm',input,1024*1024),false);}
  async function checkRecoveryApproval(value,input){const expected=approvalInput(value,input);return approvalResult(value,input,expected,await request(expected.route+'/recovery-result',{commandId:value.commandId,requestHash:expected.requestHash}),true);}
- return Object.freeze({origin,readInventory,readSource,readReview,approveRecovery,checkRecoveryApproval});
+ // Only reconstruct this request from encrypted local intents and the
+ // acknowledged branch set. No password, database name or invitation leaves POS.
+ async function activation(coverage,proposals,lookup){
+  const hex=v=>typeof v==='string'&&/^[a-f0-9]{64}$/.test(v);
+  if(coverage?.state!=='coverage_saved'||!hex(coverage.reviewHash)||!Array.isArray(proposals)||
+     !proposals.length||proposals.length>1000||coverage.branchCount!==proposals.length||
+     typeof coverage.commandId!=='string'||!/^[a-f0-9]{8}-[a-f0-9]{4}-4[a-f0-9]{3}-[89ab][a-f0-9]{3}-[a-f0-9]{12}$/.test(coverage.commandId))fail();
+  const {sourceBundleHash,manifestHash,commandId}=coverage;
+  const workspaceId=proposals[0].binding.workspaceId;
+  const ordered=[...proposals].sort((a,b)=>a.binding.commandId<b.binding.commandId?-1:a.binding.commandId>b.binding.commandId?1:0);
+  const connectionIds=ordered.map(p=>p.binding.connectionId);
+  if(new Set(connectionIds).size!==ordered.length)fail();
+  const branches=ordered.map(p=>{
+   const {requestHash}=approvalInput(p.binding,p.request);
+   const r=p.request.recovery;
+   if(p.origin!==origin||p.binding.workspaceId!==workspaceId||r.sourceBundleHash!==sourceBundleHash||r.manifestHash!==manifestHash)fail();
+   const connections=r.review.connections.map(c=>{
+    if(c.branchId!==p.device.branchId||c.licenseId!==p.device.licenseId)fail();
+    return {commandId:c.commandId,receiptCount:c.receiptCount,receiptDigest:c.receiptDigest,branchReviewHash:c.branchReviewHash};
+   });
+   return {commandId:p.binding.commandId,requestHash,connections};
+  });
+  const body={sourceBundleHash,manifestHash,commandId,confirmed:true,coverageHash:coverage.reviewHash,branches};
+  const route=binding(ordered[0].binding)+(lookup?'/recovery-activation-result':'/recovery-activate');
+  const result=await request(route,body,1024*1024);
+  if(result?.requestHash!==hash(body)||result.commandId!==commandId)fail();
+  if(lookup&&result.state==='missing'&&Object.keys(result).sort().join(',')==='commandId,requestHash,state')return result;
+  if(result.version!=='posnic.books-recovery-activation/1'||result.state!=='activated'||result.workspaceId!==workspaceId||
+     JSON.stringify(result.connectionIds)!==JSON.stringify(connectionIds))fail();
+  return result;
+ }
+ const activateRecovery=(coverage,proposals)=>activation(coverage,proposals,false);
+ const checkRecoveryActivation=(coverage,proposals)=>activation(coverage,proposals,true);
+ return Object.freeze({origin,activateRecovery,checkRecoveryActivation,readInventory,readSource,readReview,approveRecovery,checkRecoveryApproval});
 }
 module.exports={create};

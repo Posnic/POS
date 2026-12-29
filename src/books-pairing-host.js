@@ -126,6 +126,10 @@ function create({directory,safeStorage,origin,fetch,readSourcePage,chooseEvidenc
    if(exporting||!recovery||!recoveryOwner||recoveryOwner.closed)throw Error('Books owner sign-in required');exporting=true;
    try{return await recovery.coverage(input,{authorize,readSource:(binding,envelope)=>recoveryOwner.readSource(binding,envelope)});}finally{exporting=false;}
   },
+  async activationConnectorRecovery(input,{authorize}){
+   if(exporting||!recovery||!recoveryOwner||recoveryOwner.closed)throw Error('Books owner sign-in required');exporting=true;
+   try{return await recovery.activation(input,{authorize,readSource:(binding,envelope)=>recoveryOwner.readSource(binding,envelope),owner:recoveryOwner});}finally{exporting=false;}
+  },
   async approvalConnectorRecovery(input,{authorize}){
    if(exporting||!recovery||!recoveryOwner||recoveryOwner.closed)throw Error('Books owner sign-in required');exporting=true;
    try{return await recovery.approval(input,{authorize,readSource:(binding,envelope)=>recoveryOwner.readSource(binding,envelope),owner:recoveryOwner});}finally{exporting=false;}

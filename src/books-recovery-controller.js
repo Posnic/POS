@@ -93,14 +93,8 @@ function create({directory,safeStorage,origin,chooseFile}){
   }finally{busy=false;}
  }
  // All adapters are native-host dependencies, never renderer-supplied values.
- async function approval(input,{authorize,readSource,owner}){
-  const operation=input?.operation,keys={review:'bundleHash,operation,passphrase,reviewHash',save:'bundleHash,confirmed,intentHash,operation,passphrase,reviewHash',submit:'bundleHash,confirmed,intentHash,operation,passphrase,reviewHash',check:'bundleHash,intentHash,operation,passphrase,reviewHash'};
-  if(busy||!input||!keys[operation]||Object.keys(input).sort().join(',')!==keys[operation]||typeof authorize!=='function'||typeof readSource!=='function'||owner?.origin!==origin)fail();busy=true;
-  try{
-   const saved=context(input.bundleHash,input.passphrase);await authorize(saved.details.scopes);
-   const choice=choiceStore(saved,authorize);
-   const slot=branchSlots(saved).find(row=>row.selection&&row.selection.reviewHash===input.reviewHash);if(!slot)fail();
-   const store=require('./books-recovery-approval-intent').create({directory:slot.intent,safeStorage,authorize:()=>authorize(saved.details.scopes),readProposal:async retained=>{
+ function approvalStore(saved,choice,slot,input,authorize,readSource){
+   return require('./books-recovery-approval-intent').create({directory:slot.intent,safeStorage,authorize:()=>authorize(saved.details.scopes),readProposal:async retained=>{
     const checked=await require('./books-recovery-reconciled').check({bytes:saved.bytes,passphrase:input.passphrase,sourceDirectory:saved.options.directory,workingDirectory:path.join(saved.root,'working'),directory:path.join(saved.root,'reconciled'),recordDirectory:path.join(saved.root,'pending-checks'),safeStorage,origin,scopes:saved.details.scopes,readChoice:()=>choice.saved(),authorize:()=>authorize(saved.details.scopes),readSource});
     const {claim}=require('./books-recovery-device').create({directory:slot.directory,safeStorage,origin,sourceBundleHash:input.bundleHash,manifestHash:checked.manifestHash,reviewHash:input.reviewHash,scopes:[slot.scope]}).inspect();
     if(!claim||!saved.details.scopes.some(scope=>scope.licenseId===claim.device?.licenseId&&scope.branchId===claim.device?.branchId))fail();
@@ -108,25 +102,66 @@ function create({directory,safeStorage,origin,chooseFile}){
     if(retained&&JSON.stringify(retained.request.recovery.review)!==JSON.stringify(review))fail();
     return {origin,binding:claim.binding,device:claim.device,request:{commandId:claim.binding.commandId,claimHash:claim.claimHash,confirmed:true,recovery:{sourceBundleHash:checked.sourceBundleHash,manifestHash:checked.manifestHash,review}}};
    }});
+ }
+ async function approval(input,{authorize,readSource,owner}){
+  const operation=input?.operation,keys={review:'bundleHash,operation,passphrase,reviewHash',save:'bundleHash,confirmed,intentHash,operation,passphrase,reviewHash',submit:'bundleHash,confirmed,intentHash,operation,passphrase,reviewHash',check:'bundleHash,intentHash,operation,passphrase,reviewHash'};
+  if(busy||!input||!keys[operation]||Object.keys(input).sort().join(',')!==keys[operation]||typeof authorize!=='function'||typeof readSource!=='function'||owner?.origin!==origin)fail();busy=true;
+  try{
+   const saved=context(input.bundleHash,input.passphrase);await authorize(saved.details.scopes);
+   const choice=choiceStore(saved,authorize);
+   const slot=branchSlots(saved).find(row=>row.selection&&row.selection.reviewHash===input.reviewHash);if(!slot)fail();
+   const store=approvalStore(saved,choice,slot,input,authorize,readSource);
    if(operation==='review')return await store.review();
    if(operation==='save'){const result=await store.save({confirmed:input.confirmed,intentHash:input.intentHash});return {state:result.state,intentHash:result.intentHash};}
    if(operation==='submit')return await store.submit({confirmed:input.confirmed,intentHash:input.intentHash},owner);
    return await store.check({intentHash:input.intentHash},owner);
   }finally{busy=false;}
  }
+ // Server activation only. This never removes the local hold or starts collection.
+ async function activation(input,{authorize,readSource,owner}){
+  const submit=input?.operation==='submit',keys=submit?'bundleHash,confirmed,coverageHash,operation,passphrase':'bundleHash,coverageHash,operation,passphrase';
+  if(busy||!input||!['submit','check'].includes(input.operation)||Object.keys(input).sort().join(',')!==keys||
+     submit&&input.confirmed!==true||owner?.origin!==origin||typeof authorize!=='function'||typeof readSource!=='function')fail();
+  busy=true;
+  try{
+   const {bundleHash,passphrase}=input;
+   const reconstruct=async()=>{
+    const saved=context(bundleHash,passphrase);await authorize(saved.details.scopes);
+    const coverageResult=await coverageStore(saved,input,authorize,readSource).check();
+    if(coverageResult.state!=='coverage_saved'||coverageResult.reviewHash!==input.coverageHash)fail();
+    const choice=choiceStore(saved,authorize),slots=branchSlots(saved),proposals=[];
+    for(const slot of slots){
+     if(!slot.selection||slot.selection.manifestHash!==coverageResult.manifestHash)fail();
+     const request={bundleHash,passphrase,reviewHash:slot.selection.reviewHash};
+     const intent=await approvalStore(saved,choice,slot,request,authorize,readSource).saved();
+     if(!intent||intent.proposal.device.licenseId!==slot.scope.licenseId||intent.proposal.device.branchId!==slot.scope.branchId)fail();
+     proposals.push(intent.proposal);
+    }
+    await authorize(saved.details.scopes);
+    return {coverageResult,proposals};
+   };
+   const before=await reconstruct();
+   const result=await owner[submit?'activateRecovery':'checkRecoveryActivation'](before.coverageResult,before.proposals);
+   if(JSON.stringify(before)!==JSON.stringify(await reconstruct()))fail();
+   return result;
+  }finally{busy=false;}
+ }
+ function coverageStore(saved,input,authorize,readSource){
+   const choice=choiceStore(saved,authorize);return require('./books-recovery-coverage').create({directory:path.join(saved.root,'coverage'),safeStorage,authorize,readContext:async()=>{
+    const checked=await require('./books-recovery-reconciled').check({bytes:saved.bytes,passphrase:input.passphrase,sourceDirectory:saved.options.directory,workingDirectory:path.join(saved.root,'working'),directory:path.join(saved.root,'reconciled'),recordDirectory:path.join(saved.root,'pending-checks'),safeStorage,origin,scopes:saved.details.scopes,readChoice:()=>choice.saved(),authorize:()=>authorize(saved.details.scopes),readSource});
+    return {sourceBundleHash:input.bundleHash,manifestHash:checked.manifestHash,scopes:saved.details.scopes};
+   }});
+ }
  async function coverage(input,{authorize,readSource}){
   const operation=input?.operation,keys=operation==='save'?'branchesReviewed,bundleHash,businessDataReviewed,commandId,offlineWorkReviewed,operation,passphrase,reviewHash':'bundleHash,operation,passphrase';
   if(busy||!input||!['review','check','save'].includes(operation)||Object.keys(input).sort().join(',')!==keys||typeof authorize!=='function'||typeof readSource!=='function')fail();busy=true;
   try{
    const saved=context(input.bundleHash,input.passphrase);await authorize(saved.details.scopes);
-   const choice=choiceStore(saved,authorize),store=require('./books-recovery-coverage').create({directory:path.join(saved.root,'coverage'),safeStorage,authorize,readContext:async()=>{
-    const checked=await require('./books-recovery-reconciled').check({bytes:saved.bytes,passphrase:input.passphrase,sourceDirectory:saved.options.directory,workingDirectory:path.join(saved.root,'working'),directory:path.join(saved.root,'reconciled'),recordDirectory:path.join(saved.root,'pending-checks'),safeStorage,origin,scopes:saved.details.scopes,readChoice:()=>choice.saved(),authorize:()=>authorize(saved.details.scopes),readSource});
-    return {sourceBundleHash:input.bundleHash,manifestHash:checked.manifestHash,scopes:saved.details.scopes};
-   }});
+   const store=coverageStore(saved,input,authorize,readSource);
    if(operation!=='save')return await store[operation]();
    const {bundleHash,operation:ignored,passphrase,...confirmation}=input;return await store.save(confirmation);
   }finally{busy=false;}
  }
- return Object.freeze({review,prepare,compare,checkPending,reconcile,replacement,approval,coverage});
+ return Object.freeze({review,prepare,compare,checkPending,reconcile,replacement,approval,coverage,activation});
 }
 module.exports={create};
