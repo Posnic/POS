@@ -35,6 +35,8 @@ test('mixed offline kit installs two assignments separately without network acce
   runJourney(t, 'kit'));
 test('repository lock contains all verified packages and replays without a range lookup', (t) =>
   runJourney(t, 'repository-lock'));
+test('private pilot locks survive restart, withdrawal, upgrade and installed replay', (t) =>
+  runJourney(t, 'private-pilot'));
 async function runJourney(t, paired = false) {
   const { MongoMemoryServer } = require('mongodb-memory-server');
   const { MongoClient, ObjectId } = require('mongodb');
@@ -66,8 +68,8 @@ async function runJourney(t, paired = false) {
   const releases = [];
   const files = new Map();
   for (const [assetId, v] of [
-    [12, '1.0.0'],
-    [13, version],
+    [12, paired === 'private-pilot' ? '1.0.0-rc.1' : '1.0.0'],
+    [13, paired === 'private-pilot' ? '1.0.0-rc.2' : version],
   ]) {
     const bytes = await zip(v, true);
     files.set(assetId, bytes);
@@ -130,7 +132,11 @@ async function runJourney(t, paired = false) {
     }
     assert.equal(opts.headers.Authorization, 'Bearer fixture-only');
     const base = 'https://api.github.com/repos/example/orders/releases';
+    if (paired === 'private-pilot' && url === 'https://api.github.com/repos/example/orders')
+      return Response.json({ full_name: 'example/orders', private: true });
     const release = (r) => ({
+      draft: false,
+      prerelease: paired === 'private-pilot',
       tag_name: r.tag,
       assets: [
         {
@@ -270,6 +276,98 @@ async function runJourney(t, paired = false) {
     assert.equal(queue.read(root), null);
     await button('Disconnect').click();
     await page.getByText(/Disconnected. Revoke/).waitFor();
+    return;
+  }
+  if (paired === 'private-pilot') {
+    const key = { license, branch_id: branchId, extensionId: id };
+    const installs = db.collection('extension_installations');
+    const states = db.collection('extension_namespaces');
+    const locks = [];
+    const { signReviews } = require('../scripts/sign-extension-reviews.cjs');
+    const { pilotLock } = require('../scripts/export-extension-pilot-lock.cjs');
+    const approve = async (entries) => {
+      records = await signReviews({
+        document: {
+          kind: 'posnic-extension-reviews-v1',
+          expiresAt: new Date(Date.now() + 120000).toISOString(),
+          releases: entries,
+        },
+        loadArchive: (sha) => files.get(releases.find(r => r.sha256 === sha).assetId),
+        privateKey, publicKey,
+      });
+    };
+    await approve(releases);
+    for (const r of releases) locks.push(pilotLock(records, publicKey, id, r.sha256));
+    const connect = async (index, update = false) => {
+      await open();
+      await page.getByText('Connect a GitHub repository').click();
+      if (update) {
+        await button('Check updates for ' + id).click();
+        await page.getByText(/paste the new version lock/).waitFor();
+        assert.equal(await page.locator('textarea:focus').count(), 1);
+        await page.getByText(/No update in the catalogue/).waitFor();
+      } else await page.getByLabel('GitHub repository URL').fill(repository);
+      await page.getByLabel(/Optional extension manifest/).fill(JSON.stringify(locks[index]));
+      await button('Connect with GitHub').click();
+      await page.getByText(/DEMO-CODE/).waitFor();
+      clock += 6000;
+      await button('Check authorization').click();
+      await page.getByText(/Private prerelease/).waitFor();
+      assert.equal(recentLookups, 0);
+    };
+    const queuePilot = async (index) => {
+      await connect(index, index > 0);
+      if (index) await page.getByText(/Update from 1.0.0-rc.1/).waitFor();
+      await button('Verify and review access').click();
+      await button('Apply on next restart').waitFor();
+      assert.equal(queue.read(root), null);
+      if (index && process.env.PRINT_EVIDENCE_DIR)
+        await page.screenshot({path: path.join(process.env.PRINT_EVIDENCE_DIR, 'Pilot-access.png'), fullPage: true});
+      await button('Apply on next restart').click();
+      await page.getByText(/is ready to install/).waitFor();
+      const pending = queue.read(root);
+      assert.equal(pending.packageDigest, locks[index].extensions[id].packageDigest);
+      assert.equal(pending.reviewedSource, true);
+      assert.equal(pending.branchId, String(branchId));
+    };
+    const boot = async () => {
+      await started?.release();
+      started = await loader.initializeInstalledExtensions({ ...config, db });
+    };
+    await queuePilot(0);
+    assert.equal(runtime.get(id), null);
+    await boot();
+    assert.deepEqual(started.failures, []);
+    const first = await installs.findOne(key);
+    assert.equal(first.version, releases[0].version);
+    const data = { records: ['synthetic pilot order'] };
+    await states.updateOne(key, { $set: { data } }, { upsert: true });
+    await queuePilot(1);
+    await approve([releases[0], {...releases[1], status: 'blocked'}]);
+    await boot();
+    assert.ok(started.failures.length);
+    assert.equal(runtime.get(id).packageDigest, first.packageDigest);
+    await open();
+    await page.getByText(/Installation paused/).waitFor();
+    await button('Cancel queued installation').click();
+    await page.getByText('Connect a GitHub repository').waitFor();
+    assert.equal(queue.read(root), null);
+    await approve(releases);
+    await queuePilot(1);
+    await boot();
+    assert.deepEqual(started.failures, []);
+    const second = await installs.findOne(key);
+    assert.equal(second.previousApprovedDigest, first.packageDigest);
+    assert.equal(second.packageDigest, locks[1].extensions[id].packageDigest);
+    assert.deepEqual(second.accessConsent.permissions, ['orders.read']);
+    assert.equal(runtime.get(id).packageDigest, second.packageDigest);
+    await connect(1);
+    await page.getByText(/Already installed in this branch/).waitFor();
+    assert.equal(await button('Verify and review access').count(), 0);
+    assert.equal(downloads, 3);
+    assert.equal(queue.read(root), null);
+    assert.deepEqual((await states.findOne(key)).data, data);
+    assert.equal((await installs.findOne(key)).accessRevision, second.accessRevision);
     return;
   }
   if (paired === 'repository-lock') {

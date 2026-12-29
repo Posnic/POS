@@ -846,7 +846,9 @@
           var row = document.createElement('div');
           row.className = 'border rounded p-3 mb-2';
           var title = document.createElement('p');
-          title.textContent = (item.displayName || item.id) + ' · Installed ' + item.currentVersion + (item.version ? ' · Available ' + item.version : item.published === false ? ' · No published update' : ' · Up to date');
+          title.textContent = (item.displayName || item.id) + ' · Installed ' + item.currentVersion + (item.version ? ' · Available ' + item.version :
+            state.github ? ' · No update in the catalogue' :
+            item.published === false ? ' · No published update' : ' · Up to date');
           row.append(title);
           if (item.quarantinedVersion) {
             title.textContent = (item.displayName || item.id) + " · Installed " + item.currentVersion;
@@ -887,7 +889,9 @@
       finally { checkUpdates.disabled = false; }
     };
     note.textContent =
-      "Check for published updates. POSNIC downloads and verifies them for you, then applies them on your next restart.";
+      state.github
+        ? "Check the catalogue for updates. For private releases, connect to GitHub below. Review access before applying an update on restart."
+        : "Check for published updates. POSNIC downloads and verifies them for you, then applies them on your next restart.";
     if (uploadOnly || (!state.offlineKit && navigator.onLine === false)) {
       checkUpdates.textContent = "Check online for updates";
       note.textContent = "Choose a signed ZIP from this device. Posnic checks the package and its permissions before installation.";
@@ -1096,8 +1100,12 @@
             choose.onclick = function () {
               repo.value = "https://github.com/" + source.repository;
               selectedUpdate = {id:source.id, packageDigest:source.packageDigest};
-              message.textContent = "Checking " + source.id + " from version " + source.version + ". Connect to GitHub to see releases.";
-              connect.focus();
+              var pilot = /-(rc|pilot)\.\d+$/.test(source.version);
+              message.textContent = "Checking " + source.id + " from version " + source.version +
+                (pilot ? ". For a private prerelease, paste the new version lock before connecting. Leave it blank to browse stable releases."
+                  : ". Connect to GitHub to see releases.");
+              if (pilot) manifest.focus();
+              else connect.focus();
             };
             row.append(choose, source.repository + " · Installed " + source.version);
             saved.append(row);

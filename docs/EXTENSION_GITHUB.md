@@ -114,7 +114,7 @@ Normal browsing and version ranges exclude prereleases. A private pilot can use 
    ```
 
 3. Give the authorized manager only the matching private lock through the restricted operator channel. The manager enters the repository URL, supplies the full lock in the manifest field and connects through GitHub. Confirm the **Private prerelease** notice, exact version, Posnic approval and requested access before applying. Keep the existing release in place if any check fails.
-4. A newer pilot needs a newly reviewed lock. The host checks the exact repository name and private visibility when listing the pilot, before downloading it and again before staging. It rejects a changed release flag, a withdrawn approval and a mismatched file. The lock grants no GitHub or shop permissions. A private repository becoming public requires separate investigation of any exposure.
+4. A newer pilot needs a newly reviewed lock. On a till with a pilot installed, choose **Check updates for** beside the installed version. The lock field receives focus. Paste the new lock before connecting, or leave the field blank to look for stable releases. The catalogue result above this form covers only catalogue updates. The host checks the exact repository name and private visibility when listing the pilot, before downloading it and again before staging. It rejects a changed release flag, a withdrawn approval and a mismatched file. The lock grants no GitHub or shop permissions. A private repository becoming public requires separate investigation of any exposure.
 
 The export command works offline with the host trust key. It never uploads files, creates a release, changes visibility or installs a package.
 
