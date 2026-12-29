@@ -220,6 +220,8 @@ class UsersController extends BaseController {
       // 3) Store user id in session (PHP-style primary auth)
       if (req.session) {
         req.session.userId = user._id.toString();
+        delete req.session.supportId;
+        delete req.session.shadow;
         stampSession(req, user);
       }
 
@@ -432,6 +434,8 @@ class UsersController extends BaseController {
       // store, relying only on the response-end hook can race the immediate
       // /users/userBranchSelection request and make it appear anonymous.
       if (req.session) {
+        delete req.session.supportId;
+        delete req.session.shadow;
         stampSession(req, user);
         req.session.outstandingCustomersModal = false;
         req.session.userId = user._id.toString();
@@ -720,91 +724,24 @@ class UsersController extends BaseController {
 
   async logOut(req, res) {
     try {
-      console.log('🔥 LOGOUT METHOD CALLED!');
-      console.log('🔥 Request URL:', req.url);
-      console.log('🔥 Request method:', req.method);
-
-      // Update session record in database
-      try {
-        require('mongodb');
-        const mongoClient = req.app.locals.mongoClient;
-
-        if (mongoClient) {
-          const dbName = process.env.MONGODB_URI?.split('/')?.pop()?.split('?')[0] || 'PosnicPro';
-          const db = mongoClient.db(dbName);
-          const userSessionsCollection = db.collection('user_sessions');
-
-          // Find and update active session for this user
-          const logoutTime = new Date();
-          let sessionUpdated = false;
-
-          // Try to find session by user_id if available
-          if (req.user?._id) {
-            const updateResult = await userSessionsCollection.updateOne(
-              {
-                user_id: req.user._id,
-                logout_time: null,
-                is_active: true,
-              },
-              {
-                $set: {
-                  logout_time: logoutTime,
-                  is_active: false,
-                  updated_date: logoutTime,
-                },
-              }
-            );
-
-            sessionUpdated = updateResult.modifiedCount > 0;
-          }
-
-          // If not found by user_id, try by session ID
-          if (!sessionUpdated && req.sessionID) {
-            const updateResult = await userSessionsCollection.updateOne(
-              {
-                session_id: req.sessionID,
-                logout_time: null,
-                is_active: true,
-              },
-              {
-                $set: {
-                  logout_time: logoutTime,
-                  is_active: false,
-                  updated_date: logoutTime,
-                },
-              }
-            );
-
-            sessionUpdated = updateResult.modifiedCount > 0;
-          }
-
-          // If still not found, try any active session
-          if (!sessionUpdated) {
-            const updateResult = await userSessionsCollection.updateMany(
-              {
-                logout_time: null,
-                is_active: true,
-              },
-              {
-                $set: {
-                  logout_time: logoutTime,
-                  is_active: false,
-                  updated_date: logoutTime,
-                },
-              }
-            );
-
-            sessionUpdated = updateResult.modifiedCount > 0;
-          }
-
-          if (sessionUpdated) {
-          } else {
-            console.log('⚠️ No active session found to update');
-          }
-        } else {
+      if (req.supportId) {
+        const db = await BaseModel.getDb();
+        await db.collection('shadow_login_tokens').updateOne(
+          { jti: req.supportId, actor: 'support', targetUserId: String(req.user._id) },
+          { $set: { endedAt: new Date() } }
+        );
+      } else if (req.sessionID && req.user?._id && !req.session?.shadow) {
+        // A missing session record must never sign out a different till.
+        try {
+          const db = await BaseModel.getDb();
+          const now = new Date();
+          await db.collection('user_sessions').updateOne(
+            { session_id: req.sessionID, user_id: req.user._id, is_active: true, logout_time: null },
+            { $set: { logout_time: now, updated_date: now, is_active: false } }
+          );
+        } catch (dbError) {
+          console.error('Error updating session record:', dbError.message);
         }
-      } catch (dbError) {
-        console.error('❌ Error updating session record:', dbError.message);
       }
 
       // Destroy Express session

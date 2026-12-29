@@ -110,6 +110,7 @@ async function shadowLogin(req, res) {
       by: claims.by || null,
       reason: claims.reason || null,
       actor: shadowActor,
+      ...(claims.supportBranch ? { targetUserId: claims.uid, branchId: claims.supportBranch, supportExpiresAt: new Date(Date.now() + 7200000) } : {}),
       from: claims.from || null,
     });
   } catch (e) {
@@ -128,9 +129,11 @@ async function shadowLogin(req, res) {
   // The neutral portal selects an active outlet via Gateway. Recheck the
   // current assignment before issuing credentials, even for a fresh link.
   let outlet;
-  if (claims.ownerBranch !== undefined) {
+  const support = claims.supportBranch !== undefined;
+  if (support || claims.ownerBranch !== undefined) {
     const { toObjectId } = require('../utils/tenant-context');
-    const id = typeof claims.ownerBranch === 'string' && toObjectId(claims.ownerBranch);
+    const selected = support ? claims.supportBranch : claims.ownerBranch;
+    const id = typeof selected === 'string' && toObjectId(selected);
     const active = {
       disabled: { $ne: true },
       activate: { $ne: false },
@@ -138,13 +141,16 @@ async function shadowLogin(req, res) {
       is_active: { $ne: false },
       active: { $ne: false },
     };
-    if (id && shadowActor === 'owner' && user.license) {
+    const intended = support
+      ? shadowActor === 'support' && claims.ownerBranch === undefined
+      : shadowActor === 'owner';
+    if (id && intended && user.license) {
       const assigned = await db.collection('users').findOne(
         {
           ...active,
           _id: user._id,
           license: user.license,
-          usertype: 'super_admin',
+          usertype: support ? { $type: 'string', $nin: ['api', ''] } : 'super_admin',
           activate: true,
           'branch_access.branch_id': id,
         },
@@ -172,6 +178,7 @@ async function shadowLogin(req, res) {
       id: user._id,
       authVersion: authVersion.version(user),
       shadow: true,
+      ...(support ? { supportId: claims.jti } : {}),
       by: claims.by || null,
       ...(outlet ? { branch_id: String(outlet._id) } : {}),
     },
@@ -179,6 +186,10 @@ async function shadowLogin(req, res) {
     { expiresIn: '2h' }
   );
 
+  // Rotate the session before switching users so a previous cookie cannot follow the handoff.
+  if (req.session?.regenerate) {
+    await promisify(req.session.regenerate).call(req.session);
+  }
   res.cookie(
     'jwt',
     authToken,
@@ -188,7 +199,11 @@ async function shadowLogin(req, res) {
   );
 
   if (req.session) {
+    // Session authentication takes precedence over the new cookie. Replace the prior identity.
+    req.session.userId = String(user._id);
     authVersion.stampSession(req, user);
+    if (support) req.session.supportId = claims.jti;
+    else delete req.session.supportId;
     if (outlet) {
       req.session.selectedBranchId = String(outlet._id);
       req.session.branch_id = String(outlet._id);
@@ -299,6 +314,7 @@ async function shadowLogin(req, res) {
   const payload = JSON.stringify({
     next: nextRoute,
     token: authToken,
+    support,
     userid: String(user._id),
     user: user.email,
     username: user.username || user.name || user.email,
@@ -323,6 +339,8 @@ async function shadowLogin(req, res) {
   try { localStorage.setItem('posnic_jwt_token', d.token); } catch (e) {}
   try {
     // The dashboard requires this exact identity before loading any module.
+    if (d.support) localStorage.setItem('posnic_support_user', d.userid);
+    else localStorage.setItem('posnic_support_user', '');
     localStorage.setItem('userid', d.userid);
     if (d.username) localStorage.setItem('username', d.username);
     if (d.usertype) localStorage.setItem('usertype', d.usertype);

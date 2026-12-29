@@ -26,6 +26,21 @@ const continueWithTenant = async (req, res, next, currentUser) => {
   res.locals = res.locals || {};
   res.locals.user = currentUser;
   try {
+    // Both the cookie session and a restored bearer must still have a live grant.
+    const supportId = req.supportId || req.session?.supportId;
+    if (supportId) {
+      const db = await require('../models/base.model').getDb();
+      const grant = await db.collection('shadow_login_tokens').findOne({
+        jti: supportId,
+        actor: 'support',
+        targetUserId: String(currentUser._id),
+        endedAt: { $exists: false },
+        supportExpiresAt: { $gt: new Date() },
+      });
+      if (!grant) return res.status(401).json({ type: 'error', message: 'Support access ended.' });
+      req.supportId = supportId;
+      req.headers['x-branch-id'] = grant.branchId;
+    }
     await attachTenantContext(req, currentUser);
     if (req.captainSession)
       await require('../services/captain-access').verifySession(req, currentUser);
@@ -189,6 +204,7 @@ const signLegacyToken = (user, req, branchId, expiresIn) => {
    * existing caller keeps the token it already had, down to the claims.
    * The handset sign-in is the only thing that sets it.
    */
+  if (req?.supportId) payload.supportId = req.supportId;
   if (req && req.handsetDevice) payload.device_id = String(req.handsetDevice);
   if (req?.captainSession) payload.captain_session = String(req.captainSession);
 
@@ -244,6 +260,7 @@ const auth = async (req, res, next) => {
 
     // Verify token
     const decoded = await promisify(jwt.verify)(token, getJwtSecret());
+    if (decoded?.supportId) req.supportId = decoded.supportId;
     if (decoded && decoded.device_id) req.handsetDevice = String(decoded.device_id);
     if (decoded && decoded.captain_session) {
       req.captainSession = String(decoded.captain_session);
@@ -418,6 +435,7 @@ const protect = async (req, res, next) => {
     let decoded;
     try {
       decoded = await promisify(jwt.verify)(token, getJwtSecret());
+      if (decoded?.supportId) req.supportId = decoded.supportId;
       if (decoded && decoded.device_id) req.handsetDevice = String(decoded.device_id);
       if (decoded && decoded.captain_session) req.captainSession = String(decoded.captain_session);
     } catch (err) {
@@ -466,6 +484,7 @@ const protect = async (req, res, next) => {
     if (req.session && !req.captainSession) {
       req.session.userId = currentUser.id || currentUser._id?.toString();
       authVersion.stampSession(req, currentUser);
+      if (decoded.supportId) req.session.supportId = decoded.supportId;
       // Restore branch_id from JWT if session doesn't have it (PHP: $_SESSION['PosnicPro']['settings']['_id'])
       if (!req.session.branch_id && decoded.branch_id) {
         req.session.branch_id = decoded.branch_id;
@@ -489,6 +508,7 @@ const isLoggedIn = async (req, res, next) => {
       // 1) Verify token
       const decoded = await promisify(jwt.verify)(req.cookies.jwt, getJwtSecret());
 
+      if (decoded.supportId) return next();
       // 2) Check if user still exists
       const currentUser = await findUserByIdentifier(decoded.id);
       if (!currentUser) {
@@ -549,6 +569,7 @@ const optionalProtect = async (req, res, next) => {
     if (token) {
       try {
         const decoded = await promisify(jwt.verify)(token, getJwtSecret());
+        if (decoded?.supportId) req.supportId = decoded.supportId;
         if (decoded && decoded.device_id) req.handsetDevice = String(decoded.device_id);
         if (decoded && decoded.captain_session) {
           req.captainSession = String(decoded.captain_session);
@@ -564,6 +585,7 @@ const optionalProtect = async (req, res, next) => {
           if (req.session && !req.captainSession) {
             req.session.userId = currentUser.id || currentUser._id?.toString();
             authVersion.stampSession(req, currentUser);
+            if (decoded.supportId) req.session.supportId = decoded.supportId;
           }
           return continueWithTenant(req, res, next, currentUser);
         }
