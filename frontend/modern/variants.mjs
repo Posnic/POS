@@ -1,4 +1,4 @@
-import {canSell,showStock} from './units.mjs';
+import {canSell,renderUnitPrice,showStock} from './units.mjs';
 
 // The shelf endpoint pages by family. Search and barcode matches remain
 // individual products so a specific SKU never asks for a second selection.
@@ -93,13 +93,8 @@ export function mountVariants(root,{askQuantity,t,number,money,remaining,countFo
                 value.dir='auto';
                 value.textContent=label;
                 const base=item.pickPack && item.units?.length && item.baseUnit;
-                price.textContent=money(item.price);
-                if (base) {
-                    price.dir='ltr';
-                    const unit=document.createElement('bdi');
-                    unit.textContent=base;
-                    price.append(' / ',unit);
-                }
+                if (base) renderUnitPrice(price,money(item.price),base);
+                else price.textContent=money(item.price);
                 const stock=remaining(item);
                 b.disabled=!canSell(item,stock,askQuantity,countFor);
                 if (item.sku) {

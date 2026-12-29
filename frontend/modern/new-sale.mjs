@@ -23,7 +23,7 @@ import { customerMatch, customerPhoneCue, mountCustomer } from './customer.mjs';
 import { mountQuantity } from './quantity.mjs';
 import { families, mountVariants } from './variants.mjs';
 import { mountWeight } from './weight.mjs';
-import { fitsStock, lineKey, mountUnits, remainingBase, showStock, stockAdjustment } from './units.mjs';
+import { fitsStock, lineKey, mountUnits, remainingBase, renderUnitPrice, showStock, stockAdjustment } from './units.mjs';
 import { mountDrawer } from './drawer.mjs';
 import { mountReceiptPicker } from './receipt-picker.mjs';
 import { mountPaymentCorrection } from './payment-correction.mjs';
@@ -1054,11 +1054,8 @@ export function mountSale(root, { stockEntry, quickSale, loadSaleGuides, loadBas
             tileProducts.set(b,product.id);
             if (family) variants.bind(b,group,label);
             const price = document.createElement('b');
-            if(unit){
-                const base=document.createElement('bdi');
-                base.textContent=unit;
-                price.append(money(product.price)+' / ',base);
-            }else price.textContent = display;
+            if(unit)renderUnitPrice(price,money(product.price),unit);
+            else price.textContent = display;
             if (product.image && (!fields || fields.includes('image'))) {
                 const image=document.createElement('img');
                 image.alt='';

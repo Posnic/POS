@@ -47,6 +47,16 @@ export function stockAdjustment(cart,id,available) {
     return {line:chosen,required:Math.round((item.available+missing)*1e9)/1e9};
 }
 
+// Keep the price before the slash even when the surrounding tile is RTL.
+export function renderUnitPrice(price,amount,unit) {
+    const rate=document.createElement('bdi');
+    rate.dir='ltr';
+    const base=document.createElement('bdi');
+    base.textContent=unit;
+    rate.append(amount+' / ',base);
+    price.replaceChildren(rate);
+}
+
 export function showStock(item) {
     return !item.fields || item.fields.includes('stock');
 }

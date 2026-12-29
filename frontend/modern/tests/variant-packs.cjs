@@ -67,7 +67,7 @@ async function run(){
         assert.ok(await page.$(tile+':focus'));
         await page.click(tile);
         await wait('#variants:modal');
-        assert.ok(await page.$eval(first+' span',price=>{
+        assert.ok(await page.$eval(first+' span bdi',price=>{
             const amount=document.createRange();
             amount.selectNodeContents(price.firstChild);
             return amount.getBoundingClientRect().right<=price.querySelector('bdi').getBoundingClientRect().left;

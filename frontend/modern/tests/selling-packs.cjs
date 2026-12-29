@@ -67,6 +67,17 @@ exports.exercise=async(page,db,session)=>{
             assert.ok(index>=0);
             const tile='#product-results button:nth-of-type('+(index+1)+')';
             assert.match(await page.$eval(tile,el=>el.innerText),/₹40\.00 \/ Pc/);
+            if(process.argv.includes('--pack-rtl')){
+                const ordered=await page.$eval(tile,el=>{
+                    el.dir='rtl';
+                    const base=el.querySelector('b bdi bdi');
+                    const amount=document.createRange();
+                    amount.selectNodeContents(base.previousSibling);
+                    return amount.getBoundingClientRect().right<=base.getBoundingClientRect().left;
+                });
+                await capture('rtl-rate-'+await page.$eval('.layout-choice',el=>el.value));
+                assert.ok(ordered,'RTL price must precede its base unit');
+            }
             await tap(tile);
             await wait('#unit-picker[open]');
         };
