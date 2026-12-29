@@ -5191,9 +5191,22 @@ class SalesRepository {
           message: 'Return history changed. Reopen the receipt and review the remaining items.',
         };
       }
+      // Older tills sent zero discounts as price, percent or no type. Keep
+      // writing the original signature and recognize all three stored forms.
+      const legacySignatures = new Set([returnSignature]);
+      if (!versioned && Number(payload.extra_discount ?? 0) === 0) {
+        for (const type of ['price', 'percent', '']) {
+          legacySignatures.add(
+            buildReturnSignature(saleObjectId, returnItems, {
+              ...payload,
+              extra_discount_type: type,
+            })
+          );
+        }
+      }
       if (
         !versioned &&
-        existingReturnTransactions.some((entry) => entry?.signature === returnSignature)
+        existingReturnTransactions.some((entry) => legacySignatures.has(entry?.signature))
       ) {
         return {
           status: false,
@@ -5215,6 +5228,9 @@ class SalesRepository {
         record: saleDocument,
       });
 
+      const legacyGuard = versioned
+        ? {}
+        : { 'return_refund_transactions.signature': { $nin: [...legacySignatures] } };
       const lockExpiry = new Date(now.getTime() - 2 * 60 * 1000);
       const lockToken = new MongooseObjectId().toHexString();
       // A reviewed Assist return can race an outlet transfer, withdrawal or
@@ -5264,13 +5280,7 @@ class SalesRepository {
                   { 'return_refund_lock.locked_at': { $lt: lockExpiry } },
                 ],
               },
-              versioned
-                ? { [`items_return.${expectedCount}`]: { $exists: false } }
-                : {
-                    return_refund_transactions: {
-                      $not: { $elemMatch: { signature: returnSignature } },
-                    },
-                  },
+              versioned ? { [`items_return.${expectedCount}`]: { $exists: false } } : legacyGuard,
             ],
           },
           {
@@ -5900,6 +5910,7 @@ class SalesRepository {
           _id: saleObjectId,
           ...licenseFilter,
           'return_refund_lock.token': lockToken,
+          ...legacyGuard,
           ...(reviewedSale.length ? { $and: reviewedSale } : {}),
         },
         require('../services/business-item-origin').withOriginalItemFacts(

@@ -241,6 +241,112 @@ test('a retry during refund processing leaves the original writer in control', a
   assert.equal(f.stored.return_refund_lock, undefined);
 });
 
+for (const [savedType, retryType] of [
+  ['price', 'percent'],
+  ['percent', 'price'],
+  [undefined, 'percent'],
+  ['price', undefined],
+]) {
+  test(`legacy zero-discount replay from ${savedType} to ${retryType} preserves stock and till`, async () => {
+    const f = await returned({
+      quantity: 3,
+      registerMode: 'valid',
+      unitConversion: { unit: 'box', base_unit: 'piece', factor: 5, price: 100 },
+      async submit(payload, options) {
+        const post = (data) => repository.returnSalesOrder(structuredClone(data), options);
+        const first = await post({ ...payload, extra_discount_type: savedType });
+        assert.equal(first.status, true);
+        const key = { _id: new ObjectId(payload.sales_id) };
+        const original = await db.collection('sales').findOne(key);
+        const retry = await post({
+          ...payload,
+          extra_discount: '0.00',
+          extra_discount_type: retryType,
+        });
+        assert.equal(retry.statusCode, 409);
+        assert.deepEqual(await db.collection('sales').findOne(key), original);
+        const item = new ObjectId(payload.items[0].item_id);
+        assert.equal((await db.collection('items').findOne({ _id: item })).available_quantity, 15);
+        const till = await db
+          .collection('cashregister')
+          .findOne({ _id: new ObjectId(payload.return_register_id) });
+        assert.equal(till.refund_postings.length, 1);
+        assert.deepEqual(
+          till.register_sales.map((row) => row.register_amount),
+          [-100]
+        );
+        assert.equal(till.refund_locks.length, 0);
+        assert.equal(
+          await db
+            .collection('stocklogs')
+            .countDocuments({ view_item_id: item, process: 'Return Sale' }),
+          1
+        );
+
+        // Returning both remaining units is a different legacy operation.
+        const next = await post({
+          ...payload,
+          items: [],
+          items_return: payload.items,
+          extra_discount_type: retryType,
+        });
+        assert.equal(next.status, true, JSON.stringify(next));
+        return next;
+      },
+    });
+    assert.equal(f.stored.items_return_total, 300);
+    assert.equal(f.stored.return_refund_transactions.length, 2);
+    assert.equal(f.stored.items.length, 0);
+    assert.equal(f.item.available_quantity, 25);
+    const till = await db.collection('cashregister').findOne({ _id: new ObjectId(f.registerId) });
+    assert.deepEqual(
+      till.register_sales.map((row) => row.register_amount),
+      [-100, -200]
+    );
+  });
+}
+
+test('legacy zero-discount retry cannot acquire a lock after a competing format posts', async (t) => {
+  const proto = require('mongodb').Collection.prototype;
+  const write = proto.updateOne;
+  t.after(() => {
+    proto.updateOne = write;
+  });
+  const f = await returned({
+    quantity: 3,
+    registerMode: 'valid',
+    unitConversion: { unit: 'box', base_unit: 'piece', factor: 5, price: 100 },
+    async submit(payload, options) {
+      const request = payload;
+      let winner;
+      proto.updateOne = async function (filter, update, ...args) {
+        if (this.collectionName === 'sales' && update.$set?.return_refund_lock) {
+          proto.updateOne = write;
+          winner = await repository.returnSalesOrder(
+            { ...request, extra_discount_type: 'price' },
+            options
+          );
+        }
+        return write.call(this, filter, update, ...args);
+      };
+      const loser = await repository.returnSalesOrder(request, options);
+      assert.equal(winner.status, true);
+      assert.equal(loser.statusCode, 409);
+      return winner;
+    },
+  });
+  assert.equal(f.item.available_quantity, 15);
+  assert.equal(f.stored.items_return_total, 100);
+  assert.equal(f.stored.return_refund_transactions.length, 1);
+  assert.equal(f.stored.return_refund_lock, undefined);
+  const till = await db.collection('cashregister').findOne({ _id: new ObjectId(f.registerId) });
+  assert.deepEqual(
+    till.register_sales.map((row) => row.register_amount),
+    [-100]
+  );
+  assert.equal(till.refund_locks.length, 0);
+});
+
 test('separate visits can return identical units while retries preserve balances', async () => {
   const f = await returned({
     quantity: 3,
