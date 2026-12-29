@@ -308,6 +308,14 @@ test('ticket date respects the outlet midnight, operator language and configured
     pattern='d MM yy';
     time='disable';
     assert.equal(history.ticketDate(instant),'01 Januar 27');
+    const clocks = new Map();
+    const floor = date => history.ticketDate(date,clocks,{timeOnly:true});
+    assert.equal(floor(instant),'01:15');
+    assert.equal(history.ticketDate(instant,clocks,{timeOnly:true,timeZone:'UTC'}),'16:15');
+    assert.equal(floor('12/31/2026 04:15 pm'),'16:15');
+    assert.equal(floor('02/31/2026 04:15 pm'),'');
+    assert.equal(floor('2026-12-31'),'');
+    assert.equal(floor(null),'');
     pattern='yyyy/mm/dd';
     w.document.documentElement.lang='ar-EG';
     assert.equal(history.ticketDate(instant),'٢٠٢٧/٠١/٠١');

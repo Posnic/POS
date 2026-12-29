@@ -435,27 +435,29 @@ PosnicPro.kothistory = {
         return format.money(amount);
     },
 
-    ticketDate: function (date, clocks = new Map()) {
+    ticketDate: function (date, clocks = new Map(), {timeOnly = false, timeZone} = {}) {
         const P = PosnicPro;
-        if (typeof date !== 'string') return P.convertDate(date);
+        const fallback = () => timeOnly ? '' : P.convertDate(date);
+        if (typeof date !== 'string') return fallback();
         // sale.repository sends MM/DD/YYYY hh:mm am/pm already in outlet time.
         // Keep that wall clock fixed, even when the till is in another zone.
         const wall = date.match(/^(\d{2})\/(\d{2})\/(\d{4}) (0[1-9]|1[012]):([0-5]\d) (am|pm)$/i);
-        if (!wall && !/T.*(?:Z|[+-]\d{2}:?\d{2})$/i.test(date)) return P.convertDate(date);
+        if (!wall && !/T.*(?:Z|[+-]\d{2}:?\d{2})$/i.test(date)) return fallback();
         try {
             const locale = (P.i18n.code?.() || document.documentElement.lang || 'en').replace(/_/g,'-');
             const instant = wall ? new Date(Date.UTC(+wall[3],+wall[1]-1,+wall[2],
                 +wall[4]%12 + (wall[6].toLowerCase()==='pm' ? 12 : 0),+wall[5])) : new Date(date);
             if (wall && (instant.getUTCDate()!==+wall[2] || instant.getUTCMonth()+1!==+wall[1]))
-                return P.convertDate(date);
-            const base = {timeZone:wall?'UTC':P.timeZone(),calendar:'gregory'};
-            const pattern = P.local.get('dateformatset');
-            const named = ['MM dd yyyy','d MM yy'].includes(pattern);
+                return fallback();
+            const base = {timeZone:wall?'UTC':timeZone || P.timeZone(),calendar:'gregory'};
             const clock = (key,options) => {
-                key = base.timeZone+'|'+key;
+                key = locale+'|'+base.timeZone+'|'+key;
                 if (!clocks.has(key)) clocks.set(key,new Intl.DateTimeFormat(locale,{...base,...options}));
                 return clocks.get(key);
             };
+            if (timeOnly) return clock('floor',{hour:'2-digit',minute:'2-digit'}).format(instant);
+            const pattern = P.local.get('dateformatset');
+            const named = ['MM dd yyyy','d MM yy'].includes(pattern);
             const parts = clock('fields',{weekday:'short',
                 day:'2-digit',month:named ? 'long' : '2-digit',year:pattern==='d MM yy'?'2-digit':'numeric'})
                 .formatToParts(instant);
@@ -472,7 +474,7 @@ PosnicPro.kothistory = {
                 clock('date',{dateStyle:'medium'}).format(instant);
             return P.local.get('timeformat')==='enable' ?
                 stamp+' '+clock('time',{timeStyle:'short'}).format(instant) : stamp;
-        } catch (_) { return P.convertDate(date); }
+        } catch (_) { return fallback(); }
     },
 
     // History is a read-only ticket. The live floor has a separate editor.

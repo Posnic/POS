@@ -907,6 +907,23 @@
 }
 #kot_v2 .kv2-stack-bill :is(button,summary) {scroll-margin-block:90px 160px}
 
+/* On a narrow bill, let the title and the action group wrap independently.
+   Keep the order controls above the payment bar when recovery is present. */
+@container (max-width:520px) {
+    #kot_v2 .kv2-heading:has(#kot-floor-print-feedback) { gap:6px; margin-block-end:6px; }
+    #kot_v2 .kv2-heading:has(#kot-floor-print-feedback) > div { gap:5px; }
+    #kot_v2 .kv2-stack-bill > .kv2-compact-bill > header {
+        display:grid; grid-template-columns:minmax(7rem,1fr) minmax(0,auto);
+        padding:8px; gap:6px; align-items:center;
+    }
+    #kot_v2 .kv2-compact-bill > header > div:last-child { justify-content:flex-end; gap:4px; }
+    #kot_v2 .kv2-compact-bill > header button { padding-inline:6px; max-width:100%; white-space:normal; overflow-wrap:anywhere; }
+    #kot_v2 .kv2-compact-bill > header h2 { font-size:17px; margin:0; gap:2px 6px; }
+    #kot_v2 .kv2-compact-bill > .kv2-customer { padding:0 8px 4px; }
+    #kot_v2 .kv2-compact-bill > nav { padding:4px 8px; gap:4px; }
+    #kot_v2 .kv2-compact-bill > nav button { padding-inline:6px; max-width:100%; white-space:normal; overflow-wrap:anywhere; }
+}
+
 @container (max-width:370px) {
     #kot_v2 .kv2-compact-bill>footer {gap:4px;padding-inline:6px}
     #kot_v2 .kv2-compact-bill>footer button {padding-inline:6px;min-height:44px}

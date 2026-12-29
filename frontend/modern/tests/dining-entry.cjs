@@ -3562,6 +3562,45 @@ async function reviewCharges(page,{db,origin,snap,preparePage,outlet}){
                     }));
                     await page.evaluate(()=>PosnicPro.kot_v2.refresh());
                     await wait(floor+' button:focus');
+                    const visibility=[];
+                    for(const width of [1024,390,1366]){
+                        await page.setViewport({width,height:768});
+                        await page.evaluate(()=>new Promise(resolve=>requestAnimationFrame(()=>requestAnimationFrame(()=>requestAnimationFrame(resolve)))));
+                        const metrics=await page.evaluate((floor,pay)=>{
+                            const hit=selector=>{
+                                const el=document.querySelector(selector);
+                                const r=el.getBoundingClientRect();
+                                const visible=r.width>0 && r.height>0 && r.left>=0 && r.right<=innerWidth &&
+                                    r.top>=0 && r.bottom<=innerHeight && [r.top+2,r.bottom-2].every(y=>
+                                        el.contains(document.elementFromPoint(r.left+r.width/2,y)));
+                                return [visible,Math.round(r.top),Math.round(r.bottom)];
+                            };
+                            return {width:innerWidth,overflow:document.documentElement.scrollWidth-innerWidth,
+                                focus:document.activeElement.matches(floor+' button'),print:hit(floor+' button'),pay:hit(pay),add:hit('#kot_v2 .kv2-order [data-action=add]')};
+                        },floor,pay);
+                        visibility.push(metrics);
+                        if(width!==1366)await snap('kitchen-floor-'+width);
+                        if(width===390){
+                            const times=await page.$$eval('#kot_v2 .kv2-heading small bdi, #kot_v2 .kv2-order > header small, #kot_v2 .kv2-round small',
+                                els=>els.map(el=>el.textContent));
+                            console.log('STATE floor clocks',JSON.stringify(times));
+                            assert.match(times.join(' '),/\d|[٠-٩]/);
+                            assert.doesNotMatch(times.join(' '),/\b(?:am|pm)\b/i);
+                            await page.focus('#kot_v2 .kv2-order [data-action=add]');
+                            await key('Tab');
+                            await snap('kitchen-dish-focus');
+                            assert.ok(await page.$eval('#kot_v2 .kv2-line [data-action=again]',el=>{
+                                const r=el.getBoundingClientRect();
+                                return document.activeElement===el && [r.top+2,r.bottom-2].every(y=>
+                                    el.contains(document.elementFromPoint(r.left+r.width/2,y)));
+                            }));
+                            await page.focus(floor+' button');
+                            await page.evaluate(()=>window.scrollTo({top:0,behavior:'instant'}));
+                        }
+                    }
+                    console.log('STATE shift toolbar visibility',JSON.stringify(visibility));
+                    assert.ok(visibility.every(v=>v.focus && v.print[0] && v.overflow<=1));
+                    assert.ok(visibility.every(v=>v.pay[0] && v.add[0]));
                 }
                 await key('Enter');
                 await wait(dialog+' h3:focus');
