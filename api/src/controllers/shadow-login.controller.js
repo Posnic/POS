@@ -252,6 +252,7 @@ async function shadowLogin(req, res) {
   const payload = JSON.stringify({
     next: nextRoute,
     token: authToken,
+    userid: String(user._id),
     user: user.email,
     username: user.username || user.name || user.email,
     usertype: user.usertype || '',
@@ -261,7 +262,7 @@ async function shadowLogin(req, res) {
         ? String(firstBranch.branch_id)
         : '',
     branch_name: firstBranch.branch_name || '',
-  });
+  }).replace(/</g, '\\u003c');
   res.set('content-type', 'text/html; charset=utf-8');
   /* Never cached, never indexed. For the next two hours this page body is a
      working credential for someone else's shop. */
@@ -278,10 +279,12 @@ async function shadowLogin(req, res) {
   var d = ${payload};
   try { localStorage.setItem('posnic_jwt_token', d.token); } catch (e) {}
   try {
+    // The dashboard requires this exact identity before loading any module.
+    localStorage.setItem('userid', d.userid);
     if (d.username) localStorage.setItem('username', d.username);
     if (d.usertype) localStorage.setItem('usertype', d.usertype);
-    if (d.branch_id) localStorage.setItem('branch_id_set', d.branch_id);
-    if (d.branch_name) localStorage.setItem('branchname', d.branch_name);
+    localStorage.setItem('branch_id_set', d.branch_id);
+    localStorage.setItem('branchname', d.branch_name);
   } catch (e) {}
   /* The other half a real sign-in sets. Without it the app has the token and
      still redirects to login.html - see the comment above this template. */
