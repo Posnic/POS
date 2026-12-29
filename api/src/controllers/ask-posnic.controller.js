@@ -3760,6 +3760,7 @@ class AskPosnicController {
                           : followup.intent || questionIntent;
       const language = require('../services/ai-assist-report-language');
       const rankingHours = intent === 'top_items' && language.rankingHours(question);
+      const namedProfit = intent === 'product_profit' && language.namedProfit(question);
       const rankingScope =
         intent === 'top_items' &&
         ((followup.categorySelection && {
@@ -3787,6 +3788,7 @@ class AskPosnicController {
       const stockHours = requestedHours && !requestedHours.clarify && requestedHours;
       let period =
         stockHours?.period ||
+        namedProfit?.period ||
         rankingScope?.period ||
         employee?.period ||
         followup.period ||
@@ -6228,16 +6230,26 @@ class AskPosnicController {
         const selectedPeriod = stockHours
           ? stockWindow.label(filtered, model.timeZone, range.partial)
           : period;
-        const { answer } = await ranking.read(
-          model,
-          filtered,
-          intent,
-          selectedPeriod,
-          category,
-          Boolean(stockHours),
-          product
-        );
-        if (!category && !product && !stockHours && !sessionWindow)
+        const { answer } = namedProfit
+          ? {
+              answer: await productReports.namedProfit(
+                req,
+                model,
+                namedProfit,
+                filtered,
+                selectedPeriod
+              ),
+            }
+          : await ranking.read(
+              model,
+              filtered,
+              intent,
+              selectedPeriod,
+              category,
+              Boolean(stockHours),
+              product
+            );
+        if (!namedProfit && !category && !product && !stockHours && !sessionWindow)
           daily.summarizeProducts(answer, question, intent, period, preferences.response_language);
         const data = {
           intent,

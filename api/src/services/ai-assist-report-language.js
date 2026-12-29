@@ -1164,6 +1164,23 @@ function revenueRanking(question) {
 }
 // Use the same date vocabulary as the quantity ranking. A named product
 // is a receipt filter, never a request for the entire outlet's turnover.
+function namedProfit(question) {
+  const text = question
+    .trim()
+    .replace(/\s+/gu, ' ')
+    .replace(/[?!.]+$/u, '')
+    .trim()
+    .replace(/^please /i, '');
+  const dated = /^(.+?) (?:for )?(today|yesterday|(?:this|last) (?:week|month|year))$/i.exec(text);
+  const match =
+    /^(?:(?:how much (?:gross profit )?did (?:we|i) (?:make|earn)|(?:show (?:me )?|what (?:was|is) (?:the )?)?(?:gross )?profit) (?:on|from|for) (.+)|how much (?:gross )?profit did (.+) (?:make|earn))$/i.exec(
+      dated?.[1] || text
+    );
+  if (!match) return;
+  const term = match[1] || match[2];
+  if (/\b(?:net|margin|sku|skus|overall|each|per|discounts?|expenses?)\b/i.test(term)) return;
+  return receiptSubject(term, dated);
+}
 function receiptProduct(question) {
   const text = question
     .trim()
@@ -1184,6 +1201,9 @@ function receiptProduct(question) {
     .slice(1)
     .find(Boolean)
     .replace(/ (?:units|pieces)$/i, '');
+  return receiptSubject(term, dated);
+}
+function receiptSubject(term, dated) {
   const quoted = /^["“](.+?)["”]$/.exec(term);
   const product = quoted?.[1] || term;
   if (!validReceiptProduct(product)) return;
@@ -1548,6 +1568,7 @@ module.exports = {
   clockFilter,
   validRankingCategory,
   receiptProduct,
+  namedProfit,
   validReceiptProduct,
   salesActivity,
   unresolvedQuantity,

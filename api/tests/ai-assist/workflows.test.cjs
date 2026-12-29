@@ -86016,6 +86016,32 @@ test('Refund amounts require a reconciled receipt, exact currency precision and 
  await post('ask',{question:q,conversation_id:staff.conversation_id},{bearer:staffToken,status:403});
  assert.deepEqual(await sales.findOne(filter),original);
 });
+test('Named profit isolates the item, checks access and refuses ambiguous or incomplete figures',async()=>{
+ const tea=await item('TEA-42',{name:'Tea'}),cup=await item('CUP-42',{name:'Cup'});
+ const line=(item_id,item_name,total_amount,company_price_total)=>({item_id,item_name,item_quantity:1,total_amount,company_price_total,tax_amount:0});
+ const bill={...scope,date:new Date(),sale_process:'Add',payment_status:'Paid',currencyCode:'INR',currencyDigits:2,
+   sales_total:550,items_total:550,items:[line(tea,'Tea',50,20),line(cup,'Cup',500,100)]};
+ const sales=db.collection('sales');
+ await sales.insertMany([bill,{...bill,branch_id:otherBranch}]);
+ const question='How much did we make on Tea today?';
+ await post('ask',{question},{bearer:staffToken,status:403});
+ const reply=await ask(question);
+ assert.equal(reply.intent,'product_profit',reply.answer);
+ assert.match(reply.answer,/Tea.*Gross profit today.*INR 30.00/);
+ assert.deepEqual(reply.presentations,[]);
+ assert.doesNotMatch(reply.answer,/Cup|400\.00|430\.00/);
+ assert.ok(!reply.ranking_export);
+ assert.match((await ask('Profit on Tea yesterday')).answer,/No qualifying sales.*yesterday/);
+ assert.equal((await ask('Profit on Soda today')).intent,'clarification');
+ await item('TEA-43',{name:'Tea'});
+ assert.equal((await ask(question)).intent,'clarification');
+ assert.match((await ask('Profit on TEA-42 today')).answer,/INR 30.00/);
+ await sales.updateOne(scope,{$unset:{'items.0.company_price_total':''}});
+ assert.match((await ask('Profit on TEA-42 today')).answer,/unavailable/i);
+ const language=require('../../src/services/ai-assist-report-language');
+ for(const q of ['Net profit on Tea today','Profit on Tea and Cup today','Profit on Tea by employee','Profit margin for Tea','Profit for all products today'])assert.ok(!language.namedProfit(q),q);
+});
+
 test('Dated refund and tender questions reconcile a real sale, partial refund and remaining refund',async()=>{
  const {start,id,items}=await discountedQuoteFixture();
  await items.updateOne({_id:id},{$set:{company_price:20}});
@@ -86048,6 +86074,8 @@ test('Dated refund and tender questions reconcile a real sale, partial refund an
    await check('How much cash did we take today?','tender_collections',14160);
    await check('How much did we collect in cash today after refunds?','tender_collections',net);
    await check('How much tax did we collect today?','tax',tax);
+   const named=await check('How much did we make on Coke today?','product_profit',profit||null);
+   if(!profit)assert.match(named.answer,/No qualifying sales of coke/i);
    await check('Gross profit today','gross_profit',profit);
    await check('Net profit today','profit',profit);
    const close=await check('Show the day end report','recorded_total',net);

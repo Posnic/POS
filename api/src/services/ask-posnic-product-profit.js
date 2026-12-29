@@ -46,7 +46,8 @@ async function productProfit(
   period,
   intent = 'product_profit',
   exportGroups,
-  productIds
+  productIds,
+  selectedName
 ) {
   const zeroTax = intent === 'zero_tax_sales';
   const revenueOnly = zeroTax || intent === 'product_revenue';
@@ -284,7 +285,7 @@ async function productProfit(
     ],
     { maxTimeMS: 15000, allowDiskUse: true }
   );
-  if (productIds) return { groups, outlet };
+  if (productIds && !selectedName) return { groups, outlet };
   if (opportunities)
     return require('./ai-assist-profit-opportunities').rank(groups, outlet, period);
   const currencies = new Map();
@@ -365,6 +366,25 @@ async function productProfit(
         zeroRevenue: group.zeroRevenue,
       });
     const rows = ranked.slice(0, 500);
+    const label = currency || 'Outlet currency';
+    if (selectedName) {
+      summaries.push(
+        rows.length && !group.incomplete
+          ? selectedName +
+              ' · Gross profit ' +
+              period.replace(/_/g, ' ') +
+              ': ' +
+              label +
+              ' ' +
+              rows[0][4].toFixed(group.digits) +
+              '.'
+          : selectedName +
+              ' · Gross profit unavailable for ' +
+              label +
+              '. Check recorded costs, discounts and refunds.'
+      );
+      continue;
+    }
     const coverage =
       zeroTax && group.incomplete
         ? 'Excluded incomplete receipt data for ' +
@@ -411,7 +431,6 @@ async function productProfit(
         .filter(Boolean)
         .join(' '),
     });
-    const label = currency || 'Outlet currency';
     if (zeroTax) {
       summaries.push(
         group.count
@@ -480,9 +499,11 @@ async function productProfit(
   return {
     answer:
       summaries.join(' ') ||
-      (zeroTax
-        ? 'No qualifying sales with zero recorded tax for '
-        : 'No qualifying sale lines were recorded for ') +
+      (selectedName
+        ? 'No qualifying sales of ' + selectedName + ' for '
+        : zeroTax
+          ? 'No qualifying sales with zero recorded tax for '
+          : 'No qualifying sale lines were recorded for ') +
         period.replace(/_/g, ' ') +
         '.',
     ...(losses

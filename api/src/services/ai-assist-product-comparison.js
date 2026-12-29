@@ -75,7 +75,7 @@ function movement(group, code) {
   );
 }
 
-async function compareProduct(req, model, selection, previous, current, explain) {
+async function catalogLookup(req, model) {
   if (
     !moduleAccessAllowed(req.user, 'item', 'read') ||
     !moduleAccessAllowed(req.user, 'sales', 'read')
@@ -98,6 +98,32 @@ async function compareProduct(req, model, selection, previous, current, explain)
       .collation({ locale: 'en', strength: 2 })
       .limit(2)
       .toArray();
+  return lookup;
+}
+async function namedProfit(req, model, selection, range, period) {
+  const lookup = await catalogLookup(req, model);
+  const product = selection.product;
+  const matches = await lookup({ $or: [{ name: product }, { itemid: product }] });
+  if (matches.length !== 1)
+    return {
+      answer: matches.length
+        ? 'More than one item matches. Ask again with its unique item code.'
+        : 'I couldn’t find that item at this outlet. Check the name or item code.',
+      intent: 'clarification',
+    };
+  const item = matches[0];
+  return productProfit(
+    model,
+    range,
+    period,
+    'product_profit',
+    null,
+    [String(item._id)],
+    item.name || item.itemid || product
+  );
+}
+async function compareProduct(req, model, selection, previous, current, explain) {
+  const lookup = await catalogLookup(req, model);
   const search = (name) => lookup({ $or: [{ name }, { itemid: name }] });
   const pairError = {
     intent: 'clarification',
@@ -286,4 +312,4 @@ function shortDates(start, end, from, to) {
     (to.isSame(to.clone().endOf('day')) ? '' : ' · ' + to.format('HH:mm'))
   );
 }
-module.exports = { compareProduct, substitution, followup, shortDates };
+module.exports = { namedProfit, compareProduct, substitution, followup, shortDates };
