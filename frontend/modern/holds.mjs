@@ -739,7 +739,7 @@ export function mountHolds(root,{notes,unfinishedSearch,showPaymentStatus,offerC
                     button.type='button';
                     button.textContent=delta<0?'−':'+';
                     button.setAttribute('aria-label',(delta<0?t('lang_decrease_quantity','Decrease quantity'):
-                        t('lang_increase_quantity','Increase quantity'))+' · '+line.item_name);
+                        t('lang_increase_quantity','Increase quantity'))+' · '+label.textContent);
                     button.onclick=()=>stepCount(input,delta);
                     return button;
                 };

@@ -86,6 +86,7 @@ exports.exercise=async(page,db,session)=>{
     await press('Enter');
     await page.waitForFunction(()=>document.querySelectorAll('.lines>div').length===2 &&
         !document.querySelector('#kb-save').disabled,{timeout:6000});
+    const editCounts=process.argv.includes('--pack-counts');
     let held;
     if(process.argv.includes('--pack-park')){
         await press('F4');
@@ -122,6 +123,29 @@ exports.exercise=async(page,db,session)=>{
         await items.updateOne({name:'Croissant'},{$set:{selling_units:packs(6)}});
         await page.reload({waitUntil:'domcontentloaded'});
         await openHeld();
+        if(editCounts){
+            await page.focus('#adjust-held');
+            await press('Enter');
+            await wait('#held-qty-0:focus');
+            const labels=await page.$$eval('.held-count-row button:last-child',els=>els.map(e=>e.ariaLabel));
+            assert.match(labels[0],/Croissant · Pc/);
+            assert.match(labels[1],/Croissant · Box/);
+            await press('ArrowDown');
+            await wait('#held-qty-1:focus');
+            await press('ArrowUp');
+            await wait('#held-qty-0:focus');
+            await press('+');
+            await capture('pack-edit');
+            await press('Enter');
+            await wait('#held-given:focus');
+            assert.equal(await page.$eval('#held-given',el=>el.value),'');
+            assert.equal(await stock(),1);
+            assert.equal((await db.collection('sales').findOne()).sales_total,250);
+            await page.keyboard.type('300');
+            await capture('pack-revised');
+            await press('Enter');
+            await wait('#collect-held:focus');
+        }
         await press('Enter');
         await page.waitForSelector('#resume-hold[open]',{hidden:true,timeout:7000});
     }else await save();
@@ -133,6 +157,17 @@ exports.exercise=async(page,db,session)=>{
         assert.equal(sales[0].payment_status,'Paid');
         assert.deepEqual(sales[0].items.map(i=>i.line_id),held.items.map(i=>i.line_id));
         console.log('STATE changed pack refused then held sale paid with original line references');
+    }
+    if(editCounts){
+        assert.equal(sales[0].sales_total,290);
+        assert.deepEqual(sales[0].items.map(i=>[i.item_unit,i.item_quantity]),[['Pc',2],['Box',1]]);
+        assert.equal(await stock(),0);
+        assert.equal(sales[0].change_due,10);
+        assert.equal(await db.collection('stocklogs').countDocuments(),3);
+        const register=await db.collection('cashregister').findOne({register_status:'Opened'});
+        assert.equal(require('../../../api/src/helpers/register-tally').tally(register,{currencyDigits:session.digits}).get('cash'),39000);
+        console.log('STATE held piece changed to two, box unchanged, stock zero, change 10 drawer 390');
+        return;
     }
     assert.equal(Number(sales[0].sales_total),250);
     assert.deepEqual(sales[0].items.map(i=>[i.item_unit,i.item_quantity,i.unit_conversion.factor]),[['Pc',1,1],['Box',1,6]]);
