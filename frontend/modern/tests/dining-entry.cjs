@@ -3447,9 +3447,28 @@ async function reviewCharges(page,{db,origin,snap,outlet}){
     const action='.kv2-order [data-action=discount]',editor='.kv2-discount-dialog[open]';
     const amount=editor+' [name=amount]',reason=editor+' [name=reason]';
     const open=async()=>{await enter(action);await page.waitForSelector(amount+':focus',{timeout:5000});};
-    const save=async()=>{
+    const printBill=process.argv.includes('--discount-print');
+    if(printBill){
+        assert.equal(await page.evaluate(()=>!!window.electronAPI),false);
+        await page.evaluate(()=>{
+            const p=window.PosnicPro,ready=p.waitForPrintAssets;
+            if(!p.receiptDesigner?.printSale || !ready)throw Error('Receipt renderer unavailable');
+            window.discountProof=[];
+            p.waitForPrintAssets=async function(doc){
+                doc.defaultView.print=()=>{
+                    window.discountProof.push(doc.body.innerText);
+                    doc.defaultView.onafterprint();
+                };
+                return ready.call(this,doc);
+            };
+        });
+    }
+    const save=async(withPrint=false,implicit=false)=>{
         const response=page.waitForResponse(r=>r.request().method()==='POST' && new URL(r.url()).pathname==='/sales/updateOrder',{timeout:7000});
-        await enter(editor+' [type=submit]');
+        if(implicit){
+            assert.ok(await page.$(amount+':focus'));
+            await key('Enter');
+        }else await enter(editor+(withPrint?' [data-save-print]':' [type=submit]'));
         assert.equal((await response).status(),200);
         await page.waitForSelector(action+':focus',{timeout:6000});
         return read();
@@ -3469,7 +3488,26 @@ async function reviewCharges(page,{db,origin,snap,outlet}){
     await key('Tab');
     await key('Enter');
     await snap('discount-entry');
-    const discounted=await save();
+    if(printBill){
+        const originalViewport=page.viewport();
+        await page.setViewport({width:1366,height:768});
+        await page.focus(editor+' [data-save-print]');
+        await snap('discount-print-desktop');
+        await page.setViewport({width:360,height:720});
+        await snap('discount-print-narrow');
+        assert.ok(await page.$eval(editor,d=>[...d.querySelectorAll('footer button')].every(b=>{
+            const box=b.getBoundingClientRect();
+            return b.scrollWidth<=b.clientWidth+1 && box.left>=0 && box.right<=innerWidth && box.bottom<=innerHeight;
+        })));
+        await page.setViewport(originalViewport);
+    }
+    const discounted=await save(printBill);
+    if(printBill){
+        const proof=await page.evaluate(()=>window.discountProof);
+        console.log('STATE shift rendered discount bills',proof.length,proof[0]?.includes('63.50'));
+        assert.equal(proof.length,1);
+        assert.match(proof[0],/63[.,]50/);
+    }
     console.log('STATE shift discount saved',discounted.extra_discount,discounted.sale_extra_discount,discounted.sales_total,discounted.discount_description);
     assert.equal(discounted.extra_discount,12.5);
     assert.equal(discounted.sale_extra_discount,7.5);
@@ -3481,7 +3519,8 @@ async function reviewCharges(page,{db,origin,snap,outlet}){
     await page.focus(amount);
     await key('Home');await page.keyboard.down('Shift');await key('End');await page.keyboard.up('Shift');
     await page.keyboard.type('٤٫٢٥');
-    const fixed=await save();
+    const fixed=await save(false,printBill);
+    if(printBill)assert.equal(await page.evaluate(()=>window.discountProof.length),1);
     console.log('STATE shift fixed saved',fixed.sales_total,fixed.extra_discount_type,fixed.extra_discount,
         await page.evaluate(()=>{
             const p=window.PosnicPro, s=p.kot_v2.state.sale;

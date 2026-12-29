@@ -319,6 +319,12 @@
 .kv2-customer-dialog form{display:flex;flex-direction:column;min-height:0;max-height:calc(90dvh - 2px)}
 .kv2-customer-dialog form>header,.kv2-customer-dialog form>footer{flex-shrink:0}
 .kv2-customer-dialog form>section{overflow:auto;min-height:0}
+.kv2-discount-dialog footer{flex-wrap:wrap}
+.kv2-discount-dialog footer button{min-height:44px;max-inline-size:100%;white-space:normal;overflow-wrap:anywhere;height:auto}
+@media(max-width:480px){
+    .kv2-discount-dialog footer button{flex:1 1 auto}
+    .kv2-discount-dialog footer [data-save-print]{flex-basis:100%}
+}
 .kv2-customer-dialog form>footer{flex-wrap:wrap}
 .kv2-customer-dialog form>footer button{white-space:normal;overflow-wrap:anywhere;max-inline-size:100%;min-height:44px;height:auto}
 .kv2-customer-dialog form>footer button[type=submit]{flex:1 1 auto;min-inline-size:min(100%,8em)}

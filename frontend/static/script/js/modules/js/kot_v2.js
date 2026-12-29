@@ -283,15 +283,16 @@
             e.preventDefault();
             if (saving || !d.querySelector('form').reportValidity()) return;
             saving = true;
-            d.querySelector('[type=submit]').disabled = true;
+            const actions = d.querySelectorAll('footer [type=submit]:enabled');
+            actions.forEach(button => { button.disabled = true; });
             try {
-                await save(new FormData(d.querySelector('form')), d);
+                await save(new FormData(d.querySelector('form')), d, e.submitter);
                 d.close();
             } catch (error) {
                 d.querySelector('[role=alert]').textContent = error.message;
             } finally {
                 saving = false;
-                d.querySelector('[type=submit]').disabled = false;
+                actions.forEach(button => { button.disabled = false; });
             }
         };
         d.showModal();
@@ -2582,7 +2583,7 @@ default: return text; } };
             (existing ? `<button type="button" data-clear-discount>${label('lang_clear_discount','Clear discount')}</button>` : '') +
             `<label>${label('lang_reason_required','Reason (required)')}<textarea name="reason" dir="auto" maxlength="200" required>${esc(s.discount_description || '')}</textarea></label>` +
             `<details class="kv2-note-templates"><summary>${label('lang_template','Template')}</summary>${templates(reasons,'reason')}</details>`,
-            async (f, modal) => {
+            async (f, modal, submitter) => {
                 if (state.sale !== s || scopeKey() !== scope || location.hash !== route) return;
                 const isPercent = f.get('type') === 'percent';
                 const amount = format.readDiscount(f.get('amount'), isPercent);
@@ -2606,14 +2607,47 @@ default: return text; } };
                     discount_description: reason,
                 });
                 if (scopeKey() !== scope || location.hash !== route || state.sale !== s) return;
-                await refresh();
+                // From here the write is confirmed. A read or printer failure
+                // must never return the cashier to a submittable discount.
+                const current = () => scopeKey() === scope && location.hash === route && state.selected === s._id;
+                const savedNotice = message => notify(t('lang_saved_2','Saved') + ' · ' + message);
                 modal.addEventListener('close', () => {
                     if (scopeKey() === scope && location.hash === route && state.sale?._id === s._id &&
                         !document.querySelector('dialog[open]')) root()?.querySelector('.kv2-order [data-action=discount]')?.focus();
                 }, {once:true});
+                try { await refresh(); }
+                catch (_) {
+                    if (current()) savedNotice(t('lang_refresh_failed_try_again','Refresh failed. Try again.'));
+                    return;
+                }
+                if (!submitter?.hasAttribute('data-save-print') || !current()) return;
+                const ticket = state.sale;
+                const beforeDispatch = () => {
+                    if (!current() || !ticket || ticket === s || ticket !== state.sale || ticket._id !== s._id ||
+                        Number(ticket.extra_discount) !== amount ||
+                        (amount && (['percent','percentage'].includes(ticket.extra_discount_type) !== isPercent ||
+                            ticket.discount_description !== reason))) throw new Error('Ticket changed');
+                };
+                try {
+                    beforeDispatch();
+                    await P.receiptDesigner.printSale(ticket, undefined, true, {
+                        preserveWorkspace:true, propagateFailure:true, beforeDispatch,
+                    });
+                } catch (error) {
+                    if (current()) savedNotice(error.code === 'PARTIAL_RECEIPT'
+                        ? t('lang_check_printers','Check printers') : t('lang_print_failed','Print failed'));
+                }
             }, t('lang_save_title','Save'), s
         );
         d.classList.add('kv2-discount-dialog');
+        // Keep plain Save first so Enter in the amount field never prints.
+        if (typeof P.receiptDesigner?.printSale === 'function') {
+            const print = document.createElement('button');
+            print.type = 'submit';
+            print.dataset.savePrint = '';
+            print.textContent = t('lang_save_title','Save') + ' + ' + t('lang_print_bill','Print bill');
+            d.querySelector('footer').append(print);
+        }
         d.querySelector('[role=alert]').id = 'kv2-discount-error';
         const type = d.querySelector('[name=type]');
         const update = () => {

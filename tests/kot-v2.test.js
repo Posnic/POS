@@ -828,6 +828,56 @@ test('unnamed saved tax uses one local label and isolates amounts from mixed-scr
  assert.ok([...bill.querySelectorAll('span bdi')].some(el=>el.textContent==='تغليف <Pack>'));
  assert.equal(bill.querySelectorAll('b bdi[translate=no]').length,bill.querySelectorAll('p').length);
 });
+for(const mode of ['save','print','reject','printer','refresh','stale','switch']) {
+ test('discount save and bill printing stay separate after '+mode,async t=>{
+  const h=setup();t.after(h.close);
+  const p=h.w.PosnicPro,doc=h.w.document,prints=[];
+  const get=p.get;
+  let writes=0;
+  p.post=(o,ok,bad)=>{
+   assert.equal(o.url,'sales/updateOrder');
+   writes++;
+   if(mode==='reject')return bad({responseJSON:{message:'Rejected'}});
+   const update=JSON.parse(o.data);
+   Object.assign(h.sale,{extra_discount:mode==='stale'?9:update.extra_discount,
+    extra_discount_type:update.extra_discount_type,discount_description:update.discount_description});
+   if(mode==='refresh')p.get=(_o,_ok,fail)=>fail({responseJSON:{message:'Offline'}});
+   ok({type:'success'});
+  };
+  p.receiptDesigner={async printSale(sale,paper,bill,options){
+   if(mode==='switch')h.w.location.hash='#/customers';
+   options.beforeDispatch();
+   prints.push({sale,paper,bill,options});
+   if(mode==='printer')throw Error('Disconnected');
+  }};
+  h.app.showDataTablePage();await flush();await h.click('table');await h.click('discount');
+  const modal=doc.querySelector('dialog'),form=modal.querySelector('form');
+  const save=modal.querySelector('[type=submit]'),print=modal.querySelector('[data-save-print]');
+  assert.ok(print);assert.notEqual(save,print);
+  modal.querySelector('[name=amount]').value='10';
+  modal.querySelector('[name=reason]').value='Service delay';
+  const button=mode==='save'?save:print;
+  button.click();button.click();
+  await flush();await flush();
+  p.get=get;
+  assert.equal(writes,1);
+  assert.equal(prints.length,['print','printer'].includes(mode)?1:0);
+  if(prints.length){
+   assert.equal(prints[0].sale.extra_discount,10);
+   assert.equal(prints[0].sale._id,h.sale._id);
+   assert.equal(prints[0].bill,true);
+   assert.equal(prints[0].options.preserveWorkspace,true);
+   assert.equal(prints[0].options.propagateFailure,true);
+  }
+  assert.equal(modal.open,mode==='reject');
+  if(mode==='reject'){
+   assert.ok(!print.disabled&&!save.disabled);
+   assert.match(form.querySelector('[role=alert]').textContent,/Rejected/);
+  }
+  if(['printer','refresh','stale'].includes(mode))assert.match(h.errors.join(' '),/Saved/);
+ });
+}
+
 test('bill discounts keep a fixed price distinct from a percentage across currencies',async t=>{
  const h=setup();t.after(()=>h.close());
  h.w.document.documentElement.lang='de';
