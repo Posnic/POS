@@ -127,6 +127,63 @@ Emergency recovery can stop a saved installation even if its package or host
 configuration is missing. To restore service, use the regular Extensions page
 and review a signed repair or an eligible previously approved version.
 
+## Respond to an unsafe release
+
+**Release restriction.** Limit executable JavaScript packages to trusted,
+individually reviewed code. The current approval list authorizes execution
+of a matching installed release. A package signature, clean scan or private
+repository does not prove a worker is safe. The
+[Node permission model](https://nodejs.org/api/permissions.html)
+provides limited controls. Hostile-code isolation and outbound network
+containment remain unverified. Do not approve untrusted workers.
+
+**Central Posnic administrator**
+
+1. Pause distribution and automatic promotion for the affected release. Record
+   the UTC incident time, extension ID, version, archive SHA-256 and verified
+   package digest. Include all delivery channels and any repackaged copies.
+   Never send private archives or shop data to a public scanner.
+2. Issue a replacement signed review list with the affected release blocked.
+   Include the verified package digest as well as the ZIP hash. Remove
+   conflicting approvals and preserve other withdrawals, unaffected releases
+   and safe recovery versions. Keep a second person’s review of the affected
+   versions and distribution scope in the incident record.
+3. Deliver the signed list through the authorized channel to every entitled
+   host. Confirm receipt per host. Track disconnected tills as outstanding.
+   An offline device cannot learn about a new withdrawal until it receives
+   updated evidence. Contact its operator through the approved support process
+   for local containment. Never assume that removing a GitHub download
+   disables installed copies.
+4. If a signing key may be compromised, stop relying on new decisions signed
+   by that key. Keep affected hosts in extension safe mode and escalate for
+   independent trust-key replacement and revalidation before restarting.
+   Changing the release list alone cannot restore trust in that case.
+
+**Host operator**
+
+1. Stop the affected extension in each branch using the recovery steps above.
+   If normal recovery fails, start in extension safe mode. Preserve the queue,
+   activation journal, backups and pending operation references. Do not
+   delete an installation directory to force a fresh start.
+2. Safe mode invalidates previously loaded workers. A worker reply arriving
+   after runtime shutdown or a detected withdrawal is discarded. This does
+   not cancel a previously submitted payment, refund or accounting request.
+   Check the provider’s original transaction reference and local ledger
+   before retrying. Escalate uncertain outcomes without resubmitting them.
+3. Run the read-only preflight described below. Confirm that the withdrawn
+   version cannot load, and that a different approved version is available
+   before attempting recovery. Verify the branch, consent and compatibility
+   again. Re-enable only after reconciling pending operations.
+4. Compare sale counts, totals, tax, stock movements, refunds, receipts,
+   accounting references and sync queues with the pre-incident checkpoint.
+   Keep the detailed reconciliation local. Report only the affected version,
+   sanitized status, UTC times and incident reference.
+
+**Close the incident** only after every affected host is accounted for,
+unresolved operations are reconciled, revoked copies remain inactive after
+restart and reconnect, and a controlled pilot passes. Record unverified hosts
+and failed checks explicitly. Keep wider rollout paused while any remain.
+
 ## Approving a shared host update
 
 When several installations use the same host version, each affected branch
