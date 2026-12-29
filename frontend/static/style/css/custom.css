@@ -4714,6 +4714,30 @@ td.payable-total, td.pay_amount_total, td.discount-percentage-line-heigth { padd
     padding: 6px 12px;
     overflow-wrap: anywhere;
 }
+#quote-retry-choice {
+    inline-size: min(27rem, calc(100% - 2rem));
+    padding: 1.25rem;
+    border: 1px solid var(--theme-border-color, #ccc);
+    border-radius: 10px;
+    background: var(--theme-card-bg, #fff);
+    color: var(--theme-text-primary, #202633);
+    overflow-wrap: anywhere;
+}
+#quote-retry-choice::backdrop { background: rgb(0 0 0 / 36%); }
+#quote-retry-choice strong, #quote-retry-choice p { text-align: start; }
+#quote-retry-choice strong { display: block; font-size: 1.125rem; }
+#quote-retry-choice p { margin-block: .6rem 1.25rem; }
+#quote-retry-choice footer { display: flex; flex-wrap: wrap; justify-content: flex-end; gap: .75rem; }
+#quote-retry-choice button { min-height: 44px; white-space: normal; }
+#quote-retry-choice .btn-default {
+    background: var(--theme-card-bg, #fff);
+    color: var(--theme-text-primary, #202633);
+    border-color: currentColor;
+}
+#quote-retry-choice button:focus-visible {
+    outline: 2px solid var(--theme-text-primary, #202633);
+    outline-offset: 3px;
+}
 /* End quotation rail */
 
 /* Phones: the split stacks - list on top (its own scroll), document below.

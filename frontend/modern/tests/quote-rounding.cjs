@@ -1109,6 +1109,64 @@ exports.exercise = async (
         assert.equal(await page.evaluate(() => document.activeElement.id), 'qe_save');
         assert.equal(await ledger.countDocuments(scope), count + 1);
         await snap('quote-confirmation-lost');
+        if (process.argv.includes('--quote-change-after-loss')) {
+          await page.focus('#qe_cust_name');
+          await change('Revised offer');
+          const conflict = await save();
+          assert.equal(conflict.status(), 409);
+          assert.equal((await conflict.json()).code, 'QUOTE_REQUEST_CONFLICT');
+          const dialog = '#quote-retry-choice[open]';
+          await wait(dialog + ' button:focus');
+          assert.equal(await page.$eval(dialog + ' button:focus', el => el.innerText.trim()), 'Cancel');
+          assert.ok((await page.$eval(dialog, el => el.innerText)).includes(original.quote_id));
+          assert.match(await page.$eval(dialog, el => el.innerText), /newer unsaved changes/);
+          await snap('quote-retry-choice');
+          await page.setViewport({ width: 360, height: 640 });
+          // Exercise the real dialog with strings from the shipped pack while
+          // keeping the signed-in fixture language intact for the next submit.
+          const ar = require('../../../languages/ar.json');
+          const geometry = await page.$eval(dialog, (box, strings) => {
+            box.dir = 'rtl';
+            box.lang = 'ar';
+            box.querySelector('strong').firstChild.nodeValue = strings[0];
+            box.querySelector('p').textContent = strings[1];
+            box.querySelectorAll('button').forEach((b, i) => { b.textContent = strings[i + 2]; });
+            for (const el of box.querySelectorAll('strong, p')) {
+              const style = getComputedStyle(el);
+              if (style.direction !== 'rtl' || !['start', 'right'].includes(style.textAlign))
+                throw new Error('Quotation recovery text must start on the right');
+            }
+            return [box, ...box.querySelectorAll('button')].map(el => {
+              const rect = el.getBoundingClientRect();
+              return rect.left >= 0 && rect.right <= innerWidth && rect.height >= 44 &&
+                rect.bottom <= innerHeight && el.scrollWidth <= el.clientWidth + 1;
+            });
+          }, [ar.lang_quotation_2, ar.lang_rd_saved_you_have_newer_unsaved_changes_,
+            ar.lang_cancel, ar.lang_save_title + ' · ' + ar.lang_new_quotation]);
+          assert.deepEqual(geometry, [true, true, true]);
+          await snap('quote-retry-arabic');
+          await page.setViewport({ width: 1366, height: 768 });
+          await press('Escape');
+          await wait('#qe_save:focus');
+          assert.equal(await page.$eval('#qe_cust_name', el => el.value), 'Revised offer');
+          assert.equal(await ledger.countDocuments(scope), count + 1);
+          assert.equal((await save()).status(), 409);
+          await wait(dialog + ' button:focus');
+          await press('Tab');
+          await wait(dialog + ' button:last-child:focus');
+          const another = page.waitForResponse(r =>
+            r.request().method() === 'POST' && new URL(r.url()).pathname.endsWith('/quotes'),
+            { timeout: 8000 });
+          await press('Enter');
+          const created = await another;
+          assert.equal(created.status(), 200);
+          assert.notEqual((await created.json()).data.id, original.id);
+          assert.equal(await ledger.countDocuments(scope), count + 2);
+          assert.equal(await ledger.countDocuments({ ...scope, customer_name: 'Revised offer' }), 1);
+          assert.equal(await ledger.countDocuments({ ...scope, customer_name: 'Test offer' }), 1);
+          console.log('STATE Conflict retained edits and original. Only explicit Save · New quotation saved a second offer');
+          return;
+        }
         const accepted = await save();
         assert.equal(accepted.status(), 200);
         assert.deepEqual((await accepted.json()).data, original);

@@ -155,6 +155,35 @@ test('Classic keeps the basket on a currency refusal and ignores duplicate saves
     calls[3].done(ok);
     assert.equal(clears, 1);
     assert.equal($('#touchsale_item_qty1').val(), '3');
+    // Emulate only the native dialog lifecycle. Browser tests cover keyboard focus.
+    const view = $('#sales_new_items_table')[0].ownerDocument.defaultView;
+    view.HTMLDialogElement.prototype.showModal = function () { this.open = true; };
+    view.HTMLDialogElement.prototype.close = function (value) {
+        this.returnValue = value;
+        this.onclose();
+    };
+    const conflict = { status: 409, responseJSON: { code: 'QUOTE_REQUEST_CONFLICT', number: 'Q001' } };
+    q.saveFromSale();
+    calls[4].fail({ status: 0 });
+    $('#touchsale_item_qty1').val('4');
+    q.saveFromSale();
+    calls[5].fail(conflict);
+    assert.equal($('#quote-retry-choice bdi').text(), 'Q001');
+    q.saveFromSale();
+    assert.equal(calls.length, 6);
+    $('#touchsale_item_qty1').val('5');
+    $('#quote-retry-choice button').last().trigger('click');
+    assert.equal(calls.length, 6);
+    q.saveFromSale();
+    calls[6].fail(conflict);
+    $('#quote-retry-choice button').last().trigger('click');
+    assert.equal(calls.length, 8);
+    const revised = JSON.parse(calls[7].params.data);
+    assert.equal(revised.items[0].qty, 5);
+    assert.notEqual(revised.idempotencyKey, JSON.parse(calls[4].params.data).idempotencyKey);
+    assert.equal(clears, 1);
+    calls[7].done(ok);
+    assert.equal(clears, 2);
 });
 
 test('unverified quotations cannot change the current Classic basket or load old prices', () => {

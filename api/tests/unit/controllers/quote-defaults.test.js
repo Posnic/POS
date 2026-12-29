@@ -9,7 +9,12 @@ jest.mock(
       }
     }
 );
-jest.mock('../../../src/repositories/quote.repository', () => class {});
+const mockUpsert = jest.fn();
+jest.mock('../../../src/repositories/quote.repository', () => class {
+  upsertQuote(...args) {
+    return mockUpsert(...args);
+  }
+});
 const controller = require('../../../src/controllers/quotes.controller');
 const req = {
   user: {
@@ -24,6 +29,24 @@ const response = () => {
   return res;
 };
 beforeEach(() => jest.clearAllMocks());
+test('a retry cannot expose the saved number without sale read or create without write', async () => {
+  mockUpsert.mockResolvedValue({
+    status: false, code: 'QUOTE_REQUEST_CONFLICT', number: 'QUO-000123', message: 'Review quotation',
+  });
+  for (const read of [true, false]) {
+    const res = response();
+    await controller.create({ user: { access: { sale: { read, write: true } } } }, res);
+    expect(res.status).toHaveBeenCalledWith(409);
+    expect(res.json.mock.calls[0][0]).toEqual({
+      type: 'error', code: 'QUOTE_REQUEST_CONFLICT', message: 'Review quotation', data: null,
+      ...(read ? { number: 'QUO-000123' } : {}),
+    });
+  }
+  const denied = response();
+  await controller.create({ user: { access: { sale: { read: true, write: false } } } }, denied);
+  expect(denied.status).toHaveBeenCalledWith(403);
+  expect(mockUpsert).toHaveBeenCalledTimes(2);
+});
 test('cashier can read effective pricing defaults, without settings access or unrelated settings', async () => {
   mockResolveGroup.mockResolvedValue({
     status: true,

@@ -47,7 +47,10 @@ test('a quote has one checkout owner on the issuing ledger', async (t) => {
     assert.deepEqual((await create()).data, first.data);
     const counter = () => db.collection('counters').findOne({ branch_key: String(outlet.branchId) });
     assert.equal((await counter()).seq, 1);
-    assert.equal((await create({ ...input, notes: 'changed' })).code, 'QUOTE_REQUEST_CONFLICT');
+    const conflict = await create({ ...input, notes: 'changed' });
+    assert.equal(conflict.code, 'QUOTE_REQUEST_CONFLICT');
+    assert.equal(conflict.number, first.data.quote_id);
+    assert.equal((await counter()).seq, 1);
     assert.equal((await create({ ...input, idempotencyKey: '' })).status, false);
     assert.equal((await create(input, { ...outlet, userId: null })).status, false);
     const another = await create(input, { ...outlet, userId: new ObjectId() });

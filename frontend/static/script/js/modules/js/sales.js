@@ -10771,6 +10771,7 @@ PosnicPro.quotes = {
     _createQuote: function (payload, done, fail, editor) {
         var quotes = PosnicPro.quotes;
         if (quotes._creating) return;
+        if (document.getElementById('quote-retry-choice')) return;
         var draft = editor || document.querySelector('#sales_new_items_table tbody');
         if (!draft) return;
         function scope() {
@@ -10795,7 +10796,7 @@ PosnicPro.quotes = {
         // send the original date. An editor's explicitly entered date stays editable.
         if (!editor) payload.valid_until = attempt.until;
         var snapshot = JSON.stringify(payload);
-        var flight = {};
+        var flight = { route: window.location.hash };
         quotes._creating = flight;
         if (editor) $('#qe_save_issue').remove();
         function warn(message) {
@@ -10806,7 +10807,7 @@ PosnicPro.quotes = {
         function finish(callback, result) {
             if (quotes._creating !== flight) return;
             quotes._creating = null;
-            if (attempt.scope !== scope() || draft !== (editor ? quotes._ed : document.querySelector('#sales_new_items_table tbody'))) return;
+            if (flight.route !== window.location.hash || attempt.scope !== scope() || draft !== (editor ? quotes._ed : document.querySelector('#sales_new_items_table tbody'))) return;
             if (result && result.type === 'success') {
                 requests.delete(draft);
                 if (editor && JSON.stringify(quotes._editorQuote(editor)) !== snapshot) {
@@ -10838,8 +10839,47 @@ PosnicPro.quotes = {
                         });
                     } else if (xhr?.responseJSON?.code === 'QUOTE_REQUEST_CONFLICT') {
                         finish(function () {
-                            warn(PosnicPro.i18n.t('lang_campaign_check_original',
-                                'Check the original draft before creating another one.'));
+                            // The earlier request succeeded. Keep this changed draft
+                            // separate unless the cashier explicitly creates another.
+                            var dialog = document.createElement('dialog');
+                            dialog.id = 'quote-retry-choice';
+                            dialog.setAttribute('aria-labelledby', 'quote-retry-title');
+                            dialog.setAttribute('aria-describedby', 'quote-retry-info');
+                            dialog.innerHTML = '<strong id="quote-retry-title"></strong><p id="quote-retry-info"></p>' +
+                                '<footer><button type="button" class="btn btn-default" autofocus></button>' +
+                                '<button type="button" class="btn btn-primary"></button></footer>';
+                            var number = xhr.responseJSON.number;
+                            var title = dialog.querySelector('strong');
+                            title.textContent = PosnicPro.i18n.t('lang_quotation_2', 'Quotation');
+                            if (number) {
+                                var identifier = document.createElement('bdi');
+                                identifier.textContent = number;
+                                title.append(' · ', identifier);
+                            }
+                            dialog.querySelector('p').textContent = PosnicPro.i18n.t(
+                                'lang_rd_saved_you_have_newer_unsaved_changes_', 'Saved. You have newer unsaved changes.');
+                            var buttons = dialog.querySelectorAll('button');
+                            buttons[0].textContent = PosnicPro.i18n.t('lang_cancel', 'Cancel');
+                            buttons[1].textContent = PosnicPro.i18n.t('lang_save_title', 'Save') + ' · ' +
+                                PosnicPro.i18n.t('lang_new_quotation', 'New quotation');
+                            buttons[0].onclick = function () { dialog.close(); };
+                            buttons[1].onclick = function () { dialog.close('new'); };
+                            dialog.onkeydown = function (event) {
+                                event.stopPropagation();
+                                if (event.repeat && ['Enter', ' '].includes(event.key)) event.preventDefault();
+                            };
+                            dialog.onclose = function () {
+                                dialog.remove();
+                                if (dialog.returnValue !== 'new' || requests.get(draft) !== attempt ||
+                                    flight.route !== window.location.hash || attempt.scope !== scope() || quotes._creating ||
+                                    draft !== (editor ? quotes._ed : document.querySelector('#sales_new_items_table tbody'))) return;
+                                var current = editor ? quotes._editorQuote(editor) : quotes._basketQuote(attempt.until);
+                                if (JSON.stringify(current) !== snapshot) return;
+                                requests.delete(draft);
+                                quotes._createQuote(current, done, fail, editor);
+                            };
+                            document.body.append(dialog);
+                            dialog.showModal();
                         });
                     } else if (!xhr || !xhr.status || xhr.status >= 500) {
                         finish(function () {

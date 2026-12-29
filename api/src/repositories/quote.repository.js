@@ -142,6 +142,7 @@ class QuoteRepository extends BaseModel {
             return {
               status: false, data: null, message: 'Check the original quotation before saving again.',
               code: saved.counter_removed ? 'QUOTE_REQUEST_REMOVED' : 'QUOTE_REQUEST_CONFLICT',
+              number: saved.counter_removed ? undefined : saved.quote_id,
             };
           return {
             status: true, data: { id: String(requestId), quote_id: saved.quote_id }, message: 'Quote saved',
