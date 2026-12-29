@@ -1906,6 +1906,7 @@ describe('changeBranch', () => {
     const res = mockRes();
     await ctrl.changeBranch(req, res);
     expect(res.status).toHaveBeenCalledWith(200);
+    expect(req.session.explicitTillBranch).toBe(true);
     expect(req.session.selectedBranchId).toBe('b2');
     expect(req.session.branch_id).toBe('b2');
     expect(req.session.branch_name).toBe('Branch Two');
