@@ -162,7 +162,13 @@ async function create(req, deps = {}) {
         branchId: c.branchId,
         licenseId: c.license,
       });
-      if (clash) mobile.fail(clash.message, 409);
+      if (clash) {
+        // Only a scoped lookup inside the write lock can confirm that this
+        // creation ID has no item and was rejected before any opening stock.
+        if (deps.reviewedTax !== undefined)
+          throw Object.assign(new Error(clash.message), { status: 409, rejectedBarcodeRequest: b.id });
+        mobile.fail(clash.message, 409);
+      }
       const reference = async (kind, id) => {
         if (!id) return null;
         if (!/^[a-f0-9]{24}$/i.test(id)) mobile.fail('Invalid product reference.', 400);

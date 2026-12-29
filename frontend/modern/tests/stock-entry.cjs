@@ -79,7 +79,8 @@ module.exports=async(page,db,session)=>{
         console.log('Touch layout, narrow widths, tax search and cancel, one product passed');
         return;
     }
-    if(process.argv.includes('--stock-lost')){
+    const interrupted=process.argv.includes('--stock-interrupted');
+    if(interrupted || process.argv.includes('--stock-lost')){
         await page.select('.layout-choice','modern');
         await press('F2');
         await page.keyboard.type('Unlisted');
@@ -99,17 +100,36 @@ module.exports=async(page,db,session)=>{
         assert.equal(await page.$eval('#stock-code',el=>el.value),barcode);
         await page.keyboard.type('Green tea');
         await press('Tab');
+        if(interrupted){
+            await page.keyboard.down('Control');await press('a');await page.keyboard.up('Control');
+            await page.keyboard.type('001234');
+        }
         await press('Tab');
         await page.keyboard.type('75.50');
         await press('Enter');
         await page.keyboard.type('6');
-        await press('Enter');
+        if(interrupted){
+            await press('Tab');
+            await page.keyboard.type('23.25');
+            await press('Tab');
+            await press('Enter');
+            await wait('.stock-category input:focus');
+            await page.keyboard.type('sle '+aisle);
+            await press('Enter');
+            await page.focus('#stock-entry .primary');
+        }else await press('Enter');
         await wait('#stock-entry .primary:focus');
+        const requestIds=[];
+        page.on('request',request=>{
+            if(request.method()==='POST' && request.url().includes('/inventory-counts/quick-stock'))
+                requestIds.push(JSON.parse(request.postData()).id);
+        });
         const sessionCDP=await page.createCDPSession();
-        await sessionCDP.send('Fetch.enable',{patterns:[{urlPattern:'*/inventory-counts/quick-stock',requestStage:'Response'}]});
-        let lost=0;
+        await sessionCDP.send('Fetch.enable',{patterns:[{urlPattern:'*/inventory-counts/quick-stock',requestStage:interrupted?'Request':'Response'}]});
+        let lost=0,interceptedId;
         sessionCDP.on('Fetch.requestPaused',async event=>{
-            if(event.request.method==='POST' && event.responseStatusCode===200){
+            if(event.request.method==='POST' && (interrupted || event.responseStatusCode===200)){
+                interceptedId=JSON.parse(event.request.postData).id;
                 lost++;
                 await sessionCDP.send('Fetch.failRequest',{requestId:event.requestId,errorReason:'Failed'});
             }else await sessionCDP.send('Fetch.continueRequest',{requestId:event.requestId});
@@ -119,12 +139,27 @@ module.exports=async(page,db,session)=>{
         await sessionCDP.detach();
         assert.equal(lost,1);
         await shot('lost');
-        assert.equal(await items.countDocuments(),before+1);
+        assert.equal(await items.countDocuments(),before+(interrupted?0:1));
         await press('Escape');
         await press('F2');
         await shift('F2');
         await wait('#stock-entry .primary:focus');
         await press('Enter');
+        if(interrupted){
+            await wait('#stock-code[aria-invalid=true]:focus');
+            assert.equal(await page.$eval('#stock-name',el=>el.value),'Green tea');
+            assert.equal(await page.$eval('#stock-code',el=>el.value),'001234');
+            assert.equal(await page.$eval('#stock-opening',el=>el.value),'6');
+            assert.equal(await items.countDocuments(),before);
+            assert.equal(await page.$eval('#stock-cost',el=>el.value),'23.25');
+            assert.equal(await page.$eval('#stock-price',el=>el.value),'75.50');
+            assert.equal(await page.$eval('#stock-category-choice',el=>el.textContent),'Grocery aisle '+aisle);
+            await shot('retry-conflict');
+            await page.keyboard.down('Control');await press('a');await page.keyboard.up('Control');
+            await page.keyboard.type(barcode);
+            await page.focus('#stock-entry .primary');
+            await press('Enter');
+        }
         await wait('#product-query:focus');
         await wait('#kb-save:enabled');
         assert.equal(await page.$$eval('.lines>div',rows=>rows.length),1);
@@ -132,7 +167,18 @@ module.exports=async(page,db,session)=>{
         assert.equal(await items.countDocuments(),before+1);
         assert.equal(await db.collection('stocklogs').countDocuments({process:'Quick Stock opening'}),1);
         assert.equal(await sales.countDocuments(),0);
-        console.log('Product recovery passed, one opening, one product, one basket line');
+        // Chrome can fail the intercepted request before emitting page.request.
+        // Compare its actual body to both subsequent requests.
+        assert.ok(interceptedId);
+        assert.ok(requestIds.length>=2);
+        assert.ok(requestIds.every(id=>id===interceptedId));
+        const created=await items.findOne({barcode_id:barcode});
+        assert.equal(created.available_quantity,6);
+        if(interrupted){
+            assert.equal(created.company_price,23.25);
+            assert.equal(created.category_name,'Grocery aisle '+aisle);
+        }
+        console.log('Product recovery passed, one identity, one opening, one product, one basket line');
         return;
     }
     await page.keyboard.type('Croissant');

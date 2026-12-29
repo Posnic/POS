@@ -96,10 +96,11 @@ export function mountStockEntry(root,{client,actions,on,t,amounts,currency,searc
         save.textContent=savedId?t('lang_add_to_sale','Add to sale'):retry;
         save.focus();
     }
-    async function open(event){
+    let correctionId;
+    async function open(event,correction){
         if(!available() || root.querySelector('dialog[open]'))return;
         const current=++generation;
-        info=command=savedId=undefined;
+        info=command=savedId=correctionId=undefined;
         fields.hidden=save.hidden=true;
         clearIssue();
         branch.textContent=t('lang_loading_3','Loading…');
@@ -148,18 +149,36 @@ export function mountStockEntry(root,{client,actions,on,t,amounts,currency,searc
             name.value=barcode?'':query;
             code.value=barcode?query:'';
             opening.value=price.value=cost.value='';
-            category.set([['',t('lang_none','None')],...options.categories.map(x=>[x.id,x.name])]);
+            const categories=[['',t('lang_none','None')],...options.categories.map(x=>[x.id,x.name])];
+            const prior=correction?.command;
+            const draft=prior?.product;
+            if(prior){
+                if(prior.currency!==currency || prior.digits!==info.digits ||
+                    ['staffId','branchId','shopId'].some(k=>prior.scope[k]!==scope[k]))throw Error();
+                const position=categories.findIndex(([id])=>id===draft.categoryId);
+                if(position<0 || (draft.taxId && (!info.taxEnabled ||
+                    options.taxes.find(tax=>tax.id===draft.taxId)?.rate!==prior.taxRate)))throw Error();
+                categories.unshift(categories.splice(position,1)[0]);
+                name.value=draft.name;
+                code.value=draft.barcode;
+                price.value=amounts.format(draft.price/(10**info.digits));
+                opening.value=String(draft.opening/1000);
+                cost.value=draft.cost?amounts.format(draft.cost/(10**info.digits)):'';
+                correctionId=prior.id;
+            }
+            category.set(categories);
             const taxes=[['',t('lang_no_tax','No tax')],...options.taxes.map(x=>[x.id,x.name+' · '+x.rate+'%'])];
-            const index=taxes.findIndex(([id])=>id===info.defaultTax);
+            const index=taxes.findIndex(([id])=>id===(draft?.taxId??info.defaultTax));
             if(index<0 || options.truncated)throw Error();
             taxes.unshift(taxes.splice(index,1)[0]);
             tax.set(taxes);
             get('.stock-tax').hidden=!info.taxEnabled;
-            inclusive.checked=info.taxInclusive;
+            inclusive.checked=draft?.taxInclusive??info.taxInclusive;
             get('#stock-inclusive').hidden=!tax.value;
             save.textContent=label;
             save.hidden=fields.hidden=fields.disabled=false;
-            (name.value?price:name).focus();
+            if(draft)message(correction.message,code);
+            else (name.value?price:name).focus();
         }catch{
             if(generation===current){
                 info=undefined;
@@ -209,7 +228,7 @@ export function mountStockEntry(root,{client,actions,on,t,amounts,currency,searc
             if(unitCost===null || unitCost>99999999999)
                 return message(t('lang_enter_a_valid_amount','Enter a valid amount.'),cost);
             const taxRate=info.options.taxes.find(x=>x.id===tax.value)?.rate??0;
-            command={scope:info.scope,fromSale:true,id:crypto.randomUUID(),digits:info.digits,currency,taxRate,
+            command={scope:info.scope,fromSale:true,id:correctionId??crypto.randomUUID(),digits:info.digits,currency,taxRate,
                 product:{name:name.value.trim(),barcode:code.value.trim(),price:minor,cost:unitCost,opening:units*1000,
                     categoryId:category.value,taxId:tax.value,taxInclusive:inclusive.checked,
                     tracked:true,weighed:false,available:true}};
@@ -234,8 +253,23 @@ export function mountStockEntry(root,{client,actions,on,t,amounts,currency,searc
             localStorage.removeItem(key);
         }catch(error){
             busy=save.disabled=close.disabled=false;
-            if(fresh && (!sent || (!savedId && [400,403,409,422].includes(error.status) && error.response?.type==='error'))){
-                if(sent)localStorage.removeItem(key);
+            const rejected=sent && !savedId && error.response?.type==='error' &&
+                [400,403,409,422].includes(error.status);
+            const duplicate=rejected && error.status===409 && error.response.rejectedBarcodeRequest===command.id;
+            if(rejected && (fresh || duplicate)){
+                // Do not discard another tab's save or an acknowledged item.
+                try{
+                    const marker=JSON.parse(localStorage.getItem(key)||'null');
+                    if(marker?.command?.id!==command.id || marker.savedId)return message(unavailable);
+                    localStorage.removeItem(key);
+                }catch{return message(unavailable);}
+            }
+            if(!fresh && duplicate){
+                const correction={command,message:error.message};
+                dialog.close();
+                return open(null,correction);
+            }
+            if(fresh && (!sent || rejected)){
                 command=undefined;
                 fields.disabled=false;
                 message(sent?error.message:unavailable,code.value?code:name);

@@ -364,7 +364,11 @@ test('till product creation rechecks outlet, role, currency, tax, duplicate code
   assert.equal(await db.collection('items').countDocuments(), 0);
   const ids = await Promise.all([send({}), send({})]);
   assert.equal(ids[0].item.id, ids[1].item.id);
-  await assert.rejects(send({ id: 'other-request-for-same-barcode' }), { status: 409 });
+  await assert.rejects(send({ id: 'other-request-for-same-barcode' }), {
+    status: 409, rejectedBarcodeRequest: 'other-request-for-same-barcode',
+  });
+  await assert.rejects(send({ product: { ...req.body.product, price: 7777 } }),
+    e => e.status === 409 && !e.rejectedBarcodeRequest);
   const row = await db.collection('items').findOne();
   assert.equal(row.selling_price, 6.5);
   assert.equal(row.tax, 5);
