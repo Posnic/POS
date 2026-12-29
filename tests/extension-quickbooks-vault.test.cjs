@@ -4,6 +4,32 @@ const assert = require('node:assert/strict');
 const { randomBytes } = require('node:crypto');
 const { openSandboxOAuth } = require('../examples/extensions/quickbooks-sandbox-oauth.cjs');
 
+test('same supervisor reads wait for the local grant write acknowledgement', async () => {
+  const { openVault } = require('../examples/extensions/quickbooks-sandbox-vault.cjs');
+  let row, acknowledge, committed;
+  const visible = new Promise(resolve => { committed = resolve; });
+  const records = {
+    async findOne() { return row; },
+    async insertOne(value) {
+      row = value;
+      committed();
+      await new Promise(resolve => { acknowledge = resolve; });
+    },
+  };
+  const db = { databaseName: 'quickbooks_sandbox', collection: () => records };
+  const vault = await openVault({ db, key: randomBytes(32) }, { realmId: 'demo' }, 'fixture', 'local');
+  const saving = vault.save({ status: 'active' });
+  await visible;
+  const pending = Promise.allSettled(Array.from({ length: 8 }, () => vault.current()));
+  await new Promise(resolve => setImmediate(resolve));
+  acknowledge();
+  await saving;
+  for (const result of await pending) assert.equal(result.status, 'fulfilled');
+  // A change made by a different supervisor still invalidates this instance.
+  row = null;
+  await assert.rejects(vault.current(), /storage unavailable/);
+});
+
 test('encrypted sandbox grants survive restart without replaying refresh or restoring revoked access', {
   skip: !process.env.MONGOMS_SYSTEM_BINARY, timeout: 45000,
 }, async t => {

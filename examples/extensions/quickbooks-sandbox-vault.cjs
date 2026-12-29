@@ -29,9 +29,7 @@ async function openVault({ db, key }, owner, clientId, redirectUri) {
 
   async function current() {
     try {
-      const expected = version;
       const row = await records.findOne({ _id }, { projection:{ nonce:1 } });
-      if (expected !== version) return current();
       if (version ? row?.nonce !== version : row) throw unavailable();
     } catch { throw unavailable(); }
   }
@@ -61,7 +59,18 @@ async function openVault({ db, key }, owner, clientId, redirectUri) {
       version = undefined;
     } catch { throw unavailable(); }
   }
-  return { initial, current, save, clear };
+  // A committed write can be visible to another read before MongoDB returns
+  // its acknowledgement. Keep reads and writes ordered on this handle only.
+  // Separate supervisors must still pass the database version checks.
+  let tail = Promise.resolve();
+  function ordered(operation) {
+    return (...args) => {
+      const result = tail.then(() => operation(...args));
+      tail = result.catch(() => {});
+      return result;
+    };
+  }
+  return { initial, current: ordered(current), save: ordered(save), clear: ordered(clear) };
 }
 
 module.exports = { openVault };
