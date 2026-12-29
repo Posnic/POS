@@ -1110,7 +1110,8 @@
       sourceHeader(summary, "github", "Connect a GitHub repository", "Install approved releases from a public or private repository.");
       var instructions = document.createElement("p");
       instructions.className = "px-trust";
-      instructions.append(extensionIcon("shield"), "Read-only access. Sign in on GitHub. Never paste a key here.");
+      var signInHint = "Read-only access. Sign in on GitHub. Never paste a key here.";
+      instructions.append(extensionIcon("shield"), signInHint);
       var repo = document.createElement("input");
       repo.type = "url";
       repo.setAttribute("aria-label", "GitHub repository URL");
@@ -1254,7 +1255,8 @@
         fields.append(appAccess);
       }
       fields.prepend(saved, repoLabel, repo, manifestLabel, manifest, lockPreview, instructions, promptPanel, connect, disconnect, accessWarning, message);
-      fields.append(results);
+      if (appAccess) appAccess.before(results);
+      else fields.append(results);
       sourcePanel.append(fields);
       (preferZip ? sidebar : sources).append(sourcePanel);
       loadSavedRepositories();
@@ -1280,11 +1282,13 @@
         devicePrompt = null;
         promptPanel.replaceChildren();
         promptPanel.className = "";
-        connect.textContent = "Refresh releases";
+        instructions.replaceChildren(extensionIcon("shield"), "Connected to GitHub · Read-only access");
+        connect.replaceChildren(extensionIcon("updates"), "Refresh releases");
       }
       function resetGitHub() {
         if (run === generation) clearTimeout(githubExpiry);
         connection = devicePrompt = null;
+        instructions.replaceChildren(extensionIcon("shield"), signInHint);
         manifest.readOnly = false;
         if (!lockPreview.hidden) lockPreview.querySelector("button").textContent = "Edit JSON";
         promptPanel.replaceChildren();
@@ -1364,7 +1368,7 @@
         }
         (warnings || []).concat(assets).forEach(function (asset) {
           var card = document.createElement("div");
-          card.className = "border rounded mb-2 p-3";
+          card.className = "px-release";
           var name = document.createElement("strong");
           name.textContent = asset.tag + " · " + asset.asset;
           var badge = document.createElement("p");
