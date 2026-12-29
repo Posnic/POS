@@ -36,7 +36,7 @@ import { mountShortcuts } from './shortcuts.mjs';
 // The host provides the authorized catalog page, checkout service and configured keys.
 import {connectDisplay,customerBasket} from './display-host.mjs';
 
-export function mountSale(root, { stockEntry, quickSale, loadSaleGuides, loadBasketFields, displayCheck, branchCountry, recoveredReceipt, readTender, readCopy, historyCorrection, savedPreview, recoverPoints, pendingPoints, pointsReview, allowDeferred, keyboardActions, loadDenominations, saleTimeZone, invoiceClient, quotationClient, refundClient, authorizeDrawer, readReceipt, findReceipt, lockedReceipt, correctPayment, correctBill, browseReceipts, receiptShare, receiptDesign, previewReceiptQr, sellerClient, parkedZone, t = (_, english) => english, catalog, firstPage, loadTiles, products, lookup, lookupFirst, scale, askQuantity = false, quickEdit = false, tipsEnabled = false, chargesEnabled = false, couponsEnabled = false, customers, findCustomers, createCustomer, customerFields, locale, currency, digits, shop, registerName, checkoutMismatch, readShift, openRegister, resumeRegister, preview, pay, hold, parked, cashRecovery, previewHold, reviewCounts, resumeClassic, reviewClear, clearParked, reviewHold, cancelHold, settleHold, reviewBalance, settleBalance, canCollectCredit=true, authorizeDiscount, authorizeCheckoutDiscount, bindings, autoFocus = true, classic }) {
+export function mountSale(root, { stockEntry, quickSale, loadSaleGuides, loadBasketFields, displayCheck, branchCountry, recoveredReceipt, readTender, readCopy, historyCorrection, savedPreview, recoverPoints, pendingPoints, pointsReview, allowDeferred, creditMinimum, keyboardActions, loadDenominations, saleTimeZone, invoiceClient, quotationClient, refundClient, authorizeDrawer, readReceipt, findReceipt, lockedReceipt, correctPayment, correctBill, browseReceipts, receiptShare, receiptDesign, previewReceiptQr, sellerClient, parkedZone, t = (_, english) => english, catalog, firstPage, loadTiles, products, lookup, lookupFirst, scale, askQuantity = false, quickEdit = false, tipsEnabled = false, chargesEnabled = false, couponsEnabled = false, customers, findCustomers, createCustomer, customerFields, locale, currency, digits, shop, registerName, checkoutMismatch, readShift, openRegister, resumeRegister, preview, pay, hold, parked, cashRecovery, previewHold, reviewCounts, resumeClassic, reviewClear, clearParked, reviewHold, cancelHold, settleHold, reviewBalance, settleBalance, canCollectCredit=true, authorizeDiscount, authorizeCheckoutDiscount, bindings, autoFocus = true, classic }) {
     const money = new Intl.NumberFormat(locale, { style: 'currency', currency,
         minimumFractionDigits: digits, maximumFractionDigits: digits }).format;
     const life = new AbortController();
@@ -1972,9 +1972,19 @@ export function mountSale(root, { stockEntry, quickSale, loadSaleGuides, loadBas
                 ? t('lang_modern_no_credit', 'No credit available. Choose Pay in full for {amount}.').replace('{amount}',amount)
                 : !valid && raw.length && !below
                     ? t('lang_modern_below', 'Enter an amount below {amount} with up to {digits} decimal places.').replace('{amount}',money(due)).replace('{digits}',precision)
+                    : quote.creditCap===undefined && quote.creditHint
+                        ? quote.creditHint
                     : minimum>0
                         ? (below?t('lang_modern_exceeded', 'Credit limit exceeded.')+' ':'')+t('lang_modern_minimum', 'Minimum cash today')+' · '+amount
                         : selected?t('lang_modern_zero_wallet', 'Enter 0 to use only the wallet.'):t('lang_modern_zero_cash', 'Enter 0 to leave the full amount unpaid.');
+            if(minimum>0 && hint.textContent.includes(amount)){
+                const [before,after]=hint.textContent.split(amount);
+                const value=document.createElement('bdi');
+                value.textContent=amount;
+                const strong=document.createElement('strong');
+                strong.append(value);
+                hint.replaceChildren(before,strong,after);
+            }
             disablePayment(!valid || !!saleTime?.rejected);
             confirm.textContent=t('lang_modern_record_due', 'Record balance due');
             if(valid){
@@ -2008,12 +2018,43 @@ export function mountSale(root, { stockEntry, quickSale, loadSaleGuides, loadBas
             checkCash();
         }
     }
+    let creditLookup;
+    async function suggestMinimum(current){
+        const customer=current.draft.customer_id;
+        if(!creditMinimum || !customer)return;
+        const total=Math.round(current.total*scaleMoney);
+        const lookup=creditLookup={};
+        let minimum;
+        try{
+            minimum=await creditMinimum(customer,total);
+        }catch{
+            // A missing hint cannot authorize or post a sale. Saving still checks credit.
+        }
+        if(lookup!==creditLookup || quote!==current || !dialog.open || creditPanel.hidden ||
+            life.signal.aborted || pending || uncertain || current.creditBlocked)return;
+        if(Number.isSafeInteger(minimum) && minimum>=0 && minimum<=total){
+            current.creditCap=total-minimum;
+            current.creditHint='';
+        }else{
+            current.creditHint=t('lang_modern_minimum','Minimum cash today')+' · '+t('lang_unavailable','Unavailable');
+        }
+        const onConfirm=document.activeElement===confirm;
+        showTender(false);
+        if(onConfirm && confirm.disabled)received.focus();
+    }
     on(later,'click',()=>{
         if(!quote || pending || uncertain) return;
+        creditLookup=null;
         creditPanel.hidden=!creditPanel.hidden;
         received.value='';
+        quote.creditCap=undefined;
+        quote.creditHint=!creditPanel.hidden && creditMinimum && quote.draft.customer_id
+            ? t('lang_loading_3','Loading…') : '';
         showTender(!!quote.wallet);
-        if(!creditPanel.hidden) received.focus();
+        if(!creditPanel.hidden){
+            received.focus();
+            suggestMinimum(quote);
+        }
     });
     on(received,'input',()=>{ if(quote && !pending && !uncertain) showTender(!!quote.wallet); });
     // Rechecking a delayed ledger never authorizes a debit. Require a fresh
@@ -2190,6 +2231,7 @@ export function mountSale(root, { stockEntry, quickSale, loadSaleGuides, loadBas
         const separate=get('#separate-tip');
         separate.hidden=!staffTip || staffTip.collect;
         separate.textContent=separate.hidden?'':tipLabel(t,false)+' '+money(staffTip.amount);
+        creditLookup=null;
         creditPanel.hidden=true;
         quote.creditCap=undefined;
         quote.creditBlocked=false;
@@ -2275,6 +2317,8 @@ export function mountSale(root, { stockEntry, quickSale, loadSaleGuides, loadBas
     on(confirm, 'click', async () => {
         if(!refreshPaymentContext()){ restoreTender(); return; }
         if (!quote || pending || saleTime?.rejected || (!creditPanel.hidden && !quote.credit)) return;
+        creditLookup=null;
+        if(quote.creditHint)quote.creditHint=t('lang_modern_minimum','Minimum cash today')+' · '+t('lang_unavailable','Unavailable');
         if(!uncertain && !changePanel.hidden && !checkCash()) {
             given.focus();
             return;

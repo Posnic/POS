@@ -644,8 +644,24 @@ async function keyboardSale(req, res, next, operation) {
         message: 'Cash is unavailable. Use Classic.',
       });
     res.set('Cache-Control', 'no-store');
-    const canCollectCredit = Boolean(register && canReviewShift && req.user.access?.sale?.write !== false &&
+    const canReadMinimum = Boolean(canReviewShift && req.user.access?.sale?.write !== false &&
       req.user.access?.sales?.write !== false && sales.canReviewCounterCredit(req.user, branch));
+    const canCollectCredit = Boolean(register && canReadMinimum);
+    if (operation === 'creditMinimum') {
+      if (!canReadMinimum) return res.sendStatus(403);
+      const { customer, total, currency, digits, expectedBranch, expectedUser } = req.body;
+      if (!validId(customer) || expectedBranch !== String(branchId) || expectedUser !== String(scope.userId) ||
+          currency !== currencyCode || digits !== money.currencyDigits || !Number.isSafeInteger(total) || total <= 0)
+        return res.sendStatus(409);
+      const check = await sales.checkCustomerCreditLimit(req, {
+        customer_id: customer, sales_total: total / money.factor, unpaid: true,
+      });
+      // Return only the minimum for this sale, never the customer's ledger or limit.
+      if (!check.blocked) return res.json({ data: { minimum: 0 } });
+      const room = sales.counterCreditRoom(check.data, branch);
+      if (room === null) return res.sendStatus(check.statusCode || 409);
+      return res.json({ data: { minimum: Math.max(0, total - Math.round(room * money.factor)) } });
+    }
     if (operation === 'creditReview' || operation === 'creditCash') {
       if (!canCollectCredit) return res.sendStatus(403);
       const { expectedUser, expectedBranch, number, currency, digits } = req.body;
@@ -1264,6 +1280,7 @@ async function keyboardSale(req, res, next, operation) {
 }
 
 module.exports = (req, res, next) => keyboardSale(req, res, next, 'sale');
+module.exports.creditMinimum = (req, res, next) => keyboardSale(req, res, next, 'creditMinimum');
 module.exports.creditReview = (req, res, next) => keyboardSale(req, res, next, 'creditReview');
 module.exports.creditCash = (req, res, next) => keyboardSale(req, res, next, 'creditCash');
 module.exports.heldCounts = (req, res, next) => keyboardSale(req, res, next, 'heldCounts');

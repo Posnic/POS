@@ -670,6 +670,16 @@ class SalesController extends BaseController {
     }
   }
 
+  // Reuse the same minor-unit calculation for a read-only hint and
+  // the authoritative refusal if the balance changes during checkout.
+  counterCreditRoom(data, branch) {
+    const { limit, outstanding } = data || {};
+    if (!Number.isFinite(limit) || !Number.isFinite(outstanding)) return null;
+    const factor = require('../utils/currency').policy(branch).factor;
+    const room = Math.max(0, Math.round(limit * factor) - Math.round(outstanding * factor));
+    return Number.isSafeInteger(room) ? room / factor : null;
+  }
+
   // Receipt access alone cannot authorize a wallet debit or refund.
   canReadCounterWalletReceipt(user, branch) {
     const { canSeeFinancials, moduleAccessAllowed } = require('../utils/access-resolver');
@@ -1257,15 +1267,12 @@ class SalesController extends BaseController {
           )
             return this.error(res, 'Check Sales History before retrying this checkout.', 503);
           if (counterCredit) {
-            const { limit, outstanding } = creditCheck.data || {};
-            const factor = require('../utils/currency').policy(context.branchSettings).factor;
+            const room = this.counterCreditRoom(creditCheck.data, context.branchSettings);
             return creditRefusal(creditCheck.statusCode || 400, creditCheck.error,
               creditCheck.data?.code === 'CUSTOMER_LIMIT_REVIEW' ? { customer_limit_review: true } :
               creditCheck.data?.code === 'CREDIT_POLICY_REVIEW' ? { credit_policy_review: true } :
               creditCheck.data?.code === 'CREDIT_CURRENCY_REVIEW' ? { credit_currency_review: true } :
-              Number.isFinite(limit) && Number.isFinite(outstanding)
-                ? { maximum_credit_due: Math.max(0, Math.round(limit * factor) - Math.round(outstanding * factor)) / factor }
-                : {});
+              room !== null ? { maximum_credit_due: room } : {});
           }
           return this.error(
             res,

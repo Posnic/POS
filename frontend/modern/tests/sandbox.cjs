@@ -1028,12 +1028,13 @@ async function run(){
             assert.equal(roster.data.mode,'optional');
             assert.ok(roster.data.people.length>10);
         }
-        let teamRequests=0;
+        let teamRequests=0,creditRequests=0;
         let scans=0,reprices=0,searches=0,receiptReads=0,drawerReads=0;
         const track=request=>{
             if(barcodes){
                 const url=new URL(request.url());
                 if(url.pathname.startsWith('/sales-team/'))teamRequests++;
+                if(url.pathname==='/sales/keyboard-credit-minimum')creditRequests++;
                 if(url.pathname==='/sales/keyboard-receipt')receiptReads++;
                 if(url.pathname==='/sales/keyboard-preview'){
                     if(request.method()==='POST')reprices++;
@@ -1171,6 +1172,7 @@ async function run(){
             console.log('Catalogue range writes',rangeWrites,'repeated idle writes',idleWrites);
             assert.equal(rangeWrites,0,'no unchanged page announcements during product scans');
             if(barcodeOnly)assert.equal(idleWrites,0,'no repeated idle announcements during exact scans');
+            assert.equal(creditRequests,0,'ordinary sales must not request a credit minimum');
             assert.equal(teamRequests,0,'ordinary product scans and sales must not call Sales Team endpoints');
             assert.equal(scans,count,'each fresh sale uses one live scan');
             if(barcodeOnly)assert.equal(searches,0,'barcode-only scans must never query partial labels');

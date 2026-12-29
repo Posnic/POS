@@ -78,10 +78,15 @@ module.exports=async function creditSale(page,db,{product='Cro',name='Willow Boo
         assert.ok(await page.$eval('#take-payment',el=>el.hidden && el.disabled));
     await enabled(true);
     await customers.updateOne({name},{$set:{creditLimit:10,creditLimitUnit:{amount:10,currencyCode,currencyDigits}}});
-    await scan();await review();await later();
-    assert.ok(await page.$eval('#confirm',e=>e.disabled));
-    await type('0');await press('Enter');await wait('#confirm:focus');
-    assert.equal(await sales.countDocuments(),initial);
+    const hints=[],submissions=[];
+    const track=req=>{
+        if(req.url().endsWith('/keyboard-credit-minimum'))hints.push(req);
+        if(new URL(req.url()).pathname==='/sales' && req.method()==='POST')submissions.push(req);
+    };
+    page.on('request',track);
+    await scan();await review();
+    assert.equal(hints.length,0,'Ordinary scans and cash review should not check credit');
+    const stale=process.argv.includes('--stale-credit');
     const wrongUnit=process.argv.includes('--unit-credit');
     const conflicting=wrongUnit || process.argv.includes('--branch-credit');
     const ledgerRows=db.collection('transaction');
@@ -98,8 +103,34 @@ module.exports=async function creditSale(page,db,{product='Cro',name='Willow Boo
         await ledgerRows.insertOne(localDebt);
     }
     try{
-        await press('Enter');
-        await wait('#credit-cash:focus[aria-invalid=true]');
+        const hintReply=page.waitForResponse(r=>r.url().endsWith('/keyboard-credit-minimum'),{timeout:8000});
+        await later();
+        const response=await hintReply;
+        assert.equal(response.status(),200);
+        const minimum=conflicting?75:70;
+        assert.deepEqual(await response.json(),{data:{minimum:minimum*100}});
+        await page.waitForFunction(value=>document.querySelector('#credit-help').textContent.includes(value),
+            {timeout:5000},minimum+'.00');
+        assert.equal(hints.length,1);
+        assert.equal(submissions.length,0);
+        assert.ok(await page.$('#credit-cash:focus'));
+        assert.ok(await page.$eval('#confirm',e=>e.disabled));
+        await capture('credit-before-entry');
+        await type('0');await press('Enter');
+        assert.ok(await page.$('#credit-cash:focus[aria-invalid=true]'));
+        assert.equal(submissions.length,0);
+        await page.keyboard.down('Control');await press('a');await page.keyboard.up('Control');
+        if(stale){
+            assert.ok(!conflicting);
+            await type('70');await press('Enter');await wait('#confirm:focus');
+            await customers.updateOne({_id:customer._id},{$set:{creditLimit:5,'creditLimitUnit.amount':5}});
+            await press('Enter');
+            await wait('#credit-cash:focus[aria-invalid=true]');
+            assert.equal(submissions.length,1);
+            assert.ok(await page.$eval('#credit-help',el=>el.textContent.includes('75.00')));
+            await capture('credit-rechecked');
+        }
+        console.log('STATE credit minimum before entry',minimum,'server recheck',stale);
         assert.equal(await sales.countDocuments(),initial+Number(conflicting));
         await capture('minimum');
         if(conflicting){
@@ -115,6 +146,8 @@ module.exports=async function creditSale(page,db,{product='Cro',name='Willow Boo
         await type('75');await press('Enter');await wait('#confirm:focus');
         await capture('partial');
         await press('Enter');await page.waitForFunction(()=>!document.querySelector('#cash').open);
+        assert.equal(hints.length,1);
+        assert.equal(submissions.length,stale?2:1);
         if(conflicting){
             assert.deepEqual(await sales.findOne({_id:otherSale._id}),otherSale);
             assert.deepEqual(await ledgerRows.findOne({_id:localDebt._id}),localDebt);
@@ -122,10 +155,25 @@ module.exports=async function creditSale(page,db,{product='Cro',name='Willow Boo
             console.log('STATE paid in',wrongUnit?'other currency':'other outlet','debt 5 retained, rejected 74, accepted 75 once');
         }
     }finally{
+        page.off('request',track);
         if(conflicting){
             await sales.deleteOne({_id:otherSale._id,branch_id:otherSale.branch_id});
             await ledgerRows.deleteOne({_id:localDebt._id,branch_id:localDebt.branch_id});
         }
+    }
+    if(process.argv.includes('--credit-probes')){
+        const payload=JSON.parse(hints[0].postData());
+        const probe=change=>page.evaluate(data=>new Promise(resolve=>window.PosnicPro.post({
+            url:'sales/keyboard-credit-minimum',data:JSON.stringify(data),timeout:8000,quietStatuses:[400,403,404,409]
+        },()=>resolve(200),xhr=>resolve(xhr.status))),{...payload,...change});
+        for(const change of [{expectedBranch:'other'},{expectedUser:'other'},{customer:'bad'},
+            {currency:'XXX'},{digits:9},{total:-1},{total:0.1},{total:'100'}]){
+            assert.equal(await probe(change),409,JSON.stringify(change));
+        }
+        await enabled(false);
+        try{assert.equal(await probe({}),403);}finally{await enabled(true);}
+        assert.equal(await sales.countDocuments(),initial+1);
+        console.log('STATE rejected 8 invalid credit requests and disabled outlet');
     }
     const first=await sales.findOne({customer_id:customer._id});
     assert.equal(first.payment_status,'Partialy Paid');
@@ -249,6 +297,40 @@ module.exports=async function creditSale(page,db,{product='Cro',name='Willow Boo
         }
     }
     await nextSale();
+    const help=text=>page.waitForFunction(value=>document.querySelector('#credit-help').textContent.includes(value),
+        {timeout:5000},text);
+    await help('No credit available');
+    await type('0');await press('Enter');
+    assert.ok(await page.$('#credit-cash:focus[aria-invalid=true]'));
+    assert.ok(await page.$('#confirm:disabled'));
+    await capture('no-room');
+    const full=async()=>{await tab('#pay-later');await press('Enter');};
+    await full();
+    await customers.updateOne({_id:customer._id},{$set:{creditLimit:85,'creditLimitUnit.amount':85}});
+    if(process.argv.includes('--credit-probes')){
+        await enabled(false);
+        try{
+            await later();await help('Unavailable');
+            assert.ok(await page.$('#credit-cash:focus'));
+            await full();
+        }finally{await enabled(true);}
+        await page.evaluate(()=>{
+            const client=window.PosnicPro,original=client.post;
+            client.post=function(options,success,fail){
+                if(options.url!=='sales/keyboard-credit-minimum')return original.call(this,options,success,fail);
+                client.post=original;
+                return original.call(this,options,result=>{window.releaseHint=()=>success(result);},fail);
+            };
+        });
+        await later();await help('Loading');
+        await page.waitForFunction(()=>typeof window.releaseHint==='function',{timeout:5000});
+        await full();
+        await page.evaluate(()=>window.releaseHint());
+        assert.ok(await page.$('#cash[open] #credit-cash'));
+        assert.equal(await page.$eval('#credit-cash',e=>e.getClientRects().length),0);
+        console.log('STATE failed hint and delayed reply after changing payment handled');
+    }
+    await later();await help('Enter 0');
     // A branch change between review and confirmation must not save a receipt.
     await type('0');await press('Enter');await wait('#confirm:focus');
     await enabled(false);

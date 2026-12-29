@@ -577,6 +577,15 @@ async function start(client) {
             return result.completed===true;
         }:undefined,
         allowDeferred:false,
+        async creditMinimum(customer,total){
+            check();
+            const result=await post('sales/keyboard-credit-minimum',{
+                ...shift,customer,total,expectedBranch:session.branch,expectedUser:session.user,
+                currency:session.currency,digits:session.digits
+            });
+            check();
+            return result.data.minimum;
+        },
         ...(session.canReviewShift && session.registerId ? {
             canCollectCredit:session.canCollectCredit===true,
             async reviewBalance(number){
