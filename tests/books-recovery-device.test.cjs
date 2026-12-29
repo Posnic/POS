@@ -30,6 +30,29 @@ test('replacement keeps a protected held identity and exact claim after lost sub
  assert.throws(slots,/branch needs review/);
  fs.renameSync(path.join(root,'missing'),a.directory);
  assert.deepEqual(slots()[1],b);
+
+ await second.submit();
+ const claims=[added.claim,before.claim];
+ const proposals=claims.map((claim,i)=>({origin:options.origin,binding:claim.binding,device:claim.device,
+  request:{claimHash:claim.claimHash,recovery:{manifestHash:options.manifestHash,review:{reviewHash:slots()[i].selection.reviewHash}}}}));
+ const directory=path.join(root,'new-profile'),pairingDirectory=path.join(directory,'books-pairing');
+ fs.mkdirSync(directory);
+ const activation={state:'activated',workspaceId:invitation.workspaceId,connectionIds:claims.map(c=>c.binding.connectionId)};
+ const stage=()=>require('../src/books-recovery-profile').stage({directory:pairingDirectory,slots:slots(),proposals,activation,safeStorage,origin:options.origin});
+ assert.equal(stage().branchCount,2);
+ assert.throws(stage);
+ const host=require('../src/books-pairing-host').create({directory,safeStorage,origin:options.origin});
+ for(const [index,branch] of [other,scope].entries()){
+  assert.equal(host.inspect(branch).identity.publicKeyHash,claims[index].device.publicKeyHash);
+  assert.equal(host.inspect(branch).request.commandId,claims[index].binding.commandId);
+  assert.equal(host.sourceConsent(branch).enabled,false);
+  assert.equal(host.captureConsent(branch).enabled,false);
+ }
+ const backup=require('../src/books-connector-backup'),password=crypto.randomBytes(20).toString('hex');
+ const archive=backup.seal({directory:pairingDirectory,safeStorage,isQuiescent:()=>true},password);
+ const restored={directory:path.join(root,'staged-backup'),safeStorage,origin:options.origin,scopes:[other,scope]};
+ backup.stage(archive,password,restored);
+ assert.equal(backup.inspectStaged(archive,password,restored).shops.length,2);
  const pairing=path.join(options.directory,'books-pairing'),hold=path.join(pairing,'restore-hold.json');assert.ok(fs.existsSync(hold));const identity=path.join(pairing,'books-pairing-identity.json'),bytes=fs.readFileSync(identity);fs.unlinkSync(identity);assert.throws(()=>make().prepare(input));assert.equal(fs.existsSync(identity),false);fs.writeFileSync(identity,bytes);
  fs.writeFileSync(hold,'partial');assert.throws(()=>make().inspect());assert.throws(()=>selection());assert.throws(()=>make().prepare(input));assert.equal(fs.readFileSync(hold,'utf8'),'partial');
 });

@@ -7,9 +7,10 @@ function fail(){throw Object.assign(new Error('Recovery comparison needs review'
 async function compareValidated(options,{authorize,readInventory,readReview},inspect){
  if(typeof authorize!=='function'||typeof readInventory!=='function')fail();
  const initial=inspect();await authorize(options.scopes);
- const identity=require('./books-pairing-identity').create({directory:options.directory,safeStorage:options.safeStorage}),device=identity.inspect(),results=[],expectedReviews=new Map();
+ const results=[],expectedReviews=new Map();
  for(const shop of initial.shops){
   const scope=options.scopes.find(value=>hash([value.databaseName,value.licenseId,value.branchId])===shop.shop);if(!scope)fail();
+  const identity=require('./books-pairing-identity').create({directory:options.directory,safeStorage:options.safeStorage,shop:shop.shop}),device=identity.inspect();
   const queue=require('./books-source-queue').create({directory:path.join(options.directory,'shops',shop.shop,'sources'),safeStorage:options.safeStorage,identity,origin:options.origin,licenseId:scope.licenseId,branchId:scope.branchId});
   const pending=queue.pendingRecovery(shop.pairing.connections),local=queue.recoveryInventory(shop.pairing.connections),known=new Set(local.map(row=>row.connectionId));
   for(const binding of shop.pairing.connections){
@@ -20,7 +21,7 @@ async function compareValidated(options,{authorize,readInventory,readReview},ins
    // Each branch keeps a complete checked history. Approving another branch
    // must not change this review; activation will check the whole set afresh.
    const reviewKey=JSON.stringify([binding.workspaceId,scope.licenseId,scope.branchId]);
-   if(!expectedReviews.has(reviewKey))expectedReviews.set(reviewKey,{workspaceId:binding.workspaceId,scope,connections:[]});
+   if(!expectedReviews.has(reviewKey))expectedReviews.set(reviewKey,{workspaceId:binding.workspaceId,scope,device,connections:[]});
    expectedReviews.get(reviewKey).connections.push({commandId:binding.commandId,receiptCount:row.receiptCount,receiptDigest:row.receiptDigest,branchReviewHash:server.branchReviewHash});
    const reasons=[];
    if(server.relatedConnections.some(item=>!known.has(item.id)))reasons.push('connections_missing_from_backup');
@@ -33,7 +34,7 @@ async function compareValidated(options,{authorize,readInventory,readReview},ins
   if(!shop.pairing.connections.length)fail();
  }
  const serverReviews=[];
- if(readReview&&results.every(row=>row.reasons.length===0))for(const {workspaceId,scope:reviewScope,connections} of expectedReviews.values()){
+ if(readReview&&results.every(row=>row.reasons.length===0))for(const {workspaceId,scope:reviewScope,device,connections} of expectedReviews.values()){
   const review=await readReview(workspaceId,connections);if(!review||review.version!=='posnic.books-recovery-review/1'||review.state!=='reviewed_held'||review.workspaceId!==workspaceId||!Array.isArray(review.connections)||review.connections.length!==connections.length)fail();
   const {reviewHash,...body}=review;if(reviewHash!==hash(body))fail();const seen=new Set();
   for(const row of review.connections){const expected=connections.find(item=>item.commandId===row.commandId),scope=options.scopes.find(item=>item.licenseId===row.licenseId&&item.branchId===row.branchId);

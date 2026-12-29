@@ -4,7 +4,7 @@ const magic=Buffer.from('POSNIC-BOOKS-CONNECTOR-1\n'),limit=256*1024*1024;
 const hash=value=>crypto.createHash('sha256').update(value).digest('hex');
 const fail=()=>{throw Object.assign(new Error('Connector recovery bundle could not be verified'),{code:'books_connector_backup_invalid'});};
 function kind(name){
- if(name==='books-pairing-identity.json')return 'identity';
+ if(name==='books-pairing-identity.json'||/^shops\/[a-f0-9]{64}\/books-pairing-identity\.json$/.test(name))return 'identity';
  if(/^shops\/[a-f0-9]{64}\/books-shop-scope\.json$/.test(name))return 'record';
  if(/^shops\/[a-f0-9]{64}\/(?:books-(?:source|capture)-consent\.json(?:\.pending)?|books-pairing-request-[a-f0-9]{64}\.json(?:\.[a-f0-9]{64})?(?:\.result|\.retired)?)$/.test(name))return 'record';
  if(/^shops\/[a-f0-9]{64}\/sources\/[a-f0-9]{64}\.json(?:\.receipt)?$/.test(name))return 'record';
@@ -95,6 +95,8 @@ function inspectManifest(bundle,bundleHash,{directory,safeStorage,origin,scopes}
  if(mapped.size!==shops.size)fail();
  const results=[];
  for(const [id,scope] of mapped){
+  const identity=require('./books-pairing-identity').create({directory:root,safeStorage,shop:id});
+  if(identity.inspect().state!=='prepared')fail();
   const shopDirectory=path.join(root,'shops',id),options={directory:shopDirectory,safeStorage,identity,origin,licenseId:scope.licenseId,branchId:scope.branchId};
   const registered=require('./books-shop-scope').create({directory:shopDirectory,safeStorage}).read();if(registered&&JSON.stringify(registered)!==JSON.stringify({databaseName:scope.databaseName,licenseId:scope.licenseId,branchId:scope.branchId}))fail();
   const pairing=require('./books-pairing-sender').create(options).inspectRecovery();

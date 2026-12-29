@@ -4,7 +4,21 @@ const fs=require('node:fs'),path=require('node:path'),crypto=require('node:crypt
 const uuid=value=>typeof value==='string'&&/^[a-f0-9]{8}-[a-f0-9]{4}-4[a-f0-9]{3}-[89ab][a-f0-9]{3}-[a-f0-9]{12}$/.test(value);
 const digest=value=>crypto.createHash('sha256').update(value).digest('hex');
 function fail(){throw Object.assign(new Error('Protected Books pairing identity unavailable'),{code:'books_pairing_identity_unavailable'});}
-function create({directory,safeStorage}){
+function create({directory,safeStorage,shop}){
+ // Existing installations share the installation identity. A recovered
+ // branch can instead have its own protected signing identity.
+ if(shop!==undefined){
+  if(typeof shop!=='string'||! /^[a-f0-9]{64}$/.test(shop))fail();
+  const parent=path.join(directory,'shops'),branch=path.join(parent,shop);
+  try{
+   for(const folder of [directory,parent,branch]){
+    const stat=fs.lstatSync(folder);if(!stat.isDirectory()||stat.isSymbolicLink())fail();
+   }
+   const stat=fs.lstatSync(path.join(branch,'books-pairing-identity.json'));
+   if(!stat.isFile()||stat.isSymbolicLink())fail();
+   directory=branch;
+  }catch(e){if(e.code!=='ENOENT')throw e;}
+ }
  const file=path.join(directory,'books-pairing-identity.json');let pinned;
  function protection(){if(!safeStorage?.isEncryptionAvailable()||safeStorage.getSelectedStorageBackend?.()==='basic_text')fail();}
  function read(){

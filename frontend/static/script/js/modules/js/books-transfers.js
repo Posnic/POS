@@ -5,7 +5,7 @@
  let reconcileMode='prepare',reconcileMessage='',reconcileResult=null,reconcileOpen=false;
  let replacementReview=null,replacementSelection=0,replacementState=null,replacementMessage='',preparedBranches=new Set(),replacementResume=false;
  let approvalReview=null,approvalOutcome=null,approvalMessage='';
- let coverageReview=null,coverageSaved=null,coverageMessage='',coverageCommand=null,coverageUnknown=false,coverageKey=null;
+ let activation=null,coverageReview=null,coverageSaved=null,coverageMessage='',coverageCommand=null,coverageUnknown=false,coverageKey=null;
  let backupOpen=false,backupMode='export';
  let evidenceMode='export',retention=null,retentionOpen=false;
  let closed=false,busy=false,rows=null,message='',offset=0,capacity=null,capacityUnavailable=false;
@@ -47,9 +47,55 @@
    }catch{if(current())pendingMessage=t('Result not confirmed. Check the same transfer again to verify the saved result.','لم تتأكد النتيجة. تحقق من التحويل نفسه مجددًا للتحقق من النتيجة المحفوظة.');}});
   };const result=node('p',pendingMessage);result.setAttribute('role','status');panel.append(form,result,node('p',t('A missing request does not prove the sale was never received under another request.','عدم وجود هذا الطلب لا يثبت أن البيع لم يُستلم ضمن طلب آخر.')));return panel;
  }
+ function activationPanel(){
+  const saved=coverageSaved,panel=node('section','');
+  panel.dataset.role='recovery-activation';
+  panel.append(node('h3',t('Activate branches in Books','تفعيل الفروع في بوكس')));
+  const state=activation?.saved===saved?activation.state:'check';
+  const submit=state==='missing';
+  const messages={
+   check:t('Check for a saved activation first. Transfers stay paused.','تحقق من وجود تفعيل محفوظ أولاً. تبقى التحويلات متوقفة.'),
+   missing:t('No activation found. Books will verify all approved branches together.','لا يوجد تفعيل محفوظ. سيتحقق بوكس من جميع الفروع المعتمدة معًا.'),
+   activated:t('Activated in Books. This POS profile is unchanged. Transfers stay paused.','تم التفعيل في بوكس. لم يتغير ملف نقطة البيع. تبقى التحويلات متوقفة.'),
+   unknown:t('Activation is unconfirmed. Check the backup password, owner sign-in and each branch approval. Check the saved result before trying again.','لم يتأكد التفعيل. راجع كلمة مرور النسخة وتسجيل دخول المالك وموافقة كل فرع. تحقق من النتيجة المحفوظة قبل إعادة المحاولة.')
+  };
+  const status=node('p',messages[state]);status.setAttribute('role','status');status.tabIndex=-1;panel.append(status);
+  const form=node('form',''),label=node('label',t('Backup password','كلمة مرور النسخة الاحتياطية')),password=node('input','');
+  label.className='d-block';password.type='password';password.name='password';password.autocomplete='off';password.className='form-control';
+  password.minLength=12;password.maxLength=256;password.required=true;password.disabled=busy;label.append(password);form.append(label);
+  const confirmed=node('input',''),action=node('button',submit?t('Activate in Books','تفعيل في بوكس'):t('Check activation','التحقق من التفعيل'));
+  if(submit){
+   const consent=node('label','');consent.className='d-flex my-3';consent.style.gap='8px';
+   confirmed.type='checkbox';confirmed.name='confirmed';confirmed.disabled=busy;confirmed.required=true;
+   consent.append(confirmed,doc.createTextNode(t('Activate all listed branches without starting transfers.','تفعيل جميع الفروع المدرجة دون بدء التحويلات.')));
+   form.append(consent);confirmed.onchange=()=>action.disabled=busy||!confirmed.checked;
+  }
+  action.type='submit';action.className='btn btn-primary';action.disabled=busy||submit;form.append(action);panel.append(form);
+  form.onsubmit=async event=>{
+   event.preventDefault();
+   if(!form.isConnected||!current()||busy||!canBackup()||coverageSaved!==saved||password.value.length<12||submit&&!confirmed.checked)return;
+   const body={operation:submit?'submit':'check',bundleHash:saved.sourceBundleHash,coverageHash:saved.reviewHash,passphrase:password.value,confirmed:true};
+   password.value='';confirmed.checked=false;activation=null;
+   await work(async()=>{
+    let next='unknown';
+    try{
+     const response=await request('POST','books-pairing/connector-recovery/activation',body),value=response?.data;
+     if(response?.type!=='success'||value?.commandId!==saved.commandId||!/^[a-f0-9]{64}$/.test(value.requestHash))throw Error();
+     if(!submit&&value.state==='missing')next='missing';
+     else if(value.version==='posnic.books-recovery-activation/1'&&value.state==='activated'&&Array.isArray(value.connectionIds)&&
+       value.connectionIds.length===saved.branchCount&&new Set(value.connectionIds).size===saved.branchCount&&
+       value.connectionIds.every(id=>typeof id==='string'&&/^[a-f0-9]{64}$/.test(id))&&
+       replacementReview.branches.every(row=>row.workspaceId===value.workspaceId))next='activated';
+    }catch{ /* Leave only the check action available on uncertain outcomes. */ }
+    if(current()&&coverageSaved===saved)activation={saved,state:next};
+   });
+   if(current())container.querySelector('[data-role=recovery-activation] [role=status]')?.focus();
+  };
+  return panel;
+ }
  function coveragePanel(){
-  const key=recovery.bundleHash+replacementReview.manifestHash;if(key!==coverageKey){coverageKey=key;coverageReview=null;coverageSaved=null;coverageMessage='';coverageCommand=null;coverageUnknown=false;}
-  const panel=node('details','');panel.dataset.role='recovery-coverage';panel.open=true;panel.append(node('summary',t('Review recovery coverage','مراجعة نطاق الاستعادة')),node('p',t('Books cannot detect sales that were never sent or work missing from an older POS backup. Check your business data before reconnecting.','لا يمكن لبوكس اكتشاف مبيعات لم تُرسل أو أعمال مفقودة من نسخة قديمة لنقطة البيع. راجع بيانات أعمالك قبل إعادة الاتصال.')));
+  const key=recovery.bundleHash+replacementReview.manifestHash;if(key!==coverageKey){coverageKey=key;coverageReview=null;coverageSaved=null;activation=null;coverageMessage='';coverageCommand=null;coverageUnknown=false;}
+  const panel=node('section','');panel.dataset.role='recovery-coverage';panel.append(node('h3',t('Review recovery coverage','مراجعة نطاق الاستعادة')),node('p',t('Books cannot detect sales that were never sent or work missing from an older POS backup. Check your business data before reconnecting.','لا يمكن لبوكس اكتشاف مبيعات لم تُرسل أو أعمال مفقودة من نسخة قديمة لنقطة البيع. راجع بيانات أعمالك قبل إعادة الاتصال.')));
   const branches=node('ul','');for(const shop of recovery.shops)branches.append(node('li',shop.branchName||t('Branch ','الفرع ')+shop.shop.slice(0,8)));panel.append(branches);
   const form=node('form',''),label=node('label',t('Backup password','كلمة مرور النسخة الاحتياطية')),password=node('input','');label.className='d-block';password.name='password';password.type='password';password.required=true;password.minLength=12;password.maxLength=256;password.autocomplete='off';password.disabled=busy;password.className='form-control';label.append(password);form.append(label);
   const checks=[];
@@ -57,7 +103,7 @@
   const action=node('button',coverageReview?t('Save my review','حفظ مراجعتي'):t('Review backup coverage','مراجعة نطاق النسخة'));action.type='submit';action.className='btn btn-outline-primary';const update=()=>{action.disabled=busy||!!coverageSaved||coverageUnknown||!!coverageReview&&!checks.every(c=>c.checked);};for(const check of checks)check.onchange=update;update();form.append(action);
   async function perform(operation){
    if(!current()||busy||!canBackup()||password.value.length<12||operation==='save'&&(!coverageReview||coverageUnknown||coverageSaved||!checks.every(c=>c.checked)))return;
-   const passphrase=password.value,originalKey=coverageKey,reviewed=coverageReview;password.value='';for(const check of checks)check.checked=false;coverageSaved=null;coverageMessage='';
+   const passphrase=password.value,originalKey=coverageKey,reviewed=coverageReview;password.value='';for(const check of checks)check.checked=false;coverageSaved=null;activation=null;coverageMessage='';
    await work(async()=>{try{
     const body={confirmed:true,bundleHash:recovery.bundleHash,passphrase,operation};if(operation==='save'){coverageCommand=coverageCommand||recoveryCommand();Object.assign(body,{commandId:coverageCommand,reviewHash:reviewed.reviewHash,businessDataReviewed:true,offlineWorkReviewed:true,branchesReviewed:true});coverageUnknown=true;}
     const response=await request('POST','books-pairing/connector-recovery/coverage',body);if(!current()||coverageKey!==originalKey)return;const value=response?.data;if(response?.type!=='success')throw Error();
@@ -69,7 +115,7 @@
     if(saved?.state==='coverage_saved'){
      if(saved.reviewHash!==coverageReview?.reviewHash||saved.sourceBundleHash!==recovery.bundleHash||saved.manifestHash!==replacementReview.manifestHash||saved.branchCount!==recovery.shops.length||typeof saved.commandId!=='string'||! /^[a-f0-9-]{36}$/.test(saved.commandId)||coverageCommand&&saved.commandId!==coverageCommand)throw Error();coverageSaved=saved;coverageCommand=saved.commandId;coverageUnknown=false;coverageMessage=t('Your review is saved. Transfers remain paused until every branch and connection passes activation checks.','حُفظت مراجعتك. تبقى التحويلات متوقفة حتى اجتياز كل فرع واتصال فحوص التفعيل.');
     }else if(operation==='review'&&saved===null||operation==='check'&&saved?.state==='coverage_missing'&&saved.reviewHash===coverageReview?.reviewHash){coverageUnknown=false;coverageMessage=t('No saved review found. Complete the checklist when you are ready.','لم تُعثر على مراجعة محفوظة. أكمل القائمة عندما تكون مستعدًا.');}else throw Error();
-   }catch{if(current()){coverageSaved=null;coverageUnknown=!!reviewed;coverageMessage=t('Result not confirmed. Check the saved review before trying again. If review has not loaded, review the same backup again.','لم تتأكد النتيجة. تحقق من المراجعة المحفوظة قبل المحاولة مجددًا. إذا لم تُحمّل المراجعة، فراجع النسخة نفسها مجددًا.');}}});
+   }catch{if(current()){coverageSaved=null;activation=null;coverageUnknown=!!reviewed;coverageMessage=t('Result not confirmed. Check the saved review before trying again. If review has not loaded, review the same backup again.','لم تتأكد النتيجة. تحقق من المراجعة المحفوظة قبل المحاولة مجددًا. إذا لم تُحمّل المراجعة، فراجع النسخة نفسها مجددًا.');}}});
   }
   form.onsubmit=event=>{event.preventDefault();void perform(coverageReview?'save':'review');};if(coverageReview)form.append(button(t('Check saved review','التحقق من المراجعة المحفوظة'),()=>{void perform('check');},'recovery-coverage-check'));
   const status=node('p',coverageMessage);status.setAttribute('role','status');panel.append(form,status,node('p',t('This confirmation is specific to this backup and checked records. It does not start transfers or prove that no work is missing.','يقتصر هذا التأكيد على هذه النسخة وسجلاتها المفحوصة. ولا يبدأ التحويلات أو يثبت عدم وجود أعمال مفقودة.')));return panel;
@@ -203,13 +249,13 @@
   if(recovery)panel.append(node('p',t('Branches reviewed: ','الفروع التي تمت مراجعتها: ')+recovery.shops.length));
   if(completed)panel.append(node('p',t('Recovery copy verified and paused. Owner and server checks are still required before activation.','تم التحقق من نسخة الاستعادة وهي متوقفة. لا تزال فحوص المالك والخادم مطلوبة قبل التفعيل.')));
   if(completed){
-   panel.append(button(t('Sign in as Books owner','تسجيل الدخول كمالك بوكس'),()=>{if(!canBackup())return;coverageSaved=null;coverageMessage='';recoveryComparison=null;if(replacementReview){replacementResume=!!replacementState||replacementResume;replacementState=null;}approvalReview=null;approvalOutcome=null;approvalMessage='';pendingMessage='';pendingSelection=null;void work(async()=>{try{const response=await request('POST','books-pairing/connector-recovery/owner',{confirmed:true,language:language()==='ar'?'ar':'en'});if(!current())return;if(response?.type!=='success'||response.data?.state!=='owner_window_open')throw Error();message=t('Sign in in the Books window, then return here. Keep that window open while checking.','سجّل الدخول في نافذة بوكس ثم عد إلى هنا. أبقِ النافذة مفتوحة أثناء الفحص.');}catch{if(current())message=t('Owner sign-in could not be opened. Check your access and try again.','تعذر فتح تسجيل دخول المالك. تحقق من صلاحيتك وحاول مجددًا.');}});},'recovery-owner'));
+   panel.append(button(t('Sign in as Books owner','تسجيل الدخول كمالك بوكس'),()=>{if(!canBackup())return;coverageSaved=null;activation=null;coverageMessage='';recoveryComparison=null;if(replacementReview){replacementResume=!!replacementState||replacementResume;replacementState=null;}approvalReview=null;approvalOutcome=null;approvalMessage='';pendingMessage='';pendingSelection=null;void work(async()=>{try{const response=await request('POST','books-pairing/connector-recovery/owner',{confirmed:true,language:language()==='ar'?'ar':'en'});if(!current())return;if(response?.type!=='success'||response.data?.state!=='owner_window_open')throw Error();message=t('Sign in in the Books window, then return here. Keep that window open while checking.','سجّل الدخول في نافذة بوكس ثم عد إلى هنا. أبقِ النافذة مفتوحة أثناء الفحص.');}catch{if(current())message=t('Owner sign-in could not be opened. Check your access and try again.','تعذر فتح تسجيل دخول المالك. تحقق من صلاحيتك وحاول مجددًا.');}});},'recovery-owner'));
    panel.append(node('p',t('Closing the Books window clears this recovery session.','إغلاق نافذة بوكس يمسح جلسة الاستعادة.')));
   }
   if(recoveryComparison){const reasons={connections_missing_from_backup:t('Connections are missing from this backup.','توجد اتصالات غير موجودة في هذه النسخة.'),active_replacement:t('A replacement connection is still active.','لا يزال اتصال بديل نشطًا.'),pending_pairing_approval:t('A replacement is awaiting owner approval.','ينتظر اتصال بديل موافقة المالك.'),receipt_history_mismatch:t('Saved receipts do not match Books records.','لا تتطابق الإيصالات المحفوظة مع سجلات بوكس.'),pending_originals:t('Pending transfers need their saved results checked.','تحتاج التحويلات المعلقة إلى التحقق من نتائجها المحفوظة.')};
    const result=node('section','');result.dataset.role='recovery-comparison';result.append(node('p',recoveryComparison.matched?t('Records match this check. Recovery remains paused; activation checks are still required.','تتطابق السجلات في هذا الفحص. تبقى الاستعادة متوقفة وتظل فحوص التفعيل مطلوبة.'):t('Recovery remains paused. Review these differences:','تبقى الاستعادة متوقفة. راجع هذه الاختلافات:')));for(const reason of new Set(recoveryComparison.connections.flatMap(row=>row.reasons)))result.append(node('p',reasons[reason]));panel.append(result,pendingRecoveryPanel(),reconciliationPanel());
   }
-  if(replacementReview)panel.append(replacementPanel(),coveragePanel());
+  if(replacementReview){panel.append(replacementPanel(),coveragePanel());if(coverageSaved)panel.append(activationPanel());}
   const form=node('form',''),label=node('label',t('Backup password','كلمة مرور النسخة')),password=node('input','');label.className='d-block';password.type='password';password.name='password';password.required=true;password.minLength=12;password.maxLength=256;password.autocomplete='off';password.className='form-control';password.disabled=busy;label.append(password);form.append(label);
   const confirmLabel=node('label',''),confirmed=node('input','');confirmed.type='checkbox';confirmed.name='confirmed';confirmed.required=true;confirmed.disabled=busy;confirmLabel.className='d-flex my-3';confirmLabel.style.gap='8px';confirmLabel.style.alignItems='baseline';confirmLabel.append(confirmed,doc.createTextNode(recovery&&!completed?t('Keep collection and sending off for every restored branch. Preserve original requests as evidence.','إبقاء الجمع والإرسال متوقفين لكل الفروع المستعادة. الاحتفاظ بالطلبات الأصلية كدليل.'):t('Review this backup using my owner access.','مراجعة هذه النسخة باستخدام صلاحياتي كمالك.')));form.append(confirmLabel);
   const action=node('button',completed?t('Compare with Books records','المقارنة مع سجلات بوكس'):recovery?t('Prepare paused copy','تجهيز نسخة متوقفة'):t('Choose backup and review','اختيار النسخة ومراجعتها'));action.type='submit';action.className='btn btn-outline-primary mt-2';action.disabled=true;confirmed.onchange=()=>{action.disabled=busy||!confirmed.checked;};form.append(action);

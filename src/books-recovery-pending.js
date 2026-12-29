@@ -8,10 +8,11 @@ async function execute({bytes,passphrase,recordDirectory,existingOnly=false,...o
  const root=fs.realpathSync(options.directory),destination=path.join(fs.realpathSync(path.dirname(recordDirectory)),path.basename(recordDirectory)),key=p=>process.platform==='win32'?p.toLowerCase():p;
  if(key(root)===key(destination)||key(destination).startsWith(key(root)+path.sep)||key(root).startsWith(key(destination)+path.sep))fail();
  const inspect=()=>backup.inspectStaged(bytes,passphrase,options),initial=inspect();await authorize(options.scopes);
- const identity=require('./books-pairing-identity').create({directory:root,safeStorage:options.safeStorage}),records=[];
+ const records=[];
  for(const selected of initial.shops){
   const shop=selected.shop;if(selection&&selection.shop!==shop)continue;
   const scope=options.scopes.find(row=>hash([row.databaseName,row.licenseId,row.branchId])===shop);if(!scope)fail();
+  const identity=require('./books-pairing-identity').create({directory:root,safeStorage:options.safeStorage,shop});
   const queue=require('./books-source-queue').create({directory:path.join(root,'shops',shop,'sources'),safeStorage:options.safeStorage,identity,origin:options.origin,licenseId:scope.licenseId,branchId:scope.branchId});
   for(const source of queue.pendingRecovery(selected.pairing.connections)){
    const id=source.id;if(selection&&selection.id!==id)continue;
