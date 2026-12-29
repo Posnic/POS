@@ -56,3 +56,15 @@ test('whole lengths reject fractions and keep their constraint after catalogue c
   const old = units.resolve({ unit: 'm' }, 'length', { unit_conversion: snapshot });
   expect(old.whole_units).toBe(true);
 });
+
+test('refund quantities use the purchased conversion and selected quantity', () => {
+  const unit_conversion = units.resolve(pipe, 'ft');
+  const line = { item_quantity: 2, item_unit: 'ft', unit_conversion };
+  expect(units.returnUnit(line)).toEqual({ unit: 'ft', base: { quantity: 0.6096, unit: 'm' } });
+  expect(units.returnUnit({ ...line, item_quantity: 0.125 }).base.quantity).toBe(0.0381);
+  expect(units.returnUnit({ ...line, item_unit: 'Pc' })).toEqual({ unit: 'Pc' });
+  expect(units.returnUnit({ item_unit: 'qty' })).toEqual({});
+  expect(units.returnUnit({ item_unit: 'kg', item_quantity: 0.5 })).toEqual({ unit: 'kg' });
+  expect(units.returnUnit({ ...line, unit_conversion: { ...unit_conversion, factor: 0 } }))
+    .toEqual({ unit: 'ft' });
+});

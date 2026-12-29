@@ -5806,7 +5806,7 @@ class SalesRepository {
             items: itemsReturn.map((line) => ({
               name: line.item_name,
               quantity: line.item_quantity,
-              ...(typeof line.item_unit === 'string' && line.item_unit !== 'qty' && { unit: line.item_unit }),
+              ...require('../helpers/selling-units').returnUnit(line),
             })),
           },
         };

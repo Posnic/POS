@@ -71,4 +71,17 @@ function stockBalanceExpression(opening, change) {
   return { $round: [{ $add: [opening, change] }, 9] };
 }
 
-module.exports = { normalize, resolve, stockQuantity, stockBalance, stockBalanceExpression };
+// Receipt quantities describe the conversion at purchase, independent
+// of current catalogue settings and whether returned goods are restocked.
+function returnUnit(line) {
+  const unit = line.item_unit;
+  const conversion = line.unit_conversion;
+  if (typeof unit !== 'string' || !unit || unit === 'qty') return {};
+  if (conversion?.unit !== unit || typeof conversion.base_unit !== 'string' ||
+      !conversion.base_unit || conversion.base_unit === unit ||
+      !(conversion.factor > 0) || !Number.isFinite(conversion.factor))
+    return { unit };
+  return { unit, base: { quantity: stockQuantity(line), unit: conversion.base_unit } };
+}
+
+module.exports = { normalize, resolve, stockQuantity, stockBalance, stockBalanceExpression, returnUnit };

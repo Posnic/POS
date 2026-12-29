@@ -271,7 +271,7 @@ module.exports = async function tillCashReturn(req, res, context) {
       ...require('../helpers/receipt-picker').savedCodes(line),
       quantity: line.item_quantity,
       ...(line.unit_conversion?.whole_units === true && { whole: true }),
-      ...(typeof line.item_unit === 'string' && line.item_unit !== 'qty' && { unit: line.item_unit }),
+      ...require('../helpers/selling-units').returnUnit(line),
       amount: line.total_amount,
     }));
   }

@@ -97,4 +97,99 @@ exports.exercise=async(page,db,session)=>{
     assert.equal(await db.collection('stocklogs').countDocuments(),2);
     assert.equal(await stock(),1);
     console.log('STATE pack and piece saved once, stock 8 to 1, stale conversion refused');
+    if(!process.argv.includes('--pack-returns'))return;
+    const sale=sales[0];
+    if(process.argv.includes('--shift-roundtrip'))assert.ok(session.registerId);
+    const checkDrawer=async(refunded,count)=>{
+        if(!session.registerId)return;
+        const register=await db.collection('cashregister').findOne({register_status:'Opened'});
+        assert.equal(String(register._id),session.registerId);
+        assert.equal(register.refund_postings?.length||0,count);
+        assert.equal(register.refund_locks?.length||0,0);
+        const {tally}=require('../../../api/src/helpers/register-tally');
+        const cash=tally(register,{currencyDigits:session.digits}).get('cash');
+        assert.equal(cash,100*(100+250-refunded));
+        console.log('STATE pack drawer',cash/100,'refund postings',count);
+    };
+    await checkDrawer(0,0);
+    // A future box size must not change the stock or price of an earlier sale.
+    await items.updateOne({name:'Croissant'},{$set:{selling_units:packs(5)}});
+    const reverse=process.argv.includes('--piece-first');
+    const together=process.argv.includes('--pack-together');
+    const sequence=together?[1]:reverse?[0,1]:[1,0];
+    let refunded=0, restored=1;
+    for(const [index,position] of sequence.entries()){
+        const line=sale.items[position],unit=line.item_unit,amount=together?250:position?210:40;
+        await wait('#find-return:enabled');
+        await page.focus('#find-return');
+        await press('Enter');
+        await wait('#refund-number:focus');
+        await page.keyboard.sendCharacter(sale.sales_id);
+        await press('Enter');
+        await wait('#refund .refund-line input:focus');
+        await capture('return-lines-'+unit);
+        const inputs='#refund .refund-line input';
+        assert.equal(await page.$$eval(inputs,els=>els.length),2-index);
+        if(!index){
+            const boxRow='#refund .refund-line:nth-of-type(2)';
+            assert.match(await page.$eval(boxRow,e=>e.innerText),/1 Box = 6 Pc/);
+            assert.match(await page.$eval(boxRow+' input',e=>e.getAttribute('aria-label')),/1 Box = 6 Pc/);
+            await page.keyboard.down('Control');
+            await press('ArrowDown');
+            assert.ok(await page.$(boxRow+' input:focus'));
+            if(position===0)await press('ArrowUp');
+            await page.keyboard.up('Control');
+            assert.deepEqual(await page.$$eval(inputs,els=>els.map(el=>el.value)),['0','0']);
+        }
+        assert.equal(await page.$eval(inputs+':focus',el=>el.closest('.refund-line').dataset.line),line.line_id);
+        assert.ok(await page.$eval(inputs+':focus',(el,unit)=>el.getAttribute('aria-label').includes(unit),unit));
+        await press('ArrowUp');
+        if(together){
+            await page.keyboard.down('Control');
+            await press('ArrowUp');
+            await page.keyboard.up('Control');
+            await press('ArrowUp');
+            assert.deepEqual(await page.$$eval(inputs,els=>els.map(el=>el.value)),['1','1']);
+        }
+        await press('Enter');
+        await wait('#refund footer button[type=button]:focus');
+        const text=await page.$eval('#refund section',el=>el.innerText);
+        console.log('STATE pack review',unit,text);
+        assert.ok(text.includes('₹'+amount+'.00') && text.includes('1 '+unit),text);
+        if(position)assert.match(text,/1 Box = 6 Pc/);
+        else assert.doesNotMatch(text,/ = /);
+        await capture('return-review-'+unit);
+        if(together){
+            assert.match(text,/1 Pc/);
+            await page.setViewport({width:320,height:640});
+            assert.ok(await page.$eval('#refund',el=>[el,el.querySelector('section')].every(
+                node=>node.scrollWidth<=node.clientWidth+1)));
+            await capture('review-narrow');
+            await page.setViewport({width:1024,height:768});
+            await wait('#refund footer button[type=button]:focus');
+        }
+        await press('Tab');
+        await wait('#refund .primary:focus');
+        await press('Enter');
+        await page.waitForFunction(()=>document.querySelector('#refund .primary').hidden &&
+            document.querySelector('#refund').getAttribute('aria-busy')==='false',{timeout:10000});
+        await capture('returned-'+unit);
+        const result=await db.collection('sales').findOne({_id:sale._id});
+        refunded+=amount;
+        restored+=together?7:position?6:1;
+        assert.equal(await stock(),restored);
+        assert.equal(result.items_return_total,refunded);
+        assert.equal(result.return_refund_transactions.length,index+1);
+        assert.equal(await db.collection('stocklogs').countDocuments(),together?4:3+index);
+        const returned=result.items_return[index].returnArray.returnValue;
+        assert.equal(returned.length,together?2:1);
+        for(const original of together?sale.items:[line]){
+            const row=returned.find(r=>r.line_id===original.line_id);
+            assert.equal(row.item_unit,original.item_unit);
+            assert.equal(row.unit_conversion.factor,original.unit_conversion.factor);
+        }
+        await checkDrawer(refunded,index+1);
+        console.log('STATE returned',unit,'stock',restored,'cumulative refund',refunded);
+        await press('Escape');
+    }
 };

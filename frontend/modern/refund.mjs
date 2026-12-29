@@ -117,7 +117,16 @@ export function mountRefund(root,{on,t,money,locale,digits=2,client,receipt,refr
         submit.textContent=action||'';
         back.textContent=['allocate','confirm'].includes(step)?words.back:close;
     }
-    const lineLabel=line=>[line.name,line.unit,...(line.codes||[])].filter(Boolean).join(' · ');
+    const baseNumber=new Intl.NumberFormat(locale,{maximumFractionDigits:9}).format;
+    const lineLabel=line=>[line.name,line.base ? number(line.quantity)+' '+line.unit+' = '+
+        baseNumber(line.base.quantity)+' '+line.base.unit : line.unit,...(line.codes||[])].filter(Boolean).join(' · ');
+    function returnQuantity(parent,line){
+        appendQuantity(parent,line,number);
+        if(line.base){
+            parent.append(' = ');
+            appendQuantity(parent,line.base,baseNumber);
+        }
+    }
     function summary(name,amount) {
         const row=add(area,'div','');
         add(row,'span',name).dir='auto';
@@ -187,7 +196,7 @@ export function mountRefund(root,{on,t,money,locale,digits=2,client,receipt,refr
                 for(const code of line.codes)add(codes,'bdi',code);
             }
             const available=add(item,'small','');
-            appendQuantity(available,line,number);
+            returnQuantity(available,line);
             available.append(' · ');
             add(available,'bdi',money(line.amount));
             const controls=add(row,'span','');
@@ -201,6 +210,7 @@ export function mountRefund(root,{on,t,money,locale,digits=2,client,receipt,refr
             input.max=String(line.quantity);
             input.inputMode=line.whole?'numeric':'decimal';
             input.setAttribute('aria-describedby',alert.id);
+            if(review.lines.length>1)input.setAttribute('aria-keyshortcuts','Control+ArrowUp Control+ArrowDown');
             input.value=number(previous.find(entry=>entry.key===line.key)?.quantity||0);
         }
         if(!previous.length){
@@ -243,6 +253,15 @@ export function mountRefund(root,{on,t,money,locale,digits=2,client,receipt,refr
         alert.textContent='';
     });
     on(area,'keydown',event=>{
+        if(!busy && state==='select' && !event.isComposing && event.ctrlKey && !event.altKey &&
+            !event.metaKey && !event.shiftKey && event.target.matches('.refund-line input') &&
+            ['ArrowUp','ArrowDown'].includes(event.key)){
+            const inputs=[...area.querySelectorAll('.refund-line input:enabled')];
+            const next=inputs[inputs.indexOf(event.target)+(event.key==='ArrowUp'?-1:1)];
+            event.preventDefault();
+            if(next){next.focus();next.select();}
+            return;
+        }
         if(!busy && !event.isComposing && !event.ctrlKey && !event.metaKey && !event.altKey &&
             event.target.matches('.refund-line input') && ['ArrowUp','ArrowDown','+','-'].includes(event.key)){
             event.preventDefault();
@@ -421,16 +440,20 @@ export function mountRefund(root,{on,t,money,locale,digits=2,client,receipt,refr
                 words.terminalRecord:
                 words.cashReturn,
                 words.recordReturn);
+            const units=result.selected.some(line=>line.base);
             for(const line of result.selected){
                 const row=add(area,'div','');
                 const label=add(row,'span','');
-                appendQuantity(label,line,number);
-                label.append(' × ');
+                if(!units){
+                    appendQuantity(label,line,number);
+                    label.append(' × ');
+                }
                 add(label,'bdi',line.name);
                 for(const code of line.codes||[]){
                     label.append(' · ');
                     add(label,'bdi',code);
                 }
+                if(units)returnQuantity(add(label,'small',''),line);
                 if(line.amount!==undefined)add(row,'bdi',money(line.amount));
             }
             if(result.discount)summary(t('lang_discount_title','Discount'),-result.discount);
