@@ -62,6 +62,12 @@ Check the **Installed version** separately from the release number on the listin
 
 Rollback does not cancel previously saved delivery instructions. To stop an existing shop assignment, open the affected branch’s Marketplace and choose **Stop future delivery**, then **Confirm stop**. Check the status of each linked till separately. Central policies stay in effect. **Download ZIP** can remain available where the publisher permits it. Downloading a copy does not remove a branch restriction.
 
+## When GitHub connects but the list is empty
+
+A successful connection can have no installable files. Posnic checks up to 20 recent releases. A repository with no visible published releases, including a drafts-only repository, needs a published release before browsing can work. Refresh after publication. A branch or a source archive is insufficient.
+
+If only prereleases are visible, a private pilot needs its approved version lock. Disconnect, add the lock and reconnect. If a stable release has no eligible ZIP, ask the publisher to attach the signed extension ZIP within the 24 MB limit. Repository access never grants Posnic approval. An empty refresh clears prior selections.
+
 ## Configure a pilot
 
 1. Register a GitHub App with device flow enabled. Limit it to read-only Contents plus required repository metadata. Have the repository owner install it on selected repositories only. Set the public client ID in `POSNIC_EXTENSIONS_GITHUB_CLIENT_ID`. Keep private keys and access tokens out of the client, configuration files and URLs.

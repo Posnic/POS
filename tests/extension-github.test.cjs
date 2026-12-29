@@ -272,7 +272,7 @@ test('private release checks distinguish lost access, temporary limits and expir
   clock += 60000;
   await assert.rejects(list(), lost);
   const resumed = await start();
-  assert.deepEqual(await resumed(), { assets: [] });
+  assert.deepEqual(await resumed(), { assets: [], emptyReason: 'unpublished' });
   clock += 60000;
   await assert.rejects(resumed(), lost);
 });
@@ -308,9 +308,9 @@ test('GitHub rate limits delay browsing and staging only on the affected connect
   await assert.rejects(first(), /Wait 1 second/);
   await assert.rejects(first('stage'), /limiting requests/);
   assert.equal(calls, 1);
-  assert.deepEqual(await second(), { assets: [] });
+  assert.deepEqual(await second(), { assets: [], emptyReason: 'unpublished' });
   clock = 17000;
-  assert.deepEqual(await first(), { assets: [] });
+  assert.deepEqual(await first(), { assets: [], emptyReason: 'unpublished' });
   assert.equal(calls, 3);
   limit = { status: 429, headers: { 'retry-after': new Date(26000).toUTCString() } };
   await assert.rejects(first(), /Wait 9 seconds/);
@@ -349,7 +349,7 @@ test('release lookup failures after authorization hide provider details and resp
     code: 'extension_github_reconnect',
   });
   clock++;
-  assert.deepEqual(await list(), { assets: [] });
+  assert.deepEqual(await list(), { assets: [], emptyReason: 'unpublished' });
   assert.equal(polls, 1);
   await source.run('shop', { action: 'disconnect', ref });
 });
@@ -383,7 +383,7 @@ test('device poll interval survives transport errors and temporary rate limits',
   await assert.rejects(list(), /Wait 3 seconds/);
   assert.equal(polls, 2);
   clock += 3000;
-  assert.deepEqual(await list(), {assets:[]});
+  assert.deepEqual(await list(), { assets: [], emptyReason: 'unpublished' });
   assert.equal(polls, 3);
   await source.run('shop', {action:'disconnect',ref});
 });
