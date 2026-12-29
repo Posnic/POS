@@ -370,12 +370,27 @@ test('sandbox transport binds the company, reconciles lost replies and never pos
   assert.equal(calls.length, 0);
   let approved = true;
   Object.assign(grant, binding);
+  const oauthCalls = [];
+  const session = 'synthetic-manager-session';
+  const redirectUri = 'https://sandbox.example.test/callback';
+  const oauth = require('../examples/extensions/quickbooks-sandbox-oauth.cjs').sandboxOAuth({
+    binding, clientId:'fixture', clientSecret:'fake-client-secret', redirectUri,
+    assertAccess: async (owner, operation) => approved && a.assertAccess(owner, operation),
+    fetcher:async (url, input) => {
+      oauthCalls.push(url);
+      if (url.endsWith('revoke')) {
+        assert.deepEqual(JSON.parse(input.body), {token:'fake-refresh-token'});
+        return new Response('');
+      }
+      return Response.json({ access_token:'synthetic-only', refresh_token:'fake-refresh-token',
+        token_type:'bearer', expires_in:3600, x_refresh_token_expires_in:8640000 });
+    },
+  });
   const options = {
     db, binding, secret, till: a, readEvent: config.readEvent,
     sandbox: {
-      authorization: config.authorization, fetcher,
-      assertAccess: async (owner, operation) => approved &&
-        a.assertAccess(owner, operation),
+      authorization: () => ({...oauth.authorization(), branchId:grant.branchId}), fetcher,
+      assertAccess: oauth.assertAccess,
     },
   };
   await assert.rejects(listenSandbox({ ...options, binding: { ...binding, extensionId: 'example.accounting' } }));
@@ -389,6 +404,11 @@ test('sandbox transport binds the company, reconciles lost replies and never pos
     load: async () => [{ ...binding, secretFile, endpoint, enabled: true }], ...overrides,
   });
   const denied = { code: 'extension_connector_failed' };
+  await assert.rejects(send(source.eventId), denied);
+  const consent = new URL(await oauth.begin(session));
+  await oauth.complete(session, redirectUri + '?code=synthetic&realmId=' + binding.realmId +
+    '&state=' + consent.searchParams.get('state'));
+  assert.equal(oauthCalls.length, 1);
   await assert.rejects(send(source.eventId, {actor: {...actor, permissions:['read']}}),
     { code: 'extension_connector_permission_denied' });
   await assert.rejects(send(source.eventId, {actor: {...actor, userId: '4'.repeat(24)}}), denied);
@@ -503,6 +523,17 @@ test('sandbox transport binds the company, reconciles lost replies and never pos
     if (process.env.PRINT_EVIDENCE_DIR) await page.screenshot({
       path: path.join(process.env.PRINT_EVIDENCE_DIR, 'QuickBooks-sandbox.png'), fullPage:true,
     });
+  }
+  const beforeDisconnect = calls.length;
+  await oauth.disconnect();
+  await assert.rejects(send(source.eventId), denied);
+  assert.equal(calls.length, beforeDisconnect);
+  assert.equal(oauthCalls.length, 2);
+  assert.equal(oauthCalls[1], 'https://developer.api.intuit.com/v2/oauth2/tokens/revoke');
+  for (const collection of [db.collection('sandbox_export_journal'),
+    client.db('quickbooks_till_a').collection('extension_namespaces')]) {
+    assert.doesNotMatch(JSON.stringify(await collection.findOne()),
+      /fake-refresh-token|fake-client-secret|synthetic-only/);
   }
   docs.get(reversal.body.DocNumber).Id = '99';
   await assert.rejects(first.replay(a, credit.eventId), /Receipt conflict/);
