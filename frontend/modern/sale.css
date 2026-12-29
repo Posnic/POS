@@ -3197,8 +3197,22 @@
     font-size:.92em;
 }
 .modern-sale #shift-summary dl > :nth-last-child(-n+2) { font-weight:700; border-block-start:var(--edge); padding-block-start:.65em; }
-.modern-sale #shift-summary:has(dl:not([hidden])) [role=status] { position:absolute; clip-path:inset(50%); width:1px; height:1px; overflow:hidden; }
-.modern-sale #shift-wallet-return { inline-size:100%; margin-block-start:.8em; }
+.modern-sale #shift-summary:has(dl:not([hidden])) #shift-status { position:absolute; clip-path:inset(50%); width:1px; height:1px; overflow:hidden; }
+.modern-sale :is(#shift-wallet-return,#shift-check-cash) { inline-size:100%; margin-block-start:.8em; }
+.modern-sale #shift-cash-warning {
+    padding:8px 12px;
+    border-inline-start:4px solid var(--accent);
+    background:var(--soft);
+    line-height:1.4;
+}
+@media (max-width:480px), (max-height:680px) {
+    .modern-sale #shift-summary:has(#shift-cash-warning:not([hidden])) {
+        padding:14px;
+        & > p { margin-block:4px 10px; }
+        & dl { margin-block:10px; row-gap:7px; }
+        & footer { margin-block-start:8px; }
+    }
+}
 .modern-sale #shift-summary footer { margin-block-start:1em; justify-content:space-between; }
 .modern-sale #shift-summary button { min-height:44px; max-inline-size:100%; white-space:normal; overflow-wrap:anywhere; }
 @media (max-width:480px) {

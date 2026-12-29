@@ -6524,5 +6524,6 @@
   "lang_modern_record_due": "未払い残高を記録",
   "lang_modern_partial": "一部入金を確定",
   "lang_modern_record_unpaid": "未払いの売上を記録",
-  "lang_modern_credit_changed": "顧客の与信状況が変わりました。支払い内容を再確認してください。"
+  "lang_modern_credit_changed": "顧客の与信状況が変わりました。支払い内容を再確認してください。",
+  "lang_register_previously_billed": "以前のシフトで請求済み"
 }

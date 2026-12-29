@@ -57,7 +57,7 @@ export function registerRecovery(root,{on,resumeRegister,registerName,signal}){
 }
 
 // Read a fresh snapshot only on demand. Never reuse figures across openings.
-export function shiftSummary(root,{on,readShift,t,money,shop,registerName,signal,openRegister,canLeave,reviewReturn}){
+export function shiftSummary(root,{on,readShift,t,money,shop,registerName,signal,openRegister,canLeave,reviewReturn,pendingCash,reviewCash}){
     const trigger=document.createElement('button');
     trigger.type='button';
     trigger.id='review-shift';
@@ -74,7 +74,7 @@ export function shiftSummary(root,{on,readShift,t,money,shop,registerName,signal
     panel.innerHTML=`
         <h2 id="shift-heading"></h2>
         <p><bdi></bdi> · <bdi></bdi></p>
-        <div role="status"></div>
+        <div id="shift-status" role="status"></div>
         <dl hidden></dl>
         <footer><button type="button"></button><button type="button" autofocus></button></footer>`;
     const [name,branch]=panel.querySelectorAll('bdi');
@@ -92,6 +92,53 @@ export function shiftSummary(root,{on,readShift,t,money,shop,registerName,signal
     details.id='shift-details';
     details.textContent=t('lang_registerdetail_title','Register Details');
     close.before(details);
+    // A local lost reply may outlive the server's register lock. Keep the
+    // server figures intact and never infer a failed payment from a marker.
+    const check=document.createElement('button');
+    check.type='button';
+    check.id='shift-check-cash';
+    check.hidden=true;
+    check.setAttribute('aria-haspopup','dialog');
+    check.textContent=t('lang_check_payment_status','Check payment status');
+    const warning=document.createElement('div');
+    warning.id='shift-cash-warning';
+    warning.hidden=true;
+    warning.setAttribute('role','status');
+    check.setAttribute('aria-describedby',warning.id);
+    rows.before(warning,check);
+    let lastCashState;
+    function cashState(){
+        if(!pendingCash || !reviewCash)return 'clear';
+        // Storage denial cannot establish payment status or suppress the
+        // authoritative register figures needed for manual reconciliation.
+        try{
+            // A second tab can replace one unresolved receipt with another.
+            const ids=pendingCash().map(entry=>entry.id).sort();
+            return ids.length?JSON.stringify(ids):'clear';
+        }
+        catch{return 'unavailable';}
+    }
+    function showPending(){
+        lastCashState=cashState();
+        warning.hidden=lastCashState==='clear';
+        check.hidden=warning.hidden || lastCashState==='unavailable';
+        if(warning.hidden)return;
+        warning.textContent=check.hidden
+            ? check.textContent+' · '+t('lang_unavailable','Unavailable')
+            : t('lang_modern_balance_unknown',
+                'Payment unconfirmed. Do not take cash again. Check this payment or reopen the till.');
+        details.setAttribute('aria-describedby',warning.id);
+    }
+    on(check,'click',()=>{
+        if(check.hidden || !panel.open || trigger.disabled || refresh.disabled)return;
+        const request=generation;
+        reviewCash(async()=>{
+            if(signal.aborted || !panel.open || generation!==request)return;
+            await load();
+            if(!signal.aborted && panel.open && generation===request+1)
+                (check.hidden?close:check).focus();
+        });
+    });
     let unfinished;
     const review=document.createElement('button');
     review.type='button';
@@ -108,7 +155,11 @@ export function shiftSummary(root,{on,readShift,t,money,shop,registerName,signal
     });
     on(details,'click',()=>{
         if(details.hidden || !panel.open || trigger.disabled || !canLeave?.())return;
-        try{openRegister();}
+        try{
+            // A second tab may have posted or resolved cash since the snapshot.
+            if(cashState()!==lastCashState){load();return;}
+            openRegister();
+        }
         catch{load();}
     });
     close.textContent=t('lang_back_to_sale','Back to sale');
@@ -117,6 +168,9 @@ export function shiftSummary(root,{on,readShift,t,money,shop,registerName,signal
     let generation=0;
     function clear(){
         unfinished=undefined;
+        check.hidden=warning.hidden=true;
+        warning.textContent='';
+        details.removeAttribute('aria-describedby');
         review.hidden=true;
         review.replaceChildren();
         details.hidden=true;
@@ -188,6 +242,7 @@ export function shiftSummary(root,{on,readShift,t,money,shop,registerName,signal
                 row('earlier',t('lang_register_previously_billed','Billed on an earlier shift'),data.previouslyBilled);
             if(data.outstanding>0)row('pending',t('lang_balance_due_2','Balance due'),data.outstanding);
             row('sales',cashSales?t('lang_cash_sales','Cash sales'):t('lang_total_sales','Total sales'),data.total);
+            showPending();
             rows.hidden=false;
             details.hidden=!openRegister || !canLeave?.();
             status.textContent=rows.firstChild.textContent+' '+rows.children[1].textContent;

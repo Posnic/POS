@@ -888,10 +888,11 @@ export function mountHolds(root,{notes,unfinishedSearch,showPaymentStatus,offerC
     });
     on(checkCash,'click',()=>checkPending(false));
     on(interrupted,'click',()=>checkPending(true));
-    function checkPending(direct){
+    function checkPending(direct,returnToShift){
         readPendingCash();
         const query=get('#product-query');
-        if(direct?interrupted.hidden:checkCash.hidden){
+        if(returnToShift && checkCash.hidden){returnToShift();return;}
+        if(!returnToShift && (direct?interrupted.hidden:checkCash.hidden)){
             (direct?query:search).focus();
             return;
         }
@@ -902,7 +903,8 @@ export function mountHolds(root,{notes,unfinishedSearch,showPaymentStatus,offerC
         panel.innerHTML='<h2 id="cash-review-title"></h2><p role="status"></p><section></section><footer><button></button></footer>';
         panel.querySelector('h2').textContent=checkCash.textContent;
         const close=panel.querySelector('footer button'),notice=panel.querySelector('p');
-        close.textContent=direct?t('lang_back_to_sale','Back to sale'):back.textContent;
+        close.textContent=returnToShift?t('lang_back_title','Back'):
+            direct?t('lang_back_to_sale','Back to sale'):back.textContent;
         // After a confirmed receipt, resume scanning even if a different
         // reference still needs attention. A failed check returns to Retry.
         let confirmed=false;
@@ -910,6 +912,7 @@ export function mountHolds(root,{notes,unfinishedSearch,showPaymentStatus,offerC
         panel.onclose=()=>{
             panel.remove();
             readPendingCash();
+            if(returnToShift){returnToShift();return;}
             if(list.open && checkCash.hidden)search.focus();
             if(direct && !root.querySelector('dialog[open]'))
                 (confirmed || interrupted.hidden?query:interrupted).focus({preventScroll:true});
@@ -918,7 +921,7 @@ export function mountHolds(root,{notes,unfinishedSearch,showPaymentStatus,offerC
             'Payment unconfirmed. Do not take cash again. Check this payment or reopen the till.'):
             [t('lang_payment_unknown','Payment unknown'),t('lang_sales_history','Sales history')].join(' · ');
         if(recoveryUnavailable)notice.textContent=warning;
-        const entries=[...pendingCash.values()].filter(info=>!direct || info.credit);
+        const entries=[...pendingCash.values()].filter(info=>returnToShift || !direct || info.credit);
         for(const info of entries){
             const action=document.createElement('button');
             const label=[info.number,money(info.total)].join(' · ');
@@ -1272,9 +1275,10 @@ export function mountHolds(root,{notes,unfinishedSearch,showPaymentStatus,offerC
             if(detail.open && form.hidden)(alert.querySelector('button') || (collect.hidden?leave:collect)).focus();
         }
     });
-    return (disabled,dirty,canInspect)=>{
+    function update(disabled,dirty,canInspect){
         park.disabled=disabled;
         activeBasket=dirty;
         open.disabled=dirty && !(canInspect && previewHold && !reviewHold && !clearing);
-    };
+    }
+    return {update,reviewCash:done=>checkPending(true,done)};
 }

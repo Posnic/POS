@@ -493,6 +493,8 @@ export function mountSale(root, { stockEntry, quickSale, loadSaleGuides, loadBas
     const shiftButton=readShift && registerName ? shiftSummary(root,{
         on,readShift,t,money,shop,registerName,signal:life.signal,openRegister,
         reviewReturn:refund && (sale=>refund.open(sale)),
+        pendingCash:cashRecovery && (()=>cashRecovery.pending()),
+        reviewCash:cashRecovery && (hold || parked) && (done=>holdControls.reviewCash(done)),
         canLeave:()=>!get('#classic').disabled && !search.value && !seller?.value() &&
             !cart.size && !customer.value && !deferred && !discount.value && !notes.conflict() &&
             !scanning && !cameraOpen && !pending && !uncertain && !receipt?.pending && !quote
@@ -1421,7 +1423,7 @@ export function mountSale(root, { stockEntry, quickSale, loadSaleGuides, loadBas
         const restricted=review.disabled || !!quote?.pricing.discountPolicy?.needsApproval;
         quotationControl?.(restricted);
         invoiceControl?.(restricted);
-        holdControls?.(restricted,leaveLocked,
+        holdControls?.update(restricted,leaveLocked,
             !!(!restricted && cart.size && quote && !cameraOpen && !scanning && !pending && !uncertain && !deferred && !receipt?.pending));
     }
     const discountText=priced=>lineDiscountText(priced,money,t,locale);

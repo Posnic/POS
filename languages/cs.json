@@ -6521,5 +6521,6 @@
   "lang_modern_record_due": "Uložit zbývající dluh",
   "lang_modern_partial": "Potvrdit částečnou platbu",
   "lang_modern_record_unpaid": "Uložit neuhrazený prodej",
-  "lang_modern_credit_changed": "Úvěr zákazníka se změnil. Zkontrolujte platbu znovu."
+  "lang_modern_credit_changed": "Úvěr zákazníka se změnil. Zkontrolujte platbu znovu.",
+  "lang_register_previously_billed": "Vyúčtováno v dřívější směně"
 }

@@ -93,3 +93,71 @@ test('Register summary reads on demand, discards late replies and clears figures
     await next();
     assert.deepEqual(figures(),[]);
 });
+
+test('Register summary warns before leaving a shift with an unchecked local payment',async ctx=>{
+    const {shiftSummary}=await import('../frontend/modern/register.mjs');
+    const dom=new JSDOM('<main><header><strong>Counter</strong></header></main>');
+    const doc=dom.window.document,original=global.document;
+    global.document=doc;
+    ctx.after(()=>{global.document=original;dom.window.close();});
+    const life=new dom.window.AbortController();
+    const next=()=>new Promise(resolve=>setImmediate(resolve));
+    let unresolved=false,reads=0,visits=0,checks=0,finish;
+    const trigger=shiftSummary(doc.querySelector('main'),{
+        on:(node,event,fn)=>node.addEventListener(event,fn,{signal:life.signal}),
+        readShift:async()=>{reads++;return {expected:90,opening:50,cashNet:40,received:40,total:40};},
+        pendingCash:()=>{
+            if(unresolved===null)throw Error('Storage denied');
+            return unresolved?[{id:unresolved}]:[];
+        },
+        reviewCash:done=>{checks++;finish=done;},
+        canLeave:()=>true,openRegister:()=>{visits++;},
+        signal:life.signal,shop:'Shop',registerName:'Till',money:String,t:(_,label)=>label
+    });
+    const panel=doc.querySelector('dialog');
+    panel.showModal=()=>{panel.open=true;};
+    const details=doc.querySelector('#shift-details');
+    trigger.click();
+    await next();
+    assert.equal(checks,0);
+    unresolved='first';
+    details.click();
+    await next();
+    assert.equal(visits,0,'a new payment needs a fresh review before navigation');
+    const check=doc.querySelector('#shift-check-cash');
+    assert.ok(check && !check.hidden);
+    assert.equal(checks,0);
+    assert.equal(reads,2);
+    unresolved='replacement';
+    details.click();
+    await next();
+    assert.equal(visits,0,'replacing a pending receipt also invalidates the snapshot');
+    assert.equal(reads,3);
+    check.click();
+    assert.equal(checks,1);
+    finish();
+    await next();
+    assert.equal(check.hidden,false,'no proof yet');
+    check.click();
+    unresolved=false;
+    finish();
+    await next();
+    assert.equal(check.hidden,true);
+    assert.equal(reads,5);
+    assert.equal(details.hidden,false);
+    details.click();
+    assert.equal(visits,1);
+    unresolved=null;
+    details.click();
+    await next();
+    assert.equal(visits,1);
+    assert.equal(check.hidden,true);
+    const warning=doc.querySelector('#shift-cash-warning');
+    assert.equal(warning.hidden,false);
+    assert.match(warning.textContent,/Unavailable/);
+    assert.equal(details.getAttribute('aria-describedby'),warning.id);
+    assert.equal(doc.querySelector('[data-shift=expected]').textContent,'90');
+    details.click();
+    assert.equal(visits,2);
+    life.abort();
+});

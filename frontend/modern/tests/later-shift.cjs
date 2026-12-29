@@ -418,6 +418,7 @@ module.exports=async function laterShift(page,db,register,bill,capture,onShift,p
         if(restart || process.argv.includes('--collect-reload')){
             const writes=[],checks=[],checkedIds=[];
             let other;
+            const fromShift=process.argv.includes('--shift-recovery');
             const record=request=>{
                 const url=new URL(request.url());
                 if(url.pathname.endsWith('/keyboard-credit-cash'))writes.push(request.method());
@@ -537,7 +538,40 @@ module.exports=async function laterShift(page,db,register,bill,capture,onShift,p
                     await page.keyboard.press('Escape');
                     await wait('#check-credit-cash:focus');
                     if(process.argv.includes('--choose-recovery'))other=await addOther();
-                    await openCheck();
+                    if(fromShift){
+                        if(pointer)await activate('#review-shift');
+                        else{
+                            await page.keyboard.down('Alt');
+                            try{await page.keyboard.press('g');}finally{await page.keyboard.up('Alt');}
+                        }
+                        await wait('#shift-cash-warning');
+                        await wait('#shift-check-cash');
+                        assert.equal(await page.$eval('#shift-summary [data-shift=expected]',el=>el.textContent),cash[90]);
+                        if(pack){
+                            assert.equal(await page.$eval('#shift-cash-warning',el=>el.textContent),pack.lang_modern_balance_unknown);
+                            assert.equal(await page.$eval('#shift-summary [data-shift=earlier]',
+                                el=>el.previousElementSibling.textContent),pack.lang_register_previously_billed);
+                        }
+                        assert.ok(await page.$eval('#shift-cash-warning',el=>{
+                            const r=el.getBoundingClientRect();
+                            return r.top>=0 && r.bottom<=innerHeight && r.width>100 && r.height>20 &&
+                                el.scrollHeight<=el.clientHeight+1 && el.scrollWidth<=el.clientWidth+1 &&
+                                el.contains(document.elementFromPoint(r.left+r.width/2,r.top+r.height/2));
+                        }),'Payment warning is visible alongside the register totals');
+                        assert.ok(await page.$eval('#shift-check-cash',el=>{
+                            const r=el.getBoundingClientRect();
+                            return r.height>=44 && r.bottom<=innerHeight && r.top>=0 &&
+                                el.scrollWidth<=el.clientWidth+1 && el.contains(document.elementFromPoint(r.left+r.width/2,r.top+r.height/2));
+                        }));
+                        assert.deepEqual(checks,[]);
+                        await capture('shift-warning');
+                        if(!pointer){
+                            for(let i=0;i<7 && !await page.$('#shift-check-cash:focus');i++)await page.keyboard.press('Tab');
+                            assert.ok(await page.$('#shift-check-cash:focus'));
+                        }
+                        await activate('#shift-check-cash');
+                        await wait('.cash-review[open]');
+                    }else await openCheck();
                     if(other){
                         const choices='.cash-review .cash-choice';
                         const numbers=await page.$$eval(choices,els=>els.map(el=>el.querySelector('bdi').textContent));
@@ -565,6 +599,16 @@ module.exports=async function laterShift(page,db,register,bill,capture,onShift,p
                 await capture('recover-confirmed');
                 if(pointer)await activate('.cash-review footer button');
                 else await page.keyboard.press('Escape');
+                if(fromShift){
+                    await wait(other?'#shift-check-cash:focus':'#shift-summary footer button:last-child:focus');
+                    assert.equal(await page.$eval('#shift-cash-warning',el=>el.hidden),!other);
+                    assert.equal(await page.$eval('#shift-summary [data-shift=expected]',el=>el.textContent),cash[90]);
+                    await capture('shift-after-check');
+                    await page.keyboard.press('Escape');
+                    await page.waitForSelector('#shift-summary',{hidden:true,timeout:3000});
+                    await page.keyboard.press('F2');
+                    console.log('STATE shift refreshed after payment check, another unresolved',!!other);
+                }
                 if(other){
                     await page.waitForSelector('#product-query:focus',{timeout:3000});
                     await capture('recover-back');

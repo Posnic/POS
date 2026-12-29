@@ -6601,5 +6601,6 @@
   "lang_modern_record_due": "บันทึกยอดค้างชำระ",
   "lang_modern_partial": "ยืนยันการชำระบางส่วน",
   "lang_modern_record_unpaid": "บันทึกการขายที่ยังไม่ชำระเงิน",
-  "lang_modern_credit_changed": "เครดิตของลูกค้าเปลี่ยนไป โปรดตรวจสอบการชำระเงินอีกครั้ง"
+  "lang_modern_credit_changed": "เครดิตของลูกค้าเปลี่ยนไป โปรดตรวจสอบการชำระเงินอีกครั้ง",
+  "lang_register_previously_billed": "ออกบิลในกะก่อนหน้า"
 }
