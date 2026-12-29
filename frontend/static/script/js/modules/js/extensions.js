@@ -1278,7 +1278,7 @@
           (wait ? " Wait " + Math.ceil(wait/1000) + " seconds before checking again." : ""));
       }
       function githubAuthorized() {
-        clearTimeout(githubExpiry);
+        // Authorization consumes the code, but the host keeps the original session deadline.
         devicePrompt = null;
         promptPanel.replaceChildren();
         promptPanel.className = "";
@@ -1477,11 +1477,17 @@
             connect.textContent = "Check authorization";
             if (Number.isFinite(start.expiresInMs)) {
               githubExpiry = setTimeout(function () {
-                if (run !== generation || attempt !== githubGeneration || !devicePrompt) return;
+                if (run !== generation || attempt !== githubGeneration || !connection) return;
+                var waiting = Boolean(devicePrompt);
+                var lostFocus = results.contains(document.activeElement) ||
+                  promptPanel.contains(document.activeElement) || document.activeElement === disconnect;
                 githubGeneration++;
                 resetGitHub();
                 connect.disabled = false;
-                message.textContent = "GitHub code expired. Choose Connect with GitHub to get a new code.";
+                message.textContent = waiting
+                  ? "GitHub code expired. Choose Connect with GitHub to get a new code."
+                  : "GitHub session expired. Reconnect to review releases.";
+                if (lostFocus && sourcePanel.isConnected) connect.focus();
               }, Math.max(0, start.expiresInMs - (Date.now() - requestedAt)));
             }
           } else {
