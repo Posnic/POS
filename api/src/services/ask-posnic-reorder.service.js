@@ -814,14 +814,57 @@ function stockAnswer(result, intent) {
   };
 }
 
+function reorderSummary({ count, rows, plan, excluded }) {
+  const period = plan.coverage_days + (plan.coverage_days === 1 ? ' day' : ' days');
+  if (!count)
+    return excluded
+      ? 'No recommendations from the available data.\nCheck the excluded stock quantities.'
+      : 'No items were recommended for the next ' + period + '.';
+  const quantity = (row) => {
+    const unit = row.unit?.trim();
+    if (!unit || /^qty$/i.test(unit))
+      return row.qty_ordered + (row.qty_ordered === 1 ? ' unit' : ' units');
+    return row.qty_ordered + ' ' + unit;
+  };
+  if (count === 1 && rows.length === 1) {
+    const row = rows[0];
+    return (
+      row.item_name +
+      ' · Order ' +
+      quantity(row) +
+      ' for the next ' +
+      period +
+      '.\nTarget ' +
+      row.target +
+      ' · ' +
+      row.current_quantity +
+      ' on hand · ' +
+      row.incoming +
+      ' incoming.'
+    );
+  }
+  const preview = [];
+  for (const row of rows.slice(0, 3)) {
+    const label = row.item_name + ' × ' + quantity(row);
+    if (preview.length && [...preview, label].join(' · ').length > 100) break;
+    preview.push(label);
+  }
+  return (
+    count +
+    ' items need stock for the next ' +
+    period +
+    '.\n' +
+    preview.join(' · ') +
+    (count > preview.length ? ' · +' + (count - preview.length) + ' more' : '')
+  );
+}
+
 function answer(result, intent = 'reorder_suggestions') {
   if (intent !== 'reorder_suggestions') return stockAnswer(result, intent);
   const plan = result.plan,
     visible = result.rows;
   return {
-    answer: result.count
-      ? `${result.count} ${result.count === 1 ? 'item needs' : 'items need'} stock for the next ${plan.coverage_days} days.\nQuantities account for stock on hand and incoming orders.`
-      : `No items were recommended for the next ${plan.coverage_days} days.`,
+    answer: reorderSummary(result),
     metrics: visible.slice(0, 10).map((row) => ({
       label: [row.item_name, row.barcode_id].filter(Boolean).join(' · '),
       value: `Suggest ${row.qty_ordered} ${row.unit} · ${row.current_quantity} in stock · ${row.incoming} incoming · ${row.daily_rate}/day${row.supplier_name ? '' : ' · supplier needed'}`,

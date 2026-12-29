@@ -5446,28 +5446,13 @@ class AskPosnicController {
                     planning.lookback_days +
                     ' complete days.');
           preview.summary = preview.answer;
-        } else if (target) {
-          const row = result.rows[0];
-          preview.answer = row
-            ? row.item_name +
-              ' · Order ' +
-              row.qty_ordered +
-              (row.unit ? ' ' + row.unit : '') +
-              ' for the next ' +
+        } else if (target && !result.rows.length) {
+          preview.answer = result.excluded
+            ? 'Check the item’s quantities before estimating an order.'
+            : target.name +
+              ' · No additional stock recommended for the next ' +
               planning.coverage_days +
-              ' days.\nTarget ' +
-              row.target +
-              ' · ' +
-              row.current_quantity +
-              ' on hand · ' +
-              row.incoming +
-              ' incoming.'
-            : result.excluded
-              ? 'Check the item’s quantities before estimating an order.'
-              : target.name +
-                ' · No additional stock recommended for the next ' +
-                planning.coverage_days +
-                ' days.';
+              ' days.';
         }
         if (result.count > 5000 && intent !== 'clearance_review')
           preview.presentation.note +=

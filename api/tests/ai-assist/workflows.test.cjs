@@ -87132,6 +87132,31 @@ test('Basket questions price and check quantities without preparing or posting a
  }
  assert.deepEqual(await snapshot(),before);
 });
+test('Outlet reorder answers show actual quantities and partial receipts before any order is prepared',async()=>{
+ await setMode('ask');
+ await db.collection('users').updateOne({_id:owner},{$set:{'access.dashboard.financials':true,'access.receiving.read':true,'access.receiving.write':true}});
+ const id=await item('T-01',{name:'Tea',available_quantity:4,reorder_point:10,unit:'packs'});
+ const orders=db.collection('purchase_orders');
+ const {insertedId}=await orders.insertOne({...scope,status:'partial',items:[{item_id:id,qty_ordered:6,qty_received:2}]});
+ const request='Recommend reorder quantities.';
+ const one=await ask(request);
+ assert.equal(one.intent,'reorder_suggestions',one.answer);
+ assert.equal(one.answer,'Tea · Order 2 packs for the next 7 days.\nTarget 10 · 4 on hand · 4 incoming.');
+ assert.ok(!one.proposal&&!one.purchase_review);
+ await db.collection('items').updateOne({_id:id},{$set:{unit:'qty',available_quantity:5}});
+ assert.match((await ask(request)).answer,/Order 1 unit for the next 7 days/);
+ await db.collection('items').updateOne({_id:id},{$set:{unit:'packs',available_quantity:4}});
+ await orders.updateOne({_id:insertedId},{$set:{'items.0.qty_received':5}});
+ assert.match((await ask('Predict what stock I need for next week.')).answer,/Order 5 packs.*\nTarget 10 · 4 on hand · 1 incoming/);
+ for(const name of ['Rice','Bread','Coke']) await item(name,{name,available_quantity:1,reorder_point:4,unit:'bags'});
+ const before=await orders.find({}).toArray();
+ const many=await ask(request);
+ assert.equal(many.presentation.rows.length,4);
+ assert.match(many.answer,/^4 items need stock for the next 7 days\.\n.*\+1 more$/);
+ for(const [name] of many.presentation.rows.slice(0,3)) assert.ok(many.answer.includes(name+' × '+(name==='Tea'?'5 packs':'3 bags')),many.answer);
+ assert.deepEqual(await orders.find({}).toArray(),before);
+});
+
 test('Outstanding order questions carry a single forecast item and refresh the outstanding balance',async()=>{
  await setMode('ask');
  const id=await item('T-01',{name:'Tea',track_inventory:true,available_quantity:4,reorder_point:10});
