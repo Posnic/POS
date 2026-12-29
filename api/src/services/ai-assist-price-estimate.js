@@ -2105,6 +2105,41 @@ function shortProductRead(text) {
     )
   )
     return { query: 'How much for them including tax', whole: true, keepDiscount: true };
+  // A price mentioned for verification is never an instruction to change it.
+  if (
+    /^(?:is (?:the )?(?:tax|gst|vat) included in|does) (?:₹\s*|(?:rs\.?|inr) )?\d+(?:\.\d+)?(?: ?(?:rs\.?|rupees?))?(?: include (?:tax|gst|vat))?$/.test(
+      phrase
+    ) &&
+    (!phrase.startsWith('does ') || phrase.includes(' include '))
+  )
+    return { query: 'How much for 1 of them including tax', qty: 1, unit: true };
+  // Interpret packs of twelve only in read-only price questions.
+  const taxedCount =
+    /^(?:(?:what(?:'s| is) (?:the )?)?(?:total|price) (?:with|including|after) (?:tax|gst|vat)|how much (?:is )?(?:the )?(?:tax|gst|vat)(?: alone| only| amount)?|what(?:'s| is) (?:the )?(?:tax|gst|vat)(?: amount)?) (?:for|on) (.+)$/.exec(
+      phrase
+    );
+  const dozen =
+    /^(?:how much|(?:what(?:'s| is) )?(?:the )?(?:total|price)) for (.+? dozens?)(?: of (?:them|these|those))?(?: (?:with|including) (?:tax|gst|vat))?$/.exec(
+      phrase
+    );
+  if (taxedCount || dozen) {
+    const raw = (taxedCount || dozen)[1].replace(
+      / (?:units?|pieces?|pcs?|of (?:these|them|those))$/,
+      ''
+    );
+    const packs = /^(.+?) dozens?$/.exec(raw);
+    const count = packs?.[1] === 'a' ? 1 : standaloneQuantity(packs?.[1] || raw);
+    if (count !== undefined || raw === 'zero') {
+      const qty = packs ? count * 12 : count;
+      if (!validQuantity(qty)) return { askQuoteQuantity: true };
+      return {
+        query: 'How much for ' + qty + ' of them including tax',
+        qty,
+        breakdown: true,
+        keepDiscount: true,
+      };
+    }
+  }
   // Verification uses the saved unit price. A number supplied in a question
   // must never become a new rate, price, or quantity.
   if (
@@ -2706,7 +2741,8 @@ async function fromChat(req, question, prefs, selected) {
     readPrice && !simulation && req.body.conversation_id && productPrice.possibleCount(text);
   let detail =
     readPrice &&
-    (simulation?.prompt || (fragment?.unit ? text : productPrice.productPriceQuestion(text)));
+    (simulation?.prompt ||
+      (fragment?.unit || fragment?.breakdown ? text : productPrice.productPriceQuestion(text)));
   if (detail) text = detail;
   const why =
     readPrice &&

@@ -5989,6 +5989,37 @@ test('price quote corrections keep the product, reload tax and never start check
   assert.equal(await db.collection('sales').countDocuments(scope),0);
 });
 
+test('Conversational product tax checks separate a quoted price from the requested quantity',async()=>{
+ const {read,items}=await taxCorrectionFixture();
+ const {conversation_id}=await ask('what is the sales today ?');
+ const chat=question=>post('ask',{question,conversation_id});
+ assert.match((await chat('add coke to the items price 40rs plus tax')).answer,/18% default tax/);
+ assert.match((await chat('we have coke already ?')).answer,/already exists/);
+ const before=await read();
+ for(const [question,qty] of [
+   ['Is tax included in 40?',1],['Does ₹999 include GST?',1],
+   ['What is the total with tax for 3?',3],['How much is the tax alone for 3?',3],
+   ['How much for a dozen?',12],['What is the total including GST for two dozen?',24],
+   ['How much GST on 2 pieces?',2]
+ ]){
+   const result=await chat(question);
+   assert.equal(result.intent,'price_estimate',question+' '+result.answer);
+   assert.match(result.answer,/INR 40\.00 plus 18% tax/);
+   assert.ok(result.answer.includes('Tax INR '+(qty*720/100).toFixed(2)+' · Total INR '+(qty*4720/100).toFixed(2)),question+' '+result.answer);
+   assert.ok(!result.proposal&&!result.action&&!result.cash_review);
+ }
+ assert.deepEqual(await read(),before);
+ await items.updateOne({_id:before._id},{$set:{selling_price:118,tax_type:'inclusive'}});
+ const fresh=await chat('Is tax included in 40?');
+ assert.match(fresh.answer,/INR 118\.00 including 18% tax/);
+ assert.match(fresh.answer,/Tax INR 18\.00 · Total INR 118\.00/);
+ assert.match((await chat('How much tax on 0 units?')).answer,/positive quantity/);
+ await chat('how to find low stock ?');
+ assert.doesNotMatch((await chat('What is the total with tax for 3?')).answer,/354\.00|118\.00/);
+ assert.equal(await items.countDocuments(scope),1);
+ assert.equal(await db.collection('sales').countDocuments(scope),0);
+});
+
 test('Conversational product questions combine stock and price only for the same current item',async()=>{
  const {read,items}=await taxCorrectionFixture();
  const start=await ask('what is the sales today ?');
