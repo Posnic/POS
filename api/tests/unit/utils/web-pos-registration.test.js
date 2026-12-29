@@ -59,7 +59,7 @@ test('browser registrations are local and limited to the configured shop', async
       license: String(user.license),
       endedAt: { $exists: false },
     });
-    stampSession(req, user, 'synthetic', { webPosRegistration: registration });
+    stampSession(req, user, registration);
     expect(req.session.webPosRegistration).toBe(registration);
     stampSession(req, user);
     expect(req.session.webPosRegistration).toBeUndefined();

@@ -181,7 +181,7 @@ const {
 // for fast session restoration, while still keeping the 'id' field
 // so existing Node verification continues to work.
 const signLegacyToken = (user, req, branchId, expiresIn) => {
-  authVersion.stampSession(req, user, req);
+  authVersion.stampSession(req, user, req.webPosRegistration);
   const userId = user._id?.toString?.() || user.id || user._id;
   const sessionId = req.sessionID || req.session?.id;
   const encryptedSessionId = encryptSessionId(sessionId);
@@ -491,7 +491,7 @@ const protect = async (req, res, next) => {
       req.headers['x-branch-id'] = String(decoded.branch_id);
     if (req.session && !req.captainSession) {
       req.session.userId = currentUser.id || currentUser._id?.toString();
-      authVersion.stampSession(req, currentUser, decoded);
+      authVersion.stampSession(req, currentUser, decoded.webPosRegistration);
       // Restore branch_id from JWT if session doesn't have it (PHP: $_SESSION['PosnicPro']['settings']['_id'])
       if (!req.session.branch_id && decoded.branch_id) {
         req.session.branch_id = decoded.branch_id;
@@ -597,7 +597,7 @@ const optionalProtect = async (req, res, next) => {
           // Restore session from JWT (same as protect does)
           if (req.session && !req.captainSession) {
             req.session.userId = currentUser.id || currentUser._id?.toString();
-            authVersion.stampSession(req, currentUser, decoded);
+            authVersion.stampSession(req, currentUser, decoded.webPosRegistration);
           }
           return continueWithTenant(req, res, next, currentUser, decoded.webPosRegistration);
         }

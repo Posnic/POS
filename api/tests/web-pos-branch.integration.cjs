@@ -18,6 +18,10 @@ test('only an explicit allowed switch moves a registered Web POS till', async (t
   });
   await mongoose.connect(mongo.getUri('session_branch_test'));
   const { db } = mongoose.connection;
+  // Controllers also use the native driver. Keep both paths on this disposable database.
+  const base = require('../src/models/base.model');
+  base.mongoClient = mongoose.connection.getClient();
+  base.database = db;
   const license = new ObjectId();
   const id = new ObjectId();
   const [home, north, south] = Array.from({ length: 3 }, () => new ObjectId());
