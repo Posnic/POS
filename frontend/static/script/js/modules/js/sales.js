@@ -11451,13 +11451,17 @@ PosnicPro.quotes = {
           y = Math.max(leftY + 3, ry - 1);
         } else {
           doc.text('Date: ' + dmy(q.created_date), R, rightY + 17.5, { align: 'right' });
-          if (q.valid_until) { doc.text('Valid till: ' + dmy(q.valid_until), R, rightY + 21.5, { align: 'right' }); }
-          if (q.status && q.status !== 'open') {
-            doc.setFont('helvetica', 'bold');
-            doc.text(String(q.status).toUpperCase(), R, rightY + 26, { align: 'right' });
+          var lastY = rightY + 17.5;
+          if (q.valid_until) {
+            lastY += 4;
+            doc.text('Valid till: ' + dmy(q.valid_until), R, lastY, { align: 'right' });
           }
-
-          y = Math.max(leftY + 3, rightY + 25);
+          if (q.status && q.status !== 'open') {
+            lastY += 4.5;
+            doc.setFont('helvetica', 'bold');
+            doc.text(String(q.status).toUpperCase(), R, lastY, { align: 'right' });
+          }
+          y = Math.max(leftY + 3, lastY + 4);
         }
         doc.setDrawColor(45, 55, 72); doc.setLineWidth(0.6);
         doc.line(M, y, R, y);
@@ -11509,6 +11513,16 @@ PosnicPro.quotes = {
         };
         ensure(24);
         tableHead();
+        // A counter document owns its reviewed units. The catalogue may have
+        // changed since then, and older documents do not carry a snapshot.
+        var savedUnits = new Map();
+        if (Array.isArray(q.counter_units)) {
+          q.counter_units.forEach(function (entry) {
+            if (entry && entry.item_id && typeof entry.unit === 'string') {
+              savedUnits.set(String(entry.item_id), txt(entry.unit));
+            }
+          });
+        }
         (q.items || []).forEach(function (l, i) {
           doc.setFont('helvetica', 'normal'); doc.setFontSize(8.8);
           var wAvail = colItem - 4;
@@ -11517,7 +11531,19 @@ PosnicPro.quotes = {
             if (doc.getTextWidth(ln) <= wAvail) { lines.push(ln); }
             else { chunkFit(ln, wAvail).forEach(function (p2) { lines.push(p2); }); }
           });
-          lines = lines.slice(0, 3);
+          var qtyLabel = String(l.qty);
+          var unit = l.item_id && savedUnits.get(String(l.item_id));
+          if (unit) {
+            var combined = qtyLabel + ' ' + unit;
+            if (doc.getTextWidth(combined) <= colQty - 2) {
+              qtyLabel = combined;
+            } else {
+              // Keep a long unit legible without taking space from money columns.
+              doc.splitTextToSize('Unit - ' + unit, wAvail).forEach(function (ln) {
+                chunkFit(ln, wAvail).forEach(function (part) { lines.push(part); });
+              });
+            }
+          }
           /* description + a per-line discount note ride under the name, gray */
           var subText = txt(l.description || '');
           var markupNote = PosnicPro.quotes._markupNote(l, q.show_markup, money);
@@ -11556,7 +11582,7 @@ PosnicPro.quotes = {
             });
             doc.setFontSize(8.8); doc.setTextColor(26, 32, 44);
           }
-          doc.text(String(l.qty), xQty + colQty - 1, base, { align: 'right' });
+          doc.text(qtyLabel, xQty + colQty - 1, base, { align: 'right' });
           doc.text(money(l.unit_price), xPrice + colPrice - 1, base, { align: 'right' });
           doc.text(money(l.line_total), xAmt + colAmt, base, { align: 'right' });
           doc.setDrawColor(228, 232, 238); doc.setLineWidth(0.12);

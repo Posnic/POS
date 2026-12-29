@@ -1,0 +1,100 @@
+'use strict';
+const test = require('node:test');
+const assert = require('node:assert/strict');
+const fs = require('node:fs');
+const path = require('node:path');
+const vm = require('node:vm');
+const { jsPDF } = require('../frontend/static/script/js/jspdf.umd.min.js');
+
+const source = fs.readFileSync(
+  path.join(__dirname, '../frontend/static/script/js/modules/js/sales.js'),
+  'utf8'
+);
+const start = source.indexOf('PosnicPro.quotes = {');
+const PosnicPro = { i18n: { t: (_, text) => text }, local: { get: () => 'Rs' } };
+vm.runInNewContext(source.slice(start, source.indexOf('\n};', start) + 3), { PosnicPro });
+
+for (const paper of ['a5', 'a4', 'letter']) {
+  for (const invoice of [false, true]) {
+    const name = (invoice ? 'invoice' : 'quote') + '-' + paper;
+    test(name + ' keeps saved selling units with the correct product', () => {
+      const text = [],
+        rules = [];
+      function PDF(options) {
+        const doc = new jsPDF(options);
+        const rule = doc.line;
+        doc.line = function (x, y, end, bottom) {
+          if (bottom === y) rules.push(y);
+          return rule.apply(doc, arguments);
+        };
+        const draw = doc.text;
+        doc.text = function (value, x, y, opts) {
+          for (const str of [].concat(value)) {
+            const w = doc.getTextWidth(str);
+            const left = opts?.align === 'right' ? x - w : x;
+            text.push({ str, left, right: left + w, y, page: doc.getNumberOfPages() });
+          }
+          return draw.apply(doc, arguments);
+        };
+        return doc;
+      }
+      const items = [
+        { item_id: 'a', item_name: 'Butter croissant', qty: 2, unit_price: 40, line_total: 80 },
+        {
+          item_id: 'b',
+          item_name:
+            'Coffee filters for commercial drip brewers, unbleached natural paper, size 04, individually sealed and packed for storage in humid environments, warehouse reference CF-004-WEST',
+          qty: 18,
+          unit_price: 12,
+          line_total: 216,
+        },
+        { item_name: 'Delivery', qty: 1, unit_price: 10, line_total: 10 },
+      ];
+      const data = {
+        quote_id: 'Q-012',
+        status: 'converted',
+        valid_until: '2027-01-29',
+        customer_name: 'Willow Café',
+        created_date: '2026-12-29',
+        items,
+        total: 306,
+        subtotal: 306,
+        counter_units: [
+          { item_id: 'b', unit: 'Carton of twelve' },
+          { item_id: 'a', unit: 'Pc' },
+        ],
+      };
+      const doc = PosnicPro.quotes._buildPdf(PDF, data, { name: 'Test Bakery' }, null, {
+        paperSize: paper,
+        ...(invoice
+          ? {
+              title: 'INVOICE',
+              number: 'INV-012',
+              stamp: 'unpaid',
+              headLines: ['Date: 29/12/2026'],
+            }
+          : {}),
+      });
+      if (process.env.POSNIC_PDF_EVIDENCE) {
+        fs.writeFileSync(
+          path.join(process.env.POSNIC_PDF_EVIDENCE, name + '.pdf'),
+          Buffer.from(doc.output('arraybuffer'))
+        );
+      }
+      const stamp = text.find((row) => row.str === (invoice ? 'UNPAID' : 'CONVERTED'));
+      assert.ok(stamp && rules[0] - stamp.y >= 3, 'Header divider overlaps the document status');
+      const lines = text.map((row) => row.str);
+      assert.equal(lines.filter((line) => line === '2 Pc').length, 1);
+      assert.equal(lines.filter((line) => line.includes('Carton of twelve')).length, 1);
+      assert.ok(lines.join('').includes('CF-004-WEST'));
+      assert.ok(lines.includes('1'));
+      const quantity = text.find((row) => row.str === '2 Pc');
+      const row = text.filter((r) => r.page === quantity.page && r.y === quantity.y);
+      assert.ok(row.some((r) => r.str === 'Butter croissant' && r.right < quantity.left));
+      assert.ok(row.some((r) => r.str === 'Rs 40.00' && r.left > quantity.right));
+      const width = doc.internal.pageSize.getWidth();
+      for (const line of text)
+        assert.ok(line.left >= 5 && line.right <= width - 5, JSON.stringify(line));
+    });
+  }
+}

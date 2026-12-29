@@ -70,6 +70,7 @@ exports.exercise = async (
         ),
       { url: invoice ? 'sales/keyboard-invoice' : 'sales/keyboard-quotation', payload: draft }
     );
+  let pdfRecords;
   let stock = product.available_quantity;
   for (const [discount, rounding, total, label] of manual
     ? [[1, 0, 42, 'manual']]
@@ -139,6 +140,11 @@ exports.exercise = async (
       assert.equal(String(saved?._id), converted.id);
       assert.deepEqual(saved.counter_units, [{ item_id: String(product._id), unit: 'Pc' }]);
       const key = { ...scope, _id: product._id };
+      if (process.argv.includes('--document-pdf'))
+        pdfRecords = [
+          ['quotes', ref.id],
+          ['invoices', converted.id],
+        ];
       const issue = 'invoices/' + converted.id + '/issue';
       await items.updateOne(key, { $set: { unit: 'Tray' } });
       const changed = await endpoint(issue);
@@ -705,6 +711,62 @@ exports.exercise = async (
       await snap('problem');
       console.log('STATE visible', await page.evaluate(() => document.body.innerText.slice(-490)));
       throw error;
+    }
+  }
+  if (pdfRecords) {
+    // Use the authenticated dashboard document route, separate from the till shell.
+    await page.goto(new URL('dashboard.html#/quotes/' + pdfRecords[0][1], page.url()).href);
+    console.log(
+      'STATE document dashboard',
+      await page.evaluate(() => [
+        location.pathname,
+        !!window.PosnicPro?.quotes,
+        !!window.PosnicPro?.invoices,
+        !!window.PosnicPro?.lazy,
+      ])
+    );
+    await page.waitForFunction(
+      () =>
+        location.pathname.endsWith('dashboard.html') &&
+        window.PosnicPro?.quotes?._buildPdf &&
+        window.PosnicPro?.invoices?._pdfOpts,
+      { timeout: 15000 }
+    );
+    for (const [kind, id] of pdfRecords) {
+      const encoded = await page.evaluate(
+        async (kind, id) => {
+          const app = window.PosnicPro;
+          const document = await new Promise((resolve, reject) =>
+            app.get(
+              { url: kind + '/' + id },
+              (body) => resolve(body.data),
+              (xhr) => reject(Error(String(xhr.status)))
+            )
+          );
+          await app.lazy.load('jspdf');
+          const options = kind === 'invoices' ? app.invoices._pdfOpts(document) : {};
+          options.paperSize = 'a5';
+          const pdf = app.quotes._buildPdf(
+            window.jspdf.jsPDF,
+            document,
+            app.quotes._seller(),
+            null,
+            options
+          );
+          return pdf.output('datauristring').split(',')[1];
+        },
+        kind,
+        id
+      );
+      const bytes = Buffer.from(encoded, 'base64');
+      assert.equal(bytes.subarray(0, 5).toString(), '%PDF-');
+      if (process.env.BOARD)
+        require('node:fs').writeFileSync(
+          require('node:path').join(process.env.BOARD, kind + '.pdf'),
+          bytes
+        );
+      assert.ok(bytes.includes(Buffer.from('(1 Pc)')), 'Missing reviewed unit on ' + kind);
+      console.log('STATE saved document PDF', kind, bytes.length);
     }
   }
 };
