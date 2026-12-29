@@ -16,8 +16,8 @@ authors:
 repository-code: https://github.com/Posnic/POS
 url: https://www.posnic.com/
 license: AGPL-3.0-only
-version: 1.10.0
-date-released: 2026-12-20
+version: 1.11.0
+date-released: 2026-12-29
 keywords:
   - point of sale
   - POS software
