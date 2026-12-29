@@ -45,6 +45,7 @@
     "modules:backfill": "node scripts/module-defaults-backfill.js",
     "check:mongodb": "node scripts/check-mongodb-binaries.js",
     "test": "node --test \"tests/*.test.js\"",
+    "test:extensions": "node scripts/test-extension-marketplace.cjs",
     "clear:brand-seed": "node scripts/clear-brand-seed.js",
     "check:declared-deps": "node scripts/check-declared-deps.js",
     "sign:cert": "node scripts/find-signing-cert.js",
