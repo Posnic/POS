@@ -1,5 +1,6 @@
 'use strict';
 const access = require('../utils/branch-access');
+const extensionAccess = require('./extension-access');
 const runtime = require('./extension-runtime');
 
 async function visibleExtensions(req, registry = runtime, { includeBackground = false } = {}) {
@@ -20,21 +21,30 @@ async function visibleExtensions(req, registry = runtime, { includeBackground = 
     .find({
       license: scope.license,
       branch_id: scope.branchId,
-      'lifecycle.enabled': false,
-    })
+      $or: [{ 'lifecycle.enabled': false }, { 'lifecycle.installed': false }],
+    }, { projection: { extensionId: 1, lifecycle: 1 } })
     .toArray();
   const disabled = new Set(states.map((row) => row.extensionId));
-  // Suppress staff contributions even if a restored namespace still says
-  // enabled. Keep the manager entry available for emergency recovery.
-  const quarantined = new Set(rows
-    .filter(row => row.quarantinedDigests?.includes(row.packageDigest))
-    .map(row => row.extensionId));
-  for (const id of quarantined) disabled.add(id);
+  // Keep recovery available to managers without exposing inactive pages,
+  // workspace actions or print profiles to other POS surfaces.
+  const installations = new Map(rows.map(row => [row.extensionId, row]));
+  const descriptors = registry.list();
+  for (const descriptor of descriptors) {
+    if (enabled.get(descriptor.id) !== descriptor.packageDigest) continue;
+    try {
+      const row = installations.get(descriptor.id);
+      // Background inventory reports the actual emergency stop separately
+      // from connector health. It has no page or search results to expose.
+      if (descriptor.view) extensionAccess.authorize(descriptor, row);
+      else extensionAccess.assertNotQuarantined(row, descriptor.packageDigest);
+    } catch {
+      disabled.add(descriptor.id);
+    }
+  }
   const removed = new Set(
     states.filter((row) => row.lifecycle?.installed === false).map((row) => row.extensionId)
   );
-  const extensions = registry
-    .list()
+  const extensions = descriptors
     .filter(
       (item) =>
         (item.view || (includeBackground && canManage)) &&
@@ -47,8 +57,8 @@ async function visibleExtensions(req, registry = runtime, { includeBackground = 
       displayName: item.displayName || item.id,
       version: item.version,
       ...(!item.view && { backgroundOnly: true }),
-      ...(['sales', 'inventory', 'manage'].includes(item.menu) ? { menu: item.menu } : {}),
-      salesWorkspace: item.salesWorkspace || null,
+      ...(!disabled.has(item.id) && ['sales', 'inventory', 'manage'].includes(item.menu) ? { menu: item.menu } : {}),
+      salesWorkspace: disabled.has(item.id) ? null : item.salesWorkspace || null,
       printProfiles: disabled.has(item.id) ? [] : item.printProfiles || [],
       ...(item.search?.length &&
         !disabled.has(item.id) && { searchPages: item.search.filter((page) => !page.records) }),

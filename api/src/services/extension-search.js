@@ -1,5 +1,6 @@
 'use strict';
 const access = require('../utils/branch-access');
+const extensionAccess = require('./extension-access');
 const runtime = require('./extension-runtime');
 
 const safeKey = (value) =>
@@ -56,25 +57,62 @@ async function lookup(req, query) {
   if (!descriptors.length) return [];
   const ids = descriptors.map((d) => d.id);
   const scope = { license: req.tenantContext.licenseId, branch_id: req.tenantContext.branchId };
-  const installs = await req.db
-    .collection('extension_installations')
-    .find(
-      { ...scope, enabled: true, extensionId: { $in: ids } },
-      { projection: { extensionId: 1, packageDigest: 1 } }
+  const installations = async () =>
+    new Map(
+      (
+        await req.db
+          .collection('extension_installations')
+          .find(
+            { ...scope, enabled: true, extensionId: { $in: ids } },
+            {
+              projection: {
+                extensionId: 1,
+                packageDigest: 1,
+                accessConsent: 1,
+                quarantinedDigests: 1,
+              },
+            }
+          )
+          .maxTimeMS(220)
+          .toArray()
+      ).map((row) => [row.extensionId, row])
+    );
+  const installs = await installations();
+  // Search can expose saved record titles without opening the extension.
+  // Apply the same view and workspace checks as the corresponding routes.
+  function permitted(descriptor, row, records) {
+    if (
+      runtime.get(descriptor.id) !== descriptor ||
+      row?.packageDigest !== descriptor.packageDigest
     )
-    .maxTimeMS(220)
-    .toArray();
-  const digests = new Map(installs.map((i) => [i.extensionId, i.packageDigest]));
+      return false;
+    try {
+      const required = extensionAccess.routeRequirements(descriptor, {
+        method: 'GET',
+        path: records ? '/state' : '/view',
+      });
+      extensionAccess.authorize(descriptor, row, required);
+      extensionAccess.authorizeStaff(req.user, required);
+      return true;
+    } catch {
+      return false;
+    }
+  }
   const found = [];
   for (const descriptor of descriptors) {
-    if (digests.get(descriptor.id) !== descriptor.packageDigest) continue;
+    const install = installs.get(descriptor.id);
+    if (!permitted(descriptor, install, false)) continue;
+    const canRead =
+      descriptor.search.some((spec) => spec.records) && permitted(descriptor, install, true);
+    const specs = descriptor.search.filter((spec) => !spec.records || canRead);
+    if (!specs.length) continue;
     const projection = { lifecycle: 1 };
-    for (const spec of descriptor.search) if (spec.records) projection['data.' + spec.records] = 1;
+    for (const spec of specs) if (spec.records) projection['data.' + spec.records] = 1;
     const row = await req.db
       .collection('extension_namespaces')
       .findOne({ ...scope, extensionId: descriptor.id }, { projection, maxTimeMS: 220 });
     if (row?.lifecycle?.enabled === false || row?.lifecycle?.installed === false) continue;
-    for (const spec of descriptor.search) {
+    for (const spec of specs) {
       const base = 'extensions/' + descriptor.id + '/find/' + spec.target + '/';
       function add(id, label, keywords) {
         if (!safeId(id) || typeof label !== 'string' || !label.trim()) return;
@@ -87,11 +125,15 @@ async function lookup(req, query) {
         )
           return;
         found.push({
-          name: label.slice(0, 120),
-          hash: base + id,
-          kind: descriptor.displayName || descriptor.id,
-          group: 'Extensions',
-          rank: id.toLowerCase() === query.toLowerCase() ? 5 : 2,
+          descriptor,
+          records: !!spec.records,
+          result: {
+            name: label.slice(0, 120),
+            hash: base + id,
+            kind: descriptor.displayName || descriptor.id,
+            group: 'Extensions',
+            rank: id.toLowerCase() === query.toLowerCase() ? 5 : 2,
+          },
         });
       }
       if (!spec.records) add('page', spec.label, spec.keywords);
@@ -102,9 +144,37 @@ async function lookup(req, query) {
             if (r && found.length < 24) add(String(r[spec.id] ?? ''), r[spec.title], []);
           }
       }
-      if (found.length >= 24) return found;
+      if (found.length >= 24) break;
     }
+    if (found.length >= 24) break;
   }
-  return found;
+  if (!found.length) return [];
+  // A stop, withdrawal or consent change can race a namespace read.
+  const [current, inactive] = await Promise.all([
+    installations(),
+    req.db
+      .collection('extension_namespaces')
+      .find(
+        {
+          ...scope,
+          extensionId: { $in: ids },
+          $or: [{ 'lifecycle.enabled': false }, { 'lifecycle.installed': false }],
+        },
+        { projection: { extensionId: 1 } }
+      )
+      .maxTimeMS(220)
+      .toArray(),
+  ]);
+  const disabled = new Set(inactive.map((row) => row.extensionId));
+  const checks = new Map();
+  return found
+    .filter(({ descriptor, records }) => {
+      if (disabled.has(descriptor.id)) return false;
+      const key = descriptor.id + ':' + records;
+      if (!checks.has(key))
+        checks.set(key, permitted(descriptor, current.get(descriptor.id), records));
+      return checks.get(key);
+    })
+    .map(({ result }) => result);
 }
 module.exports = { contribution, lookup };

@@ -45,11 +45,15 @@ test('search respects the selected shop, branch, feature and staff permissions',
       req.db = req.get('shop') === 'second' ? other : shop;
       req.user = {
         _id: staff,
-        access: { customer: { read: true }, sales: { read: req.get('sales') === 'yes' } },
+        access: {
+          extensions: { read: req.get('workspace') === 'yes' },
+          customer: { read: true },
+          sales: { read: req.get('sales') === 'yes' },
+        },
       };
       req.tenantContext = { branchId, licenseId, validated: true };
       tenant.runWithTenant({ db: req.db }, next);
-    }),
+    })
   );
   const runtime = require('../src/services/extension-runtime');
   const { contribution } = require('../src/services/extension-search');
@@ -66,7 +70,7 @@ test('search respects the selected shop, branch, feature and staff permissions',
         { target: 'ticket', label: 'Ticket', records: 'tickets', id: 'ref', title: 'summary' },
       ]),
     },
-    digest,
+    digest
   );
   t.after(() => runtime.clear());
   await shop
@@ -87,8 +91,116 @@ test('search respects the selected shop, branch, feature and staff permissions',
   }
   assert.equal(
     (await call('', 'POST', { q: 'SR-12', group: 'Extensions' })).results[0].hash,
-    'extensions/posnic.service/find/ticket/SR-12',
+    'extensions/posnic.service/find/ticket/SR-12'
   );
+  const installs = shop.collection('extension_installations');
+  const key = { ...base, extensionId: id };
+  const hits = async (headers = {}) =>
+    (await call('', 'POST', { q: 'SR-12', group: 'Extensions' }, headers)).results;
+  await installs.updateOne(key, { $set: { quarantinedDigests: [digest] } });
+  assert.deepEqual(await hits(), [], 'quarantined legacy package');
+  await installs.updateOne(key, { $set: { quarantinedDigests: ['b'.repeat(64)] } });
+  assert.equal((await hits()).length, 1, 'unrelated quarantine');
+  const legacy = runtime.get(id);
+  const policy = require('../../src/extension-access-policy');
+  const accessPolicy = policy.normalize(
+    {
+      version: 1,
+      permissions: [{ id: 'state.read', required: false, purpose: 'Find tickets' }],
+      commands: {},
+      connectorOperations: {},
+      destinations: [],
+    },
+    { commands: {}, connectorOperations: {} }
+  );
+  const grant = {
+    packageDigest: digest,
+    policyDigest: policy.digest(accessPolicy),
+    permissions: ['state.read'],
+  };
+  const reader = { workspace: 'yes' };
+  runtime.registerVerified(
+    {
+      ...legacy,
+      accessPolicy,
+      search: [...legacy.search, ...contribution([{ target: 'home', label: 'Service home' }])],
+    },
+    digest
+  );
+  const namespaces = shop.collection('extension_namespaces');
+  const data = { tickets: [{ ref: 'SR-12', summary: 'Saved repair ticket' }] };
+  await namespaces.insertMany([
+    {
+      ...key,
+      branch_id: new ObjectId(),
+      data: { tickets: [{ ref: 'SR-12', summary: 'Other branch' }] },
+    },
+    { ...key, data },
+  ]);
+  assert.deepEqual(await hits(reader), [], 'no consent');
+  await installs.updateOne(key, { $set: { accessConsent: grant } });
+  assert.deepEqual(
+    (await hits(reader)).map((r) => r.name),
+    ['Saved repair ticket']
+  );
+  assert.deepEqual(await hits(), [], 'staff lacks workspace access');
+  assert.deepEqual(await hits({ ...reader, shop: 'second' }), []);
+  await installs.updateOne(key, { $set: { 'accessConsent.permissions': [] } });
+  assert.deepEqual(await hits(reader), [], 'optional permission denied');
+  const pages = async () =>
+    (await call('', 'POST', { q: 'Service home', group: 'Extensions' })).results;
+  assert.equal((await pages()).length, 1, 'page does not require workspace access');
+  await installs.updateOne(key, { $set: { accessConsent: { ...grant, revoked: true } } });
+  assert.deepEqual(await pages(), []);
+  assert.deepEqual(await hits(reader), []);
+  await installs.updateOne(key, { $set: { accessConsent: grant } });
+  const review = t.mock.method(
+    require('../src/services/extension-release-review'),
+    'approvals',
+    () => [{ packageDigest: digest, status: 'blocked' }]
+  );
+  assert.deepEqual(await pages(), []);
+  assert.deepEqual(await hits(reader), []);
+  review.mock.restore();
+  assert.equal((await hits(reader)).length, 1);
+  const directory = require('../src/services/extension-directory');
+  const list = async (manage = false) =>
+    (
+      await directory.visibleExtensions({
+        db: shop,
+        tenantContext: { branchId, licenseId },
+        user: { _id: staff, access: { customer: { read: true }, extensions: { manage } } },
+      })
+    ).extensions;
+  assert.equal((await list())[0].searchPages[0].target, 'home');
+  const prototype = Object.getPrototypeOf(namespaces);
+  const original = prototype.findOne;
+  async function duringLookup(change) {
+    const hook = t.mock.method(prototype, 'findOne', async function (...args) {
+      const result = await original.apply(this, args);
+      if (this.collectionName === 'extension_namespaces') await change();
+      return result;
+    });
+    try {
+      assert.deepEqual(await hits(reader), []);
+    } finally {
+      hook.mock.restore();
+    }
+  }
+  await duringLookup(() => installs.updateOne(key, { $set: { 'accessConsent.revoked': true } }));
+  assert.deepEqual(await list(), [], 'no cached page contribution after revocation');
+  const recovery = await list(true);
+  assert.equal(recovery[0].enabled, false);
+  assert.equal(recovery[0].searchPages, undefined);
+  await installs.updateOne(key, { $set: { accessConsent: grant } });
+  await duringLookup(() => namespaces.updateOne(key, { $set: { 'lifecycle.installed': false } }));
+  assert.deepEqual(await list(), []);
+  assert.equal((await list(true))[0].installed, false);
+  await namespaces.deleteOne(key);
+  assert.equal((await hits(reader)).length, 1);
+  await duringLookup(() => runtime.clear());
+  await installs.updateOne(key, { $unset: { accessConsent: '' } });
+  runtime.registerVerified(legacy, digest);
   await shop
     .collection('extension_namespaces')
     .insertOne({ ...base, extensionId: id, lifecycle: { enabled: false } });
@@ -98,15 +210,17 @@ test('search respects the selected shop, branch, feature and staff permissions',
     assert.equal(data.partial, false);
     assert.deepEqual(
       data.results.map((r) => r.name),
-      [name + ' Customer · •••• 0142'],
+      [name + ' Customer · •••• 0142']
     );
   }
   await shop
     .collection('customers')
-    .insertMany(Array.from({ length: 9 }, (_, i) => ({ ...base, name: 'Other ' + i, phone: '9990001111' })));
+    .insertMany(
+      Array.from({ length: 9 }, (_, i) => ({ ...base, name: 'Other ' + i, phone: '9990001111' }))
+    );
   assert.match(
     (await call('', 'POST', { q: 'Customer', group: 'Customers' })).results[0].name,
-    /^first Customer/,
+    /^first Customer/
   );
   const first = await call('', 'POST', { q: '9990001111' });
   const next = await call('', 'POST', { q: '9990001111', page: first.more[0] });
@@ -115,11 +229,11 @@ test('search respects the selected shop, branch, feature and staff permissions',
   const result = await call('', 'POST', { q: 's-0042' }, { sales: 'yes' });
   assert.deepEqual(
     result.results.map((r) => r.kind),
-    ['sales'],
+    ['sales']
   );
   assert.equal(
     (await call('/resolve', 'POST', { ref: result.results[0].hash }, { sales: 'yes' })).hash,
-    result.results[0].hash,
+    result.results[0].hash
   );
   const event = { hash: result.results[0].hash, eventId: '00000000-0000-4000-8000-000000000042' };
   await Promise.all([
