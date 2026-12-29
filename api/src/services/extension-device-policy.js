@@ -16,13 +16,14 @@ async function required(db, scope, id) {
   return Boolean(await collection(db).findOne({ ...access.key(scope, { id }), mode: 'required' }));
 }
 function assertAvailable(row) {
-  if (
-    row &&
-    ((row.kitExpiresAt && row.kitExpiresAt <= Date.now()) ||
-      (require('./extension-release-review').approvals() || []).some(
-        (r) => r.status === 'blocked' && r.sha256 === row.releaseId
-      ))
-  )
+  if (!row) return;
+  require('./extension-release-review').assertAllowed({
+    root: process.env.POSNIC_EXTENSIONS_ROOT,
+    id: row.extensionId,
+    packageDigest: row.packageDigest || row.stagingDigest,
+    sha256: row.releaseId,
+  });
+  if (row.kitExpiresAt && row.kitExpiresAt <= Date.now())
     throw Object.assign(Error('Refresh the assignment before installing this release.'), {
       status: 409,
     });
@@ -252,12 +253,23 @@ async function reconcile(db, row, source, config) {
           new URL(
             '/v1/extension-releases/' + id + '/' + releaseId + '/bundle',
             source.authorization.url
-          ).href) ||
-    (require('./extension-release-review').approvals() || []).some(
-      (r) => r.status === 'blocked' && r.sha256 === releaseId
-    )
+          ).href)
   )
     return save('unavailable', { version });
+  // A cached delivery may have been withdrawn by signed package identity,
+  // including through another ZIP. Keep only a cache hint until verified again.
+  const cachedDigest = previous?.releaseId === releaseId && previous.version === version
+    ? previous.packageDigest || previous.stagingDigest
+    : undefined;
+  try {
+    require('./extension-release-review').assertAllowed({
+      root: config.root, id, packageDigest: cachedDigest, sha256: releaseId,
+    });
+  } catch (error) {
+    if (!['extension_release_withdrawn', 'extension_review_unavailable'].includes(error.code))
+      throw error;
+    return save('unavailable', { version, ...(cachedDigest && { stagingDigest: cachedDigest }) });
+  }
   let installed = await db.collection('extension_installations').findOne(key);
   async function disabled() {
     const namespace = await db
@@ -322,7 +334,14 @@ async function reconcile(db, row, source, config) {
     // A staging digest is never an installation pin or permission grant.
     if (!source.offlineBytes)
       await save('unavailable', { version, stagingDigest: verified.packageDigest });
-    const staged = await installation.stageExtensionArchive(bytes, config);
+    let staged;
+    try {
+      staged = await installation.stageExtensionArchive(bytes, config);
+    } catch (error) {
+      if (!['extension_release_withdrawn', 'extension_review_unavailable'].includes(error.code))
+        throw error;
+      return save('unavailable', { version, stagingDigest: verified.packageDigest });
+    }
     descriptor = {
       ...require('./extension-package-loader').loadVerifiedDirectory(
         staged.directory,

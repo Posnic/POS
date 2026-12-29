@@ -98,6 +98,8 @@ Review required and shop-assigned packages separately. The till reuses an unchan
 
 On a paired till, a failed transfer or unreadable archive leaves the requested version **unavailable**. The till records the assignment and sends its status when the reporting service is reachable. Other assignments can still reach **needs approval**. A recommendation stays optional. No permission is granted for the failed download.
 
+A required or shop-assigned release can become unavailable while waiting for approval. Posnic checks the package itself as well as the ZIP file, so repacking the same withdrawn version does not restore it. The requirement stays in place. Once an administrator restores approval, choose **Check branch assignments** to verify any saved copy and review permissions again. A withdrawn recommendation cannot be selected.
+
 Check the connection, then choose **Check branch assignments**. The till retries the failed transfer and reuses unchanged packages after verifying their files and download receipts. If a replacement archive fails verification, the previous working version remains installed. Confirm the running version under **Installed**. If the failure repeats, have the publisher check the signed archive.
 
 For a standalone till, **Check offline setup kit** validates the entire kit before changing an assignment. A damaged kit must be replaced even when the till already has a copy of the extension. An unchanged verified kit can reuse the staged package while it waits for approval. Review and restart for each outstanding activation.

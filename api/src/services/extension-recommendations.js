@@ -68,6 +68,7 @@ async function present(db, scope, rows) {
         semver.gt(r.version, versions.get(r.extensionId))
     );
   }
+  const warning = require('./extension-release-review').installedWarnings();
   return rows.map((row) => {
     const { extensionId: id, mode, state, version, ownerAssigned, releaseId, revision } = row;
     const item = { id, mode, state, version, ...(ownerAssigned ? { ownerAssigned } : {}) };
@@ -79,13 +80,16 @@ async function present(db, scope, rows) {
       ['needs-approval', 'queued', 'recommended'].includes(state)
     )
       item.state = 'expired';
+    if (['needs-approval', 'queued', 'recommended'].includes(item.state) &&
+        warning(id, row.packageDigest || row.stagingDigest, releaseId))
+      item.state = 'unavailable';
     if (isSuggestion(row) && digest.test(releaseId)) {
       item.suggestion = {
         releaseId,
         revision,
         branchId: String(scope.branchId),
         dismissed: hidden.has(identity(scope, id, releaseId)),
-        canReview: !!version && row.compatible === true && !row.kitExpiresAt,
+        canReview: item.state === 'recommended' && !!version && row.compatible === true && !row.kitExpiresAt,
       };
     }
     return item;

@@ -82,9 +82,9 @@ function checkWithdrawal(entries, { root, id, packageDigest, sha256 }) {
 function installedWarnings() {
   const entries = module.exports.approvals();
   const root = process.env.POSNIC_EXTENSIONS_ROOT;
-  return (id, packageDigest) => {
+  return (id, packageDigest, sha256) => {
     try {
-      checkWithdrawal(entries, { root, id, packageDigest });
+      checkWithdrawal(entries, { root, id, packageDigest, sha256 });
     } catch (error) {
       return error.code === 'extension_release_withdrawn' ? 'withdrawn' : 'unavailable';
     }

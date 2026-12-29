@@ -900,6 +900,18 @@ async function runJourney(t, paired = false) {
     assert.equal(download.mock.callCount(), 1);
     assert.equal(await policy.required(db, { license, branchId: sibling }, id), false);
     assert.equal(await policy.required(db, { license, branchId }, id), mode === 'required');
+    const cached = await db.collection('extension_device_assignments').findOne({ extensionId: id });
+    publish([...releases, { ...releases[1], status: 'blocked', assetId: 101,
+      packageDigest: cached.packageDigest, sha256: 'a'.repeat(64) }]);
+    await open();
+    await page.getByText(/example.orders 1.0.1 · (Required by Posnic|Assigned by shop) · unavailable/).waitFor();
+    assert.equal(await consent.count(), 0);
+    await retry.click();
+    await page.getByText(/Some assignments need attention/).waitFor();
+    assert.equal(reports.at(-1).state, 'unavailable');
+    assert.equal(queue.read(root), null);
+    assert.equal(download.mock.callCount(), 1);
+    publish(releases);
     const refreshed = page.waitForResponse((response) =>
       response.url().endsWith('/installation/assignments')
     );
@@ -909,7 +921,7 @@ async function runJourney(t, paired = false) {
     await button('Apply on next restart').waitFor();
     assert.deepEqual(
       reports.map((x) => [x.branchId, x.state]),
-      Array(2).fill([String(branchId), 'needs-approval'])
+      ['needs-approval', 'unavailable', 'needs-approval'].map((state) => [String(branchId), state])
     );
     assert.equal(download.mock.callCount(), 1);
     assert.equal(queue.read(root), null);

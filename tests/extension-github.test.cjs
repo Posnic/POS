@@ -479,6 +479,25 @@ test('paired assignment pins a signed package, preserves emergency disable and n
   assert.equal(assignmentDownloads, 1);
   assert.equal(await reconcile(), 'needs-approval');
   assert.equal(assignmentDownloads, 1);
+  // A withdrawal can identify the same signed contents under a different ZIP hash.
+  const approvals = t.mock.method(require('../api/src/services/extension-release-review'),
+    'approvals', () => [{ status: 'blocked', packageDigest: review.packageDigest, sha256: 'f'.repeat(64) }]);
+  assert.equal((await policy.pending(db, scope))[0].state, 'unavailable');
+  for (const attempt of [
+    () => policy.review(db, scope, id),
+    () => policy.assertPinned(db, scope, review),
+    () => policy.assertAssignment(db, scope, review, review.assignment),
+  ]) await assert.rejects(attempt(), { code: 'extension_release_withdrawn' });
+  assert.equal(await reconcile(), 'unavailable');
+  const blocked = await db.collection('extension_device_assignments').findOne({});
+  assert.equal(blocked.packageDigest, undefined);
+  assert.equal(blocked.accessReview, undefined);
+  assert.equal(blocked.stagingDigest, review.packageDigest);
+  assert.equal(queue.read(root), null);
+  assert.equal(await policy.required(db, scope, id), true);
+  approvals.mock.restore();
+  assert.equal(await reconcile(), 'needs-approval');
+  assert.equal(assignmentDownloads, 1);
   const receipt = path.join(root, id, '.archive-receipts', review.packageDigest, releaseId);
   fs.unlinkSync(receipt);
   assert.equal(await reconcile(), 'needs-approval');
@@ -1149,6 +1168,17 @@ test('recommendation choices survive reconnect and only a manager can opt in to 
   });
   const open = () => page.evaluate(() => PosnicPro.extensions.showDataTablePage('installation'));
   const button = (name) => page.getByRole('button', { name, exact: true });
+  const blockedSuggestion = t.mock.method(require('../api/src/services/extension-release-review'),
+    'approvals', () => [{ status: 'blocked', sha256: row.releaseId }]);
+  const hidden = (await policy.pending(db, scope))[0];
+  assert.equal(hidden.state, 'unavailable');
+  assert.equal(hidden.suggestion.canReview, false);
+  await open();
+  await button('Dismiss this version').waitFor();
+  assert.equal(await button('Review recommendation').count(), 0);
+  assert.equal((await send({ action: 'review' })).status(), 409);
+  assert.equal(downloads, 0);
+  blockedSuggestion.mock.restore();
   await open();
   await button('Dismiss this version').click();
   await page.getByText('Dismissed recommendations (1)').waitFor();
