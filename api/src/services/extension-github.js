@@ -187,6 +187,9 @@ function createSource({
     check(key, s);
     if (repo?.full_name?.toLowerCase() !== s.repo || typeof repo.private !== 'boolean' ||
         !Number.isSafeInteger(repo.id) || repo.id <= 0) reject();
+    // Repository replacement or visibility changes require fresh consent.
+    if (s.identity && (s.identity.repoId !== repo.id ||
+        (s.identity.installationId !== null) !== repo.private)) reject();
     let installationId = null;
     if (repo.private) {
       const owner = repo.owner?.id;
@@ -208,11 +211,28 @@ function createSource({
         }
         if (batch.installations.length < 100 || batch.total_count <= page * 100) break;
       }
-      if (!installationId) reject();
+      if (!installationId || (s.identity && s.identity.installationId !== installationId)) reject();
+      // The installation can stay active while an owner removes just this
+      // repository. Never cache membership across listing, download or staging.
+      let selected = false;
+      for (let page = 1; page <= 10; page++) {
+        const batch = await json(
+          'https://api.github.com/user/installations/' + installationId +
+            '/repositories?per_page=100&page=' + page, options, s
+        );
+        check(key, s);
+        if (!Array.isArray(batch?.repositories) || batch.repositories.length > 100) reject();
+        const item = batch.repositories.find(entry => entry?.id === repo.id);
+        if (item) {
+          if (item.private !== true || item.owner?.id !== owner ||
+              typeof item.full_name !== 'string' || item.full_name.toLowerCase() !== s.repo) reject();
+          selected = true;
+          break;
+        }
+        if (batch.repositories.length < 100 || batch.total_count <= page * 100) break;
+      }
+      if (!selected) reject();
     }
-    // Repository replacement, publication or reinstallation requires consent again.
-    if (s.identity && (s.identity.repoId !== repo.id || s.identity.installationId !== installationId))
-      reject();
     s.identity = { repoId: repo.id, installationId };
   }
   async function publishedFiles(key, s, tag, ids) {

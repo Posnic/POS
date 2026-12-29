@@ -134,6 +134,8 @@ test('configured GitHub Apps bind private release checks to selected read-only i
     repository_selection: 'selected', permissions: { contents: 'read', metadata: 'read' } };
   let clock = 0, downloads = 0, feeds = 0, installation, changeDuringDownload = false;
   let repo = { full_name: 'Example/Orders', id: 25, owner: { id: 17 }, private: true };
+  let membership, removeDuringDownload = false;
+  const unrelated = { ...repo, id: 60, full_name: 'Example/other-private-account' };
   const fetcher = async (url, opts) => {
     if (url.endsWith('/device/code'))
       return Response.json({ device_code: 'synthetic', user_code: 'DEMO-CODE', expires_in: 900 });
@@ -145,6 +147,11 @@ test('configured GitHub Apps bind private release checks to selected read-only i
         () => ({ account: { id: 99, login: 'other-private-account' } })) });
     if (url.endsWith('/user/installations?per_page=100&page=2'))
       return Response.json({ total_count: 101, installations: [installation] });
+    if (url.endsWith('/user/installations/10/repositories?per_page=100&page=1'))
+      return Response.json({ total_count: 101, repositories: Array.from({ length: 100 },
+        (_, n) => ({ ...unrelated, id: 1000 + n })) });
+    if (url.endsWith('/user/installations/10/repositories?per_page=100&page=2'))
+      return Response.json({ total_count: 101, repositories: [membership ?? repo] });
     if (url.endsWith('/releases?per_page=20')) {
       feeds++;
       return Response.json([release]);
@@ -152,6 +159,7 @@ test('configured GitHub Apps bind private release checks to selected read-only i
     if (url.endsWith('/releases/assets/12')) {
       downloads++;
       if (changeDuringDownload) installation = { ...selected, repository_selection: 'all' };
+      if (removeDuringDownload) membership = unrelated;
       return new Response(bytes);
     }
     assert.ok(url.endsWith('/releases/tags/' + entry.tag));
@@ -180,6 +188,14 @@ test('configured GitHub Apps bind private release checks to selected read-only i
   }
   assert.equal(feeds, 0);
   installation = selected;
+  for (membership of [unrelated, { ...repo, id: 77 }, { ...repo, full_name: 'example/renamed' },
+    { ...repo, owner: { id: 99 } }, { ...repo, private: false }]) {
+    const session = await connect();
+    await assert.rejects(session.list(), denied);
+    await assert.rejects(session.list(), /Connect to GitHub again/);
+  }
+  assert.equal(feeds, 0);
+  membership = undefined;
   for (const replace of [() => { installation = { ...selected, id: 15 }; },
     () => { repo.id++; }, () => { repo.private = false; }]) {
     const session = await connect();
@@ -192,11 +208,19 @@ test('configured GitHub Apps bind private release checks to selected read-only i
   }
   assert.equal(downloads, 0);
   repo.private = true;
+  const removed = await connect();
+  await removed.list();
+  removeDuringDownload = true;
+  await assert.rejects(removed.stage(), denied);
+  assert.equal(downloads, 1);
+  assert.deepEqual(fs.readdirSync(root), []);
+  removeDuringDownload = false;
+  membership = undefined;
   const interrupted = await connect();
   await interrupted.list();
   changeDuringDownload = true;
   await assert.rejects(interrupted.stage(), denied);
-  assert.equal(downloads, 1);
+  assert.equal(downloads, 2);
   assert.deepEqual(fs.readdirSync(root), []);
   repo.private = false;
   const publicSession = await connect();
