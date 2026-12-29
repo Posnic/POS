@@ -53,7 +53,31 @@ module.exports = async function walletCheck(page, db, capture, restricted = fals
     await capture('older-deposits');
     await page.keyboard.press('Tab');
     assert.ok(await page.$(table + ' button:focus:not(:disabled)'));
+    // Drop only the first successful page-two response from the local API.
+    await page.evaluate(() => {
+      const client = window.PosnicPro, get = client.get.bind(client);
+      client.get = (options, success, fail) => {
+        if (options.data?.history !== 'review' || options.data.page !== 2) return get(options, success, fail);
+        client.get = get;
+        return get(options, () => fail({ status: 0 }), fail);
+      };
+    });
     await page.keyboard.press('Enter');
+    const retryPage = table + ' > button:focus';
+    await page.waitForSelector(retryPage, { visible: true, timeout: 7000 });
+    assert.deepEqual(await amounts(), []);
+    await page.waitForFunction(() => !document.querySelector('.jq-toast-single')?.offsetHeight, { timeout: 12000 });
+    await page.$eval(retryPage, el => el.scrollIntoView({ block: 'center' }));
+    assert.ok(await page.$eval(retryPage, el => {
+      const rect = el.getBoundingClientRect();
+      const style = getComputedStyle(el);
+      return style.outlineStyle === 'solid' && parseFloat(style.outlineWidth) >= 2 &&
+        el.textContent.includes('2') && rect.height >= 44 && rect.width >= 44 &&
+        el.contains(document.elementFromPoint(rect.left + rect.width / 2, rect.top + rect.height / 2));
+    }));
+    await capture('older-retry-page');
+    if (process.argv.includes('--wallet-narrow')) await page.tap(retryPage);
+    else await page.keyboard.press('Enter');
     await page.waitForFunction(() => document.querySelectorAll('#wallet-review-rows tbody tr').length === 1,
       { timeout: 5000 });
     assert.deepEqual(await amounts(), ['1']);
@@ -76,7 +100,7 @@ module.exports = async function walletCheck(page, db, capture, restricted = fals
     assert.equal(await page.$eval('#customer_view_updated_date', el => el.textContent), '—');
     assert.equal(await page.$eval('#customer_view_partialBalance', el => el.textContent),
       await page.evaluate(() => PosnicPro.i18n.t('lang_yes', 'Yes')));
-    assert.equal(reads.filter(kind => kind === 'review').length, 2);
+    assert.equal(reads.filter(kind => kind === 'review').length, 3);
     assert.equal(reads.includes('reference'), false);
     assert.deepEqual(await ledger.find(buyer).toArray(), before);
     assert.equal((await customers.findOne({ _id: insertedId })).balance, 28);

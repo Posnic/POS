@@ -332,7 +332,7 @@ test('wallet review distinguishes unknown units from precision conflicts and cle
       local: { get: () => 'outlet' },
       i18n: { t: (key, fallback) => key === 'lang_about_unavailable' ? 'غير متاح' : fallback },
       appendReportTableBody() {},
-      get: (_, success, fail) => requests.push({ success, fail }),
+      get: (options, success, fail) => requests.push({ options, success, fail }),
     };
     w.eval('PosnicPro.transactiondetails = {' + src.slice(start, end) + '};');
     const readHistory = w.PosnicPro.transactiondetails.transactiondetailsTable;
@@ -395,7 +395,20 @@ test('wallet review distinguishes unknown units from precision conflicts and cle
     assert.equal(rows.find('td:eq(1)').text(), 'Credit');
     assert.equal(rows.find('button:first').prop('disabled'), true);
     rows.find('button:last').trigger('click');
-    requests.shift().success({ data: { entries: [{ type: 'out', amount: 2 }], page: 2, more: false } });
+    requests.shift().fail({ status: 503 });
+    assert.equal(rows.find('tbody').length, 0);
+    const retry = rows.find('button');
+    assert.match(retry.text(), /Retry.*Page 2/);
+    assert.equal(w.document.activeElement, retry[0]);
+    retry.trigger('click');
+    retry.trigger('click');
+    assert.equal(requests.length, 1);
+    const response = requests.shift();
+    assert.equal(response.options.data.page, 2);
+    assert.equal(response.options.data.history, 'review');
+    assert.equal(response.options.data.customer_id, 'first');
+    assert.equal(response.options.data.branch[0], 'outlet');
+    response.success({ data: { entries: [{ type: 'out', amount: 2 }], page: 2, more: false } });
     assert.equal(rows.find('td:eq(1)').text(), 'Debit');
     assert.equal(rows.find('button:last').prop('disabled'), true);
     rows.find('button:first').trigger('click');
@@ -407,6 +420,13 @@ test('wallet review distinguishes unknown units from precision conflicts and cle
     open.trigger('click');
     requests.shift().fail({});
     assert.match(rows.text(), /Retry/);
+    for (const status of [403, 409]) {
+      open.trigger('click');
+      open.trigger('click');
+      requests.shift().fail({ status });
+      assert.equal(rows.find('button').length, 0);
+      assert.equal(rows.find('td').length, 0);
+    }
     open.trigger('click');
     open.trigger('click');
     readHistory();

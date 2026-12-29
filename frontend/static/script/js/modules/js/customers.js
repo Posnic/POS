@@ -1761,15 +1761,25 @@ PosnicPro.transactiondetails = {
             open.text(label).attr('aria-expanded', 'false').trigger('focus');
         };
         const read = page => {
+            if (!body[0].isConnected || !current()) return;
             const token = ++sequence;
+            const pageLabel = t('lang_page', 'Page') + ' ' + page;
             open.text(t('lang_close', 'Close')).attr('aria-expanded', 'true');
             const status = $('<div class="p-2 font-weight-bold" role="status" tabindex="-1">')
                 .text(t('lang_loading_3', 'Loading…')).appendTo(body.empty().prop('hidden', false));
             status.trigger('focus');
             const fresh = () => sequence === token && body[0].isConnected && current();
-            const failed = () => {
+            const failed = xhr => {
                 if (!fresh()) return;
-                status.text(t('lang_about_unavailable', 'Unavailable') + ' · ' + t('lang_retry', 'Retry'));
+                status.text(t('lang_transaction_history', 'Transaction History') + ' · ' +
+                    t('lang_about_unavailable', 'Unavailable'));
+                // A changed ledger or lost access requires a fresh report.
+                // Only a transient read failure may repeat this exact page.
+                if (xhr?.status && xhr.status < 500 && xhr.status !== 408) return;
+                const again = $('<button type="button" class="btn btn-outline-primary my-2">')
+                    .text(t('lang_retry', 'Retry') + ' · ' + pageLabel)
+                    .on('click', () => { if (fresh()) read(page); }).appendTo(body);
+                if (document.activeElement === status[0]) again.trigger('focus');
             };
             PosnicPro.get({
                 url: 'customers/transactionDetails', quietStatuses: [403, 409],
@@ -1809,7 +1819,7 @@ PosnicPro.transactiondetails = {
                     const step = (title, target, disabled) => $('<button type="button" class="btn btn-outline-primary my-1">')
                         .text(title).prop('disabled', disabled).on('click', () => read(target)).appendTo(nav);
                     step(t('lang_previous', 'Previous'), page - 1, page === 1);
-                    $('<span class="mx-2">').text(t('lang_page', 'Page') + ' ' + page).appendTo(nav);
+                    $('<span class="mx-2">').text(pageLabel).appendTo(nav);
                     step(t('lang_next', 'Next'), page + 1, !response.data.more);
                 }
             }, failed);

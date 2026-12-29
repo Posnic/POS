@@ -4254,8 +4254,9 @@ dialog.seller-picker::backdrop { background: rgb(17 33 68 / 12%); }
 #customer_viewBalance:focus-visible,
 #customer_viewBalance button:focus-visible,
 #customer_transaction #history-retry button:focus-visible,
-#customer_transaction #wallet-review-rows button:focus-visible {
-    outline: 2px solid var(--theme-text-primary, #212529);
+#customer_transaction #wallet-review-rows button:focus-visible,
+#customer_transaction #wallet-review-rows > button:focus {
+    outline: 2px solid var(--theme-text-primary, #212529) !important;
     outline-offset: 2px;
 }
 #customer_transaction #wallet-review-rows [role="status"] {
