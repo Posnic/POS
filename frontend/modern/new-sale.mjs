@@ -2,6 +2,7 @@ import { saleGuideAction } from './sale-guide.mjs';
 import { mountBasketFinder } from './basket-finder.mjs';
 import { sellerSearch } from './seller-search.mjs';
 import { cartLabels, cashLabels } from './layout.labels.mjs';
+import { mountStockEntry } from './stock-entry.mjs';
 import { mountQuickSale } from './quick-sale.mjs';
 import { mountKeyboard, cashCount, receiptAction } from './keyboard.mjs';
 import { walletPayment, tenderAmounts, splitEditor, saleConfirmation, tenderLabel } from './tender.mjs';
@@ -35,7 +36,7 @@ import { mountShortcuts } from './shortcuts.mjs';
 // The host provides the authorized catalog page, checkout service and configured keys.
 import {connectDisplay,customerBasket} from './display-host.mjs';
 
-export function mountSale(root, { quickSale, loadSaleGuides, loadBasketFields, displayCheck, branchCountry, recoveredReceipt, readTender, readCopy, historyCorrection, savedPreview, recoverPoints, pendingPoints, pointsReview, allowDeferred, keyboardActions, loadDenominations, saleTimeZone, invoiceClient, quotationClient, refundClient, authorizeDrawer, readReceipt, findReceipt, lockedReceipt, correctPayment, correctBill, browseReceipts, receiptShare, receiptDesign, previewReceiptQr, sellerClient, parkedZone, t = (_, english) => english, catalog, firstPage, loadTiles, products, lookup, lookupFirst, scale, askQuantity = false, quickEdit = false, tipsEnabled = false, chargesEnabled = false, couponsEnabled = false, customers, findCustomers, createCustomer, customerFields, locale, currency, digits, shop, registerName, readShift, openRegister, resumeRegister, preview, pay, hold, parked, cashRecovery, previewHold, resumeClassic, reviewClear, clearParked, reviewHold, cancelHold, settleHold, reviewBalance, settleBalance, canCollectCredit=true, authorizeDiscount, authorizeCheckoutDiscount, bindings, autoFocus = true, classic }) {
+export function mountSale(root, { stockEntry, quickSale, loadSaleGuides, loadBasketFields, displayCheck, branchCountry, recoveredReceipt, readTender, readCopy, historyCorrection, savedPreview, recoverPoints, pendingPoints, pointsReview, allowDeferred, keyboardActions, loadDenominations, saleTimeZone, invoiceClient, quotationClient, refundClient, authorizeDrawer, readReceipt, findReceipt, lockedReceipt, correctPayment, correctBill, browseReceipts, receiptShare, receiptDesign, previewReceiptQr, sellerClient, parkedZone, t = (_, english) => english, catalog, firstPage, loadTiles, products, lookup, lookupFirst, scale, askQuantity = false, quickEdit = false, tipsEnabled = false, chargesEnabled = false, couponsEnabled = false, customers, findCustomers, createCustomer, customerFields, locale, currency, digits, shop, registerName, readShift, openRegister, resumeRegister, preview, pay, hold, parked, cashRecovery, previewHold, resumeClassic, reviewClear, clearParked, reviewHold, cancelHold, settleHold, reviewBalance, settleBalance, canCollectCredit=true, authorizeDiscount, authorizeCheckoutDiscount, bindings, autoFocus = true, classic }) {
     const money = new Intl.NumberFormat(locale, { style: 'currency', currency,
         minimumFractionDigits: digits, maximumFractionDigits: digits }).format;
     const life = new AbortController();
@@ -1242,6 +1243,20 @@ export function mountSale(root, { quickSale, loadSaleGuides, loadBasketFields, d
             target.append(button);
         }
     }
+    const stockForm=stockEntry && mountStockEntry(root,{
+        client:stockEntry,actions:billActions,on,t,amounts,currency,search,productFeedback,
+        available:()=>cart.size<100 && !quote?.fromQuotation && !correctingHistory &&
+            !scanning && !cameraOpen && !pending && !uncertain && !receipt?.pending,
+        add(item,code){
+            if(![...cart.values()].some(line=>line.item.id===item.id) && !change(item,1))return false;
+            if(code)barcode?.resolvedProduct(code);
+            search.value='';
+            shelf();
+            refreshPrices();
+            ready();
+            return true;
+        }
+    });
     const quick=quickSale && mountQuickSale(root,{
         client:quickSale,actions:billActions,on,t,amounts,scaleMoney,money,currency,seller,
         canAdd:()=>cart.size<100 && !quote?.fromQuotation && !correctingHistory && !search.value.trim() &&
@@ -1385,6 +1400,7 @@ export function mountSale(root, { quickSale, loadSaleGuides, loadBasketFields, d
     function refreshShiftAvailability() {
         const locked=cameraOpen || scanning || pending || uncertain || receipt?.pending;
         disable(shiftButton,locked);
+        stockForm?.sync();
         quick?.sync();
         balance?.sync();
         disable(balance?.button,locked || !!deferred || balance?.button.hidden);
@@ -1668,6 +1684,7 @@ export function mountSale(root, { quickSale, loadSaleGuides, loadBasketFields, d
     // scan. Never reuse it for a rescan, picker choice or later quantity edit.
     const firstPrices = new WeakMap();
     const barcode = lookup && mountBarcode(root, {
+        stockForm,
         // A scanner can straddle a responsive layout change and the next bill.
         // Protect the entire scan even when Touch is showing.
         saving:()=>pending && dialog.open,
@@ -2650,7 +2667,7 @@ export function mountSale(root, { quickSale, loadSaleGuides, loadBasketFields, d
     on(window,'hashchange',focusDisplay);
     focusDisplay();
     return () => {
-        if (quick?.dialog.open || quote?.fromQuotation || refund?.dialog.open || receipt?.pending || receipt?.dialog.open || receipt?.searching || balance?.dialog.open || deferred || customerEntry?.open || scanning || pending || picker.open || get('#unit-picker').open || get('#weigh').open || get('#ask-quantity')?.open || cart.size || customer.value || discount.value) return false;
+        if (stockForm?.dialog.open || quick?.dialog.open || quote?.fromQuotation || refund?.dialog.open || receipt?.pending || receipt?.dialog.open || receipt?.searching || balance?.dialog.open || deferred || customerEntry?.open || scanning || pending || picker.open || get('#unit-picker').open || get('#weigh').open || get('#ask-quantity')?.open || cart.size || customer.value || discount.value) return false;
         life.abort();
         clearTimeout(discountTimer);
         sellerMount.replaceChildren();

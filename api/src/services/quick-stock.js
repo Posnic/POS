@@ -7,6 +7,18 @@ const { fail } = require('../utils/branch-access');
 const { allowed } = require('../utils/mobile-pos-access');
 const { withBranchScope } = require('./branch-scope');
 
+function canSetPrice(user) {
+  return ['owner', 'admin', 'super_admin'].includes(
+    String(user?.usertype || user?.role).toLowerCase()
+  );
+}
+
+function canCreateAtTill(user, branch) {
+  return (!process.env.POSNIC_SYNC_PAIRED || process.env.POSNIC_SYNC_PAIRED === '0') &&
+    ![false, 'false'].includes(branch.stock_management) &&
+    canSetPrice(user) && allowed(user, 'item', 'read') && allowed(user, 'item', 'write');
+}
+
 async function access(req) {
   if (req.query?.targetBranchId || req.body?.targetBranchId) fail('Use the current branch.', 403);
   const c = await inventory.access(req);
@@ -16,9 +28,7 @@ async function access(req) {
   return {
     c,
     scope: { shopId: c.shopId, branchId: String(c.branchId), staffId: String(c.userId) },
-    prices: ['owner', 'admin', 'super_admin'].includes(
-      String(req.user.usertype || req.user.role).toLowerCase()
-    ),
+    prices: canSetPrice(req.user),
     quick: { ...req, quickStockDesktop: !req.handsetDevice },
   };
 }
@@ -33,7 +43,19 @@ async function lookup(req) {
     digits: require('../utils/currency').policy(c.branch).currencyDigits,
     branch: c.branch.branch_name || scope.branchId,
   };
-  if (!q) return { ...info, options: await items.options({ ...quick, query: {} }) };
+  if (!q) {
+    if (req.query?.fromSale === '1') {
+      if (req.handsetDevice || !canCreateAtTill(req.user, c.branch))
+        fail('Item write permission required.', 403);
+      const money = require('../utils/currency').counterPolicy(c.branch);
+      info.currency = money.currencyCode;
+      info.taxEnabled = c.branch.indian_gst === 'gst_on' ||
+        (c.branch.module_tax_enable ?? c.branch.tax_checkbox ?? true);
+      info.defaultTax = info.taxEnabled ? String(c.branch.default_tax || '') : '';
+      info.taxInclusive = c.branch.tax_type !== 'exclusive';
+    }
+    return { ...info, options: await items.options({ ...quick, query: {} }, { sale: req.query?.fromSale === '1' }) };
+  }
   const exact = await items.lookup({ ...quick, query: { barcode: q } });
   const page = exact.rows.length
     ? exact
@@ -90,7 +112,19 @@ async function save(req) {
     if (!prices) fail('Ask a manager to create a priced item.', 403);
     if (!b.product.tracked || b.product.opening == null) fail('Enter opening stock.');
 
-    return items.create(quick, { quickStockFactor: factor });
+    if (b.fromSale === true) {
+      if (req.handsetDevice || !canCreateAtTill(req.user, c.branch))
+        fail('Item write permission required.', 403);
+      if (!require('../utils/currency').matchesCounterMoney({currency:b.currency,digits:b.digits}, c.branch))
+        fail('Currency changed. Reopen Quick Stock.', 409);
+      if (b.product.taxId && c.branch.indian_gst !== 'gst_on' &&
+          !(c.branch.module_tax_enable ?? c.branch.tax_checkbox ?? true))
+        fail('Tax settings changed. Review the product before saving.', 409);
+      if (!Number.isFinite(b.taxRate) || b.product.weighed || b.product.opening < 1000 ||
+          !b.product.available || !b.product.price) fail('Check opening stock.');
+    }
+    return items.create(quick, { quickStockFactor: factor,
+      ...(b.fromSale === true ? { reviewedTax: b.taxRate } : {}) });
   }
   if (!['receive', 'loss', 'damage'].includes(b.mode)) fail('Choose Add Stock or Reduce Stock.');
   const meta = {};
@@ -139,4 +173,4 @@ async function save(req) {
   return inventory.confirm({ ...request, params: { id: operation.operationId } });
 }
 
-module.exports = { lookup, save };
+module.exports = { lookup, save, canCreateAtTill };

@@ -41,6 +41,11 @@ export function mountShortcuts(root, bindings, on, showCart, compact, t = (_,fal
     if(keyboard)actions.push(...keyboard.actions,['Alt+8',t('lang_saledescription_title','Sale note'),'#sale-note']);
     if (!get('#scan-camera').hidden) actions.splice(1,0,['Alt+B','Scan with camera','#scan-camera']);
     if (get('#new-customer')) actions.splice(2,0,['F3','Add customer to current sale','#new-customer']);
+    const stockItemId='page:keyboard-sale.add-product';
+    if(get('#stock-entry-launch')){
+        optionalDefaults.set(stockItemId,'Shift+F2');
+        actions.splice(-1,0,[stockItemId,get('#stock-entry-launch').textContent,'#stock-entry-launch']);
+    }
     const quickItemId='page:keyboard-sale.quick-item';
     if(get('#quick-item-launch')){
         optionalDefaults.set(quickItemId,'Shift+F3');
@@ -348,7 +353,7 @@ export function mountShortcuts(root, bindings, on, showCart, compact, t = (_,fal
         if (keyboard?.paymentKey?.(id,key)) return;
         const target = keyboard?.previewTarget?.(id) || get(selector);
         if (!target || target.disabled) return;
-        if(id===basketId || id===quickItemId || id==='Alt+Q'){target.click();return;}
+        if(id===basketId || id===stockItemId || id===quickItemId || id==='Alt+Q'){target.click();return;}
         if(id===moreId){
             if(compact.matches)showCart(true);
             keyboard.openMore(target);

@@ -330,3 +330,45 @@ test('Quick Stock ignores a legacy opt-out, preserves branch scope and identifie
     /tracked items/
   );
 });
+
+test('till product creation rechecks outlet, role, currency, tax, duplicate codes and opening history', async () => {
+  const tax = { _id: new ObjectId(), name: 'VAT', branch_id: branch, license, rate: 5 };
+  await db.collection('grouptax').insertOne(tax);
+  await db.collection('branches').updateOne({ _id: branch }, { $set: {
+    default_tax: tax._id, currencyCode: 'KWD', currencyDigits: 3, tax_type: 'exclusive',
+  } });
+  req.query = { fromSale: '1' };
+  const info = await quick.lookup(req);
+  assert.equal(info.currency, 'KWD');
+  assert.equal(info.digits, 3);
+  assert.equal(info.defaultTax, String(tax._id));
+  assert.equal(info.taxInclusive, false);
+  Object.assign(req.body, { fromSale: true, digits: 3, currency: 'KWD', taxRate: 5 });
+  Object.assign(req.body.product, { taxId: String(tax._id), taxInclusive: false });
+  const send = changes => quick.save({ ...req, body: { ...req.body, ...changes } });
+  const previous = process.env.POSNIC_SYNC_PAIRED;
+  try {
+    process.env.POSNIC_SYNC_PAIRED = '1';
+    await assert.rejects(quick.lookup(req), { status: 403 });
+    await assert.rejects(send({}), { status: 403 });
+  } finally {
+    if (previous === undefined) delete process.env.POSNIC_SYNC_PAIRED;
+    else process.env.POSNIC_SYNC_PAIRED = previous;
+  }
+  const cashier = { ...req, user: { _id: user, usertype: 'staff', access: { item: { read: true, write: true } } } };
+  await assert.rejects(quick.lookup(cashier), { status: 403 });
+  await assert.rejects(quick.save(cashier), { status: 403 });
+  await assert.rejects(send({ currency: 'BHD' }), { status: 409 });
+  await assert.rejects(send({ scope: { ...req.body.scope, branchId: String(new ObjectId()) } }), { status: 409 });
+  await assert.rejects(send({ taxRate: 12 }), { status: 409 });
+  assert.equal(await db.collection('items').countDocuments(), 0);
+  const ids = await Promise.all([send({}), send({})]);
+  assert.equal(ids[0].item.id, ids[1].item.id);
+  await assert.rejects(send({ id: 'other-request-for-same-barcode' }), { status: 409 });
+  const row = await db.collection('items').findOne();
+  assert.equal(row.selling_price, 6.5);
+  assert.equal(row.tax, 5);
+  assert.equal(row.tax_type, 'exclusive');
+  assert.equal(await db.collection('items').countDocuments(), 1);
+  assert.equal(await db.collection('stocklogs').countDocuments(), 1);
+});

@@ -460,6 +460,35 @@ async function start(client) {
         }}:{}),
         invoiceClient:documentClient(session.invoiceAccess,true),
         quotationClient:documentClient(session.quoteAccess,false),
+        stockEntry:session.canAddStockItem===true ? {
+            async options(){
+                check();
+                const response=await new Promise((resolve,reject)=>client.get({
+                    url:'inventory-counts/quick-stock',data:{fromSale:1},timeout:12000,quietStatuses:[403,404,409,500]
+                },resolve,reject));
+                check();
+                const info=response?.data;
+                if(!info?.prices || !info.options || info.scope?.branchId!==session.branch ||
+                    info.scope.staffId!==session.user || info.currency!==session.currency ||
+                    info.digits!==session.digits || !info.scope.shopId)throw Error();
+                return info;
+            },
+            async create(command){
+                check();
+                const result=await post('inventory-counts/quick-stock',command,command.id);
+                check();
+                const row=result?.data;
+                if(row?.branchId!==session.branch || row.staffId!==session.user ||
+                    row.shopId!==command.scope.shopId || !/^[a-f0-9]{24}$/.test(row.item?.id))throw Error();
+                return row.item.id;
+            },
+            async read(id){
+                const page=await fetchPage({kind:'created',query:id});
+                const item=page.catalog[0];
+                if(item?.id!==id || item.weighed || page.catalog.length!==1)throw Error();
+                return item;
+            }
+        }:undefined,
         quickSale:session.quickSaleEnabled===true ? {
             async load(adding=false){
                 check();

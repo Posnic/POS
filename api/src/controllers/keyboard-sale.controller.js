@@ -930,13 +930,18 @@ async function keyboardSale(req, res, next, operation) {
         !/^(0|[1-9]\d{0,8})$/.test(offset) ||
         typeof query !== 'string' ||
         query.length > 80 ||
-        !['tiles', 'search', 'barcode'].includes(kind) ||
+        !['tiles', 'search', 'barcode', 'created'].includes(kind) ||
         (kind !== 'tiles' && (!paged || !query.trim() || offset !== '0'))
       )
         return res.status(422).json({ message: 'Check the product search.' });
       const start = paged ? Number(offset) : 0;
       const size = !paged ? 500 : kind === 'tiles' ? 24 : 48;
-      if (kind === 'barcode') {
+      if (kind === 'created') {
+        // Only return a sellable row from this shop and branch after a confirmed creation.
+        if (!validId(query) || !require('../services/quick-stock').canCreateAtTill(req.user, branch))
+          return res.sendStatus(403);
+        filter._id = new ObjectId(query);
+      } else if (kind === 'barcode') {
         filter.$or = exactNumericCodes(query.trim(), ['sku', 'barcode']);
       } else if (kind === 'search') {
         const preferences = await new SettingsRepository().resolveGroup('preferences', scope);
@@ -1019,6 +1024,9 @@ async function keyboardSale(req, res, next, operation) {
         checkoutApproval:
           Array.isArray(req.user.access?.pos_manager_approval) &&
           req.user.access.pos_manager_approval.includes('discount_apply'),
+        ...(kind === 'tiles' && start === 0 &&
+          require('../services/quick-stock').canCreateAtTill(req.user, branch)
+          ? { canAddStockItem: true } : {}),
         quickSaleEnabled:
           branch.quick_sale_enable === true && require('../services/quick-sale').allowed(req.user),
         quickEdit:

@@ -557,6 +557,11 @@ async function run(){
             assert.deepEqual(errors,[]);
             return;
         }
+        if(process.argv.includes('--stock-entry')){
+            await require('./stock-entry.cjs')(page,fixture.db,session);
+            assert.deepEqual(errors,[]);
+            return;
+        }
         if(process.argv.includes('--quick-sale')){
             await require('./quick-sale.cjs')(page,fixture.db,session);
             assert.deepEqual(errors,[]);

@@ -25,7 +25,7 @@ const referenceScope = (c) => ({
   is_deleted: { $ne: true },
   del_status: { $nin: [1, '1', true] },
 });
-async function options(req) {
+async function options(req, { sale = false } = {}) {
   const c = await access(req);
   const q = text(req.query?.q, 100);
   const escaped = q.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
@@ -38,9 +38,9 @@ async function options(req) {
     req.db.collection(collection).find(filter).sort({ _id: 1 }).limit(1001).toArray();
   const [categories, suppliers, taxes, units] = await Promise.all([
     rows('categories'),
-    mobile.allowed(req.user, 'supplier', 'read') ? rows('suppliers') : [],
+    !sale && mobile.allowed(req.user, 'supplier', 'read') ? rows('suppliers') : [],
     rows('grouptax'),
-    rows('unit'),
+    sale ? [] : rows('unit'),
   ]);
   const map = (list) =>
     list.slice(0, 1000).map((r) => ({
@@ -176,6 +176,8 @@ async function create(req, deps = {}) {
       const rate = Number(tax?.rate ?? tax?.tax_value ?? 0);
       if (!Number.isFinite(rate) || rate < 0 || rate > 100)
         mobile.fail('Unsupported tax rate.', 400);
+      if (deps.reviewedTax !== undefined && rate !== deps.reviewedTax)
+        mobile.fail('Tax settings changed. Review the product before saving.', 409);
       let image = '';
       if (product.image) {
         const { bytes, type } = require('./paper-order').image(product.image);

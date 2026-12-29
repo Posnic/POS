@@ -5,7 +5,7 @@ import { canSell } from './units.mjs';
 // Never send badge identifiers to product search or show them in errors.
 export const isSellerBadge = value => /^PNSELL1-/i.test(value.trim());
 
-export function mountBarcode(root, { seller, t = (_, english) => english, lookup, saving = () => false, search, shelf, add, remaining, money, on, busy, signal, ready }) {
+export function mountBarcode(root, { stockForm, seller, t = (_, english) => english, lookup, saving = () => false, search, shelf, add, remaining, money, on, busy, signal, ready }) {
     const find = selector => root.querySelector(selector);
     const mode = find('#barcode-mode'), notice = find('#scan-notice');
     const dialog = find('#barcode-picker'), list = find('#barcode-options');
@@ -13,6 +13,7 @@ export function mountBarcode(root, { seller, t = (_, english) => english, lookup
     // Keep missed items visible when a later scan succeeds. A successful
     // retry of the same label resolves it without interrupting scanning.
     const missed=new Map();
+    const missingProducts=new Set();
     const warning=document.createElement('p');
     warning.className='missed-scans';
     warning.hidden=true;
@@ -22,9 +23,14 @@ export function mountBarcode(root, { seller, t = (_, english) => english, lookup
     dismiss.type='button';
     dismiss.textContent=t('lang_setup_dismiss','Dismiss')+' · Esc';
     warning.append(summary,dismiss);
+    if(stockForm)warning.insertBefore(stockForm.scanOffer,dismiss);
     notice.after(warning);
     function showMissed(){
         warning.hidden=!missed.size;
+        if(stockForm){
+            const [only]=missed.keys();
+            stockForm.missing(missed.size===1 && missingProducts.has(only)?only:'');
+        }
         summary.replaceChildren();
         for(const [code,message] of missed){
             const label=document.createElement('bdi');
@@ -37,6 +43,7 @@ export function mountBarcode(root, { seller, t = (_, english) => english, lookup
         if(!missed.size)return;
         draining=false;
         missed.clear();
+        missingProducts.clear();
         showMissed();
     }
     // A keyboard wedge can start while the cash controls are disabled and
@@ -172,12 +179,18 @@ export function mountBarcode(root, { seller, t = (_, english) => english, lookup
         try {
             while (queue.length && !signal.aborted) {
                 const code = queue.shift();
+                if(missingProducts.delete(code))changed=true;
                 notice.textContent = t('lang_searching','Searching…');
                 try {
                     if (code.length > 80) throw Error('Barcode too long. Check the code.');
                     const matches = await lookup(code);
                     if (signal.aborted) return;
-                    if (!matches.length) throw Error(t('lang_no_matching_items_try_another_name_or_code','No matching items. Try another name or code.'));
+                    if (!matches.length) {
+                        // Only a completed empty lookup can offer creation. A timeout,
+                        // ambiguous label, seller badge or stock issue never qualifies.
+                        if(stockForm)missingProducts.add(code);
+                        throw Error(t('lang_no_matching_items_try_another_name_or_code','No matching items. Try another name or code.'));
+                    }
                     const item = matches.length === 1 ? matches[0] : await choose(matches, code);
                     if (!item) {
                         failures.push(code + ' · ' + t('lang_cancelled','Cancelled'));
@@ -244,6 +257,9 @@ export function mountBarcode(root, { seller, t = (_, english) => english, lookup
     on(find('#lookup-code'),'click',()=>submit());
     return {
         exact, submit, reset, paymentSettled,
+        resolvedProduct(code){
+            if(missingProducts.delete(code) && missed.delete(code))showMissed();
+        },
         unresolved:()=>missed.size>0,
         enter() {
             if (!exact() && !isSellerBadge(search.value) && !/^\d{7,}$/.test(search.value.trim())) return false;
