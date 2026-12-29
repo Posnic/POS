@@ -144,6 +144,7 @@ async function attachTenantContext(req, user) {
     req.query?.['branch_id[]'] ||
     req.body?.branch_id ||
     req.body?.branchId ||
+    req.webPosBranchId ||
     req.session?.selectedBranchId ||
     req.session?.branch_id ||
     firstBranchFromUser(user);

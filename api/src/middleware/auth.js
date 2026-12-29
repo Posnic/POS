@@ -26,7 +26,32 @@ const continueWithTenant = async (req, res, next, currentUser, registration) => 
   res.locals = res.locals || {};
   res.locals.user = currentUser;
   try {
+    if (registration !== undefined) {
+      const { workingBranch } = require('../utils/web-pos-registration');
+      const branch = await workingBranch(registration, currentUser);
+      if (!branch) {
+        return res.status(401).json({ status: 'error', message: 'Please sign in again.' });
+      }
+      req.webPosRegistration = registration;
+      req.webPosBranchId = branch;
+      if (req.session) {
+        if (String(req.session.selectedBranchId) !== branch) {
+          delete req.session.selectedRegisterId;
+          delete req.session.register_id;
+          delete req.session.branch_name;
+        }
+        req.session.selectedBranchId = branch;
+        req.session.branch_id = branch;
+      }
+    }
     await attachTenantContext(req, currentUser);
+    if (
+      req.session &&
+      req.webPosBranchId &&
+      String(req.tenantContext?.branchId) === req.webPosBranchId
+    ) {
+      req.session.branch_name = req.tenantContext.branchName;
+    }
     if (req.captainSession)
       await require('../services/captain-access').verifySession(req, currentUser);
 
@@ -64,19 +89,6 @@ const continueWithTenant = async (req, res, next, currentUser, registration) => 
       }
     }
 
-    if (registration !== undefined) {
-      if (
-        !(await require('../utils/web-pos-registration').active(
-          registration,
-          currentUser,
-          // A request can read another outlet without switching the working till.
-          null
-        ))
-      ) {
-        return res.status(401).json({ status: 'error', message: 'Please sign in again.' });
-      }
-      req.webPosRegistration = registration;
-    }
     const tenant = req.tenantContext || {};
     return runWithRequestContext(
       {
