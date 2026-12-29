@@ -49588,6 +49588,27 @@ test('sales comparison treats the prior period as the reference when asked about
   }
 });
 
+test('business review interprets the comparison reference without disclosing other outlets',async t=>{
+  await useReportTestZone(t,'Asia/Kolkata');
+  const now=require('moment-timezone').tz('Asia/Kolkata').startOf('month');
+  const bill=(n,total,branch_id=branch)=>({...scope,branch_id,date:now.clone().subtract(n,'month').toDate(),sale_process:'Add',payment_status:'Paid',items_total:total,sales_total:total,total_companyprice:total/2,tax:0});
+  await db.collection('sales').insertMany([bill(0,40),bill(1,120),bill(2,400),bill(0,900,otherBranch)]);
+  for(const question of ['How did we do compared to last month?','How is my shop performing against the previous month?']){
+    const r=await ask(question);
+    assert.equal(r.intent,'business_review',r.answer);
+    assert.equal(r.period,'month');
+    assert.deepEqual(r.presentations[0].rows[0],['Sales before tax','120.00','40.00','-80.00']);
+  }
+  const review=require('../../src/services/ai-assist-business-review');
+  assert.equal(review.periodFor('How are we doing versus last year?'),'year');
+  assert.equal(review.periodFor('How did we perform compared with last week?'),'week');
+  assert.equal(review.matches('How did we do compared to last month for Tea?'),false);
+  cloud=false;
+  const manual=await ask('How did we do compared to last month?');
+  assert.match(manual.answer,/Dashboard.*this month.*net profit/);
+  assert.ok(!manual.presentation&&!manual.presentations);
+});
+
 test('sales comparison gives manual steps without claiming live figures',async()=>{
   cloud=false;
   for(const state of ['community','unknown']){
