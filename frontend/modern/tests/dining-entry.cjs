@@ -60,7 +60,7 @@ module.exports = async function diningEntry(page,{db,origin,preparePage}) {
     }
     assert.equal(await page.$eval('a:focus',a=>a.getAttribute('href')),'dashboard.html#/kot_v2');
     assert.equal(await page.$('#kb-save,#find-return,a[href*="sales/new"]'),null);
-    if(process.argv.includes('--charge-review')){
+    if(process.argv.includes('--charge-review') || process.argv.includes('--note-review')){
         await reviewCharges(page,{db,origin,snap,outlet:await branches.findOne(branch)});
         return;
     }
@@ -3228,12 +3228,22 @@ async function reviewCharges(page,{db,origin,snap,outlet}){
     const bill={...scope,sale_process:'KOT',payment_status:'Unpaid',dine_type:'Dine-in',table_number:'815',
         sales_id:'K-831',person_count:2,date:now,created_date:now,updated_date:now,sales_sub_total:60,
         sales_total:71,tax:1,charges:[saved],items:[line]};
+    if(process.argv.includes('--note-review')){
+        bill.items=Array.from({length:12},(_,i)=>{
+            const id=new outlet._id.constructor();
+            return {...line,item_id:id,line_id:'dish-'+i,item_name:['قهوة','Café latte','தேநீர்','抹茶'][i%4]+' · SKU-'+(101+i),
+                pricing:{...line.pricing,item_id:String(id)},...(i===11?{allergies:['milk'],seat:2}:{})};
+        });
+        Object.assign(bill,{sales_sub_total:720,extra_discount:10,extra_discount_type:'percent',sale_extra_discount:72,
+            sales_total:659,discount_description:'loyalty'});
+    }
     const ticket=await sales.insertOne(bill);
     const read=()=>sales.findOne({...scope,_id:ticket.insertedId});
     await page.evaluate(()=>localStorage.setItem('language_code','ar'));
     await page.setViewport({width:1366,height:768});
     await page.goto(origin+'/public/dashboard.html#/kot_v2/'+ticket.insertedId,{waitUntil:'domcontentloaded'});
     await page.waitForSelector('.kv2-order [data-action=pay]',{visible:true,timeout:90000});
+    if(process.argv.includes('--note-review'))return reviewKitchenNotes(page,{snap,read});
     await page.evaluate(()=>{
         const local=window.PosnicPro.local;
         local.set('general_settings',JSON.stringify({...JSON.parse(local.get('general_settings')||'{}'),custom_charges_enable:true}));
@@ -3403,4 +3413,75 @@ async function reviewCharges(page,{db,origin,snap,outlet}){
     console.log('STATE shift partial item edit',partial.sales_total,partial.sale_extra_discount,partial.extra_discount_type);
 
 
+}
+
+async function reviewKitchenNotes(page,{snap,read}){
+    const key=k=>page.keyboard.press(k), d='dialog.kot-notes-dialog[open]', note=d+' [name=note]';
+    const enter=async selector=>{await page.focus(selector);await key('Enter');};
+    const trigger='.kv2-breakdown [data-action=notes]';
+    const open=async()=>{await enter(trigger);await page.waitForSelector(note+':focus',{timeout:6000});};
+    const before=await read();
+    let writes=0;
+    page.on('request',req=>{if(new URL(req.url()).pathname==='/sales/updateOrder')writes++;});
+    await enter('.kv2-breakdown summary');
+    await open();
+    await page.keyboard.type('بدون سكر');
+    const colors=await page.$eval(d+' input[type=search]',input=>{
+        const placeholder=getComputedStyle(input,'::placeholder');
+        return [placeholder.color,placeholder.opacity,getComputedStyle(input).backgroundColor];
+    });
+    console.log('STATE shift search colors',colors);
+    await snap('notes-desktop');
+    await key('Tab');
+    await page.waitForSelector(d+' [type=search]:focus');
+    await page.keyboard.type('sku-112');
+    assert.equal(await page.$$eval(d+' details:not([hidden])',els=>els.length),1);
+    assert.match(await page.$eval(d+' details:not([hidden]) summary',el=>el.textContent),/milk/);
+    await key('Enter');await key('Enter');await key('Tab');
+    await page.waitForSelector(d+' [name=note11]:focus',{timeout:5000});
+    await page.keyboard.type('Extra hot');
+    await page.setViewport({width:360,height:720});
+    await snap('notes-compact');
+    assert.equal(writes,0);
+    await page.keyboard.down('Control');
+    try{await key('Enter');}finally{await page.keyboard.up('Control');}
+    await page.waitForSelector(trigger+':focus',{timeout:8000});
+    const saved=await read();
+    console.log('STATE shift saved note',writes,saved.sales_total,saved.preparation_note,saved.items[11].item_description,
+        saved.changes?.at(-1)?.items?.length);
+    assert.equal(writes,1);
+    assert.equal(saved.sales_total,before.sales_total);
+    assert.deepEqual(saved.charges,before.charges);
+    assert.equal(saved.sale_extra_discount,72);
+    assert.equal(saved.preparation_note,'بدون سكر');
+    assert.equal(saved.items[11].item_description,'Extra hot');
+    assert.equal(saved.items[11].seat,2);
+    assert.deepEqual(saved.items[11].allergies,['milk']);
+    assert.equal(saved.changes.at(-1).items.length,1);
+    assert.equal(saved.changes.at(-1).items[0].instruction_only,true);
+    assert.equal(saved.changes.at(-1).items[0].process,'amend');
+    await page.waitForFunction(expected=>document.querySelector('.kv2-bill-notes p bdi')?.innerText===expected,{timeout:5000},saved.preparation_note);
+    await page.evaluate(()=>new Promise(resolve=>requestAnimationFrame(()=>requestAnimationFrame(()=>resolve()))));
+    await snap('notes-saved');
+    const layout=await page.$eval('.kv2-breakdown',panel=>{
+        const edge=selector=>panel.querySelector(selector).getBoundingClientRect();
+        return [edge('summary').bottom,edge('.kv2-bill-summary b').top,
+            edge('.kv2-bill-actions').bottom,panel.getBoundingClientRect().bottom];
+    });
+    console.log('STATE shift note layout',layout);
+    assert.ok(layout[1]>=layout[0] && layout[2]<=layout[3]);
+    const review=await page.$eval('.kv2-bill-notes p bdi',el=>{
+        const r=el.getBoundingClientRect();
+        return {text:el.innerText,visible:el.contains(document.elementFromPoint(r.x+r.width/2,r.y+r.height/2))};
+    });
+    console.log('STATE shift visible kitchen note',JSON.stringify(review));
+    assert.deepEqual(review,{text:saved.preparation_note,visible:true});
+    await open();
+    assert.equal(await page.$eval(note,el=>el.value),saved.preparation_note);
+    await page.keyboard.type('x');
+    await key('Escape');
+    await page.waitForSelector(d,{hidden:true});
+    assert.equal(writes,1);
+    assert.deepEqual(await read(),saved);
+    console.log('STATE shift notes cancel did not write');
 }

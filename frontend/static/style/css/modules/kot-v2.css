@@ -393,6 +393,9 @@
     .kv2-bill-notes{border-block-start:1px solid var(--theme-border-color,#e0e7ef);padding-block-start:6px}
     /* Leave room for the actions without spending two rows on an empty note. */
     #kot_v2 .kv2-bill-notes:has(.kv2-bill-actions button) .kv2-empty-note { display:none; }
+    #kot_v2 .kv2-breakdown .kv2-bill-notes p {margin:0}
+    #kot_v2 .kv2-breakdown .kv2-bill-notes bdi {margin-block:0}
+    #kot_v2 .kv2-bill-actions {margin-top:4px}
     #kot_v2 .kv2-empty-note + .kv2-bill-actions { margin-top:2px; }
     #kot_v2 .kv2-bill-actions button{max-width:100%;white-space:normal;overflow-wrap:anywhere}
 }
@@ -873,4 +876,28 @@
     .kv2-charge-dialog .kv2-charge-row{grid-template-columns:repeat(2,minmax(0,1fr));gap:8px}
     .kv2-charge-dialog .kv2-charge-row label:first-child{grid-column:1/-1}
     .kv2-charge-dialog .kv2-charge-row output{grid-column:2;align-self:center}
+}
+
+/* Whole-order instructions stay above the searchable per-dish editor. */
+.kot-workspace-dialog.kot-notes-dialog form {max-height:88dvh}
+.kot-workspace-dialog.kot-notes-dialog section {padding:14px 18px;scroll-padding-block:12px}
+.kot-notes-dialog :is(details,small,p)[hidden],.kot-notes-dialog small:empty {display:none!important}
+.kot-notes-dialog details {border-block-start:1px solid var(--theme-border-color,#dce3ed)}
+.kot-notes-dialog summary {cursor:pointer;padding:12px 4px;min-height:46px;font-weight:600;overflow-wrap:anywhere}
+.kot-notes-dialog summary small {display:block;font-size:14px;line-height:1.5;font-weight:400;margin-block-start:4px}
+.kot-notes-dialog summary:focus-visible {outline:2px solid currentColor;outline-offset:-2px}
+.kot-workspace-dialog.kot-notes-dialog fieldset {min-width:0;margin:0 0 12px;padding:12px;border-color:var(--theme-border-color,#dce3ed)}
+.kot-workspace-dialog.kot-notes-dialog input[type=search] {min-height:44px;margin:0 0 10px}
+.kot-workspace-dialog.kot-notes-dialog textarea {min-height:66px;resize:vertical}
+.kot-workspace-dialog.kot-notes-dialog button {min-height:44px}
+.kot-workspace-dialog.kot-notes-dialog input[type=search]::placeholder {color:var(--theme-text-primary,#17314f)!important;opacity:1!important}
+.kot-notes-dialog button bdi {margin-inline:8px;font-size:13px}
+.kot-notes-dialog summary > bdi:first-child {display:inline-block;min-width:2ch;text-align:center;font-variant-numeric:tabular-nums}
+@media(max-width:480px) {
+    .kot-notes-dialog button bdi {display:none}
+}
+.kot-workspace-dialog.kot-notes-dialog .check {margin:0;min-height:44px}
+@media(max-width:480px) {
+    .kot-workspace-dialog.kot-notes-dialog :is(header,footer) {padding:10px 14px}
+    .kot-workspace-dialog.kot-notes-dialog section {padding:12px}
 }

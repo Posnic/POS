@@ -345,3 +345,72 @@ test('order edits retain fixed and percentage discounts from older saved bills',
     assert.equal(payload.seen_at,'rev');
   }
 });
+
+test('compact notes search does not save, discard fields, or submit twice during a pending request',async t=>{
+  const items=Array.from({length:12},(_,i)=>({line_id:'l'+i,item_name:'Tea '+i,item_quantity:1,
+    ...(i===11?{allergies:['milk'],allergy_note:'nuts'}:{})}));
+  const sale={_id:'s',items,table_number:'7',preparation_note:'Guest'};
+  let release,finishRefresh,refreshes=0,prints=0;
+  const writes=[];
+  const {app,w,dom}=setup({get:(_,ok)=>ok({type:'success',data:sale}),
+    put:(request,ok)=>{writes.push(JSON.parse(request.data));release=ok;},
+    kotPrint:{afterSave(){prints++;}}});
+  t.after(()=>dom.window.close());
+  await app.notes('s',{current:()=>true,reload:()=>new Promise(done=>finishRefresh=done),saved(){refreshes++;}});
+  const q=selector=>w.document.querySelector(selector),search=q('input[type=search]');
+  const term=value=>{search.value=value;search.dispatchEvent(new w.Event('input'));};
+  assert.equal(w.document.activeElement,q('[name=note]'));
+  term('EA 11');
+  assert.match(q('details:not([hidden]) summary').textContent,/milk, nuts/);
+  assert.equal(w.document.querySelectorAll('details:not([hidden])').length,1);
+  q('[name=note11]').value='No sugar';
+  term('unmatched');
+  assert.ok(!q('section [role=status]').hidden);
+  search.dispatchEvent(new w.KeyboardEvent('keydown',{key:'Escape',cancelable:true}));
+  assert.equal(search.value,'');
+  assert.equal(writes.length,0);
+  term('Tea 4');
+  const seat=q('[name=seat11]');
+  seat.value='101';
+  q('[type=submit]').click();
+  assert.equal(writes.length,0);
+  assert.equal(search.value,'');
+  assert.equal(seat.closest('details').open,true);
+  assert.equal(seat.closest('details').hidden,false);
+  seat.value='0';
+  term('Tea 4');
+  q('[type=submit]').click();
+  q('[type=submit]').click();
+  q('[data-close]').click();
+  assert.equal(q('dialog').open,true);
+  assert.equal(writes.length,1);
+  assert.equal(writes[0].items[11].item_description,'No sugar');
+  assert.deepEqual(writes[0].items[11].allergies,['milk']);
+  release({type:'success'});await flush();
+  assert.equal(q('dialog').open,true);
+  assert.equal(q('[type=submit]').disabled,true);
+  finishRefresh();await flush();
+  assert.equal(refreshes,1);
+  assert.equal(prints,1);
+  assert.equal(q('dialog'),null);
+});
+
+test('compact kitchen edit keeps the draft after a failed save and guards an outlet switch',async t=>{
+  let current=true,writes=0;
+  const sale={_id:'s',items:[{item_name:'Tea'}]};
+  const {app,w,dom}=setup({get:(_,ok)=>ok({type:'success',data:sale}),
+    put:(_,ok,fail)=>{writes++;fail({responseJSON:{message:'Order changed'}});}});
+  t.after(()=>dom.window.close());
+  const options={current:()=>current,saved:()=>assert.fail('failed write')};
+  await app.notes('s',options);
+  const q=selector=>w.document.querySelector(selector);
+  assert.equal(q('input[type=search]'),null);
+  q('[name=note]').value='Extra hot';
+  q('[type=submit]').click();await flush();
+  assert.equal(q('[role=alert]').textContent,'Order changed');
+  assert.equal(q('[name=note]').value,'Extra hot');
+  current=false;
+  q('[type=submit]').click();await flush();
+  assert.equal(writes,1);
+  assert.equal(q('dialog').open,true);
+});

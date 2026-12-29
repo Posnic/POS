@@ -112,8 +112,101 @@
         return '<div class="kot-workspace-allergy"><strong>' + esc(text('Allergy note')) + '</strong> · ' +
             allergyValues(values) + '</div>';
     }
-    async function notes(saleId) {
+    function compactNotes(d, sale) {
+        d.classList.add('kot-notes-dialog');
+        const tr = (key, fallback) => P.i18n.t(key, fallback);
+        d.querySelector('h3').id = 'kot-notes-title';
+        d.setAttribute('aria-labelledby', 'kot-notes-title');
+        d.querySelector('header button').setAttribute('aria-label',tr('lang_close_title','Close'));
+        d.querySelector('footer [data-close]').textContent = tr('lang_cancel_title','Cancel');
+        d.querySelector('[type=submit]').textContent = tr('lang_save_title','Save');
+        const section = d.querySelector('section');
+        const rows = [...section.querySelectorAll('fieldset')].map((fields, i) => {
+            const line = sale.items[i];
+            const details = document.createElement('details');
+            const summary = document.createElement('summary');
+            const caption = document.createElement('bdi');
+            const preview = document.createElement('small');
+            const number = document.createElement('bdi');
+            number.textContent = String(i + 1);
+            caption.textContent = line.item_name;
+            summary.append(number,' · ');
+            summary.append(caption, preview);
+            const field = name => fields.querySelector('[name=' + name + i + ']');
+            const describe = () => {
+                const seat = field('seat').value;
+                const alert = [...allergyTags(line),field('allergy').value.trim()].filter(Boolean);
+                preview.replaceChildren();
+                const values = [field('held').checked && text('Hold for later'),
+                    seat && seat !== '0' && text('Seat') + ' ' + seat,
+                    field('course').value.trim(),field('note').value.trim()];
+                if (alert.length) {
+                    const warning = document.createElement('bdi');
+                    warning.className = 'kot-workspace-allergy';
+                    warning.textContent = text('Allergy note') + ' · ' + alert.join(', ');
+                    preview.append(warning);
+                }
+                for (const value of values.filter(Boolean)) {
+                    const item = document.createElement('bdi');
+                    item.textContent = value;
+                    if (preview.childElementCount) preview.append(' · ');
+                    preview.append(item);
+                }
+            };
+            describe();
+            fields.addEventListener('input',describe);
+            fields.querySelector('legend').classList.add('sr-only');
+            fields.before(details);
+            details.append(summary,fields);
+            return details;
+        });
+        if (rows.length > 4) {
+            const search = document.createElement('input');
+            search.type = 'search';
+            search.placeholder = tr('lang_search_items','Search items');
+            search.dir = 'auto';
+            search.setAttribute('aria-label',search.placeholder);
+            const empty = document.createElement('p');
+            empty.setAttribute('role','status');
+            empty.textContent = tr('lang_no_items_found','No items found');
+            empty.hidden = true;
+            rows[0].before(search,empty);
+            search.oninput = () => {
+                const term = search.value.trim().toLowerCase();
+                rows.forEach(row => row.hidden = !row.querySelector('summary').textContent.toLowerCase().includes(term));
+                empty.hidden = rows.some(row => !row.hidden);
+            };
+            search.onkeydown = e => {
+                if (e.isComposing || !['Enter','ArrowDown','Escape'].includes(e.key)) return;
+                if (e.key === 'Escape' && !search.value) return;
+                e.preventDefault();
+                if (e.key === 'Escape') { search.value = ''; search.oninput(); return; }
+                rows.find(row => !row.hidden)?.querySelector('summary').focus();
+            };
+            section.addEventListener('invalid', () => { search.value = ''; search.oninput(); }, true);
+        }
+        section.addEventListener('invalid', e => {
+            const row = e.target.closest('details');
+            if (row) row.open = true;
+        },true);
+        section.querySelectorAll('textarea').forEach(field => field.dir = 'auto');
+        d.addEventListener('keydown', e => {
+            if (e.key === 'Enter' && e.ctrlKey && !e.isComposing && !e.repeat) {
+                e.preventDefault();
+                d.querySelector('[type=submit]').click();
+            }
+        });
+        const save = d.querySelector('[type=submit]');
+        save.setAttribute('aria-keyshortcuts','Control+Enter');
+        const hint = document.createElement('bdi');
+        hint.textContent = 'Ctrl + Enter';
+        hint.dir = 'ltr';
+        save.append(hint);
+        d.querySelector('[name=note]').focus();
+    }
+    async function notes(saleId, options) {
         const sale = await request('get', 'sales/' + saleId);
+        if (options && !options.current()) return;
         const d = dialog('Order details', sale);
         d.querySelector('section').innerHTML = area('Kitchen note', 'note', sale.preparation_note || '') +
             sale.items.map((line, i) => '<fieldset><legend>' + esc(line.item_name) + '</legend>' +
@@ -122,14 +215,32 @@
                 field('Course', 'course' + i, line.course || '', 'maxlength="40"') + '</div>' +
                 area('Allergy note', 'allergy' + i, line.allergy_note || '', 200, allergyTags(line)) +
                 '<label class="check"><input type="checkbox" name="held' + i + '" ' + (line.held ? 'checked' : '') + '> ' + esc(text('Hold for later')) + '</label></fieldset>').join('');
+        if (options) {
+            compactNotes(d,sale);
+            d.addEventListener('cancel', e => {
+                if (d.querySelector('[type=submit]').disabled) e.preventDefault();
+            });
+            d.querySelectorAll('[data-close]').forEach(b => b.onclick = () => {
+                if (!d.querySelector('[type=submit]').disabled) d.close();
+            });
+        }
         d.save(async form => {
+            if (options && !options.current()) throw new Error(text('Please retry'));
             const items = sale.items.map((line, i) => Object.assign(P.kot.editLine(line), {
                 item_description: form.get('note' + i), seat: Number(form.get('seat' + i)),
                 course: form.get('course' + i), allergy_note: form.get('allergy' + i), held: form.has('held' + i)
             }));
             await request('put', 'sales/updateOrder', { ...editPayload(sale, items), preparation_note: form.get('note') });
-            if (P.kotPrint) P.kotPrint.afterSave(saleId);
-            refresh();
+            if (options && !options.current()) return;
+            if (options) {
+                // A refresh or printer failure after the write must never repeat that write.
+                d.addEventListener('close', options.saved, {once:true});
+                try { P.kotPrint?.afterSave(saleId); } catch (error) { P.alert('error',error.message); }
+                try { await options.reload?.(); } catch (error) { P.alert('error',error.message); }
+            } else {
+                if (P.kotPrint) P.kotPrint.afterSave(saleId);
+                refresh();
+            }
         });
     }
     async function move(saleId, merge = false) {
