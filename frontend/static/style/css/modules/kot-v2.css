@@ -996,3 +996,15 @@
     .kot-workspace-dialog.kot-handover-dialog :is(header,footer,section) {padding:10px 14px}
     .kot-handover-dialog .kot-staff-list {max-height:32dvh}
 }
+
+.kot-guests-dialog .kot-guest-summary {margin:14px 0 0;text-align:center;font-size:15px;line-height:1.6}
+.kot-guest-summary bdi {display:inline-block;font-weight:600;font-variant-numeric:tabular-nums}
+.kot-guest-summary.over-capacity bdi {color:var(--theme-danger-color,#b42318);text-decoration:underline}
+.kot-workspace-dialog.kot-guests-dialog .kot-guest-presets button[aria-pressed=true] {
+    background:var(--theme-btn-primary-bg,#0969da);color:var(--theme-btn-primary-text,#fff);
+    border-color:var(--theme-btn-primary-bg,#0969da)
+}
+.kot-guests-dialog .kot-guest-presets {grid-template-columns:repeat(4,minmax(0,1fr))}
+.kot-guests-dialog [role=alert]:not(:empty) {padding:4px 16px 12px;overflow-wrap:anywhere}
+.kot-workspace-dialog.kot-guests-dialog footer {flex-wrap:wrap}
+.kot-workspace-dialog.kot-guests-dialog button {min-height:44px;white-space:normal}

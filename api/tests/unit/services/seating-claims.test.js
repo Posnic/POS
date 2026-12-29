@@ -1800,6 +1800,24 @@ test('guest API refuses missing branch context and invalid guest counts', async 
   ).toBeUndefined();
 });
 
+test.each([
+  { guests: 2, table: 'T1' },
+  { guests: 4, table: 'T2' },
+])('a stale guest picker cannot overwrite a different party or table %p', async (reviewed) => {
+  const order = await movableOrder();
+  await db.collection('branches').insertOne({ _id: scope.branchId, license: scope.license });
+  const service = require('../../../src/services/captain-seating');
+  const req = {
+    db,
+    user: { _id: 'staff-1', role: 'manager' },
+    tenantContext: { branchId: String(scope.branchId), licenseId: String(scope.license) },
+    body: { request_id: 'guest-stale-request-1', orderId: String(order._id), guests: 3, reviewed },
+  };
+  await expect(service.guests(req)).rejects.toMatchObject({ status: 409 });
+  expect(await service.guestsStatus(req)).toMatchObject({ state: 'cancelled' });
+  expect(await db.collection('sales').findOne({ _id: order._id })).toEqual(order);
+});
+
 test('guest status distinguishes unknown, completed and cancelled requests without exposing another staff journal', async () => {
   const order = await movableOrder();
   await db.collection('branches').insertOne({ _id: scope.branchId, license: scope.license });

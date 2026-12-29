@@ -76,6 +76,7 @@ async function guests(req) {
   const result = await seating.changeGuests(req.db, c, body.orderId, {
     request_id: body.request_id,
     guests: body.guests,
+    reviewed: body.reviewed,
     actor: String(req.user._id),
   });
   try {

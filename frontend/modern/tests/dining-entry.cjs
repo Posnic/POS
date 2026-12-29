@@ -60,7 +60,7 @@ module.exports = async function diningEntry(page,{db,origin,preparePage}) {
     }
     assert.equal(await page.$eval('a:focus',a=>a.getAttribute('href')),'dashboard.html#/kot_v2');
     assert.equal(await page.$('#kb-save,#find-return,a[href*="sales/new"]'),null);
-    if(process.argv.includes('--handover-review') || process.argv.includes('--merge-review') || process.argv.includes('--move-review') || process.argv.includes('--charge-review') || process.argv.includes('--note-review')){
+    if(process.argv.includes('--guests-review') || process.argv.includes('--handover-review') || process.argv.includes('--merge-review') || process.argv.includes('--move-review') || process.argv.includes('--charge-review') || process.argv.includes('--note-review')){
         await reviewCharges(page,{db,origin,snap,outlet:await branches.findOne(branch)});
         return;
     }
@@ -3280,6 +3280,12 @@ async function reviewCharges(page,{db,origin,snap,outlet}){
             destination=async()=>sales.find({...scope,table_number:'Patio 113'}).toArray();
         }
     }
+    if(process.argv.includes('--guests-review')){
+        const table=await db.collection('tableorder').insertOne({...scope,tableorder_value:'815',
+            capacity:4,max_capacity:4,area:'Garden'});
+        bill.table_id=String(table.insertedId);
+        await sales.insertOne({...bill,sales_id:'K-832',person_count:1});
+    }
     let team;
     if(process.argv.includes('--handover-review')){
         team=Array.from({length:16},(_,i)=>({...scope,_id:new outlet._id.constructor(),
@@ -3295,6 +3301,7 @@ async function reviewCharges(page,{db,origin,snap,outlet}){
     await page.setViewport({width:1366,height:768});
     await page.goto(origin+'/public/dashboard.html#/kot_v2/'+ticket.insertedId,{waitUntil:'domcontentloaded'});
     await page.waitForSelector('.kv2-order [data-action=pay]',{visible:true,timeout:90000});
+    if(process.argv.includes('--guests-review'))return reviewGuests(page,{snap,read,sales,scope});
     if(team)return reviewHandover(page,{snap,read,team,sales,scope});
     if(merge || process.argv.includes('--move-review'))return reviewTableMove(page,{snap,read,destination});
     if(process.argv.includes('--note-review'))return reviewKitchenNotes(page,{snap,read});
@@ -3743,4 +3750,53 @@ async function reviewHandover(page,{snap,read,team,sales,scope}){
     assert.deepEqual(after.items,before.items);
     assert.deepEqual(await sales.findOne({_id:other._id}),other);
     console.log('STATE shift handover one ticket, one assignment, other unchanged');
+}
+
+
+async function reviewGuests(page,{snap,read,sales,scope}){
+    const dialog='.kot-guests-dialog[open]',input=dialog+' [name=guests]',submit=dialog+' [type=submit]';
+    const before=await read(),other=await sales.findOne({...scope,sales_id:'K-832'});
+    const key=k=>page.keyboard.press(k),writes=[];
+    page.on('request',r=>{if(r.url().endsWith('/tables/guests'))writes.push(JSON.parse(r.postData()));});
+    await page.focus('.kv2-order [data-action=actions]');
+    await key('Enter');
+    await page.waitForSelector('#kv2-actions-menu button:focus',{timeout:5000});
+    const steps=await page.$$eval('#kv2-actions-menu button',buttons=>buttons.findIndex(b=>b.dataset.action==='guests'));
+    assert.ok(steps>0);
+    for(let i=0;i<steps;i++)await key('ArrowDown');
+    await key('Enter');
+    await page.waitForSelector(input,{visible:true,timeout:8000});
+    assert.ok(await page.$(input+':focus'));
+    assert.match(await page.$eval(dialog+' h3',e=>e.innerText),/K-831/);
+    await snap('guests-open');
+    await page.setViewport({width:360,height:720});
+    const save=async()=>{
+        const sent=page.waitForResponse(r=>r.url().endsWith('/tables/guests'),{timeout:8000});
+        await page.click(submit);
+        const result=await sent;
+        console.log('STATE shift guests response',result.status());
+        return result.status();
+    };
+    await page.click(dialog+' [data-guests="5"]');
+    assert.equal(writes.length,0);
+    assert.equal(await save(),409);
+    await page.waitForSelector(dialog+' [role=alert]:not(:empty)',{timeout:6000});
+    assert.equal(await page.$eval(dialog+' .kot-guest-summary bdi',e=>e.textContent),'5 + 1 = 6 / 4');
+    await snap('guests-limit');
+    assert.equal((await read()).person_count,2);
+    await page.click(dialog+' [data-guests="3"]');
+    assert.equal(await page.$eval(dialog+' [role=alert]',e=>e.textContent),'');
+    assert.equal(await page.$eval(dialog+' .kot-guest-summary bdi',e=>e.textContent),'3 + 1 = 4 / 4');
+    await snap('guests-correction');
+    assert.equal(await save(),200);
+    await page.waitForSelector(dialog,{hidden:true,timeout:6000});
+    assert.equal(writes.length,2);
+    assert.notEqual(writes[0].request_id,writes[1].request_id);
+    const after=await read();
+    assert.equal(after.person_count,3);
+    assert.equal(after.captain_audit.filter(row=>row.action==='guests').length,1);
+    assert.equal(after.sales_total,before.sales_total);
+    assert.deepEqual(after.items,before.items);
+    assert.deepEqual(await sales.findOne({_id:other._id}),{...other,seating_capacity_revision:writes[1].request_id});
+    console.log('STATE shift guests 3 plus 1, only seating revision advanced on second bill');
 }

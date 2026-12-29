@@ -383,6 +383,75 @@ test('guest picker keeps table context, supports presets and custom counts, and 
  dom.window.close();
 });
 
+test('uncertain guest changes retain the submitted count and operation across reopening',async t=>{
+ const calls=[];
+ let pending,online=false;
+ const {dom,w,app}=setup({
+   get:(o,done)=>done({type:'success',data:{_id:'sale',sales_id:'K-815',table_number:'66',person_count:2}}),
+   post:(o,done,bad)=>{
+     const body=JSON.parse(o.data);
+     calls.push(o.url);
+     if(o.url.endsWith('/status')){
+       assert.equal(body.request_id,pending.request_id);
+       if(!online)return bad({});
+       return done({...pending,state:'pending'});
+     }
+     if(!pending){pending=body;return bad({});}
+     assert.deepEqual(body,pending);
+     done({...pending,state:'completed'});
+   }
+ });
+ t.after(()=>dom.window.close());
+ const q=s=>w.document.querySelector(s);
+ await app.covers('sale');
+ assert.equal(w.document.activeElement,q('[name=guests]'));
+ assert.equal(q('h3 bdi').textContent,'K-815');
+ q('[data-guests="4"]').click();
+ q('[type=submit]').click();await flush();
+ assert.equal(w.localStorage.length,1);
+ assert.equal(q('[type=submit]').textContent,'Retry');
+ q('[data-close]').click();
+ online=true;
+ await app.covers('sale');
+ assert.equal(q('[name=guests]').value,'4');
+ assert.equal(q('[name=guests]').disabled,true);
+ q('[type=submit]').click();await flush();
+ assert.equal(w.localStorage.length,0);
+ assert.equal(q('dialog'),null);
+ assert.equal(calls.filter(url=>url.endsWith('/guests')).length,2);
+});
+
+test('a lost guest count acknowledgement checks status without repeating a completed change',async t=>{
+ let submitted;
+ const {dom,w,app}=setup({
+   get:(o,done)=>done({_id:'sale',table_number:'66',person_count:2}),
+   post:(o,done,bad)=>{
+     if(o.url.endsWith('/status'))return done({...submitted,state:'completed'});
+     assert.equal(submitted,undefined);
+     submitted=JSON.parse(o.data);
+     bad({});
+   }
+ });
+ t.after(()=>dom.window.close());
+ await app.covers('sale');
+ w.document.querySelector('[data-guests="3"]').click();
+ w.document.querySelector('[type=submit]').click();await flush();
+ assert.equal(submitted.guests,3);
+ assert.equal(w.localStorage.length,0);
+ assert.equal(w.document.querySelector('dialog'),null);
+});
+
+test('a previous operator cannot change the guest count after an outlet switch',async t=>{
+ let outlet='one';
+ const {dom,w,app,calls}=setup({local:{get:()=>outlet},get:(o,done)=>done({_id:'sale',person_count:1})});
+ t.after(()=>dom.window.close());
+ await app.covers('sale');
+ w.document.querySelector('[data-guests="4"]').click();
+ outlet='two';
+ w.document.querySelector('[type=submit]').click();await flush();
+ assert.equal(calls.length,0);
+ assert.equal(w.localStorage.length,0);
+});
 test('handover opens a searchable staff list, requires a choice and submits only that recipient', async()=>{
   const staff=[{id:'a',name:'Arun',username:'captain@example.com'},{id:'b',name:'Bala <img src=x>',username:'manager@example.com'}];
   const {dom,w,calls,app}=setup({get:(o,done)=>done({type:'success',data:o.url==='sales/handoverStaff'?staff:{_id:'sale',table_number:'45'}})});

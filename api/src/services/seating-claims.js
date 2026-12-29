@@ -1556,6 +1556,16 @@ async function changeGuests(db, scope, orderId, input) {
       license: scope.license,
     });
     if (!sale) fail('Refresh this order before changing its seating.', 409);
+    // A new request must still describe the party the operator saw. Existing
+    // journal entries above resume their original work even after the write.
+    if (
+      input.reviewed !== undefined &&
+      (input.reviewed?.guests !== Number(sale.person_count || 0) ||
+        input.reviewed.table !== String(sale.table_number ?? ''))
+    ) {
+      await restructure.rejectIntent(db, scope, { requestId: id, actor, intent });
+      fail('Table changed. Refresh and try again.', 409);
+    }
     if (
       !sale.seating_request_id &&
       (sale.sale_process !== 'KOT' ||

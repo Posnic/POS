@@ -512,33 +512,124 @@
         d.addEventListener('cancel', event => { event.preventDefault(); d.querySelector('[data-close]').click(); });
     }
     async function covers(saleId) {
-        const sale = await request('get', 'sales/' + saleId);
+        const outlet = branch(), actor = P.local.get('userid'), route = location.hash;
+        const current = () => outlet === branch() && actor === P.local.get('userid') && route === location.hash;
+        const key = ['posnic.kot.guests', location.origin, outlet, actor, saleId].join(':');
+        const endpoint = 'captain/v1/tables/guests';
+        const readFloor = () => request('get', 'captain/v1/tables', { branchId: outlet }).catch(() => null);
+        const [sale, floor] = await Promise.all([request('get', 'sales/' + saleId), readFloor()]);
+        if (!current()) return;
+        if (String(sale._id) !== String(saleId)) throw new Error(text('Please retry'));
+        let saved = localStorage.getItem(key);
+        let pending = saved && JSON.parse(saved);
+        if (saved && (pending?.orderId !== saleId || pending.branchId !== outlet || !pending.request_id ||
+            !Number.isInteger(pending.guests) || pending.guests < 1 || pending.guests > 1000))
+            throw new Error(text('Please retry'));
+        // Only show an estimate for one unambiguous table. The service checks
+        // all reservations, pending edits and combined tables when saving.
+        function occupied(snapshot) {
+            const matches = snapshot?.tables?.filter(t => t.orders?.some(o => o.id === saleId));
+            if (matches?.length !== 1) return;
+            const table = matches[0];
+            if (!table.max_capacity || table.seating?.table_ids?.length > 1) return;
+            return { limit: table.max_capacity, other: table.orders.reduce((n, o) => n + (o.id === saleId ? 0 : o.guests), 0) };
+        }
+        let seats = occupied(floor);
         const d = dialog('Number of guests', sale);
         d.classList.add('kot-guests-dialog');
+        showTicket(d, sale);
+        d.querySelector('h3').id = 'kot-guests-title';
+        d.setAttribute('aria-labelledby','kot-guests-title');
+        const submit = d.querySelector('[type=submit]'), alert = d.querySelector('[role=alert]');
+        const saveLabel = P.i18n.t('lang_save_title','Save');
         d.querySelector('footer [data-close]').textContent = text('Close');
         d.querySelector('section').innerHTML = '<div class="kot-guest-presets">' +
             [1, 2, 3, 4, 5, 6, 8, 10].map(n => '<button type="button" data-guests="' + n + '" aria-pressed="false">' + n + '</button>').join('') + '</div>' +
-            '<div class="kot-guest-count"><button type="button" data-guest-step="-1" aria-label="−">−</button>' +
+            '<div class="kot-guest-count"><button type="button" data-guest-step="-1" aria-label="' + esc(text('Decrease quantity')) + '">−</button>' +
             field('Guests', 'guests', sale.person_count || 1, 'type="number" min="1" max="1000" required step="1" inputmode="numeric"') +
-            '<button type="button" data-guest-step="1" aria-label="+">+</button></div>';
+            '<button type="button" data-guest-step="1" aria-label="' + esc(text('Increase quantity')) + '">+</button></div>';
         const input = d.querySelector('[name=guests]');
+        const hint = document.createElement('p');
+        hint.className = 'kot-guest-summary';
+        hint.setAttribute('role','status');
+        d.querySelector('section').append(hint);
+        if (pending) input.value = pending.guests;
         const sync = () => {
             const count = Number(input.value);
+            const locked = !!pending;
+            const valid = Number.isInteger(count) && count >= 1 && count <= 1000;
+            hint.textContent = text('Current') + ' · ' + (sale.person_count ?? '—');
+            if (seats && valid) {
+                const sum = count + seats.other;
+                const parts = seats.other ? count + ' + ' + seats.other + ' = ' + sum : String(sum);
+                hint.textContent += '   ·   ' + P.i18n.t('lang_table_capacity','Seat capacity') + ' ';
+                const numbers = document.createElement('bdi');
+                numbers.dir = 'ltr';
+                numbers.textContent = parts + ' / ' + seats.limit;
+                hint.append(numbers);
+                hint.classList.toggle('over-capacity', sum > seats.limit);
+            } else hint.classList.remove('over-capacity');
+            input.disabled = locked;
+            submit.textContent = locked ? text('Retry') : saveLabel;
+            d.querySelectorAll('[data-guests]').forEach(b => { b.disabled = locked; });
             d.querySelectorAll('[data-guests]').forEach(b => b.setAttribute('aria-pressed', String(input.value !== '' && Number(b.dataset.guests) === count)));
-            d.querySelector('[data-guest-step="-1"]').disabled = count <= 1;
-            d.querySelector('[data-guest-step="1"]').disabled = count >= 1000;
+            d.querySelector('[data-guest-step="-1"]').disabled = locked || count <= 1;
+            d.querySelector('[data-guest-step="1"]').disabled = locked || count >= 1000;
         };
-        d.querySelectorAll('[data-guests]').forEach(b => b.onclick = () => { input.value = b.dataset.guests; sync(); });
+        const edit = () => { alert.textContent = ''; sync(); };
+        d.querySelectorAll('[data-guests]').forEach(b => b.onclick = () => { input.value = b.dataset.guests; edit(); });
         d.querySelectorAll('[data-guest-step]').forEach(b => b.onclick = () => {
             input.value = Math.min(1000, Math.max(1, Math.trunc(Number(input.value) || 0) + Number(b.dataset.guestStep)));
-            sync();
+            edit();
         });
-        input.addEventListener('input', sync);
+        input.addEventListener('input', edit);
         sync();
-        const id = requestId();
+        if (pending) submit.focus();
+        else { input.focus(); input.select(); }
+        const matches = result => result?.request_id === pending.request_id &&
+            result.orderId === saleId && result.guests === pending.guests;
+        const status = async () => {
+            if (!current()) return;
+            const result = await request('post', endpoint + '/status', {
+                branchId: outlet, request_id: pending.request_id
+            }).catch(() => null);
+            return matches(result) ? result.state : undefined;
+        };
+        function release() {
+            if (localStorage.getItem(key) === saved) localStorage.removeItem(key);
+            saved = pending = null;
+        }
         d.save(async form => {
-            await request('post', 'captain/v1/tables/guests', { branchId: branch(), orderId: saleId, request_id: id, guests: Number(form.get('guests')) });
-            refresh();
+            if (!current() || localStorage.getItem(key) !== saved) throw new Error(text('Please retry'));
+            if (!pending) {
+                const intent = {
+                    branchId: outlet, orderId: saleId, request_id: requestId(), guests: Number(form.get('guests')),
+                    reviewed: { guests: Number(sale.person_count || 0), table: String(sale.table_number ?? '') }
+                };
+                localStorage.setItem(key, JSON.stringify(intent));
+                saved = JSON.stringify(intent);
+                pending = intent;
+            }
+            const section = d.querySelector('section');
+            section.inert = true;
+            try {
+                let failure;
+                const result = await request('post', endpoint, pending).catch(error => { failure = error; });
+                const state = matches(result) && result.state === 'completed' ? 'completed' : await status();
+                if (state === 'completed') {
+                    release();
+                    if (current()) refresh();
+                    return;
+                }
+                if (state === 'cancelled') {
+                    release();
+                    if (current() && d.open) seats = occupied(await readFloor());
+                }
+                sync();
+                if (failure?.message === 'Choose a table with enough seats.' && seats)
+                    throw new Error(P.i18n.t('lang_table_max_capacity','Maximum seats') + ' · ' + seats.limit);
+                throw failure || new Error(text('Please retry'));
+            } finally { section.inert = false; }
         });
     }
     async function transfer(saleId) {
