@@ -2419,7 +2419,7 @@ export function mountSale(root, { stockEntry, quickSale, loadSaleGuides, loadBas
             return;
         }
         const change=changePanel.hidden ? 0 : amounts.change(given.value,quote.cashDue);
-        let correctCredit=false, declined=false, blockedCredit=false;
+        let correctCredit=false, declined=false, blockedCredit=false, reviewAgain=false;
         notes.lock(true);
         saleTime?.lock(true);
         pending = given.disabled = get('#cancel').disabled = true;
@@ -2440,11 +2440,6 @@ export function mountSale(root, { stockEntry, quickSale, loadSaleGuides, loadBas
                 let fresh;
                 try {
                     fresh=await preview(quote.fromQuotation?{fromQuotation:quote.fromQuotation}:wallet?{...draft,review_wallet:true}:draft);
-                    if(quote.fromQuotation && (JSON.stringify(fresh.saleDraft)!==JSON.stringify(draft) ||
-                        JSON.stringify(fresh.items)!==JSON.stringify(quote.pricing.items) ||
-                        JSON.stringify(fresh.discountPolicy)!==JSON.stringify(quote.pricing.discountPolicy) ||
-                        fresh.header.salesTotalForDoc!==total))
-                        throw Error(t('lang_invoice_price_changed','An item changed. Review the current prices again.'));
                 } catch (cause) {
                     if(!quote.fromQuotation && cause.response?.data?.code==='measurement_review'){
                         stopChangedMeasurement(cause.response.data);
@@ -2454,8 +2449,10 @@ export function mountSale(root, { stockEntry, quickSale, loadSaleGuides, loadBas
                         await stopChangedCurrency();
                         return;
                     }
-                    if(quote.fromQuotation && cause.status===409)
+                    if(quote.fromQuotation && cause.status===409){
+                        reviewAgain=true;
                         throw Error(t('lang_no_payment_or_stock_change_catalog_changes','No payment or stock change. Catalog changes require another review.'));
+                    }
                     if ((draft.redeem_points || draft.tip_amount || draft.coupon_code || draft.charges) && [403,422].includes(cause.status)) {
                         dialog.close();
                         await update();
@@ -2469,6 +2466,13 @@ export function mountSale(root, { stockEntry, quickSale, loadSaleGuides, loadBas
                         return;
                     }
                     throw Error((total===0?'Sale not submitted. ':'No payment submitted. ')+cause.message);
+                }
+                if(quote.fromQuotation && (JSON.stringify(fresh.saleDraft)!==JSON.stringify(draft) ||
+                    JSON.stringify(fresh.items)!==JSON.stringify(quote.pricing.items) ||
+                    JSON.stringify(fresh.discountPolicy)!==JSON.stringify(quote.pricing.discountPolicy) ||
+                    fresh.header.salesTotalForDoc!==total)){
+                    reviewAgain=true;
+                    throw Error(t('lang_no_payment_or_stock_change_catalog_changes','No payment or stock change. Catalog changes require another review.'));
                 }
                 if(quote.fromQuotation && ((allocation && Object.keys(allocation).some(name=>name!=='Cash' && !fresh.manualMethods?.includes(name))) ||
                     (credit && !fresh.customerCredit) || (wallet && JSON.stringify(fresh.wallet)!==JSON.stringify(quote.pricing.wallet))))
@@ -2773,7 +2777,7 @@ export function mountSale(root, { stockEntry, quickSale, loadSaleGuides, loadBas
                 received.focus();
                 received.select();
             } else if (dialog.open) {
-                const next=get('#cash [role=alert] button') || (saleTime?.rejected && get('#sale-time')) || (declined ? get('#cancel') : confirm);
+                const next=get('#cash [role=alert] button') || (saleTime?.rejected && get('#sale-time')) || (declined || reviewAgain ? get('#cancel') : confirm);
                 next.focus();
             }
         }

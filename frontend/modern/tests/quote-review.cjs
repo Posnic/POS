@@ -31,7 +31,7 @@ exports.exercise=async(page,{db,capture,productName='Croissant'},session)=>{
     },body=>resolve({status:200,body}),xhr=>resolve({status:xhr.status}))),{fromQuotation,register_id:session.registerId});
     const detail=()=>page.evaluate(data=>new Promise(resolve=>window.PosnicPro.get({
         url:'sales/keyboard-preview',data
-    },resolve)),{kind:'quotes',id:String(id),expectedUser:session.user,expectedBranch:session.branch});
+    },resolve)),{kind:'quotes',register_id:session.registerId,id:String(id),expectedUser:session.user,expectedBranch:session.branch});
     const source=async()=>({id:String(id),revision:(await detail()).saleRevision});
     if(!session.quoteAccess.buyers){
         assert.equal((await source()).revision,undefined);
@@ -54,6 +54,30 @@ exports.exercise=async(page,{db,capture,productName='Croissant'},session)=>{
     assert.equal(await attempt({...priced.body.saleDraft,discount_description:'Changed'}),400);
     assert.equal(await attempt({...priced.body.saleDraft,discount_description:undefined}),400);
     assert.equal(await attempt({...priced.body.saleDraft,quote_decision:'changed'}),400);
+    // A counted quote must not silently become two kilograms at checkout.
+    const itemKey={...scope,_id:product._id};
+    await items.updateOne(itemKey,{$set:{unit:'kg',item_weight_machine_based:true}});
+    const changed=await preview(original);
+    console.log('STATE changed measure preview',changed.status);
+    const rejected=await attempt(priced.body.saleDraft);
+    console.log('STATE changed measure settlement',rejected);
+    assert.equal(changed.status,409);
+    assert.equal(rejected,400);
+    assert.equal(await sales.countDocuments({...scope,source_quote_id:id}),0);
+    assert.equal((await items.findOne(itemKey)).available_quantity,product.available_quantity);
+    assert.equal((await quotes.findOne(ref)).sale_pending,undefined);
+    await items.updateOne(itemKey,{$set:{unit:'Tray',item_weight_machine_based:false}});
+    assert.equal(await attempt(priced.body.saleDraft),400);
+    assert.equal((await items.findOne(itemKey)).available_quantity,product.available_quantity);
+    assert.equal(await sales.countDocuments({...scope,source_quote_id:id}),0);
+    assert.equal((await quotes.findOne(ref)).sale_pending,undefined);
+    console.log('STATE changed counted unit refused after review');
+    const restore={};
+    for(const field of ['unit','item_weight_machine_based']){
+        const op=Object.hasOwn(product,field)?'$set':'$unset';
+        (restore[op]??={})[field]=product[field]??(op==='$unset'?1:null);
+    }
+    await items.updateOne(itemKey,restore);
     await quotes.updateOne(ref,{$set:{valid_until:new Date('2020-06-30T00:00:00Z')}});
     assert.equal((await preview(original)).status,409);
     assert.equal(await attempt(priced.body.saleDraft),400);
@@ -84,9 +108,23 @@ exports.exercise=async(page,{db,capture,productName='Croissant'},session)=>{
         await wait('#quote-to-sale');
         await snap('quote-ready');
         await page.focus('#quote-to-sale');await press('Enter');
-        await wait('#cash[open]');
-        await press('Escape');await wait('#quote-to-sale:focus');
-        assert.equal(await sales.countDocuments({...scope,source_quote_id:id}),0);
+        for(const [unit,back] of [['kg','Enter'],['Tray','Escape']]){
+            if(unit==='Tray')await press('Enter');
+            await wait('#cash-given:focus');
+            assert.ok(await page.$eval('#cash', (el,unit)=>el.innerText.includes('Croissant · '+unit),product.unit));
+            await items.updateOne(itemKey,{$set:{unit,item_weight_machine_based:unit==='kg'}});
+            await press('Enter');await wait('#confirm:focus:enabled');await press('Enter');
+            await wait('#cash [role=alert]:not(:empty)');
+            assert.match(await page.$eval('#cash [role=alert]',el=>el.innerText),/No payment or stock change/);
+            await wait('#cancel:focus');
+            await snap('quote-measure-'+unit);
+            assert.equal((await items.findOne(itemKey)).available_quantity,product.available_quantity);
+            assert.equal((await quotes.findOne(ref)).sale_pending,undefined);
+            assert.equal(await sales.countDocuments({...scope,source_quote_id:id}),0);
+            await items.updateOne(itemKey,restore);
+            await press(back);await wait('#quote-to-sale:focus');
+            assert.equal(await sales.countDocuments({...scope,source_quote_id:id}),0);
+        }
         await press('Enter');await wait('#cash-given:focus');await snap('quote-tender');
         assert.equal(await page.$eval('#quote-browser',el=>getComputedStyle(el).opacity),'0');
         await press('Enter');await wait('#confirm:focus:enabled');await press('Enter');

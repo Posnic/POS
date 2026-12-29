@@ -23,6 +23,8 @@ async function run(){
     let browser,page,timing;
     try{
         const branches=fixture.db.collection('branches');
+        if(process.argv.includes('--quote-review'))await branches.updateOne({branch_name:'Test Bakery'},
+            {$set:{quotes_enable:true}});
         if(photos)await photos.seed(fixture.db);
         const packs=process.argv.includes('--selling-packs') && require('./selling-packs.cjs');
         if(packs)await packs.seed(fixture.db);

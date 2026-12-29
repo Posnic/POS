@@ -417,6 +417,7 @@ const processSaleWithWalletAccess = async (
           message: 'The quotation changed. Review it before continuing.',
         };
     }
+    const quoteCheckout = !!sourceReview || (preview && context.reviewQuoteBuyer);
     // Only a definite pre-write refusal of this identified till submission
     // may leave recovery and request a fresh review of the amount due.
     const amountReview =
@@ -755,7 +756,7 @@ const processSaleWithWalletAccess = async (
     }
     // Resolve the name using the same outlet and sharing rules as pricing.
     // Preserve the original quote. Never trust a stale receipt name on submit.
-    if (sourceReview || (preview && context.reviewQuoteBuyer)) {
+    if (quoteCheckout) {
       const name = String(pricingCustomer?.name || '').trim();
       if ((data.customer_id && !name) || (sourceReview && data.customer_name !== name))
         return {
@@ -832,6 +833,16 @@ const processSaleWithWalletAccess = async (
         };
       }
 
+      // Reviewed quotations carry counted quantities without a weight snapshot.
+      // Do not reinterpret a count as a weight, even if the price is unchanged.
+      if (quoteCheckout && weighed(document)) {
+        return {
+          status: false,
+          billRejected: true,
+          data: amountReview,
+          message: 'The quotation changed. Review it before continuing.',
+        };
+      }
       // Use the exact catalogue document that prices this line. Confirmed
       // idempotent replays already returned above. Classic, quoted prices
       // and historical edits have their own unit and conversion contracts.
@@ -1583,6 +1594,8 @@ const processSaleWithWalletAccess = async (
             items: itemsale.map((item) => ({
               itemId: String(item.item_id),
               name: item.item_name,
+              // Bind a counted unit change between review and settlement to the decision.
+              ...(quoteCheckout ? { unit: item.item_unit } : {}),
               quantity: item.item_quantity,
               unitPrice: item.item_price,
               discountAmount: item.item_discount,
