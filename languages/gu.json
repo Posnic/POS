@@ -1,4 +1,6 @@
 {
+  "lang_currency_not_recorded": "ચલણ નોંધાયેલ નથી",
+  "lang_register_currency_conflict": "આ શિફ્ટમાં ચલણ અલગ છે અથવા તેની વિગતો નથી. દરેક શિફ્ટ અલગથી જુઓ અથવા ટૂંકો સમયગાળો પસંદ કરો.",
   "lang_assist_return_funds": "માલ પરત આવ્યાની નોંધ કરવાથી પૈસા મોકલાતા નથી. રકમ પરત આપી છે કે નહીં તે અલગથી તપાસો.",
   "lang_counter_messages": "કાઉન્ટર માટે સંદેશા",
   "lang_counter_acknowledge": "પ્રાપ્તિની પુષ્ટિ કરો",
@@ -6309,6 +6311,7 @@
   "lang_assist_report_changed": "અહેવાલ · તાજેતરમાં અપડેટ",
   "lang_branch_admin_access": "શાખા · એડમિન · ઍક્સેસ",
   "lang_branch_default": "શાખા · ડિફૉલ્ટ",
+  "lang_branch_finish_sale": "શાખા બદલતા પહેલાં વેચાણ પૂર્ણ કરો અથવા હોલ્ડ પર રાખો.",
   "lang_campaign_draft": "ઝુંબેશ · ડ્રાફ્ટ",
   "lang_campaign_draft_saved": "ઝુંબેશ · ડ્રાફ્ટ ✓ સાચવેલું",
   "lang_campaign_min_points": "પોઇન્ટ ≥ {points}",

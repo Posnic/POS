@@ -1,4 +1,6 @@
 {
+  "lang_currency_not_recorded": "המטבע לא נרשם",
+  "lang_register_currency_conflict": "המטבעות במשמרות אלו שונים או חסרים. יש לעיין בכל משמרת בנפרד או לבחור טווח תאריכים קצר יותר.",
   "lang_assist_return_funds": "רישום החזרה אינו מעביר כסף. יש לבדוק את ההחזר הכספי בנפרד.",
   "lang_counter_messages": "הודעות לקופה",
   "lang_counter_acknowledge": "אישור קבלה",
@@ -6306,6 +6308,7 @@
   "lang_assist_report_changed": "דווח · עודכן לאחרונה",
   "lang_branch_admin_access": "ענף · מנהל · גישה",
   "lang_branch_default": "ענף · ברירת מחדל",
+  "lang_branch_finish_sale": "לפני מעבר לסניף אחר יש להשלים את המכירה או להעביר אותה להמתנה.",
   "lang_campaign_draft": "קמפיין · טיוטה",
   "lang_campaign_draft_saved": "קמפיין · טיוטה ✓ נשמר",
   "lang_campaign_min_points": "נקודות ≥ {points}",

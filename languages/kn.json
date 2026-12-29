@@ -1,4 +1,6 @@
 {
+  "lang_currency_not_recorded": "ಕರೆನ್ಸಿ ದಾಖಲಾಗಿಲ್ಲ",
+  "lang_register_currency_conflict": "ಈ ಪಾಳಿಗಳ ಕರೆನ್ಸಿಗಳು ಭಿನ್ನವಾಗಿವೆ ಅಥವಾ ದಾಖಲಾಗಿಲ್ಲ. ಪ್ರತಿ ಪಾಳಿಯನ್ನು ಪ್ರತ್ಯೇಕವಾಗಿ ನೋಡಿ ಅಥವಾ ಕಡಿಮೆ ಅವಧಿಯನ್ನು ಆಯ್ಕೆಮಾಡಿ.",
   "lang_assist_return_funds": "ಸರಕು ವಾಪಸಾತಿ ದಾಖಲಿಸಿದಾಗ ಹಣ ವರ್ಗಾವಣೆಯಾಗುವುದಿಲ್ಲ. ಹಣ ಹಿಂತಿರುಗಿಸಿರುವುದನ್ನು ಪ್ರತ್ಯೇಕವಾಗಿ ಪರಿಶೀಲಿಸಿ.",
   "lang_counter_messages": "ಕೌಂಟರ್ ಸಂದೇಶಗಳು",
   "lang_counter_acknowledge": "ಸ್ವೀಕೃತಿಯನ್ನು ದೃಢೀಕರಿಸಿ",
@@ -6387,6 +6389,7 @@
   "lang_assist_report_changed": "ವರದಿ · ಇತ್ತೀಚೆಗೆ ನವೀಕರಿಸಿದವು",
   "lang_branch_admin_access": "ಶಾಖೆ · ನಿರ್ವಾಹಕ · ಪ್ರವೇಶ",
   "lang_branch_default": "ಶಾಖೆ · ಡೀಫಾಲ್ಟ್",
+  "lang_branch_finish_sale": "ಶಾಖೆ ಬದಲಿಸುವ ಮೊದಲು ಮಾರಾಟವನ್ನು ಪೂರ್ಣಗೊಳಿಸಿ ಅಥವಾ ತಡೆಹಿಡಿಯಿರಿ.",
   "lang_campaign_draft": "ಅಭಿಯಾನ · ಡ್ರಾಫ್ಟ್",
   "lang_campaign_draft_saved": "ಅಭಿಯಾನ · ಡ್ರಾಫ್ಟ್ ✓ ಉಳಿಸಲಾಗಿದೆ",
   "lang_campaign_min_points": "ಪಾಯಿಂಟ್‌ಗಳು ≥ {points}",

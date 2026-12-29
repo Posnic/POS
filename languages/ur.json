@@ -1,4 +1,6 @@
 {
+  "lang_currency_not_recorded": "کرنسی درج نہیں ہے",
+  "lang_register_currency_conflict": "ان شفٹوں کی کرنسی مختلف ہے یا اس کی تفصیل موجود نہیں۔ ہر شفٹ الگ دیکھیں یا مختصر مدت منتخب کریں۔",
   "lang_assist_return_funds": "سامان کی واپسی درج کرنے سے رقم منتقل نہیں ہوتی۔ رقم کی واپسی کی الگ سے تصدیق کریں۔",
   "lang_counter_messages": "کاؤنٹر کے پیغامات",
   "lang_counter_acknowledge": "وصولی کی تصدیق کریں",
@@ -6309,6 +6311,7 @@
   "lang_assist_report_changed": "رپورٹ · حال ہی میں اپ ڈیٹ",
   "lang_branch_admin_access": "برانچ · ایڈمن · رسائی",
   "lang_branch_default": "برانچ · ڈیفالٹ",
+  "lang_branch_finish_sale": "برانچ تبدیل کرنے سے پہلے فروخت مکمل کریں یا ہولڈ پر رکھیں۔",
   "lang_campaign_draft": "مہم · ڈرافٹ",
   "lang_campaign_draft_saved": "مہم · ڈرافٹ ✓ محفوظ",
   "lang_campaign_min_points": "پوائنٹس ≥ {points}",

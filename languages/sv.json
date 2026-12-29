@@ -1,4 +1,6 @@
 {
+  "lang_currency_not_recorded": "Valuta har inte registrerats",
+  "lang_register_currency_conflict": "Valutorna för dessa pass skiljer sig åt eller saknas. Visa varje pass för sig eller välj en kortare period.",
   "lang_assist_return_funds": "Registrering av en retur överför inga pengar. Kontrollera återbetalningen separat.",
   "lang_counter_messages": "Meddelanden till kassan",
   "lang_counter_acknowledge": "Bekräfta mottagande",
@@ -6306,6 +6308,7 @@
   "lang_assist_report_changed": "Rapportera · Nyligen uppdaterade",
   "lang_branch_admin_access": "Gren · Administratör · Åtkomst",
   "lang_branch_default": "Gren · standard",
+  "lang_branch_finish_sale": "Slutför eller parkera försäljningen innan du byter butik.",
   "lang_campaign_draft": "Kampanj · Utkast",
   "lang_campaign_draft_saved": "Kampanj · Utkast ✓ Sparad",
   "lang_campaign_min_points": "Poäng ≥ {points}",

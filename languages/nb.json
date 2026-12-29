@@ -1,4 +1,6 @@
 {
+  "lang_currency_not_recorded": "Valuta ikke registrert",
+  "lang_register_currency_conflict": "Disse vaktene har ulike eller manglende valutaopplysninger. Se på hver vakt for seg eller velg en kortere periode.",
   "lang_assist_return_funds": "Registrering av en retur overfører ikke penger. Kontroller tilbakebetalingen separat.",
   "lang_counter_messages": "Meldinger til kassen",
   "lang_counter_acknowledge": "Bekreft mottak",
@@ -6306,6 +6308,7 @@
   "lang_assist_report_changed": "Rapportere · Nylig oppdatert",
   "lang_branch_admin_access": "Grenen · Administrator · Tilgang",
   "lang_branch_default": "Grenen · standard",
+  "lang_branch_finish_sale": "Fullfør salget eller sett det på vent før du bytter avdeling.",
   "lang_campaign_draft": "Kampanje · Utkast",
   "lang_campaign_draft_saved": "Kampanje · Utkast ✓ Lagret",
   "lang_campaign_min_points": "Poeng ≥ {points}",

@@ -1,7 +1,7 @@
 'use strict';
 
 const { runWithTenant } = require('../../../src/db/tenant-context');
-const { open, active } = require('../../../src/utils/web-pos-registration');
+const { open, active, workingBranch } = require('../../../src/utils/web-pos-registration');
 const { stampSession } = require('../../../src/utils/auth-version');
 const { ObjectId } = require('mongodb');
 
@@ -42,6 +42,13 @@ test('browser registrations are local and limited to the configured shop', async
     expect(await active(registration, user, branch)).toBe(false);
     delete process.env.POSNIC_WEB_POS_DIRECTORY_DB;
     rows.findOne.mockResolvedValueOnce(record).mockResolvedValueOnce(null);
+    expect(await runWithTenant(tenant, () => workingBranch(registration, user))).toBe(
+      String(branch)
+    );
+    expect(await runWithTenant(tenant, () => workingBranch(registration, user))).toBeNull();
+    rows.updateOne
+      .mockResolvedValueOnce({ matchedCount: 1 })
+      .mockResolvedValueOnce({ matchedCount: 0 });
     expect(await runWithTenant(tenant, () => active(registration, user, branch))).toBe(true);
     expect(await runWithTenant(tenant, () => active(registration, user, branch))).toBe(false);
     expect(await active(undefined, user, branch)).toBe(true);

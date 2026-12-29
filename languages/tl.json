@@ -1,4 +1,6 @@
 {
+  "lang_currency_not_recorded": "Hindi naitala ang salapi",
+  "lang_register_currency_conflict": "Magkaiba o kulang ang impormasyon ng salapi sa mga shift na ito. Tingnan nang hiwalay ang bawat shift o pumili ng mas maikling panahon.",
   "lang_assist_return_funds": "Walang perang inililipat kapag itinala ang pagsasauli ng produkto. Suriin nang hiwalay ang pagsasauli ng pera.",
   "lang_counter_messages": "Mga mensahe sa kaha",
   "lang_counter_acknowledge": "Kumpirmahin ang pagtanggap",
@@ -6306,6 +6308,7 @@
   "lang_assist_report_changed": "Ulat · Kamakailan na-update",
   "lang_branch_admin_access": "Sanga · Admin · Pag-access",
   "lang_branch_default": "Sanga · default",
+  "lang_branch_finish_sale": "Tapusin o ihinto muna ang pagbebenta bago lumipat ng sangay.",
   "lang_campaign_draft": "Kampanya · Draft",
   "lang_campaign_draft_saved": "Kampanya · Draft ✓ Naka-save",
   "lang_campaign_min_points": "Puntos ≥ {points}",

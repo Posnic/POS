@@ -167,11 +167,16 @@
             const heldRegister = !sync.cloudPaused && (sync.failureKind === 'register_conflict' || sync.registerConflict);
             $('syncState').textContent = heldRegister ? 'Register needs review' : sync.cloudPaused ? 'Paused — cloud access required' : sync.online ? 'Online, syncing' : 'Offline, retrying automatically';
             $('syncState').className = 'value ' + (heldRegister ? 'warn' : sync.online ? 'ok' : 'bad');
-            $('initialSync').textContent = sync.initialSyncComplete
-                ? 'Complete'
-                : (sync.initialProgress
-                    ? 'Downloading… ' + sync.initialProgress.percent + '% (' + sync.initialProgress.localDocs.toLocaleString() + ' / ' + sync.initialProgress.cloudDocs.toLocaleString() + ')'
-                    : 'In progress…');
+            // Local counts include pending uploads. Only the agent's readiness
+            // flag confirms completion, even when the two counts match.
+            const p = sync.initialProgress;
+            const showEstimate = p && Number.isSafeInteger(p.localDocs) && p.localDocs >= 0 &&
+                Number.isSafeInteger(p.cloudDocs) && p.localDocs < p.cloudDocs &&
+                Number.isFinite(p.percent) && p.percent >= 0 && p.percent < 100;
+            $('initialSync').textContent = sync.initialSyncComplete ? 'Complete'
+                : heldRegister || sync.cloudPaused ? $('syncState').textContent
+                : showEstimate ? 'Downloading… ' + p.percent + '% (' + p.localDocs.toLocaleString() + ' / ' + p.cloudDocs.toLocaleString() + ')'
+                : 'In progress…';
             $('initialSync').className = 'value ' + (sync.initialSyncComplete ? 'ok' : 'warn');
             $('lastSync').textContent = fmtTime(sync.lastSuccessAt);
             $('pending').textContent = heldRegister && !sync.pending ? 'Review required' : sync.pending == null ? '—' : `${sync.pending} record(s)`;

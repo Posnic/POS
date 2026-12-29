@@ -165,11 +165,14 @@ PosnicPro.branches = {
                 var image_path = (d.logo && d.logo !== 'store.png') ? d.logo : 'static/images/default/store.png';
                 $('#previewing').attr('src', image_path);
                 $('#setting_logo_value').val(d.logo || 'store.png');
-                $('#be_register_rows').empty();
+                var before = (d.register || []).map(function (row) {
+                    return [String(row.register_id || ''), String(row.register_name || row.name || row).trim()];
+                });
+                $('#be_register_rows').empty().data('before', before);
                 save.prop('disabled', false);
                 $.each(d.register || [], function (i, r) {
                     var name = (r && (r.register_name || r.name)) || (typeof r === 'string' ? r : '');
-                    if (name) { PosnicPro.branches.beAddRegisterRow(name); }
+                    if (name) { PosnicPro.branches.beAddRegisterRow(name, r.register_id); }
                 });
             }, function (xhr) {
                 var response = jQuery.parseJSON(xhr.responseText);
@@ -177,12 +180,12 @@ PosnicPro.branches = {
             });
         });
     },
-    beAddRegisterRow: function (name) {
+    beAddRegisterRow: function (name, registerId) {
         var row = $('<div class="input-group mb-2 be-register-row" style="max-width:340px;">' +
             '<input type="text" class="form-control be-register" maxlength="20" placeholder="Register name" data-t-placeholder="lang_registername_title">' +
             '<div class="input-group-append"><button class="btn btn-outline-danger" type="button">' +
             '<i class="feather icon-x"></i></button></div></div>');
-        row.find('input').val(name || '');
+        row.find('input').val(name || '').data('registerId', registerId || null);
         row.find('button').on('click', function () { row.remove(); });
         $('#be_register_rows').append(row);
     },
@@ -280,6 +283,7 @@ PosnicPro.branches = {
             PosnicPro.alert('warning', PosnicPro.i18n.t('lang_this_window_belongs_to_one_branch_open_ano', 'This window belongs to one branch. Open another outlet from the main window.'));
             return;
         }
+        if (!PosnicPro.settings.canLeaveSale()) return;
         PosnicPro.local.set('changebranchid', id);
         return db.currentregister.get('1').then(function (record) {
             if ((record && record.register_status === 'open') || PosnicPro.local.get('userRegisterStatus') === 'Open') {
@@ -842,8 +846,14 @@ function validate(input) {
         input.value = '';
 }
 
-$('.register-wrapper').each(function () {
+// Dynamic register rows call rules() before the first click on Save.
+if ($('#branch_add_form').length) PosnicPro.branches.validForm();
+$('#branch_add_form .register-wrapper').each(function () {
     var $wrapper = $('.register-fields', this);
+    // Clear a corrected error while typing, before blur can move Save under the pointer.
+    $wrapper.on('input', '.register_list', function () {
+        if ($(this).siblings('label.error_branch').length) $(this).valid();
+    });
     var i = 0;
     $(".add-field", $(this)).click(function (e) {
         i++;
@@ -855,8 +865,8 @@ $('.register-wrapper').each(function () {
             $('.add-field', $parent).hide();
 
             // Remove previous error message and validation for the new field
-            $('.error_branch', $registerField).remove();
-            $('input', $registerField).removeClass('error').removeData('previousValue');
+            $('label.error_branch', $registerField).remove();
+            $('input', $registerField).removeClass('error error_branch valid').removeAttr('aria-invalid aria-describedby').removeData('previousValue');
 
             // Set validation rules for the new field
             $registerField.find('input').rules('add', {
@@ -869,9 +879,6 @@ $('.register-wrapper').each(function () {
                     maxlength: "Too long!"
                 }
             });
-
-            // Trigger validation for the new field
-            $registerField.find('input').valid();
         }
     });
 
@@ -888,7 +895,6 @@ $('.register-wrapper').each(function () {
 });
 
 $("#branchSubmitForm").one('click', function () {
-    PosnicPro.branches.validForm();
     var $firstChild = $('.register-input:first-child');
     $('.add-field', $firstChild).show();
 });

@@ -1,4 +1,6 @@
 {
+  "lang_currency_not_recorded": "Währung nicht erfasst",
+  "lang_register_currency_conflict": "Bei diesen Schichten sind die Währungen unterschiedlich oder fehlen. Sehen Sie sich einzelne Schichten an oder wählen Sie einen kürzeren Zeitraum.",
   "lang_assist_return_funds": "Beim Erfassen einer Retoure wird kein Geld überwiesen. Prüfen Sie die Rückzahlung separat.",
   "lang_counter_messages": "Kassennachrichten",
   "lang_counter_acknowledge": "Empfang bestätigen",
@@ -6387,6 +6389,7 @@
   "lang_assist_report_changed": "Bericht · Zuletzt aktualisiert",
   "lang_branch_admin_access": "Filiale · Administrator · Zugriff",
   "lang_branch_default": "Filiale · Standard",
+  "lang_branch_finish_sale": "Schließen Sie den Verkauf ab oder parken Sie ihn, bevor Sie die Filiale wechseln.",
   "lang_campaign_draft": "Kampagne · Entwurf",
   "lang_campaign_draft_saved": "Kampagne · Entwurf ✓ Gespeichert",
   "lang_campaign_min_points": "Punkte ≥ {points}",

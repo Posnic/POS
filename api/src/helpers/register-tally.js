@@ -2,6 +2,10 @@
 
 const { toMinor, fromMinor, snapshot } = require('../utils/currency');
 
+function currencyConflict(message) {
+  return Object.assign(new Error(message), { code: 'REGISTER_CURRENCY_CONFLICT' });
+}
+
 function tender(value) {
   const label = String(value || '')
     .trim()
@@ -29,9 +33,9 @@ function tally(session, money) {
     let split = entry.multi_payment;
     if (typeof split === 'string' && split) split = JSON.parse(split);
     if (entry.currencyCode && money.currencyCode && entry.currencyCode !== money.currencyCode)
-      throw Error('Currency mismatch');
+      throw currencyConflict('Currency mismatch');
     if (entry.currencyDigits != null && entry.currencyDigits !== money.currencyDigits)
-      throw Error('Precision mismatch');
+      throw currencyConflict('Precision mismatch');
     if (Array.isArray(split) && !split.length) split = null;
     if (split && (typeof split !== 'object' || Array.isArray(split))) throw Error('Invalid split');
     if (split && Object.keys(split).length) {
@@ -154,7 +158,7 @@ function rangeSummary(sessions) {
       currency.currencyDigits !== money.currencyDigits ||
       currency.currencyCode !== money.currencyCode
     )
-      throw Error('Currency mismatch');
+      throw currencyConflict('Currency mismatch');
     const summary = reconciliation(session);
     const cash = summary.rows.find((row) => row.method === 'cash');
     expected += units(cash.expected);

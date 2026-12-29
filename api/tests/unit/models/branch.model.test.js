@@ -1169,7 +1169,6 @@ describe('BranchModel.updateBranch', () => {
     address: '123 Main St',
     email: 'a@b.com',
     phone: '1234567890',
-    register: [],
   };
 
   test('returns status:false for an invalid id', async () => {
@@ -1221,6 +1220,37 @@ describe('BranchModel.updateBranch', () => {
     mockModel.findOneAndUpdate.mockReturnValue({ lean: jest.fn().mockResolvedValue(null) });
     await bm.updateBranch(validId(), { ...data, city: '  Kochi  ' }, user);
     expect(mockModel.findOneAndUpdate.mock.calls[0][1].$set.city).toBe('Kochi');
+  });
+
+  test('an omitted register list leaves the saved registers untouched', async () => {
+    mockModel.findOneAndUpdate.mockReturnValue({ lean: jest.fn().mockResolvedValue(null) });
+    await bm.updateBranch(validId(), data, user);
+    const [filter, update] = mockModel.findOneAndUpdate.mock.calls[0];
+    expect(filter).not.toHaveProperty('register');
+    expect(update.$set).not.toHaveProperty('register');
+  });
+
+  test('an explicit empty register list checks the branch before attempting removal', async () => {
+    mockModel.findOne.mockReturnValue({
+      select: jest.fn().mockReturnValue({ lean: jest.fn().mockResolvedValue(null) }),
+    });
+    const result = await bm.updateBranch(validId(), { ...data, register: [] }, user);
+    expect(result).toEqual({ status: false, message: 'Branch not found' });
+    expect(mockModel.findOneAndUpdate).not.toHaveBeenCalled();
+  });
+
+  test('a competing edit prevents an empty list from overwriting the new registers', async () => {
+    const register = [{ register_id: validObjId(), register_name: 'North' }];
+    mockModel.findOne.mockReturnValue({
+      select: jest.fn().mockReturnValue({ lean: jest.fn().mockResolvedValue({ register }) }),
+    });
+    mockModel.findOneAndUpdate.mockReturnValue({ lean: jest.fn().mockResolvedValue(null) });
+    const result = await bm.updateBranch(validId(), { ...data, register: [] }, user);
+    expect(result).toMatchObject({ status: false, code: 409 });
+    const [filter, update] = mockModel.findOneAndUpdate.mock.calls[0];
+    expect(filter.register).toEqual(register);
+    expect(update.$set.register).toEqual([]);
+    expect(mockUserUpdateMany).not.toHaveBeenCalled();
   });
 
   test('an existing register keeps its register_id across edits; new names get new ids', async () => {

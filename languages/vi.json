@@ -1,4 +1,6 @@
 {
+  "lang_currency_not_recorded": "Chưa ghi nhận loại tiền",
+  "lang_register_currency_conflict": "Các ca này dùng loại tiền khác nhau hoặc thiếu thông tin tiền tệ. Xem riêng từng ca hoặc chọn khoảng thời gian ngắn hơn.",
   "lang_assist_return_funds": "Ghi nhận trả hàng không chuyển tiền. Hãy kiểm tra riêng việc hoàn tiền.",
   "lang_counter_messages": "Tin nhắn cho quầy",
   "lang_counter_acknowledge": "Xác nhận đã nhận",
@@ -6309,6 +6311,7 @@
   "lang_assist_report_changed": "Báo cáo · Cập nhật gần đây",
   "lang_branch_admin_access": "Chi nhánh · Quản trị viên · Truy cập",
   "lang_branch_default": "Chi nhánh · mặc định",
+  "lang_branch_finish_sale": "Hoàn tất hoặc tạm giữ giao dịch trước khi đổi chi nhánh.",
   "lang_campaign_draft": "Chiến dịch · Dự thảo",
   "lang_campaign_draft_saved": "Chiến dịch · Dự thảo ✓ Đã lưu",
   "lang_campaign_min_points": "Điểm ≥ {points}",

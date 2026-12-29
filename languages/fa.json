@@ -1,4 +1,6 @@
 {
+  "lang_currency_not_recorded": "واحد پول ثبت نشده است",
+  "lang_register_currency_conflict": "واحد پول این شیفت‌ها متفاوت است یا ثبت نشده است. هر شیفت را جداگانه ببینید یا بازه کوتاه‌تری انتخاب کنید.",
   "lang_assist_return_funds": "ثبت مرجوعی پولی منتقل نمی‌کند. بازپرداخت را جداگانه بررسی کنید.",
   "lang_counter_messages": "پیام‌های صندوق",
   "lang_counter_acknowledge": "تأیید دریافت",
@@ -6306,6 +6308,7 @@
   "lang_assist_report_changed": "گزارش · به تازگی به روز شده",
   "lang_branch_admin_access": "شعبه · مدیر · دسترسی",
   "lang_branch_default": "شعبه · پیش فرض",
+  "lang_branch_finish_sale": "پیش از تغییر شعبه، فروش را تکمیل کنید یا به حالت تعلیق درآورید.",
   "lang_campaign_draft": "کمپین · پیش نویس",
   "lang_campaign_draft_saved": "کمپین · پیش نویس ✓ ذخیره شده",
   "lang_campaign_min_points": "امتیازات ≥ {points}",

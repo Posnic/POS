@@ -2281,6 +2281,16 @@ const processSale = async (
               registerChanged: true,
             });
         }
+        if (counterHold && stockReservations.size && !assistPosting && !extensionStock) {
+          reservedSaleId = finalSaleData._id || reservedSaleId || new ObjectId();
+          await require('./parked-stock').record(
+            await BaseModel.getDb(),
+            reservedSaleId,
+            finalSaleData,
+            stockReservations
+          );
+          finalSaleData.parked_stock_local = true;
+        }
         result = await salesRepository.createSaleUnique(
           finalSaleData,
           async () => {
@@ -2411,7 +2421,7 @@ const processSale = async (
       // in between. Mongoose applies these conditions at the actual save too.
       // A hydration default was not stored on a legacy document: compare
       // absence rather than requiring that synthesized default in MongoDB.
-      doc.$where = { ...(doc.$where || {}) };
+      doc.$where = { ...(doc.$where || {}), parked_release_pending: { $exists: false } };
       for (const field of [
         'payment_correction_pending',
         'cashregister_id',
@@ -5586,9 +5596,10 @@ module.exports = {
     salesRepository.paginate(filter, options, { SaleModel: getModel(SaleModel) }),
   getLegacySaleDetails: async (id, { SaleModel, sessionDates } = {}) =>
     salesRepository.getLegacyDetails(id, { SaleModel: getModel(SaleModel), sessionDates }),
-  deleteSales: async (ids, { SaleModel, requireRecycleBackup } = {}) =>
+  deleteSales: async (ids, { SaleModel, requireRecycleBackup, expectedHold } = {}) =>
     salesRepository.deleteSales(ids, {
       SaleModel: getModel(SaleModel),
       ...(requireRecycleBackup ? { requireRecycleBackup: true } : {}),
+      ...(expectedHold ? { expectedHold: true } : {}),
     }),
 };

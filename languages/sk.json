@@ -1,4 +1,6 @@
 {
+  "lang_currency_not_recorded": "Mena nie je zaznamenaná",
+  "lang_register_currency_conflict": "Meny týchto zmien sa líšia alebo chýbajú. Pozrite si jednotlivé zmeny alebo vyberte kratšie obdobie.",
   "lang_assist_return_funds": "Zaevidovaním vrátenia tovaru sa peniaze neprevedú. Vrátenie peňazí overte osobitne.",
   "lang_counter_messages": "Správy pre pokladnicu",
   "lang_counter_acknowledge": "Potvrdiť prijatie",
@@ -6306,6 +6308,7 @@
   "lang_assist_report_changed": "Hlásiť · Nedávno aktualizované",
   "lang_branch_admin_access": "vetva · Administrátor · Prístup",
   "lang_branch_default": "vetva · štandardné",
+  "lang_branch_finish_sale": "Pred zmenou pobočky dokončite alebo odložte predaj.",
   "lang_campaign_draft": "Kampaň · Návrh",
   "lang_campaign_draft_saved": "Kampaň · Návrh ✓ Uložené",
   "lang_campaign_min_points": "Body ≥ {points}",

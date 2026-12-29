@@ -1,4 +1,6 @@
 {
+  "lang_currency_not_recorded": "মুদ্রা নথিভুক্ত হয়নি",
+  "lang_register_currency_conflict": "এই শিফটগুলোর মুদ্রা আলাদা অথবা মুদ্রার তথ্য নেই। প্রতিটি শিফট আলাদাভাবে দেখুন বা আরও কম সময় বেছে নিন।",
   "lang_assist_return_funds": "ফেরত নথিভুক্ত করলে টাকা পাঠানো হয় না। টাকা ফেরত দেওয়া হয়েছে কি না আলাদাভাবে যাচাই করুন।",
   "lang_counter_messages": "কাউন্টারের বার্তা",
   "lang_counter_acknowledge": "প্রাপ্তি নিশ্চিত করুন",
@@ -6309,6 +6311,7 @@
   "lang_assist_report_changed": "প্রতিবেদন · সম্প্রতি আপডেট",
   "lang_branch_admin_access": "শাখা · অ্যাডমিন · অ্যাক্সেস",
   "lang_branch_default": "শাখা · ডিফল্ট",
+  "lang_branch_finish_sale": "শাখা বদলানোর আগে বিক্রি সম্পন্ন করুন বা স্থগিত রাখুন।",
   "lang_campaign_draft": "প্রচারণা · খসড়া",
   "lang_campaign_draft_saved": "প্রচারণা · খসড়া ✓ সংরক্ষিত",
   "lang_campaign_min_points": "পয়েন্ট ≥ {points}",

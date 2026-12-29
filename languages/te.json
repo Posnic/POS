@@ -1,4 +1,6 @@
 {
+  "lang_currency_not_recorded": "కరెన్సీ నమోదు కాలేదు",
+  "lang_register_currency_conflict": "ఈ షిఫ్ట్‌లలో కరెన్సీలు వేర్వేరుగా ఉన్నాయి లేదా కరెన్సీ వివరాలు లేవు. ప్రతి షిఫ్ట్‌ను విడిగా చూడండి లేదా తక్కువ కాలవ్యవధిని ఎంచుకోండి.",
   "lang_assist_return_funds": "వస్తువు వాపసును నమోదు చేసినప్పుడు డబ్బు బదిలీ కాదు. డబ్బు తిరిగి చెల్లించారో లేదో విడిగా తనిఖీ చేయండి.",
   "lang_counter_messages": "కౌంటర్ సందేశాలు",
   "lang_counter_acknowledge": "అందినట్లు నిర్ధారించండి",
@@ -6387,6 +6389,7 @@
   "lang_assist_report_changed": "నివేదిక · ఇటీవల నవీకరించినవి",
   "lang_branch_admin_access": "శాఖ · అడ్మిన్ · యాక్సెస్",
   "lang_branch_default": "శాఖ · డిఫాల్ట్",
+  "lang_branch_finish_sale": "శాఖ మార్చే ముందు అమ్మకాన్ని పూర్తి చేయండి లేదా హోల్డ్‌లో ఉంచండి.",
   "lang_campaign_draft": "ప్రచారం · ముసాయిదా",
   "lang_campaign_draft_saved": "ప్రచారం · ముసాయిదా ✓ సేవ్ చేయబడింది",
   "lang_campaign_min_points": "పాయింట్లు ≥ {points}",

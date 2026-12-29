@@ -1,4 +1,6 @@
 {
+  "lang_currency_not_recorded": "ਮੁਦਰਾ ਦਰਜ ਨਹੀਂ ਕੀਤੀ ਗਈ",
+  "lang_register_currency_conflict": "ਇਨ੍ਹਾਂ ਸ਼ਿਫ਼ਟਾਂ ਦੀ ਮੁਦਰਾ ਵੱਖਰੀ ਹੈ ਜਾਂ ਇਸ ਦਾ ਵੇਰਵਾ ਨਹੀਂ ਹੈ। ਹਰ ਸ਼ਿਫ਼ਟ ਵੱਖਰੇ ਤੌਰ ’ਤੇ ਦੇਖੋ ਜਾਂ ਛੋਟਾ ਸਮਾਂ ਚੁਣੋ।",
   "lang_assist_return_funds": "ਸਾਮਾਨ ਦੀ ਵਾਪਸੀ ਦਰਜ ਕਰਨ ਨਾਲ ਪੈਸੇ ਨਹੀਂ ਭੇਜੇ ਜਾਂਦੇ। ਪੈਸੇ ਵਾਪਸ ਕੀਤੇ ਗਏ ਹਨ ਜਾਂ ਨਹੀਂ, ਵੱਖਰੇ ਤੌਰ ’ਤੇ ਜਾਂਚੋ।",
   "lang_counter_messages": "ਕਾਊਂਟਰ ਦੇ ਸੁਨੇਹੇ",
   "lang_counter_acknowledge": "ਪ੍ਰਾਪਤੀ ਦੀ ਪੁਸ਼ਟੀ ਕਰੋ",
@@ -6306,6 +6308,7 @@
   "lang_assist_report_changed": "ਰਿਪੋਰਟ · ਹਾਲੀਆ ਅਪਡੇਟ",
   "lang_branch_admin_access": "ਬ੍ਰਾਂਚ · ਐਡਮਿਨ · ਪਹੁੰਚ",
   "lang_branch_default": "ਬ੍ਰਾਂਚ · ਡਿਫੌਲਟ",
+  "lang_branch_finish_sale": "ਸ਼ਾਖਾ ਬਦਲਣ ਤੋਂ ਪਹਿਲਾਂ ਵਿਕਰੀ ਪੂਰੀ ਕਰੋ ਜਾਂ ਹੋਲਡ ’ਤੇ ਰੱਖੋ।",
   "lang_campaign_draft": "ਮੁਹਿੰਮ · ਡਰਾਫਟ",
   "lang_campaign_draft_saved": "ਮੁਹਿੰਮ · ਡਰਾਫਟ ✓ ਸੁਰੱਖਿਅਤ",
   "lang_campaign_min_points": "ਪੁਆਇੰਟ ≥ {points}",

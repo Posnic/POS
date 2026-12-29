@@ -48,6 +48,9 @@ PosnicPro.registerreport = {
             $('#register_upgrade').hide();
         }
     },
+    historyCurrency: function (row) {
+        return row.currencyCode || PosnicPro.i18n.t('lang_currency_not_recorded', 'Currency not recorded');
+    },
     reportError: function (container, retry) {
         var notice = $('<div class="alert alert-danger register-report-error" role="alert"></div>');
         $('<span>').text(PosnicPro.i18n.t('lang_could_not_load_the_report', 'Could not load the report.')).appendTo(notice);
@@ -136,7 +139,6 @@ PosnicPro.registerreport = {
                         $('#view_registerreport_page_total').text(row_total);
                         var page_totals = row_total ? row_total - 1 : 0;
                         $('#view_registerreport_page_perpage_total').text(page_totals + response.data.list.length);
-                        var currency = PosnicPro.local.get('currencySign');
                         for (var i = 0; i < response.data.list.length; i++) {
                             var row = response.data.list[i];
                             var row_no = (table.data('current_page') - 1) * table.data('per_page') + i + 1;
@@ -150,7 +152,12 @@ PosnicPro.registerreport = {
                             $('<td scope="row">').text(row_no).appendTo(line);
                             var details = $('<a>').attr('href', '#/registerreport/' + row.id + '/details')
                                 .append($('<i class="table_model_item">').text(row.register_name));
-                            $('<td>').append(details).appendTo(line);
+                            var nameCell = $('<td>').append(details).appendTo(line);
+                            if (!row.currencyCode) {
+                                $('<small class="d-block text-muted">')
+                                    .text(' (' + report.historyCurrency(row) + ')').appendTo(nameCell);
+                            }
+                            var prefix = row.currencyCode ? row.currencyCode + ' ' : '';
                             $('<td>').text(openDate).appendTo(line);
                             $('<td>').text(closeDate).appendTo(line);
                             var card = (row.tenders || []).find(function (item) { return item.method === 'card'; });
@@ -158,7 +165,7 @@ PosnicPro.registerreport = {
                                 .forEach(function (amount) {
                                     var cell = $('<td class="text-right text-nowrap">').appendTo(line);
                                     if (amount == null) cell.text('—');
-                                    else cell.text((row.currencyCode || currency) + ' ' + Number(amount).toFixed(row.digits ?? 2));
+                                    else cell.text(prefix + Number(amount).toFixed(row.digits ?? 2));
                                 });
                             table.children('tbody').append(line);
                         }
@@ -175,7 +182,7 @@ PosnicPro.registerreport = {
                             }
                             var float = val.opening_float;
                             var amount = val.register_amount;
-                            registerreport.push({RegisterName: name, OpenDate: openDate, CloseDate: closeDate, FloatAmount: float, RegisterAmount: amount, CountedCash: val.counted_cash ?? '', CashDifference: val.difference ?? '', Card: (val.tenders || []).find(function (row) { return row.method === 'card'; })?.expected ?? ''});
+                            registerreport.push({RegisterName: name, OpenDate: openDate, CloseDate: closeDate, Currency: report.historyCurrency(val), FloatAmount: float, RegisterAmount: amount, CountedCash: val.counted_cash ?? '', CashDifference: val.difference ?? '', Card: (val.tenders || []).find(function (row) { return row.method === 'card'; })?.expected ?? ''});
                         });
                         PosnicPro.JSONToCSVConvertor(registerreport, 'register-reports', true);
                         PosnicPro.registerreport.registerreportTable();
@@ -245,8 +252,7 @@ PosnicPro.registerreport = {
                 var offset = count ? (response.data.current_page - 1) * response.data.per_page : 0;
                 $('#view_registerdetails_page_total').text(count ? offset + 1 : 0);
                 $('#view_registerdetails_page_perpage_total').text(offset + count);
-                var currency = response.data.details.currencyCode
-                    ? response.data.details.currencyCode + ' ' : PosnicPro.local.get('currencySign');
+                var currency = PosnicPro.registerreport.historyCurrency(response.data.details) + ' ';
                 $('.register_view_user').text(response.data.details.current_user);
                 $('.register_view_name').text(response.data.details.register_name);
                 $('.register_view_branch').text(response.data.details.branch_name);
@@ -333,10 +339,18 @@ PosnicPro.registerproductreport = {
                     String($('#register_report_value').val() || '') === registerId &&
                     $('.view_register_report_daterange').val() === daterange;
             }
-            function failed() {
+            function failed(xhr) {
                 busy.remove();
                 if (!current()) return;
                 loader.show().find('.clear_register_text,.clear_register_value').text('—');
+                if (xhr?.responseJSON?.data?.code === 'REGISTER_CURRENCY_CONFLICT') {
+                    $('#no_ecords_img').hide();
+                    $('<div class="alert alert-warning register-report-error" role="alert">')
+                        .text(PosnicPro.i18n.t('lang_register_currency_conflict',
+                            'These shifts have different or missing currency details. View individual shifts or select a shorter date range.'))
+                        .prependTo(loader);
+                    return;
+                }
                 PosnicPro.registerreport.reportError(loader, function () {
                     if (current()) report.registerproductreportTable(type);
                 });

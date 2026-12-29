@@ -59,8 +59,7 @@ async function open(req, user, branchId) {
 }
 
 // Existing registrations stay enforced if new registration is paused.
-async function active(registration, user, branchId, logout = false) {
-  if (registration === undefined) return true;
+function registrationScope(registration, user) {
   const db = currentTenant()?.db;
   if (!db || !isId(registration)) return false;
   const now = new Date();
@@ -73,22 +72,43 @@ async function active(registration, user, branchId, logout = false) {
     expiresAt: { $gt: now },
   };
   const rows = db.collection('web_pos_registrations');
+  return { rows, match, now };
+}
+
+// The login token predates later outlet choices. Recover from this browser's
+// active registration, never the account's default or a report's request scope.
+async function workingBranch(registration, user) {
+  const scope = registrationScope(registration, user);
+  if (!scope) return null;
+  const { rows, match, now } = scope;
+  const row = await rows.findOne(match, { projection: { last: 1, branch: 1 } });
+  if (!isId(row?.branch)) return null;
+  if (now - row.last >= 60000) {
+    const updated = await rows.updateOne(
+      { ...match, branch: row.branch },
+      { $max: { last: now, expiresAt: new Date(+now + 31 * 86400000) } }
+    );
+    if (updated.matchedCount !== 1) return null;
+  }
+  return row.branch;
+}
+
+async function active(registration, user, branchId, logout = false) {
+  if (registration === undefined) return true;
+  const scope = registrationScope(registration, user);
+  if (!scope) return false;
+  const { rows, match, now } = scope;
   if (logout)
     return (
       (await rows.updateOne(match, { $set: { endedAt: now, reason: 'logout' } })).matchedCount === 1
     );
+  if (branchId === undefined) return Boolean(await rows.findOne(match, { projection: { _id: 1 } }));
   const branch = String(branchId);
-  if (!isId(branch)) return Boolean(await rows.findOne(match, { projection: { _id: 1 } }));
-  const row = await rows.findOne(match, { projection: { last: 1, branch: 1 } });
-  if (!row) return false;
-  if (row.branch === branch && now - row.last < 60000) return true;
-  return (
-    (
-      await rows.updateOne(match, {
-        $set: { branch },
-        $max: { last: now, expiresAt: new Date(+now + 31 * 86400000) },
-      })
-    ).matchedCount === 1
-  );
+  if (!isId(branch)) return false;
+  const updated = await rows.updateOne(match, {
+    $set: { branch },
+    $max: { last: now, expiresAt: new Date(+now + 31 * 86400000) },
+  });
+  return updated.matchedCount === 1;
 }
-module.exports = { open, active };
+module.exports = { open, active, workingBranch };

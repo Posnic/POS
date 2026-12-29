@@ -91,7 +91,7 @@ test('owner acknowledgement requires a readable copy matching the original dump'
   const verify = manager._verifyCopy.bind(manager);
   manager._verifyCopy = (dir, entry, ...args) => {
     if (fault === 'manifest') {
-      const file = path.join(entry.path, 'manifest.json');
+      const file = path.join(entry.path, 'manifest.pending');
       const data = JSON.parse(fs.readFileSync(file, 'utf8'));
       data.totalDocuments = 0;
       fs.writeFileSync(file, JSON.stringify(data, null, 2));

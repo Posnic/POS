@@ -508,14 +508,19 @@ test('visible report CSV includes signed cash variance, distinct card and unknow
   let file;
   app.reportExport._download = blob => { file = blob; };
   app.registerreport.registerreportTable();
-  const row = {id:'one', register_name:'Test', opening_float:100, register_amount:138,
+  const row = {id:'one', register_name:'Test', currencyCode:'INR', opening_float:100, register_amount:138,
     counted_cash:136.5, difference:-1.5, digits:2, tenders:[{method:'card',expected:30}]};
   respond(s, { list:[row, {...row, id:'two', counted_cash:null, difference:null, tenders:[]},
-    {...row, id:'three', currencyCode:'KWD', digits:3, register_amount:140.125, counted_cash:138.625}],
-    total:3, total_pages:1, current_page:1, per_page:5, data:[] });
+    {...row, id:'three', currencyCode:'KWD', digits:3, register_amount:140.125, counted_cash:138.625},
+    {...row, id:'four', currencyCode:''}],
+    total:4, total_pages:1, current_page:1, per_page:5, data:[] });
   app.reportExport.csv('#registerreport_new', {filename:'test'});
   const lines = (await file.text()).split(/\r?\n/).filter(line => line.includes(','));
   assert.match(lines[0], /Counted,Difference,Card/i);
+  assert.equal((lines[4].match(/Currency not recorded/g) || []).length, 1);
+  assert.match(lines[4], /100\.00,138\.00,136\.50,-1\.50,30\.00$/);
+  assert.equal($('#view_registerreport tbody tr:last a').text(), 'Test');
+  assert.doesNotMatch(lines[4], /INR/);
   assert.match(lines[1], /INR 138\.00,INR 136\.50,INR -1\.50,INR 30\.00$/);
   assert.match(lines[2], /INR 138\.00,—,—,—$/);
   assert.match(lines[3], /KWD 140\.125,KWD 138\.625,KWD -1\.500,KWD 30\.000$/);
@@ -619,7 +624,11 @@ test('a late summary cannot export or render after a branch change, even for the
   requests[1].failure({});
   $('.loader-table-register .register-report-error button').trigger('click');
   assert.equal(requests.length, 3);
-  requests[2].success({ type: 'success', data: { common_details: {} } });
+  requests[2].failure({responseJSON:{data:{code:'REGISTER_CURRENCY_CONFLICT'}}});
+  assert.match($('.loader-table-register [role=alert]').text(), /different or missing currency/);
+  assert.equal($('.loader-table-register button').length, 0);
+  app.registerproductreport.registerproductreportTable();
+  requests[3].success({ type: 'success', data: { common_details: {} } });
   assert.equal($('.loader-table-register .register-report-error,.loader-table-register .loadingSpinner').length, 0);
   dom.window.close();
 });

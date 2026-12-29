@@ -1,4 +1,6 @@
 {
+  "lang_currency_not_recorded": "चलन नोंदवलेले नाही",
+  "lang_register_currency_conflict": "या शिफ्टमधील चलने वेगवेगळी आहेत किंवा चलनाची माहिती नाही. प्रत्येक शिफ्ट स्वतंत्रपणे पहा किंवा कमी कालावधी निवडा.",
   "lang_assist_return_funds": "माल परत आल्याची नोंद केल्याने पैसे पाठवले जात नाहीत. पैसे परत दिले आहेत का ते स्वतंत्रपणे तपासा.",
   "lang_counter_messages": "काउंटरचे संदेश",
   "lang_counter_acknowledge": "प्राप्तीची पुष्टी करा",
@@ -6309,6 +6311,7 @@
   "lang_assist_report_changed": "अहवाल · अलीकडेच",
   "lang_branch_admin_access": "शाखा · प्रशासन · प्रवेश",
   "lang_branch_default": "शाखा · डिफॉल्ट",
+  "lang_branch_finish_sale": "शाखा बदलण्यापूर्वी विक्री पूर्ण करा किंवा होल्डवर ठेवा.",
   "lang_campaign_draft": "मोहीम · मसफ्ट",
   "lang_campaign_draft_saved": "मोहीम · मसफ्ट ✓ जतन केले",
   "lang_campaign_min_points": "गुण ≥ {points}",

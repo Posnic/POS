@@ -57,6 +57,10 @@ const persistActiveTenant = async (req, data, fallbackLicense) => {
       req.session.save((error) => (error ? reject(error) : resolve()));
     });
   }
+  if (req.webPosRegistration !== undefined) {
+    const { active } = require('../utils/web-pos-registration');
+    if (!(await active(req.webPosRegistration, req.user, context.branchId))) return null;
+  }
   return context;
 };
 
@@ -775,6 +779,38 @@ class UsersController extends BaseController {
       }
 
       const license = req.tenantContext?.licenseId || req.user.license;
+      // A lost switch reply is reconciled from the signed-in session. Never
+      // use a client-supplied outlet or write a new selection on this read.
+      if (req.query?.recoverSwitch === '1') {
+        res.set('Cache-Control', 'no-store');
+        const selected = req.session?.selectedBranchId;
+        const assignedHere = branchAccess.some((row) => String(row.branch_id) === String(selected));
+        if (!selected || !assignedHere || String(req.session.userId) !== String(req.user._id)) {
+          return res.status(403).json({ type: 'error', data: null });
+        }
+        const branch = await Branch.findOne({
+          _id: selected,
+          license,
+          ...require('../utils/tenant-context').activeAssignment(license),
+        })
+          .select('_id branch_name logo store_telephone store_email store_address')
+          .lean();
+        if (!branch) return res.status(403).json({ type: 'error', data: null });
+        return res.status(200).json({
+          type: 'success',
+          data: {
+            active_branch: {
+              branch_id: String(branch._id),
+              branch_name: branch.branch_name || '',
+              branch_logo:
+                branch.logo || require('../constants/users.constants').DEFAULTS.BRANCH_IMAGE,
+              branch_phone: branch.store_telephone || '',
+              branch_email: branch.store_email || '',
+              branch_address: branch.store_address || '',
+            },
+          },
+        });
+      }
       const available = await Branch.find({
         license,
         ...require('../utils/tenant-context').activeAssignment(license),
@@ -864,6 +900,7 @@ class UsersController extends BaseController {
       return res.status(200).json({
         type: 'success',
         message: 'successfully loaded',
+        categoryTiles: this.checkPermission('category', 'read', user),
         data: access,
       });
     } catch (error) {
@@ -989,6 +1026,7 @@ class UsersController extends BaseController {
 
       if (result.status === true) {
         const activeTenant = await persistActiveTenant(req, result.data, licenseId);
+        if (!activeTenant) return this.error(res, 'Please sign in again.', 401);
 
         // Log staff activity (PHP: changeUserLog in setSettings)
         BaseModel.changeUserLog(
@@ -1995,7 +2033,11 @@ class UsersController extends BaseController {
       const result = await usersService.changeBranch(branch_no, req.user?._id, licenseId);
 
       if (result.status === true) {
+        // A background read can still carry the previous outlet until the
+        // browser receives this response. Preserve the explicit selection.
+        if (req.session) req.session.explicitTillBranch = true;
         const activeTenant = await persistActiveTenant(req, result.data, licenseId);
+        if (!activeTenant) return this.error(res, 'Please sign in again.', 401);
 
         // Log staff activity (PHP: changeUserLog in setSettings)
         BaseModel.changeUserLog(

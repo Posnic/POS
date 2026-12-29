@@ -1,4 +1,6 @@
 {
+  "lang_currency_not_recorded": "Mata uang tidak tercatat",
+  "lang_register_currency_conflict": "Mata uang pada sif ini berbeda atau belum tercatat. Lihat setiap sif secara terpisah atau pilih rentang tanggal yang lebih pendek.",
   "lang_assist_return_funds": "Mencatat retur tidak mentransfer uang. Periksa pengembalian dana secara terpisah.",
   "lang_counter_messages": "Pesan kasir",
   "lang_counter_acknowledge": "Konfirmasi penerimaan",
@@ -6387,6 +6389,7 @@
   "lang_assist_report_changed": "Laporan · Baru diperbarui",
   "lang_branch_admin_access": "Cabang · Administrator · Akses",
   "lang_branch_default": "Cabang · bawaan",
+  "lang_branch_finish_sale": "Selesaikan atau tangguhkan penjualan sebelum berganti cabang.",
   "lang_campaign_draft": "Kampanye · Rancangan",
   "lang_campaign_draft_saved": "Kampanye · Rancangan ✓ Disimpan",
   "lang_campaign_min_points": "Poin ≥ {points}",
