@@ -1839,15 +1839,20 @@ PosnicPro = {
                 generation++;
                 counterBox.empty().prop('hidden', true);
             }
-            function loadInbox(before) {
+            function loadInbox(before, keyboardPage) {
                 if (!PosnicPro.counterInboxEnabled || !counterBox.length) return;
                 var version = ++generation;
+                function focusPage(target) {
+                    // A cashier may have moved back to the scanner during the request.
+                    if (keyboardPage && document.activeElement === document.body) target.trigger('focus');
+                }
                 function pageButton(label, cursor) {
-                    $('<button type="button" class="btn btn-sm btn-light">').text(label).appendTo(counterBox).one('click', function (event) {
+                    var button = $('<button type="button" class="btn btn-sm btn-light">').text(label).appendTo(counterBox).one('click', function (event) {
                         event.stopPropagation();
                         $(this).remove();
-                        if (version === generation) loadInbox(cursor);
+                        if (version === generation) loadInbox(cursor, event.detail === 0);
                     });
+                    focusPage(button);
                 }
                 PosnicPro.get({url:'registers/counterMessages', data:before ? {before:before,session:currentSession} : {}, quietStatuses:quiet, timeout:15000}, function (reply) {
                     if (version !== generation) return;
@@ -1878,6 +1883,7 @@ PosnicPro = {
                         subject.attr('id', 'counter-note-' + counterBox.children('.counter-note').length);
                         row.attr('aria-labelledby', subject.attr('id'));
                         compactTime(message.createdAt).appendTo(row);
+                        if (keyboardPage && index === 0) focusPage(row.attr('tabindex', '-1'));
                         var state = $('<small role="status" tabindex="-1">').appendTo(row);
                         if (message.acknowledgedAt) state.text(PosnicPro.i18n.t('lang_counter_acknowledged', 'Acknowledged'));
                         else if (message.closedAt) state.text(PosnicPro.i18n.t('lang_closed', 'Closed'));

@@ -228,3 +228,25 @@ test('opening and dismissing the preview never submits a reply', t => {
   assert.equal(calls.length,1);
   assert.equal($('.counter-note').length,0);
 });
+
+test('keyboard paging keeps focus through retry without taking it back from checkout', t => {
+  const { $, calls, answer, w } = inbox(t);
+  answer(0,'Current','till-a','first');
+  const active=()=>w.document.activeElement;
+  function press() {
+    const button=$('section > button')[0];
+    button.focus();
+    button.click();
+  }
+  press();
+  calls[1].fail({status:503});
+  assert.equal(active().textContent,'Retry');
+  press();
+  answer(2,'Older','till-a','second');
+  assert.equal(active(),$('.counter-note')[1]);
+  press();
+  const scanner=$('<input>').appendTo('body')[0];
+  scanner.focus();
+  answer(3,'Oldest');
+  assert.equal(active(),scanner);
+});
