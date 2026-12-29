@@ -18,7 +18,7 @@ const { authCookieOptions } = require('../utils/auth-cookie');
 const handsets = require('../utils/handsets');
 const authVersion = require('../utils/auth-version');
 
-const continueWithTenant = async (req, res, next, currentUser) => {
+const continueWithTenant = async (req, res, next, currentUser, registration) => {
   if (currentUser.activate === false || currentUser.isActive === false) {
     return res.status(401).json({ type: 'error', message: 'This account is disabled.' });
   }
@@ -64,6 +64,18 @@ const continueWithTenant = async (req, res, next, currentUser) => {
       }
     }
 
+    if (registration !== undefined) {
+      if (
+        !(await require('../utils/web-pos-registration').active(
+          registration,
+          currentUser,
+          req.tenantContext?.branchId
+        ))
+      ) {
+        return res.status(401).json({ status: 'error', message: 'Please sign in again.' });
+      }
+      req.webPosRegistration = registration;
+    }
     const tenant = req.tenantContext || {};
     return runWithRequestContext(
       {
@@ -156,7 +168,7 @@ const {
 // for fast session restoration, while still keeping the 'id' field
 // so existing Node verification continues to work.
 const signLegacyToken = (user, req, branchId, expiresIn) => {
-  authVersion.stampSession(req, user);
+  authVersion.stampSession(req, user, req.webPosRegistration);
   const userId = user._id?.toString?.() || user.id || user._id;
   const sessionId = req.sessionID || req.session?.id;
   const encryptedSessionId = encryptSessionId(sessionId);
@@ -171,6 +183,7 @@ const signLegacyToken = (user, req, branchId, expiresIn) => {
     email: user.email || '',
     usertype: user.usertype || user.role || '',
     session_id: encryptedSessionId,
+    ...(req.webPosRegistration ? { webPosRegistration: req.webPosRegistration } : {}),
     // Branch context (PHP: $_SESSION['PosnicPro']['settings']['_id'])
     branch_id: branchId
       ? String(branchId)
@@ -265,7 +278,7 @@ const auth = async (req, res, next) => {
     }
 
     // GRANT ACCESS TO PROTECTED ROUTE
-    return continueWithTenant(req, res, next, currentUser);
+    return continueWithTenant(req, res, next, currentUser, decoded.webPosRegistration);
   } catch (error) {
     /*
      * Only a BAD TOKEN is a 401 here. This catch used to stamp every
@@ -396,7 +409,7 @@ const protect = async (req, res, next) => {
       try {
         const currentUser = await findUserByIdentifier(req.session.userId);
         if (currentUser && authVersion.current(currentUser, req.session)) {
-          return continueWithTenant(req, res, next, currentUser);
+          return continueWithTenant(req, res, next, currentUser, req.session.webPosRegistration);
         }
         // If session userId is invalid, fall through to JWT-based restore
       } catch (e) {
@@ -465,7 +478,7 @@ const protect = async (req, res, next) => {
       req.headers['x-branch-id'] = String(decoded.branch_id);
     if (req.session && !req.captainSession) {
       req.session.userId = currentUser.id || currentUser._id?.toString();
-      authVersion.stampSession(req, currentUser);
+      authVersion.stampSession(req, currentUser, decoded.webPosRegistration);
       // Restore branch_id from JWT if session doesn't have it (PHP: $_SESSION['PosnicPro']['settings']['_id'])
       if (!req.session.branch_id && decoded.branch_id) {
         req.session.branch_id = decoded.branch_id;
@@ -476,7 +489,7 @@ const protect = async (req, res, next) => {
     }
 
     // GRANT ACCESS TO PROTECTED ROUTE
-    return continueWithTenant(req, res, next, currentUser);
+    return continueWithTenant(req, res, next, currentUser, decoded.webPosRegistration);
   } catch (error) {
     next(error);
   }
@@ -503,6 +516,14 @@ const isLoggedIn = async (req, res, next) => {
         return next();
       }
 
+      if (
+        decoded.webPosRegistration !== undefined &&
+        !(await require('../utils/web-pos-registration').active(
+          decoded.webPosRegistration,
+          currentUser
+        ))
+      )
+        return next();
       // THERE IS A LOGGED IN USER
       res.locals.user = currentUser;
       return next();
@@ -537,7 +558,7 @@ const optionalProtect = async (req, res, next) => {
       try {
         const currentUser = await findUserByIdentifier(req.session.userId);
         if (currentUser && authVersion.current(currentUser, req.session)) {
-          return continueWithTenant(req, res, next, currentUser);
+          return continueWithTenant(req, res, next, currentUser, req.session.webPosRegistration);
         }
       } catch (_) {
         /* fall through */
@@ -563,9 +584,9 @@ const optionalProtect = async (req, res, next) => {
           // Restore session from JWT (same as protect does)
           if (req.session && !req.captainSession) {
             req.session.userId = currentUser.id || currentUser._id?.toString();
-            authVersion.stampSession(req, currentUser);
+            authVersion.stampSession(req, currentUser, decoded.webPosRegistration);
           }
-          return continueWithTenant(req, res, next, currentUser);
+          return continueWithTenant(req, res, next, currentUser, decoded.webPosRegistration);
         }
       } catch (_) {
         /* fall through */
