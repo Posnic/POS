@@ -111,14 +111,31 @@ test('the previous state is captured when settings load', () => {
   assert.match(settingsJs, /_demoWasOn = data\.module_demo_data_enable !== false/);
 });
 
-test('"already here" is not reported as a failure', () => {
-  /*
-   * The ordinary case: the switch only hides, so the rows are usually still
-   * there. The shop asked to see the samples and is about to - telling them
-   * something went wrong would be false.
-   */
+test('intro handles an existing pack quietly on current and legacy servers only', () => {
   const fn = blockAt(settingsJs, 'PosnicPro.settings.installIntroSamples = function (options)');
-  assert.match(fn, /\/already\/i\.test/, 'an already-seeded shop is shown an error');
+  const calls = [];
+  const progress = { open() {}, close: (msg, ok) => calls.push([msg, ok]) };
+  const settings = { demoProgress: progress };
+  const duplicate = 'The sample data is already here - switch Demo Data on to see it.';
+  let success, failure;
+  const post = (params, done, fail) => {
+    assert.deepStrictEqual(Array.from(params.quietStatuses), [400]);
+    assert.strictEqual(params.url, 'items/demo');
+    assert.strictEqual(params.data, '{}');
+    success = done;
+    failure = fail;
+  };
+  require('node:vm').runInNewContext(fn, { PosnicPro: { settings, post } });
+  settings.installIntroSamples({ title: 'Samples' });
+  success({ type: 'success', data: { alreadyPresent: true }, message: 'Ready' });
+  failure({ status: 400, responseText: JSON.stringify({ message: duplicate }) });
+  failure({ status: 400, responseJSON: { message: 'Branch already closed' } });
+  failure({ status: 403, responseJSON: { message: duplicate } });
+  failure({ status: 400, responseText: 'null' });
+  assert.deepStrictEqual(calls, [
+    ['Ready', true], [null, true], ['Branch already closed', false],
+    [duplicate, false], ['Could not add the sample data', false],
+  ]);
 });
 
 /* ------------------------------------------------------------------ *
@@ -164,11 +181,11 @@ test('the bar is styled and respects reduced motion', () => {
  * The server side
  * ------------------------------------------------------------------ */
 
-test('seeding twice is refused', () => {
-  /* Two of every sample, with no way to tell which pair to delete. */
-  const fn = reseed;
-  assert.match(fn, /if \(already\)/, 'nothing checks for existing demo data');
-  assert.match(fn, /already here/i, 'the refusal does not say why');
+test('existing samples return success before any new rows are inserted', () => {
+  const existing = blockAt(reseed, 'if (already)');
+  assert.match(existing, /status: true/);
+  assert.match(existing, /alreadyPresent: true/);
+  assert.ok(reseed.indexOf('if (already)') < reseed.indexOf('this._insertBusinessTypeDemoData('));
 });
 
 test('deleted samples do not count as present', () => {

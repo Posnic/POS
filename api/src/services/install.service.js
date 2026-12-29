@@ -1027,7 +1027,7 @@ class InstallService {
       }
 
       /*
-       * An EXPLICIT trade choice replaces; only the bare toggle-on refuses.
+       * An explicit trade choice replaces. Setup reuses existing samples.
        *
        * The chooser's flow is purge-then-seed, but the purge KEEPS samples
        * the shop has sold or edited - as promised. The old guard then saw
@@ -1039,7 +1039,7 @@ class InstallService {
        * So when a trade was ASKED FOR, the purge runs HERE, server-side -
        * idempotent, with every protection it always had - and the seed
        * proceeds regardless of protected survivors, which now simply belong
-       * to the shop. The refusal remains only for the un-asked path (the
+       * to the shop. The existing-pack check applies only to setup (the
        * Demo Data toggle), whose job is to unhide, never to duplicate.
        */
       let keptNote = '';
@@ -1077,10 +1077,12 @@ class InstallService {
           { limit: 1 }
         );
         if (already) {
+          // Setup may run after provisioning has already populated this branch.
+          // Satisfy the request without changing records or the visibility switch.
           return {
-            status: false,
-            data: null,
-            message: 'The sample data is already here - switch Demo Data on to see it.',
+            status: true,
+            data: { alreadyPresent: true },
+            message: 'Sample data is already present.',
           };
         }
       }
