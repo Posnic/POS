@@ -1111,7 +1111,9 @@
       var instructions = document.createElement("p");
       instructions.className = "px-trust";
       var signInHint = "Read-only access. Sign in on GitHub. Never paste a key here.";
-      instructions.append(extensionIcon("shield"), signInHint);
+      var trustText = document.createElement("span");
+      trustText.textContent = signInHint;
+      instructions.append(extensionIcon("shield"), trustText);
       var repo = document.createElement("input");
       repo.type = "url";
       repo.setAttribute("aria-label", "GitHub repository URL");
@@ -1282,13 +1284,13 @@
         devicePrompt = null;
         promptPanel.replaceChildren();
         promptPanel.className = "";
-        instructions.replaceChildren(extensionIcon("shield"), "Connected to GitHub · Read-only access");
+        trustText.textContent = "Connected to GitHub · Read-only access";
         connect.replaceChildren(extensionIcon("updates"), "Refresh releases");
       }
       function resetGitHub() {
         if (run === generation) clearTimeout(githubExpiry);
         connection = devicePrompt = null;
-        instructions.replaceChildren(extensionIcon("shield"), signInHint);
+        trustText.textContent = signInHint;
         manifest.readOnly = false;
         if (!lockPreview.hidden) lockPreview.querySelector("button").textContent = "Edit JSON";
         promptPanel.replaceChildren();
