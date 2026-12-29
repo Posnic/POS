@@ -214,8 +214,8 @@ async function initializeInstalledExtensions({
   root = process.env.POSNIC_EXTENSIONS_ROOT,
   publicKey,
 } = {}) {
+  const startup = runtime.beginStartup();
   if (safeMode) {
-    runtime.clear();
     return { loaded: [], failures: [], safeMode: true };
   }
   if (!root) return { loaded: [], failures: [] };
@@ -235,8 +235,24 @@ async function initializeInstalledExtensions({
       queueFailures.push({ code: error.code || error.message });
     }
   }
+  startup.check();
   const lock = await require('./extension-runtime-lock').acquireRuntimeLock(root);
-  runtime.clear();
+  const release = async () => {
+    startup.stop();
+    await lock.release();
+  };
+  try {
+    startup.check();
+    const result = await scanInstalled({ root, publicKey, db, queueFailures, startup });
+    startup.check();
+    return { ...result, release };
+  } catch (error) {
+    await release();
+    throw error;
+  }
+}
+async function scanInstalled({ root, publicKey, db, queueFailures, startup }) {
+  const pending = [];
   const loaded = [],
     failures = queueFailures;
   for (const entry of fs.readdirSync(root, { withFileTypes: true })) {
@@ -256,8 +272,10 @@ async function initializeInstalledExtensions({
         throw new Error('extension_identity_mismatch');
       const { packageDigest } = verified;
       const identity = { id: entry.name, version, packageDigest };
-      const assertRelease = () =>
+      const assertRelease = () => {
+        startup.check();
         require('./extension-release-review').assertApprovedPackage(root, identity);
+      };
       assertRelease();
       // The pointer and cached descriptor do not authorize future invocations.
       // Re-read the signed files before dispatching from a long-lived process.
@@ -268,15 +286,22 @@ async function initializeInstalledExtensions({
           assertRelease();
           const current = loadVerifiedDirectory(path.join(directory, 'versions', version), publicKey);
           if (current.packageDigest !== packageDigest) throw Error('extension_install_digest_changed');
-          return current.descriptor[method](...args);
+          const reply = await current.descriptor[method](...args);
+          // A release can be withdrawn or the runtime stopped during the call.
+          assertRelease();
+          return reply;
         };
       }
-      runtime.registerVerified(descriptor, packageDigest);
+      pending.push({ descriptor, packageDigest });
       loaded.push(entry.name);
     } catch (error) {
       failures.push({ id: entry.name, code: error.code || error.message });
     }
   }
-  return { loaded, failures, release: lock.release };
+  // No partial registry is visible while awaiting database checks.
+  startup.check();
+  for (const { descriptor, packageDigest } of pending)
+    runtime.registerVerified(descriptor, packageDigest);
+  return { loaded, failures };
 }
 module.exports = { loadVerifiedDirectory, initializeInstalledExtensions };

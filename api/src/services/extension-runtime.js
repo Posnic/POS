@@ -51,8 +51,27 @@ function registerVerified(descriptor, packageDigest) {
 function list() {
   return [...installed.values()];
 }
+// Invalidate cached descriptors and pending starts even when recovery cannot
+// read the installation folder or signing key.
+let generation;
+function beginStartup() {
+  clear();
+  const owner = generation;
+  return {
+    check() {
+      if (owner !== generation)
+        throw Object.assign(new Error('Extension runtime stopped.'), {
+          code: 'extension_runtime_stopped', status: 409,
+        });
+    },
+    stop() {
+      if (owner === generation) clear();
+    },
+  };
+}
 function clear() {
+  generation = Symbol();
   installed.clear();
   desktopObservers = new WeakMap();
 }
-module.exports = { get, list, registerVerified, capabilities, clear, bindDesktopObserver, desktopObserver };
+module.exports = { beginStartup, get, list, registerVerified, capabilities, clear, bindDesktopObserver, desktopObserver };

@@ -174,6 +174,100 @@ test('single-shop recovery warning distinguishes legacy upgrades from new instal
   row.accessConsent = { packageDigest: old };
   assert.equal((await review()).rollbackUnavailable, undefined);
 });
+test('safe mode, shutdown and failed starts invalidate retained workers even after restart', async t => {
+  const root = fs.mkdtempSync(path.join(os.tmpdir(), 'extension-stop-'));
+  t.after(() => {
+    runtime.clear();
+    fs.rmSync(root, { recursive: true, force: true });
+  });
+  const version = '1.0.0';
+  const packageDigest = signed(root, version);
+  fs.writeFileSync(path.join(root, id, 'current'), version);
+  t.mock.method(require('../api/src/services/extension-release-review'), 'approvals',
+    () => [{ id, version, packageDigest, status: 'approved' }]);
+  const stopped = { code: 'extension_runtime_stopped' };
+  for (const mode of ['safe', 'shutdown', 'missing-key']) {
+    const boot = await loader.initializeInstalledExtensions({ root, publicKey });
+    const cached = runtime.get(id);
+    try {
+      cached.assertRelease();
+      if (mode === 'safe') await loader.initializeInstalledExtensions({ safeMode: true });
+      if (mode === 'shutdown') await boot.release();
+      if (mode === 'missing-key') {
+        const refused = await loader.initializeInstalledExtensions({ root, publicKey: null });
+        assert.equal(refused.failures[0].code, 'extension_trust_key_missing');
+      }
+      assert.equal(runtime.get(id), null);
+      assert.throws(cached.assertRelease, stopped);
+      await assert.rejects(cached.plan({}), stopped);
+    } finally {
+      await boot.release();
+    }
+    const restart = await loader.initializeInstalledExtensions({ root, publicKey });
+    try {
+      await boot.release();
+      runtime.get(id).assertRelease();
+      await assert.rejects(cached.finalize({}, []), stopped);
+    } finally {
+      await restart.release();
+    }
+  }
+});
+
+test('in-flight replies lose authority when stopped or withdrawn', async t => {
+  const root = fs.mkdtempSync(path.join(os.tmpdir(), 'extension-reply-'));
+  t.after(() => {
+    runtime.clear();
+    fs.rmSync(root, { recursive: true, force: true });
+  });
+  const version = '1.0.0';
+  const packageDigest = signed(root, version);
+  fs.writeFileSync(path.join(root, id, 'current'), version);
+  let status = 'approved';
+  t.mock.method(require('../api/src/services/extension-release-review'), 'approvals',
+    () => [{ id, version, packageDigest, status }]);
+  let finish;
+  t.mock.method(require('../src/extension-worker'), 'callWorker',
+    () => new Promise(resolve => { finish = resolve; }));
+  const boot = await loader.initializeInstalledExtensions({ root, publicKey });
+  try {
+    const worker = runtime.get(id);
+    const plan = worker.plan({});
+    status = 'blocked';
+    finish({ state: {} });
+    await assert.rejects(plan, { code: 'extension_release_withdrawn' });
+    status = 'approved';
+    const result = worker.finalize({}, []);
+    await loader.initializeInstalledExtensions({ safeMode: true });
+    finish({});
+    await assert.rejects(result, { code: 'extension_runtime_stopped' });
+  } finally {
+    await boot.release();
+  }
+});
+
+test('safe mode supersedes a pending database lookup and releases the startup lock', async t => {
+  const root = fs.mkdtempSync(path.join(os.tmpdir(), 'extension-pending-'));
+  t.after(() => {
+    runtime.clear();
+    fs.rmSync(root, { recursive: true, force: true });
+  });
+  fs.mkdirSync(path.join(root, id));
+  t.mock.method(queue, 'apply', async () => {});
+  let queried = false;
+  const db = { collection: () => ({ findOne: async () => {
+    queried = true;
+    await loader.initializeInstalledExtensions({ safeMode: true });
+    return null;
+  } }) };
+  await assert.rejects(loader.initializeInstalledExtensions({ root, publicKey, db }),
+    { code: 'extension_runtime_stopped' });
+  assert.ok(queried);
+  assert.deepEqual(runtime.list(), []);
+  const restarted = await loader.initializeInstalledExtensions({ root, publicKey });
+  await restarted.release();
+});
+
 test('safe launch skips the queue and shared activation cannot switch a second branch', async (t) => {
   const root = fs.mkdtempSync(path.join(os.tmpdir(), 'extension-branches-'));
   t.after(() => {
