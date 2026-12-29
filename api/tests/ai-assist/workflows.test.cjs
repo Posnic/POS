@@ -34683,6 +34683,37 @@ if(process.env.ASSIST_REFUND_STEPS)for(const width of [320,390,768,1440])test((p
   fs.writeFileSync(path.join(dir,'RefundSteps-'+width+'.json'),JSON.stringify({width,prompt,before,partial,final,trace,fault,checks,interrupted,history,prints},null,2));
 });
 
+test('rounded receipt allocates equal paid units consistently across separate visits',async()=>{
+  const {insertedId}=await db.collection('customers').insertOne({...scope,name:'Walk-in'});
+  await db.collection('branches').updateOne({_id:branch},{$set:{default_customer:insertedId,
+    currency:'INR',roundOff:true,register:[],stock_management:true}});
+  await setMode('ask');
+  await db.collection('ask_posnic_preferences').updateOne({license:String(license)},
+    {$addToSet:{allowed_actions:{$each:['sale_draft','sale_checkout','sale_refund']}}},{upsert:true});
+  const sku=await item('FIZZ-110',{selling_price:19.99,tax:18,tax_type:'exclusive',available_quantity:20});
+  const review=await ask('Sell 5 FIZZ-110 for cash');
+  const checkout='cash-sales/'+review.cash_review+'/confirm';
+  const paid=await post(checkout,{cash_received:'500'});
+  const sale=()=>db.collection('sales').findOne({_id:new ObjectId(paid.sales_id)});
+  assert.equal((await sale()).sales_total,118);
+  const route='receipts/'+paid.sales_id+'/refund-';
+  let returned=0;
+  for(const [i,quantity] of [1,2,2].entries()){
+    const preview=await post(route+'preview',{expected_return_count:i,selection:[{key:String(sku),quantity}]});
+    const expected=2360*quantity/100;
+    assert.equal(preview.return_amount,expected);
+    const body={review_id:preview.review_id};
+    const refund=await post(route+'confirm',body);
+    assert.equal(refund.return_amount,expected);
+    assert.equal((await post(route+'confirm',body)).duplicate,true);
+    returned+=quantity;
+    const saved=await sale();
+    assert.equal(saved.items_return_total,2360*returned/100);
+    assert.equal(saved.items_total,2360*(5-returned)/100);
+    assert.equal(saved.return_refund_transactions.length,i+1);
+    assert.equal((await db.collection('items').findOne({_id:sku})).available_quantity,15+returned);
+  }
+});
 test('rounded receipt reconciles each partial refund with the original tender',async()=>{
   const customer=await db.collection('customers').insertOne({...scope,name:'Walk-in'});
   await db.collection('branches').updateOne({_id:branch},{$set:{default_customer:customer.insertedId,
@@ -65461,7 +65492,8 @@ test('category revenue keeps all ranks beyond a report card and flags incomplete
   assert.deepEqual(history.messages.at(-1).payload.presentations,result.presentations);
 });
 
-test('weekly sales reconcile outlet Mondays, partial returns, idle weeks and scoped receipts',async()=>{
+test('weekly sales reconcile outlet Mondays, partial returns, idle weeks and scoped receipts',async t=>{
+  await useReportTestZone(t,'Asia/Kolkata');
   const moment=require('moment-timezone');
   const zone='Asia/Kolkata',end=moment.tz(zone).startOf('isoWeek'),start=end.clone().subtract(3,'weeks');
   const bill=(date,sales_total,extra={})=>({...scope,sale_process:'Add',payment_status:'Paid',date:date.toDate(),sales_total,...extra});

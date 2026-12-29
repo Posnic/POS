@@ -213,6 +213,41 @@ const buildReturnedQtyMap = (itemsReturnBlocks = []) => {
   return returned;
 };
 
+// With one paid line, successive returns must use the same original unit
+// value. Reusing rounded line totals can shift a cent between visits.
+function singleLineRefundTarget(lines, history, returned, incoming, paid, currencyDigits) {
+  if (lines.length !== 1 || incoming.size !== 1) return null;
+  const line = lines[0];
+  const key = normalizeReturnItemKey(line);
+  if (!key || !incoming.has(key)) return null;
+  for (const entry of history) {
+    const prior = entry?.returnValue;
+    if (
+      !Array.isArray(prior) ||
+      prior.length !== 1 ||
+      normalizeReturnItemKey(prior[0]) !== key ||
+      !(Number(prior[0].item_quantity) > 0) ||
+      Number(prior[0].item_price) !== Number(line.item_price)
+    )
+      return null;
+  }
+  const previous = returned.get(key) || 0;
+  const purchased = Math.round(roundQty(previous + Number(line.item_quantity)) * 1000);
+  const cumulative = Math.round(roundQty(previous + incoming.get(key)) * 1000);
+  if (
+    !Number.isSafeInteger(purchased) ||
+    !Number.isSafeInteger(cumulative) ||
+    cumulative <= 0 ||
+    cumulative > purchased
+  )
+    return null;
+  const money = { currencyDigits };
+  const minor = BigInt(Money.toMinor(paid, money));
+  const divisor = BigInt(purchased);
+  const target = (minor * BigInt(cumulative) + divisor / 2n) / divisor;
+  return Money.fromMinor(Number(target), money);
+}
+
 const buildReturnSignature = (saleObjectId, returnItems = [], payload = {}) => {
   const normalizedItems = (Array.isArray(returnItems) ? returnItems : [])
     .map((item) => ({
@@ -5742,10 +5777,18 @@ class SalesRepository {
         );
         const share =
           originalGross > 0 ? Math.min(1, (priorGross + itemsTotalAmount) / originalGross) : 0;
-        returnItemsTotalAmount = Math.max(
-          0,
-          round(round(paid * share, currencyDigits) - priorPaid, currencyDigits)
-        );
+        const target =
+          (roundedReceipt && receiptRounding !== 0 && originalGross > 0
+            ? singleLineRefundTarget(
+                originalSaleItems,
+                history,
+                previouslyReturnedQtyByItem,
+                incomingReturnQtyByItem,
+                paid,
+                currencyDigits
+              )
+            : null) ?? round(paid * share, currencyDigits);
+        returnItemsTotalAmount = Math.max(0, round(target - priorPaid, currencyDigits));
         remainingPaidTotal = Math.max(
           0,
           round(paid - priorPaid - returnItemsTotalAmount, currencyDigits)
