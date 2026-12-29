@@ -6522,5 +6522,6 @@
   "lang_hold_verify_cash": "Confira o dinheiro já recebido.",
   "lang_modern_no_collection": "Estado da venda desconhecido. Não aceite nenhum pagamento.",
   "lang_modern_retry_sale": "Tentar novamente a mesma venda",
-  "lang_modern_sale_unknown": "Estado da venda desconhecido. Não cobre novamente. Tente novamente a mesma venda."
+  "lang_modern_sale_unknown": "Estado da venda desconhecido. Não cobre novamente. Tente novamente a mesma venda.",
+  "lang_original_sale_found": "Venda original encontrada. Não cobre novamente."
 }

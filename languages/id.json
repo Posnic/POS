@@ -6522,5 +6522,6 @@
   "lang_hold_verify_cash": "Periksa uang tunai yang sudah diterima.",
   "lang_modern_no_collection": "Status penjualan belum diketahui. Jangan terima pembayaran apa pun.",
   "lang_modern_retry_sale": "Coba lagi penjualan yang sama",
-  "lang_modern_sale_unknown": "Status penjualan belum diketahui. Jangan terima pembayaran lagi. Coba lagi penjualan yang sama."
+  "lang_modern_sale_unknown": "Status penjualan belum diketahui. Jangan terima pembayaran lagi. Coba lagi penjualan yang sama.",
+  "lang_original_sale_found": "Penjualan awal ditemukan. Jangan terima pembayaran lagi."
 }

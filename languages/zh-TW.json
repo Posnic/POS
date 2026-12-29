@@ -6444,5 +6444,6 @@
   "lang_hold_verify_cash": "請核對已收的現金。",
   "lang_modern_no_collection": "銷售狀態不明。請勿收款。",
   "lang_modern_retry_sale": "重試同一筆銷售",
-  "lang_modern_sale_unknown": "銷售狀態不明。請勿重複收款。請重試同一筆銷售。"
+  "lang_modern_sale_unknown": "銷售狀態不明。請勿重複收款。請重試同一筆銷售。",
+  "lang_original_sale_found": "已找到原銷售紀錄。請勿重複收款。"
 }

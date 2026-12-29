@@ -3931,6 +3931,7 @@
   "lang_orders_waiting": "orders waiting",
   "lang_ordertype_title": "Order Type",
   "lang_original_order": "Original order",
+  "lang_original_sale_found": "The original sale was found. Do not take payment again.",
   "lang_os": "OS",
   "lang_other": "Other",
   "lang_out": "OUT",

@@ -6522,5 +6522,6 @@
   "lang_hold_verify_cash": "Kagua pesa taslimu ulizopokea tayari.",
   "lang_modern_no_collection": "Hali ya mauzo haijulikani. Usipokee malipo yoyote.",
   "lang_modern_retry_sale": "Jaribu tena mauzo haya haya",
-  "lang_modern_sale_unknown": "Hali ya mauzo haijulikani. Usipokee malipo tena. Jaribu tena mauzo haya haya."
+  "lang_modern_sale_unknown": "Hali ya mauzo haijulikani. Usipokee malipo tena. Jaribu tena mauzo haya haya.",
+  "lang_original_sale_found": "Rekodi ya awali ya mauzo imepatikana. Usipokee malipo tena."
 }

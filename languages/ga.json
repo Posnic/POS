@@ -6441,5 +6441,6 @@
   "lang_hold_verify_cash": "Seiceáil aon airgead tirim atá faighte agat cheana féin.",
   "lang_modern_no_collection": "Ní fios stádas an díolacháin. Ná glac le haon íocaíocht.",
   "lang_modern_retry_sale": "Bain triail eile as an díolachán céanna",
-  "lang_modern_sale_unknown": "Ní fios stádas an díolacháin. Ná glac le híocaíocht arís. Bain triail eile as an díolachán céanna."
+  "lang_modern_sale_unknown": "Ní fios stádas an díolacháin. Ná glac le híocaíocht arís. Bain triail eile as an díolachán céanna.",
+  "lang_original_sale_found": "Fuarthas an díolachán bunaidh. Ná glac le híocaíocht arís."
 }

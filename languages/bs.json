@@ -6441,5 +6441,6 @@
   "lang_hold_verify_cash": "Provjerite već primljenu gotovinu.",
   "lang_modern_no_collection": "Status prodaje nije poznat. Ne primajte uplatu.",
   "lang_modern_retry_sale": "Pokušaj ponovo s istom prodajom",
-  "lang_modern_sale_unknown": "Status prodaje nije poznat. Nemojte ponovo naplatiti. Pokušajte ponovo s istom prodajom."
+  "lang_modern_sale_unknown": "Status prodaje nije poznat. Nemojte ponovo naplatiti. Pokušajte ponovo s istom prodajom.",
+  "lang_original_sale_found": "Pronađena je prvobitna prodaja. Nemojte ponovo naplatiti."
 }

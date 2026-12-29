@@ -6441,5 +6441,6 @@
   "lang_hold_verify_cash": "Sprawdź już przyjętą gotówkę.",
   "lang_modern_no_collection": "Status sprzedaży jest nieznany. Nie przyjmuj żadnej płatności.",
   "lang_modern_retry_sale": "Ponów tę samą sprzedaż",
-  "lang_modern_sale_unknown": "Status sprzedaży jest nieznany. Nie pobieraj płatności ponownie. Ponów tę samą sprzedaż."
+  "lang_modern_sale_unknown": "Status sprzedaży jest nieznany. Nie pobieraj płatności ponownie. Ponów tę samą sprzedaż.",
+  "lang_original_sale_found": "Odnaleziono pierwotną sprzedaż. Nie pobieraj płatności ponownie."
 }

@@ -6546,5 +6546,6 @@
   "lang_hold_verify_cash": "Vérifiez les espèces déjà reçues.",
   "lang_modern_no_collection": "État de la vente inconnu. N’encaissez aucun paiement.",
   "lang_modern_retry_sale": "Réessayer la même vente",
-  "lang_modern_sale_unknown": "État de la vente inconnu. N’encaissez pas de nouveau paiement. Réessayez la même vente."
+  "lang_modern_sale_unknown": "État de la vente inconnu. N’encaissez pas de nouveau paiement. Réessayez la même vente.",
+  "lang_original_sale_found": "La vente initiale a été retrouvée. N’encaissez pas de nouveau paiement."
 }

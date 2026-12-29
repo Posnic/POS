@@ -6441,5 +6441,6 @@
   "lang_hold_verify_cash": "Preverite že prejeto gotovino.",
   "lang_modern_no_collection": "Stanje prodaje ni znano. Ne sprejmite nobenega plačila.",
   "lang_modern_retry_sale": "Znova poskusi z isto prodajo",
-  "lang_modern_sale_unknown": "Stanje prodaje ni znano. Ne zaračunajte znova. Znova poskusite z isto prodajo."
+  "lang_modern_sale_unknown": "Stanje prodaje ni znano. Ne zaračunajte znova. Znova poskusite z isto prodajo.",
+  "lang_original_sale_found": "Prvotna prodaja je bila najdena. Ne zaračunajte znova."
 }

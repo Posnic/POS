@@ -6444,5 +6444,6 @@
   "lang_hold_verify_cash": "Kiểm tra số tiền mặt đã nhận.",
   "lang_modern_no_collection": "Chưa rõ trạng thái bán hàng. Không nhận thanh toán.",
   "lang_modern_retry_sale": "Thử lại cùng giao dịch bán hàng",
-  "lang_modern_sale_unknown": "Chưa rõ trạng thái bán hàng. Không thu tiền lần nữa. Hãy thử lại cùng giao dịch bán hàng này."
+  "lang_modern_sale_unknown": "Chưa rõ trạng thái bán hàng. Không thu tiền lần nữa. Hãy thử lại cùng giao dịch bán hàng này.",
+  "lang_original_sale_found": "Đã tìm thấy giao dịch bán hàng ban đầu. Không thu tiền lần nữa."
 }

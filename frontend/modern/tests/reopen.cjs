@@ -29,9 +29,11 @@ module.exports=async function reopen(page,db,open){
     await press('Enter');
     assert.equal(await page.evaluate(()=>document.activeElement.id),'confirm');
     // A split first rechecks prices. Interrupt only the following submission.
-    const connection=split?await page.createCDPSession():null;
+    const saved=process.argv.includes('--reopen-saved');
+    const beforeRetry=saved?[1,1]:[0,0];
+    const connection=split || saved?await page.createCDPSession():null;
     if(connection){
-        await connection.send('Fetch.enable',{patterns:[{urlPattern:'*/sales',requestStage:'Request'}]});
+        await connection.send('Fetch.enable',{patterns:[{urlPattern:'*/sales',requestStage:saved?'Response':'Request'}]});
         connection.on('Fetch.requestPaused',({requestId,request})=>request.method==='POST'
             ? connection.send('Fetch.failRequest',{requestId,errorReason:'InternetDisconnected'})
             : connection.send('Fetch.continueRequest',{requestId}));
@@ -51,7 +53,8 @@ module.exports=async function reopen(page,db,open){
     assert.equal(stored.length,1);
     assert.deepEqual(stored[0].money,{currency:'INR',digits:2});
     assert.ok(!Object.hasOwn(stored[0].payload,'money'));
-    assert.deepEqual(await counts(),[0,0]);
+    assert.deepEqual(await counts(),beforeRetry);
+    const original=saved?await db.collection('sales').findOne():null;
     for(const [lang,width,height] of [['ar',390,844],['en',1366,768],['ta',1024,768]]){
         await page.setViewport({width,height});
         await page.evaluate(l=>localStorage.setItem('language_code',l),lang);
@@ -76,13 +79,13 @@ module.exports=async function reopen(page,db,open){
     }
     await press('Enter');
     await page.waitForSelector('#desktop-pending-orders',{visible:true,timeout:60000});
-    assert.deepEqual(await counts(),[0,0]);
+    assert.deepEqual(await counts(),beforeRetry);
     const retry='#desktop-order-recovery[open] section button';
     await page.waitForSelector(retry,{visible:true,timeout:10000});
     assert.equal(await page.evaluate(()=>document.activeElement.id),'desktop-recovery-title');
     assert.ok(!new URL(page.url()).searchParams.has('reviewPending'));
     await press('Enter');
-    assert.deepEqual(await counts(),[0,0]);
+    assert.deepEqual(await counts(),beforeRetry);
     await press('Tab');
     assert.ok(await page.evaluate(s=>document.activeElement.matches(s),retry));
     const summary=await page.evaluate(()=>{
@@ -110,11 +113,18 @@ module.exports=async function reopen(page,db,open){
     assert.equal((await pending()).length,0);
     assert.deepEqual(await counts(),[1,1]);
     const sale=await db.collection('sales').findOne({});
+    if(saved)assert.equal(String(sale._id),String(original._id));
     assert.deepEqual([sale.cash_received,sale.change_due],[100,split?85:60]);
     await page.waitForSelector('#recovery-new-sale:focus',{visible:true,timeout:10000});
     assert.equal(await page.$eval('#desktop-recovery-title',el=>el.textContent),tamil.lang_submission_saved);
     assert.equal(await page.$eval('#recovered-sale-number',el=>el.textContent),String(sale.sales_id));
     await shot('pending-confirmed');
+    if(saved){
+        assert.equal(await page.$eval('#recovered-original-sale',el=>el.innerText),tamil.lang_original_sale_found);
+        assert.ok(await page.$('#recovery-new-sale[aria-describedby~="recovered-original-sale"]'));
+        assert.deepEqual(sale,original);
+    }else assert.equal(await page.$('#recovered-original-sale'),null);
+    console.log('STATE replay of existing sale',saved,'record counts',await counts());
     await Promise.all([page.waitForNavigation({waitUntil:'domcontentloaded'}),press('Enter')]);
     await page.waitForSelector('#product-query:focus',{visible:true,timeout:15000});
     assert.equal(await page.$eval('.layout-choice',el=>el.value),layout);

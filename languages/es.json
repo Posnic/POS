@@ -6558,5 +6558,6 @@
   "lang_hold_verify_cash": "Comprueba el efectivo que ya hayas recibido.",
   "lang_modern_no_collection": "Se desconoce el estado de la venta. No acepte ningún pago.",
   "lang_modern_retry_sale": "Reintentar la misma venta",
-  "lang_modern_sale_unknown": "Se desconoce el estado de la venta. No vuelva a cobrar. Reintente la misma venta."
+  "lang_modern_sale_unknown": "Se desconoce el estado de la venta. No vuelva a cobrar. Reintente la misma venta.",
+  "lang_original_sale_found": "Se encontró la venta original. No vuelva a cobrar."
 }

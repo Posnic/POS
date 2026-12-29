@@ -6441,5 +6441,6 @@
   "lang_hold_verify_cash": "Verificați numerarul deja primit.",
   "lang_modern_no_collection": "Starea vânzării este necunoscută. Nu acceptați nicio plată.",
   "lang_modern_retry_sale": "Reîncearcă aceeași vânzare",
-  "lang_modern_sale_unknown": "Starea vânzării este necunoscută. Nu încasați din nou. Reîncercați aceeași vânzare."
+  "lang_modern_sale_unknown": "Starea vânzării este necunoscută. Nu încasați din nou. Reîncercați aceeași vânzare.",
+  "lang_original_sale_found": "Vânzarea inițială a fost găsită. Nu încasați din nou."
 }

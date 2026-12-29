@@ -6441,5 +6441,6 @@
   "lang_hold_verify_cash": "Kontrollige juba saadud sularaha.",
   "lang_modern_no_collection": "Müügi olek pole teada. Ärge võtke makset vastu.",
   "lang_modern_retry_sale": "Proovi sama müüki uuesti",
-  "lang_modern_sale_unknown": "Müügi olek pole teada. Ärge võtke makset uuesti vastu. Proovige sama müüki uuesti."
+  "lang_modern_sale_unknown": "Müügi olek pole teada. Ärge võtke makset uuesti vastu. Proovige sama müüki uuesti.",
+  "lang_original_sale_found": "Algne müük leiti. Ärge võtke makset uuesti vastu."
 }

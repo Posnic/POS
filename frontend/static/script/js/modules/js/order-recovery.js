@@ -76,7 +76,7 @@
                         } catch (error) { PosnicPro.alert('error', error.message); }
                         finally {
                             busy.delete(key);
-                            if (completed) showConfirmation(holding,response.data.sale_number);
+                            if (completed) showConfirmation(holding,response.data.sale_number,response.data.duplicate===true);
                             else render();
                             refresh();
                         }
@@ -221,7 +221,7 @@
     }
     // Keep the receipt number visible until a deliberate return to the till.
     // A hidden request, rejection or cross-tab change is never a confirmation.
-    function showConfirmation(holding,number) {
+    function showConfirmation(holding,number,duplicate) {
         renderedOrders=signature([]);
         var heading=holding ? text('lang_hold_saved','Sale held','h4')
             : text('lang_submission_saved','Order saved','h4');
@@ -251,6 +251,14 @@
             if (event.key==='Enter' && event.repeat) event.preventDefault();
         });
         actions.append(next,closeButton());
+        // Only a confirmed replay can establish that the original sale was saved.
+        if (duplicate && !holding) {
+            var found=text('lang_original_sale_found','The original sale was found. Do not take payment again.','p');
+            found.id='recovered-original-sale';
+            found.style.cssText='flex-basis:100%;margin:0;overflow-wrap:anywhere';
+            result.appendChild(found);
+            next.setAttribute('aria-describedby',next.getAttribute('aria-describedby')+' '+found.id);
+        }
         dialog.replaceChildren(result,actions);
         if(PosnicPro.i18n && PosnicPro.i18n.apply)PosnicPro.i18n.apply(dialog);
         next.focus();

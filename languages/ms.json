@@ -6444,5 +6444,6 @@
   "lang_hold_verify_cash": "Semak wang tunai yang telah diterima.",
   "lang_modern_no_collection": "Status jualan tidak diketahui. Jangan terima sebarang bayaran.",
   "lang_modern_retry_sale": "Cuba semula jualan yang sama",
-  "lang_modern_sale_unknown": "Status jualan tidak diketahui. Jangan terima bayaran sekali lagi. Cuba semula jualan yang sama."
+  "lang_modern_sale_unknown": "Status jualan tidak diketahui. Jangan terima bayaran sekali lagi. Cuba semula jualan yang sama.",
+  "lang_original_sale_found": "Jualan asal ditemui. Jangan terima bayaran sekali lagi."
 }

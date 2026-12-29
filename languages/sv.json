@@ -6441,5 +6441,6 @@
   "lang_hold_verify_cash": "Kontrollera de kontanter du redan har tagit emot.",
   "lang_modern_no_collection": "Försäljningens status är okänd. Ta inte emot någon betalning.",
   "lang_modern_retry_sale": "Försök med samma försäljning igen",
-  "lang_modern_sale_unknown": "Försäljningens status är okänd. Ta inte betalt igen. Försök med samma försäljning igen."
+  "lang_modern_sale_unknown": "Försäljningens status är okänd. Ta inte betalt igen. Försök med samma försäljning igen.",
+  "lang_original_sale_found": "Den ursprungliga försäljningen hittades. Ta inte betalt igen."
 }

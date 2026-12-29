@@ -6522,5 +6522,6 @@
   "lang_hold_verify_cash": "Verifica i contanti già ricevuti.",
   "lang_modern_no_collection": "Stato della vendita sconosciuto. Non accettare alcun pagamento.",
   "lang_modern_retry_sale": "Riprova la stessa vendita",
-  "lang_modern_sale_unknown": "Stato della vendita sconosciuto. Non incassare di nuovo. Riprova la stessa vendita."
+  "lang_modern_sale_unknown": "Stato della vendita sconosciuto. Non incassare di nuovo. Riprova la stessa vendita.",
+  "lang_original_sale_found": "Vendita originale trovata. Non incassare di nuovo."
 }

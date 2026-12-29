@@ -6441,5 +6441,6 @@
   "lang_hold_verify_cash": "Iċċekkja l-flus kontanti li diġà rċevejt.",
   "lang_modern_no_collection": "L-istat tal-bejgħ mhux magħruf. Taċċetta l-ebda ħlas.",
   "lang_modern_retry_sale": "Erġa’ pprova l-istess bejgħ",
-  "lang_modern_sale_unknown": "L-istat tal-bejgħ mhux magħruf. Tiġborx il-ħlas mill-ġdid. Erġa’ pprova l-istess bejgħ."
+  "lang_modern_sale_unknown": "L-istat tal-bejgħ mhux magħruf. Tiġborx il-ħlas mill-ġdid. Erġa’ pprova l-istess bejgħ.",
+  "lang_original_sale_found": "Instab il-bejgħ oriġinali. Tiġborx il-ħlas mill-ġdid."
 }

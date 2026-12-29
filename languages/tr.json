@@ -6444,5 +6444,6 @@
   "lang_hold_verify_cash": "Daha önce aldığınız nakit tutarını kontrol edin.",
   "lang_modern_no_collection": "Satış durumu bilinmiyor. Ödeme almayın.",
   "lang_modern_retry_sale": "Aynı satışı yeniden dene",
-  "lang_modern_sale_unknown": "Satış durumu bilinmiyor. Tekrar ödeme almayın. Aynı satışı yeniden deneyin."
+  "lang_modern_sale_unknown": "Satış durumu bilinmiyor. Tekrar ödeme almayın. Aynı satışı yeniden deneyin.",
+  "lang_original_sale_found": "İlk satış bulundu. Tekrar ödeme almayın."
 }

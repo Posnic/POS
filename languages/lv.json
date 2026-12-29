@@ -6441,5 +6441,6 @@
   "lang_hold_verify_cash": "Pārbaudiet jau saņemto skaidro naudu.",
   "lang_modern_no_collection": "Pārdošanas statuss nav zināms. Nepieņemiet maksājumu.",
   "lang_modern_retry_sale": "Mēģināt vēlreiz ar to pašu darījumu",
-  "lang_modern_sale_unknown": "Pārdošanas statuss nav zināms. Nepieņemiet maksājumu atkārtoti. Mēģiniet vēlreiz ar to pašu pārdošanas darījumu."
+  "lang_modern_sale_unknown": "Pārdošanas statuss nav zināms. Nepieņemiet maksājumu atkārtoti. Mēģiniet vēlreiz ar to pašu pārdošanas darījumu.",
+  "lang_original_sale_found": "Sākotnējais pārdošanas darījums atrasts. Nepieņemiet maksājumu atkārtoti."
 }

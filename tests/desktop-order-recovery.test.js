@@ -398,3 +398,18 @@ test('another pending order or a rejected retry never shows a saved confirmation
   assert.equal(a.w.document.querySelector('#recovery-new-sale'),null);
  }
 });
+
+test('only a server-confirmed replay tells the cashier the original sale was found',t=>{
+ for(const duplicate of [true,false,'true',1,undefined]){
+  const a=app(true,'https://shop.test/dashboard.html?reviewPending=1#/sales/new');
+  t.after(()=>a.dom.window.close());
+  a.recovery.retry(a.entry);
+  a.calls[0][1]({type:'success',data:{_id:'saved-id',duplicate,sale_number:'T-10'}});
+  const doc=a.w.document,link=doc.querySelector('#recovery-new-sale');
+  const found=doc.querySelector('#recovered-original-sale');
+  assert.equal(!!found,duplicate===true);
+  assert.equal(link.getAttribute('aria-describedby').split(' ').includes('recovered-original-sale'),duplicate===true);
+  assert.equal(doc.activeElement,link);
+  if(found)assert.match(found.textContent,/do not take payment again/i);
+ }
+});

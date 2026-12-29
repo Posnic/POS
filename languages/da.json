@@ -6441,5 +6441,6 @@
   "lang_hold_verify_cash": "Kontrollér de kontanter, du allerede har modtaget.",
   "lang_modern_no_collection": "Salgets status er ukendt. Modtag ingen betaling.",
   "lang_modern_retry_sale": "Prøv samme salg igen",
-  "lang_modern_sale_unknown": "Salgets status er ukendt. Modtag ikke betaling igen. Prøv samme salg igen."
+  "lang_modern_sale_unknown": "Salgets status er ukendt. Modtag ikke betaling igen. Prøv samme salg igen.",
+  "lang_original_sale_found": "Det oprindelige salg blev fundet. Modtag ikke betaling igen."
 }

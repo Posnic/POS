@@ -6444,5 +6444,6 @@
   "lang_hold_verify_cash": "すでに受け取った現金を確認してください。",
   "lang_modern_no_collection": "販売状況を確認できません。代金を受け取らないでください。",
   "lang_modern_retry_sale": "同じ販売処理を再試行",
-  "lang_modern_sale_unknown": "販売状況を確認できません。代金を再度受け取らないでください。同じ販売処理を再試行してください。"
+  "lang_modern_sale_unknown": "販売状況を確認できません。代金を再度受け取らないでください。同じ販売処理を再試行してください。",
+  "lang_original_sale_found": "元の販売記録が見つかりました。代金を再度受け取らないでください。"
 }

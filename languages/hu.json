@@ -6441,5 +6441,6 @@
   "lang_hold_verify_cash": "Ellenőrizze a már átvett készpénzt.",
   "lang_modern_no_collection": "Az eladás állapota ismeretlen. Ne fogadjon el fizetést.",
   "lang_modern_retry_sale": "Ugyanazon eladás újrapróbálása",
-  "lang_modern_sale_unknown": "Az eladás állapota ismeretlen. Ne kérjen újabb fizetést. Próbálja újra ugyanezt az eladást."
+  "lang_modern_sale_unknown": "Az eladás állapota ismeretlen. Ne kérjen újabb fizetést. Próbálja újra ugyanezt az eladást.",
+  "lang_original_sale_found": "Az eredeti eladás megvan. Ne kérjen újabb fizetést."
 }

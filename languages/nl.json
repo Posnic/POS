@@ -6655,5 +6655,6 @@
   "lang_hold_verify_cash": "Controleer het al ontvangen contante geld.",
   "lang_modern_no_collection": "Status van de verkoop onbekend. Neem geen betaling aan.",
   "lang_modern_retry_sale": "Dezelfde verkoop opnieuw proberen",
-  "lang_modern_sale_unknown": "Status van de verkoop onbekend. Laat de klant niet opnieuw betalen. Probeer dezelfde verkoop opnieuw."
+  "lang_modern_sale_unknown": "Status van de verkoop onbekend. Laat de klant niet opnieuw betalen. Probeer dezelfde verkoop opnieuw.",
+  "lang_original_sale_found": "De oorspronkelijke verkoop is gevonden. Laat de klant niet opnieuw betalen."
 }

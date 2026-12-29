@@ -6441,5 +6441,6 @@
   "lang_hold_verify_cash": "Patikrinkite jau gautus grynuosius pinigus.",
   "lang_modern_no_collection": "Pardavimo būsena nežinoma. Nepriimkite jokio mokėjimo.",
   "lang_modern_retry_sale": "Bandyti tą patį pardavimą dar kartą",
-  "lang_modern_sale_unknown": "Pardavimo būsena nežinoma. Nepriimkite mokėjimo dar kartą. Bandykite dar kartą su tuo pačiu pardavimu."
+  "lang_modern_sale_unknown": "Pardavimo būsena nežinoma. Nepriimkite mokėjimo dar kartą. Bandykite dar kartą su tuo pačiu pardavimu.",
+  "lang_original_sale_found": "Pradinis pardavimas rastas. Nepriimkite mokėjimo dar kartą."
 }

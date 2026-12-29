@@ -6441,5 +6441,6 @@
   "lang_hold_verify_cash": "Athugaðu reiðufé sem þú hefur þegar tekið við.",
   "lang_modern_no_collection": "Staða sölu er óþekkt. Ekki taka við greiðslu.",
   "lang_modern_retry_sale": "Reyna aftur með sömu sölu",
-  "lang_modern_sale_unknown": "Staða sölu er óþekkt. Ekki taka við greiðslu aftur. Reyndu aftur með sömu sölu."
+  "lang_modern_sale_unknown": "Staða sölu er óþekkt. Ekki taka við greiðslu aftur. Reyndu aftur með sömu sölu.",
+  "lang_original_sale_found": "Upphaflega salan fannst. Ekki taka við greiðslu aftur."
 }
