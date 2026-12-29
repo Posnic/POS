@@ -45,14 +45,14 @@ beforeEach(async () => {
   await db.collection('sales').insertOne(order);
 });
 afterEach(() => jest.restoreAllMocks());
-const save = (items) =>
+const save = (items, type = null, discount = null) =>
   repo.updateOrderModel(
     String(order._id),
     items,
     99999,
     'modified',
-    null,
-    null,
+    type,
+    discount,
     null,
     undefined,
     undefined,
@@ -60,6 +60,23 @@ const save = (items) =>
   );
 const line = (price, qty = 2) => ({ product_id: String(product._id), price, quantity: qty });
 const stored = () => db.collection('sales').findOne({ _id: order._id });
+
+test.each([
+  ['price', 10],
+  ['fixed', 10],
+  ['amount', 10],
+  ['percent', 9],
+  ['percentage', 9],
+])('an order edit applies the saved %s discount to the authoritative subtotal', async (type, amount) => {
+  expect(await save([line(45)], type, 10)).toMatchObject({ status: true });
+  expect(await stored()).toMatchObject({
+    extra_discount_type: type,
+    extra_discount: 10,
+    sale_extra_discount: amount,
+    tax: 4.5,
+    sales_total: 94.5 - amount,
+  });
+});
 
 test('the production double-tax submission is rejected without changing the order', async () => {
   expect(await save([line(47.25)])).toMatchObject({

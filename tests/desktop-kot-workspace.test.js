@@ -333,3 +333,15 @@ test('handover with no eligible staff explains the empty list and cannot submit'
   await app.handover('sale');assert.equal(w.document.querySelector('[type=submit]').disabled,true);
   assert.match(w.document.querySelector('[data-staff-empty]').textContent,/No staff available/);dom.window.close();
 });
+
+test('order edits retain fixed and percentage discounts from older saved bills',t=>{
+  const {dom,app}=setup();
+  t.after(()=>dom.window.close());
+  for(const [saved,expected] of [['price','amount'],['fixed','amount'],['percentage','percent'],['amount','amount'],['percent','percent']]){
+    const payload=app.editPayload({_id:'s',order_revision:'rev',extra_discount_type:saved,extra_discount:12.5,discount_description:'delay'},[]);
+    assert.equal(payload.extra_discount_type,expected);
+    assert.equal(payload.extra_discount,12.5);
+    assert.equal(payload.discount_description,'delay');
+    assert.equal(payload.seen_at,'rev');
+  }
+});

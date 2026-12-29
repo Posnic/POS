@@ -2470,27 +2470,73 @@ default: return text; } };
         else d.querySelector('.kv2-charge-row :is(input,button):not(:disabled)')?.focus();
     }
     function discount() {
-        const s = state.sale;
-        const discountType = Number(s.extra_discount) > 0 ? (s.extra_discount_type || 'amount') : 'percent';
-        dialog(
-            'Discount',
-            `<label>Type<select name="type"><option value="percent" data-t="lang_percentages" ${discountType === 'percent' ? 'selected' : ''}>Percentage</option><option value="amount" data-t="lang_amount_title" ${discountType === 'amount' ? 'selected' : ''}>Amount</option></select></label><label>Discount<input name="amount" type="number" min="0" step="0.01" required value="${esc(s.extra_discount || 0)}"></label><label>Reason<textarea name="reason" maxlength="200" required>${esc(s.discount_description || '')}</textarea></label>` +
-                templates(['Manager approved', 'Customer loyalty', 'Service delay'], 'reason'),
-            async (f) => {
-                if (f.get('type') === 'percent' && Number(f.get('amount')) > 100)
-                    throw new Error('Percentage cannot exceed 100.');
+        const s = state.sale, scope = scopeKey(), route = location.hash;
+        const format = P.kot.tableFormat(s);
+        const t = (key, fallback) => P.i18n.t(key, fallback);
+        const label = (key, fallback) => esc(t(key, fallback));
+        const existing = Number(s.extra_discount) > 0;
+        const percent = !existing || ['percent','percentage'].includes(s.extra_discount_type);
+        const reasons = [t('lang_kot_manager_approved','Manager approved'),
+            t('lang_kot_customer_loyalty','Customer loyalty'), t('lang_kot_service_delay','Service delay')];
+        const d = dialog(
+            t('lang_discount_title','Discount'),
+            `<label>${label('lang_type_title','Type')}<select name="type"><option value="percent" ${percent ? 'selected' : ''}>${label('lang_percentages','Percentage')} (%)</option><option value="amount" ${percent ? '' : 'selected'}>${label('lang_amount_title','Amount')} · ${esc(format.currency)}</option></select></label>` +
+            `<label>${label('lang_discount_title','Discount')} <bdi data-unit></bdi><input name="amount" inputmode="decimal" autocomplete="off" required value="${existing ? esc(format.quantity(s.extra_discount)) : ''}"></label>` +
+            (existing ? `<button type="button" data-clear-discount>${label('lang_clear_discount','Clear discount')}</button>` : '') +
+            `<label>${label('lang_reason_required','Reason (required)')}<textarea name="reason" dir="auto" maxlength="200" required>${esc(s.discount_description || '')}</textarea></label>` +
+            `<details class="kv2-note-templates"><summary>${label('lang_template','Template')}</summary>${templates(reasons,'reason')}</details>`,
+            async (f, modal) => {
+                if (state.sale !== s || scopeKey() !== scope || location.hash !== route) return;
+                const isPercent = f.get('type') === 'percent';
+                const amount = format.readDiscount(f.get('amount'), isPercent);
+                const reason = f.get('reason').trim();
+                const invalid = (name, message) => {
+                    const field = modal.querySelector('[name='+name+']');
+                    field.setAttribute('aria-invalid','true');
+                    field.setAttribute('aria-describedby','kv2-discount-error');
+                    field.focus();
+                    field.select();
+                    throw new Error(message);
+                };
+                if (!Number.isFinite(amount) || (!existing && amount === 0))
+                    invalid('amount', isPercent ? t('lang_sl_invalid_percent','Enter a percentage above 0 and up to 100 with at most two decimal places.') :
+                        t('lang_enter_a_valid_amount','Enter a valid amount.'));
+                if (!reason) invalid('reason', t('lang_a_reason_is_required','A reason is required'));
                 await api('post', 'sales/updateOrder', {
-                    ...P.kotWorkspace.editPayload(
-                        s,
-                        s.items.map((l) => P.kot.editLine(l)),
-                    ),
+                    ...P.kotWorkspace.editPayload(s, s.items.map(l => P.kot.editLine(l))),
                     extra_discount_type: f.get('type'),
-                    extra_discount: Number(f.get('amount')),
-                    discount_description: f.get('reason'),
+                    extra_discount: amount,
+                    discount_description: reason,
                 });
+                if (scopeKey() !== scope || location.hash !== route || state.sale !== s) return;
                 await refresh();
-            },
+                modal.addEventListener('close', () => {
+                    if (scopeKey() === scope && location.hash === route && state.sale?._id === s._id &&
+                        !document.querySelector('dialog[open]')) root()?.querySelector('.kv2-order [data-action=discount]')?.focus();
+                }, {once:true});
+            }, t('lang_save_title','Save'), s
         );
+        d.classList.add('kv2-discount-dialog');
+        d.querySelector('[role=alert]').id = 'kv2-discount-error';
+        const type = d.querySelector('[name=type]');
+        const update = () => {
+            d.querySelector('[data-unit]').textContent = type.value === 'percent' ? '%' : format.currency;
+            d.querySelectorAll('[aria-invalid]').forEach(field => {
+                field.removeAttribute('aria-invalid');
+                field.removeAttribute('aria-describedby');
+            });
+            d.querySelector('[role=alert]').textContent = '';
+        };
+        update();
+        d.addEventListener('input', update);
+        type.addEventListener('change', update);
+        d.querySelector('[data-clear-discount]')?.addEventListener('click', () => {
+            const field = d.querySelector('[name=amount]');
+            field.value = format.quantity(0);
+            update();
+            field.focus();
+            field.select();
+        });
     }
     async function offmenu() {
         if (pendingSendReview()) return;

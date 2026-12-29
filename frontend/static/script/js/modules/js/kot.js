@@ -818,6 +818,13 @@ PosnicPro.kot = {
             key, digits, currency:policy?.currencyCode || currencySymbol,
             money: value => (policy?.currencyCode ? '' : currencySymbol) + amount.format(Number(value)),
             quantity: value => quantity.format(value),
+            readDiscount(value, percent) {
+                const text = decimalText(value);
+                if (!/^(?:\d+(?:\.\d+)?|\.\d+)$/.test(text) ||
+                    (text.split('.')[1] || '').length > (percent ? 2 : digits)) return NaN;
+                const amount = Number(text);
+                return amount <= (percent ? 100 : 100000000) ? amount : NaN;
+            },
             readCharge(value) {
                 // The charge service currently stores cent precision at most.
                 const text = decimalText(value);

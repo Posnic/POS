@@ -793,6 +793,22 @@ test('unnamed saved tax uses one local label and isolates amounts from mixed-scr
  assert.ok([...bill.querySelectorAll('span bdi')].some(el=>el.textContent==='تغليف <Pack>'));
  assert.equal(bill.querySelectorAll('b bdi[translate=no]').length,bill.querySelectorAll('p').length);
 });
+test('bill discounts keep a fixed price distinct from a percentage across currencies',async t=>{
+ const h=setup();t.after(()=>h.close());
+ h.w.document.documentElement.lang='de';
+ const yen=h.w.PosnicPro.kot.tableFormat({currencyCode:'JPY',currencyDigits:0});
+ assert.equal(yen.readDiscount('١٢٫٥',true),12.5);
+ assert.equal(yen.readDiscount('12,50',true),12.5);
+ assert.equal(yen.readDiscount('0',false),0);
+ assert.equal(yen.readDiscount('125',false),125);
+ assert.ok(Number.isNaN(yen.readDiscount('12,5',false)));
+ for(const raw of ['100,01','1.111','-1','1e2',''])assert.ok(Number.isNaN(yen.readDiscount(raw,true)),raw);
+ Object.assign(h.sale,{extra_discount:25,extra_discount_type:'price'});
+ h.app.showDataTablePage();await flush();await h.click('table');await h.click('discount');
+ assert.equal(h.w.document.querySelector('dialog [name=type]').value,'amount');
+ assert.equal(h.w.document.querySelector('dialog [name=amount]').value,'25');
+});
+
 test('charge input accepts local currency digits and rejects grouping, excess precision and invalid numbers',t=>{
  const h=setup();t.after(()=>h.close());
  h.w.document.documentElement.lang='de';

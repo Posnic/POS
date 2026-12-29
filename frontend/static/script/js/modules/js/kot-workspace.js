@@ -98,7 +98,8 @@
     function editPayload(sale, items) {
         return { order_id: sale._id || sale.id, items,
             seen_at: sale.order_revision || sale.updated_date || sale.created_date,
-            extra_discount_type: sale.extra_discount_type || 'amount',
+            extra_discount_type: ['price','fixed'].includes(sale.extra_discount_type) ? 'amount' :
+                sale.extra_discount_type === 'percentage' ? 'percent' : sale.extra_discount_type || 'amount',
             extra_discount: sale.extra_discount || 0,
             discount_description: sale.discount_description || '' };
     }

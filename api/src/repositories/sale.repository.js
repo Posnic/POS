@@ -12424,7 +12424,14 @@ class SalesRepository {
       }
 
       const baseSubtotal = grossSubtotal;
-      const discountType = extraDiscountType || null;
+      // Receipt detail normalizes fixed discounts to price. Classic and older
+      // terminals can send that value back on an unrelated order edit.
+      const discountType =
+        extraDiscountType === 'percentage'
+          ? 'percent'
+          : ['price', 'fixed'].includes(extraDiscountType)
+            ? 'amount'
+            : extraDiscountType || null;
       const discountVal = parseFloat(extraDiscount || 0);
       let extraDiscountAmount = 0;
 
