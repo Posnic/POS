@@ -196,6 +196,15 @@ The request ID is stable for the shop, company and event. The example keeps this
 
 This exercise assumes synthetic item and account IDs, a non-taxable item and a known USD currency. It cannot validate company settings, posting dates, tax behavior, exchange rates, or whether Intuit preserves every field. A local pass is insufficient evidence for enabling real exports.
 
+### Rehearse a refund during a storage or provider failure
+
+Use isolated synthetic records and local provider fixtures. Inject the write failure at the database adapter. Never fill a shared disk. These two independent tests cover different effects.
+
+1. Run `node --test --test-name-pattern="real password login|Razorpay binds one QR" api/tests/mobile-pos.integration.cjs`. The payment fixture accepts a refund, loses the reply, fails the next lookup and rejects the completion write. The original review must remain pending. Confirm a single provider refund, one return, one unit restored and an unchanged sale during retry.
+2. Run `node --test --test-name-pattern="pending refund survives" tests/extension-quickbooks.test.cjs` with a local MongoDB binary configured through `MONGOMS_SYSTEM_BINARY`. The accounting fixture rejects a receipt ID write and returns HTTP 503 while two tills retry. Verify the reservation and source record survive. After recovery, match one sale and one refund with the same provider references on both tills. A skipped test provides no evidence.
+
+During recovery keep the original refund reference and export journal. Resolve the payment outcome with the original provider before exporting. If accounting evidence is unavailable or inconsistent, leave the claim pending and reconcile it before considering another submission. An accounting receipt alone cannot establish that money was returned.
+
 ### QuickBooks sandbox transport
 
 The optional supervisor module `examples/extensions/quickbooks-sandbox.cjs` exports `sandboxOutbox({ db, shop, company, realmId, readEvent, authorization, checkAccess, fetcher })`. Keep it outside the signed ZIP. The existing practice page and local simulator have no authority to submit sandbox transactions. Live use requires separate Intuit sandbox consent and a reviewed supervisor connection. No live connection is configured by this example.

@@ -165,9 +165,13 @@ test('an independently constructed refund response must match the reviewed reque
   }
 });
 
-test('sandbox transport binds the company, reconciles lost replies and never posts twice', {
-  skip: !process.env.MONGOMS_SYSTEM_BINARY, timeout: 90000,
-}, async t => {
+const sandboxTest = { skip: !process.env.MONGOMS_SYSTEM_BINARY, timeout: 90000 };
+test('sandbox transport binds the company, reconciles lost replies and never posts twice',
+  sandboxTest, t => exerciseTransport(t, false));
+test('pending refund survives a failed receipt write, provider outage and two till retries',
+  sandboxTest, t => exerciseTransport(t, true));
+
+async function exerciseTransport(t, pressure) {
   const { MongoMemoryServer } = require('mongodb-memory-server');
   const { MongoClient } = require('mongodb');
   const { sandboxOutbox } = require('../examples/extensions/quickbooks-sandbox.cjs');
@@ -323,7 +327,7 @@ test('sandbox transport binds the company, reconciles lost replies and never pos
     const local = client.db('quickbooks_till_' + name);
     await local.collection('branches').insertOne({ _id: key.branch_id, license: key.license });
     const installations = local.collection('extension_installations');
-    if (name === 'a' && process.env.PLAYWRIGHT_MODULE) await installPilot(local);
+    if (name === 'a' && !pressure && process.env.PLAYWRIGHT_MODULE) await installPilot(local);
     else await installations.insertOne({ ...key, enabled: true, packageDigest: descriptor.packageDigest,
       accessConsent: {
         packageDigest: descriptor.packageDigest,
@@ -609,6 +613,52 @@ test('sandbox transport binds the company, reconciles lost replies and never pos
   assert.equal(originalRechecked, true);
   assert.deepEqual((await journal.findOne()).jobs, saleClaims);
   assert.deepEqual(writes, [request.requestId]);
+  if (pressure) {
+    const before = await records.findOne({ _id: saleId });
+    const pending = await a.read();
+    const update = journal.updateOne.bind(journal);
+    let refused = 0;
+    const failure = t.mock.method(journal, 'updateOne', async (filter, change, ...args) => {
+      if (change.$set?.['jobs.$.receiptId'] === '42') {
+        refused++;
+        throw Object.assign(Error('Synthetic storage pressure'), { code: 'ENOSPC' });
+      }
+      return update(filter, change, ...args);
+    });
+    // Inject only into this supervisor's journal. Both tills use the same
+    // MongoDB data, and the replacement supervisor opens a fresh collection.
+    const constrained = sandboxOutbox({ ...config, db: {
+      databaseName: db.databaseName,
+      collection: name => name === 'sandbox_export_journal' ? journal : db.collection(name),
+    } });
+    try {
+      assert.equal(await constrained.replay(a, credit.eventId), 'uncertain');
+      assert.equal(refused, 1);
+    } finally {
+      failure.mock.restore();
+    }
+    const held = await journal.findOne();
+    assert.equal(held.jobs.length, 2);
+    assert.deepEqual(held.jobs[0], saleClaims[0]);
+    assert.equal(held.jobs[1].posted, false);
+    assert.equal(held.jobs[1].receiptId, undefined);
+    assert.equal(held.jobs[1].request.requestId, reversal.requestId);
+    assert.deepEqual(writes, [request.requestId, reversal.requestId]);
+    fault = () => new Response('', { status: 503 });
+    try {
+      await Promise.all([a, b].map(till => assert.rejects(
+        sandboxOutbox(config).replay(till.open(), credit.eventId), /Sandbox query unavailable/
+      )));
+      assert.deepEqual(await journal.findOne(), held);
+      assert.deepEqual(await a.open().read(), pending);
+      assert.deepEqual(await records.findOne({ _id: saleId }), before);
+      assert.deepEqual(writes, [request.requestId, reversal.requestId]);
+    } finally {
+      fault = undefined;
+    }
+    assert.equal((await sandboxOutbox(config).reconcile(a.open()))[1].status, 'awaiting-acknowledgement');
+  }
+  const priorRefund = await records.findOne({ _id: saleId });
   const verified = 'Receipt verified in the connected Intuit sandbox company.';
   const unconfirmed = 'Receipt unconfirmed. Reconcile receipts before retrying.';
   await Promise.all([
@@ -631,6 +681,10 @@ test('sandbox transport binds the company, reconciles lost replies and never pos
   }
   assert.deepEqual(writes, [request.requestId, reversal.requestId]);
   assert.deepEqual((await send()).map(r => r.status), ['matched','matched']);
+  assert.deepEqual(await records.findOne({ _id: saleId }), priorRefund);
+  const settled = (await journal.findOne()).jobs;
+  assert.deepEqual(settled.map(j => [j.posted, j.receiptId, j.document.amountMinor]),
+    [[true, '41', 2500], [true, '42', 500]]);
   if (page) {
     await frame.getByRole('button', {name:'Refresh'}).press('Enter');
     await frame.locator('#message:empty').waitFor({ state:'attached' });
@@ -666,7 +720,7 @@ test('sandbox transport binds the company, reconciles lost replies and never pos
   await assert.rejects(second.replay(b, source.eventId), /disconnected/);
   assert.equal(calls.length, count);
   assert.equal(writes.length, 2);
-});
+}
 
 // Exercise actual reservation filters against a single synthetic document. The
 // in-memory adapter cannot establish MongoDB durability or process isolation.

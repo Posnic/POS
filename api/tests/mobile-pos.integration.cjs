@@ -2555,7 +2555,7 @@ test('mobile price adjustment checks grant, reason and live cap before recalcula
   assert.equal((await send()).serverId, ack.serverId);
 });
 
-test('Razorpay binds one QR to the validated sale and books only a captured INR UPI payment', async () => {
+test('Razorpay binds one QR to the validated sale and books only a captured INR UPI payment', async (t) => {
   const branches = db.collection('branches'),
     scope = { _id: branch._id },
     old = await branches.findOne(scope);
@@ -2686,9 +2686,55 @@ test('Razorpay binds one QR to the validated sale and books only a captured INR 
         { ...req, body: { review, destination: 'original' } },
         { razorpay: { payments } }
       );
+    const stockQuantity = async () =>
+      (await db.collection('items').findOne({ _id: item._id })).available_quantity;
+    const soldStock = await stockQuantity();
     assert.equal((await confirm(first.review)).status, 'pending');
     assert.equal((await lookup()).pendingRefund.review, first.review);
+    // The provider accepted the refund. Lose the next lookup and then
+    // reject the local completion write without filling the actual disk.
+    const reviewKey = { _id: new ObjectId(first.review) };
+    const reviewStore = db.collection('mobile_return_reviews');
+    const outstanding = await reviewStore.findOne(reviewKey);
+    assert.equal(outstanding.state, 'settling');
+    const retainedSale = await db.collection('sales').findOne({ _id: row.serverId });
+    const retainedStock = await stockQuantity();
+    assert.equal(retainedStock, soldStock + 1);
+    assert.equal(retainedSale.return_refund_transactions.length, 1);
+    const outage = t.mock.method(payments, 'fetchMultipleRefund', async () => {
+      throw Error('Synthetic provider outage');
+    });
+    assert.equal((await confirm(first.review)).status, 'pending');
+    assert.equal(outage.mock.callCount(), 1);
+    outage.mock.restore();
+    const collection = db.collection.bind(db);
+    const update = reviewStore.updateOne.bind(reviewStore);
+    let refused = 0;
+    const pressure = t.mock.method(db, 'collection', (name, ...args) => {
+      if (name !== 'mobile_return_reviews') return collection(name, ...args);
+      return reviewStore;
+    });
+    const write = t.mock.method(reviewStore, 'updateOne', async (filter, change, ...args) => {
+      if (change.$set?.state === 'complete' && String(filter._id) === first.review) {
+        refused++;
+        throw Object.assign(Error('Synthetic storage pressure'), { code: 'ENOSPC' });
+      }
+      return update(filter, change, ...args);
+    });
+    try {
+      assert.equal((await confirm(first.review)).status, 'pending');
+      assert.equal(refused, 1);
+      assert.deepEqual(await reviewStore.findOne(reviewKey), outstanding);
+    } finally {
+      write.mock.restore();
+      pressure.mock.restore();
+    }
     const settled = await confirm(first.review);
+    assert.deepEqual(await db.collection('sales').findOne({ _id: row.serverId }), retainedSale);
+    assert.equal(await stockQuantity(), retainedStock);
+    assert.equal(refunds.length, 1);
+    assert.equal(refunds[0].amount, first.digital);
+    assert.equal((await reviewStore.findOne(reviewKey)).state, 'complete');
     assert.equal(settled.status, 'processed');
     assert.equal(settled.reference, 'rfnd_Test1');
     assert.deepEqual(await confirm(first.review), settled);
