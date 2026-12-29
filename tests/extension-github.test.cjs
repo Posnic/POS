@@ -176,10 +176,94 @@ test('private release checks distinguish lost access, temporary limits and expir
   await assert.rejects(list(), /limiting requests/);
   status = 200;
   limited = false;
-  assert.deepEqual(await list(), { assets: [] });
+  const beforeRetry = calls;
+  await assert.rejects(list(), /Wait 60 seconds/);
+  assert.equal(calls, beforeRetry);
   clock += 60000;
   await assert.rejects(list(), lost);
+  const resumed = await start();
+  assert.deepEqual(await resumed(), { assets: [] });
+  clock += 60000;
+  await assert.rejects(resumed(), lost);
 });
+test('GitHub rate limits delay browsing and staging only on the affected connection', async () => {
+  let clock = 0;
+  let calls = 0;
+  let limit;
+  const source = createSource({
+    clientId,
+    now: () => clock,
+    reviews: () => [],
+    fetcher: async (url) => {
+      if (url.endsWith('/device/code'))
+        return Response.json({ device_code: 'synthetic', user_code: 'DEMO-CODE', expires_in: 900 });
+      if (url.endsWith('/access_token')) return Response.json({ access_token: 'fixture' });
+      calls++;
+      return limit ? new Response(null, limit) : Response.json([]);
+    },
+  });
+  const connect = async (key) => {
+    const { ref } = await source.run(key, { action: 'start', repository });
+    return (action = 'list') => source.run(key, { action, ref });
+  };
+  const first = await connect('first');
+  const second = await connect('second');
+  clock = 5000;
+  limit = { status: 403, headers: {
+    'retry-after': '6', 'x-ratelimit-remaining': '0', 'x-ratelimit-reset': '17',
+  }};
+  await assert.rejects(first(), /Wait 12 seconds/);
+  limit = null;
+  clock = 16001;
+  await assert.rejects(first(), /Wait 1 second/);
+  await assert.rejects(first('stage'), /limiting requests/);
+  assert.equal(calls, 1);
+  assert.deepEqual(await second(), { assets: [] });
+  clock = 17000;
+  assert.deepEqual(await first(), { assets: [] });
+  assert.equal(calls, 3);
+  limit = { status: 429, headers: { 'retry-after': new Date(26000).toUTCString() } };
+  await assert.rejects(first(), /Wait 9 seconds/);
+  assert.deepEqual(await first('disconnect'), { disconnected: true });
+  await assert.rejects(first(), { code: 'extension_github_reconnect' });
+  assert.equal(calls, 4);
+  await second('disconnect');
+});
+
+test('device poll interval survives transport errors and temporary rate limits', async () => {
+  let clock = 0;
+  let polls = 0;
+  const source = createSource({
+    clientId,
+    now: () => clock,
+    reviews: () => [],
+    fetcher: async (url) => {
+      if (url.endsWith('/device/code'))
+        return Response.json({ device_code: 'synthetic', user_code: 'DEMO-CODE', expires_in: 900 });
+      if (!url.endsWith('/access_token')) return Response.json([]);
+      polls++;
+      if (polls === 1) throw Error('offline');
+      if (polls === 2) return new Response(null, {status: 429, headers: {'retry-after':'8'}});
+      return Response.json({access_token:'fixture'});
+    },
+  });
+  const { ref } = await source.run('shop', {action:'start',repository});
+  const list = () => source.run('shop', {action:'list',ref});
+  clock = 5000;
+  await assert.rejects(list(), /Could not verify/);
+  clock += 1000;
+  assert.deepEqual(await list(), {retry:4000});
+  clock += 4000;
+  await assert.rejects(list(), /Wait 8 seconds/);
+  clock += 5000;
+  await assert.rejects(list(), /Wait 3 seconds/);
+  assert.equal(polls, 2);
+  clock += 3000;
+  assert.deepEqual(await list(), {assets:[]});
+  assert.equal(polls, 3);
+  await source.run('shop', {action:'disconnect',ref});
+});
+
 test('concurrent starts cannot replace a newer authorization with a delayed code', async () => {
   let finish, calls = 0;
   const source = createSource({

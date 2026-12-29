@@ -12,13 +12,28 @@ function fail(message) {
 function reconnect(message) {
   throw Object.assign(new Error(message), { status: 409, code: 'extension_github_reconnect' });
 }
-async function bounded(response, max) {
+function limited(until, time) {
+  const seconds = Math.ceil((until - time) / 1000);
+  const unit = seconds === 1 ? ' second' : ' seconds';
+  fail('GitHub is limiting requests. Wait ' + seconds + unit + ' before trying again.');
+}
+async function bounded(response, max, session, now) {
   if (
     response.status === 429 ||
     (response.status === 403 &&
       (response.headers.has('retry-after') || response.headers.get('x-ratelimit-remaining') === '0'))
-  )
-    fail('GitHub is limiting requests. Wait before trying again.');
+  ) {
+    const time = now();
+    const retry = response.headers.get('retry-after');
+    const relative = /^\d+$/.test(retry) ? time + Number(retry) * 1000 : Date.parse(retry);
+    const reset = response.headers.get('x-ratelimit-remaining') === '0'
+      ? Number(response.headers.get('x-ratelimit-reset')) * 1000
+      : 0;
+    const deadline = Math.max(relative || 0, reset || 0);
+    const until = Number.isSafeInteger(deadline) && deadline > time ? deadline : time + 60000;
+    if (session) session.limitedUntil = until;
+    limited(until, time);
+  }
   if (response.status === 401 || response.status === 403 || response.status === 404)
     reconnect(
       'GitHub could not provide this repository or release. Check the URL and selected repository access, then reconnect.'
@@ -127,7 +142,7 @@ function createSource({
       redirect: 'error',
       signal: deadline(session, 15000),
     });
-    return JSON.parse(await bounded(response, 2000000));
+    return JSON.parse(await bounded(response, 2000000, session, now));
   }
   function oauth(endpoint, body, session) {
     return json('https://github.com/login/' + endpoint, {
@@ -274,11 +289,15 @@ function createSource({
       return { disconnected: true };
     }
     if (s.busy) fail('Wait for the current operation.');
+    const time = now();
+    if (s.limitedUntil > time) limited(s.limitedUntil, time);
     s.busy = true;
     try {
       if (action === 'list') {
         if (!s.token) {
           if (now() < s.next) return { retry: s.next - now() };
+          // Preserve the poll interval even when the transport fails before a reply.
+          s.next = now() + s.interval;
           const result = await oauth('oauth/access_token', {
             device_code: s.device,
             grant_type: 'urn:ietf:params:oauth:grant-type:device_code',
@@ -388,7 +407,7 @@ function createSource({
         response = await fetcher(target.href, { ...opts, redirect: 'error' });
       }
       check(key, s);
-      const bytes = await bounded(response, MAX_ARCHIVE_BYTES);
+      const bytes = await bounded(response, MAX_ARCHIVE_BYTES, s, now);
       recheck();
       if (crypto.createHash('sha256').update(bytes).digest('hex') !== asset.sha256)
         fail('Release changed. Installation blocked.');

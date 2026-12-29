@@ -12,6 +12,8 @@ On a shared host, Posnic checks every participating branch’s approval before s
 
 ## If GitHub access changes
 
+If GitHub temporarily limits requests, wait the number of seconds shown before trying again. For an active connection Posnic uses the later of GitHub’s retry time and the reset time for an exhausted quota. It waits 60 seconds when neither gives a future time. Checking early shows the remaining wait without contacting GitHub. Disconnect still works. If the authorization expires during the wait, reconnect after the wait ends. Posnic does not automatically retry downloads.
+
 Choose **Open GitHub** to open the device authorization page. The link goes to https://github.com/login/device and includes no repository name or code. Confirm the app and read-only access on GitHub, then return to Posnic and choose **Check authorization**. If the browser does not open, type that address directly into your browser. Keep the code private. GitHub access alone does not approve a release for installation.
 
 When the one-time code expires, Posnic clears the code and link automatically. Choose **Connect with GitHub** again. A delayed response from the expired attempt cannot fill the new prompt. If another tab is already requesting a code for the same manager and branch, wait for that request to finish and use one tab.
@@ -53,7 +55,7 @@ Rollback does not cancel previously saved delivery instructions. To stop an exis
 3. Use Extensions → Install or update → Connect a GitHub repository. Enter the repository URL. Confirm the app identity, permissions and code at GitHub's device authorization page. Check authorization and refresh releases as needed.
 4. Check the tag, ZIP and Posnic verdict. Only approved matches offer verification. Review permissions and explicitly apply on restart. Check the resulting installed version. If multiple branches use a shared pointer, coordinate the upgrade with the host operator.
 
-After downloading a ZIP, Posnic makes one more authenticated GitHub request for its exact release tag before staging. The published release must still contain the same uploaded file with matching asset ID, name, size and SHA-256. A missing release or lost repository access requires reconnecting. A rate limit requires waiting and retrying. The previous installation and its data stay in place. This check applies to new GitHub downloads, including lockfile replay. Already installed extensions can still run offline.
+After downloading a ZIP, Posnic makes one more authenticated GitHub request for its exact release tag before staging. The published release must still contain the same uploaded file with matching asset ID, name, size and SHA-256. A missing release or lost repository access requires reconnecting. The previous installation and its data stay in place. This check applies to new GitHub downloads, including lockfile replay. Already installed extensions can still run offline.
 
 **Disconnect** stays available while checking authorization, listing releases and downloading a package. When the host receives the request, it cancels pending GitHub transfers and clears the local connection. Late replies cannot reopen a review. Files already verified may remain staged. Disconnect does not undo an installation or cancel a restart you already approved. Use **Install or update** to cancel a queued change and GitHub settings to revoke repository access.
 

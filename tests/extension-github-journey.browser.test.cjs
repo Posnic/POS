@@ -1112,7 +1112,9 @@ async function runJourney(t, paired = false) {
   await page.getByText(/Update from 1.0.0/).waitFor();
   assetFailure = 429;
   await button('Verify and review access').click();
-  await page.getByText(/limiting requests/).waitFor();
+  await page.getByText(/limiting requests. Wait 60 seconds/).waitFor();
+  assert.equal(queue.read(root), null);
+  clock += 60000;
   assetFailure = 404;
   await button('Verify and review access').click();
   await page.getByText(/selected repository access/).waitFor();
