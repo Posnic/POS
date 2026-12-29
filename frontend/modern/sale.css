@@ -952,6 +952,24 @@
         & #cash-title { font-size:1.125em; }
         & > p:first-of-type { margin-block:2px 6px; }
         & .tender-body { flex:0 1 auto; overflow:auto; margin-block-end:2px; }
+        /* Preserve the focused payment field when the unused-cash warning
+           would leave too little room for the payment methods. */
+        container-type:inline-size;
+        @container (width < 16em) {
+            & .tender-body { flex:none; overflow:visible; }
+            & .cash-heading { display:flex; flex-wrap:wrap; }
+            & #split-due, & #excluded-cash, & footer { flex:none; }
+            & dl { grid-template-columns:minmax(0,1fr); }
+            @media (min-height:540px) {
+                & #excluded-cash {
+                    position:sticky;
+                    inset-block-end:-10px;
+                    padding-block:6px;
+                    background:var(--paper);
+                    z-index:1;
+                }
+            }
+        }
         & #excluded-cash { margin-block:2px 6px; }
         & #split-due { padding-block:3px; }
         & :is(#payment-note,footer button) { padding:6px 8px; min-height:46px; }

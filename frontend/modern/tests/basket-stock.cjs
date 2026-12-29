@@ -16,6 +16,7 @@ module.exports=async function basketStock(page,db,session){
             {timeout:6000},i+1);
     }
     const split=process.argv.includes('--large-split');
+    const correct=split && process.argv.includes('--correct-split');
     const count=split || process.argv.includes('--large-count');
     const cash=count || process.argv.includes('--large-cash');
     if(cash || process.argv.includes('--large-cart-text')){
@@ -161,6 +162,70 @@ module.exports=async function basketStock(page,db,session){
                     }
                 }
                 assert.match(await page.$eval('#change-result',el=>el.textContent),split?/95/:/45/);
+            }
+            if(correct){
+                const method='#split-panel label:last-child input';
+                await page.keyboard.down('Control');
+                try{await press('ArrowUp');}finally{await page.keyboard.up('Control');}
+                assert.ok(await page.$('#cash-given:focus'));
+                await page.keyboard.down('Shift');
+                let steps=0;
+                try{
+                    while(steps<20 && !await page.$(method+':focus')){
+                        await press('Tab');
+                        steps++;
+                    }
+                }finally{await page.keyboard.up('Shift');}
+                assert.ok(await page.$(method+':focus'));
+                assert.equal(steps,1);
+                const replace=async value=>{
+                    await page.keyboard.down('Control');
+                    try{await press('a');}finally{await page.keyboard.up('Control');}
+                    await page.keyboard.type(value);
+                    await settle();
+                    if(process.env.BOARD)await page.screenshot({path:process.env.BOARD+'/change-'+value+'.png'});
+                };
+                await replace('500');
+                assert.ok(await page.$('#confirm:disabled'));
+                await press('Enter');
+                assert.ok(await page.$(method+':focus'));
+                await replace('255');
+                assert.ok(await page.$eval(method,input=>{
+                    const r=input.getBoundingClientRect();
+                    return input.matches(':focus') && [r.top+6,r.bottom-6].every(y=>
+                        document.elementFromPoint(r.x+r.width/2,y)===input);
+                }));
+                assert.match(await page.$eval('#excluded-cash',el=>el.innerText),/300/);
+                assert.ok(await page.$('#change-panel[hidden]'));
+                const warningVisible=()=>page.$eval('#excluded-cash',el=>{
+                    const r=el.getBoundingClientRect();
+                    return [r.top+4,r.bottom-4].every(y=>el.contains(document.elementFromPoint(r.x+r.width/2,y)));
+                });
+                assert.ok(await warningVisible());
+                await press('Enter');
+                await settle();
+                assert.ok(await page.$('#confirm:focus'));
+                assert.ok(await warningVisible());
+                assert.ok(await page.$eval('#cancel',button=>{
+                    const r=button.getBoundingClientRect();
+                    return button.contains(document.elementFromPoint(r.x+r.width/2,r.top+2));
+                }));
+                assert.equal(await db.collection('sales').countDocuments(),0);
+                if(process.env.BOARD)await page.screenshot({path:process.env.BOARD+'/excluded.png'});
+                await page.keyboard.down('Shift');
+                try{
+                    for(let i=0;i<8 && !await page.$(method+':focus');i++)await press('Tab');
+                }finally{await page.keyboard.up('Shift');}
+                assert.ok(await page.$(method+':focus'));
+                await replace('55');
+                await press('Enter');
+                await settle();
+                assert.ok(await page.$('#cash-given:focus'));
+                assert.ok(await page.$('#excluded-cash[hidden]'));
+                assert.equal(await page.$eval('#cash-count input[data-minor="10000"]',el=>el.value),'3');
+                assert.match(await page.$eval('#change-result',el=>el.textContent),/100/);
+                assert.match(await page.$eval('#split-due',el=>el.textContent),/200/);
+                assert.equal(await db.collection('sales').countDocuments(),0);
             }
             await page.keyboard.down('Enter');
             try{await page.keyboard.down('Enter');}finally{await page.keyboard.up('Enter');}
@@ -339,8 +404,8 @@ module.exports=async function basketStock(page,db,session){
     assert.equal(String(sale.branch_id),session.branch);
     assert.equal(sale.sales_total,255);
     if(cash)assert.deepEqual([sale.cash_received,sale.change_due,Number(sale.multi_payment.Cash)],
-        split?[300,95,205]:[300,45,255]);
-    if(split)assert.equal(Number(sale.multi_payment.Upi),50);
+        correct?[300,100,200]:split?[300,95,205]:[300,45,255]);
+    if(split)assert.equal(Number(sale.multi_payment.Upi),correct?55:50);
     assert.deepEqual(sale.items.map(i=>i.item_name),names);
     const logs=await db.collection('stocklogs').find({reference:sale.sales_id}).toArray();
     assert.equal(logs.length,4);
@@ -354,6 +419,6 @@ module.exports=async function basketStock(page,db,session){
         assert.equal(Number(log.opening_balance),prior.available_quantity);
         assert.equal(Number(log.closing_balance),current.available_quantity);
     }
-    console.log('STATE verified 255 sale',split?'50 UPI and 205 cash':'cash',
+    console.log('STATE verified 255 sale',correct?'55 UPI and 200 cash':split?'50 UPI and 205 cash':'cash',
         'four stock balances and movements, scanner ready');
 };
