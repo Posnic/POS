@@ -2365,8 +2365,14 @@ $(function () {
                         }
                         if(pendingCash?.awaitingResolution())return;
                         if(sending||queue.length){status.text(i18n.t('lang_finish_the_queued_requests_before_refreshi', 'Finish the queued requests before refreshing.'));return;}
-                        enqueue({text:view.perBill?'Draft a reminder for each overdue invoice, do not send':
-                            'Prepare payment reminders for overdue customers',keyboardChoice:true});
+                        if(scope.overdue_range && !/^(?:(?:at least|more than|under|up to|exactly) \d{1,5}|\d{1,5} to \d{1,5}) days?$/.test(scope.overdue_range)){
+                            status.text(i18n.t('lang_request_fresh_payment_reminders_before_cop', 'Request fresh payment reminders before copying.'));
+                            return;
+                        }
+                        const prompt=scope.overdue_range?
+                            'Draft one reminder per '+(view.perBill?'invoice':'customer')+' for customers '+scope.overdue_range+' overdue':
+                            view.perBill?'Draft a reminder for each overdue invoice, do not send':'Prepare payment reminders for overdue customers';
+                        enqueue({text:prompt,keyboardChoice:true});
                         renderQueue();drain();
                     });
             }
@@ -2387,7 +2393,7 @@ $(function () {
                 status.text('Checking balance…');
                 try {
                     const checked=await request('reports/payment-reminders/verify',{
-                        signature,perBill:view.perBill,report_branch:scope.branch_id
+                        signature,perBill:view.perBill,report_branch:scope.branch_id,overdue_range:scope.overdue_range
                     });
                     if(generation!==scopeRevision || !cell[0].isConnected ||
                         String(PosnicPro.local.get('branch_id_set'))!==scope.branch_id ||

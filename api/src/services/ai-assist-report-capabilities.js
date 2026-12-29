@@ -24,13 +24,13 @@ const reportCapabilities = {
     intent: 'payment_reminders',
     permission: 'receivableReportAllowed',
     description:
-      'Draft polite messages to follow up on late payments. Includes suggested wording for chasing overdue bills per customer or per invoice, for review only. No delivery, scheduling, payment recording or individual filters.',
+      'Draft polite messages to follow up on late payments. Includes suggested wording for chasing overdue bills per customer or per invoice, optionally limited to overdue days or the current overdue list, for review only. No delivery, scheduling, payment recording or individual filters.',
   },
   overdueCustomers: {
     intent: 'overdue_customers',
     permission: 'receivableReportAllowed',
     description:
-      'List customers with past-due bills and overdue totals, optionally over a specified number of days past due. No message drafts or calendar date filters.',
+      'List customers with past-due bills and overdue totals, optionally within a range of overdue days, exactly a given age or above or below a threshold. Totals stay separate by currency. No message drafts or calendar date filters.',
   },
   customerBalances: {
     intent: 'customer_balances',

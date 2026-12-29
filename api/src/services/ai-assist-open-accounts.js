@@ -66,7 +66,7 @@ async function read(req, model, prefs, intent, question) {
       'This view covers all current balances at this outlet. Ask for supplier ageing or both receivables and payables.'
     );
   const incoming = both
-    ? await customers.read(req, model, 'receivable_ageing', question, true)
+    ? await customers.read(req, model, 'receivable_ageing', question, { ageSummary: true })
     : null;
   if (both && !incoming.groups) return stop(incoming.answer);
   const outgoing = await suppliers.read(req, prefs, true);

@@ -56588,7 +56588,76 @@ test('invoice receivables preserve exact large totals and retire earlier mixed-c
   if(process.env.INVOICE_SUMMARY_PROOF)fs.writeFileSync(process.env.INVOICE_SUMMARY_PROOF+'.history.json',JSON.stringify({report,legacy,shown,hidden},null,2),{flag:'wx'});
 });
 
+test('customer balance age ranges use outlet due dates and retain only the current report',async t=>{
+ await useReportTestZone(t,'Asia/Kolkata');
+ await db.collection('users').updateOne({_id:owner},{$set:{'access.report.read':true}});
+ const today=require('moment-timezone').tz('Asia/Kolkata').startOf('day');
+ const a=new ObjectId(),b=new ObjectId();
+ await db.collection('customers').insertMany([{...scope,_id:a,name:'Asha Range'},{...scope,_id:b,name:'Bala Range'}]);
+ t.after(()=>db.collection('customers').deleteMany({_id:{$in:[a,b]}}));
+ const bill=(customer_id,days,extra={})=>({...scope,customer_id,sales_total:Math.abs(days)||8,date:new Date(),sale_process:'Add',
+    currencyCode:'INR',currencyDigits:2,payment_status:'Unpaid',due_date:days==null?null:today.clone().subtract(days,'days').toDate(),...extra});
+ await db.collection('sales').insertMany([bill(a,null),bill(a,0),bill(a,-1),bill(a,1),bill(a,30),bill(a,31),bill(a,60,{payment_status:'Partial',partial_balance:20}),bill(b,61),bill(b,90),bill(b,91),bill(b,60,{branch_id:otherBranch}),bill(b,61,{license:new ObjectId()})]);
+ const sales=db.collection('sales');
+ const baseline=await sales.find().sort({_id:1}).toArray();
+ const question='Show accounts receivable ageing';
+ const next=(r,question)=>post('ask',{conversation_id:r.conversation_id,question});
+ const check=(report,rows,amount)=>{
+  assert.equal(report.intent,'overdue_customers',report.answer);
+  assert.deepEqual(report.presentation.rows,rows,report.answer);
+  assert.equal(report.answer.split('\n')[1],amount);
+  assert.deepEqual(report.presentation.stats,[['Overdue bills',rows.reduce((sum,r)=>sum+r[2],0)],['Customers',new Set(rows.map(r=>r[0])).size]]);
+  assert(!report.accounts_export&&!report.proposal&&!report.action&&!report.presentation.draftChecks);
+ };
+ const over=[['Bala Range','INR',3,'242.00']];
+ const inclusive=[...over,['Asha Range','INR',1,'40.00']];
+ for(const prompt of ['Who is more than 60 days overdue?','Show customers overdue by more than 60 days','Show debts older than 60 days.']){
+  check(await ask(prompt),over,'INR 242.00');
+ }
+ check(await ask('Customers 60+ days overdue'),inclusive,'INR 282.00');
+ check(await ask('Show customers with balances more than 90 days overdue'),[['Bala Range','INR',1,'91.00']],'INR 91.00');
+ check(await ask('Which customers are exactly 60 days overdue?'),[['Asha Range','INR',1,'40.00']],'INR 40.00');
+ check(await ask('Show overdue customers under 30 days'),[['Asha Range','INR',1,'1.00']],'INR 1.00');
+ check(await ask('Show overdue customers up to 30 days'),[['Asha Range','INR',2,'31.00']],'INR 31.00');
+ const first=await ask(question);
+ const narrowed=await next(first,'Who is in the 31-60 day bucket?');
+ check(narrowed,[['Asha Range','INR',2,'71.00']],'INR 71.00');
+ check(await next(narrowed,'and 60 days or more?'),inclusive,'INR 282.00');
+ const invalid=await next(first,'just 90 to 31 days');
+ assert.match(invalid.answer,/ascending order/);
+ assert(!invalid.presentation&&!invalid.action);
+ const fresh=await ask('Show customers with outstanding balances');
+ await next(fresh,'How to find low stock?');
+ assert.notEqual((await next(fresh,'only over 60 days')).intent,'overdue_customers');
+ const parser=require('../../src/services/ai-assist-receivables');
+ for(const text of ['Send reminders to customers 30 days overdue','30 to 90 days except Bala','Suppliers 31-60 days overdue','Customers over 30 days late across all branches','Show stock older than 30 days']){
+  assert(!parser.overdueThreshold(text)&&!parser.ageReply(text),text);
+ }
+ assert.deepEqual(await sales.find().sort({_id:1}).toArray(),baseline);
+ await sales.insertOne(bill(b,61,{currencyCode:'KWD',currencyDigits:3,sales_total:1.235}));
+ const mixed=await ask('Show customers 61 to 90 days overdue');
+ check(mixed,[['Bala Range','INR',2,'151.00'],['Bala Range','KWD',1,'1.235']],'INR 151.00 · KWD 1.235');
+ await db.collection('users').updateOne({_id:owner},{$set:{'access.sales.session_filter':true}});
+ await post('ask',{conversation_id:mixed.conversation_id,question:'only over 60 days'},{status:403});
+});
+
+test('customer balance ageing provides short directions without Cloud',async()=>{
+ const previousState=subscriptionState;
+ try{
+  cloud=false;
+  for(const state of ['community','unknown']){
+   subscriptionState=state;
+   const initial=await ask('Show customers 31 to 60 days overdue');
+   assert.match(initial.answer,/Open Invoices.*\n.*31 to 60 days past due/);
+   const changed=await post('ask',{conversation_id:initial.conversation_id,question:'only over 60 days'});
+   assert.match(changed.answer,/Open Invoices.*\n.*more than 60 days past due/);
+   assert(!changed.presentation&&!changed.customer_ids&&!changed.action);
+  }
+ }finally{cloud=true;subscriptionState=previousState;}
+});
+
 test('customer debt reconciles open bills and local ageing buckets',async t=>{
+  await useReportTestZone(t,'Asia/Kolkata');
   const users=db.collection('users');
   await users.updateOne({_id:owner},{$set:{'access.report.read':true}});
   const today=require('moment-timezone').tz('Asia/Kolkata').startOf('day');
@@ -56645,7 +56714,92 @@ test('customer debt reconciles open bills and local ageing buckets',async t=>{
   if(process.env.DEBT_PROOF)fs.writeFileSync(process.env.DEBT_PROOF,JSON.stringify({accounts,receipts,invoices:docs,runs},null,2));
 });
 
-test('overdue accounts generate review-only reminders without contacting customers',async()=>{
+test('reminder guidance identifies the overdue range without claiming a draft or delivery',async()=>{
+ const state=subscriptionState;
+ try{
+  cloud=false;
+  for(subscriptionState of ['community','unknown']){
+   for(const prompt of ['Prepare payment reminders for customers over 60 days overdue.',
+    'Draft payment reminders for customers 31 to 60 days overdue, do not send','Prepare payment reminders for overdue customers']){
+    const r=await ask(prompt);
+    assert.match(r.answer,/^Open Invoices.*\n.*Nothing was sent\.$/);
+    if(prompt.includes('31'))assert.match(r.answer,/31 to 60 days past due/);
+    if(prompt.includes('over 60'))assert.match(r.answer,/more than 60 days past due/);
+    assert(!r.presentation&&!r.action&&!r.proposal&&!r.schedule_setup);
+   }
+  }
+ }finally{cloud=true;subscriptionState=state;}
+});
+
+test('payment reminder drafts retain the reviewed overdue bills through copy and refresh',async t=>{
+ await useReportTestZone(t,'Asia/Kolkata');
+ await db.collection('users').updateOne({_id:owner},{$set:{'access.report.read':true}});
+ const today=require('moment-timezone').tz('Asia/Kolkata').startOf('day');
+ const a=new ObjectId(),b=new ObjectId();
+ await db.collection('customers').insertMany([{...scope,_id:a,name:'Asha Range'},{...scope,_id:b,name:'Bala Range'}]);
+ t.after(()=>db.collection('customers').deleteMany({_id:{$in:[a,b]}}));
+ const bill=(customer_id,days,extra={})=>({...scope,customer_id,sales_id:"S-"+days,sales_total:Math.abs(days)||8,date:new Date(),sale_process:'Add',
+    currencyCode:'INR',currencyDigits:2,payment_status:'Unpaid',due_date:days==null?null:today.clone().subtract(days,'days').toDate(),...extra});
+ await db.collection('sales').insertMany([bill(a,null),bill(a,0),bill(a,-1),bill(a,1),bill(a,30),bill(a,31),bill(a,60,{payment_status:'Partial',partial_balance:20}),bill(b,61),bill(b,90),bill(b,91),bill(b,60,{branch_id:otherBranch,sales_id:'OTHER-S-60'}),bill(b,61,{license:new ObjectId()})]);
+
+ const sales=db.collection('sales');
+ const before=await sales.find().sort({_id:1}).toArray();
+ const report='Show customers 61 to 90 days overdue';
+ const next=(r,question)=>post('ask',{conversation_id:r.conversation_id,question});
+ const start=await ask(report);
+ const drafts=await next(start,'Draft reminders for them');
+ assert.equal(drafts.intent,'payment_reminders',drafts.answer);
+ assert.deepEqual(drafts.presentation.customerIds,[String(b)]);
+ assert.equal(drafts.presentation.rows[0][1],'INR 151.00');
+ assert.match(drafts.presentation.rows[0][2],/61 to 90 days past due/);
+ assert.match(drafts.answer,/Nothing was sent/);
+ const verify='reports/payment-reminders/verify';
+ const payload={report_branch:String(branch),signature:drafts.presentation.draftChecks[0],perBill:false,overdue_range:drafts.scope.overdue_range};
+ assert.equal(payload.overdue_range,'61 to 90 days');
+ assert.deepEqual((await post(verify,payload)).row,drafts.presentation.rows[0]);
+ for(const overdue_range of [undefined,'at least 61 days','60 to 90 days']){
+  await post(verify,{...payload,overdue_range},{status:409});
+ }
+ for(const overdue_range of ['1 to 30 days or send','100 to 31 days',{},null]){
+  await post(verify,{...payload,overdue_range},{status:400});
+ }
+ const per=await next(await ask(report),'Draft a reminder for each of these invoices');
+ assert.deepEqual(per.presentation.rows.map(r=>r[1]).sort(),['INR 61.00','INR 90.00']);
+ assert(per.presentation.rows.every(r=>/on bill S-(61|90)/.test(r[2])));
+ const single={...payload,perBill:true,signature:per.presentation.draftChecks[0]};
+ assert.deepEqual((await post(verify,single)).row,per.presentation.rows[0]);
+ const inclusive=await ask('Draft reminders for customers at least 60 days late');
+ assert.deepEqual(inclusive.presentation.rows.map(r=>r[1]),['INR 242.00','INR 40.00']);
+ const direct=await ask('Prepare payment reminders for customers over 60 days overdue.');
+ assert.deepEqual(direct.presentation.rows.map(r=>r[1]),['INR 242.00']);
+ assert.deepEqual((await post(verify,{...payload,signature:direct.presentation.draftChecks[0],overdue_range:'more than 60 days'})).row,direct.presentation.rows[0]);
+ for(const question of ['Prepare and send payment reminders for customers over 60 days overdue',
+   'Prepare payment reminders for customers 61 to 90 days overdue except Bala','Draft reminders for these overdue customers','Draft reminders for customers 90 to 61 days overdue']){
+   const answer=await ask(question);
+   assert(!answer.action&&!answer.presentation&&!answer.proposal&&!answer.schedule_setup,question);
+ }
+ const interrupted=await ask(report);
+ await next(interrupted,'How to find low stock?');
+ assert(!(await next(interrupted,'Draft reminders for them')).presentation);
+ assert.deepEqual(await sales.find().sort({_id:1}).toArray(),before);
+ const stale=await ask(report);
+ await sales.updateOne({...scope,sales_id:'S-61'},{$set:{payment_status:'Paid'}});
+ const changed=await next(stale,'Draft reminders for these overdue customers');
+ assert.match(changed.answer,/list changed/);
+ assert(!changed.presentation);
+ await post(verify,payload,{status:409});
+ const refresh=await ask('Draft one reminder per customer for customers 61 to 90 days overdue');
+ assert.deepEqual(refresh.presentation.rows.map(row=>row[1]),['INR 90.00']);
+ const current={...payload,signature:refresh.presentation.draftChecks[0]};
+ assert.deepEqual((await post(verify,current)).row,refresh.presentation.rows[0]);
+ const authorized=await ask(report);
+ await db.collection('users').updateOne({_id:owner},{$set:{'access.customer.read':false}});
+ await post(verify,current,{status:403});
+ await post('ask',{conversation_id:authorized.conversation_id,question:'Draft reminders for them'},{status:403});
+});
+
+test('overdue accounts generate review-only reminders without contacting customers',async t=>{
+  await useReportTestZone(t,'Asia/Kolkata');
   const users=db.collection('users'), sales=db.collection('sales'), customers=db.collection('customers');
   await users.updateOne({_id:owner},{$set:{'access.report.read':true}});
   const today=require('moment-timezone').tz('Asia/Kolkata').startOf('day');
@@ -57302,6 +57456,7 @@ test('expense reports reconcile money out and compare categories to prior median
 });
 
 test('open accounts align vendor credits and customer debt by local due day without netting',async t=>{
+  await useReportTestZone(t,'Asia/Kolkata');
   const users=db.collection('users'),receivings=db.collection('receivings');
   await users.updateOne({_id:owner},{$set:{'access.report.read':true,'access.receiving.read':true,'access.customer.read':true}});
   await receivings.deleteMany(scope);

@@ -1804,10 +1804,17 @@ class AskPosnicController {
       const invoiceEdit =
         (req.assistAccess.cloud || communityPurchases || unverifiedCloud) &&
         routing.invoiceRefinement(question);
+      const reminderRequest = receivableReport.reminderRequest(question);
+      const ageReply =
+        req.body?.conversation_id &&
+        preferences.store_conversations &&
+        receivableReport.ageReply(question);
       const previousTurn =
         !namedOrder &&
         req.body?.conversation_id &&
-        ((invoiceEdit && preferences.store_conversations) ||
+        (reminderRequest?.follow ||
+          ageReply ||
+          (invoiceEdit && preferences.store_conversations) ||
           cost !== null ||
           purchase ||
           quantityReply ||
@@ -2352,6 +2359,16 @@ class AskPosnicController {
       );
       const weekdayReports = require('../services/ai-assist-weekday');
       const weekdayReply = weekdayReports.needsContext(question);
+      const balanceFollowup =
+        ageReply &&
+        (req.assistAccess.cloud
+          ? ['customer_balances', 'receivable_ageing', 'overdue_customers'].includes(
+              previousTurn?.intent
+            ) &&
+            previousTurn.scope?.branch_id === String(req.tenantContext.branchId) &&
+            previousTurn.presentation
+          : previousTurn?.balance_guide === String(req.tenantContext.branchId)) &&
+        ageReply;
       const refinedInvoices =
         req.assistAccess.cloud &&
         preferences.store_conversations &&
@@ -2409,6 +2426,8 @@ class AskPosnicController {
         (creditSales && { intent: 'recent_sales', period: creditChoice.period }) ||
         selectedReport ||
         categoryReply ||
+        (reminderRequest && { intent: 'payment_reminders' }) ||
+        balanceFollowup ||
         refinedInvoices ||
         (customerReceipts &&
           priorAnswer?.intent === 'customer_revenue' &&
@@ -4314,13 +4333,28 @@ class AskPosnicController {
             req.body?.client
           );
         if (data.cloud_offer === 'signup' || unverifiedCloud) {
+          if (intent === 'payment_reminders') {
+            const range = reminderRequest?.range;
+            data.answer = range?.invalid
+              ? 'Choose positive days in ascending order. Nothing was sent.'
+              : 'Open Invoices and check ' +
+                (range ? 'bills ' + range.label : 'each overdue balance') +
+                '.\nReview the name and amount. Nothing was sent.';
+          }
           if (intent === 'open_registers')
             data.answer = registers.allowed(req)
               ? 'I can’t check live till status here.\nAsk each cashier to confirm whether their register is open.'
               : 'Ask your shop admin for register report access.';
-          if (intent === 'overdue_customers')
-            data.answer =
-              'Open Invoices and check unpaid or partly paid bills.\nCount overdue days from each bill’s due date.';
+          if (['overdue_customers', 'receivable_ageing', 'customer_balances'].includes(intent)) {
+            const range = balanceFollowup?.range || receivableReport.overdueThreshold(question);
+            data.balance_guide = String(req.tenantContext.branchId);
+            data.answer = range?.invalid
+              ? 'Choose positive days in ascending order, such as 31 to 60 days past due.'
+              : 'Open Invoices and check unpaid or partly paid bills.\n' +
+                (range
+                  ? 'Include only bills ' + range.label + '.'
+                  : 'Count overdue days from each bill’s due date.');
+          }
           if (intent === 'customer_exists')
             data.answer =
               'Open Customers and search for the account name.\nCheck the exact match before choosing a record.';
@@ -5076,7 +5110,10 @@ class AskPosnicController {
         return res.json({ type: 'success', data });
       }
       if (receivableIntents.includes(intent)) {
-        const result = await receivableReport.read(req, model, intent, question);
+        const result = await receivableReport.read(req, model, intent, question, {
+          ageFilter: balanceFollowup?.range,
+          priorOverdue: reminderRequest?.follow ? previousTurn : undefined,
+        });
         const data = openAccounts.attachExport(req, {
           ...result,
           intent,
