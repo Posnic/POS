@@ -81,6 +81,8 @@
             panels.forEach(function (p, i) { p.hidden = i !== index; nav.children[i].setAttribute('aria-selected', String(i === index)); });
         }
         children.forEach(function (child) {
+            // Save confirmations must remain visible regardless of the selected tab.
+            if (child.matches('#show_last_created_branch, #show_last_created_user')) return;
             if (child.classList.contains('record-actions') || child.matches('input[type="hidden"]')) return;
             panels[choose(child)].appendChild(child);
         });
