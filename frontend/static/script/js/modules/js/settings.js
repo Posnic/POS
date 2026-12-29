@@ -8503,19 +8503,17 @@ PosnicPro.settings.syncDemoDataAfterSave = function (nowOnArg) {
 
 PosnicPro.settings.installIntroSamples = function (options) {
     PosnicPro.settings.demoProgress.open(options.title, options);
-    PosnicPro.post({ url: 'items/demo', data: JSON.stringify({}) }, function (response) {
+    // Older servers return 400 for an existing pack. Let this callback handle
+    // validation errors once, before the shared request handler shows a toast.
+    PosnicPro.post({ url: 'items/demo', data: JSON.stringify({}), quietStatuses: [400] }, function (response) {
         PosnicPro.settings.demoProgress.close(response.message, response.type === 'success');
     }, function (xhr) {
-        var resp = {};
-        try { resp = JSON.parse(xhr.responseText); } catch (e) { /* plain */ }
-        /*
-         * "Already here" is the ordinary case - the switch only hides, so the
-         * rows are usually still there. Closing quietly is right: the shop
-         * asked to see the samples and they are about to, which is the answer
-         * they wanted.
-         */
-        var msg = resp.message || '';
-        var harmless = /already/i.test(msg);
+        var resp = xhr.responseJSON;
+        if (!resp) {
+            try { resp = JSON.parse(xhr.responseText); } catch (e) { /* plain */ }
+        }
+        var msg = (resp && resp.message) || '';
+        var harmless = xhr.status === 400 && msg === 'The sample data is already here - switch Demo Data on to see it.';
         PosnicPro.settings.demoProgress.close(harmless ? null : (msg || 'Could not add the sample data'), harmless);
     });
 };
