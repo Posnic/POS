@@ -127,6 +127,8 @@ module.exports=async function findReturn(page,{db}){
             assert.equal(await page.$eval('#cash-given:focus',el=>el.value),amount);
         }
         await page.setViewport({width:1024,height:768});
+        await require('./denominations.cjs').checkEmpty(page,'#cash-given','#cash-count','#confirm');
+        assert.equal(await db.collection('sales').countDocuments(),0);
         await press('ArrowDown');
         await wait('#cash-count input:focus');
         await press('4');

@@ -170,3 +170,25 @@ module.exports.checkKeys=async(page,given,group)=>{
     assert.ok(await page.$(given+':focus'));
     console.log('One key to count, visual arrows, +/- and numpad, no repeated increment, return to cash');
 };
+
+// An untouched count must never promote the prefilled amount to a payment.
+module.exports.checkEmpty = async (page, given, group, confirm) => {
+    const amount = await page.$eval(given, el=>el.value);
+    await page.focus(given);
+    await page.keyboard.press('ArrowDown');
+    await page.waitForSelector(group+' input:focus',{timeout:8000});
+    await page.keyboard.press('Enter');
+    const state = await page.evaluate((group,confirm)=>({
+        blocked: document.querySelector(confirm).disabled,
+        inCount: document.activeElement.matches(group+' input'),
+    }),group,confirm);
+    console.log('STATE empty denomination review',group,state);
+    assert.deepEqual(state,{blocked:true,inCount:true});
+    await page.keyboard.press('ArrowUp');
+    await page.keyboard.press('Tab');
+    await page.waitForSelector(group+' summary:focus',{timeout:2000});
+    await page.keyboard.press('Enter');
+    await page.waitForSelector(confirm+':enabled',{timeout:2000});
+    assert.equal(await page.$eval(given,el=>el.value),amount);
+    await page.focus(given);
+};

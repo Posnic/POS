@@ -1674,19 +1674,25 @@ export function mountSale(root, { loadBasketFields, displayCheck, branchCountry,
     }});
     // A direct edit must discard the previous count before validating cash.
     const counter=loadDenominations ? cashCount({given,on,amounts,scaleMoney,money,load:loadDenominations,t,dialog}) : null;
-    if(counter)on(life.signal,'abort',counter.dispose);
+    if(counter){
+        on(life.signal,'abort',counter.dispose);
+        on(get('#cash-count'),'toggle',()=>{
+            if(dialog.open && quote && !pending && !uncertain && !changePanel.hidden)checkCash();
+        });
+    }
     let cashEdited=false;
     function checkCash() {
         const due=quote.cashDue;
         const change=amounts.change(given.value,due);
+        const counting=counter?.awaitingCount();
         const invalid=change===null || change<0;
-        given.setAttribute('aria-invalid',String(invalid));
-        confirm.disabled=invalid || !!saleTime?.rejected;
-        feedback.textContent=change===null
+        given.setAttribute('aria-invalid',String(invalid && !counting));
+        confirm.disabled=!!counting || invalid || !!saleTime?.rejected;
+        feedback.textContent=counting?'':change===null
             ? counter?.error() || (precision?'Enter cash with up to '+precision+' decimal places.':'Enter cash in whole units.')
             : change<0 ? t('lang_balance_due_2','Balance due')+' · '+money(-change)
             : change>0 ? t('lang_captain_change_to_return','Change to return')+' · '+money(change) : t('lang_exact_amount','Exact amount');
-        return !invalid;
+        return !counting && !invalid;
     }
     // Tab moves between methods. Enter finishes the split entry, never the sale.
     on(get('#split-panel'),'keydown',event=>{

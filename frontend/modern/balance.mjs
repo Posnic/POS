@@ -112,7 +112,7 @@ export function mountBalance(root,{on,reviewBalance,settleBalance,cashCount,load
         if(info.cashTender){
             const gross=amounts.parse(received.value);
             // Opening an empty count must not confirm the prefilled exact amount.
-            const counting=counter?.open && !count.hasEntries();
+            const counting=count?.awaitingCount();
             const valid=!counting && gross!==null && gross>=due;
             attempt.received=valid?gross/scale:undefined;
             attempt.amount=info.due;

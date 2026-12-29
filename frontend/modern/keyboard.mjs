@@ -669,6 +669,8 @@ export function cashCount({given,on,amounts,scaleMoney,money,load,t,dialog,
         if(!details.open){ generation++; return; }
         if(!fields.childElementCount)void populate();
     });
+    // The displayed exact amount is only a suggestion while an empty count is open.
+    const awaitingCount=()=>details.open && !Array.from(fields.elements).some(input=>input.value.trim()!=='');
     const firstInvalid=()=>fields.querySelector('input[aria-invalid=true]');
     on(fields,'keydown',event=>{
         const input=event.target;
@@ -721,7 +723,7 @@ export function cashCount({given,on,amounts,scaleMoney,money,load,t,dialog,
             invalid.select();
             return;
         }
-        dialog.querySelector(confirm+':enabled')?.focus();
+        if(!awaitingCount())dialog.querySelector(confirm+':enabled')?.focus();
     });
     on(fields,'input',()=>{
         if(given.disabled)return;
@@ -747,12 +749,14 @@ export function cashCount({given,on,amounts,scaleMoney,money,load,t,dialog,
     lock.observe(given,{attributes:true,attributeFilter:['disabled']});
     return {
         reset,
-        hasEntries:()=>Array.from(fields.elements).some(input=>input.value.trim()!==''),
+        awaitingCount,
         error(){
             const invalid=firstInvalid();
             if(!invalid)return '';
             const value=money(Number(invalid.dataset.minor)/scaleMoney);
-            return value+' · '+t('lang_enter_a_valid_quantity','Enter a valid quantity.')+' (0–99999)';
+            // Keep the numeric limits in ascending order on one line in RTL too.
+            const range='\u20660–\u206099999\u2069';
+            return value+' · '+t('lang_enter_a_valid_quantity','Enter a valid quantity.')+' ('+range+')';
         },
         dispose:()=>lock.disconnect()
     };

@@ -461,13 +461,15 @@ export function mountHolds(root,{notes,unfinishedSearch,showPaymentStatus,offerC
     function checkTender(){
         if(tender.hidden || !chosen || saving)return false;
         const change=amounts.change(given.value,chosen.info.total);
-        collect.disabled=change===null || change<0;
-        given.setAttribute('aria-invalid',String(collect.disabled));
-        feedback.textContent=change===null?count?.error() || t('lang_enter_a_valid_amount','Enter a valid amount.'):
+        const counting=count?.awaitingCount();
+        collect.disabled=!!counting || change===null || change<0;
+        given.setAttribute('aria-invalid',String(collect.disabled && !counting));
+        feedback.textContent=counting?'':change===null?count?.error() || t('lang_enter_a_valid_amount','Enter a valid amount.'):
             change<0?t('lang_balance_due_2','Balance due')+' · '+money(-change):
             change>0?changeLabel+' · '+money(change):t('lang_exact_amount','Exact amount');
         return !collect.disabled;
     }
+    if(count)on(detail.querySelector('#held-count'),'toggle',checkTender);
     on(given,'input',checkTender);
     on(given,'focus',()=>given.select());
     on(given,'keydown',event=>{

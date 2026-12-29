@@ -47,6 +47,9 @@ run(async (page, packs, errors) => {
     if (count) {
       await page.keyboard.press('ArrowDown');
       await page.waitForSelector('#cash-count input:focus', { timeout: 4000 });
+      await page.keyboard.press('Enter');
+      assert.ok(await page.$('#confirm:disabled'), 'empty count '+lang);
+      assert.ok(await page.$('#cash-count input:focus'), lang);
       await page.keyboard.press('1');
       for (let i = 1; i < 12; i++) await page.keyboard.press('Tab');
       assert.equal(await page.$$eval('#cash-count input', fields => fields.length), 12);
@@ -100,6 +103,53 @@ run(async (page, packs, errors) => {
         const edge = document.querySelector('#cash-count summary').getBoundingClientRect().bottom;
         return document.activeElement === input && input.value === '1' && label.top >= edge - 1;
       }), lang);
+      // Two errors at opposite ends of a scrolling list. No partial count can pay.
+      await page.keyboard.press('x');
+      for (let i = 1; i < 12; i++) await page.keyboard.press('Tab');
+      await page.keyboard.press('x');
+      for (const index of [0, 11]) {
+        await page.keyboard.press('Enter');
+        const recovery = await page.evaluate(async index => {
+          await new Promise(resolve => requestAnimationFrame(() => requestAnimationFrame(resolve)));
+          const input = document.querySelectorAll('#cash-count input')[index];
+          const label = input.parentElement.getBoundingClientRect();
+          const feedback = document.querySelector('#change-result');
+          const limits = feedback.textContent.match(/0–\u2060?99999/);
+          const start = limits?.index ?? -1;
+          const digit = offset => {
+            const range = document.createRange();
+            range.setStart(feedback.firstChild, start + offset);
+            range.setEnd(feedback.firstChild, start + offset + 1);
+            return range.getBoundingClientRect();
+          };
+          const shown = el => {
+            const r = el.getBoundingClientRect();
+            return el.contains(document.elementFromPoint(r.left + r.width/2, r.top + r.height/2));
+          };
+          return {
+            selected: input === document.activeElement && input.selectionStart === 0 &&
+              input.selectionEnd === input.value.length && input.getAttribute('aria-describedby') === feedback.id,
+            blocked: document.querySelector('#confirm').disabled && !window.posts.length,
+            ascending: start >= 0 && digit(0).left < digit(limits[0].length - 1).left &&
+              digit(0).top === digit(limits[0].length - 1).top,
+            visible: shown(input) && shown(feedback) && shown(document.querySelector('#confirm')) &&
+              label.top >= document.querySelector('#cash-count summary').getBoundingClientRect().bottom - 1 &&
+              label.bottom <= document.querySelector('#cash footer').getBoundingClientRect().top + 1,
+          };
+        }, index);
+        if (!recovery.ascending) {
+          console.log('range',lang,index);
+          errors.push({lang,index,recovery});
+        }
+        assert.ok(recovery.selected && recovery.blocked, lang);
+        if (!recovery.visible) {
+          errors.push({lang,index,recovery});
+          console.log('recovery',lang,index);
+        }
+        if (process.env.BOARD && (!recovery.visible || !recovery.ascending || ['ar','ta','en'].includes(lang)))
+          await page.screenshot({path: path.join(process.env.BOARD, lang + '-error-' + index + '.png')});
+        await page.keyboard.press(index ? '0' : '1');
+      }
     }
     await page.keyboard.press('Enter');
     await page.waitForSelector('#confirm:focus', { timeout: 4000 });

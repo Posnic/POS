@@ -160,6 +160,8 @@ module.exports=async(page,{db},reload=false)=>{
             const shift=await registers.findOne({register_status:'Opened'});
             if(process.argv.includes('--shift-roundtrip'))assert.ok(shift);
             if(process.argv.includes('--held-change')){
+                await require('./denominations.cjs').checkEmpty(page,'#held-given','#held-count','#collect-held');
+                assert.deepEqual(await sales.findOne({}),held);
                 const input={expectedBranch:String(held.branch_id),expectedUser:String(held.created_by_id),
                     revision:held.updated_date.toISOString(),currency:held.currencyCode,digits:held.currencyDigits,
                     total:held.sales_total,...(shift?{register_id:String(shift._id)}:{})};
