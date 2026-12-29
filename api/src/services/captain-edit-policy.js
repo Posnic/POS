@@ -59,9 +59,13 @@ async function authorize(req, { preview = false } = {}) {
     (Number(body.extra_discount) !== orderDiscount.savedValue(currentDiscount) ||
       (Number(body.extra_discount) !== 0 &&
         type !== orderDiscount.kind(currentDiscount.extra_discount_type)));
-  const reason = String(body.change_reason || body.discount_description || '').trim();
+  // Desktop clients echo the existing discount on every kitchen edit. Its original
+  // explanation belongs to the discount, not a later instruction or cancellation.
+  const discountReason = String(body.discount_description || '').trim();
+  const reason = String(body.change_reason || (discount ? discountReason : '')).trim();
   // Reasons are optional; actor/change auditing and permission checks still apply.
-  if (reason.length > 200) fail('Reason must be 200 characters or fewer.', 422);
+  if (reason.length > 200 || discountReason.length > 200)
+    fail('Reason must be 200 characters or fewer.', 422);
   const actions = [...(reduced ? ['void_sale'] : []), ...(discount ? ['discount_apply'] : [])];
   const approved = [];
   for (const action of preview ? [] : actions) {

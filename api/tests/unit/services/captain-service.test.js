@@ -294,3 +294,24 @@ test.each([
   input.user.access.pos.discount_apply = true;
   await expect(policy.authorize(input)).rejects.toThrow(/Check the discount/);
 });
+
+test('kitchen changes do not inherit an earlier discount reason', async () => {
+  const discount = { extra_discount_type: 'percent', extra_discount: 10, discount_description: 'loyalty' };
+  await db.collection('sales').updateOne({ _id: sale._id }, { $set: discount });
+  const input = req({
+    order_id: String(sale._id),
+    items: sale.items,
+    preparation_note: 'Extra hot',
+    ...discount,
+  });
+  await expect(policy.authorize(input)).resolves.toMatchObject({ reason: '' });
+  input.body.change_reason = 'Guest requested';
+  await expect(policy.authorize(input)).resolves.toMatchObject({ reason: 'Guest requested' });
+  input.body.discount_description = 'x'.repeat(201);
+  await expect(policy.authorize(input)).rejects.toThrow(/200 characters/);
+  delete input.body.change_reason;
+  input.body.discount_description = 'delay';
+  input.body.extra_discount = 15;
+  input.user.access.pos.discount_apply = true;
+  await expect(policy.authorize(input)).resolves.toMatchObject({ reason: 'delay' });
+});

@@ -901,3 +901,11 @@
     .kot-workspace-dialog.kot-notes-dialog :is(header,footer) {padding:10px 14px}
     .kot-workspace-dialog.kot-notes-dialog section {padding:12px}
 }
+
+#kot_v2 .kv2-lines[data-activity] {color:var(--theme-text-primary,#16203a);font-size:16px;line-height:1.4}
+#kot_v2 .kv2-lines[data-activity]:focus-visible {outline:2px solid currentColor;outline-offset:-3px}
+#kot_v2 .kv2-lines[data-activity] article {padding:12px 16px;overflow-wrap:anywhere}
+#kot_v2 .kv2-event-heading {display:flex;align-items:baseline;justify-content:space-between;flex-wrap:wrap;gap:3px 12px}
+#kot_v2 .kv2-event-heading time {font-size:14px;font-variant-numeric:tabular-nums}
+#kot_v2 .kv2-lines[data-activity] :is(ul,p) {margin:5px 0 0;padding:0;list-style:none;color:inherit}
+#kot_v2 .kv2-lines[data-activity] li {border-inline-start:3px solid var(--theme-border-color,#dce3ed);padding-inline-start:10px;margin-block-start:6px}

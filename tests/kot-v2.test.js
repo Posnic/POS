@@ -2188,3 +2188,50 @@ test('Arabic round text follows the operator language and isolates mixed custome
     assert.equal(query('.kv2-customer strong bdi').textContent,h.sale.customer_name);
     assert.equal(query('.kv2-customer [data-action=customer]').textContent,labels.lang_choose_customer_2);
 });
+
+test('activity separates instructions from new portions, formats outlet times and keeps both scroll positions',async t=>{
+ const h=setup();t.after(()=>h.close());
+ const doc=h.w.document;
+ doc.documentElement.lang='en-GB';
+ const details=h.sale.restaurant_details;
+ details.time_zone='Asia/Kolkata';
+ details.events=[
+  {kind:'kot',at:'2026-12-31T22:00:00Z',sequence:1,actor:'A',items:[{action:'add',name:'Tea',quantity:2}]},
+  {kind:'kot',at:'2026-12-31T22:01:00Z',sequence:2,actor:'A',items:[{action:'amend',name:'Tea',quantity:2,note:'<hot>'}],note:'No sugar'},
+  {kind:'kot',at:'2026-12-31T22:02:00Z',sequence:3,actor:'B',items:[{action:'cancel',name:'Tea',quantity:1}],reason:'Changed order'},
+  {kind:'handover',at:'2026-12-31T22:03:00Z',actor:'B',to:'ريم'},
+  {kind:'bill_requested',at:'2026-12-31T22:04:00Z'},
+  {kind:'bill_printed',at:'2026-12-31T22:05:00Z'},
+  {kind:'served',at:null,items:[{name:'Tea',quantity:1}]}
+ ];
+ const original=JSON.stringify(details);
+ h.app.showDataTablePage();await flush();await h.click('table');
+ const list=()=>doc.querySelector('.kv2-lines');
+ const toggle=async value=>{doc.querySelector('.kv2-tab[data-value='+value+']').click();await flush();};
+ list().scrollTop=123;
+ await toggle('activity');
+ assert.equal(doc.activeElement.dataset.value,'activity');
+ assert.equal(doc.activeElement.getAttribute('aria-pressed'),'true');
+ const events=[...list().querySelectorAll('article')].map(el=>el.textContent);
+ assert.match(events[0],/Bill printed/);
+ assert.match(events[1],/Bill requested/);
+ assert.match(events[2],/B → ريم/);
+ assert.match(events[3],/Cancelled.*1 × Tea.*Changed order/);
+ assert.match(events[4],/Changes.*Tea.*<hot>.*No sugar/);
+ assert.doesNotMatch(events[4],/×/);
+ assert.equal(list().querySelector('hot'),null);
+ assert.match(events[5],/2027.*03:30.*Added.*2 × Tea/);
+ assert.match(events[6],/Served.*Not recorded/);
+ list().scrollTop=55;
+ await toggle('order');
+ assert.equal(list().scrollTop,123);
+ await toggle('activity');
+ assert.equal(list().scrollTop,55);
+ assert.equal(JSON.stringify(details),original);
+});
+test('an empty activity log never implies that a dish was served',async t=>{
+ const h=setup();t.after(()=>h.close());
+ h.app.showDataTablePage();await flush();await h.click('table');
+ h.w.document.querySelector('[data-value=activity]').click();await flush();
+ assert.equal(h.w.document.querySelector('[data-activity]').textContent,'No activity yet.');
+});

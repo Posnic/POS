@@ -3484,4 +3484,25 @@ async function reviewKitchenNotes(page,{snap,read}){
     assert.equal(writes,1);
     assert.deepEqual(await read(),saved);
     console.log('STATE shift notes cancel did not write');
+    const activity='.kv2-tab[data-value=activity]',history='.kv2-lines[data-activity]';
+    await enter(activity);
+    await page.waitForSelector(activity+'[aria-pressed=true]:focus',{timeout:5000});
+    await page.focus(history);
+    await snap('activity-narrow');
+    const view=await page.$eval(history,el=>({text:el.innerText,overflow:el.scrollWidth-el.clientWidth,
+        count:el.querySelectorAll('article').length}));
+    console.log('STATE shift amendment',JSON.stringify(view));
+    assert.equal(view.overflow,0);
+    assert.equal(view.count,1);
+    assert.ok(view.text.includes('Extra hot') && view.text.includes('بدون سكر') && view.text.includes('SKU-112'));
+    assert.ok(!view.text.includes('×'));
+    assert.equal(saved.discount_description,'loyalty');
+    assert.equal(saved.changes.at(-1).reason,'');
+    assert.ok(!view.text.includes('loyalty'));
+    await page.setViewport({width:1366,height:768});
+    await snap('activity-desktop');
+    await enter('.kv2-tab[data-value=order]');
+    await page.waitForSelector('.kv2-tab[data-value=order][aria-pressed=true]:focus',{timeout:5000});
+    assert.equal(writes,1);
+    assert.deepEqual(await read(),saved);
 }
