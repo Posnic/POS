@@ -5656,5 +5656,7 @@
   "lang_could_not_save_whatsapp_receipt_settings": "Nepavyko išsaugoti WhatsApp kvitų nustatymų.",
   "lang_manage_whatsapp_templates": "Tvarkyti WhatsApp šablonus",
   "lang_purchase_stock_hint": "Atžymėkite, jei šias prekes jau pridėjote per Quick Stock arba sandėlyje.",
-  "lang_purchase_stock_separate": "Atsargos užregistruotos atskirai"
+  "lang_purchase_stock_separate": "Atsargos užregistruotos atskirai",
+  "lang_sl_label_position": "Etiketė {current} iš {total}",
+  "lang_sl_pending": "Spausdinimo užduotis laukia. Prieš spausdindami dar kartą patikrinkite spausdintuvą ir eilę."
 }

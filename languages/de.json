@@ -5737,5 +5737,7 @@
   "lang_could_not_save_whatsapp_receipt_settings": "Einstellungen für WhatsApp-Belege konnten nicht gespeichert werden.",
   "lang_manage_whatsapp_templates": "WhatsApp-Vorlagen verwalten",
   "lang_purchase_stock_hint": "Haken entfernen, wenn diese Artikel bereits über Quick Stock oder im Lager erfasst wurden.",
-  "lang_purchase_stock_separate": "Bestand separat erfasst"
+  "lang_purchase_stock_separate": "Bestand separat erfasst",
+  "lang_sl_label_position": "Etikett {current} von {total}",
+  "lang_sl_pending": "Druckauftrag ausstehend. Prüfen Sie vor dem erneuten Drucken den Drucker und die Warteschlange."
 }

@@ -5656,5 +5656,7 @@
   "lang_could_not_save_whatsapp_receipt_settings": "לא ניתן לשמור את הגדרות הקבלות ב-WhatsApp.",
   "lang_manage_whatsapp_templates": "ניהול תבניות WhatsApp",
   "lang_purchase_stock_hint": "יש להסיר את הסימון אם הפריטים כבר נוספו דרך Quick Stock או במלאי.",
-  "lang_purchase_stock_separate": "המלאי נרשם בנפרד"
+  "lang_purchase_stock_separate": "המלאי נרשם בנפרד",
+  "lang_sl_label_position": "תווית {current} מתוך {total}",
+  "lang_sl_pending": "משימת ההדפסה ממתינה. יש לבדוק את המדפסת ואת תור ההדפסה לפני הדפסה חוזרת."
 }

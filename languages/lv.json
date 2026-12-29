@@ -5656,5 +5656,7 @@
   "lang_could_not_save_whatsapp_receipt_settings": "Neizdevās saglabāt WhatsApp čeku iestatījumus.",
   "lang_manage_whatsapp_templates": "Pārvaldīt WhatsApp veidnes",
   "lang_purchase_stock_hint": "Noņemiet atzīmi, ja šīs preces jau pievienojāt sadaļā Quick Stock vai krājumos.",
-  "lang_purchase_stock_separate": "Krājumi reģistrēti atsevišķi"
+  "lang_purchase_stock_separate": "Krājumi reģistrēti atsevišķi",
+  "lang_sl_label_position": "Etiķete {current} no {total}",
+  "lang_sl_pending": "Drukas darbs gaida. Pirms atkārtotas drukāšanas pārbaudiet printeri un drukas rindu."
 }
