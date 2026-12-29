@@ -698,44 +698,113 @@ function requireQuoteRead(req) {
     });
 }
 
-function checkoutPrompt(input) {
-  const text = input.toLowerCase().replace(/^(?:yes|ok|okay)[, ]+/, '');
-  return /^(?:complete (?:the |this )?sale|bill (?:it|them|these|this)|make (?:a |the )?bill for (?:it|them|these|this))$/.test(
+// Parse a complete checkout request before resolving any pronouns. Do not
+// drop conditions, extra products or dates to obtain a match.
+function checkoutWording(input) {
+  return input
+    .toLowerCase()
+    .replace(/\s+/g, ' ')
+    .replace(/^(?:please|can you|could you|go ahead and|yes|ok|okay)[, ]+/, '')
+    .replace(/,? please$/, '')
+    .replace(/^ring (it|them|these|those) up /, 'ring up $1 ')
+    .replace(
+      /^(?:check ?out|proceed to checkout)(?: (?:these|those|the) items)?(?= (?:with|by|in|for) (?:cash|card|upi)$|$)/,
+      'bill them'
+    )
+    .replace(
+      /^((?:sell|bill|ring up) (?:it|them|these|those|this|both(?: of them)?))(?:,| and pay(?: by| in| with)?| with) (cash|card|upi)$/,
+      '$1 for $2'
+    );
+}
+
+function checkoutPrompt(text) {
+  return /^(?:complete (?:the |this )?sale|(?:bill|i want to buy) (?:it|them|these|those|this)|(?:make|prepare|create) (?:a |the )?bill(?: for (?:it|them|these|those|this))?)$/.test(
     text
   );
+}
+
+function communityCashRequest(question) {
+  return /^(?:sell|ring up) (?:it|this|that) (?:for |in )?cash[.!?]?$/i.test(question.trim());
+}
+
+function checkoutSale(text) {
+  const sale =
+    /^(?:sell|bill|ring up) (.+?) (cash|card|upi)(?: (with (?:that|this|the) discount|without (?:that |the |a )?discount|at (?:the )?catalog price))?$/.exec(
+      text
+    );
+  if (!sale) return;
+  const target = sale[1].replace(/ (?:by|for|in)$/, '');
+  // Bare numbers can be product codes. Require a pronoun or an explicit "all".
+  const counted =
+    /^(all )?(\d{1,5}|one|two|three|four|five|six|seven|eight|nine|ten)(?: of)? (?:them|these|those)$/.exec(
+      target
+    );
+  const all = /^all (\d{1,5}|one|two|three|four|five|six|seven|eight|nine|ten)$/.exec(target);
+  const both = /^both(?: of (?:them|these|those))?$/.test(target);
+  if (!counted && !all && !both && !/^(?:it|this|them|these|those|for)$/.test(target)) return;
+  return {
+    target,
+    method: sale[2],
+    option: sale[3],
+    count: both ? '2' : counted?.[2] || all?.[1],
+    whole: Boolean(both || counted?.[1] || all),
+  };
+}
+
+function paymentQuestion(text) {
+  return /^(?:(?:can (?:i|we|they|the customer) pay|what if (?:they|the customer) pay[s]?)(?: (?:by|in|with))?|do (?:we|you) accept) (cash|card|upi)$/.exec(
+    text
+  )?.[1];
+}
+
+async function paymentAvailability(req, requested) {
+  const { licenseId: license, branchId: _id } = req.tenantContext;
+  const branch = await req.db.collection('branches').findOne(
+    { _id, license },
+    {
+      projection: {
+        license: 1,
+        country: 1,
+        sortname: 1,
+        country_id: 1,
+        payment_methods_initialized: 1,
+      },
+    }
+  );
+  if (!branch) throw Object.assign(new Error('Choose an available outlet.'), { statusCode: 403 });
+  const methods = require('./payment-methods');
+  const available = await methods.read(req.db, branch, true);
+  const name = methods.canonical(requested);
+  const label = name === 'Upi' ? 'UPI' : name;
+  return available.includes(name)
+    ? label +
+        ' is enabled at this outlet.\nTo review the bill, say “Bill them by ' +
+        label +
+        '”. Nothing has been charged.'
+    : label + ' is unavailable at this outlet.\nCheck the payment options in New Sale.';
 }
 
 // A tender is a request for a review, never confirmation of a payment.
 // Only use a bare method after we explicitly asked how to pay.
 async function quotedCheckout(req, input) {
   if (!req.body.conversation_id || req.body.cart_review || req.body.checkout_draft) return;
-  const text = input
-    .replace(/^(?:yes|ok|okay)[, ]+/, '')
-    .replace(/^ring (it|them|these|those) up /, 'ring up $1 ');
+  const text = checkoutWording(input);
   const choice = /^(?:by |in )?(cash|card|upi)$/.exec(text);
   const deal = /\b(?:complete|finish|finali[sz]e)\b/.test(text)
     ? require('./ai-assist-cash-sales').billDiscount(text)
     : null;
   const prompt = checkoutPrompt(text) || deal;
-  const sale =
-    /^(?:sell|bill|ring up) (.+?) (cash|card|upi)(?: (with (?:that|this|the) discount|without (?:that |the |a )?discount|at (?:the )?catalog price))?$/.exec(
-      text
-    );
-  // Bare numbers can be product codes. Require a pronoun or an explicit "all".
-  const target = sale?.[1].replace(/ (?:by|for|in)$/, '');
-  const counted =
-    target &&
-    /^(all )?(\d{1,5}|one|two|three|four|five|six|seven|eight|nine|ten)(?: of)? (?:them|these|those)$/.exec(
-      target
-    );
-  const all = target && /^all (\d{1,5})$/.exec(target);
-  if (sale && !counted && !all && !/^(?:it|this|them|these|those|for)$/.test(target)) return;
-  if (!prompt && !sale && !choice) return;
+  const sale = checkoutSale(text);
+  const inquiry = paymentQuestion(text);
+  if (!prompt && !sale && !choice && !inquiry) return;
   const last = await platform.previousAnswer(req, req.body.conversation_id, {
     requireLastMessage: true,
   });
   if (choice && !last?.awaiting_quote_method) return;
-  const prior = last?.awaiting_quote_method ? last.quoted_price : last;
+  const prior =
+    last?.awaiting_quote_method || (last?.quoted_price && (sale || prompt || inquiry))
+      ? last.quoted_price
+      : last;
   const context = require('./ai-assist-product-context');
   const basket = context.quotedBasket(req, prior);
   if (
@@ -746,6 +815,7 @@ async function quotedCheckout(req, input) {
   const line = prior.basket_context[0];
   if (!validQuantity(line.qty)) return;
   requireQuoteRead(req);
+  if (inquiry) return { inquiry, prior };
   if (deal) {
     const rate = Number(deal[1]);
     if (!Number.isFinite(rate) || rate > 100 || !/^\d+(?:\.\d{1,2})?$/.test(deal[1]))
@@ -759,26 +829,26 @@ async function quotedCheckout(req, input) {
     return { prompt: true, rate, prior: { ...prior, ...update } };
   }
   if (basket) {
-    if (counted || all || (sale && !/^(?:them|these|those)$/.test(target)))
+    if (sale && !/^(?:them|these|those)$/.test(sale.target))
       return {
         clarify:
           'Which item do you mean? Give each item and quantity, or say “Bill them” for the whole basket.',
       };
     if (prompt) return { prompt: true, prior };
-    const useDiscount = sale?.[3]?.startsWith('with ');
+    const useDiscount = sale?.option?.startsWith('with ');
     if (useDiscount && !prior.quote_basis.rate)
       return { clarify: 'Which discount should I use? Ask for a discounted price first.' };
     return {
       prior,
       basket: true,
-      rate: sale?.[3] && !useDiscount ? 0 : prior.quote_basis.rate,
-      method: require('./payment-methods').canonical(choice?.[1] || sale[2]),
+      rate: sale?.option && !useDiscount ? 0 : prior.quote_basis.rate,
+      method: require('./payment-methods').canonical(choice?.[1] || sale.method),
     };
   }
   if (prompt) return { prompt: true, prior };
-  const count = counted?.[2] || all?.[1];
+  const count = sale?.count;
   const qty = count ? standaloneQuantity(count) : line.qty;
-  if (!validQuantity(qty) || ((counted?.[1] || all) && qty !== line.qty))
+  if (!validQuantity(qty) || (sale?.whole && qty !== line.qty))
     return {
       clarify:
         'The quote is for ' +
@@ -788,8 +858,8 @@ async function quotedCheckout(req, input) {
   return {
     prior,
     qty,
-    method: require('./payment-methods').canonical(choice?.[1] || sale[2]),
-    option: sale?.[3],
+    method: require('./payment-methods').canonical(choice?.[1] || sale.method),
+    option: sale?.option,
   };
 }
 
@@ -853,6 +923,8 @@ async function followUp(req, text, subject, local, fragment) {
   const named = /^(?:use|take|try|choose|check|pick|go with) (.+ instead(?: of .+)?)$/.exec(input);
   if (named) return replacement(req, { kind: 'named', text: named[1] });
   const checkout = await quotedCheckout(req, input);
+  if (checkout?.inquiry)
+    return { kind: 'price', askMethod: checkout.prior, inquiry: checkout.inquiry };
   if (checkout?.clarify) return { kind: 'sale', clarify: checkout.clarify };
   if (checkout?.prompt)
     return {
@@ -2194,11 +2266,14 @@ async function fromChat(req, question, prefs, selected) {
       text
     );
   if (!req.assistAccess.cloud) {
+    // Let the controller keep the branch context for a follow-up like "just two".
+    if (req.assistAccess.state === 'community' && communityCashRequest(question)) return;
+    const wording = checkoutWording(text);
     const manualCash = readPrice && cashCount(text.toLowerCase().replace(/\s+/g, ' '));
     if (
       readPrice &&
       ['community', 'unknown'].includes(req.assistAccess.state) &&
-      (manualCash || checkoutPrompt(text))
+      (manualCash || checkoutPrompt(wording) || checkoutSale(wording) || paymentQuestion(wording))
     ) {
       const conversation_id = await platform.saveMessage(req, req.body.conversation_id, 'user', {
         question,
@@ -2206,11 +2281,13 @@ async function fromChat(req, question, prefs, selected) {
       const data = {
         intent: 'help',
         conversation_id,
-        answer: manualCash
-          ? 'In New Sale, select the item and set quantity to ' +
-            manualCash.qty +
-            '.\nCheck the total. Choose Pay → Cash after receiving payment.'
-          : 'In New Sale, check the items, quantities and total. Select Pay.\nChoose the payment method and confirm after receiving payment. Nothing was charged here.',
+        answer: paymentQuestion(wording)
+          ? 'In New Sale, open Pay to see which methods are available at this outlet.'
+          : manualCash
+            ? 'In New Sale, select the item and set quantity to ' +
+              manualCash.qty +
+              '.\nCheck the total. Choose Pay → Cash after receiving payment.'
+            : 'In New Sale, check the items, quantities and total. Select Pay.\nChoose the payment method and confirm after receiving payment. Nothing was charged here.',
       };
       await platform.saveMessage(req, conversation_id, 'assistant', data);
       return data;
@@ -2438,14 +2515,15 @@ async function fromChat(req, question, prefs, selected) {
     comparison?.mode === 'gross' &&
     (comparison.rate !== undefined || follow?.clarify || follow?.chooseQuantity);
   if (follow?.askMethod) {
+    const answer = follow.inquiry ? await paymentAvailability(req, follow.inquiry) : follow.clarify;
     const conversation_id = await platform.saveMessage(req, req.body.conversation_id, 'user', {
       question,
     });
-    const data = { intent: 'price_estimate_help', answer: follow.clarify, conversation_id };
+    const data = { intent: 'price_estimate_help', answer, conversation_id };
     const { scope, basket_context, quote_basis } = follow.askMethod;
     await platform.saveMessage(req, conversation_id, 'assistant', {
       ...data,
-      awaiting_quote_method: true,
+      ...(follow.inquiry ? { scope } : { awaiting_quote_method: true }),
       quoted_price: {
         intent: 'price_estimate',
         scope,
@@ -2950,4 +3028,12 @@ async function fromChat(req, question, prefs, selected) {
   };
 }
 
-module.exports = { currentCostQuestion, thresholdRead, fromChat, basket, search, selection };
+module.exports = {
+  communityCashRequest,
+  currentCostQuestion,
+  thresholdRead,
+  fromChat,
+  basket,
+  search,
+  selection,
+};
