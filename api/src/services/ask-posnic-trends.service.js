@@ -183,7 +183,72 @@ function calendarRequest(text) {
   );
 }
 
-function answer(rows, interval, period, timezone, range, question) {
+function dayGroups(question) {
+  return /\bweekdays?\b/i.test(question) && /\bweekends?\b/i.test(question);
+}
+
+// Use outlet-local dates, not elapsed hours or days with recorded receipts.
+// A group outside the selected window is absent, not a zero-sales period.
+function groupedWeekdays(rows, start, end) {
+  const digits = Math.max(...rows.map((row) => row.digits ?? 2));
+  const policy = { currencyDigits: digits };
+  const groups = ['Weekdays', 'Weekends'].map((label) => ({
+    label,
+    days: 0,
+    transactions: 0,
+    minor: 0,
+  }));
+  for (
+    const date = start.clone().startOf('day');
+    date.isSameOrBefore(end, 'day');
+    date.add(1, 'day')
+  )
+    groups[Number(date.isoWeekday() > 5)].days++;
+  for (const row of rows) {
+    const group = groups[Number(weekdays.indexOf(row.label) >= 5)];
+    group.minor += toMinor(row.amount, policy);
+    group.transactions += row.transactions;
+    if (!Number.isSafeInteger(group.minor))
+      throw Object.assign(new Error('Check the recorded sale amounts.'), { statusCode: 409 });
+  }
+  const currency = rows[0].currency;
+  const series = groups
+    .filter((group) => group.days)
+    .map((group) => ({
+      ...group,
+      amount: fromMinor(group.minor, policy),
+      currency,
+      digits,
+    }));
+  const report = seriesAnswer(series, 'dayGroups');
+  const prefix = currency ? currency + ' ' : '';
+  report.answer = groups
+    .map((group) => {
+      if (!group.days) return group.label + ' · outside the selected dates.';
+      const total = fromMinor(group.minor, policy);
+      return (
+        group.label +
+        ' · ' +
+        prefix +
+        total.toFixed(digits) +
+        ' total · ' +
+        salesRatio(total, group.days, digits).toFixed(digits) +
+        '/day'
+      );
+    })
+    .join('\n');
+  report.presentation.columns.push('Days', 'Sales/day');
+  report.presentation.rows.forEach((row, i) => {
+    const { days, amount } = series[i];
+    row.push(days, salesRatio(amount, days, digits));
+  });
+  report.presentation.calendarDates = [start.format('YYYY-MM-DD'), end.format('YYYY-MM-DD')];
+  report.presentation.note =
+    'Monday–Friday vs Saturday–Sunday. Daily averages count every selected calendar date, including days without sales. Fully returned sales are excluded.';
+  return report;
+}
+
+function answer(rows, interval, period, timezone, range, question, repeatGroups = false) {
   const calendar = interval === 'day' &&
     range && {
       from: moment.tz(range.start_date, timezone).format('YYYY-MM-DD'),
@@ -255,6 +320,19 @@ function answer(rows, interval, period, timezone, range, question) {
             ) +
             ' to ' +
             end.format('D MMM YYYY');
+    const split =
+      rows.length &&
+      (repeatGroups || dayGroups(question)) &&
+      start?.isValid?.() &&
+      end?.isValid?.() &&
+      !end.isBefore(start) &&
+      end.diff(start, 'days') <= 367;
+    if (split) {
+      const series = single ? [rows] : [...groups.values()];
+      series.forEach((group, i) => {
+        reports[i] = groupedWeekdays(group, start, end);
+      });
+    }
     for (const report of reports)
       report.presentation.note = window + ' (' + timezone + '). ' + report.presentation.note;
     if (single) {
@@ -263,12 +341,15 @@ function answer(rows, interval, period, timezone, range, question) {
         : 'No sales recorded · ' + window + '.';
     }
   }
+  if (interval === 'weekday' && (repeatGroups || dayGroups(question))) reports[0].day_groups = true;
   if (single) return reports[0];
+
   return {
     answer:
       interval === 'weekday'
         ? reports.map((report) => report.answer).join('\n')
         : reports.map((report) => report.presentation.title + ': ' + report.answer).join('\n'),
+    ...(reports[0].day_groups ? { day_groups: true } : {}),
     metrics: reports.flatMap((report) =>
       report.metrics.map((metric) => ({
         label: report.presentation.title + ' · ' + metric.label,
@@ -293,6 +374,7 @@ function seriesAnswer(rows, interval, period, timezone, calendar) {
   );
   const transactions = rows.reduce((sum, row) => sum + row.transactions, 0);
   const [label, axis, periods] = {
+    dayGroups: ['Weekday and weekend', 'Day group', 'Days'],
     weekday: ['Weekday', 'Weekday', 'Days'],
     day: ['Daily', 'Day', 'Days'],
     hour: ['Hourly', 'Hour', 'Hours'],
@@ -363,4 +445,4 @@ function seriesAnswer(rows, interval, period, timezone, calendar) {
   };
 }
 
-module.exports = { read, answer, intervals, calendarRequest };
+module.exports = { read, answer, intervals, calendarRequest, dayGroups };

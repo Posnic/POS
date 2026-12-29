@@ -269,8 +269,11 @@ async function read(req, intent, zone) {
         ? (rows.length
             ? rows.length + ' suggested stock transfer' + (rows.length === 1 ? '' : 's') + '.'
             : 'No safe transfer matched the recorded shortages.') + ' No stock was moved.'
-        : entries.length + ' listed balances across ' + branches.length + ' assigned outlets.') +
-      (held ? ' ' + held + ' records need review.' : ''),
+        : entries.length +
+          (entries.length === 1 ? ' listed balance across ' : ' listed balances across ') +
+          branches.length +
+          (branches.length === 1 ? ' assigned outlet.' : ' assigned outlets.')) +
+      (held ? ' ' + held + (held === 1 ? ' record needs review.' : ' records need review.') : ''),
     presentation: {
       version: 1,
       title: advice ? 'Suggested stock transfers' : 'Branch stock comparison',

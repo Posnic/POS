@@ -4301,8 +4301,9 @@ class AskPosnicController {
             require('../services/assist-directory').canNavigate(req.user, 'sales');
           if (available) {
             data.link = '#/sales';
-            data.answer =
-              'Open Sales History and choose the date range.\nAdd up sales for each weekday and compare the totals.';
+            data.answer = require('../services/ask-posnic-trends.service').dayGroups(question)
+              ? 'Open Sales History and choose dates.\nCompare Monday–Friday and Saturday–Sunday daily averages.'
+              : 'Open Sales History and choose the date range.\nAdd up sales for each weekday and compare the totals.';
           } else
             data.answer = 'Ask your manager for access to Sales History and financial reports.';
         }
@@ -6437,7 +6438,15 @@ class AskPosnicController {
             ? forecast.answer(rows, filtered, model.timeZone)
             : ['week', 'month'].includes(interval)
               ? monthly.answer(rows, filtered, model.timeZone, interval)
-              : trends.answer(rows, interval, period, model.timeZone, filtered, question)),
+              : trends.answer(
+                  rows,
+                  interval,
+                  period,
+                  model.timeZone,
+                  filtered,
+                  question,
+                  followup.intent === 'weekday_sales' && priorAnswer?.day_groups
+                )),
           ...(modelTool ? { interpreted_by: 'model' } : {}),
           mode: 'direct',
           conversation_id: conversationId,
