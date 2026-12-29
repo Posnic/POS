@@ -1,7 +1,7 @@
 const assert=require('node:assert/strict');
 const path=require('node:path');
 
-// Lose the connection before the request reaches the server. A new page
+// Lose the connection before submission or after the server saves. A new page
 // must offer the existing journal entry, never an empty editable basket.
 module.exports=async function reopen(page,db,open){
     const press=k=>page.keyboard.press(k);
@@ -77,6 +77,11 @@ module.exports=async function reopen(page,db,open){
         assert.ok(await page.evaluate(()=>document.activeElement.matches('[data-sale-entry]')));
         await shot('pending-'+lang);
     }
+    const denied=[];
+    function checkProvider(res){
+        if(new URL(res.url()).pathname.endsWith('/messaging/email') && res.status()===403)denied.push(res.status());
+    }
+    page.on('response',checkProvider);
     await press('Enter');
     await page.waitForSelector('#desktop-pending-orders',{visible:true,timeout:60000});
     assert.deepEqual(await counts(),beforeRetry);
@@ -124,6 +129,35 @@ module.exports=async function reopen(page,db,open){
         assert.ok(await page.$('#recovery-new-sale[aria-describedby~="recovered-original-sale"]'));
         assert.deepEqual(sale,original);
     }else assert.equal(await page.$('#recovered-original-sale'),null);
+    page.off('response',checkProvider);
+    assert.deepEqual(denied,[],'Unrelated provider permission error during checkout recovery');
+    const viewport=page.viewport();
+    await page.setViewport({...viewport,width:320,height:568});
+    await shot('pending-confirmed-320');
+    const bounds=await page.evaluate(()=>{
+        const dialog=document.querySelector('#desktop-order-recovery');
+        const fits=el=>{
+            const b=el.getBoundingClientRect();
+            return b.left>=0 && b.right<=innerWidth+1 && b.top>=0 && b.bottom<=innerHeight+1;
+        };
+        const [next,close]=[...dialog.querySelectorAll('a,button')].map(el=>{
+            const box=el.getBoundingClientRect();
+            assertTarget(el,box);
+            return box;
+        });
+        function assertTarget(el,box){
+            if(box.height<44 || !el.contains(document.elementFromPoint(box.x+box.width/2,box.y+box.height/2)))
+                throw Error('Confirmation action is obstructed or too small');
+        }
+        return {
+            stacked:next.bottom<close.top && Math.abs(next.width-close.width)<1,
+            overflow:dialog.scrollWidth-dialog.clientWidth,
+            visible:[...dialog.querySelectorAll('h4,bdi,p,a,button')].every(fits),
+            focus:document.activeElement.id
+        };
+    });
+    assert.ok(bounds.visible && bounds.stacked && bounds.overflow<=1 && bounds.focus==='recovery-new-sale',JSON.stringify(bounds));
+    await page.setViewport(viewport);
     console.log('STATE replay of existing sale',saved,'record counts',await counts());
     await Promise.all([page.waitForNavigation({waitUntil:'domcontentloaded'}),press('Enter')]);
     await page.waitForSelector('#product-query:focus',{visible:true,timeout:15000});

@@ -242,7 +242,7 @@
         next.href='keyboard-sale.html';
         next.id='recovery-new-sale';
         next.setAttribute('aria-describedby',heading.id+(receipt?' '+receipt.id:''));
-        next.style.cssText='display:inline-flex;align-items:center;justify-content:center;gap:16px;min-height:44px;flex:1;flex-wrap:wrap';
+        next.style.cssText='display:inline-flex;align-items:center;justify-content:center;gap:4px 12px;min-height:44px;flex:4 1 14rem;flex-wrap:wrap';
         var hint=node('kbd','Enter');
         hint.setAttribute('aria-hidden','true');
         hint.style.cssText='background:transparent;color:inherit;border:1px solid currentColor';
@@ -250,7 +250,10 @@
         next.addEventListener('keydown',function(event){
             if (event.key==='Enter' && event.repeat) event.preventDefault();
         });
-        actions.append(next,closeButton());
+        // Give translated labels the full row when both actions cannot fit.
+        var close=closeButton();
+        close.style.flex='1 0 auto';
+        actions.append(next,close);
         // Only a confirmed replay can establish that the original sale was saved.
         if (duplicate && !holding) {
             var found=text('lang_original_sale_found','The original sale was found. Do not take payment again.','p');
