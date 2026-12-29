@@ -319,9 +319,9 @@ async function shadowLogin(req, res) {
   }
   const payload = JSON.stringify({
     next: nextRoute,
+    token: authToken,
     accountOrigin: shadowActor === 'owner' && typeof claims.accountOrigin === 'string' &&
       /^https:\/\/([a-z0-9-]+\.)+[a-z]{2,63}$/.test(claims.accountOrigin) ? claims.accountOrigin : null,
-    token: authToken,
     support,
     userid: String(user._id),
     user: user.email,

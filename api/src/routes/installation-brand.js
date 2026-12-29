@@ -4,30 +4,38 @@ const path = require('path');
 
 const BRAND_DIR = process.env.POSNIC_BRAND_DIR || null;
 const BRAND_TTL_MS = 30_000;
-let brandCache = { at: 0, brand: null };
+const { currentDb, currentTenant, isMultiTenant } = require('../db/tenant-context');
+const desktop = {};
+const cache = new WeakMap();
+function useLocalFiles() {
+  return BRAND_DIR && !isMultiTenant() && !currentTenant();
+}
 
 async function loadBrand() {
-  if (Date.now() - brandCache.at < BRAND_TTL_MS) return brandCache.brand;
-  let brand = null;
   try {
-    if (BRAND_DIR) {
+    const local = useLocalFiles();
+    const db = local ? desktop : currentDb(require('mongoose').connection.db);
+    if (!db) return null;
+    const hit = cache.get(db);
+    if (hit && Date.now() - hit.at < BRAND_TTL_MS) return hit.brand;
+    let brand = null;
+    if (local) {
       const file = path.join(BRAND_DIR, 'brand.json');
       if (fs.existsSync(file)) brand = JSON.parse(fs.readFileSync(file, 'utf8'));
     } else {
-      const mongoose = require('mongoose');
-      if (mongoose.connection && mongoose.connection.readyState === 1) {
-        brand = await mongoose.connection.db.collection('app_brand').findOne({ _id: 'brand' });
-      }
+      brand = await db.collection('app_brand').findOne({ _id: 'brand' });
     }
-  } catch (err) {
-    brand = null; // branding must never be the reason a till fails to load
+    if (!brand?.enabled) brand = null;
+    cache.set(db, { at: Date.now(), brand });
+    return brand;
+  } catch {
+    // A missing shop context must never fall back to another installation.
+    return null;
   }
-  brandCache = { at: Date.now(), brand: brand && brand.enabled ? brand : null };
-  return brandCache.brand;
 }
 
 function brandLogoBytes(brand, which) {
-  if (BRAND_DIR) {
+  if (useLocalFiles()) {
     const file = path.join(
       BRAND_DIR,
       which === 'loginLogo' ? 'brand-login-logo.png' : 'brand-logo.png'
@@ -44,7 +52,7 @@ function installBrandRoutes(app) {
   const descriptor = async (_req, res) => {
     const brand = await loadBrand();
     res.set('cache-control', 'no-store');
-    res.json(brand ? { enabled: true, name: brand.name || '' } : { enabled: false });
+    return res.json(brand ? { enabled: true, name: brand.name || '' } : { enabled: false });
   };
   // This path must never fall through to a stock logo.
   const loginLogo = async (_req, res) => {
