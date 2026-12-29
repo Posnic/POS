@@ -774,7 +774,7 @@
     // Existing restaurant payments reserve the bill until all guests settle.
     // An ordinary partial credit sale does not imply a reserved restaurant bill.
     const printActions = () => button(P.i18n.t('lang_print_bill','Print bill'),'printBill') +
-        button(P.i18n.t('lang_kot_print','Print KOT'),'printKOT');
+        button(P.i18n.t('lang_kot_print_button','Print KOT'),'printKOT');
     const recordedShare = sale => Boolean(sale?.captain_payment_plan && hasBalance(sale));
     function serveButton(line, fixed = false) {
         const t = (key,fallback)=>P.i18n.t(key,fallback);
@@ -1552,13 +1552,13 @@
             P.i18n.t('lang_choose_customer_2','Choose customer'),
             `<div class="kv2-customer-modes" role="group" aria-label="Customer options" data-t-aria-label="lang_customer_options"><button type="button" data-customer-mode="find">${icon('search')}${label('lang_search', 'Search')}</button><button type="button" data-customer-mode="new">${icon('guests')}${label('lang_new_customer', 'New customer')}</button><button type="button" data-customer-mode="walkin"><lang class="lang_walk_in_customer">Walk-in customer</lang></button></div><div data-customer-panel="find"><label for="kv2-customer-search"><lang class="lang_find_an_existing_customer">Find an existing customer</lang></label><div class="kv2-customer-search">${icon('search')}<input type="search" id="kv2-customer-search" placeholder="Name or mobile number" data-t-placeholder="lang_name_or_mobile_number" autocomplete="off"></div><p class="kv2-customer-help" data-search-status role="status"><lang class="lang_search_by_name_or_mobile_then_select_a_res">Search by name or mobile, then select a result.</lang></p>${pages}<div class="kv2-customer-results" data-customer-results></div><div class="kv2-customer-selected" data-selected-customer></div></div><div data-customer-panel="new"><h4><lang class="lang_new_customer_details">New customer details</lang></h4><p class="kv2-customer-help"><lang class="lang_add_customer_details_for_this_order">Add customer details for this order.</lang></p><label>${label('lang_name_title', 'Name')}<input name="name" dir="auto" maxlength="80" value="${esc(details.name || '')}" autocomplete="name"></label><label>${label('lang_mobile', 'Mobile number')} <small>${label('lang_optional', '(optional)')}</small><input name="phone" type="tel" dir="ltr" maxlength="40" value="${esc(details.phone || '')}" autocomplete="tel"></label></div><div data-customer-panel="walkin"><h4><lang class="lang_walk_in_customer">Walk-in customer</lang></h4><p><lang class="lang_no_customer_details_needed_for_this_order">No customer details needed for this order.</lang></p></div>`,
             async (f) => {
-                if (branch() !== outlet) throw new Error(P.i18n.t('lang_branch_changed','Branch changed.'));
+                if (branch() !== outlet) throw new Error(P.i18n.t('lang_branch_changed','Branch changed'));
                 if (mode === 'find' && !selected?.id) throw new Error(P.i18n.t('lang_select_a_customer_below','Select a customer below.'));
                 const customerId = mode === 'find' ? selected.id : undefined;
                 const value = mode === 'walkin' ? { name: '', phone: '' } : mode === 'find'
                     ? { name: selected.name || '', phone: selected.phone || '' }
                     : { name: String(f.get('name') || '').trim(), phone: String(f.get('phone') || '').trim() };
-                if (mode === 'new' && !value.name) throw new Error(P.i18n.t('lang_enter_a_customer_name','Enter the new customer name.'));
+                if (mode === 'new' && !value.name) throw new Error(P.i18n.t('lang_enter_a_customer_name','Enter a customer name.'));
                 if (d) requireRound(d);
                 if (d && !d.saleId) {
                     if (d.intent) throw new Error('Confirm the saved send first.');
@@ -1618,7 +1618,7 @@
         const paintMode = () => {
             modal.querySelectorAll('[data-customer-panel]').forEach(panel => { panel.hidden = panel.dataset.customerPanel !== mode; });
             modal.querySelectorAll('[data-customer-mode]').forEach(control => control.setAttribute('aria-pressed', String(control.dataset.customerMode === mode)));
-            submit.textContent = mode === 'walkin' ? P.i18n.t('lang_walk_in_customer','Use walk-in customer') : mode === 'new' ? PosnicPro.i18n.t('lang_add_to_order', 'Add to order') : PosnicPro.i18n.t('lang_use_this_customer', 'Use this customer');
+            submit.textContent = mode === 'walkin' ? P.i18n.t('lang_use_walk_in_customer','Use walk-in customer') : mode === 'new' ? PosnicPro.i18n.t('lang_add_to_order', 'Add to order') : PosnicPro.i18n.t('lang_use_this_customer', 'Use this customer');
             submit.disabled = mode === 'find' && !selected;
             summary.hidden = !selected;
             summary.replaceChildren();
@@ -1662,7 +1662,7 @@
                 lookup: (query, done) => {
                     if (!canBrowse || !modal.open || mode !== 'find') return;
                     term = query;
-                    modal.querySelector('[data-search-status]').textContent = P.i18n.t('lang_loading_customers','Loading customers…');
+                    modal.querySelector('[data-search-status]').textContent = P.i18n.t('lang_loading_customers','Loading customers ...');
                     const version = ++customerQuery;
                     const current = () => modal.open && mode === 'find' && version === customerQuery && branch() === outlet;
                     api('get', 'customers/getCustomersAjaxList', { query: query.trim(), page, picker: '1', expectedBranch: outlet, limit: 12 })
@@ -2467,7 +2467,7 @@ default: return text; } };
                     if (!Number.isFinite(value.amount))
                         invalid(el.querySelector('[name=charge-amount]'),t('lang_enter_a_valid_amount','Enter a valid amount.'));
                     if (value.taxed && !validRate)
-                        invalid(el.querySelector('select'),t('lang_invoice_tax_unavailable','The saved tax is unavailable. Choose a current rate.'));
+                        invalid(el.querySelector('select'),t('lang_invoice_tax_unavailable','Saved tax unavailable. Choose a current rate.'));
                     return value;
                 });
                 await api('post', 'sales/updateOrder', {...P.kotWorkspace.editPayload(sale, sale.items.map(l => P.kot.editLine(l))),charges:values});
@@ -2501,7 +2501,7 @@ default: return text; } };
             output.hidden = !value.taxed;
             output.replaceChildren();
             if (value.taxed && !saved && !validRate) {
-                output.textContent = t('lang_invoice_tax_unavailable','The saved tax is unavailable. Choose a current rate.');
+                output.textContent = t('lang_invoice_tax_unavailable','Saved tax unavailable. Choose a current rate.');
             } else if (value.taxed && Number.isFinite(value.tax_amount)) {
                 const amount = document.createElement('bdi');
                 amount.dir = 'ltr';

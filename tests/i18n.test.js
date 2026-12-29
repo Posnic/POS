@@ -985,6 +985,18 @@ test('Modern checkout and wallet labels stay discoverable without internal statu
   assert.equal(isWords('Outlet currency changed. Payment paused.'), true);
 });
 
+test('restaurant commands and payment recovery instructions stay distinct in every pack', () => {
+  for (const code of require('./tools/i18n-coverage').languages()) {
+    const pack = JSON.parse(fs.readFileSync(path.join(LANGUAGES_DIR, code + '.json'), 'utf8'));
+    for (const key of ['lang_walk_in_customer', 'lang_use_walk_in_customer', 'lang_kot_print_button',
+      'lang_captain_payment_refresh', 'lang_captain_payment_origin', 'lang_captain_payment_uncertain']) {
+      assert.ok(pack[key]?.trim(), code + ' ' + key);
+    }
+    assert.notEqual(pack.lang_use_walk_in_customer.trim(), pack.lang_walk_in_customer.trim(), code);
+    assert.notEqual(pack.lang_captain_payment_origin.trim(), pack.lang_captain_payment_refresh.trim(), code);
+  }
+});
+
 test('each pack explains fractional input on a whole-unit item', async () => {
   const { readQuantity } = await import('../frontend/modern/quantity.mjs');
   for (const code of require('./tools/i18n-coverage').languages()) {

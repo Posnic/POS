@@ -3114,6 +3114,7 @@
   "lang_vs_code": "VS Code",
   "lang_wage": "Salario",
   "lang_walk_in": "Cliente ocasional",
+  "lang_use_walk_in_customer": "Continuar sin seleccionar cliente",
   "lang_walk_in_customer": "Cliente ocasional",
   "lang_walk_in_customer_click_to_choose_or_add": "Cliente ocasional. Haga clic para elegir o añadir",
   "lang_customer_match_hint": "Clientes similares. Escriba un correo electrónico para filtrar la lista.",

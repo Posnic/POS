@@ -153,6 +153,63 @@ module.exports = async function diningEntry(page,{db,origin,preparePage}) {
             assert.equal((await read()).customer.id,String(inserted.insertedIds[index]));
             await open();
             await choose('walkin');
+            const walkinSubmit=picker+' [type=submit]';
+            assert.equal(await page.$eval(walkinSubmit,el=>el.textContent),'متابعة كعميل عابر');
+            await snap('customer-walkin');
+            // Stress the same real dialog with translated button pairs.
+            // Keep the Arabic session and its draft intact.
+            const languages=require('../../../tests/tools/i18n-coverage').languages();
+            const pairs=languages.map(code=>{
+                const pack=require('../../../languages/'+code+'.json');
+                return [code,pack.lang_use_walk_in_customer,pack.lang_cancel];
+            });
+            await page.setViewport({width:320,height:640});
+            assert.ok(await page.$eval(picker,modal=>[...modal.querySelectorAll('[data-customer-mode]')].every(b=>
+                b.scrollWidth<=b.clientWidth+1 && b.scrollHeight<=b.clientHeight+1 && b.getBoundingClientRect().height>=44
+            )));
+            const overflow=await page.$eval(picker,(modal,rows)=>{
+                const footer=modal.querySelector('footer'),save=footer.querySelector('[type=submit]');
+                const cancel=footer.querySelector('button:not([type=submit])');
+                const original=[save.innerHTML,cancel.innerHTML],bad=[];
+                try{
+                    for(const [code,label,back] of rows){
+                        save.textContent=label;
+                        cancel.textContent=back||original[1];
+                        const frame=modal.getBoundingClientRect();
+                        if([save,cancel].some(b=>{
+                            const box=b.getBoundingClientRect();
+                            return box.left<frame.left || box.right>frame.right || b.scrollWidth>b.clientWidth+1 ||
+                                box.height<24 || box.bottom>innerHeight;
+                        }))bad.push(code);
+                    }
+                }finally{save.innerHTML=original[0];cancel.innerHTML=original[1];}
+                return bad;
+            },pairs);
+            console.log('STATE shift walk-in action overflow',pairs.length,overflow.join(','));
+            assert.deepEqual(overflow,[]);
+            for(const locale of ['de','ta']){
+                const [,label,back]=pairs.find(row=>row[0]===locale);
+                const original=await page.$eval(picker,(modal,words)=>{
+                    const btns=[modal.querySelector('footer [type=submit]'),modal.querySelector('footer button:not([type=submit])')];
+                    const html=btns.map(b=>b.innerHTML);
+                    btns.forEach((b,i)=>{b.textContent=words[i];b.style.fontSize='200%';});
+                    return html;
+                },[label,back]);
+                await snap('customer-walkin-buttons-'+locale);
+                const fits=await page.$eval(picker,(modal,html)=>{
+                    const btns=[modal.querySelector('footer [type=submit]'),modal.querySelector('footer button:not([type=submit])')];
+                    const frame=modal.getBoundingClientRect();
+                    const visible=btns.every(b=>{
+                        const box=b.getBoundingClientRect();
+                        return box.left>=frame.left && box.right<=frame.right && box.bottom<=frame.bottom &&
+                            box.top>=frame.top && b.scrollWidth<=b.clientWidth+1 && b.scrollHeight<=b.clientHeight+1;
+                    });
+                    btns.forEach((b,i)=>{b.innerHTML=html[i];b.style.removeProperty('font-size');});
+                    return visible;
+                },original);
+                assert.ok(fits,locale+' enlarged action buttons');
+            }
+            await page.setViewport({width:390,height:844});
             await key('Enter');
             await page.waitForSelector(picker,{hidden:true});
             const final=await read();

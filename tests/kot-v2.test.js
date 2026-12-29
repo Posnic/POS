@@ -2174,7 +2174,7 @@ test('Arabic round text follows the operator language and isolates mixed custome
     const labels={
         lang_captain_collect_payment:'تحصيل الدفع',
         lang_print_bill:'طباعة الفاتورة',
-        lang_kot_print:'طباعة تذاكر المطبخ',
+        lang_kot_print_button:require('../languages/ar.json').lang_kot_print_button,
         lang_discount_title:'خصم',
         lang_action_title:'الإجراءات',
         lang_add_items:'إضافة أصناف',
@@ -2198,7 +2198,7 @@ test('Arabic round text follows the operator language and isolates mixed custome
     assert.equal(query('.kv2-heading [data-action=refresh]').title,labels.lang_refresh_orders);
     assert.match(query('.kv2-heading small').textContent,/آخر تحديث/);
     assert.equal(query('.kv2-customer strong bdi').textContent,h.sale.customer_name);
-    for (const [action,key] of Object.entries({pay:'lang_captain_collect_payment',printKOT:'lang_kot_print',
+    for (const [action,key] of Object.entries({pay:'lang_captain_collect_payment',printKOT:'lang_kot_print_button',
         printBill:'lang_print_bill',discount:'lang_discount_title',actions:'lang_action_title'}))
         assert.equal(query('.kv2-order [data-action='+action+'] span').textContent,labels[key]);
     assert.equal(query('.kv2-order [data-action=merge]').getAttribute('aria-label'),labels.lang_kot_workspace_merge);

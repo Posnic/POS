@@ -605,6 +605,9 @@
     "src/controllers/sales.controller.js",
     "src/services/sale.service.js"
   ],
+  "Check the discount.": [
+    "src/repositories/sale.repository.js"
+  ],
   "Check the entry and enter a reason for the reversal.": [
     "src/repositories/register.repository.js"
   ],
@@ -2531,6 +2534,9 @@
   ],
   "Payment settings updated successfully": [
     "src/models/setting.model.js"
+  ],
+  "Payment totals or counts changed. Review the register again before closing.": [
+    "src/repositories/register.repository.js"
   ],
   "Payment was saved. Do not collect again. Check the register and stock before closing.": [
     "src/services/sale.service.js"
