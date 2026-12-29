@@ -82,13 +82,51 @@ module.exports=async function creditSale(page,db,{product='Cro',name='Willow Boo
     assert.ok(await page.$eval('#confirm',e=>e.disabled));
     await type('0');await press('Enter');await wait('#confirm:focus');
     assert.equal(await sales.countDocuments(),initial);
-    await press('Enter');
-    await wait('#credit-cash:focus[aria-invalid=true]');
-    assert.equal(await sales.countDocuments(),initial);
-    await capture('minimum');
-    await type('75');await press('Enter');await wait('#confirm:focus');
-    await capture('partial');
-    await press('Enter');await page.waitForFunction(()=>!document.querySelector('#cash').open);
+    const wrongUnit=process.argv.includes('--unit-credit');
+    const conflicting=wrongUnit || process.argv.includes('--branch-credit');
+    const ledgerRows=db.collection('transaction');
+    let otherSale,localDebt;
+    if(conflicting){
+        const outlet=await branches.findOne(branch);
+        const ObjectId=outlet._id.constructor;
+        const common={license:outlet.license,customer_id:customer._id,currencyCode,currencyDigits};
+        otherSale={...common,_id:new ObjectId(),branch_id:wrongUnit?outlet._id:new ObjectId(),
+            currencyCode:wrongUnit?'USD':currencyCode,sale_process:'Add',
+            payment_status:'Paid',payment_pending:0,sales_id:'OTHER-RECEIPT-001',_syncMeta:{src:'remote'}};
+        localDebt={...common,_id:new ObjectId(),branch_id:outlet._id,sale_id:String(otherSale._id),pending:5};
+        await sales.insertOne(otherSale);
+        await ledgerRows.insertOne(localDebt);
+    }
+    try{
+        await press('Enter');
+        await wait('#credit-cash:focus[aria-invalid=true]');
+        assert.equal(await sales.countDocuments(),initial+Number(conflicting));
+        await capture('minimum');
+        if(conflicting){
+            const minimum=await page.$eval('#credit-help',el=>el.textContent);
+            assert.ok(minimum.includes('75.00'),minimum);
+            await type('74');await press('Enter');
+            assert.ok(await page.$('#credit-cash:focus[aria-invalid=true]'));
+            assert.ok(await page.$('#confirm:disabled'));
+            assert.equal(await sales.countDocuments(),initial+1);
+            await capture('under-limit');
+            await page.keyboard.down('Control');await press('a');await page.keyboard.up('Control');
+        }
+        await type('75');await press('Enter');await wait('#confirm:focus');
+        await capture('partial');
+        await press('Enter');await page.waitForFunction(()=>!document.querySelector('#cash').open);
+        if(conflicting){
+            assert.deepEqual(await sales.findOne({_id:otherSale._id}),otherSale);
+            assert.deepEqual(await ledgerRows.findOne({_id:localDebt._id}),localDebt);
+            assert.equal(await sales.countDocuments(),initial+2);
+            console.log('STATE paid in',wrongUnit?'other currency':'other outlet','debt 5 retained, rejected 74, accepted 75 once');
+        }
+    }finally{
+        if(conflicting){
+            await sales.deleteOne({_id:otherSale._id,branch_id:otherSale.branch_id});
+            await ledgerRows.deleteOne({_id:localDebt._id,branch_id:localDebt.branch_id});
+        }
+    }
     const first=await sales.findOne({customer_id:customer._id});
     assert.equal(first.payment_status,'Partialy Paid');
     assert.equal(first.partial_balance,75);

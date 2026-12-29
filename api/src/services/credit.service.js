@@ -534,23 +534,40 @@ class CreditService {
       { code: { $ifNull: ['$currencyCode', '$currency_code', null] }, digits },
       { conflict: true },
     ] });
+    // Company-wide limits combine balances only after matching each
+    // ledger to a real receipt in its own outlet.
+    const posted = {
+      ...scope, sale_process: { $in: ['Add', 'Edit', 'PartialReturn'] },
+      status: { $nin: ['cancelled', 'Cancelled', 'void', 'voided'] },
+      deleted: { $ne: true }, is_deleted: { $ne: true },
+      training: { $ne: true }, is_training: { $ne: true },
+    };
     const rows = await db.collection('transaction').aggregate([
       { $match: { ...scope, pending: { $ne: 0 } } },
       { $project: {
-        customer_id: 1, name: '$customer_name', pending: 1, local,
+        customer_id: 1, branch_id: 1, name: '$customer_name', pending: 1, local,
         ledgerUnit: unit('$pending'),
         linked: { $ne: [{ $ifNull: ['$sale_id', null] }, null] },
         receipt: { $convert: { input: '$sale_id', to: 'objectId', onError: '$sale_id', onNull: '$_id' } },
       } },
       // A settlement can reach this till before the ledger catches up.
-      // Only discard an obsolete row when its own customer and shop match.
+      // Older ledger rows may have no unit. A conflicting unit or an
+      // ambiguous settlement cannot erase outstanding debt.
       { $lookup: {
         from: 'sales', localField: 'receipt', foreignField: '_id', as: 'settled',
-        let: { customer: '$customer_id' },
+        let: { customer: '$customer_id', outlet: '$branch_id', original: '$ledgerUnit' },
         pipeline: [
-          { $match: { ...scope, payment_status: 'Paid', payment_pending: 0,
-            $expr: { $eq: ['$customer_id', '$$customer'] } } },
-          { $project: { _id: 1 } },
+          { $match: { ...posted, payment_status: 'Paid', payment_pending: 0,
+            $expr: { $and: [
+              { $eq: ['$customer_id', '$$customer'] },
+              { $eq: ['$branch_id', '$$outlet'] },
+            ] } } },
+          { $project: { paidUnit: unit('$payment_pending') } },
+          { $match: {
+            'paidUnit.code': { $type: 'string', $ne: '' },
+            'paidUnit.digits': { $in: [0, 1, 2, 3, 4] },
+            $expr: { $in: ['$$original', ['$paidUnit', { code: null, digits: null }]] },
+          } },
         ],
       } },
       { $match: { $or: [{ linked: false }, { 'settled.0': { $exists: false } }] } },
@@ -558,19 +575,19 @@ class CreditService {
         coll: 'sales',
         pipeline: [
           { $match: {
-            ...scope, sale_process: { $in: ['Add', 'Edit', 'PartialReturn'] },
-            status: { $nin: ['cancelled', 'Cancelled', 'void', 'voided'] },
-            deleted: { $ne: true }, is_deleted: { $ne: true },
-            training: { $ne: true }, is_training: { $ne: true },
+            ...posted,
             payment_status: /^(unpaid|pending|partial|partial[l]?y paid)$/i,
             payment_pending: { $gt: 0 },
           } },
-          { $project: { customer_id: 1, name: '$customer_name', receipt: '$_id', unpaid: '$payment_pending', local,
+          { $project: { customer_id: 1, branch_id: 1, name: '$customer_name', receipt: '$_id', unpaid: '$payment_pending', local,
             receiptUnit: unit('$payment_pending') } },
         ],
       } },
       { $group: {
-        _id: { customer: '$customer_id', receipt: '$receipt' }, name: { $first: '$name' },
+        // Standalone ledger IDs are not receipt IDs, even if their values coincide.
+        _id: { customer: '$customer_id', outlet: '$branch_id', receipt: '$receipt',
+          standalone: { $eq: [{ $ifNull: ['$linked', true] }, false] } },
+        name: { $first: '$name' },
         ledger: { $sum: '$pending' }, unpaid: { $max: '$unpaid' },
         receiptUnit: { $max: '$receiptUnit' },
         ledgerUnits: { $addToSet: '$ledgerUnit' },

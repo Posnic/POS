@@ -28,6 +28,53 @@ async function run() {
     await db.collection('branches').insertMany([home, away].map(_id => ({ _id, license, currency: 'INR' })));
     await db.collection('customers').insertOne({ _id: customer_id, license, creditLimit: 500, creditLimitUnit: { amount: 500, currencyCode: 'INR', currencyDigits: 2 } });
     const sales = db.collection('sales');
+    // A linked ledger can arrive before its own receipt. Neither a paid
+    // receipt elsewhere nor an unrelated receipt with the same ID may erase it.
+    const branchBuyer = new ObjectId(), link = new ObjectId();
+    const original = { license, customer_id: branchBuyer, branch_id: home, currencyCode: 'INR', currencyDigits: 2 };
+    const account = { _id: branchBuyer, license, creditLimit: 100,
+      creditLimitUnit: { amount: 100, currencyCode: 'INR', currencyDigits: 2 } };
+    await db.collection('customers').insertOne(account);
+    const entries = db.collection('transaction');
+    const record = { ...original, _id: new ObjectId(), sale_id: String(link), pending: 60 };
+    await entries.insertOne(record);
+    const paid = { ...original, _id: link, sale_process: 'Add', payment_status: 'Paid', payment_pending: 0 };
+    const exposure = async () => {
+      const { allowed, outstanding } = await service.checkCreditLimit(branchBuyer, 50, home);
+      return [outstanding, allowed];
+    };
+    assert.deepEqual(await exposure(), [60, false]);
+    const observations = {};
+    for (const [kind, override] of Object.entries({
+      otherBranch: { branch_id: away }, otherCustomer: { customer_id: new ObjectId() },
+      otherShop: { license: new ObjectId() }, training: { training: true }, deleted: { is_deleted: true },
+      voided: { status: 'voided' }, parked: { sale_process: 'Hold' },
+      changedCurrency: { currencyCode: 'USD' }, changedPrecision: { currencyDigits: 3 },
+      conflictingCode: { currency_code: 'USD' },
+    })) {
+      await sales.replaceOne({ _id: link }, { ...paid, ...override }, { upsert: true });
+      observations[kind] = await exposure();
+    }
+    const openBill = { ...paid, payment_pending: 15, payment_status: 'Unpaid' };
+    await sales.replaceOne({ _id: link }, { ...openBill, branch_id: away });
+    observations.openElsewhere = await exposure();
+    await sales.replaceOne({ _id: link }, openBill);
+    observations.matchingReceipt = await exposure();
+    await sales.replaceOne({ _id: link }, { ...paid, _syncMeta: { src: 'remote' } });
+    observations.matchingSettlement = await exposure();
+    await entries.deleteOne({ _id: record._id });
+    await entries.insertOne({ ...original, _id: link, pending: 60 });
+    await sales.replaceOne({ _id: link }, openBill);
+    observations.independent = await exposure();
+    assert.deepEqual(observations, {
+      otherBranch: [60, false], otherCustomer: [60, false], otherShop: [60, false],
+      training: [60, false], deleted: [60, false], voided: [60, false], parked: [60, false],
+      openElsewhere: [75, false], matchingReceipt: [15, true], matchingSettlement: [0, true],
+      changedCurrency: [60, false], changedPrecision: [60, false], conflictingCode: [60, false],
+      independent: [75, false],
+    });
+    console.log('PASS branch isolation and settlement ordering');
+
     const base = { customer_id, license, branch_id: home, currencyCode: 'INR', currencyDigits: 2,
       payment_pending: 100, payment_status: 'Unpaid', sale_process: 'Add' };
     const remote = { _id: new ObjectId(), ...base, branch_id: away, payment_pending: 150, currencyCode: 'USD' };
