@@ -252,6 +252,7 @@ class QuoteRepository extends BaseModel {
       if (context.counterQuote) {
         doc._id = context.counterQuote.id;
         doc.counter_revision = context.counterQuote.revision;
+        if (data.counter_units) doc.counter_units = data.counter_units;
         // Only the counter's reviewed calculation identifies generated rounding.
         // A regular editor charge can have exactly the same name and amount.
         if (context.counterQuote.rounding) {

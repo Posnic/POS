@@ -39,7 +39,7 @@ exports.exercise = async (
 
   const kind = invoice ? 'invoice' : 'quote';
   const buyer =
-    invoice &&
+    (invoice || process.argv.includes('--quote-unit')) &&
     (
       await db.collection('customers').insertOne({
         ...scope,
@@ -93,7 +93,7 @@ exports.exercise = async (
     };
     const preview = await post(draft);
     assert.equal(preview.total, total, JSON.stringify(preview));
-    if (invoice && process.argv.includes('--invoice-unit') && label === 'down') {
+    if (process.argv.includes(invoice ? '--invoice-unit' : '--quote-unit') && label === 'down') {
       const key = { ...scope, _id: product._id };
       await items.updateOne(key, { $set: { unit: 'Tray' } });
       await assert.rejects(
@@ -108,6 +108,54 @@ exports.exercise = async (
       assert.equal(await ledger.countDocuments(scope), 0);
       await items.updateOne(key, { $set: { unit: product.unit } });
       console.log('STATE stale unit refused before draft save');
+    }
+    if (!invoice && process.argv.includes('--quote-unit') && label === 'down') {
+      const named = { ...draft, customer_id: String(buyer), extra_discount: 0 };
+      const review = await post(named);
+      assert.equal(review.total, 40);
+      const ref = await post({
+        ...named,
+        action: 'save',
+        key: require('node:crypto').randomUUID(),
+        revision: review.revision,
+      });
+      const endpoint = (url) =>
+        page.evaluate(
+          (url) =>
+            new Promise((resolve) =>
+              window.PosnicPro.post(
+                { url, data: '{}', quietStatuses: [400, 409] },
+                (body) => resolve({ status: 200, id: body.data?.id }),
+                (xhr) => resolve({ status: xhr.status, message: xhr.responseJSON?.message })
+              )
+            ),
+          url
+        );
+      const converted = await endpoint('invoices/from-quote/' + ref.id);
+      assert.equal(converted.status, 200, JSON.stringify(converted));
+      const saved = await db
+        .collection('invoices')
+        .findOne({ ...scope, source_quote_number: ref.number });
+      assert.equal(String(saved?._id), converted.id);
+      assert.deepEqual(saved.counter_units, [{ item_id: String(product._id), unit: 'Pc' }]);
+      const key = { ...scope, _id: product._id };
+      const issue = 'invoices/' + converted.id + '/issue';
+      await items.updateOne(key, { $set: { unit: 'Tray' } });
+      const changed = await endpoint(issue);
+      assert.equal(changed.status, 400, JSON.stringify(changed));
+      assert.match(changed.message, /selling unit/);
+      assert.equal(await sales.countDocuments({ ...scope, source_invoice_id: saved._id }), 0);
+      assert.equal((await items.findOne(key)).available_quantity, stock);
+      await items.updateOne(key, { $set: { unit: product.unit } });
+      for (let n = 0; n < 2; n++) {
+        const result = await endpoint(issue);
+        assert.equal(result.status, 200, JSON.stringify(result));
+      }
+      assert.equal(await sales.countDocuments({ ...scope, source_invoice_id: saved._id }), 1);
+      assert.equal((await items.findOne(key)).available_quantity, --stock);
+      console.log(
+        'STATE converted quote retained unit, refused tray and issued one piece across retry'
+      );
     }
     const issued = await post({
       ...draft,
@@ -599,6 +647,30 @@ exports.exercise = async (
           manual ? 'manual fee preserved' : 'single item and correct outstanding'
         );
         continue;
+      }
+      if (process.argv.includes('--quote-unit') && label === 'down') {
+        const key = { ...scope, _id: product._id };
+        await items.updateOne(key, { $set: { unit: 'Tray' } });
+        await wait('#quote-to-sale');
+        await click('#quote-to-sale');
+        await wait('#cash[open], #quote-retry:focus');
+        await snap('stale-unit');
+        assert.equal((await page.$('#cash[open]')) !== null, false, 'Changed unit reached payment');
+        assert.match(
+          await page.$eval('#quote-browser [role=alert]', (el) => el.innerText),
+          /Selling unit changed/
+        );
+        assert.deepEqual(doc.counter_units, [{ item_id: String(product._id), unit: 'Pc' }]);
+        assert.equal((await items.findOne(key)).available_quantity, stock);
+        assert.equal(await sales.countDocuments({ ...scope, source_quote_id: doc._id }), 0);
+        await items.updateOne(key, { $set: { unit: product.unit } });
+        await press('Enter');
+        await wait('#quote-to-sale');
+        assert.match(
+          await page.$eval('#quote-browser .qb-detail', (el) => el.innerText),
+          /Croissant · Pc/
+        );
+        console.log('STATE changed quote unit refused before cash, returned to saved piece');
       }
       await wait('#quote-to-sale');
       await snap('quote-' + label);

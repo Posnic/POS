@@ -28,7 +28,7 @@ async function recover(db, scope, quoteId, saleId) {
   if (saved) await finish(db, key, saleId);
 }
 
-async function reserve(db, scope, quoteId, review) {
+async function reserve(db, scope, quoteId, review, classicUnits) {
   const quotes = db.collection('quotes');
   const key = { ...scope, _id: quoteId };
   const eligible = {
@@ -43,7 +43,7 @@ async function reserve(db, scope, quoteId, review) {
     review
       ? {}
       : {
-          projection: { updated_date: 1, sale_pending: 1, status: 1 },
+          projection: { updated_date: 1, sale_pending: 1, status: 1, counter_units: 1 },
         }
   );
   if (!quote) return null;
@@ -54,6 +54,17 @@ async function reserve(db, scope, quoteId, review) {
 
   if (review && require('./quote-review').revision(quote, review.zone) !== review.revision)
     return null;
+  if (!review && quote.counter_units !== undefined) {
+    if (!Array.isArray(quote.counter_units) || !classicUnits) return null;
+    const saved = new Map();
+    for (const entry of quote.counter_units) {
+      if (!entry?.item_id || !entry.unit || typeof entry.unit !== 'string') return null;
+      saved.set(entry.item_id, entry.unit);
+    }
+    // Classic permits adding and removing lines. Only compare retained products.
+    if (classicUnits.some(line => saved.has(line.id) && saved.get(line.id) !== line.unit))
+      return null;
+  }
   // Older clients could save the bill but lose the browser's follow-up stamp.
   const source = { ...scope, source_quote_id: quoteId };
   const projection = { projection: { _id: 1 } };

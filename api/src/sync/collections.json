@@ -57,6 +57,7 @@
     "assist_feature_reviews": "Pending settings approvals are bound to one revision on the installation that requested them.",
     "assist_refund_reviews": "A refund approval is redeemable only at the issuer against the original payment state.",
     "audit_log": "Installation audit events retain their originating identity and ordering outside last-writer-wins replication.",
+    "quotes": "Quote numbers, reviewed units and exclusive sale or invoice conversion claims belong to the issuing ledger. Independent writes could convert one promise twice. Other installations need an authorized read-only view. Completed sales sync separately.",
     "invoices": "Invoice numbering and cancellation history belong to the issuing ledger. Replicate sales independently.",
     "product_bundles": "Bundle definitions depend on local component identifiers and prices. They have no gateway replication contract.",
     "stock_transfer_reviews": "The issuing server verifies both branch balances and the approving operator before executing a transfer.",
@@ -186,7 +187,6 @@
   },
   "undecided": {
     "_note": "Shop data that today stays where it was written. Each needs a decision and, if synced, a check that rows carry branch_id and license and that deletes leave a tombstone. Until decided, a till and the cloud can disagree on these exactly as they did on tables.",
-    "quotes": "a quote made on the till does not exist in the cloud, and the reverse",
     "loyalty_ledger": "points earned on the till are not visible online, and the reverse",
     "loyalty_config": "loyalty rules set in one place do not reach the other",
     "customer_category": "customer groups created in one place do not reach the other",

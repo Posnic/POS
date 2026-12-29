@@ -418,6 +418,7 @@ const processSaleWithWalletAccess = async (
         };
     }
     const quoteCheckout = !!sourceReview || (preview && context.reviewQuoteBuyer);
+    const classicQuoteUnits = !preview && !sourceReview && id === '' && data.source_quote_id ? [] : null;
     // Only a definite pre-write refusal of this identified till submission
     // may leave recovery and request a fresh review of the amount due.
     const amountReview =
@@ -843,6 +844,7 @@ const processSaleWithWalletAccess = async (
       // Reviewed quotations carry counted quantities without a weight snapshot.
       // Do not reinterpret a count as a weight, even if the price is unchanged.
       if (quoteCheckout && weighed(document)) {
+        if (preview) return { status: false, data: { code: 'quote_unit' } };
         return {
           status: false,
           billRejected: true,
@@ -890,6 +892,13 @@ const processSaleWithWalletAccess = async (
       } catch (error) {
         return { status: false, message: error.message };
       }
+      // Classic has no counter review token. Check the resolved catalogue units
+      // against the quote on the same read that reserves its conversion.
+      if (classicQuoteUnits) classicQuoteUnits.push({
+        id: String(itemId),
+        unit: weighed(document) || unitConversion.factor !== 1 ||
+          unitConversion.unit !== unitConversion.base_unit ? null : unitConversion.unit,
+      });
       // Preserve the validated counter rule for later returns. An integer
       // weight is still measured, and the current catalogue can change.
       if ((counter || counterHold) && data.counter_money !== undefined && !reviewedQuote) {
@@ -1602,7 +1611,7 @@ const processSaleWithWalletAccess = async (
               itemId: String(item.item_id),
               name: item.item_name,
               // Bind a counted unit change between review and settlement to the decision.
-              ...(quoteCheckout || (preview && context.reviewInvoiceUnits) ? { unit: item.item_unit } : {}),
+              ...(quoteCheckout || (preview && context.reviewDocumentUnits) ? { unit: item.item_unit } : {}),
               quantity: item.item_quantity,
               unitPrice: item.item_price,
               discountAmount: item.item_discount,
@@ -2600,7 +2609,8 @@ const processSaleWithWalletAccess = async (
         await BaseModel.getDb(),
         { branch_id: branchId, license: licenseId },
         finalSaleData.source_quote_id,
-        sourceReview && { revision: data.source_quote_revision, zone: context.quoteAccess.zone }
+        sourceReview && { revision: data.source_quote_revision, zone: context.quoteAccess.zone },
+        classicQuoteUnits
       );
       if (!quoteClaim)
         return {

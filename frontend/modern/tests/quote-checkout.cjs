@@ -29,6 +29,20 @@ exports.exercise = async (page, {db}, session) => {
         url:'sales',data:JSON.stringify(data),quietStatuses:[400,403,409,422]
     },body=>resolve({ok:!!body.data,message:body.message}),
     xhr=>resolve({error:xhr.status,message:xhr.responseJSON?.message}))),{...payload,idempotencyKey:key});
+    if(process.argv.includes('--quote-classic-units')){
+        const key={...scope,_id:product._id};
+        await quotes.updateOne({...scope,_id:id},{
+            $set:{counter_units:[{item_id:String(product._id),unit:product.unit}]}
+        });
+        await db.collection('items').updateOne(key,{$set:{unit:'Tray'}});
+        const refused=await post(require('node:crypto').randomUUID());
+        assert.equal(refused.error,400,JSON.stringify(refused));
+        assert.equal(await db.collection('sales').countDocuments({...scope,source_quote_id:id}),0);
+        assert.equal((await quotes.findOne({...scope,_id:id})).sale_pending,undefined);
+        assert.equal((await db.collection('items').findOne(key)).available_quantity,product.available_quantity);
+        await db.collection('items').updateOne(key,{$set:{unit:product.unit}});
+        console.log('STATE Classic refused changed unit before sale');
+    }
     const keys = [require('node:crypto').randomUUID(),require('node:crypto').randomUUID()];
     const results = await Promise.all(keys.map(post));
     console.log('STATE competing checkouts',JSON.stringify(results));

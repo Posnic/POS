@@ -120,7 +120,18 @@ function decision(pricing) {
   });
 }
 
+// Only new counter documents carry this snapshot. Do not infer a past
+// selling unit from a legacy document's current catalogue record.
+function matchesUnits(doc, lines) {
+  const units = doc.counter_units;
+  if (units === undefined) return true;
+  return Array.isArray(units) && units.length === lines.length &&
+    lines.every((line, i) => units[i]?.item_id === String(line.itemId) &&
+      typeof line.unit === 'string' && line.unit && units[i].unit === line.unit);
+}
+
 function matches({ doc, draft, rounding = 0 }, pricing) {
+  if (!matchesUnits(doc, pricing.items)) return false;
   if (!(pricing.header.salesTotalForDoc > 0) || pricing.items.length !== doc.items.length)
     return false;
   const expected = draft.charges || [];
@@ -161,4 +172,4 @@ function matches({ doc, draft, rounding = 0 }, pricing) {
   });
 }
 
-module.exports = { revision, available, prepare, decision, matches };
+module.exports = { revision, available, prepare, decision, matches, matchesUnits };

@@ -649,7 +649,10 @@ export function mountDocumentBrowser(root,{actions,invoices=false,branchCountry,
                         }catch(error){
                             if(!active())return;
                             if(error.status===409){
-                                alert.textContent=error.response?.data?.code==='quote_amount'
+                                alert.textContent=error.response?.data?.code==='quote_unit'
+                                    ? t('lang_hold_unit_changed','Selling unit changed.')+' '+
+                                        t('lang_no_payment_or_stock_change_catalog_changes','No payment or stock change. Catalog changes require another review.')
+                                    : error.response?.data?.code==='quote_amount'
                                     ? t('lang_quote_legacy_total','The saved total or tax differs from the item breakdown. Review this quote in Classic.')
                                     : t('lang_quote_decision_changed','This quote changed. Reload it before recording a decision.');
                                 again=()=>showDocument(id);

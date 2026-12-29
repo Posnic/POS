@@ -72,7 +72,7 @@ function present(doc, options, today, detail, invoices) {
     if (row.balance > 0 && row.due === today) row.dueToday = true;
   }
   if (!detail) return row;
-  const units = invoices && Array.isArray(doc.counter_units)
+  const units = Array.isArray(doc.counter_units)
     ? new Map(doc.counter_units.filter(entry => typeof entry?.unit === 'string')
         .map(entry => [entry.item_id, entry.unit]))
     : null;
@@ -387,10 +387,8 @@ async function issue({ db, scope, access, price, filter, input, res }) {
   if (!priced.status && priced.data?.code === 'measurement_review') return refuse('INVOICE_UNIT');
   if (!priced.status || priced.data.discountPolicy?.needsApproval)
     return refuse('INVOICE_PERMISSION');
-  if (doc.counter_units !== undefined &&
-      (!Array.isArray(doc.counter_units) || doc.counter_units.length !== priced.data.items.length ||
-       priced.data.items.some((line, i) => doc.counter_units[i]?.item_id !== String(line.itemId) ||
-         doc.counter_units[i]?.unit !== line.unit))) return refuse('INVOICE_UNIT');
+  if (!require('../services/quote-review').matchesUnits(doc, priced.data.items))
+    return refuse('INVOICE_UNIT');
   const Customer = require('../repositories/customer.repository');
   const buyer = await new Customer().findById(draft.customer_id);
   if (!buyer) return refuse();
