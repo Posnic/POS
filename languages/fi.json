@@ -185,6 +185,8 @@
   "lang_itemname_title": "Tuotteen nimi",
   "lang_items": "Tuotteet",
   "lang_items_title": "Tuotteet",
+  "lang_kot_instruction_update": "Valmistusohje muuttui. Älä lisää uutta annosta.",
+  "lang_kot_note_cleared": "Keittiön huomautus poistettu",
   "lang_kot_print_table": "Pöytä",
   "lang_language": "Kieli",
   "lang_loading_2": "Ladataan…",

@@ -22,6 +22,53 @@ function setup() {
   w.eval(fs.readFileSync(path.join(__dirname, '../frontend/static/script/js/core/kot-print.js'), 'utf8'));
   return { dom, w, $, calls, prints, prefs, response, api: w.PosnicPro.kotPrint };
 }
+test('counter projection and browser tickets keep amendments distinct from new portions',t=>{
+  const s=setup();t.after(()=>s.dom.window.close());
+  const {ticket}=require('../api/src/repositories/counter-kot-print.repository');
+  const {kotJobKey}=require('../api/src/utils/kot-job-key');
+  const base={item_name:'Soup',item_quantity:2,item_price:400,customer_phone:'PRIVATE',payment:'PRIVATE',
+    allergies:['milk','<i>nuts</i>'],allergy_note:'No milk <script>',course:'Main',seat:3,spice_level:2};
+  const jobs=[
+    {type:'modified',timestamp:'2026-12-01',items:[
+      {...base,process:'amend',item_description:'Less salt\nNo onion'},
+      {item_name:'Tea',item_quantity:1,process:'add',spice_level:0},
+    ],preparation_note:'Serve together'},
+    {type:'modified',items:[],preparation_note:'Table <5>',note_only:true},
+    {type:'modified',items:[],preparation_note:'',note_only:true},
+    {type:'modified',items:[{item_name:'Rice',instruction_only:true,spice_level:true}]},
+  ];
+  const payload=ticket({_id:'k1',print_jobs:jobs,customer:'PRIVATE',preparation_note:'Later instructions'});
+  assert.doesNotMatch(JSON.stringify(payload),/PRIVATE|item_price|payment/);
+  assert.deepEqual(payload.print_jobs.map(job=>job.key),jobs.map(job=>kotJobKey('k1',job)));
+  assert.equal(payload.print_jobs[0].items[0].instruction_only,true);
+  assert.equal(payload.print_jobs[0].items[1].instruction_only,undefined);
+  for(const width of ['58','80']){
+    const html=s.api.render(payload,width);
+    const doc=new s.w.DOMParser().parseFromString(html,'text/html');
+    const [mixed,note,cleared,legacy]=doc.querySelectorAll('section');
+    const [amend,add]=mixed.querySelectorAll('.item');
+    assert.match(amend.textContent,/Preparation update.*Do not add another item/);
+    assert.match(amend.textContent,/Seat 3.*Course · Main/);
+    assert.match(amend.textContent,/Allergy note.*milk.*No milk <script>/);
+    assert.match(amend.textContent,/Spice · 2\/3/);
+    assert.match(amend.textContent,/Less salt\nNo onion/);
+    assert.match(amend.textContent,/Quantity 2/);
+    assert.doesNotMatch(amend.textContent,/×/);
+    assert.match(add.textContent,/Tea.*× 1/);
+    assert.doesNotMatch(add.textContent,/Spice|Preparation update/);
+    assert.match(mixed.textContent,/Serve together/);
+    assert.equal(note.querySelector('h1').textContent,'Kitchen note');
+    assert.equal(mixed.querySelector('h1').textContent,'Running Order');
+    assert.match(note.textContent,/Do not add another item.*Table <5>/);
+    assert.match(cleared.textContent,/Kitchen note cleared/);
+    assert.doesNotMatch(cleared.textContent,/Later instructions/);
+    assert.match(legacy.textContent,/Do not add another item/);
+    assert.match(legacy.textContent,/Kitchen note · —/);
+    assert.doesNotMatch(legacy.textContent,/Spice/);
+    assert.equal(doc.querySelector('script,i'),null);
+  }
+});
+
 test('manual printing uses the kitchen bridge and confirms only after success', async () => {
   const s = setup();
   await s.api.print('id');

@@ -3550,6 +3550,8 @@
   "lang_rd_thank_you": "Terima kasih telah berbelanja!",
   "lang_rd_receipt_number": "Nomor struk",
   "lang_kot_print": "Pencetakan KOT",
+  "lang_kot_instruction_update": "Petunjuk penyiapan berubah. Jangan tambahkan porsi lagi.",
+  "lang_kot_note_cleared": "Catatan dapur dihapus",
   "lang_kot_print_additional": "Pesanan tambahan",
   "lang_kot_print_already": "KOT ini sudah dicetak.",
   "lang_kot_print_auto": "Cetak KOT otomatis setelah menyimpan pesanan",

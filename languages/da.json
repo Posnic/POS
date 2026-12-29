@@ -185,6 +185,8 @@
   "lang_itemname_title": "Varenavn",
   "lang_items": "Varer",
   "lang_items_title": "Varer",
+  "lang_kot_instruction_update": "Ændret tilberedning. Tilføj ikke en ekstra vare.",
+  "lang_kot_note_cleared": "Køkkennoten er slettet",
   "lang_kot_print_table": "Bord",
   "lang_language": "Sprog",
   "lang_loading_2": "Indlæser…",

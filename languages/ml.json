@@ -3551,6 +3551,8 @@
   "lang_rd_thank_you": "വാങ്ങിയതിന് നന്ദി!",
   "lang_rd_receipt_number": "രസീത് നമ്പർ",
   "lang_kot_print": "KOT പ്രിന്റിംഗ്",
+  "lang_kot_instruction_update": "തയ്യാറാക്കൽ നിർദേശം മാറി. മറ്റൊരു ഇനം ചേർക്കരുത്.",
+  "lang_kot_note_cleared": "അടുക്കളയ്ക്കുള്ള കുറിപ്പ് നീക്കി",
   "lang_kot_print_additional": "അധിക ഓർഡർ",
   "lang_kot_print_already": "ഈ KOT ഇതിനകം പ്രിന്റ് ചെയ്തു.",
   "lang_kot_print_auto": "ഓർഡർ സേവ് ചെയ്തശേഷം KOT സ്വയം പ്രിന്റ് ചെയ്യുക",

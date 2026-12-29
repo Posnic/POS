@@ -3550,6 +3550,8 @@
   "lang_rd_thank_you": "Asante kwa kununua!",
   "lang_rd_receipt_number": "Namba ya risiti",
   "lang_kot_print": "Uchapishaji wa KOT",
+  "lang_kot_instruction_update": "Maelekezo ya maandalizi yamebadilika. Usiongeze chakula kingine.",
+  "lang_kot_note_cleared": "Ujumbe wa jikoni umefutwa",
   "lang_kot_print_additional": "Oda ya ziada",
   "lang_kot_print_already": "KOT hii tayari imechapishwa.",
   "lang_kot_print_auto": "Chapisha KOT kiotomatiki baada ya kuhifadhi oda",

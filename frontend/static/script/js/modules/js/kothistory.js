@@ -158,7 +158,7 @@ PosnicPro.kothistory = {
             const summaryLabel = PosnicPro.i18n.t('lang_qty_title','Qty')+' · '+PosnicPro.i18n.t('lang_total_title','Total');
             const labels = ['#', PosnicPro.i18n.t('lang_id_title','Id'),
                 PosnicPro.i18n.t('lang_date_title','Date'), PosnicPro.i18n.t('lang_table','Table'),
-                PosnicPro.i18n.t('lang_no_of_pax_2','Guests'), PosnicPro.i18n.t('lang_ordertype_title','Order type')];
+                PosnicPro.i18n.t('lang_kot_workspace_guests','Guests'), PosnicPro.i18n.t('lang_ordertype_title','Order type')];
             const classes = ['', 'sale_id', 'sale_id', 'text-center table-number-hide',
                 'text-center', 'text-center order-type-column'];
             for (var i = 0; i < response.data.list.length; i++) {

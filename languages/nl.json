@@ -2478,6 +2478,8 @@
   "lang_kot_service_delay": "Vertraging in de bediening",
   "lang_kot_find_staff": "Medewerker zoeken",
   "lang_kot_print": "KOT-afdrukken",
+  "lang_kot_instruction_update": "Bereiding gewijzigd. Voeg geen extra portie toe.",
+  "lang_kot_note_cleared": "Keukennotitie verwijderd",
   "lang_kot_print_additional": "Aanvullende bestelling",
   "lang_kot_print_already": "Deze KOT is al afgedrukt.",
   "lang_kot_print_auto": "KOT's automatisch afdrukken na het opslaan van een bestelling",

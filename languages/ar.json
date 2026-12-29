@@ -3568,6 +3568,8 @@
   "lang_rd_thank_you": "شكرًا لتسوقك!",
   "lang_rd_receipt_number": "رقم الإيصال",
   "lang_kot_print": "طباعة تذاكر المطبخ",
+  "lang_kot_instruction_update": "تعديل تعليمات التحضير. لا تُضف صنفًا آخر.",
+  "lang_kot_note_cleared": "تم مسح ملاحظة المطبخ",
   "lang_kot_print_additional": "طلب إضافي",
   "lang_kot_print_already": "تمت طباعة تذكرة المطبخ هذه بالفعل.",
   "lang_kot_print_auto": "طباعة تذاكر المطبخ تلقائياً بعد حفظ الطلب",

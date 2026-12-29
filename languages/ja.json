@@ -185,6 +185,8 @@
   "lang_itemname_title": "商品名",
   "lang_items": "商品",
   "lang_items_title": "商品",
+  "lang_kot_instruction_update": "調理指示の変更です。追加注文ではありません。",
+  "lang_kot_note_cleared": "厨房へのメモを削除しました",
   "lang_kot_print_table": "テーブル",
   "lang_language": "言語",
   "lang_loading_2": "読み込み中…",

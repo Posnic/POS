@@ -69,6 +69,29 @@
             control.appendTo(box);
         }
     }
+    function kitchenDetails(item) {
+        var t = function (key, fallback) { return PosnicPro.i18n.t(key, fallback); };
+        var details = [];
+        if (item.seat) details.push(t('lang_kot_workspace_seat', 'Seat') + ' ' + item.seat);
+        if (item.course) details.push(t('lang_kot_workspace_course', 'Course') + ' · ' + item.course);
+        var warnings = (Array.isArray(item.allergies) ? item.allergies : []).concat(item.allergy_note).filter(Boolean);
+        var raw = item.spice_level;
+        var level = typeof raw === 'string' || typeof raw === 'number' ? Number(raw) : 0;
+        // Older counter tickets can have a word instead of a numeric choice.
+        var legacy = typeof raw === 'string' && /^(mild|medium|spicy)$/i.test(raw) ? raw : '';
+        var spice = [1,2,3].includes(level) ? level + '/3' : legacy;
+        var note = item.item_note || item.item_description || '';
+        return (details.length ? '<p dir="auto">' + esc(details.join(' · ')) + '</p>' : '') +
+            (warnings.length ? '<p class="warning" dir="auto">' + esc(t('lang_kot_workspace_allergy', 'Allergy note')) +
+                ' · ' + warnings.map(function (value) { return '<bdi>' + esc(value) + '</bdi>'; }).join(', ') + '</p>' : '') +
+            (spice ? '<p dir="auto">' + esc(t('lang_kot_print_spice', 'Spice')) + ' · <bdi>' + esc(spice) + '</bdi></p>' : '') +
+            (note ? '<p class="note" dir="auto">' + esc(note) + '</p>' :
+                item.instruction_only === true ? '<p dir="auto">' + esc(t('lang_kot_workspace_note', 'Kitchen note')) + ' · —</p>' : '');
+    }
+    function kitchenUpdate() {
+        return '<p class="warning" dir="auto">' + esc(PosnicPro.i18n.t('lang_kot_instruction_update',
+            'Preparation update. Do not add another item.')) + '</p>';
+    }
     function render(sale, width) {
         var titles = { new: PosnicPro.i18n.t('lang_kot_print_new', 'New Order'), modified: PosnicPro.i18n.t('lang_kot_print_additional', 'Running Order'),
             cancel: PosnicPro.i18n.t('lang_kot_print_cancelled', 'Cancelled Items'), copy: PosnicPro.i18n.t('lang_kot_print_copy', 'DUPLICATE KOT - Do not prepare again') };
@@ -78,21 +101,29 @@
             'section{padding:1mm 0;break-after:page}section:last-child{break-after:auto}' +
             'h1{font-size:17px;text-align:center;margin:0 0 4px}p{margin:3px 0;overflow-wrap:anywhere}' +
             '.item{display:flex;gap:8px;border-top:1px dashed;padding:4px 0}.name{flex:1;min-width:0;overflow-wrap:anywhere}.qty{white-space:nowrap;font-weight:bold}.note{font-size:11px}.cancel .name{text-decoration:line-through}' +
+            '.note{white-space:pre-wrap}.warning{font-weight:bold;border:1px solid;padding:3px}.item{break-inside:avoid}' +
             '</style></head><body>' + sale.print_jobs.map(function (job) {
+                var prep = typeof job.preparation_note === 'string' ? job.preparation_note : sale.preparation_note;
+                var noteOnly = job.note_only === true && job.items.length === 0;
+                var heading = noteOnly && job.type === 'modified' ?
+                    PosnicPro.i18n.t('lang_kot_workspace_note', 'Kitchen note') : titles[job.type] || titles.new;
                 var date = job.timestamp || sale.updated_date || sale.created_date;
                 var dateText = date && !isNaN(new Date(date).getTime()) ? new Date(date).toLocaleString() : date || '';
-                return '<section><h1>' + esc(titles[job.type] || titles.new) + '</h1><p>' + esc(sale.sales_id || '') + '</p><p>' + esc(dateText) + '</p>' +
+                return '<section><h1>' + esc(heading) + '</h1><p>' + esc(sale.sales_id || '') + '</p><p>' + esc(dateText) + '</p>' +
                     (sale.table_number ? '<p>' + esc(PosnicPro.i18n.t('lang_kot_print_table', 'Table')) + ': ' + esc(sale.table_number) + '</p>' : '') +
                     (sale.dine_type ? '<p>' + esc(PosnicPro.wording ? PosnicPro.wording.orderType(sale.dine_type) : sale.dine_type) + '</p>' : '') +
                     (sale.person_count ? '<p>' + esc(PosnicPro.i18n.t('lang_kot_print_covers', 'Covers')) + ': ' + esc(sale.person_count) + '</p>' : '') +
+                    (noteOnly ? kitchenUpdate() : '') +
+                    (prep ? '<p class="note" dir="auto">' + esc(prep) + '</p>' :
+                        noteOnly ? '<p dir="auto">' + esc(PosnicPro.i18n.t('lang_kot_note_cleared', 'Kitchen note cleared')) + '</p>' : '') +
                     job.items.map(function (item) {
-                        var note = item.item_note || item.item_description || '';
-                        var spice = item.spice_level != null && item.spice_level !== '' ? String(item.spice_level) : '';
+                        var correction = item.instruction_only === true;
                         var amount = Number(item.priced_at_table);
-                        return '<div class="item ' + (job.type === 'cancel' ? 'cancel' : '') + '"><div class="name"><strong>' + esc(PosnicPro.printItemName ? PosnicPro.printItemName(item, 'kot') : item.item_name) + '</strong>' +
+                        return '<div class="item ' + (job.type === 'cancel' ? 'cancel' : '') + '"><div class="name">' + (correction ? kitchenUpdate() : '') + '<strong dir="auto">' + esc(PosnicPro.printItemName ? PosnicPro.printItemName(item, 'kot') : item.item_name) + '</strong>' +
                             (Number.isFinite(amount) && amount > 0 ? '<p><strong>' + esc(PosnicPro.i18n.t('lang_amount', 'Amount')) + ': ' + esc(amount) + ' ' + esc(PosnicPro.i18n.t('lang_each', 'each')) + '</strong></p>' : '') +
-                            (note ? '<p class="note">' + esc(note) + '</p>' : '') + (spice ? '<p class="note">' + esc(PosnicPro.i18n.t('lang_kot_print_spice', 'Spice')) + ': ' + esc(spice) + '</p>' : '') +
-                            '</div><div class="qty">× ' + esc(item.item_quantity) + '</div></div>';
+                            kitchenDetails(item) + (correction ?
+                            '<p dir="auto">' + esc(PosnicPro.i18n.t('lang_quantity', 'Quantity')) + ' ' + esc(item.item_quantity) + '</p></div>' :
+                            '</div><div class="qty">× ' + esc(item.item_quantity) + '</div>') + '</div>';
                     }).join('') + (sale.sales_description ? '<p>' + esc(sale.sales_description) + '</p>' : '') + '</section>';
             }).join('') + '</body></html>';
     }

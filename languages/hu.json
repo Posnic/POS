@@ -185,6 +185,8 @@
   "lang_itemname_title": "Tétel neve",
   "lang_items": "Tételek",
   "lang_items_title": "Tételek",
+  "lang_kot_instruction_update": "Az elkészítés módja változott. Ne adjon hozzá újabb adagot.",
+  "lang_kot_note_cleared": "A konyhai megjegyzés törölve",
   "lang_kot_print_table": "Asztal",
   "lang_language": "Nyelv",
   "lang_loading_2": "Betöltés…",

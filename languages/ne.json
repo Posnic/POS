@@ -3562,6 +3562,8 @@
   "lang_rd_thank_you": "किनमेलका लागि धन्यवाद!",
   "lang_rd_receipt_number": "रसिद नम्बर",
   "lang_kot_print": "KOT छपाइ",
+  "lang_kot_instruction_update": "तयारीको निर्देशन फेरिएको छ। अर्को परिकार नथप्नुहोस्।",
+  "lang_kot_note_cleared": "भान्साको नोट हटाइयो",
   "lang_kot_print_additional": "थप अर्डर",
   "lang_kot_print_already": "यो KOT पहिले नै छापिएको छ।",
   "lang_kot_print_auto": "अर्डर सुरक्षित गरेपछि KOT स्वतः छाप्नुहोस्",

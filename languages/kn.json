@@ -3551,6 +3551,8 @@
   "lang_rd_thank_you": "ಖರೀದಿಗೆ ಧನ್ಯವಾದಗಳು!",
   "lang_rd_receipt_number": "ರಸೀದಿ ಸಂಖ್ಯೆ",
   "lang_kot_print": "KOT ಮುದ್ರಣ",
+  "lang_kot_instruction_update": "ತಯಾರಿಕೆಯ ಸೂಚನೆ ಬದಲಾಗಿದೆ. ಇನ್ನೊಂದು ಐಟಂ ಸೇರಿಸಬೇಡಿ.",
+  "lang_kot_note_cleared": "ಅಡುಗೆಮನೆಯ ಟಿಪ್ಪಣಿ ಅಳಿಸಲಾಗಿದೆ",
   "lang_kot_print_additional": "ಹೆಚ್ಚುವರಿ ಆರ್ಡರ್",
   "lang_kot_print_already": "ಈ KOT ಈಗಾಗಲೇ ಮುದ್ರಿಸಲಾಗಿದೆ.",
   "lang_kot_print_auto": "ಆರ್ಡರ್ ಉಳಿಸಿದ ನಂತರ KOTಗಳನ್ನು ಸ್ವಯಂಚಾಲಿತವಾಗಿ ಮುದ್ರಿಸಿ",

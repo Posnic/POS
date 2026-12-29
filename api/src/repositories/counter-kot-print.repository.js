@@ -19,6 +19,19 @@ function ticket(sale) {
       item_quantity: item.item_quantity ?? item.quantity ?? 1,
       item_note: String(item.item_note || item.item_description || item.note || ''),
       spice_level: item.spice_level ?? item.spice,
+      // Amendments share a print job with additions. Preserve the distinction
+      // per dish, and pass only kitchen-facing preparation details.
+      ...(item.instruction_only === true || String(item.process).toLowerCase() === 'amend'
+        ? { instruction_only: true }
+        : {}),
+      ...(Number.isInteger(item.seat) && item.seat > 0 ? { seat: item.seat } : {}),
+      ...(typeof item.course === 'string' && item.course ? { course: item.course } : {}),
+      ...(Array.isArray(item.allergies)
+        ? { allergies: item.allergies.filter((tag) => typeof tag === 'string' && tag) }
+        : {}),
+      ...(typeof item.allergy_note === 'string' && item.allergy_note
+        ? { allergy_note: item.allergy_note }
+        : {}),
     }));
   return {
     _id: String(sale._id),

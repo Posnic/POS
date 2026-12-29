@@ -3452,6 +3452,8 @@ async function reviewCharges(page,{db,origin,snap,preparePage,outlet}){
         await sales.insertOne({...bill,sales_id:'K-832'});
     }
     const sharedRounds=process.argv.includes('--shared-round-review');
+    const sharedSpice=process.argv.includes('--shared-spice');
+    if(sharedSpice)Object.assign(line,{spice_level:2,allergies:['milk'],allergy_note:'No milk',seat:3,course:'Main'});
     if(sharedRounds)bill.changes=[-60000,0].map(offset=>({
         timestamp:new Date(now.getTime()+offset),
         items:[{...line,item_quantity:1,item_subtotal:30,total_amount:30,process:'add'}]
@@ -3519,7 +3521,7 @@ async function reviewCharges(page,{db,origin,snap,preparePage,outlet}){
         const item=await db.collection('items').findOne({name:'Croissant'});
         assert.ok(item);
         await db.collection('items').insertOne({...item,...scope,_id:item_id,name:'Tea',selling_price:30,
-            barcodes:[],barcode:'ROUND815',item_code:'ROUND815'});
+            barcodes:[],barcode:'ROUND815',item_code:'ROUND815',spice_choice:sharedSpice});
         await page.evaluate(()=>{
             window.roundPrints=[];
             PosnicPro.kotPrint.afterSave=id=>window.roundPrints.push(String(id));
@@ -3546,13 +3548,13 @@ async function reviewCharges(page,{db,origin,snap,preparePage,outlet}){
             const result=await (await updated).json();
             assert.equal(result.type,'success',result.message);
             await wait(edit+':focus');
-            await page.waitForFunction(value=>Array.from(document.querySelectorAll('.kv2-order .kv2-line small'))
+            await page.waitForFunction(value=>Array.from(document.querySelectorAll('.kv2-order .kv2-line small bdi'))
                 .filter(el=>el.textContent===value).length===2,{timeout:8000},note);
             const saved=await read();
             assert.deepEqual(saved.captain_audit.map(entry=>entry.action),['modify']);
             console.log('STATE shift note',saved.sales_total,saved.items[0].item_quantity,
                 saved.changes.length,saved.changes.at(-1).items.map(i=>i.process),saved.captain_audit?.length||0,
-                await page.$$eval('.kv2-order .kv2-line small',els=>els.map(el=>el.textContent)));
+                await page.$$eval('.kv2-order .kv2-line small bdi',els=>els.map(el=>el.textContent)));
             assert.equal(saved.sales_total,before.sales_total);
             assert.equal(saved.items[0].item_quantity,2);
             assert.equal(saved.items[0].item_description,note);
@@ -3561,7 +3563,7 @@ async function reviewCharges(page,{db,origin,snap,preparePage,outlet}){
             assert.deepEqual(await page.evaluate(()=>window.roundPrints),[String(ticket.insertedId)]);
             await page.evaluate(()=>PosnicPro.kot_v2.refresh());
             await wait(edit);
-            assert.deepEqual(await page.$$eval('.kv2-order .kv2-line small',els=>els.map(el=>el.textContent)),[note,note]);
+            assert.deepEqual(await page.$$eval('.kv2-order .kv2-line small bdi:first-child',els=>els.map(el=>el.textContent)),[note,note]);
             await page.focus(edit);
             await key('Enter');
             await wait(qty+':focus');
@@ -3591,7 +3593,7 @@ async function reviewCharges(page,{db,origin,snap,preparePage,outlet}){
             const clearReply=await (await clearing).json();
             assert.equal(clearReply.type,'success',clearReply.message);
             await page.waitForFunction(()=>document.querySelectorAll('.kv2-order .kv2-line').length===2 &&
-                !document.querySelector('.kv2-order .kv2-line small'),{timeout:8000});
+                !Array.from(document.querySelectorAll('.kv2-order .kv2-line small bdi')).some(el=>el.textContent.includes('T-815')),{timeout:8000});
             await wait(second+':focus');
             await snap('note-cleared');
             const cleared=await read();
@@ -3605,6 +3607,58 @@ async function reviewCharges(page,{db,origin,snap,preparePage,outlet}){
             assert.deepEqual(cleared.changes.at(-1).items.map(i=>[i.process,i.item_description]),[['amend','']]);
             assert.deepEqual(await page.evaluate(()=>window.roundPrints),Array(2).fill(String(ticket.insertedId)));
             console.log('STATE shift cleared',updates.length,cleared.sales_total,cleared.items[0].item_quantity);
+            if(sharedSpice){
+                await page.setViewport({width:1366,height:768});
+                const levels=()=>page.$$eval('.kv2-order .kv2-line [data-spice]',els=>els.map(el=>el.textContent));
+                assert.equal((await levels()).length,2);
+                await page.focus('.kv2-order [data-line=c1i0][data-action=again]');
+                await key('Enter');
+                await wait(qty+':focus');
+                assert.match(await page.$eval(editor+' [data-spice]',el=>el.textContent),/2\/3/);
+                await snap('spice-repeat');
+                await key('Enter');
+                await wait('.kv2-draft-line [data-spice]');
+                await page.focus('.kv2-draft-line [data-action=draftNote]');
+                await key('Enter');
+                await wait(editor+' [name=note]:focus');
+                assert.equal(await page.$(editor+' [data-template="Less spicy"]'),null);
+                await snap('spice-draft');
+                await key('Escape');
+                await wait('.kv2-draft-line [data-action=draftNote]:focus');
+                const sent=page.waitForResponse(r=>new URL(r.url()).pathname.endsWith('/sales/updateOrder') &&
+                    r.request().method()==='POST',{timeout:12000});
+                await page.keyboard.down('Control');
+                try{await key('Enter');}finally{await page.keyboard.up('Control');}
+                const response=await (await sent).json();
+                assert.equal(response.type,'success',response.message);
+                await page.waitForFunction(()=>!PosnicPro.kot_v2.state.draft && !PosnicPro.kot_v2.state.busy,{timeout:10000});
+                const repeated=await read();
+                console.log('STATE shift repeat stored',repeated.items.map(i=>[i.item_quantity,i.spice_level]),repeated.sales_total);
+                assert.deepEqual(repeated.items.map(i=>[i.item_quantity,i.spice_level]),[[2,2],[1,2]]);
+                assert.equal(repeated.sales_total,101);
+                assert.equal(repeated.changes.at(-1).items[0].spice_level,2);
+                await page.evaluate(()=>PosnicPro.kot_v2.refresh());
+                assert.equal((await levels()).length,3);
+                await snap('spice-saved');
+                const result=await page.evaluate(async id=>{
+                    const call=body=>new Promise((resolve,reject)=>PosnicPro.post({url:'sales/'+id+'/kotPrint',data:JSON.stringify(body)},
+                        r=>r.type==='success'?resolve(r.data):reject(Error('Kitchen reservation failed')),()=>reject(Error('Print request failed'))));
+                    const claim=await call({action:'prepare'});
+                    if(claim.state!=='ready')throw Error('Expected a ready kitchen ticket');
+                    try{
+                        const html=PosnicPro.kotPrint.render(claim.sale,'58');
+                        const doc=new DOMParser().parseFromString(html,'text/html');
+                        return {updates:claim.sale.print_jobs.flatMap(job=>job.items).filter(i=>i.instruction_only).length,
+                            warnings:doc.querySelectorAll('.warning').length,latest:doc.querySelector('section:last-child').textContent};
+                    }finally{await call({action:'release',token:claim.token});}
+                },String(ticket.insertedId));
+                assert.equal(result.updates,2);
+                assert.ok(result.warnings>=3);
+                assert.match(result.latest,/No milk/);
+                assert.match(result.latest,/2\/3/);
+                assert.equal((await read()).kot_claimed_by,'');
+                console.log('STATE shift kitchen amendments and repeat verified, reservation released');
+            }
             return;
         }
         await key('Enter');

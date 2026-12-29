@@ -3550,6 +3550,8 @@
   "lang_rd_thank_you": "Obrigado pela compra!",
   "lang_rd_receipt_number": "Número do recibo",
   "lang_kot_print": "Impressão KOT",
+  "lang_kot_instruction_update": "Alteração no preparo. Não adicione outra porção.",
+  "lang_kot_note_cleared": "Nota da cozinha removida",
   "lang_kot_print_additional": "Pedido adicional",
   "lang_kot_print_already": "Este KOT já foi impresso.",
   "lang_kot_print_auto": "Imprimir KOTs automaticamente após salvar um pedido",

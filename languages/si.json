@@ -3550,6 +3550,8 @@
   "lang_rd_thank_you": "මිලදී ගැනීමට ස්තුතියි!",
   "lang_rd_receipt_number": "රිසිට්පත් අංකය",
   "lang_kot_print": "KOT මුද්‍රණය",
+  "lang_kot_instruction_update": "සකස් කිරීමේ උපදෙස් වෙනස් වී ඇත. තවත් අයිතමයක් එක් නොකරන්න.",
+  "lang_kot_note_cleared": "මුළුතැන්ගෙයි සටහන ඉවත් කළා",
   "lang_kot_print_additional": "අමතර ඇණවුම",
   "lang_kot_print_already": "මෙම KOT දැනටමත් මුද්‍රණය කර ඇත.",
   "lang_kot_print_auto": "ඇණවුම සුරැකීමෙන් පසු KOT ස්වයංක්‍රීයව මුද්‍රණය කරන්න",

@@ -3550,6 +3550,8 @@
   "lang_rd_thank_you": "ขอบคุณที่ซื้อสินค้า!",
   "lang_rd_receipt_number": "เลขที่ใบเสร็จ",
   "lang_kot_print": "การพิมพ์ KOT",
+  "lang_kot_instruction_update": "เปลี่ยนคำแนะนำในการปรุง ไม่ต้องเพิ่มรายการใหม่",
+  "lang_kot_note_cleared": "ลบหมายเหตุสำหรับครัวแล้ว",
   "lang_kot_print_additional": "ออเดอร์เพิ่มเติม",
   "lang_kot_print_already": "พิมพ์ KOT นี้แล้ว",
   "lang_kot_print_auto": "พิมพ์ KOT อัตโนมัติหลังบันทึกออเดอร์",

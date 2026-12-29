@@ -3572,6 +3572,8 @@
   "lang_rd_thank_you": "Vielen Dank für Ihren Einkauf!",
   "lang_rd_receipt_number": "Belegnummer",
   "lang_kot_print": "KOT-Druck",
+  "lang_kot_instruction_update": "Zubereitung geändert. Keine weitere Portion hinzufügen.",
+  "lang_kot_note_cleared": "Küchennotiz gelöscht",
   "lang_kot_print_additional": "Zusatzbestellung",
   "lang_kot_print_already": "Dieser KOT wurde bereits gedruckt.",
   "lang_kot_print_auto": "KOTs nach dem Speichern einer Bestellung automatisch drucken",

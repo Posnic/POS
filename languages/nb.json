@@ -185,6 +185,8 @@
   "lang_itemname_title": "Varenavn",
   "lang_items": "Varer",
   "lang_items_title": "Varer",
+  "lang_kot_instruction_update": "Endret tilberedning. Ikke legg til en ny porsjon.",
+  "lang_kot_note_cleared": "Kjøkkenmerknaden er slettet",
   "lang_kot_print_table": "Bord",
   "lang_language": "Språk",
   "lang_loading_2": "Laster…",

@@ -3551,6 +3551,8 @@
   "lang_rd_thank_you": "కొనుగోలుకు ధన్యవాదాలు!",
   "lang_rd_receipt_number": "రసీదు సంఖ్య",
   "lang_kot_print": "KOT ముద్రణ",
+  "lang_kot_instruction_update": "తయారీ సూచనలు మారాయి. మరో వంటకాన్ని జోడించవద్దు.",
+  "lang_kot_note_cleared": "వంటగది గమనిక తొలగించబడింది",
   "lang_kot_print_additional": "అదనపు ఆర్డర్",
   "lang_kot_print_already": "ఈ KOT ఇప్పటికే ముద్రించబడింది.",
   "lang_kot_print_auto": "ఆర్డర్ సేవ్ చేసిన తర్వాత KOTలను స్వయంచాలకంగా ముద్రించండి",

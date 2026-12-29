@@ -3599,6 +3599,8 @@
   "lang_rd_thank_you": "வாங்கியதற்கு நன்றி!",
   "lang_rd_receipt_number": "ரசீது எண்",
   "lang_kot_print": "KOT அச்சிடுதல்",
+  "lang_kot_instruction_update": "தயாரிப்பு வழிமுறை மாறியுள்ளது. இன்னொரு உணவைச் சேர்க்க வேண்டாம்.",
+  "lang_kot_note_cleared": "சமையலறைக் குறிப்பு நீக்கப்பட்டது",
   "lang_kot_print_additional": "கூடுதல் ஆர்டர்",
   "lang_kot_print_already": "இந்த KOT ஏற்கனவே அச்சிடப்பட்டது.",
   "lang_kot_print_auto": "ஆர்டரைச் சேமித்ததும் KOT தானாக அச்சிடவும்",

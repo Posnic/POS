@@ -3577,6 +3577,8 @@
   "lang_rd_thank_you": "Merci de votre achat !",
   "lang_rd_receipt_number": "Numéro de reçu",
   "lang_kot_print": "Impression KOT",
+  "lang_kot_instruction_update": "Préparation modifiée. Ne pas ajouter de portion.",
+  "lang_kot_note_cleared": "Note de cuisine supprimée",
   "lang_kot_print_additional": "Commande supplémentaire",
   "lang_kot_print_already": "Ce KOT a déjà été imprimé.",
   "lang_kot_print_auto": "Imprimer automatiquement les KOT après l’enregistrement d’une commande",

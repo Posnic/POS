@@ -3557,6 +3557,8 @@
   "lang_rd_thank_you": "खरीदारी के लिए धन्यवाद!",
   "lang_rd_receipt_number": "रसीद संख्या",
   "lang_kot_print": "KOT प्रिंटिंग",
+  "lang_kot_instruction_update": "तैयारी के निर्देश बदले हैं। एक और आइटम न जोड़ें।",
+  "lang_kot_note_cleared": "रसोई का नोट हटा दिया गया",
   "lang_kot_print_additional": "अतिरिक्त ऑर्डर",
   "lang_kot_print_already": "यह KOT पहले ही प्रिंट हो चुका है।",
   "lang_kot_print_auto": "ऑर्डर सहेजने के बाद KOT अपने आप प्रिंट करें",
