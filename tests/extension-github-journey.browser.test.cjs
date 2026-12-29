@@ -117,6 +117,7 @@ async function runJourney(t, paired = false) {
   let assetFailure = 0;
   let tagFailure = 0;
   let repositorySelection = 'selected';
+  let selectedRepository = true;
   let contentsPermission = 'read';
   async function fetcher(url, opts) {
     if (url.endsWith('/device/code'))
@@ -136,6 +137,11 @@ async function runJourney(t, paired = false) {
     const base = 'https://api.github.com/repos/example/orders/releases';
     if (url === 'https://api.github.com/repos/example/orders')
       return Response.json({ id: 11, owner: { id: 42 }, full_name: 'example/orders', private: true });
+    if (url === 'https://api.github.com/user/installations/12/repositories?per_page=100&page=1')
+      return Response.json({ total_count: 1, repositories: [{
+        id: selectedRepository ? 11 : 15, owner: { id: 42 }, private: true,
+        full_name: selectedRepository ? 'example/orders' : 'example/unrelated-private',
+      }] });
     if (url === 'https://api.github.com/user/installations?per_page=100&page=1')
       return Response.json({ total_count: 1, installations: [{
         id: 12, account: { id: 42 }, app_slug: 'posnic-example', repository_selection: repositorySelection,
@@ -448,6 +454,12 @@ async function runJourney(t, paired = false) {
     await button('Verify and review access').press('Enter');
     await verifyAccessHold();
     contentsPermission = 'read';
+    await connect(1, true);
+    selectedRepository = false;
+    await button('Verify and review access').press('Enter');
+    await verifyAccessHold();
+    assert.equal(await page.getByText(/unrelated-private/).count(), 0);
+    selectedRepository = true;
     await queuePilot(1);
     await approve([releases[0], {...releases[1], status: 'blocked'}]);
     await boot();
