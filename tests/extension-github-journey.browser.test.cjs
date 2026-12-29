@@ -298,21 +298,22 @@ async function runJourney(t, paired = false) {
     };
     await approve(releases);
     for (const r of releases) locks.push(pilotLock(records, publicKey, id, r.sha256));
-    const connect = async (index, update = false) => {
+    const connect = async (index, update = false, rolledBack = false) => {
       await open();
       await page.getByText('Connect a GitHub repository').click();
       if (update) {
         await button('Check updates for ' + id).click();
         await page.getByText(/paste the new version lock/).waitFor();
         assert.equal(await page.locator('textarea:focus').count(), 1);
-        await page.getByText(/No update in the catalogue/).waitFor();
+        if (!rolledBack) await page.getByText(/No update in the catalogue/).waitFor();
       } else await page.getByLabel('GitHub repository URL').fill(repository);
       await page.getByLabel(/Optional extension manifest/).fill(JSON.stringify(locks[index]));
       await button('Connect with GitHub').click();
       await page.getByText(/DEMO-CODE/).waitFor();
       clock += 6000;
       await button('Check authorization').click();
-      await page.getByText(/Private prerelease/).waitFor();
+      if (rolledBack) await page.getByText(/Rolled back in this branch/).waitFor();
+      else await page.getByText(/Private prerelease/).waitFor();
       assert.equal(recentLookups, 0);
     };
     const queuePilot = async (index) => {
@@ -341,7 +342,14 @@ async function runJourney(t, paired = false) {
     const first = await installs.findOne(key);
     assert.equal(first.version, releases[0].version);
     const data = { records: ['synthetic pilot order'] };
-    await states.updateOne(key, { $set: { data } }, { upsert: true });
+    await require('../api/src/services/extension-namespace').setEnabled(
+      db,
+      { license, branchId },
+      runtime.get(id),
+      { userId: String(actor), permissions: ['manage'] },
+      true
+    );
+    assert.equal((await states.updateOne(key, { $set: { data } })).matchedCount, 1);
     await queuePilot(1);
     await approve([releases[0], {...releases[1], status: 'blocked'}]);
     await boot();
@@ -368,6 +376,31 @@ async function runJourney(t, paired = false) {
     assert.equal(queue.read(root), null);
     assert.deepEqual((await states.findOne(key)).data, data);
     assert.equal((await installs.findOne(key)).accessRevision, second.accessRevision);
+
+    await open();
+    await button('Recovery').click();
+    await button('Disable and retain data').click();
+    await button('Check for repair').waitFor();
+    await button('Review previous version').click();
+    await button('Restore on next restart').click();
+    await page.getByText(/is ready to install/).waitFor();
+    await boot();
+    assert.deepEqual(started.failures, []);
+    assert.equal(runtime.get(id).packageDigest, first.packageDigest);
+    const restored = await installs.findOne(key);
+    assert.equal(restored.accessConsent.packageDigest, first.packageDigest);
+    assert.deepEqual(restored.accessConsent.permissions, first.accessConsent.permissions);
+    assert.ok(restored.quarantinedDigests.includes(second.packageDigest));
+    const workspace = await states.findOne(key);
+    assert.equal(workspace.lifecycle.enabled, false);
+    assert.deepEqual(workspace.data, data);
+    assert.equal(await states.countDocuments(key), 1);
+    for (const shortcut of [true, false]) {
+      await connect(1, shortcut, true);
+      assert.equal(await button('Verify and review access').count(), 0);
+    }
+    assert.equal(downloads, 3);
+    assert.equal(queue.read(root), null);
     return;
   }
   if (paired === 'repository-lock') {
