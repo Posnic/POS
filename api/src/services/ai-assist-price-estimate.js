@@ -1757,6 +1757,99 @@ const productDetails = [
   },
 ];
 
+// Single-field price and stock questions have dedicated basket and comparison
+// handlers. Compose these fields only when a whole list describes one item.
+const combinedDetails = [
+  ...productDetails,
+  {
+    key: 'stock',
+    label: 'Stock',
+    terms: /^(?:(?:current )?stock|quantity on hand|availability)$/i,
+    projection: { track_inventory: 1, available_quantity: 1, unit: 1, items_expiry_date: 1 },
+  },
+  {
+    key: 'level',
+    label: 'Reorder level',
+    terms: /^(?:reorder (?:level|point)|alert level)$/i,
+    projection: { track_inventory: 1, reorder_point: 1 },
+  },
+  {
+    key: 'price',
+    label: 'Selling price with tax',
+    terms: /^(?:selling |unit )?price(?: (?:including|with) (?:gst|tax))?$/i,
+    projection: {
+      selling_price: 1,
+      discount_amount: 1,
+      discount_percentage: 1,
+      open_price: 1,
+      tax_type: 1,
+      tax: 1,
+      unit: 1,
+    },
+  },
+  {
+    key: 'tax',
+    label: 'Tax',
+    terms: /^(?:gst|tax)(?: rate)?$/i,
+    projection: { tax_type: 1, tax: 1 },
+  },
+];
+
+function fieldList(text) {
+  if (!/[,&]|\band\b/i.test(text)) return;
+  const tokens = text.split(/\s*(?:,\s*(?:and\s+)?|&|\s+and\s+)\s*/i);
+  if (tokens.length < 2 || tokens.length > combinedDetails.length) return;
+  const fields = [];
+  for (const token of tokens) {
+    const part = token.replace(/^(?:its|the) /i, '');
+    const field = combinedDetails.find(
+      (f) => f.terms.test(part) || (f.key === 'supplier' && /^supplier$/i.test(part))
+    );
+    if (!field) return;
+    if (!fields.includes(field)) fields.push(field);
+  }
+  return fields.length > 1 ? fields : undefined;
+}
+
+function combinedRequest(parts) {
+  let fields = fieldList(parts[1]),
+    subject = parts[2];
+  // Resolve a leading name only when the entire suffix is a list of known fields.
+  if (!fields && !subject && /[,&]|\band\b/i.test(parts[1]) && parts[1].length <= 160) {
+    const words = parts[1].split(' ');
+    for (let i = 1; i < words.length && i <= 10; i++) {
+      const name = words
+        .slice(0, i)
+        .join(' ')
+        .replace(/['’]s$/i, '');
+      if (
+        /[,;&?!]|\b(?:and|or|change|update|add|delete|sell|set|compare|show|what|for|of|how|my|all|today|yesterday)\b/i.test(
+          name
+        )
+      )
+        break;
+      fields = fieldList(words.slice(i).join(' '));
+      if (fields) {
+        subject = name;
+        break;
+      }
+    }
+  }
+  if (!fields) return;
+  if (/^(?:it|this|that|this item|that item)$/i.test(subject)) subject = undefined;
+  const label = fields.map((f) => f.label).join(', ');
+  return {
+    subject,
+    fields,
+    field: {
+      key: 'combined',
+      label,
+      projection: Object.assign({}, ...fields.map((f) => f.projection)),
+      guide: 'Open Inventory → Items and search for the product.\nCheck ' + label + '.',
+    },
+  };
+}
+
 function detailRequest(text) {
   if (/^(?:what|who)(?:'s| is) its supplier$/i.test(text)) text = 'assigned supplier';
   const parts =
@@ -1764,6 +1857,8 @@ function detailRequest(text) {
       text
     );
   if (!parts) return;
+  const combined = combinedRequest(parts);
+  if (combined) return combined;
   const field = productDetails.find((entry) => entry.terms.test(parts[1]));
   if (field)
     return {
@@ -1847,13 +1942,82 @@ async function assignedSupplier(req, item) {
     : 'No active supplier is linked to ' + title + ' in this outlet.';
 }
 
-async function productDetail(req, prefs, question, { field, subject }) {
+async function describeFields(req, item, branch, fields) {
+  const title = require('../utils/item-barcodes').label(item);
+  const money = require('../utils/currency');
+  const values = [];
+  for (const field of fields) {
+    switch (field.key) {
+      case 'price': {
+        try {
+          const line = drafts.catalogLine(item, 1, true, false);
+          if (line.tax_value && !['inclusive', 'exclusive'].includes(line.tax_type)) {
+            values.push('Check the tax type in Items');
+            break;
+          }
+          const quote = priceBasket(branch, [line]);
+          values.push('Price with tax ' + money.format(quote.rows[0].total, branch));
+        } catch (error) {
+          if (!(error instanceof drafts.CatalogReviewError)) throw error;
+          values.push(error.message);
+        }
+        break;
+      }
+      case 'stock': {
+        const [, amount, state] = stockRow(
+          item.unit === 'qty' ? { ...item, unit: '' } : item,
+          outletDay(branch)
+        );
+        values.push(amount === '—' ? state : amount + ' on hand (' + state + ')');
+        break;
+      }
+      case 'level': {
+        const level = catalogNumber(item.reorder_point),
+          fallback = catalogNumber(branch.notification_range);
+        values.push(
+          String(item.track_inventory) !== 'true'
+            ? 'Reorder level not applicable'
+            : 'Alert level ' + (level >= 0 ? level : fallback >= 0 ? fallback : 10)
+        );
+        break;
+      }
+      case 'tax': {
+        const rate = catalogNumber(item.tax);
+        values.push(
+          Number.isFinite(rate) && rate >= 0 && rate <= 100
+            ? 'Tax ' +
+                rate +
+                '%' +
+                (rate && ['exclusive', 'inclusive'].includes(item.tax_type)
+                  ? ' ' + item.tax_type
+                  : '')
+            : 'Check tax in Items'
+        );
+        break;
+      }
+      default: {
+        const value =
+          field.key === 'supplier'
+            ? await assignedSupplier(req, item)
+            : describeDetail(item, field, branch);
+        const prefix = title + ' · ';
+        const short = value.startsWith(prefix) ? value.slice(prefix.length) : value;
+        values.push(['mrp', 'cost'].includes(field.key) ? short.replace(/\.$/, '') : short);
+      }
+    }
+  }
+  return title + '\n' + values.join(' · ');
+}
+
+async function productDetail(req, prefs, question, { field, subject, fields = [field] }) {
+  const requested = (key) => fields.some((f) => f.key === key);
   const data = { intent: 'help', answer: field.guide };
   if (req.assistAccess.cloud) {
     requireItems(req, prefs);
-    if (field.key === 'supplier' && !allowed(req.user, 'supplier', 'read'))
+    if (requested('price') || requested('tax')) requireQuoteRead(req);
+    if (requested('supplier') && !allowed(req.user, 'supplier', 'read'))
       throw Object.assign(new Error('Supplier read access is required.'), { statusCode: 403 });
-    if (field.key === 'cost' && !dashboard.canSeeFinancials(req.user))
+    if (requested('cost') && !dashboard.canSeeFinancials(req.user))
       throw Object.assign(new Error('Financial access is required to view purchase cost.'), {
         statusCode: 403,
       });
@@ -1885,28 +2049,40 @@ async function productDetail(req, prefs, question, { field, subject }) {
       : [];
     if (matches.length === 1) {
       const item = matches[0];
-      const branch = await req.db
-        .collection('branches')
-        .findOne(
-          { _id: branch_id, license },
-          { projection: { currency: 1, currencyCode: 1, currencyDigits: 1 } }
-        );
+      const branch = await req.db.collection('branches').findOne(
+        { _id: branch_id, license },
+        {
+          projection: {
+            currency: 1,
+            currencyCode: 1,
+            currencyDigits: 1,
+            notification_range: 1,
+            time_zone: 1,
+            timezone: 1,
+            roundOff: 1,
+          },
+        }
+      );
       if (!branch)
         throw Object.assign(new Error('Choose an available outlet.'), { statusCode: 403 });
       data.intent = 'item_availability';
       data.catalogItemName = item.name;
       data.scope = { branch_id: String(branch_id) };
       data.answer =
-        field.key === 'supplier'
-          ? await assignedSupplier(req, item)
-          : describeDetail(item, field, branch);
+        fields.length > 1
+          ? await describeFields(req, item, branch, fields)
+          : field.key === 'supplier'
+            ? await assignedSupplier(req, item)
+            : describeDetail(item, field, branch);
       data.catalogTargetId = String(item._id);
       data.catalog_branch = String(branch_id);
     } else {
       data.intent = 'clarification';
       data.answer = matches.length
         ? 'More than one product matches. Give the exact SKU for the ' + field.label + '.'
-        : 'Which product should I check? Give its name or SKU.';
+        : subject && fields.length > 1
+          ? 'I couldn’t find one matching product in this outlet. Give one exact name or SKU.'
+          : 'Which product should I check? Give its name or SKU.';
     }
   }
   const conversation_id = await platform.saveMessage(req, req.body.conversation_id, 'user', {
@@ -1915,7 +2091,10 @@ async function productDetail(req, prefs, question, { field, subject }) {
   await platform.saveMessage(req, conversation_id, 'assistant', {
     ...data,
     // Don't persist a supplier name that could later become inaccessible.
-    ...(field.key === 'supplier' && data.catalogTargetId ? { answer: field.guide } : {}),
+    ...(requested('supplier') && data.catalogTargetId ? { answer: field.guide } : {}),
+    ...(data.catalogTargetId && fields.length > 1
+      ? { product_fields: fields.map((f) => f.key) }
+      : {}),
     ...(data.catalogTargetId ? { product_field: field.key } : {}),
   });
   const { catalogTargetId, catalog_branch, ...response } = data;

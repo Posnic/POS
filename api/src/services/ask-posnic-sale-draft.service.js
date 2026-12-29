@@ -561,6 +561,7 @@ async function validate(model, payload) {
   }
 }
 module.exports = {
+  catalogLine,
   choice,
   batchExact,
   sellingUnit,
