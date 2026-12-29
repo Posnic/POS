@@ -121,6 +121,89 @@ test('repository access links require an enabled GitHub App and a plain host-con
   for (const value of ['', null, ['example'], '../other', 'app?owner=shop', 'https://example.org', 'x'.repeat(101)])
     assert.equal(createSource({ clientId, appSlug: value }).appSlug, undefined);
 });
+test('configured GitHub Apps bind private release checks to selected read-only installations', async t => {
+  const root = fs.mkdtempSync(path.join(os.tmpdir(), 'github-selected-'));
+  t.after(() => fs.rmSync(root, { recursive: true, force: true }));
+  const bytes = await zip();
+  const sha256 = AssetUpdater.hash(bytes);
+  const entry = { repository: 'example/orders', tag: 'v1.0.1', asset: 'orders.zip',
+    assetId: 12, id, version, status: 'approved', sha256 };
+  const release = { tag_name: entry.tag, assets: [{ name: entry.asset, digest: 'sha256:' + sha256,
+    id: 12, state: 'uploaded', size: bytes.length }] };
+  const selected = { account: { id: 17 }, id: 10, app_slug: 'posnic-example', suspended_at: null,
+    repository_selection: 'selected', permissions: { contents: 'read', metadata: 'read' } };
+  let clock = 0, downloads = 0, feeds = 0, installation, changeDuringDownload = false;
+  let repo = { full_name: 'Example/Orders', id: 25, owner: { id: 17 }, private: true };
+  const fetcher = async (url, opts) => {
+    if (url.endsWith('/device/code'))
+      return Response.json({ device_code: 'synthetic', user_code: 'DEMO-CODE', expires_in: 900 });
+    if (url.endsWith('/access_token')) return Response.json({ access_token: 'fixture-only' });
+    assert.equal(opts.headers.Authorization, 'Bearer fixture-only');
+    if (url.endsWith('/repos/example/orders')) return Response.json(repo);
+    if (url.endsWith('/user/installations?per_page=100&page=1'))
+      return Response.json({ total_count: 101, installations: Array.from({ length: 100 },
+        () => ({ account: { id: 99, login: 'other-private-account' } })) });
+    if (url.endsWith('/user/installations?per_page=100&page=2'))
+      return Response.json({ total_count: 101, installations: [installation] });
+    if (url.endsWith('/releases?per_page=20')) {
+      feeds++;
+      return Response.json([release]);
+    }
+    if (url.endsWith('/releases/assets/12')) {
+      downloads++;
+      if (changeDuringDownload) installation = { ...selected, repository_selection: 'all' };
+      return new Response(bytes);
+    }
+    assert.ok(url.endsWith('/releases/tags/' + entry.tag));
+    return Response.json(release);
+  };
+  const service = createSource({ clientId, appSlug: selected.app_slug, fetcher,
+    now: () => clock, reviews: () => [entry] });
+  async function connect() {
+    const { ref } = await service.run('shop', { action: 'start', repository });
+    clock += 6000;
+    return {
+      list: () => service.run('shop', { action: 'list', ref }),
+      stage: () => service.run('shop', { action: 'stage', ref, assetId: 12, sha256 }, { root, publicKey }),
+    };
+  }
+  const denied = { code: 'extension_github_reconnect' };
+  for (const change of [
+    { app_slug: 'wrong-app' }, { account: { id: 99 } }, { suspended_at: '2026-01-01' },
+    { repository_selection: 'all' }, { permissions: { contents: 'write', metadata: 'read' } },
+    { permissions: { ...selected.permissions, issues: 'read' } }, { permissions: {} },
+  ]) {
+    installation = { ...selected, ...change };
+    const session = await connect();
+    await assert.rejects(session.list(), denied);
+    await assert.rejects(session.list(), /Connect to GitHub again/);
+  }
+  assert.equal(feeds, 0);
+  installation = selected;
+  for (const replace of [() => { installation = { ...selected, id: 15 }; },
+    () => { repo.id++; }, () => { repo.private = false; }]) {
+    const session = await connect();
+    const result = await session.list();
+    assert.equal(result.assets[0].status, 'approved');
+    assert.doesNotMatch(JSON.stringify(result), /other-private-account|fixture-only/);
+    replace();
+    await assert.rejects(session.stage(), denied);
+    installation = selected;
+  }
+  assert.equal(downloads, 0);
+  repo.private = true;
+  const interrupted = await connect();
+  await interrupted.list();
+  changeDuringDownload = true;
+  await assert.rejects(interrupted.stage(), denied);
+  assert.equal(downloads, 1);
+  assert.deepEqual(fs.readdirSync(root), []);
+  repo.private = false;
+  const publicSession = await connect();
+  assert.equal((await publicSession.list()).assets[0].status, 'approved');
+  await service.run('shop', { action: 'start', repository }).then(({ ref }) =>
+    service.run('shop', { action: 'disconnect', ref }));
+});
 test('strict repository URL and independent signed approval expiry', () => {
   assert.equal(review.repository(repository), 'example/orders');
   for (const bad of [

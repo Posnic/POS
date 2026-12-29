@@ -133,6 +133,9 @@ function createSource({
   const sessions = new Map();
   const starting = new Set();
   const configured = typeof clientId === 'string' && /^Iv[0-9A-Za-z]{12,40}$/.test(clientId);
+  const slug = configured && typeof appSlug === 'string' && /^[a-z0-9][a-z0-9-]{0,99}$/.test(appSlug)
+    ? appSlug
+    : undefined;
   function deadline(session, ms) {
     const timeout = AbortSignal.timeout(ms);
     return session ? AbortSignal.any([session.controller.signal, timeout]) : timeout;
@@ -167,6 +170,50 @@ function createSource({
       if (sessions.get(key) === s) forget(key);
       reconnect('Connection expired. Connect again.');
     }
+  }
+  // A user token only sees private repositories accessible to both the
+  // signed-in user and the app. Check the installation on that exact account.
+  // Never return installation details or unrelated accounts to the shop.
+  async function verifyInstallation(key, s) {
+    if (!appSlug) return; // Existing client-ID-only hosts have no configured app identity.
+    const reject = () => reconnect(
+      'Check the configured GitHub App. Select only the required repositories and grant read-only Contents and metadata, then reconnect.'
+    );
+    if (!slug) reject();
+    const options = {
+      headers: { Accept: 'application/vnd.github+json', Authorization: 'Bearer ' + s.token },
+    };
+    const repo = await json('https://api.github.com/repos/' + s.repo, options, s);
+    check(key, s);
+    if (repo?.full_name?.toLowerCase() !== s.repo || typeof repo.private !== 'boolean' ||
+        !Number.isSafeInteger(repo.id) || repo.id <= 0) reject();
+    let installationId = null;
+    if (repo.private) {
+      const owner = repo.owner?.id;
+      if (!Number.isSafeInteger(owner) || owner <= 0) reject();
+      for (let page = 1; page <= 10; page++) {
+        const batch = await json('https://api.github.com/user/installations?per_page=100&page=' + page, options, s);
+        check(key, s);
+        if (!Array.isArray(batch?.installations) || batch.installations.length > 100) reject();
+        const found = batch.installations.filter(item => item?.account?.id === owner);
+        if (found.length) {
+          const [item] = found;
+          const permissions = item.permissions;
+          if (found.length !== 1 || item.app_slug !== slug || item.suspended_at !== null ||
+              item.repository_selection !== 'selected' || !Number.isSafeInteger(item.id) || item.id <= 0 ||
+              permissions?.contents !== 'read' || permissions.metadata !== 'read' ||
+              Object.keys(permissions).some(name => !['contents', 'metadata'].includes(name))) reject();
+          installationId = item.id;
+          break;
+        }
+        if (batch.installations.length < 100 || batch.total_count <= page * 100) break;
+      }
+      if (!installationId) reject();
+    }
+    // Repository replacement, publication or reinstallation requires consent again.
+    if (s.identity && (s.identity.repoId !== repo.id || s.identity.installationId !== installationId))
+      reject();
+    s.identity = { repoId: repo.id, installationId };
   }
   async function publishedFiles(key, s, tag, ids) {
     const base = 'https://api.github.com/repos/' + s.repo + '/releases';
@@ -324,6 +371,7 @@ function createSource({
           delete s.device;
         }
         s.assets = [];
+        await verifyInstallation(key, s);
         const { assets, warnings, unresolved } = await listAssets(key, s);
         const update = await current(s.update, s.repo);
         const ids = [...new Set(assets.filter((a) => a.status === 'approved').map((a) => a.id))];
@@ -412,6 +460,8 @@ function createSource({
         }
       }
       recheck();
+      await verifyInstallation(key, s);
+      recheck();
       // Never start a pilot download using only the earlier browsing result.
       if (review.isPilot(asset.version)) {
         await publishedFiles(key, s, asset.tag, new Set([asset.assetId]));
@@ -482,6 +532,7 @@ function createSource({
       }
       await current(s.update, s.repo);
       await assertNotQuarantined(verified.packageDigest);
+      await verifyInstallation(key, s);
       recheck();
       const lockfile = dependencies.lock(asset, verified.packageDigest);
       const staged = await stageExtensionArchive(bytes, config);
@@ -510,10 +561,7 @@ function createSource({
   }
   return {
     configured,
-    appSlug:
-      configured && typeof appSlug === 'string' && /^[a-z0-9][a-z0-9-]{0,99}$/.test(appSlug)
-        ? appSlug
-        : undefined,
+    appSlug: slug,
     run: async (key, input, ...args) => {
       const opening = input?.action === 'start';
       if (opening) {

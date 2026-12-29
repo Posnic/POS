@@ -132,8 +132,13 @@ async function runJourney(t, paired = false) {
     }
     assert.equal(opts.headers.Authorization, 'Bearer fixture-only');
     const base = 'https://api.github.com/repos/example/orders/releases';
-    if (paired === 'private-pilot' && url === 'https://api.github.com/repos/example/orders')
-      return Response.json({ full_name: 'example/orders', private: true });
+    if (url === 'https://api.github.com/repos/example/orders')
+      return Response.json({ id: 11, owner: { id: 42 }, full_name: 'example/orders', private: true });
+    if (url === 'https://api.github.com/user/installations?per_page=100&page=1')
+      return Response.json({ total_count: 1, installations: [{
+        id: 12, account: { id: 42 }, app_slug: 'posnic-example', repository_selection: 'selected',
+        suspended_at: null, permissions: { contents: 'read', metadata: 'read' },
+      }] });
     const release = (r) => ({
       draft: false,
       prerelease: paired === 'private-pilot',
