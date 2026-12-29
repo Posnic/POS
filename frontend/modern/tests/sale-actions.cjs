@@ -127,13 +127,28 @@ run(async(page,packs,errors)=>{
     };
     await open();
     await page.keyboard.press('Escape');
-    await page.evaluate(()=>loaded([{title:'Old',steps:['Late']}]));
     await page.waitForSelector(guide,{hidden:true,timeout:1500});
+    await page.evaluate(()=>{window.late=loaded;});
+    // The old read can still be pending when the cashier comes back.
     await open();
+    await page.evaluate(()=>late([{title:'Old',steps:['Late']}]));
+    assert.equal(await page.$(guide+' article'),null);
     await page.evaluate(()=>offline(Error('private network details')));
-    await page.waitForFunction(()=>document.querySelector('#sale-extension-guides p')?.textContent.includes('Try again'));
-    await page.keyboard.press('Escape');
-    await open();
+    const retry=guide+' .guide-retry';
+    await page.waitForSelector(retry,{visible:true,timeout:1500});
+    assert.doesNotMatch(await page.$eval(guide,d=>d.innerText),/private network details/);
+    await page.keyboard.press('Tab');
+    assert.ok(await page.$(retry+':focus'));
+    if(process.env.BOARD)await page.screenshot({path:process.env.BOARD+'/guides-retry.png'});
+    await page.keyboard.down('Enter');
+    try{
+        await page.waitForSelector(guide+' > div button:focus',{timeout:1500});
+        await page.keyboard.down('Enter');
+        assert.ok(await page.$(guide+'[open] > div button:focus'),'held Retry closed the guide');
+    }finally{
+        await page.keyboard.up('Enter');
+    }
+    assert.equal(await page.$eval(retry,b=>b.hidden),true);
     await page.evaluate(()=>loaded([{id:'example.test',language:'ar',title:'تجهيز الطلب',
         steps:['تحقق من عدد المنتجات.', '<button>ABC-123</button>']}]));
     await page.waitForSelector(guide+' li');

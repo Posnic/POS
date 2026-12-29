@@ -14,7 +14,7 @@ export function saleGuideAction(root,{loadSaleGuides,t,signal}){
             // Discover in the background. Never wait for optional guides on a scan.
             Promise.resolve().then(()=>loadSaleGuides(true)).then(update).catch(()=>{});
         },
-        async invoke(){
+        invoke(){
             if(signal.aborted || root.querySelector('dialog[open]'))return;
             const dialog=document.createElement('dialog');
             dialog.id='sale-extension-guides';
@@ -29,41 +29,65 @@ export function saleGuideAction(root,{loadSaleGuides,t,signal}){
             const status=node('p',t('lang_loading_2','Loading...'));
             status.setAttribute('role','status');
             const content=document.createElement('section');
-            dialog.append(heading,status,content);
+            const retry=node('button',t('lang_desktop_retry','Try again'));
+            retry.type='button';
+            retry.className='guide-retry';
+            retry.hidden=true;
+            dialog.append(heading,status,retry,content);
             root.append(dialog);
             close.addEventListener('click',()=>dialog.close());
             dialog.addEventListener('close',()=>dialog.remove(),{once:true});
             dialog.showModal();
-            try{
-                const rows=await loadSaleGuides();
-                if(signal.aborted || !dialog.open)return;
-                if(!rows.length){
-                    status.textContent=t('lang_unavailable','Unavailable');
-                    visible(false);
-                    return;
-                }
-                for(const {id,displayName,title,steps,language} of rows){
-                    const article=document.createElement('article');
-                    article.lang=language;
-                    const source=node('bdi',displayName || id);
-                    source.title=id;
-                    source.dir='auto';
-                    const name=node('h3',title);
-                    name.dir='auto';
-                    const list=document.createElement('ol');
-                    for(const step of steps){
-                        // Keep list markers aligned even when a step starts with a SKU.
-                        const line=document.createElement('li');
-                        line.append(node('bdi',step));
-                        list.append(line);
+            // This read belongs to this dialog. A dismissed guide must not
+            // keep the command busy or update a later dialog on reconnect.
+            async function read(){
+                try{
+                    const rows=await loadSaleGuides();
+                    if(signal.aborted || !dialog.open)return;
+                    if(!rows.length){
+                        status.textContent=t('lang_unavailable','Unavailable');
+                        visible(false);
+                        return;
                     }
-                    article.append(source,name,list);
-                    content.append(article);
+                    const articles=document.createDocumentFragment();
+                    for(const {id,displayName,title,steps,language} of rows){
+                        const article=document.createElement('article');
+                        article.lang=language;
+                        const source=node('bdi',displayName || id);
+                        source.title=id;
+                        source.dir='auto';
+                        const name=node('h3',title);
+                        name.dir='auto';
+                        const list=document.createElement('ol');
+                        for(const step of steps){
+                            // Keep list markers aligned even when a step starts with a SKU.
+                            const line=document.createElement('li');
+                            line.append(node('bdi',step));
+                            list.append(line);
+                        }
+                        article.append(source,name,list);
+                        articles.append(article);
+                    }
+                    content.replaceChildren(articles);
+                    status.hidden=true;
+                }catch{
+                    if(signal.aborted || !dialog.open)return;
+                    status.textContent=t('lang_unavailable','Unavailable');
+                    retry.hidden=false;
                 }
-                status.hidden=true;
-            }catch{
-                if(!signal.aborted && dialog.open)status.textContent=t('lang_action_failed','Action unavailable. Try again.');
             }
+            retry.addEventListener('click',()=>{
+                if(retry.hidden || signal.aborted || !dialog.open)return;
+                close.focus();
+                retry.hidden=true;
+                status.textContent=t('lang_loading_2','Loading...');
+                void read();
+            });
+            // Enter that opened the guide (or retried it) must not also close it.
+            dialog.addEventListener('keydown',event=>{
+                if(event.key==='Enter' && event.repeat && !event.isComposing)event.preventDefault();
+            });
+            void read();
         }
     };
 }

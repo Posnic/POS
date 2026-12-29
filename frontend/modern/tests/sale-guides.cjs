@@ -10,18 +10,49 @@ module.exports=async function exercise(page,db,session){
     assert.equal(session.saleGuidesAvailable,true);
     const wait=selector=>page.waitForSelector(selector,{visible:true,timeout:5000});
     const before=await page.$eval('.lines',el=>el.childElementCount);
-    const open=async()=>{
+    const open=async(keyboard=false)=>{
         await page.keyboard.down('Alt');
         await page.keyboard.press('a');
         await page.keyboard.up('Alt');
         await wait(button);
-        await page.click(button);
+        if(keyboard){
+            const count=await page.$$eval('.kb-menu button',buttons=>buttons.length);
+            for(let i=0;i<count && !await page.$(button+':focus');i++)await page.keyboard.press('ArrowDown');
+            assert.ok(await page.$(button+':focus'));
+            await page.keyboard.press('Enter');
+        }else await page.click(button);
         await wait(panel+' button:focus');
     };
     const close=async()=>{
         await page.keyboard.press('Escape');
         await page.waitForSelector(panel,{hidden:true});
     };
+    // Block the guide read on this test page only. Retry through the real
+    // authenticated service without refreshing or rebuilding the basket.
+    const client=await page.createCDPSession();
+    try{
+        await client.send('Network.enable');
+        await client.send('Network.setBlockedURLs',{urls:['*sales/keyboard-preview*kind=sale-guides*']});
+        await open(true);
+        await wait(panel+' .guide-retry');
+        assert.equal(await page.$(panel+' article'),null);
+    }finally{
+        await client.send('Network.setBlockedURLs',{urls:[]});
+        await client.detach();
+    }
+    await page.keyboard.press('Tab');
+    await wait(panel+' .guide-retry:focus');
+    if(process.env.BOARD)await page.screenshot({path:process.env.BOARD+'/retry.png'});
+    await page.keyboard.press('Enter');
+    await wait(panel+' article:nth-child(2)');
+    await wait(panel+' button:focus');
+    await close();
+    await wait('.kb-extra summary:focus');
+    await page.keyboard.press('F2');
+    await wait('#product-query:focus');
+    assert.equal(await page.$eval('.lines',el=>el.childElementCount),before);
+    assert.equal(await db.collection('sales').countDocuments(),0);
+    console.log('STATE signed guide retried, scanner ready and basket preserved');
     for(const layout of ['keyboard','grid','modern']){
         await page.select('.layout-choice',layout);
         await open();
