@@ -4,6 +4,58 @@ const moment = require('moment-timezone');
 const { policy, toMinor, fromMinor } = require('../utils/currency');
 const { customerTotals } = require('./ai-assist-customer-ranking');
 
+// Only explicit customer questions can start a comparison. Short forms
+// depend on the immediately preceding outlet report.
+const patterns = {
+  higher: 'Customers spending more',
+  stable: 'Customers spending the same',
+  inactive: 'Previous buyers with no purchases this period',
+  first: 'First recorded purchase at this outlet',
+  current: 'Customers buying this period only',
+  lower: 'Customers spending less',
+  drop: 'Spending drop among customers spending less',
+};
+
+function segment(question) {
+  const text = question
+    .toLowerCase()
+    .trim()
+    .replace(/[?.!]+$/, '')
+    .replace(/\s+/g, ' ')
+    .replace(/^(?:and |so )/, '')
+    .replace(/ (?:this|last|previous) (?:week|month|year)$/, '');
+  const group =
+    /^(?:who|which (?:customers|shoppers|buyers)|(?:show|list|find)(?: me)? (?:only )?customers (?:who|that)) (.+)$/.exec(
+      text
+    )?.[1];
+  if (/^(?:spent|are spending|spend) more$/.test(group)) return 'higher';
+  if (/^(?:spent|are spending|spend) less$/.test(group)) return 'lower';
+  if (/^(?:spent|are spending|spend) the same(?: amount)?$/.test(group)) return 'stable';
+  if (
+    /^(?:stopped buying|didn't buy(?: anything)?|had no purchases)$/.test(group) ||
+    /^(?:show|list|find) (?:only )?customers with no purchases$/.test(text)
+  )
+    return 'inactive';
+  if (/^(?:show|list) (?:only )?new customers$/.test(text)) return 'first';
+  if (/^(?:show|list) current only$/.test(text)) return 'current';
+  if (/^how much did (?:customer )?spending (?:drop|fall|decrease)(?: by)?$/.test(text))
+    return 'drop';
+}
+
+function reportIntent(key) {
+  return key === 'lower' || key === 'drop' ? 'customer_decline' : 'customer_spending_segments';
+}
+
+function followUp(key, previous, branch) {
+  if (
+    !key ||
+    previous?.scope?.branch_id !== String(branch) ||
+    !require('./ai-assist-report-capabilities').customerTrendIntents.includes(previous.intent)
+  )
+    return;
+  return { intent: reportIntent(key), trendPeriod: previous.period };
+}
+
 function intentFrom(question) {
   if (
     !/\b(?:customers?|shoppers?|buyers?|clients?)\b/i.test(question) ||
@@ -12,6 +64,8 @@ function intentFrom(question) {
     )
   )
     return;
+  const key = segment(question);
+  if (key && key !== 'current' && key !== 'first') return reportIntent(key);
   if (/\b(?:retention|win back|at risk of leaving)\b/i.test(question)) return 'customer_retention';
   if (
     /\b(?:segment|segments|group|grouping|classify)\b/i.test(question) &&
@@ -45,14 +99,16 @@ function windows(period, zone, at = new Date()) {
   return [prior, priorEnd, current, end];
 }
 
-async function read(req, intent, question, zone, requested) {
+async function read(req, intent, question, zone, requested, followPeriod) {
   const assistant = require('./ask-posnic.service');
-  const period = assistant.periodFrom(question, requested, 'last_month');
+  const period = assistant.periodFrom(question, requested, followPeriod || 'last_month');
+  const key = segment(question);
   if (
     !/^(?:last_)?(?:week|month|year)$/.test(period) ||
-    /\d|\b(?:lifetime|all time|quarter|months|weeks|years|days|since|between|excluding|except|only|cash|card|credit|upi|outlets|branch|across|employee|item|product|category|yesterday|today|january|february|march|april|may|june|july|august|september|october|november|december)\b/i.test(
-      question
-    )
+    (!key &&
+      /\d|\b(?:lifetime|all time|quarter|months|weeks|years|days|since|between|excluding|except|only|cash|card|credit|upi|outlets|branch|across|employee|item|product|category|yesterday|today|january|february|march|april|may|june|july|august|september|october|november|december)\b/i.test(
+        question
+      ))
   )
     return {
       answer:
@@ -76,10 +132,16 @@ async function read(req, intent, question, zone, requested) {
           {
             licenseId,
             branchId,
-            date: { $gte: prior.toDate(), $lt: end.toDate() },
+            // First-time buyers must have no posted purchase before this window,
+            // including dates omitted from a partial-period comparison.
+            date:
+              key === 'first' ? { $lt: end.toDate() } : { $gte: prior.toDate(), $lt: end.toDate() },
             home,
             filter,
-            windows: [{ date: { $lt: priorEnd.toDate() } }, { date: { $gte: current.toDate() } }],
+            windows:
+              key === 'first'
+                ? undefined
+                : [{ date: { $lt: priorEnd.toDate() } }, { date: { $gte: current.toDate() } }],
           },
           {
             before: { $sum: { $cond: [earlier, '$amount', 0] } },
@@ -93,6 +155,24 @@ async function read(req, intent, question, zone, requested) {
           $facet: {
             invalid: [{ $match: { invalid: { $gt: 0 } } }, { $limit: 1 }],
             rows: [
+              // A buyer who changes currency still visited. Check activity
+              // across currencies without adding monetary values together.
+              ...(['inactive', 'current', 'first'].includes(key)
+                ? [
+                    {
+                      $setWindowFields: {
+                        partitionBy: '$_id.person',
+                        output: {
+                          visits: {
+                            $sum: key === 'inactive' ? '$bills' : '$previousBills',
+                            window: { documents: ['unbounded', 'unbounded'] },
+                          },
+                        },
+                      },
+                    },
+                    { $match: { visits: 0 } },
+                  ]
+                : []),
               ...(all ? [] : [{ $match: { drop: { $gt: 0 } } }]),
               { $sort: { '_id.currency': 1, drop: -1, 'account.name': 1, '_id.person': 1 } },
               { $limit: 501 },
@@ -115,6 +195,7 @@ async function read(req, intent, question, zone, requested) {
     };
   const ids = [],
     rows = [];
+  const drops = new Map();
   for (const row of data.rows) {
     const code = row._id.currency;
     const setting = policy({
@@ -133,6 +214,18 @@ async function read(req, intent, question, zone, requested) {
           : before < after
             ? 'Higher'
             : 'Stable';
+    if ((key === 'higher' && status !== 'Higher') || (key === 'stable' && status !== 'Stable'))
+      continue;
+    if (key === 'drop') {
+      const sum = drops.get(code) || { amount: 0, digits: setting.currencyDigits };
+      sum.amount += before - after;
+      if (sum.digits !== setting.currencyDigits || !Number.isSafeInteger(sum.amount))
+        return {
+          answer: 'Check the currency precision and receipt totals before totaling the decline.',
+          metrics: [],
+        };
+      drops.set(code, sum);
+    }
     const advice = !row.bills
       ? 'Review previous purchases'
       : row.bills < row.previousBills
@@ -158,19 +251,31 @@ async function read(req, intent, question, zone, requested) {
       start.format('D MMM YYYY') + ' – ' + stop.clone().subtract(1, 'day').format('D MMM YYYY')
     );
   };
-  const title = all
-    ? 'Customer spending segments'
-    : retention
-      ? 'Customer retention opportunities'
-      : 'Customers spending less';
+  const title =
+    patterns[key] ||
+    (all
+      ? 'Customer spending segments'
+      : retention
+        ? 'Customer retention opportunities'
+        : 'Customers spending less');
   const count = new Set(ids).size;
+  const totals = Array.from(
+    drops,
+    ([code, { amount, digits }]) =>
+      code + ' ' + fromMinor(amount, { currencyCode: code, currencyDigits: digits }).toFixed(digits)
+  );
   const answer =
-    title +
+    (totals.length
+      ? 'Spending fell by ' + totals.join(' · ') + ' among customers spending less'
+      : title) +
     ' · ' +
     count +
     (count === 1 ? ' customer' : ' customers') +
     (count < ids.length ? ' across ' + rows.length + ' currency rows' : '') +
-    '.';
+    '.' +
+    (key === 'current'
+      ? '\nNo purchases in the preceding period. These may include returning customers.'
+      : '');
   return {
     answer,
     summary: answer,
@@ -217,4 +322,4 @@ async function read(req, intent, question, zone, requested) {
   };
 }
 
-module.exports = { intentFrom, windows, read };
+module.exports = { intentFrom, windows, read, segment, followUp };

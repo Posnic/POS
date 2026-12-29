@@ -2401,7 +2401,10 @@ class AskPosnicController {
           .status(400)
           .json({ type: 'error', message: 'Ask for the product or payment filter separately.' });
       const customerReceipts = req.assistAccess.cloud && routing.customerReceiptReply(question);
+      const customerTrends = require('../services/ai-assist-customer-trends');
+      const segment = req.assistAccess.cloud && customerTrends.segment(question);
       const contextNeeded =
+        !!segment ||
         !!refinedInvoices ||
         !!planChoice ||
         customerReceipts ||
@@ -2426,6 +2429,7 @@ class AskPosnicController {
             priorReport ||
             (await platform.previousAnswer(req, req.body?.conversation_id, {
               requireLastMessage:
+                !!segment ||
                 !!quantityEdit ||
                 !!budgetRevision ||
                 !!budgetMeasure ||
@@ -2447,6 +2451,7 @@ class AskPosnicController {
           .status(categoryReply.status)
           .json({ type: 'error', message: categoryReply.message });
       const followup =
+        customerTrends.followUp(segment, priorAnswer, req.tenantContext.branchId) ||
         productReports.followup(productReply, priorAnswer) ||
         (planChoice && { intent: 'purchase_budget', planning: previousTurn.scope }) ||
         (creditSales && { intent: 'recent_sales', period: creditChoice.period }) ||
@@ -5203,12 +5208,13 @@ class AskPosnicController {
         const result = matching
           ? await require('../services/ai-assist-customer-matches').read(req, question, intent)
           : trend
-            ? await require('../services/ai-assist-customer-trends').read(
+            ? await customerTrends.read(
                 req,
                 intent,
                 question,
                 model.timeZone,
-                modelPeriod ? period : req.body?.period
+                modelPeriod ? period : req.body?.period,
+                followup.trendPeriod
               )
             : ranking
               ? await require('../services/ai-assist-customer-ranking').read(
