@@ -3563,7 +3563,7 @@ async function reviewCharges(page,{db,origin,snap,preparePage,outlet}){
                     await page.evaluate(()=>PosnicPro.kot_v2.refresh());
                     await wait(floor+' button:focus');
                     const visibility=[];
-                    for(const width of [1024,390,1366]){
+                    for(const width of [1024,320,360,390,1366]){
                         await page.setViewport({width,height:768});
                         await page.evaluate(()=>new Promise(resolve=>requestAnimationFrame(()=>requestAnimationFrame(()=>requestAnimationFrame(resolve)))));
                         const metrics=await page.evaluate((floor,pay)=>{
@@ -3580,27 +3580,42 @@ async function reviewCharges(page,{db,origin,snap,preparePage,outlet}){
                         },floor,pay);
                         visibility.push(metrics);
                         if(width!==1366)await snap('kitchen-floor-'+width);
-                        if(width===390){
+                        if(width<=390){
                             const times=await page.$$eval('#kot_v2 .kv2-heading small bdi, #kot_v2 .kv2-order > header small, #kot_v2 .kv2-round small',
                                 els=>els.map(el=>el.textContent));
                             console.log('STATE floor clocks',JSON.stringify(times));
-                            assert.match(times.join(' '),/\d|[٠-٩]/);
+                            assert.ok(times.length>=3 && times.every(value=>/[0-9٠-٩]+:[0-9٠-٩]+/.test(value)));
                             assert.doesNotMatch(times.join(' '),/\b(?:am|pm)\b/i);
                             await page.focus('#kot_v2 .kv2-order [data-action=add]');
                             await key('Tab');
-                            await snap('kitchen-dish-focus');
-                            assert.ok(await page.$eval('#kot_v2 .kv2-line [data-action=again]',el=>{
+                            await snap('kitchen-dish-focus-'+width);
+                            const round=await page.$eval('#kot_v2 .kv2-round',el=>{
                                 const r=el.getBoundingClientRect();
-                                return document.activeElement===el && [r.top+2,r.bottom-2].every(y=>
-                                    el.contains(document.elementFromPoint(r.left+r.width/2,y)));
-                            }));
+                                return el.contains(document.elementFromPoint(r.left+r.width/2,r.top+2));
+                            });
+                            console.log('STATE shift round',width,round);
+                            metrics.round=round;
+                            const dish='#kot_v2 .kv2-line';
+                            const actions=await page.$eval(dish,row=>Array.from(row.querySelectorAll('button'))
+                                .filter(el=>!el.disabled && el.getClientRects().length).map(el=>el.dataset.action));
+                            assert.equal(actions[0],'again');
+                            assert.ok(actions.includes('editLine') && actions.includes('cancelLine'));
+                            for(const [index,action] of actions.entries()){
+                                if(index)await key('Tab');
+                                assert.ok(await page.$eval(dish,(row,action)=>{
+                                    const el=document.activeElement;
+                                    const r=el.getBoundingClientRect();
+                                    return row.contains(el) && el.dataset.action===action &&
+                                        [r.top+2,r.bottom-2].every(y=>el.contains(document.elementFromPoint(r.left+r.width/2,y)));
+                                },action),width+' '+action);
+                            }
                             await page.focus(floor+' button');
                             await page.evaluate(()=>window.scrollTo({top:0,behavior:'instant'}));
                         }
                     }
                     console.log('STATE shift toolbar visibility',JSON.stringify(visibility));
                     assert.ok(visibility.every(v=>v.focus && v.print[0] && v.overflow<=1));
-                    assert.ok(visibility.every(v=>v.pay[0] && v.add[0]));
+                    assert.ok(visibility.every(v=>v.pay[0] && v.add[0] && v.round!==false));
                 }
                 await key('Enter');
                 await wait(dialog+' h3:focus');

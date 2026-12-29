@@ -1303,6 +1303,21 @@
         if (!control || control.closest('footer') || !control.matches(':focus-visible')) return;
         const footer = control.closest('.kv2-order')?.querySelector(':scope > footer');
         if (!footer) return;
+        // Keep the round label with its first dish when both fit. Centering the
+        // button alone can scroll the label out of the nested ticket list.
+        const round = control.closest('.kv2-line')?.previousElementSibling;
+        if (round?.matches('.kv2-round')) {
+            const list = round.parentElement;
+            const top = round.getBoundingClientRect().top;
+            const end = control.getBoundingClientRect().bottom + 6;
+            if (end - top <= list.clientHeight) {
+                const dish = round.nextElementSibling;
+                if (dish.getBoundingClientRect().bottom + 6 > footer.getBoundingClientRect().top || top < 90)
+                    dish.scrollIntoView({block:'center',inline:'nearest'});
+                const offset = round.getBoundingClientRect().top - list.getBoundingClientRect().top;
+                if (offset < 0 || offset + end - top > list.clientHeight) list.scrollTop += offset;
+            }
+        }
         // Tab can reach a dish that the browser considers visible underneath
         // the pinned payment row. Scroll only when its focus ring is covered.
         const bottom = footer.getBoundingClientRect().top;
@@ -1350,7 +1365,11 @@
         // only once the ticket can no longer fit one complete dish.
         const fixed = !state.sale || state.draft ? 0 : [...editor.querySelectorAll(':scope > header,:scope > nav,:scope > .kv2-customer,:scope > footer,:scope > .kv2-breakdown > summary')]
             .reduce((height, part) => height + part.getBoundingClientRect().height, 0);
-        editor.style.setProperty('--kv2-order-height', Math.max(300, available, Math.ceil(fixed) + 168) + 'px');
+        const firstDish = ticket && stackBill && editor.querySelector(':scope > .kv2-lines > .kv2-round + .kv2-line');
+        const dishHeight = firstDish ? firstDish.getBoundingClientRect().bottom -
+            firstDish.previousElementSibling.getBoundingClientRect().top : 0;
+        const listHeight = Math.max(168, Math.min(300, Math.ceil(dishHeight) + 12));
+        editor.style.setProperty('--kv2-order-height', Math.max(300, available, Math.ceil(fixed) + listHeight) + 'px');
         // A fixed viewport estimate misses banners and wrapped navigation.
         // Keep the side-by-side floor inside the same usable area as the bill.
         const grid = root().querySelector('.kv2-grid');
