@@ -198,11 +198,11 @@ async function fixture(adjusted = false, extensionId = 'posnic.example') {
     stock: async () => (await db.collection('items').findOne({ _id: item._id })).available_quantity,
   };
 }
-test('queued update during offline card capture waits for reconciliation across restart', async (t) => {
+async function checkoutPackages(t, id = 'example.inventory') {
   const fs = require('node:fs');
   const path = require('node:path');
   const root = fs.mkdtempSync(path.join(require('node:os').tmpdir(), 'extension-checkout-'));
-  const { signed, publicKey, id } = require('../../tests/helpers/signed-inventory.cjs');
+  const { signed, publicKey } = require('../../tests/helpers/signed-inventory.cjs');
   const queue = require('../src/services/extension-install-queue');
   const runtime = require('../src/services/extension-runtime');
   const loader = require('../src/services/extension-package-loader');
@@ -212,30 +212,100 @@ test('queued update during offline card capture waits for reconciliation across 
   const { scope, actorId } = f.context;
   const options = { root, db, publicKey };
   const releases = ['1.0.0', '1.1.0'].map(version => ({
-    id, version, packageDigest: signed(root, version, true),
+    id, version, packageDigest: signed(root, version, true, { version: 1 }, id),
     status: 'approved', execution: 'trusted-node-v1',
   }));
   t.mock.method(require('../src/services/extension-release-review'), 'approvals', () => releases);
+  t.mock.method(queue, 'configuration', () => options);
+  let revision = 0;
   let boot;
   t.after(async () => {
     await boot?.release();
     fs.rmSync(root, { recursive: true, force: true });
   });
-  async function stage(index) {
+  async function stage(index, rollbackFrom) {
     await queue.queue({ ...options, scope, id, version: releases[index].version,
       async beforeQueue(descriptor) {
         await access.save(db, scope, descriptor, { userId: actorId, permissions: ['manage'] }, {
           packageDigest: descriptor.packageDigest, policyDigest: policy.digest(descriptor.accessPolicy),
-          expectedRevision: index, permissions: ['orders.read'],
+          expectedRevision: revision++, permissions: ['orders.read'],
         }, { pending: true });
+        return { rollbackFrom };
       },
     });
   }
-  async function restart() {
+  async function restart(expected = [id]) {
     await boot?.release();
     boot = await loader.initializeInstalledExtensions(options);
-    assert.deepEqual(boot.loaded, [id]);
+    assert.deepEqual(boot.loaded, expected, JSON.stringify(boot.failures));
+    return boot;
   }
+  return { f, id, stage, restart, root, queue, runtime, releases, scope, actorId };
+}
+
+test('synthetic basket survives emergency disable and signed rollback during a cash checkout', async (t) => {
+  const { f, id, stage, restart, root, queue, runtime, releases, scope, actorId } =
+    await checkoutPackages(t, 'example.basket');
+  const namespace = require('../src/services/extension-namespace');
+  const recovery = require('../src/services/extension-recovery');
+  const filter = { license: scope.license, branch_id: scope.branchId, extensionId: id };
+  const states = db.collection('extension_namespaces');
+  const installed = () => db.collection('extension_installations').findOne(filter);
+  const actor = { userId: actorId, permissions: ['manage'] };
+  const basket = { version: 1, baskets: [{ id: 'held-01', lines: f.input.lines }] };
+  await stage(0);
+  await restart();
+  const original = (await installed()).accessConsent;
+  assert.deepEqual(original.permissions, ['orders.read']);
+  await namespace.setEnabled(db, scope, runtime.get(id), actor, true);
+  assert.equal((await states.updateOne(filter, { $set: { data: basket } })).modifiedCount, 1);
+  await stage(1);
+  assert.deepEqual((await restart()).failures, []);
+  assert.equal(runtime.get(id).version, '1.1.0');
+  assert.deepEqual((await states.findOne(filter)).data, basket);
+  const payment = await preparePayment(f.context, f.input);
+  assert.equal(payment.status, 'pending');
+  assert.equal(await f.stock(), 2);
+  // Simulate on-disk damage. Direct service calls below exercise persistence, not operator access.
+  require('node:fs').writeFileSync(require('node:path').join(root, id, 'versions', '1.1.0', 'worker.js'), '');
+  await recovery.recover(db, scope, actorId, { id, action: 'disable' });
+  assert.equal((await states.findOne(filter)).lifecycle.enabled, false);
+  const prior = await recovery.recover(db, scope, actorId, { id, action: 'previous' });
+  assert.equal(prior.packageDigest, original.packageDigest);
+  assert.equal(prior.currentDigest, releases[1].packageDigest);
+  await stage(0, prior.currentDigest);
+  const held = await restart([]);
+  assert.ok(held.failures.some(failure => failure.code === 'extension_activation_checkout_pending'));
+  assert.equal((await states.findOne(filter)).lifecycle.enabled, false);
+  assert.deepEqual((await states.findOne(filter)).data, basket);
+  assert.equal(await f.stock(), 2);
+  assert.equal(await db.collection('sales').countDocuments({ license: scope.license }), 0);
+  assert.equal(await queue.reviewPending(db, root, queue.read(root)), 'waiting-checkout');
+  const settle = () => confirmCash(f.context, { paymentId: payment.paymentId, tenderMinor: 200 });
+  assert.equal((await settle()).status, 'paid');
+  const sales = () => db.collection('sales').find({ license: scope.license }).toArray();
+  const before = await sales();
+  assert.equal(before.length, 1);
+  assert.equal(Number(before[0].sales_total), 1);
+  await restart();
+  assert.equal(runtime.get(id).packageDigest, original.packageDigest);
+  assert.equal(queue.read(root), null);
+  const restored = await installed();
+  assert.deepEqual(restored.quarantinedDigests, [prior.currentDigest]);
+  assert.deepEqual(restored.accessConsent.permissions, original.permissions);
+  assert.equal(restored.accessConsent.packageDigest, original.packageDigest);
+  const state = await states.findOne(filter);
+  assert.equal(state.lifecycle.enabled, false);
+  assert.deepEqual(state.data, basket);
+  assert.equal((await settle()).status, 'paid');
+  assert.deepEqual(await sales(), before);
+  assert.equal(await f.stock(), 2);
+});
+
+test('queued update during offline card capture waits for reconciliation across restart', async (t) => {
+  const { f, id, stage, restart, root, queue, runtime, releases, scope } = await checkoutPackages(t);
+  const fs = require('node:fs');
+  const path = require('node:path');
   await stage(0);
   await restart();
   assert.equal(runtime.get(id).packageDigest, releases[0].packageDigest);
@@ -270,7 +340,7 @@ test('queued update during offline card capture waits for reconciliation across 
   await stage(1);
   online = false;
   captured = true;
-  await restart();
+  const boot = await restart();
   assert.equal(runtime.get(id).packageDigest, releases[0].packageDigest);
   assert.equal(queue.read(root).version, '1.1.0');
   assert.equal(boot.failures[0].code, 'extension_activation_checkout_pending');
@@ -291,9 +361,9 @@ test('queued update during offline card capture waits for reconciliation across 
   await payments.updateOne({ _id: insertedId }, { $set: { status: 'rejected' } });
   await payments.insertOne({ ...sibling, extensionId: 'example.other', status: 'pending' });
   assert.equal(await queue.reviewPending(db, root, queue.read(root)), undefined);
-  await restart();
+  const finalBoot = await restart();
   assert.equal(runtime.get(id).packageDigest, releases[1].packageDigest);
-  assert.deepEqual(boot.failures, []);
+  assert.deepEqual(finalBoot.failures, []);
   assert.equal(queue.read(root), null);
   assert.equal((await poll()).status, 'paid');
   assert.equal(charges, 1);

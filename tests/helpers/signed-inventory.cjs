@@ -6,11 +6,11 @@ const { AssetUpdater } = require('../../src/asset-updater');
 const loader = require('../../api/src/services/extension-package-loader');
 const { privateKey, publicKey } = crypto.generateKeyPairSync('ed25519');
 const id = 'example.inventory';
-function signed(root, version, withAccess = false, initialState = {}) {
-  const folder = path.join(root, id, 'versions', version);
+function signed(root, version, withAccess = false, initialState = {}, extensionId = id) {
+  const folder = path.join(root, extensionId, 'versions', version);
   fs.mkdirSync(folder, { recursive: true });
   const metadata = {
-    id,
+    id: extensionId,
     version,
     manifestVersion: 1,
     apiVersion: 1,
@@ -36,7 +36,7 @@ function signed(root, version, withAccess = false, initialState = {}) {
     'state.json': JSON.stringify(initialState),
   };
   const manifest = {
-    kind: 'extension:' + id,
+    kind: 'extension:' + extensionId,
     version,
     files: Object.entries(files).map(([path, v]) => ({
       path,

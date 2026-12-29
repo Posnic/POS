@@ -21,6 +21,13 @@ pass verification to load. Check the original payment on the till and with
 the provider, then reconcile it before restarting. Never repeat a charge to
 clear a hold. A queued release still needs valid approval at the next start.
 
+If the extension fails verification while a payment is open, keep it disabled.
+A rollback can also wait for that payment. If the original checkout is
+unavailable, stop attempts on that basket and escalate to an authorized manager
+for reconciliation. Preserve the original transaction reference and till
+records locally. Never delete the payment journal, edit stock to clear the
+hold, reinstall unverified files or collect the same payment again.
+
 POSNIC's existing Updates screen downloads application releases only after the
 owner chooses Download. New/unset install-on-close preferences default off;
 explicitly saved install-on-close settings remain honored after a manual download.
