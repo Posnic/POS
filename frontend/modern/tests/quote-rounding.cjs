@@ -714,8 +714,28 @@ exports.exercise = async (
     }
   }
   if (pdfRecords) {
-    // Use the authenticated dashboard document route, separate from the till shell.
-    await page.goto(new URL('dashboard.html#/quotes/' + pdfRecords[0][1], page.url()).href);
+    // Exercise the operator's route out of Keyboard after the last receipt.
+    const keys = process.argv.includes('--classic-keys');
+    if (keys) {
+      await page.keyboard.down('Alt');
+      try {
+        await press('a');
+      } finally {
+        await page.keyboard.up('Alt');
+      }
+      await wait('.kb-extra[open]');
+      await press('End');
+      await wait('#classic:focus');
+    } else {
+      await click('.kb-extra summary');
+    }
+    await wait('.kb-extra[open] #classic:enabled');
+    await snap('classic-return');
+    await Promise.all([
+      page.waitForNavigation({ waitUntil: 'domcontentloaded', timeout: 15000 }),
+      keys ? press('Enter') : click('#classic'),
+    ]);
+    assert.equal(new URL(page.url()).hash, '#/sales/new');
     console.log(
       'STATE document dashboard',
       await page.evaluate(() => [
@@ -732,6 +752,8 @@ exports.exercise = async (
         window.PosnicPro?.invoices?._pdfOpts,
       { timeout: 15000 }
     );
+    await wait('#sales_new_item_name');
+    await snap('classic-sale');
     for (const [kind, id] of pdfRecords) {
       const encoded = await page.evaluate(
         async (kind, id) => {
