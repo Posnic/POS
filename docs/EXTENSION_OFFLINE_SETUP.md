@@ -86,6 +86,8 @@ Choose **Stop future delivery** to withdraw an optional assignment. This keeps i
 
 Operators must opt in with POSNIC_EXTENSION_ASSIGN_TILLS=1 on the hosted API and private delivery service. Keep it off on the till. Paired Windows hosts use POSNIC_EXTENSION_POLICY_SYNC=1 and their provisioned cloud configuration. Startup makes one automatic cloud check by default. On managed tills it first waits for the local replica to confirm an offline branch under the current device policy. It checks local readiness after 5 seconds, doubling the delay up to one minute. Waiting does not contact the gateway or block checkout. If the cloud check fails, use Check branch assignments to retry. An optional POSNIC_EXTENSION_SYNC_MINUTES value of 15 through 1440 schedules checks after each prior one ends. Leave it unset until network, storage and operating costs have been approved. Safe mode skips these checks.
 
+Managed tills confirm local branch readiness again before each scheduled check. If the replica is out of date, the till waits locally, starting at 5 seconds and doubling up to one minute. Once ready, it resumes the pending check. A network failure waits for the next configured interval or a manager retry. Reconnecting does not grant permissions or restart the till.
+
 ## Reconnect after an offline start
 
 On a paired Windows till, sign in as a manager, choose the branch and open **Extensions → Install or update → Check branch assignments**. This runs one delivery check for the selected branch. It does not turn on scheduled checks. If another check is running, wait for it to finish. If the connection is unavailable, reconnect the till and try again.

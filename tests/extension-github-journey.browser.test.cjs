@@ -27,6 +27,8 @@ test('partial delivery reports the missing required package and retries only its
   runJourney(t, 'partial'));
 test('a paired Windows till waits for the local replica before its one automatic check', (t) =>
   runJourney(t, 'replica'));
+test('scheduled reconnect waits for branch readiness and reports both installed packages once online', (t) =>
+  runJourney(t, 'scheduled'));
 test('mixed offline kit installs two assignments separately without network access', (t) =>
   runJourney(t, 'kit'));
 test('repository lock contains all verified packages and replays without a range lookup', (t) =>
@@ -356,7 +358,8 @@ async function runJourney(t, paired = false) {
     const source = { publicKey, authorization: { url: base + 'catalogue', token: 'fixture' } };
     const offline = paired === 'kit';
     const partial = paired === 'partial';
-    const managed = paired === 'replica';
+    const scheduled = paired === 'scheduled';
+    const managed = paired === 'replica' || scheduled;
     const mixed = managed || offline || paired === 'mixed' || partial;
     const mode = mixed ? 'required' : paired;
     const otherId = 'example.deliveries';
@@ -462,7 +465,7 @@ async function runJourney(t, paired = false) {
           ]
         : releases
     );
-    let watcher;
+    let watcher, periodic;
     let outbound = 0;
     if (offline) {
       const kit = path.join(root, '.kit');
@@ -509,22 +512,23 @@ async function runJourney(t, paired = false) {
         throw Error('offline');
       });
     } else {
-      let fixture, nextCheck;
+      let fixture, nextCheck, nextDelay;
       if (managed) {
         fixture = require('./helpers/extension-managed-fixture.cjs')(root, db, [branchId]);
         t.after(fixture.restore);
-        connected = true;
+        connected = !scheduled;
       }
       watcher = policy.watch(db, {
         ...(managed && {
           schedule(fn, delay) {
-            assert.ok(!nextCheck && delay > 0 && delay <= 60000);
+            assert.ok(!nextCheck && delay > 0 && (delay <= 60000 || (scheduled && delay === 900000)));
+            nextDelay = delay;
             nextCheck = fn;
             return {};
           },
         }),
         manual: true,
-        interval: 0,
+        interval: scheduled ? 15 : 0,
         warn: () => {},
         run: (database, scope) =>
           policy.syncAssignments(database, source, config, gateway, undefined, scope),
@@ -545,7 +549,28 @@ async function runJourney(t, paired = false) {
         assert.equal(gatewayCalls, 0);
         await fixture.ready([branchId]);
         await tick();
-        assert.equal(nextCheck, undefined);
+        if (scheduled) {
+          assert.equal(gatewayCalls, 1);
+          assert.deepEqual(requests, []);
+          assert.equal(queue.read(root), null);
+          connected = true;
+          periodic = async () => {
+            const before = gatewayCalls;
+            assert.equal(nextDelay, 900000);
+            await fixture.ready([], 2);
+            await tick();
+            assert.equal(gatewayCalls, before);
+            assert.equal(nextDelay, 5000);
+            await tick();
+            assert.equal(nextDelay, 10000);
+            assert.equal(gatewayCalls, before);
+            await fixture.ready([branchId]);
+            await tick();
+            assert.equal(nextDelay, 900000);
+            assert.equal(gatewayCalls, before + (connected ? 4 : 1));
+          };
+          await periodic();
+        } else assert.equal(nextCheck, undefined);
         assert.deepEqual(requests, [id, otherId]);
         assert.deepEqual(reports.map((r) => r.state), ['needs-approval', 'needs-approval', 'recommended']);
         assert.ok(reports.every((r) => r.branchId === String(branchId)));
@@ -613,6 +638,10 @@ async function runJourney(t, paired = false) {
         assert.equal(queue.read(root).id, expected);
       };
       const refresh = async () => {
+        if (scheduled) {
+          await periodic();
+          return open();
+        }
         await open();
         await retry.waitFor();
         const previous = await retry.elementHandle();
@@ -740,6 +769,16 @@ async function runJourney(t, paired = false) {
           fullPage: true,
         });
       await boot([id, otherId]);
+      if (scheduled) {
+        connected = false;
+        const before = reports.length;
+        await periodic();
+        assert.equal(reports.length, before);
+        connected = true;
+        await periodic();
+        assert.equal(reports.length, before + 3);
+        assert.equal(queue.read(root), null);
+      }
       assert.deepEqual(requests, offline ? [] : partial ? [id, otherId, id] : [id, otherId]);
       assert.equal(await db.collection('extension_installations').countDocuments(), 2);
       assert.equal(outbound, 0);

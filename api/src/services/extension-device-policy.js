@@ -676,12 +676,26 @@ function watch(
     },
   };
   if (manual) watchers.set(db, handle);
+  let delay = 5000;
   async function check() {
     if (stopped || !active()) return;
     try {
       // A branch-only check cannot replace a scheduled check of every branch.
-      while (busy) await busy;
-      if (stopped || !active()) return;
+      do {
+        while (busy) await busy;
+        if (!handle.active()) return;
+        if (!process.env.POSNIC_MANAGED_PROFILE) break;
+        // Replica readiness can change between checks or during a manual retry.
+        const assignment = await require('../utils/managed-profile').assignmentFor(db);
+        if (!handle.active()) return;
+        if (!assignment?.branches?.length) {
+          timer = schedule(check, delay);
+          timer.unref?.();
+          delay = Math.min(60000, delay * 2);
+          return;
+        }
+      } while (busy);
+      delay = 5000;
       await execute();
     } catch {
       warn();
@@ -691,18 +705,7 @@ function watch(
       timer.unref?.();
     }
   }
-  // First sync may finish after desktop startup. Only poll local state until then.
-  let delay = 5000;
-  async function startup() {
-    if (!handle.active()) return;
-    const assignment = await require('../utils/managed-profile').assignmentFor(db);
-    if (!handle.active()) return;
-    if (assignment?.branches?.length) return check();
-    timer = schedule(startup, delay);
-    timer.unref?.();
-    delay = Math.min(60000, delay * 2);
-  }
-  const ready = process.env.POSNIC_MANAGED_PROFILE ? startup() : check();
+  const ready = check();
   return {
     ready,
     stop() {
