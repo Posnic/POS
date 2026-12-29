@@ -87738,6 +87738,58 @@ test('Quoted total references check counts and distinguish removing a bill disco
  assert.equal(await db.collection('assist_cash_reviews').countDocuments({}),0);
  assert.equal(await db.collection('sales').countDocuments(scope),0);
 });
+test('Comparing full and discounted totals requires an explicit choice and rechecks the basket',async()=>{
+ const {quote,id,second,items}=await mixedProfitFixture();
+ const next=await quote();
+ const reviews=db.collection('assist_cash_reviews');
+ const count=await reviews.countDocuments({});
+ await next('What if I give a 10% discount?');
+ for(const q of ['and with the discount?','how much after the discount?','use the discounted price']){
+  const before=await next('How much without the discount?');
+  assert.match(before.answer,/169\.40/);
+  assert.ok(!JSON.stringify(before).includes('comparedRate'));
+  const choice=await next('Bill them');
+  assert.match(choice.answer,/Which price/);
+  assert.ok(!choice.cash_review&&!choice.action);
+  const after=await next(q);
+  assert.match(after.answer,/152\.46/);
+  assert.ok(!after.cash_review&&!after.action);
+ }
+ await next('Show the full price');
+ await items.updateOne({_id:second},{$set:{selling_price:30}});
+ await next('Sell them for cash with that discount',{status:409});
+ assert.equal(await reviews.countDocuments({}),count);
+ const refreshed=await next('And with the discount?');
+ assert.match(refreshed.answer,/165\.96/);
+ await next('How much before the discount?');
+ const review=await next('Sell them for cash with that discount');
+ assert.deepEqual([review.receipt_summary.total,review.receipt_summary.discount_percent],[165.96,10]);
+ await post('cash-sales/'+review.cash_review+'/cancel',{revision:0});
+ assert.equal(await db.collection('sales').countDocuments(scope),0);
+ assert.equal((await items.findOne({_id:id})).available_quantity,10);
+ assert.equal((await items.findOne({_id:second})).available_quantity,8);
+});
+test('Single product comparisons respect the full price choice and clear the prior discount on topic changes',async()=>{
+ const {start}=await discountedQuoteFixture();
+ for(const [request,total] of [['Sell them for cash with that discount',134.52],['Sell them for cash without the discount',141.60],['Use the full price',141.60]]){
+  const next=await start();
+  const full=await next('How much without the discount?');
+  assert.match(full.answer,/141\.60/);
+  const askPrice=await next('Bill them');
+  assert.match(askPrice.answer,/Which price/);
+  const choice=await next(request);
+  if(request.startsWith('Use')) assert.ok(!choice.cash_review&&!choice.action);
+  const review=choice.cash_review?choice:await next('Sell them for cash');
+  assert.equal(review.receipt_summary?.total,total,review.answer);
+  await post('cash-sales/'+review.cash_review+'/cancel',{revision:0});
+ }
+ const next=await start();
+ await next('How much without the discount?');
+ await next('How to find low stock?');
+ const later=await next('And with the discount?');
+ assert.doesNotMatch(later.answer,/134\.52|141\.60/);
+ assert.equal(await db.collection('sales').countDocuments(scope),0);
+});
 test('Whole basket totals preserve quoted discounts and quantities through repricing and payment',async()=>{
  const {quote,id,second,items}=await mixedProfitFixture();
  const next=await quote();

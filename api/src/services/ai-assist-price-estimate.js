@@ -1012,7 +1012,13 @@ async function quotedCheckout(req, input, wholeQuote) {
     /^(?:how much|(?:what(?:'s| is) )?(?:the )?(?:price|total)) for (them|those|these|both items|both products)$/.exec(
       priceSubject(text)
     );
+  const discountedTotal =
+    /^(?:(?:and |what about |how much |what(?:'s| is) the total )?(?:with|after) (?:the |that |this )?(?:bill )?discount|(?:use|show|what(?:'s| is)) (?:the )?discounted (?:price|total))$/.test(
+      text
+    );
+  const chooseFull = /^use (?:the )?(?:full|catalog|undiscounted) price$/.test(text);
   const catalogTotal =
+    /^show (?:the )?(?:full|catalog|undiscounted) price$/.test(text) ||
     /^(?:how much|(?:what(?:'s| is) )?(?:the )?(?:price|total)) (?:without|before) (?:the |that )?(?:bill )?discount$/.test(
       text
     );
@@ -1021,6 +1027,8 @@ async function quotedCheckout(req, input, wholeQuote) {
     reference ||
     whole ||
     catalogTotal ||
+    discountedTotal ||
+    chooseFull ||
     /^(?:(?:get|give|show|prepare|calculate)(?: me)? (?:a |the )?(?:fresh|updated|revised) (?:quote|price estimate|total)|(?:fresh|updated|revised) (?:quote|price estimate)|(?:refresh|recalculate|recheck) (?:the |this |that |my )?(?:quote|price estimate|total)|re-?quote(?: (?:it|them|that))?)(?: please)?$/.test(
       text
     );
@@ -1029,7 +1037,7 @@ async function quotedCheckout(req, input, wholeQuote) {
     requireLastMessage: true,
   });
   if (choice && !last?.awaiting_quote_method) return;
-  const prior =
+  let prior =
     last?.awaiting_quote_method || (last?.quoted_price && (sale || prompt || inquiry || refresh))
       ? last.quoted_price
       : last;
@@ -1040,9 +1048,27 @@ async function quotedCheckout(req, input, wholeQuote) {
     (prior?.intent !== 'price_estimate' || prior.taxReviewId || !context.productForRead(req, prior))
   )
     return;
-  const line = prior.basket_context[0];
+  let line = prior.basket_context[0];
   if (!validQuantity(line.qty)) return;
   requireQuoteRead(req);
+  // A comparison is not an instruction to change the bill. Remember only
+  // the rate, never a payment method, tender or previous approval.
+  const compared = line.comparedRate;
+  const hasComparison = Number.isFinite(compared) && compared > 0 && compared <= 100;
+  if (hasComparison && !refresh && !inquiry && !deal) {
+    if (!sale?.option)
+      return {
+        clarify:
+          'Which price should I use? Say “use the discounted price” or “use the full price”.',
+      };
+    if (sale.option.startsWith('with ')) {
+      if (basket) prior = { ...prior, quote_basis: { ...prior.quote_basis, rate: compared } };
+      else {
+        line = { ...line, quote: { mode: 'discount', basis: prior.quote_basis, rate: compared } };
+        prior = { ...prior, basket_context: [line] };
+      }
+    }
+  }
   if (refresh) {
     // Rebuild from the quoted IDs and counts. No tender or approval carries over.
     const rows = prior.basket_context;
@@ -1068,12 +1094,22 @@ async function quotedCheckout(req, input, wholeQuote) {
           clarify: 'Which two items should I price? Include each quantity.',
         },
       };
-    const rate = catalogTotal ? 0 : basket ? prior.quote_basis.rate : line.quote?.rate;
+    const activeRate = basket ? prior.quote_basis.rate : line.quote?.rate;
+    const previousRate = hasComparison ? compared : activeRate;
+    if (discountedTotal && !previousRate)
+      return {
+        refresh: {
+          kind: 'price',
+          clarify: 'Which discount should I use? Give the percentage to preview.',
+        },
+      };
+    const rate = catalogTotal || chooseFull ? 0 : discountedTotal ? previousRate : activeRate;
     return {
       refresh: {
         kind: 'price',
         lines: rows.map((row) => row.qty + ' x @item:' + row.id).join('\n'),
         refreshed: true,
+        ...(!rate && !chooseFull && previousRate ? { comparedRate: previousRate } : {}),
         ...(rate ? { comparison: { mode: 'discount', rate } } : {}),
       },
     };
@@ -1086,6 +1122,12 @@ async function quotedCheckout(req, input, wholeQuote) {
     const basis = line.quote?.mode === 'discount' ? line.quote.basis : prior.quote_basis;
     if (!basis)
       return { clarify: 'Ask for a price with the saved item tax before applying a discount.' };
+    if (hasComparison) {
+      const clean = { ...line };
+      delete clean.comparedRate;
+      line = clean;
+      prior = { ...prior, basket_context: [line, ...prior.basket_context.slice(1)] };
+    }
     const update = basket
       ? { quote_basis: { ...basis, rate } }
       : { basket_context: [{ ...line, quote: { mode: 'discount', basis, rate } }] };
@@ -3241,6 +3283,7 @@ async function fromChat(req, question, prefs, selected) {
         detail = true;
       }
       context = draft.lines.map(({ item_id, qty }) => ({ id: item_id, qty }));
+      if (follow?.comparedRate && !comparison) context[0].comparedRate = follow.comparedRate;
       const quote = priceBasket(branch, draft.lines);
       const { currency, header, tax, rows } = quote;
       if (!comparison)
