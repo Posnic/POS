@@ -65777,6 +65777,47 @@ test('invalid comparison tables are withheld from both HTTP replies and conversa
   if(process.env.REPORT_GUARD)fs.writeFileSync(process.env.REPORT_GUARD,JSON.stringify({attempts,recovered:recovered.answer}));
 });
 
+test('profit explanations show the actual direction and separate cost changes in three lines',async t=>{
+ await useReportTestZone(t,'Asia/Kolkata');
+ const branches=db.collection('branches'),sales=db.collection('sales'),expenses=db.collection('expenses');
+ await branches.updateOne({_id:branch},{$set:{pl_include_cashbook:true}});
+ t.after(()=>branches.updateOne({_id:branch},{$unset:{pl_include_cashbook:1}}));
+ const date=n=>require('moment-timezone').tz('Asia/Kolkata').startOf('month').subtract(n,'months').toDate();
+ const sale=(n,revenue,tax,cost)=>({...scope,sale_process:'Add',payment_status:'Paid',date:date(n),sales_total:revenue+tax,items_total:revenue+tax,tax,total_companyprice:cost});
+ const expense=(n,amount)=>({...scope,date:date(n),amount,type:'debit'});
+ const now=sale(0,1200,120,790);
+ await sales.insertMany([sale(1,1000,100,500),now,{...sale(0,15000,0,10),branch_id:otherBranch}]);
+ await expenses.insertMany([expense(1,100),expense(0,180),{...expense(0,2000),type:'credit'}]);
+ const question='Explain why my revenue increased but profit decreased.';
+ const snapshot=()=>Promise.all([sales,expenses].map(c=>c.find({}).sort({_id:1}).toArray()));
+ const before=await snapshot();
+ const r=await ask(question);
+ assert.equal(r.explain_profit,true,r.answer);
+ assert.equal(r.period,'month');
+ assert.deepEqual(r.answer.split('\n'),[
+  'INR · Net profit fell by 170.00 (400.00 to 230.00).',
+  'Sales before tax rose by 200.00. Combined costs rose by 370.00.',
+  'Cost of goods sold +290.00 · Operating expenses +80.00'
+ ]);
+ assert.deepEqual(r.presentations[1].rows.at(-1),['Net profit',400,230,-170]);
+ assert.deepEqual(await snapshot(),before);
+ await sales.updateOne({_id:now._id},{$set:{total_companyprice:400}});
+ const opposite=await ask(question);
+ assert.match(opposite.answer,/Net profit rose by 220\.00/);
+ assert.match(opposite.answer,/Combined costs fell by 20\.00/);
+ assert.match(opposite.answer,/Cost of goods sold -100\.00 · Operating expenses \+80\.00/);
+ assert.doesNotMatch(opposite.answer,/profit fell/i);
+ assert.deepEqual(opposite.presentations[1].rows.at(-1),['Net profit',400,620,220]);
+ await sales.updateOne({_id:now._id},{$set:{total_companyprice:500}});
+ const onlyExpense=await ask(question);
+ assert.deepEqual(onlyExpense.answer.split('\n'),[
+  'INR · Net profit rose by 120.00 (400.00 to 520.00).',
+  'Sales before tax rose by 200.00. Operating expenses rose by 80.00.'
+ ]);
+ assert.deepEqual(onlyExpense.presentations[0].rows,[['Sales before tax',200],['Cost of goods sold',0],['Operating expenses',-80]]);
+ await post('ask',{question},{bearer:staffToken,status:403});
+});
+
 test('profit drivers reconcile rising revenue, returns and higher costs without assuming a decline',async t=>{
   await useReportTestZone(t,'Asia/Kolkata');
   const moment=require('moment-timezone');

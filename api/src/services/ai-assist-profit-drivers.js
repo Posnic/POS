@@ -81,36 +81,39 @@ function explain(previous, current, gross) {
     rows.reduce((sum, row) => sum + BigInt(minor(row[3])), 0n) !== BigInt(delta)
   )
     reject();
-  const movement = (value) =>
-    value === 0 ? 'was unchanged' : (value > 0 ? 'rose by ' : 'fell by ') + fmt(Math.abs(value));
+  const movement = (value, plural = false) =>
+    value === 0
+      ? (plural ? 'were' : 'was') + ' unchanged'
+      : (value > 0 ? 'rose by ' : 'fell by ') + fmt(Math.abs(value));
   const sentence = name + ' ' + movement(delta) + ' (' + fmt(before) + ' to ' + fmt(after) + ').';
   const impacts = rows.map((r) => minor(r[3]));
-  const costChange = -impacts.slice(1).reduce((sum, v) => sum + v, 0);
-  const notes = [sentence, 'Sales before tax ' + movement(impacts[0]) + '.'];
-  if (impacts[0] > 0 && delta < 0) {
-    notes.push(
-      (components.length > 2 ? 'Combined costs' : 'Cost of goods sold') +
-        ' rose by ' +
-        fmt(costChange) +
-        ', exceeding the revenue gain by ' +
-        fmt(-delta) +
-        '.'
-    );
-  }
-  if (components.length > 2 || !(impacts[0] > 0 && delta < 0)) {
-    for (let i = 1; i < rows.length; i++)
-      notes.push(
-        rows[i][0] + ' ' + (i === 2 && !impacts[i] ? 'were unchanged' : movement(-impacts[i])) + '.'
-      );
+  // The reconciliation lists profit impacts. A rising cost has a negative
+  // impact on profit, but the amount spent must be shown as an increase.
+  const costChange = Number(impacts.slice(1).reduce((sum, v) => sum - BigInt(v), 0n));
+  const changed = rows.slice(1).filter((row) => row[3] !== 0);
+  const label =
+    changed.length === 1
+      ? changed[0][0]
+      : components.length > 2
+        ? 'Combined costs'
+        : 'Cost of goods sold';
+  const sales = 'Sales before tax ' + movement(impacts[0], true) + '.';
+  const costs = label + ' ' + movement(costChange, label !== 'Cost of goods sold') + '.';
+  const details = [];
+  if (changed.length > 1) {
+    for (const [component, , , impact] of changed) {
+      const change = -minor(impact);
+      details.push(component + ' ' + (change > 0 ? '+' : '') + fmt(change));
+    }
   }
   if (!included)
-    notes.push(
+    details.push(
       gross
         ? 'Gross profit excludes operating expenses.'
         : 'This outlet excludes Cash Book expenses from net profit.'
     );
   if (!previous.bills || !current.bills)
-    notes.push(
+    details.push(
       !previous.bills && !current.bills
         ? 'Neither period has recorded sales.'
         : 'No sales were recorded in the ' + (!previous.bills ? 'previous' : 'current') + ' period.'
@@ -158,7 +161,7 @@ function explain(previous, current, gross) {
     },
   ];
   return {
-    answer: notes.join(' '),
+    answer: [sentence, sales + ' ' + costs, details.join(' · ')].filter(Boolean).join('\n'),
     source: 'Profit change by component',
     metrics: [],
     presentations: views,
