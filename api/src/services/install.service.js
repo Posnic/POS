@@ -992,7 +992,7 @@ class InstallService {
    * Refuses when demo data is already present. Seeding twice would give a shop
    * two of every sample with no way to tell which pair to delete.
    */
-  async reseedDemoData({ branchId, licenseId, user, businessType: wanted } = {}) {
+  async reseedDemoData({ branchId, licenseId, user, businessType: wanted, keepExisting } = {}) {
     try {
       if (!branchId || !licenseId) {
         return { status: false, data: null, message: 'Branch and licence are required.' };
@@ -1010,6 +1010,9 @@ class InstallService {
        */
       const { isDemoPack } = require('../../utils/demoData');
       const asked = String(wanted == null ? '' : wanted).trim();
+      if (asked && keepExisting === true) {
+        return { status: false, data: null, message: 'Choose either setup or pack replacement.' };
+      }
       if (asked && !isDemoPack(asked)) {
         return { status: false, data: null, message: 'That is not a sample data pack.' };
       }
@@ -1027,7 +1030,7 @@ class InstallService {
       }
 
       /*
-       * An explicit trade choice replaces. Setup reuses existing samples.
+       * An EXPLICIT trade choice replaces; only the bare toggle-on refuses.
        *
        * The chooser's flow is purge-then-seed, but the purge KEEPS samples
        * the shop has sold or edited - as promised. The old guard then saw
@@ -1039,7 +1042,7 @@ class InstallService {
        * So when a trade was ASKED FOR, the purge runs HERE, server-side -
        * idempotent, with every protection it always had - and the seed
        * proceeds regardless of protected survivors, which now simply belong
-       * to the shop. The existing-pack check applies only to setup (the
+       * to the shop. The refusal remains only for the un-asked path (the
        * Demo Data toggle), whose job is to unhide, never to duplicate.
        */
       let keptNote = '';
@@ -1077,12 +1080,14 @@ class InstallService {
           { limit: 1 }
         );
         if (already) {
-          // Setup may run after provisioning has already populated this branch.
-          // Satisfy the request without changing records or the visibility switch.
+          // Initial setup can run after provisioning has already populated this branch.
+          if (keepExisting === true) {
+            return { status: true, data: { alreadyPresent: true }, message: '' };
+          }
           return {
-            status: true,
-            data: { alreadyPresent: true },
-            message: 'Sample data is already present.',
+            status: false,
+            data: null,
+            message: 'The sample data is already here - switch Demo Data on to see it.',
           };
         }
       }
