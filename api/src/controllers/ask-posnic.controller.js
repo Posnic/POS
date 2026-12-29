@@ -5522,12 +5522,10 @@ class AskPosnicController {
       if (followup.earningsScope) {
         const saved = followup.earningsScope;
         if (saved.timezone !== model.timeZone || saved.branch_id !== String(model.branchId))
-          return res
-            .status(409)
-            .json({
-              type: 'error',
-              message: 'Run the report again for this outlet and time zone.',
-            });
+          return res.status(409).json({
+            type: 'error',
+            message: 'Run the report again for this outlet and time zone.',
+          });
         measureRange = {
           start_date: new Date(saved.from),
           end_date: new Date(saved.to),
