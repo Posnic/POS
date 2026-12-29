@@ -4,6 +4,14 @@ When a branch changes license, review its assignments again and request a new ki
 
 Use a kit for a standalone Windows till whose local database already has the intended license and branch. Central Posnic administrators alone set required policy. The operator supplies a kit through a controlled channel. A shop manager can check that kit and review requested access. A shop cannot issue a mandate or choose a signing key in the dashboard.
 
+## Signed decisions on connected tills
+
+A registered Windows till can receive a signed execution list during assignment sync and when confirming a queued assignment at startup. Central operations must enable this channel on the Gateway. The shop needs its normal pairing and no GitHub credentials. The local issuer key verifies the list independently of the catalogue. Each approved entry identifies the exact extension, version, ZIP and signed manifest. The manager still reviews permissions before first use. A signed withdrawal can disable execution even after the catalogue listing disappears.
+
+The till keeps one complete list and its review history in a dedicated service-owned installation root. A configured POSNIC_EXTENSION_REVIEWS_FILE always takes precedence. Keep a single delivery mode per root. Pairing changes, moving between offline and paired modes, removing a previously covered extension or moving from an existing managed list may require operator review. Do not delete trust history. Use the managed review channel when the same root also runs packages outside the assigned set.
+
+If the Gateway has no list, assignment delivery can continue. Existing verified decisions retain their original deadlines. Missing or expired execution approval prevents the worker from running. A disconnected till cannot see a new withdrawal until it reconnects. For immediate local intervention use Recovery to disable the extension and retain its data. Check branch assignments after reconnect and confirm the status before re-enabling anything.
+
 ## Execution approval on a fresh till
 
 A kit can carry a separate Posnic execution approval for its exact ZIPs. The till checks the issuer, version, archive and manifest before accepting it. The branch policy key alone cannot authorize execution. The manager still reviews access. Without execution approval the package cannot run.

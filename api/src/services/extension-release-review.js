@@ -80,6 +80,8 @@ function configuredReview() {
   const root = process.env.POSNIC_EXTENSIONS_ROOT;
   if (!root || !path.isAbsolute(root)) throw Error('Approval file unavailable');
   const cached = JSON.parse(readExtensionFile(path.join(root, '.kit-review.json'), 513024));
+  if ((cached.pairing !== undefined) !== (process.env.POSNIC_EXTENSION_POLICY_SYNC === '1'))
+    throw Error('Approval scope changed');
   return { envelope: cached.envelope, key };
 }
 function approvals({ readOnly = false } = {}) {

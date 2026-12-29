@@ -489,7 +489,51 @@ function gatewayRequest(source, fetcher, timeout) {
       ...options,
     });
 }
-async function readAssignments(request) {
+// Approval is independent of device authentication and shop consent. Only
+// a complete, current device inventory can replace the signed local snapshot.
+async function receiveReview(db, source, assignments, envelope) {
+  if (process.env.POSNIC_EXTENSION_REVIEWS_FILE) return;
+  const inventory = new Map(), licenses = new Set(), seen = new Set(), branches = new Set();
+  const origin = new URL(source.authorization.url).origin;
+  // A withdrawal must still work after its catalogue expires or is removed.
+  const review = require('./extension-release-review');
+  const decisions = review.verifyReview(envelope, review.issuerKey(), Date.now(), {
+    root: process.env.POSNIC_EXTENSIONS_ROOT, readOnly: true,
+  });
+  if (!Array.isArray(decisions) || decisions.length > 500) throw Error('invalid_assignment');
+  const blocked = new Set(decisions.filter(d => d.status === 'blocked').map(d => d.sha256));
+  for (const row of assignments) {
+    const { license, branchId, extensionId: id, releaseId, mode } = row;
+    const _id = JSON.stringify([license, branchId, id]);
+    if (!validScope(license) || !validScope(branchId) || !validId(id) ||
+        !['required', 'recommended', 'optional'].includes(mode) || seen.has(_id) ||
+        !validRevision(row, await collection(db).findOne({ _id }))) throw Error('invalid_assignment');
+    seen.add(_id);
+    if (mode !== 'required' && !row.ownerAssigned) continue;
+    if (typeof releaseId !== 'string' || !/^[a-f0-9]{64}$/.test(releaseId) ||
+        !await db.collection('branches').findOne({ _id: new ObjectId(branchId), license: new ObjectId(license) }))
+      throw Error('branch_not_linked');
+    branches.add(branchId);
+    licenses.add(license);
+    let version;
+    if (row.catalogue && !blocked.has(releaseId)) {
+      const entry = feed.verify(row.catalogue, source.publicKey).extensions.find(
+        item => item.id === id && item.sha256 === releaseId);
+      if (!entry || entry.url !== origin + '/v1/extension-releases/' + id + '/' + releaseId + '/bundle')
+        throw Error('invalid_assignment');
+      version = entry.version;
+    }
+    const prior = inventory.get(releaseId);
+    if (prior && (prior.id !== id || prior.version !== version)) throw Error('invalid_assignment');
+    inventory.set(releaseId, { id, version });
+  }
+  await assertDeviceBranches(db, [...branches]);
+  const pairing = crypto.createHash('sha256').update(JSON.stringify([origin, [...licenses].sort()])).digest('hex');
+  require('./extension-kit-review').acceptPaired({
+    root: process.env.POSNIC_EXTENSIONS_ROOT, pairing, envelope, inventory,
+  });
+}
+async function readAssignments(request, db, source) {
   const response = await request('assignments', { method: 'GET' });
   if (!response.ok) throw Error('policy_unavailable');
   const chunks = [];
@@ -499,13 +543,14 @@ async function readAssignments(request) {
     if (size > 1000000) throw Error('policy_limit');
     chunks.push(Buffer.from(chunk));
   }
-  const { assignments } = JSON.parse(Buffer.concat(chunks));
+  const { assignments, review } = JSON.parse(Buffer.concat(chunks));
   if (!Array.isArray(assignments) || assignments.length > 500) throw Error('policy_limit');
+  if (review !== undefined) await receiveReview(db, source, assignments, review);
   return assignments;
 }
 
 // A paired till may have been offline when a shop withdrew a queued assignment.
-// Only read the latest policy here. Sync, reporting and downloads run after startup.
+// Refresh signed decisions before switching. Reporting and downloads run after startup.
 async function verifyStartup(db, target, grants, mode) {
   if (!grants.length) return;
   const branches = grants.map(({ row }) => row.branch_id);
@@ -519,7 +564,7 @@ async function verifyStartup(db, target, grants, mode) {
     try {
       source = feed.configuration();
       if (!source.authorization) throw Error('missing_pairing');
-      assignments = await readAssignments(gatewayRequest(source, fetch, 3000));
+      assignments = await readAssignments(gatewayRequest(source, fetch, 3000), db, source);
     } catch {
       fail('extension_assignment_offline');
     }
@@ -594,7 +639,7 @@ async function sync(db, fetcher = fetch, observe, scope) {
 }
 async function syncAssignments(db, source, config, fetcher, observe, scope) {
   const request = gatewayRequest(source, fetcher, 15000);
-  const assignments = await readAssignments(request);
+  const assignments = await readAssignments(request, db, source);
   // Startup requires exactly one policy per branch and extension. Check the
   // whole response before either copy can replace a pin or stage a package.
   const counts = new Map();

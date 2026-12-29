@@ -34,13 +34,43 @@ function accept({ root, license, branchId, envelope, bundles, expiresAt }) {
   store({ root, key, license, branchId, envelope, bundles });
 }
 
-function store({ root, key, license, branchId, envelope, bundles, expected }) {
+function acceptPaired({ root, pairing, envelope, inventory }) {
+  const review = require('./extension-release-review');
+  const key = review.issuerKey();
+  check(process.env.POSNIC_EXTENSION_POLICY_SYNC === '1' && !process.env.POSNIC_EXTENSION_REVIEWS_FILE &&
+    root === process.env.POSNIC_EXTENSIONS_ROOT && path.isAbsolute(root) &&
+    typeof envelope?.payload === 'string' && /^[a-f0-9]{64}$/.test(pairing) && Buffer.byteLength(JSON.stringify(envelope)) <= 512000);
+  const entries = review.verifyReview(envelope, key, Date.now(), { root, readOnly: true });
+  const record = JSON.parse(envelope.payload);
+  check(record.kind === 'posnic-extension-reviews-v2' && Object.keys(record).length === 4 &&
+    Object.keys(envelope).length === 2 && JSON.stringify(record) === envelope.payload && inventory.size && entries.length === inventory.size);
+  const remaining = new Map(inventory);
+  const bundles = new Set();
+  for (const entry of entries) {
+    const row = remaining.get(entry.sha256);
+    check(row && entry.id === row.id && entry.source === 'archive' &&
+      typeof entry.packageDigest === 'string' && /^[a-f0-9]{64}$/.test(entry.packageDigest) &&
+      (entry.status === 'blocked'
+        ? Object.keys(entry).length === 6 && entry.execution === undefined
+        : entry.status === 'approved' && entry.execution === 'trusted-node-v1' &&
+          Object.keys(entry).length === 7 && row.version && row.version === entry.version));
+    remaining.delete(entry.sha256);
+    bundles.add(entry.id);
+  }
+  fs.mkdirSync(root, { recursive: true });
+  check(fs.lstatSync(root).isDirectory());
+  store({ root, key, pairing, envelope, bundles });
+}
+
+function store({ root, key, license, branchId, pairing, envelope, bundles, expected }) {
   const review = require('./extension-release-review');
   const file = path.join(root, '.kit-review.json');
+  const sameScope = prior => prior.pairing === pairing &&
+    prior.license === license && prior.branchId === branchId;
   if (fs.lstatSync(file, { throwIfNoEntry: false })) {
     const prior = JSON.parse(readExtensionFile(file, 513024));
     if (expected) check(prior.envelope.payload === expected);
-    if (prior.license === license && prior.branchId === branchId &&
+    if (sameScope(prior) &&
         prior.envelope.payload === envelope.payload && prior.envelope.signature === envelope.signature) {
       review.verifyReview(envelope, key, Date.now(), { root });
       return;
@@ -55,7 +85,7 @@ function store({ root, key, license, branchId, envelope, bundles, expected }) {
       // that would silently turn off another already approved package.
       if (fs.lstatSync(file, { throwIfNoEntry: false })) {
         const prior = JSON.parse(readExtensionFile(file, 513024));
-        check(prior.license === license && prior.branchId === branchId);
+        check(sameScope(prior));
         if (expected) check(prior.envelope.payload === expected);
         const previous = JSON.parse(prior.envelope.payload);
         check(previous.releases.every(entry => bundles.has(entry.id)));
@@ -65,7 +95,7 @@ function store({ root, key, license, branchId, envelope, bundles, expected }) {
         check(!expected && !fs.lstatSync(path.join(root, '.review-history'), { throwIfNoEntry: false }));
       }
       review.verifyReview(envelope, key, Date.now(), { root, readOnly: true });
-      fs.writeFileSync(fd, JSON.stringify({ license, branchId, envelope }));
+      fs.writeFileSync(fd, JSON.stringify({ license, branchId, pairing, envelope }));
       fs.fsyncSync(fd);
     } finally {
       fs.closeSync(fd);
@@ -131,4 +161,4 @@ async function refresh(root, source) {
     await lock.release();
   }
 }
-module.exports = { accept, refresh };
+module.exports = { accept, acceptPaired, refresh };
