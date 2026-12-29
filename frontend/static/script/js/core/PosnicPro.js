@@ -1791,7 +1791,7 @@ PosnicPro = {
             var $dd = $('#dropdown-notification');
             if (!$dd.length) return;
             if (PosnicPro.expiryReminders) PosnicPro.expiryReminders.init();
-            var counterBox = $('<section class="px-3 py-2" hidden></section>').insertBefore('#bell_feed_list');
+            var counterBox = $('<section class="counter-inbox px-3 py-2" hidden></section>').insertBefore('#bell_feed_list');
             var generation = 0, currentSession, lastCheck = 0, lastRequest = 0;
             var transientStatuses = [0, 500, 502, 503, 504];
             var quiet = transientStatuses.concat([403, 404]);
@@ -1864,7 +1864,7 @@ PosnicPro = {
                         state.text(new Date(message.createdAt).toLocaleString() +
                             (message.acknowledgedAt ? ' · ' + PosnicPro.i18n.t('lang_counter_acknowledged', 'Acknowledged') : message.closedAt ? ' · ' + PosnicPro.i18n.t('lang_closed', 'Closed') : ' · ' + PosnicPro.i18n.t('lang_mark_new', 'New')));
                         function action(label, verb) {
-                            $('<button type="button" class="btn btn-sm btn-light mr-1">').text(label).appendTo(row).on('click', function (event) {
+                            $('<button type="button" class="btn btn-sm mr-1 mt-1">').addClass(verb === 'acknowledge' ? 'btn-primary' : 'btn-outline-secondary').text(label).appendTo(row).on('click', function (event) {
                                 event.stopPropagation();
                                 row.find('button').prop('disabled', true);
                                 function failed(xhr) {

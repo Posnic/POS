@@ -2596,6 +2596,8 @@ input:checked + .slider:before {
     text-align: center;
     font-weight: 600;
 }
+.counter-inbox:not([hidden]) + #bell_feed_list .bellfeed-empty { display: none; }
+.counter-inbox button { min-height: 40px; max-width: 100%; white-space: normal; overflow-wrap: anywhere; }
 #bell_feed_list {
     max-height: 40vh;
     overflow-y: auto;

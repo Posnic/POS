@@ -172,3 +172,19 @@ test('counter activity shares the request throttle and skips hidden or disabled 
   calls[2].fail({ status: 403 });
   assert.equal(feed._counterCount, 0);
 });
+
+test('a visible inbox replaces only the empty activity hint and distinguishes reply actions', t => {
+  const { $, answer, w } = inbox(t);
+  const css = fs.readFileSync(path.join(folder, '../../style/css/custom.css'), 'utf8');
+  const rule = css.match(/\.counter-inbox:not\(\[hidden\]\)[^}]+}/);
+  assert.ok(rule);
+  $('<style>').text(rule[0]).appendTo('head');
+  const hint = $('<div class="bellfeed-empty">').appendTo('#bell_feed_list')[0];
+  const activity = $('<div class="bellfeed-item">').appendTo('#bell_feed_list')[0];
+  assert.notEqual(w.getComputedStyle(hint).display, 'none');
+  answer(0, 'Restock paper');
+  assert.equal(w.getComputedStyle(hint).display, 'none');
+  assert.notEqual(w.getComputedStyle(activity).display, 'none');
+  assert.equal($('.counter-inbox button.btn-primary').text(), 'Acknowledge');
+  assert.equal($('.counter-inbox button.btn-outline-secondary').text(), 'Close');
+});
