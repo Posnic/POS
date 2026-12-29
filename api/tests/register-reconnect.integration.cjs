@@ -495,6 +495,17 @@ test('local parked stock or a late register hold prevents desktop retirement', a
     { branch_id: branchId, license: 'training' },
     new Map([['line', { itemId: new ObjectId(), quantity: 2 }]])
   );
+  const readReservations = async () => {
+    let result;
+    await check(agent, config, ticket, async () => 0, (reply) => {
+      result = reply.counts;
+    });
+    assert.ok(result);
+    return result.parkedSales;
+  };
+  // Older agents report four counts. The desktop gate must protect both versions.
+  const heldCount = await readReservations();
+  if (heldCount !== undefined) assert.equal(heldCount, 1);
   assert.equal(await retire('commit'), 'blocked');
   assert.equal(fs.existsSync(path.join(dir, 'retired-v1.lock')), false);
   assert.equal(await retire('hold'), 'held');
@@ -525,7 +536,9 @@ test('local parked stock or a late register hold prevents desktop retirement', a
       async () => 0,
       (result) => observations.push(result.counts)
     );
-    assert.deepEqual(observations, [{ rows: 0, markers: 0, openShifts: 0, replyQueues: 0 }]);
+    const expected = { rows: 0, markers: 0, openShifts: 0, replyQueues: 0 };
+    if (heldCount !== undefined) expected.parkedSales = 0;
+    assert.deepEqual(observations, [expected]);
     if (!code) {
       assert.equal(await command('commit'), 'locked');
       break;
