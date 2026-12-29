@@ -2165,6 +2165,19 @@ function returnAmountQuestion(question) {
     )
   )
     return 'paid';
+  const taxText = text.replace(/\bgst\b/g, 'tax');
+  if (
+    /^(?:how much tax (?:(?:was|has been) refunded|did (?:we|i|you) refund)|what(?:'s| was| is) (?:the )?(?:refunded tax|tax refunded))$/.test(
+      taxText
+    )
+  )
+    return 'refundedTax';
+  if (
+    /^(?:what(?:'s| was| is) (?:the )?|how much was (?:the )?)(?:original tax|tax before (?:the )?(?:return|refund))$/.test(
+      taxText
+    )
+  )
+    return 'originalTax';
   if (
     /^(?:how much (?:tax|gst) (?:is left|remains|is remaining)|what(?:'s| is) (?:the )?(?:remaining (?:tax|gst)|(?:tax|gst) after (?:the )?(?:refund|return)))$/.test(
       text
@@ -2179,7 +2192,7 @@ function returnAmountQuestion(question) {
     return 'balance';
 }
 
-function reconciledAmounts(sale, branch) {
+function reconciledAmounts(sale, branch, checkTax) {
   const { recordedCurrency, units } = require('./ai-assist-daily-ledger');
   const currency = recordedCurrency(sale, branch);
   if (
@@ -2212,11 +2225,32 @@ function reconciledAmounts(sale, branch) {
     return;
   // Return lines and the payment ledger record the same event. Pair by ID
   // and compare in minor currency units instead of adding them together.
+  const sumTax = (lines) => {
+    if (!Array.isArray(lines)) return null;
+    let total = 0n;
+    for (const line of lines) {
+      const value = amount(line?.tax_amount);
+      if (value === null) return null;
+      total += value;
+    }
+    return total;
+  };
+  if (
+    checkTax &&
+    (sumTax(sale.items) !== tax || (sale.sale_process === 'PartialReturn' && !sale.items.length))
+  )
+    return;
+  let refundedTax = 0n;
   const returns = new Map();
   for (const block of sale.items_return) {
     for (const entry of [block?.returnArray].flat()) {
       const value = amount(entry?.itemsTotalAmount);
       if (!entry?.returnId || value === null || returns.has(entry.returnId)) return;
+      if (checkTax) {
+        const allocated = sumTax(entry.returnValue);
+        if (allocated === null || !entry.returnValue.length) return;
+        refundedTax += allocated;
+      }
       returns.set(entry.returnId, value);
     }
   }
@@ -2229,9 +2263,16 @@ function reconciledAmounts(sale, branch) {
     sum += value;
   }
   if (returns.size || sum !== refund) return;
+  if (checkTax && refundedTax !== amount(sale.return_tax)) return;
   const money = (value) =>
     currency.currencyCode + ' ' + require('./ai-assist-stock-value').format(value, digits);
-  return { paid: money(paid), balance: money(balance), refund: money(refund), tax: money(tax) };
+  return {
+    paid: money(paid),
+    balance: money(balance),
+    refund: money(refund),
+    tax: money(tax),
+    ...(checkTax && { refundedTax: money(refundedTax), originalTax: money(tax + refundedTax) }),
+  };
 }
 
 async function returnAmounts(req, prefs, question) {
@@ -2243,6 +2284,7 @@ async function returnAmounts(req, prefs, question) {
   )
     return;
   const field = returnAmountQuestion(question);
+  const checkTax = ['tax', 'refundedTax', 'originalTax'].includes(field);
   if (!field) return;
   const previous = await platform.previousAnswer(req, req.body.conversation_id, {
     requireLastMessage: true,
@@ -2278,6 +2320,11 @@ async function returnAmounts(req, prefs, question) {
       payment_correction_pending: 1,
       payment_pending: 1,
       'return_refund_lock.token': 1,
+      ...(checkTax && {
+        return_tax: 1,
+        'items.tax_amount': 1,
+        'items_return.returnArray.returnValue.tax_amount': 1,
+      }),
       'items_return.returnArray.returnId': 1,
       'items_return.returnArray.itemsTotalAmount': 1,
       'return_refund_transactions.return_id': 1,
@@ -2290,7 +2337,7 @@ async function returnAmounts(req, prefs, question) {
       { _id: req.tenantContext.branchId, license: req.tenantContext.licenseId },
       { projection: require('./ai-assist-daily-ledger').currencyProjection }
     );
-  const values = sale && branch && reconciledAmounts(sale, branch);
+  const values = sale && branch && reconciledAmounts(sale, branch, checkTax);
   await verify();
   const data = {
     intent: 'return_status',
@@ -2304,6 +2351,8 @@ async function returnAmounts(req, prefs, question) {
         paid: 'Originally paid',
         balance: 'Remaining total',
         tax: 'Remaining tax',
+        refundedTax: 'Refunded tax',
+        originalTax: 'Original tax',
       };
       data.answer =
         lines[field] +
@@ -2313,7 +2362,7 @@ async function returnAmounts(req, prefs, question) {
         String(sale.sales_id || sale._id) +
         ' · ' +
         (field === 'balance'
-          ? 'Remaining tax ' + values.tax
+          ? 'Total refunded ' + values.refund
           : 'Remaining total ' + values.balance) +
         '.';
     }

@@ -85685,6 +85685,8 @@ test('Replacement checkout rejects stale quotes and charges the freshly quoted v
  for(const [question,amount] of [
   ['How much did we refund?','224.20'],['How much did the customer pay originally?','560.50'],
   ['What is left on the bill?','336.30'],['How much tax is left?','51.30'],
+  ['How much tax did we refund?','34.20'],['What was the original GST?','85.50'],
+  ['How much GST was refunded on that bill?','34.20'],['What was the tax before the return?','85.50'],
   ['What is the total after the refund?','336.30'],['What was the refund amount?','224.20'],
   ['How much did we give back?','224.20'],['How much is left on that receipt?','336.30']
  ]){
@@ -85702,6 +85704,8 @@ test('Replacement checkout rejects stale quotes and charges the freshly quoted v
  const final=await post(route+'preview',{...rest.refund_request,refund_turn:rest.refund_turn});
  assert.equal(final.return_amount,336.3);
  await post(route+'confirm',{review_id:final.review_id});
+ assert.match((await stale('How much tax was refunded?')).answer,/Refunded tax · INR 85\.50/);
+ assert.match((await stale('What is the remaining GST?')).answer,/Remaining tax · INR 0\.00/);
  const all=await stale('How much did we refund?');
  assert.match(all.answer,/INR 560\.50.*\n.*INR 0\.00/);
  assert.deepEqual(await balances(),[2,9]);
@@ -85719,6 +85723,15 @@ test('Refund amounts require a reconciled receipt, exact currency precision and 
  await post(route+'confirm',{review_id:preview.review_id});
  const sales=db.collection('sales'),filter={_id:new ObjectId(paid.sales_id)};
  const original=await sales.findOne(filter);
+ const taxQuestion='How much GST did we refund?';
+ assert.match((await next(taxQuestion)).answer,/Refunded tax · INR 7\.20/);
+ for(const change of [{return_tax:8},{return_tax:null},{'items_return.0.returnArray.returnValue.0.tax_amount':0},{'items.0.tax_amount':8}]){
+  await sales.updateOne(filter,{$set:change});
+  const answer=await next('What was the original tax?');
+  assert.match(answer.answer,/couldn’t verify/);
+  assert.doesNotMatch(answer.answer,/INR/);
+  await sales.replaceOne(filter,original);
+ }
  const q='How much did we refund?';
  assert.match((await next(q)).answer,/Total refunded · INR 47\.20/);
  for(const change of [
