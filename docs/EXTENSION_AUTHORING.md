@@ -82,6 +82,7 @@ The test creates the databases, runs the worker and checks these outcomes.
 | The original sale is no longer settled or an earlier refund’s account mapping changes. | Stop before reserving another refund. Check the original sale and every earlier credit against their saved requests and provider receipts. |
 | A writer stops after claiming an event and no receipt is visible. | Keep the event uncertain. An empty lookup never authorizes a second write. |
 | A till disconnects before it records a successful provider response. | Reject the stale local revision. Reconnect and acknowledge the original receipt. |
+| A refund reply is lost and the sale or an earlier credit is no longer settled. | Report a conflict. Keep the refund queued until the original evidence matches again. Reconcile the existing receipt without sending another refund. |
 | An event changes amount or a provider returns mismatched or duplicate receipts. | Hold the event for review without posting again. |
 
 The simulator checks the current till revision, company connection revision and settlement evidence again before dispatch. Only the writer that knows it has made no attempt can release its reservation. A crash or any failure once dispatch begins leaves the outcome uncertain until reconciled. A disconnect after the final check cannot recall a request already in flight. This exercise uses synthetic records and does not establish live provider behavior.

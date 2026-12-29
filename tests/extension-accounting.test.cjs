@@ -512,6 +512,25 @@ test('independent till databases replay only one sale and enforce a shared refun
   assert.equal(statusOf(await orphan.reconcile(), concurrent), 'orphan');
   assert.deepEqual(await one.reconcile(), report);
   assert.equal(await receipts.countDocuments(earlyKey), 1);
+  // A lost reply does not authorize acknowledging a refund against a
+  // changed sale or an earlier credit whose settlement was reversed.
+  for (const dependency of [event, sharedRefund]) {
+    events.get(dependency).settled = false;
+    assert.equal(statusOf(await one.reconcile(), early), 'conflict');
+    await assert.rejects(two.replay(c, early), /settled demo event/);
+    assert.equal(await receipts.countDocuments(earlyKey), 1);
+    assert.equal(
+      (await c.read()).state.jobs.find((job) => job.jobId === earlyKey.jobId).status,
+      'queued'
+    );
+    events.get(dependency).settled = true;
+  }
+  assert.deepEqual(await one.reconcile(), report);
+  // A later problem must not prevent acknowledgement of an earlier credit.
+  events.get(early).settled = false;
+  assert.equal(await one.replay(a, sharedRefund), 'posted');
+  assert.equal(statusOf(await one.reconcile(), sharedRefund), 'matched');
+  events.get(early).settled = true;
   // Two different refunds cannot share a provider identity, even when both
   // response bodies separately match and the new claim lost its reply.
   const lost = await receipts.findOne(earlyKey);

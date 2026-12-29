@@ -78,6 +78,9 @@ function practiceOutbox(db, shop, company, readEvent) {
         } else owners.set(identity, record.jobId);
       }
     }
+    // Journal insertion order is claim order. A refund needs a matched
+    // sale and every preceding credit for that sale, never a later one.
+    const balances = new Map();
     const report = [];
     for (const jobId of ids) {
       const job = claims.get(jobId);
@@ -96,6 +99,17 @@ function practiceOutbox(db, shop, company, readEvent) {
         } catch {
           status = 'conflict';
         }
+      }
+      if (job?.document.kind === 'SalesReceipt' && status === 'matched') {
+        balances.set(jobId, job.document.amountMinor);
+      } else if (job?.document.kind === 'RefundReceipt') {
+        const { saleId, amountMinor } = job.document;
+        const remaining = balances.get(saleId);
+        if (status === 'matched' || status === 'awaiting-acknowledgement') {
+          if (remaining === undefined || remaining < amountMinor) status = 'conflict';
+        }
+        if (status === 'matched') balances.set(saleId, remaining - amountMinor);
+        else balances.delete(saleId);
       }
       report.push({ jobId, status });
     }
@@ -158,6 +172,7 @@ function practiceOutbox(db, shop, company, readEvent) {
         );
         const receiptId = await match(prior);
         if (!receiptId) return 'uncertain';
+        await checkBalance();
         if (!prior.posted) {
           const result = await journal.updateOne(
             { ...expected, 'jobs.jobId': jobId },
@@ -206,6 +221,7 @@ function practiceOutbox(db, shop, company, readEvent) {
         await verifyOriginal(sale);
         let remaining = sale.document.amountMinor;
         for (const refund of current.jobs.filter((j) => j.document.saleId === saleId)) {
+          if (refund.jobId === jobId) break;
           requireDemo(refund.posted && (await match(refund)), 'Reconcile the pending refund');
           await verifyOriginal(refund);
           remaining -= refund.document.amountMinor;
