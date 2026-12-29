@@ -5823,6 +5823,13 @@ function startServer() {
           const disabledConnectors = new Set();
           let markPrepared, preparationFinished = false;
           const prepared = new Promise(resolve => { markPrepared = resolve; });
+          const localState = (dependency, binding) => {
+            if (!preparationFinished || shutdownInProgress || extensionStartup.reason) return 'unknown';
+            if (disabledConnectors.has(binding.extensionId)) return 'disabled';
+            return connectorSupervisor.desktopState(dependency.name, dependency.version);
+          };
+          if (global.mongooseConnection?.db)
+            registry.bindDesktopObserver?.(global.mongooseConnection.db, localState);
           if (global.mongooseConnection?.db && process.env.POSNIC_EXTENSION_POLICY_SYNC === '1') {
             const policies = require(path.join(hostRoot, 'api/src/services/extension-device-policy'));
             // Start policy sync immediately. Wait only for connector observations,
@@ -5836,9 +5843,7 @@ function startServer() {
               manual: process.platform === 'win32' && !!process.env.POSNIC_EXTENSION_CLOUD_CONFIG,
               run: (db, scope) => policies.sync(db, fetch, async (dependency, binding) => {
                 await preparationDeadline;
-                if (!preparationFinished) return "unknown";
-                if (disabledConnectors.has(binding.extensionId)) return 'disabled';
-                return connectorSupervisor.desktopState(dependency.name, dependency.version);
+                return localState(dependency, binding);
               }, scope),
               active: () => !shutdownInProgress && !extensionStartup.reason && !fs.existsSync(path.join(app.getPath('userData'), '.setup-review'))
             });

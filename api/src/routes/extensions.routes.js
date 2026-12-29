@@ -413,6 +413,7 @@ function createRouter({ authenticate = protect, registry = runtime, executor = e
         available: true,
         safeMode: !!req.app?.locals?.extensionSafeMode,
         github: github.configured,
+        githubAppSlug: github.appSlug,
         canRefreshAssignments: !req.app?.locals?.extensionSafeMode &&
           require('../services/extension-device-policy').canRefresh(req.db),
         assignments:

@@ -34,7 +34,7 @@ module.exports = function setup({ root, db, env, needsWizard = true, provision, 
     require(name) {
       if (name.endsWith('extension-offline-kit')) return { provision };
       if (name.endsWith('extension-device-policy')) return { watch };
-      if (name.endsWith('extension-runtime')) return {};
+      if (name.endsWith('extension-runtime')) return require(name);
       if (name === 'mongodb') return { MongoClient: class {
         async connect() {}
         db() { return db; }

@@ -988,41 +988,23 @@ async function browserFlow(t, linked) {
   if (linked) {
     const company = 'demo-company';
     const shared = client.db('practice_connector');
-    const source = {
-      shop: 'demo-shop',
-      company,
-      currency: 'USD',
-      settled: true,
-      taxMinor: 0,
-      account: 'demo-account',
-      accountId: '27',
-      item: 'demo-item',
-      itemId: '51',
+    const saleId = new ObjectId(), returnId = new ObjectId();
+    const records = db.collection('practice_pos_receipts');
+    const sale = {
+      _id: saleId, license: scope.license, branch_id: scope.branchId, sale_process: 'Add',
+      payment_status: 'Pending', date: new Date('2026-11-02T03:30:00Z'),
+      sales_total: 25, items_total: 25, tax: 0, currencyCode: 'USD', currencyDigits: 2,
     };
-    const events = new Map([
-      [
-        'demo-sale-1',
-        { ...source, eventId: 'demo-sale-1', amountMinor: 2500, date: '2026-11-01', kind: 'sale' },
-      ],
-      [
-        'demo-refund-2',
-        {
-          ...source,
-          eventId: 'demo-refund-2',
-          amountMinor: 500,
-          date: '2026-11-02',
-          kind: 'refund',
-          saleId: 'demo-sale-1',
-        },
-      ],
-    ]);
+    await records.insertOne(sale);
+    const { settlementReader } = require('../examples/extensions/accounting-practice-settlement.cjs');
+    const readEvent = settlementReader(db, scope, saleId, returnId);
     const outbox = require('../examples/extensions/accounting-practice-outbox.cjs').practiceOutbox(
       shared,
-      source.shop,
+      'demo-shop',
       company,
-      (id) => events.get(id)
+      readEvent
     );
-    await outbox.connect({ consent: true, item: source.item, account: source.account });
+    await outbox.connect({ consent: true, item: 'demo-item', account: 'demo-account' });
     const acknowledge = (company, eventId, expectedRevision) =>
       executeNamespace(
         db,
@@ -1049,7 +1031,7 @@ async function browserFlow(t, linked) {
             onSaleRead = undefined;
             await change();
           }
-          return events.get(id);
+          return readEvent(id);
         },
       },
       outbox,
@@ -1066,10 +1048,81 @@ async function browserFlow(t, linked) {
         assert.equal(await receipts.countDocuments(), 0);
         const posted = 'Posted to the practice company through the local connector.';
         await a.click('Reconcile receipts', 'No practice receipts to reconcile.');
+        const blockedExport = async (count) => {
+          const before = await read();
+          await a.click('Export through connector', /Refresh to review the latest records/);
+          assert.equal(await receipts.countDocuments(), count);
+          assert.deepEqual(await read(), before);
+          await a.click('Refresh', /Export through connector/);
+          await a.frame.locator('#message:empty').waitFor({ state: 'attached' });
+        };
+        await blockedExport(0);
+        await records.updateOne({ _id: saleId }, { $set: { payment_status: 'Paid' } });
+        assert.equal((await readEvent('demo-sale-1')).date, '2026-11-01');
+        assert.equal(await readEvent('demo-refund-2'), null);
+        assert.throws(() => settlementReader(shared, scope, saleId, returnId), /practice database/);
+        const branches = db.collection('branches');
+        await branches.updateOne({ _id: scope.branchId }, { $set: { license: new ObjectId() } });
+        assert.equal(await readEvent('demo-sale-1'), null);
+        await branches.updateOne({ _id: scope.branchId }, { $set: { license: scope.license } });
+        for (const bad of [
+          { is_training: 'true' }, { deleted: 1 }, { tax: 1 }, { currencyCode: 'CAD' },
+          { currencyDigits: 3 }, { sales_total: 25.001 }, { sale_process: 'Void' },
+        ]) {
+          await records.updateOne({ _id: saleId }, { $set: bad });
+          assert.equal(await readEvent('demo-sale-1'), null);
+          await records.replaceOne({ _id: saleId }, { ...sale, payment_status: 'Paid' });
+        }
+        assert.equal(await settlementReader(db, { ...scope, branchId: new ObjectId() }, saleId, returnId)('demo-sale-1'), null);
+        assert.equal(await settlementReader(db, { ...scope, license: new ObjectId() }, saleId, returnId)('demo-sale-1'), null);
         await a.click('Export through connector', posted);
         await a.click('Reconcile receipts', '1 practice receipt matched.');
         await a.click('Preview refund · $5.00', 'Review the refund against its original sale.');
         await a.click('Approve export', 'Approved. The receipt is queued.');
+        const stamp = new Date('2026-11-02T16:00:00Z');
+        const ref = 'RFS' + returnId.toHexString();
+        await records.updateOne({ _id: saleId }, { $set: {
+          sale_process: 'PartialReturn', items_total: 20,
+          refund_reconciliation_pending: { return_id: ref },
+          items_return: [{ returnArray: {
+            returnId: ref, returnObjId: returnId, returnDate: stamp, itemsTotalAmount: 5,
+          } }],
+          return_refund_transactions: [{
+            return_id: ref, return_obj_id: returnId, created_at: stamp, amount: 5,
+          }],
+        } });
+        await blockedExport(1);
+        await records.updateOne({ _id: saleId }, {
+          $unset: { refund_reconciliation_pending: '' },
+          $set: { 'return_refund_transactions.0.amount': 6 },
+        });
+        await blockedExport(1);
+        await records.updateOne({ _id: saleId }, { $set: { 'return_refund_transactions.0.amount': 5 } });
+        assert.equal((await readEvent('demo-sale-1')).amountMinor, 2500);
+        assert.equal((await readEvent('demo-refund-2')).amountMinor, 500);
+        const valid = await records.findOne({ _id: saleId });
+        for (const bad of [
+          { return_refund_transactions: [] },
+          { return_refund_transactions: Array(2).fill(valid.return_refund_transactions[0]) },
+          { items_return: Array(2).fill(valid.items_return[0]) },
+          { 'return_refund_transactions.0.return_id': 'wrong' },
+          { 'return_refund_transactions.0.created_at': new Date(+stamp + 1) },
+          { 'items_return.0.returnArray.returnObjId': new ObjectId() },
+          { items_total: 19.99 },
+        ]) {
+          await records.updateOne({ _id: saleId }, { $set: bad });
+          assert.equal(await readEvent('demo-refund-2'), null);
+          await records.replaceOne({ _id: saleId }, valid);
+        }
+        await records.updateOne({ _id: saleId }, { $set: {
+          sale_process: 'FullReturn', items_total: 0,
+          'items_return.0.returnArray.itemsTotalAmount': 25,
+          'return_refund_transactions.0.amount': 25,
+        } });
+        assert.equal((await readEvent('demo-refund-2')).amountMinor, 2500);
+        // The approved $5 refund cannot silently become a $25 refund.
+        await blockedExport(1);
+        await records.replaceOne({ _id: saleId }, valid);
         await a.click('Export through connector', posted);
         await a.click('Reconcile receipts', '2 practice receipts matched.');
         await a.frame.getByText('$20.00', { exact: true }).waitFor();
@@ -1093,7 +1146,7 @@ async function browserFlow(t, linked) {
         const reconnect = async () => {
           await changeCompany({ type: 'disconnect' });
           await changeCompany({
-            type: 'connect', company, consent: true, item: source.item, account: source.account,
+            type: 'connect', company, consent: true, item: 'demo-item', account: 'demo-account',
           });
         };
         onSaleRead = reconnect;

@@ -120,6 +120,14 @@ A report requires the till’s current company, item and deposit account to matc
 
 The normal sample at version 1.2.2 keeps its simulator controls and permissions. Neither exercise connects to Intuit. Live authorization, provider records, a production supervisor and installed desktop verification remain separate.
 
+### Check settlement before sending a practice receipt
+
+The signed frame test uses `examples/extensions/accounting-practice-settlement.cjs` in the supervisor. Keep it outside the ZIP. It reads only synthetic branch details and `practice_pos_receipts` in the disposable `practice` database. The supervisor binds one sale and one return to known demo event IDs. The extension cannot choose a collection, shop, receipt, amount or provider account.
+
+Run the signed frame test above. An unpaid bill must leave the queue untouched. After payment, the connector can send the original $25 receipt. A subsequent $5 return leaves $20 on the bill. Match the return snapshot to the refund transaction by ID, date and amount. Send one refund only after reconciliation finishes. Missing, repeated or inconsistent records stop export. A full $25 return cannot reuse approval for $5.
+
+The exercise covers non-taxable USD receipts in America/New_York. It checks the outlet date, license and branch and rejects training, deleted and void records. Multiple returns, other currencies, taxes, real sale access and live Intuit credentials are outside this exercise. The other practice tests use in-memory settlement events to simulate faults independently.
+
 ### Check QuickBooks Online practice documents
 
 Run `node --test tests/extension-quickbooks.test.cjs` from the POS root. This offline check uses synthetic US, USD, non-taxable, single-line sales and refunds. The companion in `examples/extensions/quickbooks-practice.cjs` has no HTTP client. Use the independent till exercise above to test its integration with the shared practice queue.

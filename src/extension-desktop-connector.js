@@ -180,31 +180,76 @@ async function retireLegacy({ profile, name, binding, db, storage }) {
 
 async function prepare({ profile, db, descriptors, publicKey, storage, register, fetcher = fetch }) {
   const outcomes = [];
+  // Resolve ownership before requesting credentials or staging files. Multiple
+  // packages can be present on disk, but a process name has only one owner.
+  const groups = new Map();
   for (const descriptor of descriptors) {
     if (!descriptor.desktopConnector) continue;
     const name = descriptor.desktopConnector.name;
-    register?.(name, null);
+    if (!groups.has(name)) groups.set(name, []);
+    groups.get(name).push(descriptor);
+  }
+  for (const [name, candidates] of groups) {
+    const claims = [];
+    let affected = candidates;
     try {
-      const installs = await db
-        .collection('extension_installations')
-        .find({
-          extensionId: descriptor.id,
-          packageDigest: descriptor.packageDigest,
-          enabled: true,
-        })
-        .toArray();
-      if (!installs.length) continue;
-      // A connector is configured for exactly one branch; never guess among shops.
-      if (installs.length !== 1) fail('extension_desktop_branch_selection_required');
-      require('../api/src/services/extension-access').authorize(descriptor, installs[0], ['background.run']);
-      const dep = descriptor.desktopConnector;
-      const configFile = path.join(profile, 'connector-runtime', dep.name + '.config.json');
+      const configFile = path.join(profile, 'connector-runtime', name + '.config.json');
       let prior = null;
       try {
         prior = JSON.parse(readExtensionFile(configFile, 1048576));
       } catch (e) {
-        if (e.code !== 'ENOENT') throw e;
+        if (e.code !== 'ENOENT') {
+          register?.(name, null);
+          throw e;
+        }
       }
+      // An independent connector may already own this name. Never replace
+      // its configuration, download a new build for it or suppress its start.
+      const independent = prior?.token && !prior.settings?.binding?.extensionId &&
+        prior.managedBy !== 'extension';
+      if (!independent) register?.(name, null);
+      const access = require('../api/src/services/extension-access');
+      for (const descriptor of candidates) {
+        const rows = await db.collection('extension_installations').find({
+          extensionId: descriptor.id,
+          packageDigest: descriptor.packageDigest,
+          enabled: true,
+        }).toArray();
+        const installs = [];
+        for (const row of rows) {
+          // Removed packages retain data for recovery. A retained record
+          // cannot keep a different installed package from owning the name.
+          if (candidates.length > 1 || rows.length > 1) {
+            const key = access.key({ license: row.license, branchId: row.branch_id }, descriptor);
+            const saved = await db.collection('extension_namespaces').findOne(
+              key, { projection: { 'lifecycle.installed': 1 } }
+            );
+            if (saved?.lifecycle?.installed === false) continue;
+          }
+          installs.push(row);
+        }
+        if (installs.length) claims.push({ descriptor, installs });
+      }
+      if (!claims.length) continue;
+      affected = claims.map(({ descriptor }) => descriptor);
+      if (independent || claims.length > 1) fail('extension_desktop_name_conflict');
+      const [{ descriptor, installs }] = claims;
+      // A connector is configured for exactly one branch; never guess among shops.
+      if (installs.length !== 1) fail('extension_desktop_branch_selection_required');
+      access.authorize(descriptor, installs[0], ['background.run']);
+      const scope = { license: installs[0].license, branchId: installs[0].branch_id };
+      const checkInstallation = async () => {
+        const key = access.key(scope, descriptor);
+        const branch = await db.collection('branches').findOne(
+          { _id: key.branch_id, license: key.license }, { projection: { _id: 1 } }
+        );
+        if (!branch) fail('extension_desktop_branch_selection_required');
+        await access.assertCurrent(db, scope, descriptor, ['background.run']);
+      };
+      // Lifecycle disable retains the installation and its data. Never use
+      // that retained record alone as permission to provision a background job.
+      await checkInstallation();
+      const dep = descriptor.desktopConnector;
       if (prior?.enabled === false) {
         outcomes.push({ id: descriptor.id, state: 'disabled' });
         continue;
@@ -261,6 +306,7 @@ async function prepare({ profile, db, descriptors, publicKey, storage, register,
         });
       });
       if (!Number.isInteger(port) || port < 1024 || port > 65535) fail('extension_desktop_setup_invalid');
+      await checkInstallation();
       const staged = stage({
         profile,
         dependency: dep,
@@ -284,6 +330,7 @@ async function prepare({ profile, db, descriptors, publicKey, storage, register,
       });
       try {
         await retireLegacy({ profile, name, binding, db, storage });
+        await checkInstallation();
         register(name, { ...grant, connectorVersion: dep.version, connectorDigest: staged.digest });
       } catch (error) {
         grant.revoke();
@@ -291,9 +338,9 @@ async function prepare({ profile, db, descriptors, publicKey, storage, register,
       }
       outcomes.push({ id: descriptor.id, state: 'ready' });
     } catch (error) {
-      outcomes.push({
+      for (const descriptor of affected) outcomes.push({
         id: descriptor.id,
-        state: 'setup-required',
+        state: error.code === 'extension_access_revoked' ? 'disabled' : 'setup-required',
         code: /^extension_[a-z_]+$/.test(error.code || '')
           ? error.code
           : 'extension_desktop_setup_unavailable',

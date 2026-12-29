@@ -167,7 +167,7 @@ async function runJourney(t, paired = false) {
     return new Response(files.get(asset.assetId));
   }
   t.mock.method(github, 'createSource', () =>
-    createSource({ clientId, fetcher, now: () => clock })
+    createSource({ clientId, appSlug: 'posnic-example', fetcher, now: () => clock })
   );
   const app = express();
   app.get('/', (req, res) => res.sendFile(path.resolve('frontend/modules/extensions.html')));
@@ -239,6 +239,8 @@ async function runJourney(t, paired = false) {
   if (paired === 'release-delay') {
     await open();
     await page.getByText('Connect a GitHub repository').click();
+    assert.equal(await page.getByRole('link', {name: 'Set up repository access on GitHub'}).getAttribute('href'),
+      'https://github.com/apps/posnic-example/installations/new');
     await page.getByLabel('GitHub repository URL').fill(repository);
     await button('Connect with GitHub').click();
     const code = page.getByText(/DEMO-CODE/);

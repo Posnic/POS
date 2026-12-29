@@ -1115,7 +1115,22 @@
       };
       var promptPanel = document.createElement("div");
       promptPanel.setAttribute("role", "status");
-      sourcePanel.append(summary, instructions, saved, repo, manifest, promptPanel, connect, disconnect, message, results);
+      sourcePanel.append(summary, instructions);
+      // Only the host chooses the app. Never send the shop, repository or
+      // device code to GitHub as part of an installation link.
+      if (typeof state.githubAppSlug === "string" && /^[a-z0-9][a-z0-9-]{0,99}$/.test(state.githubAppSlug)) {
+        var appAccess = document.createElement("p");
+        appAccess.className = "small mb-2";
+        appAccess.style.overflowWrap = "anywhere";
+        var installApp = document.createElement("a");
+        installApp.href = "https://github.com/apps/" + state.githubAppSlug + "/installations/new";
+        installApp.target = "_blank";
+        installApp.rel = "noopener noreferrer";
+        installApp.textContent = "Set up repository access on GitHub";
+        appAccess.append("First connection? ", installApp, " (" + state.githubAppSlug + "). Choose “Only select repositories” and check for read-only access. If GitHub requires an owner’s approval, wait for it before connecting here.");
+        sourcePanel.append(appAccess);
+      }
+      sourcePanel.append(saved, repo, manifest, promptPanel, connect, disconnect, message, results);
       body.append(sourcePanel);
       var connection, devicePrompt, githubGeneration = 0;
       function showDevicePrompt(wait) {
@@ -1922,7 +1937,28 @@
                   progress.classList.add("alert", "alert-warning", "py-2", "px-2");
                 body.append(policy, progress);
               }
-              if (item.releaseWarning || required || (assignment && assignment.policy === "unknown") || item.enabled === false) {
+              var connectorIssue = false;
+              if (item.connectorState && item.enabled !== false && item.installed !== false) {
+                var connector = document.createElement("p");
+                var connectorMessages = {
+                  running: "Connector process running on this till.",
+                  restarting: "Connector restarting. Reopen Your extensions to check again.",
+                  stopped: "Connector stopped. Check its setup before restarting Posnic.",
+                  failed: "Connector failed. Open recovery to pause the extension.",
+                  disabled: "Connector disabled on this till.",
+                  "setup-required": "Connector setup required on this till.",
+                  "version-mismatch": "Connector version mismatch. Check the approved package before restarting Posnic.",
+                  unknown: "Connector status unavailable. Reopen Your extensions to check again."
+                };
+                connectorIssue = ["stopped", "failed", "version-mismatch"].includes(item.connectorState);
+                connector.className = "small mt-2 mb-1";
+                if (connectorIssue || item.connectorState === "setup-required")
+                  connector.classList.add("alert", "alert-warning", "py-2", "px-2");
+                connector.textContent = Object.prototype.hasOwnProperty.call(connectorMessages, item.connectorState)
+                  ? connectorMessages[item.connectorState] : connectorMessages.unknown;
+                body.append(connector);
+              }
+              if (connectorIssue || item.releaseWarning || required || (assignment && assignment.policy === "unknown") || item.enabled === false) {
                 var recover = document.createElement("button");
                 recover.type = "button";
                 recover.className = "btn btn-outline-primary mt-3 mr-2";

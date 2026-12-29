@@ -34,7 +34,7 @@ test('private releases show warnings, scope changes stop staging and disconnect 
         HideSideBarModal() {},
         local: { get: () => window.branch },
         request(p, done, fail) {
-          if (p.url.endsWith('/status')) return done({ available: true, github: true });
+          if (p.url.endsWith('/status')) return done({ available: true, github: true, githubAppSlug: window.appSlug });
           if (p.url.endsWith('/recovery')) {
             if (!p.data)
               return done({
@@ -180,9 +180,35 @@ test('private releases show warnings, scope changes stop staging and disconnect 
     await page.getByText('Extension installation is not configured on this host. Ask your administrator to finish setup.', { exact: true }).waitFor();
     assert.equal(await page.getByText('extension_install_not_configured').count(), 0);
     await page.evaluate(() => { window.missingSetup = false; });
+    const setupLink = page.getByRole('link', { name: 'Set up repository access on GitHub' });
+    for (const slug of [null, 'other/redirect?shop=1']) {
+      await page.evaluate(value => { window.appSlug = value; }, slug);
+      await page.evaluate(() => PosnicPro.extensions.showDataTablePage('installation'));
+      await page.getByText('Connect a GitHub repository').click();
+      assert.equal(await setupLink.count(), 0);
+    }
+    await page.evaluate(() => { window.appSlug = 'posnic-example'; });
     await page.evaluate(() => PosnicPro.extensions.showDataTablePage('installation'));
     await page.getByText('Connect a GitHub repository').click();
     await page.getByLabel('GitHub repository URL').fill('https://github.com/example/orders');
+    const installation = 'https://github.com/apps/posnic-example/installations/new';
+    assert.equal(await setupLink.getAttribute('href'), installation);
+    assert.equal(await setupLink.getAttribute('rel'), 'noopener noreferrer');
+    assert.equal(await setupLink.getAttribute('target'), '_blank');
+    if (process.env.PRINT_EVIDENCE_DIR)
+      await page.screenshot({ path: path.join(process.env.PRINT_EVIDENCE_DIR, 'GitHub-app-access.png'), fullPage: true });
+    if (desktop) {
+      await setupLink.press('Enter');
+      assert.equal(await desktop.evaluate(({ app }) => app.deviceTarget), installation);
+    } else {
+      await page.context().route(installation, route => route.fulfill({ body: 'Synthetic repository selection' }));
+      const opened = page.context().waitForEvent('page', { timeout: 3000 });
+      await setupLink.press('Enter');
+      const popup = await opened;
+      await popup.waitForURL(installation);
+      assert.equal(await popup.evaluate(() => window.opener === null && !document.referrer), true);
+      await popup.close();
+    }
     const button = (name) => page.getByRole('button', { name, exact: true });
     await button('Connect with GitHub').click();
     await page.getByText(/DEMO-CODE/).waitFor();

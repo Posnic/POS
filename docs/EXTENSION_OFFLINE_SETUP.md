@@ -138,6 +138,12 @@ The local browser and isolated database test exercised a synthetic kit from a se
 
 ## Reading a till report
 
+Disabling or removing a managed extension on this till stops its local connector and cancels automatic restarts. Withdrawing background access also stops it. Existing branch data stays in place. To resume, restore the approved package and its permissions, enable the extension, finish open sales and restart Posnic. Check the connector status before retrying any work. Reconcile unfinished orders first to avoid duplicates.
+
+If setup reports `extension_desktop_name_conflict` in `extension-desktop-status.json`, two installed extensions claim one connector name or an independent connector already uses it. An independent connector keeps its configuration. When two extensions conflict, neither receives a new grant. Check which package belongs on this till. Resolve outstanding work before removing an obsolete package, or obtain a corrected signed dependency from its publisher. Disabling alone keeps the name reserved. Finish open sales and restart Posnic. A removed package can keep its saved records without reserving the name. Never delete credentials or edit the status file to resolve a conflict.
+
+On the Windows till, open **Extensions → Your extensions** as a manager to check a local connector. Reopen the tab to refresh the reading, even when the till is offline. A package can be installed and enabled while the connector is stopped. **Open recovery** is available for a stopped process, a failure or a version mismatch. For setup required, check the signed dependency, branch assignment and desktop authorization. Never launch a second importer to clear a warning. A running process alone does not confirm that orders were imported or printed.
+
 For a linked Windows till with policy sync enabled, an installed extension with a declared desktop connector can report its process state separately. Check **Marketplace → Till status** for assigned shop tills or **Extension policies** for a central policy revision. A report describes the most recent observation. After 24 hours the screens mark it as historical. With no polling interval, the first report can remain unchanged until the next startup.
 
 - **Running** means the supervisor observed a child process for the requested version with the current desktop grant. Confirm the actual import, posting and printing separately.

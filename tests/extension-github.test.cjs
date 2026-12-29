@@ -114,6 +114,13 @@ test('empty shops see only opt-in listings and a reviewed ZIP stages without aut
   assert.equal(result.accessReview.permissions[0].id, 'orders.read');
   assert.equal(queue.read(root), null);
 });
+test('repository access links require an enabled GitHub App and a plain host-configured slug', () => {
+  const appSlug = 'posnic-example';
+  assert.equal(createSource({ clientId, appSlug }).appSlug, appSlug);
+  assert.equal(createSource({ clientId: '', appSlug }).appSlug, undefined);
+  for (const value of ['', null, ['example'], '../other', 'app?owner=shop', 'https://example.org', 'x'.repeat(101)])
+    assert.equal(createSource({ clientId, appSlug: value }).appSlug, undefined);
+});
 test('strict repository URL and independent signed approval expiry', () => {
   assert.equal(review.repository(repository), 'example/orders');
   for (const bad of [

@@ -175,6 +175,8 @@ async function save(
     }
   }
   if (result.matchedCount !== 1) policy.fail('extension_access_revision_conflict', 409);
+  if (!pending && !selected.includes('background.run'))
+    require('./extension-desktop-grants').revokeForScope(db, scope, descriptor.id);
   return { revision: revision + 1, permissions: selected };
 }
 async function cancelPending(db, scope, request, actorId, expectedRevision) {

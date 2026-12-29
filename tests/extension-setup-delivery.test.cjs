@@ -142,6 +142,129 @@ test('fresh paired shop starts one watcher after wizard completion without waiti
   host.events.get('will-quit')();
   assert.equal(stop.mock.callCount(), 1);
 });
+test('local manager sees connector health only for a currently authorized till', {
+  skip: !process.env.MONGOMS_SYSTEM_BINARY,
+}, async (t) => {
+  const { MongoMemoryServer } = require('mongodb-memory-server');
+  const { MongoClient, ObjectId } = require('mongodb');
+  const registry = require('../api/src/services/extension-runtime');
+  const { visibleExtensions } = require('../api/src/services/extension-directory');
+  const grants = require('../api/src/services/extension-desktop-grants');
+  const mongo = await MongoMemoryServer.create();
+  const client = await MongoClient.connect(mongo.getUri());
+  t.after(async () => {
+    registry.clear();
+    await client.close();
+    await mongo.stop();
+  });
+  const db = client.db('practice');
+  const license = new ObjectId(), branchId = new ObjectId();
+  const id = 'example.counter', packageDigest = 'b'.repeat(64);
+  const accessPolicy = { permissions: [{ id: 'background.run', required: true }] };
+  const descriptor = {
+    id, version: '1.0.0', accessPolicy, plan() {},
+    desktopConnector: { name: 'practice', version: '1.2.3' },
+  };
+  registry.registerVerified(descriptor, packageDigest);
+  await db.collection('branches').insertOne({ _id: branchId, license });
+  const installs = db.collection('extension_installations');
+  await installs.insertOne({
+    license, branch_id: branchId, extensionId: id, enabled: true, packageDigest, version: descriptor.version,
+    accessConsent: {
+      packageDigest, permissions: ['background.run'],
+      policyDigest: require('../src/extension-access-policy').digest(accessPolicy),
+    },
+  });
+  const req = { db, tenantContext: { licenseId: license, branchId }, user: { _id: new ObjectId(), usertype: 'owner' } };
+  const inventory = async () => (await visibleExtensions(req, registry, { includeBackground: true })).extensions;
+  assert.equal((await inventory())[0].connectorState, undefined);
+  const host = setup({ root: profile(t), db, needsWizard: false, env: {} });
+  let state = 'running';
+  host.state.connectorSupervisor.desktopState = (name, version) => {
+    assert.equal(name, 'practice');
+    assert.equal(version, '1.2.3');
+    return state;
+  };
+  await new Promise((resolve) => setImmediate(resolve));
+  assert.equal((await inventory())[0].connectorState, 'setup-required');
+  t.mock.method(grants, 'active', (binding) =>
+    binding.packageDigest === packageDigest && binding.branchId === String(branchId) &&
+    binding.license === String(license) && binding.extensionId === id
+  );
+  assert.equal(registry.desktopObserver(client.db('another')), undefined);
+  assert.deepEqual((await visibleExtensions(req)).extensions, []);
+  const staff = { ...req, user: { access: { extensions: { read: true } } } };
+  assert.deepEqual((await visibleExtensions(staff, registry, { includeBackground: true })).extensions, []);
+  const page = await require('./helpers/extension-renderer.cjs').renderer(t, { width: 1080, height: 720 });
+  const app = require('express')();
+  app.get('/', (_, res) => res.sendFile(path.resolve('frontend/modules/extensions.html')));
+  app.use(require('express').json());
+  app.use('/extensions/v1', require('../api/src/routes/extensions.routes').createRouter({
+    authenticate(request, response, next) {
+      Object.assign(request, req);
+      next();
+    },
+  }));
+  const server = app.listen(0, '127.0.0.1');
+  await require('node:events').once(server, 'listening');
+  t.after(() => new Promise((resolve) => {
+    server.close(resolve);
+    server.closeAllConnections();
+  }));
+  await page.goto('http://127.0.0.1:' + server.address().port);
+  await page.addStyleTag({ content: 'body { padding: 15px; }' });
+  await page.addStyleTag({ path: path.resolve('frontend/static/style/css/bootstrap.min.css') });
+  await page.evaluate(() => {
+    window.$ = (selector) => ({
+      hide() { document.querySelectorAll(selector).forEach((node) => { node.style.display = 'none'; }); },
+      show() { document.querySelectorAll(selector).forEach((node) => { node.style.display = 'block'; }); },
+    });
+    window.PosnicPro = {
+      local: { get: () => 'practice' }, HideSideBarModal() {},
+      i18n: { t: (key, fallback) => fallback },
+      async request(params, done, fail) {
+        if (params.url.endsWith('/updates')) return done({ updates: [] });
+        const response = await fetch('/' + params.url, {
+          method: params.method, body: params.data, headers: { 'Content-Type': 'application/json' },
+        });
+        const data = await response.json();
+        if (!response.ok) return fail({ responseJSON: data });
+        done(data);
+      },
+    };
+  });
+  await page.addScriptTag({ path: path.resolve('frontend/static/script/js/modules/js/extensions.js') });
+  for (const [value, label] of [
+    ['running', 'Connector process running'],
+    ['setup-required', 'Connector setup required'],
+    ['version-mismatch', 'Connector version mismatch'],
+    ['failed', 'Connector failed'],
+  ]) {
+    state = value;
+    const rows = await inventory();
+    assert.equal(rows[0].connectorState, value);
+    assert.equal(JSON.stringify(rows).includes(packageDigest), false);
+    await page.evaluate(() => PosnicPro.extensions.showDataTablePage('installed'));
+    const card = page.locator('#extensions_content article');
+    await card.getByText(label).waitFor({ timeout: 3000 });
+    assert.equal(await card.getByRole('button', { name: 'Open recovery for ' + id, exact: true }).count(), ['failed', 'version-mismatch'].includes(value) ? 1 : 0);
+  }
+  if (process.env.PRINT_EVIDENCE_DIR)
+    await page.screenshot({ path: path.join(process.env.PRINT_EVIDENCE_DIR, 'Connector-health.png') });
+  state = 'running';
+  await installs.updateOne({ extensionId: id }, { $set: { 'accessConsent.revoked': true } });
+  assert.equal((await inventory())[0].connectorState, 'unknown');
+  await page.getByRole('button', { name: 'Open recovery for ' + id }).click();
+  const panel = page.getByRole('group', { name: 'Recovery for ' + id });
+  await panel.waitFor({ timeout: 4000 });
+  assert.equal(await panel.evaluate((node) => node === document.activeElement), true);
+  await panel.getByRole('button', { name: 'Disable and retain data' }).click();
+  await panel.getByText('Disabled · data retained').waitFor({ timeout: 4000 });
+  const [disabled] = await inventory();
+  assert.equal(disabled.enabled, false);
+  assert.equal(disabled.connectorState, undefined);
+});
+
 test('existing profiles start normally and no extension configuration preserves setup behavior', (t) => {
   const root = profile(t);
   const provision = t.mock.fn(async () => []);

@@ -36,9 +36,20 @@ async function enroll({ db, storage, binding, settings, port }) {
   }
   const row = await collection.findOne({ _id });
   if (unlock(row).deviceSecret !== settings.deviceSecret) throw Error('Desktop grant write failed');
-  const session = { port, revision, unlock };
+  const session = { port, revision, unlock, db, binding: { ...binding } };
+  function revoke() {
+    if (sessions.get(_id) !== session) return;
+    sessions.delete(_id);
+    session.onRevoke?.();
+  }
+  session.revoke = revoke;
+  sessions.get(_id)?.revoke();
   sessions.set(_id, session);
   return {
+    onRevoke(stop) {
+      if (sessions.get(_id) !== session) throw Error('Desktop grant expired');
+      session.onRevoke = stop;
+    },
     config() {
       if (sessions.get(_id) !== session) return null;
       const value = unlock(row);
@@ -48,9 +59,7 @@ async function enroll({ db, storage, binding, settings, port }) {
         settings: { ...value, localPort: port, binding },
       };
     },
-    revoke() {
-      if (sessions.get(_id) === session) sessions.delete(_id);
-    },
+    revoke,
   };
 }
 async function resolve(db, binding) {
@@ -65,4 +74,18 @@ async function resolve(db, binding) {
     endpoint: new URL('http://127.0.0.1:' + session.port + '/v1/requests'),
   };
 }
-module.exports = { enroll, resolve, active: (binding) => sessions.has(identity(binding)) };
+// Emergency recovery may have no usable package. Match the installation
+// identity rather than asking the damaged extension to name its connector.
+function revokeForScope(db, scope, extensionId) {
+  for (const session of sessions.values()) {
+    const { binding } = session;
+    if (
+      session.db === db &&
+      binding.extensionId === extensionId &&
+      String(binding.license) === String(scope.license) &&
+      String(binding.branchId) === String(scope.branchId)
+    )
+      session.revoke();
+  }
+}
+module.exports = { enroll, resolve, revokeForScope, active: (binding) => sessions.has(identity(binding)) };
