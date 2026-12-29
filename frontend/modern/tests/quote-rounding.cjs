@@ -929,8 +929,8 @@ exports.exercise = async (
       () =>
         location.pathname.endsWith('dashboard.html') &&
         window.PosnicPro?.quotes?._buildPdf &&
-        window.PosnicPro?.invoices?._pdfOpts,
-      { timeout: 15000 }
+        typeof window.PosnicPro?.invoices?._pdfOpts === 'function',
+      { timeout: process.argv.includes('--quote-refresh-after-loss') ? 45000 : 15000 }
     );
     await wait('#sales_new_item_name');
     await snap('classic-sale');
@@ -1109,6 +1109,75 @@ exports.exercise = async (
         assert.equal(await page.evaluate(() => document.activeElement.id), 'qe_save');
         assert.equal(await ledger.countDocuments(scope), count + 1);
         await snap('quote-confirmation-lost');
+        if (process.argv.includes('--quote-refresh-after-loss')) {
+          const markers = () => page.evaluate(() => Object.keys(sessionStorage)
+            .filter(k => k.startsWith('posnic.quote.pending.')).map(k => sessionStorage.getItem(k)));
+          const pending = await markers();
+          assert.equal(pending.length, 1);
+          assert.match(pending[0], /^[a-f0-9]{32}$/);
+          const requests = [];
+          const record = req => {
+            if (req.method() === 'POST' && new URL(req.url()).pathname.endsWith('/quotes')) requests.push(1);
+          };
+          page.on('request', record);
+          const start = Date.now();
+          const status = response => {
+            if (new URL(response.url()).pathname.endsWith('/quotes/creation-status'))
+              console.log('STATE status lookup', response.status(), Date.now() - start);
+          };
+          page.on('response', status);
+          await page.reload({ waitUntil: 'domcontentloaded' });
+          const link = '#qe_save_issue a';
+          try {
+            await page.waitForSelector('#qe_cust_name', { visible: true, timeout: 45000 });
+            console.log('STATE editor ready after reload ms', Date.now() - start);
+            await wait(link);
+          } catch (error) {
+            console.log('STATE after reload', await page.evaluate(() => [
+              location.hash === '#/quotes/new', Boolean(document.querySelector('#qe_save_issue')),
+              !!window.PosnicPro?.quotes?._quoteReceipt?.(true).read()
+            ]));
+            await snap('reload-state');
+            throw error;
+          } finally {
+            page.off('response', status);
+          }
+          assert.ok((await page.$eval(link, el => el.innerText)).includes(original.quote_id));
+          assert.equal(await page.$eval(link, el => el.hash), '#/quotes/' + original.id);
+          assert.equal(await page.$eval('#qe_cust_name', el => el.value), '');
+          await page.focus('#qe_cust_name');
+          await change('New unsaved draft');
+          await page.focus(link);
+          let prompt = '';
+          page.once('dialog', async dialog => {
+            prompt = dialog.message();
+            await dialog.dismiss();
+          });
+          await press('Enter');
+          assert.match(prompt, /Discard unsaved changes/);
+          assert.equal(await page.$eval('#qe_cust_name', el => el.value), 'New unsaved draft');
+          assert.deepEqual(await markers(), pending);
+          await page.focus('#qe_cust_name');
+          await page.keyboard.down('Control');
+          await press('a');
+          await page.keyboard.up('Control');
+          await press('Backspace');
+          await page.focus(link);
+          await wait(link + ':focus');
+          await snap('quote-recovered-after-refresh');
+          assert.equal(await page.$eval(link, el => getComputedStyle(el).outlineStyle), 'solid');
+          const unexpected = dialog => dialog.dismiss();
+          page.once('dialog', unexpected);
+          await press('Enter');
+          page.off('dialog', unexpected);
+          await page.waitForFunction(id => window.PosnicPro.quotes._current?._id === id, {}, original.id);
+          assert.deepEqual(await markers(), []);
+          assert.equal(await ledger.countDocuments(scope), count + 1);
+          assert.equal(requests.length, 0);
+          page.off('request', record);
+          console.log('STATE Reload recovered the original by keyboard without another create or stored draft');
+          return;
+        }
         if (process.argv.includes('--quote-change-after-loss')) {
           await page.focus('#qe_cust_name');
           await change('Revised offer');

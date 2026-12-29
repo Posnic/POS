@@ -29,6 +29,13 @@ const response = () => {
   return res;
 };
 beforeEach(() => jest.clearAllMocks());
+test('checking a quotation creation requires both sale permissions', async () => {
+  for (const sale of [{ read: true, write: false }, { read: false, write: true }]) {
+    const res = response();
+    await controller.creationStatus({ user: { access: { sale } } }, res);
+    expect(res.status).toHaveBeenCalledWith(403);
+  }
+});
 test('a retry cannot expose the saved number without sale read or create without write', async () => {
   mockUpsert.mockResolvedValue({
     status: false, code: 'QUOTE_REQUEST_CONFLICT', number: 'QUO-000123', message: 'Review quotation',

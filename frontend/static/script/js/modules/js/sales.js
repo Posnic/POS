@@ -10375,6 +10375,7 @@ PosnicPro.quotes = {
         $('.qe-valid-chip').removeClass('btn-primary').addClass('btn-secondary-rgba');
         $('.qe-valid-chip[data-days="7"]').removeClass('btn-secondary-rgba').addClass('btn-primary');
         PosnicPro.quotes.edRender();
+        PosnicPro.quotes._checkPreviousCreate();
     },
     showEdit: function (id) {
         PosnicPro.get({ url: 'quotes/' + id, data: {} }, function (r) {
@@ -10766,6 +10767,59 @@ PosnicPro.quotes = {
         var ed = PosnicPro.quotes._ed || {};
         hasher.setHash(ed.id ? 'quotes/' + ed.id : 'quotes');
     },
+    // Only a random receipt reference survives reload in this tab. Never
+    // persist fields, customer data or a payload that can be auto-submitted.
+    _quoteReceipt: function (editor) {
+        var branch = PosnicPro.local.get('branch_id_set'), user = PosnicPro.local.get('userid');
+        var slot = 'posnic.quote.pending.' + (editor ? 'editor.' : 'basket.') + JSON.stringify([branch, user]);
+        function read() {
+            try {
+                var key = branch && user && window.sessionStorage.getItem(slot);
+                return /^[a-f0-9]{32}$/.test(key) ? key : null;
+            } catch (_) { return null; }
+        }
+        return {
+            slot: slot, read: read,
+            remember: function (key) {
+                try { if (branch && user) window.sessionStorage.setItem(slot, key); } catch (_) { /* memory only */ }
+            },
+            forget: function (key) {
+                try { if (read() === key) window.sessionStorage.removeItem(slot); } catch (_) { /* storage unavailable */ }
+            }
+        };
+    },
+    _checkPreviousCreate: function () {
+        var quotes = PosnicPro.quotes, editor = quotes._ed, receipt = quotes._quoteReceipt(true);
+        var key = receipt.read(), route = window.location.hash;
+        if (!key) return;
+        function draftState() {
+            return JSON.stringify([editor, $('#quotes_edit_card :input').map(function () {
+                return this.type === 'checkbox' || this.type === 'radio' ? this.checked : this.value;
+            }).get()]);
+        }
+        var initial = draftState();
+        var notice = $('<div id="qe_save_issue" role="status"></div>')
+            .text(PosnicPro.i18n.t('lang_modern_quote_check', 'Check Quotes before starting another quotation.'))
+            .insertAfter('#qe_title');
+        PosnicPro.post({ url: 'quotes/creation-status', data: JSON.stringify({ idempotencyKey: key }),
+            quietStatuses: [403, 503] }, function (response) {
+            var saved = response && response.data;
+            if (!saved || !/^[a-f0-9]{24}$/.test(saved.id) || !notice[0]?.isConnected ||
+                window.location.hash !== route || editor !== quotes._ed ||
+                quotes._quoteReceipt(true).slot !== receipt.slot || receipt.read() !== key) return;
+            notice.text(PosnicPro.i18n.t('lang_modern_quote_saved', 'Quotation saved') + ' · ');
+            $('<a></a>').attr('href', '#/quotes/' + saved.id)
+                .text(PosnicPro.i18n.t('lang_open', 'Open') + ' ' + saved.quote_id)
+                .on('click', function (event) {
+                    if (editor !== quotes._ed || quotes._quoteReceipt(true).slot !== receipt.slot ||
+                        receipt.read() !== key || route !== window.location.hash) return event.preventDefault();
+                    if (event.ctrlKey || event.metaKey || event.shiftKey) return;
+                    if (initial !== draftState() && !window.confirm(PosnicPro.i18n.t(
+                        'lang_discard_unsaved_changes', 'Discard unsaved changes?'))) return event.preventDefault();
+                    quotes._openingReceipt = { id: saved.id, receipt: receipt, key: key };
+                }).appendTo(notice);
+        }, function () { /* Keep the warning and the same retry key. */ });
+    },
     // A scan or repeated shortcut must not submit a second creation while
     // the first is awaiting confirmation. Never automatically retry a POST.
     _createQuote: function (payload, done, fail, editor) {
@@ -10778,6 +10832,7 @@ PosnicPro.quotes = {
             return JSON.stringify([PosnicPro.local.get('branch_id_set'), PosnicPro.local.get('userid')]);
         }
         var requests = quotes._quoteRequests || (quotes._quoteRequests = new WeakMap());
+        var receipt = quotes._quoteReceipt(editor);
         var attempt = requests.get(draft);
         if (attempt && attempt.scope !== scope()) {
             PosnicPro.alert('warning', PosnicPro.i18n.t('lang_assist_reconnect',
@@ -10787,7 +10842,7 @@ PosnicPro.quotes = {
         if (!attempt) {
             var bytes = window.crypto.getRandomValues(new Uint8Array(16));
             attempt = {
-                key: Array.from(bytes, function (b) { return b.toString(16).padStart(2, '0'); }).join(''),
+                key: receipt.read() || Array.from(bytes, function (b) { return b.toString(16).padStart(2, '0'); }).join(''),
                 scope: scope(), until: payload.valid_until
             };
             requests.set(draft, attempt);
@@ -10796,6 +10851,7 @@ PosnicPro.quotes = {
         // send the original date. An editor's explicitly entered date stays editable.
         if (!editor) payload.valid_until = attempt.until;
         var snapshot = JSON.stringify(payload);
+        receipt.remember(attempt.key);
         var flight = { route: window.location.hash };
         quotes._creating = flight;
         if (editor) $('#qe_save_issue').remove();
@@ -10809,6 +10865,7 @@ PosnicPro.quotes = {
             quotes._creating = null;
             if (flight.route !== window.location.hash || attempt.scope !== scope() || draft !== (editor ? quotes._ed : document.querySelector('#sales_new_items_table tbody'))) return;
             if (result && result.type === 'success') {
+                receipt.forget(attempt.key);
                 requests.delete(draft);
                 if (editor && JSON.stringify(quotes._editorQuote(editor)) !== snapshot) {
                     editor.id = result.data.id;
@@ -10828,12 +10885,14 @@ PosnicPro.quotes = {
                 function (xhr) {
                     if (xhr && xhr.status === 409 && xhr.responseJSON?.code === 'QUOTE_CURRENCY_UNAVAILABLE') {
                         finish(function () {
+                            receipt.forget(attempt.key);
                             var message = PosnicPro.i18n.t('lang_changes_not_saved', 'Changes were not saved.') +
                                 ' ' + PosnicPro.i18n.t('lang_recheck_currency', 'Recheck currency');
                             warn(message);
                         });
                     } else if (xhr?.responseJSON?.code === 'QUOTE_REQUEST_REMOVED') {
                         finish(function () {
+                            receipt.forget(attempt.key);
                             requests.delete(draft);
                             warn(PosnicPro.i18n.t('lang_quote_delete_done', 'Quote deleted.'));
                         });
@@ -10875,6 +10934,7 @@ PosnicPro.quotes = {
                                     draft !== (editor ? quotes._ed : document.querySelector('#sales_new_items_table tbody'))) return;
                                 var current = editor ? quotes._editorQuote(editor) : quotes._basketQuote(attempt.until);
                                 if (JSON.stringify(current) !== snapshot) return;
+                                receipt.forget(attempt.key);
                                 requests.delete(draft);
                                 quotes._createQuote(current, done, fail, editor);
                             };
@@ -11145,6 +11205,12 @@ PosnicPro.quotes = {
         PosnicPro.get({ url: 'quotes/' + id, data: {} }, function (r) {
             var q = r && r.data;
             if (!q) { PosnicPro.alert('error', PosnicPro.i18n.t('lang_quote_not_found', 'Quote not found')); return; }
+            var opened = PosnicPro.quotes._openingReceipt;
+            if (opened && opened.id === String(q._id) &&
+                opened.receipt.slot === PosnicPro.quotes._quoteReceipt(true).slot) {
+                opened.receipt.forget(opened.key);
+                PosnicPro.quotes._openingReceipt = null;
+            }
             PosnicPro.quotes._current = q;
             /* The rail and the document load in parallel on a fresh arrival,
                so whichever lands second has to place the highlight - renderList

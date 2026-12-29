@@ -42,8 +42,15 @@ test('a quote has one checkout owner on the issuing ledger', async (t) => {
       total: 17,
     };
     const create = (data = input, who = outlet) => repo.upsertQuote(data, '', who);
+    const check = who => repo.creationStatus(input.idempotencyKey, who);
+    assert.equal(await check(outlet), null);
     const first = await create();
     assert.ok(first.status, first.message);
+    assert.deepEqual(await check(outlet), first.data);
+    for (const field of ['branchId', 'licenseId', 'userId']) {
+      assert.equal(await check({ ...outlet, [field]: new ObjectId() }), null);
+    }
+    assert.equal(await repo.creationStatus('invalid', outlet), null);
     assert.deepEqual((await create()).data, first.data);
     const counter = () => db.collection('counters').findOne({ branch_key: String(outlet.branchId) });
     assert.equal((await counter()).seq, 1);
@@ -63,6 +70,7 @@ test('a quote has one checkout owner on the issuing ledger', async (t) => {
     assert.equal(await quotes.countDocuments({ branch_id: outlet.branchId }), 3);
     assert.ok((await repo.deleteQuote(first.data.id, outlet)).status);
     assert.equal((await create()).code, 'QUOTE_REQUEST_REMOVED');
+    assert.equal(await check(outlet), null);
     assert.equal((await read(new ObjectId(first.data.id))).items, undefined);
   });
   await t.test('legacy quote remains intact and unlocked when checkout cannot prove its currency', async () => {

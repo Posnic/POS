@@ -57,6 +57,16 @@ module.exports = {
     }
   },
 
+  async creationStatus(req, res) {
+    if (!can(req, 'read') || !can(req, 'write')) return fail(res, 'Unauthorized access', 403);
+    try {
+      const data = await repository.creationStatus(req.body?.idempotencyKey, contextOf(req));
+      return ok(res, data, data ? 'Quote saved' : 'Quotation not confirmed');
+    } catch {
+      return fail(res, 'Could not check quotation', 503);
+    }
+  },
+
   async create(req, res) {
     try {
       if (!can(req, 'write')) return fail(res, 'Unauthorized access', 403);

@@ -113,6 +113,29 @@ class QuoteRepository extends BaseModel {
     return docMath.dateOrNull(value);
   }
 
+  _classicRequestId(wall, userId, key) {
+    if (!wall?.license || !userId || typeof key !== 'string' || !/^[a-f0-9]{32}$/.test(key))
+      return null;
+    const fingerprint = require('../utils/order-request-fingerprint');
+    return new ObjectId(fingerprint({
+      type: 'classic-quotation', shop: String(wall.license), branch: String(wall.branch_id),
+      cashier: String(userId), key,
+    }).slice(0, 24));
+  }
+
+  // Read only the receipt of a create. Missing may mean the write is in flight.
+  async creationStatus(key, context) {
+    const wall = this._wall(context);
+    const id = this._classicRequestId(wall, context.userId, key);
+    if (!id) return null;
+    const collection = await this.getCollection(this.collectionName);
+    const saved = await collection.findOne(
+      { ...wall, _id: id, classic_revision: { $exists: true } },
+      { projection: { quote_id: 1 } }
+    );
+    return saved ? { id: String(id), quote_id: saved.quote_id } : null;
+  }
+
   /* Create (id empty) or update - open quotes only; history is not editable. */
   async upsertQuote(data = {}, id = '', context = {}) {
     let recover, requestId, revision;
@@ -122,15 +145,9 @@ class QuoteRepository extends BaseModel {
 
       // A Classic create never inherits the counter's trusted pricing fields.
       if (!id && !context.counterQuote && !context.askPosnicAction && Object.hasOwn(data, 'idempotencyKey')) {
-        const key = data.idempotencyKey;
-        if (!wall.license || !context.userId || typeof key !== 'string' || !/^[a-f0-9]{32}$/.test(key))
-          return { status: false, data: null, message: 'Invalid quotation request.' };
-        const fingerprint = require('../utils/order-request-fingerprint');
-        requestId = new ObjectId(fingerprint({
-          type: 'classic-quotation', shop: String(wall.license), branch: String(wall.branch_id),
-          cashier: String(context.userId), key,
-        }).slice(0, 24));
-        revision = fingerprint(data);
+        requestId = this._classicRequestId(wall, context.userId, data.idempotencyKey);
+        if (!requestId) return { status: false, data: null, message: 'Invalid quotation request.' };
+        revision = require('../utils/order-request-fingerprint')(data);
         const ledger = await this.getCollection(this.collectionName);
         recover = async () => {
           const saved = await ledger.findOne(

@@ -53,6 +53,47 @@ test('saving sends base and percentage, and never sends an invisible discount', 
     assert.equal(payload.discount, undefined);
     assert.equal(payload.lines[0].discount, undefined);
 });
+test('Classic keeps only a scoped reference across editor replacement and ignores late lookups', () => {
+    const { q, $, PosnicPro } = editor();
+    const values = new Map(), calls = [];
+    const view = $('#qe_title')[0].ownerDocument.defaultView;
+    Object.defineProperty(view, 'sessionStorage', { value: {
+        getItem: key => values.get(key), setItem: (key, value) => values.set(key, value),
+        removeItem: key => values.delete(key)
+    } });
+    const scope = { branch_id_set: 'north', userid: 'operator' };
+    PosnicPro.local.get = key => scope[key];
+    PosnicPro.post = (options, done, fail) => calls.push({ options, done, fail });
+    q.edRender();
+    $('#qe_cust_name').val('Synthetic customer');
+    q._checkPreviousCreate();
+    assert.equal(calls.length, 0);
+    q.edSave();
+    const key = JSON.parse(calls[0].options.data).idempotencyKey;
+    assert.deepEqual([...values.values()], [key]);
+    assert.match(key, /^[a-f0-9]{32}$/);
+    calls[0].fail({ status: 0 });
+    assert.equal(q._quoteReceipt(false).read(), null);
+    scope.userid = 'other';
+    q._checkPreviousCreate();
+    scope.userid = 'operator';
+    scope.branch_id_set = 'south';
+    q._checkPreviousCreate();
+    assert.equal(calls.length, 1);
+    scope.branch_id_set = 'north';
+    q._ed = { ...q._ed };
+    q._checkPreviousCreate();
+    assert.equal(calls[1].options.url, 'quotes/creation-status');
+    assert.deepEqual(JSON.parse(calls[1].options.data), { idempotencyKey: key });
+    q.edSave();
+    assert.equal(JSON.parse(calls[2].options.data).idempotencyKey, key);
+    calls[1].done({ data: { id: '0'.repeat(24), quote_id: 'Old' } });
+    assert.equal($('#qe_save_issue a').length, 0);
+    calls[2].done({ type: 'success', data: { id: 'confirmed', quote_id: 'New' } });
+    assert.equal(values.size, 0);
+    q.edSave();
+    assert.notEqual(JSON.parse(calls[3].options.data).idempotencyKey, key);
+});
 test('Classic keeps changes typed during a save and updates the acknowledged quote', () => {
     const { q, $, PosnicPro } = editor();
     q.edRender();
