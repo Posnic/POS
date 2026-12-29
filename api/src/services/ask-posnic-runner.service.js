@@ -25,14 +25,9 @@ const idMatch = (value) => ({
 
 async function customerReview(req, branch, at, report) {
   const timeZone = require('../utils/date-preference').branchTimezone(branch);
-  const data = await require('./ai-assist-receivables').read(
-    req,
-    { timeZone },
-    report,
-    '',
-    false,
-    at
-  );
+  const data = await require('./ai-assist-receivables').read(req, { timeZone }, report, '', {
+    asOf: at,
+  });
   if (!data.presentation) throw new Error(data.answer);
   return {
     branch,

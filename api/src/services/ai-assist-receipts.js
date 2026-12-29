@@ -1221,7 +1221,7 @@ async function receiptView(req, question, ref, prefs) {
     ref.position !== undefined && (await displayedReceipt(req, prefs, ref.position));
   const window =
     ref.position !== undefined
-      ? displayed
+      ? displayed && (!ref.expectedId || displayed.id === ref.expectedId)
         ? {
             range: {
               start_date: null,
