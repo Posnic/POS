@@ -54,6 +54,8 @@ const allTimeOnly =
 const feedbackOnly =
   /^(?:(?:please|can you)\s+)?(?:explain(?: that)?(?: better| more| again)?|(?:tell me|give me) more(?: details)?|be more specific|that(?:'s| is) (?:wrong|not helpful)|(?:you(?:'re| are) )?(?:repeating|same answer)|try again)[?.!]*$/i;
 
+const comparisonWindow =
+  /^(?:(?:what|how) about |and )?(?:the )?(?:last |past )?[a-z\d-]+(?: [a-z]+)?(?: complete| full)? days?[?.!]*$/i;
 const explainMovement =
   /^(?:why(?: did (?:that|it|they|sales) (?:change|fall|drop|rise|increase|decrease))?|what (?:caused|drove) (?:that|the (?:change|drop|increase|decline))|explain (?:that|the (?:change|drop|increase|decline)))[?.!]*$/i;
 
@@ -244,6 +246,7 @@ function needsContext(question) {
   const trends = require('./ai-assist-monthly-sales');
   if (trends.needsContext(question) || trends.weekChange(question)) return true;
   return (
+    comparisonWindow.test(question.trim()) ||
     explainMovement.test(question.trim()) ||
     earningsMeasure.test(question.trim()) ||
     otherCashier.test(question.trim()) ||
@@ -773,6 +776,22 @@ function resolve(question, previous, { community = false } = {}) {
       profit_branch: previous.scope?.branch_id,
     };
   if (
+    previous?.intent === 'comparison' &&
+    previous.comparison_metric === 'sales' &&
+    comparisonWindow.test(question.trim())
+  ) {
+    const window = question.trim().replace(/^(?:(?:what|how) about |and )/i, '');
+    const days = assistant.comparisonDays('Compare sales for ' + window);
+    if (days?.days)
+      return {
+        intent: 'comparison',
+        comparison_metric: 'sales',
+        sales_window: days,
+        sales_branch: previous.scope?.branch_id,
+        explain_sales_change: previous.explain_sales_change,
+      };
+  }
+  if (
     explainMovement.test(question.trim()) &&
     previous?.intent === 'comparison' &&
     (previous.comparison_metric === 'sales' || previous.source === 'Sales period comparison')
@@ -780,6 +799,13 @@ function resolve(question, previous, { community = false } = {}) {
     return {
       intent: 'comparison',
       comparison_metric: 'sales',
+      sales_branch: previous.scope?.branch_id,
+      ...(previous.period === 'custom'
+        ? {
+            sales_window: previous.scope?.sales_window || { invalid: true },
+            sales_until: previous.scope?.to,
+          }
+        : {}),
       explain_sales_change: true,
       period: previous.period,
     };

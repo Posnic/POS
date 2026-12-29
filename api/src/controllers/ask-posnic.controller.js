@@ -2730,13 +2730,27 @@ class AskPosnicController {
             : undefined;
         const approval = !guideDestination && directory.approvalGuide(question);
         const product = !guideDestination && directory.productGuide(req, question);
-        const answer = guideDestination
-          ? directory.pageDirections(question, req.user, req.assistFeatureValues, guideDestination)
-          : approval === 'pending approval choices' && visibleHistoryTypes(req, preferences).length
-            ? 'Ask “Show my pending AI Assist actions”.\nFor manual order approvals, open Online orders.'
-            : approval
-              ? directory.pageDirections(question, req.user, req.assistFeatureValues, approval)
-              : product?.answer || (await directory.answer(req, question));
+        const answer =
+          /^how (?:do i|can i|can we|do we|to) compare (?:my |our )?sales\b/i.test(
+            question.trim()
+          ) &&
+          !/\b(?:products?|items?|employees?|categories|cashiers?|branches|outlets?|suppliers?|customers?)\b/i.test(
+            question
+          )
+            ? assistant.salesComparisonGuide()
+            : guideDestination
+              ? directory.pageDirections(
+                  question,
+                  req.user,
+                  req.assistFeatureValues,
+                  guideDestination
+                )
+              : approval === 'pending approval choices' &&
+                  visibleHistoryTypes(req, preferences).length
+                ? 'Ask “Show my pending AI Assist actions”.\nFor manual order approvals, open Online orders.'
+                : approval
+                  ? directory.pageDirections(question, req.user, req.assistFeatureValues, approval)
+                  : product?.answer || (await directory.answer(req, question));
         const guide =
           !answer &&
           req.assistAccess.cloud === false &&
@@ -4264,6 +4278,14 @@ class AskPosnicController {
               ? 'On the Dashboard, check Cost of goods on the Profit card.\nCompare the same portion of each period for this outlet.'
               : 'On the Dashboard, check the period on the Profit card.\nCost of goods shows the recorded cost of items sold in that period.'
             : 'Ask a manager with financial and sales access to check Cost of goods on the Dashboard.';
+        }
+        if (
+          (data.cloud_offer === 'signup' || unverifiedCloud) &&
+          intent === 'comparison' &&
+          (!followup.comparison_metric || followup.comparison_metric === 'sales') &&
+          !/\b(?:costs?|profits?|margins?|expenses?)\b/i.test(question)
+        ) {
+          data.answer = assistant.salesComparisonGuide();
         }
         if (data.cloud_offer === 'signup' && intent === 'tax') {
           data.report_guide = 'tax';
@@ -5926,7 +5948,48 @@ class AskPosnicController {
         if (!followup.teamSelection.newPeriod)
           range = { start_date: from ? new Date(from) : null, end_date: new Date(to) };
       }
-      if (intent === 'comparison' && period === 'today') range.end_date = new Date();
+      if (
+        intent === 'comparison' &&
+        followup.sales_branch &&
+        followup.sales_branch !== String(model.branchId)
+      )
+        return res
+          .status(403)
+          .json({ type: 'error', message: 'Reopen the comparison in the original outlet.' });
+      const dayWindow =
+        intent === 'comparison'
+          ? followup.sales_window || assistant.comparisonDays(question)
+          : null;
+      if (
+        dayWindow &&
+        (!Number.isInteger(dayWindow.days) || dayWindow.days < 1 || dayWindow.days > 366)
+      ) {
+        const data = {
+          intent: 'clarification',
+          conversation_id: conversationId,
+          answer:
+            'Which equal periods should I compare? Try “Compare sales for the last 7 days” or “Compare sales this month with last month”.',
+        };
+        await platform.saveMessage(req, conversationId, 'assistant', data);
+        return res.json({ type: 'success', message: 'Answer', data });
+      }
+      if (dayWindow) {
+        const now = require('moment-timezone').tz(model.timeZone);
+        const end = followup.sales_until
+          ? require('moment-timezone').tz(followup.sales_until, model.timeZone)
+          : dayWindow.complete
+            ? now.subtract(1, 'day').endOf('day')
+            : now;
+        range = {
+          start_date: end
+            .clone()
+            .subtract(dayWindow.days - 1, 'days')
+            .startOf('day')
+            .toDate(),
+          end_date: end.toDate(),
+        };
+        period = 'custom';
+      } else if (intent === 'comparison' && period === 'today') range.end_date = new Date();
       if (
         [
           'tax',
@@ -6637,10 +6700,11 @@ class AskPosnicController {
           ? period.replace(/^last_/, '')
           : 'day';
         const local = (date) => moment(date).tz(model.timeZone);
-        const previousStart = local(currentStart).subtract(1, unit).toDate();
+        const distance = dayWindow?.days || 1;
+        const previousStart = local(currentStart).subtract(distance, unit).toDate();
         const previousEnd = period.startsWith('last_')
           ? new Date(currentStart.getTime() - 1)
-          : local(currentEnd).subtract(1, unit).toDate();
+          : local(currentEnd).subtract(distance, unit).toDate();
         if (session && (previousStart < session.$gte || previousEnd > session.$lte))
           return res.status(403).json({
             type: 'error',
@@ -6700,6 +6764,26 @@ class AskPosnicController {
         for (const view of [comparison.presentation, ...(comparison.presentations || [])]) {
           if (view) view.note = view.note ? view.note + ' ' + dates : dates;
         }
+        if (metric === 'sales' && (comparison.presentation || comparison.presentations?.length)) {
+          const span = (from, to) => {
+            const start = local(from),
+              end = local(to);
+            const prefix = start.isSame(end, 'day')
+              ? ''
+              : start.format(start.isSame(end, 'year') ? 'D MMM' : 'D MMM YYYY') + ' to ';
+            return (
+              prefix +
+              end.format('D MMM YYYY') +
+              (end.isSame(end.clone().endOf('day')) ? '' : end.format(' HH:mm'))
+            );
+          };
+          comparison.answer =
+            span(previousStart, previousEnd) +
+            ' → ' +
+            span(currentStart, currentEnd) +
+            '\n' +
+            comparison.answer;
+        }
         const data = {
           intent,
           period,
@@ -6715,6 +6799,7 @@ class AskPosnicController {
             outlet: req.tenantContext?.branchName || req.user?.branch_name || 'Current outlet',
             from: currentStart.toISOString(),
             to: currentEnd.toISOString(),
+            ...(dayWindow ? { sales_window: dayWindow } : {}),
             previous_from: previousStart.toISOString(),
             previous_to: previousEnd.toISOString(),
             timezone: model.timeZone,
