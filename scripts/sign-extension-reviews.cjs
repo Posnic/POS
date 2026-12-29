@@ -27,6 +27,9 @@ async function signReviews({ document, loadArchive, privateKey, publicKey, now =
     privateKey.asymmetricKeyType === 'ed25519' &&
       crypto.createPublicKey(privateKey).equals(publicKey)
   );
+  const { historyRecovery } = document;
+  check(historyRecovery === undefined || (document.kind === 'posnic-extension-reviews-v2' &&
+    typeof historyRecovery === 'string' && /^[a-f0-9]{64}$/.test(historyRecovery)));
   const executionByDigest = new Map();
   const releases = [],
     seen = new Set(),
@@ -96,7 +99,7 @@ async function signReviews({ document, loadArchive, privateKey, publicKey, now =
   for (const digest of approved) check(!blocked.has(digest));
   const payload = JSON.stringify({
     kind: 'posnic-extension-reviews-v2', issuedAt: new Date(now).toISOString(),
-    expiresAt: new Date(document.expiresAt).toISOString(), releases,
+    expiresAt: new Date(document.expiresAt).toISOString(), releases, historyRecovery,
   });
   const envelope = {
     payload,

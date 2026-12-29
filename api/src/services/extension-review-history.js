@@ -7,16 +7,25 @@ const { readExtensionFile } = require('../../../src/extension-file');
 const reject = () => { throw Error('Approval history unavailable'); };
 const stat = name => fs.lstatSync(name, { throwIfNoEntry: false });
 
+function parseCheckpoint(bytes) {
+  let row;
+  try { row = JSON.parse(bytes); } catch { return null; }
+  if (!Number.isSafeInteger(row?.issued) || row.issued < 0 ||
+      !Number.isSafeInteger(row.observed) || row.observed < row.issued ||
+      typeof row.digest !== 'string' || !/^[0-9a-f]{64}$/.test(row.digest)) return null;
+  return row;
+}
+
 // The service-owned installation root is independent of replaceable review files.
 // No package data, repository names, credentials or shop identifiers are stored.
-function observeReview({ root, payload, issued, expires, now, readOnly }) {
+function observeReview({ root, payload, issued, expires, now, readOnly, recovery }) {
   if (!root || !path.isAbsolute(root)) reject();
   const folder = path.join(root, '.review-history');
   const current = path.join(folder, 'current.json');
   const pending = path.join(folder, 'pending.json');
   const digest = crypto.createHash('sha256').update(payload).digest('hex');
   const prior = stat(folder);
-  if (prior && !prior.isDirectory()) reject();
+  if ((prior && !prior.isDirectory()) || (recovery && !prior)) reject();
   // Once the host has accepted v2 it cannot return to undated v1 metadata.
   if (issued === undefined) {
     if (prior) reject();
@@ -24,11 +33,9 @@ function observeReview({ root, payload, issued, expires, now, readOnly }) {
   }
   const next = () => {
     if (!prior) return true;
-    const saved = JSON.parse(readExtensionFile(current, 512));
-    if (!Number.isSafeInteger(saved.issued) || saved.issued < 0 ||
-        !Number.isSafeInteger(saved.observed) || saved.observed < saved.issued ||
-        typeof saved.digest !== 'string' || !/^[0-9a-f]{64}$/.test(saved.digest) ||
-        saved.issued > issued || saved.observed > now ||
+    const saved = parseCheckpoint(readExtensionFile(current, 512));
+    if (!saved || saved.issued > issued || saved.observed > now ||
+        (recovery && saved.digest !== digest) ||
         (issued === saved.issued && saved.digest !== digest)) reject();
     // Persist expiry immediately, otherwise limit writes to one per minute.
     return issued > saved.issued || Math.min(now, expires) - saved.observed >= 60000 ||
@@ -59,4 +66,4 @@ function observeReview({ root, payload, issued, expires, now, readOnly }) {
     if (!writing) fs.unlinkSync(pending);
   }
 }
-module.exports = { observeReview };
+module.exports = { observeReview, parseCheckpoint };

@@ -241,6 +241,45 @@ The design uses expiration and rollback checks described by
 [The Update Framework specification](https://theupdateframework.github.io/specification/latest/).
 It does not implement the full framework.
 
+### Repair an interrupted approval checkpoint
+
+This operator procedure applies to a stopped host with a damaged or missing
+checkpoint inside its existing history directory, or an unfinished checkpoint.
+It cannot reset healthy history or recreate an absent directory. Do not use it
+for a signing key incident or a full-machine restore. Escalate those separately.
+
+1. Keep extension execution stopped. Resolve disk and access problems. Confirm
+   the host clock with an independent trusted source. Preserve the installation,
+   history, queue and pending transactions. Stop the API and all other writers
+   before maintenance. The commands require the local installation root and
+   take its runtime lock. No database connection is needed.
+2. From the POS repository run
+   `node api/scripts/extensions.cjs request-history-repair`. Send only the
+   resulting `historyRecovery` code through the authenticated support channel
+   after authorization. Never send the local request file, archive, shop data
+   or credentials. A new request replaces the previous code. A request must
+   be used within 24 hours, with a response issued after the request.
+3. A central Posnic reviewer must independently verify the operator, host,
+   audience and incident. The code alone proves none of them. Use the current
+   authoritative release inventory and retain every applicable withdrawal.
+   Add the code as the top-level `historyRecovery` string in the v2 issuer
+   input and follow the signing procedure below. The list must be newer than
+   both readable checkpoints. Deliver this response only to the affected
+   host. Never place it in the shared feed.
+4. Replace the local file configured by `POSNIC_EXTENSION_REVIEWS_FILE`
+   atomically. Run `node api/scripts/extensions.cjs repair-history`. The
+   host checks the bundled review key, signature, time, code and local
+   evidence before consuming the request. It retains the prior evidence in
+   the protected history directory. If interrupted, keep the evidence, check
+   the host state and request a fresh decision if history remains damaged.
+   Never edit checkpoint timestamps or manually clear a pending file.
+5. Run `node api/scripts/extensions.cjs preflight` and investigate all holds,
+   including withdrawn active or previous versions. Repair does not activate
+   packages, undo payments, restore data or grant consent. Verify ordinary
+   checkout and reconcile pending operations before restoring extension use.
+   For subsequent regular renewals omit the recovery field and issue a newer
+   complete list. Retain incident evidence under the approved local policy.
+
 ### Approve packages that have no GitHub release
 
 For a direct ZIP or a Posnic-hosted package, a central reviewer can issue an archive decision without a repository or GitHub asset. Use an entry in the same signed releases list with source set to `archive`, the extension id, version, ZIP sha256 and status. Omit repository, tag, asset and assetId. The issuer reads the authorized ZIP locally, verifies its signature, metadata and access declaration and adds the manifest digest. This action does not upload or publish the ZIP, approve a repository, grant distribution rights or give a shop permission to execute it. Never transfer a customer package for review without explicit authorization.

@@ -17,6 +17,16 @@ const { MAX_ARCHIVE_BYTES } = require('../src/services/extension-archive');
 const [command, first, second, ...rest] = process.argv.slice(2);
 async function main() {
   const root = process.env.POSNIC_EXTENSIONS_ROOT;
+  if (command === 'request-history-repair' || command === 'repair-history') {
+    if (process.argv.length !== 3) throw Error('History repair takes no arguments.');
+    try {
+      const { maintainHistory } = require('../src/services/extension-history-repair');
+      console.log(JSON.stringify(await maintainHistory(root, command)));
+    } catch {
+      throw Error('History repair refused. Check the stopped host, storage, clock and signed decision.');
+    }
+    return;
+  }
   const publicKey =
     process.env.POSNIC_EXTENSIONS_PUBLIC_KEY ||
     (process.env.POSNIC_EXTENSIONS_PUBLIC_KEY_FILE &&

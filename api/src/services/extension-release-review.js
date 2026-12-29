@@ -49,7 +49,11 @@ function verifyReview(envelope, key, now, history) {
     new Date(expires).toISOString() !== record.expiresAt ||
     expires <= issued || expires - issued > 30 * 86400000
   ))) throw Error('Approval time invalid');
+  if (record.historyRecovery !== undefined && (legacy ||
+      typeof record.historyRecovery !== 'string' || !/^[a-f0-9]{64}$/.test(record.historyRecovery)))
+    throw Error('Invalid approval recovery');
   if (history) require('./extension-review-history').observeReview({
+    recovery: record.historyRecovery !== undefined,
     root: history.root, readOnly: history.readOnly, payload: envelope.payload, issued, expires, now,
   });
   if (expires <= now) throw Error('Approval list unavailable');
@@ -58,17 +62,21 @@ function verifyReview(envelope, key, now, history) {
     return record.releases.map(({ execution, ...release }) => release);
   return record.releases;
 }
-function approvals({ readOnly = false } = {}) {
+function configuredReview() {
   const file = process.env.POSNIC_EXTENSION_REVIEWS_FILE;
-  if (!file || !path.isAbsolute(file)) return null;
+  if (!file || !path.isAbsolute(file)) throw Error('Approval file unavailable');
+  const key = readExtensionFile(
+    process.resourcesPath && process.versions.electron
+      ? path.join(process.resourcesPath, 'extension-signing-key.pub')
+      : path.resolve(__dirname, '../../../src/extension-signing-key.pub'),
+    8192
+  );
+  return { envelope: JSON.parse(readExtensionFile(file, 512000)), key };
+}
+function approvals({ readOnly = false } = {}) {
   try {
-    const key = readExtensionFile(
-      process.resourcesPath && process.versions.electron
-        ? path.join(process.resourcesPath, 'extension-signing-key.pub')
-        : path.resolve(__dirname, '../../../src/extension-signing-key.pub'),
-      8192
-    );
-    return verifyReview(JSON.parse(readExtensionFile(file, 512000)), key, Date.now(), {
+    const { envelope, key } = configuredReview();
+    return verifyReview(envelope, key, Date.now(), {
       root: process.env.POSNIC_EXTENSIONS_ROOT, readOnly,
     });
   } catch {
@@ -277,6 +285,7 @@ function quarantined(root, row, asset) {
   );
 }
 module.exports = {
+  configuredReview,
   quarantined,
   archiveStatus,
   checkArchive,
