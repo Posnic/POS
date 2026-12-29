@@ -142,7 +142,7 @@ test('branch disable, permission revocation and removal stop only the matching r
     encryptString: (value) => Buffer.from(value),
     decryptString: (bytes) => bytes.toString(),
   };
-  const enrollment = { db, binding, storage, assertRelease() {}, settings: { deviceSecret: 'a'.repeat(64) }, port: 49999 };
+  const enrollment = { db, binding, storage, assertRelease() {}, async checkInstallation() {}, settings: { deviceSecret: 'a'.repeat(64) }, port: 49999 };
   const sibling = { ...binding, branchId: String(new ObjectId()) };
   const other = await grants.enroll({ ...enrollment, binding: sibling });
   t.after(() => other.revoke());

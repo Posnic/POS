@@ -7,13 +7,16 @@ const path = require('node:path');
 const { once } = require('node:events');
 const { zip } = require('./helpers/extension-zip.cjs');
 
-test('signed decision stops a running connector before any further extension command', async t => {
+const issuer = crypto.generateKeyPairSync('ed25519');
+for (const cause of ['signed withdrawal', 'local permission loss', 'branch removal', 'package replacement']) {
+test(cause + ' stops a running connector without a foreground command', async t => {
+  t.mock.timers.enable({ apis: ['setInterval'] });
+  let branchExists = true, installedDigest;
   const profile = fs.mkdtempSync(path.join(require('node:os').tmpdir(), 'connector-block-'));
   const root = path.join(profile, 'extensions');
   const env = process.env;
   process.env = { ...env, POSNIC_EXTENSIONS_ROOT: root, POSNIC_EXTENSION_POLICY_SYNC: '1' };
   delete process.env.POSNIC_EXTENSION_REVIEWS_FILE;
-  const issuer = crypto.generateKeyPairSync('ed25519');
   const native = crypto.generateKeyPairSync('ed25519');
   const files = require('../src/extension-file');
   const read = files.readExtensionFile;
@@ -29,15 +32,16 @@ test('signed decision stops a running connector before any further extension com
   const supervisor = new ConnectorSupervisor({ root: path.join(profile, 'connector-runtime'),
     publicKey: native.publicKey, apiPort: () => 5555 });
   let grant;
-  t.after(() => {
+  t.after(async () => {
     grant?.revoke();
-    supervisor.stopAll();
+    await supervisor.stopAll();
     process.env = env;
     fs.rmSync(profile, { recursive: true, force: true, maxRetries: 5, retryDelay: 100 });
   });
   const id = 'example.shipping', version = '1.2.3', name = 'shipping';
   const branchId = 'b'.repeat(24), license = 'c'.repeat(24);
   const packageDigest = 'd'.repeat(64), sha256 = 'e'.repeat(64);
+  installedDigest = packageDigest;
   const now = Date.now();
   function decision(status, offset) {
     const payload = JSON.stringify({ kind: 'posnic-extension-reviews-v2',
@@ -70,7 +74,8 @@ test('signed decision stops a running connector before any further extension com
   const db = { collection: table => ({
     find: () => ({ toArray: async () => [installation] }),
     replaceOne: async (_, value) => { record = value; },
-    findOne: async () => table === 'extension_installations' ? installation : table === 'branches' ? {} :
+    findOne: async query => table === 'extension_installations' ?
+      (query.packageDigest === installedDigest ? installation : null) : table === 'branches' ? (branchExists ? {} : null) :
       table === 'extension_namespaces' ? null : record,
   }) };
   const outcomes = await prepare({
@@ -96,13 +101,23 @@ test('signed decision stops a running connector before any further extension com
   assert.throws(() => deliver({ ...blocked, signature: 'invalid' }), /signature invalid/);
   assert.equal(supervisor.desktopState(name, version), 'running');
   const stopped = once(child, 'exit', { signal: AbortSignal.timeout(5000) });
-  deliver(blocked);
-  assert.equal(child.killed, true);
+  if (cause === 'signed withdrawal') {
+    deliver(blocked);
+    assert.equal(child.killed, true);
+  } else {
+    if (cause === 'local permission loss') installation.accessConsent.permissions = [];
+    else if (cause === 'package replacement') installedDigest = 'f'.repeat(64);
+    else branchExists = false;
+    t.mock.timers.tick(15000);
+    await new Promise(resolve => setImmediate(resolve));
+    assert.equal(child.killed, true);
+  }
   await stopped;
   assert.equal(grant.config(), null);
   assert.equal(grants.active(binding), false);
   await assert.rejects(grants.resolve(db, binding), /Desktop setup required/);
-  assert.throws(() => deliver(approved), /history unavailable/);
+  if (cause === 'signed withdrawal') assert.throws(() => deliver(approved), /history unavailable/);
   assert.equal(supervisor.restart(name), false);
   assert.equal(fs.readFileSync(retained, 'utf8'), '["demo-order"]');
 });
+}

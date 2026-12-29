@@ -331,6 +331,7 @@ async function prepare({ profile, db, descriptors, publicKey, storage, register,
         storage,
         binding,
         assertRelease: descriptor.assertRelease,
+        checkInstallation,
         settings,
         port,
       });

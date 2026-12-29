@@ -24,6 +24,32 @@ function recheck() {
     }
   }
 }
+// The installation may change outside this process. A signed release alone
+// cannot authorize a removed branch or an installation with changed consent.
+async function checkLocalAccess(session) {
+  let deadline;
+  try {
+    await Promise.race([
+      session.checkInstallation(),
+      new Promise((_, reject) => {
+        deadline = setTimeout(() => reject(Error('Local access check timed out')), 5000);
+        deadline.unref();
+      }),
+    ]);
+    return current(session);
+  } catch {
+    try { session.revoke(); } catch {
+      console.warn('[Extensions] Check desktop connector shutdown.');
+    }
+    return false;
+  } finally {
+    clearTimeout(deadline);
+  }
+}
+function poll() {
+  recheck();
+  for (const session of sessions.values()) void checkLocalAccess(session);
+}
 function identity({ extensionId, license, branchId, packageDigest }) {
   return crypto
     .createHash('sha256')
@@ -34,8 +60,9 @@ function storageReady(storage) {
   if (!storage?.isEncryptionAvailable() || storage.getSelectedStorageBackend?.() === 'basic_text')
     throw Error('Secure storage unavailable');
 }
-async function enroll({ db, storage, binding, settings, port, assertRelease }) {
+async function enroll({ db, storage, binding, settings, port, assertRelease, checkInstallation }) {
   if (typeof assertRelease !== 'function') throw Error('Desktop release review required');
+  if (typeof checkInstallation !== 'function') throw Error('Desktop installation check required');
   assertRelease();
   storageReady(storage);
   if (
@@ -62,7 +89,7 @@ async function enroll({ db, storage, binding, settings, port, assertRelease }) {
   const row = await collection.findOne({ _id });
   if (unlock(row).deviceSecret !== settings.deviceSecret) throw Error('Desktop grant write failed');
   assertRelease();
-  const session = { id: _id, port, revision, unlock, db, binding: { ...binding }, assertRelease };
+  const session = { id: _id, port, revision, unlock, db, binding: { ...binding }, assertRelease, checkInstallation };
   function revoke() {
     if (sessions.get(_id) !== session) return;
     sessions.delete(_id);
@@ -76,7 +103,7 @@ async function enroll({ db, storage, binding, settings, port, assertRelease }) {
   sessions.get(_id)?.revoke();
   sessions.set(_id, session);
   if (!reviewTimer) {
-    reviewTimer = setInterval(recheck, 15000);
+    reviewTimer = setInterval(poll, 15000);
     reviewTimer.unref();
   }
   return {
@@ -102,6 +129,7 @@ async function resolve(db, binding) {
   if (!current(session)) throw Error('Desktop setup required');
   const row = await db.collection('extension_desktop_grants').findOne({ _id });
   if (!current(session)) throw Error('Desktop grant expired');
+  if (!await checkLocalAccess(session) || !current(session)) throw Error('Desktop grant expired');
   const settings = session.unlock(row);
   return {
     secret: Buffer.from(settings.deviceSecret, 'hex'),

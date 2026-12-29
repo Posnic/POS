@@ -31,7 +31,7 @@ function fixture() {
     packageDigest: 'a'.repeat(64),
   };
   const settings = { deviceSecret: crypto.randomBytes(32).toString('hex') };
-  return { records, db, storage, binding, settings, port: 48001, assertRelease() {} };
+  return { records, db, storage, binding, settings, port: 48001, assertRelease() {}, async checkInstallation() {} };
 }
 test('session uses only the encrypted local record, and rotation invalidates prior handles', async () => {
   const f = fixture(),
@@ -189,5 +189,42 @@ test('release approval is required before persistence and after a pending creden
   valid = false;
   await assert.rejects(read, /Desktop grant expired/);
   assert.equal(stops, 1);
+  assert.equal(grant.config(), null);
+});
+
+test('a stalled installation check retires only its own session and late success cannot restore it', async t => {
+  t.mock.timers.enable({ apis: ['setInterval', 'setTimeout'] });
+  const f = fixture();
+  await assert.rejects(grants.enroll({ ...f, checkInstallation: null }), /installation check required/);
+  assert.equal(f.records.size, 0);
+  let finish, stopped = 0;
+  f.checkInstallation = () => new Promise(resolve => { finish = resolve; });
+  const grant = await grants.enroll(f);
+  t.after(() => grant.revoke());
+  grant.onRevoke(() => stopped++);
+  t.mock.timers.tick(15000);
+  assert.equal(typeof finish, 'function');
+  t.mock.timers.tick(4999);
+  assert.equal(stopped, 0);
+  t.mock.timers.tick(1);
+  await new Promise(resolve => setImmediate(resolve));
+  assert.equal(stopped, 1);
+  assert.equal(grant.config(), null);
+  const replacement = await grants.enroll(fixture());
+  t.after(() => replacement.revoke());
+  finish();
+  await new Promise(resolve => setImmediate(resolve));
+  assert.ok(replacement.config());
+  assert.equal(grant.config(), null);
+});
+
+test('a changed installation blocks credential delivery between scheduled checks', async t => {
+  const f = fixture();
+  let allowed = true;
+  f.checkInstallation = async () => { if (!allowed) throw Error('installation changed'); };
+  const grant = await grants.enroll(f);
+  t.after(() => grant.revoke());
+  allowed = false;
+  await assert.rejects(grants.resolve(f.db, f.binding), /Desktop grant expired/);
   assert.equal(grant.config(), null);
 });
