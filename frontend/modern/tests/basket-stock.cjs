@@ -15,7 +15,8 @@ module.exports=async function basketStock(page,db,session){
             document.querySelector('#product-query:focus') && document.querySelector('#kb-save:enabled'),
             {timeout:6000},i+1);
     }
-    if(process.argv.includes('--large-cart-text')){
+    const cash=process.argv.includes('--large-cash');
+    if(cash || process.argv.includes('--large-cart-text')){
         const viewport=page.viewport();
         const settle=()=>page.evaluate(async()=>{
             await document.fonts.ready;
@@ -67,9 +68,39 @@ module.exports=async function basketStock(page,db,session){
             };
         });
         assert.deepEqual(geometry,{paired:true,stacked:true,readable:true});
-        await page.$eval('.modern-sale',(el,prior)=>el.style.setProperty('--theme-font-size-base',prior),font.prior);
-        await page.setViewport(viewport);
-        await choose('keyboard');
+        if(cash){
+            await press('Enter');
+            await page.waitForSelector('#cash[open] #cash-given:focus',{timeout:5000});
+            await page.keyboard.type('3');
+            await press('Enter');
+            assert.ok(await page.$('#cash-given:focus'));
+            assert.ok(await page.$('#confirm:disabled'));
+            await page.keyboard.type('00');
+            await settle();
+            assert.match(await page.$eval('#change-result',el=>el.textContent),/45/);
+            const state=await page.$eval('#cash',dialog=>{
+                const visible=selector=>{
+                    const el=dialog.querySelector(selector);
+                    const r=el.getBoundingClientRect();
+                    const box=dialog.getBoundingClientRect();
+                    return r.left>=box.left && r.right<=box.right && r.top>=box.top && r.bottom<=box.bottom &&
+                        el.contains(document.elementFromPoint(r.x+r.width/2,r.y+r.height/2));
+                };
+                return {width:dialog.scrollWidth-dialog.clientWidth,input:visible('#cash-given'),
+                    change:visible('#change-result'),confirm:visible('#confirm')};
+            });
+            console.log('STATE cash',JSON.stringify(state));
+            if(process.env.BOARD)await page.screenshot({path:process.env.BOARD+'/cash.png'});
+            assert.equal(state.width,0);
+            assert.ok(state.input && state.change && state.confirm);
+            await page.keyboard.down('Enter');
+            try{await page.keyboard.down('Enter');}finally{await page.keyboard.up('Enter');}
+            assert.ok(await page.$('#confirm:focus'));
+        }else{
+            await page.$eval('.modern-sale',(el,prior)=>el.style.setProperty('--theme-font-size-base',prior),font.prior);
+            await page.setViewport(viewport);
+            await choose('keyboard');
+        }
         assert.equal(await db.collection('sales').countDocuments(),0);
     }
     if(process.argv.includes('--stock-resize')){
@@ -214,8 +245,11 @@ module.exports=async function basketStock(page,db,session){
     if(process.env.BOARD)await page.screenshot({path:process.env.BOARD+'/four-items.png'});
     const reply=page.waitForResponse(r=>new URL(r.url()).pathname==='/sales' &&
         r.request().method()==='POST',{timeout:10000});
-    await page.keyboard.down('Shift');
-    try{await press('F9');}finally{await page.keyboard.up('Shift');}
+    if(cash)await press('Enter');
+    else{
+        await page.keyboard.down('Shift');
+        try{await press('F9');}finally{await page.keyboard.up('Shift');}
+    }
     const result=await (await reply).json();
     assert.equal(result.type,'success');
     await page.waitForFunction(()=>!document.querySelector('.lines').childElementCount &&
@@ -225,6 +259,7 @@ module.exports=async function basketStock(page,db,session){
     const [sale]=sales;
     assert.equal(String(sale.branch_id),session.branch);
     assert.equal(sale.sales_total,255);
+    if(cash)assert.deepEqual([sale.cash_received,sale.change_due,sale.multi_payment.Cash],[300,45,255]);
     assert.deepEqual(sale.items.map(i=>i.item_name),names);
     const logs=await db.collection('stocklogs').find({reference:sale.sales_id}).toArray();
     assert.equal(logs.length,4);

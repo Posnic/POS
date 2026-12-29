@@ -3555,3 +3555,14 @@
     .modern-sale #held-quantities .held-count-row { grid-template-columns:44px minmax(0,1fr) 44px; }
     .modern-sale #held-quantities .held-count-row label { grid-column:1 / -1; }
 }
+
+
+/* Keep cash, change and confirmation together when text wraps on a short till. */
+@media (max-width:480px) {
+    .modern-sale #cash[open]:has(#split-panel[hidden]):has(#change-panel:not([hidden])):not(:has(#cash-count[open])) {
+        & #change-panel { margin-block-end:4px; }
+        & #cash-count summary { line-height:1.2; padding-block:4px; min-height:44px; }
+        & #change-result { line-height:1.2; text-wrap:balance; }
+        & footer button { line-height:1.2; }
+    }
+}
