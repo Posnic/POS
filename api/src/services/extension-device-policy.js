@@ -588,6 +588,17 @@ async function sync(db, fetcher = fetch, observe, scope) {
 async function syncAssignments(db, source, config, fetcher, observe, scope) {
   const request = gatewayRequest(source, fetcher, 15000);
   const assignments = await readAssignments(request);
+  // Startup requires exactly one policy per branch and extension. Check the
+  // whole response before either copy can replace a pin or stage a package.
+  const counts = new Map();
+  const assignmentKey = (row) =>
+    validScope(row?.license) && validScope(row.branchId) && validId(row.extensionId)
+      ? JSON.stringify([row.license, row.branchId, row.extensionId])
+      : null;
+  for (const row of assignments) {
+    const key = assignmentKey(row);
+    if (key) counts.set(key, (counts.get(key) || 0) + 1);
+  }
   let checked = 0,
     failed = 0;
   for (const row of assignments) {
@@ -597,6 +608,10 @@ async function syncAssignments(db, source, config, fetcher, observe, scope) {
     )
       continue;
     checked++;
+    if (counts.get(assignmentKey(row)) !== 1) {
+      failed++;
+      continue;
+    }
     try {
       const state = await reconcile(db, row, { ...source, fetcher }, config);
       const report = await request('reports', {

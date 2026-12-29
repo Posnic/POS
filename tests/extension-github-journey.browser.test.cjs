@@ -685,6 +685,7 @@ async function runJourney(t, paired = false) {
     };
     let connected = false;
     const reports = [];
+    const extraAssignments = [];
     let gatewayCalls = 0;
     const gateway = async (url, options) => {
       gatewayCalls++;
@@ -695,6 +696,7 @@ async function runJourney(t, paired = false) {
             assignment,
             { ...assignment, branchId: String(sibling) },
             ...(mixed ? [second, suggested] : []),
+            ...extraAssignments,
           ],
         });
       assert.equal(String(url), base + 'reports');
@@ -831,7 +833,7 @@ async function runJourney(t, paired = false) {
           assert.deepEqual(requests, []);
           assert.equal(queue.read(root), null);
           connected = true;
-          periodic = async () => {
+          periodic = async (expectedReports = 3) => {
             const before = gatewayCalls;
             assert.equal(nextDelay, 900000);
             await fixture.ready([], 2);
@@ -844,7 +846,7 @@ async function runJourney(t, paired = false) {
             await fixture.ready([branchId]);
             await tick();
             assert.equal(nextDelay, 900000);
-            assert.equal(gatewayCalls, before + (connected ? 4 : 1));
+            assert.equal(gatewayCalls, before + 1 + (connected ? expectedReports : 0));
           };
           await periodic();
         } else assert.equal(nextCheck, undefined);
@@ -864,6 +866,19 @@ async function runJourney(t, paired = false) {
       await page.getByText(/Could not check assignments/).waitFor();
       assert.equal(download.mock.callCount(), 0);
       connected = true;
+    }
+    if (paired === 'required') {
+      // Even identical copies cannot authorize a first download. The sibling
+      // branch in the same feed must not prevent a subsequent clean retry.
+      extraAssignments.push({ ...assignment });
+      await retry.click();
+      await page.getByText(/Some assignments need attention/).waitFor();
+      assert.equal(await consent.count(), 0);
+      assert.deepEqual(requests, []);
+      assert.deepEqual(reports, []);
+      assert.equal(await db.collection('extension_device_assignments').countDocuments(), 0);
+      assert.equal(queue.read(root), null);
+      extraAssignments.length = 0;
     }
     if (partial) {
       await retry.click();
@@ -1111,7 +1126,23 @@ async function runJourney(t, paired = false) {
         assert.equal(reports.length, before);
         connected = true;
         await periodic();
+        // A reconnect must not turn a mandate into an optional assignment
+        // when the same response contains two policies for this branch.
         assert.equal(reports.length, before + 3);
+        const policies = db.collection('extension_device_assignments');
+        const key = { license, branch_id: branchId, extensionId: id };
+        const pinned = await policies.findOne(key);
+        assert.equal(pinned.mode, 'required');
+        extraAssignments.push({ ...assignment, revision: 2, mode: 'optional' });
+        await periodic(2);
+        assert.deepEqual(await policies.findOne(key), pinned);
+        assert.deepEqual(reports.slice(before + 3).map((row) => row.extensionId), [
+          otherId, suggestedId,
+        ]);
+        extraAssignments.length = 0;
+        await periodic();
+        assert.equal(reports.length, before + 8);
+        assert.deepEqual(await policies.findOne(key), pinned);
         assert.equal(queue.read(root), null);
       }
       assert.deepEqual(requests, offline ? [] : partial ? [id, otherId, id] : [id, otherId]);
