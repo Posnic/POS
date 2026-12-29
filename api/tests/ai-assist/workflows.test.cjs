@@ -5948,6 +5948,47 @@ test('catalog follow-ups distinguish current stock, assigned supplier and checko
   }
 });
 
+test('price quote corrections keep the product, reload tax and never start checkout', async () => {
+  const {read,items} = await taxCorrectionFixture();
+  await ask('add coke to the items price 40rs plus tax');
+  const before = await read();
+  for (const [question,correction] of [
+    ['What about 0 pieces?', '3'],
+    ['What about -1 pieces?', 'three'],
+    ['What about 3 or 4 pieces?', 'What about 3 pieces?'],
+    ['What will the customer pay for zero?', '3'],
+    ['What will the customer pay for 3 or 4?', '3 pieces'],
+    ['What about 100001 pieces?', '3'],
+    ['What about three or four pieces?', '3'],
+  ]) {
+    const {conversation_id} = await ask('we have coke already ?');
+    const chat = question => post('ask',{question,conversation_id});
+    const prompt = await chat(question);
+    assert.match(prompt.answer,/one positive quantity/);
+    const reply = await chat(correction);
+    assert.equal(reply.intent,'price_estimate');
+    assert.match(reply.answer,/141\.60/);
+    assert.ok(!reply.proposal && !reply.action && !reply.cash_review);
+    assert.deepEqual(await read(),before);
+  }
+  const {conversation_id} = await ask('we have coke already ?');
+  const chat = (question,opts) => post('ask',{question,conversation_id},opts);
+  await chat('what about 3 or 4 pieces?');
+  await items.updateOne({_id:before._id},{$set:{selling_price:50}});
+  assert.match((await chat('2')).answer,/118\.00/);
+  await chat('we have coke already ?');
+  await chat('what about 0 pieces?');
+  const users = db.collection('users');
+  const {access} = await users.findOne({_id:owner});
+  try {
+    await users.updateOne({_id:owner},{$set:{'access.sales.read':false}});
+    await chat('3',{status:403});
+  } finally {
+    await users.updateOne({_id:owner},{$set:{access}});
+  }
+  assert.equal(await db.collection('sales').countDocuments(scope),0);
+});
+
 test('single product follow-ups keep the quantity and reload the new product price and tax',async()=>{
   const {read,items}=await taxCorrectionFixture();
   await ask('add coke to the items price 40rs plus tax');
