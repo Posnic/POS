@@ -417,3 +417,59 @@ test('wallet review distinguishes unknown units from precision conflicts and cle
     dom.window.close();
   }
 });
+
+test('customer Details shows only the current authorized wallet amount with its original precision', () => {
+  const read = file => fs.readFileSync(path.join(__dirname, '../frontend', file), 'utf8');
+  const dom = new JSDOM(read('modals/customer.html'), { runScripts: 'outside-only' });
+  try {
+    const w = dom.window;
+    w.eval(read('static/script/js/jquery.min.js'));
+    const $ = w.$;
+    const src = read('static/script/js/modules/js/customers.js');
+    const calls = [];
+    let branch = 'one';
+    w.currentHash = 'customers/view';
+    w.PosnicPro = {
+      local: { get: () => branch }, i18n: { code: () => 'de_DE', t: (_, fallback) => fallback },
+      get: (options, success, fail) => calls.push({ options, success, fail }),
+    };
+    w.eval('PosnicPro.customers = {' + src.slice(src.indexOf('detailWallet: function'), src.indexOf('renderLoyalty: function')) + '};');
+    const show = w.PosnicPro.customers.detailWallet;
+    const amount = () => $('#customer_viewBalance').text();
+    const response = { type: 'success', data: { currencyCode: 'KWD', wallet: 5.125, currencyDigits: 3 } };
+    show('customer1', false);
+    const earlier = calls.shift();
+    show('customer2', false);
+    const second = calls.shift();
+    assert.equal(second.options.data.customer_id, 'customer2');
+    assert.equal(second.options.data.history, 'checkout');
+    assert.equal(second.options.data.branch[0], 'one');
+    second.fail({ status: 409 });
+    earlier.success(response);
+    assert.equal(amount(), 'Needs review');
+    show('customer2', false);
+    calls.shift().fail({ status: 403 });
+    assert.equal(amount(), 'Unavailable');
+    assert.equal($('#customer_viewBalance button').length, 0);
+    show('customer2', false);
+    calls.shift().fail({ status: 503 });
+    const retry = $('#customer_viewBalance button');
+    assert.equal(retry.text(), 'Retry');
+    retry.trigger('click');
+    assert.equal(w.document.activeElement, $('#customer_viewBalance')[0]);
+    assert.equal(calls.length, 1);
+    calls.shift().success(response);
+    assert.equal(amount(), 'KWD 5,125');
+    show('customer2', false);
+    branch = 'two';
+    calls.shift().success(response);
+    assert.doesNotMatch(amount(), /5,125/);
+    show('customer3', true);
+    assert.equal(calls.length, 0);
+    $('#customer-detail-tab').trigger('shown.bs.tab');
+    assert.equal(calls.length, 1);
+    $('#customer-detail-tab').trigger('hide.bs.tab');
+    calls.shift().success(response);
+    assert.equal(amount(), '—');
+  } finally { dom.window.close(); }
+});

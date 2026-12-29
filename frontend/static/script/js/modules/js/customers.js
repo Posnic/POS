@@ -726,14 +726,11 @@ PosnicPro.customers = {
             $(this).toggleClass('active', active).attr('aria-selected', String(active));
             $('#' + this.getAttribute('aria-controls')).toggleClass('active show', active);
         });
+        const data = response.data;
+        $('#customer_view_partialBalance').text(credit ? PosnicPro.i18n.t('lang_yes', 'Yes') : PosnicPro.i18n.t('lang_no', 'No'));
+        PosnicPro.customers.detailWallet(data._id || data.id, report);
         $('#view_transactiondetails').data('current_page', 1);
         if (report) PosnicPro.transactiondetails.transactiondetailsTable();
-
-        var data = response.data;
-        let customer_view_partialBalance = data.partial_balance === true ? '<span class="text-success">true</span>' : '<span class="text-danger">false</span>';
-        let customer_viewBalance = (data.balance !== null && data.balance !== undefined) ? PosnicPro.local.get('currencySign') + parseFloat(data.balance).toFixed(2) : 0;
-        $("#customer_view_partialBalance").html(customer_view_partialBalance);
-        $("#customer_viewBalance").html(customer_viewBalance);
         $('#customer_view_phone_icon').attr('href', 'tel:' + data.phone);
         $('#customer_view_email_icon').attr('href', 'mailto:' + data.email);
         $.each(data, function (key, val) {
@@ -745,15 +742,66 @@ PosnicPro.customers = {
                 $('#customer_view_' + key).text(val);
             }
         });
-        var updateCreateDate = PosnicPro.convertDate(data.created_date);
-        $('#customer_view_created_date').text(updateCreateDate);
-        var updateUpdateDate = PosnicPro.convertDate(data.updated_date);
-        $('#customer_view_updated_date').text(updateUpdateDate);
+        const displayDate = value => value && Number.isFinite(Date.parse(value)) ? PosnicPro.convertDate(value) : '—';
+        $('#customer_view_created_date').text(displayDate(data.created_date));
+        $('#customer_view_updated_date').text(displayDate(data.updated_date));
         $('.indian-gstr').hide();
         if (PosnicPro.local.get('gst_action') === 'enable' && data.gst === 'enable') {
             $('.indian-gstr').show();
         }
         PosnicPro.customers.renderLoyalty(data._id || PosnicPro.record_id);
+    },
+    // The customer document alone cannot establish the currency of earlier
+    // deposits. Reuse the authorized counter read only while Details is visible.
+    detailWallet: function (id, report) {
+        const field = $('#customer_viewBalance').attr('role', 'status').text('—');
+        const tab = $('#customer-detail-tab').off('.walletBalance');
+        const route = currentHash;
+        const branch = PosnicPro.local.get('branch_id_set');
+        const t = (key, fallback) => PosnicPro.i18n.t(key, fallback);
+        const reset = () => field.removeData('balanceRead').text('—');
+        const load = () => {
+            reset();
+            if (!id || !branch || currentHash !== route || PosnicPro.local.get('branch_id_set') !== branch) return;
+            const needsReview = t('lang_needs_review', 'Needs review');
+            if (report && !$('#history-mismatch').prop('hidden')) {
+                field.text(needsReview);
+                return;
+            }
+            const request = {};
+            field.data('balanceRead', request).text(t('lang_loading_3', 'Loading…'));
+            const current = () => field.data('balanceRead') === request && currentHash === route &&
+                PosnicPro.local.get('branch_id_set') === branch;
+            const failed = xhr => {
+                if (!current()) return;
+                field.text(xhr?.status === 409 ? needsReview : t('lang_about_unavailable', 'Unavailable'));
+                if (xhr?.status && xhr.status < 500 && xhr.status !== 408) return;
+                $('<button type="button" class="btn btn-outline-primary d-block mt-1">')
+                    .text(t('lang_retry', 'Retry')).on('click', () => {
+                        if (!current()) return;
+                        field.attr('tabindex', '-1').trigger('focus');
+                        load();
+                    }).appendTo(field);
+            };
+            PosnicPro.get({ url: 'customers/transactionDetails', quietStatuses: [403, 409],
+                data: { history: 'checkout', customer_id: id, branch: [branch] }
+            }, response => {
+                if (!current()) return;
+                const { wallet, currencyDigits, currencyCode, currencySymbol } = response?.data || {};
+                const unit = currencyCode || currencySymbol;
+                if (response?.type !== 'success' || !Number.isFinite(wallet) || !Number.isInteger(currencyDigits) ||
+                    currencyDigits < 0 || currencyDigits > 4 || !unit) return failed();
+                let amount = wallet.toFixed(currencyDigits);
+                try {
+                    amount = new Intl.NumberFormat(PosnicPro.i18n.code().replace('_', '-'), {
+                        minimumFractionDigits: currencyDigits, maximumFractionDigits: currencyDigits
+                    }).format(wallet);
+                } catch { /* Keep the outlet precision if the locale is unavailable. */ }
+                field.empty().append($('<bdi dir="ltr">').text(unit + ' ' + amount));
+            }, failed);
+        };
+        tab.on('shown.bs.tab.walletBalance', load).on('hide.bs.tab.walletBalance', reset);
+        if (!report) load();
     },
     /* Show the customer's points balance and tier, if loyalty is on for the branch. */
     renderLoyalty: function (customerId) {
@@ -1454,6 +1502,7 @@ PosnicPro.transactiondetails = {
         // offer them as the current report, even if the conflict arrived on export.
         const showConflict = (unit = false, difference) => {
             const conflict = panel.find('#history-mismatch');
+            $('#customer_viewBalance').removeData('balanceRead').text(PosnicPro.i18n.t('lang_needs_review', 'Needs review'));
             conflict.find('lang').prop('hidden', unit);
             conflict.find('.wallet-unit-warning').remove();
             panel.find('dl,#history-title').toggleClass('d-none', unit);

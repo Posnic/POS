@@ -17,6 +17,108 @@ module.exports = async function walletCheck(page, db, capture, restricted = fals
     _syncMeta: { src: 'remote' },
     created_date: new Date(),
   });
+  if (process.argv.includes('--wallet-mixed-history')) {
+    await page.waitForFunction(() => location.hash === '#/dashboard' && window.PosnicPro?.transactiondetails?.openWalletReview,
+      { timeout: 30000 });
+    const ledger = db.collection('transaction');
+    const buyer = { ...scope, customer_id: insertedId };
+    const rows = Array.from({ length: 6 }, (_, index) => ({
+      ...buyer, type: 'in', amount: index + 1, date: new Date('2026-06-10T12:00:00Z'),
+    }));
+    await customers.updateOne({ _id: insertedId }, { $set: { balance: 28 }, $unset: { _syncMeta: '' } });
+    await ledger.insertMany([{ ...buyer, type: 'in', amount: 7, wallet_unit_v1: true, currencyCode: 'USD',
+      currencyDigits: 2, currencySymbol: '$' }, ...rows]);
+    const before = await ledger.find(buyer).toArray();
+    const reads = [];
+    page.on('request', request => {
+      const url = new URL(request.url());
+      if (url.pathname.endsWith('/customers/transactionDetails')) reads.push(url.searchParams.get('history'));
+    });
+    if (process.argv.includes('--wallet-narrow')) await page.setViewport({ width: 360, height: 640, hasTouch: true });
+    await page.evaluate(id => hasher.setHash('customerreport/' + id), String(insertedId));
+    const open = '#history-retry button.wallet-review';
+    const table = '#wallet-review-rows';
+    await page.waitForSelector(open, { visible: true, timeout: 12000 });
+    await page.waitForSelector('#customer_transaction.show', { visible: true });
+    assert.equal(await page.$eval('#history-customer-name', el => el.textContent), name);
+    assert.equal(await page.$eval(open, el => el.textContent), await page.evaluate(() =>
+      PosnicPro.i18n.t('lang_view_details', 'View details')));
+    assert.ok(await page.$('#customer_transaction dl.d-none'));
+    assert.ok(await page.$('#customer_transaction [data-id="transactionreportexport"][hidden]'));
+    await page.focus(open);
+    await page.keyboard.press('Enter');
+    const amounts = () => page.$$eval(table + ' tbody td:last-child', cells => cells.map(el => el.textContent));
+    await page.waitForSelector(table + ' tbody tr:nth-child(5)', { visible: true, timeout: 5000 });
+    assert.deepEqual(await amounts(), ['6', '5', '4', '3', '2']);
+    await capture('older-deposits');
+    await page.keyboard.press('Tab');
+    assert.ok(await page.$(table + ' button:focus:not(:disabled)'));
+    await page.keyboard.press('Enter');
+    await page.waitForFunction(() => document.querySelectorAll('#wallet-review-rows tbody tr').length === 1,
+      { timeout: 5000 });
+    assert.deepEqual(await amounts(), ['1']);
+    await capture('older-last');
+    await page.keyboard.press('Escape');
+    await page.waitForSelector(open + ':focus', { timeout: 4000 });
+    assert.equal(await page.$eval(table, element => element.hidden), true);
+    await page.focus('#customer-detail-tab');
+    await page.keyboard.press('Enter');
+    await page.waitForSelector('#customer_detail.active.show', { visible: true, timeout: 5000 });
+    const visibleDetails = async () => {
+      await page.waitForFunction(() => getComputedStyle(document.querySelector('#customer_detail')).opacity === '1'
+        && !document.querySelector('.jq-toast-single')?.offsetHeight, { timeout: 12000 });
+      await page.$eval('#customer_viewBalance', el => el.scrollIntoView({ block: 'center' }));
+    };
+    await visibleDetails();
+    await capture('older-details');
+    assert.equal(await page.$eval('#customer_viewBalance', el => el.textContent),
+      await page.evaluate(() => PosnicPro.i18n.t('lang_needs_review', 'Needs review')));
+    assert.equal(await page.$eval('#customer_view_updated_date', el => el.textContent), '—');
+    assert.equal(await page.$eval('#customer_view_partialBalance', el => el.textContent),
+      await page.evaluate(() => PosnicPro.i18n.t('lang_yes', 'Yes')));
+    assert.equal(reads.filter(kind => kind === 'review').length, 2);
+    assert.equal(reads.includes('reference'), false);
+    assert.deepEqual(await ledger.find(buyer).toArray(), before);
+    assert.equal((await customers.findOne({ _id: insertedId })).balance, 28);
+    assert.equal(reads.includes('checkout'), false, 'known conflict needs no additional request');
+    const verified = await customers.insertOne({ ...scope, name: 'QA Verified', balance: 12.5,
+      partial_balance: true, created_date: new Date() });
+    await ledger.insertOne({ ...scope, customer_id: verified.insertedId, type: 'in', amount: 12.5,
+      wallet_unit_v1: true, currencyCode: 'INR', currencyDigits: 2, currencySymbol: '₹', date: new Date() });
+    await page.evaluate(id => hasher.setHash('customerreport/' + id), String(verified.insertedId));
+    await page.waitForFunction(() => document.querySelector('#history-customer-name')?.textContent === 'QA Verified' &&
+      document.querySelector('#customer_transaction.show') && document.querySelector('#history-mismatch').hidden,
+      { timeout: 8000 });
+    // Simulate a single lost read. The retry must use the real API.
+    await page.evaluate(() => {
+      const client = window.PosnicPro, get = client.get.bind(client);
+      client.get = (options, success, fail) => {
+        if (options.data?.history !== 'checkout') return get(options, success, fail);
+        client.get = get;
+        fail({ status: 0 });
+      };
+    });
+    await page.focus('#customer-detail-tab');
+    await page.keyboard.press('Enter');
+    await page.waitForSelector('#customer_viewBalance button', { visible: true, timeout: 7000 });
+    await visibleDetails();
+    await page.focus('#customer_viewBalance button');
+    assert.ok(await page.$eval('#customer_viewBalance button', el => {
+      const rect = el.getBoundingClientRect();
+      return rect.height >= 44 && rect.width >= 44 && rect.left >= 0 && rect.right <= innerWidth &&
+        el.contains(document.elementFromPoint(rect.left + rect.width / 2, rect.top + rect.height / 2));
+    }), 'Retry target is visible and reachable');
+    await capture('verified-retry');
+    await page.keyboard.press('Enter');
+    await page.waitForSelector('#customer_viewBalance bdi', { visible: true, timeout: 7000 });
+    assert.ok(await page.$('#customer_viewBalance:focus'));
+    assert.equal(await page.$eval('#customer_viewBalance', el => el.textContent), 'INR 12.50');
+    assert.equal(reads.filter(kind => kind === 'checkout').length, 1);
+    await page.$eval('#customer_viewBalance', el => el.scrollIntoView({ block: 'center' }));
+    await capture('verified-details');
+    console.log('STATE mixed wallet owner reviewed 6 older entries in two pages, no reference or changes');
+    return;
+  }
   const other = await customers.insertOne({
     ...scope,
     name,

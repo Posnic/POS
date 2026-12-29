@@ -4235,6 +4235,7 @@ dialog.seller-picker::backdrop { background: rgb(17 33 68 / 12%); }
     border-inline-start: 4px solid var(--theme-primary-color, #506fe4);
     overflow-wrap: anywhere;
 }
+#customer_viewBalance button,
 #customer_transaction #history-retry button,
 #customer_transaction #wallet-review-rows button {
     min-height: 44px;
@@ -4244,11 +4245,14 @@ dialog.seller-picker::backdrop { background: rgb(17 33 68 / 12%); }
     color: var(--theme-text-primary, #212529) !important;
     border-color: currentColor !important;
 }
+#customer_viewBalance button:enabled:hover,
 #customer_transaction #history-retry button:is(:hover, [aria-expanded="true"]),
 #customer_transaction #wallet-review-rows button:enabled:hover {
     background-color: var(--theme-text-primary, #212529) !important;
     color: var(--theme-card-bg, #fff) !important;
 }
+#customer_viewBalance:focus-visible,
+#customer_viewBalance button:focus-visible,
 #customer_transaction #history-retry button:focus-visible,
 #customer_transaction #wallet-review-rows button:focus-visible {
     outline: 2px solid var(--theme-text-primary, #212529);
