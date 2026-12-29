@@ -261,7 +261,39 @@ test('an unfinished sale stays on its till through header, register confirmation
     assert.equal(calls.at(-1)[2], 'Denied');
     PosnicPro.settings.listBranchName('b');
     assert.deepEqual(posts, ['b', 'b']);
+    PosnicPro.get = (params, done) => {
+        assert.equal(params.url, 'users/userBranchSelection');
+        assert.equal(params.data.recoverSwitch, 1);
+        done({ type: 'success', data: { active_branch: { branch_id: 'a' } } });
+    };
     reject({ status: 0 });
     assert.equal(PosnicPro.branchSwitchPending, false);
+    dom.window.close();
+});
+
+test('lost branch reply pauses checkout until a read confirms the selected branch, without replay', async () => {
+    const { PosnicPro, $, dom } = setup(null);
+    const source = fs.readFileSync(require.resolve('../frontend/static/script/js/modules/js/settings.js'), 'utf8');
+    const block = source.slice(source.indexOf('    postBranchChange: function'), source.indexOf('    canLeaveSale: function'));
+    let writes = 0, reads = 0, refresh;
+    const applied = [];
+    const swal = () => new Promise(resolve => { refresh = resolve; });
+    Object.assign(PosnicPro.settings, vm.runInNewContext('({' + block + '})', { PosnicPro, $, swal }));
+    PosnicPro.post = (params, success, failure) => { writes++; failure({ status: 502 }); };
+    PosnicPro.get = (params, success, failure) => {
+        assert.equal(params.url, 'users/userBranchSelection');
+        if (++reads === 1) return failure({ status: 0 });
+        success({ type: 'success', data: { active_branch: { branch_id: 'b' } } });
+    };
+    PosnicPro.settings.postBranchChange('b', r => applied.push(r.data.branch_id));
+    assert.equal(PosnicPro.branchSwitchPending, true);
+    assert.deepEqual(applied, []);
+    refresh(true);
+    await Promise.resolve();
+    assert.equal(PosnicPro.branchSwitchPending, false);
+    assert.equal(writes, 1);
+    assert.equal(reads, 2);
+    assert.equal(PosnicPro.saleBranchRevision, 1);
+    assert.deepEqual(applied, ['b']);
     dom.window.close();
 });
