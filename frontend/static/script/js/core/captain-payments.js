@@ -440,6 +440,21 @@
     input?.removeAttribute('aria-describedby');
     input?.removeAttribute('aria-invalid');
   }
+  // Only summarize a reconciled, fully settled plan. Never infer previous
+  // payments from the editable tender or the local retry payload.
+  function settledShares(result) {
+    const { payments, guests, totalMinor, paidMinor, dueMinor, confirmed } = result;
+    if (dueMinor !== 0 || !Number.isSafeInteger(totalMinor) || totalMinor !== paidMinor ||
+        !Array.isArray(guests) || guests.length < 2 ||
+        !Array.isArray(payments) || payments.length < 2 ||
+        !payments.every(p => p?.id && Number.isSafeInteger(p.amountMinor) && p.amountMinor > 0) ||
+        new Set(payments.map(p => p.id)).size !== payments.length ||
+        payments.reduce((sum, p) => sum + p.amountMinor, 0) !== totalMinor) return {};
+    const current = payments.find(p => p.id === confirmed);
+    if (!current) return {};
+    return { billText: money(totalMinor), priorText: money(totalMinor - current.amountMinor) };
+  }
+
   async function record() {
     if (busy) return;
     if (!plan && !pending) {
@@ -534,6 +549,7 @@
           cancelable: true,
           detail: {
             table, remaining: plan.dueMinor, method: receipt.method,
+            ...settledShares(plan),
             amountText: money(receipt.amountMinor),
             changeText: receipt.changeMinor > 0 ? money(receipt.changeMinor) : "",
             message: t("Payment recorded") +

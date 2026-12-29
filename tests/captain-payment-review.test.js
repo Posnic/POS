@@ -69,6 +69,39 @@ for (const closeReceipt of [false, true]) test('desktop guest payment preserves 
   dom.window.close();
 });
 
+for (const earlier of [6000, 5999]) test('final bill breakdown requires reconciled payments, earlier=' + earlier, async t => {
+  const dom = new JSDOM('<body></body>', { url:'https://shop.invalid', runScripts:'outside-only' });
+  t.after(() => dom.window.close());
+  const w = dom.window;
+  w.HTMLDialogElement.prototype.showModal = function () { this.setAttribute('open',''); };
+  w.HTMLDialogElement.prototype.close = function () { this.removeAttribute('open'); };
+  const plan = {id:'plan',table:'1',currency:'₹',totalMinor:7101,paidMinor:6000,dueMinor:1101,
+    enabled:true,version:1,methods:['Cash'],guests:[
+      {name:'First',totalMinor:6000,paid:true},{name:'Second',totalMinor:1101,paid:false}
+    ],payments:[{id:'first',method:'Card',amountMinor:earlier}]};
+  w.PosnicPro = {local:{get:()=> 'branch'}, post:(options, success)=> {
+    if (!options.url.endsWith('/record')) return success(plan);
+    const body=JSON.parse(options.data);
+    success({...plan,dueMinor:0,paidMinor:7101,confirmed:body.request_id,
+      payments:[...plan.payments,{...body,id:body.request_id,changeMinor:0}]});
+  }};
+  for (const name of ['captain-money.js','captain-payments.js'])
+    w.eval(fs.readFileSync(path.join(__dirname,'../frontend/static/script/js/core',name),'utf8'));
+  let result;
+  w.addEventListener('captain:payment-recorded',e=>{result=e.detail;e.preventDefault();});
+  await w.CaptainPayments.open('1');
+  for (let i=0;i<2;i++) w.document.querySelector('[data-action=record]').click();
+  await new Promise(resolve=>setImmediate(resolve));
+  assert.match(result.amountText,/11\.01/);
+  if (earlier===6000) {
+    assert.match(result.billText,/71\.01/);
+    assert.match(result.priorText,/60\.00/);
+  } else {
+    assert.equal(result.billText,undefined);
+    assert.equal(result.priorText,undefined);
+  }
+});
+
 test('split cash UPI and card is reviewed and retried as one immutable payment',async()=>{
  const dom=new JSDOM('<body></body>',{url:'https://shop.invalid',runScripts:'outside-only'}),w=dom.window;
  w.HTMLDialogElement.prototype.showModal=function(){this.open=true;};w.HTMLDialogElement.prototype.close=function(){this.open=false;};

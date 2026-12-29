@@ -3908,6 +3908,56 @@ async function reviewShares(page,{snap,read}){
         assert.equal(order.payment_status,'Unpaid');
         assert.equal(order.sales_total,before.sales_total);
         console.log('STATE shift interrupted share recovered once with 1101 due');
+        if(!process.argv.includes('--share-settle'))return;
+        await key('Escape');
+        const locked='.kv2-order.kv2-collecting',pay=locked+' [data-action=pay]';
+        await page.waitForSelector(pay,{visible:true,timeout:9000});
+        await page.reload({waitUntil:'domcontentloaded'});
+        await page.waitForSelector(pay,{visible:true,timeout:60000});
+        await snap('shares-reopened');
+        assert.equal(await page.$(locked+' [data-action=split]'),null);
+        assert.equal(await page.$(locked+' [data-action=add]'),null);
+        assert.match(await page.$eval(locked+' footer',el=>el.textContent),/11[.,]01/);
+        await page.focus(pay);await key('Enter');
+        await page.waitForSelector('#cp-received:focus',{timeout:7000});
+        assert.equal(await page.$eval('#cp-received',e=>e.value),'11.01');
+        assert.equal(await page.$('.cp-guests [data-guest="0"]'),null);
+        await snap('shares-balance');
+        await page.keyboard.type('20');
+        await key('Enter');
+        await page.waitForSelector('.cp-review h3:focus',{timeout:5000});
+        await snap('shares-final-review');
+        const settle=next();
+        await page.focus(record);await key('Enter');
+        const final=await (await settle).json();
+        assert.equal(final.paidMinor,7101);
+        assert.equal(final.dueMinor,0);
+        assert.deepEqual(final.payments.map(p=>p.amountMinor),[6000,1101]);
+        assert.equal(final.payments[1].changeMinor,899);
+        assert.equal(new Set(final.payments.map(p=>p.id)).size,2);
+        const paid=await read();
+        assert.equal(paid.payment_status,'Paid');
+        assert.equal(paid.sales_total,71.01);
+        assert.deepEqual(paid.captain_payments.map(p=>p.id),final.payments.map(p=>p.id));
+        await page.waitForSelector('.kv2-paid h2:focus',{timeout:10000});
+        await snap('shares-final');
+        await page.setViewport({width:360,height:720});
+        await snap('shares-final-narrow');
+        const receipt=await page.$eval('#kv2-receipt',el=>el.innerText);
+        assert.equal(receipt.split('8.99').length,2);
+        assert.equal(receipt.split('11.01').length,2);
+        assert.ok(await page.$eval('.kv2-paid',panel=>{
+            const bounds=panel.getBoundingClientRect();
+            const controls=panel.querySelectorAll('h2,#kv2-receipt,.kv2-welcome-actions button');
+            return controls.length===4 && [...controls].every(el=>{
+                const box=el.getBoundingClientRect();
+                return box.height>0 && box.top>=bounds.top && box.bottom<=Math.min(bounds.bottom,innerHeight)
+                    && box.left>=bounds.left && box.right<=bounds.right;
+            });
+        }),'Keep the entire receipt and both next actions visible');
+        console.log('STATE shift paid summary',JSON.stringify(receipt));
+        for(const amount of ['71.01','60.00','11.01','8.99'])assert.ok(receipt.includes(amount),amount);
+
         return;
     }
     const release=page.waitForResponse(r=>r.url().endsWith('/tablePayments/release'),{timeout:7000});

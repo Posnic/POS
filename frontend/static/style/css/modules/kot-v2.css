@@ -59,8 +59,19 @@
 #kot_v2 .kv2-paid h2{font-size:20px;margin:8px 0}
 #kot_v2 .kv2-paid h2:focus-visible{outline:2px solid currentColor;outline-offset:4px}
 #kv2-receipt{font-size:16px;font-variant-numeric:tabular-nums;margin-bottom:22px}
+#kv2-receipt .kv2-settled{margin-bottom:8px;line-height:1.5}
+#kv2-receipt .kv2-settled>div:first-child{font-size:20px;font-weight:700}
 #kv2-receipt .kv2-change{margin-top:18px;padding:14px 22px 0;border-top:1px solid var(--theme-border-color,currentColor)}
 #kv2-receipt strong{display:block;font-size:clamp(28px,3vw,44px);line-height:1.25;margin-top:4px}
+@media (max-width:680px), (max-height:760px) {
+  #kot_v2 .kv2-paid{padding:10px}
+  #kot_v2 .kv2-paid .kv2-illustration{display:none}
+  #kot_v2 .kv2-paid h2{font-size:18px;margin:4px 0 8px}
+  #kot_v2 .kv2-paid .kv2-welcome-actions button{padding-inline:12px}
+  #kv2-receipt{margin-bottom:12px}
+  #kv2-receipt .kv2-settled{margin-bottom:0}
+  #kv2-receipt .kv2-change{margin-top:8px;padding:8px 0 0}
+}
 .kv2-welcome-actions{display:flex;gap:10px;justify-content:center;flex-wrap:wrap}
 #kot_v2 .kv2-welcome-actions button{min-height:44px;padding:10px 20px;font-weight:600}
 .kv2-floor-empty{grid-column:1/-1;text-align:center;padding:28px 10px;color:var(--theme-text-muted, #75879c)}

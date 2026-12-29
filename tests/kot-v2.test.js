@@ -582,6 +582,7 @@ test('partial collection keeps Continue, final collection shows change once and 
   const text=doc.querySelector('.kv2-paid').textContent;
   assert.match(text,/Table 6 · Payment recorded/);
   assert.match(text,/Cash · ₹80,89/);
+  assert.equal(doc.querySelector('.kv2-settled'),null);
   assert.equal(text.split('₹19,11').length,2);
   assert.equal(h.errors.includes('Payment recorded'),false);
  } finally {h.close();}

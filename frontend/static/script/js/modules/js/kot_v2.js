@@ -836,7 +836,10 @@
                 <div class="kv2-illustration" aria-hidden="true">${paymentImage}</div>
                 <h2 tabindex="-1" aria-describedby="kv2-receipt"><bdi>${esc(summary.place)}</bdi>${summary.place ? ' · ' : ''}${esc(recorded)}</h2>
                 <div id="kv2-receipt">
-                    <div>${methodLabel ? esc(methodLabel) + ' · ' : ''}<bdi translate="no">${esc(summary.amount)}</bdi></div>
+                    ${summary.bill && summary.prior ? `<div class="kv2-settled">
+                        <div>${esc(P.i18n.t('lang_total_title', 'Total'))} <bdi translate="no">${esc(summary.bill)}</bdi></div>
+                        <div>${esc(P.i18n.t('lang_paid', 'Paid'))} <bdi translate="no">${esc(summary.prior)}</bdi> + ${methodLabel ? esc(methodLabel) + ' ' : ''}<bdi translate="no">${esc(summary.amount)}</bdi></div>
+                    </div>` : `<div>${methodLabel ? esc(methodLabel) + ' · ' : ''}<bdi translate="no">${esc(summary.amount)}</bdi></div>`}
                     ${summary.change ? `<div class="kv2-change">${esc(change)}<strong><bdi translate="no">${esc(summary.change)}</bdi></strong></div>` : ''}
                 </div>
                 <div class="kv2-welcome-actions">${button(P.i18n.t('lang_new_order', 'New order'), 'new', 'class="primary"')}${button(P.i18n.t('lang_takeaway', 'Takeaway'), 'takeaway')}</div>
@@ -3095,6 +3098,7 @@ default: return text; } };
                     : P.i18n.t('lang_table', 'Table') + ' ' + state.sale.table_number
                 : '';
             const summary = event.detail?.amountText ? {
+                bill: event.detail.billText, prior: event.detail.priorText,
                 place: paidTable, amount: event.detail.amountText, change: event.detail.changeText,
             } : null;
             state.paymentSummary = summary;
