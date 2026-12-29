@@ -70022,6 +70022,31 @@ test('quantity promotion approvals and till reconciliation',async()=>{
  if(process.env.QUANTITY_PROOF)fs.writeFileSync(process.env.QUANTITY_PROOF,JSON.stringify(runs,null,2));
 });
 
+test('attendance counts one shift, one worked minute and incomplete records in the selected outlet',async t=>{
+ await useReportTestZone(t,'Asia/Kolkata');
+ await db.collection('users').updateOne({_id:owner},{$set:{'access.report.read':true,'access.user.read':true,'access.sales.read':true}});
+ const start=require('moment-timezone').tz('Asia/Kolkata').startOf('day');
+ const shifts=db.collection('shifts');
+ const query='Show employee attendance information, if available.';
+ const shift={...scope,user_id:owner,clock_in:start.toDate(),status:'open',clock_out:null,worked_minutes:0};
+ await shifts.insertOne({...shift,branch_id:otherBranch});
+ assert.match((await ask(query)).answer,/^0 shifts started · 0 open · 0 completed minutes\b/);
+ const {insertedId}=await shifts.insertOne(shift);
+ assert.match((await ask(query)).answer,/^1 shift started · 1 open · 0 completed minutes\b/);
+ await shifts.updateOne({_id:insertedId},{$set:{status:'closed',clock_out:start.clone().add(1,'minute').toDate(),worked_minutes:1}});
+ const first=await ask(query);
+ assert.match(first.answer,/^1 shift started · 0 open · 1 completed minute\b/);
+ assert.equal(first.presentation.rows[0][3],'1 min');
+ const incomplete={...scope,user_id:owner,clock_in:start.toDate(),status:'closed',clock_out:null};
+ await shifts.insertOne({...incomplete});
+ assert.match((await ask(query)).answer,/^2 shifts started · 0 open · 1 completed minute · 1 incomplete record\b/);
+ await shifts.insertOne({...incomplete});
+ const before=await shifts.find({}).toArray();
+ assert.match((await ask(query)).answer,/^3 shifts started · 0 open · 1 completed minute · 2 incomplete records\b/);
+ await post('ask',{question:query},{bearer:staffToken,status:403});
+ assert.deepEqual(await shifts.find({}).toArray(),before);
+});
+
 test('staff activity reports isolate shifts, approvals, audit events and repeated overrides',async t=>{
  await useReportTestZone(t,'Asia/Kolkata');
  const users=db.collection('users');

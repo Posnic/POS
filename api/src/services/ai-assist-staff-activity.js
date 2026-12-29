@@ -242,12 +242,14 @@ async function read(req, model, range, period, intent, question, followup) {
     }
     answer =
       events.length +
-      ' shifts started · ' +
+      (events.length === 1 ? ' shift started · ' : ' shifts started · ') +
       open +
       ' open · ' +
       minutes +
-      ' completed minutes' +
-      (missing ? ' · ' + missing + ' incomplete records' : '');
+      (minutes === 1 ? ' completed minute' : ' completed minutes') +
+      (missing
+        ? ' · ' + missing + (missing === 1 ? ' incomplete record' : ' incomplete records')
+        : '');
     note =
       'Shifts are included by clock-in date. Completed shifts include their full recorded time, even across midnight. Open and incomplete shifts are excluded from minutes.';
   } else if (overrides) {
