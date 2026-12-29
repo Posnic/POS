@@ -71,7 +71,7 @@ test('only an explicit allowed switch moves a registered Web POS till', async (t
     };
     req.session.selectedRegisterId = 'north-register';
     req.session.register_id = 'north-register';
-    let allowed = false;
+    let allowed;
     for (const sessionBranches of [true, false]) {
       if (sessionBranches) process.env.POSNIC_SESSION_BRANCH_LICENSE = String(license);
       else delete process.env.POSNIC_SESSION_BRANCH_LICENSE;
