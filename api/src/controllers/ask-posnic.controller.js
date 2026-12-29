@@ -5863,7 +5863,15 @@ class AskPosnicController {
           priorAnswer.scope?.branch_id === String(model.branchId)
             ? priorAnswer.scope.expense_category
             : undefined);
-        const result = await spending.read(req, model, intent, period, question, category);
+        const result = await spending.read(
+          req,
+          model,
+          intent,
+          period,
+          question,
+          category,
+          followup.expenseWindow
+        );
         const data = {
           ...result,
           intent,

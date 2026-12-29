@@ -58635,6 +58635,59 @@ test('empty audit replies distinguish missing history from checked expenses and 
   for(const reply of [empty,unassessed,clean])assert(!reply.expense_export&&!reply.presentation);
 });
 
+test('Expense windows isolate rolling and explicit local dates, comparisons and verified downloads',async t=>{
+ const zone='Asia/Kolkata';
+ await useReportTestZone(t,zone);
+ await db.collection('users').updateOne({_id:owner},{$set:{'access.report.read':true,'access.expense.read':true,'access.dashboard.financials':true}});
+ const expenses=db.collection('expenses');
+ const today=require('moment-timezone').tz(zone).startOf('day');
+ const offset=n=>today.clone().subtract(n,'days');
+ const day=n=>offset(n).format('YYYY-MM-DD');
+ const add=(category,amount,time)=>expenses.insertOne({...scope,category,type:'debit',amount,date:time.toDate()});
+ await add('Fuel',35,today);
+ await add('Fuel',12,offset(6));
+ await add('Fuel',90,offset(6).subtract(1,'ms'));
+ await add('Rent',600,today);
+ const before=await expenses.find({}).toArray();
+ for(const q of ['In the last seven days, show fuel expenses','How much did I spend in the last 7 days on fuel?','How much did I spend on fuel in the last 7 days?','Total fuel expenses for the last seven days','Show fuel expenses for the past week']){
+   const r=await ask(q);
+   assert.equal(r.period,'custom',q+' '+r.answer);
+   assert.deepEqual(r.presentation?.rows,[['Fuel','INR',2,'47.00']],q+' '+r.answer);
+   assert.equal(+new Date(r.scope.from),+offset(6));
+ }
+ const q='Show expenses for fuel from '+day(6)+' to '+day(1);
+ const dated=await ask(q);
+ assert.deepEqual(dated.presentation?.rows,[['Fuel','INR',1,'12.00']],dated.answer);
+ assert.equal(+new Date(dated.scope.to),+today-1);
+ const payload={report_branch:String(branch),intent:dated.intent,period:dated.period,check:dated.expense_export,expense_category:dated.scope.expense_category,expense_window:dated.scope.expense_window};
+ assert.deepEqual((await post('reports/expenses',payload)).view,dated.presentation);
+ await post('reports/expenses',{...payload,expense_window:'last 7 days'},{status:409});
+ await post('reports/expenses',payload,{bearer:staffToken,status:403});
+ const report=await ask('Compare fuel expenses for the last 7 days');
+ assert.deepEqual(report.presentation?.rows,[['Fuel','INR','90.00','47.00','-43.00']],report.answer);
+ const all=await ask('Show expenses last 7 days');
+ assert.equal(all.presentation?.rows.length,2,all.answer);
+ const chat=question=>post('ask',{question,conversation_id:dated.conversation_id});
+ const changed=await chat('Last 7 days');
+ assert.deepEqual(changed.presentation?.rows,[['Fuel','INR',2,'47.00']],changed.answer);
+ const rent=await chat('What about rent?');
+ assert.deepEqual(rent.presentation?.rows,[['Rent','INR',1,'600.00']],rent.answer);
+ assert.equal(+new Date(rent.scope.from),+offset(6));
+ const oneDay=await ask('Show fuel expenses on '+day(6));
+ assert.deepEqual(oneDay.presentation?.rows,[['Fuel','INR',1,'12.00']],oneDay.answer);
+ const previousMonth=offset(0).subtract(1,'month').startOf('month');
+ const month=await ask('Show total expenses in '+previousMonth.format('MMMM YYYY'));
+ assert.equal(+new Date(month.scope.from),+previousMonth,month.answer);
+ assert.equal(+new Date(month.scope.to),+previousMonth.clone().endOf('month'));
+ const reversed=await ask('Show fuel expenses from '+day(2)+' to '+day(6));
+ assert.ok(!reversed.presentation&&!reversed.expense_export,reversed.answer);
+ const conflicting=await ask('Total fuel expenses today for the last seven days');
+ assert.ok(!conflicting.presentation&&!conflicting.expense_export,conflicting.answer);
+ const invalid=await ask('Show fuel expenses on 2026-02-30');
+ assert.ok(!invalid.presentation&&!invalid.expense_export,invalid.answer);
+ assert.deepEqual(await expenses.find({}).toArray(),before);
+});
+
 test('Expense category questions keep the requested category across periods and CSV verification',async t=>{
  await useReportTestZone(t,'Asia/Kolkata');
  await db.collection('users').updateOne({_id:owner},{$set:{'access.report.read':true,'access.expense.read':true,'access.dashboard.financials':true}});

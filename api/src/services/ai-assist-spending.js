@@ -25,6 +25,32 @@ function allowed(req) {
   );
 }
 
+// A rolling window includes today. Calendar ranges use the outlet's local days.
+function expenseWindow(question) {
+  const text = question
+    .trim()
+    .replace(/[?.!]+$/, '')
+    .replace(/\s+/g, ' ')
+    .replace(/\bpast (day|week)$/i, 'past one $1');
+  const { splitWindow } = require('./ai-assist-report-window');
+  const calendar = require('./ai-assist-largest-bill');
+  const rolling = calendar.rollingWindows(text);
+  const tail = rolling.at(-1);
+  if (tail) {
+    const before = text
+      .slice(0, tail.index)
+      .replace(/(?:^| )(?:(?:for|over|during|in) )?(?:the )?$/i, '')
+      .trim();
+    const after = text.slice(tail.index + tail[0].length).replace(/^,?\s*/, '');
+    if (!before || !after || /^(?:on|for|in) /i.test(after))
+      return { text: [before, after].filter(Boolean).join(' '), when: tail[0] };
+  }
+  const part = splitWindow(text, 'expense');
+  if (part.when && calendar.calendarOnly.test(part.when.replace(/^from /i, ''))) return part;
+  if (calendar.calendarOnly.test(text)) return { text: '', when: text };
+  return { text };
+}
+
 // Keep date parsing in periodFrom. Strip the window only when extracting
 // the category so "expenses this month for fuel" cannot become an outlet total.
 function expenseText(question) {
@@ -69,9 +95,17 @@ function categoryRequest(question) {
 }
 
 function categorySwitch(question) {
+  if (
+    !/^(?:what about|how about|and|same for|(?:for |over |during |in )?(?:the )?(?:past|last|previous)\b|(?:on |from )?\d)/i.test(
+      question.trim()
+    )
+  )
+    return;
+  const { text, when } = expenseWindow(question);
+  if (when && !text) return { when, question };
   const match =
     /^(?:what about|how about|and|same for) (.{1,120}?)(?: expenses?| spending)?$/i.exec(
-      expenseText(question)
+      expenseText(text)
     );
   if (
     !match ||
@@ -81,26 +115,34 @@ function categorySwitch(question) {
   )
     return;
   const category = categoryRequest('Show expenses for ' + match[1]);
-  if (category) return { category, question };
+  if (category) return { category, question, when };
 }
 
 function switchReport(change, last, branch) {
   if (
     !change ||
     !['expense_categories', 'expense_comparison'].includes(last?.intent) ||
-    !last.scope?.expense_category ||
-    last.scope.branch_id !== String(branch) ||
-    !periods.includes(last.period)
+    (!change.when && !last.scope?.expense_category) ||
+    last.scope?.branch_id !== String(branch) ||
+    (!periods.includes(last.period) && !last.scope.expense_window)
   )
     return;
   return {
     intent: last.intent,
-    expenseCategory: change.category,
+    expenseCategory: change.category || last.scope.expense_category,
+    expenseWindow:
+      change.when ||
+      (!/\b(?:today|yesterday|(?:last|this|previous) (?:week|month|year))\b/i.test(change.question)
+        ? last.scope.expense_window
+        : undefined),
     period: require('./ask-posnic.service').periodFrom(change.question, null, last.period),
   };
 }
 
 function intentFrom(text) {
+  if (!/\b(?:expenses?|spend|spent|spending|money out|costs?|outgoings?)\b/i.test(text)) return;
+  const window = expenseWindow(text);
+  if (window.when) text = window.text;
   if (categoryRequest(text))
     return /^compare /i.test(expenseText(text)) ? 'expense_comparison' : 'expense_categories';
   // Only shop-wide spending requests can use "costs" as
@@ -154,7 +196,7 @@ function money(value, digits) {
   );
 }
 
-async function read(req, model, intent, period, question, savedCategory) {
+async function read(req, model, intent, period, question, savedCategory, savedWindow) {
   const { branchId: branch_id, licenseId: license } = req.tenantContext;
   const branch = await req.db.collection('branches').findOne({ _id: branch_id, license });
   if (!branch || !allowed(req))
@@ -163,28 +205,58 @@ async function read(req, model, intent, period, question, savedCategory) {
   const home = policy(branch);
   const compare = intent === 'expense_comparison',
     review = intent === 'expense_outliers';
+  const parsed = expenseWindow(question);
+  const when = parsed.when || savedWindow;
+  if (when) question = parsed.text;
+  const invalidWindow = () => ({
+    period,
+    metrics: [],
+    answer:
+      'Choose one valid expense period, such as the last 7 days or two dates in YYYY-MM-DD format.',
+  });
+  let range;
+  const calendar = require('./ai-assist-largest-bill');
+  if (calendar.hasExplicitWindow(question)) return invalidWindow();
+  if (when) {
+    if (/\b(?:today|yesterday|(?:this|last|previous) (?:week|month|year))\b/i.test(question))
+      return invalidWindow();
+    try {
+      range = calendar.reportWindow(when, 'today', zone, branch);
+    } catch (error) {
+      if (error.statusCode === 400) return invalidWindow();
+      throw error;
+    }
+    if (range.period !== 'custom' || +range.start_date > Date.now()) return invalidWindow();
+    period = 'custom';
+  }
   const pair = /\bthis (week|month|year)\b/i.exec(question);
   if (compare && pair && /\b(?:last|previous)\b/i.test(question)) period = pair[1].toLowerCase();
   if (compare && /\btoday\b/i.test(question) && /\byesterday\b/i.test(question)) period = 'today';
-  if (!periods.includes(period))
+  if (!range && !periods.includes(period))
     return {
       period,
       metrics: [],
       answer: 'Choose a calendar day, week, month or year for this outlet.',
     };
-  const { start_date: from, end_date: end } = require('./ask-posnic.service').dateRange(
-    period,
-    zone
-  );
+  const { start_date: from, end_date: end } =
+    range || require('./ask-posnic.service').dateRange(period, zone);
   const to = new Date(Math.min(Date.now(), +end));
-  const prior = moment(from)
-    .tz(zone)
-    .subtract(1, ['today', 'yesterday'].includes(period) ? 'day' : period.replace('last_', ''))
-    .toDate();
+  const days = moment(to).tz(zone).startOf('day').diff(moment(from).tz(zone), 'days') + 1;
+  const month = when && /^[a-z]+ \d{4}$/i.test(when);
+  const prior = range
+    ? moment(from)
+        .tz(zone)
+        .subtract(month ? 1 : days, month ? 'month' : 'days')
+        .toDate()
+    : moment(from)
+        .tz(zone)
+        .subtract(1, ['today', 'yesterday'].includes(period) ? 'day' : period.replace('last_', ''))
+        .toDate();
   const scope = {
     branch_id: String(branch_id),
     outlet: branch.branch_name,
     timezone: zone,
+    ...(when ? { expense_window: when } : {}),
     from,
     to,
     ...((review || compare) && { previous_from: prior, previous_to: new Date(+from - 1) }),
@@ -424,6 +496,7 @@ async function read(req, model, intent, period, question, savedCategory) {
         from,
         scope.previous_from,
         scope.previous_to,
+        ...(when ? [when, day(to)] : []),
         answer,
         presentation,
       ])
@@ -447,7 +520,7 @@ async function checkExport(req, res) {
     });
   if (
     !intents.includes(intent) ||
-    !periods.includes(period) ||
+    !(periods.includes(period) || period === 'custom') ||
     typeof check !== 'string' ||
     !/^[a-f0-9]{64}$/.test(check)
   )
@@ -459,7 +532,25 @@ async function checkExport(req, res) {
     (typeof category !== 'string' || !category.trim() || category.length > 120)
   )
     return res.status(400).json({ type: 'error', message: 'Request a fresh expense report.' });
-  const result = await read(req, model, intent, period, '', category);
+  const when = req.body.expense_window;
+  if (
+    period === 'custom' &&
+    (typeof when !== 'string' ||
+      !when ||
+      when.length > 150 ||
+      expenseWindow(/^from /i.test(when) ? 'expenses ' + when : 'expenses for ' + when).when !==
+        when)
+  )
+    return res.status(400).json({ type: 'error', message: 'Request a fresh expense report.' });
+  const result = await read(
+    req,
+    model,
+    intent,
+    period,
+    '',
+    category,
+    period === 'custom' ? when : undefined
+  );
   if (result.expense_export !== check)
     return res.status(409).json({
       type: 'error',
