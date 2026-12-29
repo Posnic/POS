@@ -72,6 +72,8 @@
         return [...groups.values()].map(({format,total}) =>
             '<bdi>' + esc(format.money(total)) + '</bdi>').join(' · ');
     }
+    const ticketKey = sale => '\u001fticket:' + sale._id;
+    const matchesPayment = (sale, key) => String(paymentTable(sale)) === key || ticketKey(sale) === key;
     const paymentTable = (s) =>
         /^take[\s_-]*away$/i.test(s.dine_type) ? 'takeaway:' + s._id : s.table_number;
     const time = (v) =>
@@ -395,7 +397,7 @@
         state.paymentMessage = '';
         state.expanded = false;
         state.filter = !saleId && fromTableFinder() ? 'all' : 'active';
-        if (previous?.editId && previous.editId === saleId && previous.scope === activeScope &&
+        if (previous?.ticketId && previous.ticketId === saleId && previous.scope === activeScope &&
             previous.user === P.local.get('userid') && canReadHistory() && P.userACL.sales.write === true) {
             state.tab = 'order';
             const route = location.hash;
@@ -404,7 +406,16 @@
                 await refresh(null, saleId);
                 if (route !== location.hash || activeScope !== scopeKey() || document.activeElement !== document.body) return;
                 const target = root()?.querySelector('.kv2-order h2');
-                const edit = root()?.querySelector('.kv2-order [data-action="editLine"]:not(:disabled)');
+                if (previous.action === 'pay' && String(state.sale?._id) === saleId && !state.draft &&
+                    state.sale.payment_status === 'Unpaid' && state.sale.sale_process === 'KOT' &&
+                    canReadHistory() && previous.user === P.local.get('userid') && P.userACL.sales.write === true) {
+                    if (localStorage.getItem(activeScope) !== null || !window.CaptainPayments?.open)
+                        throw new Error(P.i18n.t('lang_unavailable','Unavailable'));
+                    // A ticket action must never widen to all bills sharing a table.
+                    await window.CaptainPayments.open(ticketKey(state.sale),branch());
+                    return;
+                }
+                const edit = previous.action === 'edit' && root()?.querySelector('.kv2-order [data-action="editLine"]:not(:disabled)');
                 if (edit && String(state.sale?._id) === saleId) edit.focus();
                 else if (target) {
                     target.tabIndex = -1;
@@ -3151,7 +3162,7 @@ default: return text; } };
         hasOrderVisit() {
             return !!historyReturn && location.hash === '#/kothistory';
         },
-        editFromHistory(id) {
+        openFromHistory(id, action = 'edit') {
             if (!canReturnToOrder() || historyReturn.leaving || P.userACL.sales.write !== true ||
                 !/^[a-f0-9]{24}$/i.test(id)) return false;
             // A newer round may have been started on another tab. Never delete it
@@ -3163,7 +3174,8 @@ default: return text; } };
                 historyReturn.expanded = false;
                 return false;
             }
-            historyReturn.editId = id;
+            historyReturn.ticketId = id;
+            historyReturn.action = action;
             if (historyReturn.hash === '#/kot_v2/' + id) this.returnToOrder();
             else {
                 historyReturn.leaving = true;
@@ -3201,7 +3213,7 @@ default: return text; } };
     window.addEventListener('captain:payment-paused', event => {
         const sale = state.sale, scope = scopeKey(), route = location.hash;
         if (!sale || !root()?.offsetParent || activeScope !== scope || state.draft ||
-            String(event.detail?.branchId) !== String(branch()) || event.detail?.table !== String(paymentTable(sale))) return;
+            String(event.detail?.branchId) !== String(branch()) || !matchesPayment(sale,event.detail?.table)) return;
         run(refresh).then(() => {
             if (state.sale?._id !== sale._id || state.draft || !root()?.offsetParent ||
                 activeScope !== scope || scopeKey() !== scope || location.hash !== route ||
@@ -3212,6 +3224,8 @@ default: return text; } };
     function settledPlace(sale, detail) {
         // After a restart the settled order may already be off the floor.
         // The payment service supplies its display label separately from the routing key.
+        if (String(detail?.table || '').startsWith('\u001fticket:'))
+            return detail.displayTable || sale?.sales_id || '';
         if (sale && isTakeaway(sale)) {
             return (P.i18n.t('lang_takeaway', 'Takeaway') + ' ' + (sale.takeaway_number || sale.token_id || '')).trim();
         }
@@ -3227,7 +3241,7 @@ default: return text; } };
             paintRecovery();
             // A recovered payment can belong to a table no longer in the open list.
             if (state.draft || (state.sale && event.detail?.table &&
-                String(paymentTable(state.sale)) !== String(event.detail.table))) return;
+                !matchesPayment(state.sale,String(event.detail.table)))) return;
             // A split bill still needs the payment dialog's Continue action.
             if (event.detail?.remaining > 0) return;
             event.preventDefault();
@@ -3256,7 +3270,7 @@ default: return text; } };
     });
     window.addEventListener('hashchange', () => {
         if (historyReturn && location.hash !== '#/kothistory' && location.hash !== historyReturn.hash &&
-            location.hash !== '#/kot_v2/' + historyReturn.editId)
+            location.hash !== '#/kot_v2/' + historyReturn.ticketId)
             historyReturn = null;
         // The router can start this page's first refresh before the native
         // hashchange is delivered. A subsequent refresh has its own generation.

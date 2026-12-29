@@ -54,7 +54,19 @@ async function scope(req, requireEnabled = true) {
   if (requireEnabled && !c.options.enabled) fail('Captain payment collection is disabled.', 403);
   return c;
 }
+// This prefix cannot collide with a table label (control characters are rejected).
+// History targets one bill, even if another open bill shares its table.
+const ticketPrefix = '\u001fticket:';
 function tableOf(req) {
+  if (Object.hasOwn(req.query || {}, 'ticketId')) fail('Open order not found.', 404);
+  if (Object.hasOwn(req.body || {}, 'ticketId')) {
+    const { ticketId, saleId, table_number, plan } = req.body;
+    if (!req.captainPaymentDesktop) fail('Sales permission is required.', 403);
+    if (typeof ticketId !== 'string' || !/^[a-f0-9]{24}$/i.test(ticketId) || saleId ||
+        table_number || plan || req.query?.saleId || req.query?.table_number)
+      fail('Open order not found.', 404);
+    return ticketPrefix + ticketId.toLowerCase();
+  }
   const saleId = req.body?.saleId || req.query?.saleId;
   if (saleId) {
     if (!/^[a-f0-9]{24}$/i.test(String(saleId))) fail('Open order not found.', 404);
@@ -89,15 +101,27 @@ function wholeGuest(snapshot) {
     })),
   };
 }
+// Check again in the atomic reservation in case the kitchen closed or
+// reassigned the ticket between its lookup and payment preparation.
+function ticketFilter(ticketId) {
+  return {
+    _id: oid(ticketId),
+    order_state: { $nin: ['rejected', 'cancelled'] },
+    external_sale: { $in: [null, false] },
+    payment_correction_pending: { $in: [null, false] },
+  };
+}
 async function fresh(db, c, table, input) {
+  const ticketId = table.startsWith(ticketPrefix) ? table.slice(ticketPrefix.length) : null;
   const takeawayId = table.startsWith('takeaway:') ? table.slice(9) : null;
+  let target = { table_number: table };
+  if (ticketId) target = ticketFilter(ticketId);
+  if (takeawayId) target = { _id: oid(takeawayId), dine_type: /^take[\s_-]*away$/i };
   const sales = await db
     .collection('sales')
     .find({
       ...baseFilter(c),
-      ...(takeawayId
-        ? { _id: oid(takeawayId), dine_type: /^take[\s_-]*away$/i }
-        : { table_number: table }),
+      ...target,
       sale_process: 'KOT',
       payment_status: 'Unpaid',
       floor_closed_at: { $exists: false },
@@ -112,9 +136,10 @@ async function fresh(db, c, table, input) {
     )
   )
     fail('Refresh the table payment details.', 409);
-  const displayTable = takeawayId
-    ? 'Take Away ' + (sales[0].sales_id || sales[0].token_id || takeawayId)
-    : table;
+  const ref = sales[0].sales_id || sales[0].token_id;
+  let displayTable = table;
+  if (ticketId) displayTable = [sales[0].table_number, ref || ticketId].filter(Boolean).join(' · ');
+  if (takeawayId) displayTable = 'Take Away ' + (ref || takeawayId);
   const snapshot = snapshotFrom(sales, c.branch, displayTable);
   const batch = await db.collection('printjobs').findOne(
     {
@@ -137,7 +162,7 @@ async function fresh(db, c, table, input) {
     sales.some((sale) => !snapshot.lines.some((line) => line.id.startsWith(String(sale._id) + ':')))
   )
     fail('Ask the cashier to settle this bill.', 422);
-  if (takeawayId && !input.plan && !batch) guests[0].name = displayTable;
+  if ((ticketId || takeawayId) && !input.plan && !batch) guests[0].name = displayTable;
   return { sales, snapshot, guests, displayTable };
 }
 function view(plan, options) {
@@ -539,7 +564,7 @@ async function reconcile(db, c, plan) {
     }
     require('../helpers/bill-notify').notifyBillRequested({
       branchId: c.branchId,
-      table: plan.table,
+      table: plan.table.startsWith(ticketPrefix) ? plan.sales[0].table_number : plan.table,
     });
   }
   if (receiptPending) throw new Error('Payment saved; receipt is pending.');
@@ -613,7 +638,9 @@ async function prepare(req) {
     for (const sale of data.sales) {
       const match = {
         ...baseFilter(c),
-        _id: sale._id,
+        ...(table.startsWith(ticketPrefix)
+          ? { ...ticketFilter(table.slice(ticketPrefix.length)), table_number: sale.table_number ?? null }
+          : { _id: sale._id }),
         payment_status: 'Unpaid',
         sale_process: 'KOT',
         floor_closed_at: { $exists: false },

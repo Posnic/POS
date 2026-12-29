@@ -366,7 +366,7 @@ test('standalone history keeps Classic edit while a blocked table edit offers ro
     const routes=[];
     w.hasher={setHash:value=>routes.push(value)};
     const back=$('<button data-return-order>').appendTo('#kothistory');
-    w.PosnicPro.kot_v2={canReturnToOrder:()=>true,editFromHistory:()=>false};
+    w.PosnicPro.kot_v2={canReturnToOrder:()=>true,openFromHistory:()=>false};
     history.edit(id);history.edit(id);
     assert.equal($('[data-round-review]').length,1);
     assert.equal(w.document.activeElement,back[0]);
@@ -376,4 +376,24 @@ test('standalone history keeps Classic edit while a blocked table edit offers ro
     history.edit(id);
     assert.equal(w.PosnicPro.kotorder.editSaleId,id);
     assert.deepEqual(routes,['kotorder/'+id+'/edit']);
+});
+
+test('an unsent round never falls through to Classic payment, standalone history still opens that ticket',t=>{
+    const {w,$,history}=setup(t);
+    const id='a'.repeat(24),calls=[];
+    w.PosnicPro.sales={showPayment:value=>calls.push(value)};
+    const back=$('<button data-return-order>').appendTo('#kothistory');
+    w.PosnicPro.kot_v2={canReturnToOrder:()=>true,openFromHistory:(target,action)=>{
+        assert.equal(target,id);
+        assert.equal(action,'pay');
+        return false;
+    }};
+    history.proceed(id);
+    assert.deepEqual(calls,[]);
+    assert.equal(w.document.activeElement,back[0]);
+    assert.equal(w.PosnicPro.sales.kotPaymentMode,undefined);
+    back.remove();
+    history.proceed(id);
+    assert.deepEqual(calls,[id]);
+    assert.equal(w.PosnicPro.sales.kotPaymentMode,true);
 });

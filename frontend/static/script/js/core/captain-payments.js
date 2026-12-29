@@ -1,5 +1,6 @@
 (function () {
   "use strict";
+  const ticketPrefix = "\u001fticket:";
   const messages = [
     { label: 'Print reference on receipt', t: 'lang_payment_print_reference' },
     { label: 'Could not remember the receipt preference. Please retry.', t: 'lang_payment_print_reference_storage' },
@@ -362,7 +363,8 @@
       return;
     }
     let body = "";
-    const singleTable = plan?.guests?.length === 1 && plan.guests[0].name === 'Table ' + table &&
+    const singleTable = plan?.guests?.length === 1 && (plan.guests[0].name === 'Table ' + table ||
+      (table.startsWith(ticketPrefix) && plan.guests[0].name === plan.table)) &&
       !plan.guests[0].paid && plan.guests[0].totalMinor === plan.dueMinor;
     if (pending && plan) body = pendingDetails(singleTable);
     else if (plan) {
@@ -388,7 +390,7 @@
     }
     const title = t(pending ? "Payment details" : "Collect payment");
     dialog.setAttribute("aria-label", title);
-    dialog.innerHTML = `<header><h2>${esc(title)} <small translate="no">${singleTable ? esc(t("Table")) + " " : ""}<bdi>${esc(plan?.table || table)}</bdi></small></h2><button type="button" data-action="close" aria-label="${esc(t("Close"))}">×</button></header><div class="cp-body">${body}${error && !pending ? `<p class="cp-error" role="status">${esc(t(error))}</p>` : ""}</div><footer><button type="button" data-action="${reviewing ? "back" : "close"}">${esc(t(reviewing ? "Back" : receipt || pending || plan?.dueMinor === 0 ? "Close" : "Cancel"))}</button>${receipt ? (plan?.dueMinor > 0 ? `<button type="button" class="cp-primary" data-action="continue">${esc(t("Continue"))}</button>` : "") : plan?.dueMinor === 0 ? "" : `<button type="button" class="cp-primary" data-action="record" ${busy ? "disabled" : ""}>${esc(t(busy ? "Loading..." : pending || !plan ? "Retry" : reviewing ? "Record payment" : "Continue"))}${plan && !pending ? ` · <span translate="no">${esc(money(amount()))}</span>` : ""}</button>`}</footer>`;
+    dialog.innerHTML = `<header><h2>${esc(title)} <small translate="no">${singleTable ? esc(t("Table")) + " " : ""}<bdi>${esc(plan?.table || (table.startsWith(ticketPrefix) ? '' : table))}</bdi></small></h2><button type="button" data-action="close" aria-label="${esc(t("Close"))}">×</button></header><div class="cp-body">${body}${error && !pending ? `<p class="cp-error" role="status">${esc(t(error))}</p>` : ""}</div><footer><button type="button" data-action="${reviewing ? "back" : "close"}">${esc(t(reviewing ? "Back" : receipt || pending || plan?.dueMinor === 0 ? "Close" : "Cancel"))}</button>${receipt ? (plan?.dueMinor > 0 ? `<button type="button" class="cp-primary" data-action="continue">${esc(t("Continue"))}</button>` : "") : plan?.dueMinor === 0 ? "" : `<button type="button" class="cp-primary" data-action="record" ${busy ? "disabled" : ""}>${esc(t(busy ? "Loading..." : pending || !plan ? "Retry" : reviewing ? "Record payment" : "Continue"))}${plan && !pending ? ` · <span translate="no">${esc(money(amount()))}</span>` : ""}</button>`}</footer>`;
 
     if (busy || pending)
       dialog
@@ -416,7 +418,8 @@
     render();
     try {
       plan = await request("post", root() + "/table", {
-        ...(table.startsWith("takeaway:") ? {saleId:table.slice(9)} : {table_number:table}),
+        ...(table.startsWith(ticketPrefix) ? {ticketId:table.slice(ticketPrefix.length)} :
+          table.startsWith("takeaway:") ? {saleId:table.slice(9)} : {table_number:table}),
         branchId,
         ...(splitDraft || {}),
       });

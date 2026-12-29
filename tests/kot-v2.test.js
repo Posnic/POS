@@ -2415,16 +2415,16 @@ test('editing from activity refuses unsent items, unreadable storage and revoked
     const key='posnic.kot-v2.draft:http://localhost:b:owner';
     for (const value of ['{',JSON.stringify({items:[{name:'Naan'}],saleId:'b'.repeat(24)})]){
         h.w.localStorage.setItem(key,value);
-        assert.equal(h.app.editFromHistory(h.sale._id),false);
+        assert.equal(h.app.openFromHistory(h.sale._id),false);
         assert.equal(h.w.localStorage.getItem(key),value);
     }
     h.w.localStorage.removeItem(key);
     sales.write=false;
-    assert.equal(h.app.editFromHistory(h.sale._id),false);
+    assert.equal(h.app.openFromHistory(h.sale._id),false);
     sales.write=true;
-    assert.equal(h.app.editFromHistory('../sales'),false);
+    assert.equal(h.app.openFromHistory('../sales'),false);
     assert.equal(h.w.location.hash,'#/kothistory');
-    assert.equal(h.app.editFromHistory(h.sale._id),true);
+    assert.equal(h.app.openFromHistory(h.sale._id),true);
     assert.equal(h.w.location.hash,'#/kot_v2/'+h.sale._id);
     h.app.showDetails(h.sale._id);await flush();
     assert.equal(h.app.state.sale._id,h.sale._id);
@@ -2436,10 +2436,35 @@ test('editing a ticket closed between the history list and detail never offers b
     h.w.PosnicPro.userACL={sales:{read:true,write:true}};
     h.app.showDataTablePage();await flush();
     await h.click('ticketHistory');
-    assert.equal(h.app.editFromHistory(h.sale._id),true);
+    assert.equal(h.app.openFromHistory(h.sale._id),true);
     h.sale.floor_closed_at='2026-12-29T12:00:00Z';
     h.app.showDetails(h.sale._id);await flush();
     assert.equal(h.app.state.sale,null);
     assert.ok(h.w.document.querySelector('.kv2-unavailable'));
     assert.equal(h.w.document.querySelector('.kv2-order [data-action=pay]'),null);
+});
+
+test('history payment targets the selected bill and a different bill cannot dismiss it',async t=>{
+    const h=setup();t.after(h.close);
+    const {app,w,sale}=h;
+    const calls=[];
+    w.PosnicPro.userACL={sales:{read:true,write:true}};
+    w.CaptainPayments={open:(...args)=>calls.push(args)};
+    w.history.replaceState(null,'','#/kot_v2/'+sale._id);
+    app.showDetails(sale._id);await flush();
+    const root=w.document.querySelector('#kot_v2');
+    Object.defineProperty(root,'offsetParent',{get:()=>w.document.body});
+    await h.click('ticketHistory');
+    assert.equal(app.openFromHistory(sale._id,'pay'),true);
+    app.showDetails(sale._id);await flush();
+    assert.deepEqual(calls,[['\u001fticket:'+sale._id,'b']]);
+    const recorded=id=>w.dispatchEvent(new w.CustomEvent('captain:payment-recorded',{
+        cancelable:true,detail:{table:'\u001fticket:'+id,displayTable:'6 · K-832',remaining:0,amountText:'₹71'}
+    }));
+    assert.equal(recorded('b'.repeat(24)),true);
+    assert.equal(app.state.sale._id,sale._id);
+    assert.equal(recorded(sale._id),false);
+    await flush();
+    assert.match(root.querySelector('.kv2-paid h2').textContent,/K-832/);
+    assert.doesNotMatch(root.textContent,/ticket:/);
 });

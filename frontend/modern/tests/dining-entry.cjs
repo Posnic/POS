@@ -3365,6 +3365,54 @@ async function reviewCharges(page,{db,origin,snap,outlet}){
     await page.setViewport({width:1366,height:768});
     await page.goto(origin+'/public/dashboard.html#/kot_v2/'+ticket.insertedId,{waitUntil:'domcontentloaded'});
     await page.waitForSelector('.kv2-order [data-action=pay]',{visible:true,timeout:90000});
+    if(process.argv.includes('--history-collect')){
+        const before=await read();
+        const other=await sales.insertOne({...bill,_id:new outlet._id.constructor(),sales_id:'K-832'});
+        const key=k=>page.keyboard.press(k);
+        const wait=selector=>page.waitForSelector(selector,{visible:true,timeout:12000});
+        const trigger=async selector=>{await wait(selector);await page.focus(selector);await key('Enter');};
+        const record='#captain-payments footer [data-action=record]';
+        let records=0;
+        page.on('request',r=>{if(r.url().endsWith('/tablePayments/record'))records++;});
+        await trigger('#kot_v2 [data-action=ticketHistory]');
+        const tools='#view_kothistory [data-ticket-tools] button[aria-label$="K-832"]';
+        await trigger(tools);
+        await wait('#kot-ticket-actions[open] [data-ticket-action=lang_view]:focus');
+        await snap('ticket-choices');
+        await trigger('#kot-ticket-actions [data-ticket-action=lang_settlement]');
+        try{
+            await wait('#cp-received:focus');
+            assert.match(await page.$eval('#captain-payments header',el=>el.innerText),/K-832/);
+            assert.equal(Number(await page.$eval('#cp-received',el=>el.value)),71);
+            assert.deepEqual(await read(),before);
+            await snap('ticket-cash');
+            await page.keyboard.type('100');
+            await key('Enter');
+            await wait('.cp-review h3:focus');
+            assert.match(await page.$eval('.cp-review',el=>el.innerText),/29[.,]00/);
+            await snap('ticket-confirm');
+            assert.equal(records,0);
+            const confirmation=page.waitForResponse(r=>r.url().endsWith('/tablePayments/record'),{timeout:12000});
+            await trigger(record);
+            const result=await confirmation;
+            assert.equal(result.status(),200);
+            const response=await result.json();
+            assert.equal(response.payments.length,1);
+            assert.equal(response.payments[0].changeMinor,2900);
+            assert.equal(response.dueMinor,0);
+            await wait('.kv2-paid h2');
+            assert.match(await page.$eval('.kv2-paid',el=>el.innerText),/K-832/);
+            await page.waitForFunction(()=>!document.querySelector('#captain-payments[open]'),{timeout:10000});
+            const paid=await sales.findOne({...scope,_id:other.insertedId});
+            assert.equal(paid.payment_status,'Paid');
+            assert.equal(paid.captain_payments.length,1);
+            assert.equal(Number(paid.sales_total),71);
+            assert.equal(records,1);
+            assert.deepEqual(await read(),before);
+            await snap('ticket-collected');
+        }catch(error){await snap('ticket-failure');throw error;}
+        return;
+    }
     if(process.argv.includes('--history-edit')){
         const before=await read();
         const product=await db.collection('items').findOne({name:'Croissant'});

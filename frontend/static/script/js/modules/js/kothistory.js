@@ -286,22 +286,27 @@ PosnicPro.kothistory = {
         balanceLoader.find(".loadingSpinner:first").remove();
     },
 
-    edit: function (id) {
+    routeTableAction: function (id, action) {
         const back = document.querySelector('#kothistory [data-return-order]');
         if (back || PosnicPro.kot_v2?.hasOrderVisit?.()) {
             if (!back || !PosnicPro.kot_v2?.canReturnToOrder?.()) {
                 PosnicPro.alert('error',PosnicPro.i18n.t('lang_unavailable','Unavailable'));
-                return;
+                return true;
             }
-            if (!PosnicPro.kot_v2.editFromHistory(id)) {
+            if (!PosnicPro.kot_v2.openFromHistory(id, action)) {
                 const message = PosnicPro.i18n.t('lang_review_this_round','Review this round');
                 const parent = $(back).parent();
                 parent.find('[data-round-review]').remove();
                 $('<span role="alert" data-round-review>').text(message).insertAfter(back);
                 back.focus();
             }
-            return;
+            return true;
         }
+        return false;
+    },
+
+    edit: function (id) {
+        if (this.routeTableAction(id,'edit')) return;
         PosnicPro.kotorder = PosnicPro.kotorder || {};
         PosnicPro.kotorder.editSaleId = id;
 
@@ -313,6 +318,7 @@ PosnicPro.kothistory = {
     },
 
     proceed: function (id) {
+        if (this.routeTableAction(id,'pay')) return;
         // From KOT History, open payment (tender) directly in payment-only mode
         if (PosnicPro && PosnicPro.sales && typeof PosnicPro.sales.showPayment === 'function') {
             PosnicPro.sales.saleProcess = 'edit';
