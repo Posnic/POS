@@ -285,8 +285,76 @@ async function cashRecoveryClient(t, scope) {
     if (status === 200) assert.equal(res.headers.get('cache-control'), 'no-store');
     return body;
   }
-  return { manager, request };
+  return { manager, request, url };
 }
+
+test('manager screen settles one branch cash sale through real recovery routes', {
+  skip: !process.env.PLAYWRIGHT_MODULE,
+}, async t => {
+  const { renderer } = require('../../tests/helpers/extension-renderer.cjs');
+  const f = await fixture(false, 'example.cash');
+  const { scope, extensionId: id } = f.context;
+  const filter = { license: scope.license, branch_id: scope.branchId, extensionId: id };
+  await db.collection('extension_installations').insertOne({
+    ...filter, enabled: true, version: '1.0.0', packageDigest: 'c'.repeat(64),
+  });
+  await db.collection('extension_namespaces').insertOne({
+    ...filter, lifecycle: { enabled: false, generation: 2 },
+  });
+  const prepared = await preparePayment(f.context, f.input);
+  const { manager, url } = await cashRecoveryClient(t, scope);
+  const page = await renderer(t, { width: 920, height: 840 });
+  page.setDefaultTimeout(5000);
+  await page.goto(new URL('/installation/recovery', url).href);
+  const root = require('node:path').resolve(__dirname, '../../frontend');
+  await page.setContent(require('node:fs').readFileSync(root + '/modules/extensions.html', 'utf8'));
+  await page.addStyleTag({ path: root + '/static/style/css/bootstrap.min.css' });
+  await page.evaluate(() => {
+    window.$ = selector => ({
+      hide() { document.querySelectorAll(selector).forEach(n => { n.style.display = 'none'; }); },
+      show() { document.querySelectorAll(selector).forEach(n => { n.style.display = 'block'; }); },
+    });
+    document.documentElement.lang = 'de-DE';
+    window.PosnicPro = {
+      HideSideBarModal() {}, local: { get: () => 'practice' }, i18n: { t: (key, fallback) => fallback },
+      async request(params, done, fail) {
+        if (params.url === 'extensions/v1') return done({ canManage: true, extensions: [] });
+        if (params.url.endsWith('/installation/status')) return done({ available: false });
+        const response = await fetch(params.url.slice('extensions/v1'.length), {
+          method: params.method, headers: { 'Content-Type': 'application/json', Authorization: 'manager' },
+          body: params.data,
+        });
+        const body = await response.json();
+        if (response.ok) done(body);
+        else fail({ responseJSON: body });
+      },
+    };
+  });
+  await page.addScriptTag({ path: root + '/static/script/js/modules/js/extensions.js' });
+  await page.evaluate(() => PosnicPro.extensions.showDataTablePage('recovery'));
+  const click = name => page.getByRole('button', { name, exact: true }).click();
+  await click('Review cash sales');
+  await click('Review cash sale');
+  await page.getByText('Sample shop', { exact: true }).waitFor();
+  const input = page.getByRole('textbox');
+  await input.fill('2.00');
+  await click('Review amount');
+  assert.equal(await input.getAttribute('aria-invalid'), 'true');
+  await input.fill('2,00');
+  await click('Review amount');
+  await page.getByRole('checkbox').check();
+  await click('Record cash sale');
+  await page.getByText('Cash sale recorded', { exact: true }).waitFor();
+  const row = await db.collection('extension_payments').findOne({ _id: prepared.paymentId });
+  assert.equal(row.status, 'paid');
+  assert.equal(row.cashRecovery.manager, String(manager));
+  assert.equal(row.cashRecovery.tenderMinor, 200);
+  assert.equal(await db.collection('sales').countDocuments({ license: scope.license }), 1);
+  assert.equal(await f.stock(), 2);
+  await click('Back to Recovery');
+  await click('Review cash sales');
+  await page.getByText(/No eligible cash sales/).waitFor();
+});
 
 test('cash recovery only resumes the authorized branch sale with its frozen tender', async t => {
   const f = await fixture();

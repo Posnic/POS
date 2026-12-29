@@ -306,7 +306,8 @@ function createRouter({ authenticate = protect, registry = runtime, executor = e
   installer.get('/recovery', async (req, res) => {
     try {
       const items = await require('../services/extension-recovery').list(req.db, req.installScope);
-      res.set('Cache-Control', 'no-store').json({ items });
+      const canRecoverCash = activeManager(req.user) && access.allowed(req.user, 'sales', 'write');
+      res.set('Cache-Control', 'no-store').json({ items, canRecoverCash });
     } catch (error) {
       respondError(res, error);
     }

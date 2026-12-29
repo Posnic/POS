@@ -61,7 +61,7 @@ async function list(db, scope, manager, id) {
       needsReview = true;
     }
   }
-  return { items, needsReview };
+  return { items, needsReview, branch: scope.branch.branch_name || String(scope.branchId) };
 }
 
 async function settle(db, scope, manager, input, revalidate) {

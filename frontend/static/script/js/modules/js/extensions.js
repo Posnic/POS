@@ -176,6 +176,158 @@
   function status(value) {
     document.getElementById("extensions_status").textContent = value;
   }
+  function cashRecovery(body, item, current) {
+    const t = (key, fallback) => PosnicPro.i18n?.t?.("lang_extension_cash_" + key, fallback) || fallback;
+    const el = (tag, text, css) => {
+      const node = document.createElement(tag);
+      if (css) node.className = css;
+      node.textContent = text;
+      return node;
+    };
+    const action = (text, fn, primary) => {
+      const button = el("button", text, "btn mb-2 " + (primary ? "btn-primary" : "btn-light"));
+      button.type = "button";
+      button.style.cssText = "white-space:normal;min-height:44px;margin-inline-end:.5rem;max-width:100%";
+      button.onclick = fn;
+      return button;
+    };
+    const back = () => PosnicPro.extensions.showDataTablePage("recovery", null, item.id);
+    let branchName = "";
+    const screen = (text) => {
+      const heading = el("h5", text);
+      heading.tabIndex = -1;
+      body.classList.add("px-cash");
+      const context = el("div", "", "mb-3");
+      if (branchName) context.append(el("bdi", branchName), " · ");
+      context.append(el("bdi", item.id));
+      body.replaceChildren(heading, context);
+      heading.focus();
+    };
+    const stop = (text) => {
+      screen(t("check", "Check the original sale"));
+      const alert = el("p", text, "alert alert-warning");
+      alert.setAttribute("role", "alert");
+      body.append(alert, action(t("back", "Back to Recovery"), back));
+    };
+    const uncertain = () => stop(t("unknown", "Payment status is uncertain. Check the sale and till records before continuing. Do not collect cash again."));
+    const locale = document.documentElement.lang || undefined;
+    function amount(entry, value) {
+      const digits = entry.currencyDigits;
+      const minor = String(value).padStart(digits + 1, "0");
+      const exact = digits ? minor.slice(0, -digits) + "." + minor.slice(-digits) : minor;
+      return new Intl.NumberFormat(locale, { style: "currency", currency: entry.currencyCode,
+        currencyDisplay: "code", minimumFractionDigits: digits, maximumFractionDigits: digits })
+        .format(exact);
+    }
+    function detail(entry, tender) {
+      try { current(); } catch { return back(); }
+      screen(t("title", "Review cash sale"));
+      const summary = el("dl", "");
+      function field(label, value) {
+        const dd = el("dd", "");
+        dd.append(el("bdi", value));
+        const row = el("div", "");
+        row.append(el("dt", label), dd);
+        summary.append(row);
+      }
+      field(t("sale", "Sale reference"), entry.saleId);
+      field(t("created", "Started"), new Date(entry.createdAt).toLocaleString(locale));
+      field(t("due", "Sale total"), amount(entry, entry.valueMinor));
+      body.append(summary);
+      const received = t("received", "Cash received");
+      if (tender === undefined && !entry.resume) {
+        const label = el("label", received + " (" + entry.currencyCode + ")", "d-block");
+        const input = el("input", "", "form-control mt-1");
+        input.type = "text";
+        input.inputMode = "decimal";
+        input.autocomplete = "off";
+        input.maxLength = 20;
+        label.append(input);
+        const error = el("p", "", "text-danger");
+        error.id = "px-cash-error";
+        input.setAttribute("aria-describedby", error.id);
+        input.oninput = () => { input.removeAttribute("aria-invalid"); error.textContent = ""; };
+        error.setAttribute("role", "alert");
+        const review = () => {
+          const formatter = new Intl.NumberFormat(locale, { useGrouping: false });
+          const decimal = formatter.formatToParts(1.1).find(part => part.type === "decimal").value;
+          let raw = input.value.trim();
+          for (let i = 0; i < 10; ++i) raw = raw.split(formatter.format(i)).join(String(i));
+          const parts = raw.split(decimal);
+          const digits = entry.currencyDigits;
+          const value = Number(parts[0] + (parts[1] || "").padEnd(digits, "0"));
+          if (parts.length > 2 || !parts.every(part => /^[0-9]+$/.test(part)) ||
+              (parts[1] || "").length > digits || !Number.isSafeInteger(value) || value < entry.valueMinor) {
+            error.textContent = t("invalid", "Enter at least the sale total using the currency precision shown, without grouping separators.");
+            input.setAttribute("aria-invalid", "true");
+            input.focus();
+            return;
+          }
+          detail(entry, value);
+        };
+        body.append(el("p", t("verify", "Verify cash already received with the cashier. Do not take another payment.")),
+          label, error, action(t("review", "Review amount"), review, true),
+          action(t("cancel", "Cancel"), back));
+        input.focus();
+        return;
+      }
+      if (entry.resume) tender = entry.tenderMinor;
+      field(received, amount(entry, tender));
+      field(t("change", "Change due"), amount(entry, tender - entry.valueMinor));
+      const label = el("label", "", "px-attest mb-3");
+      const check = document.createElement("input");
+      check.type = "checkbox";
+      label.append(check, " " + t("verified", "I verified the sale and cash received. No new payment is needed."));
+      const submit = action(entry.resume ? t("resume", "Finish interrupted sale") : t("record", "Record cash sale"), async () => {
+        if (!check.checked || check.disabled || submit.disabled) return;
+        try { current(); } catch { return back(); }
+        submit.disabled = check.disabled = cancel.disabled = true;
+        const note = el("p", t("saving", "Checking the sale…"));
+        note.setAttribute("role", "status");
+        body.append(note);
+        try {
+          const result = await request("/installation/cash-recovery", {
+            id: item.id, paymentId: entry.paymentId, confirmation: entry.confirmation,
+            cashReceived: true, tenderMinor: tender,
+          });
+          current();
+          if (result.status !== "paid" || result.saleId !== entry.saleId ||
+              result.changeMinor !== tender - entry.valueMinor) return uncertain();
+          screen(t("saved", "Cash sale recorded"));
+          body.append(summary, el("p", t("reconcile", "Match the saved sale to the original basket before re-enabling the extension. Do not check out this basket again.")),
+            action(t("back", "Back to Recovery"), back));
+        } catch { if (body.isConnected) uncertain(); }
+      }, true);
+      const cancel = action(t("cancel", "Cancel"), back);
+      submit.disabled = true;
+      check.onchange = () => { submit.disabled = check.disabled || !check.checked; };
+      body.append(label, submit, cancel);
+    }
+    return action(t("open", "Review cash sales"), async () => {
+      try {
+        current();
+        screen(t("loading", "Checking cash sales…"));
+        const data = await request("/installation/cash-recovery?id=" + encodeURIComponent(item.id));
+        current();
+        branchName = data.branch;
+        screen(t("open", "Review cash sales"));
+        if (!data.items.length) body.append(el("p", t("empty", "No eligible cash sales found. Check the original sale before assuming it was paid.")));
+        if (data.needsReview) body.append(el("p", t("more", "Some records need separate review. Check the till journal."), "alert alert-warning"));
+        for (const entry of data.items) {
+          const row = el("div", "", "border-top pt-3 pb-2");
+          row.append(el("strong", amount(entry, entry.valueMinor), "d-block"),
+            el("span", new Date(entry.createdAt).toLocaleString(locale), "d-block"),
+            el("bdi", entry.saleId, "d-block mb-2"),
+            action(t("title", "Review cash sale"), () => detail(entry)));
+          body.append(row);
+        }
+        body.append(action(t("back", "Back to Recovery"), back));
+      } catch {
+        if (body.isConnected) stop(t("unavailable", "Cash recovery is unavailable. Check your branch and sales permissions."));
+      }
+    });
+  }
+
   async function installationControls(run, marketplace, recovery, directory, recoveryId, uploadOnly) {
     var openingBranch = String(PosnicPro.local.get("branch_id_set") || "");
     var state = await request("/installation/status");
@@ -396,6 +548,7 @@
           };
           panel.append(refresh);
         } else {
+          if (!item.enabled && inventory.canRecoverCash === true) panel.append(cashRecovery(body, item, current));
           if (item.enabled) recoveryAction("Disable and retain data","disable");
           else if (!stopOnly && !state.safeMode) recoveryAction("Check for repair","repair");
           if (!stopOnly) recoveryAction("Review previous version","previous");

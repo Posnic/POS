@@ -346,6 +346,25 @@ When **Install or update** reports a changed or unverifiable approval, cancel th
 
 On a connection failure, retry or use an authorized local ZIP. Existing installations and emergency recovery remain separate.
 
+### Recover an interrupted cash sale
+
+1. Keep the affected extension disabled. In **Extensions → Recovery**, choose
+   **Review cash sales**. This requires extension management and sales write
+   permissions. A pending extension command can prevent recovery.
+2. Match the branch, sale reference, time, currency and total to the original
+   till records. Ask the cashier to verify the cash already received. If you
+   cannot identify the sale or verify the amount, stop and reconcile it.
+3. Select **Review cash sale**. Enter the cash already received and choose
+   **Review amount**. For a previously authorized transaction, the recorded
+   amount is fixed. Verify change due against any change already returned.
+4. Tick the confirmation only after checking those records. Select **Record
+   cash sale** or **Finish interrupted sale** once. If the connection fails,
+   check the sales journal before continuing. Never collect payment again or
+   return change twice.
+5. Match the recorded sale to the original basket before enabling the extension.
+   Do not check out the same basket again. Card and split payments need separate
+   reconciliation. An empty list does not prove the sale was paid.
+
 ### Host recovery for cash payments (development)
 
 The authenticated POS API exposes `GET /extensions/v1/installation/cash-recovery?id=…`
