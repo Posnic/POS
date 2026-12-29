@@ -175,6 +175,56 @@ function budgetMeasure(text) {
     )
   )
     return 'total';
+  // Quantities in an explanation request must never replace the budget.
+  if (
+    /^(?:how did you calculate (?:this|that|it|the quantity)|explain (?:this|that|the (?:plan|quantity|calculation))|why (?:that quantity|only \d+))$/.test(
+      value
+    )
+  )
+    return { breakdown: true };
+  const match =
+    /^(?:why (?:only \d+|(?:buy|order|restock)) (.+)|how (?:many|much)(?: (.+?))? (?:is|are) (?:already )?on order)$/.exec(
+      value
+    );
+  if (match) return { breakdown: true, product: match[1] || match[2] };
+}
+
+function explainAllocation(product, lines, amount, left) {
+  const matches = product
+    ? lines.filter(({ r }) => [r.item_name, r.barcode_id].some((v) => productKey(v) === product))
+    : lines;
+  if (!matches.length)
+    return 'That product is outside the current restock plan. Check the item name or barcode.';
+  if (matches.length !== 1)
+    return 'Which product in the plan? Ask “Why buy” followed by its barcode.';
+  const [{ r, need, buy, unit }] = matches;
+  const stock =
+    r.item_name +
+    ' · Target ' +
+    r.target +
+    ' · ' +
+    r.current_quantity +
+    ' on hand · ' +
+    r.incoming +
+    ' on order.';
+  if (!unit) return stock + '\nNeed ' + need + '. Check the purchase cost before budgeting.';
+  const cost =
+    'Need ' +
+    need +
+    ' · Plan ' +
+    buy +
+    ' × ' +
+    amount(unit) +
+    ' = ' +
+    amount(buy * unit) +
+    ' before tax and shipping.';
+  return [
+    stock,
+    cost,
+    buy < need && need - buy + ' still short · ' + amount(left) + ' left in the budget.',
+  ]
+    .filter(Boolean)
+    .join('\n');
 }
 
 function fundingAnswer(measure, lines, limit, left, code, money, excluded) {
@@ -188,6 +238,7 @@ function fundingAnswer(measure, lines, limit, left, code, money, excluded) {
     .filter(Boolean)
     .join(' ');
   if (!lines.length) return 'No eligible items to restock.' + (note ? ' ' + note : '');
+  if (measure.breakdown) return explainAllocation(measure.product, lines, amount, left);
   if (measure === 'left')
     return (
       amount(left) +
@@ -770,7 +821,10 @@ async function plan(req, model, settings, question, prior, saved) {
   const previous = prior?.budget || prior?.pendingBudget;
   const change = previous && revision(question);
   const edit = prior?.budget && (quantityEdit(question) || quantityChoice(question, saved));
-  const rules = lotScope(change || edit ? '' : question, previous);
+  const rules = lotScope(
+    change || edit || (prior?.budget && budgetMeasure(question)?.breakdown) ? '' : question,
+    previous
+  );
   if (!rules)
     return {
       intent: 'clarification',

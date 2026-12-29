@@ -66362,6 +66362,37 @@ test('spoken replenishment limits reject stale costs, qualified lists and unrela
   assert.equal(await db.collection('purchase_orders').countDocuments(scope),0);
 });
 
+test('Purchase allocation explains incoming stock, live costs and ambiguous products without ordering',async()=>{
+ await setMode('ask');
+ await db.collection('branches').updateOne({_id:branch},{$set:{stock_management:true,currency:'INR'}});
+ const supplier_id=new ObjectId();
+ await db.collection('suppliers').insertOne({...scope,_id:supplier_id,name:'Sun Traders',company_name:'Sun Traders'});
+ const tea=await item('T-01',{name:'Tea',supplier_id,supplier_name:'Sun Traders',available_quantity:2,reorder_point:12,company_price:40});
+ const po=status=>({...scope,supplier_id,status,items:[{item_id:String(tea),qty_ordered:6,qty_received:2}]});
+ await db.collection('purchase_orders').insertMany([po('partial'),po('draft'),po('cancelled'),{...po('ordered'),branch_id:otherBranch}]);
+ const question='Plan stock purchases with INR 200';
+ const {conversation_id}=await ask(question);
+ const follow=question=>post('ask',{question,conversation_id});
+ const orders=db.collection('purchase_orders');
+ const before=await orders.find({}).toArray();
+ for(const q of ['Why only 5 Tea?','How many Tea are already on order?','How much is already on order?','Why buy Tea?','How did you calculate that?']){
+   const reply=await follow(q);
+   assert.equal(reply.intent,'purchase_budget',q);
+   assert.match(reply.answer,/Target 12 · 2 on hand · 4 on order/);
+   assert.match(reply.answer,/Need 6 · Plan 5 × INR 40.00 = INR 200.00/);
+   assert.match(reply.answer,/1 still short/);
+   assert.ok(!reply.budget_review);
+ }
+ await db.collection('items').updateOne({_id:tea},{$set:{company_price:50}});
+ assert.match((await follow('Why order T-01?')).answer,/Plan 4 × INR 50.00/);
+ assert.match((await follow('Why buy Coffee?')).answer,/outside the current/);
+ await item('T-02',{name:'Tea',supplier_id,available_quantity:1,reorder_point:3,company_price:5});
+ assert.match((await follow('Why buy Tea?')).answer,/barcode/);
+ assert.match((await follow('Why buy T-02?')).answer,/Need 2/);
+ assert.deepEqual(await orders.find({}).toArray(),before);
+ await post('ask',{question},{bearer:staffToken,status:403});
+});
+
 test('budgeted purchasing allocates full shortages before partial lines and rechecks live costs',async()=>{
   const inputs=[
     ['SOAP',0,5,60],['TEA',0,4,40],['MILK',1,5,20],['RICE',2,8,30],['UNKNOWN',0,3,null],
