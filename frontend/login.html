@@ -207,6 +207,10 @@
                                             </div>
                                         </div>
 
+                                        <div id="owner_account" class="border-top pt-3 mt-4 text-center" hidden>
+                                            <a id="owner_account_link" class="btn btn-outline-primary btn-block" rel="noreferrer">Manage my account</a>
+                                            <small class="text-muted d-block mt-2">Subscriptions, devices and downloads</small>
+                                        </div>
                                         <!-- Filled by PosnicPro.i18n from languages/index.json;
                                              hidden until the list is in so an empty box never shows. -->
                                         <div class="text-center mt-3">
@@ -244,6 +248,20 @@
     </body>
 
     <script type="text/javascript">
+        // Keep the till available to staff. Only an owner handoff supplies the account destination.
+        (function () {
+            var origin;
+            try { origin = sessionStorage.getItem('webpos_account'); } catch (e) { return; }
+            if (!origin || !/^https:\/\/([a-z0-9-]+\.)+[a-z]{2,63}$/.test(origin)) return;
+            var link = document.getElementById('owner_account_link');
+            link.href = origin + '/account';
+            document.getElementById('owner_account').hidden = false;
+            document.title = 'Shop sign-in';
+            $('#login_form h4').text('Sign in to the till');
+            $('.form-head .logo').hide();
+            $('#forget_form a[href^="https://www.posnic.com/"]').closest('p').hide();
+            $('#redirect_login').closest('p').hide();
+        }());
         $(document).ready(function () {
             let loader = $(".loader-login");
             loader.find(".loadingSpinner:first").remove();
@@ -414,6 +432,7 @@
     // skips it - the app does not advertise the app. Dismissable for good
     // with the small x.
     (function () {
+      if (!document.getElementById('owner_account').hidden) return;
       if (navigator.userAgent.indexOf('Electron') !== -1) return;
       /* Storage can throw outright, not merely return null - private windows
          and "block site data" both do it. Reading it must not take the login

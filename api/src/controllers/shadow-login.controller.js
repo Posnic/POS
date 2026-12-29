@@ -319,6 +319,8 @@ async function shadowLogin(req, res) {
   }
   const payload = JSON.stringify({
     next: nextRoute,
+    accountOrigin: shadowActor === 'owner' && typeof claims.accountOrigin === 'string' &&
+      /^https:\/\/([a-z0-9-]+\.)+[a-z]{2,63}$/.test(claims.accountOrigin) ? claims.accountOrigin : null,
     token: authToken,
     support,
     userid: String(user._id),
@@ -343,6 +345,10 @@ async function shadowLogin(req, res) {
 (function () {
   var d = ${payload};
   try { localStorage.setItem('posnic_jwt_token', d.token); } catch (e) {}
+  try {
+    if (d.accountOrigin) sessionStorage.setItem('webpos_account', d.accountOrigin);
+    else sessionStorage.removeItem('webpos_account');
+  } catch (e) {}
   try {
     // The dashboard requires this exact identity before loading any module.
     if (d.support) localStorage.setItem('posnic_support_user', d.userid);
