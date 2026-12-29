@@ -788,6 +788,7 @@ function resolve(question, previous, { community = false } = {}) {
         comparison_metric: 'sales',
         sales_window: days,
         sales_branch: previous.scope?.branch_id,
+        ...(previous.scope?.product_id ? { product_id: previous.scope.product_id } : {}),
         explain_sales_change: previous.explain_sales_change,
       };
   }
@@ -800,6 +801,7 @@ function resolve(question, previous, { community = false } = {}) {
       intent: 'comparison',
       comparison_metric: 'sales',
       sales_branch: previous.scope?.branch_id,
+      ...(previous.scope?.product_id ? { product_id: previous.scope.product_id } : {}),
       ...(previous.period === 'custom'
         ? {
             sales_window: previous.scope?.sales_window || { invalid: true },
@@ -1173,6 +1175,9 @@ function resolve(question, previous, { community = false } = {}) {
           return {
             intent: 'comparison',
             comparison_metric: metric,
+            ...(previous.scope?.product_id
+              ? { product_id: previous.scope.product_id, sales_branch: previous.scope.branch_id }
+              : {}),
             period: assistant.periodFrom(question),
             ...(previous.explain_profit
               ? { explain_profit: true, profit_branch: previous.scope?.branch_id }

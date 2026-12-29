@@ -42,6 +42,26 @@ function comparisonDays(question) {
   return { days, complete: Boolean(m[2]) };
 }
 
+function productComparison(question) {
+  const text = String(question || '')
+    .trim()
+    .replace(/[?!.]+$/, '')
+    .replace(/\s+/g, ' ');
+  const after = /^(.*) for (.+)$/i.exec(text);
+  const before =
+    /^(?:please )?compare (?:sales|revenue) for (.+?) ((?:this|last|previous) .+|today .+|yesterday .+)$/i.exec(
+      text
+    );
+  for (const match of [after, before]) {
+    if (!match) continue;
+    const name = match === after ? match[2] : match[1];
+    const base = match === after ? match[1] : 'Compare ' + match[2];
+    if (!/^(?:please )?compare\b/i.test(base) || /\b(?:profit|margin)\b/i.test(base)) continue;
+    const period = adjacentCalendarPeriods(base);
+    if (period && name.length <= 120) return { name, period };
+  }
+}
+
 function adjacentCalendarPeriods(question) {
   const text = String(question || '')
     .trim()
@@ -226,7 +246,7 @@ function activityPeriod(question, proposed) {
 
 function periodFrom(question, requested, fallback = 'today') {
   if (PERIODS.has(requested)) return requested;
-  const comparisonPeriod = adjacentCalendarPeriods(question);
+  const comparisonPeriod = productComparison(question)?.period || adjacentCalendarPeriods(question);
   if (comparisonPeriod) return comparisonPeriod;
   const localized = localPeriod(question);
   if (localized) return localized;
@@ -559,6 +579,7 @@ function isTenderCollection(question) {
 }
 
 function intentFrom(question) {
+  if (productComparison(question)) return 'comparison';
   if (require('./ai-assist-team-metrics').cashierMetric(question)) return 'cashier_comparison';
   if (require('./ai-assist-income-language').soldCost(question)) return 'cost_of_goods_sold';
   if (reportLanguage.zeroTaxSales(question)) return 'zero_tax_sales';
@@ -1814,6 +1835,7 @@ module.exports = {
   PERIODS,
   periodFrom,
   comparisonDays,
+  productComparison,
   salesComparisonGuide,
   localPeriod,
   activityPeriod,

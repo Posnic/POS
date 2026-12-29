@@ -4293,7 +4293,10 @@ class AskPosnicController {
           (!followup.comparison_metric || followup.comparison_metric === 'sales') &&
           !/\b(?:costs?|profits?|margins?|expenses?)\b/i.test(question)
         ) {
-          data.answer = assistant.salesComparisonGuide();
+          data.answer =
+            assistant.productComparison(question) || followup.product_id
+              ? 'In Sales History, check the item lines in each period.\nCompare amounts before tax after returns and discounts.'
+              : assistant.salesComparisonGuide();
         }
         if (data.cloud_offer === 'signup' && intent === 'tax') {
           data.report_guide = 'tax';
@@ -6723,7 +6726,23 @@ class AskPosnicController {
           metric === 'sales' &&
           (followup.explain_sales_change === true || assistant.investigatesSalesChange(question));
         let comparison;
-        if (metric === 'sales') {
+        const product = followup.product_id
+          ? { id: followup.product_id }
+          : assistant.productComparison(question);
+        if (product) {
+          comparison = await require('../services/ai-assist-product-comparison').compareProduct(
+            req,
+            model,
+            product,
+            { start_date: previousStart, end_date: previousEnd },
+            { start_date: currentStart, end_date: currentEnd }
+          );
+          if (comparison.intent === 'clarification') {
+            const data = { ...comparison, conversation_id: conversationId };
+            await platform.saveMessage(req, conversationId, 'assistant', data);
+            return res.json({ type: 'success', message: 'Answer', data });
+          }
+        } else if (metric === 'sales') {
           comparison = await assistant.compareReceiptSales(
             model,
             { $gte: currentStart, $lte: currentEnd },
@@ -6808,6 +6827,7 @@ class AskPosnicController {
             from: currentStart.toISOString(),
             to: currentEnd.toISOString(),
             ...(dayWindow ? { sales_window: dayWindow } : {}),
+            ...(comparison.productId ? { product_id: comparison.productId } : {}),
             previous_from: previousStart.toISOString(),
             previous_to: previousEnd.toISOString(),
             timezone: model.timeZone,
@@ -7290,6 +7310,11 @@ class AskPosnicController {
         const allowed =
           (!liveOrder ||
             require('../services/ai-assist-workflows').canReadOrderCounts(req, preferences)) &&
+          (intent !== 'comparison' ||
+            !message.payload.scope?.product_id ||
+            (req.assistAccess.cloud &&
+              message.payload.scope.branch_id === String(req.tenantContext.branchId) &&
+              require('../utils/access-resolver').moduleAccessAllowed(req.user, 'item', 'read'))) &&
           canOpenSavedReceipt(message.payload) &&
           canOpenSavedPayment(message.payload) &&
           (!isEarnings || canReadEarnings) &&

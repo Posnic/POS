@@ -49652,6 +49652,10 @@ test('sales comparison gives manual steps without claiming live figures',async()
   cloud=false;
   for(const state of ['community','unknown']){
     subscriptionState=state;
+    const product=await ask('Compare this month to last month for Tea');
+    assert.equal(product.intent,'help');
+    assert.match(product.answer,/item lines.*before tax/is);
+    assert.ok(!product.presentation&&!product.action);
     for(const question of ['Why are my sales dropping?','Compare this month with last month.','Compare sales for 7 days']){
       const r=await ask(question);
       assert.equal(r.intent,'help');
@@ -49831,6 +49835,48 @@ test('calendar comparison groups both rupee labels without hiding currency preci
   assert.deepEqual(await sales.find(scope).sort({_id:1}).toArray(),before);
 });
 
+test('product comparison isolates receipt lines, carries the item and refuses ambiguous names',async t=>{
+  await useReportTestZone(t,'Asia/Kolkata');
+  const start=require('moment-timezone').tz('Asia/Kolkata').startOf('month');
+  const tea=await item('TEA-42',{name:'Tea'}),cup=await item('CUP-42',{name:'Cup'});
+  const line=(id,label,amount,tax)=>({item_id:id,item_name:label,item_quantity:1,total_amount:amount,tax_amount:tax});
+  const bill=(date,amount)=>({...scope,date:date.toDate(),sale_process:'Add',payment_status:'Paid',
+    currencyCode:'INR',currencyDigits:2,sales_total:amount+500,items_total:amount+500,
+    items:[line(tea,'Tea',amount,5),line(cup,'Cup',500,0)]});
+  const sales=db.collection('sales');
+  await sales.insertMany([bill(start,65),bill(start.clone().subtract(1,'month'),45),
+    {...bill(start,950),branch_id:new ObjectId()},{...bill(start,950),license:new ObjectId()}]);
+  const q='Compare this month to last month for Tea';
+  const reply=await ask(q);
+  assert.equal(reply.intent,'comparison',reply.answer);
+  assert.equal(reply.period,'month');
+  assert.deepEqual(reply.presentation.rows,[['Previous period',40],['Current period',60]]);
+  assert.match(reply.answer,/Tea.*before tax/i);
+  const next=await post('ask',{question:'What about this week?',conversation_id:reply.conversation_id});
+  assert.equal(next.scope.product_id,String(tea));
+  await item('TEA-43',{name:'Tea'});
+  assert.equal((await ask(q)).intent,'clarification');
+  assert.equal((await ask('Compare sales for TEA-42 this month with last month')).scope.product_id,String(tea));
+  assert.equal((await ask('Compare this month to last month for Unknown tea')).intent,'clarification');
+  const question='Compare sales for TEA-42 this month with last month';
+  const users=db.collection('users');
+  await users.updateOne({_id:cashier},{$set:{'access.sales.read':true,'access.report.read':true,
+    'access.dashboard.financials':true,'access.item.read':true}});
+  const allowed=await post('ask',{question},{bearer:staffToken});
+  assert.equal(allowed.scope.product_id,String(tea));
+  const saved=async()=> (await call(assistant+'history/'+allowed.conversation_id,{bearer:staffToken})).messages.at(-1).payload;
+  assert.equal((await saved()).scope.product_id,String(tea));
+  await users.updateOne({_id:cashier},{$set:{'access.item.read':false}});
+  await post('ask',{question},{bearer:staffToken,status:403});
+  assert.equal((await saved()).intent,'restricted');
+  assert.ok(!JSON.stringify(await saved()).includes(String(tea)));
+  await sales.updateOne({...scope,date:start.toDate()},{$set:{currencyDigits:3}});
+  await post('ask',{question},{status:409});
+  await sales.updateOne({...scope,date:start.toDate()},{$set:{currencyCode:'KWD'}});
+  const mixed=await ask(question);
+  assert.deepEqual(mixed.presentations.map(v=>[v.currencyDigits,v.rows.map(row=>row[1])]),[[2,[40,0]],[3,[0,60]]]);
+});
+
 test('calendar comparison uses month-to-date sales for both orders of the requested months',async t=>{
   await useReportTestZone(t,'Asia/Kolkata');
   const now=require('moment-timezone').tz('Asia/Kolkata');
@@ -49875,6 +49921,10 @@ test('product reports reconcile partial returns against remaining tax, cost and 
     const refunds=bill.items_return.map(({returnArray:r})=>({id:r.returnId,amount:r.itemsTotalAmount,
       lines:r.returnValue.map(line=>[line.item_name,line.item_quantity,line.total_amount,line.tax_amount,line.company_price_total])}));
     const values={refunds,sales_id,sales_total,items_total,items_return_total,total_companyprice,tax,sale_process,lines};
+    const comparison=await ask('Compare today with yesterday for Jasmine tea');
+    if(visit<3)assert.deepEqual(comparison.presentation.rows,[['Previous period',0],['Current period',50*(3-visit)]]);
+    else assert.match(comparison.answer,/no recorded sales/i);
+    values.productComparison=comparison.answer;
     const reports={};
     for(const [kind,prompt] of [['profit','Which products generate the highest profit today?'],
         ['margin','Which products have the highest profit margins today?'],['loss','Which products sold at a loss today?']]){
