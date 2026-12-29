@@ -5466,6 +5466,15 @@ if (typeof document !== 'undefined') {
     document.addEventListener('DOMContentLoaded', function () { PosnicPro.i18n.apply(); });
 }
 $(document).ready(function () {
+    var supportUser = localStorage.getItem('posnic_support_user');
+    if (supportUser && supportUser === localStorage.getItem('userid') && !document.getElementById('support-session')) {
+        var bar = $('<aside id="support-session" aria-label="Support access"></aside>');
+        $('<span>').text('Supporting ' + (localStorage.getItem('username') || 'shop user')).appendTo(bar);
+        $('<button type="button">End support session</button>').on('click', function () {
+            PosnicPro.users.logoutCheck();
+        }).appendTo(bar);
+        bar.prependTo(document.body);
+    }
     var appHeader = document.querySelector('.topbar');
     if (appHeader) {
         function updateHeaderHeight() {

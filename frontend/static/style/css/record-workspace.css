@@ -176,3 +176,25 @@
     .checkout-contact .custom-mode-setting { padding: 10px 12px 0 !important; }
     .checkout-contact .record-actions .btn { padding-inline: 9px; }
 }
+
+#support-session {
+  position: fixed;
+  bottom: max(12px, env(safe-area-inset-bottom));
+  left: 50%;
+  transform: translateX(-50%);
+  z-index: 1040;
+  display: flex;
+  gap: 12px;
+  align-items: center;
+  width: max-content;
+  max-width: calc(100% - 24px);
+  padding: 6px 8px 6px 16px;
+  border-radius: 8px;
+  background: #143e35;
+  color: white;
+  box-shadow: 0 3px 14px #132c2433;
+  font: 500 14px/1.4 system-ui, sans-serif;
+}
+#support-session span { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+#support-session button { flex: none; padding: 9px; color: #123b31; background: white; border: 0; border-radius: 5px; cursor: pointer; }
+#support-session button:focus-visible { outline: 2px solid #ffce64; outline-offset: 2px; }

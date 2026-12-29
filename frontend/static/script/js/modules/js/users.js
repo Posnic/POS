@@ -1657,11 +1657,9 @@ PosnicPro.users = {
                 PosnicPro.local.set('hourAlertregister', 'false');
                 PosnicPro.local.set('language', '');
                 PosnicPro.local.set('outstandingModalShown', ''); // Clear outstanding modal flag
-                // Clear JWT token on logout
-                if (navigator.userAgent.indexOf('Electron') !== -1) {
-                    localStorage.removeItem('posnic_jwt_token');
-                    console.log('JWT token cleared on logout');
-                }
+                localStorage.removeItem('posnic_jwt_token');
+                localStorage.removeItem('posnic_support_user');
+                localStorage.removeItem('userid');
 
                 /*
                  * A deliberate logout forgets the PIN too.
