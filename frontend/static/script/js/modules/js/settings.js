@@ -2871,12 +2871,42 @@ if ($("#sale_quick_edit").is(":checked")) {
             PosnicPro.alert('error', (response && response.message) ||
                 PosnicPro.i18n.t('lang_something_went_wrong_please_try_again', 'Something went wrong. Please try again.'));
         }
-        PosnicPro.post({ url: 'users/changeBranch', timeout: 30000, data: JSON.stringify({ branch_no: id }) }, function (response) {
-            if (!response || response.type !== 'success') return refused(response);
+        var original = String(PosnicPro.local.get('branch_id_set'));
+        function confirmed(response) {
             PosnicPro.branchSwitchPending = false;
             PosnicPro.saleBranchRevision = (PosnicPro.saleBranchRevision || 0) + 1;
             apply(response);
-        }, function (xhr) { refused(xhr && xhr.responseJSON); });
+        }
+        function uncertain() {
+            // Keep scans paused while the till cannot verify its session.
+            swal({
+                title: PosnicPro.i18n.t('lang_switch_branch', 'Switch branch'),
+                text: PosnicPro.i18n.t('lang_connection_interrupted_refresh_to_check_th', 'Connection interrupted. Refresh to check the operation before retrying.'),
+                buttons: [PosnicPro.i18n.t('lang_logout_title', 'Logout'), PosnicPro.i18n.t('lang_refresh', 'Refresh')],
+                closeOnClickOutside: false, closeOnEsc: false
+            }).then(function (refresh) {
+                if (refresh) checkSession();
+                else PosnicPro.users.logoutCheck();
+            });
+        }
+        function checkSession() {
+            // The POST may have committed. Never replay it to recover a lost reply.
+            PosnicPro.get({ url: 'users/userBranchSelection', data: { recoverSwitch: 1 }, timeout: 15000 }, function (response) {
+                var active = response && response.type === 'success' && response.data && response.data.active_branch;
+                if (!active || !active.branch_id) return uncertain();
+                if (String(active.branch_id) === String(id)) return confirmed({ type: 'success', data: active });
+                if (String(active.branch_id) === original) return refused();
+                uncertain();
+            }, uncertain);
+        }
+        PosnicPro.post({ url: 'users/changeBranch', timeout: 30000, data: JSON.stringify({ branch_no: id }) }, function (response) {
+            if (response && response.type === 'success') return confirmed(response);
+            if (response && response.type === 'error') return refused(response);
+            checkSession();
+        }, function (xhr) {
+            if (xhr && xhr.status >= 400 && xhr.status < 500 && xhr.status !== 408) return refused(xhr.responseJSON);
+            checkSession();
+        });
     },
     canLeaveSale: function () {
         if (PosnicPro.branchSwitchPending === true || (typeof billingWindowId !== 'undefined' && billingWindowId)) return false;
