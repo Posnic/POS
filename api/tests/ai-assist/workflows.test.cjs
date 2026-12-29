@@ -84013,6 +84013,56 @@ test('Short product reads preserve the quoted discount until the operator asks f
   assert.equal((await items.findOne({_id:id})).selling_price,40);
   assert.equal(await db.collection('sales').countDocuments(scope),0);
 });
+test('unit profit follows the item, uses current cost and refuses a different selling unit',async()=>{
+ const {id,items,start}=await discountedQuoteFixture();
+ await items.updateOne({_id:id},{$set:{unit:'bottle',reorder_point:12,company_price:25}});
+ await item('COLA',{branch_id:otherBranch,name:'Coke',company_price:3,unit:'bottle',selling_price:400});
+ const {conversation_id}=await ask('we have coke already ?');
+ const chat=question=>post('ask',{question,conversation_id});
+ const profit=await chat('how much profit per bottle?');
+ assert.equal(profit.intent,'price_estimate');
+ assert.match(profit.answer,/1 × Coke \(bottle\).*gross profit INR 15\.00.*Margin 37\.50%.*40\.00 less current cost INR 25\.00/s);
+ assert.ok(!profit.action&&!profit.cash_review&&!profit.proposal);
+ await items.updateOne({_id:id},{$set:{company_price:30}});
+ assert.match((await chat('what is my margin per unit?')).answer,/INR 10\.00.*25\.00%/);
+ assert.match((await chat('profit per kg?')).answer,/selling unit/);
+ assert.match((await chat('profit per bottle?')).answer,/Which item/);
+ const discount=await start('How much for 3 Coke with 10% discount?');
+ assert.match((await discount('how much do I make per bottle?')).answer,/gross profit INR 5\.28 .*Margin 14\.97%/);
+ const review=await discount('sell them for cash');
+ assert.equal(review.receipt_summary.total,127.44);
+ assert.equal(review.receipt_summary.lines[0].qty,3);
+ await post('cash-sales/'+review.cash_review+'/cancel',{revision:0});
+ assert.equal(await db.collection('sales').countDocuments(scope),0);
+ assert.equal((await items.findOne({_id:id})).available_quantity,10);
+});
+test('unit profit and short stock or tax questions keep their current item',async()=>{
+ const {id,items}=await discountedQuoteFixture();
+ await items.updateOne({_id:id},{$set:{unit:'bottle',reorder_point:12,company_price:25,tax_type:'inclusive',selling_price:47.20}});
+ for(const [question,expected] of [['tax rate?',/18%/],['is it inclusive?',/18%/],["what's the stock?",/10 bottle/],
+   ['do i need to reorder it?',/2 below.*12/],['profit per bottle?',/15\.00.*37\.50%/]]){
+   const {conversation_id}=await ask('we have coke already ?');
+   const reply=await post('ask',{question,conversation_id});
+   assert.match(reply.answer,expected,reply.answer);
+   assert.ok(!reply.action&&!reply.cash_review&&!reply.proposal);
+ }
+ assert.equal(await db.collection('sales').countDocuments(scope),0);
+});
+test('unit profit never guesses between products or reuses stale or hypothetical terms',async()=>{
+ const {start,id,items}=await discountedQuoteFixture();
+ await items.updateOne({_id:id},{$set:{unit:'bottle'}});
+ await item('LEMON',{name:'Lemon Soda',unit:'bottle',selling_price:60});
+ const question='profit per bottle?';
+ const pair=await start('How much for 2 Coke and 1 Lemon Soda?');
+ assert.match((await pair(question)).answer,/Which item/);
+ const simulated=await start('How much for 3 Coke with 5% tax?');
+ assert.match((await simulated(question)).answer,/hypothetical tax/);
+ const stale=await start();
+ await items.updateOne({_id:id},{$set:{selling_price:50}});
+ assert.match((await stale(question)).answer,/changed/);
+ assert.equal((await ask('What is my profit today?')).intent,'profit');
+ assert.equal(await db.collection('sales').countDocuments(scope),0);
+});
 test('quoted profit uses the discounted tax-exclusive proceeds and keeps checkout in review',async()=>{
  const {start,id,items}=await discountedQuoteFixture();
  const chat=await start('How much for 3 Coke with 10% discount?');
@@ -84081,9 +84131,11 @@ test('quoted profit requires financial access on every read and when reopening h
  assert.match((await post('ask',{question,conversation_id},auth)).answer,/30\.84/);
  const history=async()=>JSON.stringify((await call(assistant+'history/'+conversation_id,auth)).messages);
  assert.match(await history(),/30\.84/);
+ assert.match((await post('ask',{question:'profit per unit?',conversation_id},auth)).answer,/10\.28/);
  await users.updateOne({_id:cashier},{$set:{'access.dashboard.financials':false}});
  await post('ask',{question,conversation_id},{...auth,status:403});
- assert.doesNotMatch(await history(),/30\.84|75\.00|quote_basis|basket_context|quoted_price/);
+ await post('ask',{question:'profit per unit?',conversation_id},{...auth,status:403});
+ assert.doesNotMatch(await history(),/10\.28|25\.00|30\.84|75\.00|quote_basis|basket_context|quoted_price/);
 });
 test('a quoted sale asks for a method, requires review, and reconciles partial returns on retry',async()=>{
  const {id,items,start}=await discountedQuoteFixture();
