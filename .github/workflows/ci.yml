@@ -167,6 +167,9 @@ jobs:
       # exists to cause cannot happen. These boot the real server against a
       # real MongoDB and talk to it over HTTP.
       #
+      # Develop pushes and PRs use a disposable loopback database. Startup,
+      # preflight and the complete REST suite must all pass, even on forks.
+      # Main and releases retain their existing hosted database checks.
       # The URI is a secret and never appears in this file. Without it the
       # tests skip and say why, rather than passing quietly - a green tick
       # that means nothing is worse than a job that is not there.
@@ -189,7 +192,13 @@ jobs:
           CI_MONGODB_URI: ${{ secrets.CI_MONGODB_URI }}
         run: node scripts/check-ci-database.js
 
+      - name: REST smoke tests on isolated MongoDB
+        if: github.base_ref == 'develop' || github.ref == 'refs/heads/develop'
+        working-directory: api
+        run: node scripts/test-local-rest.cjs
+
       - name: REST smoke tests
+        if: github.base_ref != 'develop' && github.ref != 'refs/heads/develop'
         working-directory: api
         env:
           CI_MONGODB_URI: ${{ secrets.CI_MONGODB_URI }}
