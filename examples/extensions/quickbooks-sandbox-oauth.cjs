@@ -219,6 +219,46 @@ function create({ binding, clientId, clientSecret, redirectUri, assertAccess,
     return closing;
   }
 
-  return { begin, complete, disconnect, authorization, assertAccess:ensure };
+  // Mount only on the private supervisor, behind its authenticated HTTPS session.
+  // The resolver obtains both the session and the current binding from the host.
+  function browserRoutes(resolveManager, returnPath) {
+    const redirect = new URL(redirectUri);
+    if (typeof resolveManager !== 'function' || typeof returnPath !== 'string' ||
+        !/^\/[a-zA-Z0-9_-]+(?:\/[a-zA-Z0-9_-]+)*$/.test(returnPath) ||
+        returnPath === redirect.pathname || returnPath === redirect.pathname + '/start')
+      throw Error('Invalid sandbox browser configuration');
+    const landing = redirect.origin + returnPath;
+    async function handle(req, res, start) {
+      res.setHeader('Cache-Control', 'no-store');
+      res.setHeader('Referrer-Policy', 'no-referrer');
+      res.setHeader('Content-Security-Policy', "default-src 'none'; frame-ancestors 'none'");
+      let destination = landing + '?quickbooks=retry';
+      try {
+        const raw = req.originalUrl || req.url;
+        if (req.headers.host !== redirect.host || typeof raw !== 'string' || raw.length > 16384 ||
+            (start ? req.method !== 'POST' || req.headers.origin !== redirect.origin ||
+              raw !== redirect.pathname + '/start'
+              : req.method !== 'GET' || !raw.startsWith(redirect.pathname + '?')))
+          throw denied();
+        const manager = await resolveManager(req);
+        if (!manager || !fields.every(key => manager.binding?.[key] === owner[key])) throw denied();
+        if (start) destination = await begin(manager.sessionId);
+        else {
+          await complete(manager.sessionId, redirect.origin + raw);
+          destination = landing + '?quickbooks=connected';
+        }
+      } catch {
+        // Never echo callback data or authentication errors, including on denial.
+      }
+      res.writeHead(303, { Location: destination });
+      res.end();
+    }
+    return {
+      start: (req, res) => handle(req, res, true),
+      callback: (req, res) => handle(req, res, false),
+    };
+  }
+
+  return { begin, complete, disconnect, authorization, assertAccess:ensure, browserRoutes };
 }
 module.exports = { sandboxOAuth, openSandboxOAuth };

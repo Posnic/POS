@@ -187,6 +187,18 @@ The separate supervisor calls `listenSandbox({ db, binding, secret, till, readEv
 
 #### Authorizing one sandbox company
 
+For a manager using the private supervisor in a browser, use the two HTTP handlers returned by `oauth.browserRoutes(resolveManager, '/settings')`. With a registered callback of `https://supervisor.example.test/quickbooks/callback`, mount them as follows on the authenticated supervisor only.
+
+```js
+const routes = oauth.browserRoutes(resolveManager, '/settings');
+app.post('/quickbooks/callback/start', routes.start);
+app.get('/quickbooks/callback', routes.callback);
+```
+
+Use an authenticated same-origin POST to start the flow. Serve both endpoints over HTTPS and preserve the registered Host and original request path. Keep the callback query out of proxy and application logs. Supply a server-side `resolveManager(req)` that returns `{ sessionId, binding }` from the current authenticated manager session and approved installation, or returns null when unavailable. Never derive the binding or session ID from a query parameter. Use the same OAuth instance throughout the round trip. The callback needs the original session on the navigation back from Intuit.
+
+The handlers redirect to the fixed local settings path with a `quickbooks=connected` or `quickbooks=retry` hint. Determine actual access from the grant and the current permission check. The hint cannot authorize an export. Redirects carry no callback codes, tokens or error details. The handlers set no-store and no-referrer. No public POS route is registered automatically.
+
 The supervisor can create one `sandboxOAuth({ binding, clientId, clientSecret, redirectUri, assertAccess })` instance from `examples/extensions/quickbooks-sandbox-oauth.cjs`. Use only development credentials from protected server storage. Register an exact HTTPS callback without a query or fragment. Configure the expected sandbox realm in advance. Intuit shares authorization endpoints across environments, so the supervisor must provision the correct credentials. Accounting requests stay on the sandbox host. See [Intuit’s setup guide](https://static.developer.intuit.com/output_html/qbo/docs/develop/authentication-and-authorization/oauth-2.0.html) and [sandbox discovery document](https://developer.api.intuit.com/.well-known/openid_sandbox_configuration).
 
 1. Authenticate the manager and resolve the current shop, branch, package digest, company and staff account on the server. The supplied access check must require both current release approval and till permissions. Bind one supervisor instance to that identity. Keep the session identifier private.
