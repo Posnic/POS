@@ -12,6 +12,15 @@ function repository(value) {
     throw Error('Invalid repository');
   return (match[1] + '/' + match[2]).toLowerCase();
 }
+// Keep the tag verbatim for signature comparison and lock replay. The
+// transport encodes it as one path parameter, including any namespace.
+function validReleaseTag(tag) {
+  return (
+    typeof tag === 'string' &&
+    tag.length <= 100 &&
+    tag.split('/').every((part) => part !== '.' && part !== '..' && /^[-a-zA-Z0-9._+]+$/.test(part))
+  );
+}
 function verifyReview(envelope, key, now) {
   if (
     typeof envelope?.payload !== 'string' ||
@@ -144,6 +153,7 @@ function verdict(entries, asset) {
   if (!same.length) return { status: 'unreviewed' };
   const entry = same[0];
   if (
+    !validReleaseTag(asset.tag) ||
     same.length !== 1 ||
     entry.status !== 'approved' ||
     !asset.sha256 ||
@@ -205,6 +215,7 @@ module.exports = {
   checkReceipt,
   repository,
   verifyReview,
+  validReleaseTag,
   approvals,
   verdict,
   releases,

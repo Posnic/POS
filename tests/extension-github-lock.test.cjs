@@ -11,6 +11,7 @@ const { readExtensionArchive } = require('../api/src/services/extension-archive'
 const { capabilities } = require('../api/src/services/extension-runtime');
 const {
   publicKey,
+  privateKey,
   id,
   version,
   repository,
@@ -44,6 +45,7 @@ async function fixture(t) {
   };
   const f = {
     manifest,
+    bytes,
     file,
     approval,
     root,
@@ -70,7 +72,7 @@ async function fixture(t) {
     if (url === base + '/assets/12') return new Response(bytes);
     assert.equal(options.redirect, 'error');
     if (url === base + '?per_page=20') return Response.json(f.recent);
-    assert.equal(url, base + '/tags/' + approval.tag);
+    assert.equal(url, base + '/tags/' + encodeURIComponent(approval.tag));
     if (f.onLookup) await f.onLookup();
     return f.release ? Response.json(f.release) : new Response(null, { status: 404 });
   };
@@ -306,9 +308,37 @@ test('mixed manifests resolve a shared tag once and use recent releases for rang
   await f.disconnect();
 });
 
+test('namespaced release tags survive approval, exact lock replay and the final download check', async (t) => {
+  const f = await fixture(t);
+  const tag = 'releases/pos+v1.0.1';
+  f.approval.tag = f.release.tag_name = f.manifest.extensions[id].tag = tag;
+  const envelope = await require('../scripts/sign-extension-reviews.cjs').signReviews({
+    document: {
+      kind: 'posnic-extension-reviews-v1',
+      expiresAt: new Date(60000).toISOString(),
+      releases: [f.approval],
+    },
+    now: 0,
+    publicKey,
+    privateKey,
+    loadArchive: () => f.bytes,
+  });
+  f.reviews = require('../api/src/services/extension-release-review').verifyReview(envelope, publicKey, 1);
+  await f.start();
+  const result = await f.list();
+  assert.equal(result.assets[0].status, 'approved');
+  assert.equal(result.assets[0].tag, tag);
+  const staged = await f.stage();
+  assert.deepEqual(staged.lockfile, f.manifest);
+  const lookup = '/tags/releases%2Fpos%2Bv1.0.1';
+  assert.deepEqual(f.calls, [lookup, '/assets/12', lookup]);
+  assert.equal(fs.existsSync(path.join(f.root, id, 'current')), false);
+  await f.disconnect();
+});
+
 test('invalid tag path segments are refused before authorization and disconnect stops lookup', async (t) => {
   const f = await fixture(t);
-  for (const tag of ['.', '..']) {
+  for (const tag of ['.', '..', '/v1', 'v1/', 'a/../b', 'a/./b', 'a//b', 'a%2Fb', 'a?b', 'a#b']) {
     f.manifest.extensions[id].tag = tag;
     await assert.rejects(f.start());
   }
