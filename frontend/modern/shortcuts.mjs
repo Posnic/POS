@@ -271,6 +271,25 @@ export function mountShortcuts(root, bindings, on, showCart, compact, t = (_,fal
         message.textContent = reserved ? t('lang_modern_keys_reserved','Reserved shortcut. Try another combination.') :
             owner ? t('lang_modern_keys_used','Already assigned. Try another combination.') : t('lang_modern_keys_available','Available for this action.');
     });
+    function editingText(e,key) {
+        return !e.ctrlKey && !e.altKey && !e.metaKey && !/^(?:Shift\+)?F\d+$/.test(key) &&
+            (e.target.isContentEditable || e.target.matches('input,textarea,select'));
+    }
+    function assigned(key) {
+        const map=keys();
+        return actions.find(([id])=>map.get(id)===key);
+    }
+    // Only yield basket and menu navigation to a shortcut this till can run.
+    // A Classic page, an unavailable extension or an editor must not eat arrows.
+    function claimsKey(event) {
+        const key=bindings.chord(event);
+        if(!key || editingText(event,key))return false;
+        const action=assigned(key);
+        if(!action)return false;
+        const [id,,selector]=action;
+        const target=keyboard?.previewTarget?.(id) || get(selector);
+        return !!target && !target.hidden && !target.disabled;
+    }
     on(window,'resize',clear);
     on(window,'pointerdown',clear);
     on(window,'storage',() => { clear(); refresh(); });
@@ -285,8 +304,7 @@ export function mountShortcuts(root, bindings, on, showCart, compact, t = (_,fal
         if (!key || e.repeat) return;
         // Plain text in an editor cannot trigger a shortcut. Check it
         // before querying open dialogs on every scanner keystroke.
-        if (!e.ctrlKey && !e.altKey && !e.metaKey && !/^(?:Shift\+)?F\d+$/.test(key) &&
-            (e.target.isContentEditable || e.target.matches('input,textarea,select'))) return;
+        if (editingText(e,key)) return;
         if (key === 'F1' && ![...keys().values()].includes(key)) {
             e.preventDefault();
             if (guide.open) guide.close();
@@ -301,7 +319,9 @@ export function mountShortcuts(root, bindings, on, showCart, compact, t = (_,fal
             open();
             return;
         }
-        if (e.target.matches('.lines [role=spinbutton]') && ['ArrowUp','ArrowDown','Enter'].includes(key)) {
+        // Keyboard and Modern already handled ordinary basket navigation.
+        // If they yielded to a custom action, do not also change the quantity.
+        if (!keyboard?.active() && e.target.matches('.lines [role=spinbutton]') && ['ArrowUp','ArrowDown','Enter'].includes(key)) {
             e.preventDefault();
             if (key === 'Enter') {
                 showCart(false);
@@ -315,8 +335,7 @@ export function mountShortcuts(root, bindings, on, showCart, compact, t = (_,fal
             }
             return;
         }
-        const map = keys();
-        const action = actions.find(([id]) => map.get(id) === key);
+        const action = assigned(key);
         if (!action) return;
         const [id,,selector] = action;
         e.preventDefault();
@@ -349,8 +368,9 @@ export function mountShortcuts(root, bindings, on, showCart, compact, t = (_,fal
     refresh();
     // The cart replaces quantity controls after each edit. Keep the binding
     // on the first line without rebuilding the entire guide on every scan.
-    return () => {
+    function refreshQuantityKey() {
         const key = keys().get('Alt+Y');
         if (key) get('.lines :is([role=spinbutton],.edit-weight,.edit-quantity)')?.setAttribute('aria-keyshortcuts', key.replace('Ctrl+', 'Control+'));
-    };
+    }
+    return {refreshQuantityKey,claimsKey};
 }

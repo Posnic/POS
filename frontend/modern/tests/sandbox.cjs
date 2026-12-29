@@ -557,6 +557,11 @@ async function run(){
             assert.deepEqual(errors,[]);
             return;
         }
+        if(process.argv.includes('--key-profile')){
+            await require('./key-profile.cjs')(page,fixture.db,session);
+            assert.deepEqual(errors,[]);
+            return;
+        }
         if(keySearch){
             await require('./key-search.cjs')(page,fixture.db);
             assert.deepEqual(errors,[]);
@@ -964,6 +969,31 @@ async function run(){
         // --minute paces starts at one per second. --barcodes uses 13 digits
         // outside the synthetic large catalogue and exercises uncached lookup.
         const count=process.argv.includes('--minute')?60:2;
+        const customSave=process.argv.includes('--custom-save');
+        if(customSave){
+            // Assign the cashier's single physical key using only the editor.
+            const press=key=>page.keyboard.press(key);
+            await page.waitForSelector('#product-query:focus');
+            await page.keyboard.down('Alt');
+            try{await press('/');}finally{await page.keyboard.up('Alt');}
+            await page.waitForSelector('#close-guide:focus');
+            await press('Tab');
+            await press('Tab');
+            await press('Enter');
+            await page.waitForSelector('#key-action:focus');
+            await press('Enter');
+            await page.keyboard.type('Save · Cash');
+            await press('Enter');
+            assert.equal(await page.$eval('#key-action',el=>el.textContent),'Save · Cash');
+            await press('Tab');
+            await press('F10');
+            await press('Tab');
+            await page.waitForSelector('#key-save:focus');
+            await press('Enter');
+            await press('Escape');
+            assert.equal(await page.$eval('#kb-save kbd',el=>el.textContent),'F10');
+            assert.equal(await fixture.db.collection('sales').countDocuments(),0);
+        }
         const barcodes=process.argv.includes('--barcodes');
         const codes=barcodes?['8123000002124','8123000002123']:['Cro','Cin'];
         const items=fixture.db.collection('items');
@@ -1041,7 +1071,7 @@ async function run(){
                     samples.push({enter:performance.now(),hintWrites});
                     hintWrites=0;
                 }
-                if(event.key==='F9' && event.shiftKey && samples.length)samples.at(-1).save=performance.now();
+                if(((event.key==='F9' && event.shiftKey) || event.key==='F10') && samples.length)samples.at(-1).save=performance.now();
             };
             const observer=new MutationObserver(()=>{
                 const sample=samples.at(-1);
@@ -1093,9 +1123,11 @@ async function run(){
             },{polling:'mutation'},i%2?'₹60.00':'₹40.00');
             const priced=performance.now();
             const reply=page.waitForResponse(r=>isSale(r.request()));
-            await page.keyboard.down('Shift');
-            await page.keyboard.press('F9');
-            await page.keyboard.up('Shift');
+            if(customSave)await page.keyboard.press('F10');
+            else{
+                await page.keyboard.down('Shift');
+                try{await page.keyboard.press('F9');}finally{await page.keyboard.up('Shift');}
+            }
             const result=await (await reply).json();
             const received=performance.now();
             assert.equal(result.type,'success');
@@ -1118,7 +1150,7 @@ async function run(){
         assert.equal(events.length,count);
         assert.equal(redundantLocks,0,'scan must not rewrite unchanged checkout button states');
         for(const [i,{enter,ready,save}] of events.entries()){
-            assert.ok(enter<=ready && ready<=save,'Save must be enabled before Shift+F9');
+            assert.ok(enter<=ready && ready<=save,'Save must be enabled before the cashier confirms');
             samples[i].enterToReady=ready-enter;
             samples[i].readyToSave=save-ready;
         }
@@ -1179,7 +1211,7 @@ async function run(){
         }
         assert.deepEqual(errors,[]);
         durations.sort((a,b)=>a-b);
-        console.log(JSON.stringify({elapsed,count,completedInMinute,barcodes,large,barcodeOnly,scans,searches,reprices,receiptReads,
+        console.log(JSON.stringify({elapsed,count,completedInMinute,customSave,barcodes,large,barcodeOnly,scans,searches,reprices,receiptReads,
             optionalTeam,teamRequests,drawerReads,
             inputMode:scannerInterval?'minimum-interval-35ms':'typing-delay-35ms',confirmations:confirmed.length,
             p50:durations[Math.ceil(count*.5)-1],p95:durations[Math.ceil(count*.95)-1],max:durations.at(-1)}));

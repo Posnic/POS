@@ -15,8 +15,8 @@ test('More skips disabled or hidden actions and leaves custom keys and compositi
         button.getBoundingClientRect=()=>({top:48*i,left:0});
     }
     const keys=new Map([['custom','ArrowUp']]);
-    const bindings={mapping:()=>keys,chord:e=>e.key};
-    more.addEventListener('keydown',e=>navigateMore(e,more,menu,bindings));
+    const claimsKey=e=>[...keys.values()].includes(e.key);
+    more.addEventListener('keydown',e=>navigateMore(e,more,menu,claimsKey));
     const doc=dom.window.document;
     const send=(key,options={})=>doc.activeElement.dispatchEvent(new dom.window.KeyboardEvent('keydown',{key,bubbles:true,cancelable:true,...options}));
     more.querySelector('summary').focus();

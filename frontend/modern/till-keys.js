@@ -1,4 +1,4 @@
-// Pure shortcut rules shared by the two till layouts. No DOM or event listeners.
+// Shortcut profiles shared by the till layouts. No DOM or event listeners.
 window.createTillKeys = function createTillKeys(defaults, local) {
     // Use the key the keyboard layout produced, including non-Latin letters.
     function chord(event) {
@@ -22,12 +22,20 @@ window.createTillKeys = function createTillKeys(defaults, local) {
         } catch (_) { /* No personal shortcuts before sign-in. */ }
         return '';
     }
+    // The active bindings are only a view of the shared cashier profile.
+    // Never serialize this view over assignments owned by another layout.
+    function savedEntries(scope) {
+        const raw = localStorage.getItem(scope);
+        const saved = raw === null ? {} : JSON.parse(raw);
+        if (!saved || typeof saved !== 'object' || Array.isArray(saved)) throw Error('Invalid shortcut profile');
+        return Object.entries(saved);
+    }
     function mapping() {
         const scope = profile();
         const result = new Map(defaults.map(key => [key, key]));
         if (!scope) return result;
         try {
-            for (const [id, key] of Object.entries(JSON.parse(localStorage.getItem(scope) || '{}'))) {
+            for (const [id, key] of savedEntries(scope)) {
                 if ((!defaults.includes(id) && !id.startsWith('page:') && !/^focus:(?:[a-z_-]+:[a-z_-]+|items_v2:iv2-[a-z_-]+)$/i.test(id)) || !validKey(key) ||
                     (defaults.includes(key) && id !== key) || [...result.values()].includes(key)) continue;
                 result.set(id, key);
@@ -35,23 +43,29 @@ window.createTillKeys = function createTillKeys(defaults, local) {
         } catch (_) { /* Storage unavailable or invalid. Keep the built-in keys. */ }
         return result;
     }
+    function conflict(id, key, entries) {
+        if (defaults.includes(key) && key !== id) return key;
+        return entries.find(([other, value]) => other !== id && value === key)?.[0];
+    }
+    function reservedKey(key) {
+        return !validKey(key) || key === 'F1';
+    }
     function check(id, key) {
-        const conflict = [...mapping()].find(([other, value]) => other !== id && value === key);
-        const reserved = defaults.includes(key) && key !== id;
-        const owner = reserved ? key : conflict?.[0];
-        return { owner, reserved: !validKey(key) || key === 'F1' };
+        const scope = profile();
+        let entries = [];
+        try { if (scope) entries = savedEntries(scope); }
+        catch (_) { /* A save will report the unreadable profile. */ }
+        return { owner: conflict(id, key, entries), reserved: reservedKey(key) };
     }
     function save(scope, id, key) {
         if (!scope || scope !== profile() || !id) return false;
-        if (key !== null) {
-            const { reserved, owner } = check(id, key);
-            if (reserved || owner) return false;
-        }
-        const keys = mapping();
-        if (key === null) keys.delete(id);
-        else keys.set(id, key);
         try {
-            localStorage.setItem(scope, JSON.stringify(Object.fromEntries([...keys].filter(([a,b]) => a !== b))));
+            const entries = savedEntries(scope);
+            if (key !== null && (reservedKey(key) || conflict(id, key, entries))) return false;
+            const keys = new Map(entries);
+            if (key === null || key === id) keys.delete(id);
+            else keys.set(id, key);
+            localStorage.setItem(scope, JSON.stringify(Object.fromEntries(keys)));
             return true;
         } catch (_) { return false; }
     }

@@ -10,7 +10,7 @@ export function receiptAction(t,previewOnly){
 }
 
 // The layout owns presentation only. Keep the live cart, service and payment dialog.
-export function mountKeyboard(root,{on,wide,bindings,t,search,customer,money,locale,registerName,billActions,
+export function mountKeyboard(root,{on,wide,bindings,claimsKey,t,search,customer,money,locale,registerName,billActions,
     status,review,editCount,lineDiscount,showProducts,revealSearch,missedScan,finish,canPrint,previewOnly,contributions=[],signal}) {
     const get = selector=>root.querySelector(selector);
     const make = (tag,cls,label='')=>{
@@ -339,7 +339,7 @@ export function mountKeyboard(root,{on,wide,bindings,t,search,customer,money,loc
     on(root,'focusin',dismissOutside);
     on(root,'pointerdown',dismissOutside);
     on(more,'keydown',event=>{
-        if(active())navigateMore(event,more,menu,bindings,fitMenu);
+        if(active())navigateMore(event,more,menu,claimsKey,fitMenu);
     });
     let pendingResult=0;
     on(search,'input',()=>{pendingResult=0;});
@@ -358,7 +358,7 @@ export function mountKeyboard(root,{on,wide,bindings,t,search,customer,money,loc
         const horizontal=key==='ArrowLeft' || key==='ArrowRight';
         if(root.hasAttribute('data-scanning') || (e.shiftKey && key!=='+'))return;
         if((vertical || horizontal || key==='+' || key==='-') &&
-            [...bindings.mapping().values()].includes(bindings.chord(e)))return;
+            claimsKey(e))return;
         if(e.target===search && key==='Escape' && search.value){
             e.preventDefault();
             search.value='';
@@ -401,7 +401,7 @@ export function mountKeyboard(root,{on,wide,bindings,t,search,customer,money,loc
         }
         const jump=['Home','End','PageUp','PageDown'].includes(key);
         if(vertical || jump){
-            if(jump && [...bindings.mapping().values()].includes(bindings.chord(e)))return;
+            if(jump && claimsKey(e))return;
             e.preventDefault();
             selectRow(rowTarget(current,key));
             qty()?.focus({preventScroll:true});

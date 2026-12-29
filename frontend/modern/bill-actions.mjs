@@ -24,13 +24,13 @@ function adjacentAction(items,current,key) {
 }
 
 // A till can alternate between a scanner, touch and physical keys mid-sale.
-export function navigateMore(event,more,menu,bindings,fitMenu) {
+export function navigateMore(event,more,menu,claimsKey,fitMenu) {
     if(event.isComposing || event.defaultPrevented || event.altKey || event.ctrlKey ||
         event.metaKey || event.shiftKey)return;
     const key=event.key;
     const horizontal=key==='ArrowLeft' || key==='ArrowRight';
     if(!horizontal && !['ArrowUp','ArrowDown','Home','End'].includes(key))return;
-    if(bindings && [...bindings.mapping().values()].includes(bindings.chord(event)))return;
+    if(claimsKey?.(event))return;
     if(horizontal && (!more.open || !menu.contains(event.target)))return;
     if(!more.open && (key==='Home' || key==='End'))return;
     event.preventDefault();
@@ -44,7 +44,7 @@ export function navigateMore(event,more,menu,bindings,fitMenu) {
 }
 
 // Optional commands live in More until they affect this sale.
-export function mountBillActions(root,{on,signal,t,bindings,groupDisplay=true}) {
+export function mountBillActions(root,{on,signal,t,claimsKey,groupDisplay=true}) {
     const actions=document.createElement('div');
     actions.className='bill-actions';
     root.querySelector('.total').before(actions);
@@ -69,7 +69,7 @@ export function mountBillActions(root,{on,signal,t,bindings,groupDisplay=true}) 
             summary.focus();
             return;
         }
-        navigateMore(event,touchMore,touchMenu,bindings);
+        navigateMore(event,touchMore,touchMenu,claimsKey);
     });
     let workspace;
     const entries=[];

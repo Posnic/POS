@@ -302,7 +302,8 @@ export function mountSale(root, { loadSaleGuides, loadBasketFields, displayCheck
         return {...pricing,due};
     }
     let points, memberOffer;
-    const billActions=mountBillActions(root,{on,signal:life.signal,t,bindings,
+    const claimsKey=event=>shortcuts.claimsKey(event);
+    const billActions=mountBillActions(root,{on,signal:life.signal,t,claimsKey,
         groupDisplay:!!(couponsEnabled || tipsEnabled || chargesEnabled || browseReceipts || quotationClient || invoiceClient)});
     let correctingHistory=false,lastPayment;
     // History and collected bills use the same freshly authorized saved copy.
@@ -1173,7 +1174,7 @@ export function mountSale(root, { loadSaleGuides, loadBasketFields, displayCheck
             if (!scanning && product === item) row.querySelectorAll(':scope > button')[delta > 0 ? 1 : 0].focus();
         }
         keyboard.render(cart,key,previous,number);
-        refreshQuantityKey();
+        shortcuts.refreshQuantityKey();
         if (!qty && !compact.matches) ready();
         else if (!qty) backProducts.focus();
         // Start authoritative pricing before measuring the rebuilt basket.
@@ -2562,7 +2563,7 @@ export function mountSale(root, { loadSaleGuides, loadBasketFields, displayCheck
         keyboardActions=[saleGuideAction(root,{loadSaleGuides,t,signal:life.signal}),
             ...(Array.isArray(keyboardActions)?keyboardActions:[])];
     }
-    const keyboard=mountKeyboard(root,{on,wide,bindings,t,search,customer,money,locale,registerName,billActions,
+    const keyboard=mountKeyboard(root,{on,wide,bindings,claimsKey,t,search,customer,money,locale,registerName,billActions,
         showProducts(){
             if(catalogueDeferred && !search.value.trim())showCatalogue();
         },
@@ -2595,7 +2596,7 @@ export function mountSale(root, { loadSaleGuides, loadBasketFields, displayCheck
             const value=quote?.pricing.items[i]?.total;
             return Number.isFinite(value)?money(value):'';
         }});
-    const refreshQuantityKey = mountShortcuts(root, bindings, on, showCart, compact, t,keyboard);
+    const shortcuts = mountShortcuts(root, bindings, on, showCart, compact, t,keyboard);
     // A page can finish loading just before the scanner sends its first
     // character. Let configured shortcuts run first and leave Space/Enter
     // on the tile for deliberate keyboard activation.

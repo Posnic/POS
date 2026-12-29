@@ -798,11 +798,16 @@ $(document).ready(function () {
         }
         function save(reset) {
             if (!scope || scope !== profile() || !action.val() || (!reset && !validate())) return;
-            const keys = mapping(), id = action.val();
-            if (reset) keys.delete(id);
-            else keys.set(id, choice.val());
+            // Preserve assignments filtered out of this layout's active mapping.
+            const id = action.val();
             try {
-                localStorage.setItem(scope, JSON.stringify(Object.fromEntries([...keys].filter(([a,b]) => a !== b))));
+                const raw = localStorage.getItem(scope);
+                const saved = raw === null ? {} : JSON.parse(raw);
+                if (!saved || typeof saved !== 'object' || Array.isArray(saved)) throw Error('Invalid shortcut profile');
+                const keys = new Map(Object.entries(saved));
+                if (reset || choice.val() === id) keys.delete(id);
+                else keys.set(id, choice.val());
+                localStorage.setItem(scope, JSON.stringify(Object.fromEntries(keys)));
             } catch (_) { message.text('Could not save shortcuts on this device.'); return; }
             search.val('');
             render();

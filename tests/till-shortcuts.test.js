@@ -340,6 +340,10 @@ test('personal keys isolate cashiers and branches, protect defaults and recheck 
     dialog.showModal = () => { dialog.open = true; };
     dialog.close = () => { dialog.open = false; };
     const local = { userid: 'a', branch_id_set: 'one' };
+    const scope = 'posnic.keys.v1.["a","one"]';
+    const extension = 'page:keyboard-sale.ext-wrap';
+    // Classic uses Alt+W for weight. It must preserve the Modern assignment.
+    w.localStorage.setItem(scope, JSON.stringify({ [extension]: 'Alt+W' }));
     const routes = [];
     let pages = [{ hash: 'items', name: 'Products' }];
     w.PosnicPro = { userACL: { sales: { write: true }, customer: { write: true } },
@@ -374,6 +378,7 @@ test('personal keys isolate cashiers and branches, protect defaults and recheck 
     record('F7');
     $('#keys_save').click();
     assert.match($('#keys_result').text(), /saved/);
+    assert.equal(JSON.parse(w.localStorage.getItem(scope))[extension], 'Alt+W');
     const customerRow = $('#sale_keys_list button').filter((_, el) => el.textContent.includes('Add customer'));
     assert.equal(customerRow.find('kbd').text(), 'F7');
     assert.match(customerRow.find('small').text(), /F3/);
@@ -429,6 +434,7 @@ test('personal keys isolate cashiers and branches, protect defaults and recheck 
     w.PosnicPro.showKeys(true);
     $('#keys_action').val('F3').trigger('change');
     $('#keys_reset').click();
+    assert.equal(JSON.parse(w.localStorage.getItem(scope))[extension], 'Alt+W');
     dialog.close();
     w.history.replaceState(null, '', '#/sales/new');
     key('F3'); key('F7');
@@ -556,4 +562,65 @@ test('shortcut editing sits beside the profile guide and stays out of settings h
   assert.equal(doc.querySelectorAll('[data-key-settings]').length, 1);
   assert.doesNotMatch(layout('modules/settings_write.html'), /data-key-settings/);
   dom.window.close();
+});
+
+
+function checkoutProfile() {
+  const local = { userid: 'test', branch_id_set: 'one' };
+  const store = new Map();
+  const context = { window: {}, localStorage: {
+    getItem: key => store.get(key) ?? null,
+    setItem: (key, value) => store.set(key, value),
+  } };
+  const file = path.join(__dirname, '../frontend/modern/till-keys.js');
+  require('node:vm').runInNewContext(fs.readFileSync(file, 'utf8'), context);
+  const keys = context.window.createTillKeys(['F2', 'F3', 'F9'], { get: key => local[key] });
+  return { keys, local, store, scope: keys.profile() };
+}
+
+test('Modern save and reset preserve inactive Classic and optional shortcuts', () => {
+  const { keys, local, store, scope } = checkoutProfile();
+  const profile = { 'Alt+W': 'F13', 'Alt+7': 'F14', F8: 'F15', 'page:items': 'F17' };
+  store.set(scope, JSON.stringify(profile));
+  assert.equal(keys.mapping().has('Alt+7'), false);
+  assert.equal(keys.save(scope, 'F2', 'F16'), true);
+  assert.deepEqual(JSON.parse(store.get(scope)), { ...profile, F2: 'F16' });
+  assert.equal(keys.save(scope, 'F2', null), true);
+  assert.deepEqual(JSON.parse(store.get(scope)), profile);
+  assert.equal(keys.mapping().get('F2'), 'F2');
+  local.branch_id_set = 'two';
+  assert.equal(keys.save(scope, 'F2', 'F20'), false);
+  assert.equal(store.size, 1);
+});
+
+test('inactive assignments cannot be silently reused by another shared action', () => {
+  const { keys, store, scope } = checkoutProfile();
+  const saved = JSON.stringify({ 'Alt+W': 'F13' });
+  store.set(scope, saved);
+  assert.ok(keys.check('F2', 'F13').owner);
+  assert.equal(keys.save(scope, 'F2', 'F13'), false);
+  assert.equal(store.get(scope), saved);
+});
+
+test('Modern preserves an unreadable profile instead of replacing it on save', () => {
+  const { keys, store, scope } = checkoutProfile();
+  for (const damaged of ['{', '[]', 'null']) {
+    store.set(scope, damaged);
+    assert.equal(keys.save(scope, 'F2', 'F13'), false);
+    assert.equal(store.get(scope), damaged);
+  }
+});
+
+test('programmable keys F13 to F24 and international chords survive profile reload', () => {
+  const { keys, scope } = checkoutProfile();
+  for (let index = 13; index <= 24; index++) {
+    const key = 'F' + index;
+    assert.equal(keys.save(scope, 'F2', keys.chord({ key })), true);
+    assert.equal(keys.mapping().get('F2'), key);
+  }
+  assert.equal(keys.save(scope, 'F2', 'F25'), false);
+  assert.equal(keys.save(scope, 'F2', keys.chord({ key: 'Ж', altKey: true })), true);
+  assert.equal(keys.mapping().get('F2'), 'Alt+Ж');
+  assert.equal(keys.chord({ key: 'Ж', isComposing: true }), '');
+  assert.equal(keys.chord({ key: 'x', getModifierState: key => key === 'AltGraph' }), '');
 });
