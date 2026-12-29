@@ -214,3 +214,11 @@ Set POSNIC_SOAK_MODE to `comparison` for the same test command in an isolated pr
 Check each $90 cash sale and $45 partial refund against stock, the printed receipt data, refund permissions and audit, and the business report calculation. Replay checkout, reject a stale return and check local sync markers across loader restarts. The test substitutes a local acknowledgement and disables sync notifications. It tests the practice accounting worker with simulated lost responses. No Gateway, cloud delivery or Intuit connection is exercised.
 
 Compare initial checkout and authorized refund request times, report calculation time and local queue inspection time using the checkout limits above. Queue timing starts after receipt retrieval and measures the local check only. The test retains practice accounting state in memory. A passing comparison still requires separate verification of full process recovery, real devices, end-to-end sync and customer workflows.
+
+### Stock recovery after process interruption
+
+Run `node --test api/tests/extension-stock-restart.integration.cjs` with a local MongoDB executable configured through MONGOMS_SYSTEM_BINARY and a disposable test directory. The test exits a synthetic writer after the item changes but before the priority marker is written. It restarts MongoDB on the same data, retries the original operation, then reverses it with another dropped reply. The expected inventory sequence is 10, 9, 9, 10, 10. The test restarts MongoDB again after acknowledgement and verifies that the queue remains empty.
+
+Extension stock writes and command decisions request MongoDB journal acknowledgement. On an uncertain outcome, replay the original operation ID and payload against its saved receipt. Never create a replacement debit or restore an older database to clear a stuck marker.
+
+For the local sync helper, retain the marker snapshot from before reading and sending stock. After confirmed delivery, pass that snapshot to outbox.resolve. Bare IDs still acknowledge immutable events such as sales. Inventory requires the matching marker ID and revision. A stale acknowledgement leaves the current quantity queued for a fresh read and delivery. Do not reread a revision merely to acknowledge an older send. The separate sync agent and Gateway require their own end-to-end verification.

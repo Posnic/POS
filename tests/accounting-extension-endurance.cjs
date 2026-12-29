@@ -190,7 +190,7 @@ test('cash checkout and signed accounting under intermittent outages', {
       [mode, { checkout: [], refund: [], report: [], queue: [] }]));
     const file = path.join(root, id, 'versions', version, 'worker.cjs');
     const original = fs.readFileSync(file);
-    let pendingIds = [];
+    let pendingMarkers = [];
     for (let i = 0; i < cycles; i++) {
       storageCheck();
       // Rotate pairs while always exercising repair immediately after damage.
@@ -211,9 +211,9 @@ test('cash checkout and signed accounting under intermittent outages', {
             await command('connect', 'demo-first', { consent: true, item: 'demo-item', account: 'demo-account' });
           }
           // Simulate acknowledgement only after a runtime restart.
-          assert.equal((await outbox.pending()).count, pendingIds.length);
-          assert.equal(await outbox.resolve(pendingIds), pendingIds.length);
-          assert.equal(await outbox.resolve(pendingIds), 0);
+          assert.equal((await outbox.pending()).count, pendingMarkers.length);
+          assert.equal(await outbox.resolve(pendingMarkers), pendingMarkers.length);
+          assert.equal(await outbox.resolve(pendingMarkers), 0);
           assert.equal((await outbox.pending()).count, 0);
           const { sale, transaction, headers } = await checkout(active, i, mode);
           times.checkout.push(timings[Number(active)].at(-1));
@@ -267,7 +267,7 @@ test('cash checkout and signed accounting under intermittent outages', {
             ['sale_inventory:' + sale._id, 'sale_return:' + sale._id, 'sale_return:' + refundId].sort());
           assert.deepEqual(rows.filter(r => r.collection !== 'sales').map(r =>
             [r.collection, String(r.documentId)]), [['items', String(item)]]);
-          pendingIds = rows.map(r => r._id);
+          pendingMarkers = rows;
           times.queue.push(performance.now() - queueStart);
           if (active) {
             for (const kind of ['sale', 'refund']) {
@@ -288,7 +288,7 @@ test('cash checkout and signed accounting under intermittent outages', {
         }
       }
     }
-    assert.equal(await outbox.resolve(pendingIds), pendingIds.length);
+    assert.equal(await outbox.resolve(pendingMarkers), pendingMarkers.length);
     assert.equal((await outbox.pending()).count, 0);
     assert.equal(await db.collection('sales').countDocuments(scope), cycles * modes.length);
     assert.equal(await db.collection('stocklogs').countDocuments(), sent * 2);

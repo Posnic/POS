@@ -47,7 +47,7 @@ async function runStockBatch(db, scope, command, options = {}) {
   const digest = hash(
     JSON.stringify({ actorId, lines, ...(command.stream ? { stream: command.stream } : {}) })
   );
-  const collection = db.collection('extension_stock_commands');
+  const collection = db.collection('extension_stock_commands', { writeConcern: { j: true } });
   try {
     await collection.insertOne({
       _id: operationId,

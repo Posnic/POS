@@ -49,7 +49,7 @@ async function applyFencedStockEffect(db, scope, effect) {
       deltaMilli: effect.reverseOf ? -effect.deltaMilli : effect.deltaMilli,
     })
   );
-  const collection = db.collection('items'),
+  const collection = db.collection('items', { writeConcern: { j: true } }),
     base = { _id: item, license };
   const receiptOf = (row) => row?.extension_stock_streams?.[token];
   const inspect = (receipt) => {

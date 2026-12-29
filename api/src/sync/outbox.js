@@ -151,7 +151,7 @@ async function enqueue({ collection, documentId, reason, priority = 'critical' }
           $set: { priority, reason, updatedAt: now },
           $inc: { revision: 1 },
         },
-        { upsert: true }
+        { upsert: true, ...(reason === REASONS.ADJUSTMENT ? { writeConcern: { j: true } } : {}) }
       );
       return true;
     }
@@ -216,13 +216,41 @@ async function pending() {
   }
 }
 
-/** Remove markers the agent has successfully pushed. */
-async function resolve(ids = []) {
-  if (!isEnabled() || !ids.length) return 0;
+/**
+ * Event markers are immutable and may be acknowledged by ID. For changing
+ * inventory, pass the marker snapshot read BEFORE sending. Its ID survives
+ * subsequent changes, so a late reply may only clear the matching revision.
+ */
+async function resolve(entries = []) {
+  if (!isEnabled() || !Array.isArray(entries) || !entries.length) return 0;
   try {
     const database = db();
     if (!database) return 0;
-    const r = await database.collection(COLLECTION).deleteMany({ _id: { $in: ids } });
+    const ids = [];
+    const filters = [];
+    const { ObjectId } = require('mongodb');
+    const driverId = require('mongoose').mongo.ObjectId;
+    const validId = (value) =>
+      typeof value === 'string' || value instanceof ObjectId || value instanceof driverId;
+    for (const entry of entries) {
+      if (validId(entry)) ids.push(entry);
+      else if (validId(entry?._id)) {
+        if (entry.dedupe === true) {
+          if (Number.isSafeInteger(entry.revision) && entry.revision > 0)
+            filters.push({ _id: entry._id, dedupe: true, revision: entry.revision });
+        } else ids.push(entry._id);
+      }
+    }
+    if (ids.length) {
+      filters.push({
+        _id: { $in: ids },
+        dedupe: { $ne: true },
+        collection: { $nin: STATE_COLLECTIONS },
+      });
+    }
+    if (!filters.length) return 0;
+    const filter = filters.length === 1 ? filters[0] : { $or: filters };
+    const r = await database.collection(COLLECTION).deleteMany(filter, { writeConcern: { j: true } });
     return r.deletedCount || 0;
   } catch (e) {
     return 0;

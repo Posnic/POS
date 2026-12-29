@@ -42,7 +42,7 @@ async function allocateForSale(db, scope, input) {
   if (new Set(lines.map((line) => line.itemId)).size !== lines.length)
     fail('duplicate_allocation_item');
   const digest = hash(JSON.stringify({ actorId: String(actorId), lines }));
-  const collection = db.collection('extension_stock_commands');
+  const collection = db.collection('extension_stock_commands', { writeConcern: { j: true } });
   const filter = {
     _id: input.stockOperationId,
     license,
@@ -184,7 +184,7 @@ async function releaseCancelledAllocation(db, scope, paymentId) {
       .findOne({ _id: payment.saleId, license: payment.license }, { projection: { _id: 1 } })
   )
     fail('stock_release_sale_exists');
-  const collection = db.collection('extension_stock_commands');
+  const collection = db.collection('extension_stock_commands', { writeConcern: { j: true } });
   const filter = {
     _id: payment.stockOperationId,
     license: payment.license,

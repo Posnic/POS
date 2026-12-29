@@ -68,7 +68,7 @@ async function returnStock(db, scope, input, options = {}) {
     digest = hash(
       JSON.stringify({ actorId, lines, ...(input.stream ? { stream: input.stream } : {}) })
     );
-  const collection = db.collection('extension_stock_commands');
+  const collection = db.collection('extension_stock_commands', { writeConcern: { j: true } });
   let row;
   for (let attempt = 0; attempt < 30; attempt++) {
     row = await collection.findOne(filter);
@@ -142,7 +142,7 @@ async function clearStockBasket(db, scope, input) {
   const filter = filterFor(scope, input),
     actorId = String(asId(scope.actorId));
   const clearDigest = hash(`${actorId}:${input.operationId}`),
-    collection = db.collection('extension_stock_commands');
+    collection = db.collection('extension_stock_commands', { writeConcern: { j: true } });
   for (let attempt = 0; attempt < 30; attempt++) {
     const row = await collection.findOne(filter);
     if (!row) fail('stock_basket_unavailable');
