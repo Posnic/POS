@@ -38,7 +38,7 @@ async function list(db, scope) {
   const reports = await db
     .collection('extension_till_status')
     .find({
-      branchId: String(scope.branchId),
+      ...scopeKey(scope),
       till: { $in: tills.map((t) => t.id) },
       extensionId: { $in: rows.filter((r) => r.assigned).map((r) => r.extensionId) },
     })

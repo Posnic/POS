@@ -1,5 +1,7 @@
 # Offline setup for Windows tills
 
+When a branch changes license, review its assignments again and request a new kit. Shop and central dashboards show health only for the current license. After an upgrade, older reports without a license stay hidden until the till checks in again. Keep existing installations and data in place while waiting.
+
 Use a kit for a standalone Windows till whose local database already has the intended license and branch. Central Posnic administrators alone set required policy. The operator supplies a kit through a controlled channel. A shop manager can check that kit and review requested access. A shop cannot issue a mandate or choose a signing key in the dashboard.
 
 ## Install a signed ZIP when the catalogue is unavailable
