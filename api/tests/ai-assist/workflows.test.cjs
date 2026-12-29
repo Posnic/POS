@@ -22129,7 +22129,8 @@ test('bill averages reconcile half units across daily sales and weekly compariso
   assert.match(comparison.answer, /Average bill changed from 1\.01 to 2\.68/);
 });
 
-test('sales comparisons withhold both periods and branch totals until partial returns have a balance',async()=>{
+test('sales comparisons withhold both periods and branch totals until partial returns have a balance',async t=>{
+  await useReportTestZone(t,'Asia/Kolkata');
   const sales=db.collection('sales');
   const today=require('moment-timezone').tz('Asia/Kolkata').startOf('day');
   const question='Compare sales this week with last week',outlets='Show sales by branch today';
@@ -49572,6 +49573,94 @@ test('earnings clarification keeps the chosen period and distinguishes revenue, 
   assert.match(incomplete.answer,/missing.*cost|cost.*missing/i);
   if(process.env.EARNINGS_PROOF)fs.writeFileSync(process.env.EARNINGS_PROOF,JSON.stringify({question,choices:pick.suggestions,profit:profit.answer,breakdown:profit.presentation.rows,staffChoices:limited.suggestions,today:todayProfit.answer,revenue:revenue.answer,incomplete:incomplete.answer},null,2));
 });
+test('sales comparison keeps rolling outlet days separate and labels the two totals',async t=>{
+  await useReportTestZone(t,'Asia/Kolkata');
+  const guide=await ask('How do I compare sales with last month?');
+  assert.match(guide.answer,/Sales History.*average bill/is);
+  const now=require('moment-timezone').tz('Asia/Kolkata');
+  const sales=db.collection('sales');
+  const bill=(days,n,branch_id=branch)=>({...scope,branch_id,date:now.clone().startOf('day').subtract(days,'days').toDate(),sale_process:'Add',payment_status:'Paid',payment_mode:'Cash',currencyCode:'INR',currencyDigits:2,items_total:n,sales_total:n});
+  await sales.insertMany([bill(0,10),bill(6,65),bill(7,120),bill(13,30),bill(14,800),bill(6,900,otherBranch)]);
+  for(const question of ['Compare sales for the last seven days','Compare sales for 7 days','Compare sales over the past 7 days with the previous 7 days']){
+    const r=await ask(question);
+    assert.equal(r.intent,'comparison',JSON.stringify(r).slice(0,300));
+    assert.deepEqual(r.presentation.rows,[['Previous period',150],['Current period',75]]);
+    assert.equal(r.scope.from,bill(6).date.toISOString());
+    assert.equal(r.scope.previous_from,bill(13).date.toISOString());
+    assert.equal(r.scope.previous_to,require('moment-timezone').tz(r.scope.to,'Asia/Kolkata').subtract(7,'days').toISOString());
+    assert.match(r.answer,/Sales decreased 50\.0%.*150\.00 to 75\.00/);
+    assert.ok(r.answer.includes(now.clone().subtract(6,'days').format('D MMM')));
+    assert.ok(r.answer.includes(now.clone().subtract(13,'days').format('D MMM')));
+  }
+  const first=await ask('Compare sales for 7 days');
+  const next=question=>post('ask',{question,conversation_id:first.conversation_id});
+  const why=await next('Why?');
+  assert.deepEqual(why.scope,first.scope);
+  assert.deepEqual(why.presentations[1].rows.at(-1),['Total sales change',-75]);
+  const changed=await next('What about the last 3 days?');
+  assert.equal(changed.scope.from,bill(2).date.toISOString());
+  assert.deepEqual(changed.presentation.rows,[['Previous period',0],['Current period',10]]);
+  assert.match(changed.answer,/previous total was zero/);
+  const full=await ask('Compare sales for the last 7 complete days');
+  assert.equal(full.scope.to,now.clone().startOf('day').subtract(1,'millisecond').toISOString());
+  assert.deepEqual(full.presentation.rows,[['Previous period',830],['Current period',185]]);
+  for(const q of ['Compare sales for the last 0 days','Compare sales for 5000 days','Compare sales for the last 7 days against 30 days']){
+    const r=await ask(q);
+    assert.ok(!r.presentation&&!r.presentations&&!r.metrics,q);
+    assert.doesNotMatch(r.answer,/Sales stayed|Sales decreased|Sales increased/);
+  }
+});
+
+test('sales comparison treats the prior period as the reference when asked about current performance',async t=>{
+  await useReportTestZone(t,'Asia/Kolkata');
+  for(const [q,period] of [
+    ['How are sales doing compared with last month?','month'],
+    ['How did sales change from last week?','week'],
+    ['How do sales compare to last month?','month'],
+    ['Compare yesterday with today.','today'],
+    ['Compare last month to the month before','last_month'],
+    ['Why are my sales dropping last month?','last_month']
+  ]){
+    const r=await ask(q);
+    assert.equal(r.intent,'comparison',q+' '+r.answer);
+    assert.equal(r.period,period,q);
+  }
+});
+
+test('business review interprets the comparison reference without disclosing other outlets',async t=>{
+  await useReportTestZone(t,'Asia/Kolkata');
+  const now=require('moment-timezone').tz('Asia/Kolkata').startOf('month');
+  const bill=(n,total,branch_id=branch)=>({...scope,branch_id,date:now.clone().subtract(n,'month').toDate(),sale_process:'Add',payment_status:'Paid',items_total:total,sales_total:total,total_companyprice:total/2,tax:0});
+  await db.collection('sales').insertMany([bill(0,40),bill(1,120),bill(2,400),bill(0,900,otherBranch)]);
+  for(const question of ['How did we do compared to last month?','How is my shop performing against the previous month?']){
+    const r=await ask(question);
+    assert.equal(r.intent,'business_review',r.answer);
+    assert.equal(r.period,'month');
+    assert.deepEqual(r.presentations[0].rows[0],['Sales before tax','120.00','40.00','-80.00']);
+  }
+  const review=require('../../src/services/ai-assist-business-review');
+  assert.equal(review.periodFor('How are we doing versus last year?'),'year');
+  assert.equal(review.periodFor('How did we perform compared with last week?'),'week');
+  assert.equal(review.matches('How did we do compared to last month for Tea?'),false);
+  cloud=false;
+  const manual=await ask('How did we do compared to last month?');
+  assert.match(manual.answer,/Dashboard.*this month.*net profit/);
+  assert.ok(!manual.presentation&&!manual.presentations);
+});
+
+test('sales comparison gives manual steps without claiming live figures',async()=>{
+  cloud=false;
+  for(const state of ['community','unknown']){
+    subscriptionState=state;
+    for(const question of ['Why are my sales dropping?','Compare this month with last month.','Compare sales for 7 days']){
+      const r=await ask(question);
+      assert.equal(r.intent,'help');
+      assert.match(r.answer,/Sales History.*bill count.*average bill/is);
+      assert.ok(!r.metrics&&!r.presentation&&!r.action);
+    }
+  }
+});
+
 test('sales decline without dates reconciles the outlet day even when no bills were posted',async t=>{
   await useReportTestZone(t,'Asia/Kolkata');
   const question='Why are my sales dropping?';
@@ -49712,7 +49801,8 @@ test('sales investigations retain the breakdown on period changes and explain a 
   },null,2));
 });
 
-test('calendar comparison groups both rupee labels without hiding currency precision conflicts',async()=>{
+test('calendar comparison groups both rupee labels without hiding currency precision conflicts',async t=>{
+  await useReportTestZone(t,'Asia/Kolkata');
   const start=require('moment-timezone').tz('Asia/Kolkata').startOf('month');
   const prior=start.clone().subtract(1,'month');
   const bill=(when,total,extra)=>({...scope,date:when.toDate(),sale_process:'Add',payment_status:'Paid',sales_total:total,...extra});
@@ -49741,7 +49831,8 @@ test('calendar comparison groups both rupee labels without hiding currency preci
   assert.deepEqual(await sales.find(scope).sort({_id:1}).toArray(),before);
 });
 
-test('calendar comparison uses month-to-date sales for both orders of the requested months',async()=>{
+test('calendar comparison uses month-to-date sales for both orders of the requested months',async t=>{
+  await useReportTestZone(t,'Asia/Kolkata');
   const now=require('moment-timezone').tz('Asia/Kolkata');
   const start=now.clone().startOf('month'),prior=start.clone().subtract(1,'month');
   const comparable=now.clone().subtract(1,'month');
