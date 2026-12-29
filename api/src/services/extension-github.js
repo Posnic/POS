@@ -229,11 +229,6 @@ function createSource({
     }
   }
   async function run(key, input, config, installed = async () => [], history = async () => []) {
-    async function assertNotQuarantined(asset) {
-      const rows = await history([asset.id]);
-      if (rows.some((row) => review.quarantined(config?.root, row, asset)))
-        fail('This release was rolled back in this branch. Choose a different release.');
-    }
     async function current(update, repo) {
       if (!update) return;
       const row = (await installed()).find(
@@ -322,6 +317,8 @@ function createSource({
         const rows = ids.length ? await history(ids) : [];
         const local = !update && assets.some((a) => a.lockedDigest) ? await installed() : [];
         check(key, s);
+        // Keep the complete repository selection even for a single-product update view.
+        s.selection = s.manifest ? assets : undefined;
         s.assets = update
           ? assets
               .filter((a) => a.status !== 'approved' || a.id === update.id)
@@ -377,16 +374,29 @@ function createSource({
       if (s.update && asset.change !== 'newer')
         fail('Choose a newer approved release. Use Recovery to restore a previous version.');
       await current(s.update, s.repo);
-      await assertNotQuarantined(asset);
+      const selection = s.selection || [asset];
+      async function assertNotQuarantined(verifiedDigest) {
+        const rows = await history(selection.map((item) => item.id));
+        for (const item of selection) {
+          const packageDigest =
+            item.id === asset.id && verifiedDigest ? verifiedDigest : item.lockedDigest;
+          if (rows.some((row) => review.quarantined(config?.root, row, { ...item, packageDigest })))
+            fail('A selected release was rolled back in this branch. Choose a different release.');
+        }
+      }
+      await assertNotQuarantined();
       function recheck() {
         check(key, s);
-        const current = review.verdict(reviews(), asset);
-        if (
-          current.status !== 'approved' ||
-          current.id !== asset.id ||
-          current.version !== asset.version
-        )
-          fail('Approval changed. Refresh releases.');
+        const records = reviews();
+        for (const item of selection) {
+          const current = review.verdict(records, item);
+          if (
+            current.status !== 'approved' ||
+            current.id !== item.id ||
+            current.version !== item.version
+          )
+            fail('Approval changed. Refresh releases.');
+        }
       }
       recheck();
       const url = 'https://api.github.com/repos/' + s.repo + '/releases/assets/' + asset.assetId;
@@ -421,7 +431,7 @@ function createSource({
         !verified.metadata.accessPolicy
       )
         fail('Package identity or access declaration is invalid.');
-      await assertNotQuarantined({ ...asset, packageDigest: verified.packageDigest });
+      await assertNotQuarantined(verified.packageDigest);
       recheck();
       if (asset.lockedDigest && asset.lockedDigest !== verified.packageDigest)
         fail('Locked package identity changed.');
@@ -437,7 +447,7 @@ function createSource({
       )
         fail('Release changed. Installation blocked.');
       await current(s.update, s.repo);
-      await assertNotQuarantined({ ...asset, packageDigest: verified.packageDigest });
+      await assertNotQuarantined(verified.packageDigest);
       recheck();
       const lockfile = dependencies.lock(asset, verified.packageDigest);
       const staged = await stageExtensionArchive(bytes, config);

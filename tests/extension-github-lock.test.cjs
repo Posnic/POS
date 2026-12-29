@@ -216,6 +216,44 @@ test('missing, withdrawn, draft, changed and ambiguous tag replies invalidate pr
   await f.disconnect();
 });
 
+test('manifest staging rechecks every local dependency before and after download', async (t) => {
+  const f = await fixture(t);
+  const stock = {
+    ...f.approval,
+    id: 'example.stock',
+    asset: 'stock.zip',
+    assetId: 14,
+    sha256: 'a'.repeat(64),
+  };
+  const digest = 'b'.repeat(64);
+  f.reviews.push(stock);
+  f.release.assets.push({
+    ...f.file,
+    id: stock.assetId,
+    name: stock.asset,
+    digest: 'sha256:' + stock.sha256,
+  });
+  Object.assign(f.manifest.extensions, lock(stock, digest).extensions);
+  await f.start();
+  await f.list();
+  f.history = [{ extensionId: stock.id, quarantinedDigests: [digest] }];
+  await assert.rejects(f.stage(), /rolled back/);
+  f.history = [];
+  f.reviews.pop();
+  await assert.rejects(f.stage(), /Approval changed/);
+  assert.deepEqual(f.calls, ['/tags/v1.0.1']);
+  f.reviews.push(stock);
+  f.onLookup = () => f.reviews.pop();
+  await assert.rejects(f.stage(), /Approval changed/);
+  assert.equal(fs.existsSync(path.join(f.root, id)), false);
+  f.onLookup = undefined;
+  f.reviews.push(stock);
+  await f.list();
+  await f.stage();
+  assert.equal(fs.existsSync(path.join(f.root, id)), true);
+  await f.disconnect();
+});
+
 test('mixed manifests resolve a shared tag once and use recent releases for ranges only', async (t) => {
   const f = await fixture(t);
   const second = {
