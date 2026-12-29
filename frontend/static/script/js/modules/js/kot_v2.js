@@ -1912,6 +1912,7 @@
     }
     async function submitRound(d) {
         requireRound(d);
+        const firstSubmission = !d.intent;
         if (!d.intent) {
             if (d.saleId) {
                 const sale = await api('get', 'sales/' + d.saleId);
@@ -1976,10 +1977,19 @@
                 error.message === `Table ${d.table} already has an open order. Add to it, or settle it first.` ||
                 new RegExp('^Table ' + String(d.table).replace(/[.*+?^${}()|[\]\\]/g, '\\$&') + ' already has [0-9]+ open orders, which is the most this shop allows\\.$').test(error.message)
             );
-            if (occupiedTable) {
+            // A later attempt cannot rule out a lost response to an earlier send.
+            // Only a fresh, explicitly refused create can release its key here.
+            const limit = error.details?.capacity;
+            const tooMany = firstSubmission && !d.saleId && d.intent.url === 'sales/qrOrder' &&
+                error.details?.state === 'table_capacity_exceeded' &&
+                Number.isSafeInteger(limit) && limit > 0 && Number(d.intent.body.person_count) > limit;
+            if (occupiedTable || tooMany) {
                 delete d.intent;
                 d.key = id();
-                d.tableConflict = error.message;
+                d.tableConflict = tooMany
+                    ? P.i18n.t('lang_table_max_capacity','Maximum seats') + ' · ' +
+                        floorLocale().numbers.format(limit)
+                    : error.message;
                 persist();
                 render();
                 notify(error.message);
@@ -2271,10 +2281,17 @@ default: return text; } };
                 button.classList.toggle('primary', pressed);
                 button.setAttribute('aria-pressed', String(pressed));
             });
+            let warning = '';
             for (const field of seats) {
                 const over = !field.disabled && count > capacities.get(field.value);
                 field.closest('label').classList.toggle('kv2-over-capacity', over);
+                if (over && field.checked)
+                    warning = P.i18n.t('lang_table_max_capacity','Maximum seats') + ' · ' +
+                        floorLocale().numbers.format(capacities.get(field.value));
             }
+            guests.setCustomValidity(warning);
+            if (warning) guests.setAttribute('aria-invalid','true');
+            else guests.removeAttribute('aria-invalid');
         }
         modal.addEventListener('click', event => {
             const button = event.target.closest('[data-guests]');
@@ -2286,15 +2303,17 @@ default: return text; } };
         showParty();
         modal
             .querySelector('[name=custom]')
-            ?.addEventListener('input', () =>
-                modal.querySelectorAll('[name=table]').forEach((v) => (v.checked = false)),
-            );
+            ?.addEventListener('input', () => {
+                modal.querySelectorAll('[name=table]').forEach((v) => (v.checked = false));
+                showParty();
+            });
         modal
             .querySelectorAll('[name=table]')
             .forEach((v) =>
                 v.addEventListener('change', () => {
                     modal.querySelector('[name=custom]').value = '';
                     if (lostSelection) modal.querySelector('[role=alert]').textContent = '';
+                    showParty();
                 }),
             );
         return modal;

@@ -9872,7 +9872,18 @@ class SalesRepository {
             person_count || 1
           )
         )
-          return { status: false, message: 'Choose a table with enough seats.', data: null };
+          // This refusal precedes seating reservation and ticket insertion.
+          // Never use this signal for a failed update or uncertain write.
+          return {
+            status: false,
+            message: 'Choose a table with enough seats.',
+            data: staffOrder && data.client?.app === 'desktop-kot-v2' && !seatingClaim && idempotencyKey
+              ? {
+                  state: 'table_capacity_exceeded',
+                  capacity: require('../utils/table-details').view(configuredTable).max_capacity,
+                }
+              : null,
+          };
       }
 
       if (runsTableService && openTableLimit > 0 && wantsTable) {
