@@ -359,7 +359,7 @@ async function reconcile(db, row, source, config) {
     return save('quarantined', { version, packageDigest });
   if (installed?.version && semver.valid(installed.version) && semver.gt(installed.version, version))
     return save('conflict', { version });
-  const grant = installed?.pendingAccessConsent;
+  const grant = access.pendingGrant(descriptor, installed);
   const staleAssignment =
     grant?.assignment &&
     !matchesAssignment({ ...row, branch_id: scope.branchId }, grant.assignment);
@@ -373,11 +373,11 @@ async function reconcile(db, row, source, config) {
     descriptor.accessPolicy
   );
   if (
-    !access.valid(descriptor, installed?.pendingAccessConsent) &&
-    !access.valid(descriptor, installed?.accessConsent)
+    !grant && (installed?.pendingAccessConsent?.packageDigest === packageDigest ||
+      !access.valid(descriptor, installed?.accessConsent))
   )
     return save('needs-approval', { version, packageDigest, accessReview });
-  if (access.valid(descriptor, grant)) {
+  if (grant) {
     if (staleAssignment) return save('needs-approval', { version, packageDigest, accessReview });
     if (grant.archiveReview) {
       try {

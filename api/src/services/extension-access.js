@@ -26,10 +26,23 @@ function valid(descriptor, grant) {
     grant.packageDigest === descriptor.packageDigest &&
     grant.policyDigest === policy.digest(descriptor.accessPolicy) &&
     Array.isArray(grant.permissions) &&
+    grant.permissions.length <= descriptor.accessPolicy.permissions.length &&
+    new Set(grant.permissions).size === grant.permissions.length &&
+    grant.permissions.every(id =>
+      typeof id === 'string' && descriptor.accessPolicy.permissions.some(p => p.id === id)
+    ) &&
     descriptor.accessPolicy.permissions.every(
       (p) => !p.required || grant.permissions.includes(p.id)
     )
   );
+}
+// A pending decision belongs to one access revision. A later change to
+// current access must not let the older decision restore removed privileges.
+function pendingGrant(descriptor, row) {
+  const grant = row?.pendingAccessConsent;
+  if (!grant || !Number.isSafeInteger(row.accessRevision) || row.accessRevision <= 0 ||
+      grant.revision !== row.accessRevision || !valid(descriptor, grant)) return;
+  return grant;
 }
 function authorize(descriptor, installation, required = []) {
   // A signed withdrawal can arrive after startup or while a command is waiting.
@@ -144,6 +157,9 @@ async function save(
     $push: {
       accessHistory: {
         ...grant,
+        ...(!pending && before?.pendingAccessConsent && {
+          supersededPendingApproval: true,
+        }),
         event: input.revoke
           ? 'access-revoked'
           : pending
@@ -152,7 +168,7 @@ async function save(
       },
     },
   };
-  if (input.revoke) change.$unset = { pendingAccessConsent: '' };
+  if (!pending && (input.revoke || before?.pendingAccessConsent)) change.$unset = { pendingAccessConsent: '' };
   let result;
   if (before)
     result = await installations.updateOne(
@@ -327,6 +343,7 @@ module.exports = {
   key,
   approvedDigest,
   valid,
+  pendingGrant,
   authorize,
   authorizeStaff,
   assertCurrent,

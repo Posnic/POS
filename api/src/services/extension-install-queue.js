@@ -69,6 +69,7 @@ function queue({ root, publicKey, id, version, scope, beforeQueue }) {
     license: String(scope.license),
     branchId: String(scope.branchId),
     packageDigest: verified.packageDigest,
+    ...(verified.descriptor.accessPolicy && { requiresConsent: true }),
   };
   require('./extension-release-review').assertAllowed({
     root,
@@ -186,6 +187,9 @@ async function reviewPending(db, root, request) {
           projection: {
             license: 1,
             branch_id: 1,
+            accessRevision: 1,
+            'pendingAccessConsent.revision': 1,
+            'pendingAccessConsent.revoked': 1,
             'pendingAccessConsent.reviewedSource': 1,
             'pendingAccessConsent.assignment': 1,
             'pendingAccessConsent.archiveReview': 1,
@@ -193,7 +197,18 @@ async function reviewPending(db, root, request) {
         }
       )
       .toArray();
+    if (!rows.length && request.requiresConsent) {
+      const current = await db.collection('extension_installations').findOne(
+        { ...require('./extension-access').key(request, request), enabled: true, packageDigest },
+        { projection: { 'accessConsent.packageDigest': 1, 'accessConsent.revoked': 1 } }
+      );
+      if (current?.accessConsent?.packageDigest !== packageDigest || current.accessConsent.revoked)
+        return 'review-required';
+    }
     for (const row of rows) {
+      if (!Number.isSafeInteger(row.accessRevision) || row.accessRevision <= 0 ||
+          row.pendingAccessConsent?.revision !== row.accessRevision || row.pendingAccessConsent.revoked)
+        return 'review-required';
       if (sharedPlan && row.pendingAccessConsent?.reviewedSource)
         await checkSource(db, { license: row.license, branchId: row.branch_id }, id, packageDigest, true);
       if (row.pendingAccessConsent?.assignment)

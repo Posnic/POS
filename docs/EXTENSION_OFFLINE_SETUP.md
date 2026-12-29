@@ -4,6 +4,12 @@ When a branch changes license, review its assignments again and request a new ki
 
 Use a kit for a standalone Windows till whose local database already has the intended license and branch. Central Posnic administrators alone set required policy. The operator supplies a kit through a controlled channel. A shop manager can check that kit and review requested access. A shop cannot issue a mandate or choose a signing key in the dashboard.
 
+## Review access after a change
+
+A required assignment selects the release. A manager still has to review the signed permissions and external destinations for that branch. A new provider or additional permission requires fresh approval. Check the recipient and purpose before allowing access.
+
+Saving or revoking access for the installed version also withdraws that branch's pending update approval. The access history records that the pending approval was superseded. If an update was already queued, the manager in the branch that queued it can cancel it before activation begins. Review the package again and confirm the current permissions. For shared updates, collect any missing branch approvals. If activation was interrupted, use Recovery instead of editing the queue or database.
+
 ## Install a signed ZIP when the catalogue is unavailable
 
 On a configured local till, a manager can open **Extensions → Marketplace → Upload ZIP** even if browsing fails. The shortcut skips the automatic online update check. The local POS service must be running. In a hosted shop you still need a connection to that shop.

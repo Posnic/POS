@@ -139,8 +139,8 @@ async function activateStagedVersion({
         if (row.accessConsent) fail('extension_access_downgrade_denied');
         continue;
       }
-      const grant = consentService.valid(targetDescriptor, row.pendingAccessConsent)
-        ? row.pendingAccessConsent
+      const grant = row.pendingAccessConsent?.packageDigest === verified.packageDigest
+        ? consentService.pendingGrant(targetDescriptor, row)
         : row.accessConsent;
       if (!consentService.valid(targetDescriptor, grant))
         fail('extension_access_approval_required');

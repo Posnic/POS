@@ -795,7 +795,7 @@ test('paired assignment pins a signed package, preserves emergency disable and n
     policyDigest: require('../src/extension-access-policy').digest(descriptor.accessPolicy),
     packageDigest: review.packageDigest,
   };
-  await db.collection('extension_installations').insertOne({ ...key, pendingAccessConsent: grant });
+  await db.collection('extension_installations').insertOne({ ...key, accessRevision: 1, pendingAccessConsent: { ...grant, revision: 1 } });
   // A manager can stop the extension while the replacement ZIP is in flight.
   fs.unlinkSync(receipt);
   onTransfer = () =>

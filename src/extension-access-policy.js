@@ -52,7 +52,7 @@ function normalize(policy, metadata) {
   if (policy.version !== 1 || !Array.isArray(policy.permissions) || !policy.permissions.length || policy.permissions.length > 40) fail();
   const rows = policy.permissions.map(row => {
     exact(row, ['id', 'required', 'purpose']);
-    if (!Object.hasOwn(permissions, row.id) || typeof row.required !== 'boolean') fail();
+    if (typeof row.id !== 'string' || !Object.hasOwn(permissions, row.id) || typeof row.required !== 'boolean') fail();
     return { id: row.id, required: row.required, purpose: text(row.purpose) };
   }).sort((a,b) => a.id.localeCompare(b.id));
   const ids = rows.map(r => r.id);
