@@ -1,0 +1,108 @@
+'use strict';
+
+const { test } = require('node:test');
+const assert = require('node:assert/strict');
+const { MongoMemoryServer } = require('mongodb-memory-server');
+const mongoose = require('mongoose');
+const { ObjectId } = require('mongodb');
+process.env.NODE_ENV = 'test';
+
+test('only an explicit allowed switch moves a registered Web POS till', async (t) => {
+  const mongo = await MongoMemoryServer.create();
+  const previous = process.env.POSNIC_SESSION_BRANCH_LICENSE;
+  t.after(async () => {
+    if (previous === undefined) delete process.env.POSNIC_SESSION_BRANCH_LICENSE;
+    else process.env.POSNIC_SESSION_BRANCH_LICENSE = previous;
+    await mongoose.disconnect();
+    await mongo.stop();
+  });
+  await mongoose.connect(mongo.getUri('session_branch_test'));
+  const { db } = mongoose.connection;
+  const license = new ObjectId();
+  const id = new ObjectId();
+  const [home, north, south] = Array.from({ length: 3 }, () => new ObjectId());
+  const users = db.collection('users');
+  const branches = db.collection('branches');
+  await branches.insertMany(
+    [home, north, south].map((_id, i) => ({
+      _id,
+      license,
+      branch_name: 'Outlet ' + i,
+    }))
+  );
+  await users.insertOne({
+    _id: id,
+    license,
+    branch: home,
+    branch_id: home,
+    branch_access: [home, north, south].map((branch_id) => ({ branch_id })),
+  });
+  process.env.POSNIC_SESSION_BRANCH_LICENSE = String(license);
+  const { runWithTenant } = require('../src/db/tenant-context');
+  const { open } = require('../src/utils/web-pos-registration');
+  const { protect } = require('../src/middleware/auth');
+  const controller = require('../src/controllers/users.controller');
+  const tenantDb = 'posnic_t_directory_test';
+  const old = process.env.POSNIC_WEB_POS_DIRECTORY_DB;
+  t.after(() => {
+    if (old === undefined) delete process.env.POSNIC_WEB_POS_DIRECTORY_DB;
+    else process.env.POSNIC_WEB_POS_DIRECTORY_DB = old;
+  });
+  process.env.POSNIC_WEB_POS_DIRECTORY_DB = tenantDb;
+  await runWithTenant({ tenantDb, db, connection: mongoose.connection }, async () => {
+    const rows = db.collection('web_pos_registrations');
+    const req = {
+      user: await users.findOne({ _id: id }),
+      headers: {},
+      session: { selectedBranchId: String(north), userId: String(id), save: (done) => done() },
+      query: { branch_id: String(south) },
+    };
+    const key = await open(req, req.user, north);
+    req.session.webPosRegistration = key;
+    const filter = { _id: new ObjectId(key) };
+    const res = {
+      status(code) {
+        this.code = code;
+        return this;
+      },
+      json(body) {
+        this.body = body;
+      },
+    };
+    let allowed = false;
+    await protect(req, res, () => {
+      allowed = true;
+    });
+    assert.equal(allowed, true, res.body?.message);
+    assert.equal(String(req.tenantContext.branchId), String(south));
+    assert.equal((await rows.findOne(filter)).branch, String(north));
+    req.query = {};
+    req.body = { branch_no: String(new ObjectId()) };
+    await controller.changeBranch(req, res);
+    assert.equal(res.code, 403);
+    assert.equal((await rows.findOne(filter)).branch, String(north));
+    req.body = { branch_no: String(home) };
+    await controller.changeBranch(req, res);
+    assert.equal(res.code, 200, res.body?.message);
+    assert.equal((await rows.findOne(filter)).branch, String(home));
+    assert.equal(req.session.selectedBranchId, String(home));
+    const stale = {
+      ...req,
+      session: { ...req.session, selectedBranchId: String(north) },
+      query: { branch_id: String(south) },
+    };
+    await rows.updateOne(filter, { $set: { last: new Date(0) } });
+    allowed = false;
+    await protect(stale, res, () => {
+      allowed = true;
+    });
+    assert.equal(allowed, true);
+    const refreshed = await rows.findOne(filter);
+    assert.equal(refreshed.branch, String(home));
+    assert.ok(refreshed.last > new Date(0));
+    await rows.updateOne(filter, { $set: { endedAt: new Date() } });
+    await protect(req, res, () => assert.fail('revoked session was accepted'));
+    assert.equal(res.code, 401);
+    assert.equal((await rows.findOne(filter)).branch, String(home));
+  });
+});
