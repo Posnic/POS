@@ -2733,6 +2733,11 @@ async function applyReview(req, id, automatic) {
     const model = require('../controllers/settings.controller').createModelWithContext(req);
     result = await model.addTaxModel({ tax_name: op.name, tax_value: String(op.amount) });
   } else if (op.kind === 'create') {
+    // A preview without tax is stale if the outlet has since set its first default.
+    if (!op.inclusive && !op.exclusive && current.defaultTax) {
+      await rows.updateOne(filter, { $set: { state: 'invalidated' } });
+      fail('The reviewed tax changed. Request a fresh item review.');
+    }
     if (op.inclusive || op.exclusive) {
       const currentTax = await db.collection('grouptax').findOne({
         ...scope,

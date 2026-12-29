@@ -7323,6 +7323,25 @@ test('outlet default tax yields to explicit percent words in the request and fol
   assert.equal(conflict.proposal,undefined);
   assert.match(conflict.answer,/Nothing was added/);
 });
+test('catalog review checks for a newly configured default before creating an item',async()=>{
+  await setMode('ask');
+  const items=db.collection('items');
+  const request='Add a new product, Coke, priced at ₹40.';
+  const preview=await ask(request);
+  assert.ok(preview.proposal,preview.answer);
+  const {insertedId}=await db.collection('grouptax').insertOne({...scope,name:'Standard GST',rate:18});
+  await db.collection('branches').updateOne({_id:branch,license},{$set:{default_tax:insertedId}});
+  await post('reviews/'+preview.proposal+'/confirm',{},{status:400});
+  assert.equal(await items.countDocuments(scope),0);
+  const fresh=await ask(request);
+  assert.ok(fresh.proposal,fresh.answer);
+  assert.match(fresh.answer,/18%/);
+  await post('reviews/'+fresh.proposal+'/confirm',{});
+  const saved=await items.find(scope).toArray();
+  assert.equal(saved.length,1);
+  assert.equal(saved[0].tax,18);
+  assert.equal(String(saved[0].tax_id),String(insertedId));
+});
 test('resume a pending item with a newly configured outlet default without guessing a tax',async()=>{
   await setMode('ask');
   const taxes=db.collection('grouptax'),items=db.collection('items');
