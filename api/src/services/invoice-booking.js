@@ -330,7 +330,10 @@ async function issueInvoice(invoiceId, context = {}, { payment, checkOnly, revie
   saleContext = await salesService.enrichSaleContext(saleContext);
   // A reviewed counter invoice and its new sale must use the same denomination,
   // including older branches that store only the rupee symbol.
-  if (review && invoice.currencyCode) {
+  if (invoice.classic_revision && (!invoice.currencyCode ||
+      (invoice.classic_round_off !== undefined && invoice.classic_round_off !== saleContext.roundOff)))
+    return { status: false, code: 'INVOICE_TOTAL', message: 'Review the invoice currency and rounding.' };
+  if ((review || invoice.classic_revision) && invoice.currencyCode) {
     const money = require('../utils/currency').counterPolicy(saleContext.branchSettings);
     if (
       money.currencyCode !== invoice.currencyCode ||
@@ -365,7 +368,8 @@ async function issueInvoice(invoiceId, context = {}, { payment, checkOnly, revie
   const { roundSaleTotal } = require('./sale-header');
   const { currencyDigits } = require('../utils/currency').policy(saleContext.branchSettings);
   const estimate = roundSaleTotal(invoice.total, saleContext.roundOff, currencyDigits).total;
-  if (!Number.isFinite(estimate) || estimate < 0 || (review && estimate !== review.total)) {
+  if (!Number.isFinite(estimate) || estimate < 0 ||
+      (invoice.classic_revision && estimate !== invoice.total) || (review && estimate !== review.total)) {
     return { status: false, code: 'INVOICE_TOTAL', message: 'Review the rounded invoice total.' };
   }
   if (payment) {

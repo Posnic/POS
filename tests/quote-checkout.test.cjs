@@ -91,6 +91,7 @@ test('a quote has one checkout owner on the issuing ledger', async (t) => {
     const id = pair[0].data.id;
     const saved = await records.findOne({ _id: new ObjectId(id) });
     assert.equal(saved.balance, 188);
+    assert.equal(saved.classic_round_off, false);
     assert.equal(saved.sale_id, null);
     assert.equal(saved.basket_line_totals, undefined);
     assert.equal((await create({ ...data, notes: 'changed' })).code, 'INVOICE_REQUEST_CONFLICT');
@@ -105,6 +106,13 @@ test('a quote has one checkout owner on the issuing ledger', async (t) => {
     for (const delta of [0, -0.3, 0.2, '-0.2']) {
       assert.equal((await create({ ...rounded, basket_rounding: delta })).code, 'INVOICE_BASKET_MISMATCH');
     }
+    assert.equal((await invoices.upsertInvoice(data, id, outlet)).status, false);
+    const whole = (await create({ ...data, idempotencyKey: 'a'.repeat(32) })).data.id;
+    const wholeDoc = await records.findOne({ _id: new ObjectId(whole) });
+    assert.equal(wholeDoc.classic_round_off, true);
+    assert.equal(wholeDoc.charges.length, 1);
+    assert.equal((await invoices.upsertInvoice(rounded, whole, outlet)).status, true);
+    assert.equal((await records.findOne({ _id: wholeDoc._id })).charges.at(-1).source, 'rounding');
     const generated = (await create(rounded)).data.id;
     const source = async key => (await records.findOne({ _id: new ObjectId(key) })).charges.at(-1).source;
     assert.equal(await source(generated), 'rounding');
@@ -113,12 +121,13 @@ test('a quote has one checkout owner on the issuing ledger', async (t) => {
     const edit = async (packing, delta, total = 188) => invoices.upsertInvoice({
       ...rounded, total, basket_rounding: delta,
       charges: [{ ...rounded.charges[0], value: packing },
-        { ...adjustment, sign: Math.sign(delta) || 1, value: Math.abs(delta) }],
+        ...(delta ? [{ ...adjustment, sign: Math.sign(delta), value: Math.abs(delta) }] : [])],
     }, generated, outlet);
     assert.equal((await edit(3.8, -0.2, 187.6)).status, false);
     assert.equal((await edit(3.8, 0.2, 189)).status, false);
     assert.equal((await edit(4, 0)).status, true);
-    assert.equal(await source(generated), 'rounding');
+    assert.equal(await source(generated), undefined);
+    assert.equal((await records.findOne({ _id: new ObjectId(generated) })).charges.length, 1);
     assert.equal((await edit(3.8, 0.2)).status, true);
     const revised = await records.findOne({ _id: new ObjectId(generated) });
     assert.deepEqual([revised.total, revised.balance, revised.charges.at(-1).sign], [188, 188, 1]);

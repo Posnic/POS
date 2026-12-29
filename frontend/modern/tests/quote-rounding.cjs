@@ -965,7 +965,8 @@ exports.exercise = async (
         await change('Packing');
         await press('Tab');
         await wait('#sale_charge_entry .sc-amt:focus');
-        await page.keyboard.type(issueUI ? '3.80' : '4.20');
+        const exact = process.argv.includes('--start-whole');
+        await page.keyboard.type(exact ? '4.00' : issueUI ? '3.80' : '4.20');
         await press('Enter');
         const payable = expected => page.waitForFunction(amount =>
           Number(document.querySelector('#sales_new_grand_total').textContent) === amount,
@@ -1157,10 +1158,41 @@ exports.exercise = async (
             assert.equal((await ledger.findOne({ ...scope, _id: draft._id })).status, 'draft');
             assert.equal(await page.$eval(button, el => document.activeElement === el), true);
             console.log('STATE keyboard note saved, issue cancelled with focus retained');
-            const issued = page.waitForResponse(r => new URL(r.url()).pathname.endsWith('/' + result.id + '/issue'));
+            const issueReply = () => page.waitForResponse(r => new URL(r.url()).pathname.endsWith('/' + result.id + '/issue'));
+            if (process.argv.includes('--invoice-branch-change')) {
+              const outlets = db.collection('branches');
+              const key = { _id: branch._id, license: branch.license };
+              const before = await outlets.findOne(key);
+              for (const [field, value] of [['currencyCode', edited.currencyCode === 'USD' ? 'EUR' : 'USD'], ['roundOff', false]]) {
+                try {
+                  assert.equal((await outlets.updateOne(key, { $set: { [field]: value } })).modifiedCount, 1);
+                  const refused = issueReply();
+                  await confirm(true);
+                  const reply = await refused;
+                  assert.equal(reply.status(), 400);
+                  const message = (await reply.json()).message;
+                  assert.match(message, field === 'currencyCode' ? /currency/i : /rounding/i);
+                  await page.waitForFunction(text => document.querySelector('#invoice-issue-error[role=alert]')?.innerText === text,
+                    { timeout: 5000 }, message);
+                  assert.ok(await page.$eval(button, el => document.activeElement === el));
+                  await snap('blocked-' + field);
+                  assert.equal(await sales.countDocuments(scope), beforeSales);
+                  const unchanged = await ledger.findOne({ ...scope, _id: draft._id });
+                  assert.deepEqual([unchanged.status, unchanged.total, unchanged.currencyCode, unchanged.notes],
+                    ['draft', 188, edited.currencyCode, 'Collect after noon']);
+                  assert.equal((await items.findOne({ ...scope, _id: product._id })).available_quantity, beforeStock);
+                  console.log('STATE refused outlet change, draft and stock preserved', field);
+                } finally {
+                  const restore = Object.hasOwn(before, field) ? { $set: { [field]: before[field] } } : { $unset: { [field]: '' } };
+                  await outlets.updateOne(key, restore);
+                }
+              }
+            }
+            const issued = issueReply();
             await confirm(true);
             assert.equal((await issued).status(), 200);
             await page.waitForSelector(button, { hidden: true, timeout: 8000 });
+            assert.equal(await page.$('#invoice-issue-error'), null);
             await snap('after-issue');
             console.log('STATE keyboard issue confirmed');
           } else {

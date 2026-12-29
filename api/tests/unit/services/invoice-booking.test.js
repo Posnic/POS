@@ -384,6 +384,24 @@ test.each([-0.2, 0.2])('counter rounding %s remains separate from items and disc
   expect(payload.items).toHaveLength(3);
 });
 
+test.each([
+  ['currency', 'USD', 2, true, 188],
+  ['precision', 'INR', 3, true, 188],
+  ['rounding setting', 'INR', 2, false, 188],
+  ['unrounded total', 'INR', 2, true, 188.2],
+  ['unknown currency', '', 2, true, 188],
+])('Classic issue refuses a change in %s before credit, stock or instant items', async (_, currencyCode, currencyDigits, classic_round_off, total) => {
+  mockEnrich.mockImplementation(async c => ({ ...c, roundOff: true, branchSettings: { currency: '₹' } }));
+  mockGetInvoice.mockResolvedValue({ status: true, data: invoice({
+    classic_revision: 'original', currencyCode, currencyDigits, classic_round_off, total,
+  }) });
+  const result = await booking.issueInvoice(INVOICE, ctx);
+  expect(result.code).toBe('INVOICE_TOTAL');
+  expect(mockClaim).not.toHaveBeenCalled();
+  expect(mockCreateInstant).not.toHaveBeenCalled();
+  expect(mockProcessSale).not.toHaveBeenCalled();
+});
+
 test('a reviewed total cannot silently change with branch rounding', async () => {
   const at = '2026-01-01T00:00:00Z';
   mockEnrich.mockImplementation(async (c) => ({ ...c, roundOff: true }));

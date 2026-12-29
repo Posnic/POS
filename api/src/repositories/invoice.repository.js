@@ -465,28 +465,40 @@ class InvoiceRepository extends BaseModel {
         }
         /* An edit keeps the balance honest: nothing is owed on a draft, so
            the balance IS the total until a sale says otherwise. */
-        // Only a previously verified till adjustment can be recalculated on edit.
-        // A manual fee with the same name must remain a manual fee.
+        // A till can legitimately start with zero adjustment. Keep the policy
+        // separate from the amount and never identify a fee by its label.
         const original = await collection.findOne(
           { ...wall, _id: new ObjectId(String(id)), classic_revision: { $exists: true } },
-          { projection: { charges: 1, total: 1, currencyDigits: 1, currencyCode: 1 } }
+          { projection: { charges: 1, classic_round_off: 1, currencyDigits: 1, currencyCode: 1 } }
         );
-        const prior = original?.charges?.at(-1);
-        if (prior?.source === 'rounding') {
-          const last = doc.charges.at(-1);
-          const delta = data.basket_rounding ?? prior.sign * prior.computed;
+        if (original) {
           const settings = await this._defaults(wall);
           const policy = require('../utils/currency').counterPolicy(settings);
-          const check = require('../services/sale-header').roundSaleTotal(
-            doc.total - delta, settings.roundOff, original.currencyDigits
-          );
-          if (!Number.isFinite(delta) || last?.type !== 'amount' || last.name !== prior.name ||
-              last.sign * last.computed !== delta || doc.charges.length !== data.charges?.length ||
-              check.total !== doc.total || check.roundOff !== delta ||
-              (data.basket_rounding !== undefined && data.total !== doc.total) ||
-              policy.currencyCode !== original.currencyCode || policy.currencyDigits !== original.currencyDigits)
+          if (!original.currencyCode || policy.currencyCode !== original.currencyCode ||
+              policy.currencyDigits !== original.currencyDigits)
+            return { status: false, data: null, message: 'Review the invoice currency.' };
+          const prior = original.charges?.at(-1);
+          const marked = prior?.source === 'rounding';
+          const enabled = original.classic_round_off ?? (marked ? true : undefined);
+          if (enabled !== undefined && enabled !== (settings.roundOff === true))
             return { status: false, data: null, message: 'Review invoice rounding.' };
-          last.source = 'rounding';
+          if (enabled) {
+            const last = doc.charges.at(-1);
+            const delta = data.basket_rounding ?? (marked ? prior.sign * prior.computed : 0);
+            const check = require('../services/sale-header').roundSaleTotal(
+              doc.total - delta, true, original.currencyDigits
+            );
+            if (!Number.isFinite(delta) || doc.charges.length !== (data.charges?.length ?? 0) ||
+                check.total !== doc.total || check.roundOff !== delta ||
+                (data.basket_rounding !== undefined && data.total !== doc.total) ||
+                (delta && (last?.type !== 'amount' || last.sign * last.computed !== delta ||
+                  last.name !== (marked ? prior.name : 'Rounding'))))
+              return { status: false, data: null, message: 'Review invoice rounding.' };
+            if (delta) last.source = 'rounding';
+            doc.classic_round_off = true;
+          } else if (data.basket_rounding !== undefined) {
+            return { status: false, data: null, message: 'Review invoice rounding.' };
+          }
         }
         doc.balance = money.total;
         doc.paid_amount = 0;
@@ -535,6 +547,10 @@ class InvoiceRepository extends BaseModel {
               message: 'Review invoice rounding.' };
           last.source = 'rounding';
         }
+        doc.classic_round_off = defaults.roundOff === true;
+        if (doc.classic_round_off && !Number.isInteger(doc.total))
+          return { status: false, data: null, code: 'INVOICE_BASKET_MISMATCH',
+            message: 'Review invoice rounding.' };
         doc.classic_revision = revision;
       }
       if (conversionId &&

@@ -154,6 +154,8 @@ PosnicPro.invoices = {
             var adjustments = (inv.charges || []).slice();
             if (inv.classic_revision && adjustments.at(-1)?.source === 'rounding') {
                 ed.tillRounding = adjustments.pop().name;
+            } else if (inv.classic_revision && inv.classic_round_off === true) {
+                ed.tillRounding = 'Rounding';
             }
             ed.charges = adjustments.map(function (c) {
                 return { name: c.name || '', type: c.type === 'amount' ? 'amount' : 'percent', value: Number(c.value) || 0, sign: Number(c.sign) === -1 ? -1 : 1 };
@@ -287,7 +289,7 @@ PosnicPro.invoices = {
         var total = Math.max(0, r2(base + chargesSum));
         if (ed.tillRounding) {
             ed.roundingDelta = r2(Math.round(total) - total);
-            if (ed.roundingDelta) chargeRows.push({ name: ed.tillRounding,
+            if (ed.roundingDelta) chargeRows.push({ name: PosnicPro.i18n.t('lang_rounding', 'Rounding'),
                 sign: Math.sign(ed.roundingDelta), computed: Math.abs(ed.roundingDelta) });
             total = Math.round(total);
         }
@@ -452,7 +454,7 @@ PosnicPro.invoices = {
         };
         if (ed.tillRounding) {
             payload.basket_rounding = ed.roundingDelta;
-            payload.charges.push({ name: ed.tillRounding, type: 'amount',
+            if (ed.roundingDelta) payload.charges.push({ name: ed.tillRounding, type: 'amount',
                 sign: Math.sign(ed.roundingDelta) || 1, value: Math.abs(ed.roundingDelta) });
         }
         var dtype = $('#ie_disc_type').val();
@@ -614,6 +616,7 @@ PosnicPro.invoices = {
             PosnicPro.invoices._current = inv;
             $('#invoices_list_rows tr.invoices-row').removeClass('is-active')
                 .filter('[data-id="' + String(inv._id) + '"]').addClass('is-active');
+            $('#invoice-issue-error').remove();
             $('#invoices_view_body').html(PosnicPro.invoices._sheet(inv));
             $('#invoices_view_actions').html('<div class="q-actions">' + PosnicPro.invoices._actions(inv) + '</div>');
             PosnicPro.ACLForModule('sales');
@@ -1033,20 +1036,37 @@ PosnicPro.invoices = {
        it now owes. One confirmation, because it is the one step that cannot
        be edited back. */
     issue: function () {
-        var inv = PosnicPro.invoices._current;
-        if (!inv) { return; }
-        if (!window.confirm('Issue invoice ' + (inv.invoice_id || '') + '? Stock and tax are recorded and the numbers are frozen.')) { return; }
-        PosnicPro.post({ url: 'invoices/' + inv._id + '/issue', data: '{}' }, function (r) {
-            PosnicPro.alert(r.type, r.message);
-            if (r.type === 'success') {
-                PosnicPro.invoices.showDetails(String(inv._id));
-                PosnicPro.invoices.load(true);
-                PosnicPro.invoices.loadSummary();
+        var invoices = PosnicPro.invoices, inv = invoices._current;
+        if (!inv || invoices._issuing === inv) return;
+        if (!window.confirm('Issue invoice ' + (inv.invoice_id || '') + '? Stock and tax are recorded and the numbers are frozen.')) return;
+        var route = window.location.hash;
+        invoices._issuing = inv;
+        $('#invoice-issue-error').remove();
+        function current() {
+            if (invoices._issuing !== inv) return false;
+            invoices._issuing = null;
+            return invoices._current === inv && route === window.location.hash;
+        }
+        function failed(xhr) {
+            if (!current()) return;
+            var resp = xhr?.responseJSON;
+            if (!resp) {
+                try { resp = JSON.parse(xhr?.responseText); } catch (_) { /* no reply */ }
             }
-        }, function (xhr) {
-            var resp = {}; try { resp = JSON.parse(xhr.responseText); } catch (e) { /* plain */ }
-            PosnicPro.alert('error', resp.message || 'Could not issue the invoice');
-        });
+            var message = resp?.message || PosnicPro.i18n.t('lang_business_status_unconfirmed',
+                'We could not confirm the current status. Keep this bill pending and check again. Do not create a second sale.');
+            $('<div id="invoice-issue-error" role="alert"></div>').text(message).insertAfter('#invoices_view_head');
+        }
+        try {
+            PosnicPro.post({ url: 'invoices/' + inv._id + '/issue', data: '{}', quietStatuses: [400, 409] }, function (r) {
+                if (r?.type !== 'success') return failed({ responseJSON: r });
+                if (!current()) return;
+                PosnicPro.alert(r.type, r.message);
+                invoices.showDetails(String(inv._id));
+                invoices.load(true);
+                invoices.loadSummary();
+            }, failed);
+        } catch (_) { failed(); }
     },
     /* Re-read the sale: the mirror is written on every sale save, but a
        shop that edited the sale on another till wants to see it now. */

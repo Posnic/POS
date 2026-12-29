@@ -84,3 +84,40 @@ test('Invoice retries keep a single key until explicit restart and never clear a
     assert.deepEqual(effects, ['clear', 'invoices/123/edit']);
   } finally { dom.window.close(); }
 });
+
+test('Classic issue prevents repeated confirmation and keeps errors on the originating invoice', () => {
+  const dom = new JSDOM('<div id="invoices_view_head"></div>',
+    { runScripts: 'outside-only', url: 'https://example.invalid/#invoices/1' });
+  try {
+    const w = dom.window, calls = [], effects = [];
+    w.eval(fs.readFileSync('frontend/static/script/js/jquery.min.js', 'utf8'));
+    w.confirm = () => true;
+    w.PosnicPro = { i18n: { t: (_, fallback) => fallback }, alert() {},
+      post: (r, ok, fail) => calls.push({ ok, fail }) };
+    w.eval(fs.readFileSync('frontend/static/script/js/modules/js/invoices.js', 'utf8'));
+    const invoices = w.PosnicPro.invoices;
+    invoices.showDetails = id => effects.push(id);
+    invoices.load = invoices.loadSummary = () => {};
+    invoices._current = { _id: '1', invoice_id: 'A' };
+    invoices.issue();
+    invoices.issue();
+    assert.equal(calls.length, 1);
+    calls[0].fail({ status: 0 });
+    const error = () => w.document.querySelector('#invoice-issue-error');
+    assert.match(error().textContent, /Do not create a second sale/);
+    invoices.issue();
+    assert.equal(error(), null);
+    invoices._current = { _id: '2', invoice_id: 'B' };
+    w.location.hash = 'invoices/2';
+    calls[1].ok({ type: 'success' });
+    assert.deepEqual(effects, []);
+    invoices.issue();
+    calls[2].fail({ responseJSON: { message: '<b>Changed</b>' } });
+    assert.equal(error().textContent, '<b>Changed</b>');
+    assert.equal(error().childElementCount, 0);
+    invoices.issue();
+    calls[3].ok({ type: 'success' });
+    assert.equal(error(), null);
+    assert.deepEqual(effects, ['2']);
+  } finally { dom.window.close(); }
+});
