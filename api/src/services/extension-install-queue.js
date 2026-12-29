@@ -104,17 +104,25 @@ function persist(root, request) {
   const temporary = path.join(root, `.activation-${crypto.randomUUID()}.tmp`);
   const fd = fs.openSync(temporary, 'wx', 0o600);
   try {
-    fs.writeFileSync(fd, JSON.stringify(request));
-    fs.fsyncSync(fd);
-  } finally {
-    fs.closeSync(fd);
-  }
-  try {
+    try {
+      fs.writeFileSync(fd, JSON.stringify(request));
+      fs.fsyncSync(fd);
+    } finally {
+      fs.closeSync(fd);
+    }
     fs.linkSync(temporary, file(root));
     startupHolds.delete(root);
-  } finally {
-    fs.unlinkSync(temporary);
+  } catch (error) {
+    // A failed flush can leave the entire unpublished request on disk.
+    // Never unlink the shared queue or another installer's temporary file.
+    try {
+      fs.unlinkSync(temporary);
+    } catch (cleanup) {
+      if (cleanup.code !== 'ENOENT') error.cleanupCode = cleanup.code;
+    }
+    throw error;
   }
+  fs.unlinkSync(temporary);
   return request;
 }
 function assertCancellable(root, request) {
