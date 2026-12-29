@@ -43,7 +43,7 @@ function durableFile(filename, bytes) {
  */
 async function stageExtensionArchive(
   input,
-  { root, publicKey, capabilities = runtime.capabilities } = {}
+  { root, publicKey, capabilities = runtime.capabilities, privateMarketplace = false } = {}
 ) {
   if (typeof root !== 'string' || !path.isAbsolute(root)) fail('extension_install_root_invalid');
   const verified = await readExtensionArchive(input, { publicKey, capabilities });
@@ -71,6 +71,10 @@ async function stageExtensionArchive(
     }
     ensureDirectory(versions);
     ensureDirectory(receipt);
+    if (privateMarketplace) {
+      // Persist provenance before exposing the ZIP receipt to activation.
+      ensureDirectory(path.join(receipt, 'gateway-' + sha256));
+    }
     try {
       durableFile(path.join(receipt, sha256), Buffer.alloc(0));
     } catch (error) {

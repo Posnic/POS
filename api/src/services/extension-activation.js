@@ -352,6 +352,11 @@ async function activateStagedVersion({
       const pending = resuming
         ? consentRows
         : consentRows.filter(({ row, grant }) => grant === row.pendingAccessConsent);
+      if (!resuming && !rollbackFrom && requestedByShop)
+        await require('./extension-marketplace').verifyPending(
+          targetDescriptor,
+          pending.map(({ grant }) => grant)
+        );
       const sources = sharedPlan
         ? pending
             .filter(({ grant }) => grant.reviewedSource)

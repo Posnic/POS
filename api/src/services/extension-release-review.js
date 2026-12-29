@@ -253,6 +253,10 @@ function checkReceipt(root, descriptor, decision) {
         code: 'extension_review_required',
       }
     );
+  // Only local staging can add this restriction, never the activation body.
+  const marker = path.join(root, id, '.archive-receipts', packageDigest, 'gateway-' + sha256);
+  if (require('node:fs').lstatSync(marker, { throwIfNoEntry: false }))
+    current.privateMarketplace = true;
   return current;
 }
 function verdict(entries, asset) {

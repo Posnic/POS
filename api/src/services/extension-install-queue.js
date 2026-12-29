@@ -277,14 +277,16 @@ async function checkPausedAssignment(db, root, scope, target) {
     { projection: { license: 1, branch_id: 1, pendingAccessConsent: 1 } }
   );
   const grant = row?.pendingAccessConsent;
-  if (!grant?.assignment) return 'changed';
+  if (!grant?.assignment && !grant?.archiveReview?.privateMarketplace) return 'changed';
   try {
-    await require('./extension-device-policy').verifyStartup(
-      db,
-      pending,
-      [{ row, grant }],
-      hold === 'waiting-network' ? 'paired' : 'kit'
-    );
+    if (!grant.assignment) await require('./extension-marketplace').verifyPending(pending, [grant]);
+    else
+      await require('./extension-device-policy').verifyStartup(
+        db,
+        pending,
+        [{ row, grant }],
+        hold === 'waiting-network' ? 'paired' : 'kit'
+      );
   } catch (error) {
     if (error.code === 'extension_assignment_offline') return 'offline';
     if (error.code === 'extension_assignment_kit_unavailable') return 'missing-kit';

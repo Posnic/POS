@@ -149,7 +149,10 @@ async function acquireSigned(input, asDownload, recommendation, installation, ve
   reviews.checkArchive(entry, decision.status);
   if (verifyOnly) return;
   if (asDownload) return { zip: bytes.toString('base64') };
-  const staged = await stageExtensionArchive(bytes, config);
+  const staged = await stageExtensionArchive(bytes, {
+    ...config,
+    privateMarketplace: Boolean(source.authorization && !recommendation),
+  });
   return {
     id: staged.id,
     version: staged.version,
@@ -158,4 +161,47 @@ async function acquireSigned(input, asDownload, recommendation, installation, ve
     archiveReview: reviews.checkArchive(entry, decision.status),
   };
 }
-module.exports = { browse, acquire, acquireRecommendation, verifyDelivery };
+// A signed listing describes package contents. Shop eligibility can change
+// between download and first activation. Only new private marketplace grants
+// use this check. Assigned packages have their own policy and offline paths.
+async function verifyPending(target, grants) {
+  const releases = new Set(
+    grants
+      .filter((grant) => !grant.assignment && grant.archiveReview?.privateMarketplace)
+      .map((grant) => grant.archiveReview.sha256)
+  );
+  if (!releases.size) return;
+  let listing;
+  try {
+    const source = feed.configuration();
+    if (!source.authorization) throw Error('unpaired');
+    const signal = AbortSignal.timeout(3000);
+    const { data } = await feed.read({
+      ...source,
+      fetcher: (url, options) => fetch(url, { ...options, signal }),
+    });
+    listing = data.extensions.find(
+      (entry) =>
+        entry.id === target.id &&
+        entry.version === target.version &&
+        entry.marketplace === true &&
+        releases.has(entry.sha256) &&
+        entry.url ===
+          new URL(
+            '/v1/extension-releases/' + target.id + '/' + entry.sha256 + '/bundle',
+            source.authorization.url
+          ).href
+    );
+  } catch {
+    throw Object.assign(Error('extension_assignment_offline'), {
+      code: 'extension_assignment_offline',
+      status: 409,
+    });
+  }
+  if (!listing || releases.size !== 1)
+    throw Object.assign(Error('extension_assignment_changed'), {
+      code: 'extension_assignment_changed',
+      status: 409,
+    });
+}
+module.exports = { verifyPending, browse, acquire, acquireRecommendation, verifyDelivery };
