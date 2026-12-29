@@ -628,6 +628,25 @@ async function runJourney(t, paired = false) {
         path: path.join(process.env.PRINT_EVIDENCE_DIR, 'Repository-lock-resume.png'),
         fullPage: true,
       });
+    // Another manager removed the installed sibling while the tab was open.
+    await namespaces.updateOne(key, { $set: { 'lifecycle.installed': false } });
+    await verify.click();
+    await page.getByText(/An installed package or its approval changed/).waitFor();
+    assert.equal(await verify.count(), 0);
+    assert.equal(await installedPin.count(), 0);
+    assert.equal(await save.count(), 0);
+    assert.equal(downloads, 5);
+    assert.equal(queue.read(root), null);
+    const refresh = button('Refresh releases');
+    assert.ok(await refresh.evaluate(el => el === document.activeElement));
+    if (process.env.PRINT_EVIDENCE_DIR)
+      await page.screenshot({
+        path: path.join(process.env.PRINT_EVIDENCE_DIR, 'Repository-selection-changed.png'),
+        fullPage: true,
+      });
+    await namespaces.updateOne(key, { $set: { 'lifecycle.installed': true } });
+    await refresh.press('Enter');
+    await page.getByText('1 of 2 packages verified.').waitFor();
     await verify.click();
     await save.waitFor();
     await activate(secondId, [id, secondId]);

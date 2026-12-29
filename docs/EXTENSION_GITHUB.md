@@ -114,6 +114,8 @@ For multiple packages, open **Connect a GitHub repository** directly and paste t
 
 A withdrawn version can be **Blocked** while its branch setting is still on. In **Your extensions**, filter by **Blocked**, open **Recovery** and select **Disable and retain data** to keep the branch setting off even if approval later returns. Check any running desktop connector separately.
 
+When another package in the selection is already installed, Posnic checks its branch installation, exact source pin, loaded package and execution approval again during verification. If the installation changes or approval is lost, Posnic clears the stale selection. Choose **Refresh releases** to review the new list using the current GitHub connection. A previously downloaded lock describes an earlier selection and still requires current approval when used.
+
 ### Reuse a saved version lock
 
 1. Open **Extensions → Install or update → Connect a GitHub repository**. For an existing installation, choose **Check updates** for that extension. For a new installation, enter the repository URL.

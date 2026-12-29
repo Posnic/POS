@@ -1616,7 +1616,12 @@
             } catch (error) {
               if (attempt !== githubGeneration) return;
               message.textContent = error.message;
-              stage.disabled = false;
+              if (error.code === "extension_github_selection_changed") {
+                const returnFocus = results.contains(document.activeElement) || document.activeElement === document.body;
+                results.replaceChildren();
+                connect.disabled = false;
+                if (returnFocus && sourcePanel.isConnected) connect.focus();
+              } else stage.disabled = false;
             } finally {
               if (attempt === githubGeneration) connect.disabled = false;
             }

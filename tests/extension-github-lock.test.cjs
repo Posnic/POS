@@ -91,7 +91,7 @@ async function fixture(t, version = '1.0.1', posnicVersions) {
       'shop',
       { action, ref, ...extra },
       { root, publicKey },
-      async () => [],
+      async () => f.installed || [],
       async () => f.history,
       async () => f.confirmLogin?.()
     );
@@ -427,6 +427,64 @@ test('manifest staging rechecks every local dependency before and after download
   await f.stage();
   assert.deepEqual(f.calls, ['/assets/12', '/tags/v1.0.1']);
   assert.equal(fs.existsSync(path.join(f.root, id)), true);
+  await f.disconnect();
+});
+
+test('a repository lock cannot reuse a changed installation or lost execution review', async t => {
+  const f = await fixture(t);
+  const stock = { ...f.approval, id: 'example.stock', asset: 'stock.zip',
+    assetId: 14, sha256: 'a'.repeat(64) };
+  const packageDigest = 'b'.repeat(64);
+  f.reviews.push(stock);
+  f.release.assets.push({ ...f.file, id: stock.assetId, name: stock.asset, digest: 'sha256:' + stock.sha256 });
+  Object.assign(f.manifest.extensions, lock(stock, packageDigest).extensions);
+  const row = { ...stock, packageDigest, pin: stock };
+  f.installed = [row];
+  let authorized = true;
+  t.mock.method(require('../api/src/services/extension-runtime'), 'get', key => key === stock.id ?
+    { packageDigest, assertRelease() { if (!authorized) throw Error('approval unavailable'); } } : null);
+  await f.start();
+  const list = async () => {
+    const result = await f.list();
+    assert.ok(result.assets.find(asset => asset.id === stock.id).installedLock);
+    f.calls.length = 0;
+  };
+  await list();
+  f.installed = [];
+  await assert.rejects(f.stage(), { code: 'extension_github_selection_changed' });
+  assert.deepEqual(f.calls, []);
+  await assert.rejects(f.stage(), /reviewed/);
+  f.installed = [row];
+  await list();
+  f.onDownload = () => { f.installed = [{ ...row, pin: { ...stock, assetId: 15 } }]; };
+  await assert.rejects(f.stage(), { code: 'extension_github_selection_changed' });
+  assert.equal(fs.existsSync(path.join(f.root, id)), false);
+  f.installed = [row];
+  await list();
+  f.onDownload = () => { authorized = false; };
+  await assert.rejects(f.stage(), { code: 'extension_github_selection_changed' });
+  assert.equal(fs.existsSync(path.join(f.root, id)), false);
+  authorized = true;
+  f.onDownload = undefined;
+  await list();
+  f.history = [{ extensionId: stock.id, quarantinedDigests: [packageDigest] }];
+  await assert.rejects(f.stage(), { code: 'extension_github_selection_changed' });
+  assert.deepEqual(f.calls, []);
+  f.history = [];
+  await list();
+  f.reviews.pop();
+  await assert.rejects(f.stage(), { code: 'extension_github_selection_changed' });
+  assert.deepEqual(f.calls, []);
+  f.reviews.push(stock);
+  await list();
+  let confirmations = 0;
+  f.confirmLogin = () => { if (++confirmations === 2) f.installed = []; };
+  await assert.rejects(f.stage(), { code: 'extension_github_selection_changed' });
+  await assert.rejects(f.stage(), /reviewed/);
+  f.confirmLogin = undefined;
+  f.installed = [row];
+  await list();
+  assert.deepEqual((await f.stage()).lockfile.extensions[id], f.manifest.extensions[id]);
   await f.disconnect();
 });
 

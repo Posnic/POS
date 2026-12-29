@@ -9,6 +9,20 @@ const { stageExtensionArchive } = require('./extension-installation');
 function fail(message) {
   throw Object.assign(new Error(message), { status: 409, code: 'extension_github_error' });
 }
+// An installed sibling counts toward the repository lock only while its
+// branch, source pin and loaded package still identify the same release.
+function installedMatch(rows, asset, digest) {
+  return rows.find(row =>
+    row.id === asset.id &&
+    row.repository === asset.repository &&
+    row.version === asset.version &&
+    (!digest || row.packageDigest === digest) &&
+    row.pin?.assetId === asset.assetId &&
+    row.pin.sha256 === asset.sha256 &&
+    row.pin.asset === asset.asset &&
+    row.pin.tag === asset.tag
+  );
+}
 function reconnect(message) {
   throw Object.assign(new Error(message), { status: 409, code: 'extension_github_reconnect' });
 }
@@ -450,17 +464,7 @@ function createSource({
         // an older installed version that also happens to satisfy the range.
         for (const asset of listed) {
           if (asset.status !== 'approved' || !local.length) continue;
-          const match = local.find(
-            (row) =>
-              row.id === asset.id &&
-              row.repository === s.repo &&
-              row.version === asset.version &&
-              (!asset.lockedDigest || row.packageDigest === asset.lockedDigest) &&
-              row.pin?.assetId === asset.assetId &&
-              row.pin.sha256 === asset.sha256 &&
-              row.pin.asset === asset.asset &&
-              row.pin.tag === asset.tag
-          );
+          const match = installedMatch(local, asset, asset.lockedDigest);
           if (!match) continue;
           const loaded = require('./extension-runtime').get(asset.id);
           if (loaded?.packageDigest !== match.packageDigest || !loaded.assertRelease) continue;
@@ -495,14 +499,41 @@ function createSource({
         fail('Choose a newer approved release. Use Recovery to restore a previous version.');
       await current(s.update, s.repo);
       const selection = s.selection || [asset];
+      const reused = selection.filter(item => item.installedLock);
+      function selectionChanged() {
+        s.assets = [];
+        s.selection = undefined;
+        throw Object.assign(
+          new Error('An installed package or its approval changed. Refresh releases to review the current selection.'),
+          { status: 409, code: 'extension_github_selection_changed' }
+        );
+      }
+      async function checkInstalledSelection() {
+        if (!reused.length) return;
+        const rows = await installed();
+        check(key, s);
+        for (const item of reused) {
+          const digest = item.installedLock.extensions[item.id].packageDigest;
+          const loaded = require('./extension-runtime').get(item.id);
+          if (installedMatch(rows, item, digest) && loaded?.packageDigest === digest) {
+            try {
+              loaded.assertRelease();
+              continue;
+            } catch { /* require a fresh selection without exposing internal details */ }
+          }
+          selectionChanged();
+        }
+      }
       async function assertNotQuarantined(verifiedDigest) {
         const rows = await history(selection.map((item) => item.id));
         for (const item of selection) {
           const packageDigest =
             item.id === asset.id && verifiedDigest ? verifiedDigest :
               item.lockedDigest || item.installedLock?.extensions[item.id].packageDigest;
-          if (rows.some((row) => review.quarantined(config?.root, row, { ...item, packageDigest })))
+          if (rows.some((row) => review.quarantined(config?.root, row, { ...item, packageDigest }))) {
+            if (item.installedLock) selectionChanged();
             fail('A selected release was rolled back in this branch. Choose a different release.');
+          }
         }
       }
       await assertNotQuarantined();
@@ -515,8 +546,10 @@ function createSource({
             current.status !== 'approved' ||
             current.id !== item.id ||
             current.version !== item.version
-          )
+          ) {
+            if (item.installedLock) selectionChanged();
             fail('Approval changed. Refresh releases.');
+          }
         }
       }
       recheck();
@@ -527,6 +560,8 @@ function createSource({
         await publishedFiles(key, s, asset.tag, new Set([asset.assetId]));
         recheck();
       }
+      await checkInstalledSelection();
+      recheck();
       const url = 'https://api.github.com/repos/' + s.repo + '/releases/assets/' + asset.assetId;
       const opts = { redirect: 'manual', signal: deadline(s, 60000) };
       let response = await fetcher(url, {
@@ -595,11 +630,13 @@ function createSource({
       await verifyInstallation(key, s);
       recheck();
       await confirmLogin(key, s, revalidate);
+      await checkInstalledSelection();
       recheck();
       const lockfile = dependencies.lock(asset, verified.packageDigest);
       const staged = await stageExtensionArchive(bytes, config);
       await current(s.update, s.repo);
       await confirmLogin(key, s, revalidate);
+      await checkInstalledSelection();
       recheck();
       return {
         id: staged.id,
@@ -644,7 +681,7 @@ function createSource({
       try {
         return await run(key, input, ...args);
       } catch (e) {
-        if (e.code === 'extension_github_reconnect') throw e;
+        if (e.code === 'extension_github_reconnect' || e.code === 'extension_github_selection_changed') throw e;
         const known = e.code === 'extension_github_error';
         const message = known
           ? e.message
