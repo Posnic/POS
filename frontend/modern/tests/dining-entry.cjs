@@ -3535,6 +3535,34 @@ async function reviewCharges(page,{db,origin,snap,preparePage,outlet}){
                 await wait(resume+':focus');
                 assert.ok(!(await sales.findOne(target)).kitchen_printed);
                 await snap('kitchen-resume');
+                if(process.argv.includes('--kitchen-floor')){
+                    await trigger('#kothistory [data-return-order]');
+                    const floor='#kot_v2 #kot-floor-print-feedback';
+                    const refresh='#kot_v2 [data-action=refresh]';
+                    await wait(floor+' button');
+                    await page.waitForFunction(()=>!PosnicPro.kot_v2.state.busy,{timeout:10000});
+                    await trigger(refresh);
+                    await page.waitForFunction(()=>!PosnicPro.kot_v2.state.busy,{timeout:10000});
+                    await wait(floor+' button');
+                    assert.equal(await page.$$eval(floor+' button',els=>els.length),1);
+                    assert.match(await page.$eval(floor,el=>el.textContent),/K-832/);
+                    assert.deepEqual(operations.filter(a=>a!=='renew'),['prepare']);
+                    await page.focus(floor+' button');
+                    assert.ok(await page.$eval(floor+' button',el=>{
+                        const r=el.getBoundingClientRect();
+                        return r.top>=0 && r.left>=0 && r.right<=innerWidth && r.bottom<=innerHeight &&
+                            el.contains(document.elementFromPoint(r.left+r.width/2,r.top+r.height/2));
+                    }));
+                    await snap('kitchen-floor');
+                    const pay='#kot_v2 .kv2-order [data-action=pay]';
+                    assert.ok(await page.$eval(pay,el=>{
+                        const r=el.getBoundingClientRect();
+                        return r.top>=0 && r.bottom<=innerHeight && [r.top+2,r.bottom-2].every(y=>
+                            el.contains(document.elementFromPoint(r.left+r.width/2,y)));
+                    }));
+                    await page.evaluate(()=>PosnicPro.kot_v2.refresh());
+                    await wait(floor+' button:focus');
+                }
                 await key('Enter');
                 await wait(dialog+' h3:focus');
                 await key('Tab');
@@ -3545,7 +3573,10 @@ async function reviewCharges(page,{db,origin,snap,preparePage,outlet}){
                 await page.waitForSelector(dialog,{hidden:true,timeout:5000});
                 assert.equal((await sales.findOne(target)).kitchen_printed,true);
                 assert.deepEqual(await read(),before);
-                assert.deepEqual(operations,['prepare','renew','confirm']);
+                assert.deepEqual(operations.filter(a=>a!=='renew'),['prepare','confirm']);
+                assert.equal(operations[1],'renew');
+                if(!process.argv.includes('--kitchen-floor')) assert.deepEqual(operations,['prepare','renew','confirm']);
+                assert.equal(await page.$('#kot-floor-print-feedback button'),null);
                 assert.deepEqual(await page.evaluate(()=>window.probeJobs),[{id:'K-832',table:'815',hasPrice:false}]);
                 await snap('kitchen-confirmed');
                 console.log('STATE shift kitchen pending, Enter and Escape safe, single explicit confirmation');

@@ -236,3 +236,34 @@ for (const phase of ['renew','bridge','confirm']) {
     assert.doesNotMatch(s.$('#kot-print-feedback').text(),/KOT-1/);
   });
 }
+
+test('table orders restore one pending control after redraw without printing a second time', async t=>{
+  const s=setup();t.after(()=>s.dom.window.close());
+  const {w,$,api,calls}=s;
+  w.location.hash='#/kothistory';
+  $('<div id="kothistory_table_filter_buttons">').appendTo('body');
+  w.electronAPI.kot.printTicket=async()=>({available:true,pending:true});
+  await api.print('id');
+  w.location.hash='#/kot_v2';
+  const root=$('<div id="kot_v2" style="display:block">').appendTo('body')[0];
+  const redraw=()=>{
+    root.innerHTML='<div class="kv2-heading"></div><div class="kv2-workspace"></div>';
+    api.mountFloor?.(root);
+  };
+  api.restore();
+  redraw();
+  const button=()=>$('#kot_v2 #kot-floor-print-feedback button');
+  assert.equal(button().length,1);
+  assert.match(root.textContent,/KOT-1/);
+  redraw();
+  assert.equal(button().length,1);
+  button().click();
+  assert.equal(w.document.activeElement.id,'kot-print-confirm-title');
+  $('#kot-print-confirm').trigger('cancel');
+  assert.equal(w.document.activeElement,button()[0]);
+  assert.deepEqual(calls.map(c=>c.action),['prepare','renew']);
+  s.prefs.branch_id_set='other';
+  api.restore();redraw();
+  assert.equal(button().length,0);
+  assert.doesNotMatch(root.textContent,/KOT-1/);
+});

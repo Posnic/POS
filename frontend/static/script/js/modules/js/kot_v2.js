@@ -351,7 +351,6 @@
         P.HideSideBarModal();
         $('.page_loader,#osk-container,#closeSaleButton,#closeEditButton').hide();
         $('#v-pills-dashboard').addClass('show active');
-        if (P.kotPrint) P.kotPrint.restore();
         if (!root()) {
             const el = document.createElement('div');
             el.id = 'kot_v2';
@@ -362,6 +361,7 @@
             el.addEventListener('toggle', alignOpenBill, true);
         }
         root().style.display = 'block';
+        P.kotPrint?.restore?.();
         clearTimeout(waitingForSettings?.timer);
         waitingForSettings = null;
         if (!enabled()) {
@@ -1239,6 +1239,7 @@
         return `<section class="kv2-order kv2-editor"><div class="kv2-customer"><strong><bdi>${esc(d.customer?.name || P.i18n.t('lang_walk_in_customer','Walk-in customer'))}</bdi></strong>${button(P.i18n.t('lang_choose_customer_2','Choose customer'), 'customer')}</div><header><div><h2>${PosnicPro.i18n.t('lang_add_items', 'Add items')} <span class="kv2-editor-table">/ <bdi>${esc(d.table || P.i18n.t('lang_takeaway','Takeaway'))}</bdi></span>${reference}</h2><small><lang class="lang_search_all_dishes_by_name_barcode_or_quick">Search all dishes by name, barcode or quick code. F2 to focus.</lang></small></div></header>${d.tableConflict ? `<div class="kv2-table-conflict" role="status"><span>${esc(d.tableConflict)} Your items are kept.</span>${button('Change table', 'changeDraftTable')}</div>` : ''}<div class="kv2-draft-body">${draftPanels()}<section id="kv2-catalogue" class="kv2-catalogue"><div class="kv2-search-row"><div class="kv2-searchbar"><input id="kv2-search" type="search" autocomplete="off" aria-keyshortcuts="F2" aria-label="${esc(P.i18n.t('lang_search_name_sku_barcode_or_quick_code','Search name, SKU, barcode or quick code'))}" placeholder="Search name, SKU, barcode or quick code" data-t-placeholder="lang_search_name_sku_barcode_or_quick_code"><div id="kv2-results"></div></div>${button(P.i18n.t('lang_new_item','New item'), 'offmenu')}</div><div class="kv2-category-chips">${categoriesHTML()}</div><div class="kv2-menu">${catalogueHTML()}</div></section><aside id="kv2-round" class="kv2-review"><div class="kv2-review-heading"><h3><lang class="lang_review_this_round">Review this round</lang></h3></div><p class="kv2-review-hint" role="status"><lang class="lang_nothing_is_sent_until_you_choose_send_to_k">Nothing is sent until you choose Send to kitchen.</lang></p><div class="kv2-basket">${d.items.length ? d.items.map(draftLineHTML).join('') : `<div class="kv2-basket-empty">${icon('takeaway')}<p><lang class="lang_add_item">Add item</lang></p></div>`}</div><div class="kv2-round-total">${roomChargeSummary(d)}<span><lang class="lang_subtotal">Subtotal</lang></span><strong>${esc(draftAmount(d))}</strong></div></aside></div><footer>${button(d.items.length ? P.i18n.t('lang_iv2_discard', 'Discard draft') : P.i18n.t('lang_cancel', 'Cancel'), 'discard')}<small><span class="kv2-draft-count">${draftCount(d)}</span> <lang class="lang_items">Items</lang></small>${button(PosnicPro.i18n.t('lang_kot_workspace_send', 'Send to kitchen'), 'send', `class="primary" aria-keyshortcuts="Control+Enter" ${d.items.length ? '' : 'disabled'}`)}</footer></section>`;
     }
     function render(unavailable = false) {
+        const printFocus = root()?.querySelector('#kot-floor-print-feedback button:focus');
         const desktopTools = document.getElementById('posnic-desktop-fab');
         if (desktopTools) document.body.append(desktopTools);
         if (!root()) return;
@@ -1250,6 +1251,8 @@
             bindSearch();
             if (!state.catalogueLoaded) loadCatalogue();
         }
+        P.kotPrint?.mountFloor?.(root());
+        if (printFocus?.isConnected && document.activeElement === document.body) printFocus.focus({preventScroll:true});
         paintRefreshFeedback();
         paintRecovery(false);
         if (state.draft && conflictedRounds.has(state.draft)) paintRoundConflict();

@@ -23,12 +23,33 @@
             else sessionStorage.removeItem(key('pending'));
         } catch (_) { /* Printing still works without session storage. */ }
     }
+    // Table Orders replaces its children during refresh. Keep the live control
+    // and its handler, without restarting the reservation or sending a job.
+    let floorBox;
+    function mountFloor(root) {
+        if (!floorBox || root.style.display !== 'block' || !current(branchVisit)) return;
+        const heading = root.querySelector('.kv2-heading');
+        const refresh = heading?.querySelector('[data-action="refresh"]');
+        if (refresh) refresh.before(floorBox[0]);
+        else heading?.append(floorBox[0]);
+    }
+    function clearFeedback() {
+        $('#kot-print-feedback,#kot-history-print-feedback').empty().prop('hidden', true);
+        floorBox?.remove();
+        floorBox = null;
+    }
     function feedbackBox() {
         const bar = document.getElementById('kothistory_table_filter_buttons');
         if (location.hash === '#/kothistory' && bar) {
             let box = $('#kot-history-print-feedback');
             if (!box.length) box = $('<div id="kot-history-print-feedback" class="alert" hidden>').insertBefore(bar);
             return box;
+        }
+        const root = document.getElementById('kot_v2');
+        if (root?.style.display === 'block' && /^#\/kot(?:_v2)?(?:\/|$)/.test(location.hash)) {
+            if (!floorBox) floorBox = $('<div id="kot-floor-print-feedback" class="alert" hidden>');
+            mountFloor(root);
+            return floorBox;
         }
         return $('#kot-print-feedback');
     }
@@ -38,10 +59,15 @@
         $('<span>').attr('role', isError ? 'alert' : 'status').text(message).appendTo(box);
         // Printing belongs to the order's actions. Only an unfinished print
         // needs a page-level action so the cashier can reopen its confirmation.
-        if (active?.sale?.sales_id) $('<bdi>').text(active.sale.sales_id).appendTo(box);
-        if (active) $('<button type="button" class="btn btn-sm btn-outline-primary ml-3">')
-            .text(PosnicPro.i18n.t('lang_kot_print_confirm', 'Confirm KOT printing'))
-            .on('click', function () { restoreBranch(); confirmation(); }).appendTo(box);
+        if (active) {
+            const compact = box === floorBox;
+            if (compact && !isError) box.find('[role=status]').addClass('sr-only');
+            const control = $('<button type="button" class="btn btn-sm btn-outline-primary">')
+                .text(PosnicPro.i18n.t('lang_kot_print_confirm', 'Confirm KOT printing'))
+                .on('click', function () { restoreBranch(); confirmation(); });
+            if (active.sale?.sales_id) $('<bdi>').text(active.sale.sales_id).appendTo(compact ? control : box);
+            control.appendTo(box);
+        }
     }
     function render(sale, width) {
         var titles = { new: PosnicPro.i18n.t('lang_kot_print_new', 'New Order'), modified: PosnicPro.i18n.t('lang_kot_print_additional', 'Running Order'),
@@ -210,7 +236,7 @@
         if (branchKey === current) return;
         branchVisit = {};
         branchKey = current; active = null; queued = []; clearInterval(leaseTimer); closeDialog();
-        $('#kot-print-feedback,#kot-history-print-feedback').empty().prop('hidden', true);
+        clearFeedback();
         if (!active) {
             try { active = JSON.parse(sessionStorage.getItem(key('pending')) || 'null'); } catch (_) { active = null; }
             if (active) watchLease();
@@ -219,7 +245,7 @@
     function restore() {
         restoreBranch();
         if (active) feedback(PosnicPro.i18n.t('lang_kot_print_unconfirmed', 'KOT printing needs confirmation.'));
-        else $('#kot-print-feedback,#kot-history-print-feedback').empty().prop('hidden', true);
+        else clearFeedback();
         loadSettings();
     }
     $(document).on('change', '#kot-counter-auto, #kot-counter-width', function () {
@@ -228,5 +254,5 @@
         $('#kot-counter-saved').text(PosnicPro.i18n.t('lang_kot_print_settings_saved', 'Saved for this counter.'));
     });
     PosnicPro.kotPrint = { print: function (id) { return start(id, false); }, afterSave: afterSave,
-        restore: restore, loadSettings: loadSettings, render: render, browserPrint: browserPrint };
+        restore: restore, mountFloor: mountFloor, loadSettings: loadSettings, render: render, browserPrint: browserPrint };
 }());
