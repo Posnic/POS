@@ -2173,6 +2173,68 @@ function combinedRequest(parts) {
   };
 }
 
+// Resolve each clause separately. Only combine reads for one product, and
+// leave quantities, checkout requests and comparisons to their own handlers.
+function productClause(clause) {
+  const text = clause
+    .trim()
+    .replace(/[?.]+$/, '')
+    .trim();
+  if (/^how many (?:are left|are in stock|do we have|remain)$/i.test(text))
+    return { field: 'stock' };
+  if (
+    /^(?:what(?:'s| is) (?:the|its) (?:selling )?price|how much (?:is it|does it cost))(?: (?:with|including) (?:tax|gst))?$/i.test(
+      text
+    )
+  )
+    return { field: 'price' };
+  const stock =
+    onHandItem(text) ||
+    /^(?:do (?:we|you) have (.+?)|is (.+?) (?:available|in stock))$/i
+      .exec(text)
+      ?.slice(1)
+      .find(Boolean);
+  const price =
+    !stock &&
+    /^(?:how much is |what(?:'s| is) (?:the )?(?:selling )?price (?:of|for) )(.+?)(?: (?:with|including) (?:tax|gst))?$/i.exec(
+      text
+    )?.[1];
+  const subject = stock || price;
+  if (
+    !subject ||
+    subject.length > 100 ||
+    /^(?:\d+|one|two|three|enough|any|more)\s|[,;?!]|\b(?:stock|sales|items|products|today|yesterday|profit|sell|add|change|update|compare|or|vs|without|before|excluding)\b/i.test(
+      subject
+    )
+  )
+    return;
+  return {
+    field: stock ? 'stock' : 'price',
+    subject: /^(?:it|this|that|this item|that item)$/i.test(subject) ? undefined : subject,
+  };
+}
+
+function conversationalDetails(text) {
+  if (text.length > 240) return;
+  const parts = text
+    .replace(/^(?:please |can you tell me )/i, '')
+    .split(/\s*(?:,\s*(?:and\s+)?|&|\s+and\s+)\s*/i);
+  if (parts.length !== 2) return;
+  const [first, second] = parts.map(productClause);
+  if (!first || !second || first.field === second.field) return;
+  if (
+    first.subject &&
+    second.subject &&
+    first.subject.toLowerCase() !== second.subject.toLowerCase()
+  )
+    return;
+  return combinedRequest([
+    text,
+    first.field + ' and ' + second.field,
+    first.subject || second.subject,
+  ]);
+}
+
 function detailRequest(text) {
   if (/^(?:what|who)(?:'s| is) its supplier$/i.test(text)) text = 'assigned supplier';
   const parts =
@@ -2434,7 +2496,8 @@ async function fromChat(req, question, prefs, selected) {
     req.assistAccess.cloud &&
     req.body.conversation_id &&
     (await listedStockRow(req, prefs, text));
-  const requestedDetail = !rowRead && readPrice && detailRequest(text);
+  const requestedDetail =
+    !rowRead && readPrice && (detailRequest(text) || conversationalDetails(text));
   if (
     requestedDetail &&
     (req.assistAccess.cloud || ['unknown', 'community'].includes(req.assistAccess.state))

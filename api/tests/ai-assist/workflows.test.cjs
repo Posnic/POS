@@ -5989,6 +5989,39 @@ test('price quote corrections keep the product, reload tax and never start check
   assert.equal(await db.collection('sales').countDocuments(scope),0);
 });
 
+test('Conversational product questions combine stock and price only for the same current item',async()=>{
+ const {read,items}=await taxCorrectionFixture();
+ const start=await ask('what is the sales today ?');
+ const chat=question=>post('ask',{question,conversation_id:start.conversation_id});
+ const saved=await chat('add coke to the items price 40rs plus tax');
+ assert.match(saved.answer,/18% default tax/);
+ const key={_id:(await read())._id};
+ await items.updateOne(key,{$set:{track_inventory:true,available_quantity:9}});
+ await item('OTH',{name:'Tea',selling_price:70,available_quantity:6});
+ const before=await read();
+ assert.match((await chat('we have coke already ?')).answer,/already exists/);
+ for(const q of [
+  'do we have coke and how much is it?', 'is coke in stock and how much is it with tax?',
+  'how many coke do we have and what is the price?', 'how much is coke and how many are left?',
+  'how many are left and how much is it?', 'Is Coke available, and what is the price of coke?'
+ ]){
+  const reply=await chat(q);
+  assert.equal(reply.intent,'item_availability',q+' '+reply.answer);
+  assert.match(reply.answer,/9 on hand/);
+  assert.match(reply.answer,/47\.20/);
+  assert.ok(reply.answer.split('\n').length<=2&&!reply.proposal&&!reply.action&&!reply.cash_review);
+ }
+ assert.deepEqual(await read(),before);
+ await items.updateOne(key,{$set:{available_quantity:4,selling_price:50}});
+ assert.match((await chat('how many are left and how much is it?')).answer,/4 on hand.*59\.00/);
+ const guide=await chat('how to find low stock ?');
+ assert.match(guide.answer,/Open Low Stock/);
+ assert.ok(guide.answer.split('\n').length<=3);
+ assert.doesNotMatch((await chat('how many are left and how much is it?')).answer,/59\.00|4 on hand/);
+ assert.doesNotMatch((await chat('Do we have Coke and how much is Tea?')).answer,/59\.00/);
+ assert.equal(await db.collection('sales').countDocuments(scope),0);
+});
+
 test('combined product details check every requested field before reading or replaying it', async () => {
   const {read,items} = await taxCorrectionFixture();
   await ask('add coke to the items price 40rs plus tax');
@@ -6017,7 +6050,7 @@ test('combined product details check every requested field before reading or rep
     assert.match(await history(),/22\.00/);
     assert.doesNotMatch(JSON.stringify((await call(assistant+'history/'+found.conversation_id,auth)).messages.slice(2)),/product_fields|catalogTargetId/);
     await users.updateOne({_id:cashier},{$set:{'access.sales.read':false,'access.dashboard.financials':false,'access.supplier.read':false}});
-    for(const question of ['stock and price for Coke','MRP and purchase cost for CK19','supplier and SKU for CK19'])
+    for(const question of ['stock and price for Coke','Is Coke in stock and how much is it?', 'MRP and purchase cost for CK19','supplier and SKU for CK19'])
       await chat(question,{status:403});
     assert.doesNotMatch(await history(),/22\.00|47\.20/);
     assert.match((await chat('What is the stock and SKU of Coke?')).answer,/9 on hand.*CK19/);
