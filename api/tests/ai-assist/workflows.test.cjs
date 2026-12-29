@@ -84355,6 +84355,78 @@ for(const state of ['community','unknown'])test('counter shorthand manual price 
   assert.equal(await db.collection('sales').countDocuments(scope),0);
 });
 
+for(const state of ['community','unknown'])test('counter details provide directions without live item values in '+state,async()=>{
+ cloud=false;subscriptionState=state;
+ await item('SECRET01',{name:'Coke',barcode_id:'007001',company_price:23.45});
+ const first=await ask('we have coke already ?');
+ for(const [question,expected] of [['what is the barcode?',/barcode/],["what's its SKU?",/SKU/],
+ ['what is the cost price?',/financial access/],['if i sell 3 how much is it?',/quantity to 3/]]){
+   const r=await post('ask',{question,conversation_id:first.conversation_id});
+   assert.match(r.answer,expected,r.answer);
+   assert.equal(r.answer.split('\n').length,2);
+   assert.doesNotMatch(r.answer,/SECRET01|007001|23\.45/);
+   assert.ok(!r.action&&!r.cash_review&&!r.proposal);
+ }
+ assert.equal(await db.collection('sales').countDocuments(scope),0);
+});
+test('counter details preserve codes and prices without selling or changing the item',async()=>{
+ const {id,items}=await discountedQuoteFixture();
+ await items.updateOne({_id:id},{$set:{itemid:'00071',barcode_id:'001234',barcodes:['001234','000555'],company_price:25.625,mrp_price:56}});
+ const before=await items.findOne({_id:id});
+ const {conversation_id}=await ask('we have coke already ?');
+ const chat=question=>post('ask',{question,conversation_id});
+ for(const [question,expected] of [
+   ['what is the barcode?',/Barcode 001234, 000555$/],["what's its SKU?",/SKU 00071$/],
+   ['what is the cost price?',/25\.625/],['What is the MRP?',/MRP.*56/],
+   ['if i sell 3 how much is it?',/141\.60/]]){
+   const reply=await chat(question);
+   assert.match(reply.answer,expected,question+' '+reply.answer);
+   assert.ok(!reply.catalogTargetId&&!reply.product_field&&!reply.action&&!reply.proposal&&!reply.cash_review);
+ }
+ assert.deepEqual(await items.findOne({_id:id}),before);
+ assert.equal(await db.collection('sales').countDocuments(scope),0);
+ assert.equal(await db.collection('stocklogs').countDocuments(scope),0);
+});
+test('counter details recheck outlet, duplicate names, missing fields and live values',async()=>{
+ const {id,items}=await discountedQuoteFixture();
+ await items.updateOne({_id:id},{$set:{company_price:null,barcode_id:'',barcodes:[]}});
+ await item('OTHER',{branch_id:otherBranch,name:'Coke',barcode_id:'FOREIGN',company_price:885});
+ const first=await ask('Barcode of Coke');
+ assert.match(first.answer,/no barcode/i);
+ const chat=question=>post('ask',{conversation_id:first.conversation_id,question});
+ assert.match((await chat('unit cost?')).answer,/no purchase cost/i);
+ await items.updateOne({_id:id},{$set:{company_price:0,barcode_id:'000872'}});
+ assert.match((await chat('purchase cost?')).answer,/0\.00/);
+ assert.match((await chat('its barcode?')).answer,/000872/);
+ await item('SECOND',{name:'Coke',barcode_id:'DOUBLE',company_price:999});
+ assert.match((await ask('barcode for Coke')).answer,/More than one/);
+ assert.match((await chat('what is the item code?')).answer,/COLA/);
+ await items.updateOne({_id:id},{$set:{branch_access:[{branch_id:otherBranch}]}});
+ assert.doesNotMatch((await chat('barcode?')).answer,/000872|DOUBLE|FOREIGN/);
+ assert.match((await ask('barcode for SECOND')).answer,/DOUBLE/);
+});
+test('counter details recheck item and financial access in chat and history',async t=>{
+ const users=db.collection('users');
+ const old=await users.findOneAndUpdate({_id:cashier},{$set:{'access.sales.read':true,'access.sales.session_filter':false,
+   'access.item.read':true,'access.dashboard.financials':true,'access.report.read':true}});
+ t.after(()=>users.replaceOne({_id:cashier},old));
+ const {id,items}=await discountedQuoteFixture();
+ await items.updateOne({_id:id},{$set:{company_price:23.45,barcode_id:'001001'}});
+ const auth={bearer:staffToken};
+ const {conversation_id}=await post('ask',{question:'barcode of Coke'},auth);
+ const question='what is the cost price?';
+ assert.match((await post('ask',{question,conversation_id},auth)).answer,/23\.45/);
+ const history=async()=>JSON.stringify((await call(assistant+'history/'+conversation_id,auth)).messages);
+ assert.match(await history(),/23\.45/);
+ assert.doesNotMatch(await history(),/catalogTargetId|product_field/);
+ await users.updateOne({_id:cashier},{$set:{'access.dashboard.financials':false}});
+ await post('ask',{question,conversation_id},{...auth,status:403});
+ assert.doesNotMatch(await history(),/23\.45/);
+ assert.match(await history(),/001001/);
+ await users.updateOne({_id:cashier},{$set:{'access.item.read':false}});
+ await post('ask',{question:'barcode of Coke',conversation_id},{...auth,status:403});
+ assert.doesNotMatch(await history(),/001001/);
+});
 test('counter shorthand uses the current assignment for MRP and product lookup',async()=>{
   await taxCorrectionFixture();
   const items=db.collection('items');
