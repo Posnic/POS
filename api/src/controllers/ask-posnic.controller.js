@@ -3760,7 +3760,13 @@ class AskPosnicController {
                           : followup.intent || questionIntent;
       const language = require('../services/ai-assist-report-language');
       const rankingHours = intent === 'top_items' && language.rankingHours(question);
-      const namedProfit = intent === 'product_profit' && language.namedProfit(question);
+      const namedProfit =
+        intent === 'product_profit' &&
+        (language.namedProfit(question) ||
+          followup.profit_selection ||
+          (followup.intent === 'product_profit' &&
+            previous?.intent === 'product_profit' &&
+            previous.profit_item_id && { id: previous.profit_item_id }));
       const rankingScope =
         intent === 'top_items' &&
         ((followup.categorySelection && {
@@ -5991,13 +5997,19 @@ class AskPosnicController {
           range = { start_date: from ? new Date(from) : null, end_date: new Date(to) };
       }
       if (
-        intent === 'comparison' &&
-        followup.sales_branch &&
-        followup.sales_branch !== String(model.branchId)
+        (intent === 'comparison' || namedProfit) &&
+        (namedProfit?.id
+          ? previous.scope?.branch_id !== String(model.branchId)
+          : followup.sales_branch && followup.sales_branch !== String(model.branchId))
       )
         return res
           .status(403)
-          .json({ type: 'error', message: 'Reopen the comparison in the original outlet.' });
+          .json({
+            type: 'error',
+            message: namedProfit
+              ? 'Ask for the item profit again in this outlet.'
+              : 'Reopen the comparison in the original outlet.',
+          });
       const comparisonProduct =
         intent === 'comparison'
           ? followup.product_ids
@@ -6169,12 +6181,14 @@ class AskPosnicController {
             .json({ type: 'error', message: 'Run the report again in the original outlet.' });
         range = { start_date: new Date(from), end_date: new Date(to) };
       }
-      if (intent === 'comparison' && followup.product_period) {
+      if ((intent === 'comparison' || followup.profit_selection) && followup.product_period) {
         const saved = followup.product_period;
         if (saved.timezone !== model.timeZone)
           return res.status(409).json({
             type: 'error',
-            message: 'The outlet timezone changed. Start a new comparison.',
+            message: namedProfit
+              ? 'The outlet timezone changed. Ask for item profit again.'
+              : 'The outlet timezone changed. Start a new comparison.',
           });
         range = { start_date: new Date(saved.from), end_date: new Date(saved.to) };
       }

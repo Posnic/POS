@@ -33,6 +33,20 @@ function followup(selection, previous) {
   const scope = previous.scope;
   if (!scope?.branch_id || !scope.from || !scope.to) return;
   if (
+    (previous.intent === 'product_profit' && previous.profit_item_id) ||
+    (previous.intent === 'clarification' && previous.profit_choice)
+  ) {
+    const product = selection.sku || selection.name;
+    if (!require('./ai-assist-report-language').validReceiptProduct(product)) return;
+    return {
+      intent: 'product_profit',
+      period: previous.period,
+      sales_branch: scope.branch_id,
+      profit_selection: selection.sku ? selection : { product },
+      product_period: scope,
+    };
+  }
+  if (
     !(
       previous.intent === 'comparison' &&
       (scope.product_id || scope.product_ids) &&
@@ -103,16 +117,21 @@ async function catalogLookup(req, model) {
 async function namedProfit(req, model, selection, range, period) {
   const lookup = await catalogLookup(req, model);
   const product = selection.product;
-  const matches = await lookup({ $or: [{ name: product }, { itemid: product }] });
+  const matches = selection.id
+    ? await lookup({ _id: new ObjectId(selection.id) })
+    : selection.sku
+      ? await lookup({ itemid: selection.sku })
+      : await lookup({ $or: [{ name: product }, { itemid: product }] });
   if (matches.length !== 1)
     return {
       answer: matches.length
         ? 'More than one item matches. Ask again with its unique item code.'
         : 'I couldn’t find that item at this outlet. Check the name or item code.',
       intent: 'clarification',
+      profit_choice: true,
     };
   const item = matches[0];
-  return productProfit(
+  const report = await productProfit(
     model,
     range,
     period,
@@ -121,6 +140,7 @@ async function namedProfit(req, model, selection, range, period) {
     [String(item._id)],
     item.name || item.itemid || product
   );
+  return { ...report, profit_item_id: String(item._id) };
 }
 async function compareProduct(req, model, selection, previous, current, explain) {
   const lookup = await catalogLookup(req, model);

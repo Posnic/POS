@@ -86016,6 +86016,36 @@ test('Refund amounts require a reconciled receipt, exact currency precision and 
  await post('ask',{question:q,conversation_id:staff.conversation_id},{bearer:staffToken,status:403});
  assert.deepEqual(await sales.findOne(filter),original);
 });
+test('Named profit follows dates and item changes without switching to outlet rankings',async()=>{
+ const tea=await item('TEA-01',{name:'Tea'}),cup=await item('CUP-42',{name:'Cup'});
+ const line=(item_id,item_name,total_amount)=>({item_id,item_name,item_quantity:1,total_amount,company_price_total:10,tax_amount:0});
+ const sales=db.collection('sales');
+ await sales.insertMany([0,1].map(n=>({...scope,date:new Date(Date.now()-86400000*n),sale_process:'Add',
+   payment_status:'Paid',currencyCode:'INR',currencyDigits:2,sales_total:550+n,items_total:550+n,
+   items:[line(tea,'Tea',50+n),line(cup,'Cup',500)]})));
+ const before=await sales.find(scope).sort({_id:1}).toArray();
+ const first=await ask('How much did we make on Tea today?');
+ const turn=question=>post('ask',{question,conversation_id:first.conversation_id});
+ assert.match(first.answer,/Tea.*INR 40\.00/);
+ await item('TEA-02',{name:'Tea'});
+ const prior=await turn('What about yesterday?');
+ assert.match(prior.answer,/Tea.*yesterday.*INR 41\.00/);
+ const switched=await turn('What about Cup?');
+ assert.match(switched.answer,/Cup.*yesterday.*INR 490\.00/);
+ assert.deepEqual(switched.scope,prior.scope);
+ assert.equal((await turn('And Tea?')).intent,'clarification');
+ const selected=await turn('SKU TEA-01');
+ assert.match(selected.answer,/Tea.*yesterday.*INR 41\.00/);
+ assert.deepEqual(selected.scope,prior.scope);
+ assert.match((await turn('And today?')).answer,/Tea.*today.*INR 40\.00/);
+ await db.collection('items').updateOne({_id:tea},{$set:{deleted:true}});
+ assert.equal((await turn('And yesterday?')).intent,'clarification');
+ const overall=await turn('Gross profit today');
+ assert.equal(overall.intent,'gross_profit',overall.answer);
+ assert.notEqual((await turn('SKU CUP-42')).intent,'product_profit');
+ assert.deepEqual(await sales.find(scope).sort({_id:1}).toArray(),before);
+});
+
 test('Named profit isolates the item, checks access and refuses ambiguous or incomplete figures',async()=>{
  const tea=await item('TEA-42',{name:'Tea'}),cup=await item('CUP-42',{name:'Cup'});
  const line=(item_id,item_name,total_amount,company_price_total)=>({item_id,item_name,item_quantity:1,total_amount,company_price_total,tax_amount:0});
