@@ -1067,6 +1067,15 @@ export function mountSale(root, { stockEntry, quickSale, loadSaleGuides, loadBas
         const value=await keyboardPrompt(askQuantity ? item : {...item,whole:true},count,true,initial);
         if(!value || !row.isConnected || cart.get(lineKey(item))!==line)return;
         if(value!==count && !change(item,value-count))return;
+        // Keep the next stock correction reachable after typing a quantity.
+        // Returning to the scanner here would detach focus from the warning.
+        if(shortages.size){
+            const correction=stockCorrection();
+            if(correction){
+                correction.focus();
+                return;
+            }
+        }
         search.focus();
         if(!search.value)search.setSelectionRange(0,0);
     }

@@ -424,6 +424,10 @@ export function mountKeyboard(root,{on,wide,bindings,claimsKey,t,search,customer
         const add=key==='+' || key==='ArrowRight';
         const control=current.querySelector(add?':scope > button:last-child':':scope > button:first-of-type');
         control?.click();
+        // A stock refusal can move focus to the next line's correction.
+        // Preserve its announcement and Enter action across the basket rebuild.
+        if(lines.contains(document.activeElement) &&
+            document.activeElement.getAttribute('aria-describedby')==='stock-notice')return;
         if(focused && lines.childElementCount)qty()?.focus({preventScroll:true});
         else if(!focused)search.focus();
     });
