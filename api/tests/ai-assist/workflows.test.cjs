@@ -6478,6 +6478,39 @@ test('catalog review status distinguishes default creation, selling price and pu
   assert.equal((await read()).selling_price, 50);
 });
 
+test('Price plus tax keeps the configured item tax and rejects stale approvals',async()=>{
+ const {read,taxes,standard,items}=await taxCorrectionFixture();
+ const first=await ask('add coke to the items price 40rs plus tax');
+ const chat=question=>post('ask',{conversation_id:first.conversation_id,question});
+ const before=await read();
+ const propose=async question=>{
+   await chat('we have coke already ?');
+   const review=await chat(question);
+   assert.ok(review.proposal,review.answer);
+   assert.match(review.answer,/55 plus 18% tax/);
+   assert.equal(review.review_details.additionalTax,'18%');
+   assert.deepEqual(await read(),before);
+   return 'reviews/'+review.proposal+'/confirm';
+ };
+ await chat('we have coke already ?');
+ await post('ask',{conversation_id:first.conversation_id,question:'change it to 55 plus 5% tax'},{status:409});
+ assert.deepEqual(await read(),before);
+ const stale=await propose('change it to 55 plus tax');
+ await taxes.updateOne({_id:standard},{$set:{rate:12}});
+ await post(stale,{},{status:409});
+ assert.deepEqual(await read(),before);
+ await taxes.updateOne({_id:standard},{$set:{rate:18}});
+ const changed=await propose('set the price to 55 plus 18% GST');
+ await items.updateOne({_id:before._id},{$set:{tax_type:'inclusive'}});
+ await post(changed,{},{status:409});
+ assert.equal((await read()).selling_price,40);
+ await items.updateOne({_id:before._id},{$set:{tax_type:'exclusive'}});
+ const route=await propose('change it to 55 plus tax');
+ assert.equal((await post(route)).intent,'catalog_saved');
+ const after=await read();
+ assert.deepEqual([after.selling_price,after.tax,after.tax_type],[55,18,'exclusive']);
+ assert.match((await chat('what is the price with tax?')).answer,/64\.90/);
+});
 test('Pending price reviews quote only the saved amount and retain the right cancellation target',async()=>{
  const {read,items}=await taxCorrectionFixture();
  const request='add coke to the items price 40rs plus tax';

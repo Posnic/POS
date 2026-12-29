@@ -3943,8 +3943,8 @@ $(function () {
                 if(data.stock!==0)return;
                 fields.push(['Selling price',money(data.amount)],['Opening stock','0']);
                 if(data.includedTax)fields.push(['Tax included',data.includedTax]);
-                if(data.additionalTax)fields.push(['Tax added',data.additionalTax]);
             }
+            if(data.additionalTax)fields.push(['Tax added',data.additionalTax]);
         }
         start.prop('hidden',true);
         const card=$('<div class="assist-approval-card" role="group" data-state="review">')

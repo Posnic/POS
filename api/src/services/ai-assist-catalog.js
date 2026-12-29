@@ -589,6 +589,36 @@ async function bundleImpact(db, scope, itemId) {
   return { bundles, bundleDigest: digest.digest('hex') };
 }
 
+const priceTaxFields = [
+  'tax_method',
+  'hsncode',
+  'tax_type',
+  'tax_id',
+  'tax_name',
+  'tax_fields',
+  'tax',
+];
+async function checkPriceTax(db, req, op, item, proposing) {
+  const { isDeepStrictEqual } = require('node:util');
+  const snapshot = Object.fromEntries(priceTaxFields.map((key) => [key, item[key] ?? null]));
+  const rates = item.tax_id ? await itemTax(db, req, null, item.tax_id) : [];
+  const rate = rates[0];
+  if (
+    item.tax_method !== 'default' ||
+    item.hsncode ||
+    item.tax_type !== 'exclusive' ||
+    (op.plusTax.rate !== null && op.plusTax.rate !== item.tax) ||
+    rates.length !== 1 ||
+    !usableItemTax(rate) ||
+    Number(rate.rate) !== item.tax ||
+    rate.name !== item.tax_name ||
+    !Array.isArray(rate.tax_fields ?? []) ||
+    !isDeepStrictEqual(rate.tax_fields ?? [], item.tax_fields ?? []) ||
+    (!proposing && !isDeepStrictEqual(snapshot, op.reviewedTax))
+  )
+    fail('Check the item’s tax in Items before changing the price. Nothing changed.', 409);
+  if (proposing) op.reviewedTax = snapshot;
+}
 async function lookup(db, req, op, allowChoice = false) {
   if (op.kind === 'archive' || op.kind === 'restore') {
     const scope = outlet(req);
@@ -777,6 +807,7 @@ async function lookup(db, req, op, allowChoice = false) {
         branch_access: 1,
         cost_price: 1,
         purchase_price: 1,
+        ...(op.plusTax ? Object.fromEntries(priceTaxFields.map((key) => [key, 1])) : {}),
       },
     }
   );
@@ -808,6 +839,7 @@ async function lookup(db, req, op, allowChoice = false) {
     }
     if (op.selectedItemId && op.selectedItemId !== String(matches[0]._id))
       fail('The selected product changed. Ask for a new price review.', 409);
+    if (op.plusTax) await checkPriceTax(db, req, op, matches[0], allowChoice);
     if (op.kind === 'cost') {
       const product = matches[0];
       if (
@@ -1032,6 +1064,7 @@ function reviewDetails(op, branch, item, currency) {
         ...(op.sku ? { sku: String(item.itemid) } : {}),
         currency,
         previous: item.selling_price ?? null,
+        ...(op.plusTax ? { additionalTax: item.tax + '%' } : {}),
         amount: op.amount,
       };
     case 'create':
@@ -1197,7 +1230,11 @@ async function relativePrice(req, question) {
       question
     );
   if (!match) return;
-  const op = namedPriceRequest('change its price to ' + match[1]);
+  const plus =
+    !/^(?:please )?make /i.test(question) &&
+    /^(.+?) plus (?:(\d+(?:\.\d+)?)% )?(?:tax|gst)$/i.exec(match[1]);
+  const op = namedPriceRequest('change its price to ' + (plus ? plus[1] : match[1]));
+  if (op && plus) op.plusTax = { rate: plus[2] === undefined ? null : Number(plus[2]) };
   if (!op) return;
   const last = await platform.previousAnswer(req, req.body.conversation_id, {
     requireLastMessage: true,
@@ -1317,9 +1354,11 @@ async function priceInput(req, db, question, op) {
       }
     }
   }
+  if (op.plusTax && !selectedItemId) fail('Select an item before changing its price plus tax.');
   if ((op.sku || op.target) && value) {
     const edit = pricedItem(op.kind, op.sku, value, op.target);
     if (edit && selectedItemId) edit.selectedItemId = selectedItemId;
+    if (edit && op.plusTax) edit.plusTax = op.plusTax;
     if (!edit) fail('Check the SKU, amount and currency.');
     return { edit };
   }
@@ -1835,7 +1874,8 @@ async function propose(req, question, op) {
                     ' to ' +
                     currency +
                     ' ' +
-                    op.amount;
+                    op.amount +
+                    (op.plusTax ? ' plus ' + item.tax + '% tax' : '');
   const data = {
     intent: 'catalog_review',
     catalog_kind: op.kind,
@@ -2762,6 +2802,7 @@ async function applyReview(req, id, automatic) {
         name: item.name,
         itemid: item.itemid ?? null,
         selling_price: item.selling_price ?? null,
+        ...(op.plusTax ? op.reviewedTax : {}),
         ...(op.kind === 'cost'
           ? {
               branch_access: item.branch_access ?? null,
