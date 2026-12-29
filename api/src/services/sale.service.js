@@ -2141,7 +2141,12 @@ const processSale = async (
           if (!checkout)
             throw new Error('Register changed before payment. Refresh the register and try again.');
         }
-        if (context.counterCheckout && saleProcess === 'Hold' && stockReservations.size && !extensionStock) {
+        if (
+          context.counterCheckout &&
+          saleProcess === 'Hold' &&
+          stockReservations.size &&
+          !extensionStock
+        ) {
           finalSaleData._id = finalSaleData._id || new ObjectId();
           await require('./parked-stock').record(
             await BaseModel.getDb(),

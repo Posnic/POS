@@ -21,8 +21,12 @@ async function record(db, saleId, scope, reservations) {
     created: new Date(),
   });
 }
-async function claim(db, sale) {
-  if (sale.parked_release_pending) conflict();
+function itemScope(branchId) {
+  return { $or: [{ branch_id: branchId }, { 'branch_access.branch_id': branchId }] };
+}
+async function prepare(db, sale) {
+  if (sale.parked_release_pending && (!sale.parked_stock_local || sale.sale_process !== 'Hold'))
+    conflict();
   if (!sale.parked_stock_local || sale.sale_process !== 'Hold') return false;
   if (
     !sale.branch_id ||
@@ -41,36 +45,48 @@ async function claim(db, sale) {
     if (!Number.isFinite(qty) || qty <= 0) conflict();
     totals.set(key, stockBalance(totals.get(key) || 0, qty));
   }
+  const seen = new Set();
   for (const { itemId, quantity } of proof.lines) {
+    if (!itemId || !Number.isFinite(quantity) || quantity <= 0 || seen.has(String(itemId)))
+      conflict();
+    seen.add(String(itemId));
     if (totals.get(String(itemId)) !== quantity) conflict();
-    const item = await db
-      .collection('items')
-      .findOne(
-        { _id: itemId, license: sale.license, track_inventory: { $in: [true, 'true'] } },
-        { projection: { _id: 1 } }
-      );
+    const item = await db.collection('items').findOne(
+      {
+        _id: itemId,
+        license: sale.license,
+        ...itemScope(sale.branch_id),
+        track_inventory: { $in: [true, 'true'] },
+      },
+      { projection: { _id: 1 } }
+    );
     if (!item) conflict();
   }
-  const lock = await db
-    .collection('sales')
-    .updateOne(
+  // A process may exit after locking the sale but before claiming the local
+  // receipt. Only the successful receipt claimant may perform side effects.
+  return async () => {
+    const lock = await db.collection('sales').updateOne(
       {
         ...identity,
         sale_process: 'Hold',
         payment_status: 'Unpaid',
         parked_stock_local: true,
         parked_checkout_attempt: null,
-        parked_release_pending: { $exists: false },
+        parked_release_pending: sale.parked_release_pending === true ? true : { $exists: false },
         items: { $eq: sale.items },
       },
       { $set: { parked_release_pending: true } }
     );
-  if (!lock.matchedCount) conflict();
-  const claimed = await ledger(db).updateOne(
-    { ...identity, claimed: { $exists: false } },
-    { $set: { claimed: new Date() } }
-  );
-  if (!claimed.matchedCount) conflict();
-  return proof.lines.map(({ itemId, quantity }) => ({ item_id: itemId, item_quantity: quantity }));
+    if (!lock.matchedCount) conflict();
+    const claimed = await ledger(db).updateOne(
+      { ...identity, lines: { $eq: proof.lines }, claimed: { $exists: false } },
+      { $set: { claimed: new Date() } }
+    );
+    if (!claimed.matchedCount) conflict();
+    return proof.lines.map(({ itemId, quantity }) => ({
+      item_id: itemId,
+      item_quantity: quantity,
+    }));
+  };
 }
-module.exports = { record, claim };
+module.exports = { record, prepare, itemScope };

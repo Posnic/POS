@@ -1,3 +1,4 @@
+const { stockBalance, stockBalanceExpression } = require('../helpers/selling-units');
 const { recordedUserName } = require('../utils/recorded-user-name');
 const { reportableSales, reportSaleTotal } = require('../helpers/reportable-sales');
 const pricingAuthority = require('../services/pricing-authority');
@@ -1813,6 +1814,13 @@ class SalesRepository {
           message: 'The parked sale changed. Refresh sales.',
         };
       }
+      // Check every local reservation before claiming any or creating backups.
+      const parked = require('../services/parked-stock');
+      const claims = new Map();
+      for (const doc of salesDocs) {
+        const claim = await parked.prepare(db, doc);
+        if (claim) claims.set(String(doc._id), claim);
+      }
       if (requireRecycleBackup || strictCleanup) {
         for (const doc of salesDocs) {
           const retained = { ...doc };
@@ -1834,10 +1842,7 @@ class SalesRepository {
         }
       }
 
-      for (const doc of salesDocs) {
-        const released = await require('../services/parked-stock').claim(db, doc);
-        if (released) releases.set(String(doc._id), released);
-      }
+      for (const [saleId, claim] of claims) releases.set(saleId, await claim());
       // Write change logs for each sale id (PHP BaseModel::changeLog parity)
       for (const { _id: oid } of salesDocs) {
         try {
@@ -2075,37 +2080,40 @@ class SalesRepository {
 
             let itemDoc;
             if (reserved) {
-            // Capture the balance at the instant of this movement. A separate
-            // lookup can become stale while another receipt changes the SKU.
-            itemDoc = await itemsCollection.findOneAndUpdate(
-              { ...itemFilter, track_inventory: { $in: [true, 'true'] } },
-              [
-                {
-                  $set: {
-                    available_quantity: stockBalanceExpression(
-                      { $ifNull: ['$available_quantity', 0] },
-                      itemQty
-                    ),
-                    updated_date: now,
+              Object.assign(itemFilter, parked.itemScope(branchForStock));
+              // Capture the balance at the instant of this movement. A separate
+              // lookup can become stale while another receipt changes the SKU.
+              itemDoc = await itemsCollection.findOneAndUpdate(
+                { ...itemFilter, track_inventory: { $in: [true, 'true'] } },
+                [
+                  {
+                    $set: {
+                      available_quantity: stockBalanceExpression(
+                        { $ifNull: ['$available_quantity', 0] },
+                        itemQty
+                      ),
+                      updated_date: now,
+                    },
                   },
-                },
-              ],
-              { returnDocument: 'before', includeResultMetadata: false }
-            );
-            if (!itemDoc) throw new Error('Reserved item unavailable');
+                ],
+                { returnDocument: 'before', includeResultMetadata: false }
+              );
+              if (!itemDoc) throw new Error('Reserved item unavailable');
             } else {
-            itemDoc = await itemsCollection.findOne(itemFilter);
-            if (!itemDoc || ![true, 'true'].includes(itemDoc.track_inventory)) continue;
-
+              itemDoc = await itemsCollection.findOne(itemFilter);
+              if (!itemDoc || ![true, 'true'].includes(itemDoc.track_inventory)) continue;
             }
             const openingBalance = Number(itemDoc.available_quantity || 0);
-            const availableQuantity = reserved ? stockBalance(openingBalance, itemQty) : openingBalance + itemQty;
+            const availableQuantity = reserved
+              ? stockBalance(openingBalance, itemQty)
+              : openingBalance + itemQty;
 
             // The reservation path already returned stock in its atomic update.
-            if (!reserved) await itemsCollection.updateOne(itemFilter, {
-              $inc: { available_quantity: itemQty },
-              $set: { updated_date: now },
-            });
+            if (!reserved)
+              await itemsCollection.updateOne(itemFilter, {
+                $inc: { available_quantity: itemQty },
+                $set: { updated_date: now },
+              });
             if (stockLogStatus) {
               const countStr = String(itemQty);
 
