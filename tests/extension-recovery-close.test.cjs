@@ -7,7 +7,7 @@ test('failed recovery unlocks Close but retains the saved operation',async()=>{
  const dom=new JSDOM('<div id="extensions_title"></div><div id="extensions_status"></div><main></main>');
  let frame,rejectRequest,closed=false;const busy=[];
  const PosnicPro={local:{get:()=> 'branch'},request:(req,ok,fail)=>{if(req.url.endsWith('/view'))ok({displayName:'Basket',view:{}});else if(req.url.endsWith('/recover'))rejectRequest=fail;else throw Error(req.url);}};
- vm.runInNewContext(fs.readFileSync(require.resolve('../frontend/static/script/js/modules/js/extensions.js'),'utf8'),{PosnicPro,document:dom.window.document,window:dom.window,setTimeout,console,PosnicExtensionFrame:{mount:args=>{frame=args;return{destroy(){}};}}});
+ vm.runInNewContext(fs.readFileSync(require.resolve('../frontend/static/script/js/modules/js/extensions.js'),'utf8'),{PosnicPro,document:dom.window.document,window:dom.window,setTimeout,clearTimeout,console,PosnicExtensionFrame:{mount:args=>{frame=args;return{destroy(){}};}}});
  PosnicPro.extensions.refreshMenu=()=>{};
  await PosnicPro.extensions.showDetails('posnic.example',{container:dom.window.document.querySelector('main'),workspace:{presentation:'compact'},onBusy:value=>busy.push(value),onClose:()=>closed=true});
  const pending=frame.request('recover',{});

@@ -117,6 +117,8 @@
               "Unable to reach Posnic. Check the connection and retry.",
           );
           error.code = (detail && detail.code) || "EXTENSION_CONNECTION_FAILED";
+          if (error.message === "extension_install_not_configured" || error.code === "extension_install_not_configured")
+            error.message = "Extension installation is not configured on this host. Ask your administrator to finish setup.";
           reject(error);
         },
       );
