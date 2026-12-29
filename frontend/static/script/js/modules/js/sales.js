@@ -10771,37 +10771,89 @@ PosnicPro.quotes = {
     _createQuote: function (payload, done, fail, editor) {
         var quotes = PosnicPro.quotes;
         if (quotes._creating) return;
-        var attempt = {};
-        quotes._creating = attempt;
+        var draft = editor || document.querySelector('#sales_new_items_table tbody');
+        if (!draft) return;
+        function scope() {
+            return JSON.stringify([PosnicPro.local.get('branch_id_set'), PosnicPro.local.get('userid')]);
+        }
+        var requests = quotes._quoteRequests || (quotes._quoteRequests = new WeakMap());
+        var attempt = requests.get(draft);
+        if (attempt && attempt.scope !== scope()) {
+            PosnicPro.alert('warning', PosnicPro.i18n.t('lang_assist_reconnect',
+                'The shop, outlet or employee changed. Reconnect and check pending transactions before retrying.'));
+            return;
+        }
+        if (!attempt) {
+            var bytes = window.crypto.getRandomValues(new Uint8Array(16));
+            attempt = {
+                key: Array.from(bytes, function (b) { return b.toString(16).padStart(2, '0'); }).join(''),
+                scope: scope(), until: payload.valid_until
+            };
+            requests.set(draft, attempt);
+        }
+        // The basket computes a default expiry. Retrying across midnight must
+        // send the original date. An editor's explicitly entered date stays editable.
+        if (!editor) payload.valid_until = attempt.until;
+        var snapshot = JSON.stringify(payload);
+        var flight = {};
+        quotes._creating = flight;
         if (editor) $('#qe_save_issue').remove();
+        function warn(message) {
+            if (editor && quotes._ed === editor && $('#quotes_edit_card').is(':visible')) {
+                $('<div id="qe_save_issue" role="alert"></div>').text(message).insertAfter('#qe_title');
+            } else PosnicPro.alert('warning', message);
+        }
         function finish(callback, result) {
-            if (quotes._creating !== attempt) return;
+            if (quotes._creating !== flight) return;
             quotes._creating = null;
+            if (attempt.scope !== scope() || draft !== (editor ? quotes._ed : document.querySelector('#sales_new_items_table tbody'))) return;
+            if (result && result.type === 'success') {
+                requests.delete(draft);
+                if (editor && JSON.stringify(quotes._editorQuote(editor)) !== snapshot) {
+                    editor.id = result.data.id;
+                    warn(result.data.quote_id + ' · ' + PosnicPro.i18n.t('lang_changes_not_saved', 'Changes were not saved.'));
+                    return;
+                }
+                if (!editor && JSON.stringify(quotes._basketQuote(attempt.until)) !== snapshot) {
+                    PosnicPro.alert('success', result.message);
+                    return;
+                }
+            }
             callback(result);
         }
         try {
-            PosnicPro.post({ url: 'quotes', data: JSON.stringify(payload), quietStatuses: [409] },
+            PosnicPro.post({ url: 'quotes', data: JSON.stringify({ ...payload, idempotencyKey: attempt.key }), quietStatuses: [409] },
                 function (response) { finish(done, response); },
                 function (xhr) {
                     if (xhr && xhr.status === 409 && xhr.responseJSON?.code === 'QUOTE_CURRENCY_UNAVAILABLE') {
                         finish(function () {
                             var message = PosnicPro.i18n.t('lang_changes_not_saved', 'Changes were not saved.') +
                                 ' ' + PosnicPro.i18n.t('lang_recheck_currency', 'Recheck currency');
-                            if (editor && quotes._ed === editor && $('#quotes_edit_card').is(':visible')) {
-                                $('<div id="qe_save_issue" role="alert"></div>')
-                                    .text(message).insertAfter('#qe_title');
-                            } else PosnicPro.alert('warning', message);
+                            warn(message);
+                        });
+                    } else if (xhr?.responseJSON?.code === 'QUOTE_REQUEST_REMOVED') {
+                        finish(function () {
+                            requests.delete(draft);
+                            warn(PosnicPro.i18n.t('lang_quote_delete_done', 'Quote deleted.'));
+                        });
+                    } else if (xhr?.responseJSON?.code === 'QUOTE_REQUEST_CONFLICT') {
+                        finish(function () {
+                            warn(PosnicPro.i18n.t('lang_campaign_check_original',
+                                'Check the original draft before creating another one.'));
+                        });
+                    } else if (!xhr || !xhr.status || xhr.status >= 500) {
+                        finish(function () {
+                            warn(PosnicPro.i18n.t('lang_not_confirmed_retry_the_same_request',
+                                'Not confirmed. Retry the same request.'));
                         });
                     } else finish(fail, xhr);
                 });
         } catch (error) {
-            if (quotes._creating === attempt) quotes._creating = null;
+            if (quotes._creating === flight) quotes._creating = null;
             throw error;
         }
     },
-    edSave: function () {
-        var ed = PosnicPro.quotes._ed;
-        if (!ed) { return; }
+    _editorQuote: function (ed) {
         var lines = ed.lines.filter(function (l) {
             return (String(l.item_name).trim() || l.item_id) && Number(l.qty) > 0;
         });
@@ -10846,6 +10898,14 @@ PosnicPro.quotes = {
         if (dtype && Number($('#qe_disc_value').val()) > 0) {
             payload.discount = { type: dtype, value: Number($('#qe_disc_value').val()) };
         }
+        return payload;
+    },
+    edSave: function () {
+        var ed = PosnicPro.quotes._ed;
+        if (!ed) return;
+        var payload = PosnicPro.quotes._editorQuote(ed);
+        if (!payload) return;
+        $('#qe_save_issue').remove();
         var done = function (r) {
             PosnicPro.alert(r.type, r.message);
             if (r.type === 'success') {
@@ -11563,8 +11623,7 @@ PosnicPro.quotes = {
         }, function () { PosnicPro.alert('error', PosnicPro.i18n.t('lang_could_not_delete_the_quote', 'Could not delete the quote')); });
     },
     /* Save the CART as a quote - born on the sale screen. */
-    saveFromSale: function () {
-        try {
+    _basketQuote: function (until) {
         var lines = $('#sales_new_items_table tbody tr').map(function () {
             var itemid = $(this).find(':nth-child(9)').text();
             if (!itemid) { return null; }
@@ -11578,31 +11637,22 @@ PosnicPro.quotes = {
                 unit_price: parseFloat(String($('#addSalesLineItemPrice_' + itemid).text()).replace(/,/g, '')) || 0
             };
         }).get().filter(Boolean);
-        if (!lines.length) { PosnicPro.alert('warning', PosnicPro.i18n.t('lang_add_at_least_one_item_then_save_the_quote', 'Add at least one item, then save the quote.')); return false; }
-        // Owner flow: no questions at save - the quote lands on its A4
-        // preview where everything edits in place.
-        PosnicPro.quotes._pendingLines = lines;
-        PosnicPro.quotes._submit();
-        } catch (e) {
-            PosnicPro.alert('error', 'Quote could not be built: ' + e.message);
-        }
-        return false;
-    },
-    _submit: function () {
-        var lines = PosnicPro.quotes._pendingLines || [];
-        PosnicPro.quotes._pendingLines = null;
-        if (!lines.length) { return; }
         var week = new Date(Date.now() + 7 * 86400000);
-        var payload = {
+        return {
             items: lines,
             customer_id: $('#sales_new_customer_id').val() || '',
             customer_name: $('#sales_new_customer_name').val() || '',
             customer_phone: $('#sales_new_customer_phone').val() || '',
             customer_address: $('#sales_new_customer_address').val() || '',
             customer_gstin: $('#sales_new_customer_gst_number').val() || '',
-            valid_until: week.toISOString().slice(0, 10),
+            valid_until: until || week.toISOString().slice(0, 10),
             total: parseFloat(String($('#grand_total').val() || '').replace(/,/g, '')) || 0
         };
+    },
+    saveFromSale: function () {
+        try {
+        var payload = PosnicPro.quotes._basketQuote();
+        if (!payload.items.length) { PosnicPro.alert('warning', PosnicPro.i18n.t('lang_add_at_least_one_item_then_save_the_quote', 'Add at least one item, then save the quote.')); return false; }
         PosnicPro.quotes._createQuote(payload, function (r) {
             if (r.type !== 'success') { PosnicPro.alert(r.type, r.message); return; }
             PosnicPro.alert('success', 'Quote ' + ((r.data && r.data.quote_id) || '') + ' saved');
@@ -11616,6 +11666,9 @@ PosnicPro.quotes = {
             var resp = {}; try { resp = JSON.parse(xhr.responseText); } catch (e) { /* plain */ }
             PosnicPro.alert('error', resp.message || 'Could not save the quote');
         });
+        } catch (e) {
+            PosnicPro.alert('error', 'Quote could not be built: ' + e.message);
+        }
         return false;
     },
     emailQuote: function () {

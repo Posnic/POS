@@ -61,7 +61,9 @@ module.exports = {
     try {
       if (!can(req, 'write')) return fail(res, 'Unauthorized access', 403);
       const r = await repository.upsertQuote(req.body || {}, '', contextOf(req));
-      if (r.code === 'QUOTE_CURRENCY_UNAVAILABLE')
+      if (r.code === 'QUOTE_REQUEST_REMOVED')
+        return res.status(410).json({ type: 'error', code: r.code, message: r.message, data: null });
+      if (r.code === 'QUOTE_CURRENCY_UNAVAILABLE' || r.code === 'QUOTE_REQUEST_CONFLICT')
         return res.status(409).json({ type: 'error', code: r.code, message: r.message, data: null });
       return r.status ? ok(res, r.data, r.message) : fail(res, r.message);
     } catch (error) {

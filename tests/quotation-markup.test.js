@@ -53,6 +53,20 @@ test('saving sends base and percentage, and never sends an invisible discount', 
     assert.equal(payload.discount, undefined);
     assert.equal(payload.lines[0].discount, undefined);
 });
+test('Classic keeps changes typed during a save and updates the acknowledged quote', () => {
+    const { q, $, PosnicPro } = editor();
+    q.edRender();
+    let complete, update;
+    PosnicPro.post = (_, done) => { complete = done; };
+    PosnicPro.request = opts => { update = opts; };
+    q.edSave();
+    $('#qe_notes').val('Keep this edit');
+    complete({ type: 'success', data: { id: 'first', quote_id: 'QUO-1' } });
+    q.edSave();
+    assert.equal(update.method, 'PUT');
+    assert.equal(update.url, 'quotes/first');
+    assert.equal(JSON.parse(update.data).notes, 'Keep this edit');
+});
 test('invoice and old discount lines retain existing calculations', () => {
     const { q } = editor();
     const line = { qty: 2, unit_price: 100, dtype: 'percent', dval: 10, tax_value: 18, tax_type: 'exclusive' };
@@ -127,6 +141,20 @@ test('Classic keeps the basket on a currency refusal and ignores duplicate saves
     calls[1].done(ok);
     calls[1].done(ok);
     assert.equal(clears, 1);
+    q.saveFromSale();
+    const fresh = JSON.parse(calls[2].params.data);
+    assert.match(fresh.idempotencyKey, /^[0-9a-f]{32}$/);
+    assert.notEqual(fresh.idempotencyKey, retry.idempotencyKey);
+    calls[2].fail({ status: 0 });
+    assert.match(alerts.at(-1), /Not confirmed/);
+    q.saveFromSale();
+    assert.deepEqual(JSON.parse(calls[3].params.data), fresh);
+    calls[2].done(ok);
+    assert.equal(clears, 1);
+    $('#touchsale_item_qty1').val('3');
+    calls[3].done(ok);
+    assert.equal(clears, 1);
+    assert.equal($('#touchsale_item_qty1').val(), '3');
 });
 
 test('unverified quotations cannot change the current Classic basket or load old prices', () => {

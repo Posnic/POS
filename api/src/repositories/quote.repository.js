@@ -115,9 +115,41 @@ class QuoteRepository extends BaseModel {
 
   /* Create (id empty) or update - open quotes only; history is not editable. */
   async upsertQuote(data = {}, id = '', context = {}) {
+    let recover, requestId, revision;
     try {
       const wall = this._wall(context);
       if (!wall) return { status: false, data: null, message: 'Branch ID not found' };
+
+      // A Classic create never inherits the counter's trusted pricing fields.
+      if (!id && !context.counterQuote && !context.askPosnicAction && Object.hasOwn(data, 'idempotencyKey')) {
+        const key = data.idempotencyKey;
+        if (!wall.license || !context.userId || typeof key !== 'string' || !/^[a-f0-9]{32}$/.test(key))
+          return { status: false, data: null, message: 'Invalid quotation request.' };
+        const fingerprint = require('../utils/order-request-fingerprint');
+        requestId = new ObjectId(fingerprint({
+          type: 'classic-quotation', shop: String(wall.license), branch: String(wall.branch_id),
+          cashier: String(context.userId), key,
+        }).slice(0, 24));
+        revision = fingerprint(data);
+        const ledger = await this.getCollection(this.collectionName);
+        recover = async () => {
+          const saved = await ledger.findOne(
+            { _id: requestId, branch_id: wall.branch_id, license: wall.license },
+            { projection: { quote_id: 1, classic_revision: 1, counter_removed: 1 } }
+          );
+          if (!saved) return null;
+          if (saved.counter_removed || saved.classic_revision !== revision)
+            return {
+              status: false, data: null, message: 'Check the original quotation before saving again.',
+              code: saved.counter_removed ? 'QUOTE_REQUEST_REMOVED' : 'QUOTE_REQUEST_CONFLICT',
+            };
+          return {
+            status: true, data: { id: String(requestId), quote_id: saved.quote_id }, message: 'Quote saved',
+          };
+        };
+        const previous = await recover();
+        if (previous) return previous;
+      }
 
       if (data.pricing_mode !== undefined && !['discount', 'markup'].includes(data.pricing_mode)) {
         return {
@@ -280,6 +312,10 @@ class QuoteRepository extends BaseModel {
         }
         if (data.counter_discount_note) doc.counter_discount_note = data.counter_discount_note;
       }
+      if (requestId) {
+        doc._id = requestId;
+        doc.classic_revision = revision;
+      }
       doc.quote_id = await this._nextQuoteId(collection, wall);
       doc.status = context.askPosnicAction ? 'draft' : 'open';
       doc.converted_sale_id = null;
@@ -296,6 +332,10 @@ class QuoteRepository extends BaseModel {
         message: 'Quote saved',
       };
     } catch (error) {
+      if (recover && error.code === 11000) {
+        const saved = await recover();
+        if (saved) return saved;
+      }
       // Concurrent retries use the same scoped id. Let the counter verify
       // the winning revision before reporting success to either caller.
       if (
@@ -792,11 +832,14 @@ class QuoteRepository extends BaseModel {
         sale_pending: null,
         status: { $in: EDITABLE },
       };
-      // Counter retries use the original _id. Atomically erase the document
+      // Keyed retries use the original _id. Atomically erase the document
       // while retaining only its scoped key, so even an in-flight insert
-      // cannot recreate a deleted offer. Classic-only quotes keep hard delete.
+      // cannot recreate a deleted offer. Unkeyed quotes keep hard delete.
       const removed = await collection.updateOne(
-        { ...editable, counter_revision: { $exists: true } },
+        {
+          ...editable,
+          $or: [{ counter_revision: { $exists: true } }, { classic_revision: { $exists: true } }],
+        },
         [
           {
             $project: {
@@ -813,6 +856,7 @@ class QuoteRepository extends BaseModel {
       const result = await collection.deleteOne({
         ...editable,
         counter_revision: { $exists: false },
+        classic_revision: { $exists: false },
       });
       if (!result.deletedCount) {
         return { status: false, data: null, message: 'Only an open quote can be deleted' };

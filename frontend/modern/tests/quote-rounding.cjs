@@ -1092,8 +1092,27 @@ exports.exercise = async (
         } finally {
           await branches.updateOne(filter, reset);
         }
+        // Drop only the success callback after a real API write. No auto retry.
+        await page.evaluate(() => {
+          const app = window.PosnicPro, post = app.post;
+          app.post = function (options, done, fail) {
+            if (options.url !== 'quotes') return post.apply(this, arguments);
+            app.post = post;
+            return post.call(this, options, () => fail({ status: 0 }), fail);
+          };
+        });
+        const lost = await save();
+        assert.equal(lost.status(), 200);
+        const original = (await lost.json()).data;
+        await wait('#qe_save_issue[role=alert]');
+        assert.match(await page.$eval('#qe_save_issue', el => el.innerText), /Not confirmed/i);
+        assert.equal(await page.evaluate(() => document.activeElement.id), 'qe_save');
+        assert.equal(await ledger.countDocuments(scope), count + 1);
+        await snap('quote-confirmation-lost');
         const accepted = await save();
         assert.equal(accepted.status(), 200);
+        assert.deepEqual((await accepted.json()).data, original);
+        console.log('STATE Classic recovered original quote id and number after dropped confirmation');
         assert.equal(await page.$('#qe_save_issue'), null);
         const saved = await ledger.findOne({ ...scope, customer_name: 'Test offer' });
         assert.equal(saved.currencyCode, session.currency);

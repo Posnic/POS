@@ -33,6 +33,35 @@ test('a quote has one checkout owner on the issuing ledger', async (t) => {
       .insertedId;
   const reserve = (id) => checkout.reserve(db, scope, id, null, null, policy);
   const read = (id) => quotes.findOne({ _id: id });
+  await t.test('Classic recovers one saved quote after lost acknowledgement, conflict and deletion', async () => {
+    const outlet = { ...context, branchId: new ObjectId(), userId: new ObjectId() };
+    await db.collection('branches').insertOne({ _id: outlet.branchId, license: scope.license, ...policy });
+    const input = {
+      idempotencyKey: require('node:crypto').randomBytes(16).toString('hex'),
+      items: [{ kind: 'custom', item_name: 'Coffee service', qty: 1, unit_price: 17 }],
+      total: 17,
+    };
+    const create = (data = input, who = outlet) => repo.upsertQuote(data, '', who);
+    const first = await create();
+    assert.ok(first.status, first.message);
+    assert.deepEqual((await create()).data, first.data);
+    const counter = () => db.collection('counters').findOne({ branch_key: String(outlet.branchId) });
+    assert.equal((await counter()).seq, 1);
+    assert.equal((await create({ ...input, notes: 'changed' })).code, 'QUOTE_REQUEST_CONFLICT');
+    assert.equal((await create({ ...input, idempotencyKey: '' })).status, false);
+    assert.equal((await create(input, { ...outlet, userId: null })).status, false);
+    const another = await create(input, { ...outlet, userId: new ObjectId() });
+    assert.ok(another.status);
+    assert.notEqual(another.data.id, first.data.id);
+    const concurrent = { ...input, idempotencyKey: require('node:crypto').randomBytes(16).toString('hex') };
+    const pair = await Promise.all([create(concurrent), create(concurrent)]);
+    assert.ok(pair.every(r => r.status));
+    assert.deepEqual(pair[0].data, pair[1].data);
+    assert.equal(await quotes.countDocuments({ branch_id: outlet.branchId }), 3);
+    assert.ok((await repo.deleteQuote(first.data.id, outlet)).status);
+    assert.equal((await create()).code, 'QUOTE_REQUEST_REMOVED');
+    assert.equal((await read(new ObjectId(first.data.id))).items, undefined);
+  });
   await t.test('legacy quote remains intact and unlocked when checkout cannot prove its currency', async () => {
     const id = await seed({ total: 45 });
     await quotes.updateOne({ _id: id }, { $unset: { currencyCode: '', currencyDigits: '' } });
