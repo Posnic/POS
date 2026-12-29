@@ -260,6 +260,9 @@
   "Ask for receipts again in the current outlet.": [
     "src/controllers/ask-posnic.controller.js"
   ],
+  "Ask for the product or payment filter separately.": [
+    "src/controllers/ask-posnic.controller.js"
+  ],
   "Ask your shop admin for access to purchase reports.": [
     "src/services/ai-assist-purchase-totals.js"
   ],
