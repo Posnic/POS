@@ -435,17 +435,33 @@ function createSource({
       recheck();
       if (asset.lockedDigest && asset.lockedDigest !== verified.packageDigest)
         fail('Locked package identity changed.');
-      // A redirect can remain usable after repository access or publication changes.
-      // Confirm the exact file with GitHub again before writing any staging receipt.
-      const release = await publishedFiles(key, s, asset.tag, new Set([asset.assetId]));
-      const [file] = release.assets;
-      if (
-        file.state !== 'uploaded' ||
-        file.name !== asset.asset ||
-        file.size !== bytes.length ||
-        file.digest !== 'sha256:' + asset.sha256
-      )
-        fail('Release changed. Installation blocked.');
+      // A redirect can outlive a publication. Recheck the whole resolved manifest,
+      // grouping files by tag and checking the downloaded ZIP's tag last.
+      const groups = new Map();
+      for (const item of selection) {
+        if (!groups.has(item.tag)) groups.set(item.tag, []);
+        groups.get(item.tag).push(item);
+      }
+      const tags = [...groups.keys()].filter((tag) => tag !== asset.tag);
+      for (const tag of [...tags, asset.tag]) {
+        const items = groups.get(tag);
+        const ids = new Set(items.map((item) => item.assetId));
+        const release = await publishedFiles(key, s, tag, ids);
+        recheck();
+        for (const item of items) {
+          const file = release.assets.find((entry) => entry.id === item.assetId);
+          if (
+            file.state !== 'uploaded' ||
+            file.name !== item.asset ||
+            !Number.isSafeInteger(file.size) ||
+            file.size <= 0 ||
+            file.size > MAX_ARCHIVE_BYTES ||
+            (item.assetId === asset.assetId && file.size !== bytes.length) ||
+            file.digest !== 'sha256:' + item.sha256
+          )
+            fail('Release changed. Installation blocked.');
+        }
+      }
       await current(s.update, s.repo);
       await assertNotQuarantined(verified.packageDigest);
       recheck();
