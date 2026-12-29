@@ -91,7 +91,8 @@
 .kv2-seating-dialog .kv2-over-capacity small{font-weight:700;color:var(--theme-danger-color, #b33443)}
 .kv2-seating-dialog .kv2-over-capacity small::before{content:"⚠ ";}
 .kv2-seating-dialog .kv2-seat input{position:absolute;opacity:0;width:1px;height:1px;padding:0;min-height:0}
-.kv2-seat:focus-within{outline:3px solid var(--theme-primary-color, #0867ee);outline-offset:1px}
+.kv2-seating-dialog .kv2-seat:focus-within,
+#kot_v2 .kv2-table-conflict button:focus{outline:3px solid var(--theme-primary-color, #0867ee)!important;outline-offset:-3px}
 .kv2-seating-dialog .kv2-seat.occupied{background:var(--theme-table-header-bg, #f7f9fc);color:var(--theme-text-muted, #75879c);cursor:not-allowed}.kv2-seat.occupied strong{color:var(--theme-text-muted, #75879c)}
 .kv2-seating-dialog .kv2-seat:has(:checked){border-color:var(--theme-primary-color, #0867ee);background:color-mix(in srgb, var(--theme-primary-color, #0867ee) 12%, var(--theme-card-bg, white));box-shadow:0 0 0 1px var(--theme-primary-color, #0867ee)}
 .kv2-seat:has(:checked) strong{color:var(--theme-primary-color, #0867ee)}
@@ -283,7 +284,7 @@
 #kot_v2 .kv2-order>.kv2-breakdown{flex-shrink:0;max-height:28%;overflow:auto}
 #kot_v2 .kv2-expanded>.kv2-order:not(.kv2-editor){display:none}
 #kot_v2 #posnic-desktop-fab{display:none}
-#kot_v2 .kv2-table-conflict{display:flex;align-items:center;justify-content:space-between;gap:12px;padding:10px 16px;background:color-mix(in srgb, var(--theme-warning-color, #78501d) 12%, var(--theme-card-bg, white));color:var(--theme-warning-color, #78501d);flex-shrink:0;font-size:13px}
+#kot_v2 .kv2-table-conflict{display:flex;align-items:center;justify-content:space-between;gap:12px;padding:10px 16px;background:color-mix(in srgb, var(--theme-warning-color, #78501d) 12%, var(--theme-card-bg, white));color:var(--theme-text-primary, #183047);flex-shrink:0;font-size:14px;flex-wrap:wrap;overflow-wrap:anywhere}
 #kot_v2 .kv2-table-conflict button{flex-shrink:0;white-space:nowrap}
 .kv2-customer-modes{display:flex;flex-wrap:wrap;gap:8px;margin-bottom:22px}
 .kv2-customer-dialog .kv2-customer-modes button{display:inline-flex;align-items:center;justify-content:center;gap:6px;flex:1 1 auto;white-space:normal;max-inline-size:100%;overflow-wrap:anywhere;font-size:13px;min-height:44px;height:auto}

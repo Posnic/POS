@@ -104,7 +104,12 @@
             );
         return new Promise((resolve, reject) =>
             P[method](
-                { url, timeout, data: method === 'get' ? data : JSON.stringify(data), processData: method === 'get' },
+                {
+                    url, timeout, data: method === 'get' ? data : JSON.stringify(data), processData: method === 'get',
+                    // submitRound renders the capacity notice. Other refusals
+                    // bubble to run(), which shows the actionable error once.
+                    ...(url === 'sales/qrOrder' ? { quietStatuses: [422] } : {}),
+                },
                 (r) => {
                     if (activeScope && activeScope !== scopeKey()) {
                         reject(new Error('Branch or user changed. Reopen Table orders before continuing.'));
@@ -1987,12 +1992,14 @@
                 delete d.intent;
                 d.key = id();
                 d.tableConflict = tooMany
-                    ? P.i18n.t('lang_table_max_capacity','Maximum seats') + ' · ' +
-                        floorLocale().numbers.format(limit)
+                    ? P.i18n.t('lang_kot_workspace_covers','Number of guests') + ' · ' +
+                        floorLocale().numbers.format(d.guests) + ' / ' +
+                        P.i18n.t('lang_table_max_capacity','Maximum seats') + ' · ' +
+                        floorLocale().numbers.format(limit) + '.'
                     : error.message;
                 persist();
                 render();
-                notify(error.message);
+                root()?.querySelector('[data-action=changeDraftTable]')?.focus();
                 return;
             }
             if (d.saleId && ['order_changed', 'The seating group changed. Refresh this order.'].includes(error.message)) {
@@ -2301,6 +2308,19 @@ default: return text; } };
         });
         guests.addEventListener('input', showParty);
         showParty();
+        if (movingDraft) {
+            // Focus a known fit without selecting or submitting it. Do not leave
+            // the operator in the free-text override with the headings scrolled away.
+            const fit = seats.find(field => !field.disabled && field.value !== String(movingDraft.tableId) &&
+                capacities.get(field.value) >= guests.valueAsNumber);
+            if (fit) {
+                fit.focus({preventScroll:true});
+                const grid = fit.closest('.kv2-seat-grid');
+                if (grid) grid.scrollTop = Math.max(0,fit.closest('label').getBoundingClientRect().top -
+                    grid.getBoundingClientRect().top + grid.scrollTop - 4);
+                modal.querySelector('section').scrollTop = 0;
+            }
+        }
         modal
             .querySelector('[name=custom]')
             ?.addEventListener('input', () => {

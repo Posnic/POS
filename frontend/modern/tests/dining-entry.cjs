@@ -1628,6 +1628,9 @@ module.exports = async function diningEntry(page,{db,origin,preparePage}) {
         seats[0].capacity=4;
         seats[0].max_capacity=6;
         seats[0].area='Veranda';
+        if(process.argv.includes('--capacity-recovery')){
+            for(const table of seats.slice(0,2))Object.assign(table,{capacity:10,max_capacity:10});
+        }
         await tables.insertMany([...seats,...extras]);
         const response=page.waitForResponse(r=>new URL(r.url()).searchParams.get('kind')==='available-tables');
         await page.keyboard.press('F2');
@@ -1640,6 +1643,100 @@ module.exports = async function diningEntry(page,{db,origin,preparePage}) {
         const picker='.available-floor[open]';
         await page.waitForSelector(picker+' input:focus');
         await page.waitForFunction(()=>document.querySelectorAll('#seat-list button').length>10);
+        if(process.argv.includes('--capacity-recovery')){
+            const wait=selector=>page.waitForSelector(selector,{visible:true,timeout:8000});
+            const click=async selector=>{await wait(selector);await page.click(selector);};
+            const key=k=>page.keyboard.press(k);
+            const scope={license:shop.license,branch_id:shop._id};
+            const count=await tickets.countDocuments(scope);
+            const writes=[];
+            page.on('request',request=>{
+                if(request.method()==='POST' && new URL(request.url()).pathname.endsWith('/sales/qrOrder'))
+                    writes.push(JSON.parse(request.postData()));
+            });
+            try{
+                await page.keyboard.type('Patio 14');
+                await page.waitForFunction(()=>document.querySelectorAll('#seat-list button').length===1);
+                await key('Enter');
+                await wait(picker+' [name=guests]:focus');
+                await page.keyboard.type('10');
+                await Promise.all([page.waitForNavigation({waitUntil:'domcontentloaded'}),key('Enter')]);
+                await page.waitForSelector('#kv2-search:focus',{timeout:30000});
+                await click('.kv2-product');
+                const product='.kv2-product-dialog[open] ';
+                await wait(product+'[name=qty]:focus');
+                await page.keyboard.type('2');
+                await page.type(product+'[name=note]','No onion');
+                await page.focus(product+'[name=qty]');
+                await key('Enter');
+                await wait('.kv2-draft-line');
+                await click('.kv2-editor [data-action=customer]');
+                const customer='dialog.kv2-customer-dialog[open] ';
+                await click(customer+'[data-customer-mode=new]');
+                await page.type(customer+'[name=name]','Test Guest');
+                await key('Enter');
+                await page.waitForFunction(()=>document.querySelector('.kv2-editor .kv2-customer strong')?.textContent.includes('Test Guest'));
+                const draft=()=>page.evaluate(()=>window.PosnicPro.kot_v2.state.draft);
+                const prior=await draft();
+                assert.equal(prior.guests,10);
+                assert.equal(prior.items[0].item_description,'No onion');
+                assert.equal(prior.items[0].quantity,2);
+                // The table shrinks while the operator is adding dishes.
+                await tables.updateOne({_id:seats[0]._id},{$set:{capacity:5,max_capacity:5}});
+                const send='.kv2-editor [data-action=send]';
+                const submit=async()=>{
+                    const response=page.waitForResponse(r=>new URL(r.url()).pathname.endsWith('/sales/qrOrder'),{timeout:10000});
+                    await click(send);
+                    const r=await response,body=await r.json();
+                    console.log('STATE kitchen submit',r.status(),body.data?.state,body.data?.capacity);
+                    return r.status();
+                };
+                assert.equal(await submit(),422);
+                await wait('[data-action=changeDraftTable]');
+                assert.equal(await tickets.countDocuments(scope),count);
+                await snap('capacity-refusal');
+                assert.ok(await page.$('[data-action=changeDraftTable]:focus'));
+                await key('Enter');
+                const dialog='.kv2-seating-dialog[open] ';
+                await wait(dialog+'[name=guests]');
+                assert.equal(await page.$eval(dialog+'[name=guests]',el=>el.value),'10');
+                await page.waitForFunction(()=>document.querySelector('.kv2-seat:focus-within'));
+                assert.ok(await page.$eval('.kv2-seat:focus-within',el=>{
+                    const style=getComputedStyle(el);
+                    return style.outlineStyle==='solid' && parseFloat(style.outlineWidth)>=2;
+                }));
+                assert.ok(await page.$eval(dialog+'h4',el=>
+                    el.getBoundingClientRect().top>=el.closest('section').getBoundingClientRect().top));
+                await snap('capacity-picker');
+                assert.ok(await page.$(dialog+'[value="'+seats[1]._id+'"]:focus'));
+                assert.equal(await page.$(dialog+'[name=table]:checked'),null);
+                await key('Space');
+                await key('Enter');
+                await page.waitForFunction(()=>window.PosnicPro.kot_v2.state.draft?.table==='Garden 2',{timeout:6000});
+                const moved=await draft();
+                assert.deepEqual(moved.items,prior.items);
+                assert.deepEqual(moved.customer,prior.customer);
+                assert.equal(moved.guests,10);
+                assert.equal(writes.length,1);
+                await snap('capacity-recovered');
+                assert.equal(await submit(),200);
+                await page.waitForFunction(()=>!window.PosnicPro.kot_v2.state.draft,{timeout:8000});
+                assert.equal(writes.length,2);
+                assert.deepEqual(writes[1].items,writes[0].items);
+                assert.notEqual(writes[1].idempotencyKey,writes[0].idempotencyKey);
+                assert.equal(await tickets.countDocuments(scope),count+1);
+                const saved=await tickets.findOne({...scope,table_number:'Garden 2'});
+                assert.equal(saved.customer_name,'Test Guest');
+                assert.equal(Number(saved.person_count),10);
+                assert.equal(saved.items[0].item_description,'No onion');
+                assert.equal(saved.items[0].item_quantity,2);
+                console.log('STATE capacity recovered 10/5, two portions, note and guest persisted, one ticket');
+            }catch(error){
+                await snap('capacity-problem');
+                throw error;
+            }
+            return;
+        }
         await snap('available-tables');
         assert.ok(await page.$eval('#seat-list',list=>list.scrollHeight<=list.clientHeight+1));
         await page.keyboard.press('ArrowDown');
