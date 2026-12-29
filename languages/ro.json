@@ -1,4 +1,6 @@
 {
+  "lang_currency_not_recorded": "Moneda nu a fost înregistrată",
+  "lang_register_currency_conflict": "Monedele acestor ture diferă sau lipsesc. Consultați fiecare tură separat sau alegeți o perioadă mai scurtă.",
   "lang_assist_return_funds": "Înregistrarea unui retur nu transferă bani. Verificați rambursarea separat.",
   "lang_counter_messages": "Mesaje pentru casă",
   "lang_counter_acknowledge": "Confirmă primirea",

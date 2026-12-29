@@ -1,4 +1,6 @@
 {
+  "lang_currency_not_recorded": "未记录币种",
+  "lang_register_currency_conflict": "这些班次的币种不同或缺少币种信息。请分别查看各班次或选择更短的日期范围。",
   "lang_assist_return_funds": "登记退货不会转账。请单独核实退款情况。",
   "lang_counter_messages": "收银台消息",
   "lang_counter_acknowledge": "确认收到",

@@ -1,4 +1,6 @@
 {
+  "lang_currency_not_recorded": "මුදල් ඒකකය සටහන් කර නැත",
+  "lang_register_currency_conflict": "මෙම මුරවල මුදල් ඒකක වෙනස් හෝ ඒවායේ විස්තර නොමැත. එක් එක් මුරය වෙන වෙනම බලන්න හෝ කෙටි කාලයක් තෝරන්න.",
   "lang_assist_return_funds": "භාණ්ඩ ආපසු ලැබීම සටහන් කළ විට මුදල් මාරු නොවේ. මුදල් ආපසු ගෙවීම වෙනම පරීක්ෂා කරන්න.",
   "lang_counter_messages": "කවුන්ටරයේ පණිවිඩ",
   "lang_counter_acknowledge": "ලැබුණු බව තහවුරු කරන්න",

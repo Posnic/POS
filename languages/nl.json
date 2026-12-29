@@ -1,4 +1,6 @@
 {
+  "lang_currency_not_recorded": "Valuta niet vastgelegd",
+  "lang_register_currency_conflict": "De valuta van deze diensten verschillen of ontbreken. Bekijk elke dienst apart of kies een kortere periode.",
   "lang_assist_return_funds": "Bij het registreren van een retour wordt geen geld overgemaakt. Controleer de terugbetaling apart.",
   "lang_counter_messages": "Kassaberichten",
   "lang_counter_acknowledge": "Ontvangst bevestigen",

@@ -1,4 +1,6 @@
 {
+  "lang_currency_not_recorded": "Valūta nav reģistrēta",
+  "lang_register_currency_conflict": "Šo maiņu valūtas atšķiras vai nav norādītas. Apskatiet katru maiņu atsevišķi vai izvēlieties īsāku periodu.",
   "lang_assist_return_funds": "Reģistrējot preču atgriešanu, nauda netiek pārskaitīta. Atsevišķi pārbaudiet naudas atmaksu.",
   "lang_counter_messages": "Kases ziņojumi",
   "lang_counter_acknowledge": "Apstiprināt saņemšanu",

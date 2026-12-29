@@ -1,4 +1,6 @@
 {
+  "lang_currency_not_recorded": "Währung nicht erfasst",
+  "lang_register_currency_conflict": "Bei diesen Schichten sind die Währungen unterschiedlich oder fehlen. Sehen Sie sich einzelne Schichten an oder wählen Sie einen kürzeren Zeitraum.",
   "lang_assist_return_funds": "Beim Erfassen einer Retoure wird kein Geld überwiesen. Prüfen Sie die Rückzahlung separat.",
   "lang_counter_messages": "Kassennachrichten",
   "lang_counter_acknowledge": "Empfang bestätigen",

@@ -1,4 +1,6 @@
 {
+  "lang_currency_not_recorded": "通貨の記録なし",
+  "lang_register_currency_conflict": "シフトごとに通貨が異なるか、通貨の記録がありません。シフトを個別に表示するか、期間を短くしてください。",
   "lang_assist_return_funds": "返品を記録しても送金されません。返金は別途確認してください。",
   "lang_counter_messages": "レジへのメッセージ",
   "lang_counter_acknowledge": "受信を確認",

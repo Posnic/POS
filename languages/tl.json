@@ -1,4 +1,6 @@
 {
+  "lang_currency_not_recorded": "Hindi naitala ang salapi",
+  "lang_register_currency_conflict": "Magkaiba o kulang ang impormasyon ng salapi sa mga shift na ito. Tingnan nang hiwalay ang bawat shift o pumili ng mas maikling panahon.",
   "lang_assist_return_funds": "Walang perang inililipat kapag itinala ang pagsasauli ng produkto. Suriin nang hiwalay ang pagsasauli ng pera.",
   "lang_counter_messages": "Mga mensahe sa kaha",
   "lang_counter_acknowledge": "Kumpirmahin ang pagtanggap",

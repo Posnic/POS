@@ -1,4 +1,6 @@
 {
+  "lang_currency_not_recorded": "Valuta non registrata",
+  "lang_register_currency_conflict": "Le valute di questi turni sono diverse o non indicate. Visualizza i singoli turni o scegli un periodo più breve.",
   "lang_assist_return_funds": "La registrazione di un reso non trasferisce denaro. Verifica il rimborso separatamente.",
   "lang_counter_messages": "Messaggi per la cassa",
   "lang_counter_acknowledge": "Conferma ricezione",

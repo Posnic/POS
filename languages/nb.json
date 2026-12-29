@@ -1,4 +1,6 @@
 {
+  "lang_currency_not_recorded": "Valuta ikke registrert",
+  "lang_register_currency_conflict": "Disse vaktene har ulike eller manglende valutaopplysninger. Se på hver vakt for seg eller velg en kortere periode.",
   "lang_assist_return_funds": "Registrering av en retur overfører ikke penger. Kontroller tilbakebetalingen separat.",
   "lang_counter_messages": "Meldinger til kassen",
   "lang_counter_acknowledge": "Bekreft mottak",

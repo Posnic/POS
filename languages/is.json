@@ -1,4 +1,6 @@
 {
+  "lang_currency_not_recorded": "Gjaldmiðill ekki skráður",
+  "lang_register_currency_conflict": "Gjaldmiðlar þessara vakta eru mismunandi eða óskráðir. Skoðaðu hverja vakt fyrir sig eða veldu styttra tímabil.",
   "lang_assist_return_funds": "Skráning á vöruskilum millifærir ekki fé. Athugaðu endurgreiðsluna sérstaklega.",
   "lang_counter_messages": "Skilaboð til kassa",
   "lang_counter_acknowledge": "Staðfesta móttöku",

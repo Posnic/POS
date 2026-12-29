@@ -1,4 +1,6 @@
 {
+  "lang_currency_not_recorded": "Mata wang tidak direkodkan",
+  "lang_register_currency_conflict": "Mata wang syif ini berbeza atau tidak direkodkan. Lihat setiap syif secara berasingan atau pilih tempoh yang lebih singkat.",
   "lang_assist_return_funds": "Merekodkan pemulangan barang tidak memindahkan wang. Semak bayaran balik secara berasingan.",
   "lang_counter_messages": "Mesej kaunter",
   "lang_counter_acknowledge": "Sahkan penerimaan",

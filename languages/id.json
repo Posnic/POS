@@ -1,4 +1,6 @@
 {
+  "lang_currency_not_recorded": "Mata uang tidak tercatat",
+  "lang_register_currency_conflict": "Mata uang pada sif ini berbeda atau belum tercatat. Lihat setiap sif secara terpisah atau pilih rentang tanggal yang lebih pendek.",
   "lang_assist_return_funds": "Mencatat retur tidak mentransfer uang. Periksa pengembalian dana secara terpisah.",
   "lang_counter_messages": "Pesan kasir",
   "lang_counter_acknowledge": "Konfirmasi penerimaan",

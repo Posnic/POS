@@ -128,8 +128,20 @@ describe('branch stock and expiry responses', () => {
     ['/stockPreference', 'get'],
     ['/stockPreference', 'put'],
   ])('%s %s keeps a permission denial at 403', async (path, method) => {
-    const error = await handle(path, method, { user: { usertype: 'staff', access: {} } });
-    expect(error).toMatchObject({ statusCode: 403, isOperational: true });
+    const db = { collection: jest.fn() };
+    const user = { usertype: 'cashier', access: { item: { read: false } } };
+    const route = router.stack.find((l) => l.route?.path === path && l.route.methods[method]).route;
+    const next = jest.fn();
+    const res = { status: jest.fn().mockReturnThis(), json: jest.fn() };
+    await route.stack[0].handle({ user, db }, res, next);
+    expect(db.collection).not.toHaveBeenCalled();
+    expect(next).not.toHaveBeenCalled();
+    expect(res.status).toHaveBeenCalledWith(403);
+    expect(res.json).toHaveBeenCalledWith({
+      type: 'error',
+      message: 'Item access denied.',
+      data: null,
+    });
   });
 
   test('invalid stock preference remains a validation failure', async () => {

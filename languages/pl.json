@@ -1,4 +1,6 @@
 {
+  "lang_currency_not_recorded": "Nie zapisano waluty",
+  "lang_register_currency_conflict": "Waluty tych zmian różnią się lub nie zostały zapisane. Wyświetl każdą zmianę osobno lub wybierz krótszy okres.",
   "lang_assist_return_funds": "Zarejestrowanie zwrotu towaru nie powoduje przelewu środków. Sprawdź zwrot pieniędzy osobno.",
   "lang_counter_messages": "Wiadomości dla kasy",
   "lang_counter_acknowledge": "Potwierdź odbiór",

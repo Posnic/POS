@@ -1,4 +1,6 @@
 {
+  "lang_currency_not_recorded": "Para birimi kaydedilmedi",
+  "lang_register_currency_conflict": "Bu vardiyaların para birimleri farklı veya eksik. Vardiyaları ayrı ayrı görüntüleyin ya da daha kısa bir tarih aralığı seçin.",
   "lang_assist_return_funds": "Ürün iadesini kaydetmek para transferi yapmaz. Para iadesini ayrıca doğrulayın.",
   "lang_counter_messages": "Kasa mesajları",
   "lang_counter_acknowledge": "Alındığını onayla",

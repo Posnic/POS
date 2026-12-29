@@ -1,4 +1,6 @@
 {
+  "lang_currency_not_recorded": "Mena nie je zaznamenaná",
+  "lang_register_currency_conflict": "Meny týchto zmien sa líšia alebo chýbajú. Pozrite si jednotlivé zmeny alebo vyberte kratšie obdobie.",
   "lang_assist_return_funds": "Zaevidovaním vrátenia tovaru sa peniaze neprevedú. Vrátenie peňazí overte osobitne.",
   "lang_counter_messages": "Správy pre pokladnicu",
   "lang_counter_acknowledge": "Potvrdiť prijatie",

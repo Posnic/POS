@@ -146,9 +146,12 @@ const preferenceHandler = (fn) => async (req, res, next) => {
   try {
     res.json({ type: 'success', data: await fn(req) });
   } catch (error) {
-    // Only expose the service's explicit permission and validation messages.
-    if (error instanceof BranchAccessError && [403, 422].includes(error.status)) {
-      return next(new AppError(error.message, error.status));
+    // Only branch policy errors have a trusted public status and message.
+    if (error instanceof BranchAccessError) {
+      if (error.status === 403) {
+        return res.status(403).json({ type: 'error', message: 'Item access denied.', data: null });
+      }
+      if (error.status === 422) return next(new AppError(error.message, 422));
     }
     next(error);
   }

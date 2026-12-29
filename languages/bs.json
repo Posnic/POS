@@ -1,4 +1,6 @@
 {
+  "lang_currency_not_recorded": "Valuta nije zabilježena",
+  "lang_register_currency_conflict": "Valute ovih smjena se razlikuju ili nedostaju. Pregledajte smjene pojedinačno ili odaberite kraći period.",
   "lang_assist_return_funds": "Evidentiranjem povrata robe ne prenosi se novac. Zasebno provjerite povrat novca.",
   "lang_counter_messages": "Poruke za kasu",
   "lang_counter_acknowledge": "Potvrdi prijem",

@@ -1,4 +1,6 @@
 {
+  "lang_currency_not_recorded": "واحد پول ثبت نشده است",
+  "lang_register_currency_conflict": "واحد پول این شیفت‌ها متفاوت است یا ثبت نشده است. هر شیفت را جداگانه ببینید یا بازه کوتاه‌تری انتخاب کنید.",
   "lang_assist_return_funds": "ثبت مرجوعی پولی منتقل نمی‌کند. بازپرداخت را جداگانه بررسی کنید.",
   "lang_counter_messages": "پیام‌های صندوق",
   "lang_counter_acknowledge": "تأیید دریافت",

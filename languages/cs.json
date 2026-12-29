@@ -1,4 +1,6 @@
 {
+  "lang_currency_not_recorded": "Měna není zaznamenána",
+  "lang_register_currency_conflict": "Měny těchto směn se liší nebo chybí. Zobrazte jednotlivé směny nebo vyberte kratší období.",
   "lang_assist_return_funds": "Zaevidování vratky nepřevádí peníze. Vrácení peněz ověřte zvlášť.",
   "lang_counter_messages": "Zprávy pro pokladnu",
   "lang_counter_acknowledge": "Potvrdit příjem",

@@ -1,4 +1,6 @@
 {
+  "lang_currency_not_recorded": "Il-munita mhix irreġistrata",
+  "lang_register_currency_conflict": "Il-muniti ta’ dawn ix-xiftijiet huma differenti jew mhumiex irreġistrati. Ara kull xift għalih jew agħżel perjodu iqsar.",
   "lang_assist_return_funds": "Ir-reġistrazzjoni ta’ ritorn ta’ oġġetti ma tittrasferixxix flus. Iċċekkja r-rifużjoni separatament.",
   "lang_counter_messages": "Messaġġi għall-kaxxier",
   "lang_counter_acknowledge": "Ikkonferma li rċevejt",

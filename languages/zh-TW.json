@@ -1,4 +1,6 @@
 {
+  "lang_currency_not_recorded": "未記錄幣別",
+  "lang_register_currency_conflict": "這些班次的幣別不同或缺少幣別資訊。請分別查看各班次或選擇較短的日期範圍。",
   "lang_assist_return_funds": "登記退貨不會轉帳。請另外確認退款情況。",
   "lang_counter_messages": "收銀台訊息",
   "lang_counter_acknowledge": "確認收到",

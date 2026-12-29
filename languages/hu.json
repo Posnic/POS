@@ -1,4 +1,6 @@
 {
+  "lang_currency_not_recorded": "A pénznem nincs rögzítve",
+  "lang_register_currency_conflict": "Ezekben a műszakokban eltérő vagy hiányzó pénznemek vannak. Tekintse meg külön a műszakokat, vagy válasszon rövidebb időszakot.",
   "lang_assist_return_funds": "A visszáru rögzítése nem indít pénzátutalást. A visszafizetést külön ellenőrizze.",
   "lang_counter_messages": "Pénztári üzenetek",
   "lang_counter_acknowledge": "Átvétel igazolása",

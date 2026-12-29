@@ -1,4 +1,6 @@
 {
+  "lang_currency_not_recorded": "لم تُسجّل العملة",
+  "lang_register_currency_conflict": "العملات مختلفة أو غير مسجّلة في هذه الورديات. اعرض كل وردية على حدة أو اختر فترة أقصر.",
   "lang_assist_return_funds": "تسجيل المرتجع لا يحوّل الأموال. تحقّق من ردّ المبلغ بشكل منفصل.",
   "lang_counter_messages": "رسائل نقطة البيع",
   "lang_counter_acknowledge": "تأكيد الاستلام",
