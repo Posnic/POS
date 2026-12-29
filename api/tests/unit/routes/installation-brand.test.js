@@ -17,8 +17,16 @@ async function get(path) {
   expect(res.set).toHaveBeenCalledWith('cache-control', 'no-store');
   return result;
 }
-beforeEach(() => enableMultiTenant());
-afterEach(() => enableMultiTenant(false));
+const originalOrigin = process.env.WEBPOS_ACCOUNT_ORIGIN;
+beforeEach(() => {
+  delete process.env.WEBPOS_ACCOUNT_ORIGIN;
+  enableMultiTenant();
+});
+afterEach(() => {
+  enableMultiTenant(false);
+  if (originalOrigin === undefined) delete process.env.WEBPOS_ACCOUNT_ORIGIN;
+  else process.env.WEBPOS_ACCOUNT_ORIGIN = originalOrigin;
+});
 
 test('two concurrent shops keep their own name and login logo on both mounts', async () => {
   const a = shop('Cedar', { loginLogo: Buffer.from('a'), logo: Buffer.from('other') });
@@ -42,5 +50,18 @@ test('no context or no logo never reuses the previous shop image', async () => {
   expect(await get('/brand-login.png')).toBe(404);
   await runWithTenant(shop('No image'), async () => {
     expect(await get('/brand-login.png')).toBe(404);
+  });
+});
+
+test('only branded installations expose the configured HTTPS customer portal', async () => {
+  const tenant = shop('Cedar', { accountOrigin: 'https://unrelated.example.test' });
+  process.env.WEBPOS_ACCOUNT_ORIGIN = 'https://portal.example.test';
+  expect(await get('/brand.json')).toEqual({ enabled: false });
+  await runWithTenant(tenant, async () => {
+    expect((await get('/public/brand.json')).accountOrigin).toBe('https://portal.example.test');
+    for (const invalid of ['http://portal.example.test', 'https://user@portal.example.test', 'https://portal.example.test/path']) {
+      process.env.WEBPOS_ACCOUNT_ORIGIN = invalid;
+      expect((await get('/brand.json')).accountOrigin).toBeUndefined();
+    }
   });
 });

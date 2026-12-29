@@ -121,7 +121,7 @@
                                 <div class="card loginform_card">
                                     <div class="card-body">
                                         <div class="form-head">
-                                            <a href="javascript:void(0)" class="logo"><img src="static/images/logo/posnic.svg" class="img-fluid" alt="logo"></a>
+                                            <a href="javascript:void(0)" class="logo" hidden><img data-src="static/images/logo/posnic.svg" class="img-fluid" alt="logo"></a>
                                         </div>
 
                                         <form id="Branch_selection_form" enctype="multipart/form-data" style="display:none;">
@@ -169,7 +169,7 @@
                                             <button type="submit" class="btn btn-success btn-lg btn-block font-18"><lang class="lang_foget_mail">Reset Password</lang></button>
                                             <p id="offline_recovery_email_help" class="mt-3" hidden><lang class="lang_email_unavailable_use_the_recovery_codes_y">Email unavailable? Use the recovery codes you saved when setting up this shop.</lang></p>
                                         <p id="offline_recovery_login" class="text-center mt-3" hidden><button type="button" class="btn btn-outline-primary btn-block" id="offline_recovery_open"><lang class="lang_recover_with_an_offline_code">Recover with an offline code</lang></button></p>
-                                            <p class="mt-3"><a href="https://www.posnic.com/contact?topic=password-reset#contactForm" target="_blank" rel="noopener noreferrer"><lang class="lang_recovery_still_need_help">Still need help? Contact us about a password reset</lang></a></p>
+                                            <p class="mt-3" id="direct_recovery" hidden><a href="https://www.posnic.com/contact?topic=password-reset#contactForm" target="_blank" rel="noopener noreferrer"><lang class="lang_recovery_still_need_help">Still need help? Contact us about a password reset</lang></a></p>
                                             <p class="mb-0 mt-3"><a id="Loginslide" href="#"><lang class="lang_recovery_back_to_login">Back to sign in</lang></a></p>
                                         </form>
 
@@ -202,7 +202,7 @@
                                                     <p class="text-danger text-left"> <lang class="lang_you_ve_tried_to_sign_in_too_many_times_wit">You've tried to sign in too many times with an incorrect account or password.</lang> </p>
                                                     <p class="text-left"> <lang class="lang_sign_in_with">Sign-in with</lang> <span class="user-text-update text-success font-18"><lang class="lang_satheesh">satheesh</lang></span> <lang class="lang_entered_the_wrong_password_too_many_times">entered the wrong password too many times.</lang> </p>
                                                     <p id="redirect_slide" style="color:#3a5de1; cursor:pointer ;margin-top:-15px;"><lang class="lang_reset_your_password">Reset your password?</lang> </p>
-                                                    <p> <lang class="lang_another_posnic_account">Another posnic account ?</lang><a id="redirect_login" href="#"><lang class="lang_log_in">Log in</lang></a> </p>
+                                                    <p id="direct_account" hidden> <lang class="lang_another_posnic_account">Another posnic account ?</lang><a id="redirect_login" href="#"><lang class="lang_log_in">Log in</lang></a> </p>
                                                 </div>
                                             </div>
                                         </div>
@@ -248,30 +248,45 @@
     </body>
 
     <script type="text/javascript">
-        // Keep the till available to staff. Only an owner handoff supplies the account destination.
+        // Wait for this shop's descriptor before showing vendor links or artwork.
         (function () {
-            var origin;
-            try { origin = sessionStorage.getItem('webpos_account'); } catch (e) { return; }
-            if (!origin || !/^https:\/\/([a-z0-9-]+\.)+[a-z]{2,63}$/.test(origin)) return;
-            var link = document.getElementById('owner_account_link');
-            link.href = origin + '/account';
-            document.getElementById('owner_account').hidden = false;
-            document.title = 'Shop sign-in';
-            $('#login_form h4').text('Sign in to the till');
-            var header = document.querySelector('.form-head');
-            header.textContent = '';
-            var name = document.createElement('strong');
-            header.appendChild(name);
-            var logo = new Image();
-            logo.style.cssText = 'max-width:100%;max-height:64px';
-            logo.onload = function () { header.replaceChildren(logo); };
-            logo.src = 'brand-login.png';
-            $(document).on('shop-brand', function (_, brand) {
-                name.textContent = logo.alt = brand;
-                document.title = brand + ' · Shop sign-in';
+            var handoff;
+            try { handoff = sessionStorage.getItem('webpos_account'); } catch (e) { /* use the server setting */ }
+            function valid(origin) {
+                return typeof origin === 'string' && /^https:\/\/([a-z0-9-]+\.)+[a-z]{2,63}$/.test(origin);
+            }
+            function showAccount(origin) {
+                if (!valid(origin)) return;
+                document.getElementById('owner_account_link').href = origin + '/account';
+                document.getElementById('owner_account').hidden = false;
+            }
+            showAccount(handoff);
+            $(document).one('shop-brand', function (_, brand) {
+                var header = document.querySelector('.form-head');
+                if (brand && brand.enabled === false && !valid(handoff)) {
+                    var stock = header.querySelector('.logo');
+                    var image = stock.querySelector('img');
+                    image.src = image.dataset.src;
+                    stock.hidden = false;
+                    document.getElementById('direct_recovery').hidden = false;
+                    document.getElementById('direct_account').hidden = false;
+                    $(document).trigger('direct-till');
+                    return;
+                }
+                if (!valid(handoff) && brand && brand.enabled) showAccount(brand.accountOrigin);
+                var label = brand && brand.enabled && brand.name || '';
+                document.title = label ? label + ' · Shop sign-in' : 'Shop sign-in';
+                $('#login_form h4').text('Sign in to the till');
+                header.textContent = '';
+                var name = document.createElement('strong');
+                name.textContent = label;
+                header.appendChild(name);
+                var logo = new Image();
+                logo.alt = label || 'Shop logo';
+                logo.style.cssText = 'max-width:100%;max-height:64px';
+                logo.onload = function () { header.replaceChildren(logo); };
+                logo.src = 'brand-login.png';
             });
-            $('#forget_form a[href^="https://www.posnic.com/"]').closest('p').hide();
-            $('#redirect_login').closest('p').hide();
         }());
         $(document).ready(function () {
             let loader = $(".loader-login");
@@ -442,8 +457,7 @@
     // it, cloud or custom domain or LAN counter. Only the desktop shell
     // skips it - the app does not advertise the app. Dismissable for good
     // with the small x.
-    (function () {
-      if (!document.getElementById('owner_account').hidden) return;
+    $(document).one('direct-till', function () {
       if (navigator.userAgent.indexOf('Electron') !== -1) return;
       /* Storage can throw outright, not merely return null - private windows
          and "block site data" both do it. Reading it must not take the login
@@ -491,7 +505,7 @@
         try { localStorage.setItem('posnic_web_ok', '1'); } catch (e) { /* shown again next time */ }
         return false;
       };
-    })();
+    });
     </script>
     <script>
         /* Static-asset service worker (web / LAN counters only). The desktop

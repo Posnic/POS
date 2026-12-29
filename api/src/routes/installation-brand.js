@@ -52,7 +52,14 @@ function installBrandRoutes(app) {
   const descriptor = async (_req, res) => {
     const brand = await loadBrand();
     res.set('cache-control', 'no-store');
-    return res.json(brand ? { enabled: true, name: brand.name || '' } : { enabled: false });
+    if (!brand) return res.json({ enabled: false });
+    const descriptor = { enabled: true, name: brand.name || '' };
+    // This is public configuration, independent of the requesting host and tenant artwork.
+    const origin = process.env.WEBPOS_ACCOUNT_ORIGIN;
+    if (origin && /^https:\/\/([a-z0-9-]+\.)+[a-z]{2,63}$/.test(origin)) {
+      descriptor.accountOrigin = origin;
+    }
+    return res.json(descriptor);
   };
   // This path must never fall through to a stock logo.
   const loginLogo = async (_req, res) => {

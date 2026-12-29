@@ -33,7 +33,7 @@ const login = fs.readFileSync(
 function dismissHandler() {
   const start = login.indexOf("posnic_app_card_x').onclick");
   assert.notStrictEqual(start, -1, 'the dismiss handler moved or was renamed');
-  const end = login.indexOf('})();', start);
+  const end = login.indexOf('</script>', start);
   assert.notStrictEqual(end, -1, 'could not find the end of the injector');
   return login.slice(start, end);
 }
