@@ -35,6 +35,8 @@ module.exports = async function bootRecovery(page, fixture) {
       };
     });
   }, keys, tabKeys);
+  const narrow = process.argv.includes('--boot-narrow');
+  if (narrow) await page.setViewport({ width: 360, height: 640 });
   const client = await page.createCDPSession();
   await client.send('Network.enable');
   await client.send('Network.setBlockedURLs', { urls: [bundle] });
@@ -44,7 +46,66 @@ module.exports = async function bootRecovery(page, fixture) {
     await page.goto(url, { waitUntil: 'domcontentloaded' });
     await page.waitForSelector('#pbh_reset', { visible: true, timeout: 35000 });
     assert.equal(await page.evaluate(() => typeof window.PosnicPro), 'undefined');
-    await page.focus('#pbh_reset');
+    const focused = async id => {
+      const current = await page.evaluate(() => {
+        const el = document.activeElement;
+        const style = getComputedStyle(el);
+        return { id: el.id, ring: style.outlineStyle === 'solid' && parseFloat(style.outlineWidth) >= 3 };
+      });
+      assert.deepEqual(current, { id, ring: true });
+    };
+    const press = key => page.keyboard.press(key);
+    await focused('pbh_wait');
+    assert.equal(await page.evaluate(() => {
+      const dialog = document.querySelector('#posnic_boot_help:modal');
+      if (!dialog || !document.getElementById(dialog.getAttribute('aria-labelledby'))) return false;
+      const probe = document.createElement('button');
+      document.body.append(probe);
+      probe.focus();
+      const blocked = document.activeElement !== probe;
+      probe.remove();
+      return blocked && dialog.scrollWidth <= dialog.clientWidth &&
+        [...dialog.querySelectorAll('button')].filter(b => b.offsetHeight).every(b =>
+          b.offsetHeight >= 44 && b.getBoundingClientRect().right <= innerWidth);
+    }), true);
+    if (process.env.BOARD) await page.screenshot({ path: path.join(process.env.BOARD, 'waiting.png') });
+    await page.keyboard.down('Shift');
+    await press('Tab');
+    await page.keyboard.up('Shift');
+    await focused('pbh_reset');
+    await press('Tab');
+    await focused('pbh_wait');
+    await press('Tab');
+    await focused('pbh_reload');
+    await press('Tab');
+    await focused('pbh_details');
+    await press('Enter');
+    assert.equal(await page.$eval('#pbh_details', el => el.ariaExpanded), 'true');
+    await press('Tab');
+    await focused('pbh_reset');
+    await press('Tab');
+    await focused('pbh_details_body');
+    assert.match(await page.$eval('#pbh_details_body', el => el.textContent), /dashboard.*\.js/);
+    await press('Tab');
+    await focused('pbh_copy');
+    await press('Tab');
+    await focused('pbh_wait');
+    await press('Tab');
+    await press('Tab');
+    await press('Enter');
+    assert.equal(await page.$eval('#pbh_details', el => el.ariaExpanded), 'false');
+    console.log('STATE modal keyboard, inert background, layout and diagnostics passed');
+    if (!narrow) {
+      await press('Escape');
+      await page.waitForSelector('#posnic_boot_help', { hidden: true });
+      assert.equal(await page.evaluate(() => sessionStorage.getItem('test-session')), 'temporary');
+      await page.waitForSelector('#pbh_wait:focus', { timeout: 26000 });
+      console.log('STATE Escape waited and rearmed safely');
+      await press('Tab');
+      await press('Tab');
+    }
+    await press('Tab');
+    await focused('pbh_reset');
     if (process.env.BOARD) await page.screenshot({ path: path.join(process.env.BOARD, 'reset.png') });
     await Promise.all([page.waitForNavigation({ waitUntil: 'domcontentloaded' }), page.keyboard.press('Enter')]);
     const result = await page.evaluate(async (keys, tabKeys) => {

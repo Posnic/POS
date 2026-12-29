@@ -200,13 +200,14 @@ test('a delayed table workspace dismisses startup help on narrow tills without a
   assert.equal(ready(),true);
   heading.offsetHeight=0;
   assert.equal(ready(),true);
-  let tick,removed=false;
+  let tick;
+  const events=[];
   require('node:vm').runInNewContext(script.slice(script.indexOf('var bootedPoll'),script.lastIndexOf('}());')),{
     booted:ready,setInterval:fn=>{tick=fn;},clearInterval(){},
-    document:{getElementById:id=>id==='posnic_boot_help'?{remove(){removed=true;}}:null}
+    document:{getElementById:id=>id==='posnic_boot_help'?{open:true,close(){events.push('close');},remove(){events.push('remove');}}:null}
   });
   tick();
-  assert.equal(removed,true);
+  assert.deepEqual(events,['close','remove']);
 });
 
 test('browser cache reset retains original pending payments and kitchen drafts without copying them',()=>{

@@ -566,6 +566,7 @@
 
                 function detailsText() {
                     if (!journal.length) {
+                        if (firstError) return String(firstError);
                         return 'No JavaScript exception was caught.\n\n' +
                             'The layout never appeared, which usually means a network call ' +
                             'that never answered, or this browser is holding a page from an ' +
@@ -682,36 +683,70 @@
                        card that appears silently cannot be told apart from a
                        page that hung. */
                     try { console.log('[watchdog] boot card shown at ' + location.hash); } catch (e) { }
-                    var card = document.createElement('div');
+                    var card = document.createElement('dialog');
                     card.id = 'posnic_boot_help';
-                    /* TRANSLUCENT, deliberately. The solid backdrop made every
-                       card look like a dead white page - including the false
-                       alarm above, where the page behind it was working. */
-                    card.setAttribute('style',
-                        'position:fixed;inset:0;z-index:2147483000;background:rgba(244,245,247,.9);display:flex;' +
-                        'align-items:center;justify-content:center;font-family:system-ui,Segoe UI,Arial,sans-serif;');
+                    card.setAttribute('aria-labelledby', 'pbh_title');
+                    card.setAttribute('aria-describedby', 'pbh_explain');
+                    card.setAttribute('aria-modal', 'true');
+                    card.setAttribute('role', 'dialog');
+                    /* Standalone even when the app bundle and theme fail together. */
                     card.innerHTML =
-                        '<div style="max-width:460px;background:#fff;border:1px solid #dfe3e8;border-radius:12px;padding:26px 28px;box-shadow:0 12px 34px rgba(0,0,0,.12);">' +
-                        '<div style="font-size:18px;font-weight:600;color:#16203a;margin-bottom:6px;"><lang class="lang_the_till_is_taking_too_long_to_load">The till is taking too long to load</lang></div>' +
-                        '<p style="font-size:14px;color:#3a4459;line-height:1.5;margin:0 0 14px;"><lang class="lang_this_can_happen_on_a_slow_connection_or_af">This can happen on a slow connection, or after an update. Reloading usually fixes it. If it keeps happening, reset the cached data - that signs this browser out, and nothing on the server is touched.</lang></p>' +
-                        (firstError
-                            ? '<div style="font-size:11.5px;color:#8a94a6;font-family:ui-monospace,Consolas,monospace;background:#f6f7fb;border-radius:6px;padding:8px 10px;margin-bottom:14px;word-break:break-all;">' + String(firstError).slice(0, 160).replace(/[<>&]/g, '') + '</div>'
-                            : '') +
-                        '<div style="display:flex;gap:8px;flex-wrap:wrap;">' +
-                        '<button id="pbh_wait" style="min-height:40px;padding:0 14px;border:1px solid #dfe3e8;border-radius:8px;background:#fff;color:#16203a;font-size:14px;cursor:pointer;"><lang class="lang_keep_waiting">Keep waiting</lang></button>' +
-                        '<button id="pbh_reload" style="min-height:40px;padding:0 14px;border:0;border-radius:8px;background:#506fe4;color:#fff;font-size:14px;cursor:pointer;"><lang class="lang_reload">Reload</lang></button>' +
-                        '<button id="pbh_reset" style="min-height:40px;padding:0 14px;border:1px solid #f04438;border-radius:8px;background:#fff;color:#f04438;font-size:14px;cursor:pointer;"><lang class="lang_reset_cached_data_reload">Reset cached data &amp; reload</lang></button>' +
-                        '<button id="pbh_details" style="min-height:40px;padding:0 14px;border:1px solid #dfe3e8;border-radius:8px;background:#fff;color:#54627f;font-size:14px;cursor:pointer;"><lang class="lang_view_details">View details</lang></button>' +
+                        '<style>' +
+                        '#posnic_boot_help::backdrop{background:rgba(244,245,247,.9)}' +
+                        '#posnic_boot_help{position:fixed;inset:0;margin:auto;z-index:2147483000;box-sizing:border-box;' +
+                        'width:min(468px,calc(100% - 24px));max-height:calc(100% - 24px);overflow:auto;padding:clamp(16px,4vw,26px);' +
+                        'border:1px solid var(--theme-border-color,#cbd5e1);border-radius:12px;box-shadow:0 12px 34px #0002;' +
+                        'background:var(--theme-card-bg,#fff);color:var(--theme-text-primary,#16203a);' +
+                        'font:15px/1.5 system-ui,Segoe UI,Arial,sans-serif;overflow-wrap:anywhere;text-align:start}' +
+                        '#posnic_boot_help button{font:600 14px/1.4 system-ui,Segoe UI,Arial,sans-serif;color:inherit;' +
+                        'background:transparent;min-width:0;min-height:44px;padding:6px 10px;border-radius:7px;border:1px solid currentColor;' +
+                        'cursor:pointer;white-space:normal;overflow-wrap:anywhere}' +
+                        '#posnic_boot_help #pbh_reload{background:#2449ac;color:#fff;border-color:#2449ac}' +
+                        '#posnic_boot_help #pbh_reset{background:#fff4f2;color:#96231e}' +
+                        '#posnic_boot_help button:hover{text-decoration:underline}' +
+                        '#posnic_boot_help :focus{outline:3px solid var(--theme-text-primary,#16203a)!important;outline-offset:2px!important}' +
+                        '</style>' +
+                        '<div id="pbh_title" style="font-size:19px;font-weight:650;margin-bottom:6px"><lang class="lang_the_till_is_taking_too_long_to_load">The till is taking too long to load</lang></div>' +
+                        '<p id="pbh_explain" style="color:inherit;font:inherit;margin:0 0 14px"><lang class="lang_this_can_happen_on_a_slow_connection_or_af">This can happen on a slow connection, or after an update. Reloading usually fixes it. If it keeps happening, reset the cached data - that signs this browser out, and nothing on the server is touched.</lang></p>' +
+                        '<div style="display:grid;gap:12px;grid-template-columns:repeat(auto-fit,minmax(min(100%,192px),1fr))">' +
+                        '<button id="pbh_wait" autofocus><lang class="lang_keep_waiting">Keep waiting</lang></button>' +
+                        '<button id="pbh_reload"><lang class="lang_reload">Reload</lang></button>' +
+                        '<button id="pbh_details" aria-controls="pbh_details_wrap" aria-expanded="false"><lang class="lang_view_details">View details</lang><lang class="lang_hide_details" hidden>Hide details</lang></button>' +
+                        '<button id="pbh_reset"><lang class="lang_reset_cached_data_reload">Reset cached data &amp; reload</lang></button>' +
                         '</div>' +
-                        '<div id="pbh_details_wrap" style="display:none;margin-top:12px;">' +
-                        '<pre id="pbh_details_body" style="max-height:220px;overflow:auto;font-size:11px;line-height:1.45;font-family:ui-monospace,Consolas,monospace;background:#16203a;color:#dbe3f4;border-radius:8px;padding:10px 12px;white-space:pre-wrap;word-break:break-all;margin:0 0 8px;"></pre>' +
-                        '<button id="pbh_copy" style="min-height:32px;padding:0 12px;border:1px solid #dfe3e8;border-radius:6px;background:#fff;color:#16203a;font-size:12.5px;cursor:pointer;"><lang class="lang_copy_details">Copy details</lang></button>' +
-                        '</div></div>';
+                        '<div id="pbh_details_wrap" style="display:none;margin-top:16px">' +
+                        '<pre id="pbh_details_body" tabindex="0" dir="ltr" style="max-height:220px;overflow:auto;font:13px/1.45 monospace;background:#16203a;color:#fff;border-radius:8px;padding:10px;white-space:pre-wrap;word-break:break-all;margin:0 0 12px"></pre>' +
+                        '<button id="pbh_copy"><lang class="lang_copy_details">Copy details</lang></button></div>';
                     document.body.appendChild(card);
-                    document.getElementById('pbh_wait').addEventListener('click', function () {
-                        card.parentNode.removeChild(card);
+                    var wait = document.getElementById('pbh_wait');
+                    var reset = document.getElementById('pbh_reset');
+                    function keepWaiting() {
+                        if (card.open && card.close) card.close();
+                        card.remove();
                         setTimeout(function () { if (!booted()) { show(); } }, 20000);
+                    }
+                    wait.addEventListener('click', keepWaiting);
+                    card.addEventListener('cancel', function (event) {
+                        event.preventDefault();
+                        keepWaiting();
                     });
+                    card.addEventListener('keydown', function (event) {
+                        if (event.key === 'Escape') {
+                            event.preventDefault();
+                            keepWaiting();
+                            return;
+                        }
+                        if (event.key !== 'Tab') return;
+                        var copy = document.getElementById('pbh_copy');
+                        var last = copy.offsetHeight ? copy : reset;
+                        if (document.activeElement === (event.shiftKey ? wait : last)) {
+                            event.preventDefault();
+                            (event.shiftKey ? last : wait).focus();
+                        }
+                    });
+                    if (card.showModal) card.showModal();
+                    else card.setAttribute('open', '');
+                    wait.focus();
                     document.getElementById('pbh_reload').addEventListener('click', function () { location.reload(); });
                     document.getElementById('pbh_reset').addEventListener('click', resetData);
                     /* "add some button or option view details. i want to know
@@ -723,12 +758,15 @@
                         var wrap = document.getElementById('pbh_details_wrap');
                         var open = wrap.style.display !== 'none';
                         wrap.style.display = open ? 'none' : 'block';
-                        this.textContent = open ? 'View details' : 'Hide details';
+                        this.setAttribute('aria-expanded', String(!open));
+                        this.firstElementChild.hidden = !open;
+                        this.lastElementChild.hidden = open;
                         if (!open) { document.getElementById('pbh_details_body').textContent = detailsText(); }
                     });
                     document.getElementById('pbh_copy').addEventListener('click', function () {
                         var text = detailsText();
-                        var done = function () { document.getElementById('pbh_copy').textContent = 'Copied'; };
+                        var button = this;
+                        var done = function () { button.textContent = 'Copied'; };
                         try {
                             if (navigator.clipboard && navigator.clipboard.writeText) {
                                 navigator.clipboard.writeText(text).then(done, function () {});
@@ -738,12 +776,13 @@
                         try {
                             var ta = document.createElement('textarea');
                             ta.value = text;
-                            document.body.appendChild(ta);
+                            card.appendChild(ta);
                             ta.select();
-                            document.execCommand('copy');
-                            document.body.removeChild(ta);
-                            done();
-                        } catch (e) { }
+                            if (document.execCommand('copy')) done();
+                        } catch (e) { } finally {
+                            if (ta) ta.remove();
+                            button.focus();
+                        }
                     });
                 }
 
@@ -753,7 +792,10 @@
                     if (booted()) {
                         clearInterval(bootedPoll);
                         var staleHelp = document.getElementById('posnic_boot_help');
-                        if (staleHelp) staleHelp.remove();
+                        if (staleHelp) {
+                            if (staleHelp.open && staleHelp.close) staleHelp.close();
+                            staleHelp.remove();
+                        }
                         try { window.__flight && __flight.stamp('booted-ok'); } catch (e) { }
                     }
                 }, 1000);
