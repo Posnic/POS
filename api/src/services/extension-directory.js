@@ -125,7 +125,7 @@ async function visibleExtensions(req, registry = runtime, { includeBackground = 
       )
         ? row.state
         : 'refresh';
-      if (matches && quarantined.has(item.id)) state = 'quarantined';
+      if (matches && extensionAccess.quarantined(installations.get(item.id), row.packageDigest)) state = 'quarantined';
       else if (!item.installed || !item.enabled) state = 'disabled';
       else if (matches && ['installed', 'queued'].includes(row.state)) state = 'current';
       else if (row.kitExpiresAt && row.kitExpiresAt <= Date.now()) state = 'expired';

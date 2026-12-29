@@ -345,3 +345,27 @@ If the decision changes during a marketplace download, reopen the listing. If it
 When **Install or update** reports a changed or unverifiable approval, cancel the queue or withdraw the branch approval and repeat review. If an installation was interrupted after the switch began, follow the recovery prompt instead. Offline operation requires a valid local approval list. At startup the host skips any package without a matching approval. Protected requests and guarded operations check that decision again. Before invoking a worker the host also re-reads the verified directory and compares the manifest digest. A device must receive the updated signed list before it can enforce a new withdrawal. Completed operations are not reversed.
 
 On a connection failure, retry or use an authorized local ZIP. Existing installations and emergency recovery remain separate.
+
+### Host recovery for cash payments (development)
+
+The authenticated POS API exposes `GET /extensions/v1/installation/cash-recovery?id=…`
+and a JSON POST to the same path without the query. Both require a current staff
+session with extension management and sales write access. API keys cannot use
+these routes. Recovery runs locally without loading the worker. Only inspect
+the current branch and an installed, disabled extension with no command in flight.
+
+GET returns up to 50 cash entries with a sale reference, time, currency, amount
+in minor units and an actor-specific confirmation value. A review flag indicates
+additional or unsupported records. Keep all results local. Do not log the response.
+Confirm the original sale and physical cash with the cashier before proceeding.
+POST requires the extension id, paymentId, confirmation, tenderMinor and explicit
+cashReceived acknowledgement. An authorized interrupted sale must reuse its
+recorded tender. Recheck the original sale after any uncertain response.
+A missing entry alone never proves settlement.
+
+The payment journal records the recovering manager separately from the original
+sale owner. The host reuses the existing sale and stock reservation. A confirmed
+sale does not clear a private extension's basket automatically. Before re-enabling
+the extension, reconcile that basket against the saved sale to prevent a second
+checkout. Provider, card, split and unresolved command records require separate
+reconciliation. This API does not cancel a payment or issue a refund.

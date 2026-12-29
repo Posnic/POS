@@ -352,6 +352,7 @@ function guardedExecutor(executor, db, extension) {
 }
 module.exports = {
   key,
+  quarantined,
   assertNotQuarantined,
   approvedDigest,
   valid,

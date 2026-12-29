@@ -175,6 +175,17 @@ test('only managers see the current branch policy and required packages retain e
   assert.deepEqual((await list('owner')).assignment, {
     policy: 'assigned', state: 'current', version: descriptor.version,
   });
+  const installations = db.collection('extension_installations');
+  const key = { license, branch_id: branchId, extensionId: descriptor.id };
+  try {
+    await installations.updateOne(key, { $addToSet: { quarantinedDigests: descriptor.packageDigest } });
+    const blocked = await list('owner');
+    assert.equal(blocked.assignment.state, 'quarantined');
+    assert.equal(blocked.enabled, false);
+    assert.equal(await list('reader'), undefined);
+  } finally {
+    await installations.updateOne(key, { $pull: { quarantinedDigests: descriptor.packageDigest } });
+  }
   await update({ ownerAssigned: false });
   assert.equal((await list('owner')).assignment, undefined);
   const original = db.collection.bind(db);

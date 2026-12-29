@@ -33,7 +33,7 @@ function githubLoginKey(req, scope, user, operator) {
 }
 
 function createRouter({ authenticate = protect, registry = runtime, executor = effects, operator = auth } = {}) {
-  function managerGuard(req, scope) {
+  function managerGuard(req, scope, requireSales = false) {
     const actor = String(req.user._id || req.user.id);
     return async () => {
       try {
@@ -42,7 +42,7 @@ function createRouter({ authenticate = protect, registry = runtime, executor = e
           String(fresh._id || fresh.id) === actor &&
           String(req.tenantContext?.licenseId) === String(scope.license) &&
           String(req.tenantContext?.branchId) === String(scope.branchId) &&
-          activeManager(fresh)
+          activeManager(fresh) && (!requireSales || access.allowed(fresh, 'sales', 'write'))
         ) return;
       } catch {
         // Session store errors must never reach the manager or grant access.
@@ -239,6 +239,38 @@ function createRouter({ authenticate = protect, registry = runtime, executor = e
       });
     }
   });
+  installer.route('/cash-recovery')
+    .all(async (req, res, next) => {
+      res.set('Cache-Control', 'no-store');
+      try {
+        if (!activeManager(req.user) || !access.allowed(req.user, 'sales', 'write'))
+          access.fail('Sales and extension management access required.', 403);
+        req.cashGuard = managerGuard(req, req.installScope, true);
+        await req.cashGuard();
+        next();
+      } catch (error) {
+        respondError(res, error);
+      }
+    })
+    .get(async (req, res) => {
+      try {
+        res.json(await require('../services/extension-cash-recovery').list(
+          req.db, req.installScope, String(req.user._id || req.user.id), req.query.id
+        ));
+      } catch (error) {
+        respondError(res, error);
+      }
+    })
+    .post(async (req, res) => {
+      try {
+        if (!req.is('application/json')) access.fail('JSON required.', 415);
+        res.json(await require('../services/extension-cash-recovery').settle(
+          req.db, req.installScope, String(req.user._id || req.user.id), req.body, req.cashGuard
+        ));
+      } catch (error) {
+        respondError(res, error);
+      }
+    });
   installer.get('/emergency', async (req, res) => {
     try {
       const actor = String(req.user._id || req.user.id);

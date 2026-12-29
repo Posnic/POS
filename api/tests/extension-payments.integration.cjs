@@ -243,6 +243,105 @@ async function checkoutPackages(t, id = 'example.inventory') {
   return { f, id, stage, restart, root, queue, runtime, releases, scope, actorId };
 }
 
+async function cashRecoveryClient(t, scope) {
+  const express = require('express');
+  const app = express();
+  const manager = new ObjectId();
+  const second = new ObjectId();
+  app.use(express.json());
+  app.use(require('../src/routes/extensions.routes').createRouter({
+    authenticate(req, res, next) {
+      const role = req.get('Authorization');
+      req.isApiKey = role === 'key';
+      req.db = db;
+      req.tenantContext = { licenseId: scope.license, branchId: scope.branchId };
+      req.user = {
+        _id: role === 'other' ? second : manager,
+        usertype: 'cashier',
+        access: { extensions: { manage: role !== 'staff' }, sales: { write: role !== 'no-sales' } },
+      };
+      next();
+    },
+    operator: { async revalidateOperator(req) {
+      if (req.get('Authorization') === 'revoked' && req.checked)
+        return { ...req.user, access: { extensions: { manage: true } } };
+      req.checked = true;
+      return req.user;
+    } },
+  }));
+  const server = app.listen(0, '127.0.0.1');
+  await require('node:events').once(server, 'listening');
+  t.after(() => new Promise(resolve => server.close(resolve)));
+  const url = 'http://127.0.0.1:' + server.address().port + '/installation/cash-recovery';
+  async function request(input, role = 'manager', status = 200) {
+    const get = typeof input === 'string';
+    const res = await fetch(url + (get ? '?id=' + encodeURIComponent(input) : ''), {
+      method: get ? 'GET' : 'POST',
+      headers: { Authorization: role, 'Content-Type': 'application/json' },
+      body: get ? undefined : JSON.stringify(input),
+    });
+    const body = await res.json();
+    assert.equal(res.status, status, JSON.stringify(body));
+    if (status === 200) assert.equal(res.headers.get('cache-control'), 'no-store');
+    return body;
+  }
+  return { manager, request };
+}
+
+test('cash recovery only resumes the authorized branch sale with its frozen tender', async t => {
+  const f = await fixture();
+  const { scope, extensionId: id } = f.context;
+  const filter = { license: scope.license, branch_id: scope.branchId, extensionId: id };
+  await db.collection('extension_installations').insertOne({
+    ...filter, enabled: true, packageDigest: 'a'.repeat(64),
+  });
+  const states = db.collection('extension_namespaces');
+  await states.insertOne({ ...filter, lifecycle: { enabled: true, generation: 1 } });
+  const { manager, request } = await cashRecoveryClient(t, scope);
+  await request(id, 'manager', 409);
+  await states.updateOne(filter, { $set: { 'lifecycle.enabled': false, pending: { phase: 'planned' } } });
+  await request(id, 'manager', 409);
+  await states.updateOne(filter, { $unset: { pending: '' } });
+  const payments = db.collection('extension_payments');
+  const prepared = await preparePayment(f.context, f.input);
+  const original = await payments.findOne({ _id: prepared.paymentId });
+  for (const [i, extra] of [
+    { license: new ObjectId() }, { branch_id: new ObjectId() }, { method: 'card' },
+    { method: 'split' }, { provider: { status: 'unknown' } }, { providerCommitDocument: {} },
+  ].entries()) {
+    await payments.insertOne({ ...original, ...extra, _id: String(i).repeat(64) });
+  }
+  const { items } = await request(id);
+  assert.deepEqual(items.map(item => item.paymentId), [prepared.paymentId]);
+  const input = { id, paymentId: prepared.paymentId, tenderMinor: 200, cashReceived: true,
+    confirmation: items[0].confirmation };
+  await states.updateOne(filter, { $inc: { 'lifecycle.generation': 1 } });
+  await request(input, 'manager', 409);
+  await assert.rejects(confirmCash(f.context, input, {
+    saveSale: (payload, saleId, mode, ctx, options) =>
+      require('../src/services/sale.service').processSale(payload, saleId, mode, ctx, {
+        ...options,
+        beforeStockCommit: async (...args) => {
+          await options.beforeStockCommit(...args);
+          throw Error('Interrupted cash sale');
+        },
+      }),
+  }), { code: 'extension_payment_sale_unresolved' });
+  const [resume] = (await request(id)).items;
+  assert.equal(resume.resume, true);
+  assert.equal(resume.tenderMinor, 200);
+  await request(input, 'manager', 409);
+  input.confirmation = resume.confirmation;
+  await request({ ...input, tenderMinor: 300 }, 'manager', 409);
+  assert.equal((await request(input)).status, 'paid');
+  await request(input, 'manager', 409);
+  const saved = await payments.findOne({ _id: prepared.paymentId });
+  assert.equal(saved.cashRecoveryResumes[0].manager, String(manager));
+  assert.equal(saved.attempt.id, f.context.operationId);
+  assert.equal(await db.collection('sales').countDocuments({ license: scope.license }), 1);
+  assert.equal(await f.stock(), 2);
+});
+
 test('synthetic basket survives emergency disable and signed rollback during a cash checkout', async (t) => {
   const { f, id, stage, restart, root, queue, runtime, releases, scope, actorId } =
     await checkoutPackages(t, 'example.basket');
@@ -266,7 +365,7 @@ test('synthetic basket survives emergency disable and signed rollback during a c
   const payment = await preparePayment(f.context, f.input);
   assert.equal(payment.status, 'pending');
   assert.equal(await f.stock(), 2);
-  // Simulate on-disk damage. Direct service calls below exercise persistence, not operator access.
+  // Simulate on-disk damage before accessing the host recovery route.
   require('node:fs').writeFileSync(require('node:path').join(root, id, 'versions', '1.1.0', 'worker.js'), '');
   await recovery.recover(db, scope, actorId, { id, action: 'disable' });
   assert.equal((await states.findOne(filter)).lifecycle.enabled, false);
@@ -281,8 +380,32 @@ test('synthetic basket survives emergency disable and signed rollback during a c
   assert.equal(await f.stock(), 2);
   assert.equal(await db.collection('sales').countDocuments({ license: scope.license }), 0);
   assert.equal(await queue.reviewPending(db, root, queue.read(root)), 'waiting-checkout');
-  const settle = () => confirmCash(f.context, { paymentId: payment.paymentId, tenderMinor: 200 });
-  assert.equal((await settle()).status, 'paid');
+  const { manager, request } = await cashRecoveryClient(t, scope);
+  for (const role of ['key', 'staff', 'no-sales']) await request(id, role, 403);
+  const { items } = await request(id);
+  assert.equal(items.length, 1);
+  const [entry] = items;
+  assert.equal(entry.paymentId, payment.paymentId);
+  assert.equal(entry.valueMinor, 100);
+  assert.deepEqual(Object.keys(entry).sort(), [
+    'confirmation', 'createdAt', 'currencyCode', 'currencyDigits', 'paymentId', 'resume',
+    'saleId', 'valueMinor',
+  ]);
+  const input = { id, paymentId: entry.paymentId, confirmation: entry.confirmation,
+    tenderMinor: 200, cashReceived: true };
+  await request(input, 'revoked', 403);
+  await request(input, 'other', 409);
+  for (const patch of [{ cashReceived: false }, { tenderMinor: 99 }, { id: 'another.shop' },
+    { paymentId: { $ne: null } }, { actorId }, { confirmation: 'stale' }])
+    await request({ ...input, ...patch }, 'manager', 409);
+  assert.equal(await db.collection('sales').countDocuments({ license: scope.license }), 0);
+  const paid = await request(input);
+  assert.deepEqual(paid, { status: 'paid', saleId: entry.saleId, changeMinor: 100 });
+  assert.equal((await request(id)).items.length, 0);
+  const journal = await db.collection('extension_payments').findOne({ _id: entry.paymentId });
+  assert.equal(journal.cashRecovery.manager, String(manager));
+  assert.equal(journal.actorId, actorId);
+  assert.equal(journal.cashRecovery.tenderMinor, 200);
   const sales = () => db.collection('sales').find({ license: scope.license }).toArray();
   const before = await sales();
   assert.equal(before.length, 1);
@@ -297,7 +420,7 @@ test('synthetic basket survives emergency disable and signed rollback during a c
   const state = await states.findOne(filter);
   assert.equal(state.lifecycle.enabled, false);
   assert.deepEqual(state.data, basket);
-  assert.equal((await settle()).status, 'paid');
+  await request(input, 'manager', 409);
   assert.deepEqual(await sales(), before);
   assert.equal(await f.stock(), 2);
 });

@@ -325,11 +325,13 @@ async function confirmRecordedPayment(context, input, method, options = {}) {
       _id: row._id,
       status: 'pending',
       attempt: row.attempt || { $exists: false },
+      ...(options.cashRecovery?.expected || {}),
       provider: options.authorization === dojoAuthorization ? row.provider : { $exists: false },
     },
     {
       $set: {
         status: 'submitting',
+        ...(options.cashRecovery ? { cashRecovery: options.cashRecovery.audit } : {}),
         ...(method === 'split'
           ? {
               'payload.multi_payment': {
