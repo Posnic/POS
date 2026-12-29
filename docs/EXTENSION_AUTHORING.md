@@ -161,6 +161,19 @@ The request ID is stable for the shop, company and event. The example keeps this
 
 This exercise assumes synthetic item and account IDs, a non-taxable item and a known USD currency. It cannot validate company settings, posting dates, tax behavior, exchange rates, or whether Intuit preserves every field. A local pass is insufficient evidence for enabling real exports.
 
+### QuickBooks sandbox transport
+
+The optional supervisor module `examples/extensions/quickbooks-sandbox.cjs` exports `sandboxOutbox({ db, shop, company, realmId, readEvent, authorization, fetcher })`. Keep it outside the signed ZIP. The existing practice page and local simulator have no authority to submit sandbox transactions. Live use requires separate Intuit sandbox consent and a reviewed supervisor connection. No live connection is configured by this example.
+
+Run `node --test tests/extension-quickbooks.test.cjs` with `MONGOMS_SYSTEM_BINARY` pointing to a local MongoDB test binary. The transport case uses synthetic responses and skips without that binary. It exercises an interrupted sale from one till, a second till finding the receipt and simultaneous refund submissions. Confirm exactly one POST per event. Keep the existing practice tests for settlement, partial refunds and disconnect behavior.
+
+- Use a dedicated `quickbooks_sandbox` database. Both tills must share its `sandbox_export_journal`. Use one stable shop and company alias per sandbox realm. Do not rename aliases, switch the realm or reset the journal to retry unresolved work.
+- Supply a synchronous supervisor callback returning the current in-memory grant with environment `sandbox`, shop, company, numeric realm ID as a string in `realmId`, access token in `accessToken` and expiry in Unix milliseconds in `expiresAt`. Keep tokens out of package settings, logs, fixtures and the database. The supervisor handles refresh and revocation. The adapter checks the grant before each call and again after receiving the response.
+- The injected test fetcher replaces HTTP. Without that override, the transport uses the fixed Intuit sandbox endpoint. The example supports only reviewed, settled synthetic USD receipts with one non-taxable line. Verify document numbering and mappings against the sandbox before enabling the adapter.
+- A missing or ambiguous response after a write leaves the claim unresolved. Replaying looks up its document number and checks receipt identity and amounts before acknowledgement. It never repeats the POST. If the receipt stays absent, investigate in the sandbox. The read-only report checks journal claims only and cannot detect unrelated orphan documents.
+
+Reference material includes Intuit’s [request identifiers](https://static.developer.intuit.com/output_html/qbo/docs/learn/learn-basic-field-definitions.html), [queries](https://developer.intuit.com/app/developer/qbo/docs/learn/explore-the-quickbooks-online-api/data-queries), [sales receipts](https://developer.intuit.com/app/developer/qbo/docs/api/accounting/all-entities/salesreceipt) and [refund receipts](https://developer.intuit.com/app/developer/qbo/docs/api/accounting/all-entities/refundreceipt).
+
 ### Before the QuickBooks Online sandbox
 
 The exercise uses synthetic records only. A real connector still needs a supervised shared service, authenticated till and company binding, Intuit authorization and revocation, protected token storage, verified source events, provider-specific mappings, remote receipt matching, and checks for tax, rounding and expired consent. Keep production endpoints disabled.

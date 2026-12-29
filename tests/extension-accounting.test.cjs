@@ -854,7 +854,12 @@ async function browserFlow(t, linked) {
           mimeType: 'application/zip',
           buffer: bytes,
         });
-        await action('Verify package').press('Enter');
+        // Enter can be delivered before Electron finishes dispatching the
+        // file change. Wait for the visible ready state before pressing it.
+        await page.getByText('Package selected. Ready to verify.', { exact: true }).waitFor();
+        const verify = action('Verify package');
+        assert.ok(await verify.isEnabled());
+        await verify.press('Enter');
         await page.getByText(/Not reviewed by Posnic. Only continue/).waitFor();
         await page.getByText(/Send reviewed demo event IDs/).waitFor();
         const permissions = page.locator('#px-upload fieldset');

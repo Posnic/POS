@@ -164,3 +164,115 @@ test('an independently constructed refund response must match the reviewed reque
     assert.throws(() => receiptId(reversal, copy), /Receipt conflict/);
   }
 });
+
+test('sandbox transport binds the company, reconciles lost replies and never posts twice', {
+  skip: !process.env.MONGOMS_SYSTEM_BINARY, timeout: 35000,
+}, async t => {
+  const { MongoMemoryServer } = require('mongodb-memory-server');
+  const { MongoClient } = require('mongodb');
+  const { sandboxOutbox } = require('../examples/extensions/quickbooks-sandbox.cjs');
+  const mongo = await MongoMemoryServer.create();
+  const client = await MongoClient.connect(mongo.getUri());
+  t.after(async () => { await client.close(); await mongo.stop(); });
+  const db = client.db('quickbooks_sandbox');
+  const grant = { shop, company, environment: 'sandbox', realmId: '123456',
+    accessToken: 'synthetic-only', expiresAt: Date.now() + 60000 };
+  const docs = new Map(), writes = [], calls = [], events = new Map([[source.eventId, source], [credit.eventId, credit]]);
+  let fault;
+  async function fetcher(url, options) {
+    calls.push({ url, method: options.method });
+    const target = new URL(url);
+    assert.equal(target.origin, 'https://sandbox-quickbooks.api.intuit.com');
+    assert.equal(options.redirect, 'error');
+    assert.equal(options.headers.Authorization, 'Bearer synthetic-only');
+    assert.ok(!url.includes('synthetic-only'));
+    if (options.method === 'POST') {
+      const expected = writes.length ? reversal : request;
+      writes.push(target.searchParams.get('requestid'));
+      assert.equal(target.pathname, '/v3/company/123456/' + expected.entity.toLowerCase());
+      assert.deepEqual(JSON.parse(options.body), expected.body);
+      const row = { ...expected.body, Id: String(40 + writes.length),
+        TotalAmt: expected.body.Line[0].Amount, TxnTaxDetail: { TotalTax: 0 } };
+      docs.set(row.DocNumber, row);
+      if (writes.length === 1) throw Error('lost response synthetic-only');
+      return Response.json({ [expected.entity]: row });
+    }
+    assert.equal(target.pathname, '/v3/company/123456/query');
+    const [, entity, doc] = /^SELECT \* FROM (SalesReceipt|RefundReceipt) WHERE DocNumber = '(PN-[0-9a-f]{18})' MAXRESULTS 2$/.exec(target.searchParams.get('query'));
+    if (fault) return fault();
+    const row = docs.get(doc);
+    return Response.json({ QueryResponse: row ? { [entity]: [row], startPosition: 1, maxResults: 1 } : {} });
+  }
+  const config = { db, shop, company, realmId: grant.realmId, authorization: () => grant,
+    readEvent: async id => events.get(id), fetcher };
+  const mapping = { id: company, account: source.account, item: source.item };
+  assert.throws(() => sandboxOutbox({ ...config, db: client.db('practice') }), /configuration/);
+  const first = sandboxOutbox(config), second = sandboxOutbox(config);
+  const newTill = () => {
+    const state = { company: mapping, jobs: [job, refund].map(j => ({ ...j, status: 'queued' })) };
+    return {
+      read: async () => ({ revision: 1, state: structuredClone(state) }),
+      acknowledge: async (_, eventId) => {
+        state.jobs.find(j => j.jobId === company + ':' + eventId).status = 'posted';
+        return { posted: true };
+      },
+    };
+  };
+  const a = newTill(), b = newTill();
+  await first.connect({ ...mapping, consent: true });
+  assert.equal(await first.replay(a, source.eventId, {offline:true}), 'offline');
+  grant.environment = 'production';
+  await assert.rejects(first.replay(a, source.eventId), /Reconnect/);
+  grant.environment = 'sandbox';
+  grant.realmId = '987';
+  await assert.rejects(first.replay(a, source.eventId), /Reconnect/);
+  grant.realmId = config.realmId;
+  const expiry = grant.expiresAt;
+  grant.expiresAt = Date.now() - 1;
+  await assert.rejects(first.replay(a, source.eventId), /Reconnect/);
+  grant.expiresAt = expiry;
+  assert.equal(calls.length, 0);
+  for (const bad of [
+    () => Response.redirect('https://example.test/', 302),
+    () => new Response('synthetic-only', {status:401}),
+    () => Response.json({ Fault: {message:'synthetic-only'} }),
+    () => Response.json({ QueryResponse: { RefundReceipt: [] } }),
+    () => Response.json({ QueryResponse: { totalCount: 1 } }),
+  ]) {
+    fault = bad;
+    await assert.rejects(first.replay(a, source.eventId), /Sandbox query unavailable|Invalid sandbox/);
+  }
+  fault = undefined;
+  assert.equal(await first.replay(a, source.eventId), 'uncertain');
+  assert.deepEqual(writes, [request.requestId]);
+  const original = docs.get(request.body.DocNumber);
+  fault = () => Response.json({ QueryResponse: { SalesReceipt: [original, original] } });
+  await assert.rejects(second.replay(b, source.eventId), /Receipt conflict/);
+  fault = () => {
+    grant.accessToken = 'rotated';
+    return Response.json({ QueryResponse: { SalesReceipt: [original] } });
+  };
+  await assert.rejects(first.replay(a, source.eventId), /Sandbox query unavailable/);
+  assert.equal((await a.read()).state.jobs[0].status, 'queued');
+  grant.accessToken = 'synthetic-only';
+  fault = undefined;
+  docs.clear();
+  assert.equal(await second.replay(b, source.eventId), 'uncertain');
+  docs.set(request.body.DocNumber, original);
+  assert.equal((await first.reconcile())[0].status, 'awaiting-acknowledgement');
+  assert.equal(await second.replay(b, source.eventId), 'posted');
+  assert.equal(await first.replay(a, source.eventId), 'posted');
+  await Promise.all([first.replay(a, credit.eventId), second.replay(b, credit.eventId)]);
+  assert.equal(await second.replay(b, credit.eventId), 'posted');
+  assert.deepEqual(writes, [request.requestId, reversal.requestId]);
+  assert.deepEqual((await first.reconcile()).map(r => r.status), ['matched','matched']);
+  docs.get(reversal.body.DocNumber).Id = '99';
+  await assert.rejects(first.replay(a, credit.eventId), /Receipt conflict/);
+  assert.equal((await first.reconcile())[1].status, 'conflict');
+  assert.equal(JSON.stringify(await db.collection('sandbox_export_journal').findOne()).includes(grant.accessToken), false);
+  await first.disconnect();
+  const count = calls.length;
+  await assert.rejects(second.replay(b, source.eventId), /disconnected/);
+  assert.equal(calls.length, count);
+  assert.equal(writes.length, 2);
+});
