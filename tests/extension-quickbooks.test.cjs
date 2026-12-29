@@ -232,6 +232,68 @@ test('sandbox transport binds the company, reconciles lost replies and never pos
   await assert.rejects(first.replay(a, source.eventId), /Reconnect/);
   grant.expiresAt = expiry;
   assert.equal(calls.length, 0);
+  const { listenSandbox } = require('../examples/extensions/accounting-practice-connector.cjs');
+  const { requestConnector } = require('../api/src/services/extension-connector');
+  const fs = require('node:fs'), path = require('node:path');
+  const directory = fs.mkdtempSync(path.join(require('node:os').tmpdir(), 'qbo-binding-'));
+  t.after(() => fs.rmSync(directory, { recursive: true, force: true }));
+  const secret = require('node:crypto').randomBytes(32), secretFile = path.join(directory, 'grant');
+  fs.writeFileSync(secretFile, secret);
+  const { buildSandboxArchive } = require('../examples/extensions/quickbooks-sandbox-package.cjs');
+  const { stageExtensionArchive } = require('../api/src/services/extension-installation');
+  const { loadVerifiedDirectory } = require('../api/src/services/extension-package-loader');
+  const { privateKey, publicKey } = require('node:crypto').generateKeyPairSync('ed25519');
+  const bytes = await buildSandboxArchive(privateKey);
+  assert.ok(bytes.equals(await buildSandboxArchive(privateKey)));
+  const zip = await require('jszip').loadAsync(bytes);
+  assert.deepEqual(Object.keys(zip.files).sort(), [
+    'extension.json', 'index.html', 'manifest.json', 'review.css', 'review.js', 'state.json', 'worker.cjs',
+  ]);
+  const staged = await stageExtensionArchive(bytes, { root: directory, publicKey });
+  const loaded = loadVerifiedDirectory(staged.directory, publicKey);
+  const descriptor = { ...loaded.descriptor, packageDigest: loaded.packageDigest };
+  assert.equal(descriptor.id, 'example.quickbooks-sandbox');
+  assert.equal(descriptor.commands.flush, undefined);
+  assert.equal(descriptor.connectorOperations['practice.export'], undefined);
+  assert.match(descriptor.accessPolicy.permissions.find(p => p.id === 'reports.export').purpose, /Intuit sandbox/);
+  assert.match(await zip.file('index.html').async('string'), /Export sends approved receipts/);
+  const scope = { license: '1'.repeat(24), branchId: '2'.repeat(24) };
+  const actor = { userId: '3'.repeat(24), permissions: ['read', 'manage'] };
+  const binding = { ...scope, userId: actor.userId, shop, company, realmId: config.realmId,
+    extensionId: descriptor.id, packageDigest: descriptor.packageDigest };
+  let approved = true;
+  Object.assign(grant, binding);
+  const options = {
+    db, binding, secret, till: a, readEvent: config.readEvent,
+    sandbox: {
+      authorization: config.authorization, fetcher,
+      assertAccess: async (owner, operation) => approved &&
+        owner.packageDigest === descriptor.packageDigest && Object.hasOwn(descriptor.connectorOperations, operation),
+    },
+  };
+  await assert.rejects(listenSandbox({ ...options, binding: { ...binding, extensionId: 'example.accounting' } }));
+  const service = await listenSandbox(options);
+  t.after(() => { service.closeAllConnections(); service.close(); });
+  const endpoint = 'http://127.0.0.1:' + service.address().port + '/v1/requests';
+  const send = (eventId, overrides = {}) => requestConnector({
+    descriptor, scope, actor,
+    input: eventId ? { operation: 'sandbox.export', payload: {eventId} } :
+      { operation: 'sandbox.reconcile', payload: {} },
+    load: async () => [{ ...binding, secretFile, endpoint, enabled: true }], ...overrides,
+  });
+  const denied = { code: 'extension_connector_failed' };
+  await assert.rejects(send(source.eventId, {actor: {...actor, permissions:['read']}}),
+    { code: 'extension_connector_permission_denied' });
+  await assert.rejects(send(source.eventId, {actor: {...actor, userId: '4'.repeat(24)}}), denied);
+  await assert.rejects(send(source.eventId, {input:{operation:'sandbox.export',
+    payload:{eventId:source.eventId, realmId:'123456'}}}), denied);
+  approved = false;
+  await assert.rejects(send(source.eventId), denied);
+  approved = true;
+  grant.branchId = '5'.repeat(24);
+  await assert.rejects(send(source.eventId), denied);
+  grant.branchId = scope.branchId;
+  assert.equal(calls.length, 0);
   for (const bad of [
     () => Response.redirect('https://example.test/', 302),
     () => new Response('synthetic-only', {status:401}),
@@ -243,7 +305,13 @@ test('sandbox transport binds the company, reconciles lost replies and never pos
     await assert.rejects(first.replay(a, source.eventId), /Sandbox query unavailable|Invalid sandbox/);
   }
   fault = undefined;
-  assert.equal(await first.replay(a, source.eventId), 'uncertain');
+  let captured;
+  const outcome = await send(source.eventId, {fetcher: async (url, input) => {
+    captured = {method: input.method, headers: input.headers, body: input.body};
+    return fetch(url, input);
+  }});
+  assert.deepEqual(outcome, {status:'uncertain'});
+  assert.equal((await fetch(endpoint, captured)).status, 403);
   assert.deepEqual(writes, [request.requestId]);
   const original = docs.get(request.body.DocNumber);
   fault = () => Response.json({ QueryResponse: { SalesReceipt: [original, original] } });
@@ -261,11 +329,48 @@ test('sandbox transport binds the company, reconciles lost replies and never pos
   docs.set(request.body.DocNumber, original);
   assert.equal((await first.reconcile())[0].status, 'awaiting-acknowledgement');
   assert.equal(await second.replay(b, source.eventId), 'posted');
+  let page;
+  if (process.env.PLAYWRIGHT_MODULE) {
+    page = await require('./helpers/extension-renderer.cjs').renderer(t, {width: 1000, height: 800});
+    page.setDefaultTimeout(7000);
+    await page.setContent(await zip.file('index.html').async('string'));
+    await page.addStyleTag({content: await zip.file('review.css').async('string')});
+    await page.addScriptTag({content: await zip.file('review.js').async('string')});
+    // Supply only the host bridge and the synthetic till state. The request
+    // still passes through the POS client and signed loopback listener.
+    await page.exposeFunction('bridge', async ({method, input}) => {
+      if (method === 'bootstrap') return {
+        namespace: await a.read(), capabilities: { permissions: ['read','manage'] },
+      };
+      assert.equal(method, 'connector');
+      return send(null, {input});
+    });
+    await page.evaluate(() => {
+      const ports = new MessageChannel();
+      ports.port1.onmessage = async ({data}) => {
+        const result = await window.bridge(data);
+        ports.port1.postMessage({id:data.id, ok:true, result});
+      };
+      window.postMessage({type:'posnic-extension-connect'}, '*', [ports.port2]);
+    });
+    await page.getByText(/Export sends approved receipts/).waitFor();
+    await page.getByRole('button', {name:'Disconnect this till', exact:true}).waitFor();
+    await page.getByRole('button', {name:'Export to QuickBooks sandbox'}).last().press('Enter');
+    await page.getByText('Receipt verified in the connected Intuit sandbox company.').waitFor();
+  }
   assert.equal(await first.replay(a, source.eventId), 'posted');
-  await Promise.all([first.replay(a, credit.eventId), second.replay(b, credit.eventId)]);
+  await Promise.all([send(credit.eventId), second.replay(b, credit.eventId)]);
   assert.equal(await second.replay(b, credit.eventId), 'posted');
   assert.deepEqual(writes, [request.requestId, reversal.requestId]);
-  assert.deepEqual((await first.reconcile()).map(r => r.status), ['matched','matched']);
+  assert.deepEqual((await send()).map(r => r.status), ['matched','matched']);
+  if (page) {
+    await page.getByRole('button', {name:'Reconcile receipts'}).click();
+    await page.getByText('2 sandbox receipts matched.').waitFor();
+    assert.equal(await page.getByText(/No connection to Intuit|Post to simulator/).count(), 0);
+    if (process.env.PRINT_EVIDENCE_DIR) await page.screenshot({
+      path: path.join(process.env.PRINT_EVIDENCE_DIR, 'QuickBooks-sandbox.png'), fullPage:true,
+    });
+  }
   docs.get(reversal.body.DocNumber).Id = '99';
   await assert.rejects(first.replay(a, credit.eventId), /Receipt conflict/);
   assert.equal((await first.reconcile())[1].status, 'conflict');

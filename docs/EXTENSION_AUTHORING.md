@@ -174,6 +174,19 @@ Run `node --test tests/extension-quickbooks.test.cjs` with `MONGOMS_SYSTEM_BINAR
 
 Reference material includes Intuit’s [request identifiers](https://static.developer.intuit.com/output_html/qbo/docs/learn/learn-basic-field-definitions.html), [queries](https://developer.intuit.com/app/developer/qbo/docs/learn/explore-the-quickbooks-online-api/data-queries), [sales receipts](https://developer.intuit.com/app/developer/qbo/docs/api/accounting/all-entities/salesreceipt) and [refund receipts](https://developer.intuit.com/app/developer/qbo/docs/api/accounting/all-entities/refundreceipt).
 
+### Building and supervising the private sandbox pilot
+
+Use `buildSandboxArchive(privateKey)` from `examples/extensions/quickbooks-sandbox-package.cjs` with an isolated test signer. The returned ZIP contains the signed manifest, metadata, initial state, worker, page, script and stylesheet. It must stay private. The module builds `example.quickbooks-sandbox` independently from `example.accounting`. Inspect the permission to send synthetic receipts to Intuit before approving this digest. The sandbox manifest excludes the simulator’s flush command. Signing or loading this package does not grant Intuit access.
+
+The separate supervisor calls `listenSandbox({ db, binding, secret, till, readEvent, sandbox })` from `examples/extensions/accounting-practice-connector.cjs`. Use the dedicated sandbox database. Keep the random 32-byte connector secret in protected supervisor storage. Bind the current extension ID, verified package digest, license, branchId, userId, shop, company and realmId. Provision the returned loopback port through the normal scoped connector mechanism. Reject unverified packages and unapproved branches before starting the service.
+
+- The supervisor supplies `sandbox.authorization()` with the matching grant and binding fields, and `sandbox.assertAccess(binding, operation)` which must confirm current permissions and return true. In tests provide `sandbox.fetcher` to intercept Intuit calls. Never take those values from the package.
+- The manager commands are `sandbox.export` with just a synthetic event ID and `sandbox.reconcile` with an empty payload. Authenticate every request and keep the replay collection across restarts. The supervisor reads settlement evidence and the till’s approved queue independently. Only its trusted acknowledgement adapter may mark the receipt posted after verification.
+- **Disconnect this till** clears the local mapping. It preserves the queue and leaves Intuit consent unchanged. To disconnect the shared company, stop new claims, disconnect the shared journal and revoke the provider grant through the supervisor. Reconcile uncertain writes before resuming.
+- Run `node --test tests/extension-quickbooks.test.cjs` with the MongoDB setting above and `PLAYWRIGHT_MODULE` pointing to a local Playwright installation to include the rendered workflow. The test uses a synthetic till bridge, a real signed loopback request and simulated provider responses. No live OAuth or permanent signing keys are needed.
+
+The deployed supervisor, live OAuth lifecycle, provider-specific mapping and actual till acknowledgement adapter still require validation before enabling this pilot.
+
 ### Before the QuickBooks Online sandbox
 
 The exercise uses synthetic records only. A real connector still needs a supervised shared service, authenticated till and company binding, Intuit authorization and revocation, protected token storage, verified source events, provider-specific mappings, remote receipt matching, and checks for tax, rounding and expired consent. Keep production endpoints disabled.

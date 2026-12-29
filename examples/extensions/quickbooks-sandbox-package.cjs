@@ -1,0 +1,67 @@
+'use strict';
+// Build an opt-in pilot from the reviewed demo worker. Only the six files
+// enumerated below can enter the signed ZIP. All supervisor code stays out.
+const fs = require('node:fs');
+const path = require('node:path');
+const crypto = require('node:crypto');
+const { once } = require('node:events');
+const { AssetUpdater } = require('../../src/asset-updater');
+const { sandboxManifest } = require('./accounting-practice-connector.cjs');
+
+function files() {
+  const read = name => fs.readFileSync(path.join(__dirname, 'accounting-fixture', name), 'utf8');
+  const metadata = sandboxManifest(JSON.parse(read('extension.json')));
+  const html = read('index.html')
+    .replace('QUICKBOOKS ONLINE · PRACTICE', 'QUICKBOOKS ONLINE · SANDBOX')
+    .replace('Synthetic data only. No connection to Intuit or your shop’s sales.',
+      'Test data only. Export sends approved receipts to your connected Intuit sandbox company.');
+  const script = "'use strict';\nconst practiceConnectorEnabled = true;\n" + read('review.js')
+    .replaceAll("'practice.export'", "'sandbox.export'")
+    .replaceAll("'practice.reconcile'", "'sandbox.reconcile'")
+    .replace('Posted to the practice company through the local connector.',
+      'Receipt verified in the connected Intuit sandbox company.')
+    .replace('Export through connector', 'Export to QuickBooks sandbox')
+    .replace('Connect demo company', 'Use sandbox mapping')
+    .replace("'Disconnect'", "'Disconnect this till'")
+    .replace('Disconnected. The queue is preserved.',
+      'This till is disconnected. The queue is preserved. Intuit authorization is unchanged.')
+    .replace('Practice company connected.', 'Sandbox mapping selected.')
+    .replace('Connect demo-company using demo-item and demo-account.',
+      'Use demo-item and demo-account with the sandbox company authorized by your administrator.')
+    .replaceAll('practice company', 'sandbox company')
+    .replaceAll('practice receipt', 'sandbox receipt');
+  if (!html.includes('Export sends approved receipts') || html.includes('No connection to Intuit') ||
+      !script.includes("'sandbox.export'") || !script.includes("'sandbox.reconcile'") ||
+      !script.includes('Export to QuickBooks sandbox') || script.includes("'practice."))
+    throw Error('Review the sandbox page and permission labels before packaging');
+  return new Map([
+    ['extension.json', JSON.stringify(metadata)],
+    ['state.json', read('state.json')],
+    ['worker.cjs', read('worker.cjs')],
+    ['index.html', html],
+    ['review.js', script],
+    ['review.css', read('review.css')],
+  ]);
+}
+
+async function buildSandboxArchive(privateKey) {
+  const source = files();
+  const { id, version } = JSON.parse(source.get('extension.json'));
+  const manifest = { kind: 'extension:' + id, version, files: [] };
+  const zip = require('archiver')('zip');
+  const chunks = [];
+  zip.on('data', chunk => chunks.push(chunk));
+  const done = once(zip, 'end');
+  for (const [name, text] of source) {
+    const bytes = Buffer.from(text);
+    manifest.files.push({ path: name, sha256: AssetUpdater.hash(bytes) });
+    zip.append(bytes, { name, date: new Date('2000-01-01T00:00:00Z') });
+  }
+  manifest.signature = crypto.sign(null, Buffer.from(AssetUpdater.signedPayload(manifest)), privateKey)
+    .toString('base64');
+  zip.append(JSON.stringify(manifest), { name: 'manifest.json', date: new Date('2000-01-01T00:00:00Z') });
+  await zip.finalize();
+  await done;
+  return Buffer.concat(chunks);
+}
+module.exports = { buildSandboxArchive };

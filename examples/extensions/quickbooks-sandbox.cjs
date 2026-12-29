@@ -4,7 +4,7 @@
 const { receiptId } = require('./quickbooks-practice.cjs');
 const { practiceOutbox } = require('./accounting-practice-outbox.cjs');
 
-function sandboxOutbox({ db, shop, company, realmId, readEvent, authorization, fetcher = fetch }) {
+function sandboxOutbox({ db, shop, company, realmId, readEvent, authorization, checkAccess, fetcher = fetch }) {
   if (db?.databaseName !== 'quickbooks_sandbox' || typeof realmId !== 'string' || !/^[1-9][0-9]{0,29}$/.test(realmId) ||
       typeof authorization !== 'function' || typeof readEvent !== 'function')
     throw Error('Sandbox configuration required');
@@ -27,6 +27,7 @@ function sandboxOutbox({ db, shop, company, realmId, readEvent, authorization, f
     if (write) url.searchParams.set('requestid', request.requestId);
     else url.searchParams.set('query',
       "SELECT * FROM " + request.entity + " WHERE DocNumber = '" + request.body.DocNumber + "' MAXRESULTS 2");
+    if (checkAccess) await checkAccess();
     const token = current();
     try {
       const response = await fetcher(url.href, {
