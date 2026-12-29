@@ -36,7 +36,7 @@ async function readPolicy(db, scope) {
         Buffer.from(envelope.signature, 'base64')
       )
   );
-  const { kind, license, branchId, issuedAt, expiresAt, assignments } = JSON.parse(
+  const { kind, license, branchId, issuedAt, expiresAt, assignments, review: approval } = JSON.parse(
     envelope.payload
   );
   const now = Date.now();
@@ -55,10 +55,10 @@ async function readPolicy(db, scope) {
     await db.collection('branches').findOne({ _id: target.branch_id, license: target.license })
   );
   check(Array.isArray(assignments) && assignments.length && assignments.length <= 20);
-  return { assignments, config, directory, target, license, branchId, expiresAt };
+  return { assignments, config, directory, target, license, branchId, expiresAt, approval };
 }
 async function provision(db, scope) {
-  const { assignments, config, directory, target, license, branchId, expiresAt } = await readPolicy(
+  const { assignments, config, directory, target, license, branchId, expiresAt, approval } = await readPolicy(
     db,
     scope
   );
@@ -109,13 +109,18 @@ async function provision(db, scope) {
         verified.metadata.version === entry.version &&
         verified.metadata.accessPolicy
     );
-    bundles.set(id, { bytes, packageDigest: verified.packageDigest, sha256: releaseId });
+    bundles.set(id, { bytes, version: entry.version, packageDigest: verified.packageDigest, sha256: releaseId });
   }
   // Compression can change the ZIP digest without changing the signed
   // package. Check every verified identity before saving any assignment.
   for (const [id, { packageDigest, sha256 }] of bundles)
     review.assertAllowed({ root: config.root, id, packageDigest, sha256 });
   check(expiresAt > Date.now());
+  if (approval !== undefined) {
+    require('./extension-kit-review').accept({
+      root: config.root, license, branchId, envelope: approval, bundles, expiresAt,
+    });
+  }
   const results = [];
   for (const row of assignments) {
     const source = {

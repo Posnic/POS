@@ -62,16 +62,25 @@ function verifyReview(envelope, key, now, history) {
     return record.releases.map(({ execution, ...release }) => release);
   return record.releases;
 }
-function configuredReview() {
-  const file = process.env.POSNIC_EXTENSION_REVIEWS_FILE;
-  if (!file || !path.isAbsolute(file)) throw Error('Approval file unavailable');
-  const key = readExtensionFile(
+function issuerKey() {
+  return readExtensionFile(
     process.resourcesPath && process.versions.electron
       ? path.join(process.resourcesPath, 'extension-signing-key.pub')
       : path.resolve(__dirname, '../../../src/extension-signing-key.pub'),
     8192
   );
-  return { envelope: JSON.parse(readExtensionFile(file, 512000)), key };
+}
+function configuredReview() {
+  const file = process.env.POSNIC_EXTENSION_REVIEWS_FILE;
+  const key = issuerKey();
+  if (file) {
+    if (!path.isAbsolute(file)) throw Error('Approval file unavailable');
+    return { envelope: JSON.parse(readExtensionFile(file, 512000)), key };
+  }
+  const root = process.env.POSNIC_EXTENSIONS_ROOT;
+  if (!root || !path.isAbsolute(root)) throw Error('Approval file unavailable');
+  const cached = JSON.parse(readExtensionFile(path.join(root, '.kit-review.json'), 513024));
+  return { envelope: cached.envelope, key };
 }
 function approvals({ readOnly = false } = {}) {
   try {
@@ -285,6 +294,7 @@ function quarantined(root, row, asset) {
   );
 }
 module.exports = {
+  issuerKey,
   configuredReview,
   quarantined,
   archiveStatus,

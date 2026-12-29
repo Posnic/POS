@@ -4,6 +4,14 @@ When a branch changes license, review its assignments again and request a new ki
 
 Use a kit for a standalone Windows till whose local database already has the intended license and branch. Central Posnic administrators alone set required policy. The operator supplies a kit through a controlled channel. A shop manager can check that kit and review requested access. A shop cannot issue a mandate or choose a signing key in the dashboard.
 
+## Execution approval on a fresh till
+
+A kit can carry a separate Posnic execution approval for its exact ZIPs. The till checks the issuer, version, archive and manifest before accepting it. The branch policy key alone cannot authorize execution. The manager still reviews access. Without execution approval the package cannot run.
+
+An explicit POSNIC_EXTENSION_REVIEWS_FILE remains authoritative even if it is missing or expired. Restore that file through central operations. Otherwise use one dedicated installation root for the same branch and license. The cached .kit-review.json is a complete list. Renew it before approval expiry with a freshly issued kit covering every prior extension ID. Use a centrally managed list for shared roots, withdrawals or a changed inventory. Offline tills cannot see new withdrawals immediately.
+
+If a write is interrupted, preserve the kit, .kit-review.json, any .pending file and .review-history. Stop competing writers and escalate to the operator for recovery. Never clear history to accept an older approval.
+
 ## Review access after a change
 
 A required assignment selects the release. A manager still has to review the signed permissions and external destinations for that branch. A new provider or additional permission requires fresh approval. Check the recipient and purpose before allowing access.
