@@ -100,6 +100,7 @@ async function activateStagedVersion({
   afterPointer,
   desktopPolicy,
   requestedByShop = false,
+  legacySource = false,
   privateUpdate,
   reviewedSource = false,
   sharedPlan,
@@ -353,12 +354,15 @@ async function activateStagedVersion({
       const pending = resuming
         ? consentRows
         : consentRows.filter(({ row, grant }) => grant === row.pendingAccessConsent);
-      if (!resuming && !rollbackFrom && requestedByShop)
-        await require('./extension-marketplace').verifyPending(
+      if (!resuming && !rollbackFrom && requestedByShop) {
+        if (legacySource && !targetDescriptor.accessPolicy) fail('extension_assignment_changed');
+        const marketplace = require('./extension-marketplace');
+        await marketplace.verifyPending(
           targetDescriptor,
-          pending.map(({ grant }) => grant),
+          pending.map(({ row, grant }) => marketplace.pendingSource(row, grant, legacySource)),
           privateUpdate
         );
+      }
       const sources = sharedPlan
         ? pending
             .filter(({ grant }) => grant.reviewedSource)

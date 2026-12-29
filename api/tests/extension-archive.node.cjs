@@ -305,6 +305,7 @@ test('activation queue persists only a verified package identity and rejects par
     assert.equal(queue.read(root), null);
     const result = await queue.queue({ ...input, beforeQueue: async () => {} });
     assert.deepEqual(result, {
+      sourceVersion: 1,
       id: installed.id,
       version: installed.version,
       license: input.scope.license,
@@ -313,6 +314,31 @@ test('activation queue persists only a verified package identity and rejects par
     });
     assert.deepEqual(queue.read(root), result);
     assert.deepEqual(queue.queue(input), result);
+    // A pre-channel direct queue has no ZIP digest. On a paired host it
+    // must wait for a fresh review instead of trusting a version match.
+    const { sourceVersion, ...legacy } = result;
+    const filename = path.join(root, '.activation-request.json');
+    fs.writeFileSync(filename, JSON.stringify({ ...legacy, sourceVersion: 2 }));
+    assert.throws(() => queue.read(root), /extension_install_queue_invalid/);
+    fs.writeFileSync(filename, JSON.stringify(legacy));
+    const db = {
+      collection(name) {
+        return {
+          findOne: async () => name === 'branches' ? { _id: input.scope.branchId } : null,
+          find: () => ({ toArray: async () => [] }),
+        };
+      },
+    };
+    await assert.rejects(
+      queue.apply({ root, publicKey: keys.publicKey, db, desktopPolicy: 'paired' }),
+      { code: 'extension_assignment_changed' }
+    );
+    assert.deepEqual(queue.read(root), legacy);
+    assert.equal(await queue.reviewPending(db, root, legacy), 'review-required');
+    assert.equal(fs.existsSync(path.join(root, installed.id, 'current')), false);
+    assert.equal(fs.existsSync(path.join(root, installed.id, 'activation.pending.json')), false);
+    queue.cancel({ root, scope: input.scope });
+    assert.equal(queue.read(root), null);
   } finally {
     assert.equal(
       path.dirname(path.resolve(directory)),

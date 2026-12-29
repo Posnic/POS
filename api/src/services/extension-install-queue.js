@@ -35,6 +35,7 @@ function read(root) {
 function validate(request) {
   if (
     !request ||
+    (request.sourceVersion !== undefined && request.sourceVersion !== 1) ||
     (request.privateUpdate !== undefined &&
       (typeof request.privateUpdate !== 'string' ||
         !/^[a-f0-9]{64}$/.test(request.privateUpdate))) ||
@@ -67,6 +68,7 @@ function queue({ root, publicKey, id, version, scope, beforeQueue, privateUpdate
   // Persist the identity read from the verified signed package, rather than
   // echoing HTTP fields into the activation journal.
   const request = {
+    sourceVersion: 1,
     id: verified.descriptor.id,
     version: verified.descriptor.version,
     license: String(scope.license),
@@ -261,6 +263,25 @@ async function reviewPending(db, root, request) {
     return 'review-required';
   }
 }
+// Earlier clients persisted the approved archive hash but not the delivery
+// channel. On connected tills never infer a ZIP identity from the version.
+function connectedLegacy(request, desktopPolicy) {
+  if (
+    request.sourceVersion === 1 ||
+    request.rollbackFrom ||
+    request.privateUpdate ||
+    (!request.sharedPlan && request.reviewedSource)
+  )
+    return false;
+  if (desktopPolicy === 'paired' || process.env.POSNIC_EXTENSION_POLICY_SYNC === '1') return true;
+  const file = process.env.POSNIC_EXTENSION_CLOUD_CONFIG;
+  try {
+    return Boolean(file && fs.lstatSync(file, { throwIfNoEntry: false }));
+  } catch {
+    // An unreadable pairing file cannot establish a standalone installation.
+    return true;
+  }
+}
 // A manager may check the source before interrupting sales with a restart.
 // Never clear the hold or reuse the result as activation authority.
 async function checkPausedAssignment(db, root, scope, target) {
@@ -281,23 +302,22 @@ async function checkPausedAssignment(db, root, scope, target) {
       ...require('./extension-access').key(scope, pending),
       'pendingAccessConsent.packageDigest': pending.packageDigest,
     },
-    { projection: { license: 1, branch_id: 1, pendingAccessConsent: 1 } }
+    { projection: { license: 1, branch_id: 1, packageDigest: 1, pendingAccessConsent: 1 } }
   );
-  const grant = row?.pendingAccessConsent;
-  if (
-    !grant?.assignment &&
-    !grant?.archiveReview?.privateMarketplace &&
-    !grant?.archiveReview?.privateUpdate &&
-    !pending.privateUpdate
-  )
-    return 'changed';
   try {
+    const marketplace = require('./extension-marketplace');
+    const grant =
+      row?.pendingAccessConsent &&
+      marketplace.pendingSource(row, row.pendingAccessConsent, connectedLegacy(pending));
+    if (
+      !grant?.assignment &&
+      !grant?.archiveReview?.privateMarketplace &&
+      !grant?.archiveReview?.privateUpdate &&
+      !pending.privateUpdate
+    )
+      return 'changed';
     if (!grant?.assignment)
-      await require('./extension-marketplace').verifyPending(
-        pending,
-        grant ? [grant] : [],
-        pending.privateUpdate
-      );
+      await marketplace.verifyPending(pending, grant ? [grant] : [], pending.privateUpdate);
     else
       await require('./extension-device-policy').verifyStartup(
         db,
@@ -341,6 +361,7 @@ async function apply({ root, publicKey, db, desktopPolicy }) {
     version: request.version,
     requestedByShop: true,
     privateUpdate: request.privateUpdate,
+    legacySource: connectedLegacy(request, desktopPolicy),
     sharedPlan: request.sharedPlan,
     reviewedSource: request.reviewedSource,
     rollbackFrom: request.rollbackFrom,

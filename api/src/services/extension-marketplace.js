@@ -161,6 +161,30 @@ async function acquireSigned(input, asDownload, recommendation, installation, ve
     archiveReview: reviews.checkArchive(entry, decision.status),
   };
 }
+// Reconstruct only the restrictions needed for this attempt. Never promote
+// old consent or rewrite it based on a catalogue fetch.
+function pendingSource(row, grant, legacy) {
+  if (
+    !legacy ||
+    grant.assignment ||
+    grant.reviewedSource ||
+    grant.archiveReview?.privateMarketplace ||
+    grant.archiveReview?.privateUpdate
+  )
+    return grant;
+  if (!grant.archiveReview?.sha256)
+    throw Object.assign(Error('extension_assignment_changed'), {
+      code: 'extension_assignment_changed',
+      status: 409,
+    });
+  return {
+    ...grant,
+    archiveReview: {
+      ...grant.archiveReview,
+      ...(row.packageDigest ? { privateUpdate: true } : { privateMarketplace: true }),
+    },
+  };
+}
 // A signed listing describes package contents. Shop eligibility can change
 // between download and activation. Assigned packages have separate policy
 // and offline paths. A private update can be published only to existing users.
@@ -207,4 +231,11 @@ async function verifyPending(target, grants, privateUpdate) {
       status: 409,
     });
 }
-module.exports = { verifyPending, browse, acquire, acquireRecommendation, verifyDelivery };
+module.exports = {
+  pendingSource,
+  verifyPending,
+  browse,
+  acquire,
+  acquireRecommendation,
+  verifyDelivery,
+};
