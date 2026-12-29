@@ -46753,6 +46753,41 @@ test('Portuguese zero movement excludes slow sellers and unavailable stock',asyn
     assert.equal(inventoryIntent(question),undefined);
 });
 
+test('unsold inventory distinguishes opening history from a recent period in ordinary speech',async()=>{
+  const {unsoldHistory}=require('../../src/services/ask-posnic-commerce-insights.service');
+  for(const q of ['Which products have never sold this week?', 'Items with no sales since Monday',
+    'Show items that never sold at another outlet','Show unsold items since opening time today',
+    'Which products have never sold for more than 30 days?','Which items have not sold?']){
+    assert.equal(unsoldHistory(q),false,q);
+  }
+  const prior=await item('PAST');
+  await item('UNSOLD');
+  const sales=db.collection('sales');
+  await sales.insertOne({...scope,date:new Date(Date.now()-900*86400000),sale_process:'Add',
+    payment_status:'Paid',items:[{item_id:prior,item_quantity:1}]});
+  const before=await sales.find(scope).toArray();
+  for(const question of ["Which items haven't sold since we opened?",'What products have we never sold?',
+    "Show me items that haven't sold even once",'Which products haven’t sold at all since opening?',
+    'List items with no sales since we opened','What are the products that never sold?',
+    'List unsold products since we opened','Which items have we never sold at this branch?',
+    'Show the products we have never sold','Which items have we not sold since opening?']){
+    const result=await ask(question);
+    assert.equal(result.intent,'no_sale_items',question+' '+result.answer);
+    assert.equal(result.period,'all_time',question);
+    assert.equal(result.scope.from,null);
+    assert.deepEqual(result.presentation.rows.map(row=>row[0]),['Drink UNSOLD'],question);
+    const download=await post('reports/product-ranking',{intent:result.intent,report_branch:String(branch),
+      from:result.scope.from,to:result.scope.to,check:result.ranking_export.check});
+    assert.deepEqual(download.rows,result.presentation.rows);
+  }
+  for(const [question,period] of [["Which items haven't sold today?",'today'],['Which items have not sold this month?','month']]){
+    const result=await ask(question);
+    assert.equal(result.period,period,question);
+    assert.deepEqual(result.presentation.rows.map(row=>row[0]).sort(),['Drink PAST','Drink UNSOLD']);
+  }
+  assert.deepEqual(await sales.find(scope).toArray(),before);
+});
+
 test('all recorded stock history includes older sales and refreshes downloads after stock changes',async t=>{
   const ancient=await item('PAST'),never=await item('UNSOLD');
   const date=new Date(Date.now()-900*86400000);
@@ -82955,6 +82990,12 @@ test('zero sales across languages exclude one-unit sellers without confusing emp
   const model=t.mock.method(require('../../src/services/ai.service'),'ask',async()=>({status:true,
     data:{text:JSON.stringify({toolUse:{name:'report',input:{report:'slow',period:'today'}}})}}));
   const sales=db.collection('sales');
+  // Exercise the outlet clock regardless of the test runner's default zone.
+  const outlets=db.collection('branches');
+  const original=await outlets.findOne({_id:branch},{projection:{time_zone:1}});
+  await outlets.updateOne({_id:branch},{$set:{time_zone:'Asia/Kolkata'}});
+  t.after(()=>outlets.updateOne({_id:branch},Object.hasOwn(original,'time_zone')?
+    {$set:{time_zone:original.time_zone}}:{$unset:{time_zone:''}}));
   const now=require('moment-timezone').tz('Asia/Kolkata');
   const yesterday=now.clone().subtract(1,'day').hour(12).toDate();
   const a=await item('A'),b=await item('B'),c=await item('C');
