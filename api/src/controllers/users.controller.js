@@ -2274,7 +2274,7 @@ class UsersController extends BaseController {
     try {
       const { user_key } = req.query;
 
-      if (!user_key) {
+      if (typeof user_key !== 'string' || !user_key) {
         return res.status(400).json({
           type: 'error',
           message: 'User key is required',
@@ -2290,17 +2290,17 @@ class UsersController extends BaseController {
       if (!userRecords || userRecords.userkey !== user_key) {
         return res.status(200).json({
           type: 'error',
-          message: 'Your key deactivated, please contact posnic admin !',
+          message: 'Request a new password reset link.',
           data: null,
         });
       }
 
       // Check expiry
       const currentDate = new Date();
-      if (userRecords.expire_date && new Date(userRecords.expire_date) <= currentDate) {
+      if (!userRecords.expire_date || !Number.isFinite(Date.parse(userRecords.expire_date)) || new Date(userRecords.expire_date) <= currentDate) {
         return res.status(200).json({
           type: 'error',
-          message: 'Your link expired, please contact posnic admin !',
+          message: 'This link has expired. Request a new password reset link.',
           data: null,
         });
       }

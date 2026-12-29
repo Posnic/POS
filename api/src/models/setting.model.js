@@ -4646,9 +4646,7 @@ class SettingModel extends BaseModel {
         };
       }
 
-      // Set expiry date (10 minutes from now) - matching PHP
-      const expireDate = new Date(Date.now() + 10 * 60 * 1000);
-      await usersCollection.updateOne({ _id: user._id }, { $set: { expire_date: expireDate } });
+      const resetKey = require('node:crypto').randomBytes(32).toString('hex');
 
       /*
        * The link goes to THIS shop, not to a hardcoded address.
@@ -4665,7 +4663,7 @@ class SettingModel extends BaseModel {
        * exactly what password-reset poisoning targets.
        */
       const basePath = publicPageUrl(req, 'forgotpassword.html', {
-        forgotpassword_Id: user.userkey,
+        forgotpassword_Id: resetKey,
       });
 
       if (!basePath) {
@@ -4705,20 +4703,29 @@ class SettingModel extends BaseModel {
         const sendSmtpEmail = new SibApiV3Sdk.SendSmtpEmail();
 
         sendSmtpEmail.to = [{ email: user.email, name: user.username }];
+        const brand = await require('../routes/installation-brand').loadBrand();
+        const brandName = String(brand?.name || process.env.WHITE_LABEL_NAME || (brand ? 'Shop' : ''))
+          .replace(/[\r\n]+/g, ' ').trim();
         // Keep recovery mail versioned with the API instead of the legacy provider template.
         Object.assign(
           sendSmtpEmail,
           require('../utils/password-reset-email')({
+            brandName,
             name: [user.firstname, user.lastname].filter(Boolean).join(' '),
             url: basePath,
           })
         );
         sendSmtpEmail.sender = {
-          name: process.env.WHITE_LABEL_NAME || 'Posnic',
+          name: brandName || 'Posnic',
           email: process.env.BREVO_SENDER_EMAIL || 'info@posnic.com',
         };
 
-        await apiInstance.sendTransacEmail(sendSmtpEmail);
+        // An older message must not become valid again after another reset request.
+        const issued = await usersCollection.updateOne(
+          { _id: user._id, email: user.email, userkey: user.userkey ?? null },
+          { $set: { userkey: resetKey, expire_date: new Date(Date.now() + 10 * 60 * 1000) } }
+        );
+        if (issued.matchedCount) await apiInstance.sendTransacEmail(sendSmtpEmail);
 
         return {
           status: true,
@@ -4727,8 +4734,7 @@ class SettingModel extends BaseModel {
             'If an account uses this email address, we will send a password reset link. Check your inbox and spam folder.',
         };
       } catch (emailError) {
-        console.error('Error sending email via Brevo:', emailError);
-        console.error('Brevo error details:', emailError.response?.body || emailError.message);
+        console.error('Password recovery email delivery failed');
 
         // Still return success to not reveal if email exists (security best practice)
         // This matches PHP behavior

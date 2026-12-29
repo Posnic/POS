@@ -20,3 +20,10 @@ test('reset mail escapes names and rejects executable URLs', () => {
   assert.match(mail.htmlContent, /&lt;img/);
   assert.throws(() => render({ url: 'javascript:alert(1)' }), /Invalid reset URL/);
 });
+
+test('a reseller reset uses the installation name in the subject and footer', () => {
+  const mail = render({ name: 'Owner', brandName: 'Cedar & Co', url: 'https://shop.example.test/reset' });
+  assert.equal(mail.subject, 'Reset your Cedar & Co password');
+  assert.match(mail.htmlContent, /Cedar &amp; Co/);
+  assert.doesNotMatch(mail.htmlContent, /posnic/i);
+});
