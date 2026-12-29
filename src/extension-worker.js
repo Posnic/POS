@@ -10,39 +10,59 @@ function callWorker(directory, entrypoint, method, payload, { timeout = 10000 } 
   const entry = path.resolve(directory, entrypoint);
   if (!entry.startsWith(path.resolve(directory) + path.sep)) return Promise.reject(new Error('extension_worker_path_invalid'));
   return new Promise((resolve, reject) => {
-    active++;
+    // Defense in depth for reviewed workers. Node permissions do not isolate hostile code.
+    const root = path.resolve(directory);
+    if (root.includes('*') || root.includes('\0')) return reject(new Error('extension_worker_path_invalid'));
     const env = { ELECTRON_RUN_AS_NODE: '1' };
-    for (const name of ['SystemRoot', 'WINDIR', 'TEMP', 'TMP']) if (process.env[name]) env[name] = process.env[name];
-    const child = spawn(process.execPath, ['--max-old-space-size=64', entry], {
-      cwd: directory, env, windowsHide: true, stdio: ['pipe', 'pipe', 'pipe'],
-    });
-    let output = [], length = 0, settled = false;
-    const done = (error, value) => {
-      if (settled) return;
-      settled = true; clearTimeout(timer); active--;
-      error ? reject(error) : resolve(value);
+    for (const name of ['SystemRoot', 'WINDIR']) if (process.env[name]) env[name] = process.env[name];
+    const flag = process.allowedNodeEnvironmentFlags.has('--permission') ? '--permission' : '--experimental-permission';
+    let child;
+    try {
+      child = spawn(process.execPath, [flag, '--allow-fs-read=' + root, '--max-old-space-size=64', entry], {
+        cwd: root, env, windowsHide: true, stdio: ['pipe', 'pipe', 'pipe'],
+      });
+    } catch { return reject(new Error('extension_worker_failed')); }
+    active++;
+    const output = [];
+    let length = 0, diagnostics = 0, failure;
+    const stop = reason => {
+      if (failure) return;
+      failure = reason;
+      reject(new Error(reason));
+      if (child.pid && child.exitCode === null) child.kill('SIGKILL');
     };
-    const timer = setTimeout(() => { child.kill(); done(new Error('extension_worker_timeout')); }, timeout);
-    child.on('error', error => done(error));
+    const timer = setTimeout(() => stop('extension_worker_timeout'), timeout);
+    child.on('error', () => stop('extension_worker_failed'));
     child.stdin.on('error', () => {});
+    for (const stream of [child.stdout, child.stderr]) stream.on('error', () => stop('extension_worker_failed'));
     child.stdout.on('data', bytes => {
+      if (failure) return;
       length += bytes.length;
-      if (length > MAX_BYTES) { child.kill(); done(new Error('extension_worker_output_too_large')); }
+      if (length > MAX_BYTES) stop('extension_worker_output_too_large');
       else output.push(bytes);
     });
-    child.stderr.resume();
-    child.on('close', code => {
-      if (settled) return;
+    child.stderr.on('data', bytes => {
+      diagnostics += bytes.length;
+      if (diagnostics > 65536) stop('extension_worker_output_too_large');
+    });
+    child.once('close', code => {
+      clearTimeout(timer);
+      active--;
+      if (failure) return;
+      if (code !== 0) return reject(new Error('extension_worker_failed'));
       try {
         const answer = JSON.parse(Buffer.concat(output).toString('utf8'));
-        if (answer.ok !== true) {
-          const error = new Error(answer.error?.message || 'Extension planning failed.');
-          error.code = answer.error?.code || 'extension_worker_failed'; error.status = 422;
-          return done(error);
+        if (answer?.ok === false) {
+          // Never forward worker-provided free text, paths or arbitrary codes.
+          const fixture = answer.error?.code === 'fixture_invalid';
+          const error = new Error(fixture ? 'Check the demo company, mapping, status and amount.' : 'Extension planning failed.');
+          error.code = fixture ? 'fixture_invalid' : 'extension_worker_failed';
+          error.status = 422;
+          return reject(error);
         }
-        if (code !== 0) return done(new Error('extension_worker_failed'));
-        done(null, answer.result);
-      } catch { done(new Error('extension_worker_invalid_reply')); }
+        if (answer?.ok !== true || !Object.hasOwn(answer, 'result')) return reject(new Error('extension_worker_invalid_reply'));
+        resolve(answer.result);
+      } catch { reject(new Error('extension_worker_invalid_reply')); }
     });
     child.stdin.end(input);
   });
