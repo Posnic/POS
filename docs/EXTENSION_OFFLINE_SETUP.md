@@ -8,9 +8,19 @@ Use a kit for a standalone Windows till whose local database already has the int
 
 A kit can carry a separate Posnic execution approval for its exact ZIPs. The till checks the issuer, version, archive and manifest before accepting it. The branch policy key alone cannot authorize execution. The manager still reviews access. Without execution approval the package cannot run.
 
-An explicit POSNIC_EXTENSION_REVIEWS_FILE remains authoritative even if it is missing or expired. Restore that file through central operations. Otherwise use one dedicated installation root for the same branch and license. The cached .kit-review.json is a complete list. Renew it before approval expiry with a freshly issued kit covering every prior extension ID. Use a centrally managed list for shared roots, withdrawals or a changed inventory. Offline tills cannot see new withdrawals immediately.
+An explicit POSNIC_EXTENSION_REVIEWS_FILE remains authoritative even if it is missing or expired. Restore that file through central operations. Otherwise use one dedicated installation root for the same branch and license. The cached .kit-review.json is a complete list. Renew it before approval expiry with a freshly issued kit covering every prior extension ID. Use a centrally managed list for shared roots or a changed inventory. Offline tills cannot see new withdrawals immediately.
 
 If a write is interrupted, preserve the kit, .kit-review.json, any .pending file and .review-history. Stop competing writers and escalate to the operator for recovery. Never clear history to accept an older approval.
+
+## Renew or withdraw without resending private packages
+
+For a standalone kit installation with a dedicated root, central operations can send a new signed v2 archive review envelope through the approved private channel. Use the exact existing set of extension IDs, versions, ZIP hashes and signed manifest digests. Keep execution approval for unchanged approved entries. Mark withdrawn entries blocked with their original digests and no execution field. The receiving till needs no replacement ZIP, repository token or signing key. A disconnected till learns about a withdrawal only after delivery.
+
+1. Stop the local host. Confirm the intended installation root and branch. Keep any existing managed review file or paired installation on its normal update channel.
+2. From the trusted POS maintenance checkout and the installation environment, run `node api/scripts/extensions.cjs refresh-kit-review "F:\PrivateDelivery\decisions.json"` using the actual absolute decision path. Check the returned approved count, blocked count and expiry against the central decision.
+3. Restart the till and verify the withdrawn version stays disabled, normal billing works and retained data is available. Replace any old setup kit before provisioning again. A stale kit can report setup pending and cannot overwrite a newer decision. The review does not renew branch policy, entitlement or kit expiry.
+
+A renewal can follow expiry. The maintenance command cannot restore a withdrawn version, add packages or change permissions. Return through approved provisioning for those changes. After interrupted storage writes, retain all evidence. If the cache rename completed and history still has the previous valid checkpoint, retry the identical signed file. Escalate pending files or damaged history to central operations.
 
 ## Review access after a change
 

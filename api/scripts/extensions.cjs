@@ -17,6 +17,16 @@ const { MAX_ARCHIVE_BYTES } = require('../src/services/extension-archive');
 const [command, first, second, ...rest] = process.argv.slice(2);
 async function main() {
   const root = process.env.POSNIC_EXTENSIONS_ROOT;
+  if (command === 'refresh-kit-review') {
+    if (process.argv.length !== 4) throw Error('Supply one absolute signed review file path.');
+    try {
+      const { refresh } = require('../src/services/extension-kit-review');
+      console.log(JSON.stringify(await refresh(root, first)));
+    } catch {
+      throw Error('Kit review refused. Check the stopped host, inventory, history and signed decisions.');
+    }
+    return;
+  }
   if (command === 'request-history-repair' || command === 'repair-history') {
     if (process.argv.length !== 3) throw Error('History repair takes no arguments.');
     try {

@@ -31,9 +31,15 @@ function accept({ root, license, branchId, envelope, bundles, expiresAt }) {
   check(root === process.env.POSNIC_EXTENSIONS_ROOT && path.isAbsolute(root));
   fs.mkdirSync(root, { recursive: true });
   check(fs.lstatSync(root).isDirectory());
+  store({ root, key, license, branchId, envelope, bundles });
+}
+
+function store({ root, key, license, branchId, envelope, bundles, expected }) {
+  const review = require('./extension-release-review');
   const file = path.join(root, '.kit-review.json');
   if (fs.lstatSync(file, { throwIfNoEntry: false })) {
     const prior = JSON.parse(readExtensionFile(file, 513024));
+    if (expected) check(prior.envelope.payload === expected);
     if (prior.license === license && prior.branchId === branchId &&
         prior.envelope.payload === envelope.payload && prior.envelope.signature === envelope.signature) {
       review.verifyReview(envelope, key, Date.now(), { root });
@@ -50,12 +56,13 @@ function accept({ root, license, branchId, envelope, bundles, expiresAt }) {
       if (fs.lstatSync(file, { throwIfNoEntry: false })) {
         const prior = JSON.parse(readExtensionFile(file, 513024));
         check(prior.license === license && prior.branchId === branchId);
+        if (expected) check(prior.envelope.payload === expected);
         const previous = JSON.parse(prior.envelope.payload);
         check(previous.releases.every(entry => bundles.has(entry.id)));
         if (prior.envelope.payload === envelope.payload &&
             prior.envelope.signature === envelope.signature) return;
       } else {
-        check(!fs.lstatSync(path.join(root, '.review-history'), { throwIfNoEntry: false }));
+        check(!expected && !fs.lstatSync(path.join(root, '.review-history'), { throwIfNoEntry: false }));
       }
       review.verifyReview(envelope, key, Date.now(), { root, readOnly: true });
       fs.writeFileSync(fd, JSON.stringify({ license, branchId, envelope }));
@@ -70,4 +77,58 @@ function accept({ root, license, branchId, envelope, bundles, expiresAt }) {
     if (!renamed) fs.unlinkSync(temp);
   }
 }
-module.exports = { accept };
+
+// An offline decision update can renew or narrow trust for cached bytes only.
+// Installation, scope changes and reapproval require normal provisioning.
+async function refresh(root, source) {
+  check(root && root === process.env.POSNIC_EXTENSIONS_ROOT && path.isAbsolute(root) &&
+    fs.lstatSync(root).isDirectory() && path.isAbsolute(source) &&
+    !process.env.POSNIC_EXTENSION_REVIEWS_FILE && process.env.POSNIC_EXTENSION_POLICY_SYNC !== '1');
+  const lock = await require('./extension-runtime-lock').acquireRuntimeLock(root);
+  try {
+    const review = require('./extension-release-review');
+    const key = review.issuerKey();
+    const prior = JSON.parse(readExtensionFile(path.join(root, '.kit-review.json'), 513024));
+    const { license, branchId } = prior;
+    check([license, branchId].every(id => typeof id === 'string' && /^[a-f0-9]{24}$/.test(id)));
+    const history = path.join(root, '.review-history');
+    check(fs.lstatSync(history).isDirectory());
+    const saved = require('./extension-review-history').parseCheckpoint(
+      readExtensionFile(path.join(history, 'current.json'), 512));
+    const envelope = JSON.parse(readExtensionFile(source, 512000));
+    const entries = review.verifyReview(envelope, key, Date.now(), { root, readOnly: true });
+    // A crash after cache rename can leave a sound but older checkpoint.
+    // Only an exact retry of those signed bytes may finish that transition.
+    const retry = prior.envelope.payload === envelope.payload &&
+      prior.envelope.signature === envelope.signature;
+    check(saved && (retry || saved.digest === require('node:crypto').createHash('sha256')
+      .update(prior.envelope.payload).digest('hex')));
+    // Authenticate expired inventory at issuance only for comparison. The
+    // replacement must independently pass current time and history checks.
+    const old = retry ? entries : review.verifyReview(prior.envelope, key, saved.issued);
+    const bundles = new Map(old.map(item => [item.id, item]));
+    const record = JSON.parse(envelope.payload);
+    check(record.kind === 'posnic-extension-reviews-v2' && !record.historyRecovery &&
+      entries.length > 0 && entries.length === bundles.size && bundles.size === old.length &&
+      Object.keys(envelope).length === 2 && Object.keys(record).length === 4);
+    const remaining = new Map(bundles);
+    let blocked = 0;
+    for (const item of entries) {
+      const before = remaining.get(item.id);
+      check(before && item.source === 'archive' && item.version === before.version &&
+        item.sha256 === before.sha256 && item.packageDigest === before.packageDigest);
+      if (item.status === 'blocked') {
+        check(Object.keys(item).length === 6 && item.execution === undefined);
+        blocked++;
+      } else check(Object.keys(item).length === 7 && before.status === 'approved' &&
+        item.status === 'approved' && item.execution === 'trusted-node-v1' &&
+        before.execution === item.execution);
+      remaining.delete(item.id);
+    }
+    store({ root, key, license, branchId, envelope, bundles, expected: prior.envelope.payload });
+    return { approved: entries.length - blocked, blocked, expiresAt: record.expiresAt };
+  } finally {
+    await lock.release();
+  }
+}
+module.exports = { accept, refresh };
