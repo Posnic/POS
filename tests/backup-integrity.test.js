@@ -77,9 +77,10 @@ test('retention reads a bounded ownership receipt through the verified file hand
   });
   const own = await manager.runBackup();
   const receipt = manager._retentionReceipt(own.path);
-  const original = fs.readFileSync(receipt);
-  assert.equal(original.length, 64);
-  const receiptInode = fs.statSync(receipt, { bigint: true }).ino;
+  const handle = await fs.promises.open(receipt, 'r+');
+  t.after(() => handle.close());
+  const { ino: receiptInode, size } = await handle.stat({ bigint: true });
+  assert.equal(size, 64n);
   const read = fs.readFileSync;
   let receiptsRead = 0;
   // A pathname read would reopen the file after checking its identity.
@@ -94,7 +95,8 @@ test('retention reads a bounded ownership receipt through the verified file hand
   assert.equal(receiptsRead, 1);
   const old = new Date(Date.now() - 10 * 86400000);
   fs.utimesSync(own.path, old, old);
-  fs.appendFileSync(receipt, 'x');
+  await handle.write('x', 64);
+  await handle.close();
   manager._cleanupOldBackups(root, 2);
   assert.equal(receiptsRead, 1, 'oversized receipt was not read');
   assert.ok(fs.existsSync(own.path));
