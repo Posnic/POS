@@ -25,7 +25,43 @@ function allowed(req) {
   );
 }
 
+function categoryRequest(question) {
+  const text = question
+    .trim()
+    .replace(/[?.!]+$/, '')
+    .replace(/\s+/g, ' ')
+    .replace(/^(?:please |can you |could you )/i, '')
+    .replace(
+      / (?:for |between )?(?:today|yesterday|(?:this|last|previous) (?:week|month|year))(?: (?:and|vs\.?|versus|to) (?:today|yesterday|(?:this|last|previous) (?:week|month|year)))?$/i,
+      ''
+    );
+  const match =
+    /^(?:(?:how much|what) (?:did|do) (?:i|we) spend (?:on|for)|how much (?:have|had) (?:i|we) spent (?:on|for)|(?:(?:show(?: me)?|list|compare|calculate|what are|what is) )?(?:(?:my|our|the|total) )*(?:expenses?|spending|money out) (?:for|on|in)) (.+)$/i.exec(
+      text
+    ) ||
+    /^(?:(?:show(?: me)?|list|compare|calculate|what are|what is|how much are) )?(?:(?:my|our|the|total) )*(.+?) expenses?$/i.exec(
+      text
+    );
+  const name = match?.[1].replace(/^(?:the )?category /i, '').trim();
+  if (
+    !name ||
+    name.length > 120 ||
+    /^(?:total|all|our|my|the|any|operating|monthly|daily|business|shop|cash book|each category|by category|this|last|previous|today|yesterday)$/i.test(
+      name
+    ) ||
+    /\b(?:customer\w*|supplier\w*|purchases?|sales|compare|show|list|identify|unusual\w*|unnecessary|excessive|breakdown|categories|summary|staff|employees?|branches|how|profit|record|add|delete|edit|create|post|pay|change|approve|update|expenses?|spending)\b/i.test(
+      name
+    )
+  )
+    return;
+  return name;
+}
+
 function intentFrom(text) {
+  if (categoryRequest(text))
+    return /^\s*(?:(?:please|can you|could you) )?compare /i.test(text)
+      ? 'expense_comparison'
+      : 'expense_categories';
   // Only shop-wide spending requests can use "costs" as
   // operating expenses. Product, supplier and inventory costs are separate.
   text = text.replace(
@@ -77,7 +113,7 @@ function money(value, digits) {
   );
 }
 
-async function read(req, model, intent, period, question) {
+async function read(req, model, intent, period, question, savedCategory) {
   const { branchId: branch_id, licenseId: license } = req.tenantContext;
   const branch = await req.db.collection('branches').findOne({ _id: branch_id, license });
   if (!branch || !allowed(req))
@@ -112,6 +148,8 @@ async function read(req, model, intent, period, question) {
     to,
     ...((review || compare) && { previous_from: prior, previous_to: new Date(+from - 1) }),
   };
+  const selected = categoryRequest(question) || savedCategory;
+  if (selected) scope.expense_category = selected;
   const base = { scope, period, metrics: [], link: '#/expenses' };
   const stop = (answer) => ({ ...base, answer });
   if (
@@ -151,6 +189,9 @@ async function read(req, model, intent, period, question) {
   if (docs.length > 20000) return stop('More than 20,000 entries. Choose a shorter period.');
   const currencies = new Map();
   for (const doc of docs) {
+    const category = String(doc.category || '').trim() || 'Uncategorised';
+    if (selected && category.replace(/\s+/g, ' ').toLowerCase() !== selected.toLowerCase())
+      continue;
     const code = doc.currencyCode ?? doc.currency_code ?? home.currencyCode;
     const explicit = doc.currencyDigits ?? doc.currency_digits;
     const digits =
@@ -180,7 +221,6 @@ async function read(req, model, intent, period, question) {
     if (!currencies.has(code))
       currencies.set(code, { digits, groups: new Map(), total: 0n, previous: 0n });
     const currency = currencies.get(code);
-    const category = String(doc.category || '').trim() || 'Uncategorised';
     if (!currency.groups.has(category))
       currency.groups.set(category, { current: [], past: [], sum: 0n, previous: 0n });
     const group = currency.groups.get(category);
@@ -281,6 +321,7 @@ async function read(req, model, intent, period, question) {
   if (rows.length > 500) return stop('Over 500 results. Choose a shorter period.');
   const day = (date) => moment(date).tz(zone).format('DD MMM YYYY');
   const label = day(from) + (day(from) === day(to) ? '' : ' – ' + day(to));
+  const subject = selected ? ' · ' + selected : '';
   const baseline = scope.previous_from
     ? ' Previous period ' + day(prior) + ' – ' + day(scope.previous_to) + '.'
     : '';
@@ -301,8 +342,10 @@ async function read(req, model, intent, period, question) {
             missing +
             ' lacked a reliable baseline.'
     : summary.length
-      ? 'Cash Book expenses for ' + label + '\n' + summary.join('\n')
-      : 'No recorded Money Out entries for this period.';
+      ? 'Cash Book expenses' + subject + ' for ' + label + '\n' + summary.join('\n')
+      : selected
+        ? 'No Money Out entries for “' + selected + '” for ' + label + '.' + baseline
+        : 'No recorded Money Out entries for this period.';
   if (review) stats.push(['Flagged', rows.length], ['Assessed', checked], ['No baseline', missing]);
   const presentation = {
     version: 1,
@@ -313,7 +356,8 @@ async function read(req, model, intent, period, question) {
     title:
       (review ? 'High expenses' : compare ? 'Expense comparison' : 'Expenses by category') +
       ' · ' +
-      label,
+      label +
+      subject,
     columns: review
       ? ['Category', 'Currency', 'Date', 'Amount', 'Threshold']
       : compare
@@ -368,7 +412,13 @@ async function checkExport(req, res) {
   )
     return res.status(400).json({ type: 'error', message: 'Request a fresh expense report.' });
   const model = await require('../controllers/dashboard.controller').ensureContext(req);
-  const result = await read(req, model, intent, period, '');
+  const category = req.body.expense_category;
+  if (
+    category !== undefined &&
+    (typeof category !== 'string' || !category.trim() || category.length > 120)
+  )
+    return res.status(400).json({ type: 'error', message: 'Request a fresh expense report.' });
+  const result = await read(req, model, intent, period, '', category);
   if (result.expense_export !== check)
     return res.status(409).json({
       type: 'error',

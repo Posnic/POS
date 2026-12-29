@@ -5252,7 +5252,7 @@ $(function () {
             recordLink(actions,'#/expenses','Open Cash Book');
             if(report.expense_export && report.scope?.branch_id)downloadButton(actions,report.scope.branch_id,async current=>{
                 const verified=await request('reports/expenses',{report_branch:report.scope.branch_id,intent:report.intent,
-                    period:report.period,check:report.expense_export});
+                    period:report.period,expense_category:report.scope.expense_category,check:report.expense_export});
                 if(!current())return 0;
                 const {view,scope,check,summary}=verified||{};
                 if(check!==report.expense_export || scope?.branch_id!==report.scope.branch_id || !Array.isArray(view?.rows) || !view.rows.length)

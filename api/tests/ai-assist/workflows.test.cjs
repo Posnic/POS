@@ -32177,7 +32177,7 @@ async function openReviewWidget(t,width,dir,prompt,buttonLabel='Preview full ref
         const delivery=o.url.startsWith('ask-posnic/deliveries/');
         const stockDecision=o.method==='POST' && /^ask-posnic\/physical-stock\/[a-f0-9]{64}\/(?:confirm|cancel)$/.test(o.url);
         const transferDecision=o.method==='POST' && /^ask-posnic\/transfers\/[a-f0-9]{24}\/(?:confirm|cancel)$/.test(o.url);
-        if(!stockDecision && !transferDecision && !delivery && !(o.method==='GET' && /^ask-posnic\/documents\/[a-f0-9]{24}\?revision=[^&]+&chunk=\d+&source_version=[a-f0-9]{64}$/.test(o.url)) && !/^ask-posnic\/actions\/[a-f0-9]{24}(?:\/resume)?$/.test(o.url) && !(o.method==='POST' && /^ask-posnic\/actions\/[a-f0-9]{24}\/cancel$/.test(o.url)) && !o.url.startsWith('ask-posnic/actions?') && !o.url.startsWith('ask-posnic/supplier-payments/') && !o.url.startsWith('ask-posnic/cash-sales/') && !o.url.startsWith('ask-posnic/catalog/') && !o.url.startsWith('ask-posnic/history') && !o.url.startsWith('ask-posnic/reviews/') && !o.url.startsWith('ask-posnic/receipts/') && !['ask-posnic/checkout/preview','ask-posnic/physical-stock/search','ask-posnic/purchases/search','ask-posnic/reports/item-options','ask-posnic/reports/product-ranking','ask-posnic/reports/catalog','ask-posnic/reports/stock-planning','ask-posnic/expenses/decision','ask-posnic/reports/payment-reminders/verify','ask-posnic/reports/purchase-review','ask-posnic/reports/sales','ask-posnic/reports/supplier-prices','ask-posnic/reports/purchase-orders','ask-posnic/reports/supplier-balances','ask-posnic/access','ask-posnic/access?check=revision','ask-posnic/ask','ask-posnic/support','ask-posnic/orders/status','ask-posnic/invoices/payment','ask-posnic/quotes/invoice','ask-posnic/actions/draft','ask-posnic/actions/confirm'].includes(o.url))
+        if(!stockDecision && !transferDecision && !delivery && !(o.method==='GET' && /^ask-posnic\/documents\/[a-f0-9]{24}\?revision=[^&]+&chunk=\d+&source_version=[a-f0-9]{64}$/.test(o.url)) && !/^ask-posnic\/actions\/[a-f0-9]{24}(?:\/resume)?$/.test(o.url) && !(o.method==='POST' && /^ask-posnic\/actions\/[a-f0-9]{24}\/cancel$/.test(o.url)) && !o.url.startsWith('ask-posnic/actions?') && !o.url.startsWith('ask-posnic/supplier-payments/') && !o.url.startsWith('ask-posnic/cash-sales/') && !o.url.startsWith('ask-posnic/catalog/') && !o.url.startsWith('ask-posnic/history') && !o.url.startsWith('ask-posnic/reviews/') && !o.url.startsWith('ask-posnic/receipts/') && !['ask-posnic/checkout/preview','ask-posnic/physical-stock/search','ask-posnic/purchases/search','ask-posnic/reports/item-options','ask-posnic/reports/product-ranking','ask-posnic/reports/catalog','ask-posnic/reports/stock-planning','ask-posnic/reports/expenses','ask-posnic/expenses/decision','ask-posnic/reports/payment-reminders/verify','ask-posnic/reports/purchase-review','ask-posnic/reports/sales','ask-posnic/reports/supplier-prices','ask-posnic/reports/purchase-orders','ask-posnic/reports/supplier-balances','ask-posnic/access','ask-posnic/access?check=revision','ask-posnic/ask','ask-posnic/support','ask-posnic/orders/status','ask-posnic/invoices/payment','ask-posnic/quotes/invoice','ask-posnic/actions/draft','ask-posnic/actions/confirm'].includes(o.url))
           return ok({type:'success',data:{}});
         const res=await fetch('/api/'+o.url,{method:o.method,body:o.data,headers:{authorization:'Bearer '+token,'x-branch-id':outlet,'content-type':'application/json'}});
         const json=await res.json();
@@ -58633,6 +58633,46 @@ test('empty audit replies distinguish missing history from checked expenses and 
   const clean=await ask(q);
   assert.match(clean.answer,/No expenses reached twice/);
   for(const reply of [empty,unassessed,clean])assert(!reply.expense_export&&!reply.presentation);
+});
+
+test('Expense category questions keep the requested category across periods and CSV verification',async t=>{
+ await useReportTestZone(t,'Asia/Kolkata');
+ await db.collection('users').updateOne({_id:owner},{$set:{'access.report.read':true,'access.expense.read':true,'access.dashboard.financials':true}});
+ const expenses=db.collection('expenses');
+ const now=require('moment-timezone').tz('Asia/Kolkata').startOf('day');
+ const add=(category,amount,months=0,extra={})=>expenses.insertOne({...scope,date:now.clone().subtract(months,'month').toDate(),category,type:'debit',amount,...extra});
+ await add('Fuel',35);
+ await add('Rent',600);
+ await add('Fuel',50,1);
+ await add('Rent',900,1);
+ await add('Fuel',700,0,{branch_id:otherBranch});
+ await add('Fuel',800,0,{type:'credit'});
+ const snapshot=()=>expenses.find({}).sort({_id:1}).toArray();
+ const before=await snapshot();
+ for(const q of ['Total expenses for fuel this month','How much did I spend on fuel this month?','Show Fuel expenses today','Show expenses for fuel today']){
+   const r=await ask(q);
+   assert.equal(r.intent,'expense_categories',q+' '+r.answer);
+   assert.deepEqual(r.presentation?.rows,[['Fuel','INR',1,'35.00']],q+' '+r.answer);
+   assert.match(r.answer,/fuel.*\nINR 35\.00/i);
+ }
+ const rent=await ask('What did we spend on rent today?');
+ assert.deepEqual(rent.presentation?.rows,[['Rent','INR',1,'600.00']],rent.answer);
+ const r=await ask('Compare fuel expenses this month and last month');
+ assert.deepEqual(r.presentation?.rows,[['Fuel','INR','50.00','35.00','-15.00']],r.answer);
+ const payload={report_branch:String(branch),intent:r.intent,period:r.period,check:r.expense_export,expense_category:r.scope.expense_category};
+ assert.deepEqual((await post('reports/expenses',payload)).view,r.presentation);
+ await post('reports/expenses',{...payload,expense_category:'rent'},{status:409});
+ await post('reports/expenses',payload,{bearer:staffToken,status:403});
+ const first=await ask('How much did I spend on fuel this month?');
+ const chat=question=>post('ask',{conversation_id:first.conversation_id,question});
+ const past=await chat('Last month');
+ assert.deepEqual(past.presentation?.rows,[['Fuel','INR',1,'50.00']],past.answer);
+ assert.equal((await chat('Show total expenses today')).presentation.rows.length,2);
+ const none=await ask('Total expenses for insurance this month');
+ assert.match(none.answer,/No Money Out entries.*insurance/i);
+ assert.ok(!none.presentation&&!none.expense_export);
+ await post('ask',{question:'Show fuel expenses today'},{bearer:staffToken,status:403});
+ assert.deepEqual(await snapshot(),before);
 });
 
 test('expense reports reconcile money out and compare categories to prior medians',async t=>{

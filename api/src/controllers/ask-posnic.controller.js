@@ -5847,7 +5847,13 @@ class AskPosnicController {
             type: 'error',
             message: 'Outlet expense and financial report access is required.',
           });
-        const result = await spending.read(req, model, intent, period, question);
+        const category =
+          followup.intent === intent &&
+          priorAnswer?.intent === intent &&
+          priorAnswer.scope?.branch_id === String(model.branchId)
+            ? priorAnswer.scope.expense_category
+            : undefined;
+        const result = await spending.read(req, model, intent, period, question, category);
         const data = {
           ...result,
           intent,
