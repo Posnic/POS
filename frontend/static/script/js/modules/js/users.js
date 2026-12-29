@@ -2588,6 +2588,7 @@ $("#users_password").on("input", function () {
     $("#check_password").val('yes');
 });
 $(function () {
+    if (!document.getElementById('search_user_name')) return;
     $('#search_user_name').autocomplete({
         deferRequestBy: 120,
         lookup: function (query, done) {
