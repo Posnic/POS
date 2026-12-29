@@ -256,7 +256,11 @@ class ConnectorSupervisor {
             continue;
           }
           const digest = AssetUpdater.hash(AssetUpdater.signedPayload(manifest));
-          const pin = this.desktopGrants?.get(name)?.connectorDigest;
+          // A registered name with no grant is disabled or awaiting setup.
+          // Unregistered names retain the independent connector update flow.
+          const grant = this.desktopGrants?.get(name);
+          if (this.desktopGrants?.has(name) && !grant) continue;
+          const pin = grant?.connectorDigest;
           if (fs.existsSync(rollbackFile(engine, digest)) || (pin && digest !== pin)) {
             this.log(`[connector:${name}] skipping blocked or unassigned build ${version}`);
             continue;
@@ -266,6 +270,9 @@ class ConnectorSupervisor {
           const treeDir = path.join(dir, 'tree');
           fs.mkdirSync(treeDir, { recursive: true });
           await extract(zipFile, treeDir);
+          // Disabling or reassigning a connector while the extractor runs
+          // invalidates this delivery, even when the versions are identical.
+          if (this.stopped || this.desktopGrants?.get(name) !== grant) continue;
           const staged = engine.stage(manifest, loadTree(treeDir));
           if (!staged.ok) {
             this.log(`[connector:${name}] stage refused ${version}: ${staged.reason}`);

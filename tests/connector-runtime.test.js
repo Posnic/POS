@@ -126,6 +126,18 @@ test('desktop restarts preserve failed attempts, isolate the failed build and ac
     sup.connectors.get(name).child.emit('exit', 1);
     sup.stopAll();
   }
+  // A pending ZIP from an interrupted setup can still be on disk when the
+  // next launch cannot renew the desktop grant. Preserve both attempts.
+  const offline = new ConnectorSupervisor({root, publicKey: PUBLIC_KEY, apiPort: () => 8080});
+  t.after(() => offline.stopAll());
+  offline.registerDesktop(name, null);
+  const pending = download(root, name, version, files, signedManifest(name, version, files));
+  const previous = offline._engine(name)._readBootState();
+  assert.equal(previous.attempts, 2);
+  assert.deepEqual(await offline.applyIncoming({extract: pending, loadTree}), {applied: []});
+  assert.deepEqual(offline._engine(name)._readBootState(), previous);
+  assert.equal(offline.start(name), false);
+  offline.stopAll();
   const failed = await boot(files, false);
   assert.equal(failed._engine(name).activeVersion(), null);
   assert.equal(failed.desktopState(name, version), 'failed');
@@ -144,6 +156,33 @@ test('desktop restarts preserve failed attempts, isolate the failed build and ac
   assert.equal(delayed.desktopState(name, version), 'failed');
   assert.equal(fs.readFileSync(path.join(delayed._engine(name).activeDir(), 'src/index.js'), 'utf8'), 'corrected release');
   assert.equal(launches.length, 3);
+});
+
+test('disabling a desktop connector during extraction leaves the current release intact', async t => {
+  const {root, sup, spawned} = setup(t);
+  t.after(() => sup.stopAll());
+  const name = 'shipping';
+  const files = {'src/index.js': 'good'};
+  const initial = download(root, name, '1.0.0', files, signedManifest(name, '1.0.0', files));
+  await sup.applyIncoming({extract: initial, loadTree});
+  const next = signedManifest(name, '2.0.0', files);
+  const extract = download(root, name, '2.0.0', files, next);
+  let revoked = false;
+  sup.registerDesktop(name, {
+    connectorVersion: next.version,
+    connectorDigest: AssetUpdater.hash(AssetUpdater.signedPayload(next)),
+    revoke() { revoked = true; },
+    config: () => ({enabled: true, token: 'synthetic'}),
+  });
+  await sup.startAll({extract: async (...args) => {
+    await extract(...args);
+    sup.registerDesktop(name, null);
+    sup.stop(name);
+  }, loadTree});
+  assert.equal(revoked, true);
+  assert.equal(sup._engine(name).activeVersion(), '1.0.0');
+  assert.equal(fs.existsSync(path.join(sup._engine(name).versionsDir, next.version)), false);
+  assert.equal(spawned.length, 0);
 });
 
 test('a failed adoption cannot give an old connector the new desktop grant or stop other tools', async t => {
