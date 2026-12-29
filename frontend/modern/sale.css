@@ -491,6 +491,14 @@
     max-height: 46dvh;
     overflow: auto;
 }
+.modern-sale dialog .document-units {
+    display: grid;
+    gap: 6px;
+    margin-block-start: 10px;
+    max-block-size: 32dvh;
+    overflow: auto;
+    overflow-wrap: anywhere;
+}
 .modern-sale dialog dt { overflow-wrap: anywhere; }
 .modern-sale dialog dd { text-align: end; margin: 0; padding-inline-start: 10px; }
 .modern-sale dialog:where(:not(.sandbox-receipt)) :is(dt, dd):nth-last-child(-n+2) {

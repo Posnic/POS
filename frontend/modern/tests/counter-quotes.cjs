@@ -29,7 +29,7 @@ exports.exercise=async(page,{db},session,docs)=>{
     const api=query=>page.evaluate(data=>new Promise(resolve=>window.PosnicPro.get({
         url:'sales/keyboard-preview',data,quietStatuses:[400,403,404,409]
     },body=>resolve({status:200,body}),xhr=>resolve({status:xhr.status}))),{
-        kind:'quotes',expectedUser:session.user,expectedBranch:session.branch,...query
+        kind:'quotes',register_id:session.registerId,expectedUser:session.user,expectedBranch:session.branch,...query
     });
     let quoteRequests=0;
     page.on('request',r=>{if(new URL(r.url()).pathname==='/sales/keyboard-quotation')quoteRequests++;});

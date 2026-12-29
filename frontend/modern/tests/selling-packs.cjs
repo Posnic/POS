@@ -6,7 +6,10 @@ const thirds=lastBox || process.argv.includes('--third-box');
 const opening=lastBox?1:2.000000009;
 const fractional=thirds||process.argv.includes('--pound-box');
 const kg=thirds?1/3:0.45359237;
+const documents=process.argv.includes('--pack-documents');
 exports.seed=async db=>{
+    if(documents)await db.collection('branches').updateOne({branch_name:'Test Bakery'},
+        {$set:{quotes_enable:true,invoices_enable:true}});
     assert.equal((await db.collection('items').updateOne({name:'Croissant'},{$set:{
         barcodes:[code],...(fractional
             ? {unit:'kg',available_quantity:opening,quantity:opening,selling_units:packs(kg)}
@@ -199,6 +202,37 @@ exports.exercise=async(page,db,session)=>{
     await press('Enter');
     await wait('#kb-save:enabled');
     assert.match(await page.$eval('.lines',el=>el.innerText),/Box/);
+    if(documents){
+        for(const kind of ['quotation','invoice']){
+            const panel='#cart-'+kind;
+            if(!await page.$('.kb-extra[open]'))await page.click('.kb-extra summary');
+            await wait('#save-'+kind+':enabled');
+            await page.click('#save-'+kind);
+            await wait(panel+'[open] [role=alert]:not(:empty)');
+            await capture('blocked-'+kind);
+            const text=await page.$eval(panel+' [role=alert]',el=>el.innerText);
+            console.log('STATE',kind,text);
+            assert.match(text,/Croissant.*Box/);
+            assert.equal(await page.$(panel+' .primary:enabled:not([hidden])'),null);
+            const back=panel+' footer button:first-child';
+            await wait(back+':focus');
+            assert.match(await page.$eval(back,el=>el.innerText),/Back to sale/);
+            await press(kind==='quotation'?'Escape':'Enter');
+            await wait('#product-query:focus');
+            await wait('#kb-save:enabled');
+            assert.match(await page.$eval('.lines',el=>el.innerText),/Box/);
+            assert.equal(await stock(),8);
+            for(const table of ['quotes','invoices','stocklogs','sales'])
+                assert.equal(await db.collection(table).countDocuments(),0,table);
+        }
+        await save();
+        await page.waitForFunction(()=>!document.querySelector('.lines>div'),{timeout:9000});
+        assert.equal(await stock(),2);
+        assert.equal(await db.collection('sales').countDocuments(),1);
+        assert.equal((await db.collection('sales').findOne()).sales_total,210);
+        console.log('STATE unsupported drafts preserved box and sale paid once');
+        return;
+    }
     if(fractional){
         const reduce=process.argv.includes('--fewer-boxes');
         if(reduce){

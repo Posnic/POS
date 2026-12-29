@@ -225,6 +225,28 @@ export function mountQuotation(root,{actions,notes,unfinishedSearch,client,invoi
             };
             alert.textContent=invoice?(invoiceMessages[result?.issue] || t('lang_invoice_draft_mismatch','This invoice cannot match the cart. Your cart is unchanged.')):
                 messages[result?.issue] || t('lang_modern_quote_mismatch','The quotation cannot match this cart. Your cart is unchanged.');
+            if(result?.issue==='unit'){
+                // Review declined before submission. Return through the ordinary
+                // sale focus policy and leave no previous draft action to retry.
+                active=null;
+                identity=null;
+                const affected=document.createElement('span');
+                affected.className='document-units';
+                for(const line of attempt.draft.items){
+                    if(!line.item_unit)continue;
+                    const entry=document.createElement('strong');
+                    for(const value of [line.item_name,line.item_unit]){
+                        const label=document.createElement('bdi');
+                        label.textContent=value;
+                        if(entry.childElementCount)entry.append(' · ');
+                        entry.append(label);
+                    }
+                    affected.append(entry);
+                }
+                alert.append(affected);
+                info.textContent=t('lang_quote_cart_kept','Your cart is unchanged. You can continue the sale.');
+                back.textContent=t('lang_back_to_sale','Back to sale');
+            }
             back.focus();
             return;
         }
