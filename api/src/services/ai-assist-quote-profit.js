@@ -56,7 +56,11 @@ async function answer(req, question, prefs) {
     (await platform.previousAnswer(req, req.body.conversation_id, { requireLastMessage: true }));
   const unit = perUnit(question);
   const product = require('./ai-assist-product-context').productForRead(req, previous);
-  const quote = previous?.intent === 'price_estimate' && !previous.taxReviewId && product;
+  const quote =
+    previous?.intent === 'price_estimate' &&
+    !previous.taxReviewId &&
+    !previous.priceReviewId &&
+    product;
   const basket = require('./ai-assist-product-context').quotedBasket(req, previous);
   const fresh = unit && product && previous.intent !== 'price_estimate';
   const refs = fresh ? [{ id: product, qty: 1 }] : basket || (quote && previous.basket_context);

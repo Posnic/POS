@@ -538,13 +538,23 @@ async function confirm(
     automatic: false,
   });
 }
+function reviewContext(prior) {
+  return prior?.intent === 'price_estimate' && (prior.taxReviewId || prior.priceReviewId)
+    ? {
+        intent: 'catalog_status',
+        catalog_kind: prior.priceReviewId ? 'price' : 'item_tax',
+        catalog_branch: prior.scope?.branch_id,
+        catalogReviewId: prior.priceReviewId || prior.taxReviewId,
+      }
+    : prior;
+}
 async function reviewPriceItem(req, last) {
   const id = last?.intent === 'catalog_status' ? last.catalogReviewId : last?.proposal;
   if (
     typeof req.body.conversation_id !== 'string' ||
     !/^[a-f0-9]{24}$/i.test(req.body.conversation_id) ||
     !['catalog_review', 'catalog_status'].includes(last?.intent) ||
-    last.catalog_kind !== 'item_tax' ||
+    !['item_tax', 'price'].includes(last.catalog_kind) ||
     last.catalog_branch !== String(req.tenantContext.branchId) ||
     !/^[a-f0-9]{24}$/i.test(id) ||
     req.body.checkout_draft ||
@@ -557,14 +567,19 @@ async function reviewPriceItem(req, last) {
       _id: new ObjectId(id),
       session: access.session(req),
       state: { $in: ['pending', 'cancelled', 'done'] },
-      'op.kind': 'item_tax',
+      'op.kind': last.catalog_kind,
       conversation_id: new ObjectId(req.body.conversation_id).toHexString(),
       expires: { $gt: new Date() },
     },
     { projection: { itemId: 1, state: 1 } }
   );
   return (
-    review?.itemId && { itemId: String(review.itemId), pending: review.state === 'pending', id }
+    review?.itemId && {
+      kind: last.catalog_kind,
+      itemId: String(review.itemId),
+      pending: review.state === 'pending',
+      id,
+    }
   );
 }
 module.exports = {
@@ -575,5 +590,6 @@ module.exports = {
   propose,
   confirm,
   configuredRates,
+  reviewContext,
   reviewPriceItem,
 };

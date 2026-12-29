@@ -2055,15 +2055,7 @@ async function reviewStatus(req, question, prefs) {
     requireLastMessage: true,
   });
   // Only a direct price read tied to this review can keep it in scope.
-  const last =
-    prior?.intent === 'price_estimate' && prior.taxReviewId
-      ? {
-          intent: 'catalog_status',
-          catalog_kind: 'item_tax',
-          catalog_branch: prior.scope?.branch_id,
-          catalogReviewId: prior.taxReviewId,
-        }
-      : prior;
+  const last = require('./ai-assist-item-tax').reviewContext(prior);
   if (
     !['catalog_review', 'catalog_saved', 'catalog_status'].includes(last?.intent) ||
     !['create', 'price', 'cost', 'item_tax'].includes(last.catalog_kind) ||

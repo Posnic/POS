@@ -822,7 +822,11 @@ async function switchProduct(req, prefs, text) {
   const pricing = last.intent === 'price_estimate';
   const line = last.basket_context?.[0];
   // A discount or tax simulation belongs to the original product only.
-  if (pricing && (line?.quote || last.taxReviewId || !validQuantity(line?.qty))) return;
+  if (
+    pricing &&
+    (line?.quote || last.taxReviewId || last.priceReviewId || !validQuantity(line?.qty))
+  )
+    return;
   if (pricing) requireQuoteRead(req);
   requireItems(req, prefs);
   const amount =
@@ -1102,7 +1106,10 @@ async function quotedCheckout(req, input, wholeQuote) {
   const basket = context.quotedBasket(req, prior);
   if (
     !basket &&
-    (prior?.intent !== 'price_estimate' || prior.taxReviewId || !context.productForRead(req, prior))
+    (prior?.intent !== 'price_estimate' ||
+      prior.taxReviewId ||
+      prior.priceReviewId ||
+      !context.productForRead(req, prior))
   )
     return;
   let line = prior.basket_context[0];
@@ -1390,15 +1397,17 @@ async function followUp(req, text, subject, local, fragment, conversation) {
     target === 'it' &&
     !counted &&
     !subject &&
-    ['catalog_review', 'catalog_status'].includes(prior?.intent)
+    (['catalog_review', 'catalog_status'].includes(prior?.intent) ||
+      prior?.priceReviewId ||
+      prior?.taxReviewId)
   ) {
-    const review = await require('./ai-assist-item-tax').reviewPriceItem(req, prior);
+    const reviews = require('./ai-assist-item-tax');
+    const review = await reviews.reviewPriceItem(req, reviews.reviewContext(prior));
     if (review)
       return {
         kind: 'price',
         lines: '1 x @item:' + review.itemId,
-        pendingTax: review.pending,
-        taxReview: review,
+        catalogReview: review,
       };
   }
   const savedProduct = require('./ai-assist-product-context').savedProduct(prior);
@@ -3510,12 +3519,17 @@ async function fromChat(req, question, prefs, selected) {
         let answer =
           (detail ||
             selected?.taxDetail ||
+            follow?.catalogReview ||
             follow?.switched ||
             follow?.refreshed ||
             conversation?.subject === 'price') &&
           draft.lines.length === 1
             ? productPrice.explain(draft.lines[0], format, tax, total) +
-              (follow?.pendingTax ? '\nThe tax change is awaiting confirmation.' : '')
+              (follow?.catalogReview?.pending
+                ? '\nThe ' +
+                  (follow.catalogReview.kind === 'price' ? 'price' : 'tax') +
+                  ' change is awaiting confirmation.'
+                : '')
             : 'The total including tax is ' + total + '.';
         if (availabilityRows?.length === 1) {
           const [name, qty, stock, status] = availabilityRows[0];
@@ -3693,13 +3707,15 @@ async function fromChat(req, question, prefs, selected) {
               ? [{ ...context[0], stockList: follow.stockList }]
               : context,
           ...(basis ? { quote_basis: basis } : {}),
-          ...(follow?.taxReview &&
+          ...(follow?.catalogReview &&
           response.intent === 'price_estimate' &&
           !comparison &&
           Array.isArray(context) &&
           context.length === 1 &&
-          context[0].id === follow.taxReview.itemId
-            ? { taxReviewId: follow.taxReview.id }
+          context[0].id === follow.catalogReview.itemId
+            ? follow.catalogReview.kind === 'price'
+              ? { priceReviewId: follow.catalogReview.id }
+              : { taxReviewId: follow.catalogReview.id }
             : {}),
           ...(detail &&
           !comparison &&

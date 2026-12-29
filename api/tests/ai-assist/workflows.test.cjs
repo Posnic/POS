@@ -6478,6 +6478,41 @@ test('catalog review status distinguishes default creation, selling price and pu
   assert.equal((await read()).selling_price, 50);
 });
 
+test('Pending price reviews quote only the saved amount and retain the right cancellation target',async()=>{
+ const {read,items}=await taxCorrectionFixture();
+ const request='add coke to the items price 40rs plus tax';
+ const first=await ask(request);
+ const chat=question=>post('ask',{conversation_id:first.conversation_id,question});
+ const before=await read();
+ assert.equal((await chat(request)).intent,'catalog_existing');
+ assert.equal((await chat('add Coke to the items price 45rs plus tax')).intent,'catalog_existing');
+ assert.equal(await items.countDocuments(scope),1);
+ const review=await chat('change its price to 45');
+ assert.ok(review.proposal,review.answer);
+ for(const question of ['what is the price with tax?','how much now?']){
+   const quote=await chat(question);
+   assert.match(quote.answer,/47\.20.*\nThe price change is awaiting confirmation/);
+   assert.ok(!quote.action&&!quote.proposal&&!quote.cash_review);
+ }
+ assert.match((await chat('did you save it?')).answer,/awaiting approval/);
+ assert.match((await chat('how much now?')).answer,/47\.20/);
+ assert.equal((await chat('cancel that')).cancelled_review,review.proposal);
+ await post('reviews/'+review.proposal+'/confirm',{},{status:409});
+ assert.deepEqual(await read(),before);
+ await chat('we have coke already ?');
+ const next=await chat('change its price to 45');
+ const route='reviews/'+next.proposal+'/confirm';
+ const saved=await post(route);
+ assert.equal(saved.intent,'catalog_saved');
+ const after=await read();
+ assert.deepEqual([after.selling_price,after.tax,after.tax_type],[45,18,'exclusive']);
+ await post(route);
+ assert.deepEqual(await read(),after);
+ await chat('we have coke already ?');
+ assert.match((await chat('how much now?')).answer,/53\.10/);
+ assert.equal(await db.collection('sales').countDocuments(scope),0);
+});
+
 test('catalog review status keeps a pending tax review through its price and drops it on a different item', async () => {
   const { read } = await taxCorrectionFixture();
   const first = await ask('add coke to the items price 40rs plus tax');
