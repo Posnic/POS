@@ -1571,6 +1571,7 @@ class SalesController extends BaseController {
       context.allowCounterPriceOverride = this.canOverrideCounterPrice(req, payload);
 
       context.exactParkedCash = req.exactParkedCash === true;
+      if (context.exactParkedCash && req.parkedCounts) context.parkedCounts = req.parkedCounts;
       if (context.exactParkedCash && req.cashReceivedMinor !== undefined) {
         const money = require('../utils/currency').counterPolicy(context.branchSettings);
         if (money.currencyDigits !== req.cashReceivedDigits) return res.sendStatus(409);

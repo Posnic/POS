@@ -491,6 +491,11 @@ router.post(
   require('../controllers/keyboard-sale.controller').recoverPoints
 );
 router.post(
+  '/keyboard-held-counts/:id',
+  ensureValidSaleIdParam,
+  require('../controllers/keyboard-sale.controller').heldCounts
+);
+router.post(
   '/keyboard-held-cash/:id',
   ensureValidSaleIdParam,
   require('../controllers/keyboard-sale.controller').heldCash,

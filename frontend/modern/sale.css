@@ -1327,7 +1327,11 @@
     margin-block: 1rem;
 }
 .modern-sale #held-quantities input { width: 100%; min-width: 0; text-align: end; }
-.modern-sale #resume-hold #adjust-held { margin-block-end: .75rem; }
+.modern-sale #resume-hold .held-heading { display:flex; align-items:start; justify-content:space-between; gap:12px; }
+.modern-sale #resume-hold .held-heading > div { min-width:0; overflow-wrap:anywhere; }
+.modern-sale #resume-hold #adjust-held {
+    flex:none; min-height:44px; max-width:42%; white-space:normal; overflow-wrap:anywhere;
+}
 
 .modern-sale #parked-list[open] {
     display: grid;
@@ -1372,7 +1376,7 @@
     .modern-sale :is(#resume-hold,#parked-list,#clear-parked-confirm) p { margin-block:4px 10px; }
     .modern-sale #resume-hold :is(ul,dl) { margin-block:8px; }
     .modern-sale #resume-hold :is(dt,dd):nth-last-child(-n+2) { padding-block:6px; font-size:1.06em; }
-    .modern-sale #resume-hold #adjust-held { margin-block-end:0; }
+    .modern-sale #resume-hold #adjust-held { padding-inline:8px; }
     .modern-sale #resume-hold footer { gap:8px; }
 }
 @media (max-width:480px), (max-height:480px) {
@@ -3418,4 +3422,21 @@
     .modern-sale #stock-entry .stock-amounts label { display:flex; flex-direction:column; justify-content:space-between; }
     .modern-sale #stock-entry footer { gap:8px; }
     .modern-sale #stock-entry footer .primary { flex-basis:10em; }
+}
+
+.modern-sale #held-quantities .held-count-row {
+    display:grid; grid-template-columns:minmax(0,1fr) 44px minmax(5em,6em) 44px;
+    align-items:center; gap:6px; padding-block:6px;
+}
+.modern-sale #held-quantities .held-count-row label { display:block; margin:0; }
+.modern-sale #held-quantities .held-count-row button { padding:0; min-height:44px; }
+.modern-sale #held-quantities .held-count-row input { min-height:44px; text-align:center; }
+.modern-sale #resume-hold #held-quantities:not([hidden]) {
+    display:flex; flex-direction:column; flex-shrink:1; min-height:8em;
+}
+.modern-sale #held-quantities > div { overflow:auto; padding:5px; scroll-padding-block:6px; }
+.modern-sale #held-quantities footer { flex-shrink:0; }
+@media (max-width:520px) {
+    .modern-sale #held-quantities .held-count-row { grid-template-columns:44px minmax(0,1fr) 44px; }
+    .modern-sale #held-quantities .held-count-row label { grid-column:1 / -1; }
 }

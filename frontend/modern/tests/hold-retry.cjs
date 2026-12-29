@@ -5,6 +5,8 @@ module.exports=async(page,{db},reload=false)=>{
     assert.equal(await db.collection('branches').countDocuments({branch_name:'Test Bakery'}),1);
     const sales=db.collection('sales'), stock=db.collection('items');
     assert.equal(await sales.countDocuments(),0);
+    const reduce=process.argv.includes('--held-reduce');
+    const starting=reduce?3:1;
     const barcode='8123000001199';
     await stock.updateOne({name:'Croissant'},{$set:{barcodes:[barcode]}});
     const initial=await stock.findOne({name:'Croissant'});
@@ -44,7 +46,7 @@ module.exports=async(page,{db},reload=false)=>{
         await page.select('.layout-choice','keyboard');
         await scan('PNSELL1-00000000-0000-4000-8000-000000000154');
         await wait('.seller-trigger.assigned');
-        await scan(barcode);
+        for(let i=0;i<starting;i++)await scan(barcode);
         await wait('#hold-sale:not(:disabled)');
         await page.keyboard.press('F4');
         await wait('#park-cart[open]');
@@ -90,12 +92,12 @@ module.exports=async(page,{db},reload=false)=>{
         const held=await sales.findOne({});
         assert.equal(held.sale_process,'Hold');
         assert.equal(held.payment_status,'Unpaid');
-        assert.equal(Number(held.sales_total),Number(initial.selling_price));
+        assert.equal(Number(held.sales_total),starting*Number(initial.selling_price));
         assert.equal(held.salesperson_credit?.code,'S014');
         assert.equal(held.salesperson_credit?.via,'badge');
         const after=await stock.findOne({_id:initial._id});
         console.log('STATE held',held.sale_process,held.payment_status,held.sales_total,initial.available_quantity,after.available_quantity);
-        assert.equal(after.available_quantity,initial.available_quantity-1);
+        assert.equal(after.available_quantity,initial.available_quantity-starting);
         for(let i=0;i<4;i++){
             await page.keyboard.press('Escape');
             await page.evaluate(()=>new Promise(resolve=>setTimeout(resolve,60)));
@@ -159,6 +161,89 @@ module.exports=async(page,{db},reload=false)=>{
             const registers=db.collection('cashregister');
             const shift=await registers.findOne({register_status:'Opened'});
             if(process.argv.includes('--shift-roundtrip'))assert.ok(shift);
+            if(process.argv.includes('--held-counts')){
+                assert.equal(snapshot.cashReview.editCounts,true);
+                const input={expectedBranch:String(held.branch_id),expectedUser:String(held.created_by_id),
+                    revision:held.updated_date.toISOString(),currency:held.currencyCode,digits:held.currencyDigits,
+                    total:held.sales_total,quantities:[2],...(shift?{register_id:String(shift._id)}:{})};
+                const send=(action,overrides)=>page.evaluate(({url,data})=>new Promise(resolve=>window.PosnicPro.post({
+                    url,data:JSON.stringify(data),quietStatuses:[400,409]
+                },()=>resolve(200),xhr=>resolve(xhr.status))),
+                {url:'sales/keyboard-held-'+action+'/'+held._id,data:{...input,...overrides}});
+                for(const quantities of [[],[0],[1.5],[2,3],['2'],[100001],null])
+                    assert.equal(await send('counts',{quantities}),409);
+                assert.equal(await send('counts',{revision:'stale'}),409);
+                assert.equal(await send('counts',{digits:3}),409);
+                assert.equal(await send('counts',{currency:'USD'}),409);
+                assert.equal(await send('counts',{expectedBranch:String(initial._id)}),409);
+                assert.equal(await send('cash',{received:100}),409);
+                assert.equal(await send('cash',{total:80,received:79}),409);
+                assert.equal(await send('cash',{total:80}),409);
+                if(reduce)await page.setViewport({width:390,height:700});
+                assert.deepEqual(await sales.findOne({}),held);
+                if(shift)assert.deepEqual(await registers.findOne({_id:shift._id}),shift);
+                const press=key=>page.keyboard.press(key);
+                await page.click('#adjust-held');
+                await wait('#held-qty-0:focus');
+                await page.keyboard.type('1.5');
+                await press('Enter');
+                await wait('#held-qty-0[aria-invalid=true]');
+                await page.keyboard.down('Control');await press('a');await page.keyboard.up('Control');
+                await page.keyboard.type('3');
+                await press('-');
+                assert.equal(await page.$eval('#held-qty-0',el=>el.value),'2');
+                await snap('quantities');
+                await press('Escape');
+                await wait('#adjust-held:focus');
+                await press('Enter');
+                await wait('#held-qty-0:focus');
+                assert.equal(await page.$eval('#held-qty-0',el=>el.value),String(starting));
+                await press(reduce?'-':'+');
+                await press('Enter');
+                await wait('#held-given:focus');
+                assert.equal(await page.$eval('#held-given',el=>el.value),'');
+                assert.equal(await sales.countDocuments(),1);
+                assert.deepEqual(await sales.findOne({}),held);
+                assert.deepEqual(await stock.findOne({_id:initial._id}),after);
+                await page.click('#leave-hold');
+                await wait('#adjust-held:focus');
+                assert.equal(await page.$eval('#held-given',el=>el.value),held.sales_total.toFixed(2));
+                await press('Enter');
+                await wait('#held-qty-0:focus');
+                await page.click('#held-quantities .held-count-row button:'+(reduce?'first-of-type':'last-child'));
+                await page.click('#held-quantities [type=submit]');
+                await wait('#held-given:focus');
+                await page.keyboard.type('100');
+                await snap('revised');
+                await press('Enter');
+                await wait('#collect-held:focus');
+                const response=page.waitForResponse(r=>r.url().includes('/sales/keyboard-held-cash/'));
+                await press('Enter');
+                const payment=await response;
+                console.log('Count payment',payment.status());
+                assert.equal(payment.status(),200);
+                await wait('#product-query:focus');
+                const result=await sales.findOne({_id:held._id});
+                assert.equal(await sales.countDocuments(),1);
+                assert.equal(result.sales_total,80);
+                assert.equal(result.payment_status,'Paid');
+                assert.equal(result.items[0].item_quantity,2);
+                assert.equal(result.change_due,20);
+                assert.equal(result.salesperson_credit.code,'S014');
+                assert.equal((await stock.findOne({_id:initial._id})).available_quantity,initial.available_quantity-2);
+                if(shift){
+                    const register=await registers.findOne({_id:shift._id});
+                    const rows=register.register_sales.filter(row=>String(row.sales_id)===String(held._id));
+                    assert.equal(rows.length,1);
+                    assert.equal(rows[0].register_amount,80);
+                    assert.equal(register.parked_checkout_locks?.length||0,0);
+                    console.log('Revised payment posted once to open register');
+                }
+                assert.equal(await send('cash',{total:80,received:100}),409);
+                assert.deepEqual(await sales.findOne({_id:held._id}),result);
+                console.log('Held quantity edit passed, correct stock, seller and change');
+                return;
+            }
             if(process.argv.includes('--held-change')){
                 await require('./denominations.cjs').checkEmpty(page,'#held-given','#held-count','#collect-held');
                 assert.deepEqual(await sales.findOne({}),held);

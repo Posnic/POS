@@ -626,7 +626,22 @@ async function start(client) {
                 return submit(draft,total,key,null);
             },
             cashRecovery,
-            async settleHold({id,number,cashRevision,total,received}){
+            async reviewCounts(info,quantities){
+                check();
+                const result=await post('sales/keyboard-held-counts/'+info.id,{
+                    ...shift,expectedBranch:session.branch,expectedUser:session.user,
+                    currency:session.currency,digits:session.digits,revision:info.cashRevision,
+                    total:info.savedTotal??info.total,quantities
+                });
+                check();
+                const data=result?.data;
+                if(data?.id!==info.id || data.revision!==info.cashRevision || !(data.total>0) ||
+                    data.lines?.length!==info.items.length || data.lines.some((line,i)=>
+                        line.item_quantity!==quantities[i] || !Number.isFinite(line.total_amount)))throw Error();
+                return {...info,pricing:true,savedTotal:info.savedTotal??info.total,total:data.total,quantities,
+                    items:info.items.map((line,i)=>({...line,...data.lines[i]}))};
+            },
+            async settleHold({id,number,cashRevision,total,received,quantities}){
                 check();
                 const key=cashPrefix+id;
                 if(!cashRevision || localStorage.getItem(key)!==null)throw Error();
@@ -634,7 +649,7 @@ async function start(client) {
                 try{
                     const result=await post('sales/keyboard-held-cash/'+id,{
                         ...shift,expectedBranch:session.branch,expectedUser:session.user,
-                        currency:session.currency,digits:session.digits,revision:cashRevision,total,received
+                        currency:session.currency,digits:session.digits,revision:cashRevision,total,received,quantities
                     });
                     check();
                     if(result?.data?._id!==id || !result.data.sale_number ||
@@ -661,6 +676,7 @@ async function start(client) {
                 }
                 return {id,number:sale.sales_id,customer:historyCustomer(sale,t),
                     salesperson:session.salesTeamEnabled===true && typeof sale.seller_name==='string'?sale.seller_name.trim():'',
+                    editCounts:sale.cashReview?.editCounts===true,
                     cashRevision:sale.items.length>0 && sale.cashReview?.currency===session.currency &&
                         sale.cashReview.digits===session.digits?sale.cashReview.revision:null,
                     currencyCode:sale.currencyCode,currencyDigits:sale.currencyDigits,

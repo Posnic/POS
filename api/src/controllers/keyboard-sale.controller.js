@@ -663,7 +663,7 @@ async function keyboardSale(req, res, next, operation) {
       if (!result) return res.status(409).json({ submission_outcome: 'not_saved' });
       return res.json({ data: result });
     }
-    if (operation === 'heldCash') {
+    if (operation === 'heldCash' || operation === 'heldCounts') {
       if (!canReviewShift) return res.sendStatus(403);
       const { expectedUser, expectedBranch, currency, digits, revision, total } = req.body;
       const { id } = req.params;
@@ -674,11 +674,20 @@ async function keyboardSale(req, res, next, operation) {
         { branchId, licenseId: license, holdOnly: true, holdId: id }, { forCash: true }
       );
       if (!held || String(held.branch_id) !== expectedBranch ||
-          held.updated_date.toISOString() !== revision || held.sales_total !== total ||
+          held.updated_date.toISOString() !== revision ||
           held.currencyCode !== currency || held.currencyDigits !== digits ||
           (held.salesperson_credit && branch.sales_team_enable !== true)) return res.sendStatus(409);
-      // Only the amount handed over is editable. The original bill stays
-      // the net posting, and the sale service calculates the change.
+      const counts = req.body.quantities;
+      if (counts !== undefined && held.cashregister_id && !register) return res.sendStatus(409);
+      const revised = counts === undefined ? null : service.parkedCounts(held, counts);
+      if (operation === 'heldCounts') {
+        if (!revised || held.sales_total !== total) return res.sendStatus(409);
+        res.set('Cache-Control', 'no-store');
+        return res.json({ type: 'success', data: { id, revision, ...revised } });
+      }
+      if (counts !== undefined && (!revised || req.body.received === undefined)) return res.sendStatus(409);
+      if ((revised ? revised.total : held.sales_total) !== total) return res.sendStatus(409);
+      if (revised) req.parkedCounts = counts;
       const received = req.body.received;
       if (received !== undefined) {
         if (typeof received !== 'number' || !Number.isFinite(received) || received < total)
@@ -700,8 +709,8 @@ async function keyboardSale(req, res, next, operation) {
         dine_type: held.dine_type || '',
         sales_description: held.sales_description, customer_name: held.customer_name,
         salesperson_code: held.salesperson_credit?.code || '',
-        items: held.items.map(({ item_id, item_name, item_quantity, item_unit, sale_inline_item_price }) =>
-          ({ item_id, item_name, item_quantity, item_unit, sale_inline_item_price })),
+        items: held.items.map(({ item_id, item_name, item_quantity, item_unit, sale_inline_item_price }, i) =>
+          ({ item_id, item_name, item_quantity: revised ? counts[i] : item_quantity, item_unit, sale_inline_item_price })),
       };
       return next();
     }
@@ -1257,6 +1266,7 @@ async function keyboardSale(req, res, next, operation) {
 module.exports = (req, res, next) => keyboardSale(req, res, next, 'sale');
 module.exports.creditReview = (req, res, next) => keyboardSale(req, res, next, 'creditReview');
 module.exports.creditCash = (req, res, next) => keyboardSale(req, res, next, 'creditCash');
+module.exports.heldCounts = (req, res, next) => keyboardSale(req, res, next, 'heldCounts');
 module.exports.heldCash = (req, res, next) => keyboardSale(req, res, next, 'heldCash');
 module.exports.invoice = (req, res, next) => keyboardSale(req, res, next, 'invoice');
 module.exports.quotation = (req, res, next) => keyboardSale(req, res, next, 'quotation');

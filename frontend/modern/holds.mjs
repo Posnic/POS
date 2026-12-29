@@ -9,7 +9,7 @@ import { mountClearParked } from './clear-parked.mjs';
 import { readQuantity } from './quantity.mjs';
 
 // Park through the normal sale service. A hold owns its own retry identity.
-export function mountHolds(root,{notes,unfinishedSearch,showPaymentStatus,offerCollection,recoveredReceipt,cashRecovery,amounts,scaleMoney,cashCount,loadDenominations,signal,t=(_,fallback)=>fallback,seller,sellerLabel,on,recoverShift,hold,parked,previewHold,resumeClassic,parkedZone,reviewClear,clearParked,reviewHold,cancelHold,settleHold,money,locale,currency,digits,customerLabel,refreshPrices,current,busy,refresh,saved,stopChangedMeasurement}){
+export function mountHolds(root,{notes,unfinishedSearch,showPaymentStatus,offerCollection,recoveredReceipt,cashRecovery,amounts,scaleMoney,cashCount,loadDenominations,signal,t=(_,fallback)=>fallback,seller,sellerLabel,on,recoverShift,hold,parked,previewHold,reviewCounts,resumeClassic,parkedZone,reviewClear,clearParked,reviewHold,cancelHold,settleHold,money,locale,currency,digits,customerLabel,refreshPrices,current,busy,refresh,saved,stopChangedMeasurement}){
     const words=holdLabels(t);
     const get=selector=>root.querySelector(selector);
     get('.cart-heading h1').insertAdjacentHTML('afterend',
@@ -406,11 +406,14 @@ export function mountHolds(root,{notes,unfinishedSearch,showPaymentStatus,offerC
     detail.id='resume-hold';
     detail.setAttribute('aria-labelledby','resume-title');
     detail.innerHTML=`
-        <h2 id="resume-title">Resume sale</h2><p id="held-customer"></p>
-        <small id="held-time" hidden></small>
+        <div class="held-heading">
+          <div><h2 id="resume-title">Resume sale</h2><p id="held-customer"></p>
+          <small id="held-time" hidden></small></div>
+          <button type="button" id="adjust-held">Change quantities</button>
+        </div>
         <p id="held-note" hidden><strong></strong> <bdi></bdi></p>
         <button id="compare-held" type="button" aria-haspopup="dialog" hidden></button>
-        <ul></ul><button id="adjust-held">Change quantities</button>
+        <ul></ul>
         <form id="held-quantities" hidden><div></div>
         <footer><button type="button" id="cancel-held-edit">Cancel</button>
         <button type="submit" class="primary">Review changes</button></footer></form>
@@ -712,13 +715,37 @@ export function mountHolds(root,{notes,unfinishedSearch,showPaymentStatus,offerC
         get('#resume-title').textContent=adjust.textContent;
         get('#resume-help').textContent=t('lang_hold_edit_help','Review the new total before payment. Your saved hold stays unchanged until you confirm cash.');
         alert.textContent='';
-        form.querySelector('div').replaceChildren(...info.items.map(line=>{
+        if(info.cashRevision){
+            finder.hide();
+            tender.hidden=compare.hidden=true;
+            count?.reset();
+        }
+        form.querySelector('div').replaceChildren(...info.items.map((line,index)=>{
             const label=document.createElement('label');
             const input=document.createElement('input');
-            input.inputMode=line.whole?'numeric':'decimal';
+            input.inputMode=info.editCounts || line.whole?'numeric':'decimal';
             input.autocomplete='off';
             input.setAttribute('aria-describedby','held-alert');
             input.value=quantityText.format(line.item_quantity);
+            if(info.editCounts){
+                const row=document.createElement('div');
+                row.className='held-count-row';
+                input.id='held-qty-'+index;
+                input.dir='ltr';
+                label.htmlFor=input.id;
+                label.textContent=[line.item_name,line.item_unit].filter(Boolean).join(' · ');
+                const step=delta=>{
+                    const button=document.createElement('button');
+                    button.type='button';
+                    button.textContent=delta<0?'−':'+';
+                    button.setAttribute('aria-label',(delta<0?t('lang_decrease_quantity','Decrease quantity'):
+                        t('lang_increase_quantity','Increase quantity'))+' · '+line.item_name);
+                    button.onclick=()=>stepCount(input,delta);
+                    return button;
+                };
+                row.append(label,step(-1),input,step(1));
+                return row;
+            }
             label.append([line.item_name,line.item_unit].filter(Boolean).join(' · '),input);
             return label;
         }));
@@ -727,9 +754,37 @@ export function mountHolds(root,{notes,unfinishedSearch,showPaymentStatus,offerC
         field.focus();
         field.select();
     }
+    function stepCount(input,delta){
+        if(input.readOnly)return;
+        try{
+            const value=readQuantity(input.value,locale,{whole:true},Infinity);
+            input.value=quantityText.format(Math.max(1,Math.min(100000,value+delta)));
+            input.removeAttribute('aria-invalid');
+            alert.textContent='';
+        }catch{
+            input.setAttribute('aria-invalid','true');
+            alert.textContent=t('lang_retail_whole','Enter a positive whole quantity up to 100,000.');
+        }
+        input.focus();
+        input.select();
+    }
+    on(form,'keydown',event=>{
+        if(!chosen?.info.editCounts || !event.target.matches('input') || event.isComposing ||
+            event.altKey || event.ctrlKey || event.metaKey)return;
+        if(event.key==='+' || event.key==='-'){
+            event.preventDefault();
+            if(!event.repeat)stepCount(event.target,event.key==='+'?1:-1);
+        }else if(event.key==='ArrowUp' || event.key==='ArrowDown'){
+            event.preventDefault();
+            const fields=[...form.querySelectorAll('input')];
+            const next=fields[fields.indexOf(event.target)+(event.key==='ArrowUp'?-1:1)];
+            if(next){next.focus();next.select();}
+        }else if(event.key==='Enter' && event.repeat)event.preventDefault();
+    });
     function cancelEdit(){
         ++sequence;
-        present(chosen.info);
+        if(chosen.info.cashRevision)showPreview(chosen.info);
+        else present(chosen.info);
         adjust.focus();
     }
     on(adjust,'click',changeQuantities);
@@ -743,9 +798,9 @@ export function mountHolds(root,{notes,unfinishedSearch,showPaymentStatus,offerC
         alert.textContent='';
         for(const field of form.querySelectorAll('input')){
             field.removeAttribute('aria-invalid');
-            try{quantities.push(readQuantity(field.value,locale,info.items[quantities.length],Infinity));}
+            try{quantities.push(readQuantity(field.value,locale,info.editCounts?{whole:true}:info.items[quantities.length],Infinity));}
             catch{
-                alert.textContent=info.items[quantities.length].whole?
+                alert.textContent=info.editCounts || info.items[quantities.length].whole?
                     t('lang_retail_whole','Enter a positive whole quantity up to 100,000.'):
                     t('lang_retail_quantity','Enter a positive quantity up to 100,000 with at most three decimal places.');
                 field.setAttribute('aria-invalid','true');
@@ -757,6 +812,12 @@ export function mountHolds(root,{notes,unfinishedSearch,showPaymentStatus,offerC
         submit.disabled=true;
         form.querySelectorAll('input').forEach(field=>field.readOnly=true);
         try{
+            if(info.cashRevision){
+                const preview=await reviewCounts(info,quantities);
+                if(request!==sequence || !detail.open)return;
+                showPreview(preview,null,'',true);
+                return;
+            }
             const updated=await reviewHold(info.id,info.revision,quantities);
             if(request!==sequence || !detail.open)return;
             if(updated.id!==info.id || !updated.pricing || updated.revision!==info.revision)
@@ -765,7 +826,7 @@ export function mountHolds(root,{notes,unfinishedSearch,showPaymentStatus,offerC
             leave.focus();
         }catch(error){
             if(request===sequence){
-                alert.textContent=error.message;
+                alert.textContent=info.cashRevision?t('lang_hold_reopen','Reopen the parked sale and check its details.'):error.message;
                 form.querySelector('input').focus();
                 form.querySelector('input').select();
             }
@@ -925,6 +986,7 @@ export function mountHolds(root,{notes,unfinishedSearch,showPaymentStatus,offerC
         }else if(recheckCash && refused?.sellerIssue && refused.id===info.id && refused.cashRevision===info.cashRevision){
             alert.textContent=sellerHelp;
         }else if(info.items.length && !recoveryUnavailable && !edit.hidden && info.cashRevision && settleHold){
+            adjust.hidden=!(info.editCounts && reviewCounts && amounts && cashRecovery);
             collect.hidden=false;
             collect.textContent=t('lang_cash_received','Cash received')+' · '+money(info.total);
             if(amounts && cashRecovery){
@@ -942,6 +1004,12 @@ export function mountHolds(root,{notes,unfinishedSearch,showPaymentStatus,offerC
                 }
             }
             get('#resume-help').textContent=t('lang_have_you_received_the_cash','Have you received the cash?');
+        }
+        if(info.pricing){
+            edit.hidden=true;
+            leave.textContent=t('lang_discard_edits','Discard edits');
+            get('#resume-title').textContent=reviewChanges;
+            get('#resume-help').textContent=previousTotal();
         }
         if(previous){
             chosen.refreshList=true;
@@ -1039,7 +1107,8 @@ export function mountHolds(root,{notes,unfinishedSearch,showPaymentStatus,offerC
     });
     on(leave,'click',()=>{
         if(chosen.info.pricing && !collect.hidden){
-            present(original);
+            if(original.cashRevision)showPreview(original);
+            else present(original);
             adjust.focus();
         }else{detail.close();if(!list.open)open.focus();}
     });
@@ -1109,7 +1178,7 @@ export function mountHolds(root,{notes,unfinishedSearch,showPaymentStatus,offerC
             saved(message.join(' · '),!!info.pricing,result,info.cashRevision?info:null);
         }catch(cause){
             if(info.cashRevision){
-                compare.hidden=tender.hidden=collect.hidden=edit.hidden=true;
+                adjust.hidden=compare.hidden=tender.hidden=collect.hidden=edit.hidden=true;
                 get('#resume-help').textContent='';
                 if(cause.status===409 || cause.status===403){
                     const sellerIssue=cause.status===409 && cause.response?.data?.issue==='seller';

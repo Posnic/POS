@@ -1834,15 +1834,19 @@ const processSaleWithWalletAccess = async (
       paymentPending = effectiveDue;
     }
 
+    const revised = context.exactParkedCash && context.parkedCounts
+      ? parkedCounts(existingSale, context.parkedCounts) : null;
     if (context.exactParkedCash && (
+      (context.parkedCounts && (!revised || revised.total !== salesTotalForDoc)) ||
       !plainCashHold(existingSale) || paymentStatus !== 'Paid' ||
       currencyPolicy.currencyCode !== existingSale.currencyCode ||
       currencyPolicy.currencyDigits !== existingSale.currencyDigits ||
       itemsale.length !== existingSale.items.length ||
       itemsale.some((line, index) => {
         const saved = existingSale.items[index];
+        const expected = revised?.lines[index];
         return ['item_id', 'item_name', 'item_unit', 'item_quantity', 'unit_price',
-          'total_amount', 'tax', 'track_inventory'].some(field => line[field] !== saved[field]) ||
+          'total_amount', 'tax', 'track_inventory'].some(field => line[field] !== (expected?.[field] ?? saved[field])) ||
           line.unit_conversion?.factor !== 1;
       })
     )) return { status: false, message: 'Review the parked sale in Classic.',
@@ -3950,8 +3954,31 @@ const getSalesByProduct = async ({ branchId, startDate, endDate }, { SaleModel }
   return salesByProduct;
 };
 
-// Exact cash has no editor. Only offer it for ordinary counter lines
-// whose saved quantities, prices and tender can be reproduced losslessly.
+// Reprice only whole units of the same saved catalogue lines. The normal
+// edit path still checks live measurements, pricing, stock and sale revision.
+function parkedCounts(sale, quantities) {
+  if (!plainCashHold(sale) || sale.sale_extra_discount ||
+      !Array.isArray(quantities) || quantities.length !== sale.items.length ||
+      quantities.length > 100 || !Number.isInteger(sale.currencyDigits) ||
+      sale.currencyDigits < 0 || sale.currencyDigits > 3) return null;
+  const factor = 10 ** sale.currencyDigits;
+  let total = 0, original = 0;
+  const lines = [];
+  for (const [i, line] of sale.items.entries()) {
+    const qty = quantities[i];
+    const unit = Math.round(line.unit_price * factor);
+    if (line.unit_conversion.measured || !Number.isSafeInteger(qty) || qty < 1 || qty > 100000 ||
+        !Number.isSafeInteger(unit) || unit / factor !== line.unit_price ||
+        unit * line.item_quantity / factor !== line.total_amount) return null;
+    original += unit * line.item_quantity;
+    total += unit * qty;
+    lines.push({ item_quantity: qty, total_amount: unit * qty / factor });
+  }
+  if (!Number.isSafeInteger(original) || original / factor !== sale.sales_total ||
+      !Number.isSafeInteger(total)) return null;
+  return { total: total / factor, lines };
+}
+
 function plainCashHold(sale) {
   return sale.sale_process === 'Hold' && sale.payment_status === 'Unpaid' &&
     sale.payment_pending === sale.sales_total && !sale.payment_mode && !sale.multi_payment?.length &&
@@ -4134,6 +4161,7 @@ const getLatestSales = async (
               ? { order_discount: sale.sale_extra_discount } : {}),
             ...(plainCashHold(sale) ? {
               cashReview: {
+                ...(parkedCounts(sale, sale.items.map(line => line.item_quantity)) ? { editCounts: true } : {}),
                 revision: sale.updated_date.toISOString(),
                 currency: sale.currencyCode,
                 digits: sale.currencyDigits,
@@ -4779,6 +4807,7 @@ function formatSummary(summary) {
 }
 
 module.exports = {
+  parkedCounts,
   plainCashBasket,
   processSale,
   previewSale: (data, context, pointsPreview) =>
