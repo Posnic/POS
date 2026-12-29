@@ -728,7 +728,10 @@ app.use(async (req, res, next) => {
 
   // The page can live under either mount depending on how it was reached.
   const rel = req.path.replace(/^\/(public\/)?/, '');
+  if (rel.includes('\\') || rel.includes(':') || rel.split('/').some(part => !part || part.startsWith('.'))) return next();
+  // Keep branded HTML and its fingerprinted scripts on the same desktop update.
   const file = [
+    ...(UPDATED_ASSETS ? [path.join(UPDATED_ASSETS, rel)] : []),
     path.join(__dirname, '..', 'frontend', 'public', rel),
     path.join(__dirname, 'public', rel),
   ].find((p) => fs.existsSync(p));
@@ -832,6 +835,11 @@ function assetCacheHeaders(res, filePath) {
 
 if (UPDATED_ASSETS && fs.existsSync(UPDATED_ASSETS)) {
   console.log('[assets] serving updated assets from ' + UPDATED_ASSETS);
+  // Desktop navigation uses /public/ and relative script and stylesheet URLs.
+  // Leave directory indexes and missing assets to the existing routes.
+  app.use('/public', express.static(UPDATED_ASSETS, {
+    fallthrough: true, redirect: false, index: false, setHeaders: assetCacheHeaders
+  }));
   app.use(
     '/',
     express.static(UPDATED_ASSETS, { fallthrough: true, setHeaders: assetCacheHeaders })
