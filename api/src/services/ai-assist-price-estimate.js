@@ -538,6 +538,62 @@ function stockQuestion(text) {
   }
 }
 
+// Match the position in the last displayed report, not today's sort order.
+// The saved IDs select records only. The stock reader checks current access,
+// visibility, availability and reorder levels again.
+async function listedStockRow(req, prefs, text) {
+  const input = text
+    .toLowerCase()
+    .trim()
+    .replace(/\s+/g, ' ')
+    .replace(/^(?:which is|what is|what's|show me|what about|how about|and|show) (?:the )?/, '')
+    .replace(/^the /, '');
+  const ordinal =
+    /^(first|second|third|fourth|fifth|sixth|seventh|eighth|ninth|tenth|[1-9]\d?(?:st|nd|rd|th)) (?:low[- ]stock )?(?:item|product|one|row)$/.exec(
+      input
+    );
+  const number = /^(?:(?:item|product|row|number) #?|#)([1-9]\d?)$/.exec(input);
+  if (!ordinal && !number) return;
+  const previous = await platform.previousAnswer(req, req.body.conversation_id, {
+    requireLastMessage: true,
+  });
+  let list;
+  if (previous?.intent === 'low_stock') {
+    const ids = previous.stock_item_ids;
+    if (!Array.isArray(ids) || ids.length !== previous.presentation?.rows?.length) return;
+    list = { ids, branch: previous.scope?.branch_id };
+  } else if (previous?.intent === 'item_availability')
+    list = previous.basket_context?.[0]?.stockList;
+  if (!list) return;
+  requireItems(req, prefs);
+  if (
+    list.branch !== String(req.tenantContext.branchId) ||
+    !Array.isArray(list.ids) ||
+    !list.ids.length
+  )
+    return { kind: 'stock', clarify: 'Open Low Stock for this outlet to see the current list.' };
+  const words = [
+    'first',
+    'second',
+    'third',
+    'fourth',
+    'fifth',
+    'sixth',
+    'seventh',
+    'eighth',
+    'ninth',
+    'tenth',
+  ];
+  const n = number ? Number(number[1]) : words.indexOf(ordinal[1]) + 1 || parseInt(ordinal[1], 10);
+  const id = list.ids[n - 1];
+  if (!/^[a-f0-9]{24}$/i.test(id))
+    return {
+      kind: 'stock',
+      clarify: 'Choose a row from 1 to ' + list.ids.length + ' in the displayed low-stock list.',
+    };
+  return { kind: 'stock', threshold: true, lines: '1 x @item:' + id, stockList: list };
+}
+
 async function stockReference(req, prefs, check) {
   const clarify = { kind: check.kind, clarify: 'Which item should I check? Give the name or SKU.' };
   if (!req.body.conversation_id || req.body.checkout_draft || req.body.cart_review) return clarify;
@@ -2179,7 +2235,12 @@ async function fromChat(req, question, prefs, selected) {
     .replace(/[?.!]+$/, '')
     .trim();
   const readPrice = !selected && !req.body.cart_review && !req.body.checkout_draft;
-  const requestedDetail = readPrice && detailRequest(text);
+  const rowRead =
+    readPrice &&
+    req.assistAccess.cloud &&
+    req.body.conversation_id &&
+    (await listedStockRow(req, prefs, text));
+  const requestedDetail = !rowRead && readPrice && detailRequest(text);
   if (
     requestedDetail &&
     (req.assistAccess.cloud || ['unknown', 'community'].includes(req.assistAccess.state))
@@ -2399,7 +2460,8 @@ async function fromChat(req, question, prefs, selected) {
       inventoryLanguage.parse(text));
   const follow = selected
     ? null
-    : simulation?.resume ||
+    : rowRead ||
+      simulation?.resume ||
       (check
         ? check.name
           ? { ...check, lines: '1 x ' + check.name }
@@ -2997,7 +3059,10 @@ async function fromChat(req, question, prefs, selected) {
     context
       ? {
           ...response,
-          basket_context: context,
+          basket_context:
+            follow?.stockList && Array.isArray(context) && context.length === 1
+              ? [{ ...context[0], stockList: follow.stockList }]
+              : context,
           ...(basis ? { quote_basis: basis } : {}),
           ...(follow?.taxReview &&
           response.intent === 'price_estimate' &&

@@ -7659,6 +7659,7 @@ class AskPosnicController {
           message.payload.quoted_price ||
           message.payload.manual_cash_branch ||
           message.payload.basket_context ||
+          message.payload.stock_item_ids ||
           message.payload.invoice_payment_source
         ) {
           const payload = { ...message.payload };
@@ -7675,6 +7676,7 @@ class AskPosnicController {
           delete payload.manual_cash_branch;
           delete payload.awaiting_cash_quantity;
           delete payload.basket_context;
+          delete payload.stock_item_ids;
           delete payload.invoice_payment_source;
           return { ...message, payload };
         }

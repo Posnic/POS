@@ -50693,6 +50693,39 @@ test('negative inventory excludes sold-out items and preserves fractional stock 
   if(process.env.NEGATIVE_PROOF)fs.writeFileSync(process.env.NEGATIVE_PROOF,JSON.stringify({question,answer:result.answer,rows,exported:page.rows,empty:empty.answer},null,2));
 });
 
+test('low stock row questions follow the original item while rechecking balances and access',async()=>{
+  await setMode('read');
+  const items=db.collection('items');
+  await item('B-1',{name:'Bread',available_quantity:0,reorder_point:4});
+  await item('T-1',{name:'Tea',available_quantity:1,reorder_point:3});
+  const target=await item('C-1',{name:'Coffee',available_quantity:2,reorder_point:4});
+  const list=await ask('Which products are running out of stock?');
+  const chat=question=>post('ask',{question,conversation_id:list.conversation_id});
+  assert.deepEqual(list.presentation.rows.map(r=>r[0]),['Bread','Tea','Coffee']);
+  await items.updateOne({_id:target},{$set:{name:'House coffee',available_quantity:7}});
+  await item('C-2',{name:'Coffee',available_quantity:2,reorder_point:4});
+  const snapshot=await items.find(scope).sort({_id:1}).toArray();
+  const third=await chat('Which is the third item?');
+  assert.match(third.answer,/House coffee.*7 on hand.*above the alert level of 4/is,third.answer);
+  assert.ok(!third.action&&!third.proposal);
+  const next=await chat('And the second one?');
+  assert.match(next.answer,/Tea.*1 on hand.*below the alert level of 3/is,next.answer);
+  const first=await chat('Show me row #1');
+  assert.match(first.answer,/Bread.*0 on hand/i,first.answer);
+  const history=await call(assistant+'history/'+list.conversation_id);
+  assert.ok(!JSON.stringify(history.messages).includes('stock_item_ids'));
+  assert.ok(!JSON.stringify(history.messages).includes('stockList'));
+  const missing=await chat('What about item 4?');
+  assert.doesNotMatch(missing.answer,/Coffee|Bread|Tea|on hand/i);
+  assert.match(missing.answer,/only 3|1 to 3/i);
+  const restricted=await post('ask',{question:'Show low stock'},{bearer:staffToken});
+  await db.collection('users').updateOne({_id:cashier},{$set:{'access.item.read':false}});
+  await post('ask',{question:'What is the 2nd item?',conversation_id:restricted.conversation_id},{bearer:staffToken,status:403});
+  await chat('Sales today');
+  assert.doesNotMatch((await chat('Which is the third item?')).answer,/House coffee|7 on hand/i);
+  assert.deepEqual(await items.find(scope).sort({_id:1}).toArray(),snapshot);
+});
+
 test('low stock answers name the lowest products, preserve exact thresholds and respect access',async()=>{
   const items=db.collection('items');
   const tea=await item('T1',{name:'Tea',available_quantity:1.25,reorder_point:2});
