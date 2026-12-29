@@ -2,6 +2,20 @@ PosnicPro.kot = {
     currentTableNumber: null,
     currentTableId: null,
 
+    // Match api/src/utils/spice-level.js. Never turn a boolean into an order.
+    spiceLevel: function (value) {
+        if (typeof value !== 'number' && typeof value !== 'string') return 0;
+        const level = Number(value);
+        return [1,2,3].includes(level) ? level : 0;
+    },
+    spiceLabel: function (value) {
+        const level = PosnicPro.kot.spiceLevel(value);
+        if (!level) return '';
+        const [key,word] = [['lang_spice_mild','Mild'],['lang_spice_medium','Medium'],['lang_spice_spicy','Spicy']][level-1];
+        return PosnicPro.i18n.t('lang_kot_print_spice','Spice') + ' · ' +
+            PosnicPro.i18n.t(key,word) + ' (' + level + '/3)';
+    },
+
     editLine: function (item, quantity) {
         var inlinePrice = item.sale_inline_item_price;
         var line = {

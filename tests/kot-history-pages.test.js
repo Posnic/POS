@@ -337,12 +337,13 @@ test('inspection labels removed dishes, isolates kitchen notes and does not open
     reply();
     const view=$('[data-ticket-view]').first()[0];
     const show=data=>history.showHistoryTicket(data,view,()=>true);
-    win.PosnicPro.kot={tableFormat:ticket=>({
+    win.eval(fs.readFileSync('frontend/static/script/js/modules/js/kot.js','utf8'));
+    win.PosnicPro.kot={...win.PosnicPro.kot,tableFormat:ticket=>({
         money:amount=>ticket.currency_code+' '+Number(amount).toFixed(3),
         quantity:value=>String(value).replace('.',',')
     })};
     show({sales_id:'K-21',currency_code:'KWD',sales_total:10.025,items:[
-        {item_name:'<em>Tea</em>',quantity:2,item_note:'Light ice',item_description:'Unrelated',allergies:['<em>nuts</em>'],allergy_note:'No milk'},
+        {item_name:'<em>Tea</em>',quantity:2,spice_level:1,item_note:'Light ice',item_description:'Unrelated',allergies:['<em>nuts</em>'],allergy_note:'No milk'},
         {item_name:'Extra',item_quantity:0,item_description:'Stock label',allergies:['milk']},
         {item_name:'Removed',status:'CANCELED'},
         {item_name:'Returned',return:true}
@@ -352,6 +353,7 @@ test('inspection labels removed dishes, isolates kitchen notes and does not open
     assert.equal(ticket.find('[data-ticket-total] bdi').text(),'KWD 10.025');
     assert.match(ticket.text(),/<em>Tea<\/em>/);
     assert.match(ticket.text(),/Light ice/);
+    assert.equal(ticket.find('[data-spice]').text(),'Spice · Mild (1/3)');
     assert.deepEqual(Array.from(ticket.find('.kot-history-allergy bdi'),el=>el.textContent),['<em>nuts</em>','No milk','milk']);
     assert.equal(ticket.find('.kot-history-allergy').length,2);
     assert.doesNotMatch(ticket.text(),/Unrelated|Stock label/);

@@ -529,6 +529,8 @@ PosnicPro.kothistory = {
                 row.attr('data-inactive','true');
                 $('<span class="kot-history-state">').text(status).appendTo(dish);
             }
+            const spice = PosnicPro.kot?.spiceLabel?.(item.spice_level);
+            if (spice) $('<div dir="auto" data-spice>').text(spice).appendTo(dish);
             const note = item.item_note || (item.line_id && item.item_description);
             if (note) $('<div dir="auto">').text(note).appendTo(dish);
             const warnings = [...(Array.isArray(item.allergies) ? item.allergies : []), item.allergy_note].filter(Boolean);

@@ -1172,6 +1172,61 @@ test('required guests cannot be omitted in the dine-in picker and takeaway stays
  }finally{setup.guestsRequired=false;h.close();}
 });
 
+test('a missing heat choice cannot be inferred from product identity or replace explicit zero',async t=>{
+ const h=setup();t.after(h.close);
+ const item=h.sale.items[0],round=h.sale.restaurant_details.rounds[0].items[0];
+ item.spice_level=2;
+ delete item.line_id;
+ round.line_key=item.item_id;
+ h.app.showDataTablePage();await flush();await h.click('table');
+ assert.equal(h.w.document.querySelector('.kv2-line [data-spice]'),null);
+ item.line_id='original';round.line_key='original';round.spice_level=0;
+ await h.app.refresh();
+ assert.ok(h.w.document.querySelector('.kv2-line'));
+ assert.equal(h.w.document.querySelector('.kv2-line [data-spice]'),null);
+});
+
+test('saved heat choices remain structured through review, repeat, draft edit and send',async t=>{
+ for(const action of ['again','editLine']){
+    const h=setup();t.after(h.close);
+    const doc=h.w.document,P=h.w.PosnicPro;
+    const spice=require('../api/src/utils/spice-level.js');
+    for(const raw of [true,false,null,'',0,1,'2',3,4,1.2,{},['1']])
+        assert.equal(P.kot.spiceLevel(raw),spice.levelOf(raw));
+    assert.equal(P.kot.spiceLabel(true),'');
+    assert.equal(P.kot.spiceLabel('2'),'Spice · Medium (2/3)');
+    h.sale.items[0].spice_level=3;
+    if(action==='again')h.sale.restaurant_details.rounds[0].items[0].spice_level='3';
+    h.app.showDataTablePage();await flush();await h.click('table');
+    assert.match(doc.querySelector('.kv2-line [data-spice]').textContent,/Spicy .3\/3/);
+    await h.click(action);
+    const modal=doc.querySelector('dialog');
+    assert.match(modal.querySelector('[data-spice]').textContent,/Spicy/);
+    assert.equal(modal.querySelector('[data-template="Less spicy"]'),null);
+    if(action==='editLine'){
+        const qty=modal.querySelector('[name=qty]');
+        qty.value='3';qty.dispatchEvent(new h.w.Event('input'));
+    }
+    modal.querySelector('[type=submit]').click();await flush();
+    assert.equal(h.app.state.draft.items[0].spice_level,3);
+    assert.match(doc.querySelector('.kv2-draft-line [data-spice]').textContent,/Spicy/);
+    await h.click('draftNote');
+    const editor=doc.querySelector('.kv2-line-editor');
+    assert.match(editor.querySelector('[data-spice]').textContent,/Spicy/);
+    assert.equal(editor.querySelector('[data-template="Less spicy"]'),null);
+    editor.querySelector('[data-template="No onion"]').click();
+    assert.equal(doc.activeElement,editor.querySelector('[name=note]'));
+    editor.querySelector('[type=submit]').click();await flush();
+    await h.click('send');
+    const updates=h.calls.filter(c=>c.url==='sales/updateOrder');
+    assert.equal(updates.length,1);
+    const extra=updates[0].body.items[1];
+    assert.equal(extra.quantity,1);
+    assert.equal(extra.spice_level,3);
+    assert.equal(extra.item_description,'No onion');
+ }
+});
+
 test('unchanged kitchen edits close without a new order update, draft or print request',async t=>{
  const h=setup();t.after(h.close);
  const doc=h.w.document;

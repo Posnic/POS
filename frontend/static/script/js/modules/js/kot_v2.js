@@ -884,11 +884,28 @@
         return button(label + (state.pending?' ✓':''),'pending','aria-pressed="' + state.pending + '"') +
             button(all,'serveAll',ready?'':'disabled hidden');
     }
-    function dishInstructions(line) {
+    function savedSpice(line, original) {
+        // Historical changes may lack the field. Only inherit from the exact
+        // bill line. A product ID alone can describe differently prepared dishes.
+        const stored = original?.line_id && String(original.line_id) === line.line_key ?
+            original.spice_level : undefined;
+        return P.kot.spiceLevel(line.spice_level ?? stored);
+    }
+    function spiceSummary(line, original) {
+        const text = P.kot.spiceLabel(savedSpice(line,original));
+        return text ? '<div data-spice dir="auto">' + esc(text) + '</div>' : '';
+    }
+    function repeatedDish(original, line, quantity) {
+        const copy = {...P.kot.editLine(original,quantity),name:line.name};
+        const level = savedSpice(line,original);
+        if (level) copy.spice_level = level;
+        return copy;
+    }
+    function dishInstructions(line, original) {
         const prep = [line.note,line.course].filter(Boolean);
         const allergies = [...(Array.isArray(line.allergies) ? line.allergies : []),line.allergy_note].filter(Boolean);
         const list = values => values.map(value=>'<bdi>' + esc(value) + '</bdi>').join(' · ');
-        return (prep.length ? '<small>' + list(prep) + '</small>' : '') +
+        return spiceSummary(line,original) + (prep.length ? '<small>' + list(prep) + '</small>' : '') +
             (allergies.length ? '<div class="kv2-allergy"><strong>' +
                 esc(P.i18n.t('lang_kot_workspace_allergy','Allergy note')) + '</strong> · ' + list(allergies) + '</div>' : '');
     }
@@ -917,12 +934,18 @@
         const fixed = sale.payment_status === 'Paid' || recordedShare(sale);
         const rounds = sale.restaurant_details?.rounds || [];
         const latest = latestAdditions(rounds);
+        // Preserve the first matching price on legacy tickets without line IDs.
+        const originals = new Map();
+        for (const item of sale.items || []) {
+            const key = billLineKey(item);
+            if (!originals.has(key)) originals.set(key,item);
+        }
         return (
             rounds
                 .map((r, i) => {
                     const lines = r.items.filter((l) => !state.pending || l.remaining > 0);
                     if (!lines.length) return '';
-                    return `<div class="kv2-round"><strong>${i ? PosnicPro.i18n.t('lang_additional_order', 'Additional order') : PosnicPro.i18n.t('lang_first_order', 'First order')} · KOT ${i + 1}</strong><small>${esc(time(r.ordered_at || r.fired_at, sale.restaurant_details?.time_zone))}</small></div>${lines.map((l) => `<div class="kv2-line${fixed ? ' kv2-service-line' : ''}" data-round-key="${esc(l.line_key)}"><b>${esc(floorLocale().numbers.format(l.quantity))}</b><div><strong>${esc(l.name)}</strong>${dishInstructions(l)}</div>${fixed ? '' : button(PosnicPro.i18n.t('lang_increase_quantity', 'Increase quantity'), 'again', `data-line="${esc(l.id)}"`)}<span>${esc(lineAmount(sale, l))}</span>${serveButton(l, recordedShare(sale))}${fixed ? '' : button(PosnicPro.i18n.t('lang_edit_dish', 'Edit dish'), 'editLine', `data-line="${esc(l.id)}"`) + reductionAction(l,latest)}</div>`).join('')}`;
+                    return `<div class="kv2-round"><strong>${i ? PosnicPro.i18n.t('lang_additional_order', 'Additional order') : PosnicPro.i18n.t('lang_first_order', 'First order')} · KOT ${i + 1}</strong><small>${esc(time(r.ordered_at || r.fired_at, sale.restaurant_details?.time_zone))}</small></div>${lines.map((l) => `<div class="kv2-line${fixed ? ' kv2-service-line' : ''}" data-round-key="${esc(l.line_key)}"><b>${esc(floorLocale().numbers.format(l.quantity))}</b><div><strong>${esc(l.name)}</strong>${dishInstructions(l,originals.get(l.line_key))}</div>${fixed ? '' : button(PosnicPro.i18n.t('lang_increase_quantity', 'Increase quantity'), 'again', `data-line="${esc(l.id)}"`)}<span>${esc(lineAmount(sale,l,originals.get(l.line_key)))}</span>${serveButton(l, recordedShare(sale))}${fixed ? '' : button(PosnicPro.i18n.t('lang_edit_dish', 'Edit dish'), 'editLine', `data-line="${esc(l.id)}"`) + reductionAction(l,latest)}</div>`).join('')}`;
                 })
                 .join('') ||
             '<p class="kv2-empty"><lang class="lang_no_pending_portions">No pending portions.</lang></p>'
@@ -1116,7 +1139,7 @@
         const plus = Number(l.quantity) + 1 > 100000;
         return `<div class="kv2-draft-line">
             <div class="kv2-draft-name"><strong><bdi>${esc(l.name)}</bdi></strong><span>${esc(money(l.price * l.quantity))}</span></div>
-            ${l.item_description ? `<small dir="auto">${esc(l.item_description)}</small>` : ''}
+            ${spiceSummary(l)}${l.item_description ? `<small dir="auto">${esc(l.item_description)}</small>` : ''}
             <div class="kv2-stepper">
                 ${button('−','qty',label(qty+' −')+` data-delta="-1" aria-disabled="${minus}"`)}
                 ${button(amount,'draftQuantity',label(qty+' '+amount)+' aria-haspopup="dialog"')}
@@ -1207,15 +1230,16 @@
         if (!line || draft.intent || !origin.isConnected) return;
         const format = P.kot.tableFormat();
         const modal = dialog(line.name,
-            `${roundQuantityInput(format,line.quantity)}
-            <label>${esc(P.i18n.t('lang_kot_workspace_note','Kitchen note'))}<textarea name="note" maxlength="500">${esc(line.item_description || '')}</textarea></label>` +
-            noteTemplates(['No onion','Less spicy','Less oil','No ice']),
+            `${roundQuantityInput(format,line.quantity)}${spiceSummary(line)}
+            <label>${esc(P.i18n.t('lang_kot_workspace_note','Kitchen note'))}<textarea name="note" dir="auto" maxlength="500"></textarea></label>` +
+            noteTemplates(P.kot.spiceLevel(line.spice_level) ? ['No onion','Less oil','No ice'] : ['No onion','Less spicy','Less oil','No ice']),
             form => {
                 if (draft !== state.draft || draft.items[index] !== line || route !== location.hash)
                     throw new Error(draftChanged());
                 updateDraftLine(index, {quantity:readRoundQuantity(format,form), item_description:form.get('note')}, origin);
             }, P.i18n.t('lang_save_changes','Save changes'));
         modal.classList.add('kv2-line-editor');
+        modal.querySelector('[name=note]').value = line.item_description || '';
         if (digit !== undefined) modal.querySelector('[name=qty]').value = digit;
         if (origin.dataset.action === 'draftNote') modal.querySelector('[name=note]').focus();
         modal.addEventListener('close', () => {
@@ -1248,7 +1272,7 @@
         const rows = d.items.map(line => `<li>
             <bdi>${esc(P.kot.tableFormat().quantity(line.quantity))} ×</bdi>
             <div><strong><bdi>${esc(line.name)}</bdi></strong>
-                ${line.item_description ? `<small dir="auto">${esc(line.item_description)}</small>` : ''}
+                ${spiceSummary(line)}${line.item_description ? `<small dir="auto">${esc(line.item_description)}</small>` : ''}
             </div>
             <bdi>${esc(money(line.price * line.quantity))}</bdi>
         </li>`).join('');
@@ -1593,13 +1617,13 @@
             'Add to round',
         );
     }
-    function originalLine(sale, line) {
-        return (sale.items || []).find(
-            (i) => String(i.line_id || i.item_id || i.product_id) === line.line_key,
-        );
+    function billLineKey(item) {
+        return String(item.line_id || item.item_id || item.product_id);
     }
-    function lineAmount(sale, line) {
-        const saved = originalLine(sale, line);
+    function originalLine(sale, line) {
+        return (sale.items || []).find(item => billLineKey(item) === line.line_key);
+    }
+    function lineAmount(sale, line, saved) {
         if (!saved) return '';
         return money(
             Number(saved.unit_price ?? saved.item_base_price ?? saved.item_price ?? 0) * line.quantity, sale,
@@ -2372,11 +2396,11 @@ default: return text; } };
             '<input name="qty" type="text" inputmode="decimal" dir="ltr" required value="' +
             esc(format.quantity(cancelling ? line.served : line.quantity)) + '"></label>' +
             '<div data-dish-error aria-live="polite" hidden></div>' +
-            '<strong role="status" data-last-dish hidden></strong>' +
+            '<strong role="status" data-last-dish hidden></strong>' + spiceSummary(line,original) +
             (cancelling ? '' : '<label>' + esc(t('lang_kot_workspace_note','Kitchen note')) +
                 (shared.length>1 ? '<span data-note-scope> · <bdi>' + shared.join(' + ') + '</bdi></span>' : '') +
                 '<textarea name="note" dir="auto" maxlength="500"></textarea></label>' +
-                noteTemplates(['No onion', 'Less spicy', 'Less oil'])) +
+                noteTemplates(savedSpice(line,original) ? ['No onion','Less oil'] : ['No onion','Less spicy','Less oil'])) +
             '<details class="kv2-note-templates" data-reason-panel><summary>' +
             esc(t('lang_reason_for_change','Reason for this change')) + '</summary>' +
             '<label><span data-reason-label></span><textarea name="reason" dir="auto" maxlength="200"></textarea></label>' +
@@ -2394,8 +2418,7 @@ default: return text; } };
                 }
                 if (qty > line.quantity) {
                     addLine({
-                        ...P.kot.editLine(original, Number((qty - line.quantity).toFixed(12))),
-                        name: line.name,
+                        ...repeatedDish(original,line,Number((qty - line.quantity).toFixed(12))),
                         item_description: note,
                     });
                     return;
@@ -3195,8 +3218,8 @@ default: return text; } };
                 const format = P.kot.tableFormat(s);
                 dialog(
                     P.i18n.t('lang_additional_order','Additional order') + ' · ' + l.name,
-                    roundQuantityInput(format,1),
-                    (f) => addLine({ ...P.kot.editLine(original, readRoundQuantity(format,f)), name: l.name }),
+                    roundQuantityInput(format,1) + spiceSummary(l,original),
+                    (f) => addLine(repeatedDish(original,l,readRoundQuantity(format,f))),
                     P.i18n.t('lang_add_items','Add items'),
                 );
             } else if (a === 'serve') await serveFeedback(b, () => serve(b.dataset.line));
