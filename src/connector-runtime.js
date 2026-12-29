@@ -151,6 +151,12 @@ class ConnectorSupervisor {
   registerDesktop(name, grant) {
     this.desktopGrants ??= new Map();
     this.desktopGrants.get(name)?.revoke();
+    grant?.onRevoke?.(() => {
+      if (this.desktopGrants.get(name) !== grant) return;
+      // Keep the name reserved so a legacy config cannot restart this child.
+      this.desktopGrants.set(name, null);
+      this.stop(name);
+    });
     this.desktopGrants.set(name,grant);
   }
 

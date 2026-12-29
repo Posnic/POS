@@ -138,6 +138,8 @@ The local browser and isolated database test exercised a synthetic kit from a se
 
 ## Reading a till report
 
+Disabling or removing a managed extension on this till stops its local connector and cancels automatic restarts. Withdrawing background access also stops it. Existing branch data stays in place. To resume, restore the approved package and its permissions, enable the extension, finish open sales and restart Posnic. Check the connector status before retrying any work. Reconcile unfinished orders first to avoid duplicates.
+
 On the Windows till, open **Extensions → Your extensions** as a manager to check a local connector. Reopen the tab to refresh the reading, even when the till is offline. A package can be installed and enabled while the connector is stopped. **Open recovery** is available for a stopped process, a failure or a version mismatch. For setup required, check the signed dependency, branch assignment and desktop authorization. Never launch a second importer to clear a warning. A running process alone does not confirm that orders were imported or printed.
 
 For a linked Windows till with policy sync enabled, an installed extension with a declared desktop connector can report its process state separately. Check **Marketplace → Till status** for assigned shop tills or **Extension policies** for a central policy revision. A report describes the most recent observation. After 24 hours the screens mark it as historical. With no polling interval, the first report can remain unchanged until the next startup.

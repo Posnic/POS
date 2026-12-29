@@ -55,15 +55,17 @@ test('approved setup binds the registered grant to the signed connector version'
       policyDigest: require('../src/extension-access-policy').digest(accessPolicy),
     },
   };
-  let record, secret, grant;
-  const outcomes = await prepare({
+  let record, secret, grant, disabled = false;
+  const options = {
     profile, publicKey,
     descriptors: [{id: input.extensionId, packageDigest: input.packageDigest,
       accessPolicy, desktopConnector: dependency, packageDirectory: profile}],
-    db: {collection: () => ({
+    db: {collection: (name) => ({
       find: () => ({toArray: async () => [installation]}),
       replaceOne: async (_, value) => { record = value; },
-      findOne: async () => record,
+      findOne: async () => name === 'branches' ? {} : name === 'extension_installations'
+        ? installation : name === 'extension_namespaces'
+          ? (disabled ? { lifecycle: { enabled: false } } : null) : record,
     })},
     storage: {
       isEncryptionAvailable: () => true,
@@ -76,7 +78,17 @@ test('approved setup binds the registered grant to the signed connector version'
       requestEndpoint: 'https://gateway.test/v1/desktop-requests',
     }}),
     register(name, value) { assert.equal(name, dependency.name); grant = value; },
-  });
+  };
+  const interrupted = await prepare({...options, fetcher: async () => {
+    const response = await options.fetcher();
+    disabled = true;
+    return response;
+  }});
+  assert.equal(interrupted[0].state, 'disabled');
+  assert.equal(record, undefined);
+  assert.ok(!grant);
+  disabled = false;
+  const outcomes = await prepare(options);
   t.after(() => grant?.revoke());
   assert.deepEqual(outcomes, [{id: input.extensionId, state: 'ready'}]);
   assert.equal(grant.connectorVersion, dependency.version);

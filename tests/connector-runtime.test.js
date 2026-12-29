@@ -95,6 +95,103 @@ function enable(root, name, extra = {}) {
   );
 }
 
+test('branch disable, permission revocation and removal stop only the matching real desktop worker and prevent relaunch', {
+  skip: !process.env.MONGOMS_SYSTEM_BINARY,
+  timeout: 30000,
+}, async (t) => {
+  const { once } = require('node:events');
+  const { MongoMemoryServer } = require('mongodb-memory-server');
+  const { MongoClient, ObjectId } = require('mongodb');
+  const lifecycle = require('../api/src/services/extension-namespace');
+  const grants = require('../api/src/services/extension-desktop-grants');
+  const { prepare } = require('../src/extension-desktop-connector');
+  const profile = fs.mkdtempSync(path.join(os.tmpdir(), 'connector-lifecycle-'));
+  const root = path.join(profile, 'connector-runtime');
+  const sup = new ConnectorSupervisor({ root, publicKey: PUBLIC_KEY, apiPort: () => 8888 });
+  let client, mongo;
+  t.after(async () => {
+    sup.stopAll();
+    await client?.close();
+    await mongo?.stop();
+    fs.rmSync(profile, { recursive: true, force: true });
+  });
+  mongo = await MongoMemoryServer.create();
+  client = await MongoClient.connect(mongo.getUri());
+  const db = client.db('practice');
+  const name = 'shipping', version = '1.2.3', id = 'example.shipping';
+  const packageDigest = 'd'.repeat(64);
+  const scope = { license: new ObjectId(), branchId: new ObjectId() };
+  const binding = { license: String(scope.license), branchId: String(scope.branchId), extensionId: id, packageDigest };
+  const actor = { userId: new ObjectId(), permissions: ['manage'] };
+  const accessPolicy = { permissions: [{ id: 'background.run', required: true }] };
+  const descriptor = { id, version, packageDigest, accessPolicy, initialState: { orders: ['retained'] },
+    desktopConnector: { name, version, archive: 'desktop/connector.zip', manifest: 'desktop/connector.json' } };
+  await db.collection('branches').insertOne({ _id: scope.branchId, license: scope.license });
+  await db.collection('extension_installations').insertOne({
+    license: scope.license, branch_id: scope.branchId, extensionId: id, version, packageDigest, enabled: true,
+    accessConsent: { packageDigest, permissions: ['background.run'],
+      policyDigest: require('../src/extension-access-policy').digest(accessPolicy) },
+  });
+  const files = { 'src/index.js': "console.log('ready');setTimeout(() => process.exit(1), 15000);" };
+  const manifest = signedManifest(name, version, files);
+  const extract = download(root, name, version, files, manifest);
+  const storage = {
+    isEncryptionAvailable: () => true,
+    encryptString: (value) => Buffer.from(value),
+    decryptString: (bytes) => bytes.toString(),
+  };
+  const enrollment = { db, binding, storage, settings: { deviceSecret: 'a'.repeat(64) }, port: 49999 };
+  const sibling = { ...binding, branchId: String(new ObjectId()) };
+  const other = await grants.enroll({ ...enrollment, binding: sibling });
+  t.after(() => other.revoke());
+  const access = require('../api/src/services/extension-access');
+  const review = { packageDigest, policyDigest: require('../src/extension-access-policy').digest(accessPolicy) };
+  for (const action of ['disabled', 'revoked', 'removed']) {
+    const grant = await grants.enroll(enrollment);
+    sup.registerDesktop(name, { ...grant, connectorVersion: version,
+      connectorDigest: AssetUpdater.hash(AssetUpdater.signedPayload(manifest)) });
+    await sup.startAll({ extract, loadTree });
+    const child = sup.connectors.get(name).child;
+    assert.ok(child?.pid);
+    const [line] = await once(child.stdout, 'data', { signal: AbortSignal.timeout(5000) });
+    assert.equal(String(line).trim(), 'ready');
+    // Model a proven release across three deliberate stops. Unproven
+    // releases have a separate two-attempt startup limit.
+    sup._engine(name).markHealthy();
+    const exited = once(child, 'exit', { signal: AbortSignal.timeout(5000) });
+    if (action === 'disabled')
+      await lifecycle.setEnabled(db, scope, descriptor, actor, false);
+    else if (action === 'revoked')
+      await access.save(db, scope, descriptor, actor, { ...review, expectedRevision: 0, revoke: true });
+    else
+      await lifecycle.setInstalled(db, scope, descriptor, actor, false);
+    await exited;
+    assert.equal(grants.active(binding), false);
+    assert.equal(grants.active(sibling), true);
+    assert.equal(grant.config(), null);
+    assert.equal(sup.connectors.get(name).child, null);
+    assert.equal(sup.restart(name), false);
+    assert.deepEqual((await db.collection('extension_namespaces').findOne({ extensionId: id })).data, descriptor.initialState);
+    // A restart must not even attempt a provider call for retained installations.
+    let attempts = 0;
+    const outcomes = await prepare({ profile, db, publicKey: PUBLIC_KEY, descriptors: [descriptor],
+      register: (key, value) => sup.registerDesktop(key, value),
+      fetcher: async () => { attempts++; throw Error('unexpected setup'); } });
+    if (action === 'revoked') {
+      assert.equal(outcomes[0].code, 'extension_access_approval_required');
+      await access.save(db, scope, descriptor, actor, {
+        ...review, expectedRevision: 1, permissions: ['background.run'],
+      });
+    } else assert.equal(outcomes[0].state, 'disabled');
+    assert.equal(attempts, 0);
+    assert.deepEqual(await sup.startAll(), []);
+    if (action === 'disabled') {
+      await lifecycle.setEnabled(db, scope, descriptor, actor, true);
+      assert.equal(sup.start(name), false);
+    }
+  }
+});
+
 test('desktop restarts preserve failed attempts, isolate the failed build and accept a correction', async t => {
   const {root} = setup(t);
   const name = 'shipping';

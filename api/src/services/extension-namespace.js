@@ -469,8 +469,10 @@ async function changeLifecycle(db, scope, descriptor, actor, action) {
   if (
     (row.lifecycle?.enabled !== false) === enabled &&
     (row.lifecycle?.installed !== false) === installed
-  )
+  ) {
+    if (!enabled) require('./extension-desktop-grants').revokeForScope(db, scope, descriptor.id);
     return { enabled, generation: row.lifecycle?.generation || 0 };
+  }
   if (enabled)
     require('./extension-release-review').assertAllowed({
       root: process.env.POSNIC_EXTENSIONS_ROOT,
@@ -513,6 +515,7 @@ async function changeLifecycle(db, scope, descriptor, actor, action) {
     }
   );
   if (changed.modifiedCount !== 1) fail('extension_lifecycle_conflict');
+  if (!enabled) require('./extension-desktop-grants').revokeForScope(db, scope, descriptor.id);
   await flushLifecycleAudit(db, key);
   return { enabled, installed, generation };
 }

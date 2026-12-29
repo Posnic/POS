@@ -196,7 +196,20 @@ async function prepare({ profile, db, descriptors, publicKey, storage, register,
       if (!installs.length) continue;
       // A connector is configured for exactly one branch; never guess among shops.
       if (installs.length !== 1) fail('extension_desktop_branch_selection_required');
-      require('../api/src/services/extension-access').authorize(descriptor, installs[0], ['background.run']);
+      const access = require('../api/src/services/extension-access');
+      access.authorize(descriptor, installs[0], ['background.run']);
+      const scope = { license: installs[0].license, branchId: installs[0].branch_id };
+      const checkInstallation = async () => {
+        const key = access.key(scope, descriptor);
+        const branch = await db.collection('branches').findOne(
+          { _id: key.branch_id, license: key.license }, { projection: { _id: 1 } }
+        );
+        if (!branch) fail('extension_desktop_branch_selection_required');
+        await access.assertCurrent(db, scope, descriptor, ['background.run']);
+      };
+      // Lifecycle disable retains the installation and its data. Never use
+      // that retained record alone as permission to provision a background job.
+      await checkInstallation();
       const dep = descriptor.desktopConnector;
       const configFile = path.join(profile, 'connector-runtime', dep.name + '.config.json');
       let prior = null;
@@ -261,6 +274,7 @@ async function prepare({ profile, db, descriptors, publicKey, storage, register,
         });
       });
       if (!Number.isInteger(port) || port < 1024 || port > 65535) fail('extension_desktop_setup_invalid');
+      await checkInstallation();
       const staged = stage({
         profile,
         dependency: dep,
@@ -284,6 +298,7 @@ async function prepare({ profile, db, descriptors, publicKey, storage, register,
       });
       try {
         await retireLegacy({ profile, name, binding, db, storage });
+        await checkInstallation();
         register(name, { ...grant, connectorVersion: dep.version, connectorDigest: staged.digest });
       } catch (error) {
         grant.revoke();
@@ -293,7 +308,7 @@ async function prepare({ profile, db, descriptors, publicKey, storage, register,
     } catch (error) {
       outcomes.push({
         id: descriptor.id,
-        state: 'setup-required',
+        state: error.code === 'extension_access_revoked' ? 'disabled' : 'setup-required',
         code: /^extension_[a-z_]+$/.test(error.code || '')
           ? error.code
           : 'extension_desktop_setup_unavailable',
