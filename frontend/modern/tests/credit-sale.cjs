@@ -113,8 +113,7 @@ module.exports=async function creditSale(page,db,{product='Cro',name='Willow Boo
         const setDue=async(from,to)=>assert.equal((await registers.updateOne(
             {_id:original._id,'register_sales.0.register_pending':from},
             {$set:{'register_sales.0.register_pending':to}})).modifiedCount,1);
-        await setDue(5,6);
-        try{
+        const refuseReview=async name=>{
             const refused=page.waitForResponse(r=>r.url().endsWith('/keyboard-credit-review'));
             await press('Enter');
             assert.equal((await refused).status(),409);
@@ -122,8 +121,27 @@ module.exports=async function creditSale(page,db,{product='Cro',name='Willow Boo
             await wait('#bill-number:focus');
             assert.equal(await page.$eval('#bill-number',el=>el.value),first.sales_id);
             assert.equal(await page.$eval('#balance h3',el=>el.checkVisibility()),false);
-            await capture('partial-conflict');
-        }finally{await setDue(6,5);}
+            assert.ok(await page.$eval('#balance [role=alert]',el=>el.textContent.trim().length>0));
+            assert.deepEqual(writes,[]);
+            await capture(name);
+        };
+        for(const due of [6,5.004]){
+            await setDue(5,due);
+            try{await refuseReview(due===6?'partial-conflict':'partial-drawer-precision');}
+            finally{await setDue(due,5);}
+        }
+        const transactions=db.collection('transaction');
+        const originalEntry=await transactions.findOne({customer_id:customer._id});
+        assert.equal(String(originalEntry.sale_id),String(first._id));
+        assert.equal(originalEntry.pending,5);
+        for(const [name,change] of [['partial-currency',{currencyCode:'USD'}],['partial-precision',{pending:4.999}]]){
+            const key={_id:originalEntry._id};
+            assert.equal((await transactions.updateOne(key,{$set:change})).modifiedCount,1);
+            try{await refuseReview(name);}
+            finally{await transactions.replaceOne(key,originalEntry);}
+        }
+        assert.deepEqual(await transactions.findOne({_id:originalEntry._id}),originalEntry);
+        console.log('STATE drawer and ledger disagreements blocked, receipt retained, no cash writes');
         await press('Enter');
         await wait('#balance h3:focus');
         assert.deepEqual(await page.$$eval('#balance dd',els=>els.map(el=>Number(el.textContent.replace(/[^0-9.]/g,'')))),[80,75,5]);

@@ -133,6 +133,9 @@ class CreditService {
     const total = bill.sales_total;
     const id = String(bill._id);
     const factor = 10 ** digits;
+    const { matchesReceiptUnit } = require('../helpers/register-tally');
+    const unit = { currencyCode: currency, currencyDigits: digits };
+    if (!matchesReceiptUnit(bill, unit)) return null;
     const partial = bill.payment_status === 'Partialy Paid';
     const payments = require('../helpers/sale-payment-summary').rows(bill);
     const paid = partial ? bill.partial_balance : 0;
@@ -141,7 +144,7 @@ class CreditService {
       // The original cash receipt and customer ledger are two separate records.
       // Never settle either through the fully unpaid cash path.
       if (confirmation || !Number.isFinite(paid) || paid <= 0 || !Number.isFinite(due) || due <= 0 ||
-          Math.round(paid * factor) / factor !== paid ||
+          Math.round(paid * factor) / factor !== paid || Math.round(due * factor) / factor !== due ||
           Math.round(paid * factor) + Math.round(due * factor) !== Math.round(total * factor) ||
           payments.length !== 1 || payments[0].method !== 'Cash' || payments[0].amount !== paid) return null;
     } else if (payments.length) return null;
@@ -179,7 +182,7 @@ class CreditService {
       if (entries.length !== 1 || String(entry.branch_id) !== String(branchId) ||
           String(entry.customer_id) !== String(bill.customer_id) || entry.type !== 'out' ||
           entry.amount !== 0 || entry.sale_total !== total || entry.is_deleted ||
-          !Number.isFinite(entry.pending) || Math.round(entry.pending * factor) !== Math.round(due * factor))
+          !matchesReceiptUnit(entry, unit) || entry.pending !== due)
         return null;
       return {
         id, number, total, paid, due, readOnly: true, customer: bill.customer_name,
@@ -510,15 +513,32 @@ class CreditService {
     // Use the original receipt for a linked debt, even when the ledger
     // reached this installation first. Never infer a missing unit from the
     // customer's current branch or merge unrelated units into a limit.
-    const unit = {
-      code: { $ifNull: ['$currencyCode', '$currency_code', null] },
-      digits: { $ifNull: ['$currencyDigits', '$currency_digits', null] },
-    };
+    // Check both spellings before selecting either one. A conflicting
+    // ledger is not an untagged legacy entry eligible for a reminder.
+    const aliasesAgree = (first, second) => ({
+      $eq: [{ $ifNull: [first, second, null] }, { $ifNull: [second, first, null] }],
+    });
+    const digits = { $ifNull: ['$currencyDigits', '$currency_digits', null] };
+    // Validate each stored value before aggregation. Rounding the final sum
+    // can hide an impossible receipt or a pair of offsetting fractions.
+    const unit = amount => ({ $cond: [
+      { $and: [
+        aliasesAgree('$currencyCode', '$currency_code'),
+        aliasesAgree('$currencyDigits', '$currency_digits'),
+        { $cond: [
+          { $and: [{ $isNumber: amount }, { $in: [digits, [0, 1, 2, 3, 4]] }] },
+          { $eq: [amount, { $round: [amount, digits] }] },
+          { $eq: [digits, null] },
+        ] },
+      ] },
+      { code: { $ifNull: ['$currencyCode', '$currency_code', null] }, digits },
+      { conflict: true },
+    ] });
     const rows = await db.collection('transaction').aggregate([
       { $match: { ...scope, pending: { $ne: 0 } } },
       { $project: {
         customer_id: 1, name: '$customer_name', pending: 1, local,
-        ledgerUnit: unit,
+        ledgerUnit: unit('$pending'),
         linked: { $ne: [{ $ifNull: ['$sale_id', null] }, null] },
         receipt: { $convert: { input: '$sale_id', to: 'objectId', onError: '$sale_id', onNull: '$_id' } },
       } },
@@ -546,7 +566,7 @@ class CreditService {
             payment_pending: { $gt: 0 },
           } },
           { $project: { customer_id: 1, name: '$customer_name', receipt: '$_id', unpaid: '$payment_pending', local,
-            receiptUnit: unit } },
+            receiptUnit: unit('$payment_pending') } },
         ],
       } },
       { $group: {

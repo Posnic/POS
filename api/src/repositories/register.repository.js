@@ -2,6 +2,7 @@ const { localRegister, isReplica } = require('../utils/register-authority');
 const { policy, snapshot, toMinor, fromMinor } = require('../utils/currency');
 const {
   tally,
+  matchesReceiptUnit,
   tender,
   movements,
   reconciliation,
@@ -1993,10 +1994,10 @@ class RegisterRepository {
     );
     if (origin?.rows?.length !== 1) return null;
     const [row] = origin.rows;
-    if ((row.sale_no != null && row.sale_no !== bill.sales_id) ||
+    if (!matchesReceiptUnit(row, money) || (row.sale_no != null && row.sale_no !== bill.sales_id) ||
         row.register_paymentmode !== (paid ? 'Cash' : 'Pending')) return null;
     try {
-      const totals = tally({ register_sales: [row] }, money);
+      const totals = tally({ register_sales: [row] }, money, { exact: true });
       if (totals.size !== 2 || totals.get('cash') !== toMinor(paid, money) ||
           totals.get('pending') !== toMinor(due, money)) return null;
     } catch {

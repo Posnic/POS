@@ -1425,6 +1425,31 @@ test('synced credit informs the balance without creating a second reminder sende
     await sales.updateOne({ _id: bill._id }, { $unset: { _syncMeta: '' } });
     assert.equal((await list())[0].canRemind, true);
     assert.equal((await dry()).data.due, 5);
+    for (const conflict of [
+      { currencyCode: 'INR', currencyDigits: 2, currency_code: 'USD' },
+      { currencyCode: 'INR', currencyDigits: 2, currency_digits: 3 },
+    ]) {
+      await ledger.replaceOne({ _id: row._id }, { ...row, ...conflict });
+      assert.equal((await list())[0].canRemind, false);
+      assert.equal((await dry()).data.status, 'skipped_unverified');
+    }
+    await ledger.replaceOne({ _id: row._id }, row);
+    await sales.updateOne({ _id: bill._id }, { $set: { currency_code: 'USD' } });
+    assert.equal((await list())[0].due, null);
+    assert.equal((await dry()).data.status, 'skipped_currency');
+    assert.equal((await credit.checkCreditLimit(customer, 1, branchId)).code, 'CREDIT_CURRENCY_REVIEW');
+    await sales.updateOne({ _id: bill._id }, { $unset: { currency_code: '' } });
+    // The same bad amount in two records must not become a rounded reminder.
+    await sales.updateOne({ _id: bill._id }, { $set: { payment_pending: 5.004 } });
+    await ledger.updateOne({ _id: row._id }, { $set: { pending: 5.004 } });
+    assert.equal((await list())[0].due, null);
+    assert.equal((await dry()).data.status, 'skipped_currency');
+    assert.equal((await credit.checkCreditLimit(customer, 1, branchId)).code, 'CREDIT_CURRENCY_REVIEW');
+    await sales.updateOne({ _id: bill._id }, { $set: { payment_pending: 5 } });
+    await ledger.updateOne({ _id: row._id }, { $set: { pending: 5 } });
+    const [restored] = await list();
+    assert.equal(restored.due, 5);
+    assert.equal(restored.canRemind, true);
     await ledger.updateOne({ _id: row._id }, { $set: { pending: 9 } });
     assert.equal((await list())[0].due, 5);
     assert.equal((await dry()).data.status, 'skipped_unverified');
@@ -1440,6 +1465,25 @@ test('synced credit informs the balance without creating a second reminder sende
     assert.equal(await db.collection('reminder_sends').countDocuments(), 1);
   } finally {
     BaseModel.license = previous;
+  }
+});
+
+test('receipt reconciliation checks exact units without changing ordinary register rounding', () => {
+  const { tally } = require('../src/helpers/register-tally');
+  for (const [currencyCode, currencyDigits, amount, extra] of [
+    ['JPY', 0, '12', '12.01'], ['INR', 2, '12.02', '12.024'],
+    ['KWD', 3, '12.003', '12.0034'], ['CLF', 4, '12.0005', '12.00054'],
+  ]) {
+    const unit = { currencyCode, currencyDigits };
+    const read = (value, exact) => tally({
+      register_sales: [{ register_amount: value, register_paymentmode: 'Cash' }],
+    }, unit, { exact }).get('cash');
+    const expected = Math.round(Number(amount) * 10 ** currencyDigits);
+    assert.equal(read(amount, true), expected);
+    assert.equal(read(Number(amount), true), expected);
+    assert.equal(read(extra, false), expected);
+    assert.throws(() => read(extra, true), /precision/);
+    assert.throws(() => read(Number(extra), true), /amount/);
   }
 });
 
@@ -1498,10 +1542,13 @@ test('cash collection rejects stale and ambiguous receipts and replaces one pend
     await ledger.insertOne(entry);
     await postRows();
     assert.equal(await review(), null, 'a receipt without its cash posting is ambiguous');
-    for (const change of [{ register_pending: 6 }, { register_amount: 36 }, { multi_payment: { Card: 35 } },
+    for (const change of [{ register_pending: 6 }, { register_pending: 5.004 }, { register_amount: 35.001 },
+      { register_amount: '35.000000000000001' },
+      { multi_payment: { Cash: 35.002 } }, { currency_code: 'USD' }, { currency_digits: 3 },
+      { register_amount: 36 }, { multi_payment: { Card: 35 } },
       { sale_no: 'C-14' }, { currencyCode: 'EUR' }, { register_paymentmode: 'Pending' }]) {
       await postRows({ ...row, ...change });
-      assert.equal(await review(), null);
+      assert.equal(await review(), null, JSON.stringify(change));
     }
     await postRows(row, { ...row, sales_id: String(partlyPaid._id) });
     assert.equal(await review(), null);
@@ -1512,6 +1559,24 @@ test('cash collection rejects stale and ambiguous receipts and replaces one pend
     assert.deepEqual([details.total, details.paid, details.due], [40, 35, 5]);
     assert.equal(details.revision, undefined);
     assert.equal(await review({ confirmation: details }), null);
+    // A branch change cannot relabel a stored amount, even if the numbers match.
+    for (const unit of [{ currencyCode: 'INR', currencyDigits: 2 }, { currency_code: 'INR', currency_digits: 2 }]) {
+      await ledger.replaceOne({ _id: entry._id }, { ...entry, ...unit });
+      assert.deepEqual(await review(), details);
+    }
+    const accepted = [];
+    for (const change of [{ currencyCode: 'USD' }, { currencyDigits: 3 },
+      { currency_code: 'USD' }, { currency_digits: 0 },
+      { currencyCode: 'INR', currency_code: 'USD' }, { currencyDigits: 2, currency_digits: 3 },
+      { pending: 5.004 }, { pending: 4.999 }]) {
+      await ledger.replaceOne({ _id: entry._id }, { ...entry, ...change });
+      if (await review() !== null) accepted.push(change);
+    }
+    await ledger.replaceOne({ _id: entry._id }, entry);
+    await sales.updateOne({ _id: partlyPaid._id }, { $set: { payment_pending: 5.004 } });
+    if (await review() !== null) accepted.push({ payment_pending: 5.004 });
+    await sales.replaceOne({ _id: partlyPaid._id }, partlyPaid);
+    assert.deepEqual(accepted, [], 'Do not present mismatched balances to the cashier');
     for (const change of [{ pending: 4 }, { customer_id: new ObjectId() }, { branch_id: new ObjectId() },
       { is_deleted: true }, { amount: 35 }, { type: 'in' }, { sale_total: 41 }]) {
       await ledger.replaceOne({ _id: entry._id }, { ...entry, ...change });

@@ -13,11 +13,29 @@ function tender(value) {
   return ['cash', 'card', 'upi', 'multi', 'multipayment', 'split'].includes(key) ? key : label;
 }
 
+// Historical postings can omit a unit. Never let conflicting aliases
+// override the explicit unit on the original receipt.
+function matchesReceiptUnit(row, money) {
+  return [row.currencyCode, row.currency_code].every(code => code == null || code === money.currencyCode) &&
+    [row.currencyDigits, row.currency_digits].every(digits => digits == null || digits === money.currencyDigits);
+}
+
 // Amounts remain signed integer minor units until display or persistence.
-function tally(session, money) {
+function tally(session, money, { exact = false } = {}) {
   const amount = (value) => {
     if (!['number', 'string'].includes(typeof value)) throw Error('Invalid amount');
-    return toMinor(value, money);
+    const units = toMinor(value, money);
+    // Receipt reconciliation needs agreement before rounding, including
+    // decimal strings whose last digits would disappear in Number().
+    if (exact) {
+      if (typeof value === 'string') {
+        const decimal = /^[+-]?\d+(?:\.(\d+))?$/.exec(value.trim());
+        if (!decimal || /[1-9]/.test((decimal[1] || '').slice(money.currencyDigits)))
+          throw Error('Invalid receipt precision');
+      }
+      if (fromMinor(units, money) !== Number(value)) throw Error('Invalid receipt amount');
+    }
+    return units;
   };
   const totals = new Map();
   function add(key, value) {
@@ -219,4 +237,4 @@ function rangeSummary(sessions) {
   };
 }
 
-module.exports = { tender, tally, movements, reconciliation, rangeSummary };
+module.exports = { matchesReceiptUnit, tender, tally, movements, reconciliation, rangeSummary };
