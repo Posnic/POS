@@ -1785,7 +1785,7 @@ async function runJourney(t, paired = false) {
     assetId: 14,
     tag: 'v1.0.2',
     version: '1.0.2',
-    sha256: AssetUpdater.hash(fixed),
+    sha256: AssetUpdater.hash(fixed), packageDigest: await verifiedDigest(fixed),
   });
   publish(releases);
   await button('Refresh releases').click();
@@ -1822,6 +1822,13 @@ async function runJourney(t, paired = false) {
   assert.equal(downloads, 5);
   published = [{ ...releases[1], posnicVersions: '*' }];
   download.mock.mockImplementation(async () => repacked);
+  // A feed carrying the signed digest allows quarantine before any transfer.
+  const knownDuplicate = await post('updates', { id });
+  assert.equal(knownDuplicate.status, 409);
+  assert.match((await knownDuplicate.json()).error.message, /rolled back/);
+  assert.equal(download.mock.callCount(), 0);
+  // Older feeds provide only the ZIP hash. Recheck the actual contents too.
+  delete published[0].packageDigest;
   const duplicateFeed = await post('updates', { id });
   assert.equal(duplicateFeed.status, 409);
   assert.match((await duplicateFeed.json()).error.message, /rolled back/);
