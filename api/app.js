@@ -638,42 +638,8 @@ app.use(
 //
 // Two sources: the desktop app writes the brand into its own data folder after
 // the gateway hands it over, and a cloud shop reads it from its own database.
-const BRAND_DIR = process.env.POSNIC_BRAND_DIR || null;
-const BRAND_TTL_MS = 30_000;
-let brandCache = { at: 0, brand: null };
-
-async function loadBrand() {
-  if (Date.now() - brandCache.at < BRAND_TTL_MS) return brandCache.brand;
-  let brand = null;
-  try {
-    if (BRAND_DIR) {
-      const file = path.join(BRAND_DIR, 'brand.json');
-      if (fs.existsSync(file)) brand = JSON.parse(fs.readFileSync(file, 'utf8'));
-    } else {
-      const mongoose = require('mongoose');
-      if (mongoose.connection && mongoose.connection.readyState === 1) {
-        brand = await mongoose.connection.db.collection('app_brand').findOne({ _id: 'brand' });
-      }
-    }
-  } catch (err) {
-    brand = null; // branding must never be the reason a till fails to load
-  }
-  brandCache = { at: Date.now(), brand: brand && brand.enabled ? brand : null };
-  return brandCache.brand;
-}
-
-function brandLogoBytes(brand, which) {
-  if (BRAND_DIR) {
-    const file = path.join(
-      BRAND_DIR,
-      which === 'loginLogo' ? 'brand-login-logo.png' : 'brand-logo.png'
-    );
-    return fs.existsSync(file) ? fs.readFileSync(file) : null;
-  }
-  const val = brand[which];
-  if (!val) return null;
-  return val.buffer ? Buffer.from(val.buffer) : Buffer.isBuffer(val) ? val : null;
-}
+const { loadBrand, brandLogoBytes, installBrandRoutes } = require('./src/routes/installation-brand');
+installBrandRoutes(app);
 
 // posnic-logo.svg is the small mark top left; posnic.svg is the big one on the
 // sign-in and error pages. Both are served under a few prefixes depending on
@@ -685,19 +651,6 @@ function brandLogoBytes(brand, which) {
 // on a customer's till.
 const BRAND_LOGO_RE = /(?:^|\/)images\/logo\/(posnic-logo|posnic)\.svg$/;
 
-// Both paths on purpose. The desktop app serves its pages from /public/, so
-// the page's own relative request lands on /public/brand.json, which was a 404
-// on every single page load: the app knew the brand, and the page could not
-// ask for it, so a white-label till showed our name everywhere.
-const serveBrandJson = async (_req, res) => {
-  const brand = await loadBrand();
-  res.set('cache-control', 'no-store');
-  res.json(brand ? { enabled: true, name: brand.name || '' } : { enabled: false });
-};
-// Registered separately rather than as an array: path matching changed in
-// Express 5, and this route being silently unmatched is the whole bug.
-app.get('/brand.json', serveBrandJson);
-app.get('/public/brand.json', serveBrandJson);
 
 /*
  * Put the customer's name in the HTML, before any script runs.

@@ -258,7 +258,18 @@
             document.getElementById('owner_account').hidden = false;
             document.title = 'Shop sign-in';
             $('#login_form h4').text('Sign in to the till');
-            $('.form-head .logo').hide();
+            var header = document.querySelector('.form-head');
+            header.textContent = '';
+            var name = document.createElement('strong');
+            header.appendChild(name);
+            var logo = new Image();
+            logo.style.cssText = 'max-width:100%;max-height:64px';
+            logo.onload = function () { header.replaceChildren(logo); };
+            logo.src = 'brand-login.png';
+            $(document).on('shop-brand', function (_, brand) {
+                name.textContent = logo.alt = brand;
+                document.title = brand + ' · Shop sign-in';
+            });
             $('#forget_form a[href^="https://www.posnic.com/"]').closest('p').hide();
             $('#redirect_login').closest('p').hide();
         }());

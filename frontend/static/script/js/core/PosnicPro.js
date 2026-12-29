@@ -6386,6 +6386,7 @@ $('.custom_report_search_input').on('keyup', function (event) {
                 localStorage.setItem('posnic_brand', JSON.stringify(brand));
             } catch (e) { /* storage full or blocked */ }
             paint(brand);
+            if (brand && brand.enabled && brand.name) $(document).trigger('shop-brand', [brand.name]);
         });
     });
 })();
