@@ -1971,3 +1971,34 @@ test('a changed round warns without taking focus and only the same saved round c
     assert.equal(query('.kv2-editor [data-action=send]').disabled,false);
     assert.equal(h.calls.some(call=>call.method!=='get'),false);
 });
+
+test('Arabic round text follows the operator language and isolates mixed customer and table names',async t=>{
+    const h=setup();
+    t.after(()=>h.close());
+    const {w,app}=h;
+    const doc=w.document;
+    doc.documentElement.lang='ar';
+    doc.documentElement.dir='rtl';
+    const labels={
+        lang_choose_customer_2:'اختر العميل',
+        lang_walk_in_customer:'عميل عابر',
+        lang_refresh_orders:'تحديث "الطلبات" & KOT',
+        lang_last_updated:'آخر تحديث'
+    };
+    w.PosnicPro.i18n.t=(key,fallback)=>labels[key] || fallback;
+    h.sale.table_number='شرفة A-14';
+    h.sale.customer_name='ريم B-12';
+    app.showDataTablePage();
+    await flush();
+    app.state.selected=h.sale._id;
+    await app.refresh();
+    const query=selector=>doc.querySelector(selector);
+    assert.equal(query('.kv2-heading [data-action=refresh]').getAttribute('aria-label'),labels.lang_refresh_orders);
+    assert.equal(query('.kv2-heading [data-action=refresh]').title,labels.lang_refresh_orders);
+    assert.match(query('.kv2-heading small').textContent,/آخر تحديث/);
+    assert.equal(query('.kv2-customer strong bdi').textContent,h.sale.customer_name);
+    await h.click('add');
+    assert.equal(query('.kv2-editor-table bdi').textContent,h.sale.table_number);
+    assert.equal(query('.kv2-customer strong bdi').textContent,h.sale.customer_name);
+    assert.equal(query('.kv2-customer [data-action=customer]').textContent,labels.lang_choose_customer_2);
+});

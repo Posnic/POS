@@ -761,3 +761,39 @@
     background:var(--theme-table-header-bg);color:var(--theme-text-primary);overflow-wrap:anywhere;
 }
 #kot_v2 .kv2-round-conflict button {min-height:44px;flex-shrink:0}
+
+#kot_v2 .kv2-round-conflict {flex:none}
+#kot_v2 .kv2-editor>.kv2-customer {flex-wrap:wrap}
+#kot_v2 .kv2-editor>.kv2-customer strong {overflow-wrap:anywhere}
+#kot_v2 .kv2-editor>.kv2-customer button {margin-inline:auto 0;min-height:44px}
+@container (max-width:620px) {
+    /* When banners or long translations consume the viewport, keep a usable
+       order pane and let the page scroll instead of clipping its controls. */
+    #kot_v2 .kv2-editor:has(.kv2-draft-body) {
+        min-height:28rem; overflow-y:auto;
+    }
+    #kot_v2.kv2-composing .kv2-heading {gap:6px;margin-bottom:6px}
+    #kot_v2 .kv2-editor>header {padding:5px 10px}
+    #kot_v2 .kv2-editor>header h2 {font-size:18px;line-height:1.25;margin:0}
+    #kot_v2 .kv2-editor .kv2-draft-body {min-height:14.5rem}
+    #kot_v2 .kv2-editor .kv2-category-chips:not(:empty) {padding-block:0 6px}
+    #kot_v2 .kv2-editor .kv2-menu {min-height:5rem}
+    #kot_v2 .kv2-editor>.kv2-customer {padding:4px 10px}
+    #kot_v2 .kv2-editor>.kv2-customer button {padding-inline:8px;white-space:normal}
+    #kot_v2 .kv2-round-conflict {padding:4px 10px;gap:6px}
+    #kot_v2 .kv2-round-conflict button {white-space:normal;max-inline-size:50%}
+    #kot_v2 .kv2-editor>footer button[data-action=send] {min-width:0}
+    #kot_v2 .kv2-editor>footer button {padding-inline:8px}
+}
+
+@container (max-width:360px) {
+    #kot_v2 .kv2-editor:has(.kv2-draft-body)>footer {
+        display:grid;grid-template-columns:minmax(0,1fr) auto minmax(0,1fr);
+        align-items:stretch;gap:4px;padding-inline:6px;
+    }
+    #kot_v2 .kv2-editor:has(.kv2-draft-body)>footer small {align-self:center;margin:0}
+    #kot_v2 .kv2-editor:has(.kv2-draft-body)>footer button {
+        min-width:0;justify-content:center;overflow-wrap:anywhere;font-size:14px;padding-inline:4px;
+    }
+    #kot_v2 .kv2-editor:has(.kv2-draft-body)>footer button svg {display:none}
+}

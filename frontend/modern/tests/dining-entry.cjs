@@ -60,6 +60,89 @@ module.exports = async function diningEntry(page,{db,origin,preparePage}) {
     }
     assert.equal(await page.$eval('a:focus',a=>a.getAttribute('href')),'dashboard.html#/kot_v2');
     assert.equal(await page.$('#kb-save,#find-return,a[href*="sales/new"]'),null);
+    if(process.argv.includes('--round-language')){
+        const saved=await page.evaluate(()=>{
+            const key=['posnic.kot-v2.draft',location.origin,localStorage.getItem('branch_id_set'),localStorage.getItem('username')].join(':');
+            if(localStorage.getItem(key))throw Error('Fresh fixture required');
+            const draft={key:crypto.randomUUID(),saleId:null,table:'شرفة A-14',guests:3,dineType:'Dine-in',items:[
+                {line_id:crypto.randomUUID(),product_id:'a'.repeat(24),name:'قهوة عربية · SKU-27',quantity:2,price:30}
+            ]};
+            localStorage.setItem('language_code','ar');
+            localStorage.setItem(key,JSON.stringify(draft));
+            return {key,draft};
+        });
+        await Promise.all([page.waitForNavigation({waitUntil:'domcontentloaded',timeout:90000}),page.keyboard.press('Enter')]);
+        await page.waitForSelector('.kv2-draft-line',{visible:true,timeout:90000});
+        await page.waitForFunction(()=>!window.PosnicPro.kot_v2.state.busy && window.PosnicPro.i18n.code()==='ar');
+        await page.focus('#kv2-search');
+        await page.keyboard.type('co');
+        await page.evaluate(({key,draft})=>{
+            const newValue=JSON.stringify({...draft,guests:4});
+            localStorage.setItem(key,newValue);
+            window.dispatchEvent(new StorageEvent('storage',{key,newValue}));
+        },saved);
+        await page.waitForSelector('.kv2-round-conflict button',{visible:true});
+        assert.ok(await page.$('#kv2-search:focus'));
+        assert.equal(await page.$eval('#kv2-search',input=>input.value),'co');
+        let steps=0;
+        await page.keyboard.down('Shift');
+        try{
+            while(steps<8 && !await page.$('.kv2-round-conflict button:focus')){
+                await page.keyboard.press('Tab');
+                steps++;
+            }
+        }finally{await page.keyboard.up('Shift');}
+        console.log('STATE shift reload steps',steps);
+        assert.ok(steps>0 && steps<=3);
+        assert.equal(await page.$eval('.kv2-editor>.kv2-customer strong',el=>el.textContent.trim()),'عميل عابر');
+        assert.equal(await page.$eval('.kv2-editor>.kv2-customer button',el=>el.textContent.trim()),'اختر العميل');
+        assert.match(await page.$eval('.kv2-heading small',el=>el.textContent),/آخر تحديث/);
+        const views=[];
+        for(const [width,height] of [[1366,768],[1024,768],[390,844],[320,568]]){
+            await page.setViewport({width,height});
+            await page.evaluate(()=>new Promise(resolve=>requestAnimationFrame(()=>requestAnimationFrame(resolve))));
+            await snap('arabic-'+width);
+            const view=await page.evaluate(()=>{
+                const notice=document.querySelector('.kv2-round-conflict');
+                const reload=notice.querySelector('button');
+                const box=reload.getBoundingClientRect();
+                const footer=document.querySelector('.kv2-editor [data-action=send]').getBoundingClientRect();
+                const clear=[...document.querySelectorAll('.kv2-editor>footer button')].every(button=>{
+                    const b=button.getBoundingClientRect();
+                    return [b.left+6,b.right-6].every(x=>button.contains(document.elementFromPoint(x,b.bottom-6)));
+                });
+                return {width:innerWidth,clear,dir:document.documentElement.dir,text:reload.textContent,focused:reload===document.activeElement,
+                    fits:notice.scrollWidth<=notice.clientWidth+1 && box.left>=0 && box.right<=innerWidth && box.top>=0 && box.bottom<=innerHeight,
+                    target:Math.round(box.height),sendBottom:Math.round(footer.bottom),height:innerHeight};
+            });
+            console.log('STATE shift Arabic',JSON.stringify(view));
+            views.push(view);
+        }
+        assert.ok(views.every(v=>v.dir==='rtl' && v.text==='إعادة التحميل' && v.focused && v.fits && v.target>=44 && (v.width===320 || v.clear)));
+        await page.evaluate(()=>document.querySelector('.kv2-editor>footer').scrollIntoView({block:'center'}));
+        await snap('arabic-actions');
+        const reachable=await page.evaluate(()=>{
+            const footer=document.querySelector('.kv2-editor>footer');
+            const editor=footer.closest('.kv2-editor');
+            const buttons=[...footer.querySelectorAll('button')];
+            const tile=editor.querySelector('.kv2-product');
+            const menu=editor.querySelector('.kv2-menu');
+            return buttons.length===2 && buttons[0].offsetTop===buttons[1].offsetTop &&
+                menu.clientHeight>=tile.offsetHeight && buttons.every(button=>{
+                const box=button.getBoundingClientRect();
+                return box.height>=44 && box.left>=0 && box.right<=innerWidth &&
+                    box.bottom<=innerHeight && box.bottom<=editor.getBoundingClientRect().bottom+1 &&
+                    footer.contains(document.elementFromPoint(box.left+box.width/2,box.bottom-2));
+            });
+        });
+        assert.ok(reachable,'Compact order actions must scroll clear of fixed overlays');
+        await page.evaluate(()=>document.activeElement.scrollIntoView({block:'center'}));
+        await Promise.all([page.waitForNavigation({waitUntil:'domcontentloaded',timeout:90000}),page.keyboard.press('Enter')]);
+        await page.waitForFunction(()=>window.PosnicPro?.kot_v2?.state.draft?.guests===4,{timeout:90000});
+        assert.equal(await db.collection('sales').countDocuments(),0);
+        console.log('STATE shift Arabic reload restored guest count with zero sales');
+        return;
+    }
     const history='a[href="dashboard.html#/kothistory"]';
     assert.ok(await page.$(history));
     assert.ok(await page.evaluate(()=>{
