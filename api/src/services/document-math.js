@@ -235,7 +235,23 @@ function computeTotals({ lines, charges, discount, clientTotal, clientTaxTotal }
   };
 }
 
+// A basket becomes an editable document only when the same arithmetic
+// reproduces each reviewed line, tax and amount due. Never trust a legacy
+// client subtotal as the final price of a reviewed cart.
+function basketTotals(lines, data) {
+  const money = computeTotals({ lines, charges: normalizeCharges(data.charges), discount: data.discount });
+  if (
+    !Array.isArray(data.basket_line_totals) ||
+    lines.length !== data.basket_line_totals.length ||
+    lines.some((line, i) => line.line_total !== data.basket_line_totals[i]) ||
+    money.charges.length !== data.charges?.length ||
+    money.total !== data.total || money.tax_total !== data.tax_total
+  ) return null;
+  return money;
+}
+
 module.exports = {
+  basketTotals,
   round2,
   discountOf,
   normalizeLines,

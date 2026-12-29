@@ -101,6 +101,8 @@ class InvoiceRepository extends BaseModel {
             currencyCode: 1,
             currencyDigits: 1,
             currency_code: 1,
+            currency_text: 1,
+            currency_type: 1,
             currency_digits: 1,
             invoice_prefix: 1,
             invoice_due_days: 1,
@@ -358,16 +360,43 @@ class InvoiceRepository extends BaseModel {
       const wall = this._wall(context);
       if (!wall) return { status: false, data: null, message: 'Branch ID not found' };
 
+      const basket = !id && !booking && !conversionId && !context.counterInvoice &&
+        Object.hasOwn(data, 'basket_line_totals');
+      let requestId, revision, recover;
+      if (basket) {
+        requestId = require('../services/classic-document-request').requestId(
+          wall, context.userId, data.idempotencyKey, true
+        );
+        if (!requestId) return { status: false, data: null, message: 'Invalid invoice request.' };
+        revision = require('../utils/order-request-fingerprint')(data);
+        const invoices = await this.getCollection(this.collectionName);
+        recover = async () => {
+          const prior = await invoices.findOne(
+            { ...wall, _id: requestId },
+            { projection: { invoice_id: 1, classic_revision: 1, counter_removed: 1, status: 1 } }
+          );
+          if (!prior) return null;
+          if (prior.counter_removed || prior.classic_revision !== revision || prior.status !== 'draft')
+            return { status: false, data: null, code: 'INVOICE_REQUEST_CONFLICT',
+              message: 'Check Invoices before creating another draft.' };
+          return { status: true, data: { id: String(requestId), invoice_id: prior.invoice_id, recovered: true },
+            message: 'Invoice saved' };
+        };
+        const previous = await recover();
+        if (previous) return previous;
+      }
       const parsed = docMath.normalizeLines(data.lines || data.items, 'invoice');
       if (parsed.error) return { status: false, data: null, message: parsed.error };
 
-      const money = docMath.computeTotals({
+      const money = basket ? docMath.basketTotals(parsed.lines, data) : docMath.computeTotals({
         lines: parsed.lines,
         charges: docMath.normalizeCharges(data.charges),
         discount: data.discount,
         clientTotal: data.total,
         clientTaxTotal: data.tax_total,
       });
+      if (!money) return { status: false, data: null, code: 'INVOICE_BASKET_MISMATCH',
+        message: 'This invoice cannot match the cart. Your cart is unchanged.' };
 
       const now = new Date();
       const collection = await this.getCollection(this.collectionName);
@@ -463,9 +492,15 @@ class InvoiceRepository extends BaseModel {
       const defaults = await this._defaults(wall);
       const moneyPolicy = context.counterInvoice
         ? require('../utils/currency').counterPolicy(context.branchSettings)
-        : conversionId
+        : conversionId || basket
           ? require('../utils/currency').counterPolicy(defaults)
           : require('../utils/currency').policy(defaults);
+      if (basket) {
+        if (!moneyPolicy.currencyCode) return { status: false, data: null, code: 'INVOICE_CURRENCY_UNAVAILABLE',
+          message: 'Recheck currency' };
+        doc._id = requestId;
+        doc.classic_revision = revision;
+      }
       if (conversionId &&
           !require('../services/quote-review').matchesCurrency(context.sourceQuoteMoney, moneyPolicy))
         return { status: false, data: null, message: 'Cannot verify the quotation currency for this outlet. Create a new quotation at current prices.' };
@@ -550,6 +585,10 @@ class InvoiceRepository extends BaseModel {
           error.keyValue?._id?.equals?.(doc._id)
         )
           return { status: false, data: null, message: 'Check the original draft.' };
+        if (recover && error.code === 11000) {
+          const saved = await recover();
+          if (saved) return saved;
+        }
         if (!conversionId || error.code !== 11000) throw error;
         const invoice = await collection.findOne(
           { _id: conversionId, ...wall, source_quote_id: doc.source_quote_id },
@@ -1210,9 +1249,9 @@ class InvoiceRepository extends BaseModel {
         status: { $in: EDITABLE },
       };
       // Keep the scoped request id occupied even during an in-flight retry.
-      // Erase all invoice content. Ordinary Classic drafts still use hard delete.
+      // Erase all invoice content. Unkeyed drafts still use hard delete.
       const removed = await collection.updateOne(
-        { ...editable, counter_revision: { $exists: true } },
+        { ...editable, $or: [{ counter_revision: { $exists: true } }, { classic_revision: { $exists: true } }] },
         [{ $project: { _id: 1, branch_id: 1, license: 1, counter_removed: { $literal: true } } }]
       );
       if (removed.modifiedCount)
@@ -1220,6 +1259,7 @@ class InvoiceRepository extends BaseModel {
       const result = await collection.deleteOne({
         ...editable,
         counter_revision: { $exists: false },
+        classic_revision: { $exists: false },
       });
       if (!result.deletedCount) {
         return {

@@ -48,6 +48,8 @@ module.exports = {
     try {
       if (!can(req, 'write')) return fail(res, 'Unauthorized access', 403);
       const r = await repository.upsertInvoice(req.body || {}, '', contextOf(req));
+      if (['INVOICE_REQUEST_CONFLICT', 'INVOICE_BASKET_MISMATCH', 'INVOICE_CURRENCY_UNAVAILABLE'].includes(r.code))
+        return res.status(409).json({ type: 'error', code: r.code, message: r.message, data: null });
       return r.status ? ok(res, r.data, r.message) : fail(res, r.message);
     } catch (error) {
       console.error('Error in invoices create:', error);

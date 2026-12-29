@@ -63,6 +63,45 @@ test('a quote has one checkout owner on the issuing ledger', async (t) => {
     assert.equal(saved.charges_total, 3.9);
     assert.equal(saved.basket_line_totals, undefined);
   });
+  await t.test('Classic invoice retries cannot renumber, overwrite or revive a draft', async () => {
+    const Invoice = require('../api/src/repositories/invoice.repository');
+    const invoices = Object.create(Invoice.prototype);
+    invoices.getCollection = repo.getCollection;
+    invoices.collectionName = 'invoices';
+    const records = db.collection('invoices');
+    const outlet = { ...context, branchId: new ObjectId(), userId: new ObjectId() };
+    const data = {
+      idempotencyKey: require('node:crypto').randomBytes(16).toString('hex'),
+      items: [{ item_id: String(new ObjectId()), item_name: 'Coffee', qty: 2, unit_price: 100,
+        discount: { type: 'percent', value: 10 }, tax_type: 'exclusive', tax_value: 5 }],
+      charges: [{ name: 'Packing', type: 'amount', sign: 1, value: 4 }],
+      discount: { type: 'amount', value: 5 }, basket_line_totals: [189], tax_total: 9, total: 188,
+    };
+    const create = (args = data, who = outlet) => invoices.upsertInvoice(args, '', who);
+    assert.equal((await create()).code, 'INVOICE_CURRENCY_UNAVAILABLE');
+    await db.collection('branches').insertOne({ _id: outlet.branchId, license: scope.license, ...policy });
+    for (const patch of [{ total: 189 }, { tax_total: 10 }, { basket_line_totals: [210] }, { charges: [] }]) {
+      assert.equal((await create({ ...data, ...patch })).code, 'INVOICE_BASKET_MISMATCH');
+    }
+    assert.equal(await records.countDocuments({ branch_id: outlet.branchId }), 0);
+    const pair = await Promise.all([create(), create()]);
+    assert.ok(pair.every(r => r.status));
+    assert.equal(pair[0].data.id, pair[1].data.id);
+    assert.equal(pair[0].data.invoice_id, pair[1].data.invoice_id);
+    const id = pair[0].data.id;
+    const saved = await records.findOne({ _id: new ObjectId(id) });
+    assert.equal(saved.balance, 188);
+    assert.equal(saved.sale_id, null);
+    assert.equal(saved.basket_line_totals, undefined);
+    assert.equal((await create({ ...data, notes: 'changed' })).code, 'INVOICE_REQUEST_CONFLICT');
+    assert.equal(await records.countDocuments({ branch_id: outlet.branchId }), 1);
+    assert.notEqual((await create(data, { ...outlet, userId: new ObjectId() })).data.id, id);
+    assert.notEqual((await repo.upsertQuote(data, '', outlet)).data.id, id);
+    assert.ok((await invoices.deleteInvoice(id, outlet)).status);
+    assert.equal((await create()).code, 'INVOICE_REQUEST_CONFLICT');
+    assert.equal((await records.findOne({ _id: saved._id })).items, undefined);
+    assert.equal(await db.collection('sales').countDocuments({ branch_id: outlet.branchId }), 0);
+  });
   await t.test('Classic recovers one saved quote after lost acknowledgement, conflict and deletion', async () => {
     const outlet = { ...context, branchId: new ObjectId(), userId: new ObjectId() };
     await db.collection('branches').insertOne({ _id: outlet.branchId, license: scope.license, ...policy });

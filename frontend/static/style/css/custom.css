@@ -4706,7 +4706,8 @@ td.payable-total, td.pay_amount_total, td.discount-percentage-line-heigth { padd
     .quotes-split #quotes_view_head .btn { padding-inline: 8px; }
     .quotes-split #quotes_view_head .q-actions { gap: 5px; }
 }
-#basket-quote-issue, #basket-quote-recovery, #qe_save_issue {
+#basket-invoice-issue { display: flex; align-items: center; flex-wrap: wrap; gap: 6px 12px; }
+#basket-invoice-issue, #basket-quote-issue, #basket-quote-recovery, #qe_save_issue {
     color: var(--theme-text-primary, #202633);
     background: var(--theme-card-bg, #fff);
     border-inline-start: 4px solid var(--theme-warning-color, #b45309);
@@ -4714,7 +4715,7 @@ td.payable-total, td.pay_amount_total, td.discount-percentage-line-heigth { padd
     padding: 6px 12px;
     overflow-wrap: anywhere;
 }
-#basket-quote-issue { font-size: .875rem; line-height: 1.4; }
+#basket-invoice-issue, #basket-quote-issue { font-size: .875rem; line-height: 1.4; }
 #basket-quote-recovery {
     display: flex;
     align-items: center;

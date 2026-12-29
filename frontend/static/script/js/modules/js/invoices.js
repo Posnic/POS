@@ -1116,48 +1116,87 @@ PosnicPro.invoices = {
 
     /* --------------------------------------------- born on the sale screen -- */
     saveFromSale: function () {
+        var invoices = PosnicPro.invoices, basket = PosnicPro.saleDocument;
+        if (invoices._basketFlight || PosnicPro.quotes?._creating || !basket.supportsBasket(true)) return false;
+        var payload = basket.snapshot();
+        if (!payload.items.length) {
+            PosnicPro.alert('warning', PosnicPro.i18n.t('lang_add_at_least_one_item_then_save_the_invoic',
+                'Add at least one item, then save the invoice.'));
+            return false;
+        }
+        var receipt = basket.receipt(false, true);
+        var attempt = invoices._basketAttempt;
+        if (!attempt || attempt.slot !== receipt.slot) {
+            var prior = receipt.read();
+            var key = prior || Array.from(window.crypto.getRandomValues(new Uint8Array(16)),
+                function (b) { return b.toString(16).padStart(2, '0'); }).join('');
+            attempt = { slot: receipt.slot, key: key, generation: PosnicPro.sales._quoteBasketGeneration, restored: !!prior };
+            invoices._basketAttempt = attempt;
+        }
+        var snapshot = JSON.stringify(payload);
+        var flight = { route: window.location.hash, body: document.querySelector('#sales_new_items_table tbody') };
+        invoices._basketFlight = flight;
+        receipt.remember(attempt.key);
+        $('#basket-invoice-issue').remove();
+        function current() {
+            if (invoices._basketFlight !== flight) return false;
+            invoices._basketFlight = null;
+            return flight.route === window.location.hash && receipt.slot === basket.receipt(false, true).slot &&
+                flight.body === document.querySelector('#sales_new_items_table tbody');
+        }
+        function confirmed() {
+            receipt.forget(attempt.key);
+            invoices._basketAttempt = null;
+        }
+        function failed(xhr) {
+            if (!current()) return;
+            var code = xhr?.responseJSON?.code, message;
+            if (code === 'INVOICE_BASKET_MISMATCH') {
+                confirmed();
+                message = PosnicPro.i18n.t('lang_invoice_draft_mismatch', 'This invoice cannot match the cart. Your cart is unchanged.');
+            } else if (code === 'INVOICE_CURRENCY_UNAVAILABLE') {
+                confirmed();
+                message = PosnicPro.i18n.t('lang_recheck_currency', 'Recheck currency');
+            } else if (code === 'INVOICE_REQUEST_CONFLICT') {
+                // Keep the original key through repeated Save presses and reloads.
+                message = PosnicPro.i18n.t('lang_invoice_draft_check', 'Check Invoices before creating another draft.');
+            } else {
+                message = PosnicPro.i18n.t('lang_invoice_draft_unknown', 'Could not confirm the invoice. Retry the same request.');
+            }
+            if ($('#sale-header-actions').length) {
+                var issue = $('<div id="basket-invoice-issue" role="alert"></div>').text(message).appendTo('#sale-header-actions');
+                if (code === 'INVOICE_REQUEST_CONFLICT') {
+                    var generation = PosnicPro.sales._quoteBasketGeneration;
+                    var label = PosnicPro.i18n.t('lang_save_title', 'Save') + ' · ' +
+                        PosnicPro.i18n.t('lang_new_invoice', 'New invoice');
+                    $('<button type="button" class="btn btn-default"></button>').text(label).appendTo(issue)
+                        .on('click', function () {
+                            if (invoices._basketFlight || invoices._basketAttempt !== attempt ||
+                                receipt.slot !== basket.receipt(false, true).slot || flight.route !== window.location.hash ||
+                                generation !== PosnicPro.sales._quoteBasketGeneration ||
+                                snapshot !== JSON.stringify(basket.snapshot())) return;
+                            confirmed();
+                            invoices.saveFromSale();
+                        });
+                }
+            } else PosnicPro.alert('warning', message);
+        }
         try {
-            var lines = $('#sales_new_items_table tbody tr').map(function () {
-                var row = $(this);
-                var identity = row.find('[name="addSalesLineItemId"]');
-                var itemid = identity.text();
-                if (!itemid) { return null; }
-                var cartLine = PosnicPro.sales.SaleTableLineItems[itemid] || {};
-                var price = $('#addSalesLineItemSellingPrice_' + itemid).text() || $('#addSalesLineItemPrice_' + itemid).text();
-                return {
-                    item_id: identity.attr('data-product-id') || itemid,
-                    item_name: $('#addSalesLineItemName_' + itemid).text(),
-                    barcode_id: $('#addSalesLineItemBarcodeId_' + itemid).text(),
-                    qty: parseFloat($('#touchsale_item_qty' + itemid).val()) || 1,
-                    unit_price: parseFloat(price.replace(/,/g, '')) || 0,
-                    tax_name: cartLine.tax_name || '',
-                    tax_value: parseFloat($('#addSalesLineItemTax_' + itemid).text()) || 0,
-                    tax_type: /^ex/i.test($('#addSalesLineItemTaxType_' + itemid).text().trim()) ? 'exclusive' : 'inclusive'
-                };
-            }).get().filter(Boolean);
-            if (!lines.length) { PosnicPro.alert('warning', PosnicPro.i18n.t('lang_add_at_least_one_item_then_save_the_invoic', 'Add at least one item, then save the invoice.')); return false; }
-            var payload = {
-                items: lines,
-                customer_id: $('#sales_new_customer_id').val() || '',
-                customer_name: $('#sales_new_customer_name').val() || '',
-                customer_phone: $('#sales_new_customer_phone').val() || '',
-                customer_address: $('#sales_new_customer_address').val() || '',
-                customer_gstin: $('#sales_new_customer_gst_number').val() || '',
-                total: parseFloat(String($('#grand_total').val() || '').replace(/,/g, '')) || 0
-            };
-            PosnicPro.post({ url: 'invoices', data: JSON.stringify(payload) }, function (r) {
-                if (r.type !== 'success') { PosnicPro.alert(r.type, r.message); return; }
-                PosnicPro.alert('success', 'Invoice ' + ((r.data && r.data.invoice_id) || '') + ' saved');
-                // the invoice holds the lines now - the cart clears quietly;
-                // nothing is booked until the invoice is issued
+            PosnicPro.post({ url: 'invoices', data: JSON.stringify({ ...payload, idempotencyKey: attempt.key }),
+                quietStatuses: [409] }, function (r) {
+                if (r?.type !== 'success' || !r.data?.id) return failed();
+                if (!current()) return;
+                confirmed();
+                PosnicPro.alert('success', PosnicPro.i18n.t('lang_invoice_draft_saved', 'Draft invoice saved') +
+                    ' · ' + r.data.invoice_id);
+                if ((attempt.restored && r.data.recovered) || attempt.generation !== PosnicPro.sales._quoteBasketGeneration ||
+                    snapshot !== JSON.stringify(basket.snapshot())) return;
+                // A draft does not book a sale. Clear only the unchanged originating basket.
                 PosnicPro.sales.clear.cartItems(false);
-                if (r.data && r.data.id) { hasher.setHash('invoices/' + r.data.id + '/edit'); }
-            }, function (xhr) {
-                var resp = {}; try { resp = JSON.parse(xhr.responseText); } catch (e) { /* plain */ }
-                PosnicPro.alert('error', resp.message || 'Could not save the invoice');
-            });
-        } catch (e) {
-            PosnicPro.alert('error', 'Invoice could not be built: ' + e.message);
+                hasher.setHash('invoices/' + r.data.id + '/edit');
+            }, failed);
+        } catch (error) {
+            failed();
         }
         return false;
     }

@@ -5,8 +5,8 @@ const path = require('node:path');
 const vm = require('node:vm');
 const { JSDOM } = require('jsdom');
 const source = fs.readFileSync(path.join(__dirname, '../frontend/static/script/js/modules/js/sales.js'), 'utf8');
-const start = source.indexOf('PosnicPro.quotes = {');
-const quoteCode = source.slice(start, source.indexOf('\n};', start) + 3);
+const start = source.indexOf('PosnicPro.saleDocument = {');
+const quoteCode = source.slice(start, source.indexOf('\n};', source.indexOf('PosnicPro.quotes = {')) + 3);
 function editor() {
     const dom = new JSDOM(fs.readFileSync(path.join(__dirname, '../frontend/modules/quotes.html'), 'utf8'));
     const $ = require('jquery')(dom.window);

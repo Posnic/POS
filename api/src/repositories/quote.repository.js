@@ -113,20 +113,10 @@ class QuoteRepository extends BaseModel {
     return docMath.dateOrNull(value);
   }
 
-  _classicRequestId(wall, userId, key) {
-    if (!wall?.license || !userId || typeof key !== 'string' || !/^[a-f0-9]{32}$/.test(key))
-      return null;
-    const fingerprint = require('../utils/order-request-fingerprint');
-    return new ObjectId(fingerprint({
-      type: 'classic-quotation', shop: String(wall.license), branch: String(wall.branch_id),
-      cashier: String(userId), key,
-    }).slice(0, 24));
-  }
-
   // Read only the receipt of a create. Missing may mean the write is in flight.
   async creationStatus(key, context) {
     const wall = this._wall(context);
-    const id = this._classicRequestId(wall, context.userId, key);
+    const id = require('../services/classic-document-request').requestId(wall, context.userId, key);
     if (!id) return null;
     const collection = await this.getCollection(this.collectionName);
     const saved = await collection.findOne(
@@ -145,7 +135,7 @@ class QuoteRepository extends BaseModel {
 
       // A Classic create never inherits the counter's trusted pricing fields.
       if (!id && !context.counterQuote && !context.askPosnicAction && Object.hasOwn(data, 'idempotencyKey')) {
-        requestId = this._classicRequestId(wall, context.userId, data.idempotencyKey);
+        requestId = require('../services/classic-document-request').requestId(wall, context.userId, data.idempotencyKey);
         if (!requestId) return { status: false, data: null, message: 'Invalid quotation request.' };
         revision = require('../utils/order-request-fingerprint')(data);
         const ledger = await this.getCollection(this.collectionName);
@@ -183,22 +173,14 @@ class QuoteRepository extends BaseModel {
       /* Money authority (QUOTATION_MODULE_DESIGN rule 4) lives in
          document-math.computeTotals, shared with invoices. */
       const basket = requestId && Object.hasOwn(data, 'basket_line_totals');
-      const money = docMath.computeTotals({
+      const money = basket ? docMath.basketTotals(parsed.lines, data) : docMath.computeTotals({
         lines: parsed.lines,
         charges: this._normalizeCharges(data.charges),
         discount: markup ? null : data.discount,
-        clientTotal: basket ? undefined : data.total,
-        clientTaxTotal: basket ? undefined : data.tax_total,
+        clientTotal: data.total,
+        clientTaxTotal: data.tax_total,
       });
-      // A basket becomes an editable document only if the shared document
-      // calculation reproduces the prices the operator actually reviewed.
-      if (basket && (
-        !Array.isArray(data.basket_line_totals) ||
-        parsed.lines.length !== data.basket_line_totals.length ||
-        parsed.lines.some((line, i) => line.line_total !== data.basket_line_totals[i]) ||
-        money.charges.length !== data.charges?.length ||
-        money.total !== data.total || money.tax_total !== data.tax_total
-      )) {
+      if (!money || (basket && markup)) {
         return {
           status: false, code: 'QUOTE_BASKET_MISMATCH', data: null,
           message: 'The quotation cannot match this cart. Your cart is unchanged.',

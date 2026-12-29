@@ -985,6 +985,99 @@ exports.exercise = async (
           await snap('discounted-basket');
         }
       }
+      if (invoice) {
+        assert.ok(taxedBasket);
+        const beforeSales = await sales.countDocuments(scope);
+        const beforeStock = (await items.findOne({ ...scope, _id: product._id })).available_quantity;
+        const saveDraft = async () => {
+          await wait('#saveInvoiceButton');
+          await page.focus('#saveInvoiceButton');
+          const response = page.waitForResponse(r => r.request().method() === 'POST' &&
+            new URL(r.url()).pathname.endsWith('/invoices'), { timeout: 10000 });
+          await press('Enter');
+          return response;
+        };
+        await page.evaluate(() => {
+          const app = window.PosnicPro, post = app.post;
+          let step = 0;
+          app.post = function (options, done, fail) {
+            if (options.url !== 'invoices') return post.apply(this, arguments);
+            if (step++ === 0) {
+              const data = JSON.parse(options.data);
+              data.total = 189;
+              return post.call(this, { ...options, data: JSON.stringify(data) }, done, fail);
+            }
+            app.post = post;
+            return post.call(this, options, () => fail({ status: 0 }), fail);
+          };
+        });
+        const mismatch = await saveDraft();
+        assert.equal(mismatch.status(), 409);
+        assert.equal((await mismatch.json()).code, 'INVOICE_BASKET_MISMATCH');
+        await wait('#basket-invoice-issue[role=alert]');
+        assert.equal(await ledger.countDocuments(scope), count);
+        assert.deepEqual(await cart(), first);
+        await snap('invoice-stale');
+        const lost = await saveDraft();
+        assert.equal(lost.status(), 200);
+        const prior = (await lost.json()).data;
+        await page.waitForFunction(() => document.querySelector('#basket-invoice-issue')?.innerText.includes('Retry'));
+        await snap('invoice-retry');
+        assert.deepEqual(await cart(), first);
+        assert.equal(await ledger.countDocuments(scope), count + 1);
+        // Change the submitted note on two successive presses after a lost reply.
+        await page.evaluate(() => {
+          const app = window.PosnicPro, post = app.post;
+          let remaining = 2;
+          app.post = function (options) {
+            if (options.url === 'invoices') {
+              options.data = JSON.stringify({ ...JSON.parse(options.data), notes: 'Changed after retry' });
+              if (--remaining === 0) app.post = post;
+            }
+            return post.apply(this, arguments);
+          };
+        });
+        for (let n = 0; n < 2; n++) {
+          const conflict = await saveDraft();
+          assert.equal(conflict.status(), 409);
+          assert.equal((await conflict.json()).code, 'INVOICE_REQUEST_CONFLICT');
+          await wait('#basket-invoice-issue button');
+          assert.equal(await ledger.countDocuments(scope), count + 1);
+          assert.deepEqual(await cart(), first);
+        }
+        await snap('invoice-conflict');
+        console.log('STATE repeated changed requests blocked without duplicate');
+        const response = await saveDraft();
+        assert.equal(response.status(), 200);
+        const result = (await response.json()).data;
+        assert.equal(result.id, prior.id);
+        assert.equal(result.invoice_id, prior.invoice_id);
+        assert.equal(result.recovered, true);
+        console.log('STATE stale amount refused and same invoice recovered');
+        const draft = await ledger.findOne({ ...scope, invoice_id: result.invoice_id });
+        console.log('STATE invoice draft total, balance, tax, line, discount, charges',
+          [draft.total, draft.balance, draft.tax_total, draft.items[0].line_total,
+            draft.discount?.computed, draft.charges_total]);
+        await wait('#ie_disc_value');
+        await snap('invoice-editor');
+        assert.equal(draft.status, 'draft');
+        assert.equal(draft.total, 188);
+        assert.equal(draft.paid_amount, 0);
+        assert.equal(draft.balance, 188);
+        assert.equal(draft.tax_total, 9);
+        assert.equal(draft.items[0].line_total, 189);
+        assert.equal(draft.items[0].discount.computed, 20);
+        assert.equal(draft.discount.computed, 5);
+        assert.equal(draft.charges_total, 4);
+        assert.equal(await ledger.countDocuments(scope), count + 1);
+        assert.equal(await sales.countDocuments(scope), beforeSales);
+        assert.equal((await items.findOne({ ...scope, _id: product._id })).available_quantity, beforeStock);
+        assert.equal(await page.$eval('#ie_disc_value', el => Number(el.value)), 5);
+        assert.match(await page.$eval('#ie_preview', el => el.innerText), /188[.]00/);
+        assert.equal((await cart()).length, 0);
+        console.log('STATE invoice editor 188 and no sale, payment or stock change');
+        return;
+      }
       if (!discounted) await page.evaluate(() => {
         const app = window.PosnicPro, post = app.post;
         app.post = function (options, done, fail) {
