@@ -1447,8 +1447,9 @@ async function followUp(req, text, subject, local, fragment, conversation) {
   const canReply =
     !sale && req.body.conversation_id && !req.body.checkout_draft && !req.body.cart_review;
   let quantityReply = canReply ? standaloneQuantity(input) : undefined;
-  const withUnits = canReply && /^(.+?) (?:pieces?|units?|pcs?)$/.exec(input);
-  const quoteCount = withUnits ? standaloneQuantity(withUnits[1]) : undefined;
+  const withUnits = canReply && quoteQuantity(input);
+  const quoteCount =
+    withUnits && withUnits.raw !== input ? standaloneQuantity(withUnits.raw) : undefined;
   const stock = remaining || local?.position !== undefined || local?.again;
   const available = /^(?:are|is) (.+?) (?:available|in stock)$/.exec(input);
   const revision = /^(?:(?:what|how) about|and for) (.+)$/.exec(input);
@@ -1721,6 +1722,7 @@ async function followUp(req, text, subject, local, fragment, conversation) {
     lines: lines.map(([id, qty]) => qty + ' x @item:' + id).join('\n'),
     kind,
     shortagesOnly,
+    ...(pendingQuote && validQuantity(quoteCount) ? { requestedUnits: withUnits.units } : {}),
     ...(revision && kind === 'availability' && counted ? { quantity: counted.quantity } : {}),
     ...(implicit?.pieces ? { pieces: true } : {}),
     ...(checkout && sale ? { method: checkout.method } : {}),
@@ -2347,6 +2349,40 @@ function changeEstimate(tender, total, currency, format) {
   );
 }
 
+// Retain a spoken selling unit until the item is reloaded from the outlet.
+// Never use the number of bottles as the number of cartons, or infer a pack size.
+function quoteQuantity(text) {
+  const match = /^(.+) (\S+)$/.exec(text);
+  if (match && /^units?$/.test(match[2])) return { raw: match[1] };
+  if (match) {
+    const units = drafts.sellingUnit(match[2]) || (/^cases?$/.test(match[2]) && ['case', 'cases']);
+    if (units) return { raw: match[1], units };
+  }
+  return { raw: text };
+}
+
+class QuoteUnitMismatch extends Error {
+  constructor(item, soldAs) {
+    super(item.name + ' is sold by the ' + soldAs + '. What quantity do you want in that unit?');
+    this.itemId = String(item._id);
+  }
+}
+
+function checkQuoteUnit(items, units) {
+  if (!units) return;
+  if (items.length !== 1)
+    throw new Error('Which item should I price? Include the name and quantity.');
+  const item = items[0].item;
+  const saved = String(item.unit || '')
+    .trim()
+    .toLowerCase();
+  if (units.includes(saved)) return;
+  // Legacy each-price items have no specific package or measure.
+  const each = ['', 'qty', 'unit', 'units', 'each'].includes(saved);
+  if (each && ['piece', 'bottle'].includes(units[0])) return;
+  throw new QuoteUnitMismatch(item, each ? 'individual unit' : saved);
+}
+
 // Resolve conversational fragments through the same scoped reads as a full
 // question. Never strip a product name, date, outlet, or additional instruction.
 function shortProductRead(text) {
@@ -2384,9 +2420,8 @@ function shortProductRead(text) {
       phrase
     );
   if (taxedCount || dozen) {
-    const raw = (taxedCount || dozen)[1].replace(
-      / (?:units?|pieces?|pcs?|of (?:these|them|those))$/,
-      ''
+    const { raw, units } = quoteQuantity(
+      (taxedCount || dozen)[1].replace(/ of (?:these|them|those)$/, '')
     );
     const packs = /^(.+?) dozens?$/.exec(raw);
     const count = packs?.[1] === 'a' ? 1 : standaloneQuantity(packs?.[1] || raw);
@@ -2396,6 +2431,7 @@ function shortProductRead(text) {
       return {
         query: 'How much for ' + qty + ' of them including tax',
         qty,
+        requestedUnits: units,
         breakdown: true,
         keepDiscount: true,
       };
@@ -2413,17 +2449,19 @@ function shortProductRead(text) {
     return { query: 'What is its price before tax', unit: true, qty: 1 };
   // Let the existing unit-price path reset a previous multi-unit quote.
   if (priceReference(phrase).unit) return;
+  // Bare "and for 3?" belongs to the existing conversation-aware quantity handler.
+  const revision = /^(?:(?:what|how) about|for) (.+)$/.exec(phrase);
   const amount =
-    // Bare "and for 3?" belongs to the existing conversation-aware quantity handler.
-    /^(?:(?:what|how) about|for) (.+?) (?:pieces?|units?|pcs?|bottles?)$/.exec(phrase) ||
     /^(?:total for|what if (?:i|we) sell|what (?:will|would|does) (?:the )?customer pay for|how much if (?:i|we) (?:take|buy|sell)) (.+)$/.exec(
       phrase
     ) ||
     /^if (?:i|we) sell (.+?)(?: of (?:these|them))?[,]? (?:how much (?:is it|would it be|will it be)|what(?:'s| is) the total)$/.exec(
       phrase
     );
-  if (amount) {
-    const raw = amount[1].replace(/ (?:pieces?|units?|pcs?|bottles?)$/, '');
+  const requested = (amount || revision)?.[1];
+  const measured = requested && quoteQuantity(requested);
+  if (measured && (amount || measured.raw !== requested)) {
+    const { raw, units } = measured;
     const n = standaloneQuantity(raw);
     if (
       !validQuantity(n) &&
@@ -2435,7 +2473,12 @@ function shortProductRead(text) {
     )
       return { askQuoteQuantity: true };
     if (n && validQuantity(n))
-      return { query: 'How much for ' + n + ' of them including tax', qty: n, keepDiscount: true };
+      return {
+        query: 'How much for ' + n + ' of them including tax',
+        qty: n,
+        requestedUnits: units,
+        keepDiscount: true,
+      };
   }
   if (
     /^(?:(?:what(?:'s|s| is| will be) )?(?:(?:its|the|that) )?(?:final price|(?:selling )?(?:price|rate) (?:with|after|including|incl\.?) (?:tax|gst|vat))|(?:show(?: me)?|what(?:'s|s| is)) (?:the |its )?(?:tax|gst|vat) (?:amount|break ?(?:up|down))|how much (?:tax|gst|vat) is included)$/.test(
@@ -3581,12 +3624,13 @@ async function fromChat(req, question, prefs, selected, previousTurn) {
       const quoteLines = (lines_text) =>
         drafts.prepare(model, { lines_text }, true, 'pos', {
           requireStock: false,
-          onResolved: combinedQuote
-            ? (items) => {
-                const today = outletDay(branch);
-                availabilityRows = items.map((line) => availabilityRow(line, today));
-              }
-            : undefined,
+          onResolved(items) {
+            checkQuoteUnit(items, fragment?.requestedUnits || follow?.requestedUnits);
+            if (combinedQuote) {
+              const today = outletDay(branch);
+              availabilityRows = items.map((line) => availabilityRow(line, today));
+            }
+          },
         });
       let draft;
       try {
@@ -3718,6 +3762,19 @@ async function fromChat(req, question, prefs, selected, previousTurn) {
     }
   } catch (error) {
     context = undefined;
+    if (error instanceof QuoteUnitMismatch) {
+      const conversation_id = await platform.saveMessage(req, req.body.conversation_id, 'user', {
+        question,
+      });
+      const data = { intent: 'price_estimate_help', answer: error.message, conversation_id };
+      await platform.saveMessage(req, conversation_id, 'assistant', {
+        ...data,
+        scope: { branch_id: String(branch._id) },
+        awaiting_quote_quantity: true,
+        basket_context: [{ id: error.itemId }],
+      });
+      return data;
+    }
     if ((follow || selected?.resolved) && error.unavailableLine)
       return {
         intent: 'price_estimate_help',

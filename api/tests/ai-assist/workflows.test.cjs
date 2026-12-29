@@ -5989,6 +5989,36 @@ test('price quote corrections keep the product, reload tax and never start check
   assert.equal(await db.collection('sales').countDocuments(scope),0);
 });
 
+test('price follow-ups check the current selling unit before quoting and recover without a sale',async()=>{
+ await setMode('auto');
+ const items=db.collection('items');
+ const id=await item('SODA12',{name:'Soda',unit:'carton',available_quantity:20,selling_price:40,company_price:10});
+ const before=await items.findOne({_id:id});
+ for(const question of ['and for 2 bottles?','what about 2 pieces?','total for 2 packs?','how much GST on 2 bottles?']){
+  const start=await ask('How much is Soda including tax?');
+  assert.match(start.answer,/40\.00/);
+  const chat=question=>post('ask',{question,conversation_id:start.conversation_id});
+  const bad=await chat(question);
+  assert.equal(bad.intent,'price_estimate_help',question+' '+bad.answer);
+  assert.match(bad.answer,/Soda.*carton/i);
+  assert.ok(!bad.action&&!bad.proposal&&!bad.cash_review&&!bad.presentation);
+  assert.doesNotMatch(bad.answer,/INR|80\.00/);
+  const retry=await chat('3 cartons');
+  assert.equal(retry.intent,'price_estimate',retry.answer);
+  assert.match(retry.answer,/120\.00/);
+  assert.ok(!retry.action&&!retry.proposal&&!retry.cash_review);
+ }
+ assert.deepEqual(await items.findOne({_id:id}),before);
+ const first=await ask('How much is Soda including tax?');
+ const chat=question=>post('ask',{question,conversation_id:first.conversation_id});
+ await items.updateOne({_id:id},{$set:{unit:'bottle'}});
+ assert.match((await chat('and for two bottles?')).answer,/80\.00/);
+ await items.updateOne({_id:id},{$set:{unit:'kg'}});
+ assert.match((await chat('and for two bottles?')).answer,/Soda.*kg/);
+ assert.match((await chat('2 kilograms')).answer,/80\.00/);
+ assert.equal(await db.collection('sales').countDocuments(scope),0);
+});
+
 test('catalog checks preserve the item across listing, quantity quotes and stock directions',async()=>{
  const {read,items}=await taxCorrectionFixture();
  const {conversation_id}=await ask('what is the sales today ?');
