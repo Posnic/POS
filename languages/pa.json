@@ -6509,5 +6509,17 @@
   "lang_modern_keys_edit": "ਸ਼ਾਰਟਕੱਟ ਕੀਜ਼ · ਸੋਧੋ",
   "lang_modern_quote_range": "ਸ਼ੁਰੂਆਤੀ ਮਿਤੀ 'ਤੇ ਜਾਂ ਬਾਅਦ ਵਿੱਚ ਇੱਕ ਅੰਤ ਦੀ ਤਾਰੀਖ ਚੁਣੋ।",
   "lang_quote_print_notes": "ਨੋਟਸ (ਹਵਾਲੇ 'ਤੇ ਛਾਪੇ ਗਏ)",
-  "lang_receipt_back": "ਰਸੀਦ ਤੇ ਵਾਪਸ ਜਾਓ"
+  "lang_receipt_back": "ਰਸੀਦ ਤੇ ਵਾਪਸ ਜਾਓ",
+  "lang_modern_pay_later": "ਬਾਅਦ ਵਿੱਚ ਭੁਗਤਾਨ",
+  "lang_modern_pay_full": "ਪੂਰਾ ਭੁਗਤਾਨ",
+  "lang_modern_cash_today": "ਅੱਜ ਮਿਲੀ ਨਕਦੀ",
+  "lang_modern_minimum": "ਅੱਜ ਦੀ ਘੱਟੋ-ਘੱਟ ਨਕਦੀ",
+  "lang_modern_no_credit": "ਉਧਾਰ ਉਪਲਬਧ ਨਹੀਂ ਹੈ। {amount} ਲੈਣ ਲਈ “ਪੂਰਾ ਭੁਗਤਾਨ” ਚੁਣੋ।",
+  "lang_modern_below": "{amount} ਤੋਂ ਘੱਟ ਰਕਮ ਦਰਜ ਕਰੋ। ਦਸ਼ਮਲਵ ਤੋਂ ਬਾਅਦ ਵੱਧ ਤੋਂ ਵੱਧ {digits} ਅੰਕ ਲਿਖੋ।",
+  "lang_modern_exceeded": "ਉਧਾਰ ਦੀ ਹੱਦ ਪਾਰ ਹੋ ਗਈ ਹੈ।",
+  "lang_modern_zero_cash": "ਪੂਰੀ ਰਕਮ ਬਕਾਇਆ ਰੱਖਣ ਲਈ 0 ਦਰਜ ਕਰੋ।",
+  "lang_modern_record_due": "ਬਕਾਇਆ ਰਕਮ ਦਰਜ ਕਰੋ",
+  "lang_modern_partial": "ਅੰਸ਼ਕ ਭੁਗਤਾਨ ਦੀ ਪੁਸ਼ਟੀ ਕਰੋ",
+  "lang_modern_record_unpaid": "ਉਧਾਰ ਵਿਕਰੀ ਦਰਜ ਕਰੋ",
+  "lang_modern_credit_changed": "ਗਾਹਕ ਦੇ ਉਧਾਰ ਵਿੱਚ ਤਬਦੀਲੀ ਹੋਈ ਹੈ। ਭੁਗਤਾਨ ਦੁਬਾਰਾ ਜਾਂਚੋ।"
 }

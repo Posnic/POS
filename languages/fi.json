@@ -6509,5 +6509,17 @@
   "lang_modern_keys_edit": "Pikanäppäimet · Muokkaa",
   "lang_modern_quote_range": "Valitse lopetuspäivä aloituspäivänä tai sen jälkeen.",
   "lang_quote_print_notes": "Muistiinpanot (painettu tarjoukseen)",
-  "lang_receipt_back": "Takaisin kuittiin"
+  "lang_receipt_back": "Takaisin kuittiin",
+  "lang_modern_pay_later": "Maksa myöhemmin",
+  "lang_modern_pay_full": "Maksa kokonaan",
+  "lang_modern_cash_today": "Tänään saatu käteinen",
+  "lang_modern_minimum": "Käteismaksun vähimmäismäärä tänään",
+  "lang_modern_no_credit": "Luottoa ei ole käytettävissä. Valitse ”Maksa kokonaan” ja veloita {amount}.",
+  "lang_modern_below": "Anna summaa {amount} pienempi summa enintään {digits} desimaalin tarkkuudella.",
+  "lang_modern_exceeded": "Luottoraja ylittyi.",
+  "lang_modern_zero_cash": "Jätä koko summa maksamatta syöttämällä 0.",
+  "lang_modern_record_due": "Kirjaa avoin saldo",
+  "lang_modern_partial": "Vahvista osamaksu",
+  "lang_modern_record_unpaid": "Kirjaa maksamaton myynti",
+  "lang_modern_credit_changed": "Asiakkaan luottotiedot ovat muuttuneet. Tarkista maksu uudelleen."
 }

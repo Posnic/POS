@@ -6509,5 +6509,17 @@
   "lang_modern_keys_edit": "Īsinājumtaustiņi · Rediģēt",
   "lang_modern_quote_range": "Izvēlieties beigu datumu sākuma datumā vai pēc tā.",
   "lang_quote_print_notes": "Piezīmes (uzdrukātas uz citāta)",
-  "lang_receipt_back": "Atpakaļ uz saņemšanu"
+  "lang_receipt_back": "Atpakaļ uz saņemšanu",
+  "lang_modern_pay_later": "Maksāt vēlāk",
+  "lang_modern_pay_full": "Maksāt visu summu",
+  "lang_modern_cash_today": "Šodien saņemts skaidrā naudā",
+  "lang_modern_minimum": "Minimālā summa skaidrā naudā šodien",
+  "lang_modern_no_credit": "Kredīts nav pieejams. Izvēlieties “Maksāt visu summu”, lai saņemtu {amount}.",
+  "lang_modern_below": "Ievadiet summu, kas ir mazāka par {amount}, ar ne vairāk kā {digits} cipariem aiz komata.",
+  "lang_modern_exceeded": "Pārsniegts kredītlimits.",
+  "lang_modern_zero_cash": "Ievadiet 0, lai visa summa paliktu nesamaksāta.",
+  "lang_modern_record_due": "Reģistrēt parāda atlikumu",
+  "lang_modern_partial": "Apstiprināt daļēju maksājumu",
+  "lang_modern_record_unpaid": "Reģistrēt neapmaksātu pārdošanu",
+  "lang_modern_credit_changed": "Klienta kredīts ir mainījies. Pārbaudiet maksājumu vēlreiz."
 }

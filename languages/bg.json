@@ -6509,5 +6509,17 @@
   "lang_modern_keys_edit": "Клавиши за бърз достъп · Редактиране",
   "lang_modern_quote_range": "Изберете крайна дата на или след началната дата.",
   "lang_quote_print_notes": "Бележки (отпечатани върху цитата)",
-  "lang_receipt_back": "Обратно към разписката"
+  "lang_receipt_back": "Обратно към разписката",
+  "lang_modern_pay_later": "Плащане по-късно",
+  "lang_modern_pay_full": "Пълно плащане",
+  "lang_modern_cash_today": "Получено в брой днес",
+  "lang_modern_minimum": "Минимум в брой днес",
+  "lang_modern_no_credit": "Няма наличен кредит. Изберете „Пълно плащане“, за да получите {amount}.",
+  "lang_modern_below": "Въведете сума под {amount} с най-много {digits} знака след десетичната запетая.",
+  "lang_modern_exceeded": "Кредитният лимит е надвишен.",
+  "lang_modern_zero_cash": "Въведете 0, за да остане цялата сума неплатена.",
+  "lang_modern_record_due": "Запис на остатъка за плащане",
+  "lang_modern_partial": "Потвърждаване на частично плащане",
+  "lang_modern_record_unpaid": "Запис на неплатена продажба",
+  "lang_modern_credit_changed": "Кредитът на клиента е променен. Проверете плащането отново."
 }

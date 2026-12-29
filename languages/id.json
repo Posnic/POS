@@ -6589,5 +6589,17 @@
   "lang_modern_keys_edit": "Tombol pintasan · Ubah",
   "lang_modern_quote_range": "Pilih tanggal akhir pada atau setelah tanggal mulai.",
   "lang_quote_print_notes": "Catatan (tercetak di penawaran)",
-  "lang_receipt_back": "Kembali ke tanda terima"
+  "lang_receipt_back": "Kembali ke tanda terima",
+  "lang_modern_pay_later": "Bayar nanti",
+  "lang_modern_pay_full": "Bayar lunas",
+  "lang_modern_cash_today": "Uang tunai diterima hari ini",
+  "lang_modern_minimum": "Minimum tunai hari ini",
+  "lang_modern_no_credit": "Kredit tidak tersedia. Pilih “Bayar lunas” untuk menerima {amount}.",
+  "lang_modern_below": "Masukkan jumlah kurang dari {amount} dengan maksimal {digits} angka desimal.",
+  "lang_modern_exceeded": "Batas kredit terlampaui.",
+  "lang_modern_zero_cash": "Masukkan 0 untuk mencatat seluruh jumlah sebagai utang.",
+  "lang_modern_record_due": "Catat sisa tagihan",
+  "lang_modern_partial": "Konfirmasi pembayaran sebagian",
+  "lang_modern_record_unpaid": "Catat penjualan belum dibayar",
+  "lang_modern_credit_changed": "Kredit pelanggan berubah. Periksa kembali pembayaran."
 }

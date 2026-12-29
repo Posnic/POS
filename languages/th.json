@@ -6589,5 +6589,17 @@
   "lang_modern_keys_edit": "ปุ่มลัด · แก้ไข",
   "lang_modern_quote_range": "เลือกวันที่สิ้นสุดในหรือหลังวันที่เริ่มต้น",
   "lang_quote_print_notes": "หมายเหตุ (พิมพ์บนใบเสนอราคา)",
-  "lang_receipt_back": "กลับไปที่ใบเสร็จรับเงิน"
+  "lang_receipt_back": "กลับไปที่ใบเสร็จรับเงิน",
+  "lang_modern_pay_later": "ชำระภายหลัง",
+  "lang_modern_pay_full": "ชำระเต็มจำนวน",
+  "lang_modern_cash_today": "เงินสดที่ได้รับวันนี้",
+  "lang_modern_minimum": "เงินสดขั้นต่ำวันนี้",
+  "lang_modern_no_credit": "ไม่มีวงเงินคงเหลือ เลือก “ชำระเต็มจำนวน” เพื่อรับเงิน {amount}",
+  "lang_modern_below": "ป้อนจำนวนเงินที่น้อยกว่า {amount} โดยมีทศนิยมไม่เกิน {digits} ตำแหน่ง",
+  "lang_modern_exceeded": "เกินวงเงินเครดิต",
+  "lang_modern_zero_cash": "ป้อน 0 เพื่อให้ยอดทั้งหมดเป็นยอดค้างชำระ",
+  "lang_modern_record_due": "บันทึกยอดค้างชำระ",
+  "lang_modern_partial": "ยืนยันการชำระบางส่วน",
+  "lang_modern_record_unpaid": "บันทึกการขายที่ยังไม่ชำระเงิน",
+  "lang_modern_credit_changed": "เครดิตของลูกค้าเปลี่ยนไป โปรดตรวจสอบการชำระเงินอีกครั้ง"
 }

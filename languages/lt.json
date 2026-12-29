@@ -6509,5 +6509,17 @@
   "lang_modern_keys_edit": "Spartieji klavišai · Redaguoti",
   "lang_modern_quote_range": "Pasirinkite pabaigos datą pradžios datą arba po jos.",
   "lang_quote_print_notes": "Pastabos (atspausdintos ant citatos)",
-  "lang_receipt_back": "Atgal į kvitą"
+  "lang_receipt_back": "Atgal į kvitą",
+  "lang_modern_pay_later": "Mokėti vėliau",
+  "lang_modern_pay_full": "Mokėti visą sumą",
+  "lang_modern_cash_today": "Šiandien gauta grynaisiais",
+  "lang_modern_minimum": "Mažiausia suma grynaisiais šiandien",
+  "lang_modern_no_credit": "Kredito nėra. Pasirinkite „Mokėti visą sumą“, kad gautumėte {amount}.",
+  "lang_modern_below": "Įveskite mažesnę nei {amount} sumą su ne daugiau kaip {digits} skaitmenimis po kablelio.",
+  "lang_modern_exceeded": "Viršytas kredito limitas.",
+  "lang_modern_zero_cash": "Įveskite 0, kad visa suma liktų nesumokėta.",
+  "lang_modern_record_due": "Įrašyti skolos likutį",
+  "lang_modern_partial": "Patvirtinti dalinį mokėjimą",
+  "lang_modern_record_unpaid": "Įrašyti neapmokėtą pardavimą",
+  "lang_modern_credit_changed": "Kliento kreditas pasikeitė. Dar kartą patikrinkite mokėjimą."
 }

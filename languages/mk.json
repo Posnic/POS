@@ -6509,5 +6509,17 @@
   "lang_modern_keys_edit": "Клучеви за кратенки · Уреди",
   "lang_modern_quote_range": "Изберете краен датум на или по датумот на почеток.",
   "lang_quote_print_notes": "Белешки (отпечатени на цитатот)",
-  "lang_receipt_back": "Назад на потврдата"
+  "lang_receipt_back": "Назад на потврдата",
+  "lang_modern_pay_later": "Плати подоцна",
+  "lang_modern_pay_full": "Плати целосно",
+  "lang_modern_cash_today": "Готовина примена денес",
+  "lang_modern_minimum": "Минимум во готовина денес",
+  "lang_modern_no_credit": "Нема достапен кредит. Изберете „Плати целосно“ за да наплатите {amount}.",
+  "lang_modern_below": "Внесете износ помал од {amount} со најмногу {digits} децимални места.",
+  "lang_modern_exceeded": "Кредитниот лимит е надминат.",
+  "lang_modern_zero_cash": "Внесете 0 за целиот износ да остане неплатен.",
+  "lang_modern_record_due": "Евидентирај го преостанатиот долг",
+  "lang_modern_partial": "Потврди делумно плаќање",
+  "lang_modern_record_unpaid": "Евидентирај неплатена продажба",
+  "lang_modern_credit_changed": "Кредитот на купувачот се промени. Повторно проверете го плаќањето."
 }

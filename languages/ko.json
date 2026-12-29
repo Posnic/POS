@@ -6512,5 +6512,17 @@
   "lang_modern_keys_edit": "단축키 · 편집",
   "lang_modern_quote_range": "시작일 당일 또는 그 이후에 종료일을 선택합니다.",
   "lang_quote_print_notes": "메모 (견적서에 인쇄)",
-  "lang_receipt_back": "영수증으로 돌아가기"
+  "lang_receipt_back": "영수증으로 돌아가기",
+  "lang_modern_pay_later": "나중에 결제",
+  "lang_modern_pay_full": "전액 결제",
+  "lang_modern_cash_today": "오늘 받은 현금",
+  "lang_modern_minimum": "오늘 받을 최소 현금",
+  "lang_modern_no_credit": "사용 가능한 외상 한도가 없습니다. ‘전액 결제’를 선택해 전액({amount})을 결제하세요.",
+  "lang_modern_below": "{amount} 미만의 금액을 소수점 이하 {digits}자리까지 입력하세요.",
+  "lang_modern_exceeded": "외상 한도를 초과했습니다.",
+  "lang_modern_zero_cash": "전액을 미수금으로 남기려면 0을 입력하세요.",
+  "lang_modern_record_due": "미수 잔액 기록",
+  "lang_modern_partial": "부분 결제 확인",
+  "lang_modern_record_unpaid": "미결제 판매 기록",
+  "lang_modern_credit_changed": "고객의 외상 한도가 변경되었습니다. 결제 내용을 다시 확인하세요."
 }

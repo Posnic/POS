@@ -6509,5 +6509,17 @@
   "lang_modern_keys_edit": "Πλήκτρα συντόμευσης · Επεξεργασία",
   "lang_modern_quote_range": "Επιλέξτε μια ημερομηνία λήξης κατά ή μετά την ημερομηνία έναρξης.",
   "lang_quote_print_notes": "Σημειώσεις (τυπωμένες στο απόσπασμα)",
-  "lang_receipt_back": "Επιστροφή στην απόδειξη"
+  "lang_receipt_back": "Επιστροφή στην απόδειξη",
+  "lang_modern_pay_later": "Πληρωμή αργότερα",
+  "lang_modern_pay_full": "Πλήρης εξόφληση",
+  "lang_modern_cash_today": "Μετρητά που εισπράχθηκαν σήμερα",
+  "lang_modern_minimum": "Ελάχιστο ποσό σε μετρητά σήμερα",
+  "lang_modern_no_credit": "Δεν υπάρχει διαθέσιμη πίστωση. Επιλέξτε «Πλήρης εξόφληση» για να εισπράξετε {amount}.",
+  "lang_modern_below": "Εισαγάγετε ποσό μικρότερο από {amount} με έως {digits} δεκαδικά ψηφία.",
+  "lang_modern_exceeded": "Υπέρβαση πιστωτικού ορίου.",
+  "lang_modern_zero_cash": "Εισαγάγετε 0 για να μείνει όλο το ποσό ανεξόφλητο.",
+  "lang_modern_record_due": "Καταχώριση οφειλής",
+  "lang_modern_partial": "Επιβεβαίωση μερικής πληρωμής",
+  "lang_modern_record_unpaid": "Καταχώριση ανεξόφλητης πώλησης",
+  "lang_modern_credit_changed": "Η πίστωση του πελάτη άλλαξε. Ελέγξτε ξανά την πληρωμή."
 }

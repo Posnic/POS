@@ -6509,5 +6509,17 @@
   "lang_modern_keys_edit": "Tipke prečaca · Uredi",
   "lang_modern_quote_range": "Odaberite datum završetka na ili nakon datuma početka.",
   "lang_quote_print_notes": "Bilješke (štampane na citatu)",
-  "lang_receipt_back": "Povratak na račun"
+  "lang_receipt_back": "Povratak na račun",
+  "lang_modern_pay_later": "Plati kasnije",
+  "lang_modern_pay_full": "Plati u cijelosti",
+  "lang_modern_cash_today": "Danas primljena gotovina",
+  "lang_modern_minimum": "Najmanji iznos u gotovini danas",
+  "lang_modern_no_credit": "Kredit nije dostupan. Odaberite „Plati u cijelosti“ za naplatu iznosa {amount}.",
+  "lang_modern_below": "Unesite iznos manji od {amount} s najviše {digits} decimalnih mjesta.",
+  "lang_modern_exceeded": "Prekoračen je kreditni limit.",
+  "lang_modern_zero_cash": "Unesite 0 kako bi cijeli iznos ostao neplaćen.",
+  "lang_modern_record_due": "Zabilježi preostali dug",
+  "lang_modern_partial": "Potvrdi djelimično plaćanje",
+  "lang_modern_record_unpaid": "Zabilježi neplaćenu prodaju",
+  "lang_modern_credit_changed": "Kredit kupca se promijenio. Ponovo provjerite plaćanje."
 }

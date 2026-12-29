@@ -6509,5 +6509,17 @@
   "lang_modern_keys_edit": "Bližnjice · Uredi",
   "lang_modern_quote_range": "Izberite končni datum na začetni datum ali po njem.",
   "lang_quote_print_notes": "Opombe (natisnjene na ponudbi)",
-  "lang_receipt_back": "Nazaj na potrdilo"
+  "lang_receipt_back": "Nazaj na potrdilo",
+  "lang_modern_pay_later": "Plačaj pozneje",
+  "lang_modern_pay_full": "Plačaj v celoti",
+  "lang_modern_cash_today": "Danes prejeta gotovina",
+  "lang_modern_minimum": "Najnižji znesek v gotovini danes",
+  "lang_modern_no_credit": "Kredit ni na voljo. Izberite »Plačaj v celoti« in prejmite {amount}.",
+  "lang_modern_below": "Vnesite znesek, nižji od {amount}, z največ {digits} decimalnimi mesti.",
+  "lang_modern_exceeded": "Kreditna omejitev je presežena.",
+  "lang_modern_zero_cash": "Vnesite 0, če želite pustiti celoten znesek neplačan.",
+  "lang_modern_record_due": "Zabeleži preostali dolg",
+  "lang_modern_partial": "Potrdi delno plačilo",
+  "lang_modern_record_unpaid": "Zabeleži neplačano prodajo",
+  "lang_modern_credit_changed": "Kredit stranke se je spremenil. Znova preverite plačilo."
 }

@@ -6589,5 +6589,17 @@
   "lang_modern_keys_edit": "ಶಾರ್ಟ್‌ಕಟ್ ಕೀಗಳು · ಸಂಪಾದಿಸಿ",
   "lang_modern_quote_range": "ಪ್ರಾರಂಭದ ದಿನಾಂಕದಂದು ಅಥವಾ ನಂತರ ಅಂತ್ಯದ ದಿನಾಂಕವನ್ನು ಆರಿಸಿ.",
   "lang_quote_print_notes": "ಟಿಪ್ಪಣಿಗಳು (ಕೊಟೇಶನ್‌ನಲ್ಲಿ ಮುದ್ರಣವಾಗುತ್ತವೆ)",
-  "lang_receipt_back": "ರಸೀದಿಗೆ ಹಿಂತಿರುಗಿ"
+  "lang_receipt_back": "ರಸೀದಿಗೆ ಹಿಂತಿರುಗಿ",
+  "lang_modern_pay_later": "ನಂತರ ಪಾವತಿಸಿ",
+  "lang_modern_pay_full": "ಪೂರ್ಣವಾಗಿ ಪಾವತಿಸಿ",
+  "lang_modern_cash_today": "ಇಂದು ಪಡೆದ ನಗದು",
+  "lang_modern_minimum": "ಇಂದಿನ ಕನಿಷ್ಠ ನಗದು",
+  "lang_modern_no_credit": "ಸಾಲ ಲಭ್ಯವಿಲ್ಲ. {amount} ಪಡೆಯಲು “ಪೂರ್ಣವಾಗಿ ಪಾವತಿಸಿ” ಆಯ್ಕೆಮಾಡಿ.",
+  "lang_modern_below": "{amount} ಗಿಂತ ಕಡಿಮೆ ಮೊತ್ತವನ್ನು ನಮೂದಿಸಿ. ದಶಮಾಂಶದ ನಂತರ ಗರಿಷ್ಠ {digits} ಅಂಕಿಗಳಿರಲಿ.",
+  "lang_modern_exceeded": "ಸಾಲದ ಮಿತಿ ಮೀರಿದೆ.",
+  "lang_modern_zero_cash": "ಪೂರ್ಣ ಮೊತ್ತವನ್ನು ಬಾಕಿ ಉಳಿಸಲು 0 ನಮೂದಿಸಿ.",
+  "lang_modern_record_due": "ಬಾಕಿ ಮೊತ್ತ ದಾಖಲಿಸಿ",
+  "lang_modern_partial": "ಭಾಗಶಃ ಪಾವತಿ ದೃಢೀಕರಿಸಿ",
+  "lang_modern_record_unpaid": "ಸಾಲದ ಮಾರಾಟ ದಾಖಲಿಸಿ",
+  "lang_modern_credit_changed": "ಗ್ರಾಹಕರ ಸಾಲದ ವಿವರ ಬದಲಾಗಿದೆ. ಪಾವತಿಯನ್ನು ಮತ್ತೆ ಪರಿಶೀಲಿಸಿ."
 }

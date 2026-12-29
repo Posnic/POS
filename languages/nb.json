@@ -6527,5 +6527,17 @@
   "lang_modern_keys_restored": "Standardinnstillingen er gjenopprettet",
   "lang_modern_keys_saved": "Hurtigtasten er lagret",
   "lang_modern_keys_scope": "Endringene gjelder profilen din i denne filialen på denne enheten.",
-  "lang_modern_keys_used": "Allerede tildelt. Prøv en annen kombinasjon."
+  "lang_modern_keys_used": "Allerede tildelt. Prøv en annen kombinasjon.",
+  "lang_modern_pay_later": "Betal senere",
+  "lang_modern_pay_full": "Betal hele beløpet",
+  "lang_modern_cash_today": "Kontanter mottatt i dag",
+  "lang_modern_minimum": "Minste kontantbeløp i dag",
+  "lang_modern_no_credit": "Ingen tilgjengelig kreditt. Velg «Betal hele beløpet» for å motta {amount}.",
+  "lang_modern_below": "Angi et beløp under {amount} med høyst {digits} desimaler.",
+  "lang_modern_exceeded": "Kredittgrensen er overskredet.",
+  "lang_modern_zero_cash": "Angi 0 for å la hele beløpet stå ubetalt.",
+  "lang_modern_record_due": "Registrer restbeløp",
+  "lang_modern_partial": "Bekreft delbetaling",
+  "lang_modern_record_unpaid": "Registrer ubetalt salg",
+  "lang_modern_credit_changed": "Kundens kreditt er endret. Kontroller betalingen på nytt."
 }

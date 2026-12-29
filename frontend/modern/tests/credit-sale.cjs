@@ -298,8 +298,12 @@ module.exports=async function creditSale(page,db,{product='Cro',name='Willow Boo
     }
     if(process.argv.includes('--credit-locales')){
         await customers.updateOne({_id:customer._id},{$set:{creditLimit:55,'creditLimitUnit.amount':55}});
-        for(const code of ['fr','es','hi','ja','zh-CN','zh-TW']){
-            const pack=require('../../../languages/'+code+'.json');
+        const {languages}=require('../../gulpfile.js/config.js');
+        const selection=process.argv.find(arg=>arg.startsWith('--credit-packs='));
+        const codes=selection?selection.slice('--credit-packs='.length).split(','):languages;
+        assert.ok(codes.length && codes.every(code=>languages.includes(code)));
+        for(const [index,code] of codes.entries()){
+            const pack=require('../../../languages/'+(code==='en'?'_english':code)+'.json');
             await page.evaluate(locale=>localStorage.setItem('language_code',locale),code);
             // Only discard the unsaved fixture basket after checking cancellation.
             let prompt;
@@ -310,7 +314,7 @@ module.exports=async function creditSale(page,db,{product='Cro',name='Willow Boo
             page.on('dialog',discard);
             try{await page.reload({waitUntil:'domcontentloaded',timeout:20000});}
             finally{page.off('dialog',discard);}
-            if(code!=='fr')assert.equal(prompt,'beforeunload',code);
+            if(index)assert.equal(prompt,'beforeunload',code);
             await page.waitForSelector('.layout-choice',{visible:true,timeout:20000});
             if(!await page.$('.keyboard-sale'))await page.select('.layout-choice','keyboard');
             await wait('#product-query');
@@ -326,6 +330,8 @@ module.exports=async function creditSale(page,db,{product='Cro',name='Willow Boo
                 return {amount,full:text('#pay-later'),label:text('#credit-review label'),
                     hint:text('#credit-help'),action:text('#confirm'),fits};
             },code);
+            assert.equal(await page.evaluate(()=>document.documentElement.lang),code);
+            assert.ok(await page.$('#credit-cash:focus'));
             const info=await state();
             assert.equal(info.label,pack.lang_modern_cash_today,code);
             assert.equal(info.full,pack.lang_modern_pay_full,code);
@@ -335,10 +341,13 @@ module.exports=async function creditSale(page,db,{product='Cro',name='Willow Boo
             await type('2');
             assert.equal((await state()).hint,pack.lang_modern_exceeded+' '+info.hint,code);
             assert.ok(await page.$('#confirm:disabled'));
+            assert.ok((await state()).fits,code);
             await capture('minimum-'+code);
             await type('9');
             assert.ok(await page.$('#confirm:disabled'));
             await press('Backspace');await press('Backspace');await type('30');
+            assert.ok(await page.$('#confirm:enabled'),code);
+            assert.ok(await page.$('#credit-cash:focus'),code);
             assert.equal((await state()).action,pack.lang_modern_partial,code);
             assert.ok((await state()).fits,code);
             await press('Escape');

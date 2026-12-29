@@ -6509,5 +6509,17 @@
   "lang_modern_keys_edit": "Çelësat shkurtore · Ndrysho",
   "lang_modern_quote_range": "Zgjidhni një datë përfundimi në ose pas datës së fillimit.",
   "lang_quote_print_notes": "Shënime (të shtypura në kuotë)",
-  "lang_receipt_back": "Kthehu tek fatura"
+  "lang_receipt_back": "Kthehu tek fatura",
+  "lang_modern_pay_later": "Paguaj më vonë",
+  "lang_modern_pay_full": "Paguaj të gjithë shumën",
+  "lang_modern_cash_today": "Para në dorë të marra sot",
+  "lang_modern_minimum": "Minimumi në dorë sot",
+  "lang_modern_no_credit": "Nuk ka kredi të disponueshme. Zgjidhni “Paguaj të gjithë shumën” për të marrë {amount}.",
+  "lang_modern_below": "Vendosni një shumë më të vogël se {amount} me deri në {digits} shifra pas presjes.",
+  "lang_modern_exceeded": "Është tejkaluar kufiri i kredisë.",
+  "lang_modern_zero_cash": "Vendosni 0 për ta lënë të gjithë shumën të papaguar.",
+  "lang_modern_record_due": "Regjistro borxhin e mbetur",
+  "lang_modern_partial": "Konfirmo pagesën e pjesshme",
+  "lang_modern_record_unpaid": "Regjistro shitjen e papaguar",
+  "lang_modern_credit_changed": "Kredia e klientit ka ndryshuar. Kontrolloni sërish pagesën."
 }

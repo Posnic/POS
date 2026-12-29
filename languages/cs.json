@@ -6509,5 +6509,17 @@
   "lang_modern_keys_edit": "Klávesové zkratky · Upravit",
   "lang_modern_quote_range": "Vyberte datum ukončení k datu zahájení nebo po něm.",
   "lang_quote_print_notes": "Poznámky (vytištěné na citaci)",
-  "lang_receipt_back": "Zpět na potvrzení"
+  "lang_receipt_back": "Zpět na potvrzení",
+  "lang_modern_pay_later": "Zaplatit později",
+  "lang_modern_pay_full": "Zaplatit vše",
+  "lang_modern_cash_today": "Dnes přijato v hotovosti",
+  "lang_modern_minimum": "Dnešní minimum v hotovosti",
+  "lang_modern_no_credit": "Žádný dostupný úvěr. Zvolte „Zaplatit vše“ a přijměte {amount}.",
+  "lang_modern_below": "Zadejte částku nižší než {amount} s nejvýše {digits} desetinnými místy.",
+  "lang_modern_exceeded": "Úvěrový limit byl překročen.",
+  "lang_modern_zero_cash": "Pokud má celá částka zůstat neuhrazená, zadejte 0.",
+  "lang_modern_record_due": "Uložit zbývající dluh",
+  "lang_modern_partial": "Potvrdit částečnou platbu",
+  "lang_modern_record_unpaid": "Uložit neuhrazený prodej",
+  "lang_modern_credit_changed": "Úvěr zákazníka se změnil. Zkontrolujte platbu znovu."
 }

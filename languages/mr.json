@@ -6512,5 +6512,17 @@
   "lang_modern_keys_edit": "शॉर्टकट की · संपादित करा",
   "lang_modern_quote_range": "प्रारंभ तारखेवर किंवा नंतर शेवटची तारीख निवड",
   "lang_quote_print_notes": "नोट्स (कोटवर छापलेले)",
-  "lang_receipt_back": "पावतीवर परत"
+  "lang_receipt_back": "पावतीवर परत",
+  "lang_modern_pay_later": "नंतर पैसे द्या",
+  "lang_modern_pay_full": "पूर्ण रक्कम द्या",
+  "lang_modern_cash_today": "आज मिळालेली रोख रक्कम",
+  "lang_modern_minimum": "आजची किमान रोख रक्कम",
+  "lang_modern_no_credit": "उधार उपलब्ध नाही. {amount} घेण्यासाठी “पूर्ण रक्कम द्या” निवडा.",
+  "lang_modern_below": "{amount} पेक्षा कमी रक्कम टाका. दशांशानंतर जास्तीत जास्त {digits} अंक लिहा.",
+  "lang_modern_exceeded": "उधारीची मर्यादा ओलांडली आहे.",
+  "lang_modern_zero_cash": "पूर्ण रक्कम बाकी ठेवण्यासाठी 0 टाका.",
+  "lang_modern_record_due": "बाकी रक्कम नोंदवा",
+  "lang_modern_partial": "अंशतः भरलेल्या रकमेची पुष्टी करा",
+  "lang_modern_record_unpaid": "उधारीवरची विक्री नोंदवा",
+  "lang_modern_credit_changed": "ग्राहकाच्या उधारीत बदल झाला आहे. भरणा पुन्हा तपासा."
 }

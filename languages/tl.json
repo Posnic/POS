@@ -6527,5 +6527,17 @@
   "lang_modern_keys_restored": "Naibalik ang default",
   "lang_modern_keys_saved": "Na-save ang shortcut",
   "lang_modern_keys_scope": "Para lang sa profile mo sa sangay na ito sa device na ito ang mga pagbabago.",
-  "lang_modern_keys_used": "Nagamit na ang shortcut. Sumubok ng ibang kombinasyon."
+  "lang_modern_keys_used": "Nagamit na ang shortcut. Sumubok ng ibang kombinasyon.",
+  "lang_modern_pay_later": "Magbayad mamaya",
+  "lang_modern_pay_full": "Bayaran nang buo",
+  "lang_modern_cash_today": "Cash na natanggap ngayon",
+  "lang_modern_minimum": "Pinakamababang cash ngayon",
+  "lang_modern_no_credit": "Walang magagamit na kredito. Piliin ang “Bayaran nang buo” para matanggap ang {amount}.",
+  "lang_modern_below": "Maglagay ng halagang mas mababa sa {amount} na may hanggang {digits} na digit pagkatapos ng decimal point.",
+  "lang_modern_exceeded": "Lumampas sa limitasyon ng kredito.",
+  "lang_modern_zero_cash": "Ilagay ang 0 para manatiling utang ang buong halaga.",
+  "lang_modern_record_due": "Itala ang natitirang utang",
+  "lang_modern_partial": "Kumpirmahin ang bahagyang bayad",
+  "lang_modern_record_unpaid": "Itala ang bentang hindi pa bayad",
+  "lang_modern_credit_changed": "Nagbago ang kredito ng customer. Suriin muli ang bayad."
 }

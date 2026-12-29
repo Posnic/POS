@@ -6591,5 +6591,17 @@
   "lang_modern_keys_edit": "सर्टकट सम्पादन गर्नुहोस्",
   "lang_modern_quote_range": "आदिआन्ति मितिमा वा पछि अन्तिम मिति छनौट गर्नुहोस्।",
   "lang_quote_print_notes": "टिप्पणी (कोटेशनमा प्रिन्ट हुन्छ)",
-  "lang_receipt_back": "रसीपमा फर्किनुहोस्"
+  "lang_receipt_back": "रसीपमा फर्किनुहोस्",
+  "lang_modern_pay_later": "पछि तिर्नुहोस्",
+  "lang_modern_pay_full": "पूरै तिर्नुहोस्",
+  "lang_modern_cash_today": "आज प्राप्त नगद",
+  "lang_modern_minimum": "आजको न्यूनतम नगद",
+  "lang_modern_no_credit": "उधारो उपलब्ध छैन। {amount} लिन “पूरै तिर्नुहोस्” छान्नुहोस्।",
+  "lang_modern_below": "{amount} भन्दा कम रकम लेख्नुहोस्। दशमलवपछि बढीमा {digits} अङ्क राख्नुहोस्।",
+  "lang_modern_exceeded": "उधारोको सीमा नाघ्यो।",
+  "lang_modern_zero_cash": "पूरै रकम बाँकी राख्न 0 लेख्नुहोस्।",
+  "lang_modern_record_due": "बाँकी रकम दर्ता गर्नुहोस्",
+  "lang_modern_partial": "आंशिक भुक्तानी पुष्टि गर्नुहोस्",
+  "lang_modern_record_unpaid": "उधारो बिक्री दर्ता गर्नुहोस्",
+  "lang_modern_credit_changed": "ग्राहकको उधारोमा परिवर्तन भएको छ। भुक्तानी फेरि जाँच्नुहोस्।"
 }

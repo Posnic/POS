@@ -6512,5 +6512,17 @@
   "lang_modern_keys_edit": "شارٹ کٹ کیز · ترمیم کریں",
   "lang_modern_quote_range": "شروع کی تاریخ پر یا اس کے بعد اختتام کی تاریخ کا انتخاب کریں۔",
   "lang_quote_print_notes": "نوٹ (حوالہ پر طباعت شدہ)",
-  "lang_receipt_back": "رسید پر واپس جائیں"
+  "lang_receipt_back": "رسید پر واپس جائیں",
+  "lang_modern_pay_later": "بعد میں ادائیگی",
+  "lang_modern_pay_full": "مکمل ادائیگی",
+  "lang_modern_cash_today": "آج وصول شدہ نقد رقم",
+  "lang_modern_minimum": "آج کی کم از کم نقد رقم",
+  "lang_modern_no_credit": "ادھار دستیاب نہیں۔ {amount} وصول کرنے کے لیے ”مکمل ادائیگی“ منتخب کریں۔",
+  "lang_modern_below": "{amount} سے کم رقم درج کریں۔ اعشاریے کے بعد زیادہ سے زیادہ {digits} ہندسے لکھیں۔",
+  "lang_modern_exceeded": "ادھار کی حد سے تجاوز ہو گیا ہے۔",
+  "lang_modern_zero_cash": "پوری رقم بقایا رکھنے کے لیے 0 درج کریں۔",
+  "lang_modern_record_due": "بقایا رقم درج کریں",
+  "lang_modern_partial": "جزوی ادائیگی کی تصدیق کریں",
+  "lang_modern_record_unpaid": "بغیر ادائیگی کے فروخت درج کریں",
+  "lang_modern_credit_changed": "گاہک کے ادھار میں تبدیلی ہوئی ہے۔ ادائیگی دوبارہ چیک کریں۔"
 }

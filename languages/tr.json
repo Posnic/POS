@@ -6512,5 +6512,17 @@
   "lang_modern_keys_edit": "Kısayol Tuşları · Düzenle",
   "lang_modern_quote_range": "Başlangıç tarihinde veya sonrasında bir bitiş tarihi seçin.",
   "lang_quote_print_notes": "Notlar (alıntı üzerine basılmıştır)",
-  "lang_receipt_back": "Makbuza geri dön"
+  "lang_receipt_back": "Makbuza geri dön",
+  "lang_modern_pay_later": "Sonra öde",
+  "lang_modern_pay_full": "Tamamını öde",
+  "lang_modern_cash_today": "Bugün alınan nakit",
+  "lang_modern_minimum": "Bugün alınacak en az nakit",
+  "lang_modern_no_credit": "Kullanılabilir kredi yok. {amount} tahsil etmek için “Tamamını öde” seçeneğini seçin.",
+  "lang_modern_below": "{amount} tutarından düşük ve en fazla {digits} ondalık basamaklı bir tutar girin.",
+  "lang_modern_exceeded": "Kredi limiti aşıldı.",
+  "lang_modern_zero_cash": "Tutarın tamamını borç olarak bırakmak için 0 girin.",
+  "lang_modern_record_due": "Kalan borcu kaydet",
+  "lang_modern_partial": "Kısmi ödemeyi onayla",
+  "lang_modern_record_unpaid": "Ödenmemiş satışı kaydet",
+  "lang_modern_credit_changed": "Müşterinin kredisi değişti. Ödemeyi yeniden kontrol edin."
 }

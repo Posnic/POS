@@ -6509,5 +6509,17 @@
   "lang_modern_keys_edit": "Kortkommandon · Redigera",
   "lang_modern_quote_range": "Välj ett slutdatum på eller efter startdatumet.",
   "lang_quote_print_notes": "Anteckningar (tryckt på citatet)",
-  "lang_receipt_back": "Tillbaka till kvittot"
+  "lang_receipt_back": "Tillbaka till kvittot",
+  "lang_modern_pay_later": "Betala senare",
+  "lang_modern_pay_full": "Betala hela beloppet",
+  "lang_modern_cash_today": "Kontanter mottagna i dag",
+  "lang_modern_minimum": "Lägsta kontantbelopp i dag",
+  "lang_modern_no_credit": "Ingen kredit tillgänglig. Välj ”Betala hela beloppet” för att ta emot {amount}.",
+  "lang_modern_below": "Ange ett belopp under {amount} med högst {digits} decimaler.",
+  "lang_modern_exceeded": "Kreditgränsen har överskridits.",
+  "lang_modern_zero_cash": "Ange 0 för att lämna hela beloppet obetalt.",
+  "lang_modern_record_due": "Registrera återstående skuld",
+  "lang_modern_partial": "Bekräfta delbetalning",
+  "lang_modern_record_unpaid": "Registrera obetald försäljning",
+  "lang_modern_credit_changed": "Kundens kredit har ändrats. Kontrollera betalningen igen."
 }

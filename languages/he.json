@@ -6509,5 +6509,17 @@
   "lang_modern_keys_edit": "מקשי קיצור · עריכה",
   "lang_modern_quote_range": "בחר תאריך סיום בתאריך ההתחלה או אחריו.",
   "lang_quote_print_notes": "הערות (מודפסות על הציטוט)",
-  "lang_receipt_back": "חזרה לקבלה"
+  "lang_receipt_back": "חזרה לקבלה",
+  "lang_modern_pay_later": "תשלום מאוחר יותר",
+  "lang_modern_pay_full": "תשלום מלא",
+  "lang_modern_cash_today": "מזומן שהתקבל היום",
+  "lang_modern_minimum": "מינימום במזומן היום",
+  "lang_modern_no_credit": "אין אשראי זמין. יש לבחור ״תשלום מלא״ ולגבות {amount}.",
+  "lang_modern_below": "יש להזין סכום נמוך מ־{amount} עם עד {digits} ספרות אחרי הנקודה.",
+  "lang_modern_exceeded": "חריגה ממסגרת האשראי.",
+  "lang_modern_zero_cash": "כדי להשאיר את כל הסכום לתשלום בהמשך יש להזין 0.",
+  "lang_modern_record_due": "רישום יתרת החוב",
+  "lang_modern_partial": "אישור תשלום חלקי",
+  "lang_modern_record_unpaid": "רישום מכירה ללא תשלום",
+  "lang_modern_credit_changed": "האשראי של הלקוח השתנה. יש לבדוק שוב את התשלום."
 }

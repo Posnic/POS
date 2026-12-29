@@ -6509,5 +6509,17 @@
   "lang_modern_keys_edit": "Ċwievet ta 'shortcut · Editja",
   "lang_modern_quote_range": "Agħżel data tat-tmiem fid-data tal-bidu jew wara.",
   "lang_quote_print_notes": "Noti (stampati fuq il-kwotazzjoni)",
-  "lang_receipt_back": "Lura għall-irċevuta"
+  "lang_receipt_back": "Lura għall-irċevuta",
+  "lang_modern_pay_later": "Ħallas aktar tard",
+  "lang_modern_pay_full": "Ħallas kollox",
+  "lang_modern_cash_today": "Flus kontanti riċevuti llum",
+  "lang_modern_minimum": "Minimu fi flus kontanti llum",
+  "lang_modern_no_credit": "M’hemmx kreditu disponibbli. Agħżel “Ħallas kollox” biex tirċievi {amount}.",
+  "lang_modern_below": "Daħħal ammont inqas minn {amount} b’mhux aktar minn {digits} ċifri deċimali.",
+  "lang_modern_exceeded": "Inqabeż il-limitu tal-kreditu.",
+  "lang_modern_zero_cash": "Daħħal 0 biex tħalli l-ammont kollu mhux imħallas.",
+  "lang_modern_record_due": "Irreġistra l-bilanċ dovut",
+  "lang_modern_partial": "Ikkonferma l-ħlas parzjali",
+  "lang_modern_record_unpaid": "Irreġistra bejgħ mhux imħallas",
+  "lang_modern_credit_changed": "Il-kreditu tal-klijent inbidel. Erġa’ ċċekkja l-ħlas."
 }

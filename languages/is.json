@@ -6509,5 +6509,17 @@
   "lang_modern_keys_edit": "Flýtilyklar · Breyta",
   "lang_modern_quote_range": "Veldu lokadag á eða eftir upphafsdagsetningu.",
   "lang_quote_print_notes": "Skýringar (prentuð á tilvitnuninni)",
-  "lang_receipt_back": "Aftur á kvittun"
+  "lang_receipt_back": "Aftur á kvittun",
+  "lang_modern_pay_later": "Greiða síðar",
+  "lang_modern_pay_full": "Greiða að fullu",
+  "lang_modern_cash_today": "Reiðufé móttekið í dag",
+  "lang_modern_minimum": "Lágmark í reiðufé í dag",
+  "lang_modern_no_credit": "Engin heimild til úttektar. Veldu „Greiða að fullu“ til að taka við {amount}.",
+  "lang_modern_below": "Sláðu inn lægri upphæð en {amount} með að hámarki {digits} aukastöfum.",
+  "lang_modern_exceeded": "Farið er yfir úttektarheimild.",
+  "lang_modern_zero_cash": "Sláðu inn 0 til að skilja alla upphæðina eftir ógreidda.",
+  "lang_modern_record_due": "Skrá eftirstöðvar",
+  "lang_modern_partial": "Staðfesta hlutagreiðslu",
+  "lang_modern_record_unpaid": "Skrá ógreidda sölu",
+  "lang_modern_credit_changed": "Úttektarheimild viðskiptavinar hefur breyst. Athugaðu greiðsluna aftur."
 }

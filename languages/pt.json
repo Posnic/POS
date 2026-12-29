@@ -6589,5 +6589,17 @@
   "lang_modern_keys_edit": "Teclas de atalho · Editar",
   "lang_modern_quote_range": "Escolha uma data de término igual ou posterior à data de início.",
   "lang_quote_print_notes": "Notas (impressas no orçamento)",
-  "lang_receipt_back": "Voltar ao recibo"
+  "lang_receipt_back": "Voltar ao recibo",
+  "lang_modern_pay_later": "Pagar depois",
+  "lang_modern_pay_full": "Pagar tudo",
+  "lang_modern_cash_today": "Dinheiro recebido hoje",
+  "lang_modern_minimum": "Mínimo em dinheiro hoje",
+  "lang_modern_no_credit": "Sem crédito disponível. Selecione “Pagar tudo” para receber {amount}.",
+  "lang_modern_below": "Introduza um valor inferior a {amount} com até {digits} casas decimais.",
+  "lang_modern_exceeded": "Limite de crédito excedido.",
+  "lang_modern_zero_cash": "Introduza 0 para deixar o valor total em dívida.",
+  "lang_modern_record_due": "Registar saldo em dívida",
+  "lang_modern_partial": "Confirmar pagamento parcial",
+  "lang_modern_record_unpaid": "Registar venda por pagar",
+  "lang_modern_credit_changed": "O crédito do cliente mudou. Verifique novamente o pagamento."
 }
