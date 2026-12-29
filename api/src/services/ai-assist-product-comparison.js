@@ -157,7 +157,9 @@ async function compareProduct(req, model, selection, previous, current, explain)
     },
   ] of currencies) {
     const title = name + ' · Revenue before tax';
-    answers.push(title + ' (' + code + ') ' + a.toFixed(digits) + ' → ' + b.toFixed(digits) + '.');
+    answers.push(
+      name + ' before tax · ' + code + ' ' + a.toFixed(digits) + ' → ' + b.toFixed(digits) + '.'
+    );
     if (explain) answers.push(movement(currencies.get(code), code));
     views.push({
       version: 1,
