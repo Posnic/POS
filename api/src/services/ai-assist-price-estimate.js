@@ -243,7 +243,7 @@ function onHandItem(text) {
     .replace(/\s+/g, ' ')
     .trim();
   const match =
-    /^(?:(?:check|show(?: me)?|what(?:'s| is)|how (?:to|(?:do|can) (?:i|we)) (?:check|see)|what(?:'s| is) the process for checking)\s+)?(?:the )?(?:current )?stock(?: on hand| levels?)? (?:of|for) (.+)$/i.exec(
+    /^(?:(?:check|show(?: me)?|what(?:'s| is)|(?:what|how) about|how (?:to|(?:do|can) (?:i|we)) (?:check|see)|what(?:'s| is) the process for checking)\s+)?(?:the )?(?:current )?stock(?: on hand| levels?)? (?:of|for) (.+)$/i.exec(
       input
     ) ||
     /^how much stock (?:is left|do we have|is available) (?:of|for) (.+)$/i.exec(input) ||
@@ -639,12 +639,20 @@ function thresholdRead(question) {
     )
   )
     return { kind: 'stock', threshold: true, reach: true };
-  if (
-    /^how (?:many|much)(?: more)?(?: units?| pieces?)? (?:(?:should (?:i|we)|do (?:i|we) need to) (?:order|reorder|restock)|(?:do (?:i|we) need )?to (?:get |go )?above (?:the |its )?(?:alert(?: level)?|reorder (?:point|level)))$/i.test(
-      text
+  if (/^how short (?:are we|am i)$/i.test(text))
+    return { kind: 'stock', gap: true, threshold: true };
+  const quantity = /^how (?:many|much)(?: more)?(?: units?| pieces?)? (.+)$/i.exec(text);
+  if (quantity) {
+    const request = quantity[1];
+    const goal =
+      /(?:^| )to (?:clear|(?:get |go )?above) (?:the |its )?(?:low[- ]stock )?(?:alert(?: level)?|reorder (?:point|level))$/i;
+    const action = request.replace(goal, '');
+    if (
+      /^(?:should (?:i|we)|do (?:i|we) need to) (?:order|reorder|restock|buy)$/i.test(action) ||
+      (action !== request && /^(?:do (?:i|we) need)?$/i.test(action))
     )
-  )
-    return { kind: 'stock', threshold: true, replenish: true };
+      return { kind: 'stock', threshold: true, replenish: true };
+  }
   const match =
     /^(?:what(?:'s| is)|check|show(?: me)?|find|how (?:to|do i) (?:find|check)) (?:the )?(?:low[- ]stock(?: (?:alert(?: level)?|level|threshold))?|stock alert(?: level)?|reorder (?:level|point)) (?:of|for) (.+)$/i.exec(
       text

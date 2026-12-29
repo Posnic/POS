@@ -87839,6 +87839,34 @@ test('Outstanding order questions carry a single forecast item and refresh the o
  assert.equal(await orders.countDocuments(scope),2);
 });
 
+test('Stock replenishment separates shortfall from new orders and switches products in conversation',async()=>{
+ await setMode('ask');
+ const id=await item('SL-1',{name:'Soda Lime',available_quantity:4,reorder_point:10});
+ await item('SP-1',{name:'Spring Water',available_quantity:12,reorder_point:3});
+ await db.collection('users').updateOne({_id:owner},{$set:{'access.dashboard.financials':true,'access.receiving.read':true,'access.receiving.write':true}});
+ const orders=db.collection('purchase_orders');
+ await orders.insertOne({...scope,status:'partial',items:[{item_id:String(id),qty_ordered:6,qty_received:2}]});
+ const snapshot=()=>Promise.all(['items','purchase_orders','stocklogs','receivings','sales'].map(c=>db.collection(c).find(scope).sort({_id:1}).toArray()));
+ const before=await snapshot();
+ const {conversation_id}=await ask('Is Soda Lime running out?');
+ const follow=async(question,expected)=>{
+  const r=await post('ask',{conversation_id,question});
+  assert.match(r.answer,expected,question+' '+r.answer);
+  assert.ok(!r.action&&!r.proposal&&!r.purchase_review&&!r.cash_review);
+ };
+ await follow('How short are we?',/6 more to reach it, 7 whole units to clear it/);
+ for(const q of ['How much should I buy?','How many should I order to clear the alert?','How many units do we need to buy to get above the reorder point?']){
+  await follow(q,/Soda Lime .*4 on order.*\n3 whole units would put stock above the alert/);
+ }
+ await follow('What about the stock of Spring Water?',/Spring Water · 12 on hand/);
+ await follow('How short are we?',/Spring Water .*\nAbove the alert level of 3/);
+ await follow('How much should we buy?',/Spring Water .*\nAbove the alert level of 3/);
+ await follow('Is there enough Soda Lime for an order of five?',/Short by 1/);
+ await follow('How short are we?',/Short by 1/);
+ const isolated=await ask('How much should I buy?');
+ assert.doesNotMatch(isolated.answer,/Soda Lime|Spring Water|whole units would/);
+ assert.deepEqual(await snapshot(),before);
+});
 test('Stock replenishment follows remaining order quantities without placing orders or exposing restricted purchases',async()=>{
  await setMode('ask');
  const id=await item('T-01',{name:'Tea',track_inventory:true,available_quantity:4,reorder_point:10});
