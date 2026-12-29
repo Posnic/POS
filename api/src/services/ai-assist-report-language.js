@@ -1162,6 +1162,13 @@ function revenueRanking(question) {
       ')$'
   ).test(subject);
 }
+// Unquoted promotion subjects belong to coupon reporting. A quoted catalog
+// name can still contain the same words without changing the report type.
+function promotionSubject(term) {
+  return /^(?:the |my |our )?(?:coupons?|promos?|promotions?|offers?|campaigns?)\b|\b(?:coupons?|promos?|promotions?|offers?|campaigns?)$/i.test(
+    term
+  );
+}
 // Use the same date vocabulary as the quantity ranking. A named product
 // is a receipt filter, never a request for the entire outlet's turnover.
 function namedMeasure(question) {
@@ -1179,6 +1186,7 @@ function namedMeasure(question) {
       dated?.[1] || text
     );
   if (!match) return;
+  if (match[1] && promotionSubject(match[1])) return;
   const subject = receiptSubject(match[1] || match[2], dated);
   if (subject) return { ...subject, intent: match[1] ? 'product_margin' : 'product_revenue' };
 }
@@ -1196,6 +1204,7 @@ function namedProfit(question) {
     );
   if (!match) return;
   const term = match[1] || match[2];
+  if (promotionSubject(term)) return;
   if (/\b(?:net|margin|sku|skus|overall|each|per|discounts?|expenses?)\b/i.test(term)) return;
   return receiptSubject(term, dated);
 }

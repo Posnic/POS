@@ -73,6 +73,16 @@ function productComparison(question) {
       )
     )
       continue;
+    // A weekday grouping is a report dimension. Preserve longer product
+    // names and explicit "sales for <item>" requests for catalog matching.
+    if (
+      match &&
+      match === named &&
+      /^(?:(?:my|our|the|total|average|daily) )*(?:weekdays?(?: (?:and|vs\.?|versus) weekends?)?|weekends? (?:and|vs\.?|versus) weekdays?|days? of (?:the )?week|day-of-week)$/i.test(
+        match[1]
+      )
+    )
+      continue;
     if (!match) continue;
     const name = match === after ? match[2] : match[1];
     const dates = (match[2] || '').replace(/^(?:for|over|in) /i, '');

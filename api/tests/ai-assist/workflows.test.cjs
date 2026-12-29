@@ -13534,7 +13534,8 @@ test('give last 4 sales follows yesterday and orders receipts by time instead of
   assert.equal((await post('ask',{question:'last four sales today',conversation_id:first.conversation_id})).recent_sales.entries.length,1);
 });
 
-test('ranking direction returns the highest unit seller for spoken Hindi and Tamil without mixing other outlets',async()=>{
+test('ranking direction returns the highest unit seller for spoken Hindi and Tamil without mixing other outlets',async t=>{
+  await useReportTestZone(t,'Asia/Kolkata');
   const sales=db.collection('sales');
   const line=(item_name,item_quantity)=>({item_name,item_quantity,item_id:String(new ObjectId()),total_amount:item_quantity});
   const sale={...scope,date:new Date(),sale_process:'Add',payment_status:'Paid',
@@ -55409,6 +55410,33 @@ if (process.env.SUPPLIER_BROWSER_DIR || process.env.SETTLEMENT_PROOF) for(const 
   fs.writeFileSync(path.join(dir,prefix+'chat-browser.json'),JSON.stringify({events,csv,before,after,reply,refreshed,width,operator:String(owner)},null,2));
 });
 
+test('weekday sales comparisons use the calendar and preserve named product requests',async t=>{
+  await useReportTestZone(t,'Asia/Kolkata');
+  const date=require('moment-timezone').tz('Asia/Kolkata').subtract(1,'month').startOf('month').hour(12);
+  const id=await item('WT-1',{name:'Weekday Tea',selling_price:40});
+  const bill={...scope,date:date.toDate(),sale_process:'Add',payment_mode:'Cash',payment_status:'Paid',
+    sales_total:80,items_total:80,currencyCode:'INR',currencyDigits:2,
+    items:[{item_id:String(id),item_name:'Weekday Tea',item_quantity:2,total_amount:80,tax_amount:0}]};
+  await db.collection('sales').insertMany([bill,{...bill,branch_id:otherBranch,sales_total:900}]);
+  for(const question of ['Compare weekday sales last month','Compare weekday revenue last month','Compare sales by weekday last month']){
+    const report=await ask(question);
+    assert.equal(report.intent,'weekday_sales',report.answer);
+    assert.equal(report.period,'last_month');
+    assert.match(report.answer,/80\.00/);
+    assert.ok(report.answer.includes(date.format('dddd')));
+    assert.ok(!report.proposal&&!report.action);
+  }
+  const pair=await ask('Compare weekdays and weekends sales last month');
+  assert.equal(pair.intent,'weekday_sales',pair.answer);
+  assert.deepEqual(pair.presentation.rows.map(r=>r[0]),['Weekdays','Weekends']);
+  const product=await ask('Compare Weekday Tea sales last month');
+  assert.equal(product.intent,'comparison',product.answer);
+  assert.match(product.answer,/Weekday Tea/);
+  const routing=require('../../src/services/ask-posnic.service');
+  assert.equal(routing.productComparison('Compare sales for Weekday last month')?.name,'Weekday');
+  await post('ask',{question:'Compare weekday sales last month'},{bearer:staffToken,status:403});
+});
+
 test('weekday sales manual steps explain the calculation without claiming a winner',async()=>{
   cloud=false;subscriptionState='community';
   const questions=["Which day of the week generates the highest sales?","Show sales by weekday","Which weekday has the highest revenue this month?","Compare weekday sales last month","What are sales by day of week?","Weekday sales this week"];
@@ -70921,6 +70949,15 @@ test('promotion profit respects the outlet month boundary and retains filters wh
       await page.close();
     }
   }
+});
+
+test('promotion subjects take priority over inferred products while quoted item names remain explicit',()=>{
+  const {intentFrom}=require('../../src/services/ask-posnic.service');
+  for(const q of ['How much profit did coupon code CLEAR earn?','Profit from the CLEAR coupon','Gross profit for promo SAVE10','Margin on campaign CLEAR'])
+    assert.equal(intentFrom(q),'promotion_margin',q);
+  assert.equal(intentFrom('Profit on "Coupon Book"'),'product_profit');
+  assert.equal(intentFrom('Margin on "Holiday Offer"'),'product_margin');
+  assert.equal(intentFrom('How much profit did Tea earn?'),'product_profit');
 });
 
 test('promotion review reconciles net receipts, costs and equal local trading windows',async t=>{
