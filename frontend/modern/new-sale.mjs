@@ -466,7 +466,7 @@ export function mountSale(root, { stockEntry, quickSale, loadSaleGuides, loadBas
     on(compact,'change',() => {
         // These dialogs are mounted outside the cart. Keep their openers
         // visible so the browser can restore focus on dismissal.
-        showCart(compact.matches && (get('aside').contains(document.activeElement) || !!get('#sale-coupon[open],#sale-tip[open],#sale-charges[open],#balance[open],#customer-picker[open],#customer-entry[open]')));
+        showCart(compact.matches && (get('aside').contains(document.activeElement) || !!get('#cash[open],#sale-coupon[open],#sale-tip[open],#sale-charges[open],#balance[open],#customer-picker[open],#customer-entry[open]')));
     });
     on(window,'beforeunload',event => {
         // An uncertain submission is already in the journal. Reload opens recovery.
@@ -1069,13 +1069,7 @@ export function mountSale(root, { stockEntry, quickSale, loadSaleGuides, loadBas
         if(value!==count && !change(item,value-count))return;
         // Keep the next stock correction reachable after typing a quantity.
         // Returning to the scanner here would detach focus from the warning.
-        if(shortages.size){
-            const correction=stockCorrection();
-            if(correction){
-                correction.focus();
-                return;
-            }
-        }
+        if(shortages.size && focusStockCorrection())return;
         search.focus();
         if(!search.value)search.setSelectionRange(0,0);
     }
@@ -1208,7 +1202,7 @@ export function mountSale(root, { stockEntry, quickSale, loadSaleGuides, loadBas
         firstPrices.delete(product);
         update(false,!previous && qty===1 && cart.size===1 ? firstPrice : undefined);
         if (scanning && qty && cart.size > 1) revealLine(cart.get(key)?.row);
-        if (delta<0 && shortages.size) stockCorrection()?.focus();
+        if (delta<0 && shortages.size) focusStockCorrection();
         return true;
     }
     function resetCart() {
@@ -1493,6 +1487,15 @@ export function mountSale(root, { stockEntry, quickSale, loadSaleGuides, loadBas
         };
     }
     let discountTimer, selectedPercent=false;
+    function focusStockCorrection() {
+        const action=stockCorrection();
+        if(!action)return false;
+        action.focus();
+        // Focusing the minus button alone can leave the product name clipped.
+        const row=action.closest('.lines > div');
+        if(row && row.offsetHeight<=lines.clientHeight)revealLine(row);
+        return true;
+    }
     function stockCorrection() {
         for(const [id,available] of shortages) {
             const correction=stockAdjustment(cart,id,available);
@@ -2592,9 +2595,10 @@ export function mountSale(root, { stockEntry, quickSale, loadSaleGuides, loadBas
                 quote=null;
                 display?.publish();
                 controls();
-                const action=stockCorrection();
-                if(action) action.focus();
-                else await update();
+                // A resize and the payment response can land in the same frame.
+                // Reveal the rejected basket before moving focus into its rows.
+                if(compact.matches && !root.classList.contains('show-cart'))showCart(true);
+                if(!focusStockCorrection())await update();
                 return;
             }
             if (declined && saleTime && ['sale_time_policy','sale_time_invalid'].includes(refusal.code)) {

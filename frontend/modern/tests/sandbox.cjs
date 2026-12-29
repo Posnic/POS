@@ -158,7 +158,7 @@ async function run(){
         const errors=[];
         page.on('pageerror',error=>{errors.push(error.message);console.error(error.message);});
         page.on('response',r=>{if(r.status()>=400)console.log(new URL(r.url()).pathname,r.status());});
-        await page.setViewport({width:1366,height:768,hasTouch:manager});
+        await page.setViewport({width:1366,height:768,hasTouch:manager || process.argv.includes('--stock-resize')});
         process.env.DEMO_MODE='false';
         await page.goto(fixture.origin+'/public/login.html');
         await page.waitForSelector('#username',{visible:true});

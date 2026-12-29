@@ -15,6 +15,58 @@ module.exports=async function basketStock(page,db,session){
             document.querySelector('#product-query:focus') && document.querySelector('#kb-save:enabled'),
             {timeout:6000},i+1);
     }
+    if(process.argv.includes('--stock-resize')){
+        await page.select('.layout-choice','grid');
+        const tap=async selector=>{
+            await page.waitForSelector(selector,{visible:true,timeout:5000});
+            await page.tap(selector);
+        };
+        const resize=async(width,height)=>page.setViewport({width,height,hasTouch:true});
+        await tap('#review:enabled');
+        await page.waitForSelector('#cash[open] #confirm:enabled',{timeout:5000});
+        const small=process.argv.includes('--small-till');
+        await resize(small?320:390,small?568:740);
+        await items.updateMany({name:{$in:[names[0],names[2]]}},{$set:{available_quantity:0}});
+        const decline=page.waitForResponse(r=>new URL(r.url()).pathname==='/sales' &&
+            r.request().method()==='POST',{timeout:10000});
+        await tap('#confirm:enabled');
+        assert.equal((await decline).status(),400);
+        for(const [i,name] of [names[0],names[2]].entries()){
+            await page.waitForFunction(name=>document.querySelector('#stock-notice').textContent.includes(name),
+                {timeout:5000},name);
+            const action='.lines button[aria-describedby="stock-notice"]';
+            const state=await page.evaluate(selector=>{
+                const button=document.querySelector(selector);
+                const shown=el=>{
+                    const r=el.getBoundingClientRect();
+                    const hit=document.elementFromPoint(r.x+r.width/2,r.y+r.height/2);
+                    return r.width>0 && r.left>=0 && r.right<=innerWidth && r.top>=0 &&
+                        r.bottom<=innerHeight && el.contains(hit);
+                };
+                const row=button.closest('.lines>div').getBoundingClientRect();
+                const viewport=button.closest('.lines').getBoundingClientRect();
+                return {whole:row.top>=viewport.top-1 && row.bottom<=viewport.bottom+1,
+                    button:shown(button),notice:shown(document.querySelector('#stock-notice')),
+                    focus:button===document.activeElement,blocked:document.querySelector('#review').disabled,
+                    fits:document.documentElement.scrollWidth<=innerWidth};
+            },action);
+            console.log('STATE narrow correction',JSON.stringify(state));
+            if(process.env.BOARD)await page.screenshot({path:process.env.BOARD+'/narrow-'+i+'.png'});
+            assert.deepEqual(state,{whole:true,button:true,notice:true,focus:true,blocked:true,fits:true});
+            assert.equal(await db.collection('sales').countDocuments(),0);
+            await tap(action);
+        }
+        await tap('#review:enabled');
+        await tap('#cash[open] #confirm:enabled');
+        await page.waitForSelector('#product-query:focus',{visible:true,timeout:6000});
+        const sales=await db.collection('sales').find().toArray();
+        assert.equal(sales.length,1);
+        assert.equal(sales[0].sales_total,100);
+        assert.deepEqual(sales[0].items.map(i=>i.item_name),[names[1],names[3]]);
+        assert.equal(await db.collection('stocklogs').countDocuments(),2);
+        console.log('STATE Touch resized during payment, two corrections, single sale and scanner ready');
+        return;
+    }
     if(process.argv.includes('--stock-conflict')){
         const typed=process.argv.includes('--typed-correction');
         const changed=[names[0],names[2]];
