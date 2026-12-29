@@ -291,12 +291,29 @@ function stockRow(item, today) {
   return [item.name, amount, status];
 }
 
-function stockSnapshot(items, today) {
+function stockAlertLevel(item, branch) {
+  const level = catalogNumber(item.reorder_point);
+  const fallback = catalogNumber(branch.notification_range);
+  return level >= 0 ? level : fallback >= 0 ? fallback : 10;
+}
+
+function stockNotice(item, branch, state) {
+  if (state !== 'In stock') return '';
+  const limit = stockAlertLevel(item, branch);
+  return catalogNumber(item.available_quantity) <= limit
+    ? '\nLow stock · Alert level ' + limit + '.'
+    : '';
+}
+
+function stockSnapshot(items, branch) {
+  const today = outletDay(branch);
   const rows = items.map(({ item }) => stockRow(item, today));
   const [name, amount, status] = rows[0];
   const answer =
     rows.length === 1
-      ? [name, amount !== '—' && amount + ' on hand', status].filter(Boolean).join(' · ') + '.'
+      ? [name, amount !== '—' && amount + ' on hand', status].filter(Boolean).join(' · ') +
+        '.' +
+        stockNotice(items[0].item, branch, status)
       : 'Current stock for ' + rows.length + ' items.';
   return {
     intent: 'item_availability',
@@ -694,9 +711,7 @@ async function switchProduct(req, prefs, text) {
 function stockLevel(item, branch, snapshot, replenish) {
   const count = catalogNumber(item.available_quantity);
   if (String(item.track_inventory) !== 'true' || !Number.isFinite(count)) return snapshot;
-  const level = catalogNumber(item.reorder_point);
-  const fallback = catalogNumber(branch.notification_range);
-  const limit = level >= 0 ? level : fallback >= 0 ? fallback : 10;
+  const limit = stockAlertLevel(item, branch);
 
   const row = snapshot.presentation.rows[0];
   const difference = limit - count;
@@ -1334,7 +1349,7 @@ function listingSubject(input, question) {
     /^(?:is|was|has) (.+?) (?:already )?(?:been )?(?:added|created|listed)(?: (?:to|in) (?:our |the |my )?(?:items|products|catalog(?:ue)?|item list|product list))?(?: already| yet)?$/i.exec(
       text
     ) ||
-    /^(?:is there|is|check for|look for|search for) (.+?) (?:already )?(?:there )?in (?:our |the |my )?(?:items|products|catalog(?:ue)?|item list|product list|inventory|system)$/i.exec(
+    /^(?:is there|is|check for|look for|search for) (.+?) (?:already )?(?:there )?in (?:our |the |my )?(?:items|products|catalog(?:ue)?|item list|product list|inventory|system)(?: already| yet)?$/i.exec(
       text
     ) ||
     ((checked || /\?\s*$/.test(question)) &&
@@ -1391,11 +1406,15 @@ function productQuestion(text, question) {
     ) ||
     /^(?:is )?(.+?) already (?:added|listed|registered)$/i.exec(input) ||
     (/\?\s*$/.test(question) && /^we have (.+)$/i.exec(input));
+  // Only implicit local references belong to the active outlet.
   const stock =
     !catalog &&
-    (/^(?:(?:do (?:we|you) have|have (?:we|you) got|is there) any (.+?)(?: left| available| in stock| on hand)?|any (.+?) (?:left|available|in stock|on hand))$/i.exec(
+    (/^(?:is|are) (.+?) (?:available|in stock) (?:here|at this (?:branch|outlet|store|shop))$/i.exec(
       input
     ) ||
+      /^(?:(?:do (?:we|you) have|have (?:we|you) got|is there) any (.+?)(?: left| available| in stock| on hand)?|any (.+?) (?:left|available|in stock|on hand))$/i.exec(
+        input
+      ) ||
       /^(?:(?:do (?:we|you) have|have (?:we|you) got) )?(.+?) (?:available|in stock|on hand)$/i.exec(
         input
       ));
@@ -1500,6 +1519,7 @@ async function catalogPresence(req, name, prefs, question) {
     itemid: 1,
     track_inventory: 1,
     available_quantity: 1,
+    reorder_point: 1,
     unit: 1,
     items_expiry_date: 1,
   };
@@ -1519,7 +1539,10 @@ async function catalogPresence(req, name, prefs, question) {
     );
     const branch = await req.db
       .collection('branches')
-      .findOne({ _id: branch_id, license }, { projection: { time_zone: 1, branch_name: 1 } });
+      .findOne(
+        { _id: branch_id, license },
+        { projection: { time_zone: 1, branch_name: 1, notification_range: 1 } }
+      );
     if (!branch) throw Object.assign(new Error('Choose an available outlet.'), { statusCode: 403 });
     if (active) catalogTargetId = String(item._id);
     const [, amount, state] = stockRow(item, outletDay(branch));
@@ -1531,7 +1554,10 @@ async function catalogPresence(req, name, prefs, question) {
       branch.branch_name +
       '. ' +
       (active
-        ? (amount === '—' ? '' : amount + ' on hand. ') + state + '.'
+        ? (amount === '—' ? '' : amount + ' on hand. ') +
+          state +
+          '.' +
+          stockNotice(item, branch, state)
         : 'It is outside the active catalog.');
   } else {
     const similar = exact.length
@@ -1662,7 +1688,19 @@ function orderCoverage(text) {
     /^(?:can|could) (?:we|i) (?:get|supply|provide|fill|cover) (.+?) for (?:this|the|that|my|our) order$/i.exec(
       text
     );
-  const counted = order && countedItem(order[1]);
+  const sell = /^(?:can|could) (?:we|i) sell (.+)$/i.exec(text);
+  const counted = order ? countedItem(order[1]) : sell && countedItem(sell[1]);
+  if (sell && counted) counted.name = counted.name.replace(/^(?:units?|pieces?) of /i, '');
+  // References such as “five of them” need the prior selection. Don't consume
+  // price requests, conditional sales or instructions to perform a second step.
+  if (
+    sell &&
+    (!counted ||
+      /[?!:;]|\b(?:of|these|those|units?|pieces?|for|to|in|from|here|with|then|now|discount|on|bill|invoice|charge|cash|customer|before|after|instead|per|each|price|tax)\b/i.test(
+        counted.name
+      ))
+  )
+    return;
   const match =
     !order &&
     /^(?:is there|do (?:we|you|i) have|have (?:we|you) got) enough (?:stock of )?(.+?) for (?:an? order of )?(.+)$/i.exec(
@@ -2100,12 +2138,10 @@ async function describeFields(req, item, branch, fields) {
         break;
       }
       case 'level': {
-        const level = catalogNumber(item.reorder_point),
-          fallback = catalogNumber(branch.notification_range);
         values.push(
           String(item.track_inventory) !== 'true'
             ? 'Reorder level not applicable'
-            : 'Alert level ' + (level >= 0 ? level : fallback >= 0 ? fallback : 10)
+            : 'Alert level ' + stockAlertLevel(item, branch)
         );
         break;
       }
@@ -2688,7 +2724,7 @@ async function fromChat(req, question, prefs, selected) {
     } else if (onHand) {
       const snapshotItems = await drafts.resolveItems(model, lines, 'pos', true);
       context = snapshotItems.map(({ item }) => ({ id: String(item._id) }));
-      const snapshot = stockSnapshot(snapshotItems, outletDay(branch));
+      const snapshot = stockSnapshot(snapshotItems, branch);
       response = {
         ...inventoryLanguage.localize(
           threshold && snapshotItems.length === 1
@@ -2769,7 +2805,7 @@ async function fromChat(req, question, prefs, selected) {
           rows,
         },
       };
-      if (target && rows.length === 1) {
+      if (rows.length === 1 && (target || (short && !follow?.quantity))) {
         const [label, needed, available, status] = rows[0];
         response.answer = response.summary =
           label +

@@ -86048,6 +86048,40 @@ test('Basket questions price and check quantities without preparing or posting a
  }
  assert.deepEqual(await snapshot(),before);
 });
+test('Outlet availability answers local stock and sale feasibility without a sale',async()=>{
+ await setMode('ask');
+ const tea=await item('LOCAL-TEA',{name:'Tea',selling_price:20,available_quantity:4,reorder_point:6,track_inventory:true});
+ const items=db.collection('items');
+ await items.insertOne({...await items.findOne({_id:tea}),_id:new ObjectId(),branch_id:otherBranch,available_quantity:200});
+ const snapshot=()=>Promise.all(['sales','stocklogs','transaction','assist_cash_reviews','quotations','items'].map(name=>db.collection(name).find({}).sort({_id:1}).toArray()));
+ const before=await snapshot();
+ for(const [q,expected] of [
+  ['Can I sell 5 Tea?',/Short by 1\n4 on hand\. Target 5\./],
+  ['Can we sell five units of Tea?',/Short by 1\n4 on hand\. Target 5\./],
+  ['Do we have 5 Tea in stock?',/Short by 1\n4 on hand\. Target 5\./],
+  ['Could we sell four Tea?',/Available/],
+  ['Is Tea available at this branch?',/4 on hand/],
+  ['Is Tea available here?',/4 on hand/],
+  ['Is Tea in stock at this outlet?',/4 on hand/],
+  ['Is Tea in my items already?',/already exists/],
+ ]){
+  const r=await ask(q);
+  assert.equal(r.intent,'item_availability',q+' '+r.answer);
+  assert.match(r.answer,expected);
+  assert(!r.action&&!r.cash_review&&!r.proposal);
+  assert.doesNotMatch(r.answer,/200 on hand/);
+  if(!/sell|5 Tea/.test(q))assert.match(r.answer,/\nLow stock · Alert level 6\./);
+  assert(r.answer.split('\n').length<=2);
+ }
+ assert.deepEqual(await snapshot(),before);
+ await db.collection('branches').updateOne({_id:branch},{$set:{notification_range:9}});
+ await items.updateOne({_id:tea},{$set:{available_quantity:6}});
+ assert.match((await ask('Is Tea available here?')).answer,/6 on hand.*\nLow stock · Alert level 6/);
+ await items.updateOne({_id:tea},{$set:{available_quantity:7}});
+ assert.doesNotMatch((await ask('Is Tea available here?')).answer,/Low stock/);
+ await items.updateOne({_id:tea},{$unset:{reorder_point:1}});
+ assert.match((await ask('Is Tea available here?')).answer,/7 on hand.*\nLow stock · Alert level 9/);
+});
 test('Basket questions prepare a cash review only on explicit request and cancel without payment',async()=>{
  await setMode('ask');
  const customer=new ObjectId();
@@ -86109,7 +86143,7 @@ test('Basket questions respect exact plural items and access for stock, estimate
  assert.equal(await db.collection('sales').countDocuments(scope),0);
  assert.equal(await db.collection('stocklogs').countDocuments(scope),0);
  await db.collection('users').updateOne({_id:cashier},{$set:{'access.item.read':false,'access.sales.read':false,'access.sales.write':false}});
- for(const question of [price,enough,bill])await post('ask',{question},{bearer:staffToken,status:403});
+ for(const question of [price,enough,bill,'Can I sell five teas?','Is Tea available here?','Is Tea in my items already?'])await post('ask',{question},{bearer:staffToken,status:403});
 });
 
 test('Checkout guidance keeps payment and print instructions separate from actions',async t=>{
