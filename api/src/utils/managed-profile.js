@@ -160,6 +160,15 @@ async function branchRequest(db, user, label) {
     { projection: { _id: 1 } }
   );
   if (!actor) return null;
+  const { activeAssignment } = require('./tenant-context');
+  const license = new ObjectId(String(user.license));
+  const current = await db
+    .collection('branches')
+    .findOne(
+      { _id: new ObjectId(String(user.branch_id)), license, ...activeAssignment(license) },
+      { projection: { _id: 1 } }
+    );
+  if (!current) return null;
   const { deviceId, revision, branches } = bound;
   const queue = db.collection('_posnic_sync');
   const now = new Date();
