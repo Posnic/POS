@@ -3496,6 +3496,65 @@ async function reviewCharges(page,{db,origin,snap,preparePage,outlet}){
         await wait('#kot-ticket-actions[open] [data-ticket-action=lang_view]:focus');
         assert.ok(await page.$eval('#kot-ticket-title',(el,amount)=>el.textContent.includes(amount),amounts[1]));
         await snap('ticket-choices');
+        if(process.argv.includes('--history-kitchen')){
+            const target={...scope,_id:other.insertedId};
+            await sales.updateOne(target,{$set:{changes:[{timestamp:now,items:[{...line,process:'add'}]}],
+                last_printed_change_index:-1,kitchen_printed:false}});
+            const dialog='#kot-print-confirm[open]';
+            const resume='#kot-history-print-feedback button.btn-outline-primary';
+            const operations=[];
+            page.on('request',r=>{
+                if(r.url().endsWith('/kotPrint'))operations.push(JSON.parse(r.postData()).action);
+            });
+            await page.evaluate(()=>{
+                if(window.electronAPI)throw Error('Web fixture required');
+                window.probeJobs=[];
+                window.electronAPI={kot:{printTicket:async ticket=>{
+                    window.probeJobs.push({id:ticket.sales_id,table:ticket.table_number,
+                        hasPrice:ticket.sales_total!==undefined || ticket.items.some(line=>line.item_price!==undefined)});
+                    return {available:true,pending:true};
+                }}};
+            });
+            try {
+                await trigger('#kot-ticket-actions [data-ticket-action=lang_kot_print_button]');
+                await wait(resume);
+                assert.ok(await page.$eval('#kot-history-print-feedback',el=>{
+                    const text=el.querySelector('span').getBoundingClientRect();
+                    const ticket=el.querySelector('bdi').getBoundingClientRect();
+                    return !el.textContent.includes('Queued') && el.textContent.includes('K-832') &&
+                        (text.right<ticket.left || ticket.right<text.left || text.bottom<ticket.top || ticket.bottom<text.top);
+                }));
+                await snap('kitchen-pending');
+                await trigger(resume);
+                await wait(dialog+' h3:focus');
+                assert.match(await page.$eval(dialog+' h3',el=>el.textContent),/K-832/);
+                await key('Enter');
+                await wait(dialog+' h3:focus');
+                await snap('kitchen-check');
+                await key('Escape');
+                await wait(resume+':focus');
+                assert.ok(!(await sales.findOne(target)).kitchen_printed);
+                await snap('kitchen-resume');
+                await key('Enter');
+                await wait(dialog+' h3:focus');
+                await key('Tab');
+                await wait(dialog+' button:first-of-type:focus');
+                const reply=page.waitForResponse(r=>r.url().endsWith('/kotPrint'),{timeout:12000});
+                await key('Enter');
+                assert.equal((await (await reply).json()).data.state,'printed');
+                await page.waitForSelector(dialog,{hidden:true,timeout:5000});
+                assert.equal((await sales.findOne(target)).kitchen_printed,true);
+                assert.deepEqual(await read(),before);
+                assert.deepEqual(operations,['prepare','renew','confirm']);
+                assert.deepEqual(await page.evaluate(()=>window.probeJobs),[{id:'K-832',table:'815',hasPrice:false}]);
+                await snap('kitchen-confirmed');
+                console.log('STATE shift kitchen pending, Enter and Escape safe, single explicit confirmation');
+            } catch(error) {
+                await snap('kitchen-failure');
+                throw error;
+            } finally {await page.evaluate(()=>{delete window.electronAPI;});}
+            return;
+        }
         if(process.argv.includes('--history-bill')){
             const original=await sales.findOne({...scope,_id:other.insertedId});
             await page.evaluate(()=>{

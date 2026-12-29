@@ -304,6 +304,7 @@ PosnicPro.kothistory = {
         $('.page_loader,#osk-container,#closeSaleButton,#closeEditButton').hide();
         $('.page-title-box,#kothistory').show();
         PosnicPro.kothistory.kothistoryTable('kothistory');
+        PosnicPro.kotPrint?.restore?.();
         const bar = $('#kothistory_table_filter_buttons');
         bar.find('[data-return-order],[data-round-review]').remove();
         if (PosnicPro.kot_v2?.canReturnToOrder?.()) {

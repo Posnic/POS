@@ -715,12 +715,24 @@
     color:var(--theme-text-primary,#16203a); background:transparent; border:0;
     font:inherit; font-weight:600; text-decoration:underline; text-underline-offset:.22em; cursor:pointer;
 }
-#kot-history-detail, #kot-ticket-actions {
+#kot-history-print-feedback:not([hidden]) {
+    display:flex; flex-wrap:wrap; align-items:center; gap:8px 12px; padding:8px 12px;
+    color:var(--theme-text-primary,#16203a); background:var(--theme-table-header-bg,#f6f7fb);
+    border:1px solid var(--theme-border-color,#ddd); overflow-wrap:anywhere;
+}
+#kot-history-print-feedback.alert-danger { border-inline-start:4px solid var(--theme-danger-color,#f04438); }
+#kot-history-print-feedback bdi, #kot-print-feedback bdi { margin-inline:6px; font-weight:600; }
+#kot-print-confirm-title { font-size:1.2rem; color:inherit; overflow-wrap:anywhere; }
+#kot-print-confirm-title bdi { display:block; margin-block-start:4px; }
+#kot-print-confirm { overflow:auto; max-height:88dvh; }
+#kot-print-confirm button { margin-block:4px; }
+#kot-history-detail, #kot-ticket-actions, #kot-print-confirm {
     width:min(24rem,94vw); max-height:88dvh; padding:1rem; border-radius:12px;
     color:var(--theme-text-primary,#16203a); background:var(--theme-card-bg,white);
     border:1px solid var(--theme-border-color,#ddd); box-shadow:0 12px 44px #0003;
 }
-#kot-history-detail::backdrop, #kot-ticket-actions::backdrop { background:rgba(16,25,36,.36); }
+#kot-history-detail::backdrop, #kot-ticket-actions::backdrop, #kot-print-confirm::backdrop { background:rgba(16,25,36,.36); }
+#kot-print-confirm button, #kot-history-print-feedback button,
 #kot-history-detail button, #kot-ticket-actions button {
     min-height:44px; padding:.6rem .9rem; font:inherit; color:inherit; border-radius:6px;
     background:var(--theme-table-header-bg,#f6f7fb); border:1px solid var(--theme-border-color,#ddd);
@@ -733,9 +745,11 @@
 #kot-ticket-actions [data-ticket-action=lang_cancel_order] {
     margin-top:16px; border-inline-start:4px solid var(--theme-danger-color,#f04438);
 }
+#kot-print-confirm button:hover, #kot-history-print-feedback button:hover,
 #kot-history-detail button:hover, #kot-ticket-actions button:hover { border-color:currentColor; }
 /* The dashboard resets outline on every element with !important. */
 #kot-history-detail :focus-visible, #kot-ticket-actions button:focus, #view_kothistory button:focus-visible,
+#kot-print-confirm button:focus-visible, #kot-history-print-feedback button:focus-visible,
 #kothistory_table_filter_buttons button:focus-visible {
     outline:2px solid var(--theme-text-primary,#16203a) !important; outline-offset:2px;
 }

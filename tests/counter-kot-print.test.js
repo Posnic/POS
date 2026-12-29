@@ -165,3 +165,74 @@ test('browser KOT shows preparation amount without adding prices to ordinary dis
  assert.doesNotMatch(html,/Amount: 20/);
  s.dom.window.close();
 });
+
+test('history keeps confirmation visible after Escape until the cashier confirms the named job', async t => {
+  const s = setup(); t.after(()=>s.dom.window.close());
+  const {w,$,api,calls}=s;
+  w.location.hash='#/kothistory';
+  $('<div id="kothistory_table_filter_buttons">').appendTo('body');
+  w.electronAPI.kot.printTicket=async()=>({available:true,pending:true});
+  await api.print('id');
+  const reopen=()=>$('#kot-history-print-feedback button');
+  assert.equal(reopen().length,1);
+  assert.equal($('#kot-print-feedback').prop('hidden'),true);
+  reopen().click();
+  assert.equal(w.document.activeElement.id,'kot-print-confirm-title');
+  assert.match($('#kot-print-confirm-title').text(),/KOT-1/);
+  $('#kot-print-confirm').trigger('cancel');
+  assert.equal(w.document.activeElement,reopen()[0]);
+  assert.deepEqual(calls.map(c=>c.action),['prepare','renew']);
+  reopen().click();
+  $('#kot-print-confirm button').first().click();
+  await tick();
+  assert.deepEqual(calls.map(c=>c.action),['prepare','renew','confirm']);
+  assert.equal(reopen().length,0);
+});
+test('changing branch during preparation cannot dispatch a stale kitchen job',async t=>{
+  const s=setup();t.after(()=>s.dom.window.close());
+  let respond;
+  const post=s.w.PosnicPro.post;
+  s.w.PosnicPro.post=(p,done)=>{respond=()=>post(p,done);};
+  const job=s.api.print('id');
+  s.w.PosnicPro.post=post;
+  s.prefs.branch_id_set='other';
+  s.api.restore();
+  respond();
+  await job;
+  assert.equal(s.prints.length,0);
+  assert.deepEqual(s.calls.map(c=>c.action),['prepare']);
+  assert.equal(s.w.sessionStorage.getItem('kot_counter_pending_other'),null);
+});
+
+for (const phase of ['renew','bridge','confirm']) {
+  test('a late '+phase+' result never finishes or replaces the new branch ticket',async t=>{
+    const s=setup();t.after(()=>s.dom.window.close());
+    let resume,ready;
+    const paused=new Promise(resolve=>ready=resolve);
+    const gate=new Promise(resolve=>resume=resolve);
+    const post=s.w.PosnicPro.post;
+    s.w.PosnicPro.post=(p,done)=>post(p,async data=>{
+      if(JSON.parse(p.data).action===phase){ready();await gate;}
+      done(data);
+    });
+    const bridge=s.w.electronAPI.kot.printTicket;
+    s.w.electronAPI.kot.printTicket=async value=>{
+      const result=await bridge(value);
+      if(phase==='bridge'){ready();await gate;}
+      return result;
+    };
+    const first=s.api.print('id');
+    await paused;
+    const other=JSON.stringify({id:'different',token:'new',sale:{sales_id:'KOT-2'}});
+    s.w.sessionStorage.setItem('kot_counter_pending_other',other);
+    s.prefs.branch_id_set='other';
+    s.api.restore();
+    resume();
+    await first;
+    assert.equal(s.prints.length,phase==='renew'?0:1);
+    assert.equal(s.calls.filter(c=>c.action==='confirm').length,phase==='confirm'?1:0);
+    assert.equal(s.w.sessionStorage.getItem('kot_counter_pending_other'),other);
+    assert.match(s.$('#kot-print-feedback').text(),/KOT-2/);
+    assert.doesNotMatch(s.$('#kot-print-feedback').text(),/KOT-1/);
+  });
+}

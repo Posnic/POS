@@ -2,9 +2,12 @@
  * not proof that paper came out; only a printer result or cashier confirms it. */
 (function () {
     'use strict';
-    var active = null, busy = false, queued = [], leaseTimer, branchKey;
+    var active = null, busy = false, queued = [], leaseTimer, branchKey, branchVisit;
     var esc = function (value) { return PosnicPro.escapeHtml(String(value == null ? '' : value)); };
     function key(suffix) { return 'kot_counter_' + suffix + '_' + PosnicPro.local.get('branch_id_set'); }
+    function current(visit) {
+        return visit === branchVisit && branchKey === key('pending');
+    }
     function automatic() { return PosnicPro.local.get(key('auto')) === 'true'; }
     function api(id, body) {
         return new Promise(function (resolve, reject) {
@@ -20,15 +23,25 @@
             else sessionStorage.removeItem(key('pending'));
         } catch (_) { /* Printing still works without session storage. */ }
     }
+    function feedbackBox() {
+        const bar = document.getElementById('kothistory_table_filter_buttons');
+        if (location.hash === '#/kothistory' && bar) {
+            let box = $('#kot-history-print-feedback');
+            if (!box.length) box = $('<div id="kot-history-print-feedback" class="alert" hidden>').insertBefore(bar);
+            return box;
+        }
+        return $('#kot-print-feedback');
+    }
     function feedback(message, isError) {
-        var box = $('#kot-print-feedback').empty().prop('hidden', false)
+        var box = feedbackBox().empty().prop('hidden', false)
             .toggleClass('alert-danger', !!isError).toggleClass('alert-info', !isError);
         $('<span>').attr('role', isError ? 'alert' : 'status').text(message).appendTo(box);
         // Printing belongs to the order's actions. Only an unfinished print
         // needs a page-level action so the cashier can reopen its confirmation.
+        if (active?.sale?.sales_id) $('<bdi>').text(active.sale.sales_id).appendTo(box);
         if (active) $('<button type="button" class="btn btn-sm btn-outline-primary ml-3">')
             .text(PosnicPro.i18n.t('lang_kot_print_confirm', 'Confirm KOT printing'))
-            .on('click', function () { confirmation(); }).appendTo(box);
+            .on('click', function () { restoreBranch(); confirmation(); }).appendTo(box);
     }
     function render(sale, width) {
         var titles = { new: PosnicPro.i18n.t('lang_kot_print_new', 'New Order'), modified: PosnicPro.i18n.t('lang_kot_print_additional', 'Running Order'),
@@ -57,7 +70,7 @@
                     }).join('') + (sale.sales_description ? '<p>' + esc(sale.sales_description) + '</p>' : '') + '</section>';
             }).join('') + '</body></html>';
     }
-    function browserPrint(sale) {
+    function browserPrint(sale, visit) {
         return new Promise(function (resolve, reject) {
             var width = PosnicPro.local.get(key('width')) === '58' ? '58' : '80';
             var frame = $('<iframe title="KOT print" data-t-title="lang_kot_print" sandbox="allow-same-origin allow-modals">')
@@ -69,6 +82,7 @@
                     var win = frame[0].contentWindow;
                     if (window.PosnicReceiptPage) window.PosnicReceiptPage.fitDocument(win.document, { usePrinterPaper: true });
                     win.onafterprint = function () { frame.remove(); resolve({ dialog: true }); };
+                    if (visit && !current(visit)) { frame.remove(); resolve({ cancelled:true }); return; }
                     win.focus(); win.print();
                 } catch (error) { frame.remove(); reject(error); }
             });
@@ -78,75 +92,107 @@
     function watchLease() {
         clearInterval(leaseTimer);
         if (!active || !active.token) return;
+        const visit = branchVisit, job = active;
         leaseTimer = setInterval(function () {
+            if (!current(visit) || job !== active) { restoreBranch(); return; }
             if (active && active.token) api(active.id, { action: 'renew', token: active.token }).catch(function (error) {
-                clearInterval(leaseTimer); feedback(error.message, true);
+                if (current(visit) && job === active) { clearInterval(leaseTimer); feedback(error.message, true); }
             });
         }, 30000);
     }
     function closeDialog() { var dialog = document.getElementById('kot-print-confirm'); if (dialog) dialog.remove(); }
     function drain() { if (!busy && !active && queued.length) start(queued.shift(), true); }
     async function finish(action) {
+        restoreBranch();
         if (!active || busy) return;
+        const visit = branchVisit;
         busy = true;
         try {
             if (active.token) {
                 try { await api(active.id, { action: action, token: active.token }); }
                 catch (error) { if (action !== 'release' || error.status !== 409) throw error; }
             }
+            if (!current(visit)) return;
             active = null; clearInterval(leaseTimer); remember(); closeDialog();
             feedback(action === 'confirm' ? PosnicPro.i18n.t('lang_sent_to_printer', 'Sent to printer') : PosnicPro.i18n.t('lang_kot_print_pending', 'KOT returned to the kitchen queue.'));
-        } catch (error) { feedback(error.message, true); }
+        } catch (error) { if (current(visit)) feedback(error.message, true); }
         finally { busy = false; setTimeout(drain, 0); }
     }
     function confirmation(error) {
         if (!active) return;
+        const visit = branchVisit, job = active;
+        const valid = () => current(visit) && job === active;
         closeDialog();
         var dialog = $('<dialog id="kot-print-confirm" aria-labelledby="kot-print-confirm-title">')
             .css({ border: '1px solid #ccd5e2', borderRadius: '10px', padding: '24px', maxWidth: '480px', width: 'calc(100% - 32px)' });
-        $('<h3 id="kot-print-confirm-title">').text(PosnicPro.i18n.t('lang_kot_print_question', 'Did the KOT print?')).appendTo(dialog);
+        const title = $('<h3 id="kot-print-confirm-title" tabindex="-1" autofocus>')
+            .text(PosnicPro.i18n.t('lang_kot_print_question', 'Did the KOT print?')).appendTo(dialog);
+        if (active.sale?.sales_id) $('<bdi>').text(active.sale.sales_id).appendTo(title);
         $('<p>').text(error || PosnicPro.i18n.t('lang_kot_print_confirm_help', 'Confirm only after the ticket comes out. Cancelling the print dialog does not mark it printed.')).appendTo(dialog);
-        $('<button type="button" class="btn btn-primary mr-2">').text(PosnicPro.i18n.t('lang_kot_print_yes', 'Printed')).on('click', function () { finish('confirm'); }).appendTo(dialog);
-        $('<button type="button" class="btn btn-outline-primary mr-2">').text(PosnicPro.i18n.t('lang_kot_print_retry', 'Print again')).on('click', function () { if (!busy) { closeDialog(); send(); } }).appendTo(dialog);
-        $('<button type="button" class="btn btn-link mt-2">').text(PosnicPro.i18n.t('lang_kot_print_return', 'Return to kitchen queue')).on('click', function () { finish('release'); }).appendTo(dialog);
-        dialog.on('cancel', function (event) { event.preventDefault(); closeDialog(); feedback(PosnicPro.i18n.t('lang_kot_print_unconfirmed', 'KOT printing needs confirmation.')); });
+        $('<button type="button" class="btn btn-primary mr-2">').text(PosnicPro.i18n.t('lang_kot_print_yes', 'Printed')).on('click', function () { if (valid()) finish('confirm'); }).appendTo(dialog);
+        $('<button type="button" class="btn btn-outline-primary mr-2">').text(PosnicPro.i18n.t('lang_kot_print_retry', 'Print again')).on('click', function () { if (valid() && !busy) { closeDialog(); send(); } }).appendTo(dialog);
+        $('<button type="button" class="btn btn-link mt-2">').text(PosnicPro.i18n.t('lang_kot_print_return', 'Return to kitchen queue')).on('click', function () { if (valid()) finish('release'); }).appendTo(dialog);
+        dialog.on('cancel', function (event) {
+            event.preventDefault();
+            closeDialog();
+            if (!valid()) return;
+            feedback(PosnicPro.i18n.t('lang_kot_print_unconfirmed', 'KOT printing needs confirmation.'));
+            feedbackBox().find('button').first().trigger('focus');
+        });
         dialog.appendTo('body')[0].showModal();
+        title.trigger('focus');
     }
     async function send() {
+        restoreBranch();
         if (!active || busy) return;
+        const visit = branchVisit;
         busy = true;
         try {
             // A suspended tab may have lost its reservation. Revalidate before
             // sending any bytes, including when the cashier chooses to retry.
             if (active.token) await api(active.id, { action: 'renew', token: active.token });
+            if (!current(visit)) return;
             var kot = window.electronAPI && window.electronAPI.kot;
             // Keep an explicitly requested copy's identity across retries too.
             if (!active.sale._windowsPrintRequest) active.sale._windowsPrintRequest = active.token || window.crypto.randomUUID();
             var result = kot && kot.printTicket ? await kot.printTicket(active.sale) : { available: false };
-            if (result.available === false) { await browserPrint(active.sale); busy = false; confirmation(); return; }
-            if (result.pending) { busy = false; feedback(result.error || result.status || 'Queued'); return; }
+            if (!current(visit)) return;
+            if (result.available === false) {
+                await browserPrint(active.sale, visit);
+                if (current(visit)) confirmation();
+                return;
+            }
+            if (result.pending) {
+                const status = result.status && !/^queued$/i.test(result.status) ? result.status :
+                    PosnicPro.i18n.t('lang_kot_print_unconfirmed','KOT printing needs confirmation.');
+                feedback(result.error || status, !!result.error);
+                return;
+            }
             if (!result.success) throw new Error(result.error || PosnicPro.i18n.t('lang_kot_print_failed', 'Could not print the KOT.'));
             busy = false; await finish('confirm');
-        } catch (error) { busy = false; confirmation(error.message); }
+        } catch (error) { if (current(visit)) confirmation(error.message); }
+        finally { busy = false; }
     }
     async function start(id, auto, copy) {
         restoreBranch();
         if (!id || busy) return;
         if (active) { confirmation(); return; }
+        const visit = branchVisit;
         busy = true;
         feedback(PosnicPro.i18n.t('lang_kot_print_preparing', 'Preparing KOT…'));
         try {
             var result = await api(id, { action: 'prepare', copy: !!copy });
+            if (!current(visit)) return;
             if (result.state === 'busy') { feedback(PosnicPro.i18n.t('lang_kot_print_elsewhere', 'The kitchen printer is already handling this KOT.')); return; }
             if (result.state === 'printed') {
                 feedback(PosnicPro.i18n.t('lang_kot_print_already', 'This KOT has already been printed.'));
                 if (!auto) $('<button type="button" class="btn btn-sm btn-outline-secondary ml-2">')
-                    .text(PosnicPro.i18n.t('lang_kot_print_reprint', 'Reprint a copy')).on('click', function () { start(id, false, true); }).appendTo('#kot-print-feedback');
+                    .text(PosnicPro.i18n.t('lang_kot_print_reprint', 'Reprint a copy')).on('click', function () { if (current(visit)) start(id, false, true); }).appendTo(feedbackBox());
                 return;
             }
             active = { id: id, token: result.token, sale: result.sale };
             remember(); watchLease(); busy = false; await send();
-        } catch (error) { feedback(error.message, true); }
+        } catch (error) { if (current(visit)) feedback(error.message, true); }
         finally { busy = false; setTimeout(drain, 0); }
     }
     function loadSettings() {
@@ -162,8 +208,9 @@
     function restoreBranch() {
         var current = key('pending');
         if (branchKey === current) return;
+        branchVisit = {};
         branchKey = current; active = null; queued = []; clearInterval(leaseTimer); closeDialog();
-        $('#kot-print-feedback').empty().prop('hidden', true);
+        $('#kot-print-feedback,#kot-history-print-feedback').empty().prop('hidden', true);
         if (!active) {
             try { active = JSON.parse(sessionStorage.getItem(key('pending')) || 'null'); } catch (_) { active = null; }
             if (active) watchLease();
@@ -172,7 +219,7 @@
     function restore() {
         restoreBranch();
         if (active) feedback(PosnicPro.i18n.t('lang_kot_print_unconfirmed', 'KOT printing needs confirmation.'));
-        else $('#kot-print-feedback').empty().prop('hidden', true);
+        else $('#kot-print-feedback,#kot-history-print-feedback').empty().prop('hidden', true);
         loadSettings();
     }
     $(document).on('change', '#kot-counter-auto, #kot-counter-width', function () {
