@@ -244,3 +244,53 @@ test('staff search data includes email without exposing user permissions', async
     username: 'captain@example.com',
   });
 });
+
+test('equivalent fixed discount labels preserve an existing approval on a routine edit', async () => {
+  await db.collection('sales').updateOne(
+    { _id: sale._id },
+    {
+      $set: { extra_discount: 10, extra_discount_type: 'price', sales_sub_total: 500 },
+    }
+  );
+  const input = req({
+    order_id: String(sale._id),
+    items: sale.items,
+    extra_discount: 10,
+    extra_discount_type: 'amount',
+  });
+  await expect(policy.authorize(input)).resolves.toMatchObject({ approvedBy: [] });
+  input.body.extra_discount = 11;
+  await expect(policy.authorize(input)).rejects.toThrow(/approval required/i);
+});
+
+test.each(['percent', 'percentage'])(
+  'the manager cap applies to %s on older tills',
+  async (type) => {
+    await db.collection('sales').updateOne({ _id: sale._id }, { $set: { sales_sub_total: 500 } });
+    const input = req({
+      order_id: String(sale._id),
+      items: sale.items,
+      extra_discount: 12,
+      extra_discount_type: type,
+    });
+    input.user.access.pos = { discount_apply: true, discount_max_percent: 10 };
+    await expect(policy.authorize(input)).rejects.toThrow(/approval required/i);
+  }
+);
+
+test.each([
+  ['percent', 101],
+  ['percentage', 101],
+  ['price', -5],
+  ['amount', '10abc'],
+  ['other', 20],
+])('invalid %s discount %s cannot be saved', async (type, amount) => {
+  const input = req({
+    order_id: String(sale._id),
+    items: sale.items,
+    extra_discount_type: type,
+    extra_discount: amount,
+  });
+  input.user.access.pos.discount_apply = true;
+  await expect(policy.authorize(input)).rejects.toThrow(/Check the discount/);
+});

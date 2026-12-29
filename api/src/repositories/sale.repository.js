@@ -5,6 +5,7 @@ const pricingAuthority = require('../services/pricing-authority');
 const Money = require('../utils/currency');
 const serviceLine = require('../utils/service-line');
 const orderLine = require('../utils/order-line');
+const orderDiscount = require('../services/order-discount');
 const kitchenActor = require('../helpers/kitchen-actor');
 const itemText = require('../utils/item-localization');
 const mongoose = require('mongoose');
@@ -11788,6 +11789,10 @@ class SalesRepository {
               : orderDoc.changes,
         ...(editPolicy ? { branch_id: editPolicy.branchId, license: editPolicy.license } : {}),
       };
+      // A concurrent discount-only edit may leave both items and kitchen changes intact.
+      const snapshot = editPolicy?.expectedDiscount || orderDiscount.snapshot(orderDoc);
+      for (const [field, value] of Object.entries(snapshot))
+        editFilter[field] = value === undefined ? { $exists: false } : value;
       // Legacy seating writers may leave updated_date unchanged. Never apply
       // a delayed item/cover save against a different seating snapshot.
       for (const field of [
@@ -12424,15 +12429,24 @@ class SalesRepository {
       }
 
       const baseSubtotal = grossSubtotal;
-      // Receipt detail normalizes fixed discounts to price. Classic and older
-      // terminals can send that value back on an unrelated order edit.
-      const discountType =
-        extraDiscountType === 'percentage'
-          ? 'percent'
-          : ['price', 'fixed'].includes(extraDiscountType)
-            ? 'amount'
-            : extraDiscountType || null;
-      const discountVal = parseFloat(extraDiscount || 0);
+      // Missing fields mean an item, cover or charge edit. Zero explicitly clears.
+      // Transferred checks keep their allocation in the reconciliation service below.
+      const explicitDiscount = extraDiscount != null;
+      const discountType = orderDiscount.kind(
+        (explicitDiscount ? extraDiscountType : null) ?? orderDoc.extra_discount_type
+      );
+      const discountVal = explicitDiscount
+        ? Number(extraDiscount)
+        : orderDoc.captain_transfer_allocation
+          ? 0
+          : orderDiscount.savedValue(orderDoc);
+      if (
+        !Number.isFinite(discountVal) ||
+        discountVal < 0 ||
+        (discountVal && !discountType) ||
+        (discountType === 'percent' && discountVal > 100)
+      )
+        return { status: false, message: 'Check the discount.', data: [] };
       let extraDiscountAmount = 0;
 
       if (discountType === 'percent' && discountVal > 0) {
@@ -12515,12 +12529,14 @@ class SalesRepository {
         sale_process: 'KOT',
       };
 
-      if (extraDiscountType !== null) updateFields.extra_discount_type = String(extraDiscountType);
-      if (extraDiscount !== null) {
-        updateFields.extra_discount = parseFloat(extraDiscount);
-        updateFields.sale_extra_discount = extraDiscountAmount;
+      if (explicitDiscount) {
+        updateFields.extra_discount_type = String(extraDiscountType ?? orderDoc.extra_discount_type ?? 'amount');
+        updateFields.extra_discount = discountVal;
       }
-      if (discountDescription !== null)
+      if (explicitDiscount || (!orderDoc.captain_transfer_allocation &&
+          (discountVal || orderDoc.sale_extra_discount != null)))
+        updateFields.sale_extra_discount = extraDiscountAmount;
+      if (discountDescription != null)
         updateFields.discount_description = String(discountDescription);
       if (preparationNote !== undefined) updateFields.preparation_note = note;
       if (newTableNo != null && newTableNo !== '') updateFields.table_number = String(newTableNo);

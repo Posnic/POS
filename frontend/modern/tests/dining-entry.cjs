@@ -3352,4 +3352,31 @@ async function reviewCharges(page,{db,origin,snap,outlet}){
     assert.deepEqual(cleared.charges,[saved]);
     console.log('STATE shift fixed discount preserved after charge edit and removed',cleared.sales_total);
 
+    // An older handset sends the edited lines and revision without the bill discount.
+    await open();
+    await page.keyboard.type('١٠');
+    await save();
+    await page.evaluate(async()=>{
+        const p=window.PosnicPro,s=p.kot_v2.state.sale;
+        const data={order_id:s._id,seen_at:s.order_revision || s.updated_date,
+            items:s.items.map(l=>({...p.kot.editLine(l),quantity:3}))};
+        await new Promise((resolve,reject)=>p.post({
+            url:'sales/updateOrder',data:JSON.stringify(data),processData:false,timeout:7000,
+        },r=>r?.type==='error'||r?.status===false ? reject(Error('Legacy edit rejected')) : resolve(),
+        ()=>reject(Error('Legacy edit failed'))));
+        await p.kot_v2.refresh();
+    });
+    const partial=await read();
+    assert.equal(partial.items[0].item_quantity,3);
+    assert.equal(partial.extra_discount_type,'percent');
+    assert.equal(partial.extra_discount,10);
+    assert.equal(partial.sale_extra_discount,9);
+    assert.equal(partial.discount_description,fixed.discount_description);
+    assert.equal(partial.sales_total,92);
+    assert.deepEqual(partial.charges,[saved]);
+    await enter('.kv2-breakdown summary');
+    await snap('discount-partial');
+    console.log('STATE shift partial item edit',partial.sales_total,partial.sale_extra_discount,partial.extra_discount_type);
+
+
 }

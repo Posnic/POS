@@ -3,6 +3,7 @@ const { ObjectId } = require('mongodb');
 const { context, allowed, fail } = require('../utils/branch-access');
 const { canPos } = require('../utils/pos-permission.util');
 const { verifyApproval } = require('../utils/approval-token.util');
+const orderDiscount = require('./order-discount');
 const lineIdentity = require('../utils/order-line');
 const quantity = (line) => Number(line.quantity ?? line.item_quantity ?? 0);
 async function authorize(req, { preview = false } = {}) {
@@ -40,11 +41,24 @@ async function authorize(req, { preview = false } = {}) {
   const currentDiscount = sale.captain_transfer_allocation
     ? require('./captain-transfer-discount').editorValue(sale)
     : sale;
+  const type = orderDiscount.kind(body.extra_discount_type ?? currentDiscount.extra_discount_type);
+  if (body.extra_discount != null) {
+    const value = body.extra_discount;
+    if (
+      (typeof value !== 'number' &&
+        (typeof value !== 'string' || !/^(?:\d+(?:\.\d+)?|\.\d+)$/.test(value.trim()))) ||
+      !Number.isFinite(Number(value)) ||
+      Number(value) < 0 ||
+      Number(value) > (type === 'percent' ? 100 : 100000000) ||
+      (!type && Number(value) !== 0)
+    )
+      fail('Check the discount.', 422);
+  }
   const discount =
     body.extra_discount != null &&
-    (Number(body.extra_discount) !== Number(currentDiscount.extra_discount || 0) ||
+    (Number(body.extra_discount) !== orderDiscount.savedValue(currentDiscount) ||
       (Number(body.extra_discount) !== 0 &&
-        body.extra_discount_type !== currentDiscount.extra_discount_type));
+        type !== orderDiscount.kind(currentDiscount.extra_discount_type)));
   const reason = String(body.change_reason || body.discount_description || '').trim();
   // Reasons are optional; actor/change auditing and permission checks still apply.
   if (reason.length > 200) fail('Reason must be 200 characters or fewer.', 422);
@@ -53,7 +67,7 @@ async function authorize(req, { preview = false } = {}) {
   for (const action of preview ? [] : actions) {
     const cap = Number(req.user.access?.pos?.discount_max_percent) || 0;
     const percentage =
-      body.extra_discount_type === 'percent'
+      type === 'percent'
         ? Number(body.extra_discount)
         : (Number(body.extra_discount) * 100) /
           Math.max(0.01, Number(sale.sales_sub_total || sale.sales_total));
@@ -83,6 +97,7 @@ async function authorize(req, { preview = false } = {}) {
     },
     reason,
     approvedBy: approved,
+    expectedDiscount: orderDiscount.snapshot(sale),
     expectedItems: sale.items,
     expectedChanges: sale.changes,
     branchId: c.branchId,

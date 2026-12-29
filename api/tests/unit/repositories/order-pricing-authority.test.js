@@ -67,16 +67,19 @@ test.each([
   ['amount', 10],
   ['percent', 9],
   ['percentage', 9],
-])('an order edit applies the saved %s discount to the authoritative subtotal', async (type, amount) => {
-  expect(await save([line(45)], type, 10)).toMatchObject({ status: true });
-  expect(await stored()).toMatchObject({
-    extra_discount_type: type,
-    extra_discount: 10,
-    sale_extra_discount: amount,
-    tax: 4.5,
-    sales_total: 94.5 - amount,
-  });
-});
+])(
+  'an order edit applies the saved %s discount to the authoritative subtotal',
+  async (type, amount) => {
+    expect(await save([line(45)], type, 10)).toMatchObject({ status: true });
+    expect(await stored()).toMatchObject({
+      extra_discount_type: type,
+      extra_discount: 10,
+      sale_extra_discount: amount,
+      tax: 4.5,
+      sales_total: 94.5 - amount,
+    });
+  }
+);
 
 test('the production double-tax submission is rejected without changing the order', async () => {
   expect(await save([line(47.25)])).toMatchObject({
@@ -295,4 +298,82 @@ test('staff amendments retain the agreed stored price despite a stale incoming q
     sales_total: 141.75,
     items: [expect.objectContaining({ pricing: expect.objectContaining({ selling_price: 45 }) })],
   });
+});
+
+test('an omitted discount follows quantity edits and a charge-only save until explicitly cleared', async () => {
+  expect((await save([line(45)], 'percent', 10)).status).toBe(true);
+  await db
+    .collection('sales')
+    .updateOne({ _id: order._id }, { $set: { discount_description: 'delay' } });
+  expect(
+    (await repo.updateOrderModel(String(order._id), [line(45, 3)], 0, 'modified')).status
+  ).toBe(true);
+  expect(await stored()).toMatchObject({
+    extra_discount: 10,
+    extra_discount_type: 'percent',
+    discount_description: 'delay',
+    sale_extra_discount: 13.5,
+    sales_total: 128.25,
+  });
+  expect((await saveCharges([{ name: 'Delivery', amount: 10, taxed: false }])).status).toBe(true);
+  expect(await stored()).toMatchObject({ sale_extra_discount: 9, sales_total: 95.5 });
+  expect((await save([line(45)], 'amount', 0)).status).toBe(true);
+  expect(await stored()).toMatchObject({
+    extra_discount: 0,
+    sale_extra_discount: 0,
+    sales_total: 104.5,
+  });
+});
+
+test('a fixed discount cannot consume the delivery charge when the order shrinks', async () => {
+  expect((await save([line(45)], 'price', 50)).status).toBe(true);
+  expect((await saveCharges([{ name: 'Delivery', amount: 10, taxed: false }])).status).toBe(true);
+  expect((await save([line(45, 1)])).status).toBe(true);
+  expect(await stored()).toMatchObject({
+    extra_discount: 50,
+    sale_extra_discount: 47.25,
+    sales_total: 10,
+  });
+});
+
+test('legacy fixed savings with only a saved applied amount survive a partial edit', async () => {
+  await db.collection('sales').updateOne({ _id: order._id }, { $set: { sale_extra_discount: 5 } });
+  expect((await save([line(45)])).status).toBe(true);
+  expect(await stored()).toMatchObject({ sale_extra_discount: 5, sales_total: 89.5 });
+});
+
+test('a second discount edit after authorization cannot be overwritten by an older item save', async () => {
+  const policy = {
+    branchId: branch,
+    license,
+    expectedItems: order.items,
+    expectedChanges: [],
+    expectedDiscount: require('../../../src/services/order-discount').snapshot(order),
+  };
+  await db.collection('sales').updateOne(
+    { _id: order._id },
+    {
+      $set: {
+        extra_discount_type: 'percent',
+        extra_discount: 12,
+        discount_description: 'loyalty',
+      },
+    }
+  );
+  const newer = await stored();
+  const result = await repo.updateOrderModel(
+    String(order._id),
+    [line(45)],
+    0,
+    'modified',
+    'amount',
+    0,
+    '',
+    null,
+    null,
+    null,
+    { editPolicy: policy }
+  );
+  expect(result).toMatchObject({ status: false, message: 'order_changed' });
+  expect(await stored()).toEqual(newer);
 });
