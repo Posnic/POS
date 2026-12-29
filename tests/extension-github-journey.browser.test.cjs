@@ -199,6 +199,10 @@ async function runJourney(t, paired = false) {
     '/extensions/v1',
     express.json(),
     createRouter({
+      operator: {
+        operatorLogin: () => ({ sessionID: 'synthetic-github-journey' }),
+        revalidateOperator: async req => req.user,
+      },
       authenticate(req, res, next) {
         req.db = db;
         req.tenantContext = { licenseId: license, branchId };

@@ -92,7 +92,8 @@ async function fixture(t, version = '1.0.1', posnicVersions) {
       { action, ref, ...extra },
       { root, publicKey },
       async () => [],
-      async () => f.history
+      async () => f.history,
+      async () => f.confirmLogin?.()
     );
   f.start = async () => {
     ({ ref } = await run('start', { repository, manifest }));
@@ -100,9 +101,46 @@ async function fixture(t, version = '1.0.1', posnicVersions) {
   };
   f.list = () => run('list');
   f.stage = (assetId = 12) => run('stage', { assetId, sha256 });
+  f.confirm = (guard) => source.confirm('shop', ref, guard);
   f.disconnect = () => run('disconnect');
   return f;
 }
+
+test('late source pin checks reject revoked and replaced logins without closing a new connection', async t => {
+  const f = await fixture(t);
+  await f.start();
+  await f.list();
+  await f.stage();
+  await f.confirm(async () => {});
+  const denied = { code: 'extension_github_reconnect' };
+  await assert.rejects(f.confirm(async () => { throw Error('private detail'); }), denied);
+  await assert.rejects(f.list(), denied);
+  await f.start();
+  await f.list();
+  await assert.rejects(f.confirm(async () => {
+    await f.disconnect();
+    await f.start();
+  }), denied);
+  await f.list();
+  await f.disconnect();
+});
+
+test('manager revocation while downloading an approved asset prevents staging and reuse', async t => {
+  const f = await fixture(t);
+  await f.start();
+  await f.list();
+  f.onDownload = () => {
+    f.confirmLogin = () => { throw Error('synthetic-private-session-detail'); };
+  };
+  await assert.rejects(f.stage(), {
+    code: 'extension_github_reconnect', message: 'Access changed. Sign in and reconnect GitHub.',
+  });
+  assert.deepEqual(fs.readdirSync(f.root), []);
+  const count = f.calls.length;
+  f.confirmLogin = undefined;
+  await assert.rejects(f.list(), { code: 'extension_github_reconnect' });
+  assert.equal(f.calls.length, count);
+});
 
 test('a valid private GitHub lock and approval cannot override a signed host requirement', async t => {
   const previous = process.env;

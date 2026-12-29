@@ -315,7 +315,18 @@ function createSource({
       );
     }
   }
-  async function run(key, input, config, installed = async () => [], history = async () => []) {
+  async function confirmLogin(key, session, revalidate) {
+    if (!revalidate) return;
+    try {
+      await revalidate();
+    } catch {
+      if (session && sessions.get(key) === session) forget(key);
+      reconnect('Access changed. Sign in and reconnect GitHub.');
+    }
+    if (session) check(key, session);
+  }
+
+  async function run(key, input, config, installed = async () => [], history = async () => [], revalidate) {
     async function current(update, repo) {
       if (!update) return;
       const row = (await installed()).find(
@@ -351,6 +362,7 @@ function createSource({
         !(codes.expires_in > 0)
       )
         fail('Unable to start GitHub authorization.');
+      await confirmLogin(key, null, revalidate);
       const ref = crypto.randomUUID();
       const interval = Math.max(5, Number(codes.interval) || 5) * 1000;
       const ttl = Math.min(900, codes.expires_in) * 1000;
@@ -401,6 +413,7 @@ function createSource({
             forget(key);
             reconnect('GitHub authorization declined or expired. Connect again.');
           }
+          await confirmLogin(key, s, revalidate);
           s.token = result.access_token;
           delete s.device;
         }
@@ -411,6 +424,7 @@ function createSource({
         const ids = [...new Set(assets.filter((a) => a.status === 'approved').map((a) => a.id))];
         const rows = ids.length ? await history(ids) : [];
         const local = !update && assets.some((a) => a.lockedDigest) ? await installed() : [];
+        await confirmLogin(key, s, revalidate);
         check(key, s);
         // Keep the complete repository selection even for a single-product update view.
         s.selection = s.manifest ? assets : undefined;
@@ -569,9 +583,12 @@ function createSource({
       await assertNotQuarantined(verified.packageDigest);
       await verifyInstallation(key, s);
       recheck();
+      await confirmLogin(key, s, revalidate);
+      recheck();
       const lockfile = dependencies.lock(asset, verified.packageDigest);
       const staged = await stageExtensionArchive(bytes, config);
       await current(s.update, s.repo);
+      await confirmLogin(key, s, revalidate);
       recheck();
       return {
         id: staged.id,
@@ -597,6 +614,13 @@ function createSource({
   return {
     configured,
     appSlug: slug,
+    async confirm(key, ref, revalidate) {
+      const session = sessions.get(key);
+      if (!session || session.ref !== ref || typeof revalidate !== 'function')
+        reconnect('Connect to GitHub again.');
+      check(key, session);
+      await confirmLogin(key, session, revalidate);
+    },
     run: async (key, input, ...args) => {
       const opening = input?.action === 'start';
       if (opening) {

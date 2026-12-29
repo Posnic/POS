@@ -1,7 +1,9 @@
 'use strict';
 const express = require('express');
 const { rateLimit } = require('express-rate-limit');
-const { protect } = require('../middleware/auth');
+const auth = require('../middleware/auth');
+const { protect } = auth;
+const { createHash } = require('node:crypto');
 const access = require('../utils/branch-access');
 const namespace = require('../services/extension-namespace');
 const runtime = require('../services/extension-runtime');
@@ -11,7 +13,21 @@ const extensionAccess = require('../services/extension-access');
 const sharedUpdate = require('../services/extension-shared-update');
 const accessPolicy = require('../../../src/extension-access-policy');
 
-function createRouter({ authenticate = protect, registry = runtime, executor = effects } = {}) {
+function githubLoginKey(req, scope, user, operator) {
+  const actor = String(user?._id || user?.id);
+  const login = operator.operatorLogin(req);
+  const credential = typeof login?.digest === 'string' && /^[a-f0-9]{64}$/.test(login.digest)
+    ? ['login', login.digest]
+    : typeof login?.sessionID === 'string' && login.sessionID
+      ? ['session', login.sessionID] : null;
+  if (!credential || !/^[a-f0-9]{24}$/i.test(actor) || !access.allowed(user, 'extensions', 'manage'))
+    access.fail('Sign in as an extension manager to connect GitHub.', 403);
+  return createHash('sha256').update(JSON.stringify([
+    req.db.databaseName, String(scope.license), String(scope.branchId), actor, credential,
+  ])).digest('hex');
+}
+
+function createRouter({ authenticate = protect, registry = runtime, executor = effects, operator = auth } = {}) {
   const router = express.Router();
   router.use(
     rateLimit({ windowMs: 60000, limit: 600, standardHeaders: 'draft-8', legacyHeaders: false })
@@ -47,14 +63,16 @@ function createRouter({ authenticate = protect, registry = runtime, executor = e
       res.set('Cache-Control', 'no-store');
       try {
         const scope = req.installScope;
-        const actor = String(req.user._id || req.user.id);
-        if (!/^[a-f0-9]{24}$/i.test(actor)) access.fail('Manager identity required.', 403);
-        const key = JSON.stringify([
-          req.db.databaseName,
-          String(scope.license),
-          String(scope.branchId),
-          actor,
-        ]);
+        const key = githubLoginKey(req, scope, req.user, operator);
+        const revalidate = async () => {
+          try {
+            const fresh = await operator.revalidateOperator(req);
+            if (githubLoginKey(req, scope, fresh, operator) === key) return;
+          } catch {
+            // Never forward identity-provider or session-store details.
+          }
+          access.fail('Access changed. Sign in and reconnect GitHub.', 403);
+        };
         const result = await github.run(
           key,
           req.body,
@@ -63,17 +81,20 @@ function createRouter({ authenticate = protect, registry = runtime, executor = e
           (ids) => req.db.collection('extension_installations').find(
             { license: scope.license, branch_id: scope.branchId, extensionId: { $in: ids } },
             { projection: { extensionId: 1, quarantinedDigests: 1 } }
-          ).toArray()
+          ).toArray(),
+          revalidate
         );
         if (result.source) {
           const filter = extensionAccess.key(scope, result);
           const installation = await req.db.collection('extension_installations').findOne(filter);
           result.accessRevision = installation?.accessRevision || 0;
           await sharedUpdate.attach(req, result, registry);
+          await github.confirm(key, req.body.ref, revalidate);
           const pin = { ...filter, packageDigest: result.packageDigest };
           await req.db
             .collection('extension_release_pins')
             .updateOne(pin, { $set: { source: result.source } }, { upsert: true });
+          await github.confirm(key, req.body.ref, revalidate);
         }
         res.json(result);
       } catch (error) {
