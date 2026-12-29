@@ -366,4 +366,38 @@ test('private releases show warnings, scope changes stop staging and disconnect 
     await page.getByText('Installation changed. Reconnect.').waitFor();
     assert.ok(await setupLink.evaluate(node => node === document.activeElement));
     assert.ok(await button('Connect with GitHub').isEnabled());
+
+    // The server's session expires even after GitHub accepts the code.
+    await page.evaluate(() => { window.codeLifetime = 2000; window.holdAction = 'stage'; });
+    await button('Connect with GitHub').click();
+    await button('Check authorization').click();
+    await button('Verify and review access').click();
+    await button('Disconnect').focus();
+    await page.getByText(/GitHub session expired/).waitFor();
+    assert.match(await trust.innerText(), /Sign in on GitHub/);
+    assert.equal(await page.getByText(/sample\.zip/).count(), 0);
+    assert.ok(await button('Connect with GitHub').evaluate(node => node === document.activeElement));
+    assert.equal(await button('Disconnect').count(), 0);
+    assert.ok(await page.getByLabel('GitHub repository URL').isEnabled());
+    if (process.env.PRINT_EVIDENCE_DIR)
+      await page.screenshot({ path: path.join(process.env.PRINT_EVIDENCE_DIR, 'GitHub-expired.png'), fullPage: true });
+    await page.evaluate(() => { window.codeLifetime = 60000; window.holdAction = null; });
+    await button('Connect with GitHub').click();
+    await page.evaluate(() => window.lateReply());
+    await link.waitFor();
+    assert.equal(await page.getByText(/cancelled.orders/).count(), 0);
+    assert.equal(await button('Apply on next restart').count(), 0);
+    assert.ok(await button('Check authorization').isEnabled());
+    await button('Disconnect').click();
+    await page.evaluate(() => { window.codeLifetime = 2000; });
+    await button('Connect with GitHub').click();
+    await button('Check authorization').click();
+    await button('Verify and review access').click();
+    await button('Apply on next restart').waitFor();
+    await setupLink.focus();
+    await page.getByText(/GitHub session expired/).waitFor();
+    assert.equal(await button('Apply on next restart').count(), 0);
+    assert.equal(await page.getByText(/Verified: example.orders/).count(), 0);
+    assert.ok(await setupLink.evaluate(node => node === document.activeElement));
+    assert.equal(await page.getByLabel('GitHub repository URL').inputValue(), 'https://github.com/example/another');
 });
