@@ -3612,6 +3612,9 @@
   "The outstanding balance changed. Review the payment again.": [
     "src/services/invoice-sync.js"
   ],
+  "The parked sale changed. Refresh sales.": [
+    "src/repositories/sale.repository.js"
+  ],
   "The pending payment needs reconciliation": [
     "src/services/invoice-sync.js"
   ],
