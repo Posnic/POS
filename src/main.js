@@ -1955,7 +1955,8 @@ ipcMain.handle('connectors:disable', async (event, payload) => {
       connectorSupervisor.registerDesktop(name,null);
       fs.writeFileSync(file,JSON.stringify({enabled:false}),{mode:0o600});
     }
-    connectorSupervisor.stop(name);
+    if (await connectorSupervisor.stop(name) === false)
+      return { ok: false, error: 'Connector shutdown unconfirmed. Retry stop before restarting.' };
     return { ok: true, connectors: connectorSupervisor.status() };
   } catch (error) {
     return { ok: false, error: error.message };

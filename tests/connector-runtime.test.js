@@ -598,3 +598,74 @@ test('an interrupted extension delivery cannot become an independent connector a
   assert.equal(fs.readFileSync(path.join(sup._engine(name).activeDir(), 'src/index.js'), 'utf8'),
     files['src/index.js']);
 });
+
+test('a managed connector is held until its original child exits, even after a failed stop', async t => {
+  const { root, sup, spawned } = setup(t);
+  const name = 'shipping', version = '1.0.0';
+  const files = { 'src/index.js': 'fixture' };
+  const extract = download(root, name, version, files, signedManifest(name, version, files));
+  let revoke;
+  const grant = {
+    config: () => ({ enabled: true, token: 'synthetic' }),
+    onRevoke(stop) { revoke = stop; },
+    revoke() { revoke(); },
+  };
+  sup.registerDesktop(name, grant);
+  assert.deepEqual(await sup.startAll({ extract, loadTree }), [name]);
+  const child = spawned[0].child;
+  child.pid = 123;
+  let attempts = 0;
+  child.kill = () => { attempts++; return true; };
+  grant.revoke();
+  const stopping = sup.stop(name);
+  assert.equal(sup.status()[0].state, 'stopping');
+  assert.equal(sup.desktopState(name, version), 'unknown');
+  assert.equal(sup.start(name), false);
+  assert.equal(sup.restart(name), false);
+  assert.equal(attempts, 1);
+  child.emit('error', new Error('synthetic child error'));
+  assert.equal(await stopping, false);
+  assert.equal(sup.desktopState(name, version), 'failed');
+  assert.equal(sup.connectors.get(name).child, child);
+  child.kill = () => { throw Error('refused'); };
+  assert.equal(await sup.stop(name), false);
+  child.kill = () => false;
+  assert.equal(await sup.stop(name), false);
+  assert.equal(sup.status()[0].state, 'stop-failed');
+  child.kill = () => true;
+  await assert.rejects(sup.stopAll(), /shutdown unconfirmed/);
+  assert.equal(sup.connectors.get(name).child, child);
+  assert.equal(sup.status()[0].state, 'stop-failed');
+  child.emit('exit', 0);
+  assert.equal(sup.status()[0].state, 'stopped');
+  assert.equal(sup.connectors.get(name).child, null);
+  assert.equal(sup.connectors.get(name).restarts.length, 0);
+  assert.equal(spawned.length, 1);
+  await sup.stopAll();
+});
+
+test('retry stop waits for exit before a managed replacement can start', async t => {
+  const { root, sup, spawned } = setup(t);
+  t.after(() => sup.stopAll());
+  const name = 'shipping', version = '1.0.0';
+  const files = { 'src/index.js': 'fixture' };
+  const extract = download(root, name, version, files, signedManifest(name, version, files));
+  const grant = () => ({ config: () => ({ enabled: true, token: 'synthetic' }), revoke() {} });
+  sup.registerDesktop(name, grant());
+  await sup.startAll({ extract, loadTree });
+  const child = spawned[0].child;
+  child.kill = () => false;
+  assert.equal(await sup.stop(name), false);
+  sup.registerDesktop(name, grant());
+  assert.equal(sup.start(name), false);
+  assert.equal(spawned.length, 1);
+  child.kill = () => true;
+  const retry = sup.stop(name);
+  assert.equal(sup.start(name), false);
+  child.emit('exit', 0);
+  assert.equal(await retry, true);
+  assert.equal(sup.start(name), true);
+  assert.equal(spawned.length, 2);
+  child.emit('error', new Error('late event'));
+  assert.equal(sup.desktopState(name, version), 'running');
+});

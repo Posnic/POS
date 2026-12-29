@@ -174,6 +174,8 @@ class ConnectorSupervisor {
   desktopState(name, version) {
     const entry = this.connectors.get(name);
     const grant = this.desktopGrants?.get(name);
+    if (entry?.state === 'stop-failed') return 'failed';
+    if (entry?.state === 'stopping') return 'unknown';
     if (!grant) return 'setup-required';
     if (this.stopped) return 'stopped';
     if (grant.connectorDigest && fs.existsSync(rollbackFile(this._engine(name), grant.connectorDigest)))
@@ -335,7 +337,7 @@ class ConnectorSupervisor {
     if (this.stopped) return false;
     if (!NAME_RE.test(String(name))) return false;
     const entry = this._entry(name);
-    if (entry.child) return true;
+    if (entry.child) return entry.state === 'running';
 
     const engine = this._engine(name);
     const pin = this.desktopGrants?.get(name)?.connectorDigest;
@@ -480,12 +482,32 @@ class ConnectorSupervisor {
       try { engine.markHealthy(); } catch (e) { /* not fatal */ }
     }, HEALTHY_AFTER_MS);
 
+    // A failed kill can emit an asynchronous error. Keep the original
+    // process tracked until exit, even if a subsequent grant replaces it.
+    child.on('error', () => {
+      if (entry.child !== child) return;
+      if (entry.pendingStop) entry.pendingStop.finish(false);
+      else if (!child.pid && entry.state === 'running') {
+        clearTimeout(entry.healthTimer);
+        entry.state = 'broken';
+        entry.launchGrant = null;
+        entry.child = null;
+        entry.startedAt = null;
+      }
+      this.log(`[connector:${name}] process operation failed`);
+    });
     child.on('exit', (code) => {
       if (entry.child !== child) return;
       entry.launchGrant = null;
       entry.child = null;
       entry.startedAt = null;
       clearTimeout(entry.healthTimer);
+      if (entry.state === 'stopping' || entry.state === 'stop-failed') {
+        entry.pendingStop?.finish(true);
+        entry.state = 'stopped';
+        this.log(`[connector:${name}] stopped`);
+        return;
+      }
       if (this.stopped || entry.state === 'stopped') return;
       entry.restarts.push(Date.now());
       entry.state = 'restarting';
@@ -524,10 +546,37 @@ class ConnectorSupervisor {
   stop(name) {
     const entry = this.connectors.get(name);
     if (!entry) return;
-    entry.state = 'stopped';
-    entry.launchGrant = null;
     clearTimeout(entry.restartTimer);
     clearTimeout(entry.healthTimer);
+    if (entry.pendingStop) return entry.pendingStop.done;
+    if (entry.child && entry.launchGrant) {
+      const child = entry.child;
+      entry.state = 'stopping';
+      let settle;
+      const done = new Promise(resolve => { settle = resolve; });
+      const finish = confirmed => {
+        if (entry.pendingStop?.done !== done) return;
+        clearTimeout(deadline);
+        entry.pendingStop = null;
+        if (!confirmed) {
+          entry.state = 'stop-failed';
+          this.log(`[connector:${name}] stop unconfirmed`);
+        }
+        settle(confirmed);
+      };
+      // Finish before the desktop shutdown step's one second limit. A late
+      // exit remains authoritative, but cannot trigger an automatic restart.
+      const deadline = setTimeout(() => finish(false), 850);
+      entry.pendingStop = { done, finish };
+      try {
+        if (child.kill() === false) finish(false);
+      } catch {
+        finish(false);
+      }
+      return done;
+    }
+    entry.state = 'stopped';
+    entry.launchGrant = null;
     if (entry.child) {
       try { entry.child.kill(); } catch (e) { /* already gone */ }
       entry.child = null;
@@ -541,14 +590,16 @@ class ConnectorSupervisor {
   restart(name) {
     const entry = this._entry(name);
     this.stop(name);
+    if (entry.child) return false;
     entry.restarts = [];
     entry.state = 'stopped';
     return this.start(name);
   }
 
-  stopAll() {
+  async stopAll() {
     this.stopped = true;
-    for (const name of this.connectors.keys()) this.stop(name);
+    const results = await Promise.all([...this.connectors.keys()].map(name => this.stop(name)));
+    if (results.includes(false)) throw Error('Connector shutdown unconfirmed. Check the till and retry.');
   }
 
   /* One call for the Integrations screen and support. */
@@ -562,6 +613,7 @@ class ConnectorSupervisor {
         installed: Boolean(engine.activeVersion()),
         version: engine.activeVersion(),
         enabled: Boolean(this._loadConfig(name)),
+        managed: Boolean(this.desktopGrants?.has(name)),
         state: entry.state,
         startedAt: entry.startedAt,
         recentExits: entry.restarts.length,

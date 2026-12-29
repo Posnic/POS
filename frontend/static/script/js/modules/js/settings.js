@@ -5616,7 +5616,12 @@ PosnicPro.integrations = {
                 $('#int_connectors_body').html('<tr><td colspan="4" class="text-center text-muted"><lang class="lang_none_installed_yet_connectors_arrive_with">None installed yet - connectors arrive with the till&#39;s update checks once published.</lang></td></tr>');
                 return;
             }
+            var label = function (key, fallback) {
+                return esc(PosnicPro.i18n?.t?.(key, fallback) || fallback);
+            };
             var badge = function (c) {
+                if (c.state === 'stopping') return '<span class="badge badge-warning">' + label('connector_stopping', 'Stopping') + '</span>';
+                if (c.state === 'stop-failed') return '<span class="badge badge-danger">' + label('connector_stop_failed', 'Stop unconfirmed') + '</span>';
                 if (!c.installed) return '<span class="badge badge-secondary">not installed</span>';
                 if (c.state === 'running') return '<span class="badge badge-success">running</span>';
                 if (c.state === 'crashloop') return '<span class="badge badge-danger">parked (kept failing)</span>';
@@ -5628,12 +5633,27 @@ PosnicPro.integrations = {
                 var action = c.enabled
                     ? '<button type="button" class="btn btn-outline-danger btn-sm int-conn-disable" data-name="' + esc(c.name) + '">Turn off</button>'
                     : '<button type="button" class="btn btn-outline-primary btn-sm int-conn-enable" data-name="' + esc(c.name) + '"' + (c.installed ? '' : ' disabled') + '>Turn on</button>';
+                if (c.state === 'stop-failed') {
+                    action = '<button type="button" class="btn btn-outline-danger btn-sm int-conn-disable" data-name="' + esc(c.name) + '">' +
+                        label('connector_retry_stop', 'Retry stop') + '</button>';
+                } else if (c.state === 'stopping') {
+                    action = '';
+                } else if (c.managed && !c.enabled) {
+                    action = label('connector_managed_in_extensions', 'Manage in Extensions');
+                }
                 html += '<tr><td>' + esc(c.name) + '</td>'
                     + '<td>' + esc(c.version || '—') + '</td>'
                     + '<td>' + badge(c) + '</td>'
                     + '<td class="text-right">' + action + '</td></tr>';
             });
             $('#int_connectors_body').html(html);
+            if (rows.some(function (c) { return c.state === 'stopping'; })) {
+                const body = document.getElementById('int_connectors_body');
+                const first = body?.firstElementChild;
+                setTimeout(function () {
+                    if (body?.isConnected && first === body.firstElementChild) PosnicPro.integrations.loadConnectors();
+                }, 1000);
+            }
         }).catch(function () {
             $('#int_connectors_body').html('<tr><td colspan="4" class="text-center text-danger"><lang class="lang_could_not_reach_the_till_39_s_connector_ru">Could not reach the till&#39;s connector runtime.</lang></td></tr>');
         });
@@ -5674,6 +5694,7 @@ PosnicPro.integrations = {
                 PosnicPro.integrations.loadConnectors();
             } else {
                 PosnicPro.alert('error', (res && res.error) || 'Could not stop it.');
+                PosnicPro.integrations.loadConnectors();
             }
         });
     },

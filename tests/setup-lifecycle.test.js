@@ -7,12 +7,15 @@ const vm = require('node:vm');
 const source = fs.readFileSync(path.join(__dirname, '../src/main.js'), 'utf8');
 
 test('fresh setup waits for every writer and owned database before snapshot and reset', async () => {
-  for (const running of [false, true]) {
+  for (const running of [false, true, 'connector']) {
     const calls = [];
     const context = {
       mongoDBManager: { usingExternal: false, dataPath: 'data', mongoProcess: { exitCode: running ? null : 0, signalCode: null }, stop: async () => calls.push('database') },
       backupManager: { stopScheduler: () => calls.push('backups') },
-      syncAgentManager: {}, connectorSupervisor: { stopAll: async () => calls.push('connectors') },
+      syncAgentManager: {}, connectorSupervisor: { stopAll: async () => {
+        calls.push('connectors');
+        if (running === 'connector') throw Error('Connector shutdown unconfirmed');
+      } },
       closeApiServer: async () => calls.push('api'), global: {},
       clearRendererStorage: async () => calls.push('sessions'), process: { env: { MONGODB_URI: 'local' } },
       app: { getPath: x => x, getName: () => 'Posnic' }, path,
@@ -26,7 +29,10 @@ test('fresh setup waits for every writer and owned database before snapshot and 
     };
     vm.createContext(context);
     vm.runInContext(source.slice(source.indexOf('async function saveAndResetLocalSetup('), source.indexOf("ipcMain.handle('install:fresh'")), context);
-    if (running) {
+    if (running === 'connector') {
+      await assert.rejects(context.saveAndResetLocalSetup(true), /Connector shutdown unconfirmed/);
+      assert.deepEqual(calls, ['verify', 'backups', 'sync', 'connectors']);
+    } else if (running) {
       await assert.rejects(context.saveAndResetLocalSetup(true), /still closing/);
       assert.ok(!calls.includes('snapshot-reset'));
     } else {
