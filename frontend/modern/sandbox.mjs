@@ -304,7 +304,7 @@ async function start(client) {
         return result;
     }
     const root=document.querySelector('main');
-    const bindings=window.createTillKeys(['F2','F3','F4','Alt+C','Alt+Y','Alt+5',...(session.couponsEnabled?['Alt+7']:[]),'Alt+8','F6','F9'],local);
+    const bindings=window.createTillKeys(['F2','F3','F4','Alt+C','Alt+Y','Alt+5',...(session.couponsEnabled?['Alt+7']:[]),'Alt+8',...(session.quickSaleEnabled?['Alt+Q']:[]),'F6','F9'],local);
     async function authorizeCheckoutDiscount(method,value,{draft,key,total}){
         check();
         const checkout={...shift,idempotencyKey:key,sales_total:total};
@@ -460,6 +460,35 @@ async function start(client) {
         }}:{}),
         invoiceClient:documentClient(session.invoiceAccess,true),
         quotationClient:documentClient(session.quoteAccess,false),
+        quickSale:session.quickSaleEnabled===true ? {
+            async load(){
+                check();
+                const response=await new Promise((resolve,reject)=>client.get({
+                    url:'setting/getPaymentAll',data:{quick_sale:1},timeout:10000,
+                    quietStatuses:[403,404,409,500]
+                },resolve,reject));
+                check();
+                const config=response?.data;
+                if(!config?.enabled || config.branch!==session.branch ||
+                    config.money?.currencyCode!==session.currency || config.money.currencyDigits!==session.digits ||
+                    !Array.isArray(config.methods) || !config.methods.length || journal.pending(true).length)throw Error();
+                return config;
+            },
+            record({config,total,name,method,sellerCode}){
+                check();
+                if(!config.methods.includes(method) || journal.pending(true).length)throw Error();
+                const draft={
+                    quick_sale:{branch:config.branch,currency:config.money.currencyCode,digits:config.money.currencyDigits,
+                        tax:config.tax.id,name:config.name,method:config.method},
+                    items:[{item_id:config.id,item_status:'instant',item_name:name,item_quantity:1,
+                        item_price_total:total,sale_inline_item_price:total,tax:config.tax.value,tax_type:'inclusive'}],
+                    sale_process:'Add',date:new Date().toISOString(),salesperson_code:sellerCode,
+                    customer_name:t('lang_walk_in_customer','Walk-in customer'),
+                    ...(method==='Cash'?{cash_received:total}:{})
+                };
+                return submit(draft,total,crypto.randomUUID(),{[method]:total});
+            }
+        }:undefined,
         ...session,scale:counterScale(session.scaleEnabled,window.electronAPI?.hardware),displayCheck:check,sellerClient,branchCountry:local.get('country_setting'),shop:/\bsandbox\b/i.test(session.shop)?session.shop:session.shop+' · Sandbox',locale,t,
         browseReceipts:session.canPreview?async ({page,sort,number,customer,day,id,product,history})=>{
             verifyReceiptScope();

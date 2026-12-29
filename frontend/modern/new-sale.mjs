@@ -2,6 +2,7 @@ import { saleGuideAction } from './sale-guide.mjs';
 import { mountBasketFinder } from './basket-finder.mjs';
 import { sellerSearch } from './seller-search.mjs';
 import { cartLabels, cashLabels } from './layout.labels.mjs';
+import { mountQuickSale } from './quick-sale.mjs';
 import { mountKeyboard, cashCount, receiptAction } from './keyboard.mjs';
 import { walletPayment, tenderAmounts, splitEditor, saleConfirmation, tenderLabel } from './tender.mjs';
 import { mountRefund } from './refund.mjs';
@@ -34,7 +35,7 @@ import { mountShortcuts } from './shortcuts.mjs';
 // The host provides the authorized catalog page, checkout service and configured keys.
 import {connectDisplay,customerBasket} from './display-host.mjs';
 
-export function mountSale(root, { loadSaleGuides, loadBasketFields, displayCheck, branchCountry, recoveredReceipt, readTender, readCopy, historyCorrection, savedPreview, recoverPoints, pendingPoints, pointsReview, allowDeferred, keyboardActions, loadDenominations, saleTimeZone, invoiceClient, quotationClient, refundClient, authorizeDrawer, readReceipt, findReceipt, lockedReceipt, correctPayment, correctBill, browseReceipts, receiptShare, receiptDesign, previewReceiptQr, sellerClient, parkedZone, t = (_, english) => english, catalog, firstPage, loadTiles, products, lookup, lookupFirst, scale, askQuantity = false, quickEdit = false, tipsEnabled = false, chargesEnabled = false, couponsEnabled = false, customers, findCustomers, createCustomer, customerFields, locale, currency, digits, shop, registerName, readShift, openRegister, resumeRegister, preview, pay, hold, parked, cashRecovery, previewHold, resumeClassic, reviewClear, clearParked, reviewHold, cancelHold, settleHold, reviewBalance, settleBalance, canCollectCredit=true, authorizeDiscount, authorizeCheckoutDiscount, bindings, autoFocus = true, classic }) {
+export function mountSale(root, { quickSale, loadSaleGuides, loadBasketFields, displayCheck, branchCountry, recoveredReceipt, readTender, readCopy, historyCorrection, savedPreview, recoverPoints, pendingPoints, pointsReview, allowDeferred, keyboardActions, loadDenominations, saleTimeZone, invoiceClient, quotationClient, refundClient, authorizeDrawer, readReceipt, findReceipt, lockedReceipt, correctPayment, correctBill, browseReceipts, receiptShare, receiptDesign, previewReceiptQr, sellerClient, parkedZone, t = (_, english) => english, catalog, firstPage, loadTiles, products, lookup, lookupFirst, scale, askQuantity = false, quickEdit = false, tipsEnabled = false, chargesEnabled = false, couponsEnabled = false, customers, findCustomers, createCustomer, customerFields, locale, currency, digits, shop, registerName, readShift, openRegister, resumeRegister, preview, pay, hold, parked, cashRecovery, previewHold, resumeClassic, reviewClear, clearParked, reviewHold, cancelHold, settleHold, reviewBalance, settleBalance, canCollectCredit=true, authorizeDiscount, authorizeCheckoutDiscount, bindings, autoFocus = true, classic }) {
     const money = new Intl.NumberFormat(locale, { style: 'currency', currency,
         minimumFractionDigits: digits, maximumFractionDigits: digits }).format;
     const life = new AbortController();
@@ -1241,6 +1242,22 @@ export function mountSale(root, { loadSaleGuides, loadBasketFields, displayCheck
             target.append(button);
         }
     }
+    const quick=quickSale && mountQuickSale(root,{
+        client:quickSale,actions:billActions,on,t,amounts,scaleMoney,money,currency,seller,
+        available:()=>!cart.size && !customer.value && !discount.value && !deferred && !quote &&
+            !search.value.trim() && !couponCode && !charges.length && !notes.conflict() &&
+            !scanning && !cameraOpen && !pending && !uncertain && !receipt?.pending,
+        recorded(saved,total,method){
+            resetCart();
+            showPaymentStatus(saleConfirmation(t,money,{total,allocation:{[method]:total}}),saved);
+            appendNumber(saved.sale_number,status,get('#receipt-status'));
+            showCart(false);
+            ready();
+            drawer?.afterSale(saved);
+            display?.saved(money(total));
+            offerCollection(saved,total);
+        }
+    });
     const balance=reviewBalance && mountBalance(root,{
         on,reviewBalance,settleBalance,money,locale,amounts,scale:scaleMoney,t,
         cashCount,loadDenominations,signal:life.signal,
@@ -1362,6 +1379,7 @@ export function mountSale(root, { loadSaleGuides, loadBasketFields, displayCheck
     function refreshShiftAvailability() {
         const locked=cameraOpen || scanning || pending || uncertain || receipt?.pending;
         disable(shiftButton,locked);
+        quick?.sync();
         balance?.sync();
         disable(balance?.button,locked || !!deferred || balance?.button.hidden);
     }
@@ -2625,7 +2643,7 @@ export function mountSale(root, { loadSaleGuides, loadBasketFields, displayCheck
     on(window,'hashchange',focusDisplay);
     focusDisplay();
     return () => {
-        if (quote?.fromQuotation || refund?.dialog.open || receipt?.pending || receipt?.dialog.open || receipt?.searching || balance?.dialog.open || deferred || customerEntry?.open || scanning || pending || picker.open || get('#unit-picker').open || get('#weigh').open || get('#ask-quantity')?.open || cart.size || customer.value || discount.value) return false;
+        if (quick?.dialog.open || quote?.fromQuotation || refund?.dialog.open || receipt?.pending || receipt?.dialog.open || receipt?.searching || balance?.dialog.open || deferred || customerEntry?.open || scanning || pending || picker.open || get('#unit-picker').open || get('#weigh').open || get('#ask-quantity')?.open || cart.size || customer.value || discount.value) return false;
         life.abort();
         clearTimeout(discountTimer);
         sellerMount.replaceChildren();

@@ -41,6 +41,7 @@ export function mountShortcuts(root, bindings, on, showCart, compact, t = (_,fal
     if(keyboard)actions.push(...keyboard.actions,['Alt+8',t('lang_saledescription_title','Sale note'),'#sale-note']);
     if (!get('#scan-camera').hidden) actions.splice(1,0,['Alt+B','Scan with camera','#scan-camera']);
     if (get('#new-customer')) actions.splice(2,0,['F3','Add customer to current sale','#new-customer']);
+    if (get('#quick-sale-launch')) actions.splice(-1,0,['Alt+Q',t('lang_quick_sale','Quick sale'),'#quick-sale-launch']);
     if (get('#coupon')) actions.splice(-1,0,['Alt+7','Coupon code','#coupon']);
     if (get('#hold-sale')) actions.splice(-1,0,['F4','Hold sale','#hold-sale']);
     for(const [key,selector] of [['Alt+S','#save-quotation'],['Alt+I','#save-invoice']]){
@@ -106,7 +107,7 @@ export function mountShortcuts(root, bindings, on, showCart, compact, t = (_,fal
         : t('lang_modern_keys_adjust','For quantity, use ↑ or ↓, then Enter to return to search.');
     get('#edit-keys').textContent=editTitle;
     get('#key-editor p').textContent=t('lang_modern_keys_scope','Changes apply to your profile at this branch on this device.');
-    const select=searchableChoice(get('.sale-choice'),{
+    const select=searchableChoice(editor.querySelector('.sale-choice'),{
         id:'key-action',on,t,label:t('lang_action','Action'),changed:prepare
     });
     choice.parentNode.firstChild.nodeValue=t('lang_modern_keys_new','New shortcut');
@@ -342,7 +343,7 @@ export function mountShortcuts(root, bindings, on, showCart, compact, t = (_,fal
         if (keyboard?.paymentKey?.(id,key)) return;
         const target = keyboard?.previewTarget?.(id) || get(selector);
         if (!target || target.disabled) return;
-        if(id===basketId){target.click();return;}
+        if(id===basketId || id==='Alt+Q'){target.click();return;}
         if(id===moreId){
             if(compact.matches)showCart(true);
             keyboard.openMore(target);

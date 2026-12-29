@@ -3376,3 +3376,13 @@
         & footer button { min-height:44px; padding-block:6px; }
     }
 }
+
+.modern-sale #quick-sale { max-height:95dvh; overflow:auto; }
+.modern-sale #quick-context { margin-block:6px 16px; overflow-wrap:anywhere; }
+.modern-sale #quick-sale fieldset { min-width:0; margin:0; padding:0; border:0; }
+.modern-sale #quick-sale fieldset > label { display:block; margin:0; }
+.modern-sale #quick-sale fieldset > input { width:100%; min-height:44px; margin-block:4px 14px; }
+.modern-sale #quick-amount { font-size:1.5em; font-weight:650; font-variant-numeric:tabular-nums; }
+.modern-sale #quick-sale button { min-height:44px; }
+.modern-sale #quick-sale footer .primary { flex:1 1 13em; }
+.modern-sale #quick-sale [role=alert]:empty { margin-block:14px 0; }

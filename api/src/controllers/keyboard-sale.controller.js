@@ -1015,6 +1015,8 @@ async function keyboardSale(req, res, next, operation) {
         checkoutApproval:
           Array.isArray(req.user.access?.pos_manager_approval) &&
           req.user.access.pos_manager_approval.includes('discount_apply'),
+        quickSaleEnabled:
+          branch.quick_sale_enable === true && require('../services/quick-sale').allowed(req.user),
         quickEdit:
           branch.sale_quick_edit_enable !== false &&
           canPos(req.user, 'price_override') &&
