@@ -127,3 +127,55 @@ for (const [currencyCode, currencyDigits, amount, paid, due] of [
     assert.ok(!pdf.includes('(Rs '));
   });
 }
+
+for (const paper of ['a5', 'a4', 'letter']) {
+  for (const bulk of [false, true]) test((bulk ? 'bulk' : 'large') + ' invoice keeps columns and full charge names separate on ' + paper, () => {
+    const rows = new Map();
+    function PDF(options) {
+      const doc = new jsPDF(options);
+      const draw = doc.text;
+      doc.text = function (str, x, y, opts) {
+        const width = doc.getTextWidth(str);
+        const left = opts?.align === 'right' ? x - width : x;
+        const key = doc.getNumberOfPages() + '/' + y.toFixed(2);
+        if (!rows.has(key)) rows.set(key, []);
+        rows.get(key).push({ str, left, right: left + width });
+        return draw.apply(doc, arguments);
+      };
+      return doc;
+    }
+    const charge = 'International freight and handling charges for refrigerated goods';
+    const inv = {
+      currencyCode: 'KWD', currencyDigits: 3, customer_name: 'Willow Cafe',
+      created_date: '2026-12-29', invoice_id: 'INV-012', sale_id: 'sale', status: 'partial',
+      items: [{ item_id: 'a', item_name: 'Single origin coffee beans', qty: bulk ? 1 : 2,
+        unit_price: 123456789.125, line_total: bulk ? 123456789.125 : 246913578.25 },
+        ...(bulk ? [{ item_id: 'b', item_name: 'Packaging', qty: 123456789.125,
+          unit_price: 1, line_total: 123456789.125 }] : [])],
+      counter_units: [{ item_id: 'a', unit: 'Pallet of twelve cartons' }],
+      subtotal: 246913578.25, discount: { computed: 24691357.825, type: 'percent', value: 10 },
+      charges: [{ name: charge, computed: 10000000 }],
+      total: 232222220.425, paid_amount: 100000000, balance: 132222220.425,
+    };
+    const opts = PosnicPro.invoices._pdfOpts(inv);
+    opts.paperSize = paper;
+    const doc = PosnicPro.quotes._buildPdf(PDF, inv, { name: 'Test Bakery' }, null, opts);
+    if (process.env.POSNIC_PDF_EVIDENCE)
+      fs.writeFileSync(path.join(process.env.POSNIC_PDF_EVIDENCE, (bulk ? 'bulk-' : 'large-') + paper + '.pdf'),
+        Buffer.from(doc.output('arraybuffer')));
+    const cells = [...rows.values()].flat();
+    for (const row of rows.values()) {
+      if (!row.some(cell => cell.str.includes('KWD'))) continue;
+      row.sort((a, b) => a.left - b.left);
+      for (const [i, cell] of row.entries()) {
+        assert.ok(cell.left >= 9 && cell.right <= doc.internal.pageSize.getWidth() - 9, cell.str);
+        if (i) assert.ok(cell.left - row[i - 1].right >= 1, JSON.stringify(row));
+      }
+    }
+    if (bulk) assert.ok(cells.some(cell => cell.str === '123456789.125'));
+    for (const price of ['123456789.125', '246913578.250', '232222220.425', '100000000.000', '132222220.425'])
+      assert.ok(cells.some(cell => cell.str === 'KWD ' + price), price);
+    const labels = cells.filter(cell => !cell.str.includes('KWD')).map(cell => cell.str).join(' ');
+    assert.ok(labels.includes(charge), labels);
+  });
+}

@@ -202,11 +202,19 @@ globalThis.PosnicDocumentSheet = function (C, q, seller, logo, opts, helpers) {
         if (q.customer_email) { writer.splitTextToSize(txt(q.customer_email), R - M).forEach(function (ln) { writer.text(ln, M, y); y += 4.3; }); }
         y += 4;
 
-        /* items table: fixed professional columns */
+        /* Measure printed values once so all rows keep the same numeric edges. */
         var colIdx = compact ? 7 : 9, colQty = compact ? 12 : 16, colPrice = compact ? 25 : 28, colAmt = compact ? 28 : 31;
         var tableW = R - M;
+        doc.setFont('helvetica', 'normal'); doc.setFontSize(8.8);
+        (q.items || []).forEach(function (item) {
+          colQty = Math.max(colQty, writer.getTextWidth(String(item.qty)) + 3);
+          colPrice = Math.max(colPrice, writer.getTextWidth(money(item.unit_price)) + 3);
+          colAmt = Math.max(colAmt, writer.getTextWidth(money(item.line_total)) + 3);
+        });
         var colItem = tableW - colIdx - colQty - colPrice - colAmt;
-        var xIdx = M, xItem = M + colIdx, xQty = xItem + colItem, xPrice = xQty + colQty, xAmt = xPrice + colPrice;
+        var stacked = colItem < 32;
+        if (stacked) { colItem = tableW - colIdx; }
+        var xIdx = M, xItem = M + colIdx, xQty = R - colQty - colPrice - colAmt, xPrice = xQty + colQty, xAmt = xPrice + colPrice;
         var padY = 2.1, lineH = 4.1;
         var chunkFit = function (t, wAvail) {
           var out = [], cur = '';
@@ -221,6 +229,7 @@ globalThis.PosnicDocumentSheet = function (C, q, seller, logo, opts, helpers) {
           doc.setFont('helvetica', 'bold'); doc.setFontSize(8); doc.setTextColor(45, 55, 72);
           writer.text('#', xIdx, y + 4);
           writer.text('ITEM', xItem, y + 4);
+          if (stacked) { y += 4; }
           writer.text('QTY', xQty + colQty - 1, y + 4, { align: 'right' });
           writer.text('UNIT PRICE', xPrice + colPrice - 1, y + 4, { align: 'right' });
           writer.text('AMOUNT', xAmt + colAmt, y + 4, { align: 'right' });
@@ -286,7 +295,7 @@ globalThis.PosnicDocumentSheet = function (C, q, seller, logo, opts, helpers) {
             doc.setFontSize(8.8);
           }
           var subH = subLines.length * 3.6;
-          var rowH = lines.length * lineH + subH + padY * 2;
+          var rowH = lines.length * lineH + subH + padY * 2 + (stacked ? lineH : 0);
           if (y + rowH > bottom) { pageFooter(); doc.addPage(); y = M + 2; tableHead(); }
           doc.setFont('helvetica', 'normal'); doc.setFontSize(8.8); doc.setTextColor(26, 32, 44);
           var base = y + padY + lineH * 0.78;
@@ -299,6 +308,7 @@ globalThis.PosnicDocumentSheet = function (C, q, seller, logo, opts, helpers) {
             });
             doc.setFontSize(8.8); doc.setTextColor(26, 32, 44);
           }
+          if (stacked) { base += lines.length * lineH + subH; }
           writer.text(qtyLabel, xQty + colQty - 1, base, { align: 'right' });
           writer.text(money(l.unit_price), xPrice + colPrice - 1, base, { align: 'right' });
           writer.text(money(l.line_total), xAmt + colAmt, base, { align: 'right' });
@@ -308,33 +318,42 @@ globalThis.PosnicDocumentSheet = function (C, q, seller, logo, opts, helpers) {
         });
 
         /* totals: right-hand block */
-        var totX = R - 66;
+        var totX = R - Math.max(66, colAmt + 35);
+        var summaryRow = function (name, value, payment, bold) {
+          var style = function () {
+            doc.setFont('helvetica', bold ? 'bold' : 'normal');
+            doc.setFontSize(payment ? 9.5 : 9);
+            doc.setTextColor(bold ? 26 : 70, bold ? 32 : 78, bold ? 44 : 92);
+          };
+          style();
+          var space = R - totX - writer.getTextWidth(value) - 4;
+          var labels = [];
+          writer.splitTextToSize(name, space).forEach(function (line) {
+            chunkFit(line, space).forEach(function (piece) { labels.push(piece); });
+          });
+          if (!labels.length) { labels.push(''); }
+          ensure(8 + (labels.length - 1) * 4.5);
+          style(); // A page footer changes the active font.
+          var baseline = y + (payment ? 2 : 4);
+          labels.forEach(function (line, index) { writer.text(line, totX, baseline + index * 4.5); });
+          writer.text(value, R, baseline, { align: 'right' });
+          y += 6 + (labels.length - 1) * 4.5;
+        };
         ensure(26);
         y += 3;
-        doc.setFont('helvetica', 'normal'); doc.setFontSize(9); doc.setTextColor(70, 78, 92);
-        writer.text('Subtotal', totX, y + 4);
-        writer.text(money(q.subtotal), R, y + 4, { align: 'right' });
-        y += 6;
+        summaryRow('Subtotal', money(q.subtotal));
         if (q.discount && Number(q.discount.computed) > 0) {
           var dLabel = 'Discount' + (q.discount.type === 'percent' ? ' (' + q.discount.value + '%)' : '');
-          writer.text(dLabel, totX, y + 4);
-          writer.text('-' + money(q.discount.computed), R, y + 4, { align: 'right' });
-          y += 6;
+          summaryRow(dLabel, '-' + money(q.discount.computed));
         }
         (q.charges || []).forEach(function (c) {
-          ensure(12);
-          writer.text(txt(c.name).slice(0, 34), totX, y + 4);
-          writer.text((c.sign === -1 ? '-' : '') + money(c.computed), R, y + 4, { align: 'right' });
-          y += 6;
+          summaryRow(txt(c.name), (c.sign === -1 ? '-' : '') + money(c.computed));
         });
         if (Number(q.tax_total) > 0) {
           var taxRows = helpers.taxBreakup(q.items, function (l) { return Number(l.tax_amount) || 0; });
           if (!taxRows.length) { taxRows = [{ label: helpers.t('lang_module_tax', 'Tax'), amount: Number(q.tax_total) }]; }
           taxRows.forEach(function (t) {
-            ensure(12);
-            writer.text(txt(t.label).slice(0, 34), totX, y + 4);
-            writer.text(money(t.amount), R, y + 4, { align: 'right' });
-            y += 6;
+            summaryRow(txt(t.label), money(t.amount));
           });
         }
         ensure(15);
@@ -347,11 +366,7 @@ globalThis.PosnicDocumentSheet = function (C, q, seller, logo, opts, helpers) {
         /* an invoice says what was paid and what is still due, under the total */
         if (o && o.afterTotal && o.afterTotal.length) {
           o.afterTotal.forEach(function (row) {
-            ensure(8);
-            doc.setFont('helvetica', row.bold ? 'bold' : 'normal'); doc.setFontSize(9.5); doc.setTextColor(row.bold ? 26 : 70, row.bold ? 32 : 78, row.bold ? 44 : 92);
-            writer.text(txt(row.label), totX, y + 2);
-            writer.text(typeof row.value === 'number' ? money(row.value) : txt(row.value), R, y + 2, { align: 'right' });
-            y += 6;
+            summaryRow(txt(row.label), typeof row.value === 'number' ? money(row.value) : txt(row.value), true, row.bold);
           });
           y += 2;
         }
