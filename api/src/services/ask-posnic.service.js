@@ -619,6 +619,12 @@ function collectedTaxRequest(question) {
 
 function isTenderCollection(question) {
   const text = question.toLowerCase();
+  if (
+    /^how much (?:(?:cash|upi|(?:credit |debit )?card) did (?:we|i) take(?: in)?|did (?:we|i) (?:take|collect|receive) (?:in cash|by (?:card|upi))) (?:today|yesterday|(?:this|last|previous) (?:week|month|year))(?: after (?:returns|refunds))?[?!.]*$/.test(
+      text.trim().replace(/\s+/g, ' ')
+    )
+  )
+    return true;
   return (
     /\b(?:net|gross) (?:cash|upi|(?:(?:credit|debit) )?card) (?:payments?|collections?|takings)\b/.test(
       text
@@ -643,6 +649,14 @@ function intentFrom(question) {
   if (daily && activityPeriod(question, null)) return daily;
   if (reportLanguage.receiptProduct(question)) return 'top_items';
   if (reportLanguage.salesActivity(question)) return 'sales';
+  // Only a single outlet day can offer a Day-End PDF.
+  if (
+    /^(?:(?:show|get|open)(?: me)? (?:the |my )?)?(?:(?:today|yesterday)['’]s )?day[ -]end (?:report|summary)(?: for (?:today|yesterday))?[.!?]*$/i.test(
+      question.trim()
+    ) &&
+    (question.match(/\b(?:today|yesterday)\b/gi) || []).length < 2
+  )
+    return 'recorded_total';
   if (require('./ask-posnic-reorder.service').coverWindow(question)) return 'stock_cover';
   if (reportLanguage.tradingWindow(question)) return 'unknown';
   const timedMeasure = reportLanguage.salesHours(question);

@@ -1634,6 +1634,11 @@ async function read(
     collections ||
     average
   ) {
+    const summaryDay =
+      range.period === 'today' ||
+      (range.period === 'yesterday' &&
+        !sessionStart &&
+        /\bday[ -]end (?:report|summary)\b/i.test(question));
     const summaries = await sales
       .aggregate(
         [
@@ -1648,7 +1653,7 @@ async function read(
               amount: { $sum: verifyReceipts ? '$receiptAmount' : '$amount' },
               count: { $sum: 1 },
               ...(collections && { uncertain: { $max: '$uncertain' } }),
-              ...(intent === 'recorded_total' && range.period === 'today'
+              ...(intent === 'recorded_total' && summaryDay
                 ? { highest: { $max: '$amount' } }
                 : {}),
               ...(average ? { firstDate: { $min: '$date' } } : {}),
@@ -1820,7 +1825,7 @@ async function read(
             }
           : {}),
         ...(!paidOnly &&
-        ['today', 'all_time'].includes(range.period) &&
+        (summaryDay || range.period === 'all_time') &&
         intent === 'recorded_total' &&
         !tender
           ? {
@@ -1830,7 +1835,7 @@ async function read(
                 bills: count,
                 outlet: branch.branch_name,
                 period: when,
-                ...(range.period === 'today'
+                ...(summaryDay
                   ? {
                       day: moment(end).tz(timezone).format('YYYY-MM-DD'),
                       average: count

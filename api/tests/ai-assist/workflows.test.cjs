@@ -86016,6 +86016,63 @@ test('Refund amounts require a reconciled receipt, exact currency precision and 
  await post('ask',{question:q,conversation_id:staff.conversation_id},{bearer:staffToken,status:403});
  assert.deepEqual(await sales.findOne(filter),original);
 });
+test('Dated refund and tender questions reconcile a real sale, partial refund and remaining refund',async()=>{
+ const {start,id,items}=await discountedQuoteFixture();
+ await items.updateOne({_id:id},{$set:{company_price:20}});
+ await db.collection('ask_posnic_preferences').updateOne({license:String(license)},
+   {$addToSet:{allowed_actions:{$each:['sale_checkout','sale_draft','sale_refund']}}},{upsert:true});
+ const next=await start('How much for 3 Coke including tax?');
+ const review=await next('Sell them for cash');
+ const paid=await post('cash-sales/'+review.cash_review+'/confirm',{revision:0,cash_received:'200'});
+ const route='receipts/'+paid.sales_id+'/refund-';
+ const sales=db.collection('sales');
+ for(const [count,refund,net,tax,profit] of [[0,0,14160,2160,6000],[1,4720,9440,1440,4000],[2,14160,0,0,0]]){
+   if(count){
+     const selected=await next(count===1?'Return one of them':'Return the rest');
+     const preview=await post(route+'preview',{...selected.refund_request,refund_turn:selected.refund_turn});
+     await post(route+'confirm',{review_id:preview.review_id});
+   }
+   const before=await sales.findOne(scope);
+   const check=async(q,intent,cents)=>{
+     const r=await ask(q);
+     assert.equal(r.intent,intent,q+' '+r.answer);
+     assert.ok(!r.action&&!r.proposal&&!r.refund_request&&!r.cash_review);
+     if(cents!==null)assert.ok(r.answer.includes((cents/100).toFixed(2)),q+' '+r.answer);
+     return r;
+   };
+   for(const q of ['How much did we refund today?','How many refunds did we issue today?','What was the refund total today?']){
+     const r=await check(q,'daily_refunds',refund||null);
+     if(count)assert.deepEqual(r.presentation.stats,[['Refunds','INR '+(refund/100).toFixed(2)],['Returns',count]]);
+     else assert.match(r.answer,/No sales returns/);
+   }
+   await check('How much cash did we take today?','tender_collections',14160);
+   await check('How much did we collect in cash today after refunds?','tender_collections',net);
+   await check('How much tax did we collect today?','tax',tax);
+   await check('Gross profit today','gross_profit',profit);
+   await check('Net profit today','profit',profit);
+   const close=await check('Show the day end report','recorded_total',net);
+   assert.equal(close.sales_summary.bills,net?1:0);
+   assert.deepEqual(await sales.findOne(scope),before);
+   assert.equal((await items.findOne({_id:id})).available_quantity,[7,8,10][count]);
+ }
+ await post('ask',{question:'How much did we refund today?'},{bearer:staffToken,status:403});
+});
+
+test('Day-end requests expose yesterday’s outlet date and keep other periods separate',async t=>{
+ await useReportTestZone(t,'Asia/Kolkata');
+ const yesterday=require('moment-timezone').tz('Asia/Kolkata').subtract(1,'day').startOf('day');
+ const bill={...scope,sale_process:'Add',payment_status:'Paid',currencyCode:'INR',currencyDigits:2,payment_mode:'Cash',sales_total:55,items_total:55,date:yesterday.toDate()};
+ await db.collection('sales').insertMany([bill,{...bill,_id:new ObjectId(),sales_total:99,items_total:99,date:yesterday.clone().add(1,'day').toDate()}]);
+ const prior=await ask('Show the day-end summary for yesterday');
+ assert.equal(prior.sales_summary.day,yesterday.format('YYYY-MM-DD'));
+ assert.equal(prior.sales_summary.amount,'INR 55.00');
+ assert.equal(prior.sales_summary.highest,'INR 55.00');
+ assert.equal((await ask('Show the day end report')).sales_summary.amount,'INR 99.00');
+ assert.ok(!(await ask('Show total sales yesterday')).sales_summary);
+ const refunds=require('../../src/services/ai-assist-refund-trend');
+ for(const q of ['Refund the latest bill today','How much did we refund today for Tea?','Show total refunds today by employee','How much tax did we refund today?'])assert.equal(refunds.matches(q),false,q);
+});
+
 test('Remaining refund follows the partial receipt and requires a second review even after a newer sale',async()=>{
  const {id,items,start}=await discountedQuoteFixture();
  await db.collection('ask_posnic_preferences').updateOne({license:String(license)},
