@@ -604,7 +604,7 @@ test('customer chooser separates search, new details and walk-in with explicit a
  const h=setup();let searchConfig;h.w.$.fn.autocomplete=function(config){if(typeof config==='object')searchConfig=config;return this;};h.app.showDataTablePage();await flush();await h.click('table');await h.click('customer');
  const modal=h.w.document.querySelector('dialog'),submit=modal.querySelector('[type=submit]');
  assert.equal(modal.querySelector('[data-customer-panel=new]').hidden,true);assert.equal(submit.disabled,true);
- searchConfig.onSelect({data:{id:'person',name:'Anita',phone:'123'}});assert.equal(submit.disabled,false);assert.equal(submit.textContent,'Use this customer');assert.match(modal.querySelector('[data-selected-customer]').textContent,/Anita/);
+ searchConfig.onSelect({version:0,data:{id:'person',name:'Anita',phone:'123'}});assert.equal(submit.disabled,false);assert.equal(submit.textContent,'Use this customer');assert.match(modal.querySelector('[data-selected-customer]').textContent,/Anita/);
  modal.querySelector('#kv2-customer-search').dispatchEvent(new h.w.Event('input'));assert.equal(submit.disabled,true);
  modal.querySelector('[data-customer-mode=new]').click();assert.equal(modal.querySelector('[data-customer-panel=new]').hidden,false);assert.equal(submit.textContent,'Add to order');
  modal.querySelector('[data-customer-mode=walkin]').click();assert.equal(submit.textContent,'Use walk-in customer');modal.querySelector('form').dispatchEvent(new h.w.Event('submit',{cancelable:true}));await flush();
@@ -653,6 +653,51 @@ test('takeaway opens with guest count focused and selected, and add-again and di
  } finally {h.close();}
 });
 
+test('changing customer modes keeps new details separate and rejects delayed selections',async t=>{
+ const h=setup();t.after(()=>h.close());
+ let config;
+ h.w.$.fn.autocomplete=function(value){if(typeof value==='object')config=value;return this;};
+ h.app.showDataTablePage();await flush();await h.click('table');
+ Object.assign(h.app.state.sale,{customer_id:'saved',customer_name:'Anita',customer_phone:'123'});
+ await h.click('customer');
+ const modal=h.w.document.querySelector('dialog'),get=sel=>modal.querySelector(sel);
+ const choose=mode=>get('[data-customer-mode='+mode+']').click();
+ const stale={version:0,data:{id:'late',name:'Delayed',phone:'987'}};
+ choose('new');
+ assert.equal(h.w.document.activeElement,get('[name=name]'));
+ assert.equal(get('[name=name]').value,'');
+ assert.equal(get('[name=phone]').value,'');
+ get('[name=name]').value='New guest';
+ get('[name=phone]').value='456';
+ choose('find');
+ config.onSelect(stale);
+ assert.equal(get('[type=submit]').disabled,true);
+ choose('new');
+ config.onSelect(stale);
+ get('form').dispatchEvent(new h.w.Event('submit',{cancelable:true}));await flush();
+ const saved=h.calls.find(c=>c.url==='sales/orderCustomer').body;
+ assert.equal(saved.customerId,undefined);
+ assert.equal(saved.name,'New guest');
+ assert.equal(saved.phone,'456');
+});
+
+test('reopening an unsaved guest focuses their name and isolates mixed-script search results',async t=>{
+ const h=setup();t.after(()=>h.close());
+ let config;
+ h.w.$.fn.autocomplete=function(value){if(typeof value==='object')config=value;return this;};
+ h.app.showDataTablePage();await flush();await h.click('table');
+ Object.assign(h.app.state.sale,{customer_id:null,customer_name:'ريم',customer_phone:'+123'});
+ await h.click('customer');
+ const modal=h.w.document.querySelector('dialog');
+ assert.equal(h.w.document.activeElement,modal.querySelector('[name=name]'));
+ assert.equal(h.w.document.activeElement.value,'ريم');
+ assert.equal(modal.querySelector('[name=phone]').value,'+123');
+ const result=h.w.document.createElement('div');
+ result.innerHTML=config.formatResult({data:{name:'ريم <img>',phone:'+123 <em>'}});
+ assert.equal(result.querySelector('img,em'),null);
+ assert.equal(result.querySelector('bdi[dir=ltr]').textContent,'+123 <em>');
+});
+
 test('customer suggestions start with ten customers inside the form and ignore stale searches',async()=>{
  const h=setup();let config,initial=false;
  try {
@@ -660,8 +705,8 @@ test('customer suggestions start with ten customers inside the form and ignore s
  h.app.showDataTablePage();await flush();await h.click('table');await h.click('customer');
  const modal=h.w.document.querySelector('dialog');assert.equal(initial,true);assert.equal(config.minChars,0);assert.equal(config.appendTo,modal.querySelector('[data-customer-results]'));assert.ok(config.appendTo.closest('section'));
  const requests=[];h.w.PosnicPro.get=(o,done)=>requests.push({o,done});let defaults;
- config.lookup('',r=>defaults=r);assert.equal(requests[0].o.url,'customers');assert.equal(requests[0].o.data.limit,10);
- requests[0].done({type:'success',data:{list:Array.from({length:12},(_,i)=>({_id:'id'+i,name:'Customer '+i,phone:'123'}))}});await flush();assert.equal(defaults.suggestions.length,10);assert.equal(defaults.suggestions[0].data.id,'id0');
+ config.lookup('',r=>defaults=r);assert.equal(requests[0].o.url,'customers/getCustomersAjaxList');assert.equal(requests[0].o.data.picker,'1');assert.equal(requests[0].o.data.limit,12);
+ requests[0].done({type:'success',data:{suggestions:Array.from({length:12},(_,i)=>({id:'id'+i,name:'Customer '+i,phone:'123'}))}});await flush();assert.equal(defaults.suggestions.length,10);assert.equal(defaults.suggestions[0].data.id,'id0');
  let old=false,latest=false;config.lookup('a',()=>old=true);config.lookup('ab',()=>latest=true);
  requests[2].done({suggestions:[{id:'new',name:'Ab'}]});await flush();requests[1].done({suggestions:[{id:'old',name:'A'}]});await flush();assert.equal(latest,true);assert.equal(old,false);
  } finally {h.close();}

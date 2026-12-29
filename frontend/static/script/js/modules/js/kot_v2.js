@@ -1423,19 +1423,24 @@
         let selected = c.id ? { ...c } : null;
         const walkIn = !c.id && (!c.name || /^walk[ -]in customer$/i.test(c.name));
         let mode = !c.id && !walkIn ? 'new' : 'find';
+        const details = mode === 'new' ? c : {};
+        const label = (key, fallback) => esc(P.i18n.t(key, fallback));
+        const outlet = branch();
         const modal = dialog(
             P.i18n.t('lang_choose_customer_2','Choose customer'),
-            `<div class="kv2-customer-modes" role="group" aria-label="Customer options" data-t-aria-label="lang_customer_options"><button type="button" data-customer-mode="find">${icon('search')}Find customer</button><button type="button" data-customer-mode="new">${icon('guests')}＋ Add new customer</button><button type="button" data-customer-mode="walkin"><lang class="lang_walk_in_customer">Walk-in customer</lang></button></div><div data-customer-panel="find"><label for="kv2-customer-search"><lang class="lang_find_an_existing_customer">Find an existing customer</lang></label><div class="kv2-customer-search">${icon('search')}<input type="search" id="kv2-customer-search" placeholder="Name or mobile number" data-t-placeholder="lang_name_or_mobile_number" autocomplete="off"></div><p class="kv2-customer-help" data-search-status role="status"><lang class="lang_search_by_name_or_mobile_then_select_a_res">Search by name or mobile, then select a result.</lang></p><div class="kv2-customer-results" data-customer-results></div><div class="kv2-customer-selected" data-selected-customer></div></div><div data-customer-panel="new"><h4><lang class="lang_new_customer_details">New customer details</lang></h4><p class="kv2-customer-help"><lang class="lang_add_customer_details_for_this_order">Add customer details for this order.</lang></p><label>Name<input name="name" maxlength="80" value="${esc(walkIn ? '' : c.name)}" autocomplete="name"></label><label>Mobile number <small>(optional)</small><input name="phone" type="tel" maxlength="40" value="${esc(c.phone)}" autocomplete="tel"></label></div><div data-customer-panel="walkin"><h4><lang class="lang_walk_in_customer">Walk-in customer</lang></h4><p><lang class="lang_no_customer_details_needed_for_this_order">No customer details needed for this order.</lang></p></div>`,
+            `<div class="kv2-customer-modes" role="group" aria-label="Customer options" data-t-aria-label="lang_customer_options"><button type="button" data-customer-mode="find">${icon('search')}${label('lang_search', 'Search')}</button><button type="button" data-customer-mode="new">${icon('guests')}${label('lang_new_customer', 'New customer')}</button><button type="button" data-customer-mode="walkin"><lang class="lang_walk_in_customer">Walk-in customer</lang></button></div><div data-customer-panel="find"><label for="kv2-customer-search"><lang class="lang_find_an_existing_customer">Find an existing customer</lang></label><div class="kv2-customer-search">${icon('search')}<input type="search" id="kv2-customer-search" placeholder="Name or mobile number" data-t-placeholder="lang_name_or_mobile_number" autocomplete="off"></div><p class="kv2-customer-help" data-search-status role="status"><lang class="lang_search_by_name_or_mobile_then_select_a_res">Search by name or mobile, then select a result.</lang></p><div class="kv2-customer-results" data-customer-results></div><div class="kv2-customer-selected" data-selected-customer></div></div><div data-customer-panel="new"><h4><lang class="lang_new_customer_details">New customer details</lang></h4><p class="kv2-customer-help"><lang class="lang_add_customer_details_for_this_order">Add customer details for this order.</lang></p><label>${label('lang_name_title', 'Name')}<input name="name" dir="auto" maxlength="80" value="${esc(details.name || '')}" autocomplete="name"></label><label>${label('lang_mobile', 'Mobile number')} <small>${label('lang_optional', '(optional)')}</small><input name="phone" type="tel" dir="ltr" maxlength="40" value="${esc(details.phone || '')}" autocomplete="tel"></label></div><div data-customer-panel="walkin"><h4><lang class="lang_walk_in_customer">Walk-in customer</lang></h4><p><lang class="lang_no_customer_details_needed_for_this_order">No customer details needed for this order.</lang></p></div>`,
             async (f) => {
-                if (mode === 'find' && !selected) throw new Error('Select a customer from the search results.');
+                if (branch() !== outlet) throw new Error(P.i18n.t('lang_branch_changed','Branch changed.'));
+                if (mode === 'find' && !selected?.id) throw new Error(P.i18n.t('lang_select_a_customer_below','Select a customer below.'));
+                const customerId = mode === 'find' ? selected.id : undefined;
                 const value = mode === 'walkin' ? { name: '', phone: '' } : mode === 'find'
                     ? { name: selected.name || '', phone: selected.phone || '' }
                     : { name: String(f.get('name') || '').trim(), phone: String(f.get('phone') || '').trim() };
-                if (mode === 'new' && !value.name) throw new Error('Enter the new customer name.');
+                if (mode === 'new' && !value.name) throw new Error(P.i18n.t('lang_enter_a_customer_name','Enter the new customer name.'));
                 if (d) requireRound(d);
                 if (d && !d.saleId) {
                     if (d.intent) throw new Error('Confirm the saved send first.');
-                    d.customer = { ...value, id: selected?.id };
+                    d.customer = { ...value, id: customerId };
                     persist();
                     render();
                 } else {
@@ -1444,12 +1449,12 @@
                         saleId: s._id,
                         branchId: branch(),
                         seenAt: s.order_revision || s.updated_date || s.created_date,
-                        customerId: selected?.id,
+                        customerId,
                         ...value,
                     });
                     if (d) {
                         requireRound(d);
-                        d.customer = { ...value, id: selected?.id };
+                        d.customer = { ...value, id: customerId };
                         persist();
                     }
                     await refresh();
@@ -1457,63 +1462,96 @@
             },
         );
         modal.classList.add('kv2-customer-dialog');
-        modal.querySelector('footer [data-close]').textContent = 'Close';
+        modal.querySelector('footer [data-close]').textContent = P.i18n.t('lang_close','Close');
+        const search = modal.querySelector('#kv2-customer-search');
+        const submit = modal.querySelector('[type=submit]');
+        const summary = modal.querySelector('[data-selected-customer]');
+        let customerQuery = 0;
         const paintMode = () => {
             modal.querySelectorAll('[data-customer-panel]').forEach(panel => { panel.hidden = panel.dataset.customerPanel !== mode; });
             modal.querySelectorAll('[data-customer-mode]').forEach(control => control.setAttribute('aria-pressed', String(control.dataset.customerMode === mode)));
-            const submit = modal.querySelector('[type=submit]');
-            submit.textContent = mode === 'walkin' ? 'Use walk-in customer' : mode === 'new' ? PosnicPro.i18n.t('lang_add_to_order', 'Add to order') : PosnicPro.i18n.t('lang_use_this_customer', 'Use this customer');
+            submit.textContent = mode === 'walkin' ? P.i18n.t('lang_walk_in_customer','Use walk-in customer') : mode === 'new' ? PosnicPro.i18n.t('lang_add_to_order', 'Add to order') : PosnicPro.i18n.t('lang_use_this_customer', 'Use this customer');
             submit.disabled = mode === 'find' && !selected;
-            modal.querySelector('[data-selected-customer]').textContent = selected ? selected.name + (selected.phone ? ' · ' + selected.phone : '') : '';
-            modal.querySelector('[data-selected-customer]').hidden = !selected;
+            summary.hidden = !selected;
+            summary.replaceChildren();
+            if (selected) {
+                const name = document.createElement('bdi');
+                name.textContent = selected.name;
+                summary.append(name);
+                if (selected.phone) {
+                    const phone = document.createElement('bdi');
+                    phone.dir = 'ltr';
+                    phone.textContent = selected.phone;
+                    summary.append(' · ', phone);
+                }
+            }
         };
+        const focusMode = () => (mode === 'find' ? search : mode === 'new' ? modal.querySelector('[name=name]') : submit).focus();
         modal.querySelectorAll('[data-customer-mode]').forEach(control => control.onclick = () => {
+            if (mode === control.dataset.customerMode) return focusMode();
+            customerQuery++;
             mode = control.dataset.customerMode;
             selected = null;
+            $(search).autocomplete('clear');
+            search.value = '';
             modal.querySelector('[role=alert]').textContent = '';
             paintMode();
-            modal.querySelector(mode === 'find' ? '#kv2-customer-search' : mode === 'new' ? '[name=name]' : '[type=submit]').focus();
+            focusMode();
+            if (mode === 'find') $(search).autocomplete('onValueChange');
         });
         paintMode();
-        let customerQuery = 0;
-        $(modal)
-            .find('#kv2-customer-search')
+        focusMode();
+        $(search)
             .autocomplete({
                 appendTo: modal.querySelector('[data-customer-results]'),
                 minChars: 0,
                 maxHeight: 260,
+                formatResult: ({data}) => `<bdi>${esc(data.name)}</bdi>` +
+                    (data.phone ? ` · <bdi dir="ltr">${esc(data.phone)}</bdi>` : ''),
                 deferRequestBy: 180,
                 lookup: (query, done) => {
+                    if (!modal.open || mode !== 'find') return;
                     const version = ++customerQuery;
-                    api('get', query.trim() ? 'customers/getCustomersAjaxList' : 'customers', query.trim() ? { query, limit: 10 } : { page: 1, limit: 10 })
+                    const current = () => modal.open && mode === 'find' && version === customerQuery && branch() === outlet;
+                    api('get', 'customers/getCustomersAjaxList', { query: query.trim(), page: 1, picker: '1', expectedBranch: outlet, limit: 12 })
                         .then((r) => {
-                            if (!modal.isConnected || version !== customerQuery) return;
-                            const suggestions = (query.trim() ? r.suggestions || [] : r.list || []).slice(0, 10).map(c => ({ ...c, id: c.id || c._id }));
+                            if (!current()) return;
+                            const suggestions = (r.suggestions || []).slice(0, 10);
                             modal.querySelector('[data-search-status]').textContent = suggestions.length ? PosnicPro.i18n.t('lang_select_a_customer_below', 'Select a customer below.') : PosnicPro.i18n.t('lang_no_customers_found_choose_add_new_customer', 'No customers found. Choose Add new customer.');
                             done({
                                 suggestions: suggestions.map((c) => ({
                                     value: c.name + ' · ' + (c.phone || ''),
-                                    data: c,
+                                    data: c, version,
                                 })),
                             });
                         })
                         .catch(() => {
-                            if (!modal.isConnected || version !== customerQuery) return;
+                            if (!current()) return;
                             modal.querySelector('[data-search-status]').textContent = PosnicPro.i18n.t('lang_could_not_load_customers_try_again', 'Could not load customers - try again.');
                             done({ suggestions: [] });
                         });
                 },
                 onSelect: (choice) => {
+                    if (!modal.open || mode !== 'find' || !choice.data?.id || choice.version !== customerQuery) return;
+                    customerQuery++;
                     selected = choice.data;
-                    modal.querySelector('[name=name]').value = selected.name || '';
-                    modal.querySelector('[name=phone]').value = selected.phone || '';
                     paintMode();
+                    submit.focus();
                 },
                 autoSelectFirst: false,
                 triggerSelectOnValidInput: false,
             });
-        modal.querySelector('#kv2-customer-search').addEventListener('input', () => { customerQuery++; selected = null; paintMode(); });
-        modal.addEventListener('close', () => { customerQuery++; $(modal).find('#kv2-customer-search').autocomplete('dispose'); });
+        search.addEventListener('input', () => {
+            customerQuery++;
+            $(search).autocomplete('hide');
+            selected = null;
+            paintMode();
+        });
+        modal.addEventListener('close', () => {
+            customerQuery++;
+            $(search).autocomplete('dispose');
+            if (document.activeElement === document.body) document.querySelector('#kot_v2 [data-action=customer]')?.focus();
+        });
         if (mode === 'find') $(modal).find('#kv2-customer-search').autocomplete('onValueChange');
     }
     let sendingRound = false;

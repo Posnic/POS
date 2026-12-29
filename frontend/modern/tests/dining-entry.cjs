@@ -60,7 +60,8 @@ module.exports = async function diningEntry(page,{db,origin,preparePage}) {
     }
     assert.equal(await page.$eval('a:focus',a=>a.getAttribute('href')),'dashboard.html#/kot_v2');
     assert.equal(await page.$('#kb-save,#find-return,a[href*="sales/new"]'),null);
-    if(process.argv.includes('--round-language')){
+    const customerReview=process.argv.includes('--round-customer');
+    if(customerReview || process.argv.includes('--round-language')){
         const saved=await page.evaluate(()=>{
             const key=['posnic.kot-v2.draft',location.origin,localStorage.getItem('branch_id_set'),localStorage.getItem('username')].join(':');
             if(localStorage.getItem(key))throw Error('Fresh fixture required');
@@ -74,6 +75,78 @@ module.exports = async function diningEntry(page,{db,origin,preparePage}) {
         await Promise.all([page.waitForNavigation({waitUntil:'domcontentloaded',timeout:90000}),page.keyboard.press('Enter')]);
         await page.waitForSelector('.kv2-draft-line',{visible:true,timeout:90000});
         await page.waitForFunction(()=>!window.PosnicPro.kot_v2.state.busy && window.PosnicPro.i18n.code()==='ar');
+        if(customerReview){
+            const outlet=await branches.findOne(branch);
+            const customers=db.collection('customers');
+            const scope={branch_id:outlet._id,license:outlet.license};
+            const records=Array.from({length:16},(_,i)=>({...scope,status:'active',name:'Guest '+String(i).padStart(2,'0')+' ريم',phone:'555010'+String(i).padStart(2,'0')}));
+            const inserted=await customers.insertMany(records);
+            const count=await customers.countDocuments(scope);
+            const button='#kot_v2 [data-action=customer]',picker='dialog.kv2-customer-dialog[open]';
+            const find='#kv2-customer-search',result=picker+' .autocomplete-suggestion';
+            const key=k=>page.keyboard.press(k);
+            const open=async()=>{
+                await page.focus(button);
+                await key('Enter');
+                await page.waitForSelector(find+':focus');
+                await page.waitForFunction(sel=>document.querySelectorAll(sel).length===10,{},result);
+            };
+            await open();
+            const first=await page.$$eval(result,rows=>rows.map(r=>r.textContent).join(' '));
+            const index=records.findIndex(c=>!first.includes(c.phone));
+            assert.ok(index>=0);
+            await snap('customer-browse');
+            await page.setViewport({width:390,height:844});
+            await page.keyboard.type(records[index].name.slice(2,8));
+            await page.waitForFunction((sel,phone)=>document.querySelectorAll(sel).length===1 && document.querySelector(sel).textContent.includes(phone),{},result,records[index].phone);
+            await key('ArrowDown');
+            const contrast=await page.$eval(result+'.autocomplete-selected',row=>{
+                const style=getComputedStyle(row);
+                const luminance=color=>color.match(/[0-9]+/g).slice(0,3).map(n=>n/255)
+                    .map(n=>n<=0.04045?n/12.92:((n+0.055)/1.055)**2.4)
+                    .reduce((sum,n,i)=>sum+n*[0.2126,0.7152,0.0722][i],0);
+                const a=luminance(style.color),b=luminance(style.backgroundColor);
+                return (Math.max(a,b)+0.05)/(Math.min(a,b)+0.05);
+            });
+            await snap('customer-match');
+            console.log('STATE shift selected customer contrast',contrast);
+            assert.ok(contrast>=4.5);
+            await key('Enter');
+            await page.waitForSelector(picker+' [type=submit]:focus');
+            assert.equal(await page.$eval(picker+' [data-selected-customer] bdi[dir=ltr]',el=>el.textContent),records[index].phone);
+            await snap('customer-confirm');
+            await key('Enter');
+            await page.waitForSelector(button+':focus');
+            const read=()=>page.evaluate(key=>JSON.parse(localStorage.getItem(key)),saved.key);
+            assert.equal((await read()).customer.id,String(inserted.insertedIds[index]));
+            await open();
+            const choose=async mode=>{
+                await page.focus(picker+' [data-customer-mode='+mode+']');
+                await key('Enter');
+            };
+            await choose('new');
+            await page.waitForSelector(picker+' [name=name]:focus');
+            assert.deepEqual(await page.$$eval(picker+' [name]',nodes=>nodes.map(el=>el.value)),['','']);
+            await page.keyboard.type('Sam');
+            await choose('find');
+            await page.waitForSelector(result,{visible:true});
+            await choose('new');
+            assert.equal(await page.$eval(picker+' [name=name]',el=>el.value),'Sam');
+            await snap('customer-new');
+            await key('Escape');
+            await page.waitForSelector(picker,{hidden:true});
+            assert.equal((await read()).customer.id,String(inserted.insertedIds[index]));
+            await open();
+            await choose('walkin');
+            await key('Enter');
+            await page.waitForSelector(picker,{hidden:true});
+            const final=await read();
+            assert.deepEqual(final.items,saved.draft.items);
+            assert.deepEqual(final.customer,{name:'',phone:''});
+            assert.equal(await customers.countDocuments(scope),count);
+            console.log('STATE shift Arabic customer browse, partial search, selection, draft, cancel and walk-in verified');
+            return;
+        }
         await page.focus('#kv2-search');
         await page.keyboard.type('co');
         await page.evaluate(({key,draft})=>{

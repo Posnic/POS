@@ -279,8 +279,8 @@
 .kv2-customer-modes svg,.kv2-customer-search svg{width:18px;height:18px;fill:none;stroke:currentColor;stroke-width:1.6;flex-shrink:0}
 .kv2-customer-modes [aria-pressed=true]{background:color-mix(in srgb, var(--theme-primary-color, #0867ee) 12%, var(--theme-card-bg, white));border-color:var(--theme-primary-color, #0867ee);color:var(--theme-primary-color, #0867ee)}
 .kv2-customer-search{position:relative}
-.kv2-customer-search>svg{position:absolute;left:14px;top:15px;color:var(--theme-text-muted, #75879c)}
-.kv2-customer-dialog .kv2-customer-search input{padding-left:42px}
+.kv2-customer-search>svg{position:absolute;inset-inline-start:14px;pointer-events:none;top:15px;color:var(--theme-text-muted, #75879c)}
+.kv2-customer-dialog .kv2-customer-search input{padding-inline-start:42px}
 .kv2-customer-help{font-size:13px;color:var(--theme-text-muted, #75879c);line-height:1.5;margin:8px 0 16px}
 .kv2-customer-selected{padding:14px;border:1px solid var(--theme-primary-color, #0867ee);border-radius:9px;background:color-mix(in srgb, var(--theme-primary-color, #0867ee) 12%, var(--theme-card-bg, white));color:var(--theme-text-primary, #183047)}
 .kv2-customer-dialog [hidden]{display:none!important}
@@ -308,6 +308,8 @@
 .kv2-customer-selected:not([hidden]){margin-top:12px}
 
 .kv2-customer-results .autocomplete-suggestion:hover{background:var(--theme-table-row-hover,#edf5ff)}
+.kv2-customer-results .autocomplete-suggestion.autocomplete-selected{background:var(--theme-table-row-hover,#edf5ff);color:var(--theme-text-primary,#183047);outline:2px solid var(--theme-primary-color,#0867ee);outline-offset:-2px}
+.kv2-customer-results .autocomplete-suggestion,.kv2-customer-selected{overflow-wrap:anywhere}
 
 /* Keep quantities and money readable, with aligned digits and a compact bill summary. */
 #kot_v2 .kv2-line>b{font-size:18px;line-height:1.3;padding:6px 3px;font-variant-numeric:tabular-nums}
