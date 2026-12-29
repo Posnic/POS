@@ -183,9 +183,15 @@ The separate supervisor calls `listenSandbox({ db, binding, secret, till, readEv
 - The supervisor supplies `sandbox.authorization()` with the matching grant and binding fields, and `sandbox.assertAccess(binding, operation)` which must confirm current permissions and return true. In tests provide `sandbox.fetcher` to intercept Intuit calls. Never take those values from the package.
 - The manager commands are `sandbox.export` with just a synthetic event ID and `sandbox.reconcile` with an empty payload. Authenticate every request and keep the replay collection across restarts. The supervisor reads settlement evidence and the till’s approved queue independently. Only its trusted acknowledgement adapter may mark the receipt posted after verification.
 - **Disconnect this till** clears the local mapping. It preserves the queue and leaves Intuit consent unchanged. To disconnect the shared company, stop new claims, disconnect the shared journal and revoke the provider grant through the supervisor. Reconcile uncertain writes before resuming.
-- Run `node --test tests/extension-quickbooks.test.cjs` with the MongoDB setting above and `PLAYWRIGHT_MODULE` pointing to a local Playwright installation to include the rendered workflow. The test uses a synthetic till bridge, a real signed loopback request and simulated provider responses. No live OAuth or permanent signing keys are needed.
+- Run `node --test tests/extension-quickbooks.test.cjs` with the MongoDB setting above and `PLAYWRIGHT_MODULE` pointing to a local Playwright installation to include the rendered workflow. The test bridges the signed page to two isolated POS namespaces, uses signed loopback requests and simulates provider responses. No live OAuth or permanent signing keys are needed.
 
-The deployed supervisor, live OAuth lifecycle, provider-specific mapping and actual till acknowledgement adapter still require validation before enabling this pilot.
+#### Recording a verified receipt on the till
+
+Pilot version `1.0.0-pilot.2` changes the package digest. Review the new package and grant access before testing it. The supervisor creates `sandboxTill({ db, journalDb, descriptor, binding, currentActor })` from `examples/extensions/quickbooks-sandbox-till.cjs`. Use a separate synthetic `quickbooks_till_*` database per till and the shared `quickbooks_sandbox` journal. Supply a verified descriptor and resolve the bound staff member’s current permissions from trusted POS records on every check. Include `till.assertAccess(owner, operation)` in the supervisor’s approval check. Keep the central release approval check in place.
+
+After provider readback, the adapter checks the connected company, mapping, connection revision, queued document and verified journal receipt. It submits the acknowledgement through the POS namespace executor with the expected till revision. The worker accepts proof only from trusted host context. A page command cannot supply it. If the local write fails, restore access or refresh the till and replay the same event to reconcile the existing receipt. Never create a replacement sale to clear a pending acknowledgement.
+
+The deployed supervisor, live OAuth lifecycle, provider-specific mapping and installed desktop workflow still require validation before enabling this pilot.
 
 ### Before the QuickBooks Online sandbox
 

@@ -52,11 +52,13 @@ function sandboxManifest(metadata) {
   const permissions = { ...accessPolicy.commands };
   delete commands.flush;
   delete permissions.flush;
+  commands.acknowledge = ['manage'];
+  permissions.acknowledge = ['state.write', 'reports.export'];
   return {
     ...variant,
     id: 'example.quickbooks-sandbox',
     displayName: 'QuickBooks Online sandbox',
-    version: '1.0.0-pilot.1',
+    version: '1.0.0-pilot.2',
     commands,
     connectorOperations: sandboxOperations,
     accessPolicy: {

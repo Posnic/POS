@@ -166,7 +166,7 @@ test('an independently constructed refund response must match the reviewed reque
 });
 
 test('sandbox transport binds the company, reconciles lost replies and never posts twice', {
-  skip: !process.env.MONGOMS_SYSTEM_BINARY, timeout: 35000,
+  skip: !process.env.MONGOMS_SYSTEM_BINARY, timeout: 60000,
 }, async t => {
   const { MongoMemoryServer } = require('mongodb-memory-server');
   const { MongoClient } = require('mongodb');
@@ -208,30 +208,7 @@ test('sandbox transport binds the company, reconciles lost replies and never pos
   const mapping = { id: company, account: source.account, item: source.item };
   assert.throws(() => sandboxOutbox({ ...config, db: client.db('practice') }), /configuration/);
   const first = sandboxOutbox(config), second = sandboxOutbox(config);
-  const newTill = () => {
-    const state = { company: mapping, jobs: [job, refund].map(j => ({ ...j, status: 'queued' })) };
-    return {
-      read: async () => ({ revision: 1, state: structuredClone(state) }),
-      acknowledge: async (_, eventId) => {
-        state.jobs.find(j => j.jobId === company + ':' + eventId).status = 'posted';
-        return { posted: true };
-      },
-    };
-  };
-  const a = newTill(), b = newTill();
-  await first.connect({ ...mapping, consent: true });
-  assert.equal(await first.replay(a, source.eventId, {offline:true}), 'offline');
-  grant.environment = 'production';
-  await assert.rejects(first.replay(a, source.eventId), /Reconnect/);
-  grant.environment = 'sandbox';
-  grant.realmId = '987';
-  await assert.rejects(first.replay(a, source.eventId), /Reconnect/);
-  grant.realmId = config.realmId;
-  const expiry = grant.expiresAt;
-  grant.expiresAt = Date.now() - 1;
-  await assert.rejects(first.replay(a, source.eventId), /Reconnect/);
-  grant.expiresAt = expiry;
-  assert.equal(calls.length, 0);
+
   const { listenSandbox } = require('../examples/extensions/accounting-practice-connector.cjs');
   const { requestConnector } = require('../api/src/services/extension-connector');
   const fs = require('node:fs'), path = require('node:path');
@@ -258,9 +235,65 @@ test('sandbox transport binds the company, reconciles lost replies and never pos
   assert.match(descriptor.accessPolicy.permissions.find(p => p.id === 'reports.export').purpose, /Intuit sandbox/);
   assert.match(await zip.file('index.html').async('string'), /Export sends approved receipts/);
   const scope = { license: '1'.repeat(24), branchId: '2'.repeat(24) };
-  const actor = { userId: '3'.repeat(24), permissions: ['read', 'manage'] };
+  const actor = { userId: '3'.repeat(24), permissions: ['read', 'write', 'manage'] };
   const binding = { ...scope, userId: actor.userId, shop, company, realmId: config.realmId,
     extensionId: descriptor.id, packageDigest: descriptor.packageDigest };
+  const { sandboxTill } = require('../examples/extensions/quickbooks-sandbox-till.cjs');
+  const access = require('../api/src/services/extension-access');
+  const { executeNamespace } = require('../api/src/services/extension-namespace');
+  const key = access.key(scope, descriptor);
+  let manager = actor;
+  async function newTill(name) {
+    const local = client.db('quickbooks_till_' + name);
+    await local.collection('branches').insertOne({ _id: key.branch_id, license: key.license });
+    const installations = local.collection('extension_installations');
+    await installations.insertOne({ ...key, enabled: true, packageDigest: descriptor.packageDigest,
+      accessConsent: {
+        packageDigest: descriptor.packageDigest,
+        policyDigest: require('../src/extension-access-policy').digest(descriptor.accessPolicy),
+        permissions: descriptor.accessPolicy.permissions.map(p => p.id),
+      },
+    });
+    const open = () => sandboxTill({ db: local, journalDb: db, descriptor, binding, currentActor: () => manager });
+    const till = open();
+    async function run(command) {
+      return executeNamespace(local, scope, descriptor, actor, {
+        requestKey: require('node:crypto').randomUUID(), expectedRevision: (await till.read()).revision,
+        command: { company, ...command },
+      }, access.guardedExecutor({}, local, { scope, descriptor }));
+    }
+    async function queue(event) {
+      await run({ type: 'preview', eventId: event.eventId, settled: true, currency: event.currency,
+        cents: event.amountMinor, kind: event.kind, ...(event === credit ? {saleId:source.eventId} : {}) });
+      await run({ type: 'approve', eventId: event.eventId, confirmed: true });
+    }
+    await run({ type: 'connect', consent: true, item: source.item, account: source.account });
+    await queue(source);
+    return { ...till, run, queue, open, installations };
+  }
+  const a = await newTill('a'), b = await newTill('b');
+  await assert.rejects(a.run({ type:'acknowledge', eventId:source.eventId,
+    context: { sandboxReceipt: { jobId: job.jobId, receiptId:'41' } } }));
+  manager = { ...actor, permissions: ['read'] };
+  await assert.rejects(a.read(), /access unavailable/);
+  manager = actor;
+  await a.installations.updateOne(key, { $set: { 'accessConsent.revoked': true } });
+  await assert.rejects(a.read());
+  await a.installations.updateOne(key, { $unset: { 'accessConsent.revoked': '' } });
+  await assert.rejects(a.acknowledge(company, source.eventId, 3, '41', 1), /receipt mismatch/);
+  await first.connect({ ...mapping, consent: true });
+  assert.equal(await first.replay(a, source.eventId, {offline:true}), 'offline');
+  grant.environment = 'production';
+  await assert.rejects(first.replay(a, source.eventId), /Reconnect/);
+  grant.environment = 'sandbox';
+  grant.realmId = '987';
+  await assert.rejects(first.replay(a, source.eventId), /Reconnect/);
+  grant.realmId = config.realmId;
+  const expiry = grant.expiresAt;
+  grant.expiresAt = Date.now() - 1;
+  await assert.rejects(first.replay(a, source.eventId), /Reconnect/);
+  grant.expiresAt = expiry;
+  assert.equal(calls.length, 0);
   let approved = true;
   Object.assign(grant, binding);
   const options = {
@@ -268,7 +301,7 @@ test('sandbox transport binds the company, reconciles lost replies and never pos
     sandbox: {
       authorization: config.authorization, fetcher,
       assertAccess: async (owner, operation) => approved &&
-        owner.packageDigest === descriptor.packageDigest && Object.hasOwn(descriptor.connectorOperations, operation),
+        a.assertAccess(owner, operation),
     },
   };
   await assert.rejects(listenSandbox({ ...options, binding: { ...binding, extensionId: 'example.accounting' } }));
@@ -329,6 +362,13 @@ test('sandbox transport binds the company, reconciles lost replies and never pos
   docs.set(request.body.DocNumber, original);
   assert.equal((await first.reconcile())[0].status, 'awaiting-acknowledgement');
   assert.equal(await second.replay(b, source.eventId), 'posted');
+  await assert.rejects(a.acknowledge(company, source.eventId, 3, '99', 1), /receipt mismatch/);
+  await assert.rejects(a.acknowledge(company, source.eventId, 3, '41', 2), /receipt mismatch/);
+  await assert.rejects(a.acknowledge(company, source.eventId, 2, '41', 1), /extension_revision_conflict/);
+  await a.installations.updateOne(key, { $set: { enabled: false } });
+  await assert.rejects(a.acknowledge(company, source.eventId, 3, '41', 1), /extension_access_revoked/);
+  await a.installations.updateOne(key, { $set: { enabled: true } });
+  assert.equal((await a.read()).state.jobs[0].status, 'queued');
   let page;
   if (process.env.PLAYWRIGHT_MODULE) {
     page = await require('./helpers/extension-renderer.cjs').renderer(t, {width: 1000, height: 800});
@@ -336,7 +376,7 @@ test('sandbox transport binds the company, reconciles lost replies and never pos
     await page.setContent(await zip.file('index.html').async('string'));
     await page.addStyleTag({content: await zip.file('review.css').async('string')});
     await page.addScriptTag({content: await zip.file('review.js').async('string')});
-    // Supply only the host bridge and the synthetic till state. The request
+    // Bridge the signed page to the isolated POS namespace. The request
     // still passes through the POS client and signed loopback listener.
     await page.exposeFunction('bridge', async ({method, input}) => {
       if (method === 'bootstrap') return {
@@ -359,11 +399,20 @@ test('sandbox transport binds the company, reconciles lost replies and never pos
     await page.getByText('Receipt verified in the connected Intuit sandbox company.').waitFor();
   }
   assert.equal(await first.replay(a, source.eventId), 'posted');
+  await Promise.all([a.queue(credit), b.queue(credit)]);
   await Promise.all([send(credit.eventId), second.replay(b, credit.eventId)]);
   assert.equal(await second.replay(b, credit.eventId), 'posted');
+  await send(credit.eventId);
+  for (const till of [a,b]) {
+    const saved = await till.open().read();
+    assert.equal(saved.revision, 7);
+    assert.deepEqual(saved.state.receipts.map(r => r.receiptId), ['41','42']);
+  }
   assert.deepEqual(writes, [request.requestId, reversal.requestId]);
   assert.deepEqual((await send()).map(r => r.status), ['matched','matched']);
   if (page) {
+    await page.getByRole('button', {name:'Refresh'}).click();
+    await page.getByText(/Refund · .* · Posted/).waitFor();
     await page.getByRole('button', {name:'Reconcile receipts'}).click();
     await page.getByText('2 sandbox receipts matched.').waitFor();
     assert.equal(await page.getByText(/No connection to Intuit|Post to simulator/).count(), 0);

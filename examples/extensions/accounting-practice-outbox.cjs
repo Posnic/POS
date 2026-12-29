@@ -240,7 +240,9 @@ function practiceOutbox(db, shop, company, readEvent, sandbox) {
           continue;
         }
         if (job.status !== 'posted') {
-          const result = await till.acknowledge(company, eventId, revision);
+          const result = sandbox
+            ? await till.acknowledge(company, eventId, revision, receiptId, connectionRevision)
+            : await till.acknowledge(company, eventId, revision);
           requireDemo(result.posted === true, 'Check the local receipt');
         }
         return 'posted';

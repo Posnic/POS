@@ -8,6 +8,22 @@ const { once } = require('node:events');
 const { AssetUpdater } = require('../../src/asset-updater');
 const { sandboxManifest } = require('./accounting-practice-connector.cjs');
 
+// Reuse the practice preview and approval rules, removing the simulator entirely.
+function sandboxWorker(source) {
+  const signature = 'function plan({ state, command: c })';
+  const start = source.indexOf("  check(c.type === 'flush'");
+  const end = source.indexOf("\n}\nlet input = '';", start);
+  if (!source.includes(signature) || start < 0 || end <= start) throw Error('Review sandbox worker');
+  return source.slice(0, start).replace(signature, 'function plan({ state, command: c, context })') +
+    `  const proof = context?.sandboxReceipt;
+  check(c.type === 'acknowledge' && prior.status === 'queued' &&
+    lookup(state, prior) === 'missing' && proof?.jobId === jobId &&
+    typeof proof.receiptId === 'string' && proof.receiptId.length > 0);
+  state.receipts.push({ jobId, document: prior.document, receiptId: proof.receiptId });
+  prior.status = 'posted';
+  return done({ jobId, posted: true });` + source.slice(end);
+}
+
 function files() {
   const read = name => fs.readFileSync(path.join(__dirname, 'accounting-fixture', name), 'utf8');
   const metadata = sandboxManifest(JSON.parse(read('extension.json')));
@@ -37,7 +53,7 @@ function files() {
   return new Map([
     ['extension.json', JSON.stringify(metadata)],
     ['state.json', read('state.json')],
-    ['worker.cjs', read('worker.cjs')],
+    ['worker.cjs', sandboxWorker(read('worker.cjs').replace(/\r\n/g, '\n'))],
     ['index.html', html],
     ['review.js', script],
     ['review.css', read('review.css')],
