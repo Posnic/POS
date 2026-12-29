@@ -190,7 +190,7 @@ class BackupManager {
           fs.lstatSync(previous.path).isSymbolicLink() ||
           path.dirname(fs.realpathSync(previous.path)) !== fs.realpathSync(root)) return false;
       const read = name => this._readBackupFile(previous.path, name, root);
-      const raw = read('manifest.json');
+      const raw = read(expectedManifest ? 'manifest.pending' : 'manifest.json');
       if (expectedManifest && !raw.equals(Buffer.from(expectedManifest))) return false;
       const manifest = JSON.parse(raw.toString('utf8'));
       if (manifest.dbName !== this.dbName || manifest.format !== 'ejson' || manifest.version !== '2.0' ||
@@ -308,13 +308,14 @@ class BackupManager {
       };
       
       const manifestText = JSON.stringify(manifest, null, 2);
-      fs.writeFileSync(path.join(backupFolder, 'manifest.json'), manifestText);
-
-      // A remote acknowledgement must refer to this exact copy. Compare
-      // against the in-memory dump before recording success or pruning.
-      if (options._ownerCopy && !this._verifyCopy(
+      // The final manifest makes a copy visible for restore. Publish only
+      // after readback so a failed scheduled write cannot expire a good copy.
+      const pending = path.join(backupFolder, 'manifest.pending');
+      fs.writeFileSync(pending, manifestText, { flag: 'wx' });
+      if (!this._verifyCopy(
         config.path, { path: backupFolder }, dataHash, collections, manifestText
       )) throw new Error('Backup verification failed. The previous copies have been retained.');
+      fs.renameSync(pending, path.join(backupFolder, 'manifest.json'));
       
       // Only this invocation's in-memory manifest may authorise an export.
       // A rejected export must not invalidate the verified local recovery copy.

@@ -105,6 +105,48 @@ test('retention reads a bounded ownership receipt through the verified file hand
   assert.ok(fs.existsSync(own.path));
 });
 
+test('scheduled retention only replaces an expired copy after a successful readback', async t => {
+  const { manager } = setup(t);
+  manager.saveConfig({ enabled: true, frequency: 'hourly', retentionDays: 2 });
+  let total = 42, damaged = false;
+  manager._dumpDatabase = async folder => {
+    const json = JSON.stringify([{ total }]);
+    const hash = require('node:crypto').createHash('sha256').update(json).digest('hex');
+    const bytes = zlib.gzipSync(damaged ? '[]' : json);
+    fs.writeFileSync(path.join(folder, 'sales.json.gz'), bytes);
+    return { collections: [{ name: 'sales', documents: 1, hash }], totalDocs: 1,
+      totalSize: bytes.length, dataHash: hash };
+  };
+  const first = await manager.runBackup();
+  assert.equal(first.success, true);
+  const old = new Date(Date.now() - 10 * 86400000);
+  manager._saveConfig({ lastBackup: old.toISOString() });
+  const original = manager.loadConfig();
+  const run = manager.runBackup.bind(manager);
+  let scheduled;
+  manager.runBackup = () => (scheduled = run());
+  fs.utimesSync(first.path, old, old);
+  total = 85;
+  damaged = true;
+  manager._checkSchedule();
+  const failed = await scheduled;
+  assert.equal(fs.existsSync(first.path), true, 'previous backup retained');
+  assert.equal(failed.success, false);
+  assert.match(failed.error, /verification failed/);
+  assert.equal(manager.loadConfig().lastBackupHash, original.lastBackupHash);
+  assert.equal(manager.loadConfig().lastBackup, original.lastBackup);
+  assert.deepEqual(manager.listBackups().map(copy => copy.path), [first.path]);
+  damaged = false;
+  manager._checkSchedule();
+  const retry = await scheduled;
+  assert.equal(retry.success, true);
+  assert.equal(fs.existsSync(first.path), false);
+  assert.deepEqual(manager.listBackups().map(copy => copy.path), [retry.path]);
+  scheduled = undefined;
+  manager._checkSchedule();
+  assert.equal(scheduled, undefined);
+});
+
 test('same-timestamp dedup cannot remove the earlier successful backup', async t => {
   const { manager, root } = setup(t);
   manager._formatTimestamp = () => 'same-second';
