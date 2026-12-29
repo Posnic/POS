@@ -3,6 +3,10 @@
 // Manual instructions only. Never fetch a report or infer that any items matched.
 const guides = {
   en: {
+    branch_stock:
+      'In Inventory → Items, compare the same SKU and unit at each outlet you can access.',
+    transfer_advice:
+      'Check Low Stock at the destination and incoming orders. Keep enough stock at the source. No stock was moved.',
     forecast: 'In Low Stock, subtract on-hand and incoming units from the target.',
     below: 'Low Stock · count quantities below the alert level.',
     exact: 'Low Stock · count quantities equal to the alert level.',
@@ -15,6 +19,9 @@ const guides = {
     limit: 'Live reports in chat require Posnic Cloud.',
   },
   hi: {
+    branch_stock: 'Inventory → Items में हर उपलब्ध आउटलेट पर एक ही SKU और इकाई की तुलना करें।',
+    transfer_advice:
+      'गंतव्य का Low Stock और आने वाले ऑर्डर देखें। स्रोत पर पर्याप्त स्टॉक रखें। कोई स्टॉक नहीं भेजा गया।',
     forecast: 'Low Stock में लक्ष्य से मौजूदा और आने वाला स्टॉक घटाएँ।',
     below: 'Low Stock · अलर्ट स्तर से कम मात्रा वाले आइटम गिनें।',
     exact: 'Low Stock · अलर्ट स्तर के बराबर मात्रा वाले आइटम गिनें।',
@@ -27,6 +34,10 @@ const guides = {
     limit: 'लाइव रिपोर्ट के लिए Posnic Cloud चाहिए।',
   },
   ta: {
+    branch_stock:
+      'Inventory → Items இல் உங்களுக்கு அனுமதியுள்ள கிளைகளில் ஒரே SKU மற்றும் அலகை ஒப்பிடுங்கள்.',
+    transfer_advice:
+      'பெறும் கிளையில் Low Stock மற்றும் வரவுள்ள ஆர்டர்களைப் பாருங்கள். அனுப்பும் கிளையில் போதிய இருப்பை வைக்கவும். இருப்பு மாற்றப்படவில்லை.',
     forecast: 'Low Stock இல் இலக்கிலிருந்து கையிருப்பையும் வரவையும் கழிக்கவும்.',
     below: 'Low Stock · எச்சரிக்கை அளவுக்குக் கீழே உள்ளவற்றை எண்ணுங்கள்.',
     exact: 'Low Stock · எச்சரிக்கை அளவுக்குச் சமமானவற்றை எண்ணுங்கள்.',
@@ -39,6 +50,10 @@ const guides = {
     limit: 'நேரடி அறிக்கைக்கு Posnic Cloud தேவை.',
   },
   es: {
+    branch_stock:
+      'En Inventario → Artículos, compara el mismo SKU y unidad en las sucursales a las que tienes acceso.',
+    transfer_advice:
+      'Revisa las existencias bajas y los pedidos pendientes en destino. Reserva suficiente en origen. No se trasladó nada.',
     forecast: 'En Low Stock, resta del objetivo las existencias y las entradas previstas.',
     below: 'Low Stock · cuenta los artículos por debajo del nivel de alerta.',
     exact: 'Low Stock · cuenta los artículos justo en el nivel de alerta.',
@@ -51,6 +66,10 @@ const guides = {
     limit: 'Los informes en vivo requieren Posnic Cloud.',
   },
   pt: {
+    branch_stock:
+      'Em Inventário → Itens, compare o mesmo SKU e unidade nas filiais a que tem acesso.',
+    transfer_advice:
+      'Confira o estoque baixo e os pedidos a receber no destino. Reserve o suficiente na origem. Nenhum estoque foi transferido.',
     forecast: 'Em Low Stock, desconte da meta o estoque atual e as entradas previstas.',
     below: 'Low Stock · conte os itens abaixo do nível de alerta.',
     exact: 'Low Stock · conte os itens no nível exato do alerta.',
@@ -76,6 +95,7 @@ async function inventoryGuide(question, preference, client, previousTopic) {
   let topic = balanceTopics[stock.quantityReport(question)];
   if (level) topic = levelTopic(level);
   else if (stock.comparisonChoice(question)) topic = 'low';
+  if (!topic) topic = require('./ai-assist-branch-stock').intentFrom(question);
   if (!topic && require('./ask-posnic.service').intentFrom(question) === 'reorder_suggestions')
     topic = 'forecast';
   if (
