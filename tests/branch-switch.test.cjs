@@ -43,6 +43,9 @@ function setup(record, options = {}) {
     };
     const context = { PosnicPro, $, document: dom.window.document, billingWindowId: options.windowId, db: { currentregister: { get: () => options.fail ? Promise.reject(Error('unavailable')) : Promise.resolve(record) } } };
     vm.runInNewContext(fs.readFileSync(require.resolve('../frontend/static/script/js/modules/js/branches.js'), 'utf8'), context);
+    const settings = fs.readFileSync(require.resolve('../frontend/static/script/js/modules/js/settings.js'), 'utf8');
+    const guard = settings.slice(settings.indexOf('    canLeaveSale: function'), settings.indexOf('    listBranchName: function'));
+    vm.runInNewContext('Object.assign(PosnicPro.settings, {' + guard + '});', context);
     const core = fs.readFileSync(require.resolve('../frontend/static/script/js/core/PosnicPro.js'), 'utf8');
     const method = core.slice(core.indexOf('    renderBranchSwitcher: function'), core.indexOf('    getBranchTaxList: function'));
     vm.runInNewContext('PosnicPro.renderBranchSwitcher = ({' + method + '}).renderBranchSwitcher;', context);
@@ -97,4 +100,35 @@ test('single-branch users and branch-bound windows have no switcher', () => {
     const bound = setup(undefined, { windowId: 'window-1' });
     bound.PosnicPro.renderBranchSwitcher([{ id: 'a' }, { id: 'b' }]);
     assert.equal(bound.$('#header_branch_switcher').prop('hidden'), true);
+});
+
+test('an unfinished sale stays on its till through header, register confirmation and settings', async () => {
+    const { PosnicPro, $, calls, values, dom } = setup({ register_status: 'open' });
+    const source = fs.readFileSync(require.resolve('../frontend/static/script/js/modules/js/settings.js'), 'utf8');
+    const methods = source.slice(source.indexOf('    changeBranch: function'), source.indexOf('    removePopupBranchImage: function'));
+    Object.assign(PosnicPro.settings, vm.runInNewContext('({' + methods + '})', { PosnicPro, $ }));
+    const posts = [];
+    PosnicPro.post = params => posts.push(JSON.parse(params.data).branch_no);
+    const picker = $('<select id="branch_name"><option>a</option><option>b</option></select>').appendTo('body');
+    const lines = [];
+    lines['item-id'] = { quantity: 3 };
+    for (const sales of [{ SaleTableLineItems: lines }, { submissionInProgress: true }, { charges: [{ amount: 2 }] }]) {
+        PosnicPro.sales = sales;
+        await PosnicPro.branches.showChange('b');
+        PosnicPro.settings.listBranchName('b');
+        picker.val('b');
+        PosnicPro.settings.changeBranch('b');
+        assert.equal(picker.val(), 'a');
+        assert.equal(values.changebranchid, undefined);
+        assert.equal(calls.length, 3);
+        assert.ok(calls.every(([action, type, text]) => action === 'alert' && type === 'warning' && /hold the sale/.test(text)));
+        calls.length = 0;
+    }
+    assert.deepEqual(posts, []);
+    assert.equal(lines['item-id'].quantity, 3);
+    PosnicPro.sales = { SaleTableLineItems: [], charges: [] };
+    PosnicPro.settings.changeBranch('b');
+    PosnicPro.settings.listBranchName('b');
+    assert.deepEqual(posts, ['b', 'b']);
+    dom.window.close();
 });

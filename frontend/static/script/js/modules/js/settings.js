@@ -2803,6 +2803,10 @@ if ($("#sale_quick_edit").is(":checked")) {
             $("#branch_name option[value='" + branch_id_set + "']").prop("selected", "selected");
             hasher.setHash('branches/new/addbranch');
         } else {
+            if (!PosnicPro.settings.canLeaveSale()) {
+                $('#branch_name').val(PosnicPro.local.get('branch_id_set')).trigger('change.select2');
+                return;
+            }
             var params = {
                 url: 'users/changeBranch',
                 data: JSON.stringify({ branch_no: branch_no })
@@ -2864,7 +2868,16 @@ if ($("#sale_quick_edit").is(":checked")) {
             PosnicPro.alert(response.type, response.message);
         });
     },
+    canLeaveSale: function () {
+        var sales = PosnicPro.sales;
+        // Sales lines are keyed by item or line ID, so array length can be zero.
+        if (!sales || (!sales.submissionInProgress && !(sales.charges || []).length &&
+            !Object.keys(sales.SaleTableLineItems || {}).length)) return true;
+        PosnicPro.alert('warning', PosnicPro.i18n.t('lang_branch_finish_sale', 'Finish or hold the sale before switching branches.'));
+        return false;
+    },
     listBranchName: function (id) {
+        if (!PosnicPro.settings.canLeaveSale()) return;
         var params = {
             url: 'users/changeBranch',
             data: JSON.stringify({ branch_no: id })
@@ -2906,7 +2919,7 @@ if ($("#sale_quick_edit").is(":checked")) {
                 PosnicPro.users.userClearForm();
                 PosnicPro.branches.branchClearform();
                 PosnicPro.expenses.expenseClearForm();
-                PosnicPro.sales.clear.cartItems();
+                PosnicPro.sales.clear.cartItems(false);
                 PosnicPro.receivings.resetReceivingsForm();
                 setLocalValue();
                 
