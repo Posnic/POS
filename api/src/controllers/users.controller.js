@@ -2028,6 +2028,9 @@ class UsersController extends BaseController {
       const result = await usersService.changeBranch(branch_no, req.user?._id, licenseId);
 
       if (result.status === true) {
+        // A background read can still carry the previous outlet until the
+        // browser receives this response. Preserve the explicit selection.
+        if (req.session) req.session.explicitTillBranch = true;
         const activeTenant = await persistActiveTenant(req, result.data, licenseId);
 
         // Log staff activity (PHP: changeUserLog in setSettings)
