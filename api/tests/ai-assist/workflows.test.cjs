@@ -35882,6 +35882,15 @@ test('original bill request opens a two-product checkout basket without assuming
   assert.equal(await db.collection('sales').countDocuments(scope),0);
   const question='Apply a 10% discount and complete the sale.';
   const checkout_draft={branch_id:String(branch),lines_text:cart.payload.lines.map(l=>l.qty+' x '+l.item_id).join('\n')};
+  const reviewCount=await db.collection('assist_cash_reviews').countDocuments();
+  for(const [q,expected] of [['How much is that?',/Total INR 260\.00/],
+    ['How many items?',/8 items across 2 lines/],['What is in the cart?',/5 × Pepsi, 3 × Chips/],
+    ['What is the total with tax?',/Total INR 260\.00 including tax 0\.00/]]){
+    const result=await post('ask',{question:q,conversation_id:reply.conversation_id,checkout_draft});
+    assert.match(result.answer,expected);
+    assert.ok(result.checkout_draft_active&&!result.cash_review&&!result.action&&!result.proposal);
+  }
+  assert.equal(await db.collection('assist_cash_reviews').countDocuments(),reviewCount);
   const follow={question,conversation_id:reply.conversation_id,checkout_draft};
   for(const invalid of [{branch_id:String(new ObjectId())},{lines_text:'5 x Pepsi'}]){
     await post('ask',{...follow,checkout_draft:{...checkout_draft,...invalid}},{status:409});
@@ -35979,6 +35988,9 @@ test('cart presence reads only the displayed basket and preserves subsequent app
  const filter={_id:new ObjectId(sale.cash_review)};
  const review=await reviews.findOne(filter);
  const cart_review=sale.cash_review+':'+(sale.revision||0);
+ const total=await post('ask',{question:'How much now?',conversation_id,cart_review});
+ assert.match(total.answer,/Total INR 72\.00/);
+ assert.ok(!total.action&&!total.cash_review&&!total.proposal);
  const visible=await post('ask',{question,conversation_id,cart_review});
  assert.match(visible.answer,/2 × Coke/);
  assert.ok(!visible.action&&!visible.cash_review&&!visible.proposal);

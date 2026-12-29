@@ -1569,18 +1569,68 @@ function cartSubject(question) {
   return subject;
 }
 
+async function previewBasket(req, linesText) {
+  const model = await dashboard.ensureContext(req);
+  const outlet = await req.db.collection('branches').findOne(
+    { _id: req.tenantContext.branchId, license: req.tenantContext.licenseId },
+    {
+      projection: {
+        currency: 1,
+        currencyCode: 1,
+        currency_code: 1,
+        currencyDigits: 1,
+        currency_digits: 1,
+        time_zone: 1,
+        roundOff: 1,
+      },
+    }
+  );
+  if (!outlet) throw new Error('Outlet unavailable.');
+  const payload = await drafts.prepare(model, { lines_text: linesText }, true, 'pos', {
+    branch: outlet,
+  });
+  const receipt_summary = basketSummary(outlet, payload.lines);
+
+  return { payload, receipt_summary };
+}
+
+function basketQuestion(question) {
+  const q = question
+    .trim()
+    .toLowerCase()
+    .replace(/[?!.]+$/, '')
+    .replace(/\s+/g, ' ');
+  if (
+    /^(?:how much(?: (?:is|does) (?:that|this|it|the (?:cart|bill|basket))(?: cost)?)?|(?:(?:what is|what's|show me) )?(?:(?:my|the|this|cart|basket|bill|grand) )?(?:total|tax|gst|vat))(?: (?:now|with tax|including tax|after tax|in total))?$/.test(
+      q
+    )
+  )
+    return 'total';
+  if (
+    /^how many (?:items|products|lines)(?: (?:are )?(?:in|on) (?:my|the|this) (?:cart|bill|basket))?$/.test(
+      q
+    )
+  )
+    return 'items';
+  if (
+    /^(?:what is|what's|show me the items) (?:in|on) (?:my|the|this) (?:cart|basket|bill)$/.test(q)
+  )
+    return 'items';
+}
+
 async function cartPresence(req, question) {
   const subject = cartSubject(question);
-  if (!subject) return null;
-  const { cart_review: cart, checkout_draft: draft, conversation_id: chat } = req.body;
+  const { cart_review: cart, checkout_draft: draft, conversation_id: chat } = req.body || {};
+  const summary = (cart || draft) && basketQuestion(question);
+  if (!subject && !summary) return null;
   let context;
   let answer = 'No open bill is visible here.\nOpen your cart in New Sale to check its items.';
   if (cart || draft) {
     if (cart && draft) fail('Choose one current bill.', 409);
-    await authorize(req, !!cart);
+    await authorize(req, !!cart || !!summary);
     if (!allowed(req.user, 'sales', 'read') || !allowed(req.user, 'item', 'read'))
       fail('Your role cannot check bill items.', 403);
-    let lines;
+    let lines, bill;
     if (cart) {
       const key = /^([a-f\d]{24}):(\d+)$/i.exec(cart);
       if (!key) fail('Review the current bill.', 409);
@@ -1593,10 +1643,19 @@ async function cartPresence(req, question) {
           started: { $exists: false },
           ...liveReview(),
         },
-        { projection: { 'bill.lines': 1 } }
+        {
+          projection: {
+            'bill.lines': 1,
+            'bill.currency': 1,
+            'bill.currencyDigits': 1,
+            'bill.tax': 1,
+            'bill.total': 1,
+          },
+        }
       );
       if (!review) fail('This receipt changed or closed. Review the current bill.', 409);
-      lines = review.bill.lines;
+      bill = review.bill;
+      lines = bill.lines;
     } else {
       const last = await platform.previousAnswer(req, chat, { requireLastMessage: true });
       if (!last) fail('Review the current basket again.', 409);
@@ -1605,26 +1664,64 @@ async function cartPresence(req, question) {
         const [qty, id] = line.split(' x ');
         return { qty, id };
       });
-      const model = await dashboard.ensureContext(req);
-      const selected = await drafts
-        .resolveItems(model, context.map(({ qty, id }) => qty + ' x @item:' + id).join('\n'), 'pos')
-        .catch(() => fail('An item or quantity has changed. Review the current basket.', 409));
-      lines = selected.map(({ item, qty }) => ({
-        item_id: String(item._id),
-        item_name: item.name,
-        qty,
-      }));
+      if (summary) {
+        const priced = await previewBasket(
+          req,
+          context.map(({ qty, id }) => qty + ' x @item:' + id).join('\n')
+        );
+        bill = priced.receipt_summary;
+        lines = priced.payload.lines;
+      } else {
+        const model = await dashboard.ensureContext(req);
+        const selected = await drafts
+          .resolveItems(
+            model,
+            context.map(({ qty, id }) => qty + ' x @item:' + id).join('\n'),
+            'pos'
+          )
+          .catch(() => fail('An item or quantity has changed. Review the current basket.', 409));
+        lines = selected.map(({ item, qty }) => ({
+          item_id: String(item._id),
+          item_name: item.name,
+          qty,
+        }));
+      }
     }
-    const keys = await cartKeys(req, lines);
-    const find = (name) => lines.filter((_, i) => keys[i].includes(name.toLowerCase()));
-    let matches = find(subject);
-    if (!matches.length) matches = find(subject.replace(/^(?:an?|the|any) /i, ''));
-    answer =
-      matches.length === 1
-        ? matches[0].qty + ' × ' + matches[0].item_name + ' on this bill.'
-        : matches.length
-          ? 'Several items match on this bill. Enter the item code.'
-          : 'No exact match for “' + subject + '” on this bill.';
+    if (summary) {
+      const digits = bill.currencyDigits ?? 2;
+      const total =
+        'Total ' +
+        bill.currency +
+        ' ' +
+        bill.total.toFixed(digits) +
+        ' including tax ' +
+        bill.tax.toFixed(digits) +
+        '.';
+      const entries =
+        lines
+          .slice(0, 5)
+          .map((l) => l.qty + ' × ' + l.item_name)
+          .join(', ') + (lines.length > 5 ? ' and ' + (lines.length - 5) + ' more' : '');
+      const qty = lines.reduce((n, l) => n + Number(l.qty), 0);
+      const count =
+        (lines.every((l) => Number.isSafeInteger(l.qty)) && Number.isSafeInteger(qty)
+          ? qty + (qty === 1 ? ' item across ' : ' items across ')
+          : '') +
+        lines.length +
+        (lines.length === 1 ? ' line' : ' lines');
+      answer = summary === 'total' ? total : count + ' — ' + entries + '.\n' + total;
+    } else {
+      const keys = await cartKeys(req, lines);
+      const find = (name) => lines.filter((_, i) => keys[i].includes(name.toLowerCase()));
+      let matches = find(subject);
+      if (!matches.length) matches = find(subject.replace(/^(?:an?|the|any) /i, ''));
+      answer =
+        matches.length === 1
+          ? matches[0].qty + ' × ' + matches[0].item_name + ' on this bill.'
+          : matches.length
+            ? 'Several items match on this bill. Enter the item code.'
+            : 'No exact match for “' + subject + '” on this bill.';
+    }
   }
   const conversation_id = await platform.saveMessage(req, chat, 'user', { question });
   const response = {
@@ -2850,6 +2947,7 @@ module.exports = {
   customerPriceRequest,
   billDiscount,
   basketSummary,
+  previewBasket,
   repairStock,
   currentRegister,
   checkoutStatus,
