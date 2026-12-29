@@ -805,6 +805,15 @@ PosnicPro.users = {
         var users = PosnicPro.users;
         var request = users.roleRequest = {};
         var select = $('#user_role_id').val('').prop('disabled', true).attr('aria-busy', 'true');
+        if (!select.data('select2')) {
+            select.select2({ width: '100%', minimumResultsForSearch: 0 });
+            select.on('select2:open.roleSearch', function () {
+                // Escape can leave Select2 suppressing the next input event.
+                // Consume that event while the newly opened search is empty.
+                $(this).data('select2').dropdown.$search.trigger('input');
+            });
+        }
+        select.trigger('change.select2');
         var failed = function () {
             if (users.roleRequest !== request) return;
             select.removeAttr('aria-busy');
@@ -837,7 +846,7 @@ PosnicPro.users = {
             }
             $sel.val(preselectId || '');
             if (preselectId && !$sel.val()) return failed();
-            $sel.prop('disabled', false).removeAttr('aria-busy');
+            $sel.prop('disabled', false).removeAttr('aria-busy').trigger('change.select2');
             PosnicPro.users.applyRoleToForm($sel.val());
         }, failed);
     },
@@ -1855,11 +1864,9 @@ PosnicPro.users = {
                 PosnicPro.local.set('hourAlertregister', 'false');
                 PosnicPro.local.set('language', '');
                 PosnicPro.local.set('outstandingModalShown', ''); // Clear outstanding modal flag
-                // Clear JWT token on logout
-                if (navigator.userAgent.indexOf('Electron') !== -1) {
-                    localStorage.removeItem('posnic_jwt_token');
-                    console.log('JWT token cleared on logout');
-                }
+                localStorage.removeItem('posnic_jwt_token');
+                localStorage.removeItem('posnic_support_user');
+                localStorage.removeItem('userid');
 
                 /*
                  * A deliberate logout forgets the PIN too.
@@ -1929,7 +1936,7 @@ PosnicPro.users = {
         }
         $('#select_all_checkbox').show();
         PosnicPro.users.roleRequest = null;
-        $('#user_role_id').val('').prop('disabled', false).removeAttr('aria-busy');
+        $('#user_role_id').val('').prop('disabled', false).removeAttr('aria-busy').trigger('change.select2');
         PosnicPro.users.applyRoleToForm('');
         $('#adminUser,#normalUser').prop('checked', false);
         $('#apiUser').prop('checked', true).css({"cursor": "pointer", "pointer-events": "auto"});

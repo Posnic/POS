@@ -4800,16 +4800,20 @@ class SettingModel extends BaseModel {
         const sendSmtpEmail = new SibApiV3Sdk.SendSmtpEmail();
 
         sendSmtpEmail.to = [{ email: user.email, name: user.username }];
+        const brand = await require('../routes/installation-brand').loadBrand();
+        const brandName = String(brand?.name || process.env.WHITE_LABEL_NAME || (brand ? 'Shop' : ''))
+          .replace(/[\r\n]+/g, ' ').trim();
         // Keep recovery mail versioned with the API instead of the legacy provider template.
         Object.assign(
           sendSmtpEmail,
           require('../utils/password-reset-email')({
+            brandName,
             name: [user.firstname, user.lastname].filter(Boolean).join(' '),
             url: basePath,
           })
         );
         sendSmtpEmail.sender = {
-          name: process.env.WHITE_LABEL_NAME || 'Posnic',
+          name: brandName || 'Posnic',
           email: process.env.BREVO_SENDER_EMAIL || 'info@posnic.com',
         };
 

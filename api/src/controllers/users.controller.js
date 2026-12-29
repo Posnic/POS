@@ -222,6 +222,9 @@ class UsersController extends BaseController {
       // 3) Store user id in session (PHP-style primary auth)
       if (req.session) {
         req.session.userId = user._id.toString();
+        delete req.session.ownerHandoffId;
+        delete req.session.supportId;
+        delete req.session.shadow;
         stampSession(req, user);
       }
 
@@ -446,6 +449,9 @@ class UsersController extends BaseController {
           user,
           branchId
         );
+        delete req.session.ownerHandoffId;
+        delete req.session.supportId;
+        delete req.session.shadow;
         stampSession(req, user);
         if (req.webPosRegistration) req.session.webPosRegistration = req.webPosRegistration;
         req.session.outstandingCustomersModal = false;
@@ -662,21 +668,31 @@ class UsersController extends BaseController {
 
   async logOut(req, res) {
     try {
-      console.log('🔥 LOGOUT METHOD CALLED!');
-      console.log('🔥 Request URL:', req.url);
-      console.log('🔥 Request method:', req.method);
-
-      try {
-        if (req.webPosRegistration)
-          await require('../utils/web-pos-registration').active(
-            req.webPosRegistration,
-            req.user,
-            null,
-            true
-          );
-        await sessionFilterUtil.close(req);
-      } catch (dbError) {
-        console.error('❌ Error updating session record:', dbError.message);
+      if (req.ownerHandoffId) {
+        const db = await BaseModel.getDb();
+        await db.collection('shadow_login_tokens').updateOne(
+          { jti: req.ownerHandoffId, actor: 'owner', targetUserId: String(req.user._id) },
+          { $set: { endedAt: new Date() } }
+        );
+      } else if (req.supportId) {
+        const db = await BaseModel.getDb();
+        await db.collection('shadow_login_tokens').updateOne(
+          { jti: req.supportId, actor: 'support', targetUserId: String(req.user._id), endedAt: { $exists: false } },
+          { $set: { endedAt: new Date() } }
+        );
+      } else if (!req.session?.shadow) {
+        try {
+          if (req.webPosRegistration)
+            await require('../utils/web-pos-registration').active(
+              req.webPosRegistration,
+              req.user,
+              null,
+              true
+            );
+          await sessionFilterUtil.close(req);
+        } catch (dbError) {
+          console.error('❌ Error updating session record:', dbError.message);
+        }
       }
 
       // Destroy Express session

@@ -94,6 +94,12 @@ PosnicPro.request = function (params, callback, failure = null) {
         if (PosnicPro.billingoutlets && /^(POST|PUT)$/i.test(method) && /^sales(?:$|\/(?:hold|[a-f0-9]{24})$)/.test(params.url)) {
             data = PosnicPro.billingoutlets.payload(data);
         }
+        // An old request must not clear a newer sign-in in another tab.
+        var supportToken;
+        try {
+            supportToken = localStorage.getItem('posnic_support_user') &&
+                localStorage.getItem('posnic_jwt_token');
+        } catch (ignored) { /* Cookie sessions can run without local storage. */ }
         var deviceId = PosnicPro.requestDeviceId();
         if (deviceId) { headers['X-Device-Id'] = deviceId; }
         /* The API returns this derived token on any cookie-authenticated
@@ -259,7 +265,12 @@ PosnicPro.request = function (params, callback, failure = null) {
                     && response.message === "Not valid Session" && response.data === null);
 
             if (!isThemeSettingsMissing && unauthenticated) {
-                if (navigator.userAgent.indexOf('Electron') !== -1) {
+                if (supportToken) {
+                    if (localStorage.getItem('posnic_jwt_token') !== supportToken ||
+                        localStorage.getItem('posnic_support_user') !== localStorage.getItem('userid')) return false;
+                    ['posnic_support_user', 'posnic_jwt_token', 'userid', 'username', 'usertype',
+                        'branch_id_set', 'branchname'].forEach(function (key) { localStorage.removeItem(key); });
+                } else if (navigator.userAgent.indexOf('Electron') !== -1) {
                     localStorage.removeItem('posnic_jwt_token');
                     console.log('JWT token cleared on session invalidation');
                 }

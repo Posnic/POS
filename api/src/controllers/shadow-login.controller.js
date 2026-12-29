@@ -64,7 +64,7 @@ async function shadowLogin(req, res) {
     return res.status(401).send('This link is not valid. Ask for a new one.');
   }
 
-  if (claims.purpose !== 'shadow' || !claims.uid || !claims.jti) {
+  if (claims.purpose !== 'shadow' || !claims.uid || typeof claims.jti !== 'string' || !claims.jti) {
     return res.status(401).send('This link is not valid. Ask for a new one.');
   }
   if (!claims.exp || !claims.iat || claims.exp - claims.iat > MAX_LIFETIME_SEC) {
@@ -111,6 +111,10 @@ async function shadowLogin(req, res) {
       by: claims.by || null,
       reason: claims.reason || null,
       actor: shadowActor,
+      ...(shadowActor === 'owner'
+        ? { targetUserId: String(claims.uid), ownerExpiresAt: new Date(Date.now() + 7200000) }
+        : {}),
+      ...(claims.supportBranch ? { supportRevision: claims.supportRevision ?? 0, targetUserId: claims.uid, branchId: claims.supportBranch, supportExpiresAt: new Date(Date.now() + 7200000) } : {}),
       from: claims.from || null,
     });
   } catch (e) {
@@ -120,10 +124,61 @@ async function shadowLogin(req, res) {
     throw e;
   }
 
+  // Check after inserting the grant. A concurrent pause either closes this
+  // record or has already advanced the minimum accepted revision.
+  if (claims.supportBranch && String(claims.by).startsWith('reseller:')) {
+    const floor = await spent.findOne({ jti: 'reseller-support-floor' });
+    const revision = claims.supportRevision ?? 0;
+    if (!Number.isSafeInteger(revision) || revision !== (floor?.revision ?? 0)) {
+      await spent.updateOne({ jti: claims.jti }, { $set: { endedAt: new Date(), endReason: 'reseller_pause' } });
+      return res.status(401).send('This support link has expired. Ask for a new one.');
+    }
+  }
+
   const User = require('../models/user.model');
-  const user = await User.findById(claims.uid).select('+active');
+  const user = await User.findById(claims.uid).select('+active +license');
   if (!user || user.active === false) {
     return res.status(404).send('That user no longer exists in this shop.');
+  }
+
+  // The neutral portal selects an active outlet via Gateway. Recheck the
+  // current assignment before issuing credentials, even for a fresh link.
+  let outlet;
+  const support = claims.supportBranch !== undefined;
+  if (support || claims.ownerBranch !== undefined) {
+    const { toObjectId } = require('../utils/tenant-context');
+    const selected = support ? claims.supportBranch : claims.ownerBranch;
+    const id = typeof selected === 'string' && toObjectId(selected);
+    const active = {
+      disabled: { $ne: true },
+      activate: { $ne: false },
+      isActive: { $ne: false },
+      is_active: { $ne: false },
+      active: { $ne: false },
+    };
+    const intended = support
+      ? shadowActor === 'support' && claims.ownerBranch === undefined
+      : shadowActor === 'owner';
+    if (id && intended && user.license) {
+      const assigned = await db.collection('users').findOne(
+        {
+          ...active,
+          _id: user._id,
+          license: user.license,
+          usertype: support ? { $type: 'string', $nin: ['api', ''] } : 'super_admin',
+          activate: true,
+          'branch_access.branch_id': id,
+        },
+        { projection: { _id: 1 } }
+      );
+      if (assigned) {
+        outlet = await db.collection('branches').findOne(
+          { ...active, _id: id, license: user.license },
+          { projection: { branch_name: 1 } }
+        );
+      }
+    }
+    if (!outlet) return res.status(403).send('This outlet is no longer available.');
   }
 
   /*
@@ -134,11 +189,40 @@ async function shadowLogin(req, res) {
    * shopkeeper made.
    */
   const authToken = jwt.sign(
-    { id: user._id, authVersion: authVersion.version(user), shadow: true, by: claims.by || null },
+    {
+      id: user._id,
+      authVersion: authVersion.version(user),
+      shadow: true,
+      ...(shadowActor === 'owner' ? { ownerHandoffId: claims.jti } : {}),
+      ...(support ? { supportId: claims.jti } : {}),
+      by: claims.by || null,
+      ...(outlet ? { branch_id: String(outlet._id) } : {}),
+    },
     currentSecret('JWT_SECRET'),
     { expiresIn: '2h' }
   );
 
+  // Rotate the session before switching users so a previous cookie cannot follow the handoff.
+  if (req.session?.regenerate) {
+    await promisify(req.session.regenerate).call(req.session);
+  }
+  // Only an accepted reseller sign-in belongs in the customer's access log.
+  // Do not publish notes from older consoles without the disclosure prompt.
+  if (support && String(claims.by).startsWith('reseller:') &&
+      [claims.supportPartner, claims.supportCustomer].every(id => typeof id === 'string' && /^[a-f0-9]{24}$/.test(id))) {
+    const started = await spent.updateOne(
+      { jti: claims.jti, actor: 'support', endedAt: { $exists: false } },
+      { $set: {
+        supportPartner: claims.supportPartner,
+        supportCustomer: claims.supportCustomer,
+        supportStartedAt: new Date(),
+        supportOutlet: String(outlet.branch_name || '').slice(0, 160),
+        supportUser: String(user.username || user.name || '').slice(0, 120),
+        ...(claims.shareReason === true ? { publicReason: String(claims.reason || '').replace(/^Reseller support: /, '').slice(0, 500) } : {}),
+      } }
+    );
+    if (!started.matchedCount) return res.status(401).send('Support access ended.');
+  }
   res.cookie(
     'jwt',
     authToken,
@@ -148,7 +232,18 @@ async function shadowLogin(req, res) {
   );
 
   if (req.session) {
+    // Session authentication takes precedence over the new cookie. Replace the prior identity.
+    req.session.userId = String(user._id);
     authVersion.stampSession(req, user);
+    if (shadowActor === 'owner') req.session.ownerHandoffId = claims.jti;
+    else delete req.session.ownerHandoffId;
+    if (support) req.session.supportId = claims.jti;
+    else delete req.session.supportId;
+    if (outlet) {
+      req.session.selectedBranchId = String(outlet._id);
+      req.session.branch_id = String(outlet._id);
+      req.session.branch_name = outlet.branch_name || '';
+    }
     req.session.shadow = { by: claims.by || null, at: new Date(), user: user.email };
   }
 
@@ -218,8 +313,9 @@ async function shadowLogin(req, res) {
   const nextRoute = /^[a-zA-Z0-9/_-]{1,80}$/.test(nextRaw) ? nextRaw : '';
   const firstBranch =
     Array.isArray(user.branch_access) && user.branch_access[0] ? user.branch_access[0] : {};
+  const branchId = outlet ? outlet._id : user.branch_id || firstBranch.branch_id;
+  const branchName = (outlet ? outlet.branch_name : firstBranch.branch_name) || '';
   if (shadowActor === 'owner') {
-    const branchId = user.branch_id || firstBranch.branch_id;
     const licenseId = user.license || user.license_id;
     if (branchId && licenseId) {
       const activity = await BaseModel.changeUserLog(
@@ -227,7 +323,7 @@ async function shadowLogin(req, res) {
         user.username || user.name || user.email,
         new Date(),
         branchId,
-        firstBranch.branch_name || '',
+        branchName,
         licenseId,
         {
           userAgent: req.headers['user-agent'] || '',
@@ -254,16 +350,16 @@ async function shadowLogin(req, res) {
     next: nextRoute,
     token: authToken,
     language: shadowLanguage(claims, shadowActor),
+    accountOrigin: shadowActor === 'owner' && typeof claims.accountOrigin === 'string' &&
+      /^https:\/\/([a-z0-9-]+\.)+[a-z]{2,63}$/.test(claims.accountOrigin) ? claims.accountOrigin : null,
+    support,
+    userid: String(user._id),
     user: user.email,
     username: user.username || user.name || user.email,
     usertype: user.usertype || '',
-    branch_id: user.branch_id
-      ? String(user.branch_id)
-      : firstBranch.branch_id
-        ? String(firstBranch.branch_id)
-        : '',
-    branch_name: firstBranch.branch_name || '',
-  });
+    branch_id: branchId ? String(branchId) : '',
+    branch_name: branchName,
+  }).replace(/</g, '\\u003c');
   res.set('content-type', 'text/html; charset=utf-8');
   /* Never cached, never indexed. For the next two hours this page body is a
      working credential for someone else's shop. */
@@ -287,10 +383,18 @@ async function shadowLogin(req, res) {
     }
   } catch (e) {}
   try {
+    if (d.accountOrigin) sessionStorage.setItem('webpos_account', d.accountOrigin);
+    else sessionStorage.removeItem('webpos_account');
+  } catch (e) {}
+  try {
+    // The dashboard requires this exact identity before loading any module.
+    if (d.support) localStorage.setItem('posnic_support_user', d.userid);
+    else localStorage.setItem('posnic_support_user', '');
+    localStorage.setItem('userid', d.userid);
     if (d.username) localStorage.setItem('username', d.username);
     if (d.usertype) localStorage.setItem('usertype', d.usertype);
-    if (d.branch_id) localStorage.setItem('branch_id_set', d.branch_id);
-    if (d.branch_name) localStorage.setItem('branchname', d.branch_name);
+    localStorage.setItem('branch_id_set', d.branch_id);
+    localStorage.setItem('branchname', d.branch_name);
   } catch (e) {}
   /* The other half a real sign-in sets. Without it the app has the token and
      still redirects to login.html - see the comment above this template. */

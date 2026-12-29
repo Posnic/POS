@@ -4,6 +4,7 @@ const installController = require('../controllers/install.controller');
 const {
   validateInstallation,
   validateCleanup,
+  validateConfirmation,
   verifyInstallationCredentials,
 } = require('../middleware/install.validation');
 
@@ -28,6 +29,11 @@ router.post('/', verifyInstallationCredentials, validateInstallation, (req, res)
  */
 router.post('/cleanup', verifyInstallationCredentials, validateCleanup, (req, res) =>
   installController.cleanup(req, res)
+);
+
+// Read a completed installation without repeating the create operation.
+router.post('/confirmation', verifyInstallationCredentials, validateConfirmation, (req, res) =>
+  installController.confirmInstallation(req, res)
 );
 
 module.exports = router;

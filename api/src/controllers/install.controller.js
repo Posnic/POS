@@ -10,6 +10,65 @@ const { HTTP_STATUS, ERROR_MESSAGES } = require('../constants/install.constants'
  * Uses service layer for business logic
  */
 class InstallController extends BaseController {
+  async confirmInstallation(req, res) {
+    res.set('Cache-Control', 'no-store');
+    if (!validationResult(req).isEmpty()) return res.sendStatus(400);
+    const { attempt, license, email, tenantDb } = req.body;
+    if (
+      !['127.0.0.1', '::1', '::ffff:127.0.0.1'].includes(req.socket.remoteAddress) ||
+      !process.env.POSNIC_INSTALL_ATTEMPT ||
+      attempt !== process.env.POSNIC_INSTALL_ATTEMPT ||
+      typeof license !== 'string' ||
+      !/^[a-f0-9]{24}$/.test(license) ||
+      typeof email !== 'string' ||
+      !email ||
+      !req.db ||
+      req.db.databaseName !== tenantDb
+    )
+      return res.sendStatus(403);
+    try {
+      const { ObjectId } = require('mongodb');
+      const scope = { license: new ObjectId(license) };
+      const receipt = await req.db
+        .collection('installation_receipts')
+        .findOne({ _id: attempt, ...scope });
+      if (!receipt || !(receipt.completedAt instanceof Date)) return res.sendStatus(404);
+      const owner = await req.db.collection('users').findOne(
+        {
+          ...scope,
+          _id: receipt.userId,
+          email: email.trim().toLowerCase(),
+          usertype: 'super_admin',
+          activate: true,
+          disabled: { $ne: true },
+          isActive: { $ne: false },
+          'branch_access.branch_id': receipt.branchId,
+        },
+        { projection: { _id: 1 } }
+      );
+      const branch = await req.db
+        .collection('branches')
+        .findOne({ ...scope, _id: receipt.branchId }, { projection: { _id: 1 } });
+      if (!owner || !branch) return res.sendStatus(409);
+      // A pending installation can predate routing IDs. Only assign one
+      // after the original owner, branch and license have been verified.
+      let routeId = receipt.routeId;
+      if (routeId === undefined) {
+        const receipts = req.db.collection('installation_receipts');
+        const filter = { _id: attempt, ...scope, userId: receipt.userId, branchId: receipt.branchId };
+        await receipts.updateOne(
+          { ...filter, routeId: { $exists: false } },
+          { $set: { routeId: require('node:crypto').randomUUID() } }
+        );
+        routeId = (await receipts.findOne(filter, { projection: { routeId: 1 } }))?.routeId;
+      }
+      if (typeof routeId !== 'string' || !/^[a-f0-9-]{36}$/.test(routeId)) return res.sendStatus(409);
+      return res.json({ confirmed: true, routeId });
+    } catch {
+      return res.sendStatus(503);
+    }
+  }
+
   constructor() {
     super();
     this.service = new InstallService();

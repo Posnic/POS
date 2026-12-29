@@ -5712,6 +5712,15 @@ if (typeof document !== 'undefined') {
     document.addEventListener('DOMContentLoaded', function () { PosnicPro.i18n.apply(); });
 }
 $(document).ready(function () {
+    var supportUser = localStorage.getItem('posnic_support_user');
+    if (supportUser && supportUser === localStorage.getItem('userid') && !document.getElementById('support-session')) {
+        var bar = $('<aside id="support-session" aria-label="Support access"></aside>');
+        $('<span>').text('Supporting ' + (localStorage.getItem('username') || 'shop user')).appendTo(bar);
+        $('<button type="button">End support session</button>').on('click', function () {
+            PosnicPro.users.logoutCheck();
+        }).appendTo(bar);
+        bar.prependTo(document.body);
+    }
     var appHeader = document.querySelector('.topbar');
     if (appHeader) {
         function updateHeaderHeight() {
@@ -6419,6 +6428,9 @@ PosnicPro.INFOBAR_LIST_ADDS = {
  */
 $(document).on('keydown.infobarEscape', function (e) {
     if (e.key !== 'Escape' && e.keyCode !== 27) return;
+    // Select2 closes its popup before the event reaches the document.
+    // Keep the underlying editor and its unsaved fields open.
+    if (e.isDefaultPrevented() || $(e.target).is('.select2-search__field')) return;
     var $open = $('.infobar-settings-sidebar.sidebarshow, .infobar-settings-sidebar.sidebarview');
     if (!$open.length) return;
     $open.last().find('.infobar-settings-close').first().trigger('click');
@@ -6625,6 +6637,9 @@ $('.custom_report_search_input').on('keyup', function (event) {
                 localStorage.setItem('posnic_brand', JSON.stringify(brand));
             } catch (e) { /* storage full or blocked */ }
             paint(brand);
+            $(document).trigger('shop-brand', [brand]);
+        }).fail(function () {
+            $(document).trigger('shop-brand', [null]);
         });
     });
 })();

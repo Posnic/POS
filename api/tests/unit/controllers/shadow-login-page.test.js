@@ -20,13 +20,13 @@ const src = fs
 
 describe('the shadow page stores what a normal sign-in stores', () => {
   test('the payload carries the identity fields, not just the token', () => {
-    for (const field of ['username:', 'usertype:', 'branch_id:', 'branch_name:']) {
+    for (const field of ['userid:', 'username:', 'usertype:', 'branch_id:', 'branch_name:']) {
       expect(src).toContain(field);
     }
   });
 
   test('the page script writes each into localStorage', () => {
-    for (const key of ['username', 'usertype', 'branch_id_set', 'branchname']) {
+    for (const key of ['userid', 'username', 'usertype', 'branch_id_set', 'branchname']) {
       expect(src).toContain(`localStorage.setItem('${key}'`);
     }
   });
@@ -77,5 +77,26 @@ describe('the next route (the rig lands on any page in one launch)', () => {
 
   test('the redirect goes to the app shell with the hash, or the dashboard without one', () => {
     expect(src).toMatch(/d\.next \? '\/dashboard\.html#\/' \+ d\.next : '\/dashboard\.html'/);
+  });
+});
+
+describe('dashboard login context', () => {
+  const vm = require('node:vm');
+  const guard = fs.readFileSync(path.join(__dirname, '../../../../frontend/layouts/session-context.html'), 'utf8');
+  const script = html => html.match(/<script>([\s\S]*?)<\/script>/)[1];
+
+  test.each(['branch', ''])('replaces the previous session with branch "%s"', branch => {
+    const storage = new Map([['userid', 'previous'], ['branch_id_set', 'old']]);
+    const context = {
+      localStorage: { setItem: storage.set.bind(storage), getItem: storage.get.bind(storage) },
+      document: {},
+      location: { replace: jest.fn() },
+    };
+    const payload = { userid: 'owner', branch_id: branch, next: 'users', token: 'test' };
+    vm.runInNewContext(script(src).replace('$' + '{payload}', JSON.stringify(payload)), context);
+    expect(storage.get('userid')).toBe('owner');
+    expect(storage.get('branch_id_set')).toBe(branch);
+    expect(context.location.replace).toHaveBeenCalledWith('/dashboard.html#/users');
+    expect(vm.runInNewContext(script(guard) + '\nhasPosnicLoginContext()', context)).toBe(Boolean(branch));
   });
 });

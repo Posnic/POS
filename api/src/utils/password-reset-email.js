@@ -3,10 +3,10 @@
 const { brandFor, renderEmail, ctaButton, esc } = require('./email-layout');
 
 // The caller supplies the shop URL through publicPageUrl's trusted-host checks.
-module.exports = function passwordResetEmail({ name, url }) {
+module.exports = function passwordResetEmail({ name, url, brandName }) {
   const parsed = new URL(url);
   if (!['https:', 'http:'].includes(parsed.protocol)) throw new Error('Invalid reset URL');
-  const brand = brandFor(null);
+  const brand = brandFor({ white_label_name: brandName });
   const subject = `Reset your ${brand.name} password`;
   const greeting = name ? `Hi ${String(name).trim()},` : 'Hello,';
   const intro =

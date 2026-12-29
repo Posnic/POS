@@ -152,7 +152,18 @@ const verifyInstallationCredentials = (req, res, next) => {
   next();
 };
 
+const validateConfirmation = [
+  body('attempt').isString().notEmpty().isUUID(4),
+  body('license').isString().notEmpty().isMongoId(),
+  body('email').isString().notEmpty().isEmail().isLength({ max: FIELD_LIMITS.EMAIL_MAX }),
+  body('tenantDb')
+    .isString()
+    .notEmpty()
+    .matches(/^posnic_t_[a-z0-9][a-z0-9_-]{0,62}$/),
+];
+
 module.exports = {
+  validateConfirmation,
   validateInstallation,
   validateCleanup,
   verifyInstallationCredentials,
