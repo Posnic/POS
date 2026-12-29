@@ -220,6 +220,7 @@ class UsersController extends BaseController {
       // 3) Store user id in session (PHP-style primary auth)
       if (req.session) {
         req.session.userId = user._id.toString();
+        delete req.session.ownerHandoffId;
         delete req.session.supportId;
         delete req.session.shadow;
         stampSession(req, user);
@@ -434,6 +435,7 @@ class UsersController extends BaseController {
       // store, relying only on the response-end hook can race the immediate
       // /users/userBranchSelection request and make it appear anonymous.
       if (req.session) {
+        delete req.session.ownerHandoffId;
         delete req.session.supportId;
         delete req.session.shadow;
         stampSession(req, user);
@@ -724,7 +726,13 @@ class UsersController extends BaseController {
 
   async logOut(req, res) {
     try {
-      if (req.supportId) {
+      if (req.ownerHandoffId) {
+        const db = await BaseModel.getDb();
+        await db.collection('shadow_login_tokens').updateOne(
+          { jti: req.ownerHandoffId, actor: 'owner', targetUserId: String(req.user._id) },
+          { $set: { endedAt: new Date() } }
+        );
+      } else if (req.supportId) {
         const db = await BaseModel.getDb();
         await db.collection('shadow_login_tokens').updateOne(
           { jti: req.supportId, actor: 'support', targetUserId: String(req.user._id) },

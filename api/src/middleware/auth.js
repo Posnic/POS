@@ -27,6 +27,19 @@ const continueWithTenant = async (req, res, next, currentUser) => {
   res.locals.user = currentUser;
   try {
     // Both the cookie session and a restored bearer must still have a live grant.
+    const ownerHandoffId = req.ownerHandoffId || req.session?.ownerHandoffId;
+    if (ownerHandoffId) {
+      const db = await require('../models/base.model').getDb();
+      const grant = await db.collection('shadow_login_tokens').findOne({
+        jti: ownerHandoffId,
+        actor: 'owner',
+        targetUserId: String(currentUser._id),
+        endedAt: { $exists: false },
+        ownerExpiresAt: { $gt: new Date() },
+      });
+      if (!grant) return res.status(401).json({ type: 'error', message: 'Shop session ended.' });
+      req.ownerHandoffId = ownerHandoffId;
+    }
     const supportId = req.supportId || req.session?.supportId;
     if (supportId) {
       const db = await require('../models/base.model').getDb();
@@ -204,6 +217,7 @@ const signLegacyToken = (user, req, branchId, expiresIn) => {
    * existing caller keeps the token it already had, down to the claims.
    * The handset sign-in is the only thing that sets it.
    */
+  if (req?.ownerHandoffId) payload.ownerHandoffId = req.ownerHandoffId;
   if (req?.supportId) payload.supportId = req.supportId;
   if (req && req.handsetDevice) payload.device_id = String(req.handsetDevice);
   if (req?.captainSession) payload.captain_session = String(req.captainSession);
@@ -260,6 +274,7 @@ const auth = async (req, res, next) => {
 
     // Verify token
     const decoded = await promisify(jwt.verify)(token, getJwtSecret());
+    if (decoded?.ownerHandoffId) req.ownerHandoffId = decoded.ownerHandoffId;
     if (decoded?.supportId) req.supportId = decoded.supportId;
     if (decoded && decoded.device_id) req.handsetDevice = String(decoded.device_id);
     if (decoded && decoded.captain_session) {
@@ -435,6 +450,7 @@ const protect = async (req, res, next) => {
     let decoded;
     try {
       decoded = await promisify(jwt.verify)(token, getJwtSecret());
+      if (decoded?.ownerHandoffId) req.ownerHandoffId = decoded.ownerHandoffId;
       if (decoded?.supportId) req.supportId = decoded.supportId;
       if (decoded && decoded.device_id) req.handsetDevice = String(decoded.device_id);
       if (decoded && decoded.captain_session) req.captainSession = String(decoded.captain_session);
@@ -484,6 +500,7 @@ const protect = async (req, res, next) => {
     if (req.session && !req.captainSession) {
       req.session.userId = currentUser.id || currentUser._id?.toString();
       authVersion.stampSession(req, currentUser);
+      if (decoded.ownerHandoffId) req.session.ownerHandoffId = decoded.ownerHandoffId;
       if (decoded.supportId) req.session.supportId = decoded.supportId;
       // Restore branch_id from JWT if session doesn't have it (PHP: $_SESSION['PosnicPro']['settings']['_id'])
       if (!req.session.branch_id && decoded.branch_id) {
@@ -508,7 +525,7 @@ const isLoggedIn = async (req, res, next) => {
       // 1) Verify token
       const decoded = await promisify(jwt.verify)(req.cookies.jwt, getJwtSecret());
 
-      if (decoded.supportId) return next();
+      if (decoded.supportId || decoded.ownerHandoffId) return next();
       // 2) Check if user still exists
       const currentUser = await findUserByIdentifier(decoded.id);
       if (!currentUser) {
@@ -569,6 +586,7 @@ const optionalProtect = async (req, res, next) => {
     if (token) {
       try {
         const decoded = await promisify(jwt.verify)(token, getJwtSecret());
+        if (decoded?.ownerHandoffId) req.ownerHandoffId = decoded.ownerHandoffId;
         if (decoded?.supportId) req.supportId = decoded.supportId;
         if (decoded && decoded.device_id) req.handsetDevice = String(decoded.device_id);
         if (decoded && decoded.captain_session) {
@@ -585,6 +603,7 @@ const optionalProtect = async (req, res, next) => {
           if (req.session && !req.captainSession) {
             req.session.userId = currentUser.id || currentUser._id?.toString();
             authVersion.stampSession(req, currentUser);
+            if (decoded.ownerHandoffId) req.session.ownerHandoffId = decoded.ownerHandoffId;
             if (decoded.supportId) req.session.supportId = decoded.supportId;
           }
           return continueWithTenant(req, res, next, currentUser);

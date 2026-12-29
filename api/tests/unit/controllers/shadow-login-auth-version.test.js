@@ -51,7 +51,7 @@ describe('neutral portal outlet selection', () => {
     const users = { findOne: jest.fn().mockResolvedValue(state === 'revoked' ? null : user) };
     const outlet = { _id: ownerBranch, branch_name: 'East' };
     const branches = { findOne: jest.fn().mockResolvedValue(state === 'closed' ? null : outlet) };
-    const shadow_login_tokens = { createIndex: async () => {}, insertOne: async () => {} };
+    const shadow_login_tokens = { createIndex: async () => {}, insertOne: jest.fn() };
     currentDb.mockReturnValue({
       collection: name => ({ users, branches, shadow_login_tokens })[name],
     });
@@ -73,7 +73,13 @@ describe('neutral portal outlet selection', () => {
       return;
     }
     expect(req.session.selectedBranchId).toBe(ownerBranch);
-    expect(jwt.verify(res.cookie.mock.calls[0][1], 'test-shadow-secret').branch_id).toBe(ownerBranch);
+    expect(req.session.ownerHandoffId).toBe('once');
+    expect(shadow_login_tokens.insertOne).toHaveBeenCalledWith(expect.objectContaining({
+      jti: 'once', actor: 'owner', targetUserId: String(user._id), ownerExpiresAt: expect.any(Date),
+    }));
+    expect(jwt.verify(res.cookie.mock.calls[0][1], 'test-shadow-secret')).toMatchObject({
+      branch_id: ownerBranch, ownerHandoffId: 'once',
+    });
     expect(res.send.mock.calls[0][0]).toContain('"branch_name":"East"');
   });
 });

@@ -63,7 +63,7 @@ async function shadowLogin(req, res) {
     return res.status(401).send('This link is not valid. Ask for a new one.');
   }
 
-  if (claims.purpose !== 'shadow' || !claims.uid || !claims.jti) {
+  if (claims.purpose !== 'shadow' || !claims.uid || typeof claims.jti !== 'string' || !claims.jti) {
     return res.status(401).send('This link is not valid. Ask for a new one.');
   }
   if (!claims.exp || !claims.iat || claims.exp - claims.iat > MAX_LIFETIME_SEC) {
@@ -110,6 +110,9 @@ async function shadowLogin(req, res) {
       by: claims.by || null,
       reason: claims.reason || null,
       actor: shadowActor,
+      ...(shadowActor === 'owner'
+        ? { targetUserId: String(claims.uid), ownerExpiresAt: new Date(Date.now() + 7200000) }
+        : {}),
       ...(claims.supportBranch ? { targetUserId: claims.uid, branchId: claims.supportBranch, supportExpiresAt: new Date(Date.now() + 7200000) } : {}),
       from: claims.from || null,
     });
@@ -178,6 +181,7 @@ async function shadowLogin(req, res) {
       id: user._id,
       authVersion: authVersion.version(user),
       shadow: true,
+      ...(shadowActor === 'owner' ? { ownerHandoffId: claims.jti } : {}),
       ...(support ? { supportId: claims.jti } : {}),
       by: claims.by || null,
       ...(outlet ? { branch_id: String(outlet._id) } : {}),
@@ -202,6 +206,8 @@ async function shadowLogin(req, res) {
     // Session authentication takes precedence over the new cookie. Replace the prior identity.
     req.session.userId = String(user._id);
     authVersion.stampSession(req, user);
+    if (shadowActor === 'owner') req.session.ownerHandoffId = claims.jti;
+    else delete req.session.ownerHandoffId;
     if (support) req.session.supportId = claims.jti;
     else delete req.session.supportId;
     if (outlet) {
