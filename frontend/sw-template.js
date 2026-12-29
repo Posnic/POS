@@ -42,7 +42,7 @@ self.addEventListener('install', (event) => {
 self.addEventListener('activate', (event) => {
   event.waitUntil(
     caches.keys()
-      .then((keys) => Promise.all(keys.filter((k) => k !== CACHE).map((k) => caches.delete(k))))
+      .then((keys) => Promise.all(keys.filter((k) => k !== CACHE && /^posnic-static-[a-f0-9]{16}$/.test(k)).map((k) => caches.delete(k))))
       /* Pages are network-only, so every navigation used to wait for this
          worker to boot before the request even left. Preload starts the
          fetch in parallel with SW startup - pure latency, no semantics. */

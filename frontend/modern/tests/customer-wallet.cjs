@@ -30,8 +30,10 @@ module.exports = async function walletCheck(page, db, capture, restricted = fals
       currencyDigits: 2, currencySymbol: '$' }, ...rows]);
     const before = await ledger.find(buyer).toArray();
     const reads = [];
+    let unrelatedReports = 0;
     page.on('request', request => {
       const url = new URL(request.url());
+      if (url.pathname.endsWith('/sales/salesReports')) unrelatedReports++;
       if (url.pathname.endsWith('/customers/transactionDetails')) reads.push(url.searchParams.get('history'));
     });
     if (process.argv.includes('--wallet-narrow')) await page.setViewport({ width: 360, height: 640, hasTouch: true });
@@ -140,6 +142,7 @@ module.exports = async function walletCheck(page, db, capture, restricted = fals
     assert.equal(reads.filter(kind => kind === 'checkout').length, 1);
     await page.$eval('#customer_viewBalance', el => el.scrollIntoView({ block: 'center' }));
     await capture('verified-details');
+    assert.equal(unrelatedReports, 0, 'customer history must not request the hidden sales report');
     console.log('STATE mixed wallet owner reviewed 6 older entries in two pages, no reference or changes');
     return;
   }

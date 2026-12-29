@@ -169,6 +169,7 @@ async function run(){
         }
         if(branchReview || headerBranches || returnLayout)await require('./branch-reopen.cjs').selectBakery(page);
         await page.waitForFunction(()=>location.pathname.endsWith('dashboard.html')&&localStorage.getItem('branch_id_set'));
+        if(process.argv.includes('--boot-recovery'))return await require('./boot-recovery.cjs')(page,fixture);
         if(returnLayout)return await returnLayout.exercise(page,fixture);
         if(process.argv.includes('--wallet-sale-removal'))return await require('./wallet-sale-removal.cjs')(page,fixture);
         if(process.argv.includes('--history-choices'))return await require('./history-choices.cjs')(page,fixture);

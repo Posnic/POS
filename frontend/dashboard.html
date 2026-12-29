@@ -319,45 +319,29 @@
                             }
                         } catch (e11) { }
                     }, 20000);
-                    /*
-                     * MOBILE SAFE MODE (owner's order: "local storage or
-                     * indexed db or service workers. those just stop and
-                     * check first."). On phones, UNCONDITIONALLY at 0ms:
-                     * unregister every worker, delete every cache, delete
-                     * every IndexedDB database, and say so once per session.
-                     * Every crash-free reproduction ran with these stores
-                     * empty; the dying iPhone runs with months of them.
-                     * If the deaths stop here, the storage layer is
-                     * convicted and the subsystems return one at a time.
-                     */
+                    // Mobile safe mode skips the dashboard worker and Dexie.
+                    // Do not erase price drafts, offline records or other apps.
                     try {
                         var phoneish = window.__mobileSafeMode;
                         if (phoneish) {
                             if (navigator.serviceWorker && navigator.serviceWorker.getRegistrations) {
+                                var dashboardScope = new URL('./', location.href).href;
+                                var dashboardWorker = new URL('sw.js', dashboardScope).href;
                                 navigator.serviceWorker.getRegistrations().then(function (rs) {
-                                    rs.forEach(function (r) { r.unregister().catch(function () { }); });
+                                    rs.forEach(function (r) {
+                                        var worker = r.installing || r.waiting || r.active;
+                                        if (r.scope === dashboardScope && worker && worker.scriptURL === dashboardWorker) {
+                                            r.unregister().catch(function () { });
+                                        }
+                                    });
                                 }).catch(function () { });
                             }
                             if (window.caches && caches.keys) {
                                 caches.keys().then(function (ks) {
-                                    ks.forEach(function (k) { caches.delete(k).catch(function () { }); });
+                                    ks.forEach(function (k) {
+                                        if (/^posnic-static-[a-f0-9]{16}$/.test(k)) caches.delete(k).catch(function () { });
+                                    });
                                 }).catch(function () { });
-                            }
-                            try {
-                                if (window.indexedDB && indexedDB.databases) {
-                                    indexedDB.databases().then(function (dbs) {
-                                        (dbs || []).forEach(function (d) {
-                                            if (d && d.name) { try { indexedDB.deleteDatabase(d.name); } catch (e5) { } }
-                                        });
-                                    }).catch(function () { });
-                                }
-                            } catch (e6) { }
-                            if (!sessionStorage.getItem('posnic_safemode_said')) {
-                                sessionStorage.setItem('posnic_safemode_said', '1');
-                                try {
-                                    var payloadS = JSON.stringify({ message: '[boot-flight] SAFE-MODE active: worker unregistered, caches + indexeddb wiped on this phone boot', at: 'boot-flight' });
-                                    if (navigator.sendBeacon) { navigator.sendBeacon('client-errors', new Blob([payloadS], { type: 'application/json' })); }
-                                } catch (e7) { }
                             }
                         }
                     } catch (eq) { /* safe mode must never be a new failure */ }
@@ -617,8 +601,19 @@
                 // A phone can open a sale without ever painting a sidebar.
                 // Once the app has painted, resizing or entering tender must
                 // not turn the initial timeout into a browser reset prompt.
+                // A styled sidebar can paint even when the dashboard script
+                // failed. Observe its native load before trusting the markup.
+                var dashboardLoaded = false;
+                document.addEventListener('load', function (event) {
+                    var element = event.target;
+                    if (element && element.tagName === 'SCRIPT' &&
+                        /\/script\/dashboard(?:\.[0-9a-f]+)?\.js(?:[?#]|$)/.test(element.src)) {
+                        dashboardLoaded = true;
+                    }
+                }, true);
                 var workspacePainted = false;
                 function booted() {
+                    if (!dashboardLoaded) { return false; }
                     if (workspacePainted) { return true; }
                     var menus = document.querySelectorAll('.vertical-menu, .vertical-menu-icon');
                     for (var i = 0; i < menus.length; i++) {
@@ -636,31 +631,49 @@
                 }
 
                 function resetData() {
-                    // A pending request may already have reached the server. Keep
-                    // its original ID and the operator's unsent round in place.
-                    try {
-                        var discard = [];
-                        for (var i = 0; i < localStorage.length; i++) {
-                            var name = localStorage.key(i);
-                            if (name && name.indexOf('posnic.payment:') !== 0 &&
-                                name.indexOf('posnic.kot-v2.draft:') !== 0) discard.push(name);
+                    // Preserve original recovery keys in their own stores.
+                    // Never read, copy or replay a payment while signing out.
+                    function discardExcept(store, prefixes) {
+                        for (var i = store.length - 1; i >= 0; i--) {
+                            var key = store.key(i);
+                            if (key !== null && !prefixes.some(function (prefix) {
+                                return key.indexOf(prefix) === 0;
+                            })) store.removeItem(key);
                         }
-                        discard.forEach(function (key) { localStorage.removeItem(key); });
-                    } catch (e) { }
-                    try { sessionStorage.clear(); } catch (e) { }
+                    }
                     try {
-                        if (indexedDB && indexedDB.databases) {
+                        discardExcept(localStorage, [
+                            'posnic.payment:', 'posnic.kot-v2.draft:', 'posnic.order-journal.v1:',
+                            'posnic.parked.cash.v1.', 'posnic.till.return.v1.',
+                            'posnic.quick-stock.pending.', 'posnic.item-v2.draft:'
+                        ]);
+                    } catch (e) { }
+                    try {
+                        discardExcept(sessionStorage, ['posnic.counter.invoice.v1.', 'posnic.counter.quote.v1.']);
+                    } catch (e) { }
+                    var reloading = false;
+                    function reload() {
+                        if (reloading) return;
+                        reloading = true;
+                        location.reload();
+                    }
+                    try {
+                        if (window.indexedDB && indexedDB.databases) {
+                            // Dexie schema 2 is native version 20. Version 1
+                            // may still contain unsent work in the queue.
                             indexedDB.databases().then(function (dbs) {
+                                if (reloading) return;
                                 (dbs || []).forEach(function (d) {
-                                    try { indexedDB.deleteDatabase(d.name); } catch (e) { }
+                                    if (d && d.version === 20 && /^posnicpro(?:-outlet-[a-f0-9]{24})?$/.test(d.name)) {
+                                        try { indexedDB.deleteDatabase(d.name); } catch (e) { }
+                                    }
                                 });
-                                location.reload();
-                            });
-                            setTimeout(function () { location.reload(); }, 1500);
+                            }).then(reload, reload);
+                            setTimeout(reload, 1500);
                             return;
                         }
                     } catch (e) { }
-                    location.reload();
+                    reload();
                 }
 
                 function show() {
@@ -1208,7 +1221,7 @@
         /* MOBILE SAFE MODE (owner: "local storage or indexed db or service
            workers. those just stop and check first."): phones get NO worker
            until the iOS crash is closed - and window.__mobileSafeMode (set
-           by the flight recorder, which also wipes the stores) is the flag. */
+           by the flight recorder) is the flag. */
         if ('serviceWorker' in navigator && navigator.userAgent.indexOf('Electron') === -1
                 && !window.__mobileSafeMode) {
             window.addEventListener('load', function () {

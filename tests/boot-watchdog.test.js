@@ -69,7 +69,7 @@ test('booted means ANY sidebar painted - the layout carries one per section', ()
 function readiness(menus, sale = null) {
   const code = script.slice(script.indexOf('var workspacePainted'), script.indexOf('function resetData'));
   return require('node:vm').runInNewContext(code + '\nbooted', {
-    document: { querySelectorAll: () => menus, querySelector: () => sale },
+    dashboardLoaded: true, document: { querySelectorAll: () => menus, querySelector: () => sale },
   });
 }
 
@@ -92,8 +92,8 @@ test('the card announces itself and never fakes a dead page', () => {
 
 test('the recovery card offers the fix the owner performed by hand', () => {
   assert.doesNotMatch(script, /localStorage\.clear\(\)/);
-  assert.match(script, /localStorage\.removeItem\(key\)/);
-  assert.match(script, /sessionStorage\.clear\(\)/);
+  assert.match(script, /discardExcept\(localStorage,/);
+  assert.doesNotMatch(script, /sessionStorage\.clear\(\)/);
   assert.match(script, /indexedDB/);
   assert.match(script, /location\.reload\(\)/);
   // and an honest sentence about what resetting costs
@@ -193,7 +193,7 @@ test('a delayed table workspace dismisses startup help on narrow tills without a
   const end=script.indexOf('function resetData',begin);
   const heading={offsetHeight:0};
   const ready=require('node:vm').runInNewContext(script.slice(begin,end)+';booted',{
-    document:{querySelectorAll:()=>[],querySelector:q=>q.includes('#kot_v2 .kv2-heading')?heading:null}
+    dashboardLoaded:true,document:{querySelectorAll:()=>[],querySelector:q=>q.includes('#kot_v2 .kv2-heading')?heading:null}
   });
   assert.equal(ready(),false);
   heading.offsetHeight=48;
@@ -216,8 +216,107 @@ test('browser cache reset retains original pending payments and kitchen drafts w
   const reset=script.slice(script.indexOf('function resetData'),script.indexOf('function show()',script.indexOf('function resetData')));
   let signedOut=false,reloaded=false;
   require('node:vm').runInNewContext(reset+';resetData()',{
-    localStorage,sessionStorage:{clear(){signedOut=true;}},indexedDB:null,location:{reload(){reloaded=true;}}
+    localStorage,sessionStorage:{length:1,key:()=> 'login',removeItem:key=>{signedOut=key==='login';}},indexedDB:null,location:{reload(){reloaded=true;}}
   });
   assert.deepEqual([...store.keys()],[names[1],names[3]]);
   assert.ok(signedOut && reloaded);
+});
+
+
+test('recovery retains scoped transaction references, documents and drafts but removes session data', async () => {
+  const keep = ['posnic.order-journal.v1:scope:id', 'posnic.parked.cash.v1.branch.user.register.INR.2.sale',
+    'posnic.till.return.v1.branch.user.register.sale', 'posnic.quick-stock.pending.shop.branch.user',
+    'posnic.item-v2.draft:scope', 'posnic.payment:scope', 'posnic.kot-v2.draft:scope'];
+  const tab = ['posnic.counter.invoice.v1.branch.user.register', 'posnic.counter.quote.v1.branch.user.register'];
+  const fake = keys => {
+    const values = new Map(keys.map(k => [k, 'original ' + k]));
+    return { values, get length(){return values.size;}, key:i=>[...values.keys()][i],
+      removeItem:key=>values.delete(key), clear:()=>values.clear() };
+  };
+  const localStorage = fake([...keep, 'user', 'session', 'posnic.order-journal.v1x', 'posnic.outlet.window.id']);
+  const sessionStorage = fake([...tab, 'session', 'posnic.register.fromSale.v1', 'posnic.counter.invoice.v2.bad']);
+  const removed = [];
+  const indexedDB = {
+    databases: async () => [{ name:'posnic-price-drafts',version:1 },{ name:'posnicpro',version:20 },
+      { name:'posnicpro-outlet-0123456789abcdef01234567',version:10 }, {name:'other',version:20}],
+    deleteDatabase: name=>removed.push(name)
+  };
+  const reset=script.slice(script.indexOf('function resetData'),script.indexOf('function show()',script.indexOf('function resetData')));
+  let reloads = 0;
+  require('node:vm').runInNewContext(reset+';resetData()', {
+    localStorage,sessionStorage,indexedDB,window:{indexedDB},location:{reload(){reloads++;}},setTimeout:()=>0
+  });
+  await new Promise(resolve=>setImmediate(resolve));
+  assert.deepStrictEqual([...localStorage.values.keys()],keep);
+  assert.deepStrictEqual([...sessionStorage.values.keys()],tab);
+  for(const [key,value] of [...localStorage.values,...sessionStorage.values])assert.equal(value,'original '+key);
+  assert.deepStrictEqual(removed,['posnicpro']);
+  assert.equal(reloads,1);
+});
+
+test('phone startup leaves IndexedDB and other apps alone while retiring the dashboard worker', async () => {
+  const start=html.indexOf('var phoneish = window.__mobileSafeMode');
+  const end=html.indexOf('} catch (eq)',start);
+  assert.ok(start>0 && end>start);
+  const removed=[];
+  const registration = path => ({scope:'https://example.test/'+path,
+    active:{scriptURL:'https://example.test/'+path+'sw.js'},unregister:async()=>removed.push(path)});
+  const window={__mobileSafeMode:true};
+  const caches={keys:async()=>['posnic-static-0123456789abcdef','other-app'],delete:async name=>removed.push(name)};
+  const indexedDB={databases:async()=>[{name:'posnic-price-drafts'}],deleteDatabase:name=>removed.push(name)};
+  const navigator={serviceWorker:{getRegistrations:async()=>[registration('public/'),registration('kitchen/')]}};
+  require('node:vm').runInNewContext(html.slice(start,end),{window:Object.assign(window,{caches,indexedDB}),
+    navigator,caches,indexedDB,URL,location:{href:'https://example.test/public/dashboard.html'},sessionStorage:{getItem:()=>true}});
+  await new Promise(resolve=>setImmediate(resolve));
+  assert.deepStrictEqual(removed.sort(),['posnic-static-0123456789abcdef','public/']);
+});
+
+
+test('worker activation retires only earlier Posnic static bundles', async () => {
+  const listeners = {}, removed = [];
+  const source = fs.readFileSync(path.join(__dirname,'../frontend/sw-template.js'), 'utf8')
+    .replaceAll('__BUILD_HASH__', 'aaaaaaaaaaaaaaaa').replace('__PRECACHE__','[]');
+  const self = {
+    addEventListener:(type,callback)=>{listeners[type]=callback;},
+    registration:{},clients:{claim:async()=>{}}
+  };
+  const caches = {
+    keys:async()=>['posnic-static-aaaaaaaaaaaaaaaa','posnic-static-bbbbbbbbbbbbbbbb','kitchen-assets','posnic-static-other'],
+    delete:async key=>removed.push(key)
+  };
+  require('node:vm').runInNewContext(source,{self,caches});
+  let done;
+  listeners.activate({waitUntil:promise=>{done=promise;}});
+  await done;
+  assert.deepStrictEqual(removed,['posnic-static-bbbbbbbbbbbbbbbb']);
+});
+
+test('an unanswered database listing cannot delete a store after the reset timeout', async () => {
+  const reset=script.slice(script.indexOf('function resetData'),script.indexOf('function show()',script.indexOf('function resetData')));
+  let finish, timeout, reloads=0;
+  const deleted=[];
+  const indexedDB={databases:()=>new Promise(resolve=>{finish=resolve;}),deleteDatabase:name=>deleted.push(name)};
+  require('node:vm').runInNewContext(reset+';resetData()',{
+    window:{indexedDB},indexedDB,location:{reload(){reloads++;}},setTimeout:callback=>{timeout=callback;}
+  });
+  timeout();
+  finish([{name:'posnicpro',version:20}]);
+  await new Promise(resolve=>setImmediate(resolve));
+  assert.deepStrictEqual(deleted,[]);
+  assert.equal(reloads,1);
+});
+
+test('a painted menu cannot hide a missing dashboard bundle', () => {
+  const code = script.slice(script.indexOf('var dashboardLoaded'),script.indexOf('function resetData'));
+  let loaded;
+  const ready = require('node:vm').runInNewContext(code+';booted',{
+    document:{addEventListener:(event,fn,capture)=>{
+      assert.equal(event,'load');assert.equal(capture,true);loaded=fn;
+    },querySelectorAll:()=>[{offsetHeight:300}]}
+  });
+  assert.equal(ready(),false);
+  loaded({target:{tagName:'SCRIPT',src:'https://example.test/public/script/vendor.js'}});
+  assert.equal(ready(),false);
+  loaded({target:{tagName:'SCRIPT',src:'https://example.test/public/script/dashboard.01234567.js?v=1'}});
+  assert.equal(ready(),true);
 });
