@@ -52,6 +52,7 @@ async function main() {
       run({ currentBranch: outlet, license: tenant, loggedUser: id() }, () =>
         sales.deleteSales([sale._id])
       );
+    const claim = async (sale) => (await hold.prepare(db, sale))();
     const sale = await seed();
     await cancel(sale, id());
     await cancel(sale, branch_id, id());
@@ -66,8 +67,8 @@ async function main() {
     );
     const changed = await seed();
     await bills.updateOne({ _id: changed._id }, { $set: { 'items.0.item_quantity': 2 } });
-    await assert.rejects(hold.claim(db, changed), { statusCode: 409 });
-    await assert.rejects(hold.claim(db, await bills.findOne({ _id: changed._id })), {
+    await assert.rejects(claim(changed), { statusCode: 409 });
+    await assert.rejects(claim(await bills.findOne({ _id: changed._id })), {
       statusCode: 409,
     });
     const paid = await seed();
@@ -75,18 +76,73 @@ async function main() {
       { _id: paid._id },
       { $set: { payment_status: 'Paid', sale_process: 'Add' } }
     );
-    await assert.rejects(hold.claim(db, paid), { statusCode: 409 });
+    await assert.rejects(claim(paid), { statusCode: 409 });
     const stale = await run({ currentBranch: branch_id, license, loggedUser: id() }, () =>
       sales.deleteSales([paid._id], { expectedHold: true })
     );
     assert.equal(stale.statusCode, 409);
     assert.equal(await bills.countDocuments({ _id: paid._id }), 1);
+    const receipts = db.collection('_local_parked_stock');
+    const valid = await seed(),
+      foreign = await seed();
+    await receipts.deleteOne({ _id: foreign._id });
+    const mixed = await run({ currentBranch: branch_id, license, loggedUser: id() }, () =>
+      sales.deleteSales([valid._id, foreign._id])
+    );
+    assert.equal(mixed.statusCode, 409);
+    assert.equal((await bills.findOne({ _id: valid._id })).parked_release_pending, undefined);
+    assert.equal((await receipts.findOne({ _id: valid._id })).claimed, undefined);
+    await stock.updateOne({ _id: itemId }, { $set: { branch_id: id() } });
+    await assert.rejects(hold.prepare(db, valid), { statusCode: 409 });
+    await stock.updateOne({ _id: itemId }, { $set: { branch_id } });
+    assert.equal(await available(), 10);
+    console.log(
+      'PASS missing receipt in batch leaves earlier hold untouched, remapped item refused'
+    );
+    // Reassign between successful receipt claim and the real database increment.
+    const remapped = await seed();
+    const prepare = hold.prepare;
+    let moved = false;
+    hold.prepare = async (...args) => {
+      const release = await prepare(...args);
+      return async () => {
+        const lines = await release();
+        await stock.updateOne({ _id: itemId }, { $set: { branch_id: id() } });
+        moved = true;
+        return lines;
+      };
+    };
+    try {
+      const refused = await cancel(remapped);
+      assert.ok(moved);
+      assert.equal(refused.statusCode, 409);
+      assert.equal(await available(), 10);
+      assert.equal(
+        await bills.countDocuments({ _id: remapped._id, parked_release_pending: true }),
+        1
+      );
+    } finally {
+      hold.prepare = prepare;
+      await stock.updateOne({ _id: itemId }, { $set: { branch_id } });
+    }
+    assert.equal((await cancel(remapped)).statusCode, 409);
+    assert.equal(await available(), 10);
+    console.log('PASS mid-cancellation reassignment blocked at stock write and retry');
     const interrupted = await seed();
-    await hold.claim(db, interrupted);
+    await claim(interrupted);
     const retried = await cancel(interrupted);
     assert.equal(retried.status, false);
     assert.equal(await available(), 10);
     assert.equal(await bills.countDocuments({ _id: interrupted._id }), 1);
+    // Simulate a restart between the two writes, before any stock side effects.
+    const locked = await seed();
+    await stock.updateOne({ _id: itemId }, { $inc: { available_quantity: -3 } });
+    await bills.updateOne({ _id: locked._id }, { $set: { parked_release_pending: true } });
+    const recovered = await Promise.all([cancel(locked), cancel(locked)]);
+    assert.ok(recovered.some((r) => r.status === true));
+    assert.equal(await available(), 10);
+    assert.equal(await bills.countDocuments({ _id: locked._id }), 0);
+    console.log('PASS concurrent recovery of unclaimed reservation released stock exactly once');
     console.log(
       'PASS changed and paid cart not claimed, interrupted cancellation retained for review'
     );

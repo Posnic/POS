@@ -42,6 +42,7 @@
     "modifier_groups": "branch"
   },
   "local_only": {
+    "_local_parked_stock": "Only the writer that reserved stock can release it. A replicated cart cannot confer cancellation authority.",
     "branch_logo_assets": "Only the installation that stored the image can confirm its tenant and branch. Copying an upload receipt would authorize a file that is absent on another till.",
     "purchase_documents": "Private converted files stay with the installation holding the original purchase and its access rules. Retrieve files on that installation after reconnecting. A synced receiving reference does not grant file access.",
     "purchase_orders": "Use the originating installation for purchase orders and attached files. Receiving records sync separately. Replaying drafts, supplier bills or uploads on another till would duplicate source records.",

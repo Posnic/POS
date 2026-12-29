@@ -1943,6 +1943,13 @@ class SalesRepository {
           message: 'The parked sale changed. Refresh sales.',
         };
       }
+      // Check every local reservation before claiming any or creating backups.
+      const parked = require('../services/parked-stock');
+      const claims = new Map();
+      for (const doc of salesDocs) {
+        const claim = await parked.prepare(db, doc);
+        if (claim) claims.set(String(doc._id), claim);
+      }
       if (requireRecycleBackup || strictCleanup) {
         for (const doc of salesDocs) {
           const retained = { ...doc };
@@ -1964,10 +1971,7 @@ class SalesRepository {
         }
       }
 
-      for (const doc of salesDocs) {
-        const released = await require('../services/parked-stock').claim(db, doc);
-        if (released) releases.set(String(doc._id), released);
-      }
+      for (const [saleId, claim] of claims) releases.set(saleId, await claim());
       // Write change logs for each sale id (PHP BaseModel::changeLog parity)
       for (const { _id: oid } of salesDocs) {
         try {
@@ -2211,6 +2215,7 @@ class SalesRepository {
               itemFilter.license = { $eq: licenseId };
             }
 
+            if (reserved) Object.assign(itemFilter, parked.itemScope(branchForStock));
             // Capture the balance at the instant of this movement. A separate
             // lookup can become stale while another receipt changes the SKU.
             const itemDoc = await itemsCollection.findOneAndUpdate(
