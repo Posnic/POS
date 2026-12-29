@@ -152,6 +152,31 @@ async function catalogLookup(req, model) {
       .toArray();
   return lookup;
 }
+// A bare revenue subject can be an item or a customer. Never use an
+// inaccessible record to disambiguate, or choose an arbitrary matching row.
+function bareRevenue(question) {
+  return (
+    /^(?:show |what (?:are|were) )?(?:total )?revenue (?:for|from) (?!customer\b|item\b|product\b)/i.test(
+      question.trim()
+    ) && !/\ball[ -]time\b/i.test(question)
+  );
+}
+async function revenueSubject(req, model, name) {
+  const lookup = await catalogLookup(req, model);
+  const matches = await lookup({ $or: [{ name }, { itemid: name }] });
+  if (!matches.length) return;
+  const receipts = require('./ai-assist-largest-bill');
+  if (receipts.canReadCustomerRevenue(req)) {
+    const customers = await model.getCollection('customers');
+    const match = await customers.findOne(
+      await receipts.customerFilter(req.tenantContext, { name }),
+      { projection: { _id: 1 }, collation: { locale: 'en', strength: 2 } }
+    );
+    if (match) return { ambiguous: true };
+  }
+  return { product: name };
+}
+
 async function namedReport(req, model, selection, range, period, intent) {
   const lookup = await catalogLookup(req, model);
   const product = selection.product;
@@ -377,4 +402,13 @@ function shortDates(start, end, from, to) {
     (to.isSame(to.clone().endOf('day')) ? '' : ' · ' + to.format('HH:mm'))
   );
 }
-module.exports = { namedMeasures, namedReport, compareProduct, substitution, followup, shortDates };
+module.exports = {
+  bareRevenue,
+  revenueSubject,
+  namedMeasures,
+  namedReport,
+  compareProduct,
+  substitution,
+  followup,
+  shortDates,
+};

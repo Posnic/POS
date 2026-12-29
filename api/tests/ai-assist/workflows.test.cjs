@@ -86016,6 +86016,48 @@ test('Refund amounts require a reconciled receipt, exact currency precision and 
  await post('ask',{question:q,conversation_id:staff.conversation_id},{bearer:staffToken,status:403});
  assert.deepEqual(await sales.findOne(filter),original);
 });
+test('Revenue subjects distinguish products and customers using only visible outlet records',async()=>{
+ const tea=await item('TEA-01',{name:'Tea'});
+ const customer=new ObjectId();
+ const sales=db.collection('sales'),customers=db.collection('customers');
+ await sales.insertOne({...scope,date:new Date(),customer_id:customer,sale_process:'Add',payment_status:'Paid',
+   currencyCode:'INR',currencyDigits:2,sales_total:118,items_total:118,items:[
+    {item_id:tea,item_name:'Tea',item_quantity:2,total_amount:118,company_price_total:40,tax_amount:18}]});
+ const before=await sales.findOne(scope);
+ await customers.insertMany([{...scope,name:'Tea',is_deleted:true},{...scope,name:'Tea',license:new ObjectId()}]);
+ const question='Show revenue for Tea today';
+ const product=await ask(question);
+ assert.equal(product.intent,'product_revenue',product.answer);
+ assert.match(product.answer,/Tea.*INR 100\.00/);
+ await customers.insertOne({...scope,_id:customer,name:'Tea'});
+ const both=await ask(question);
+ assert.equal(both.intent,'clarification',both.answer);
+ assert.doesNotMatch(both.answer,/INR/);
+ assert.deepEqual(both.suggestions,['Show revenue for item Tea today','Show revenue for customer Tea today']);
+ const reply=(conversation_id,question,options)=>post('ask',{conversation_id,question},options);
+ assert.match((await reply(both.conversation_id,'item')).answer,/INR 100\.00/);
+ assert.match((await ask(both.suggestions[0])).answer,/INR 100\.00/);
+ assert.match((await ask(both.suggestions[1])).answer,/118\.00 across 1 bill/);
+ const prior=await ask('Revenue from Tea yesterday');
+ const buyer=await reply(prior.conversation_id,'the customer');
+ assert.match(buyer.answer,/yesterday.*0\.00 across 0 bills/);
+ const access=async(item,customer)=>db.collection('users').updateOne({_id:cashier},{$set:{
+   'access.dashboard.financials':true,'access.sales.read':true,'access.item.read':item,'access.customer.read':customer}});
+ const auth={bearer:staffToken};
+ await access(true,true);
+ const pending=await post('ask',{question},auth);
+ assert.equal(pending.intent,'clarification',pending.answer);
+ await access(false,true);
+ const history=await call(assistant+'history/'+pending.conversation_id,auth);
+ assert.equal(history.messages.find(m=>m.role==='assistant').payload.intent,'restricted');
+ await reply(pending.conversation_id,'item',{...auth,status:403});
+ assert.equal((await post('ask',{question},auth)).intent,'customer_revenue');
+ await access(true,false);
+ assert.equal((await post('ask',{question},auth)).intent,'product_revenue');
+ await post('ask',{question:both.suggestions[1]},{...auth,status:403});
+ assert.deepEqual(await sales.findOne(scope),before);
+});
+
 test('Named measures keep receipt identity across units, revenue, profit and margin',async()=>{
  const tea=await item('TEA-01',{name:'Tea'}),cup=await item('CUP-42',{name:'Cup'});
  const line=(item_id,item_name,item_quantity,total_amount,company_price_total,tax_amount=0)=>({item_id,item_name,item_quantity,total_amount,company_price_total,tax_amount});

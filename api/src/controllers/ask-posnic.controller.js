@@ -2369,6 +2369,9 @@ class AskPosnicController {
       let requestedProduct = coverProduct || reorder.productRequest(question);
       const productReports = require('../services/ai-assist-product-comparison');
       const productReply = req.body.conversation_id && productReports.substitution(question);
+      const revenueReply =
+        req.body.conversation_id &&
+        /^(?:the )?(item|product|customer)[.!?]*$/i.exec(question.trim());
       const changeProduct = req.body.conversation_id && reorder.productChange(question);
       const coverSwitch = req.body.conversation_id && reorder.coverSwitch(question);
       const categoryFollowup = require('../services/ai-assist-category-followup');
@@ -2410,6 +2413,7 @@ class AskPosnicController {
         customerReceipts ||
         weekdayReply ||
         productReply ||
+        revenueReply ||
         compareFollowup ||
         categoryRequest ||
         changeProduct ||
@@ -2436,6 +2440,7 @@ class AskPosnicController {
                 customerReceipts ||
                 weekdayReply ||
                 !!productReply ||
+                !!revenueReply ||
                 compareFollowup ||
                 !!categoryRequest ||
                 !!totalPrompt ||
@@ -3710,6 +3715,8 @@ class AskPosnicController {
           tender: refinement.tender,
           invoiceSelector: refinement.selector,
         };
+      const language = require('../services/ai-assist-report-language');
+      const directMeasure = language.namedMeasure(question);
       const lifetimeCustomer =
         !refinement &&
         !byWeekday &&
@@ -3723,7 +3730,7 @@ class AskPosnicController {
         (!byWeekday &&
           !categoryReply &&
           !requestedViews &&
-          !require('../services/ai-assist-report-language').namedMeasure(question) &&
+          !directMeasure &&
           routing.namedRevenue(question)) ||
         (followup.intent === 'customer_revenue' && previous?.customer_name
           ? { name: previous.customer_name, id: previous.customer_id }
@@ -3762,11 +3769,48 @@ class AskPosnicController {
                         : customerName
                           ? 'customer_revenue'
                           : followup.intent || questionIntent;
-      const language = require('../services/ai-assist-report-language');
+      const pendingRevenue =
+        revenueReply && priorAnswer?.intent === 'clarification' && priorAnswer.pending_revenue;
+      let revenueSelection;
+      if (pendingRevenue && pendingRevenue.branch === String(req.tenantContext.branchId)) {
+        followup.period = pendingRevenue.period;
+        if (revenueReply[1].toLowerCase() === 'customer') {
+          customerName = pendingRevenue.name;
+          intent = 'customer_revenue';
+        } else {
+          revenueSelection = { product: pendingRevenue.name };
+          intent = 'product_revenue';
+        }
+      } else if (
+        intent === 'customer_revenue' &&
+        !profile &&
+        !recent &&
+        typeof customerName === 'string' &&
+        req.assistAccess.cloud &&
+        platform.capabilityAllowed(preferences, 'insights', req.user) &&
+        ranking.canRead(req.user, 'product_revenue') &&
+        productReports.bareRevenue(question) &&
+        routing.namedRevenue(question) === customerName
+      ) {
+        const subject = await productReports.revenueSubject(
+          req,
+          await dashboardController.ensureContext(req),
+          customerName
+        );
+        if (subject?.ambiguous) {
+          followup.clarification = 'Do you mean revenue from the item or from the customer?';
+          followup.revenueName = customerName;
+        } else if (subject) {
+          revenueSelection = subject;
+          intent = 'product_revenue';
+          customerName = null;
+        }
+      }
       const rankingHours = intent === 'top_items' && language.rankingHours(question);
       const namedMeasure =
         productReports.namedMeasures.includes(intent) &&
-        (language.namedMeasure(question) ||
+        (revenueSelection ||
+          directMeasure ||
           followup.profit_selection ||
           (followup.intent === intent &&
             previous?.intent === intent &&
@@ -3811,6 +3855,14 @@ class AskPosnicController {
           req.body?.period,
           preferences.default_period
         );
+      if (followup.revenueName) {
+        const suffix = ['week', 'month', 'year'].includes(period)
+          ? 'this ' + period
+          : period.replace(/_/g, ' ');
+        followup.suggestions = ['item', 'customer'].map(
+          (kind) => 'Show revenue for ' + kind + ' ' + followup.revenueName + ' ' + suffix
+        );
+      }
       let clarification,
         reportComponents = followup.components,
         modelPeriod,
@@ -4640,6 +4692,15 @@ class AskPosnicController {
                 pending_daily_total: {
                   ...followup.totalSelection,
                   branch: String(req.tenantContext.branchId),
+                },
+              }
+            : {}),
+          ...(followup.revenueName && preferences.store_conversations
+            ? {
+                pending_revenue: {
+                  branch: String(req.tenantContext.branchId),
+                  name: followup.revenueName,
+                  period,
                 },
               }
             : {}),
@@ -7421,6 +7482,12 @@ class AskPosnicController {
             isEarnings ? { ...historyGrants, netEarningsAllowed: canReadEarnings } : historyGrants,
             message.payload
           ) &&
+          (!message.payload.pending_revenue ||
+            (req.assistAccess.cloud &&
+              message.payload.pending_revenue.branch === String(req.tenantContext.branchId) &&
+              platform.capabilityAllowed(preferences, 'insights', req.user) &&
+              ranking.canRead(req.user, 'product_revenue') &&
+              require('../services/ai-assist-largest-bill').canReadCustomerRevenue(req))) &&
           (!ranking.covers(intent) ||
             (req.assistAccess.cloud &&
               message.payload.scope?.branch_id === String(req.tenantContext.branchId) &&
