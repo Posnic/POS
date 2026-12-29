@@ -90,3 +90,22 @@ test('fractional units and compensating operation restore exactly once', async (
   await applyStockEffect(db, f.scope, reverse);
   assert.equal((await f.read()).available_quantity, 0.3);
 });
+
+test('stock progress advances once per accepted effect and never for a refusal', async () => {
+  const prior = process.env.POSNIC_EXTENSION_STOCK_V1;
+  process.env.POSNIC_EXTENSION_STOCK_V1 = '1';
+  try {
+    const f = await fixture(1);
+    const stock = { sequence: 4, total: 250, acknowledged: 4, base: 750 };
+    await db.collection('items').updateOne({ _id: f.item._id }, { $set: { '_syncMeta.stock': stock } });
+    await Promise.all([1, 2, 3].map(() => applyStockEffect(db, f.scope, f.effect)));
+    const refused = { ...f.effect, operationId: 'stock-operation-0002' };
+    assert.equal((await applyStockEffect(db, f.scope, refused)).applied, false);
+    const row = await f.read();
+    assert.equal(row.available_quantity, 0);
+    assert.deepEqual(row._syncMeta.stock, { ...stock, total: -750, sequence: 5, pending: true });
+  } finally {
+    if (prior === undefined) delete process.env.POSNIC_EXTENSION_STOCK_V1;
+    else process.env.POSNIC_EXTENSION_STOCK_V1 = prior;
+  }
+});

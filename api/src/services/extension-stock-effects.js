@@ -104,6 +104,7 @@ async function applyStockEffectInternal(db, scope, effect) {
       {
         $set: {
           updated_date: stockTime(canApply),
+          ...require('./extension-stock-progress')(canApply, delta),
           available_quantity: {
             $cond: [
               canApply,

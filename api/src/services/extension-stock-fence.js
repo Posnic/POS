@@ -145,6 +145,10 @@ async function applyFencedStockEffect(db, scope, effect) {
       {
         $set: {
           updated_date: stockTime({ $and: [permitted, { $not: [nonStock] }] }),
+          ...require('./extension-stock-progress')(
+            { $and: [permitted, { $not: [nonStock] }] },
+            effect.deltaMilli
+          ),
           available_quantity: {
             $cond: [
               { $and: [permitted, { $not: [nonStock] }] },
