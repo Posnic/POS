@@ -260,10 +260,14 @@
             }, 2000);
         }
     }
+    let dialogSequence = 0;
     function dialog(title, body, save, label = 'Save', context = state.draft || state.sale) {
         const d = document.createElement('dialog');
         d.className = 'kv2-dialog';
         d.innerHTML = `<form><header><h3>${esc(title)}</h3><button type="button" data-close aria-label="Close" data-t-aria-label="lang_close_title">×</button></header><section>${body}</section><p role="alert"></p><footer><button type="button" data-close><lang class="lang_cancel_title">Cancel</lang></button><button class="primary" type="submit">${esc(label)}</button></footer></form>`;
+        const heading = d.querySelector('header h3');
+        heading.id = 'kv2-dialog-title-' + ++dialogSequence;
+        d.setAttribute('aria-labelledby',heading.id);
         if (context) {
             const caption = document.createElement('small'); caption.className = 'kv2-action-context';
             caption.textContent = /^take[\s_-]*away$/i.test(context.dineType || context.dine_type || '') ? P.i18n.t('lang_takeaway', 'Takeaway') + ' ' + (context.takeaway_number || context.token_id || '') : P.i18n.t('lang_table', 'Table') + ' ' + (context.table || context.table_number || '—');
@@ -2324,11 +2328,14 @@ default: return text; } };
         const t = (key,fallback)=>P.i18n.t(key,fallback);
         const save = t('lang_save_changes','Save changes');
         const format = P.kot.tableFormat(sale);
+        const validQuantity = qty => Number.isFinite(qty) && qty >= line.served && (!cancelling || qty < line.quantity);
+        const invalidQuantity = t('lang_enter_a_valid_quantity','Enter a valid quantity.');
         const modal = dialog(
             (cancelling ? t('lang_cancel_item','Cancel item:') : t('lang_edit_title','Edit')) + ' ' + line.name,
             '<label>' + esc(t('lang_quantity','Quantity')) + ' · <bdi dir="ltr" data-quantity-change></bdi>' +
             '<input name="qty" type="text" inputmode="decimal" dir="ltr" required value="' +
             esc(format.quantity(cancelling ? line.served : line.quantity)) + '"></label>' +
+            '<div data-dish-error aria-live="polite" hidden></div>' +
             '<strong role="status" data-last-dish hidden></strong>' +
             (cancelling ? '' : '<label>' + esc(t('lang_kot_workspace_note','Kitchen note')) +
                 '<textarea name="note" maxlength="500">' + esc(line.note) + '</textarea></label>' +
@@ -2342,8 +2349,7 @@ default: return text; } };
                 if (!context.valid()) throw new Error(t('lang_unavailable','Unavailable'));
                 const qty = format.read(f.get('qty'),true),
                     note = cancelling ? line.note : String(f.get('note'));
-                if (!Number.isFinite(qty) || qty < line.served) throw new Error(t('lang_enter_a_valid_quantity','Enter a valid quantity.'));
-                if (cancelling && qty >= line.quantity) throw new Error('Reduce the quantity to cancel an item.');
+                if (!validQuantity(qty)) throw new Error(invalidQuantity);
                 if (qty > line.quantity) {
                     addLine({
                         ...P.kot.editLine(original, Number((qty - line.quantity).toFixed(12))),
@@ -2417,13 +2423,32 @@ default: return text; } };
         );
         const quantity = modal.querySelector('[name=qty]');
         const warning = modal.querySelector('[data-last-dish]');
+        const error = modal.querySelector('[data-dish-error]');
+        error.id = modal.getAttribute('aria-labelledby') + '-quantity-error';
+        quantity.setAttribute('aria-describedby',error.id);
         modal.querySelector('footer [data-close]').textContent = t('lang_back','Back');
         const panel = modal.querySelector('[data-reason-panel]');
         const reason = panel.querySelector('[name=reason]');
         const updateImpact = () => {
             const next = format.read(quantity.value,true);
-            const valid = Number.isFinite(next) && next >= line.served;
-            quantity.setCustomValidity(valid ? '' : t('lang_enter_a_valid_quantity','Enter a valid quantity.'));
+            const valid = validQuantity(next);
+            quantity.setCustomValidity(valid ? '' : invalidQuantity);
+            quantity.setAttribute('aria-invalid',String(!valid));
+            error.hidden = valid;
+            error.textContent = valid ? '' : invalidQuantity;
+            if (!valid) {
+                const range = document.createElement('bdi');
+                range.dir = 'ltr';
+                // Isolate each operand so RTL labels cannot reverse the inequality.
+                const operand = value => {
+                    const term = document.createElement('bdi');
+                    term.textContent = value;
+                    return term;
+                };
+                range.append(operand(format.quantity(line.served)), ' ≤ ', operand(t('lang_quantity','Quantity')),
+                    cancelling ? ' < ' : ' ≤ ', operand(format.quantity(cancelling ? line.quantity : 100000)));
+                error.append(' ',range);
+            }
             const reducing = cancelling || (valid && next < line.quantity);
             modal.querySelector('[data-quantity-change]').textContent =
                 format.quantity(line.quantity) + (valid && next !== Number(line.quantity) ? ' → ' + format.quantity(next) : '');

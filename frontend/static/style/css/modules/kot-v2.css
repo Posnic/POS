@@ -1108,3 +1108,13 @@
     #kothistory .tb_widget .click-action-button { margin:0 !important; min-height:44px; min-width:44px; }
     #kothistory .row_filter > .show-button-action:empty { display:none !important; }
 }
+
+.kv2-dialog [data-dish-error] {
+    color:var(--theme-text-primary, #182335);
+    border-inline-start:3px solid var(--theme-danger-color, #b33443);
+    padding-inline-start:8px;
+    margin-block:-6px 12px;
+    overflow-wrap:anywhere;
+}
+.kv2-dialog [data-dish-error] > bdi {display:block; font-weight:600}
+.kv2-dialog [name=qty][aria-invalid=true] {border-color:var(--theme-danger-color, #b33443)}

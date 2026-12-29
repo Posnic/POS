@@ -1172,6 +1172,36 @@ test('required guests cannot be omitted in the dine-in picker and takeaway stays
  }finally{setup.guestsRequired=false;h.close();}
 });
 
+test('cancellation keeps served portions and requires a smaller remaining quantity before submission',async t=>{
+ const h=setup();
+ t.after(()=>h.close());
+ const doc=h.w.document;
+ const line=h.sale.restaurant_details.rounds[0].items[0];
+ line.served=1;line.remaining=1;
+ h.app.showDataTablePage();await flush();await h.click('table');await h.click('cancelLine');
+ const modal=doc.querySelector('dialog'),qty=modal.querySelector('[name=qty]');
+ const error=doc.getElementById(qty.getAttribute('aria-describedby'));
+ assert.equal(doc.getElementById(modal.getAttribute('aria-labelledby')),modal.querySelector('h3'));
+ assert.equal(qty.value,'1');
+ modal.querySelector('[name=reason]').value='Wrong table';
+ for(const value of ['0.9','2','3','1x','']){
+    qty.value=value;qty.dispatchEvent(new h.w.Event('input'));
+    assert.equal(qty.validity.valid,false);
+    assert.equal(qty.getAttribute('aria-invalid'),'true');
+    assert.equal(error.hidden,false);
+    assert.match(error.textContent,/1 ≤ Quantity < 2/);
+    modal.querySelector('[type=submit]').click();await flush();
+    assert.ok(modal.open);
+    assert.equal(h.calls.filter(c=>c.url==='sales/updateOrder').length,0);
+ }
+ for(const value of ['١٫٥','1']){
+    qty.value=value;qty.dispatchEvent(new h.w.Event('input'));
+    assert.ok(qty.validity.valid && error.hidden);
+    assert.equal(error.textContent,'');
+    assert.equal(modal.querySelector('[name=reason]').value,'Wrong table');
+ }
+});
+
 test('zeroing the last dish from edit or cancel requires review of that exact revision',async t=>{
  const h=setup();
  t.after(()=>h.close());

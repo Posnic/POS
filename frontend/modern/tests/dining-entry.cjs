@@ -3608,6 +3608,49 @@ async function reviewCharges(page,{db,origin,snap,preparePage,outlet}){
                                     return row.contains(el) && el.dataset.action===action &&
                                         [r.top+2,r.bottom-2].every(y=>el.contains(document.elementFromPoint(r.left+r.width/2,y)));
                                 },action),width+' '+action);
+                                if(!['editLine','cancelLine'].includes(action))continue;
+                                const source=await page.evaluateHandle(()=>document.activeElement);
+                                const editor='.kv2-dialog[open]';
+                                const qty=editor+' [name=qty]';
+                                await key('Enter');
+                                await wait(qty+':focus');
+                                if(action==='editLine')await key('ArrowDown');
+                                await wait(editor+' [data-last-dish]:not([hidden])');
+                                await snap('dish-'+action+'-'+width);
+                                const preview=await page.$eval(editor,d=>{
+                                    const q=d.querySelector('[name=qty]');
+                                    const before=q.value;
+                                    const reason=d.querySelector('[name=reason]');
+                                    const visible=el=>{
+                                        const r=el.getBoundingClientRect();
+                                        return r.width>0 && r.left>=0 && r.right<=innerWidth &&
+                                            [r.top+2,r.bottom-2].every(y=>el.contains(document.elementFromPoint(r.left+r.width/2,y)));
+                                    };
+                                    return {before,reason:reason.required && visible(reason),save:visible(d.querySelector('[type=submit]')),
+                                        overflow:d.scrollWidth-d.clientWidth,title:document.getElementById(d.getAttribute('aria-labelledby'))===d.querySelector('h3')};
+                                });
+                                await key('ArrowUp');
+                                preview.valid=await page.$eval(qty,q=>q.validity.valid);
+                                console.log('STATE dish preview',width,action,JSON.stringify(preview));
+                                assert.ok(preview.title && preview.save && preview.reason && !preview.overflow);
+                                assert.equal(preview.valid,action==='editLine');
+                                if(action==='cancelLine'){
+                                    await snap('dish-correction-'+width);
+                                    assert.ok(await page.$eval(editor+' [data-dish-error] > bdi',range=>{
+                                        const boxes=Array.from(range.children,el=>el.getBoundingClientRect());
+                                        return boxes.length===3 && boxes[0].right<boxes[1].left &&
+                                            boxes[1].right<boxes[2].left && boxes[2].right<=innerWidth;
+                                    }));
+                                    await key('Enter');
+                                    await wait(qty+':focus');
+                                    await wait(editor+' [data-dish-error]:not([hidden])');
+                                    await key('ArrowDown');
+                                    assert.ok(await page.$eval(qty,q=>q.validity.valid && q.getAttribute('aria-invalid')==='false'));
+                                }
+                                await key('Escape');
+                                await page.waitForSelector(editor,{hidden:true,timeout:4000});
+                                assert.ok(await page.evaluate(el=>el===document.activeElement,source));
+                                await source.dispose();
                             }
                             await page.focus(floor+' button');
                             await page.evaluate(()=>window.scrollTo({top:0,behavior:'instant'}));
