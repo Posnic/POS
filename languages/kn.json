@@ -5735,5 +5735,9 @@
   "lang_zero_commission_up_to_the_first_threshold": "ಮೊದಲ ಮಿತಿ ವರೆಗೆ ಶೂನ್ಯ ಆಯೋಗ.",
   "lang_automatically_send_whatsapp_receipts_after": "ಪಾವತಿಯ ನಂತರ WhatsApp ಮೂಲಕ ಸ್ವಯಂಚಾಲಿತವಾಗಿ ರಸೀದಿಗಳನ್ನು ಕಳುಹಿಸಿ",
   "lang_could_not_save_whatsapp_receipt_settings": "WhatsApp ರಸೀದಿ ಸೆಟ್ಟಿಂಗ್‌ಗಳನ್ನು ಉಳಿಸಲಾಗಲಿಲ್ಲ.",
-  "lang_manage_whatsapp_templates": "WhatsApp ಟೆಂಪ್ಲೇಟ್‌ಗಳನ್ನು ನಿರ್ವಹಿಸಿ"
+  "lang_manage_whatsapp_templates": "WhatsApp ಟೆಂಪ್ಲೇಟ್‌ಗಳನ್ನು ನಿರ್ವಹಿಸಿ",
+  "lang_purchase_stock_hint": "ಈ ವಸ್ತುಗಳನ್ನು ಈಗಾಗಲೇ Quick Stock ಅಥವಾ ದಾಸ್ತಾನಿಗೆ ಸೇರಿಸಿದ್ದರೆ ಗುರುತು ತೆಗೆದುಹಾಕಿ.",
+  "lang_purchase_stock_separate": "ದಾಸ್ತಾನನ್ನು ಪ್ರತ್ಯೇಕವಾಗಿ ದಾಖಲಿಸಲಾಗಿದೆ",
+  "lang_sl_label_position": "{total} ರಲ್ಲಿ ಲೇಬಲ್ {current}",
+  "lang_sl_pending": "ಮುದ್ರಣ ಬಾಕಿ ಇದೆ. ಮತ್ತೆ ಮುದ್ರಿಸುವ ಮೊದಲು ಪ್ರಿಂಟರ್ ಮತ್ತು ಮುದ್ರಣ ಸರದಿಯನ್ನು ಪರಿಶೀಲಿಸಿ."
 }

@@ -5657,5 +5657,9 @@
   "lang_zero_commission_up_to_the_first_threshold": "પ્રથમ થ્રેશોલ્ડ સુધી ઝીરો કમિશન.",
   "lang_automatically_send_whatsapp_receipts_after": "ચુકવણી પછી WhatsApp પર આપમેળે રસીદો મોકલો",
   "lang_could_not_save_whatsapp_receipt_settings": "WhatsApp રસીદ સેટિંગ્સ સાચવી શકાઈ નથી.",
-  "lang_manage_whatsapp_templates": "WhatsApp નમૂનાઓ સંચાલિત કરો"
+  "lang_manage_whatsapp_templates": "WhatsApp નમૂનાઓ સંચાલિત કરો",
+  "lang_purchase_stock_hint": "જો આ વસ્તુઓ Quick Stock અથવા ઇન્વેન્ટરીમાં પહેલેથી ઉમેરી હોય તો ટિક દૂર કરો.",
+  "lang_purchase_stock_separate": "સ્ટોક અલગથી નોંધાયો",
+  "lang_sl_label_position": "{total} માંથી લેબલ {current}",
+  "lang_sl_pending": "પ્રિન્ટનું કામ બાકી છે. ફરીથી પ્રિન્ટ કરતાં પહેલાં પ્રિન્ટર અને પ્રિન્ટ કતાર તપાસો."
 }

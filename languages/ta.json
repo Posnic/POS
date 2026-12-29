@@ -2377,6 +2377,8 @@
   "lang_ps_margin_category": "விலை அமைப்பு - மார்ஜின் வகை",
   "lang_ps_margin_scope": "விலை அமைப்பு - மார்ஜின் வரம்பு",
   "lang_purchase": "கொள்முதல்",
+  "lang_purchase_stock_hint": "விரைவு இருப்பு அல்லது சரக்குப் பட்டியலில் இந்தப் பொருட்களை ஏற்கெனவே சேர்த்திருந்தால், இந்தத் தேர்வை நீக்கவும்.",
+  "lang_purchase_stock_separate": "இருப்பு தனியாகப் பதிவு செய்யப்பட்டது",
   "lang_purchase_2": "கொள்முதல் #",
   "lang_purchase_3": "கொள்முதல்",
   "lang_purchase_4": "கொள்முதல்",
@@ -5739,5 +5741,7 @@
   "lang_zero_commission_up_to_the_first_threshold": "முதல் வரம்பு வரை ஜீரோ கமிஷன்.",
   "lang_automatically_send_whatsapp_receipts_after": "பணம் செலுத்தியதும் WhatsApp வழியாக ரசீதுகளைத் தானாக அனுப்பவும்",
   "lang_could_not_save_whatsapp_receipt_settings": "WhatsApp ரசீது அமைப்புகளைச் சேமிக்க முடியவில்லை.",
-  "lang_manage_whatsapp_templates": "WhatsApp வார்ப்புருக்களை நிர்வகிக்கவும்"
+  "lang_manage_whatsapp_templates": "WhatsApp வார்ப்புருக்களை நிர்வகிக்கவும்",
+  "lang_sl_label_position": "{total} லேபிள்களில் {current}வது லேபிள்",
+  "lang_sl_pending": "அச்சிடும் பணி காத்திருக்கிறது. மீண்டும் அச்சிடும் முன் அச்சுப்பொறியையும் அச்சு வரிசையையும் சரிபார்க்கவும்."
 }

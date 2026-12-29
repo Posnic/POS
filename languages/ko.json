@@ -5657,5 +5657,9 @@
   "lang_zero_commission_up_to_the_first_threshold": "첫 번째 기준까지는 수수료가 없습니다.",
   "lang_automatically_send_whatsapp_receipts_after": "결제 후 WhatsApp으로 영수증 자동 전송",
   "lang_could_not_save_whatsapp_receipt_settings": "WhatsApp 영수증 설정을 저장할 수 없습니다.",
-  "lang_manage_whatsapp_templates": "WhatsApp 템플릿 관리"
+  "lang_manage_whatsapp_templates": "WhatsApp 템플릿 관리",
+  "lang_purchase_stock_hint": "Quick Stock 또는 재고 관리에서 이미 이 품목을 추가했다면 선택을 해제하세요.",
+  "lang_purchase_stock_separate": "재고가 별도로 기록되었습니다",
+  "lang_sl_label_position": "전체 {total}개 중 {current}번째 라벨",
+  "lang_sl_pending": "인쇄 대기 중입니다. 다시 인쇄하기 전에 프린터와 인쇄 대기열을 확인하세요."
 }

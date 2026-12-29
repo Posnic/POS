@@ -5654,5 +5654,9 @@
   "lang_zero_commission_up_to_the_first_threshold": "ਪਹਿਲੇ ਥ੍ਰੈਸ਼ਹੋਲਡ ਤੱਕ ਜ਼ੀਰੋ ਕਮਿਸ਼ਨ।",
   "lang_automatically_send_whatsapp_receipts_after": "ਭੁਗਤਾਨ ਤੋਂ ਬਾਅਦ WhatsApp ਰਾਹੀਂ ਆਪਣੇ ਆਪ ਰਸੀਦਾਂ ਭੇਜੋ",
   "lang_could_not_save_whatsapp_receipt_settings": "WhatsApp ਰਸੀਦ ਸੈਟਿੰਗਾਂ ਸੁਰੱਖਿਅਤ ਨਹੀਂ ਹੋ ਸਕੀਆਂ।",
-  "lang_manage_whatsapp_templates": "WhatsApp ਟੈਂਪਲੇਟਾਂ ਦਾ ਪ੍ਰਬੰਧ ਕਰੋ"
+  "lang_manage_whatsapp_templates": "WhatsApp ਟੈਂਪਲੇਟਾਂ ਦਾ ਪ੍ਰਬੰਧ ਕਰੋ",
+  "lang_purchase_stock_hint": "ਜੇ ਇਹ ਆਈਟਮਾਂ Quick Stock ਜਾਂ ਇਨਵੈਂਟਰੀ ਵਿੱਚ ਪਹਿਲਾਂ ਹੀ ਜੋੜੀਆਂ ਹਨ ਤਾਂ ਟਿੱਕ ਹਟਾਓ।",
+  "lang_purchase_stock_separate": "ਸਟਾਕ ਵੱਖਰੇ ਤੌਰ ਤੇ ਦਰਜ ਕੀਤਾ ਗਿਆ",
+  "lang_sl_label_position": "{total} ਵਿੱਚੋਂ ਲੇਬਲ {current}",
+  "lang_sl_pending": "ਪ੍ਰਿੰਟ ਦਾ ਕੰਮ ਬਾਕੀ ਹੈ। ਦੁਬਾਰਾ ਪ੍ਰਿੰਟ ਕਰਨ ਤੋਂ ਪਹਿਲਾਂ ਪ੍ਰਿੰਟਰ ਅਤੇ ਪ੍ਰਿੰਟ ਕਤਾਰ ਦੀ ਜਾਂਚ ਕਰੋ।"
 }

@@ -5657,5 +5657,9 @@
   "lang_zero_commission_up_to_the_first_threshold": "第一个门槛为零佣金。",
   "lang_automatically_send_whatsapp_receipts_after": "付款后自动通过 WhatsApp 发送收据",
   "lang_could_not_save_whatsapp_receipt_settings": "无法保存 WhatsApp 收据设置。",
-  "lang_manage_whatsapp_templates": "管理 WhatsApp 模板"
+  "lang_manage_whatsapp_templates": "管理 WhatsApp 模板",
+  "lang_purchase_stock_hint": "如果已通过 Quick Stock 或库存管理添加这些商品，请取消勾选。",
+  "lang_purchase_stock_separate": "库存已单独记录",
+  "lang_sl_label_position": "第 {current} 张标签，共 {total} 张",
+  "lang_sl_pending": "打印任务正在等待。请先检查打印机和打印队列，再重新打印。"
 }
