@@ -148,14 +148,14 @@ test('private releases show warnings, scope changes stop staging and disconnect 
                 asset: 'sample.zip',
                 assetId: i + 1,
                 id: 'example.orders',
-                version: '1.0.0',
+                version: '1.0.0-rc.2',
                 sha256: 'a'.repeat(64),
               })),
             });
           if (input.action === 'stage')
             return done({
               id: 'example.orders',
-              version: '1.0.0',
+              version: window.update ? '1.1.0' : '1.0.0-rc.2',
               packageDigest: 'digest',
               accessRevision: 0,
               accessReview: {
@@ -209,6 +209,7 @@ test('private releases show warnings, scope changes stop staging and disconnect 
     await button('Check authorization').click();
     assert.equal(await link.count(), 0);
     assert.equal(await page.getByText(/DEMO-CODE/).count(), 0);
+    await page.getByText('Private prerelease. Use only on a till approved for this pilot.').waitFor();
     for (const s of [
       'Approved by Posnic',
       'Not reviewed by Posnic',
@@ -220,6 +221,10 @@ test('private releases show warnings, scope changes stop staging and disconnect 
     await button('Verify and review access').click();
     await button('Apply on next restart').waitFor();
     assert.equal(await page.locator('fieldset:focus').count(), 1);
+    const pilotDescription = await page.locator('fieldset:focus').getAttribute('aria-description');
+    assert.match(pilotDescription, /Approved by Posnic · example.orders 1\.0\.0-rc\.2/);
+    assert.match(pilotDescription, /Private prerelease/);
+    assert.equal(await button('Apply on next restart').getAttribute('aria-description'), pilotDescription);
     await button('Disconnect').click();
     assert.equal(await button('Apply on next restart').count(), 0);
     assert.equal(await page.getByText(/Verified: example.orders/).count(), 0);
@@ -278,6 +283,7 @@ test('private releases show warnings, scope changes stop staging and disconnect 
       packageDigest: 'c'.repeat(64),
     });
     assert.equal(await shortcut.isDisabled(), true);
+    assert.equal(await page.getByText(/Private prerelease/).count(), 0);
     for (const label of ['Update from 1.0.0', 'Same version as installed', 'Older version'])
       await page.getByText(label, { exact: false }).waitFor();
     assert.equal(await button('Verify and review access').count(), 1);

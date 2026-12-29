@@ -1,7 +1,7 @@
 {
   "id": "example.accounting",
   "displayName": "Accounting practice",
-  "version": "1.2.1",
+  "version": "1.2.2",
   "ui": { "html": "index.html", "css": "review.css", "script": "review.js" },
   "contributes": { "menu": "manage", "page": { "header": "extension" } },
   "manifestVersion": 1,

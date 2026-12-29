@@ -96,7 +96,21 @@ function createRouter({ authenticate = protect, registry = runtime, executor = e
         req.installScope
       );
       res.set('Cache-Control', 'no-store').json({ items });
-    } catch {
+    } catch (error) {
+      if (error.code === 'extension_release_withdrawn')
+        return res.status(409).json({
+          error: {
+            code: error.code,
+            message: 'This kit contains a withdrawn release. Request an updated kit from Posnic.',
+          },
+        });
+      if (error.code === 'extension_review_unavailable')
+        return res.status(409).json({
+          error: {
+            code: error.code,
+            message: 'Refresh the signed approval list before checking the offline kit again.',
+          },
+        });
       res.status(409).json({
         error: {
           code: 'kit_invalid',

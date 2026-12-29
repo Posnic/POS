@@ -1861,19 +1861,26 @@ ipcMain.handle('cloud:create-account', async (_event, details = {}) => {
 });
 
 // Does the local database contain an actual business (post-download check)?
-ipcMain.handle('cloud:check-data', async () => {
+ipcMain.handle('cloud:check-data', async event => {
   try {
     const { MongoClient } = require('mongodb');
     const client = new MongoClient(cloudLocalMongoUri(app), { serverSelectionTimeoutMS: 3000 });
+    let users, branches;
     try {
       await client.connect();
       const db = client.db('PosnicPro');
-      const users = await db.collection('users').countDocuments();
-      const branches = await db.collection('branches').countDocuments();
-      return { ok: true, users, branches };
+      users = await db.collection('users').countDocuments();
+      branches = await db.collection('branches').countDocuments();
     } finally {
       await client.close();
     }
+    // A downloaded shop opens login directly, without the local wizard's
+    // load-page event. Empty accounts still need to create their shop.
+    if (users > 0 && pendingExtensionStartup) {
+      assertSetupPage(event);
+      finishExtensionSetup();
+    }
+    return { ok: true, users, branches };
   } catch (error) {
     return { ok: false, error: error.message };
   }
@@ -3929,6 +3936,12 @@ function confirmFullAccountRemoval() {
 // by these handlers; recovery files stay local and outside the active database.
 let setupExistingShop = false;
 let pendingExtensionStartup = null;
+function finishExtensionSetup() {
+  fs.rmSync(path.join(app.getPath('userData'), '.setup-review'), { force: true });
+  const start = pendingExtensionStartup;
+  pendingExtensionStartup = null;
+  if (start) start();
+}
 function assertSetupPage(event) {
   if (!mainWindow || mainWindow.isDestroyed() || event.sender !== mainWindow.webContents ||
       event.senderFrame !== event.sender.mainFrame) {
@@ -3995,10 +4008,7 @@ ipcMain.on('load-page', (event, page) => {
     if (pendingExtensionStartup) {
       try { assertSetupPage(event); } catch { return; }
     }
-    fs.rmSync(path.join(app.getPath('userData'), '.setup-review'), { force: true });
-    const start = pendingExtensionStartup;
-    pendingExtensionStartup = null;
-    if (start) start();
+    finishExtensionSetup();
     redirectToLogin();
   }
 });

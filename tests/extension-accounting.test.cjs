@@ -408,6 +408,37 @@ test('independent till databases replay only one sale and enforce a shared refun
   await assert.rejects(afterSnapshot(reconnect).replay(c, concurrent), /disconnected/);
   assert.equal((await c.read()).state.jobs.find((j) => j.jobId === raceKey.jobId).status, 'queued');
   assert.equal(await receipts.countDocuments(raceKey), 1);
+  // Change the evidence after the first provider read but before the
+  // duplicate-ID lookup returns. A queued till must not accept stale data.
+  const duringMatch = (pause) =>
+    coordinator({
+      collection(name) {
+        if (name !== 'practice_provider_receipts') return shared.collection(name);
+        let first = true;
+        return {
+          find: receipts.find.bind(receipts),
+          async findOne(...args) {
+            const result = await receipts.findOne(...args);
+            if (first) {
+              first = false;
+              await pause();
+            }
+            return result;
+          },
+        };
+      },
+    });
+  const unsettled = duringMatch(() => {
+    events.get(concurrent).settled = false;
+  });
+  await assert.rejects(unsettled.replay(c, concurrent), /settled demo event/);
+  events.get(concurrent).settled = true;
+  const amountPath = 'provider.response.SalesReceipt.TotalAmt';
+  const changed = duringMatch(() => receipts.updateOne(raceKey, { $set: { [amountPath]: 24 } }));
+  await assert.rejects(changed.replay(c, concurrent), /Receipt conflict/);
+  assert.equal((await c.read()).state.jobs.find((j) => j.jobId === raceKey.jobId).status, 'queued');
+  assert.equal(await receipts.countDocuments(raceKey), 1);
+  await receipts.updateOne(raceKey, { $set: { [amountPath]: 25 } });
   assert.equal(await one.replay(c, concurrent), 'posted');
   assert.equal(await receipts.countDocuments(raceKey), 1);
 
@@ -473,6 +504,21 @@ test('independent till databases replay only one sale and enforce a shared refun
     await a.run({ type: 'connect', ...mapping });
   }
   assert.equal(await one.replay(a, beforeSend, { loseReply: true }), 'uncertain');
+  // With a lost response there is no journal receipt ID yet. A second
+  // matching amount cannot silently replace the first observed receipt.
+  const refundPath = 'provider.response.RefundReceipt.Id';
+  const refundId = (await receipts.findOne(beforeKey)).provider.response.RefundReceipt.Id;
+  const replaced = duringMatch(() =>
+    receipts.updateOne(beforeKey, { $set: { [refundPath]: 'demo-replacement' } })
+  );
+  await assert.rejects(replaced.replay(a, beforeSend), /Receipt conflict/);
+  const claim = (await journal.findOne({ 'jobs.jobId': beforeKey.jobId })).jobs.find(
+    (entry) => entry.jobId === beforeKey.jobId
+  );
+  assert.equal(claim.posted, false);
+  assert.equal(claim.receiptId, undefined);
+  assert.equal((await a.read()).state.jobs.find((j) => j.jobId === beforeKey.jobId).status, 'queued');
+  await receipts.updateOne(beforeKey, { $set: { [refundPath]: refundId } });
   assert.equal(await two.replay(a, beforeSend), 'posted');
   assert.equal(await receipts.countDocuments(beforeKey), 1);
 
@@ -512,6 +558,36 @@ test('independent till databases replay only one sale and enforce a shared refun
   assert.equal(statusOf(await orphan.reconcile(), concurrent), 'orphan');
   assert.deepEqual(await one.reconcile(), report);
   assert.equal(await receipts.countDocuments(earlyKey), 1);
+  // Provider readback and settlement can change independently of the journal.
+  // Never return a clean scan built from an obsolete earlier row.
+  const duringScan = (change) => {
+    let once = true;
+    return practiceOutbox(shared, 'demo-shop', company, async (id) => {
+      if (id === early && once) {
+        once = false;
+        await change();
+      }
+      return events.get(id);
+    });
+  };
+  const snapshot = await journal.findOne({ 'jobs.jobId': earlyKey.jobId });
+  const creditKey = { _id: earlier._id };
+  await assert.rejects(
+    duringScan(() => receipts.updateOne(creditKey, {
+      $inc: { 'provider.response.RefundReceipt.TotalAmt': 1 },
+    })).reconcile(),
+    /receipts changed during reconciliation/
+  );
+  assert.equal(statusOf(await one.reconcile(), sharedRefund), 'conflict');
+  await receipts.updateOne(creditKey, { $set: { provider: earlier.provider } });
+  await assert.rejects(
+    duringScan(() => { events.get(event).settled = false; }).reconcile(),
+    /events changed during reconciliation/
+  );
+  assert.equal(statusOf(await one.reconcile(), event), 'conflict');
+  events.get(event).settled = true;
+  assert.deepEqual(await journal.findOne({ _id: snapshot._id }), snapshot);
+  assert.deepEqual(await one.reconcile(), report);
   // A lost reply does not authorize acknowledging a refund against a
   // changed sale or an earlier credit whose settlement was reversed.
   for (const dependency of [event, sharedRefund]) {
@@ -781,6 +857,30 @@ async function browserFlow(t, linked) {
         await action('Verify package').press('Enter');
         await page.getByText(/Not reviewed by Posnic. Only continue/).waitFor();
         await page.getByText(/Send reviewed demo event IDs/).waitFor();
+        const permissions = page.locator('#px-upload fieldset');
+        assert.equal(await permissions.evaluate((el) => el === document.activeElement), true);
+        const apply = action('Apply on next restart');
+        const description = await permissions.getAttribute('aria-description');
+        assert.ok(description.includes(id + ' ' + version));
+        assert.match(description, /Not reviewed by Posnic\. Only continue/);
+        assert.equal(await apply.getAttribute('aria-description'), description);
+        await permissions.press('Tab');
+        assert.equal(await apply.evaluate((el) => el === document.activeElement), true);
+        if (!process.env.POSNIC_TEST_EXTENSION_ELECTRON) {
+          const session = await page.context().newCDPSession(page);
+          try {
+            const { nodes } = await session.send('Accessibility.getFullAXTree');
+            for (const [role, name] of [
+              ['group', 'Access for this shop'],
+              ['button', 'Apply on next restart'],
+            ]) {
+              const node = nodes.find((n) => n.role?.value === role && n.name?.value === name);
+              assert.equal(node?.description?.value, description);
+            }
+          } finally {
+            await session.detach();
+          }
+        }
         assert.equal(queue.read(root), null);
         assert.equal(
           await db.collection('extension_installations').countDocuments({ extensionId: id }),
@@ -936,12 +1036,22 @@ async function browserFlow(t, linked) {
         },
         {}
       );
+    let onSaleRead;
     await require('./helpers/extension-accounting-transport.cjs')({
       db: shared,
       uri: mongo.getUri(),
       descriptor,
       scope,
-      events,
+      events: {
+        async get(id) {
+          if (id === 'demo-sale-1' && onSaleRead) {
+            const change = onSaleRead;
+            onSaleRead = undefined;
+            await change();
+          }
+          return events.get(id);
+        },
+      },
       outbox,
       till: { actor, db, read, acknowledge },
       async browserCheck(receipts) {
@@ -969,11 +1079,50 @@ async function browserFlow(t, linked) {
           await a.page.screenshot({
             path: path.join(process.env.PRINT_EVIDENCE_DIR, 'QuickBooks-connector.png'),
           });
+        // Another session disconnects and reconnects to the same company
+        // while the connector reads evidence. The old report is stale.
+        const changeCompany = async (command) =>
+          executeNamespace(
+            db,
+            scope,
+            descriptor,
+            actor,
+            { requestKey: crypto.randomUUID(), expectedRevision: (await read()).revision, command },
+            {}
+          );
+        const reconnect = async () => {
+          await changeCompany({ type: 'disconnect' });
+          await changeCompany({
+            type: 'connect', company, consent: true, item: source.item, account: source.account,
+          });
+        };
+        onSaleRead = reconnect;
+        await a.click('Reconcile receipts', /Refresh to review the latest records/);
+        assert.equal(onSaleRead, undefined);
+        assert.equal(await a.button('Reconcile receipts').isDisabled(), true);
+        await a.click('Refresh', /Reconcile receipts/);
+        await a.frame.locator('#message:empty').waitFor({ state: 'attached' });
+        // A valid connector report for a newer till revision must also
+        // be discarded if the manager clicked on a stale page.
+        await reconnect();
+        await a.click('Reconcile receipts', /The branch changed during reconciliation/);
+        await a.click('Refresh', /Reconcile receipts/);
+        await a.frame.locator('#message:empty').waitFor({ state: 'attached' });
+        await a.click('Reconcile receipts', '2 practice receipts matched.');
+        assert.equal(await receipts.countDocuments(), 2);
         const before = await read();
-        await receipts.updateOne(
+        // Change a provider row after the child connector reads its snapshot.
+        // The signed page must discard the old success and require a refresh.
+        onSaleRead = () => receipts.updateOne(
           { jobId: company + ':demo-refund-2' },
           { $inc: { 'provider.response.RefundReceipt.TotalAmt': 1 } }
         );
+        await a.click('Reconcile receipts', /Refresh to review the latest records/);
+        assert.equal(onSaleRead, undefined);
+        assert.equal(await a.button('Reconcile receipts').isDisabled(), true);
+        assert.deepEqual(await read(), before);
+        await a.click('Refresh', /Reconcile receipts/);
+        await a.frame.locator('#message:empty').waitFor({ state: 'attached' });
         await a.click(
           'Reconcile receipts',
           'Check these practice receipts: demo-company:demo-refund-2 · conflict'

@@ -43,11 +43,76 @@ test('Windows wizard sends the login transition only after recovery confirmation
   await page.waitForFunction(() => document.getElementById('recoveryCodes').textContent === '');
   assert.deepEqual(await events(), [{ page: 'login', main: true }]);
 });
+test('Windows pairing starts assignment delivery after the downloaded shop is verified', {
+  skip: !process.env.POSNIC_TEST_EXTENSION_ELECTRON,
+}, async (t) => {
+  const { renderer } = require('./helpers/extension-renderer.cjs');
+  let desktop;
+  const page = await renderer(t, { width: 1024, height: 780 }, async (app) => {
+    desktop = app;
+    await app.evaluate(({ app, ipcMain }) => {
+      app.delivery = [];
+      const host = app.setupDelivery({
+        db: { collection: (name) => ({ countDocuments: async () => {
+          app.delivery.push(name);
+          return 1;
+        } }) },
+        env: { POSNIC_EXTENSION_POLICY_SYNC: '1', POSNIC_EXTENSION_CLOUD_CONFIG: 'fixture' },
+        watch: () => { app.delivery.push('watch'); return { stop() {} }; },
+      });
+      ipcMain.handle('cloud:check-data', host.events.get('cloud:check-data'));
+      ipcMain.handle('cloud:pair', () => { app.delivery.push('pair'); return { ok: true }; });
+      ipcMain.handle('cloud:status', () => ({ sync: { initialSyncComplete: true } }));
+      ipcMain.handle('install:state', () => ({ existing: false, connected: false }));
+      ipcMain.handle('get-api-port', () => 5555);
+      ipcMain.handle('backup:get-default-path', () => '');
+      ipcMain.handle('cloud:cancel-authorization', () => true);
+    });
+  });
+  page.setDefaultTimeout(9000);
+  await page.route(/^https?:/, (route) => route.abort());
+  await page.goto(require('node:url').pathToFileURL(path.resolve(__dirname, '../src/install-wizard.html')).href);
+  await page.locator('#chooseCloudBtn').click();
+  await page.locator('#pairDetails summary').click();
+  await page.locator('#pairCode').fill('SYNTHETIC');
+  await page.locator('#pairBtn').press('Enter');
+  await page.getByText(/All data downloaded/).waitFor();
+  assert.deepEqual(await desktop.evaluate(({ app }) => app.delivery), ['pair', 'users', 'branches', 'watch']);
+});
+
 function profile(t) {
   const root = fs.mkdtempSync(path.join(require('node:os').tmpdir(), 'setup-delivery-'));
   t.after(() => fs.rmSync(root, { recursive: true, force: true }));
   return root;
 }
+test('download checks defer empty shops and refuse failed or unrelated setup frames', async (t) => {
+  const root = profile(t);
+  const marker = path.join(root, '.setup-review');
+  fs.writeFileSync(marker, '');
+  let users = 0;
+  const db = { collection: (name) => ({ countDocuments: async () => {
+    if (users === null) throw Error('fixture');
+    return name === 'users' ? users : 1;
+  } }) };
+  const watch = t.mock.fn(() => ({ stop() {} }));
+  const host = setup({ root, db, watch, env: { POSNIC_EXTENSION_POLICY_SYNC: '1' } });
+  assert.equal((await host.check()).users, 0);
+  users = null;
+  assert.equal((await host.check()).ok, false);
+  users = 1;
+  assert.equal((await host.check({ url: 'about:blank' })).ok, false);
+  assert.equal(watch.mock.callCount(), 0);
+  assert.ok(fs.existsSync(marker));
+  assert.equal((await host.check()).ok, true);
+  assert.equal((await host.check()).ok, true);
+  assert.equal(fs.existsSync(marker), false);
+  assert.equal(watch.mock.callCount(), 1);
+  assert.deepEqual(host.calls, ['connectors']);
+  host.finish();
+  assert.equal(watch.mock.callCount(), 1);
+  assert.deepEqual(host.calls, ['connectors', 'login']);
+});
+
 test('fresh paired shop starts one watcher after wizard completion without waiting for polling', (t) => {
   const root = profile(t);
   const marker = path.join(root, '.setup-review');

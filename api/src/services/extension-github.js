@@ -172,14 +172,26 @@ function createSource({
     const options = {
       headers: { Accept: 'application/vnd.github+json', Authorization: 'Bearer ' + s.token },
     };
+    const pins = s.manifest ? dependencies.parse(s.manifest).filter((dep) =>
+      dep.repository === s.repo && dep.tag === tag && ids.has(dep.assetId) && review.isPilot(dep.version)
+    ) : [];
+    const pilot = pins.length > 0;
+    if (pilot) {
+      const repo = await json('https://api.github.com/repos/' + s.repo, options, s);
+      check(key, s);
+      if (repo?.private !== true || repo.full_name?.toLowerCase() !== s.repo ||
+          new Set(pins.map((dep) => dep.assetId)).size !== ids.size)
+        fail('Pilot releases require a private repository and exact locks.');
+    }
     const release = await json(base + '/tags/' + encodeURIComponent(tag), options, s);
     check(key, s);
-    if (release?.tag_name !== tag || release.draft || release.prerelease)
+    if (release?.tag_name !== tag || release.draft ||
+        (pilot ? release.prerelease !== true || release.draft !== false : release.prerelease))
       fail('The selected GitHub release is no longer available.');
     const assets = release.assets.filter((file) => ids.has(file.id));
     if (assets.length !== ids.size || new Set(assets.map((file) => file.id)).size !== ids.size)
       fail('The selected GitHub release files changed. Review the release again.');
-    return { tag_name: tag, assets };
+    return { tag_name: tag, assets, prerelease: pilot };
   }
   async function listAssets(key, s) {
     const base = 'https://api.github.com/repos/' + s.repo + '/releases';
@@ -213,7 +225,7 @@ function createSource({
     const warnings = recent
       .filter((a) => a.status !== 'approved' && names.has(a.asset))
       .map(({ tag, asset, status }) => ({ tag, asset, status }));
-    const locked = review.releases(s.repo, pinned, records);
+    const locked = review.releases(s.repo, pinned, records, { locked: true });
     if (locked.some((asset) => asset.status !== 'approved'))
       fail(
         'Posnic approval for a locked release is missing or withdrawn. Installation is blocked.'
@@ -399,6 +411,11 @@ function createSource({
         }
       }
       recheck();
+      // Never start a pilot download using only the earlier browsing result.
+      if (review.isPilot(asset.version)) {
+        await publishedFiles(key, s, asset.tag, new Set([asset.assetId]));
+        recheck();
+      }
       const url = 'https://api.github.com/repos/' + s.repo + '/releases/assets/' + asset.assetId;
       const opts = { redirect: 'manual', signal: deadline(s, 60000) };
       let response = await fetcher(url, {

@@ -39,7 +39,7 @@ function request(method, input) {
     port.postMessage({ id, method, input });
   });
 }
-async function refresh(input, message) {
+async function refresh(input, message, reportRevision) {
   if (busy || !port) return;
   busy = true;
   get('message').textContent = input ? 'Checking the branch revision…' : 'Reading branch records…';
@@ -69,6 +69,8 @@ async function refresh(input, message) {
     }
     const { namespace, capabilities } = await request('bootstrap');
     if (report) {
+      if (namespace.busy || !namespace.state.company || namespace.revision !== reportRevision)
+        throw Error('The branch changed during reconciliation.');
       const statuses = new Map(report.map((row) => [row.jobId, row.status]));
       const issues = report
         .filter((row) => row.status !== 'matched')
@@ -161,7 +163,7 @@ function render({ state, revision, busy: locked }, rights) {
     );
   if (linked && manage && !locked) {
     const reconcile = node('button', 'Reconcile receipts');
-    reconcile.onclick = () => refresh({ operation: 'practice.reconcile', payload: {} });
+    reconcile.onclick = () => refresh({ operation: 'practice.reconcile', payload: {} }, null, revision);
     companyBox.append(reconcile);
   }
   const prefix = company.id + ':';

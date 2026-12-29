@@ -13,7 +13,7 @@ function connectorManifest(metadata) {
   if (metadata.id !== 'example.accounting') throw Error('Expected the practice package');
   return {
     ...metadata,
-    version: '1.3.0-connector.1',
+    version: '1.3.0-connector.2',
     requiredCapabilities: [...metadata.requiredCapabilities, 'connector.requests.v1'],
     connectorOperations: operations,
     accessPolicy: {
@@ -38,6 +38,7 @@ function connectorManifest(metadata) {
 async function listen({ db, secret, binding, till, readEvent }) {
   if (
     db.databaseName !== 'practice_connector' ||
+    typeof till?.read !== 'function' ||
     !Buffer.isBuffer(secret) ||
     secret.length !== 32 ||
     !/^[a-f0-9]{64}$/.test(binding.packageDigest) ||
@@ -119,7 +120,7 @@ async function listen({ db, secret, binding, till, readEvent }) {
       });
       const result = exporting
         ? { status: await outbox.replay(till, payload.eventId) }
-        : await outbox.reconcile();
+        : await outbox.reconcile(till);
       res
         .writeHead(200, { 'content-type': 'application/json' })
         .end(JSON.stringify({ requestId, result }));

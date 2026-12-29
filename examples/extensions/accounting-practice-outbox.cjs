@@ -58,10 +58,28 @@ function practiceOutbox(db, shop, company, readEvent) {
       'Original settlement changed'
     );
   }
-  async function reconcile() {
+  async function reconcile(till) {
     const current = await journal.findOne({ _id: key });
     requireDemo(current?.connected, 'Company disconnected');
-    const records = await receipts.find({ scope: key }).limit(201).toArray();
+    // Standalone journal audits have no till. A connector report must
+    // belong to the same active till mapping throughout the scan.
+    async function tillRevision() {
+      const local = await till.read();
+      const mapping = local.state?.company;
+      requireDemo(
+        !local.busy &&
+          Number.isSafeInteger(local.revision) &&
+          mapping?.id === company &&
+          mapping.item === current.item &&
+          mapping.account === current.account,
+        'Till disconnected or mapping changed'
+      );
+      return local.revision;
+    }
+    const revision = till && (await tillRevision());
+    const readReceipts = () => receipts.find({ scope: key }).sort({ _id: 1 }).limit(201).toArray();
+    const records = await readReceipts();
+    const evidence = new Map();
     requireDemo(records.length <= 200, 'Check the practice receipt volume');
     const claims = new Map(current.jobs.map((entry) => [entry.jobId, entry]));
     const ids = new Set([...claims.keys(), ...records.map((row) => row.jobId)]);
@@ -90,7 +108,9 @@ function practiceOutbox(db, shop, company, readEvent) {
       else if (!job) status = 'orphan';
       else if (!rows.length) status = job.posted ? 'missing' : 'uncertain';
       else {
-        const source = await readEvent(jobId.slice(company.length + 1));
+        const eventId = jobId.slice(company.length + 1);
+        const source = structuredClone(await readEvent(eventId));
+        evidence.set(eventId, source);
         try {
           requireDemo(!job.posted || job.receiptId, 'Receipt conflict');
           requireDemo(same(job.request, quickbooks.prepare(shop, company, job, source)), 'Event conflict');
@@ -113,6 +133,13 @@ function practiceOutbox(db, shop, company, readEvent) {
       }
       report.push({ jobId, status });
     }
+    // A lost reply can leave a provider write without a journal revision.
+    // Reject stale evidence instead of reporting a reconciled balance.
+    for (const [eventId, source] of evidence) {
+      requireDemo(same(source, await readEvent(eventId)), 'Practice events changed during reconciliation');
+    }
+    requireDemo(same(records, await readReceipts()), 'Practice receipts changed during reconciliation');
+    if (till) requireDemo((await tillRevision()) === revision, 'Till changed during reconciliation');
     const unchanged = await journal.findOne(
       { _id: key, connected: true, revision: current.revision },
       { projection: { _id: 1 } }
@@ -173,6 +200,13 @@ function practiceOutbox(db, shop, company, readEvent) {
         const receiptId = await match(prior);
         if (!receiptId) return 'uncertain';
         await checkBalance();
+        // Reading the receipt and checking earlier credits can span a
+        // settlement correction. Compare both sources again before either
+        // acknowledgement, including the first ID seen after a lost reply.
+        await verifyOriginal(prior);
+        const confirmed = await match(prior);
+        if (!confirmed) return 'uncertain';
+        requireDemo(confirmed === receiptId, 'Receipt conflict');
         if (!prior.posted) {
           const result = await journal.updateOne(
             { ...expected, 'jobs.jobId': jobId },

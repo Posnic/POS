@@ -35,6 +35,8 @@ app.whenReady().then(() => {
       preload: path.resolve(__dirname, '../../src/preload.js'),
     },
   });
+  app.setupDelivery = (options) =>
+    require('./extension-setup-delivery.cjs')({ ...options, window: win, root: profile });
   let complete;
   app.testDownload = new Promise((resolve) => {
     complete = resolve;

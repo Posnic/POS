@@ -283,12 +283,14 @@ test(
     reviews = [{ ...approval, status: 'blocked' }];
     await button('Verify package').click();
     await p.getByText(/This release was withdrawn/).waitFor();
+    assert.ok(await file.evaluate((node) => node === document.activeElement));
     assert.equal(queue.read(root), null);
     assert.equal(await button('Apply on next restart').count(), 0);
     process.env.POSNIC_EXTENSION_REVIEWS_FILE = path.join(root, 'missing-approval.json');
     reviews = null;
     await button('Verify package').click();
     await p.getByText(/Refresh the signed approval list/).waitFor();
+    assert.ok(await file.evaluate((node) => node === document.activeElement));
     assert.equal(queue.read(root), null);
     assert.equal(await button('Apply on next restart').count(), 0);
     delete process.env.POSNIC_EXTENSION_REVIEWS_FILE;

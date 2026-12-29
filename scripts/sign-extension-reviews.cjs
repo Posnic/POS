@@ -50,7 +50,7 @@ async function signReviews({ document, loadArchive, privateKey, publicKey, now =
         typeof id === 'string' &&
         /^[a-z][a-z0-9.-]{2,99}$/.test(id) &&
         typeof version === 'string' &&
-        /^\d+\.\d+\.\d+$/.test(version) &&
+        (/^\d+\.\d+\.\d+$/.test(version) || review.isPilot(version)) &&
         ['approved', 'blocked'].includes(status)
     );
     const key = JSON.stringify([repository, tag, asset]);

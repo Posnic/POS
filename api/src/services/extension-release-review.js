@@ -165,10 +165,14 @@ function verdict(entries, asset) {
     return { status: 'blocked' };
   return { status: 'approved', id: entry.id, version: entry.version };
 }
-function releases(repo, items, records) {
+function isPilot(version) {
+  return typeof version === 'string' && version.length <= 64 &&
+    /^\d+\.\d+\.\d+-(?:rc|pilot)\.\d+$/.test(version) && semver.valid(version) === version;
+}
+function releases(repo, items, records, { locked = false } = {}) {
   const assets = [];
   for (const release of items) {
-    if (release.draft || release.prerelease || !release.tag_name || release.tag_name.length > 100)
+    if (release.draft || (release.prerelease && !locked) || !release.tag_name || release.tag_name.length > 100)
       continue;
     for (const file of release.assets) {
       if (
@@ -186,7 +190,11 @@ function releases(repo, items, records) {
         assetId: file.id,
         sha256,
       };
-      assets.push({ ...asset, ...verdict(records, asset) });
+      const decision = verdict(records, asset);
+      // Never promote a pilot into stable browsing if the publisher toggles the release flag.
+      if (decision.status === 'approved' && Boolean(semver.prerelease(decision.version)) !== Boolean(release.prerelease))
+        continue;
+      assets.push({ ...asset, ...decision });
       if (assets.length === 50) return assets;
     }
   }
@@ -216,6 +224,7 @@ module.exports = {
   repository,
   verifyReview,
   validReleaseTag,
+  isPilot,
   approvals,
   verdict,
   releases,

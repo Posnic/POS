@@ -79,6 +79,7 @@ The test creates the databases, runs the worker and checks these outcomes.
 | Two separate $15 refunds compete for the remaining $20. | Only one succeeds. Total refunds are $20 and the sale has $5 remaining. |
 | A second till posts the same sale after the first till reads the journal. | Read the journal again and reconcile the existing claim. If the receipt still has no claim, stop for review. |
 | The shared company disconnects while a till looks up a posted receipt. | Keep the local export queued. Reconnect to the original company and reconcile the same receipt. |
+| Settlement changes, a provider amount changes or a refund gets a different receipt ID during readback. | Keep the till queued. Compare the original event with the provider record before acknowledging it. Never send a replacement. |
 | The original sale is no longer settled or an earlier refund’s account mapping changes. | Stop before reserving another refund. Check the original sale and every earlier credit against their saved requests and provider receipts. |
 | A writer stops after claiming an event and no receipt is visible. | Keep the event uncertain. An empty lookup never authorizes a second write. |
 | A till disconnects before it records a successful provider response. | Reject the stale local revision. Reconnect and acknowledge the original receipt. |
@@ -91,7 +92,7 @@ Every till must supply the same stable event identity for the same business tran
 
 ### Run the local QuickBooks connector exercise
 
-The independent till command above also builds a separate signed practice variant, `1.3.0-connector.1`. The normal accounting ZIP keeps its existing permissions. The variant declares `practice.export` and `practice.reconcile`, requires manager access and adds `reports.export` to the review. The connector implementation is in `examples/extensions/accounting-practice-connector.cjs`. Leave it outside the ZIP.
+The independent till command above also builds a separate signed practice variant, `1.3.0-connector.2`. The normal accounting ZIP keeps its existing permissions. The variant declares `practice.export` and `practice.reconcile`, requires manager access and adds `reports.export` to the review. The connector implementation is in `examples/extensions/accounting-practice-connector.cjs`. Leave it outside the ZIP.
 
 The test launches an isolated child process on loopback. Posnic signs each request for the selected shop, branch, manager and package. The export payload accepts a synthetic event ID only. The supervisor supplies the till and settlement callbacks, which check current branch consent. The child uses a separate practice database and rejects repeated request IDs even after a restart.
 
@@ -105,7 +106,9 @@ Run `node --test --test-name-pattern="signed accounting frame" tests/extension-a
 
 Choose **Connect demo company**, preview the $25 sale, choose **Approve export**, then **Export through connector**. Preview the $5 refund on that sale and repeat the approval and export. Choose **Reconcile receipts**. Expect two matched receipts, $20 net and zero pending. Changing the simulated refund total must identify a conflict without changing either local receipt. The test feed contains only this sale and refund.
 
-The normal sample at version 1.2.1 keeps its simulator controls and permissions. Neither exercise connects to Intuit. Live authorization, provider records, a production supervisor and installed desktop verification remain separate.
+A report requires the till’s current company, item and deposit account to match the shared journal. Disconnecting the till or switching the company or mapping stops reconciliation. Even a reconnect to the same company during a scan invalidates the old report. Choose **Refresh**, confirm the company and mapping, then choose **Reconcile receipts** again. The two receipts should still match without resending either transaction.
+
+The normal sample at version 1.2.2 keeps its simulator controls and permissions. Neither exercise connects to Intuit. Live authorization, provider records, a production supervisor and installed desktop verification remain separate.
 
 ### Check QuickBooks Online practice documents
 
@@ -121,7 +124,7 @@ The example reads a separate synthetic event feed. It checks the company, shop, 
 
 ### Read-only company reconciliation
 
-Call `await outbox.reconcile()` on the connected practice companion to compare journal claims, settled events and simulated provider documents. The result is a snapshot of this shop and company. A change to the journal or connection during the scan requires a fresh scan. The practice scan stops above 200 provider records. It never writes a receipt, acknowledges a till or retries an export.
+Call `await outbox.reconcile()` on the connected practice companion to compare journal claims, settled events and simulated provider documents. The report covers one shop and company. Before returning it, the companion rereads the settled events it used, the provider receipts and the journal revision. If a comparison detects a change, run reconciliation again. A changed receipt can invalidate the balance for later refunds. A failed scan never authorizes another export. These comparisons detect changes between reads and do not lock the external provider. The practice scan stops above 200 provider records. It never writes a receipt, acknowledges a till or retries an export.
 
 | Status | What to do |
 |---|---|

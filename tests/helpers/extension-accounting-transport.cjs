@@ -168,6 +168,36 @@ module.exports = async function exercise({
     assert.deepEqual(await send(refund), { status: 'posted' });
     assert.deepEqual(await send(refund), { status: 'posted' });
     assert.equal(await receipts.countDocuments(), 2);
+    // A connector bound to one company cannot expose its report after
+    // a local disconnect, a switch of company or a change of mapping.
+    const original = {
+      type: 'connect', company: binding.company, consent: true,
+      item: 'demo-item', account: 'demo-account',
+    };
+    for (const change of [
+      { type: 'disconnect' },
+      { ...original, company: 'demo-other' },
+      { ...original, item: 'demo-other' },
+      { ...original, account: 'demo-other' },
+    ]) {
+      await till.run(change);
+      await assert.rejects(send(), failed);
+      await till.run(original);
+    }
+    const readEvent = callbacks.readEvent;
+    let changed = false;
+    callbacks.readEvent = async (id) => {
+      if (!changed) {
+        changed = true;
+        await till.run({ type: 'disconnect' });
+        await till.run(original);
+      }
+      return readEvent(id);
+    };
+    await assert.rejects(send(), failed);
+    assert.equal(changed, true);
+    callbacks.readEvent = readEvent;
+    assert.equal(await receipts.countDocuments(), 2);
     assert.deepEqual(
       (await send()).map((row) => row.status),
       ['matched', 'matched']

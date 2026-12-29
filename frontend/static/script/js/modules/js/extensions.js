@@ -846,7 +846,9 @@
           var row = document.createElement('div');
           row.className = 'border rounded p-3 mb-2';
           var title = document.createElement('p');
-          title.textContent = (item.displayName || item.id) + ' · Installed ' + item.currentVersion + (item.version ? ' · Available ' + item.version : item.published === false ? ' · No published update' : ' · Up to date');
+          title.textContent = (item.displayName || item.id) + ' · Installed ' + item.currentVersion + (item.version ? ' · Available ' + item.version :
+            state.github ? ' · No update in the catalogue' :
+            item.published === false ? ' · No published update' : ' · Up to date');
           row.append(title);
           if (item.quarantinedVersion) {
             title.textContent = (item.displayName || item.id) + " · Installed " + item.currentVersion;
@@ -887,7 +889,9 @@
       finally { checkUpdates.disabled = false; }
     };
     note.textContent =
-      "Check for published updates. POSNIC downloads and verifies them for you, then applies them on your next restart.";
+      state.github
+        ? "Check the catalogue for updates. For private releases, connect to GitHub below. Review access before applying an update on restart."
+        : "Check for published updates. POSNIC downloads and verifies them for you, then applies them on your next restart.";
     if (uploadOnly || (!state.offlineKit && navigator.onLine === false)) {
       checkUpdates.textContent = "Check online for updates";
       note.textContent = "Choose a signed ZIP from this device. Posnic checks the package and its permissions before installation.";
@@ -1096,8 +1100,12 @@
             choose.onclick = function () {
               repo.value = "https://github.com/" + source.repository;
               selectedUpdate = {id:source.id, packageDigest:source.packageDigest};
-              message.textContent = "Checking " + source.id + " from version " + source.version + ". Connect to GitHub to see releases.";
-              connect.focus();
+              var pilot = /-(rc|pilot)\.\d+$/.test(source.version);
+              message.textContent = "Checking " + source.id + " from version " + source.version +
+                (pilot ? ". For a private prerelease, paste the new version lock before connecting. Leave it blank to browse stable releases."
+                  : ". Connect to GitHub to see releases.");
+              if (pilot) manifest.focus();
+              else connect.focus();
             };
             row.append(choose, source.repository + " · Installed " + source.version);
             saved.append(row);
@@ -1213,6 +1221,12 @@
             asset.status === "unreviewed" ? "Not reviewed by Posnic. Installation is unavailable." :
             "Approval unavailable. Check with your administrator before installing.";
           card.append(name, badge);
+          if (approved && /-(rc|pilot)\.\d+$/.test(asset.version)) {
+            var warning = document.createElement("p");
+            warning.className = "alert alert-warning";
+            warning.textContent = "Private prerelease. Use only on a till approved for this pilot.";
+            card.append(warning);
+          }
           results.append(card);
           if (!approved) return;
           if (asset.installedLock) {
@@ -1228,6 +1242,8 @@
           var stage = document.createElement("button");
           stage.textContent = "Verify and review access";
           stage.className = "btn btn-primary";
+          var releaseDescription = badge.textContent + (warning ? ". " + warning.textContent : "");
+          stage.setAttribute("aria-description", releaseDescription);
           card.append(stage);
           stage.onclick = async function () {
             if (connect.disabled) return;
@@ -1239,7 +1255,7 @@
               var reviewStatus = document.createElement("p");
               reviewStatus.setAttribute("role", "status");
               card.insertBefore(reviewStatus, stage);
-              var permissions = reviewAccess(staged, card, stage, reviewStatus);
+              var permissions = reviewAccess(staged, card, stage, reviewStatus, releaseDescription);
               if (staged.lockfile) {
                 card.append(lockButton("Save version lock", staged.lockfile));
                 recordPin(asset, staged.lockfile);
@@ -1398,7 +1414,7 @@
           "The shop changed. Reopen Extensions before installing.",
         );
     }
-    function reviewAccess(staged, panel, apply, reviewNote) {
+    function reviewAccess(staged, panel, apply, reviewNote, releaseDescription) {
       reviewNote = reviewNote || note;
       if (!staged.accessReview || !Array.isArray(staged.accessReview.permissions))
         throw new Error("This package needs an access declaration. Ask its publisher for an updated package.");
@@ -1416,16 +1432,17 @@
           (staged.archiveReview.status === "unreviewed" ? "Not reviewed by Posnic. " : "Posnic approval unavailable. ") +
           "Only continue if you trust the publisher and understand the requested access.";
         permissionPanel.append(decision);
+        releaseDescription = staged.id + " " + staged.version + ". " + decision.textContent;
       }
       if (staged.rollbackUnavailable && !staged.recovery) {
-        var warning = document.createElement("p");
-        warning.className = "alert alert-warning mb-3";
-        warning.setAttribute("role", "alert");
-        warning.textContent =
+        var rollbackWarning = document.createElement("p");
+        rollbackWarning.className = "alert alert-warning mb-3";
+        rollbackWarning.setAttribute("role", "alert");
+        rollbackWarning.textContent =
           "You won’t be able to restore the current version after this update. " +
           "If the update fails, disable the extension in Recovery to keep your records. " +
           "You’ll need a corrected package to resume.";
-        permissionPanel.append(warning);
+        permissionPanel.append(rollbackWarning);
       }
       var changes = staged.accessReview.changes;
       if (changes) {
@@ -1571,6 +1588,12 @@
         }
         if (staged.shared.approved) offerWithdrawal(staged.accessRevision);
       }
+      if (releaseDescription) {
+        if (staged.shared) releaseDescription += " Approving only " + staged.shared.branch + ".";
+        if (rollbackWarning) releaseDescription += " " + rollbackWarning.textContent;
+        permissionPanel.setAttribute("aria-description", releaseDescription);
+        apply.setAttribute("aria-description", releaseDescription);
+      }
       apply.disabled = false;
       apply.onclick = async function () {
         try {
@@ -1640,12 +1663,16 @@
           );
         });
         current();
-        reviewAccess(staged, manual, review);
+        var permissions = reviewAccess(staged, manual, review);
+        permissions.tabIndex = -1;
+        if (document.activeElement === document.body || document.activeElement === review)
+          permissions.focus();
       } catch (error) {
         note.textContent = error.message;
         review.textContent = "Verify package";
         review.disabled = !validSelection();
         file.disabled = false;
+        if (document.activeElement === document.body) file.focus();
       }
     };
   }
