@@ -85,6 +85,13 @@ module.exports=async function findReturn(page,{db}){
             await page.evaluate(()=>new Promise(resolve=>requestAnimationFrame(()=>requestAnimationFrame(resolve))));
             const missing=await page.$eval('#cash',el=>{
                 const lookup=['#cash-title','dl dt:last-of-type','dl dd:last-of-type','#cash-given','#change-result','#confirm'];
+                if(el.querySelector('#cash-count[open]'))lookup.push('#cash-count input:focus');
+                if(innerWidth===320 && el.querySelector('#cash-count[open]')){
+                    const panel=el.querySelector('fieldset').getBoundingClientRect();
+                    const top=el.querySelector('summary').getBoundingClientRect().bottom;
+                    const bottom=el.querySelector('footer').getBoundingClientRect().top;
+                    if(panel.top<top-1 || panel.bottom>bottom+1)return ['count labels clipped'];
+                }
                 return lookup.filter(selector=>{
                     const node=el.querySelector(selector),box=node.getBoundingClientRect();
                     return !node.contains(document.elementFromPoint(box.left+box.width/2,box.top+box.height/2));
@@ -123,7 +130,16 @@ module.exports=async function findReturn(page,{db}){
         await press('ArrowDown');
         await wait('#cash-count input:focus');
         await press('4');
-        await inspect('cash-counted');
+        for(const [width,height] of [[1024,768],[800,480],[375,667],[320,568]]){
+            await page.setViewport({width,height});
+            await inspect('cash-counted-'+width);
+            const fields=await page.$$('#cash-count input');
+            for(let i=1;i<fields.length;i++)await press('Tab');
+            await inspect('cash-coins-'+width);
+            await page.keyboard.down('Shift');
+            for(let i=1;i<fields.length;i++)await press('Tab');
+            await page.keyboard.up('Shift');
+        }
         assert.equal(await page.$eval('#cash-given',el=>el.value),'2000.00');
         await press('Enter');
         await wait('#confirm:focus');

@@ -3113,6 +3113,47 @@
     & #cash-count fieldset { margin:0; min-inline-size:0; gap:6px; padding:6px; }
     & #cash-count input { min-inline-size:0; }
     & #cash-count summary { min-height:44px; }
+    @media (max-width:480px) {
+        & .cash-heading { display:grid; grid-template-columns:minmax(0,1fr) fit-content(50%); }
+        & #cash-title { font-size:1.125em; line-height:1.25; }
+        & :is(#payment-note,footer button) { padding:6px 8px; min-height:46px; }
+        & #payment-note { text-wrap:balance; }
+        display:flex;
+        flex-direction:column;
+        & > *, & #change-panel > * { flex:none; }
+        & dl { max-height:4.25em; }
+        & #change-panel { display:contents; }
+        & #change-panel > label {
+            display:grid;
+            grid-template-columns:1fr minmax(0,1fr);
+            gap:8px;
+            align-items:center;
+        }
+        & #cash-given { margin-block:3px; min-width:0; }
+        & #cash-count {
+            display:flex;
+            flex-direction:column;
+            min-height:8.5rem;
+            flex:0 1 auto;
+            overflow:auto;
+            margin-bottom:6px;
+        }
+        & #cash-count::details-content { min-height:0; overflow:auto; scroll-padding-block:4px; }
+        & #cash-count summary { font-size:.875em; padding:10px 2px; }
+        & #cash-count fieldset {
+            grid-template-columns:repeat(3,minmax(0,1fr));
+            gap:4px 6px;
+            padding:4px;
+        }
+        & #cash-count fieldset label { min-width:0; overflow-wrap:anywhere; }
+        & #cash-count input { padding-inline:4px; min-height:44px; scroll-margin-block-start:2em; }
+        @media (max-height:600px) {
+            max-height:calc(100dvh - 8px);
+            padding-block:7px;
+            & #cash-count fieldset label { gap:1px; }
+            & #cash-count fieldset { row-gap:3px; }
+        }
+    }
     @media (min-width:760px) {
         width:min(880px,96vw);
         & #cash-count fieldset { grid-template-columns:repeat(auto-fit,minmax(124px,1fr)); }
