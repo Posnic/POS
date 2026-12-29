@@ -5932,6 +5932,21 @@ test('counter navigation distinguishes stock screens from a product count and a 
   assert.equal((await ask('show me items running low')).intent,'low_stock');
 });
 
+test('counter stock quantities distinguish count units from measurements and custom labels',async()=>{
+  await setMode('ask');
+  const _id=await item('FIZ',{name:'Fizz'});
+  const items=db.collection('items');
+  for(const [unit,qty,expected] of [['bottle',4,'4 bottles'],['bottle',1,'1 bottle'],
+    ['box',2,'2 boxes'],['pack',0,'0 packs'],['kg',1.5,'1.5 kg'],['pack of 6',4,'4 pack of 6']]){
+    await items.updateOne({_id},{$set:{unit,available_quantity:qty}});
+    for(const q of ['Fizz stock on hand','do we have Fizz in items?']){
+      const {answer}=await ask(q);
+      assert.ok(answer.includes(expected+' on hand'),answer);
+    }
+    assert.equal((await items.findOne({_id})).unit,unit);
+  }
+});
+
 test('counter catalog wording keeps product names separate from item list and inventory qualifiers',async()=>{
   await setMode('ask');
   await item('ZL',{name:'Zero Lime',available_quantity:0});

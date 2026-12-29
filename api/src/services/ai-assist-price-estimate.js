@@ -327,7 +327,12 @@ function stockRow(item, today) {
   const value = catalogNumber(item.available_quantity);
   const known = tracked && Number.isFinite(value);
   const unit = typeof item.unit === 'string' ? item.unit.trim().replace(/^qty$/i, '') : '';
-  const amount = known ? [String(value), unit].filter(Boolean).join(' ') : '—';
+  // Inflect familiar count units only. Keep measurements and custom labels intact.
+  const countUnit =
+    /^(?:bag|bottle|box|can|carton|case|pack|packet|piece|unit)$/.test(unit) &&
+    Math.abs(value) !== 1;
+  const label = countUnit ? unit + (/^box$/.test(unit) ? 'es' : 's') : unit;
+  const amount = known ? [String(value), label].filter(Boolean).join(' ') : '—';
   const state = !tracked
     ? 'Quantity not tracked'
     : !known
