@@ -190,6 +190,13 @@ const reportCapabilities = {
     description:
       'Estimate outlet restocking needs from recent sales, active stock and open purchase orders. Read-only quantities for the whole outlet. No supplier, product or department filter.',
   },
+  stockQuantity: {
+    ...stockBalanceControls,
+    intent: 'stock_quantity',
+    permission: 'catalogReportAllowed',
+    description:
+      'Count and list tracked items at this outlet by an explicit current on-hand quantity or inclusive range. Use the comparison and quantity in the question. No dates or other outlets.',
+  },
   negativeStock: {
     ...stockBalanceControls,
     intent: 'negative_stock',
