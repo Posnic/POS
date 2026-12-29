@@ -24,6 +24,12 @@ For support, the first staging record identifies the version, package digest and
 4. Start normally after setup review. Alternatively open Extensions → Install or update → Check offline setup kit on a configured standalone host. Check the product, version and access. A package with no matching permission grant waits for review. Choose Review required extension or Review assigned extension and apply only if the permissions are correct. Finish open sales before restarting from the tray.
 5. Reopen Extensions after restart and verify the installed version. One activation fits in the host queue at a time. Repeat for outstanding packages. Optional policy preserves existing data and recommended products remain suggestions. Kits can carry both required releases and eligible shop assignments.
 
+## If Posnic rejects a kit
+
+A withdrawn release stops the kit before any assignment is saved or package staged when the withdrawal is known during verification. Posnic checks both the ZIP and the signed package inside it. A different ZIP of the same withdrawn package cannot be used. Ask central Posnic administration for a corrected kit and choose **Check offline setup kit** again.
+
+If the configured approval list cannot be verified, restore a current signed copy from the trusted source before trying again. Keep the review configuration in place. A standalone till can only check decisions it has received. These checks leave existing installations and sales data in place.
+
 ## Several assignments on the same till
 
 The same branch can receive a required extension, a shop assignment and a recommendation together. Check the label beside each item. Required and assigned packages can download in the same check. A recommendation remains optional.

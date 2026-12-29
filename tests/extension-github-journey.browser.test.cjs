@@ -815,6 +815,41 @@ async function runJourney(t, paired = false) {
       assert.equal(fs.existsSync(path.join(root, id)), false);
       assert.equal(await db.collection('extension_installations').countDocuments(), 0);
     }
+    if (offline) {
+      // A withdrawal for a different ZIP containing the same signed package
+      // must stop the entire kit before the first assignment is written.
+      const { readExtensionArchive } = require('../api/src/services/extension-archive');
+      const repacked = await zip(version, true, true, otherId);
+      const digest = async (bytes) =>
+        (await readExtensionArchive(bytes, { ...config, capabilities: runtime.capabilities })).packageDigest;
+      const packageDigest = await digest(repacked);
+      assert.equal(packageDigest, await digest(otherBytes));
+      assert.notEqual(AssetUpdater.hash(repacked), otherRelease);
+      const allowed = records;
+      publish([{ ...releases[1], id: otherId, repository: 'example/deliveries',
+        status: 'blocked', packageDigest, sha256: AssetUpdater.hash(repacked) }]);
+      const rejectKit = async (message) => {
+        const response = page.waitForResponse((res) => res.url().endsWith('/installation/offline-kit'));
+        await retry.click();
+        assert.equal((await response).status(), 409);
+        await page.getByText(message).waitFor();
+        assert.equal(await db.collection('extension_device_assignments').countDocuments(), 0);
+        assert.equal(fs.existsSync(path.join(root, id)), false);
+        assert.equal(fs.existsSync(path.join(root, otherId)), false);
+        assert.equal(queue.read(root), null);
+      };
+      await rejectKit(/kit contains a withdrawn release/);
+      records = allowed;
+      const previousFile = process.env.POSNIC_EXTENSION_REVIEWS_FILE;
+      try {
+        process.env.POSNIC_EXTENSION_REVIEWS_FILE = path.join(root, 'missing-approval.json');
+        review.approvals.mock.mockImplementationOnce(() => null);
+        await rejectKit(/Refresh the signed approval list/);
+      } finally {
+        if (previousFile === undefined) delete process.env.POSNIC_EXTENSION_REVIEWS_FILE;
+        else process.env.POSNIC_EXTENSION_REVIEWS_FILE = previousFile;
+      }
+    }
     if (!managed) await retry.click();
     await consent.waitFor();
     if (mixed) {
@@ -998,6 +1033,22 @@ async function runJourney(t, paired = false) {
           .countDocuments({ extensionId: suggestedId, state: 'recommended' }),
         1
       );
+      if (offline) {
+        const snapshot = async () => Promise.all(
+          ['extension_device_assignments', 'extension_installations'].map((name) =>
+            db.collection(name).find().sort({ _id: 1 }).toArray()
+          )
+        );
+        const before = await snapshot();
+        const active = runtime.get(otherId).packageDigest;
+        publish([{ ...releases[1], id: otherId, status: 'blocked', sha256: otherRelease }]);
+        await retry.click();
+        await page.getByText(/kit contains a withdrawn release/).waitFor();
+        assert.deepEqual(await snapshot(), before);
+        assert.equal(runtime.get(otherId).packageDigest, active);
+        assert.equal(queue.read(root), null);
+        assert.equal(outbound, 0);
+      }
       if (!offline)
         assert.deepEqual(
           reports.slice(-3).map((x) => x.state),

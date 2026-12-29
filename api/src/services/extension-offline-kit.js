@@ -10,6 +10,7 @@ const { MAX_ARCHIVE_BYTES, readExtensionArchive } = require('./extension-archive
 const runtime = require('./extension-runtime');
 const queue = require('./extension-install-queue');
 const policy = require('./extension-device-policy');
+const review = require('./extension-release-review');
 
 function check(value) {
   if (!value) throw Error('offline_kit_invalid');
@@ -92,11 +93,7 @@ async function provision(db, scope) {
           entry.posnicVersions
         )
     );
-    check(
-      !(require('./extension-release-review').approvals() || []).some(
-        (r) => r.status === 'blocked' && r.sha256 === releaseId
-      )
-    );
+    review.assertAllowed({ root: config.root, id, sha256: releaseId });
     const bytes = await read(
       path.join(directory, releaseId + '.zip'),
       Math.min(MAX_ARCHIVE_BYTES, 64 * 1024 * 1024 - total)
@@ -112,13 +109,18 @@ async function provision(db, scope) {
         verified.metadata.version === entry.version &&
         verified.metadata.accessPolicy
     );
-    bundles.set(id, bytes);
+    bundles.set(id, { bytes, packageDigest: verified.packageDigest, sha256: releaseId });
   }
+  // Compression can change the ZIP digest without changing the signed
+  // package. Check every verified identity before saving any assignment.
+  for (const [id, { packageDigest, sha256 }] of bundles)
+    review.assertAllowed({ root: config.root, id, packageDigest, sha256 });
+  check(expiresAt > Date.now());
   const results = [];
   for (const row of assignments) {
     const source = {
       publicKey: config.publicKey,
-      offlineBytes: bundles.get(row.extensionId),
+      offlineBytes: bundles.get(row.extensionId)?.bytes,
       kitExpiresAt: expiresAt,
     };
     const state = await policy.reconcile(db, row, source, config);
