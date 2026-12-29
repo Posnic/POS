@@ -53,6 +53,12 @@
       t: "lang_captain_payment_storage",
     },
     {
+      label: 'Refresh the table payment details.', t: 'lang_captain_payment_refresh',
+    },
+    {
+      label: 'Ask the original cashier to confirm this payment at the original branch. Do not collect the money again.', t: 'lang_captain_payment_origin',
+    },
+    {
       label: 'Return to the original server to confirm this payment.', t: 'lang_captain_payment_server',
     },
     {
@@ -137,6 +143,7 @@
     receipt = null,
     table = "",
     branchId = "",
+    openedBy = "",
     key = "",
     error = "",
     selected = "",
@@ -309,11 +316,21 @@
     return search + '<div class="cp-guests" role="group" aria-label="' + label + '">' +
       all + rows.join("") + '<p hidden role="status">' + esc(t("No matches.")) + '</p></div>';
   }
+  const collectorNotice = 'Ask the original cashier to confirm this payment at the original branch. Do not collect the money again.';
+  function recoveryBlock() {
+    if (!pending) {
+      if (openedBy !== operator() || branchId !== branch())
+        return 'Refresh the table payment details.';
+      return '';
+    }
+    if (pending.base !== base()) return 'Return to the original server to confirm this payment.';
+    // Older journals and phone payments do not have a counter username.
+    if (error === collectorNotice || pending.body?.branchId !== branch() ||
+        (pending.operator && pending.operator !== operator())) return collectorNotice;
+    return '';
+  }
   function pendingDetails(singleTable) {
     // The saved plan predates the attempt. Its balance may already be settled.
-    if (pending.base !== base())
-      return '<section class="cp-review cp-pending"><h3 role="status">' +
-        esc(t('Return to the original server to confirm this payment.')) + '</h3></section>';
     const attempt = pending.body;
     const remaining = plan.guests.filter(g => !g.paid);
     const guest = Number.isInteger(attempt.guest) ? plan.guests[attempt.guest]?.name :
@@ -332,6 +349,18 @@
   }
   function render(pickGuest = false) {
     if (!dialog) return;
+    const blocked = recoveryBlock();
+    if (blocked) {
+      const title = t("Payment details");
+      dialog.setAttribute("aria-label", title);
+      dialog.innerHTML = `<header><h2>${esc(title)}</h2></header>
+        <div class="cp-body"><section class="cp-review cp-pending">
+          <h3 role="status">${esc(t(blocked))}</h3>
+        </section></div>
+        <footer><button type="button" data-action="close">${esc(t("Close"))}</button></footer>`;
+      if (dialog.open) focusPayment();
+      return;
+    }
     let body = "";
     const singleTable = plan?.guests?.length === 1 && plan.guests[0].name === 'Table ' + table &&
       !plan.guests[0].paid && plan.guests[0].totalMinor === plan.dueMinor;
@@ -457,6 +486,11 @@
 
   async function record() {
     if (busy) return;
+    // A switch during review must not create a journal under the new cashier.
+    if (recoveryBlock()) {
+      render();
+      return;
+    }
     if (!plan && !pending) {
       await load();
       return;
@@ -517,11 +551,6 @@
         return;
       }
     }
-    if (pending.base !== base()) {
-      error = "Return to the original server to confirm this payment.";
-      render();
-      return;
-    }
     busy = true;
     error = "";
     render();
@@ -568,7 +597,11 @@
         }).catch(printError => PosnicPro.alert("error", printError.message || t("Print failed")));
       }
     } catch (e) {
-      if ([400, 403, 409, 422].includes(e.status)) {
+      if (e.status === 423) {
+        // The authenticated cashier differs from the saved collector.
+        // Leave the original journal intact for that cashier.
+        error = collectorNotice;
+      } else if ([400, 403, 409, 422].includes(e.status)) {
         pending = null;
         localStorage.removeItem(key);
         if (!mobile()) window.dispatchEvent(new Event('captain:payment-unconfirmed'));
@@ -595,6 +628,7 @@
     }
     reviewing = false;
     dialog.close();
+    if (!pending && recoveryBlock()) return;
     if (pending && !mobile()) window.dispatchEvent(new Event('captain:payment-unconfirmed'));
     if (!pending && !busy && plan?.paidMinor > 0 && plan.dueMinor > 0) {
       window.dispatchEvent(new CustomEvent('captain:payment-paused', { detail:{ branchId, table } }));
@@ -813,6 +847,7 @@
     prepareNumbers();
     splitDraft = draft || null;
     table = String(value);
+    openedBy = operator();
     branchId = String(branchValue || branch());
     key = "posnic.payment:" + base() + ":" + branchId + ":" + table;
     plan = null;
@@ -849,7 +884,7 @@
         pending?.base !== base() || pending?.body?.branchId !== branch())) return false;
     render();
     if (!dialog.open) dialog.showModal();
-    if (pending) focusPayment();
+    if (pending || recoveryBlock()) focusPayment();
     else await load();
     return true;
   }

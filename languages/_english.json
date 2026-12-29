@@ -785,6 +785,8 @@
   "lang_captain_payment_recorded": "Payment recorded",
   "lang_captain_payment_reference": "Payment reference (optional)",
   "lang_captain_payment_save_failed": "Could not save payment settings. Please retry.",
+  "lang_captain_payment_refresh": "Refresh the table payment details.",
+  "lang_captain_payment_origin": "Ask the original cashier to confirm this payment at the original branch. Do not collect the money again.",
   "lang_captain_payment_server": "Return to the original server to confirm this payment.",
   "lang_captain_payment_settings_failed": "Could not load payment settings. Please retry.",
   "lang_captain_payment_short": "Enter an amount at least equal to the bill.",

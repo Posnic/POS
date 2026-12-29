@@ -991,6 +991,20 @@ test('editing a paid Captain bill explains returns without suggesting another co
   expect(await db.collection('captain_payment_plans').findOne({ _id: plan.id })).toEqual(journal);
 });
 
+test('a settled receipt retry belongs to its collecting cashier even in the same branch', async () => {
+  const plan = await service.prepare(req());
+  const request = { ...pay(plan), captainPaymentDesktop: true };
+  const first = await service.record(request);
+  const other = { ...request, user: { ...request.user, _id: new ObjectId() } };
+  await expect(service.record(other)).rejects.toMatchObject({ status: 423 });
+  const recovered = await service.record(request);
+  expect(recovered.confirmed).toEqual(first.confirmed);
+  expect(recovered.payments).toEqual(first.payments);
+  const saved = await db.collection('sales').findOne({ _id: sale._id });
+  expect(saved.captain_payments).toHaveLength(1);
+  expect(saved.payment_status).toBe('Paid');
+});
+
 test('web settlement returns the paid receipt without queuing a duplicate, including a lost-response retry', async () => {
   await db.collection('branches').updateOne({ _id: branch }, { $set: { printall: true } });
   const queue = require('../../../src/repositories/print-job.repository').queuePrintJob;

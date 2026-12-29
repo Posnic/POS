@@ -3832,6 +3832,8 @@
   "lang_captain_payment_connect": "Conéctate al servidor del local antes de cobrar. Puedes seguir tomando pedidos sin conexión.",
   "lang_captain_payment_changed": "Otro pago ha modificado esta cuenta. Revisa el saldo pendiente.",
   "lang_captain_payment_storage": "Este teléfono no pudo guardar la solicitud de pago. No cobres todavía.",
+  "lang_captain_payment_refresh": "Actualiza los datos de pago de la mesa.",
+  "lang_captain_payment_origin": "Pide a quien inició el cobro que confirme el pago en la sucursal original. No vuelvas a cobrar.",
   "lang_captain_payment_server": "Vuelve al servidor original para confirmar este pago.",
   "lang_captain_payment_disabled": "El cobro no está habilitado en este teléfono.",
   "lang_captain_payment_short": "Introduce un importe igual o superior al de la cuenta.",

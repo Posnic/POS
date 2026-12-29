@@ -3941,6 +3941,40 @@ async function reviewShares(page,{snap,read}){
             const resume='[data-action=resumePayment]';
             await page.waitForSelector(resume,{visible:true,timeout:60000});
             await snap('shares-last-resume');
+            // Simulate a cashier handover in the frontend only. Do not alter
+            // the authenticated session or issue any payment request.
+            if(process.argv.includes('--share-handover')){
+                const attempts=[];
+                const watch=req=>{if(req.url().endsWith('/tablePayments/record'))attempts.push(req.method());};
+                page.on('request',watch);
+                await page.evaluate(async()=>{
+                    const local=window.PosnicPro.local, get=local.get;
+                    const saved=window.CaptainPayments.recovery();
+                    local.get=function(k,...args){return k==='username'?'alternate-test-operator':get.call(this,k,...args);};
+                    try{
+                        if(window.CaptainPayments.recovery())throw Error('Foreign recovery entry');
+                        await window.CaptainPayments.open(saved.table);
+                    }finally{local.get=get;}
+                });
+                await page.waitForSelector('.cp-pending h3:focus',{timeout:5000});
+                assert.equal(await page.$(record),null);
+                assert.doesNotMatch(await page.$eval('#captain-payments',e=>e.innerText),/815|11[.,]01|20[.,]00/);
+                await snap('shares-handover');
+                await page.setViewport({width:320,height:640});
+                await snap('shares-handover-narrow');
+                assert.ok(await page.$eval('#captain-payments',el=>{
+                    const close=el.querySelector('footer button').getBoundingClientRect();
+                    const text=el.querySelector('.cp-pending h3');
+                    return el.scrollWidth<=el.clientWidth && text.scrollWidth<=text.clientWidth &&
+                        close.top>=0 && close.bottom<=innerHeight && close.height>=24 && close.width>=24;
+                }),'Handover instructions and Close must fit on a small till');
+                await page.setViewport({width:1366,height:768});
+                await key('Escape');
+                await page.waitForSelector(resume,{visible:true,timeout:5000});
+                page.off('request',watch);
+                assert.deepEqual(attempts,[]);
+                console.log('STATE shift simulated handover blocked without sending a payment');
+            }
             await page.focus(resume);await key('Enter');
             await page.waitForSelector('.cp-pending h3:focus',{timeout:7000});
             const resend=next();

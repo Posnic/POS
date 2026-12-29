@@ -3828,6 +3828,8 @@
   "lang_captain_payment_connect": "اتصل بخادم المتجر قبل تحصيل الدفع. لا يزال بإمكانك أخذ الطلبات دون اتصال.",
   "lang_captain_payment_changed": "غيّرت دفعة أخرى هذه الفاتورة. راجع الرصيد المتبقي.",
   "lang_captain_payment_storage": "تعذّر على هذا الهاتف حفظ طلب الدفع. لا تحصّل الدفع بعد.",
+  "lang_captain_payment_refresh": "حدّث تفاصيل الدفع للطاولة.",
+  "lang_captain_payment_origin": "اطلب من أمين الصندوق الأصلي تأكيد الدفع في الفرع الأصلي. لا تحصّل المبلغ مرة أخرى.",
   "lang_captain_payment_server": "ارجع إلى الخادم الأصلي لتأكيد هذا الدفع.",
   "lang_captain_payment_disabled": "تحصيل الدفع غير مفعّل لهذا الهاتف.",
   "lang_captain_payment_short": "أدخل مبلغًا لا يقل عن قيمة الفاتورة.",

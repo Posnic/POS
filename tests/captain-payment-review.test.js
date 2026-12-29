@@ -102,6 +102,81 @@ for (const earlier of [6000, 5999]) test('final bill breakdown requires reconcil
   }
 });
 
+for (const field of ['username','branch_id_set','server']) test('direct table recovery checks '+field+' before display and retry',async t=>{
+ const dom=new JSDOM('<body></body>',{url:'https://shop.invalid',runScripts:'outside-only'});
+ t.after(()=>dom.window.close());
+ const w=dom.window,doc=w.document;
+ w.HTMLDialogElement.prototype.showModal=function(){this.open=true;};
+ w.HTMLDialogElement.prototype.close=function(){this.open=false;};
+ const key='posnic.payment:https://shop.invalid:east:815';
+ const pending={base:'https://shop.invalid',operator:'cashier',body:{
+  branchId:'east',request_id:'attempt',planId:'plan',amountMinor:1101,receivedMinor:2000,method:'Cash'
+ }};
+ const plan={table:'815',id:'plan',currency:'₹',dueMinor:1101,guests:[{name:'Private guest',totalMinor:1101}]};
+ const journal=JSON.stringify({pending,plan});
+ w.localStorage.setItem(key,journal);
+ const identity={username:'cashier',branch_id_set:'east'},original=identity[field],posts=[];
+ w.PosnicPro={local:{get:k=>identity[k]},post:(o,ok,bad)=>{posts.push(o);bad({status:0});}};
+ for(const name of ['captain-money.js','captain-payments.js']) w.eval(fs.readFileSync(path.join(__dirname,'../frontend/static/script/js/core',name),'utf8'));
+ const retry=()=>doc.querySelector('footer [data-action=record]');
+ const blocked=(count=0)=>{
+  assert.equal(posts.length,count);
+  assert.equal(w.localStorage.getItem(key),journal);
+  assert.equal(retry(),null);
+  assert.doesNotMatch(doc.querySelector('dialog').textContent,/Private guest|11[.]01|20[.]00|815/);
+  assert.match(doc.querySelector('.cp-pending').textContent,/original cashier/i);
+  assert.equal(doc.activeElement,doc.querySelector('.cp-pending h3'));
+  doc.querySelector('footer [data-action=close]').click();
+ };
+ if(field==='server'){
+  w.PosnicPro.post=(o,ok,bad)=>{posts.push(o);bad({status:423});};
+  await w.CaptainPayments.open('815','east');
+  retry().click();
+  await new Promise(resolve=>setImmediate(resolve));
+  blocked(1);
+  return;
+ }
+ identity[field]='other';
+ await w.CaptainPayments.open('815','east');
+ blocked();
+ identity[field]=original;
+ await w.CaptainPayments.open('815','east');
+ assert.match(doc.querySelector('.cp-pending').textContent,/Private guest/);
+ identity[field]='other';
+ retry().click();
+ blocked();
+ identity[field]=original;
+ await w.CaptainPayments.open('815','east');
+ retry().click();
+ assert.equal(posts.length,1);
+ assert.deepEqual(JSON.parse(posts[0].data),pending.body);
+});
+
+for (const field of ['username','branch_id_set']) test('change to '+field+' during confirmation leaves no payment or journal',async t=>{
+ const dom=new JSDOM('<body></body>',{url:'https://shop.invalid',runScripts:'outside-only'});
+ t.after(()=>dom.window.close());
+ const w=dom.window,doc=w.document;
+ w.HTMLDialogElement.prototype.showModal=function(){this.open=true;};
+ w.HTMLDialogElement.prototype.close=function(){this.open=false;};
+ const identity={username:'cashier',branch_id_set:'east'},posts=[];
+ const plan={id:'plan',table:'815',currency:'₹',totalMinor:1101,paidMinor:0,dueMinor:1101,enabled:true,
+   version:0,methods:['Cash'],guests:[{name:'Private guest',totalMinor:1101,paid:false}]};
+ w.PosnicPro={local:{get:k=>identity[k]},post:(o,ok)=>{posts.push(o.url);ok(plan);}};
+ for(const name of ['captain-money.js','captain-payments.js']) w.eval(fs.readFileSync(path.join(__dirname,'../frontend/static/script/js/core',name),'utf8'));
+ await w.CaptainPayments.open('815','east');
+ const act=()=>doc.querySelector('footer [data-action=record]');
+ act().click();
+ assert.ok(doc.querySelector('.cp-review'));
+ identity[field]='other';
+ act().click();
+ assert.equal(act(),null);
+ assert.match(doc.querySelector('.cp-pending').textContent,/Refresh the table payment details/);
+ doc.querySelector('footer [data-action=close]').click();
+ assert.equal(posts.length,1);
+ assert.match(posts[0],/tablePayments\/table$/);
+ assert.equal(w.localStorage.length,0);
+});
+
 test('split cash UPI and card is reviewed and retried as one immutable payment',async()=>{
  const dom=new JSDOM('<body></body>',{url:'https://shop.invalid',runScripts:'outside-only'}),w=dom.window;
  w.HTMLDialogElement.prototype.showModal=function(){this.open=true;};w.HTMLDialogElement.prototype.close=function(){this.open=false;};
@@ -361,6 +436,7 @@ test('room reference print choice survives reopening by branch and method withou
   assert.equal(checkbox().checked,true);assert.equal(w.document.querySelector('#cp-reference').value,'');
   w.document.querySelector('[data-method=Card]').click();assert.equal(checkbox().checked,false);
   w.document.querySelector('[data-method="ROOM PENDING"]').click();assert.equal(checkbox().checked,true);
+  w.PosnicPro.local.get=k=>k==='branch_id_set'?'other-branch':'branch';
   await w.CaptainPayments.open('6A','other-branch');assert.equal(checkbox().checked,false);
   dom.window.close();
 });

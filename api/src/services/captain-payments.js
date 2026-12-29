@@ -669,6 +669,14 @@ async function release(req) {
   }
   return { released: Boolean(plan?._id) };
 }
+// A retry can return a receipt. Bind it to the authenticated collector even
+// when two tills submit the same attempt concurrently. Keep the journal
+// recoverable (423) rather than treating this as a rejected new tender.
+function checkCollector(payment, user) {
+  const actor = user._id || user.id;
+  if (!actor || !payment.staffId || String(payment.staffId) !== String(actor))
+    fail('Ask the original cashier to confirm this payment at the original branch. Do not collect the money again.', 423);
+}
 async function record(req) {
   const c = await scope(req, false),
     db = req.db,
@@ -698,6 +706,7 @@ async function record(req) {
   });
   const previous = (plan.payments || []).find((p) => p.id === input.request_id);
   if (previous) {
+    checkCollector(previous, req.user);
     if (previous.signature !== signature) fail('This payment request was already used.', 409);
     await reconcile(db, c, plan);
     return recordView(plan, c, input);
@@ -812,6 +821,7 @@ async function record(req) {
       if (!plan || plan.state === 'releasing') fail('Refresh the table payment details.', 409);
     }
     const same = plan.payments.find((p) => p.id === input.request_id);
+    if (same) checkCollector(same, req.user);
     if (!same || same.signature !== signature) {
       // A competing final payment may already have projected the drawer
       // before our reservation, but still be waiting for its receipt.
