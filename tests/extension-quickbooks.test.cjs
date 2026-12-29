@@ -225,9 +225,10 @@ test('sandbox transport binds the company, reconciles lost replies and never pos
     return Response.json({ QueryResponse: row ? { [entity]: [row], startPosition: 1, maxResults: 1 } : {} });
   }
   const config = { db, shop, company, realmId: grant.realmId, authorization: () => grant,
-    readEvent, fetcher };
+    readEvent, fetcher, checkAccess: async () => true };
   const mapping = { id: company, account: source.account, item: source.item };
   assert.throws(() => sandboxOutbox({ ...config, db: client.db('practice') }), /configuration/);
+  assert.throws(() => sandboxOutbox({ ...config, checkAccess: undefined }), /configuration/);
   const first = sandboxOutbox(config), second = sandboxOutbox(config);
 
   const { listenSandbox } = require('../examples/extensions/accounting-practice-connector.cjs');
@@ -367,6 +368,11 @@ test('sandbox transport binds the company, reconciles lost replies and never pos
   await assert.rejects(a.acknowledge(company, source.eventId, 3, '41', 1), /receipt mismatch/);
   await first.connect({ ...mapping, consent: true });
   assert.equal(await first.replay(a, source.eventId, {offline:true}), 'offline');
+  for (const verdict of [false, undefined, null, 'yes']) {
+    const blocked = sandboxOutbox({ ...config, checkAccess: async () => verdict });
+    await assert.rejects(blocked.replay(a, source.eventId), /Sandbox access unavailable/);
+  }
+  assert.equal(calls.length, 0);
   grant.environment = 'production';
   await assert.rejects(first.replay(a, source.eventId), /Reconnect/);
   grant.environment = 'sandbox';
@@ -455,10 +461,11 @@ test('sandbox transport binds the company, reconciles lost replies and never pos
   for (const reason of ['access', 'expiry']) {
     let checkedClaim = false;
     const interrupted = sandboxOutbox({ ...config, async checkAccess() {
-      if (!(await journal.findOne({ 'jobs.jobId': job.jobId }))) return;
+      if (!(await journal.findOne({ 'jobs.jobId': job.jobId }))) return true;
       checkedClaim = true;
       if (reason === 'access') throw Error('synthetic access change');
       grant.expiresAt = Date.now() - 1;
+      return true;
     } });
     try {
       await assert.rejects(interrupted.replay(a, source.eventId), /Sandbox authorization required/);
@@ -469,6 +476,43 @@ test('sandbox transport binds the company, reconciles lost replies and never pos
     assert.deepEqual(writes, []);
     assert.deepEqual((await journal.findOne()).jobs, []);
   }
+  // A manager can revoke the queued export while the last settlement
+  // read is waiting, after the connector already checked the writer.
+  const local = client.db('quickbooks_till_a');
+  const approval = async () => ({
+    packageDigest: descriptor.packageDigest,
+    policyDigest: require('../src/extension-access-policy').digest(descriptor.accessPolicy),
+    expectedRevision: (await a.installations.findOne(key)).accessRevision || 0,
+    permissions: descriptor.accessPolicy.permissions.map(p => p.id),
+  });
+  const decide = input => access.save(local, scope, descriptor, actor, input);
+  const queued = await a.read();
+  const priorDecision = await approval();
+  let reserved = false, revoked = false;
+  const interrupted = sandboxOutbox({
+    ...config,
+    async checkAccess() {
+      const allowed = await a.assertAccess(binding, 'sandbox.export');
+      reserved = !!await journal.findOne({ 'jobs.jobId': job.jobId });
+      return allowed;
+    },
+    async readEvent(id) {
+      const event = await readEvent(id);
+      if (reserved && !revoked) {
+        await decide({ ...priorDecision, revoke: true });
+        revoked = true;
+      }
+      return event;
+    },
+  });
+  const dispatch = await interrupted.replay(a, source.eventId).catch(error => error);
+  assert.equal(revoked, true);
+  assert.deepEqual(writes, []);
+  assert.match(dispatch.message, /Sandbox authorization required/);
+  assert.deepEqual((await journal.findOne()).jobs, []);
+  await assert.rejects(decide(priorDecision), { code: 'extension_access_revision_conflict' });
+  await decide(await approval());
+  assert.deepEqual(await a.read(), queued);
   let captured;
   const outcome = await send(source.eventId, {fetcher: async (url, input) => {
     captured = {method: input.method, headers: input.headers, body: input.body};
@@ -477,6 +521,25 @@ test('sandbox transport binds the company, reconciles lost replies and never pos
   assert.deepEqual(outcome, {status:'uncertain'});
   assert.equal((await fetch(endpoint, captured)).status, 403);
   assert.deepEqual(writes, [request.requestId]);
+  // An accepted write with a lost reply must stay claimed through restart,
+  // even when the original user tries to replay an older consent decision.
+  const uncertain = await journal.findOne();
+  const stale = await approval();
+  await decide({ ...stale, revoke: true });
+  const restart = require('node:child_process').fork(require.resolve('./helpers/quickbooks-restart.cjs'), [], {
+    env: Object.fromEntries(['NODE_PATH', 'SystemRoot', 'PATH', 'TEMP', 'TMP']
+      .filter(key => process.env[key]).map(key => [key, process.env[key]])),
+    timeout: 20000, windowsHide: true,
+  });
+  const finished = require('node:events').once(restart, 'exit');
+  restart.send({ uri: mongo.getUri(), directory: staged.directory,
+    publicKey: publicKey.export({ format:'pem', type:'spki' }), actor, binding, stale,
+    eventId: source.eventId });
+  assert.deepEqual(await finished, [0, null]);
+  assert.deepEqual(await journal.findOne(), uncertain);
+  assert.deepEqual(writes, [request.requestId]);
+  await decide(await approval());
+  assert.deepEqual(await a.open().read(), queued);
   const original = docs.get(request.body.DocNumber);
   fault = () => Response.json({ QueryResponse: { SalesReceipt: [original, original] } });
   await assert.rejects(second.replay(b, source.eventId), /Receipt conflict/);
@@ -539,6 +602,7 @@ test('sandbox transport binds the company, reconciles lost replies and never pos
     },
     async checkAccess() {
       if (originalRechecked) throw Error('synthetic refund access change');
+      return true;
     },
   });
   await assert.rejects(deniedRefund.replay(a, credit.eventId), /Sandbox authorization required/);
@@ -658,6 +722,7 @@ async function delayedTransport() {
         delete f.pause;
         await pause();
       }
+      return true;
     },
     async fetcher(url, options) {
       if (options.method === 'POST') {

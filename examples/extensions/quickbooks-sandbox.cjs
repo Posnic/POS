@@ -6,7 +6,7 @@ const { practiceOutbox } = require('./accounting-practice-outbox.cjs');
 
 function sandboxOutbox({ db, shop, company, realmId, readEvent, authorization, checkAccess, fetcher = fetch }) {
   if (db?.databaseName !== 'quickbooks_sandbox' || typeof realmId !== 'string' || !/^[1-9][0-9]{0,29}$/.test(realmId) ||
-      typeof authorization !== 'function' || typeof readEvent !== 'function')
+      typeof authorization !== 'function' || typeof checkAccess !== 'function' || typeof readEvent !== 'function')
     throw Error('Sandbox configuration required');
   const base = 'https://sandbox-quickbooks.api.intuit.com/v3/company/' + realmId + '/';
   function current() {
@@ -32,9 +32,14 @@ function sandboxOutbox({ db, shop, company, realmId, readEvent, authorization, c
       "SELECT * FROM " + request.entity + " WHERE DocNumber = '" + request.body.DocNumber + "' MAXRESULTS 2");
     let token;
     try {
-      if (checkAccess && (await checkAccess()) === false)
+      if ((await checkAccess()) !== true)
         throw Error('Sandbox access unavailable');
-      if (write) await confirmDispatch();
+      if (write) {
+        await confirmDispatch();
+        // Settlement, till and reservation reads can wait after authorization.
+        // Recheck the live export grant before obtaining the dispatch token.
+        if ((await checkAccess()) !== true) throw notSent;
+      }
       token = current();
     } catch (error) {
       if (write) throw notSent;

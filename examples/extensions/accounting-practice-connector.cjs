@@ -180,6 +180,7 @@ async function serve({ db, secret, binding: input, till, readEvent, sandbox }, e
       async function check() {
         if (external && (await sandbox.assertAccess(binding, operation)) !== true)
           throw Error('Sandbox access unavailable');
+        return true;
       }
       await check();
       const scopedTill = external ? {
