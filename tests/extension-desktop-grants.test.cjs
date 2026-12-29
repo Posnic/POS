@@ -54,18 +54,26 @@ test('session uses only the encrypted local record, and rotation invalidates pri
   await assert.rejects(grants.resolve(f.db, f.binding));
   assert.equal(next.config(), null);
 });
-test('missing, corrupted and substituted records fail closed', async () => {
-  const f = fixture(),
-    session = await grants.enroll(f);
-  const row = [...f.records.values()][0];
-  const original = { ...row };
-  row.payload = 'AAAA';
-  await assert.rejects(grants.resolve(f.db, f.binding));
-  Object.assign(row, original, { revision: crypto.randomUUID() });
-  await assert.rejects(grants.resolve(f.db, f.binding));
-  f.records.clear();
-  await assert.rejects(grants.resolve(f.db, f.binding));
-  session.revoke();
+test('a request with another database handle cannot use or retire the active grant', async t => {
+  const f = fixture();
+  const grant = await grants.enroll(f);
+  t.after(() => grant.revoke());
+  await assert.rejects(grants.resolve({ ...f.db }, f.binding), /Desktop setup required/);
+  assert.ok(await grants.resolve(f.db, f.binding));
+});
+test('credential lookup itself shares the access deadline', async t => {
+  t.mock.timers.enable({ apis: ['setTimeout'] });
+  const f = fixture();
+  const grant = await grants.enroll(f);
+  t.after(() => grant.revoke());
+  const [row] = f.records.values();
+  let finish;
+  f.db.collection = () => ({ findOne: () => new Promise(resolve => { finish = resolve; }) });
+  const denied = assert.rejects(grants.resolve(f.db, f.binding), /Desktop grant expired/);
+  t.mock.timers.tick(5000);
+  await denied;
+  finish(row);
+  assert.equal(grant.config(), null);
 });
 test('no plaintext fallback when OS protection is unavailable', async () => {
   const f = fixture();
@@ -228,3 +236,28 @@ test('a changed installation blocks credential delivery between scheduled checks
   await assert.rejects(grants.resolve(f.db, f.binding), /Desktop grant expired/);
   assert.equal(grant.config(), null);
 });
+
+for (const change of ['removed', 'replaced', 'damaged']) {
+  for (const mode of ['idle', 'lookup']) {
+    test(change + ' local grant retires the session during ' + mode, async t => {
+      t.mock.timers.enable({ apis: ['setInterval'] });
+      const f = fixture();
+      const grant = await grants.enroll(f);
+      t.after(() => grant.revoke());
+      let stops = 0;
+      grant.onRevoke(() => stops++);
+      const [row] = f.records.values();
+      if (change === 'removed') f.records.clear();
+      if (change === 'replaced') row.revision = crypto.randomUUID();
+      if (change === 'damaged') row.payload = 'AAAA';
+      if (mode === 'idle') {
+        t.mock.timers.tick(15000);
+        await new Promise(resolve => setImmediate(resolve));
+      } else {
+        await assert.rejects(grants.resolve(f.db, f.binding), /Desktop grant expired/);
+      }
+      assert.equal(stops, 1);
+      assert.equal(grant.config(), null);
+    });
+  }
+}

@@ -8,9 +8,11 @@ const { once } = require('node:events');
 const { zip } = require('./helpers/extension-zip.cjs');
 
 const issuer = crypto.generateKeyPairSync('ed25519');
-for (const cause of ['signed withdrawal', 'local permission loss', 'branch removal', 'package replacement']) {
+for (const cause of ['signed withdrawal', 'local permission loss', 'branch removal', 'package replacement',
+  'database outage', 'database grant restore']) {
 test(cause + ' stops a running connector without a foreground command', async t => {
-  t.mock.timers.enable({ apis: ['setInterval'] });
+  const realDatabase = cause.startsWith('database');
+  if (!realDatabase) t.mock.timers.enable({ apis: ['setInterval'] });
   let branchExists = true, installedDigest;
   const profile = fs.mkdtempSync(path.join(require('node:os').tmpdir(), 'connector-block-'));
   const root = path.join(profile, 'extensions');
@@ -55,7 +57,7 @@ test(cause + ' stops a running connector without a foreground command', async t 
   const approved = decision('approved', -2);
   deliver(approved);
   const dependency = { name, version, archive: 'desktop/connector.zip', manifest: 'desktop/connector.json' };
-  const body = Buffer.from("console.log('ready');setTimeout(() => process.exit(1), 15000);");
+  const body = Buffer.from("console.log('ready');setTimeout(() => process.exit(1), 45000);");
   const manifest = { version, kind: 'connector:' + name,
     files: [{ path: 'src/index.js', sha256: AssetUpdater.hash(body) }] };
   manifest.signature = crypto.sign(null, Buffer.from(AssetUpdater.signedPayload(manifest)), native.privateKey).toString('base64');
@@ -71,13 +73,26 @@ test(cause + ' stops a running connector without a foreground command', async t 
     packageDigest, permissions: ['background.run'], policyDigest: require('../src/extension-access-policy').digest(accessPolicy),
   } };
   let record;
-  const db = { collection: table => ({
+  let db = { collection: table => ({
     find: () => ({ toArray: async () => [installation] }),
     replaceOne: async (_, value) => { record = value; },
     findOne: async query => table === 'extension_installations' ?
       (query.packageDigest === installedDigest ? installation : null) : table === 'branches' ? (branchExists ? {} : null) :
       table === 'extension_namespaces' ? null : record,
   }) };
+  let mongo, client;
+  if (realDatabase) {
+    const { MongoMemoryServer } = require('mongodb-memory-server');
+    const { MongoClient, ObjectId } = require('mongodb');
+    mongo = await MongoMemoryServer.create({ instance: { storageEngine: 'wiredTiger' } });
+    t.after(async () => { await client?.close(); await mongo.stop(); });
+    client = await MongoClient.connect(mongo.getUri(), { serverSelectionTimeoutMS: 8000 });
+    db = client.db('local_connector');
+    const key = { license: new ObjectId(license), branch_id: new ObjectId(branchId), extensionId: id };
+    await db.collection('branches').insertOne({ _id: key.branch_id, license: key.license });
+    await db.collection('extension_installations').insertOne({ ...installation, ...key, packageDigest, version });
+    await db.collection('extension_namespaces').insertOne({ ...key, data: { pending: ['demo-order'] } });
+  }
   const outcomes = await prepare({
     profile, db, publicKey: native.publicKey,
     descriptors: [{ id, version, packageDigest, accessPolicy, desktopConnector: dependency, packageDirectory: profile,
@@ -100,10 +115,17 @@ test(cause + ' stops a running connector without a foreground command', async t 
   const blocked = decision('blocked', -1);
   assert.throws(() => deliver({ ...blocked, signature: 'invalid' }), /signature invalid/);
   assert.equal(supervisor.desktopState(name, version), 'running');
-  const stopped = once(child, 'exit', { signal: AbortSignal.timeout(5000) });
+  const stopped = once(child, 'exit', { signal: AbortSignal.timeout(realDatabase ? 26000 : 5000) });
   if (cause === 'signed withdrawal') {
     deliver(blocked);
     assert.equal(child.killed, true);
+  } else if (cause === 'database outage') {
+    await mongo.stop({ doCleanup: false });
+  } else if (cause === 'database grant restore') {
+    const result = await db.collection('extension_desktop_grants').updateOne({}, {
+      $set: { revision: crypto.randomUUID() },
+    });
+    assert.equal(result.modifiedCount, 1);
   } else {
     if (cause === 'local permission loss') installation.accessConsent.permissions = [];
     else if (cause === 'package replacement') installedDigest = 'f'.repeat(64);
@@ -113,6 +135,18 @@ test(cause + ' stops a running connector without a foreground command', async t 
     assert.equal(child.killed, true);
   }
   await stopped;
+  assert.equal(child.killed, true);
+  if (cause === 'database outage') {
+    await client.close();
+    await mongo.start();
+    const { MongoClient } = require('mongodb');
+    client = await MongoClient.connect(mongo.getUri());
+    db = client.db('local_connector');
+  }
+  if (realDatabase) {
+    const saved = await db.collection('extension_namespaces').findOne({ extensionId: id });
+    assert.deepEqual(saved.data.pending, ['demo-order']);
+  }
   assert.equal(grant.config(), null);
   assert.equal(grants.active(binding), false);
   await assert.rejects(grants.resolve(db, binding), /Desktop setup required/);

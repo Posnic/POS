@@ -29,14 +29,21 @@ function recheck() {
 async function checkLocalAccess(session) {
   let deadline;
   try {
-    await Promise.race([
-      session.checkInstallation(),
+    // A restore can preserve the installation while replacing the encrypted
+    // grant. Check both within the same deadline, including foreground reads.
+    const [, row] = await Promise.race([
+      Promise.all([
+        session.checkInstallation(),
+        session.db.collection('extension_desktop_grants').findOne({ _id: session.id }),
+      ]),
       new Promise((_, reject) => {
         deadline = setTimeout(() => reject(Error('Local access check timed out')), 5000);
         deadline.unref();
       }),
     ]);
-    return current(session);
+    if (row?._id !== session.id || row.revision !== session.revision || row.payload !== session.payload)
+      throw Error('Desktop grant changed');
+    return current(session) ? row : null;
   } catch {
     try { session.revoke(); } catch {
       console.warn('[Extensions] Check desktop connector shutdown.');
@@ -89,7 +96,7 @@ async function enroll({ db, storage, binding, settings, port, assertRelease, che
   const row = await collection.findOne({ _id });
   if (unlock(row).deviceSecret !== settings.deviceSecret) throw Error('Desktop grant write failed');
   assertRelease();
-  const session = { id: _id, port, revision, unlock, db, binding: { ...binding }, assertRelease, checkInstallation };
+  const session = { id: _id, port, revision, payload, unlock, db, binding: { ...binding }, assertRelease, checkInstallation };
   function revoke() {
     if (sessions.get(_id) !== session) return;
     sessions.delete(_id);
@@ -127,9 +134,9 @@ async function resolve(db, binding) {
   const _id = identity(binding),
     session = sessions.get(_id);
   if (!current(session)) throw Error('Desktop setup required');
-  const row = await db.collection('extension_desktop_grants').findOne({ _id });
-  if (!current(session)) throw Error('Desktop grant expired');
-  if (!await checkLocalAccess(session) || !current(session)) throw Error('Desktop grant expired');
+  if (session.db !== db) throw Error('Desktop setup required');
+  const row = await checkLocalAccess(session);
+  if (!row || !current(session)) throw Error('Desktop grant expired');
   const settings = session.unlock(row);
   return {
     secret: Buffer.from(settings.deviceSecret, 'hex'),
