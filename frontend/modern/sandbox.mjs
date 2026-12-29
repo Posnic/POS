@@ -2,7 +2,7 @@ import { counterScale } from './counter-scale.mjs';
 import { historyCustomer } from './customer.mjs';
 import { availableTables } from './available-tables.mjs';
 import { tableOrders } from './table-orders.mjs';
-import { language, direction, checkoutText } from './language.mjs';
+import { language, direction, checkoutText, languagePacks } from './language.mjs';
 import { savedPreview } from './sandbox-receipt.mjs';
 import { walletPayment } from './tender.mjs';
 import { mountSale } from './new-sale.mjs';
@@ -662,7 +662,9 @@ async function start(client) {
                 check();
                 const result=await new Promise((resolve,reject)=>client.get({
                     url:'sales/keyboard-preview',timeout:2500,quietStatuses:[403,404,409,500,502,503],
-                    data:{kind:'sale-guides',availability,locale,register_id,expectedUser:session.user,expectedBranch:session.branch}
+                    data:{kind:'sale-guides',availability,locale,register_id,
+                        fallback:languagePacks(locale).find(code=>code!==locale && /^[a-z]{2,3}(-[A-Z]{2})?$/.test(code)),
+                        expectedUser:session.user,expectedBranch:session.branch}
                 },resolve,reject));
                 check();
                 if(result.branch!==session.branch || result.user!==session.user)throw Error();

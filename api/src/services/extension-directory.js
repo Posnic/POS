@@ -20,9 +20,10 @@ function supportsSaleGuides(req, registry = runtime) {
 
 async function saleGuidesFor(req, registry = runtime) {
   const locale = typeof req.query?.locale === 'string' ? req.query.locale : 'en';
+  const fallback = typeof req.query?.fallback === 'string' ? req.query.fallback : '';
   const { extensions } = await visibleExtensions(req, registry, true);
   return extensions.filter((item) => item.saleGuide).map(({ id, displayName, saleGuide }) => {
-    const language = [locale, locale.split('-')[0], 'en'].find((key) => Object.hasOwn(saleGuide, key));
+    const language = [locale, fallback, locale.split('-')[0], 'en'].find((key) => Object.hasOwn(saleGuide, key));
     return { id, displayName, language, ...saleGuide[language] };
   }).sort((a, b) => a.id.localeCompare(b.id, 'en'));
 }

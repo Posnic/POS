@@ -115,6 +115,9 @@ test('basket contributions require current staff permission and matching branch 
     const guides = await saleGuidesFor({ ...req, query: { locale } }, registry);
     assert.equal(guides[0].language, language);
   }
+  const regional = await saleGuidesFor({ ...req, query: { locale: 'zh-Hant-HK', fallback: 'zh-TW' } },
+    { list: () => [{ ...registry.list()[0], saleGuide: { en: {}, 'zh-TW': { title: 'Traditional' } } }] });
+  assert.equal(regional[0].language, 'zh-TW');
   assert.deepEqual(await saleGuidesFor(req, { list: () => [{ ...registry.list()[0], packageDigest: 'b' }] }), []);
   assert.equal(supportsBasketDetails(req, registry), true);
   assert.equal(supportsBasketDetails({ ...req, isApiKey: true }, registry), false);

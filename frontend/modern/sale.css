@@ -565,6 +565,7 @@
 .modern-sale .sale-choice:dir(rtl) > button::after { transform:rotate(-45deg); }
 .modern-sale .sale-choice > button[aria-expanded=true]::after { transform:rotate(225deg); }
 .modern-sale .sale-choice:dir(rtl) > button[aria-expanded=true]::after { transform:rotate(135deg); }
+.modern-sale .sale-choice section[hidden] { display:none; }
 .modern-sale .sale-choice section:not([hidden]) {
     margin-block-start:4px;padding:6px;background:var(--paper);border:var(--edge);border-radius:8px;
 }

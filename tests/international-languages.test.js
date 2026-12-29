@@ -284,3 +284,54 @@ test('return controls and recovery warnings preserve translated amounts', async 
     assert.ok(calls.has(key), key);
   }
 });
+
+test('regional checkout uses installed Classic aliases without changing transaction locale', async () => {
+  const { language, checkoutText, direction } = await import('../frontend/modern/language.mjs');
+  const local = { get: () => null };
+  for (const [requested, expected] of [
+    ['zh-Hant-HK', 'zh-TW'], ['zh-HK', 'zh-TW'], ['zh-MO', 'zh-TW'], ['zh-Hans-HK', 'zh-CN'],
+    ['zh-Hant-CN', 'zh-TW'], ['zh-SG', 'zh-CN'], ['zh', 'zh-CN'], ['zh-Hans', 'zh-CN'],
+    ['no-NO', 'nb'], ['fil-PH', 'tl'], ['iw-IL', 'he'], ['de-AT', 'de'], ['ta-LK', 'ta']
+  ]) {
+    const locale = language(local, requested);
+    assert.equal(locale, Intl.getCanonicalLocales(requested)[0]);
+    if (requested === 'iw-IL') assert.equal(direction(locale), 'rtl');
+    const reads = [];
+    const t = await checkoutText(locale, local, '', async file => {
+      reads.push(file);
+      return { ok: true, json: async () => file === 'languages/index.json'
+        ? config.LANGUAGES : require('../' + file) };
+    });
+    assert.deepEqual(reads, ['languages/index.json', 'languages/' + expected + '.json'], requested);
+    assert.equal(t('lang_close', 'Close'), require('../languages/' + expected + '.json').lang_close);
+  }
+});
+
+test('regional checkout keeps branch wording separate from shipped labels and other scripts', async () => {
+  const { checkoutText } = await import('../frontend/modern/language.mjs');
+  const data = { branch_id_set: 'one', username: 'fixture' };
+  const local = { get: key => data[key] };
+  const save = (locale, text, branchId = 'one') => {
+    data['posnic.wording.v1:shop|one|fixture|' + locale] = JSON.stringify({
+      locale, schemaVersion: 1, branchId, values: { lang_close: text }
+    });
+  };
+  const request = async file => ({ ok: true, json: async () => file === 'languages/index.json'
+    ? config.LANGUAGES : require('../' + file) });
+  save('zh-CN', 'Different script');
+  save('zh-TW', 'Branch label');
+  let t = await checkoutText('zh-Hant-HK', local, 'shop', request);
+  assert.equal(t('lang_close', 'Close'), 'Branch label');
+  assert.equal(t.dictionary.lang_close, require('../languages/zh-TW.json').lang_close);
+  save('zh-Hant-HK', 'Exact label');
+  t = await checkoutText('zh-Hant-HK', local, 'shop', request);
+  assert.equal(t('lang_close', 'Close'), 'Exact label');
+  save('zh-Hant-HK', 'Wrong branch', 'two');
+  save('zh-TW', 'Also wrong', 'two');
+  t = await checkoutText('zh-Hant-HK', local, 'shop', request);
+  assert.equal(t('lang_close', 'Close'), t.dictionary.lang_close);
+  const missing = await checkoutText('zh-HK', local, 'shop', async () => ({
+    ok: true, json: async () => [{ code: 'zh-CN' }]
+  }));
+  assert.equal(missing('lang_close', 'Close'), 'Close');
+});

@@ -234,6 +234,38 @@ async function run(){
         }
         const open=()=>page.goto(fixture.origin+'/public/keyboard-sale.html');
         const response=()=>page.waitForResponse(r=>new URL(r.url()).pathname==='/sales/keyboard-preview');
+        if(process.argv.includes('--regional-checkout')){
+            for(const [locale,code] of [['zh-Hant-HK','zh-TW'],['zh-SG','zh-CN'],['fil-PH','tl'],['no-NO','nb'],['nl-BE','nl']]){
+                const pack=require('../../../languages/'+code+'.json');
+                await page.evaluate(value=>localStorage.setItem('language_code',value),locale);
+                const [session]=await Promise.all([response(),open()]);
+                assert.equal(session.status(),200);
+                await page.waitForSelector('#product-query:focus',{timeout:15000});
+                assert.equal(await page.evaluate(()=>document.documentElement.lang),locale);
+                await page.click('#open-guide');
+                await page.waitForSelector('#close-guide',{visible:true});
+                assert.equal(await page.$eval('#close-guide',el=>el.textContent),pack.lang_close,locale);
+                await page.click('#edit-keys');
+                assert.equal(await page.$eval('#key-editor p',el=>el.textContent),pack.lang_modern_keys_scope);
+                assert.equal(await page.$eval('#key-editor section',el=>el.getClientRects().length),0);
+                const wide=page.viewport();
+                if(process.env.BOARD)await page.screenshot({path:process.env.BOARD+'/keys-'+locale+'.png'});
+                await page.setViewport({width:320,height:600});
+                await page.waitForFunction(()=>document.querySelector('#sale-guide').clientWidth<=innerWidth);
+                assert.equal(await page.$eval('#sale-guide',el=>el.scrollWidth<=el.clientWidth),true,locale);
+                if(process.env.BOARD)await page.screenshot({path:process.env.BOARD+'/narrow-'+locale+'.png'});
+                await page.click('#key-action');
+                await page.waitForSelector('#key-editor input[role=combobox]:focus');
+                await page.keyboard.press('Escape');
+                assert.equal(await page.$eval('#key-editor section',el=>el.getClientRects().length),0);
+                await page.setViewport(wide);
+                await page.keyboard.press('Escape');
+                console.log('Regional checkout',locale,code);
+            }
+            assert.equal(await fixture.db.collection('sales').countDocuments(),0);
+            assert.deepEqual(errors,[]);
+            return;
+        }
         if(process.argv.includes('--dining-entry')){
             await require('./dining-entry.cjs')(page,fixture);
             return;

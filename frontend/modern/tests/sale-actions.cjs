@@ -37,6 +37,14 @@ run(async(page,packs,errors)=>{
         if(layout==='grid'){
             await page.click('#open-guide');
             await page.click('#edit-keys');
+            const closed=async()=>assert.equal(await page.$eval('#key-editor section',el=>el.getClientRects().length),0);
+            await closed();
+            const initial=await page.$eval('#key-action',el=>el.textContent);
+            await page.keyboard.press('ArrowDown');
+            await page.keyboard.type('Gift');
+            await page.keyboard.press('Escape');
+            await closed();
+            assert.equal(await page.$eval('#key-action',el=>el.textContent),initial);
             await page.keyboard.press('Enter');
             const options='#key-editor [role=option]';
             assert.ok(await page.$$eval(options,items=>items.length)>10);
@@ -44,6 +52,7 @@ run(async(page,packs,errors)=>{
             assert.deepEqual(await page.$$eval(options,items=>items.map(item=>item.textContent)),['Gift wrapping']);
             await page.keyboard.press('ArrowDown');
             await page.keyboard.press('Enter');
+            await closed();
             await page.focus('#key-choice');
             await page.keyboard.press('F2');
             assert.equal(await page.$eval('#key-save',b=>b.disabled),true);
