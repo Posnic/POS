@@ -914,7 +914,7 @@ export function mountSale(root, { stockEntry, quickSale, loadSaleGuides, loadBas
         message.textContent=text;
         grid.setAttribute('aria-busy',String(state==='loading'));
         retryProducts.hidden=state!=='error';
-        resetProducts.hidden=!search.value.trim() || !['error','empty'].includes(state);
+        resetProducts.hidden=!search.value.trim() || !['error','empty','suggested'].includes(state);
     }
     function shelf() {
         variants.close();
@@ -955,9 +955,9 @@ export function mountSale(root, { stockEntry, quickSale, loadSaleGuides, loadBas
                     if (life.signal.aborted || version !== searchVersion) return;
                     waiting = false;
                     const matches=Array.isArray(result)?result:result.items;
-                    renderShelf(matches,result.truncated);
+                    renderShelf(matches,result.truncated,result.suggested);
                     keyboard.resultsReady();
-                    if (productIntent === 'select' && !result.truncated && document.activeElement === search && matches.length === 1)
+                    if (productIntent === 'select' && !result.suggested && !result.truncated && document.activeElement === search && matches.length === 1)
                         get('.shelf button').click();
                 } catch {
                     if (version !== searchVersion || life.signal.aborted) return;
@@ -998,7 +998,7 @@ export function mountSale(root, { stockEntry, quickSale, loadSaleGuides, loadBas
         }
         return renderShelf(items);
     }
-    function renderShelf(matches,truncated=false) {
+    function renderShelf(matches,truncated=false,suggested=false) {
         visibleCatalogue=search.value.trim()?undefined:matches;
         const fragment=document.createDocumentFragment();
         for (const group of search.value.trim() ? matches.map(item=>[item]) : families(matches)) {
@@ -1033,6 +1033,7 @@ export function mountSale(root, { stockEntry, quickSale, loadSaleGuides, loadBas
         }
         grid.replaceChildren(fragment);
         if (!matches.length) searchState('empty',t('lang_sl_no_matches','No matching products.'));
+        else if (suggested) searchState('suggested',t('lang_suggested','Suggested:')+(keyboard.active()?' ↓ Enter':''));
         else if (search.value.trim()) searchState('results',
             t('lang_products','Products')+' '+new Intl.NumberFormat(locale).format(matches.length)+(truncated?'+':''));
         else searchState('idle');
@@ -1777,7 +1778,7 @@ export function mountSale(root, { stockEntry, quickSale, loadSaleGuides, loadBas
         // it is loading a numeric prefix must not become an exact scan.
         if (waiting && productIntent === 'browse') return;
         if (barcode?.enter() || scanning) return;
-        if (!submitSearch('select') && get('.shelf').childElementCount === 1) get('.shelf button').click();
+        if (!submitSearch('select') && productFeedback.dataset.state !== 'suggested' && grid.childElementCount === 1) get('.shelf button').click();
     });
     on(get('#classic'), 'click', classic);
     on(get('#about-design'), 'click', () => get('#design-story').showModal());

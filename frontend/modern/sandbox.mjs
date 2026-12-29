@@ -797,8 +797,8 @@ async function start(client) {
         customers:[],bindings,classic:()=>location.assign('dashboard.html#/sales/new'),
         // Search fields and exact numeric matching apply even when every tile fits.
         async products(query){
-            const result=await fetchPage({kind:'search',query});
-            return {items:result.catalog,truncated:result.truncated};
+            const result=await fetchPage({kind:'search',query,suggest:'true'});
+            return {items:result.catalog,truncated:result.truncated,suggested:result.suggested===true};
         },
         // Even a single page needs new prices after a checkout correction.
         firstPage:{products:session.catalog,offset:0,next:session.next ?? null},

@@ -3549,7 +3549,8 @@
 .modern-sale #quick-sale footer .primary { flex:1 1 13em; }
 .modern-sale #quick-sale [role=alert]:empty { margin-block:14px 0; }
 
-.modern-sale #product-feedback:not([data-state=empty]) #stock-entry-offer { display:none; }
+.modern-sale #product-feedback[data-state=suggested] { padding-block:5px; font-weight:600; }
+.modern-sale #product-feedback:not([data-state=empty],[data-state=suggested]) #stock-entry-offer { display:none; }
 .modern-sale #stock-entry { width:min(560px,95vw); max-height:94dvh; overflow:auto; scroll-padding-block:14px; }
 .modern-sale #stock-entry[open] { display:flex; flex-direction:column; }
 .modern-sale #stock-entry .stock-scroll { min-height:0; overflow:auto; overscroll-behavior:contain; margin:-5px -5px 4px; padding:5px; scroll-padding-block:10px; }

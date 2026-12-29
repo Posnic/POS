@@ -961,6 +961,7 @@ async function keyboardSale(req, res, next, operation) {
         return res.status(422).json({ message: 'Check the product search.' });
       const start = paged ? Number(offset) : 0;
       const size = !paged ? 500 : kind === 'tiles' ? 24 : 48;
+      let spelling;
       if (kind === 'created') {
         // Only return a sellable row from this shop and branch after a confirmed creation.
         if (!validId(query) || !require('../services/quick-stock').canCreateAtTill(req.user, branch))
@@ -980,11 +981,24 @@ async function keyboardSale(req, res, next, operation) {
           ? exactNumericCodes(term, fields)
           : conditions(fields, term, pattern);
         if (!numeric && (!fields || fields.includes('name'))) matches.push({ item_name: pattern });
+        // Only clients that require an explicit choice can request near matches.
+        // Keep codes, configured exclusions and the first letter exact. One
+        // substitution or missing/extra letter in a bounded name prefix.
+        if (req.query.suggest === 'true' && (!fields || fields.includes('name')) &&
+            /^\p{L}{5,18}$/u.test(term)) {
+          const letters = Array.from(term);
+          const prefixes = letters.slice(1).flatMap((letter, i) => {
+            const left = letters.slice(0, i + 1).join('');
+            const right = letters.slice(i + 2).join('');
+            return [left + '.?' + right, left + '.' + letter + right];
+          });
+          spelling = new RegExp('^(?:' + prefixes.join('|') + ')', 'i');
+        }
         filter.$or = matches.length ? matches : [{ _id: { $in: [] } }];
       }
-      const rows = await db
+      const findItems = (criteria) => db
         .collection('items')
-        .find(filter, {
+        .find(criteria, {
           projection: {
             item_name: 1,
             name: 1,
@@ -996,10 +1010,17 @@ async function keyboardSale(req, res, next, operation) {
             barcodes: 1,
           },
         })
-        .sort({ name: 1, _id: 1 })
-        .skip(start)
-        .limit(size + 1)
-        .toArray();
+        .sort({ name: 1, _id: 1 });
+      let rows = await findItems(filter).skip(start).limit(size + 1).toArray();
+      let suggested = false;
+      if (!rows.length && spelling) {
+        const alternatives = { ...filter, $or: [{ name: spelling }, { item_name: spelling }] };
+        rows = await findItems(alternatives).limit(5).maxTimeMS(250).toArray().catch(error => {
+          if (error.code === 50) return [];
+          throw error;
+        });
+        suggested = rows.length > 0;
+      }
       if (paged && kind === 'barcode' && rows.length > size)
         return res.status(409).json({ message: 'Too many matching products. Search by name.' });
       if (!paged && rows.length > size)
@@ -1030,6 +1051,7 @@ async function keyboardSale(req, res, next, operation) {
       }
       const quotes = kind === 'tiles' && start === 0 ? quoteAccess() : undefined;
       return res.json({
+        ...(suggested ? { suggested } : {}),
         ...(firstPricing ? { firstPricing } : {}),
         ...(kind === 'tiles' && start === 0 &&
           require('../services/extension-directory').supportsSaleGuides(req)

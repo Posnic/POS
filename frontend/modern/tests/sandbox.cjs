@@ -566,7 +566,7 @@ async function run(){
             assert.deepEqual(errors,[]);
             return;
         }
-        if(large && !optionalTeam && !process.argv.includes('--minute')){
+        if(large && !optionalTeam && !process.argv.includes('--minute') && !process.argv.includes('--spelling')){
             await page.waitForSelector('.keyboard-sale');
             await require('./catalogue.cjs').exercise(page,fixture.db,session);
             assert.deepEqual(errors,[]);
@@ -766,6 +766,63 @@ async function run(){
             assert.equal(await fixture.db.collection('sales').countDocuments(),0);
             assert.deepEqual(errors,[]);
             console.log('Sandbox dismissal restored scanner focus and F3. Keyboard reopen and dismissal passed');
+            return;
+        }
+        if(process.argv.includes('--spelling')){
+            const items=fixture.db.collection('items');
+            await items.updateOne({name:'Croissant'},{$set:{name:'Espresso',item_name:'Espresso'}});
+            const press=k=>page.keyboard.press(k);
+            for(const view of ['keyboard','modern','grid']){
+                await page.select('.layout-choice',view);
+                await page.focus('#product-query');
+                await page.keyboard.sendCharacter('express');
+                await press('Enter');
+                await page.waitForSelector('#product-feedback[data-state=suggested]',{visible:true,timeout:4500});
+                assert.match(await page.$eval('.shelf button',b=>b.textContent),/Espresso/);
+                await press('Enter');
+                assert.equal(await page.$eval('#product-query',e=>e.value),'express');
+                assert.equal(await page.$('.lines>div'),null);
+                if(process.env.BOARD)await page.screenshot({path:process.env.BOARD+'/'+view+'.png'});
+                await page.click('#reset-products');
+                assert.equal(await page.$eval('#product-query',e=>e.value),'');
+            }
+            await page.select('.layout-choice','keyboard');
+            await page.focus('#product-query');
+            const branches=fixture.db.collection('branches');
+            const branch={branch_name:'Test Bakery'};
+            const miss=async()=>{
+                await page.keyboard.sendCharacter('express');
+                await page.waitForSelector('#product-feedback[data-state=empty]',{timeout:4000});
+                assert.equal(await page.$('.shelf button'),null);
+                await press('Escape');
+            };
+            assert.equal((await branches.updateOne(branch,{$set:{sales_search_fields:['sku']}})).matchedCount,1);
+            await miss();
+            await branches.updateOne(branch,{$set:{sales_search_fields:['name','sku','barcode']}});
+            await items.updateOne({name:'Espresso'},{$set:{available_for_sale:false}});
+            await miss();
+            await items.updateOne({name:'Espresso'},{$set:{available_for_sale:true}});
+            for(const query of ['Espreso','Espressso','Espress0']){
+                await page.keyboard.sendCharacter(query);
+                await page.waitForSelector('#product-feedback[data-state='+(query.endsWith('0')?'empty':'suggested')+']',{timeout:4000});
+                await press('Escape');
+            }
+            await page.keyboard.sendCharacter('express');
+            await press('ArrowDown');
+            await page.waitForSelector('.shelf button:focus',{timeout:4000});
+            await press('Enter');
+            await page.waitForSelector('.lines>div',{timeout:4000});
+            assert.match(await page.$eval('.lines',e=>e.textContent),/Espresso/);
+            await page.waitForSelector('#kb-save:enabled');
+            await page.select('.layout-choice','grid');
+            await page.focus('#product-query');
+            await page.keyboard.sendCharacter('express');
+            await page.waitForSelector('#product-feedback[data-state=suggested]',{visible:true,timeout:4000});
+            await page.click('.shelf button');
+            await page.waitForFunction(()=>document.querySelector('.lines [role=spinbutton]')?.getAttribute('aria-valuenow')==='2',{timeout:4500});
+            assert.equal(await fixture.db.collection('sales').countDocuments(),0);
+            assert.deepEqual(errors,[]);
+            console.log('STATE spelling all layouts, explicit keyboard selection');
             return;
         }
         if(smallSearch){

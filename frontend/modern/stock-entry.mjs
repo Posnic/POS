@@ -106,7 +106,7 @@ export function mountStockEntry(root,{client,actions,on,t,amounts,currency,searc
         branch.textContent=t('lang_loading_3','Loading…');
         const scanned=unknown;
         const input=search.value.trim();
-        const query=event?.currentTarget===scanOffer || !input?scanned:productFeedback.dataset.state==='empty'?input:'';
+        const query=event?.currentTarget===scanOffer || !input?scanned:['empty','suggested'].includes(productFeedback.dataset.state)?input:'';
         dialog.showModal();
         get('.stock-scroll').scrollTop=0;
         try{
