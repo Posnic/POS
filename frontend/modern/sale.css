@@ -3181,6 +3181,18 @@
 .available-floor :is(header,footer) { display:flex; align-items:center; justify-content:space-between; flex-wrap:wrap; gap:.5rem; }
 .available-floor h2 { font-size:1.25em; margin:0; }
 .available-floor input { width:100%; cursor:text; }
+.available-floor .seat-filters {
+    display:flex; flex-wrap:wrap; gap:.6rem; align-items:center;
+}
+.available-floor .seat-filters > input { flex:1 1 15rem; min-inline-size:0; }
+.available-floor .seat-filters label {
+    display:flex; align-items:center; justify-content:space-between; gap:.6rem;
+    max-inline-size:100%; margin:0; overflow-wrap:anywhere;
+}
+.available-floor .seat-filters input[type=number] { inline-size:6.5rem; padding-inline:.6rem; }
+@media (max-width:32rem) {
+    .available-floor .seat-filters label { flex:1 1 100%; }
+}
 .available-floor #seat-list {
     display:grid; gap:.6rem; grid-template-columns:repeat(auto-fill,minmax(min(100%,11rem),1fr));
     overflow:auto; max-block-size:52dvh; padding:4px;

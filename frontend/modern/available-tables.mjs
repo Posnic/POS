@@ -36,12 +36,22 @@ export function availableTables(main,entry,primary,client,owner,t){
         node('h2',header,label).id='seat-title';
         const close=node('button',header,t('lang_close','Close'));
         close.onclick=()=>sheet.close();
-        const input=node('input',sheet);
+        const filters=node('div',sheet);
+        filters.className='seat-filters';
+        const input=node('input',filters);
         input.type='search';
         input.autocomplete='off';
         input.placeholder=t('lang_table','Table')+' / '+t('lang_table_area','Dining area');
         input.setAttribute('aria-label',input.placeholder+' · '+label);
         input.setAttribute('aria-controls','seat-list');
+        const guests=node('label',filters,t('lang_kot_workspace_guests','Guests'));
+        const size=node('input',guests);
+        size.type='number';
+        size.inputMode='numeric';
+        size.min='1';
+        size.max='1000';
+        size.placeholder=t('lang_any','Any');
+        size.setAttribute('aria-controls','seat-list');
         const status=node('div',sheet);
         status.setAttribute('role','status');
         const list=node('div',sheet);
@@ -73,7 +83,10 @@ export function availableTables(main,entry,primary,client,owner,t){
             if(dialog===sheet && origin.isConnected)origin.focus({preventScroll:true});
         },{once:true});
         function capacity(parent,row,tag){
-            if(!row.maximum)return;
+            if(!row.maximum){
+                if(size.value)node(tag,parent,t('lang_table_capacity','Seat capacity')+' · '+t('lang_not_configured','Not configured'));
+                return;
+            }
             const seats=row.capacity && row.capacity!==row.maximum?
                 format.format(row.capacity)+'–'+format.format(row.maximum):format.format(row.maximum);
             node(tag,parent,t('lang_table_capacity','Seat capacity')+' · '+seats);
@@ -98,7 +111,7 @@ export function availableTables(main,entry,primary,client,owner,t){
             count.required=guestsRequired;
             count.min=guestsRequired?'1':'0';
             count.max=String(Math.min(row.maximum || 1000,1000));
-            count.value=previousCount;
+            count.value=previousCount || size.value;
             const sizes=node('div',form);
             sizes.className='party-sizes';
             count.oninput=()=>{
@@ -118,6 +131,10 @@ export function availableTables(main,entry,primary,client,owner,t){
             node('button',actions,t('lang_next','Next')).type='submit';
             back.onclick=()=>{
                 previousCount=count.value;
+                if(size.value && count.validity.valid){
+                    size.value=count.valueAsNumber>0?count.value:'';
+                    filter();
+                }
                 form.remove();
                 party=null;
                 sheet.classList.remove('confirm-seat');
@@ -154,7 +171,14 @@ export function availableTables(main,entry,primary,client,owner,t){
         function filter(){
             if(!ready || !current())return;
             const term=fold(input.value);
-            const visible=tables.filter(row=>!term || fold(row.label).includes(term) || fold(row.area).includes(term));
+            const valid=size.validity.valid;
+            size.setAttribute('aria-invalid',String(!valid));
+            const needed=size.valueAsNumber || 0;
+            const matches=tables.filter(row=>!term || fold(row.label).includes(term) || fold(row.area).includes(term));
+            // Keep unconfigured tables reachable, but never present them as a confirmed fit.
+            const fits=needed?matches.filter(row=>row.maximum>=needed):matches;
+            const unknown=needed?matches.filter(row=>!row.maximum):[];
+            const visible=valid?fits.concat(unknown):[];
             const fragment=document.createDocumentFragment();
             for(const row of visible){
                 const button=node('button',fragment);
@@ -165,8 +189,13 @@ export function availableTables(main,entry,primary,client,owner,t){
             }
             list.replaceChildren(fragment);
             list.scrollTop=0;
-            status.textContent=visible.length || !term ?
-                t('lang_available','Available')+' · '+format.format(visible.length):t('lang_no_matches','No matches.');
+            if(!valid)status.textContent=size.validationMessage;
+            else if(!visible.length && (term || needed))status.textContent=t('lang_no_matches','No matches.');
+            else {
+                status.textContent=t('lang_available','Available')+' · '+format.format(fits.length);
+                if(unknown.length)status.append('   /   '+t('lang_table_capacity','Seat capacity')+' · '+
+                    t('lang_not_configured','Not configured')+' ('+format.format(unknown.length)+')');
+            }
         }
         function read(){
             if(!current())return;
@@ -189,12 +218,19 @@ export function availableTables(main,entry,primary,client,owner,t){
         }
         refresh.onclick=()=>{input.focus();read();};
         input.oninput=filter;
+        size.oninput=()=>{previousCount='';filter();};
         sheet.addEventListener('keydown',event=>{
             if(party){
                 if(event.repeat && event.key==='Enter')event.preventDefault();
                 return;
             }
             if(event.isComposing || event.altKey || event.ctrlKey || event.metaKey || event.shiftKey)return;
+            if(event.target===size){
+                if(event.key!=='Enter')return;
+                event.preventDefault();
+                if(!event.repeat && size.reportValidity())list.firstElementChild?.focus();
+                return;
+            }
             const buttons=[...list.children];
             const index=buttons.indexOf(event.target);
             if(event.target!==input && index<0)return;

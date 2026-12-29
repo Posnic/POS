@@ -1391,7 +1391,55 @@ module.exports = async function diningEntry(page,{db,origin}) {
                 dialog.querySelector('footer').getBoundingClientRect().bottom<=innerHeight));
             await page.setViewport({width:1366,height:768});
         }
+        const partySize=picker+' .seat-filters input[type=number]';
+        await page.keyboard.press('Tab');
+        await page.waitForSelector(partySize+':focus',{timeout:5000});
+        await page.keyboard.type('6');
+        const labels=()=>page.$$eval('#seat-list button',buttons=>buttons.map(b=>b.firstElementChild.textContent));
+        const fits=choices.filter(row=>row.maximum>=6);
+        const unknown=choices.filter(row=>!row.maximum);
+        const available=await labels();
+        assert.deepEqual(available.slice(0,fits.length).sort(),fits.map(row=>row.label).sort());
+        assert.ok(available.includes('Patio 14'));
+        assert.deepEqual(available.slice(fits.length).sort(),unknown.map(row=>row.label).sort());
+        assert.match(await page.$eval(picker+' [role=status]',node=>node.textContent),/Available · 7.*Not configured .2./);
+        await snap('party-six');
+        await page.keyboard.press('Enter');
+        assert.ok(await page.$('#seat-list button:focus'));
+        await page.keyboard.press('Enter');
+        const guestInput=picker+' [name=guests]';
+        assert.equal(await page.$eval(guestInput,input=>input.value),'6');
+        await page.keyboard.press('Escape');
+        await page.waitForSelector(picker+' input[type=search]:focus');
         await page.keyboard.type('UrTy');
+        assert.equal((await labels()).length,6);
+        await page.focus(partySize);
+        await page.keyboard.press('Backspace');
+        await page.keyboard.type('0');
+        assert.equal((await labels()).length,0);
+        assert.ok(await page.$(partySize+'[aria-invalid=true]'));
+        await page.keyboard.press('Backspace');
+        await page.keyboard.type('12');
+        assert.equal((await labels()).length,0);
+        await page.keyboard.press('Backspace');
+        await page.keyboard.press('Backspace');
+        assert.equal((await labels()).length,10);
+        assert.equal(await page.evaluate(()=>sessionStorage.getItem('posnic.seat-choice.v1')),null);
+        assert.equal(await tickets.countDocuments(),count);
+        if(!desktop){
+            await page.setViewport({width:320,height:568});
+            await page.evaluate(()=>document.documentElement.dir='rtl');
+            await page.keyboard.type('6');
+            await snap('party-rtl');
+            assert.ok(await page.$eval(picker,dialog=>dialog.scrollWidth<=dialog.clientWidth &&
+                dialog.querySelector('#seat-list').clientHeight>=44 &&
+                dialog.querySelector('footer').getBoundingClientRect().bottom<=innerHeight));
+            await page.keyboard.press('Backspace');
+            await page.evaluate(()=>document.documentElement.dir='ltr');
+            await page.setViewport({width:1366,height:768});
+        }
+        await page.focus(picker+' input[type=search]');
+        console.log('STATE shift guest filter checked',fits.length,unknown.length);
         assert.equal(await page.$$eval('#seat-list button',els=>els.length),10);
         await page.keyboard.press('ArrowDown');
         assert.ok(await page.$('#seat-list button:focus'));

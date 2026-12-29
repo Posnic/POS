@@ -138,3 +138,40 @@ test('required party fits the selected table and survives a change of table',asy
     assert.equal(choice.table,reply.tables[1].id);
     assert.equal(choice.guests,3);
 });
+
+test('party size narrows the current floor locally and remains separate from seating confirmation',async t=>{
+    const {doc,w,query,key,requests,reply}=await setup(t);
+    key('F2');
+    reply.tables[2].maximum=6;
+    reply.tables[0].maximum=0;
+    requests[0].success(reply);
+    const size=query('.seat-filters input[type=number]');
+    const change=value=>{ size.value=value; size.dispatchEvent(new w.Event('input')); };
+    const names=()=>Array.from(doc.querySelectorAll('#seat-list button'),b=>b.firstChild.textContent);
+    change('6');
+    assert.deepEqual(names(),['Seat 3','Seat 1']);
+    assert.match(query('#seat-list button:last-child').textContent,/Not configured/);
+    assert.equal(requests.length,1);
+    size.focus();
+    key('Enter');
+    assert.equal(doc.activeElement,query('#seat-list button'));
+    query('#seat-list button').click();
+    assert.equal(query('[name=guests]').value,'6');
+    query('.party-sizes [value="4"]').click();
+    query('form footer button').click();
+    assert.equal(size.value,'4');
+    assert.equal(names().length,18);
+    for(const value of ['0','2.5','1001']){
+        change(value);
+        assert.deepEqual(names(),[]);
+    }
+    change('6');
+    query('footer button').click();
+    requests[1].success({...reply,tables:reply.tables.slice(1)});
+    assert.deepEqual(names(),['Seat 3']);
+    change('');
+    assert.equal(names().length,17);
+    query('#seat-list button').click();
+    assert.equal(query('[name=guests]').value,'');
+    assert.equal(w.sessionStorage.length,0);
+});
