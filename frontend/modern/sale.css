@@ -3352,13 +3352,27 @@
             margin-bottom:6px;
         }
         & #cash-count::details-content { min-height:0; overflow:auto; scroll-padding-block:4px; }
-        & #cash-count summary { font-size:.875em; padding:10px 2px; }
+        & #cash-count summary { flex:none; font-size:.875em; padding:10px 2px; }
         & #cash-count fieldset {
             grid-template-columns:repeat(3,minmax(0,1fr));
             gap:4px 6px;
             padding:4px;
         }
         & #cash-count fieldset label { min-width:0; overflow-wrap:anywhere; }
+        /* At large text sizes the summary alone can fill the count scroller.
+           Let the dialog scroll each value and input together instead. */
+        container-type:inline-size;
+        @container (width < 16em) {
+            & dl { max-height:none; overflow:visible; grid-template-columns:minmax(0,1fr); }
+            & dl :is(dt,dd):nth-last-child(-n+2) { position:static; }
+            & #change-panel { display:flex; flex-direction:column; }
+            & #change-panel > label { grid-template-columns:minmax(0,1fr); }
+            & #change-result { order:1; }
+            & #cash-count { display:block; flex:none; overflow:visible; }
+            & #cash-count::details-content { overflow:visible; }
+            & #cash-count fieldset { grid-template-columns:minmax(0,1fr); }
+            & #cash-count fieldset label { grid-template-columns:minmax(0,1.2fr) minmax(0,1fr); align-items:center; }
+        }
         & #cash-count input { padding-inline:4px; min-height:44px; scroll-margin-block-start:2em; }
         @media (max-height:600px) {
             max-height:calc(100dvh - 8px);

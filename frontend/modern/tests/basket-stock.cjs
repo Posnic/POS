@@ -15,7 +15,7 @@ module.exports=async function basketStock(page,db,session){
             document.querySelector('#product-query:focus') && document.querySelector('#kb-save:enabled'),
             {timeout:6000},i+1);
     }
-    const cash=process.argv.includes('--large-cash');
+    const cash=process.argv.includes('--large-cash') || process.argv.includes('--large-count');
     if(cash || process.argv.includes('--large-cart-text')){
         const viewport=page.viewport();
         const settle=()=>page.evaluate(async()=>{
@@ -93,9 +93,65 @@ module.exports=async function basketStock(page,db,session){
             if(process.env.BOARD)await page.screenshot({path:process.env.BOARD+'/cash.png'});
             assert.equal(state.width,0);
             assert.ok(state.input && state.change && state.confirm);
+            if(process.argv.includes('--large-count')){
+                const branch=await db.collection('branches').findOne();
+                const values=[500,200,100,50,20,10,5,2,1,.5,.2,.1];
+                await db.collection('denomination').insertMany(values.map(denom_value=>({
+                    branch_id:String(branch._id),license:branch.license,denom_value
+                })));
+                await press('ArrowDown');
+                await page.waitForSelector('#cash-count input:focus',{timeout:5000});
+                assert.ok(await page.$eval('#cash',dialog=>{
+                    const due=dialog.querySelector('dl dd:last-child').getBoundingClientRect();
+                    return dialog.scrollWidth<=dialog.clientWidth+1 &&
+                        due.bottom<=dialog.querySelector('#change-panel label').getBoundingClientRect().top;
+                }));
+                const fields='#cash-count input';
+                assert.deepEqual(await page.$$eval(fields,els=>els.map(el=>Number(el.dataset.minor)/100)),values);
+                for(const [i,value] of values.entries()){
+                    if(i)await press('Tab');
+                    await settle();
+                    const info=await page.evaluate(()=>{
+                        const input=document.activeElement;
+                        const r=input.getBoundingClientRect();
+                        const label=input.closest('label');
+                        const text=document.createRange();
+                        text.selectNodeContents(label.firstChild);
+                        const glyphs=[...text.getClientRects()].filter(box=>box.width>0);
+                        const visible=glyphs.length>0 && glyphs.every(box=>
+                            label.contains(document.elementFromPoint(box.x+box.width/2,box.y+box.height/2)));
+                        const hit=y=>document.elementFromPoint(r.x+r.width/2,y);
+                        return [Number(input.dataset.minor)/100,visible &&
+                            hit(r.top+6)===input && hit(r.bottom-6)===input];
+                    });
+                    console.log('STATE field',value,info);
+                    if(process.env.BOARD && [0,2,11].includes(i))
+                        await page.screenshot({path:process.env.BOARD+'/count-'+i+'.png'});
+                    assert.deepEqual(info,[value,true]);
+                    if(value===100){
+                        await press('2');
+                        assert.ok(await page.$('#confirm:disabled'));
+                        await press('+');
+                        await press('-');
+                        assert.ok(await page.$('#confirm:disabled'));
+                        await press('+');
+                    }
+                }
+                assert.match(await page.$eval('#change-result',el=>el.textContent),/45/);
+            }
             await page.keyboard.down('Enter');
             try{await page.keyboard.down('Enter');}finally{await page.keyboard.up('Enter');}
             assert.ok(await page.$('#confirm:focus'));
+            await settle();
+            if(process.env.BOARD)await page.screenshot({path:process.env.BOARD+'/confirm.png'});
+            assert.ok(await page.$eval('#change-result',el=>{
+                const r=el.getBoundingClientRect();
+                return el.contains(document.elementFromPoint(r.x+r.width/2,r.y+r.height/2));
+            }));
+            assert.ok(await page.$eval('#confirm',button=>{
+                const r=button.getBoundingClientRect();
+                return button.contains(document.elementFromPoint(r.x+r.width/2,r.y+r.height/2));
+            }));
         }else{
             await page.$eval('.modern-sale',(el,prior)=>el.style.setProperty('--theme-font-size-base',prior),font.prior);
             await page.setViewport(viewport);
