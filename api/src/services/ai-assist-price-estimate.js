@@ -628,6 +628,12 @@ function thresholdRead(question) {
   )
     return { kind: 'stock', threshold: true };
   if (
+    /^how (?:many|much)(?: more)?(?: units?| pieces?)? (?:do (?:i|we) need )?to (?:reach|meet|get to) (?:the |its )?(?:alert(?: level)?|reorder (?:point|level))$/i.test(
+      text
+    )
+  )
+    return { kind: 'stock', threshold: true, reach: true };
+  if (
     /^how (?:many|much)(?: more)?(?: units?| pieces?)? (?:(?:should (?:i|we)|do (?:i|we) need to) (?:order|reorder|restock)|(?:do (?:i|we) need )?to (?:get |go )?above (?:the |its )?(?:alert(?: level)?|reorder (?:point|level)))$/i.test(
       text
     )
@@ -754,6 +760,18 @@ async function stockReference(req, prefs, check) {
   });
   if (check.listed && last?.intent !== 'low_stock') return null;
   requireItems(req, prefs);
+  if (last?.intent === 'low_stock' && (check.reach || check.replenish)) {
+    const ids = last.stock_item_ids;
+    if (
+      last.scope?.branch_id !== String(req.tenantContext.branchId) ||
+      !Array.isArray(ids) ||
+      ids.length !== 1 ||
+      last.presentation?.rows?.length !== 1 ||
+      !/^[a-f0-9]{24}$/i.test(ids[0])
+    )
+      return clarify;
+    return { ...check, lines: '1 x @item:' + ids[0] };
+  }
   if (check.listed) {
     const rows = last?.presentation?.rows;
     const ids = last?.stock_item_ids;
@@ -901,7 +919,7 @@ async function onOrder(item, req, prefs, model) {
   return { intent: 'item_availability', answer, summary: answer, incoming_checked: true };
 }
 
-async function stockLevel(item, branch, snapshot, replenish, req, prefs, model) {
+async function stockLevel(item, branch, snapshot, follow, req, prefs, model) {
   const count = catalogNumber(item.available_quantity);
   if (String(item.track_inventory) !== 'true' || !Number.isFinite(count)) return snapshot;
   const limit = stockAlertLevel(item, branch);
@@ -910,8 +928,26 @@ async function stockLevel(item, branch, snapshot, replenish, req, prefs, model) 
   const difference = limit - count;
   const status = count > 0 && count <= limit && row[2] === 'In stock' ? 'Low stock' : row[2];
   row[2] = status;
+  // Reaching the threshold leaves the item on Low Stock. This is an on-hand
+  // comparison, distinct from ordering enough to clear the alert.
+  if (follow?.reach && difference > 0 && difference < Number.MAX_SAFE_INTEGER) {
+    const gap = Number(difference.toFixed(9));
+    const amount = gap < 0.001 ? 'Less than 0.001' : String(gap);
+    const answer =
+      item.name +
+      ' · ' +
+      row[1] +
+      ' on hand.\n' +
+      amount +
+      ' more to reach ' +
+      limit +
+      '. The alert clears above ' +
+      limit +
+      '.';
+    return { ...snapshot, answer, summary: answer };
+  }
   if (
-    replenish &&
+    follow?.replenish &&
     !expiryIssue(item.items_expiry_date, outletDay(branch)) &&
     difference >= 0 &&
     difference < Number.MAX_SAFE_INTEGER
@@ -3298,15 +3334,7 @@ async function fromChat(req, question, prefs, selected) {
         incoming && snapshotItems.length === 1
           ? await onOrder(snapshotItems[0].item, req, prefs, model)
           : threshold && snapshotItems.length === 1
-            ? await stockLevel(
-                snapshotItems[0].item,
-                branch,
-                snapshot,
-                follow?.replenish,
-                req,
-                prefs,
-                model
-              )
+            ? await stockLevel(snapshotItems[0].item, branch, snapshot, follow, req, prefs, model)
             : snapshot;
       response = {
         ...(report.incoming_checked

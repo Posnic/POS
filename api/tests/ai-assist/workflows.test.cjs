@@ -51174,6 +51174,35 @@ test('negative inventory excludes sold-out items and preserves fractional stock 
   if(process.env.NEGATIVE_PROOF)fs.writeFileSync(process.env.NEGATIVE_PROOF,JSON.stringify({question,answer:result.answer,rows,exported:page.rows,empty:empty.answer},null,2));
 });
 
+test('Low stock follow-ups distinguish reaching the alert from clearing it',async()=>{
+  await setMode('read');
+  const items=db.collection('items');
+  const id=await item('C-1',{name:'Coke',available_quantity:4,reorder_point:10});
+  const guide=await ask('how to find low stock ?');
+  const chat=question=>post('ask',{conversation_id:guide.conversation_id,question});
+  const reach='how many more do I need to reach the alert level?';
+  assert.equal((await chat('show me those items')).intent,'low_stock');
+  const gap=await chat(reach);
+  assert.match(gap.answer,/4 on hand\.\n6 more to reach 10\. The alert clears above 10\./,gap.answer);
+  assert.ok(!gap.action&&!gap.proposal&&!gap.purchase_review);
+  await chat('show low stock');
+  const above=await chat('how many more to get above the alert?');
+  assert.match(above.answer,/7 whole units.*above the alert/,above.answer);
+  await chat('show low stock');
+  await items.updateOne({_id:id},{$set:{available_quantity:6.75,reorder_point:8}});
+  assert.match((await chat('how much more to meet the reorder point?')).answer,/1\.25 more to reach 8/);
+  await chat('show low stock');
+  await items.updateOne({_id:id},{$set:{available_quantity:8}});
+  assert.match((await chat(reach)).answer,/At the alert level of 8/);
+  await item('T-1',{name:'Tea',available_quantity:1,reorder_point:3});
+  await chat('show low stock');
+  assert.match((await chat(reach)).answer,/Which item/);
+  const staff=await post('ask',{question:'Show low stock'},{bearer:staffToken});
+  await db.collection('users').updateOne({_id:cashier},{$set:{'access.item.read':false}});
+  await post('ask',{question:reach,conversation_id:staff.conversation_id},{bearer:staffToken,status:403});
+  assert.equal((await items.findOne({_id:id})).available_quantity,8);
+});
+
 test('low stock row questions follow the original item while rechecking balances and access',async()=>{
   await setMode('read');
   const items=db.collection('items');
