@@ -113,7 +113,7 @@ async function resume(req, question) {
 }
 
 async function review(req, db, op, options = {}) {
-  const { outlet, fail } = require('./ai-assist-catalog');
+  const { outlet, fail, priceViolation, legacyCostGuard } = require('./ai-assist-catalog');
   const scope = outlet(req);
   const branch = await db
     .collection('branches')
@@ -157,6 +157,8 @@ async function review(req, db, op, options = {}) {
           category_id: 1,
           selling_price: 1,
           company_price: 1,
+          cost_price: 1,
+          purchase_price: 1,
           mrp_price: 1,
           branch_access: 1,
           open_price: 1,
@@ -185,7 +187,7 @@ async function review(req, db, op, options = {}) {
     const next = (minor * BigInt(10000 + (op.increase ? basis : -basis)) + 5000n) / 10000n;
     const after = Number(next) / scale;
     if (hold.active(item, after)) fail(label + ' has a price hold. Review it in Edit prices.');
-    if (repo._priceRuleViolation(item, 'selling_price', after))
+    if (priceViolation(repo, item, 'selling_price', after))
       fail(
         'Check cost and MRP for ' + label + '. The proposed selling price is outside its limits.'
       );
@@ -199,6 +201,7 @@ async function review(req, db, op, options = {}) {
       mrp: item.mrp_price ?? null,
       conditions: {
         category_id: item.category_id,
+        ...legacyCostGuard(item),
         branch_access: item.branch_access ?? null,
         open_price: item.open_price ?? null,
         name: item.name,

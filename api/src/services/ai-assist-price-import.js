@@ -3,7 +3,13 @@
 const { randomUUID } = require('node:crypto');
 const ItemRepository = require('../repositories/item.repository');
 const { activeCatalog } = require('./ask-posnic-catalog');
-const { fail, outlet, priceRuleMessage } = require('./ai-assist-catalog');
+const {
+  fail,
+  outlet,
+  priceRuleMessage,
+  priceViolation,
+  legacyCostGuard,
+} = require('./ai-assist-catalog');
 
 function reportErrors(errors) {
   if (!errors.length) return;
@@ -52,6 +58,8 @@ async function preview(req, db, rows, rowNumbers, options = {}) {
           itemid: 1,
           selling_price: 1,
           company_price: 1,
+          cost_price: 1,
+          purchase_price: 1,
           mrp_price: 1,
           branch_access: 1,
         },
@@ -85,14 +93,18 @@ async function preview(req, db, rows, rowNumbers, options = {}) {
       errors.push(label + ' is shared across outlets. Review branch pricing in Items.');
       continue;
     }
-    const violation = repository._priceRuleViolation(item, 'selling_price', after);
+    const violation = priceViolation(repository, item, 'selling_price', after);
     if (violation) {
       errors.push(label + ' selling price ' + priceRuleMessage(req, violation));
       continue;
     }
     changes.push({
       id: item._id,
-      conditions: { branch_access: item.branch_access ?? null, name: item.name },
+      conditions: {
+        ...legacyCostGuard(item),
+        branch_access: item.branch_access ?? null,
+        name: item.name,
+      },
       sku: item.itemid,
       name: item.name,
       before: item.selling_price ?? null,

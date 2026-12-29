@@ -428,9 +428,34 @@ function priceRuleMessage(req, violation, currency) {
   const mrp = violation.rule === 'exceeds_mrp';
   if (!mrp && !canReadCost(req))
     return 'does not meet the pricing rules. Ask a manager to review it.';
+  if (violation.rule === 'invalid_cost')
+    return 'requires a valid purchase cost. Check the product in Items.';
   const amount = currency ? currency + ' ' + violation.limit : violation.limit;
   return (mrp ? 'exceeds MRP' : 'is below cost') + ' (' + amount + ').';
 }
+// Older imports may store the purchase cost under either legacy key.
+// Match report precedence, including an explicit zero on the current field.
+function priceViolation(repo, item, field, amount) {
+  const violation = repo._priceRuleViolation(item, field, amount);
+  if (field !== 'selling_price' || violation?.rule === 'exceeds_mrp') return violation;
+  const raw = [item.company_price, item.cost_price, item.purchase_price].find(
+    (value) => value != null && !(typeof value === 'string' && !value.trim())
+  );
+  if (raw == null) return violation;
+  const { decimal } = require('./ai-assist-stock-value');
+  const cost = decimal(raw, 10);
+  const selling = decimal(amount, 10);
+  if (!cost || cost.units < 0n || !selling) return { rule: 'invalid_cost' };
+  // A fractional unit cost can round down to the proposed price as a Number.
+  return selling.units * cost.divisor < cost.units * selling.divisor
+    ? { rule: 'below_cost', selling: amount, limit: cost.text }
+    : violation;
+}
+
+function legacyCostGuard(item) {
+  return { cost_price: item.cost_price ?? null, purchase_price: item.purchase_price ?? null };
+}
+
 function priceField(op) {
   return op.kind === 'cost' ? 'company_price' : 'selling_price';
 }
@@ -853,11 +878,7 @@ async function lookup(db, req, op, allowChoice = false) {
       if (Number(product.selling_price) < op.amount)
         fail('Purchase cost exceeds the selling price. Review both prices in Items.');
     }
-    const violation = new ItemRepository()._priceRuleViolation(
-      matches[0],
-      priceField(op),
-      op.amount
-    );
+    const violation = priceViolation(new ItemRepository(), matches[0], priceField(op), op.amount);
     if (violation) fail('The selling price ' + priceRuleMessage(req, violation, currency));
   }
   const item = matches[0];
@@ -2808,13 +2829,8 @@ async function applyReview(req, id, automatic) {
         itemid: item.itemid ?? null,
         selling_price: item.selling_price ?? null,
         ...(op.plusTax ? op.reviewedTax : {}),
-        ...(op.kind === 'cost'
-          ? {
-              branch_access: item.branch_access ?? null,
-              cost_price: item.cost_price ?? null,
-              purchase_price: item.purchase_price ?? null,
-            }
-          : {}),
+        ...(op.kind === 'cost' ? { branch_access: item.branch_access ?? null } : {}),
+        ...legacyCostGuard(item),
         company_price: item.company_price ?? null,
         mrp_price: item.mrp_price ?? null,
       },
@@ -3011,6 +3027,8 @@ module.exports = {
   authorize,
   canReadCost,
   priceRuleMessage,
+  priceViolation,
+  legacyCostGuard,
   right,
   outlet,
   fail,

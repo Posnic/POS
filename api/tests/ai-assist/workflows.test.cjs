@@ -9017,6 +9017,112 @@ test('invalid prices, duplicate SKUs, unknown items and stale reviews produce no
   assert.match((await confirm(fresh.review)).answer,/updated: 2/);
 });
 
+test('legacy purchase costs set the same floor for item, category and spreadsheet price reviews',async()=>{
+  await setMode('ask');
+  const category_id=new ObjectId();
+  await db.collection('categories').insertOne({...scope,_id:category_id,name:'Beverages'});
+  const items=db.collection('items');
+  const id=await item('LEGACY',{category_id,company_price:null,purchase_price:38,selling_price:40});
+  const price=()=>items.findOne({_id:id});
+  const change=fields=>items.updateOne({_id:id},{$set:fields});
+  const below={status:400,envelope:true};
+  const sheet=(amount,options)=>upload('itemid,selling_price\nLEGACY,'+amount,options);
+  const single=(amount,options)=>post('ask',{question:'Edit SKU LEGACY to INR '+amount},options);
+  const category=options=>post('ask',{question:'Reduce beverage prices by 10%'},options);
+  for(const fields of [{company_price:null,purchase_price:38},{company_price:' ',cost_price:'38',purchase_price:20}]){
+    await change(fields);
+    const before=await price();
+    assert.match((await single(36,below)).message,/below cost.*38/);
+    assert.match((await sheet(36,below)).message,/below cost.*38/);
+    assert.match((await category(below)).message,/cost and MRP/);
+    assert.deepEqual(await price(),before);
+  }
+  assert.equal(await db.collection('price_history').countDocuments({item_id:id}),0);
+  await change({cost_price:0,purchase_price:38});
+  assert.ok((await category()).proposal);
+  await change({company_price:0,cost_price:38});
+  assert.ok((await single(36)).proposal);
+  assert.ok((await sheet(36)).review);
+  assert.equal((await price()).selling_price,40);
+});
+
+test('legacy cost changes before approval stop price edits and a fresh review writes only once',async()=>{
+  await setMode('ask');
+  const items=db.collection('items'),category_id=new ObjectId();
+  await db.collection('categories').insertOne({...scope,_id:category_id,name:'Beverages'});
+  const id=await item('LEGACY',{category_id,company_price:null,cost_price:30,selling_price:40});
+  const price=()=>items.findOne({_id:id});
+  const single=await ask('Edit SKU LEGACY to INR 36');
+  const category=await ask('Reduce beverage prices by 10%');
+  const sheet=await upload('itemid,selling_price\nLEGACY,36');
+  const approve=(review,opts)=>post('reviews/'+review.proposal+'/confirm',{},opts);
+  await items.updateOne({_id:id},{$set:{cost_price:38}});
+  const before=await price();
+  const blocked={status:400,envelope:true};
+  assert.match((await approve(single,blocked)).message,/below cost.*38/);
+  assert.match((await approve(category,blocked)).message,/cost and MRP/);
+  assert.equal((await confirm(sheet.review,blocked)).code,'stale_price_review');
+  assert.deepEqual(await price(),before);
+  assert.equal(await db.collection('price_history').countDocuments({item_id:id}),0);
+  const valid=await ask('Edit SKU LEGACY to INR 38');
+  const saved=await approve(valid);
+  assert.deepEqual(await approve(valid),saved);
+  assert.equal((await price()).selling_price,38);
+  assert.equal((await price()).cost_price,38);
+  assert.equal(await db.collection('price_history').countDocuments({item_id:id}),1);
+});
+
+test('legacy price checks keep purchase costs private without financial access',async()=>{
+  await setMode('ask');
+  const id=await item('LEGACY',{company_price:null,cost_price:'37.42',selling_price:40});
+  await db.collection('users').updateOne({_id:owner},{$set:{
+    role:'staff',usertype:'staff','access.dashboard.financials':false
+  }});
+  const opts={status:400,envelope:true};
+  const responses=[
+    await post('ask',{question:'Edit SKU LEGACY to INR 36'},opts),
+    await upload('itemid,selling_price\nLEGACY,36',opts)
+  ];
+  for(const response of responses){
+    assert.doesNotMatch(JSON.stringify(response),/37\.42/);
+    assert.match(response.message,/pricing rules/i);
+  }
+  assert.equal((await db.collection('items').findOne({_id:id})).selling_price,40);
+});
+
+test('legacy cost changed between review validation and the item write cancels the price change',async t=>{
+  await setMode('ask');
+  const items=db.collection('items');
+  const id=await item('LEGACY',{company_price:null,purchase_price:'30',selling_price:40});
+  const review=await ask('Edit SKU LEGACY to INR 36');
+  const service=require('../../src/services/item.service').prototype;
+  const original=service.quickPatch;
+  const patch=t.mock.method(service,'quickPatch',async function(...args){
+    await items.updateOne({_id:id},{$set:{purchase_price:'38'}});
+    return original.apply(this,args);
+  });
+  await post('reviews/'+review.proposal+'/confirm',{},{status:400});
+  assert.equal(patch.mock.callCount(),1);
+  const after=await items.findOne({_id:id});
+  assert.equal(after.selling_price,40);
+  assert.equal(after.purchase_price,'38');
+  assert.equal(await db.collection('price_history').countDocuments({item_id:id}),0);
+});
+
+test('legacy price checks compare fractional costs exactly and reject invalid cost records',async()=>{
+  await setMode('ask');
+  const id=await item('FINE',{company_price:null,purchase_price:'9000000.0000000001',
+    selling_price:9000001,mrp_price:9500000});
+  const sheet=opts=>upload('itemid,selling_price\nFINE,9000000',opts);
+  const blocked={status:400,envelope:true};
+  assert.match((await sheet(blocked)).message,/below cost \(9000000\.0000000001\)/);
+  await db.collection('items').updateOne({_id:id},{$set:{cost_price:false}});
+  assert.match((await sheet(blocked)).message,/valid purchase cost/);
+  await db.collection('items').updateOne({_id:id},{$set:{cost_price:'9000000.00'}});
+  assert.ok((await sheet()).review);
+  assert.equal((await db.collection('items').findOne({_id:id})).selling_price,9000001);
+});
+
 test('selling price guidance respects current financial access for single and spreadsheet edits',async()=>{
   const id=await item('0007',{company_price:37.42});
   const rights=financials=>db.collection('users').updateOne({_id:owner},{$set:{
