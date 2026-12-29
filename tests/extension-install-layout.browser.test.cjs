@@ -54,4 +54,23 @@ test('installation shows both sources and catalogue without clipping or hidden s
       path: path.join(evidence, 'install-' + width + '.png'), fullPage: true, animations: 'disabled',
     });
   }
+  const saved = page.getByRole('button', { name: 'Check updates for example.orders' });
+  assert.equal(await saved.getAttribute('aria-current'), 'true');
+  await page.getByLabel('GitHub repository URL').fill('https://github.com/example/other');
+  assert.equal(await saved.getAttribute('aria-current'), 'false');
+  const verify = page.getByRole('button', { name: 'Verify package' });
+  await zip.focus();
+  assert.equal(await page.locator('.px-upload-area').evaluate(el => getComputedStyle(el).outlineStyle), 'solid');
+  await zip.setInputFiles({ name: 'empty.zip', mimeType: 'application/zip', buffer: Buffer.alloc(0) });
+  assert.equal(await zip.getAttribute('aria-invalid'), 'true');
+  assert.ok(await verify.isDisabled());
+  const name = 'extension-'.repeat(12) + '.zip';
+  await zip.setInputFiles({ name, mimeType: 'application/zip', buffer: Buffer.from('fixture') });
+  assert.equal(await zip.getAttribute('aria-invalid'), 'false');
+  assert.ok(await verify.isEnabled());
+  assert.ok(await page.getByText(name, { exact: true }).isVisible());
+  assert.ok(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth));
+  await zip.setInputFiles([]);
+  assert.ok(await verify.isDisabled());
+  assert.ok(await page.getByText('Choose a ZIP file', { exact: true }).isVisible());
 });

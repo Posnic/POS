@@ -1119,7 +1119,7 @@
       repo.autocomplete = "off";
       var connect = document.createElement("button");
       connect.className = "btn btn-primary px-connect";
-      connect.textContent = "Connect with GitHub";
+      connect.replaceChildren(extensionIcon("github"), "Connect with GitHub");
       var disconnect = document.createElement("button");
       disconnect.className = "btn btn-light ml-2";
       disconnect.textContent = "Disconnect";
@@ -1134,7 +1134,7 @@
       var results = document.createElement("div");
       var manifest = document.createElement("textarea");
       manifest.className = "form-control mb-2";
-      manifest.rows = 4;
+      manifest.rows = 3;
       manifest.maxLength = 64000;
       manifest.placeholder = "Optional extension manifest or lock JSON for this repository";
       manifest.setAttribute("aria-label", manifest.placeholder);
@@ -1175,7 +1175,14 @@
       saved.hidden = true;
       saved.className = "px-saved";
       var selectedUpdate;
+      function markRepository(active) {
+        saved.querySelectorAll("button").forEach(function (button) {
+          button.setAttribute("aria-current", String(button === active));
+          button.textContent = button === active ? "Selected" : "Use repository";
+        });
+      }
       repo.oninput = function () {
+        markRepository(null);
         selectedUpdate = null;
         accessWarning.hidden = true;
         showManifestEditor();
@@ -1198,9 +1205,8 @@
               selectedUpdate = {id:source.id, packageDigest:source.packageDigest};
               accessWarning.hidden = true;
               var pilot = /-(rc|pilot)\.\d+$/.test(source.version);
-              message.textContent = "Checking " + source.id + " from version " + source.version +
-                (pilot ? ". For a private prerelease, paste the new version lock before connecting. Leave it blank to browse stable releases."
-                  : ". Connect to GitHub to see releases.");
+              markRepository(choose);
+              message.textContent = pilot ? "For a private prerelease, paste the new version lock before connecting. Leave it blank to browse stable releases." : "";
               showManifestEditor();
               if (pilot) manifest.focus();
               else connect.focus();
@@ -1286,7 +1292,7 @@
         results.textContent = "";
         disconnect.hidden = true;
         saved.disabled = repo.disabled = manifest.disabled = false;
-        connect.textContent = "Connect with GitHub";
+        connect.replaceChildren(extensionIcon("github"), "Connect with GitHub");
       }
       function githubCall(payload) {
         current();
@@ -1514,32 +1520,37 @@
     var manual = document.createElement('section');
     var manualTitle = document.createElement('h5');
     manual.className = "px-source";
-    sourceHeader(manualTitle, "zip", "Install from a ZIP file", "Choose a signed package from this device, up to 24 MB.");
+    sourceHeader(manualTitle, "zip", "Install from a ZIP file", "Signed packages only · Up to 24 MB");
     manual.id = "px-upload";
     manual.append(manualTitle);
     (state.github && !preferZip ? sidebar : sources).append(manual);
     var upload = document.createElement("div");
     upload.className = "px-upload-area";
     var label = document.createElement("label");
-    label.textContent = "Extension package";
+    var fileName = document.createElement("strong");
+    fileName.textContent = "Choose a ZIP file";
+    var fileDetail = document.createElement("span");
+    fileDetail.textContent = "or drop it here";
+    label.append(extensionIcon("installation"), fileName, fileDetail);
     label.htmlFor = "extension-package-upload";
-    label.className = "px-hidden-heading";
     upload.append(label);
     var file = document.createElement("input");
     file.id = "extension-package-upload";
     file.type = "file";
     file.accept = ".zip";
-    file.style.cssText = "display:block;width:auto;max-width:100%;font:inherit;";
+    file.ondragenter = function () { upload.classList.add("px-dragging"); };
+    file.ondragleave = file.ondrop = function () { upload.classList.remove("px-dragging"); };
     file.setAttribute("aria-label", "Signed extension package");
     upload.append(file);
     var hint = document.createElement("small");
     hint.textContent = "ZIP only · Maximum 24 MB";
     hint.className = "px-hidden-heading";
     hint.id = "extension-package-hint";
-    file.setAttribute("aria-describedby", hint.id);
     upload.append(hint);
     var fileStatus = document.createElement("p");
     fileStatus.className = "px-file-status";
+    fileStatus.id = "px-upload-status";
+    file.setAttribute("aria-describedby", hint.id + " " + fileStatus.id);
     fileStatus.setAttribute("role", "status");
     manual.append(upload, fileStatus);
     var review = document.createElement("button");
@@ -1556,7 +1567,12 @@
       return Boolean(selected && /\.zip$/i.test(selected.name) && selected.size > 0 && selected.size <= 24 * 1024 * 1024);
     }
     file.onchange = function () {
+      var picked = file.files[0];
+      fileName.textContent = picked ? picked.name : "Choose a ZIP file";
+      fileDetail.textContent = picked ? "Choose another file" : "or drop it here";
       review.disabled = !validSelection();
+      file.setAttribute("aria-invalid", String(Boolean(picked && review.disabled)));
+      upload.classList.toggle("px-invalid", Boolean(picked && review.disabled));
       fileStatus.textContent = !file.files.length ? "Choose a signed ZIP package to continue." : validSelection() ? "Package selected. Ready to verify." : "Choose a non-empty ZIP file no larger than 24 MB.";
     };
     function current() {
