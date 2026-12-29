@@ -17,6 +17,10 @@ async function required(db, scope, id) {
 }
 function assertAvailable(row) {
   if (!row) return;
+  if (row.state === 'quarantined')
+    throw Object.assign(Error('This release is quarantined for this branch.'), {
+      code: 'extension_version_quarantined', status: 409,
+    });
   require('./extension-release-review').assertAllowed({
     root: process.env.POSNIC_EXTENSIONS_ROOT,
     id: row.extensionId,
@@ -93,6 +97,7 @@ async function review(db, scope, id) {
   if (!row?.packageDigest || !row.accessReview) throw Error('assignment_unavailable');
   assertAvailable(row);
   const installed = await db.collection('extension_installations').findOne(key);
+  access.assertNotQuarantined(installed, row.packageDigest);
   return {
     id,
     version: row.version,
@@ -277,6 +282,10 @@ async function reconcile(db, row, source, config) {
       .findOne(key, { projection: { lifecycle: 1 } });
     return namespace?.lifecycle?.enabled === false || namespace?.lifecycle?.installed === false;
   }
+  // The exact quarantined package stays blocked across policy changes,
+  // even if it remains loaded for a different branch on this host.
+  if (cachedDigest && installed?.quarantinedDigests?.includes(cachedDigest))
+    return save('quarantined', { version, packageDigest: cachedDigest });
   if (await disabled()) {
     const digest = previous?.releaseId === releaseId && (previous.packageDigest || previous.stagingDigest);
     return save('disabled', { version, ...(digest && { stagingDigest: digest }) });
@@ -286,6 +295,7 @@ async function reconcile(db, row, source, config) {
     installed.version === version &&
     runtime.get(id)?.packageDigest === installed.packageDigest &&
     previous?.releaseId === releaseId &&
+    previous.version === version &&
     previous.packageDigest === installed.packageDigest
   )
     return save('installed', { version, packageDigest: installed.packageDigest });
@@ -295,12 +305,6 @@ async function reconcile(db, row, source, config) {
     semver.gt(installed.version, version)
   )
     return save('conflict', { version });
-  if (
-    previous?.releaseId === releaseId &&
-    previous.packageDigest &&
-    installed?.quarantinedDigests?.includes(previous.packageDigest)
-  )
-    return save('quarantined', { version, packageDigest: previous.packageDigest });
   // The kit reader verifies every supplied archive before reconciling any
   // assignment. A repeat check can now reuse the same verified files as a paired till.
   let descriptor = cachedPackage(config, previous, entry);

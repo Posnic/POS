@@ -62,6 +62,8 @@ function createRouter({ authenticate = protect, registry = runtime, executor = e
           enabled: true,
         });
         if (!approved) access.fail('Extension is not approved for this shop.', 403);
+        if (action === 'enabled' || action === 'restored')
+          extensionAccess.assertNotQuarantined(approved, descriptor.packageDigest);
         if (!recovery && (action === 'removed' || action === 'disabled') &&
             await require('../services/extension-device-policy').required(req.db, scope, descriptor.id))
           access.fail('This extension is required by Posnic. Use Recovery in an emergency.', 409);
@@ -1206,6 +1208,7 @@ function updateError(res, error) {
 function respondError(res, error) {
   const status = error.status || error.statusCode;
   const accessMessages = {
+    extension_version_quarantined: 'This release is quarantined for this branch. Choose a different release.',
     extension_incompatible:
       'This package is incompatible with the current Posnic version or capabilities. Choose a compatible release.',
     extension_connector_not_provisioned:

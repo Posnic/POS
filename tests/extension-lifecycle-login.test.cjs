@@ -59,6 +59,8 @@ for (const action of ['enabled', 'disabled', 'removed', 'restored', 'emergency',
             assert.equal(String(filter.branch_id), branchId);
             if (decision === 'withdrawn') return null;
           }
+          if (decision === 'quarantined')
+            return { ...installation, quarantinedDigests: [descriptor.packageDigest] };
           return installation;
         },
       },
@@ -98,7 +100,7 @@ for (const action of ['enabled', 'disabled', 'removed', 'restored', 'emergency',
     t.after(() => new Promise(resolve => server.close(resolve)));
     const base = 'http://127.0.0.1:' + server.address().port + '/';
     const path = recovery ? 'installation/' + action : descriptor.id + (install ? '/installed' : '/enabled');
-    for (decision of ['demoted', 'outage', 'withdrawn', 'firstDenied', 'pending',
+    for (decision of ['demoted', 'outage', 'withdrawn', 'firstDenied', 'pending', 'quarantined',
       ...(constrained ? ['required'] : []), ...(emergency ? ['stale', 'first', 'firstRace', 'firstInterrupted'] : []),
       ...(action === 'removed' ? ['unresolved'] : []), 'valid']) {
       writes = lookups = policies = checks = payments = 0;
@@ -140,7 +142,8 @@ for (const action of ['enabled', 'disabled', 'removed', 'restored', 'emergency',
       }
       if (decision === 'pending') assert.equal(row.pending.operationId, 'keep-this');
       if (decision === 'firstRace') assert.deepEqual(row.data, { other: true });
-      const valid = decision === 'valid' || decision === 'first';
+      const valid = decision === 'valid' || decision === 'first' ||
+        (decision === 'quarantined' && (recovery || constrained));
       const conflict = ['required', 'unresolved', 'stale', 'firstRace', 'pending'].includes(decision);
       assert.equal(response.status, valid ? 200 : conflict ? 409 : 403, decision + ' ' + text);
       assert.doesNotMatch(text, /private-session-detail/);

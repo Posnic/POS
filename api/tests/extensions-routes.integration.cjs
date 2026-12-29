@@ -414,3 +414,31 @@ test('only managers change lifecycle and disabled packages are hidden from staff
   assert.equal((await request('/enabled', { body: { enabled: true } })).status, 200);
   assert.equal((await request('/state')).status, 200);
 });
+
+test('quarantine suppresses staff contributions and execution while retaining emergency controls', async t => {
+  const filter = { license, branch_id: branchId, extensionId: descriptor.id };
+  const installations = db.collection('extension_installations');
+  const profiles = descriptor.printProfiles;
+  descriptor.printProfiles = [{ id: 'blocked-print' }];
+  t.after(async () => {
+    descriptor.printProfiles = profiles;
+    await installations.updateOne(filter, { $pull: { quarantinedDigests: descriptor.packageDigest } });
+    await request('/enabled', { body: { enabled: true } });
+  });
+  const listing = async token => (await (await fetch(url.replace('/posnic.example', ''), {
+    headers: { Authorization: 'Bearer ' + token },
+  })).json()).extensions;
+  assert.equal((await listing('reader'))[0].printProfiles.length, 1);
+  await installations.updateOne(filter, { $addToSet: { quarantinedDigests: descriptor.packageDigest } });
+  assert.deepEqual(await listing('reader'), []);
+  const [admin] = await listing('owner');
+  assert.equal(admin.enabled, false);
+  assert.deepEqual(admin.printProfiles, []);
+  assert.equal((await request('/view', { token: 'reader' })).status, 403);
+  assert.equal((await request('/state')).status, 403);
+  assert.equal((await request('/enabled', { body: { enabled: false } })).status, 200);
+  assert.equal((await request('/enabled', { body: { enabled: true } })).status, 403);
+  const row = await db.collection('extension_namespaces').findOne(filter);
+  assert.equal(row.lifecycle.enabled, false);
+  assert.deepEqual((await installations.findOne(filter)).quarantinedDigests, [descriptor.packageDigest]);
+});

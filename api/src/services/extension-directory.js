@@ -24,6 +24,12 @@ async function visibleExtensions(req, registry = runtime, { includeBackground = 
     })
     .toArray();
   const disabled = new Set(states.map((row) => row.extensionId));
+  // Suppress staff contributions even if a restored namespace still says
+  // enabled. Keep the manager entry available for emergency recovery.
+  const quarantined = new Set(rows
+    .filter(row => row.quarantinedDigests?.includes(row.packageDigest))
+    .map(row => row.extensionId));
+  for (const id of quarantined) disabled.add(id);
   const removed = new Set(
     states.filter((row) => row.lifecycle?.installed === false).map((row) => row.extensionId)
   );
@@ -109,7 +115,8 @@ async function visibleExtensions(req, registry = runtime, { includeBackground = 
       )
         ? row.state
         : 'refresh';
-      if (!item.installed || !item.enabled) state = 'disabled';
+      if (matches && quarantined.has(item.id)) state = 'quarantined';
+      else if (!item.installed || !item.enabled) state = 'disabled';
       else if (matches && ['installed', 'queued'].includes(row.state)) state = 'current';
       else if (row.kitExpiresAt && row.kitExpiresAt <= Date.now()) state = 'expired';
       item.assignment = {

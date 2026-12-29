@@ -49,3 +49,46 @@ test('current shop and branch are checked again before an effect',async()=>{
   assert.equal(queries[0].query.enabled,true);
   await assert.rejects(grants.assertCurrent({collection:()=>({findOne:async()=>null})},scope,descriptor,['orders.read']),{code:'extension_access_revoked'});
 });
+
+test('a branch quarantine overrides current, pending and legacy runtime authority', async () => {
+  const scope = { license: '1'.repeat(24), branchId: '2'.repeat(24) };
+  const row = { enabled: true, packageDigest: descriptor.packageDigest, accessConsent: grant,
+    accessRevision: 1, pendingAccessConsent: { ...grant, revision: 1 },
+    quarantinedDigests: [descriptor.packageDigest] };
+  const db = { collection: () => ({ findOne: async () => row }) };
+  const denied = { code: 'extension_version_quarantined' };
+  await assert.rejects(grants.assertCurrent(db, scope, descriptor, ['orders.read']), denied);
+  assert.throws(() => grants.authorize({ ...descriptor, accessPolicy: null },
+    { ...row, accessConsent: null }), denied);
+  assert.equal(grants.pendingGrant(descriptor, row), undefined);
+  assert.equal(grants.approvedDigest(row), null);
+  await assert.rejects(grants.save(db, scope, descriptor,
+    { userId: 'c'.repeat(24), permissions: ['manage'] },
+    { ...grant, expectedRevision: 1 }), denied);
+  let revoked;
+  const revokeDB = { collection: () => ({
+    findOne: async () => row,
+    async updateOne(filter, update) {
+      assert.equal(filter.quarantinedDigests, undefined);
+      revoked = update.$set.accessConsent.revoked;
+      return { matchedCount: 1 };
+    },
+  }) };
+  await grants.save(revokeDB, scope, descriptor, { userId: 'c'.repeat(24), permissions: ['manage'] },
+    { ...grant, expectedRevision: 1, revoke: true });
+  assert.equal(revoked, true);
+  const sibling = { ...scope, branchId: '3'.repeat(24) };
+  const paired = { collection(name) {
+    return { async findOne(query) {
+      if (name === 'extension_namespaces') return null;
+      assert.equal(String(query.license), scope.license);
+      return String(query.branch_id) === sibling.branchId ? { ...row, quarantinedDigests: [] } : row;
+    } };
+  } };
+  await grants.assertCurrent(paired, sibling, descriptor, ['orders.read']);
+  await assert.rejects(grants.assertCurrent(paired, scope, descriptor, ['orders.read']), denied);
+  row.quarantinedDigests = ['b'.repeat(64)];
+  await grants.assertCurrent(db, scope, descriptor, ['orders.read']);
+  assert.equal(grants.pendingGrant(descriptor, row).revision, 1);
+  assert.equal(grants.approvedDigest(row), descriptor.packageDigest);
+});

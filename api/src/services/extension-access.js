@@ -10,9 +10,15 @@ function key(scope, descriptor) {
     extensionId: descriptor.id,
   };
 }
+function quarantined(row, digest) {
+  return !!digest && !!row?.quarantinedDigests?.includes(digest);
+}
+function assertNotQuarantined(row, digest) {
+  if (quarantined(row, digest)) policy.fail('extension_version_quarantined', 403);
+}
 // Only a current, approved installation can become a recovery candidate.
 function approvedDigest(row) {
-  return row.enabled &&
+  return row.enabled && !quarantined(row, row.packageDigest) &&
     row.accessConsent?.packageDigest === row.packageDigest &&
     !row.accessConsent?.revoked
     ? row.packageDigest || null
@@ -40,11 +46,12 @@ function valid(descriptor, grant) {
 // current access must not let the older decision restore removed privileges.
 function pendingGrant(descriptor, row) {
   const grant = row?.pendingAccessConsent;
-  if (!grant || !Number.isSafeInteger(row.accessRevision) || row.accessRevision <= 0 ||
+  if (!grant || quarantined(row, descriptor.packageDigest) || !Number.isSafeInteger(row.accessRevision) || row.accessRevision <= 0 ||
       grant.revision !== row.accessRevision || !valid(descriptor, grant)) return;
   return grant;
 }
 function authorize(descriptor, installation, required = []) {
+  assertNotQuarantined(installation, descriptor.packageDigest);
   // A signed withdrawal can arrive after startup or while a command is waiting.
   // Keep the management and recovery routes outside this execution check.
   if (descriptor.assertRelease) descriptor.assertRelease();
@@ -130,6 +137,7 @@ async function save(
   const filter = key(scope, descriptor),
     installations = db.collection('extension_installations');
   const before = await installations.findOne(filter);
+  if (!input.revoke) assertNotQuarantined(before, descriptor.packageDigest);
   const revision = before?.accessRevision || 0;
   if (revision !== input.expectedRevision) policy.fail('extension_access_revision_conflict', 409);
   // Never silently truncate consent history. Administrative archival is a separate operation.
@@ -176,6 +184,7 @@ async function save(
     result = await installations.updateOne(
       {
         ...filter,
+        ...(!input.revoke && { quarantinedDigests: { $ne: descriptor.packageDigest } }),
         accessRevision: before.accessRevision === undefined ? { $exists: false } : revision,
       },
       change
@@ -343,6 +352,7 @@ function guardedExecutor(executor, db, extension) {
 }
 module.exports = {
   key,
+  assertNotQuarantined,
   approvedDigest,
   valid,
   pendingGrant,

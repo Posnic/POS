@@ -188,6 +188,7 @@ async function reviewPending(db, root, request) {
             license: 1,
             branch_id: 1,
             accessRevision: 1,
+            quarantinedDigests: 1,
             'pendingAccessConsent.revision': 1,
             'pendingAccessConsent.revoked': 1,
             'pendingAccessConsent.reviewedSource': 1,
@@ -200,13 +201,15 @@ async function reviewPending(db, root, request) {
     if (!rows.length && request.requiresConsent) {
       const current = await db.collection('extension_installations').findOne(
         { ...require('./extension-access').key(request, request), enabled: true, packageDigest },
-        { projection: { 'accessConsent.packageDigest': 1, 'accessConsent.revoked': 1 } }
+        { projection: { quarantinedDigests: 1, 'accessConsent.packageDigest': 1, 'accessConsent.revoked': 1 } }
       );
-      if (current?.accessConsent?.packageDigest !== packageDigest || current.accessConsent.revoked)
+      if (current?.quarantinedDigests?.includes(packageDigest) ||
+          current?.accessConsent?.packageDigest !== packageDigest || current.accessConsent.revoked)
         return 'review-required';
     }
     for (const row of rows) {
-      if (!Number.isSafeInteger(row.accessRevision) || row.accessRevision <= 0 ||
+      if (row.quarantinedDigests?.includes(packageDigest) ||
+          !Number.isSafeInteger(row.accessRevision) || row.accessRevision <= 0 ||
           row.pendingAccessConsent?.revision !== row.accessRevision || row.pendingAccessConsent.revoked)
         return 'review-required';
       if (sharedPlan && row.pendingAccessConsent?.reviewedSource)

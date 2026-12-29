@@ -123,6 +123,14 @@ test('mandatory update pauses after access changes and cannot reactivate an olde
   const request = queue.read(root);
   assert.equal(request.requiresConsent, true);
   assert.equal(await queue.reviewPending(db, root, request), undefined);
+  installation.quarantinedDigests = [target.packageDigest];
+  assert.equal(await queue.reviewPending(db, root, request), 'review-required');
+  assert.equal(await sync(), 'quarantined');
+  await assert.rejects(queue.apply({ ...config, db }), { code: 'extension_version_quarantined' });
+  assert.ok(!fs.existsSync(path.join(root, id, 'current')));
+  assert.equal(installation.packageDigest, current.packageDigest);
+  // Reset the simulated interruption so the stale-consent scenario remains independent.
+  delete installation.quarantinedDigests;
   const stale = installation.pendingAccessConsent;
   await access.save(db, scope, current, manager, {
     packageDigest: current.packageDigest, policyDigest: policy.digest(current.accessPolicy),
@@ -158,4 +166,83 @@ test('mandatory update pauses after access changes and cannot reactivate an olde
   await assert.rejects(queue.apply({ ...config, db }), { code: 'extension_access_approval_required' });
   assert.equal(installation.accessHistory.at(-1).event, 'access-revoked');
   assert.ok(!fs.existsSync(path.join(root, id, 'current')));
+});
+
+test('older delivery and later mandates cannot undo removal or branch quarantine', async t => {
+  const root = fs.mkdtempSync(path.join(os.tmpdir(), 'quarantine-reconnect-'));
+  t.after(() => fs.rmSync(root, { recursive: true, force: true }));
+  const previousEnv = process.env;
+  process.env = { ...previousEnv };
+  delete process.env.POSNIC_MANAGED_PROFILE;
+  t.after(() => { process.env = previousEnv; });
+  const scope = { license: new ObjectId(), branchId: new ObjectId() };
+  const key = access.key(scope, { id });
+  const config = { root, publicKey };
+  const bytes = await zip();
+  const releaseId = AssetUpdater.hash(bytes);
+  const base = 'https://example.test/v1/extension-releases/';
+  const url = base + id + '/' + releaseId + '/bundle';
+  const payload = JSON.stringify({
+    schemaVersion: 1, expiresAt: new Date(Date.now() + 60000), appReleases: [],
+    extensions: [{ id, version, sha256: releaseId, posnicVersions: '*', url }],
+  });
+  const mandate = {
+    license: String(scope.license), branchId: String(scope.branchId), extensionId: id,
+    revision: 2, mode: 'required', releaseId,
+    catalogue: { payload, signature: crypto.sign(null, Buffer.from(payload), privateKey).toString('base64') },
+  };
+  const removed = { ...mandate, revision: 3, mode: 'optional', releaseId: null };
+  let saved, active, downloads = 0, delayed = true;
+  const db = { collection(name) {
+    if (name === 'branches') return { findOne: async query =>
+      String(query.license) === mandate.license && String(query._id) === mandate.branchId ? {} : null };
+    if (name === 'extension_device_assignments') return {
+      findOne: async () => saved,
+      replaceOne: async (filter, next) => {
+        if (saved && filter.revision !== saved.revision) return { matchedCount: 0 };
+        saved = next;
+        return { matchedCount: 1 };
+      },
+    };
+    if (name === 'extension_namespaces') return { findOne: async () => null };
+    assert.equal(name, 'extension_installations');
+    return { findOne: async () => active };
+  } };
+  const source = {
+    publicKey, authorization: { url: base + 'catalogue', token: 'synthetic' },
+    async fetcher(target) {
+      assert.equal(target, url);
+      downloads++;
+      if (delayed) {
+        delayed = false;
+        assert.equal(await sync(removed), 'optional');
+      }
+      return new Response(bytes);
+    },
+  };
+  const sync = row => device.reconcile(db, row, source, config);
+  assert.equal(await sync({ ...removed, revision: 1 }), 'optional');
+  await assert.rejects(sync(mandate), /assignment_changed/);
+  assert.equal(saved.revision, 3);
+  assert.equal(saved.mode, 'optional');
+  assert.equal(await sync(mandate), 'conflict');
+  assert.equal(await sync({ ...mandate, revision: 3 }), 'conflict');
+  await assert.rejects(sync({ ...mandate, branchId: String(new ObjectId()) }), /branch_not_linked/);
+  assert.equal(downloads, 1);
+  assert.equal(fs.existsSync(path.join(root, id, 'versions', version)), false);
+  const current = { ...mandate, revision: 4 };
+  assert.equal(await sync(current), 'needs-approval');
+  const loaded = loadVerifiedDirectory(path.join(root, id, 'versions', version), publicKey);
+  const descriptor = { ...loaded.descriptor, packageDigest: loaded.packageDigest };
+  t.mock.method(require('../api/src/services/extension-runtime'), 'get', () => descriptor);
+  active = { ...key, enabled: true, version, packageDigest: loaded.packageDigest };
+  assert.equal(await sync(current), 'installed');
+  active.quarantinedDigests = [loaded.packageDigest];
+  assert.equal(await sync(current), 'quarantined');
+  assert.equal(await sync({ ...current, revision: 5 }), 'quarantined');
+  await assert.rejects(device.assertPinned(db, scope, descriptor), { status: 409 });
+  assert.equal(await sync(removed), 'conflict');
+  assert.equal(downloads, 2);
+  assert.equal(saved.state, 'quarantined');
+  assert.ok(!queue.read(root));
 });

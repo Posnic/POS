@@ -260,6 +260,12 @@ source and fresh approval. Reconcile uncertain transactions before restarting.
    branch. A mandatory assignment remains in place. Central administrators
    should publish a corrected version before retrying delivery.
 
+A new mandate for the same package does not clear a branch quarantine.
+The branch cannot use a saved grant, approve the package again or re-enable
+it. Managers can still revoke permissions and use Recovery to disable it.
+A queued update that becomes quarantined requires review. Check the affected
+branch before choosing a different approved release.
+
 If interrupted after activation begins, resume the same journal on restart.
 Each recorded branch transition includes the quarantine in the same database
 write. Recovery preserves namespace data and does not undo sales or payments.
