@@ -359,3 +359,21 @@ test('history cards translate headings and order types while keeping custom text
     assert.deepEqual(Array.from(rows.slice(0,3).find('.order-type-column'),cell=>cell.textContent),
         ['داخل المطعم','طلب خارجي','<b>رئيسي</b>']);
 });
+
+test('standalone history keeps Classic edit while a blocked table edit offers round review',t=>{
+    const {w,$,history}=setup(t);
+    const id='b'.repeat(24);
+    const routes=[];
+    w.hasher={setHash:value=>routes.push(value)};
+    const back=$('<button data-return-order>').appendTo('#kothistory');
+    w.PosnicPro.kot_v2={canReturnToOrder:()=>true,editFromHistory:()=>false};
+    history.edit(id);history.edit(id);
+    assert.equal($('[data-round-review]').length,1);
+    assert.equal(w.document.activeElement,back[0]);
+    assert.equal(w.PosnicPro.kotorder,undefined);
+    assert.deepEqual(routes,[]);
+    back.remove();
+    history.edit(id);
+    assert.equal(w.PosnicPro.kotorder.editSaleId,id);
+    assert.deepEqual(routes,['kotorder/'+id+'/edit']);
+});

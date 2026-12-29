@@ -1191,6 +1191,13 @@ test('zeroing the last dish from edit or cancel requires review of that exact re
     assert.equal(d.querySelector('[name=note]')===null,action==='cancelLine');
     assert.equal(d.querySelectorAll('[data-field=reason]').length,5);
     assert.ok(!d.querySelector('[data-field=reason]').closest('details').open);
+    if(action==='editLine'){
+        qty.value='3';qty.dispatchEvent(new h.w.Event('input'));
+        assert.equal(submit.textContent,'Review before sending');
+        assert.equal(d.querySelector('[data-quantity-change]').textContent,'2 → 3');
+        qty.value='2';qty.dispatchEvent(new h.w.Event('input'));
+        assert.equal(submit.textContent,'Save changes');
+    }
     qty.value='1';qty.dispatchEvent(new h.w.Event('input'));
     assert.ok(warning.hidden);assert.equal(submit.textContent,'Save changes');
     assert.equal(d.querySelector('[data-quantity-change]').textContent,'2 → 1');
@@ -2397,4 +2404,42 @@ test('return without Navigation API replaces only the saved local order hash',as
     h.app.showDataTablePage();await flush();
     assert.equal(h.app.state.selected,h.sale._id);
     assert.equal(h.app.canReturnToOrder(),false);
+});
+
+test('editing from activity refuses unsent items, unreadable storage and revoked write access', async t=>{
+    const h=setup();t.after(h.close);
+    const sales={read:true,write:true};
+    h.w.PosnicPro.userACL={sales};
+    h.app.showDataTablePage();await flush();
+    await h.click('table');await h.click('ticketHistory');
+    const key='posnic.kot-v2.draft:http://localhost:b:owner';
+    for (const value of ['{',JSON.stringify({items:[{name:'Naan'}],saleId:'b'.repeat(24)})]){
+        h.w.localStorage.setItem(key,value);
+        assert.equal(h.app.editFromHistory(h.sale._id),false);
+        assert.equal(h.w.localStorage.getItem(key),value);
+    }
+    h.w.localStorage.removeItem(key);
+    sales.write=false;
+    assert.equal(h.app.editFromHistory(h.sale._id),false);
+    sales.write=true;
+    assert.equal(h.app.editFromHistory('../sales'),false);
+    assert.equal(h.w.location.hash,'#/kothistory');
+    assert.equal(h.app.editFromHistory(h.sale._id),true);
+    assert.equal(h.w.location.hash,'#/kot_v2/'+h.sale._id);
+    h.app.showDetails(h.sale._id);await flush();
+    assert.equal(h.app.state.sale._id,h.sale._id);
+    assert.equal(h.calls.some(c=>c.method!=='get'),false);
+});
+
+test('editing a ticket closed between the history list and detail never offers bill actions', async t=>{
+    const h=setup();t.after(h.close);
+    h.w.PosnicPro.userACL={sales:{read:true,write:true}};
+    h.app.showDataTablePage();await flush();
+    await h.click('ticketHistory');
+    assert.equal(h.app.editFromHistory(h.sale._id),true);
+    h.sale.floor_closed_at='2026-12-29T12:00:00Z';
+    h.app.showDetails(h.sale._id);await flush();
+    assert.equal(h.app.state.sale,null);
+    assert.ok(h.w.document.querySelector('.kv2-unavailable'));
+    assert.equal(h.w.document.querySelector('.kv2-order [data-action=pay]'),null);
 });

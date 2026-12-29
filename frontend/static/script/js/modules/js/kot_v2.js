@@ -395,6 +395,23 @@
         state.paymentMessage = '';
         state.expanded = false;
         state.filter = !saleId && fromTableFinder() ? 'all' : 'active';
+        if (previous?.editId && previous.editId === saleId && previous.scope === activeScope &&
+            previous.user === P.local.get('userid') && canReadHistory() && P.userACL.sales.write === true) {
+            state.tab = 'order';
+            const route = location.hash;
+            render();
+            return void run(async () => {
+                await refresh(null, saleId);
+                if (route !== location.hash || activeScope !== scopeKey() || document.activeElement !== document.body) return;
+                const target = root()?.querySelector('.kv2-order h2');
+                const edit = root()?.querySelector('.kv2-order [data-action="editLine"]:not(:disabled)');
+                if (edit && String(state.sale?._id) === saleId) edit.focus();
+                else if (target) {
+                    target.tabIndex = -1;
+                    target.focus();
+                }
+            });
+        }
         // Restore only this operator's immediate visit. Never retain a ticket snapshot.
         if (previous && previous.scope === activeScope && previous.user === P.local.get('userid') &&
             previous.hash === location.hash && canReadHistory()) {
@@ -408,7 +425,8 @@
                 const grid = root()?.querySelector('.kv2-grid');
                 if (grid) grid.scrollTop = previous.scroll;
                 if (document.activeElement === document.body)
-                    (grid?.querySelector('.kv2-table.selected') ||
+                    ((!state.expanded && state.draft && root()?.querySelector('#kv2-search')) ||
+                        grid?.querySelector('.kv2-table.selected') ||
                         root()?.querySelector('[data-action="ticketHistory"]'))?.focus({ preventScroll: true });
             });
         }
@@ -501,7 +519,7 @@
     }
     const isTakeaway = sale => /^take[\s_-]*away$/i.test(sale?.fulfilment || sale?.dine_type || '');
     const activeTakeaway = sale => isTakeaway(sale) && sale.floor_lifecycle === true && !sale.floor_closed_at && !['Cancelled'].includes(sale.payment_status) && ['KOT', 'Add', 'Edit'].includes(sale.sale_process);
-    async function refresh(finderId = null) {
+    async function refresh(finderId = null, historyId = null) {
         const generation = ++state.generation;
         // Only an explicit finder link may overlap these three scoped reads.
         // A saved draft and the normal floor still follow their own selection.
@@ -553,9 +571,9 @@
             if (generation !== state.generation) return;
             // The floor list and detail can straddle a settlement on another till.
             // Do not expose actions for a closed ticket or a different record.
-            if (finder && (!sale || String(sale._id) !== String(requested) ||
+            if ((finder || (historyId && !state.draft)) && (!sale || String(sale._id) !== String(requested) ||
                 Object.hasOwn(sale, 'floor_closed_at') || ['rejected', 'cancelled'].includes(sale.order_state) ||
-                isTakeaway(sale))) {
+                (finder && isTakeaway(sale)))) {
                 state.sale = null;
                 state.selected = null;
             } else state.sale = sale;
@@ -568,7 +586,7 @@
             state.sale = null;
             state.selected = null;
         }
-        const unavailable = !!finder && !state.sale;
+        const unavailable = !!(finder || historyId) && !state.sale && !state.draft;
         if (unavailable) state.sales = state.sales.filter(sale => String(sale._id) !== String(requested));
         state.refreshed = new Date().toISOString();
         render(unavailable);
@@ -935,7 +953,7 @@
         return events.filter(e => e.at).reverse().concat(events.filter(e => !e.at)).map(eventHTML).join('');
     }
     function orderHTML(unavailable) {
-        if (unavailable === true && !state.sale && fromTableFinder()) {
+        if (unavailable === true && !state.sale) {
             const label = P.i18n.t('lang_order', 'Order') + ' · ' + P.i18n.t('lang_unavailable', 'Unavailable');
             return `<section class="kv2-order kv2-unavailable"><header><div><h2>${esc(label)}</h2><small>${esc(P.i18n.t('lang_select_a_table', 'Select a table.'))}</small></div></header></section>`;
         }
@@ -2350,7 +2368,8 @@ default: return text; } };
                 !sale.items.some(i=>i!==original && Number(i.item_quantity)>0);
             warning.hidden = !last;
             warning.textContent = last ? t('lang_cancel_whole_order','Cancel the whole order') + ' · ' + (sale.sales_id || sale._id) : '';
-            modal.querySelector('[type=submit]').textContent = last ? t('lang_review_change','Review change') : save;
+            modal.querySelector('[type=submit]').textContent = last ? t('lang_review_change','Review change') :
+                !cancelling && valid && next > line.quantity ? t('lang_review_before_sending','Review before sending') : save;
         };
         quantity.addEventListener('keydown',event=>{
             if (event.isComposing || event.altKey || event.ctrlKey || event.metaKey ||
@@ -3129,6 +3148,29 @@ default: return text; } };
     }
     P.kot_v2 = {
         canReturnToOrder,
+        hasOrderVisit() {
+            return !!historyReturn && location.hash === '#/kothistory';
+        },
+        editFromHistory(id) {
+            if (!canReturnToOrder() || historyReturn.leaving || P.userACL.sales.write !== true ||
+                !/^[a-f0-9]{24}$/i.test(id)) return false;
+            // A newer round may have been started on another tab. Never delete it
+            // or enter a different bill while showing the saved editor.
+            let saved;
+            try { saved = localStorage.getItem(scopeKey()); }
+            catch (_) { return false; }
+            if (state.draft || saved !== null) {
+                historyReturn.expanded = false;
+                return false;
+            }
+            historyReturn.editId = id;
+            if (historyReturn.hash === '#/kot_v2/' + id) this.returnToOrder();
+            else {
+                historyReturn.leaving = true;
+                location.hash = '#/kot_v2/' + id;
+            }
+            return true;
+        },
         returnToOrder() {
             if (!canReturnToOrder() || historyReturn.leaving) return;
             historyReturn.leaving = true;
@@ -3213,7 +3255,8 @@ default: return text; } };
         }
     });
     window.addEventListener('hashchange', () => {
-        if (historyReturn && location.hash !== '#/kothistory' && location.hash !== historyReturn.hash)
+        if (historyReturn && location.hash !== '#/kothistory' && location.hash !== historyReturn.hash &&
+            location.hash !== '#/kot_v2/' + historyReturn.editId)
             historyReturn = null;
         // The router can start this page's first refresh before the native
         // hashchange is delivered. A subsequent refresh has its own generation.

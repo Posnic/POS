@@ -271,7 +271,7 @@ PosnicPro.kothistory = {
         $('.page-title-box,#kothistory').show();
         PosnicPro.kothistory.kothistoryTable('kothistory');
         const bar = $('#kothistory_table_filter_buttons');
-        bar.find('[data-return-order]').remove();
+        bar.find('[data-return-order],[data-round-review]').remove();
         if (PosnicPro.kot_v2?.canReturnToOrder?.()) {
             const back = $('<button type="button" class="btn btn-outline-primary" data-return-order>')
                 .css({minHeight:'44px',maxWidth:'100%',whiteSpace:'normal',overflowWrap:'anywhere'})
@@ -287,6 +287,21 @@ PosnicPro.kothistory = {
     },
 
     edit: function (id) {
+        const back = document.querySelector('#kothistory [data-return-order]');
+        if (back || PosnicPro.kot_v2?.hasOrderVisit?.()) {
+            if (!back || !PosnicPro.kot_v2?.canReturnToOrder?.()) {
+                PosnicPro.alert('error',PosnicPro.i18n.t('lang_unavailable','Unavailable'));
+                return;
+            }
+            if (!PosnicPro.kot_v2.editFromHistory(id)) {
+                const message = PosnicPro.i18n.t('lang_review_this_round','Review this round');
+                const parent = $(back).parent();
+                parent.find('[data-round-review]').remove();
+                $('<span role="alert" data-round-review>').text(message).insertAfter(back);
+                back.focus();
+            }
+            return;
+        }
         PosnicPro.kotorder = PosnicPro.kotorder || {};
         PosnicPro.kotorder.editSaleId = id;
 
