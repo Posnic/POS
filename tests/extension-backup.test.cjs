@@ -1,0 +1,179 @@
+'use strict';
+const { test, before, after } = require('node:test');
+const assert = require('node:assert/strict');
+const fs = require('node:fs');
+const os = require('node:os');
+const path = require('node:path');
+const { MongoMemoryServer } = require('mongodb-memory-server');
+const { MongoClient, ObjectId } = require('mongodb');
+const BackupManager = require('../src/backup-manager');
+const { runStockBatch } = require('../api/src/services/extension-stock-journal');
+const { applyStockEffect } = require('../api/src/services/extension-stock-effects');
+
+let mongo, client;
+before(async () => {
+  mongo = await MongoMemoryServer.create({ binary: { systemBinary: process.env.MONGOMS_SYSTEM_BINARY } });
+  client = await MongoClient.connect(mongo.getUri());
+});
+after(async () => {
+  await client?.close();
+  await mongo?.stop();
+});
+
+const localOnly = ['extension_desktop_grants', 'extension_transport_grants',
+  'extension_device_assignments', 'extension_till_inventory', 'extension_till_status',
+  'extension_till_choices', 'extension_release_pins'];
+async function fixture(t) {
+  const root = fs.mkdtempSync(path.join(os.tmpdir(), 'extension-restore-'));
+  t.after(() => fs.rmSync(root, { recursive: true, force: true }));
+  const source = client.db('source_' + new ObjectId());
+  const target = client.db('target_' + new ObjectId());
+  function manager(db) {
+    const m = new BackupManager({ userDataPath: root, dbName: db.databaseName, getMongoUri: () => mongo.getUri() });
+    m.grantBackupPath(root);
+    m.saveConfig({ path: root });
+    return m;
+  }
+  const scope = { license: new ObjectId(), branchId: new ObjectId(), actorId: new ObjectId() };
+  const key = { license: scope.license, branch_id: scope.branchId, extensionId: 'example.orders' };
+  const grant = { packageDigest: 'a'.repeat(64), revision: 4, permissions: ['orders.read'] };
+  const installation = { ...key, packageDigest: grant.packageDigest, version: '1.0.0', enabled: true,
+    accessRevision: 4, accessConsent: grant, pendingAccessConsent: grant, accessHistory: [grant],
+    quarantinedDigests: ['b'.repeat(64)] };
+  await source.collection('branches').insertOne({ _id: scope.branchId, license: scope.license });
+  await source.collection('extension_installations').insertOne(installation);
+  const sale = { ...key, _id: new ObjectId(), valueMinor: 1999, taxMinor: 129, currency: 'USD' };
+  await source.collection('sales').insertOne(sale);
+  return { source, target, manager, installation, sale, scope, key };
+}
+
+test('separate restore preserves a lost stock acknowledgement, payment evidence and exact sales', async t => {
+  const { source, target, manager, installation, sale, scope, key } = await fixture(t);
+  const item = { _id: new ObjectId(), license: key.license, branch_id: key.branch_id,
+    track_inventory: true, item_status: 'regular', available_quantity: 4 };
+  await source.collection('items').insertOne(item);
+  const command = { extensionId: key.extensionId, operationId: 'basket-restore-0001',
+    lines: [{ itemId: String(item._id), quantityMilli: 1000 }] };
+  await assert.rejects(runStockBatch(source, scope, command, {
+    async applyEffect(...args) {
+      await applyStockEffect(...args);
+      throw Error('lost stock acknowledgement');
+    },
+  }), /lost stock acknowledgement/);
+  const payment = { ...key, _id: 'synthetic-payment', valueMinor: 1999, saleId: sale._id,
+    status: 'submitting', provider: { name: 'dojo' } };
+  await source.collection('extension_payments').insertOne(payment);
+  const saved = await manager(source).runBackup();
+  assert.equal(saved.success, true, saved.error);
+  const subsequent = { ...command, operationId: 'basket-restore-0002' };
+  await runStockBatch(source, scope, command);
+  await runStockBatch(source, scope, subsequent);
+  const result = await manager(target).restoreBackup(saved.path, { dropExisting: true });
+  assert.equal(result.success, true, result.error);
+  assert.deepEqual(await target.collection('sales').find().toArray(), [sale]);
+  assert.deepEqual(await target.collection('extension_payments').find().toArray(), [payment]);
+  const quantity = async db => (await db.collection('items').findOne({ _id: item._id })).available_quantity;
+  assert.equal(await quantity(target), 3);
+  for (const event of [command, command, subsequent, command, subsequent])
+    assert.equal((await runStockBatch(target, scope, event)).status, 'committed');
+  assert.equal(await quantity(target), 2);
+  assert.equal(await quantity(source), 2);
+  assert.equal(await target.collection('extension_stock_commands').countDocuments(), 2);
+  assert.deepEqual(await source.collection('extension_installations').findOne(key), installation);
+  const restored = await target.collection('extension_installations').findOne(key);
+  assert.deepEqual(restored.accessHistory, installation.accessHistory);
+  assert.deepEqual(restored.quarantinedDigests, installation.quarantinedDigests);
+  assert.equal(restored.enabled, false);
+  assert.equal(restored.accessConsent, undefined);
+  assert.equal(restored.pendingAccessConsent, undefined);
+});
+
+test('device grants and private delivery state stay out of new backups', async t => {
+  const { source, manager } = await fixture(t);
+  for (const name of localOnly) await source.collection(name).insertOne({ fixture: true });
+  const saved = await manager(source).runBackup();
+  assert.equal(saved.success, true, saved.error);
+  const manifest = JSON.parse(fs.readFileSync(path.join(saved.path, 'manifest.json')));
+  for (const name of localOnly) {
+    assert.ok(!manifest.collections.some(c => c.name === name), name);
+    assert.ok(!fs.existsSync(path.join(saved.path, name + '.json.gz')), name);
+  }
+});
+
+test('an older copy cannot overwrite a later sale or a pending extension operation', async t => {
+  const { source, target, manager, sale, key } = await fixture(t);
+  const saved = await manager(source).runBackup();
+  assert.equal(saved.success, true, saved.error);
+  const later = { ...sale, _id: new ObjectId(), valueMinor: 2450 };
+  await target.collection('sales').insertOne(later);
+  const pending = { ...key, pending: { operationId: 'pending-restore-0001' } };
+  await target.collection('extension_namespaces').insertOne(pending);
+  for (const dropExisting of [true, false]) {
+    const result = await manager(target).restoreBackup(saved.path, { dropExisting });
+    assert.equal(result.success, false);
+    assert.match(result.error, /separate empty/i);
+    assert.deepEqual(await target.collection('sales').find().toArray(), [later]);
+    assert.deepEqual(await target.collection('extension_namespaces').findOne(key), pending);
+    assert.equal(await target.collection('extension_installations').countDocuments(), 0);
+  }
+});
+
+test('an older export containing device authority restores only the historical records', async t => {
+  const { source, target, manager, key } = await fixture(t);
+  for (const name of localOnly) await source.collection(name).insertOne({ fixture: true });
+  const legacy = manager(source);
+  legacy._includedCollection = c => c.type === 'collection';
+  const saved = await legacy.runBackup();
+  assert.equal(saved.success, true, saved.error);
+  for (const name of localOnly) assert.ok(fs.existsSync(path.join(saved.path, name + '.json.gz')));
+  const result = await manager(target).restoreBackup(saved.path);
+  assert.equal(result.success, true, result.error);
+  for (const name of localOnly) assert.equal(await target.collection(name).countDocuments(), 0);
+  assert.equal((await target.collection('extension_installations').findOne(key)).enabled, false);
+});
+
+for (const direction of ['incoming', 'existing', 'neither']) {
+  test('restore with extension records on ' + direction + ' side', async t => {
+    const { source, target, manager, sale, key } = await fixture(t);
+    if (direction !== 'incoming') await source.collection('extension_installations').drop();
+    const saved = await manager(source).runBackup();
+    assert.equal(saved.success, true, saved.error);
+    const name = direction === 'existing' ? 'extension_stock_commands' : 'sales';
+    const row = { ...key, _id: new ObjectId(), valueMinor: 3050 };
+    await target.collection(name).insertOne(row);
+    const result = await manager(target).restoreBackup(saved.path, { dropExisting: true });
+    if (direction === 'neither') {
+      assert.equal(result.success, true, result.error);
+      assert.deepEqual(await target.collection('sales').find().toArray(), [sale]);
+    } else {
+      assert.equal(result.success, false);
+      assert.match(result.error, /separate empty/i);
+      assert.deepEqual(await target.collection(name).find().toArray(), [row]);
+      assert.equal(await target.collection('branches').countDocuments(), 0);
+    }
+  });
+}
+
+test('a concurrent sale change prevents acknowledgement of an inconsistent extension backup', async t => {
+  const { source, manager, sale } = await fixture(t);
+  const backup = manager(source);
+  const check = backup._checkCopySource.bind(backup);
+  backup._checkCopySource = async (db, collections) => {
+    await source.collection('sales').updateOne({ _id: sale._id }, { $inc: { valueMinor: 1 } });
+    await check(db, collections);
+  };
+  const result = await backup.runBackup();
+  assert.equal(result.success, false);
+  assert.match(result.error, /changed during the backup/i);
+  assert.equal((await source.collection('sales').findOne()).valueMinor, 2000);
+});
+
+test('an empty destination keeps its unique indexes even with replace selected', async t => {
+  const { source, target, manager } = await fixture(t);
+  const saved = await manager(source).runBackup();
+  assert.equal(saved.success, true, saved.error);
+  const index = await target.collection('sales').createIndex({ reference: 1 }, { unique: true });
+  const result = await manager(target).restoreBackup(saved.path, { dropExisting: true });
+  assert.equal(result.success, true, result.error);
+  assert.equal(await target.collection('sales').indexExists(index), true);
+});

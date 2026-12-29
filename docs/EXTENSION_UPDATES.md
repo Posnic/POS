@@ -270,6 +270,30 @@ If interrupted after activation begins, resume the same journal on restart.
 Each recorded branch transition includes the quarantine in the same database
 write. Recovery preserves namespace data and does not undo sales or payments.
 
+## Rehearse a desktop restore separately
+
+1. Stop writes and keep the original till and its backup intact. Keep older
+   exports private because they can contain device grants. On a host with
+   extension data the exporter rereads collections to detect changes. This
+   adds a second read and cannot guarantee an atomic snapshot. Retry during
+   a quiet period if the check fails.
+2. Use an isolated empty database with networking to providers and sync
+   disabled. A populated extension backup requires an empty destination,
+   even with Replace selected. Existing extension activity also blocks a
+   restore from an older ordinary backup. Stop all writers throughout.
+   A partial restore must be investigated and repeated in a fresh database.
+3. Match sale IDs, amounts in minor units, tax, refunds, receipt references,
+   stock changes, payment states and outstanding sync operations against
+   the source. Account separately for changes after the backup. Never
+   resubmit a payment with an uncertain result. Check its provider reference
+   and reconcile it first. Preserve journal IDs when testing stock recovery.
+4. Restored installations start disabled. Review pending work and quarantine
+   history before obtaining current assignments and verified packages.
+   Reauthorize access on the destination. Device grants, private pins and
+   till delivery decisions do not transfer. Never run both copies as active
+   tills. Keep the source available until reconciliation is independently
+   verified.
+
 ## Before upgrading a host with existing extensions
 
 From the candidate checkout, configure the actual extension root, publisher public key and absolute POSNIC_EXTENSION_REVIEWS_FILE for the intended audience. Supply the proposed signed list before upgrading. Run `node api/scripts/extensions.cjs preflight` against a stable read-only inventory. Do not start the updated host until the inventory matches the expected installation and every required version is accounted for. An empty inventory on a machine with extensions means the operator must check the configured root.

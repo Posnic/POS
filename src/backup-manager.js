@@ -22,6 +22,14 @@ const path = require('path');
 const zlib = require('zlib');
 const crypto = require('crypto');
 
+// Credentials and delivery decisions belong to the issuing installation.
+// Apply the same boundary to older backups that still contain these rows.
+const localAuthority = new Set([
+  'branch_admin_grants', 'extension_desktop_grants', 'extension_transport_grants',
+  'extension_device_assignments', 'extension_till_inventory', 'extension_till_status',
+  'extension_till_choices', 'extension_release_pins',
+]);
+
 class BackupManager {
   constructor(options = {}) {
     this.userDataPath = options.userDataPath || process.cwd();
@@ -354,7 +362,7 @@ class BackupManager {
   }
 
   _includedCollection(c) {
-    return !c.name.startsWith('system.') && c.name !== 'branch_admin_grants' && c.type === 'collection';
+    return !c.name.startsWith('system.') && !localAuthority.has(c.name) && c.type === 'collection';
   }
 
   /**
@@ -434,7 +442,8 @@ class BackupManager {
         }
       }
       
-      if (checkSource && !collectionsInfo.some(c => c.error)) {
+      const hasExtensionData = collectionsInfo.some(c => c.name.startsWith('extension_') && c.documents);
+      if ((checkSource || hasExtensionData) && !collectionsInfo.some(c => c.error)) {
         await this._checkCopySource(db, collectionsInfo);
       }
 
@@ -640,6 +649,7 @@ class BackupManager {
       const checked = new Map();
       const hashes = [];
       let checkedDocuments = 0;
+      let restoringExtensions = false;
       for (const c of manifest.collections) {
         if (checked.has(c.name)) throw new Error('Duplicate backup collection: ' + c.name);
         const file = path.join(backupFolder, `${c.name}.json.gz`);
@@ -659,6 +669,9 @@ class BackupManager {
           throw new Error('Invalid backup documents: ' + c.name);
         }
         checkedDocuments += docs.length;
+        if (docs.length && c.name.startsWith('extension_') && !localAuthority.has(c.name)) {
+          restoringExtensions = true;
+        }
       }
       // Recompute the export digest from actual contents before connecting.
       // Older exports without an aggregate digest retain per-file validation.
@@ -695,10 +708,19 @@ class BackupManager {
             (await sync.findOne({}, projection) && await db.collection('sync_outbox').findOne({}, projection))) {
           throw new Error('This device has pending sync work. Reconcile it first or restore to an empty installation.');
         }
+        // Never combine two command histories, or replace sales while leaving
+        // a newer journal behind, even when the incoming copy predates extensions.
+        const filter = restoringExtensions ? {} : { name: /^extension_/ };
+        const existing = await db.listCollections(filter, { nameOnly: true }).toArray();
+        for (const { name } of existing) {
+          if (!name.startsWith('system.') && await db.collection(name).findOne({}, projection)) {
+            throw new Error('Restore to a separate empty installation to protect newer sales and extension activity.');
+          }
+        }
         const restored = [];
         
         for (const collInfo of manifest.collections) {
-          if (collInfo.name === 'branch_admin_grants') continue;
+          if (localAuthority.has(collInfo.name)) continue;
           try {
             // A removable volume may have changed while connecting to Mongo.
             // Compare the exact input used for insertion, including legacy copies.
@@ -722,10 +744,17 @@ class BackupManager {
             }
             
             if (collInfo.name === '_posnic_sync') docs = BackupManager._restoreSyncState(docs);
+            if (collInfo.name === 'extension_installations') {
+              for (const row of docs) {
+                row.enabled = false;
+                delete row.accessConsent;
+                delete row.pendingAccessConsent;
+              }
+            }
             const collection = db.collection(collInfo.name);
             
             // Drop existing if requested
-            if (options.dropExisting) {
+            if (options.dropExisting && !restoringExtensions) {
               try {
                 await collection.drop();
               } catch (dropErr) {
@@ -772,7 +801,7 @@ class BackupManager {
           totalDocuments: totalDocuments,
           size: backupSize,
           durationMs: durationMs,
-          dropExisting: !!options.dropExisting
+          dropExisting: !!options.dropExisting && !restoringExtensions
         });
         
         console.log(`[BackupManager] Restore complete: ${restored.length} collections, ${totalDocuments} docs, ${(backupSize / 1024 / 1024).toFixed(2)} MB, ${(durationMs / 1000).toFixed(1)}s`);

@@ -184,7 +184,7 @@ for (const change of ['missing', 'replaced']) {
       if (change === 'missing') fs.unlinkSync(file);
       else fs.writeFileSync(file, zlib.gzipSync('[{"total":12}]'));
     });
-    t.mock.method(mongo, 'db', () => ({ collection: () => collection }));
+    t.mock.method(mongo, 'db', () => ({ collection: () => collection, listCollections: () => ({ toArray: async () => [] }) }));
     t.mock.method(mongo, 'close', async () => {});
     manager.getMongoUri = () => 'mongodb://127.0.0.1:27017';
     const result = await manager.restoreBackup(folder, { dropExisting: true });
