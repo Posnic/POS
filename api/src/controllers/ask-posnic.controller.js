@@ -2958,7 +2958,9 @@ class AskPosnicController {
         (await require('../services/ai-assist-price-estimate').fromChat(
           req,
           question,
-          preferences
+          preferences,
+          undefined,
+          previousTurn
         ));
       if (estimate) return res.json({ type: 'success', data: estimate });
       const invoicePayments = require('../services/ai-assist-invoice-payment');

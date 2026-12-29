@@ -51174,6 +51174,53 @@ test('negative inventory excludes sold-out items and preserves fractional stock 
   if(process.env.NEGATIVE_PROOF)fs.writeFileSync(process.env.NEGATIVE_PROOF,JSON.stringify({question,answer:result.answer,rows,exported:page.rows,empty:empty.answer},null,2));
 });
 
+test('Low stock clarification asks for a row for duplicate names and expires on topic changes',async()=>{
+  await setMode('read');
+  await item('A',{name:'Coke',available_quantity:1,reorder_point:3});
+  await item('B',{name:'Coke',available_quantity:2,reorder_point:8});
+  const report=await ask('show low stock');
+  const chat=question=>post('ask',{conversation_id:report.conversation_id,question});
+  await chat('how many more do I need?');
+  const duplicate=await chat('Coke');
+  assert.match(duplicate.answer,/Which row number/,duplicate.answer);
+  const chosen=await chat('row 2');
+  assert.match(chosen.answer,/2 on hand.*6 more to reach it/s,chosen.answer);
+  await chat('show low stock');
+  await chat('how many more do I need?');
+  await chat('show sales today');
+  assert.doesNotMatch((await chat('the second one')).answer,/more to reach it|Coke/);
+});
+
+test('Low stock clarification retains the question and resolves the displayed product after a reorder',async()=>{
+  await setMode('auto');
+  const items=db.collection('items');
+  await item('T-1',{name:'Tea',available_quantity:1,reorder_point:3});
+  const id=await item('C-1',{name:'Coke',available_quantity:4,reorder_point:10});
+  const list=await ask('show low stock');
+  const chat=question=>post('ask',{conversation_id:list.conversation_id,question});
+  const gap='how many more do I need?';
+  assert.match((await chat(gap)).answer,/Which item/);
+  await items.updateOne({_id:id},{$set:{available_quantity:0,name:'Coke can'}});
+  const answer=await chat('Coke');
+  assert.match(answer.answer,/Coke can.*10 more to reach it, 11 whole units/s,answer.answer);
+  assert.ok(!answer.action&&!answer.proposal&&!answer.purchase_review);
+  await chat('show low stock');
+  await chat('how many more to reach the alert level?');
+  const second=await chat('the second one');
+  assert.match(second.answer,/Tea.*2 more to reach 3/s,second.answer);
+  await chat('show low stock');
+  await chat('how many more to get above the alert?');
+  assert.match((await chat('row 9')).answer,/1 to 2/);
+  const first=await chat('1');
+  assert.match(first.answer,/Coke can.*11 whole units.*above/s,first.answer);
+  const history=await call(assistant+'history/'+list.conversation_id);
+  assert.doesNotMatch(JSON.stringify(history.messages),/stockChoice|stockList|stock_item_ids/);
+  const staff=await post('ask',{question:'Show low stock'},{bearer:staffToken});
+  await post('ask',{question:gap,conversation_id:staff.conversation_id},{bearer:staffToken});
+  await db.collection('users').updateOne({_id:cashier},{$set:{'access.item.read':false}});
+  await post('ask',{question:'Tea',conversation_id:staff.conversation_id},{bearer:staffToken,status:403});
+});
+
 test('Short low stock gaps use the only visible item or the selected row and never place an order',async()=>{
   await setMode('auto');
   const items=db.collection('items');

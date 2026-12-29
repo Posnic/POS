@@ -699,7 +699,7 @@ function stockQuestion(text) {
 // Match the position in the last displayed report, not today's sort order.
 // The saved IDs select records only. The stock reader checks current access,
 // visibility, availability and reorder levels again.
-async function listedStockRow(req, prefs, text) {
+async function listedStockRow(req, prefs, text, previousTurn) {
   const input = text
     .toLowerCase()
     .trim()
@@ -711,12 +711,27 @@ async function listedStockRow(req, prefs, text) {
       input
     );
   const number = /^(?:(?:item|product|row|number) #?|#)([1-9]\d?)$/.exec(input);
-  if (!ordinal && !number) return;
-  const previous = await platform.previousAnswer(req, req.body.conversation_id, {
-    requireLastMessage: true,
-  });
+  const label = text.trim().toLowerCase();
+  if (!ordinal && !number && (!label || label.length > 120 || /[\r\n]/.test(label))) return;
+  // Reuse the controller's last-message read for plain product replies.
+  if (
+    !ordinal &&
+    !number &&
+    /^(?:how (?:much|many|do|can)|what (?:is|are)|where (?:is|are)|show me|can (?:i|we|you)) /i.test(
+      label
+    )
+  )
+    return;
+  const previous =
+    previousTurn ||
+    (await platform.previousAnswer(req, req.body.conversation_id, {
+      requireLastMessage: true,
+    }));
+  const choice = previous?.intent === 'price_estimate_help' && previous.basket_context?.stockChoice;
+  if (!ordinal && !number && !choice) return;
   let list;
-  if (previous?.intent === 'low_stock') {
+  if (choice) list = choice.list;
+  else if (previous?.intent === 'low_stock') {
     const ids = previous.stock_item_ids;
     if (!Array.isArray(ids) || ids.length !== previous.presentation?.rows?.length) return;
     list = { ids, branch: previous.scope?.branch_id };
@@ -742,14 +757,35 @@ async function listedStockRow(req, prefs, text) {
     'ninth',
     'tenth',
   ];
-  const n = number ? Number(number[1]) : words.indexOf(ordinal[1]) + 1 || parseInt(ordinal[1], 10);
+  let n;
+  if (number) n = Number(number[1]);
+  else if (ordinal) n = words.indexOf(ordinal[1]) + 1 || parseInt(ordinal[1], 10);
+  else if (/^[1-9]\d?$/.test(input)) n = Number(input);
+  else {
+    const matches = choice.names.flatMap((name, index) => (name === label ? [index + 1] : []));
+    if (!matches.length) return;
+    if (matches.length > 1)
+      return {
+        kind: 'stock',
+        clarify: 'Several listed items have that name. Which row number?',
+        stockChoice: choice,
+      };
+    n = matches[0];
+  }
   const id = list.ids[n - 1];
   if (!/^[a-f0-9]{24}$/i.test(id))
     return {
       kind: 'stock',
+      ...(choice ? { stockChoice: choice } : {}),
       clarify: 'Choose a row from 1 to ' + list.ids.length + ' in the displayed low-stock list.',
     };
-  return { kind: 'stock', threshold: true, lines: '1 x @item:' + id, stockList: list };
+  return {
+    kind: 'stock',
+    threshold: true,
+    ...(choice ? { [choice.mode]: true } : {}),
+    lines: '1 x @item:' + id,
+    stockList: list,
+  };
 }
 
 async function stockReference(req, prefs, check) {
@@ -765,11 +801,21 @@ async function stockReference(req, prefs, check) {
     if (
       last.scope?.branch_id !== String(req.tenantContext.branchId) ||
       !Array.isArray(ids) ||
-      ids.length !== 1 ||
-      last.presentation?.rows?.length !== 1 ||
-      !/^[a-f0-9]{24}$/i.test(ids[0])
+      !ids.length ||
+      last.presentation?.rows?.length !== ids.length ||
+      !ids.every((id) => /^[a-f0-9]{24}$/i.test(id))
     )
       return clarify;
+    if (ids.length > 1)
+      return {
+        kind: 'stock',
+        clarify: 'Which item? Give the name or row number from the low-stock list.',
+        stockChoice: {
+          list: { ids, branch: last.scope.branch_id },
+          names: last.presentation.rows.map((row) => String(row[0]).trim().toLowerCase()),
+          mode: check.replenish ? 'replenish' : check.reach ? 'reach' : 'gap',
+        },
+      };
     return { ...check, lines: '1 x @item:' + ids[0] };
   }
   if (check.listed) {
@@ -2847,7 +2893,7 @@ async function productDetail(req, prefs, question, { field, subject, fields = [f
   return { ...response, conversation_id };
 }
 
-async function fromChat(req, question, prefs, selected) {
+async function fromChat(req, question, prefs, selected, previousTurn) {
   let text = question
     .trim()
     .replace(/[?.!]+$/, '')
@@ -2858,7 +2904,7 @@ async function fromChat(req, question, prefs, selected) {
     readPrice &&
     req.assistAccess.cloud &&
     req.body.conversation_id &&
-    (await listedStockRow(req, prefs, text));
+    (await listedStockRow(req, prefs, text, previousTurn));
   const combinedQuote = !rowRead && readPrice && availabilityQuote(text);
   if (combinedQuote)
     text =
@@ -3117,6 +3163,17 @@ async function fromChat(req, question, prefs, selected) {
       conversation_id: req.body.conversation_id,
     };
   comparison ||= follow?.comparison;
+  if (follow?.stockChoice) {
+    const conversation_id = await platform.saveMessage(req, req.body.conversation_id, 'user', {
+      question,
+    });
+    const data = { intent: 'price_estimate_help', answer: follow.clarify, conversation_id };
+    await platform.saveMessage(req, conversation_id, 'assistant', {
+      ...data,
+      basket_context: { stockChoice: follow.stockChoice },
+    });
+    return data;
+  }
   if (local?.position !== undefined && (!follow || follow.clarify)) {
     requireItems(req, prefs);
     const messages = inventoryLanguage.labels(req, prefs, local.language);
