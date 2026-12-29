@@ -5737,5 +5737,7 @@
   "lang_zero_commission_up_to_the_first_threshold": "पहली सीमा तक जीरो कमीशन।",
   "lang_automatically_send_whatsapp_receipts_after": "भुगतान के बाद WhatsApp पर रसीदें अपने आप भेजें",
   "lang_could_not_save_whatsapp_receipt_settings": "WhatsApp रसीद की सेटिंग सेव नहीं हो सकी।",
-  "lang_manage_whatsapp_templates": "WhatsApp टेम्पलेट प्रबंधित करें"
+  "lang_manage_whatsapp_templates": "WhatsApp टेम्पलेट प्रबंधित करें",
+  "lang_sl_label_position": "{total} में से लेबल {current}",
+  "lang_sl_pending": "प्रिंट का काम लंबित है। दोबारा प्रिंट करने से पहले प्रिंटर और प्रिंट कतार की जाँच करें।"
 }

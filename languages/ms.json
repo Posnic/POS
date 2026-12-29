@@ -5659,5 +5659,7 @@
   "lang_could_not_save_whatsapp_receipt_settings": "Tetapan resit WhatsApp tidak dapat disimpan.",
   "lang_manage_whatsapp_templates": "Urus templat WhatsApp",
   "lang_purchase_stock_hint": "Nyahtanda jika item ini sudah ditambahkan dalam Quick Stock atau Inventori.",
-  "lang_purchase_stock_separate": "Stok direkodkan secara berasingan"
+  "lang_purchase_stock_separate": "Stok direkodkan secara berasingan",
+  "lang_sl_label_position": "Label {current} daripada {total}",
+  "lang_sl_pending": "Cetakan belum selesai. Semak pencetak dan baris gilir sebelum mencetak semula."
 }
