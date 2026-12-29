@@ -532,6 +532,20 @@ async function receiveReview(db, source, assignments, envelope) {
   require('./extension-kit-review').acceptPaired({
     root: process.env.POSNIC_EXTENSIONS_ROOT, pairing, envelope, inventory,
   });
+  if (!blocked.size) return;
+  const receipt = crypto.createHash('sha256').update(envelope.payload).digest('hex');
+  // An unavailable download alone is never a withdrawal acknowledgement.
+  // Recheck persisted trust after reconciliation and before reporting.
+  return row => {
+    if (!blocked.has(row.releaseId) || (!row.ownerAssigned && row.mode !== 'required') ||
+        process.env.POSNIC_EXTENSION_REVIEWS_FILE) return;
+    const current = review.configuredReview();
+    if (current.envelope.payload !== envelope.payload) return;
+    review.verifyReview(current.envelope, current.key, Date.now(), {
+      root: process.env.POSNIC_EXTENSIONS_ROOT, readOnly: true,
+    });
+    return receipt;
+  };
 }
 async function readAssignments(request, db, source) {
   const response = await request('assignments', { method: 'GET' });
@@ -545,8 +559,8 @@ async function readAssignments(request, db, source) {
   }
   const { assignments, review } = JSON.parse(Buffer.concat(chunks));
   if (!Array.isArray(assignments) || assignments.length > 500) throw Error('policy_limit');
-  if (review !== undefined) await receiveReview(db, source, assignments, review);
-  return assignments;
+  const blockReceipt = review === undefined ? undefined : await receiveReview(db, source, assignments, review);
+  return { assignments, blockReceipt };
 }
 
 // A paired till may have been offline when a shop withdrew a queued assignment.
@@ -564,7 +578,7 @@ async function verifyStartup(db, target, grants, mode) {
     try {
       source = feed.configuration();
       if (!source.authorization) throw Error('missing_pairing');
-      assignments = await readAssignments(gatewayRequest(source, fetch, 3000), db, source);
+      ({ assignments } = await readAssignments(gatewayRequest(source, fetch, 3000), db, source));
     } catch {
       fail('extension_assignment_offline');
     }
@@ -639,7 +653,7 @@ async function sync(db, fetcher = fetch, observe, scope) {
 }
 async function syncAssignments(db, source, config, fetcher, observe, scope) {
   const request = gatewayRequest(source, fetcher, 15000);
-  const assignments = await readAssignments(request, db, source);
+  const { assignments, blockReceipt } = await readAssignments(request, db, source);
   // Startup requires exactly one policy per branch and extension. Check the
   // whole response before either copy can replace a pin or stage a package.
   const counts = new Map();
@@ -676,6 +690,7 @@ async function syncAssignments(db, source, config, fetcher, observe, scope) {
           ownerRevision: row.ownerRevision,
           state,
           connector: await connectorState(db, row, state, observe),
+          blockReceipt: state === 'unavailable' ? blockReceipt?.(row) : undefined,
         }),
       });
       await report.body?.cancel();
