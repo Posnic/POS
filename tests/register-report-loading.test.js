@@ -557,6 +557,40 @@ test('custom tender labels keep independent editors, counts and text on reload',
   } finally { s.dom.window.close(); }
 });
 
+test('overview names actions by register, omits unavailable actions and ignores late branches', () => {
+  const s = screen(true);
+  try {
+    s.storage.set('branch_id_set', 'first');
+    s.registers.renderOverview();
+    s.storage.set('branch_id_set', 'second');
+    const rows = [
+      { register_name: 'Mirror', read_only: true },
+      { register_name: 'Busy', in_use: true, in_use_by: 'A <B>' },
+      { register_name: 'متجر <A> 704', register_id: '704' },
+      { register_name: 'South', register_id: '701', in_use: true, in_use_by_me: true,
+        resume_session_id: 'original' }
+    ];
+    s.registers.renderOverview({register_data: rows});
+    respond(s, {register_data: [{register_name: 'Other outlet'}]});
+    const list = s.$('#register_overview_body tr');
+    assert.equal(list.length, 4);
+    assert.equal(list.find('button').length, 2);
+    assert.equal(list.eq(0).find('button').length + list.eq(1).find('button').length, 0);
+    assert.match(list.eq(1).text(), /A <B>/);
+    for (const i of [2,3]) {
+      const row = list.eq(i);
+      const action = row.find('button');
+      assert.equal(row.find('th').text(), rows[i].register_name);
+      assert.equal(action.attr('aria-labelledby'), action.attr('id') + ' ' + row.find('th').attr('id'));
+      assert.equal(action.text(), i === 2 ? 'Open' : 'Resume');
+    }
+    s.storage.set('branch_id_set', 'third');
+    s.registers.promptOpen(2);
+    assert.equal(s.$('#register_open_modal').hasClass('show'), false);
+    assert.equal(s.writes.length, 0);
+  } finally { s.dom.window.close(); }
+});
+
 test('register identity and opening timestamp remain isolated text in RTL', () => {
   const s = screen();
   try {

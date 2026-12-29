@@ -26,7 +26,17 @@ PosnicPro.registers = {
      * annotated register list; pass data when a caller already fetched it.
      */
     renderOverview: function (data, missingLocalSession) {
+        var register = PosnicPro.registers;
+        var branch = PosnicPro.local.get('branch_id_set');
+        var request = register._overviewRequest = (register._overviewRequest || 0) + 1;
+        if (register._overviewBranch !== branch) {
+            register._overviewRows = [];
+            $('#register_overview_body').html('');
+            $('#register_overview_branch').text('');
+        }
         var paint = function (d) {
+            if (register._overviewRequest !== request || branch !== PosnicPro.local.get('branch_id_set')) return;
+            register._overviewBranch = branch;
             var rows = (d && d.register_data) || [];
             PosnicPro.registers._overviewRows = rows;
             $('#register_overview_branch').text(
@@ -46,17 +56,24 @@ PosnicPro.registers = {
                     // details below the table are the whole story.
                     if (r.resume_required !== false || PosnicPro.local.get('userRegisterStatus') !== 'Open' ||
                             (missingLocalSession && r.resume_session_id)) {
-                        action = '<button type="button" class="btn btn-primary btn-sm register-open-btn" data-idx="' + i + '"><i class="feather icon-unlock"></i> <lang class="lang_resume">Resume</lang></button>';
+                        action = '<lang class="lang_resume">Resume</lang>';
                     }
                 } else if (r.in_use) {
-                    status = '<span class="badge badge-warning">Open, ' +
-                        $('<span>').text(r.in_use_by || 'another till').html() + '</span>';
+                    status = '<span class="badge badge-warning"><lang class="lang_open">Open</lang> · <bdi>' +
+                        $('<span>').text(r.in_use_by || '—').html() + '</bdi></span>';
                 } else {
                     status = '<span class="badge badge-light"><lang class="lang_closed">Closed</lang></span>';
-                    action = '<button type="button" class="btn btn-primary btn-sm register-open-btn" data-idx="' + i + '"><i class="feather icon-unlock"></i> Open</button>';
+                    action = '<lang class="lang_open">Open</lang>';
                 }
-                html += '<tr><td>' + (i + 1) + '</td><td>' +
-                    $('<span>').text(r.register_name).html() + '</td><td>' + status +
+                var nameId = 'register-overview-name-' + i;
+                var actionId = 'register-overview-action-' + i;
+                if (action) {
+                    action = '<button type="button" class="btn btn-sm register-open-btn" data-idx="' + i +
+                        '" id="' + actionId + '" aria-labelledby="' + actionId + ' ' + nameId + '">' +
+                        action + '</button>';
+                }
+                html += '<tr><td>' + (i + 1) + '</td><th scope="row" id="' + nameId + '"><bdi>' +
+                    $('<span>').text(r.register_name).html() + '</bdi></th><td>' + status +
                     '</td><td class="text-right">' + action + '</td></tr>';
             }
             if (!html) {
@@ -75,6 +92,12 @@ PosnicPro.registers = {
 
     /* Row's Open/Resume button -> ask for the float -> open. */
     promptOpen: function (idx) {
+        if (PosnicPro.registers.openPending) return;
+        if (PosnicPro.registers._overviewBranch !== undefined &&
+            PosnicPro.registers._overviewBranch !== PosnicPro.local.get('branch_id_set')) {
+            PosnicPro.registers.renderOverview();
+            return;
+        }
         var r = (PosnicPro.registers._overviewRows || [])[idx];
         if (!r) return;
         if (r.read_only || (r.in_use && (!r.in_use_by_me || !r.resume_session_id))) {
@@ -86,9 +109,21 @@ PosnicPro.registers = {
         $('#register_open_float').closest('.form-group').toggle(!r.in_use);
         $('#register_open_modal .lang_registeredopen').toggle(!r.in_use);
         $('#register_open_modal .register-resume').toggle(!!r.in_use);
-        $('#register_open_name').text(r.register_name);
+        $('#register_open_name').attr('dir', 'auto').text(r.register_name);
         $('#register_open_float').val('0.00').triggerHandler('input.openingFloat');
-        $('#register_open_modal').modal('show');
+        var dialog = $('#register_open_modal');
+        var opener = document.activeElement;
+        dialog.attr('aria-labelledby', 'register-open-heading')
+            .one('shown.bs.modal', function () {
+                if (r.in_use) dialog.find('.modal-footer .btn-primary').trigger('focus');
+                else $('#register_open_float').trigger('focus').trigger('select');
+            })
+            .one('hidden.bs.modal', function () {
+                if (PosnicPro.registers._openTarget === r) PosnicPro.registers._openTarget = null;
+                if (opener && opener.isConnected && opener.classList.contains('register-open-btn')) opener.focus();
+            });
+        dialog.find('.modal-title').attr('id', 'register-open-heading');
+        dialog.modal('show');
     },
     confirmOpen: function () {
         var r = PosnicPro.registers._openTarget;

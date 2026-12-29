@@ -212,6 +212,64 @@ module.exports = async function verifyShift(page, { origin, db }) {
     assert.equal(Number(shift.opening_float), 100);
     assert.equal(String(shift._id), sessionId);
     console.log('STATE opened float 100');
+    if (process.argv.includes('--register-overview')) {
+        const extra = Array.from({ length: 12 }, (_, index) => ({
+            register_id: String(704 + index).padStart(24, '0'),
+            register_name: index === 0 ? 'International departures · متجر المطار · KASSE-704' : 'Counter ' + (704 + index)
+        }));
+        const result = await db.collection('branches').updateOne({ branch_name: 'Test Bakery' },
+            { $push: { register: { $each: extra } } });
+        assert.equal(result.modifiedCount, 1);
+        await page.setViewport({ width: 390, height: 768 });
+        await page.goto(origin + '/public/dashboard.html#/registers');
+        const table = '#register_overview_body';
+        await page.waitForFunction(selector => document.querySelector(selector)?.rows.length === 13, {}, table);
+        const target = table + ' .register-open-btn[data-idx="1"]';
+        const failures = [];
+        for (const [width, dir] of [[390, 'ltr'], [320, 'rtl'], [1024, 'ltr']]) {
+            await page.setViewport({ width, height: 768 });
+            await page.evaluate(d => { document.documentElement.dir = d; }, dir);
+            await page.$eval(table, el => el.rows[1].scrollIntoView({ block: 'center', behavior: 'instant' }));
+            const bounds = await page.$eval(target, el => {
+                const box = el.getBoundingClientRect();
+                const wrap = el.closest('.table-responsive');
+                const rect = wrap.getBoundingClientRect();
+                const label = el.querySelector('lang') || el;
+                const range = document.createRange();
+                range.selectNodeContents(label);
+                const luminance = color => {
+                    const rgb = color.match(/[0-9.]+/g).slice(0, 3).map(Number).map(n => n / 255)
+                        .map(c => c <= 0.04045 ? c / 12.92 : ((c + 0.055) / 1.055) ** 2.4);
+                    return rgb[0] * .2126 + rgb[1] * .7152 + rgb[2] * .0722;
+                };
+                const bg = luminance(getComputedStyle(el).backgroundColor);
+                const fg = luminance(getComputedStyle(label).color);
+                return { overflow: wrap.scrollWidth - wrap.clientWidth, height: box.height,
+                    label: label.innerText.trim(), lines: range.getClientRects().length, contrast: (Math.max(bg,fg)+.05)/(Math.min(bg,fg)+.05),
+                    fits: box.left >= rect.left && box.right <= rect.right && box.left >= 0 && box.right <= innerWidth };
+            });
+            console.log('STATE shift overview', width, dir, JSON.stringify(bounds));
+            await capture('overview-' + width);
+            if (!bounds.fits || bounds.height < 44 || bounds.overflow || bounds.contrast < 4.5 ||
+                !bounds.label || bounds.lines !== 1) failures.push(width);
+        }
+        assert.deepEqual(failures, []);
+        await page.setViewport({ width: 390, height: 768 });
+        await page.focus(target);
+        await press('Enter');
+        await page.waitForSelector('#register_open_modal.show #register_open_float:focus', { visible: true, timeout: 5000 });
+        assert.equal(await page.$eval('#register_open_name', el => el.textContent), extra[0].register_name);
+        await page.keyboard.type('125');
+        assert.equal(await page.$eval('#register_open_float', el => el.value), '125');
+        await capture('open-review');
+        await press('Escape');
+        await page.waitForSelector(target + ':focus', { timeout: 5000 });
+        assert.deepEqual(await registers.findOne(), shift);
+        assert.equal(await registers.countDocuments(), 1);
+        assert.equal(await sales.countDocuments(), 0);
+        console.log('STATE shift overview cancel restored focus and preserved the original shift');
+        return;
+    }
     if (process.argv.includes('--register-header')) {
         await page.setViewport({ width: 390, height: 768 });
         await page.goto(origin + '/public/dashboard.html#/registers');

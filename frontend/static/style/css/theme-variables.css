@@ -3828,6 +3828,87 @@ dialog.seller-picker::backdrop { background: rgb(17 33 68 / 12%); }
     color: var(--theme-text-secondary, #555) !important;
     opacity: 1 !important;
 }
+#register_overview_row .card-body { container: till-list / inline-size; }
+#register_overview_body :is(th, td), #register_open_name { overflow-wrap: anywhere; }
+#register_overview_body th[scope="row"] {
+    background: transparent !important;
+    font-weight: 600;
+    text-transform: none;
+}
+#register_open_modal .modal-footer .btn { min-height: 44px; }
+#register_open_modal .modal-footer .btn-secondary,
+#register_overview_body .register-open-btn {
+    background: var(--theme-card-bg, #fff) !important;
+    color: var(--theme-text-primary, #212529) !important;
+    border: 1px solid var(--theme-border-color, #ced4da) !important;
+}
+#register_overview_body .register-open-btn > lang,
+#register_open_modal .modal-footer .btn-secondary > lang { color: inherit !important; }
+#register_open_modal .modal-footer .btn-secondary:hover,
+#register_overview_body .register-open-btn:hover {
+    border-color: currentColor !important;
+    text-decoration: underline;
+}
+#register_overview_body .badge {
+    color: var(--theme-text-primary, #212529) !important;
+    background: var(--theme-card-bg, #fff) !important;
+    font-size: .875rem;
+    font-weight: 500;
+    line-height: 1.4;
+    white-space: normal;
+    text-align: start;
+    padding: 0;
+}
+#register_overview_body .badge-success::before {
+    content: "";
+    display: inline-block;
+    width: .5rem;
+    height: .5rem;
+    margin-inline-end: .375rem;
+    background: var(--theme-success-color, #148455);
+    border-radius: 50%;
+}
+#register_overview_body .register-open-btn {
+    display: inline-flex;
+    justify-content: center;
+    align-items: center;
+    gap: .375rem;
+    min-height: 44px;
+    min-width: 4.75rem;
+    max-width: 100%;
+    padding: .375rem .5rem;
+    white-space: normal;
+    overflow-wrap: anywhere;
+}
+@container till-list (min-width: 561px) {
+    #register_overview_body .register-open-btn { min-width: 6rem; }
+}
+#register_overview_body .register-open-btn:focus-visible {
+    outline: 2px solid var(--theme-text-primary, #212529);
+    outline-offset: 2px;
+}
+@container till-list (max-width: 560px) {
+    #register_overview_row table, #register_overview_body { display: block; }
+    #register_overview_row thead, #register_overview_body tr > td:first-child:not([colspan]) { display: none; }
+    #register_overview_body tr {
+        display: grid;
+        grid-template-columns: minmax(0, 1fr) fit-content(46%);
+        align-items: center;
+        gap: .125rem .5rem;
+        padding: .625rem .25rem;
+        border-block-end: 1px solid var(--theme-border-color, #d4dae3);
+    }
+    #register_overview_body tr > :is(th, td) {
+        display: block;
+        padding: 0;
+        min-width: 0;
+        text-align: start !important;
+    }
+    #register_overview_body tr > :nth-child(3) { grid-column: 1; }
+    #register_overview_body tr > :nth-child(4) { grid-area: 1 / 2 / 3 / 3; }
+    #register_overview_body td[colspan] { grid-column: 1 / -1; }
+}
+
 #register_overview_body .register-replica {
     display: inline-flex;
     align-items: center;
