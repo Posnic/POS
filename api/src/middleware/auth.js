@@ -69,7 +69,8 @@ const continueWithTenant = async (req, res, next, currentUser, registration) => 
         !(await require('../utils/web-pos-registration').active(
           registration,
           currentUser,
-          req.tenantContext?.branchId
+          // A request can read another outlet without switching the working till.
+          null
         ))
       ) {
         return res.status(401).json({ status: 'error', message: 'Please sign in again.' });
