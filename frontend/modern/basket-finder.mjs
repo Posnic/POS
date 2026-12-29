@@ -16,7 +16,7 @@ export function mountBasketFinder(root,{on,t,locale,number,cart,showCart,compact
     const field=dialog.querySelector('input'),close=dialog.querySelector('button');
     const results=dialog.querySelector('[role=listbox]'),status=dialog.querySelector('[role=status]');
     dialog.querySelector('h2').textContent=title;
-    field.placeholder=t('lang_search_items_by_name_or_code','Search by name or code');
+    field.placeholder=t('lang_name_or_code','Name or code');
     field.setAttribute('aria-label',field.placeholder);
     results.setAttribute('aria-label',title);
     close.textContent=t('lang_close','Close');
@@ -25,10 +25,48 @@ export function mountBasketFinder(root,{on,t,locale,number,cart,showCart,compact
     // Details stay outside the list. Optional fields arriving while the
     // operator is choosing a line must never move a touch target.
     const details=loadBasketFields?document.createElement('dl'):null;
-    let fields=[];
+    let fields=[],failed=false,retry;
     if(details){
         details.className='basket-details';
-        status.before(details);
+        retry=document.createElement('button');
+        retry.type='button';
+        retry.className='basket-retry';
+        retry.textContent=t('lang_desktop_retry','Try again');
+        retry.hidden=true;
+        status.id='basket-match-status';
+        retry.setAttribute('aria-describedby',status.id);
+        const footer=document.createElement('div');
+        footer.className='basket-feedback';
+        status.before(details,footer);
+        footer.append(status,retry);
+        on(retry,'click',()=>{
+            if(!dialog.open || retry.hidden || signal.aborted)return;
+            field.focus({preventScroll:true});
+            void readFields();
+        });
+    }
+    function describe(){
+        const offerRetry=failed && matches.length>0;
+        if(retry)retry.hidden=!offerRetry;
+        status.textContent=matches.length?t('lang_lines','Lines')+' · '+number(matches.length)+
+            (offerRetry?' · '+t('lang_failed_to_load_details','Could not load details'):''):t('lang_no_matches_found','No results');
+    }
+    async function readFields(){
+        // One optional read per open or explicit retry, never per keystroke.
+        const current=entries;
+        if(failed){failed=false;describe();}
+        const active=()=>!signal.aborted && dialog.open && entries===current;
+        try{
+            const result=await loadBasketFields();
+            if(!active() || !Array.isArray(result))return;
+            fields=result;
+            renderDetails();
+            results.children[index]?.scrollIntoView({block:'nearest'});
+        }catch(error){
+            if(!active() || [401,403,404,409].includes(error?.status))return;
+            failed=true;
+            describe();
+        }
     }
     function renderDetails(){
         if(!details)return;
@@ -87,8 +125,7 @@ export function mountBasketFinder(root,{on,t,locale,number,cart,showCart,compact
         results.replaceChildren(fragment);
         field.removeAttribute('aria-activedescendant');
         index=-1;
-        status.textContent=matches.length?t('lang_lines','Lines')+' · '+number(matches.length):
-            t('lang_no_matches_found','No results');
+        describe();
         if(matches.length)select(term?0:Math.max(0,matches.findIndex(entry=>entry.line.row.hasAttribute('data-current'))));
         else renderDetails();
     }
@@ -113,19 +150,12 @@ export function mountBasketFinder(root,{on,t,locale,number,cart,showCart,compact
             return {key,line,label,detail,position:i+1,text:fold([label,sku,...(line.item.barcodes||[])].join(' '))};
         });
         fields=[];
+        failed=false;
         field.value='';
         dialog.showModal();
         draw();
         field.focus();
-        if(loadBasketFields){
-            const current=entries;
-            Promise.resolve().then(loadBasketFields).then(result=>{
-                if(signal.aborted || !dialog.open || entries!==current || !Array.isArray(result))return;
-                fields=result;
-                renderDetails();
-                results.children[index]?.scrollIntoView({block:'nearest'});
-            }).catch(()=>{}); // Optional presentation never blocks a sale.
-        }
+        if(loadBasketFields)void readFields();
     });
     on(field,'input',draw);
     on(field,'keydown',event=>{

@@ -25,7 +25,7 @@ module.exports=async function basketFields(page,{db},session){
     await open();
     if(process.argv.includes('--basket-no-access')){
         assert.equal(Object.hasOwn(session,'basketDetailsAvailable'),false);
-        assert.equal(await page.$('.basket-details'),null);
+        assert.equal(await page.$('.basket-details,.basket-retry'),null);
         assert.equal((await page.$$('#basket-matches [role=option]')).length,1);
         if(process.env.BOARD)await page.screenshot({path:process.env.BOARD+'/staff.png'});
         await press('Enter');
@@ -83,15 +83,72 @@ module.exports=async function basketFields(page,{db},session){
     assert.ok(!url.search.includes('8123000001199'));
     await press('Escape');
     const [retry]=await Promise.all([pending(),open()]);
+    const position=()=>page.$eval('#basket-matches [aria-selected=true]',el=>{
+        const {x,y}=el.getBoundingClientRect();
+        return {id:el.id,x,y};
+    });
+    const selected=await position();
     await retry.respond({status:503,body:'{}',contentType:'application/json'});
     await delayed.respond({status:200,contentType:'application/json',body:JSON.stringify({
         branch:url.searchParams.get('expectedBranch'),user:url.searchParams.get('expectedUser'),fields:['barcode']
     })});
     await page.waitForFunction(()=>document.querySelector('#basket-finder input:focus'));
     await page.keyboard.type('ant');
-    await new Promise(resolve=>setTimeout(resolve,250));
+    await wait('.basket-retry');
     assert.deepEqual(await fields(),[]);
+    assert.deepEqual(await position(),selected);
+    assert.match(await page.$eval('#basket-finder [role=status]',el=>el.innerText),/Lines.*1/);
+    if(process.env.BOARD)await page.screenshot({path:process.env.BOARD+'/retry-details.png'});
+    await press('Tab');
+    await wait('.basket-retry:focus');
+    // The authorised package has been re-enabled. The next read goes to
+    // the signed package directory via the normal branch-scoped endpoint.
+    await db.collection('extension_installations').updateOne({license,branch_id,extensionId:'example.total'},{$set:{enabled:true}});
+    const [refresh]=await Promise.all([pending(),press('Enter')]);
+    await refresh.continue();
+    await wait('.basket-details dd');
+    assert.deepEqual(await fields(),['unit-price','line-total']);
+    assert.equal(await page.$eval('#basket-finder input:focus',el=>el.value),'roissant');
+    assert.equal(await page.$eval('.basket-retry',el=>el.hidden),true);
+    assert.deepEqual(await position(),selected);
+    assert.match(await value('line-total'),/80[.]00/);
+    await press('Escape');
+    const [offline]=await Promise.all([pending(),open()]);
+    await offline.respond({status:503,body:'{}',contentType:'application/json'});
+    await wait('.basket-retry');
+    const wide=page.viewport();
+    await page.setViewport({...wide,width:320,height:600});
+    await wait('#basket-finder input:focus');
+    assert.ok(await page.$eval('.basket-retry',button=>{
+        const box=button.getBoundingClientRect();
+        const panel=button.closest('dialog');
+        return panel.scrollWidth<=panel.clientWidth && box.height>=44 &&
+            document.elementFromPoint(box.x+box.width/2,box.y+box.height/2)===button;
+    }));
+    if(process.env.BOARD)await page.screenshot({path:process.env.BOARD+'/retry-compact.png'});
+    const [refused]=await Promise.all([pending(),page.click('.basket-retry')]);
+    const settled=page.waitForResponse(details);
+    await refused.respond({status:403,body:'{}',contentType:'application/json'});
+    assert.equal((await settled).status(),403);
+    await wait('#basket-finder input:focus');
+    await page.keyboard.type('a');
+    await press('Backspace');
+    assert.equal(await page.$eval('.basket-retry',el=>el.hidden),true);
+    assert.deepEqual(await fields(),[]);
+    await press('Escape');
+    await page.setViewport(wide);
+    await wait('#kb-save:enabled');
+    const [down]=await Promise.all([pending(),open()]);
+    await down.respond({status:503,body:'{}',contentType:'application/json'});
+    await wait('.basket-retry');
+    await page.keyboard.type('zzz');
+    assert.equal(await page.$eval('.basket-retry',el=>el.hidden),true);
+    assert.equal(await page.$('#basket-matches [role=option]'),null);
+    for(let i=0;i<3;i++)await press('Backspace');
+    await wait('.basket-retry');
     await press('Enter');
     await wait('.lines > div:focus-within');
     assert.equal((await page.$$('.lines > div')).length,2);
+    assert.equal(await db.collection('sales').countDocuments(),0);
+    console.log('STATE retry retained search and line position, offline selection worked, no sale');
 };
