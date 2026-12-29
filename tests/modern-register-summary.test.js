@@ -161,3 +161,66 @@ test('Register summary warns before leaving a shift with an unchecked local paym
     assert.equal(visits,2);
     life.abort();
 });
+
+test('Register handoff ignores figures overtaken by a payment during the read and limits retries',async ctx=>{
+    const {shiftSummary}=await import('../frontend/modern/register.mjs');
+    const dom=new JSDOM('<main><header><strong>Counter</strong></header></main>');
+    const doc=dom.window.document,original=global.document;
+    global.document=doc;
+    ctx.after(()=>{
+        if(original===undefined)delete global.document;
+        else global.document=original;
+        dom.window.close();
+    });
+    const life=new dom.window.AbortController();
+    const pending=[];
+    let entries=[],visits=0;
+    const next=()=>new Promise(resolve=>setImmediate(resolve));
+    const trigger=shiftSummary(doc.querySelector('main'),{
+        on:(node,event,fn)=>node.addEventListener(event,fn,{signal:life.signal}),
+        readShift:()=>new Promise(resolve=>pending.push(resolve)),
+        pendingCash:()=>entries,reviewCash:()=>assert.fail('no implicit payment check'),
+        canLeave:()=>true,openRegister:()=>{visits++;},
+        signal:life.signal,shop:'Shop',registerName:'Till',money:String,t:(_,label)=>label
+    });
+    const panel=doc.querySelector('dialog');
+    panel.showModal=()=>{panel.open=true;};
+    const details=panel.querySelector('#shift-details');
+    const refresh=panel.querySelector('footer button:first-child');
+    const data={expected:90,opening:50,cashNet:40,received:40,total:40};
+    trigger.click();
+    entries=[{id:'a'}];
+    pending[0]({...data,expected:50});
+    await next();
+    assert.equal(panel.querySelector('dd'),null,'never display the stale snapshot');
+    assert.equal(details.hidden,true);
+    assert.equal(pending.length,2);
+    pending[1](data);
+    await next();
+    assert.equal(panel.querySelector('dd').textContent,'90');
+    assert.equal(panel.querySelector('#shift-check-cash').hidden,false);
+    details.focus();
+    entries=[];
+    details.click();
+    entries=[{id:'b'}];
+    pending[2](data);
+    await next();
+    entries=[{id:'c'}];
+    pending[3](data);
+    await next();
+    assert.equal(pending.length,4,'a busy second tab cannot loop requests');
+    assert.equal(panel.querySelector('dd'),null);
+    assert.equal(details.hidden,true);
+    assert.equal(refresh.textContent,'Retry');
+    assert.equal(doc.activeElement,refresh);
+    refresh.click();
+    entries=[];
+    pending[4](data);
+    await next();
+    pending[5]({walletReturn:{sale_number:'7'}});
+    await next();
+    assert.match(panel.querySelector('#shift-status').textContent,/wallet/);
+    assert.equal(details.hidden,true);
+    assert.equal(visits,0);
+    life.abort();
+});

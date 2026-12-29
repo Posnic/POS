@@ -539,6 +539,21 @@ module.exports=async function laterShift(page,db,register,bill,capture,onShift,p
                     await wait('#check-credit-cash:focus');
                     if(process.argv.includes('--choose-recovery'))other=await addOther();
                     if(fromShift){
+                        // Simulate a second tab posting a pending receipt after
+                        // the server has taken its first snapshot.
+                        if(other)await page.evaluate(key=>{
+                            const marker=localStorage.getItem(key);
+                            localStorage.removeItem(key);
+                            const client=window.PosnicPro,get=client.get.bind(client);
+                            client.get=(options,ok,fail)=>{
+                                if(options.data?.kind!=='register-summary')return get(options,ok,fail);
+                                client.get=get;
+                                return get(options,view=>{
+                                    localStorage.setItem(key,marker);
+                                    ok({...view,expected:50});
+                                },fail);
+                            };
+                        },other);
                         if(pointer)await activate('#review-shift');
                         else{
                             await page.keyboard.down('Alt');
@@ -600,6 +615,11 @@ module.exports=async function laterShift(page,db,register,bill,capture,onShift,p
                 if(pointer)await activate('.cash-review footer button');
                 else await page.keyboard.press('Escape');
                 if(fromShift){
+                    // Native dialog dismissal briefly restores the previous
+                    // button before the close handler starts the fresh read.
+                    await page.waitForFunction(()=>!document.querySelector('.cash-review') &&
+                        document.querySelector('#shift-summary[open] dl:not([hidden]):not([aria-busy])'),
+                    {timeout:5000});
                     await wait(other?'#shift-check-cash:focus':'#shift-summary footer button:last-child:focus');
                     assert.equal(await page.$eval('#shift-cash-warning',el=>el.hidden),!other);
                     assert.equal(await page.$eval('#shift-summary [data-shift=expected]',el=>el.textContent),cash[90]);

@@ -118,8 +118,8 @@ export function shiftSummary(root,{on,readShift,t,money,shop,registerName,signal
         }
         catch{return 'unavailable';}
     }
-    function showPending(){
-        lastCashState=cashState();
+    function showPending(snapshot){
+        lastCashState=snapshot;
         warning.hidden=lastCashState==='clear';
         check.hidden=warning.hidden || lastCashState==='unavailable';
         if(warning.hidden)return;
@@ -190,7 +190,7 @@ export function shiftSummary(root,{on,readShift,t,money,shop,registerName,signal
     }
     async function load(){
         if(refresh.disabled)return;
-        const restore=document.activeElement===refresh;
+        const restore=document.activeElement===refresh || document.activeElement===details;
         const request=++generation;
         const current=()=>!signal.aborted && panel.open && request===generation;
         clear();
@@ -199,8 +199,17 @@ export function shiftSummary(root,{on,readShift,t,money,shop,registerName,signal
         status.textContent=t('lang_loading','Loading…');
         rows.setAttribute('aria-busy','true');
         try{
-            const data=await readShift();
+            // A payment may settle in another tab while the register read is
+            // in flight. Repeat only the read once, never a payment command.
+            const before=cashState();
+            let data=await readShift();
             if(!current())return;
+            const snapshot=data.walletReturn?before:cashState();
+            if(before!==snapshot){
+                data=await readShift();
+                if(!current())return;
+                if(!data.walletReturn && snapshot!==cashState())throw Error('Register changed');
+            }
             if(data.walletReturn){
                 status.textContent=t('lang_wallet_return_interrupted',
                     'Return saved. Finish the wallet update before handing back cash. Do not repeat the return.');
@@ -242,7 +251,7 @@ export function shiftSummary(root,{on,readShift,t,money,shop,registerName,signal
                 row('earlier',t('lang_register_previously_billed','Billed on an earlier shift'),data.previouslyBilled);
             if(data.outstanding>0)row('pending',t('lang_balance_due_2','Balance due'),data.outstanding);
             row('sales',cashSales?t('lang_cash_sales','Cash sales'):t('lang_total_sales','Total sales'),data.total);
-            showPending();
+            showPending(snapshot);
             rows.hidden=false;
             details.hidden=!openRegister || !canLeave?.();
             status.textContent=rows.firstChild.textContent+' '+rows.children[1].textContent;
@@ -255,7 +264,8 @@ export function shiftSummary(root,{on,readShift,t,money,shop,registerName,signal
             if(current()){
                 refresh.disabled=false;
                 rows.removeAttribute('aria-busy');
-                if(restore && document.activeElement===document.body)refresh.focus();
+                if(restore && (document.activeElement===document.body || document.activeElement===details))
+                    refresh.focus();
             }
         }
     }
