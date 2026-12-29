@@ -39020,6 +39020,41 @@ test('localized on-hand questions recheck the selected product and preserve live
   if(process.env.ASSIST_LOCAL_STOCK)fs.writeFileSync(process.env.ASSIST_LOCAL_STOCK,JSON.stringify(runs,null,2));
 });
 
+test('localized stock replies retain the current alert gap without mixing outlets or stale warnings',async()=>{
+  await setMode('read');
+  const id=await item('GAP-1',{name:'Loose Rice',unit:'kg',track_inventory:true,available_quantity:4,reorder_point:10});
+  await item('GAP-2',{name:'Loose Rice',unit:'kg',track_inventory:true,available_quantity:888,reorder_point:999,branch_id:otherBranch});
+  const expected={
+    ta:['எச்சரிக்கை அளவு 10 · 6 பற்றாக்குறை.','எச்சரிக்கை அளவான 10 இல் உள்ளது.','0.001 க்கும் குறைவான','0.75'],
+    hi:['चेतावनी सीमा 10 · 6 की कमी।','स्टॉक चेतावनी सीमा 10 पर है।','0.001 से कम','0.75'],
+    es:['6 por debajo del nivel de alerta de 10.','En el nivel de alerta de 10.','Menos de 0,001','0,75'],
+    fr:['6 sous le seuil d’alerte de 10.','Au seuil d’alerte de 10.','Moins de 0,001','0,75']
+  };
+  const update=available_quantity=>db.collection('items').updateOne({_id:id},{$set:{available_quantity}});
+  for(const [lang,question,follow,positive,empty] of localStockCases.slice(1)){
+    const [below,at,tiny,gap]=expected[lang];
+    await update(4);
+    const first=await ask(question);
+    assert.equal(first.answer,'Loose Rice · 4 kg · '+positive+'\n'+below);
+    assert.equal(first.summary,first.answer);
+    const again=async count=>{
+      await update(count);
+      const r=await post('ask',{question:follow,conversation_id:first.conversation_id});
+      assert.equal(r.intent,'item_availability');
+      assert.equal(r.summary,r.answer);
+      assert.equal(r.presentation.rows[0][1],count+' kg');
+      assert.doesNotMatch(r.answer,/\b888\b|· 999 kg|alert level|below the/i);
+      return r.answer;
+    };
+    assert.equal(await again(10),'Loose Rice · 10 kg · '+positive+'\n'+at);
+    assert.equal(await again(11),'Loose Rice · 11 kg · '+positive);
+    assert.ok((await again(9.25)).split('\n')[1].includes(gap));
+    assert.ok((await again(9.9999)).split('\n')[1].includes(tiny));
+    assert.equal(await again(0),'Loose Rice · 0 kg · '+empty);
+  }
+  assert.equal(await db.collection('stocklogs').countDocuments({view_item_id:id}),0);
+});
+
 const stockChoiceCases=[
   ['ta','Orange ஸ்டாக் எவ்வளவு?','எந்தப் பொருளின்','கையிருப்பில் இல்லை','பெயர் அல்லது குறியீடு'],
   ['hi','Orange का स्टॉक कितना है?','किस उत्पाद','स्टॉक खत्म है','नाम या कोड'],

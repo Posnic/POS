@@ -348,35 +348,40 @@ function stockAlertLevel(item, branch) {
   return level >= 0 ? level : fallback >= 0 ? fallback : 10;
 }
 
-function stockPosition(count, limit) {
+function stockDistance(count, limit) {
   const difference = limit - count;
-  const gap = difference < 0.001 ? 'Less than 0.001' : Number(difference.toFixed(3));
+  const gap = difference < 0.001 ? null : String(Number(difference.toFixed(3)));
+  return { limit, difference, gap };
+}
+
+function stockPosition({ limit, difference, gap }) {
   return (
-    (difference > 0 ? gap + ' below' : difference === 0 ? 'At' : 'Above') +
+    (difference > 0 ? (gap ?? 'Less than 0.001') + ' below' : difference === 0 ? 'At' : 'Above') +
     ' the alert level of ' +
     limit +
     '.'
   );
 }
 
-function stockNotice(item, branch, state) {
-  if (state !== 'In stock') return '';
+function stockAlert(item, branch, state) {
+  if (state !== 'In stock') return null;
   const limit = stockAlertLevel(item, branch);
   const count = catalogNumber(item.available_quantity);
-  return count <= limit ? '\n' + stockPosition(count, limit) : '';
+  return count <= limit ? stockDistance(count, limit) : null;
 }
 
 function stockSnapshot(items, branch) {
   const today = outletDay(branch);
   const rows = items.map(({ item }) => stockRow(item, today));
   const [name, amount, status] = rows[0];
+  const alert = rows.length === 1 ? stockAlert(items[0].item, branch, status) : null;
   const answer =
     rows.length === 1
       ? [name, amount !== '—' && amount + ' on hand', status].filter(Boolean).join(' · ') +
         '.' +
-        stockNotice(items[0].item, branch, status)
+        (alert ? '\n' + stockPosition(alert) : '')
       : 'Current stock for ' + rows.length + ' items.';
-  return {
+  const snapshot = {
     intent: 'item_availability',
     answer,
     summary: answer,
@@ -388,6 +393,7 @@ function stockSnapshot(items, branch) {
       rows,
     },
   };
+  return { snapshot, alert };
 }
 
 const productLabel = (value) => String(value).trim().replace(/\s+/g, ' ').toLowerCase();
@@ -1050,7 +1056,7 @@ async function stockLevel(item, branch, snapshot, follow, req, prefs, model) {
     return { ...snapshot, answer, summary: answer, ...(permitted && { incoming_checked: true }) };
   }
   const answer =
-    item.name + ' · ' + row[1] + ' on hand · ' + status + '.\n' + stockPosition(count, limit);
+    item.name + ' · ' + row[1] + ' on hand · ' + status + '.\n' + stockPosition(stockDistance(count, limit));
   return { ...snapshot, answer, summary: answer };
 }
 
@@ -2012,6 +2018,7 @@ async function catalogPresence(req, name, prefs, question) {
     if (!branch) throw Object.assign(new Error('Choose an available outlet.'), { statusCode: 403 });
     if (active) catalogTargetId = String(item._id);
     const [, amount, state] = stockRow(item, outletDay(branch));
+    const alert = stockAlert(item, branch, state);
     data.answer =
       'Yes, ' +
       item.name +
@@ -2023,7 +2030,7 @@ async function catalogPresence(req, name, prefs, question) {
         ? (amount === '—' ? '' : amount + ' on hand. ') +
           state +
           '.' +
-          stockNotice(item, branch, state)
+          (alert ? '\n' + stockPosition(alert) : '')
         : 'It is outside the active catalog.');
   } else {
     const similar = exact.length
@@ -3410,7 +3417,7 @@ async function fromChat(req, question, prefs, selected, previousTurn) {
     } else if (onHand) {
       const snapshotItems = await drafts.resolveItems(model, lines, 'pos', true);
       context = snapshotItems.map(({ item }) => ({ id: String(item._id) }));
-      const snapshot = stockSnapshot(snapshotItems, branch);
+      const { snapshot, alert } = stockSnapshot(snapshotItems, branch);
       const report =
         incoming && snapshotItems.length === 1
           ? await onOrder(snapshotItems[0].item, req, prefs, model)
@@ -3420,7 +3427,7 @@ async function fromChat(req, question, prefs, selected, previousTurn) {
       response = {
         ...(report.incoming_checked
           ? report
-          : inventoryLanguage.localize(report, req, prefs, stockLanguage)),
+          : inventoryLanguage.localize(report, req, prefs, stockLanguage, alert)),
         scope: { outlet: branch.branch_name, branch_id: String(branch._id) },
       };
     } else if (stockQuery) {

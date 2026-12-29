@@ -13,6 +13,10 @@ const quantityQueries = {
 
 const languages = {
   ta: {
+    low: 'குறைந்த கையிருப்பு',
+    atAlert: (limit) => 'எச்சரிக்கை அளவான ' + limit + ' இல் உள்ளது.',
+    belowAlert: (limit, gap) =>
+      'எச்சரிக்கை அளவு ' + limit + ' · ' + (gap ?? '0.001 க்கும் குறைவான') + ' பற்றாக்குறை.',
     invalidQuantity: 'மூன்று தசம இடங்களுக்கு மிகாமல், பூஜ்ஜியத்தை விட அதிகமான அளவை உள்ளிடவும்.',
     requested: 'தேவை',
     short: (n) => n + ' குறைவு',
@@ -42,6 +46,10 @@ const languages = {
     ],
   },
   hi: {
+    low: 'कम स्टॉक',
+    atAlert: (limit) => 'स्टॉक चेतावनी सीमा ' + limit + ' पर है।',
+    belowAlert: (limit, gap) =>
+      'चेतावनी सीमा ' + limit + ' · ' + (gap ?? '0.001 से कम') + ' की कमी।',
     invalidQuantity: 'शून्य से अधिक मात्रा दर्ज करें, दशमलव के बाद अधिकतम तीन अंक रखें।',
     requested: 'माँगी गई मात्रा',
     short: (n) => n + ' कम',
@@ -69,6 +77,11 @@ const languages = {
     ],
   },
   es: {
+    low: 'Stock bajo',
+    atAlert: (limit) => 'En el nivel de alerta de ' + limit.replace('.', ',') + '.',
+    belowAlert: (limit, gap) =>
+      (gap === null ? 'Menos de 0,001' : gap.replace('.', ',')) +
+      ' por debajo del nivel de alerta de ' + limit.replace('.', ',') + '.',
     invalidQuantity: 'Introduce una cantidad positiva con hasta tres decimales.',
     requested: 'Solicitado',
     short: (n) => (n === '1' ? 'Falta ' : 'Faltan ') + n.replace('.', ','),
@@ -96,6 +109,11 @@ const languages = {
     ],
   },
   fr: {
+    low: 'Stock faible',
+    atAlert: (limit) => 'Au seuil d’alerte de ' + limit.replace('.', ',') + '.',
+    belowAlert: (limit, gap) =>
+      (gap === null ? 'Moins de 0,001' : gap.replace('.', ',')) +
+      ' sous le seuil d’alerte de ' + limit.replace('.', ',') + '.',
     invalidQuantity: 'Saisissez une quantité positive avec trois décimales au maximum.',
     requested: 'Demandé',
     short: (n) => 'Il manque ' + n.replace('.', ','),
@@ -230,7 +248,7 @@ function labels(req, prefs, detected) {
   return Object.hasOwn(languages, language) ? languages[language] : null;
 }
 
-function localize(snapshot, req, prefs, detected) {
+function localize(snapshot, req, prefs, detected, alert) {
   const spec = labels(req, prefs, detected);
   if (!spec) return snapshot;
   const { title, columns, states: translated } = spec;
@@ -239,10 +257,15 @@ function localize(snapshot, req, prefs, detected) {
     qty,
     state
       .split(' · ')
-      .map((part) => translated[states.indexOf(part)] || part)
+      .map((part) => (part === 'Low stock' ? spec.low : translated[states.indexOf(part)] || part))
       .join(' · '),
   ]);
-  const answer = rows.length === 1 ? rows[0].join(' · ') : title + ' · ' + rows.length;
+  let answer = rows.length === 1 ? rows[0].join(' · ') : title + ' · ' + rows.length;
+  if (rows.length === 1 && alert) {
+    const limit = String(alert.limit);
+    answer +=
+      '\n' + (alert.difference === 0 ? spec.atAlert(limit) : spec.belowAlert(limit, alert.gap));
+  }
   return {
     ...snapshot,
     answer,
