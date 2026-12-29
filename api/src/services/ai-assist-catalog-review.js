@@ -599,7 +599,15 @@ async function fromChat(req, question, preferences, intent) {
     intent = 'catalog_name_review';
   if (!reportIntents.includes(intent)) return null;
   if (!req.assistAccess.cloud) {
-    if (!reportFields.has(intent) && intent !== 'incomplete_catalog') return null;
+    const duplicateList =
+      intent === 'duplicate_products' && !/\b(?:merge|combine|consolidate)\b/i.test(question);
+    if (
+      !reportFields.has(intent) &&
+      intent !== 'incomplete_catalog' &&
+      intent !== 'below_purchase_cost' &&
+      !duplicateList
+    )
+      return null;
     if (intent === 'missing_product_images' && req.assistAccess.state === 'community') {
       const [, step] = photoCopy[locale] || photoCopy.en;
       return saveReply(req, question, {

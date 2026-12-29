@@ -85846,6 +85846,21 @@ test('offline missing product reports explain the edition without returning live
   }
 });
 
+test('duplicate and below-cost reports explain Cloud access without exposing catalog data',async()=>{
+  cloud=false;
+  await item('PRIVATE',{selling_price:1,company_price:30});
+  for(const [state,offer] of [['community','signup'],['expired','renew']]){
+    subscriptionState=state;
+    for(const question of ['List duplicate products','Show duplicate items','Show items selling below cost',
+      'Find products whose selling prices are below purchase costs.']){
+      const r=await ask(question);
+      assert.equal(r.cloud_offer,offer,question+' '+r.answer);
+      assert.match(r.answer,/Cloud.*run live shop reports/i);
+      assert.doesNotMatch(r.answer,/PRIVATE|permission/i);
+      assert.ok(!r.presentation&&!r.proposal&&!r.action);
+    }
+  }
+});
 test('offline catalog shortcuts explain the edition instead of blaming the operator',async()=>{
   cloud=false;
   for(const [state,offer] of [['community','signup'],['expired','renew']]){
