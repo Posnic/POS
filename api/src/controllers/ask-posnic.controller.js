@@ -5974,11 +5974,18 @@ class AskPosnicController {
         return res
           .status(403)
           .json({ type: 'error', message: 'Reopen the comparison in the original outlet.' });
+      const comparisonProduct =
+        intent === 'comparison'
+          ? followup.product_id
+            ? { id: followup.product_id }
+            : followup.product_selection || assistant.productComparison(question)
+          : null;
       const dayWindow =
         intent === 'comparison'
           ? followup.product_period?.sales_window ||
             followup.sales_window ||
-            assistant.comparisonDays(question)
+            comparisonProduct?.window ||
+            (comparisonProduct ? null : assistant.comparisonDays(question))
           : null;
       if (
         dayWindow &&
@@ -6744,9 +6751,7 @@ class AskPosnicController {
           metric === 'sales' &&
           (followup.explain_sales_change === true || assistant.investigatesSalesChange(question));
         let comparison;
-        const product = followup.product_id
-          ? { id: followup.product_id }
-          : followup.product_selection || assistant.productComparison(question);
+        const product = comparisonProduct;
         if (product) {
           comparison = await productReports.compareProduct(
             req,

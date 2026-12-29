@@ -49835,6 +49835,53 @@ test('calendar comparison groups both rupee labels without hiding currency preci
   assert.deepEqual(await sales.find(scope).sort({_id:1}).toArray(),before);
 });
 
+test('product comparison honours rolling windows and preserves the range across product changes',async t=>{
+  await useReportTestZone(t,'Asia/Kolkata');
+  const now=require('moment-timezone').tz('Asia/Kolkata');
+  const tea=await item('DRINK-61',{name:'Green Tea'}),coffee=await item('CAF-43',{name:'Coffee'});
+  const line=(item_id,item_name,total_amount)=>({item_id,item_name,total_amount,tax_amount:0,item_quantity:1});
+  const bill=(days,amount)=>({...scope,date:now.clone().startOf('day').subtract(days,'days').toDate(),
+    sale_process:'Add',payment_status:'Paid',currencyCode:'INR',currencyDigits:2,items_total:amount+100,sales_total:amount+100,
+    items:[line(tea,'Green Tea',amount),line(coffee,'Coffee',100)]});
+  const sales=db.collection('sales');
+  await sales.insertMany([bill(0,10),bill(6,65),bill(7,120),bill(13,30),bill(14,800),
+    {...bill(2,999),branch_id:otherBranch},{...bill(3,899),training:1}]);
+  const snapshot=await sales.find(scope).sort({_id:1}).toArray();
+  for(const question of ['Compare Green Tea sales over the last seven days',
+    'Compare sales for Green Tea for the past 7 days','Compare sales of DRINK-61 in the last 7 days',
+    'Compare sales for Green Tea over 7 days','Compare sales of Green Tea last 7 days',
+    'Compare revenue from Green Tea over seven days',
+    'Compare sales over the last seven days for Green Tea','Compare Green Tea revenue for 7 days vs the previous 7 days']){
+    const r=await ask(question);
+    assert.equal(r.scope?.product_id,String(tea),question+' '+r.answer);
+    assert.deepEqual(r.presentation.rows,[['Previous period',150],['Current period',75]]);
+    assert.equal(r.scope.from,bill(6,0).date.toISOString());
+    assert.equal(r.scope.previous_from,bill(13,0).date.toISOString());
+    assert.deepEqual(r.scope.sales_window,{days:7,complete:false});
+  }
+  const first=await ask('Compare Green Tea sales for the last 7 complete days');
+  assert.deepEqual(first.presentation.rows,[['Previous period',830],['Current period',185]]);
+  assert.equal(first.scope.to,now.clone().startOf('day').subtract(1,'millisecond').toISOString());
+  const turn=question=>post('ask',{question,conversation_id:first.conversation_id});
+  const next=await turn('What about Coffee?');
+  assert.equal(next.scope.product_id,String(coffee));
+  assert.deepEqual(next.presentation.rows,[['Previous period',200],['Current period',200]]);
+  assert.equal(next.scope.to,first.scope.to);
+  const changed=await turn('What about the last 3 days?');
+  assert.equal(changed.scope.product_id,String(coffee));
+  assert.deepEqual(changed.presentation.rows,[['Previous period',0],['Current period',100]]);
+  const classifier=require('../../src/services/ask-posnic.service');
+  for(const q of ['Compare sales for the last seven days','Compare revenue for the past seven days',
+    'Compare sales for this month with last month','Compare sales for 7 days against 30 days'])
+    assert.equal(classifier.productComparison(q),undefined,q);
+  for(const question of ['Compare Green Tea sales for 0 days','Compare sales for Green Tea over 367 days',
+    'Compare Green Tea sales for 7 days vs the previous 30 days']){
+    const r=await ask(question);
+    assert.ok(!r.presentation&&!r.presentations&&!r.metrics,question);
+  }
+  assert.deepEqual(await sales.find(scope).sort({_id:1}).toArray(),snapshot);
+});
+
 test('product comparison switches the item without losing dates or accepting a stale choice',async t=>{
   await useReportTestZone(t,'Asia/Kolkata');
   const start=require('moment-timezone').tz('Asia/Kolkata').startOf('month');

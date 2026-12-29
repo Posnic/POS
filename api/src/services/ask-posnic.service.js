@@ -47,15 +47,18 @@ function productComparison(question) {
     .trim()
     .replace(/[?!.]+$/, '')
     .replace(/\s+/g, ' ');
+  if (!/^(?:please )?compare /i.test(text)) return;
+  // A complete unfiltered question must win before treating any of its
+  // words (e.g. "the" in "for the last seven days") as an item name.
+  if (comparisonDays(text)?.days || adjacentCalendarPeriods(text)) return;
   const after = /^(.*) for (.+)$/i.exec(text);
   const before =
-    /^(?:please )?compare (?:sales|revenue) (?:for|of|from) (.+?) ((?:this|last|previous) .+|today .+|yesterday .+)$/i.exec(
+    /^(?:please )?compare (?:sales|revenue) (?:for|of|from) (.+?) ((?:for |in |over |this |last |previous |past |the last |the past |today |yesterday |\d+ ).+)$/i.exec(
       text
     );
-  const named =
-    /^(?:please )?compare (.+?) (?:sales|revenue) (?:for )?((?:this|last|previous) .+|today .+|yesterday .+)$/i.exec(
-      text
-    );
+  const named = /^(?:please )?compare (.+?) (?:sales|revenue) (?:(?:for|in|over) )?(.+)$/i.exec(
+    text
+  );
   for (const match of [after, before, named]) {
     // Keep unfiltered totals and other report dimensions with their normal routes.
     if (
@@ -68,10 +71,20 @@ function productComparison(question) {
       continue;
     if (!match) continue;
     const name = match === after ? match[2] : match[1];
-    const base = match === after ? match[1] : 'Compare ' + match[2];
+    const dates = match[2].replace(/^(?:for|over|in) /i, '');
+    const base = match === after ? match[1] : 'Compare ' + dates;
     if (!/^(?:please )?compare\b/i.test(base) || /\b(?:profit|margin)\b/i.test(base)) continue;
     const period = adjacentCalendarPeriods(base);
-    if (period && name.length <= 120) return { name, period };
+    if (
+      name.length > 120 ||
+      (/\b(?:versus|vs|against|days?|previous|past|last|the)\s*$/i.test(name) && match === before)
+    )
+      continue;
+    if (period) return { name, period };
+    // Parse the period separately from the product. Use the same bounds and
+    // equal-length validation as an outlet comparison, including full days.
+    const window = comparisonDays(match === after ? base : 'Compare sales for ' + dates);
+    if (window?.days) return { name, window };
   }
 }
 
