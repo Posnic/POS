@@ -108,7 +108,7 @@ test('only an explicit allowed switch moves a registered Web POS till', async (t
     assert.equal(req.session.selectedRegisterId, undefined);
     const stale = {
       ...req,
-      session: { ...req.session, selectedBranchId: String(north) },
+      session: { ...req.session, selectedBranchId: String(north), register_id: 'stale' },
       query: { branch_id: String(south) },
     };
     await rows.updateOne(filter, { $set: { last: new Date(0) } });
@@ -117,6 +117,9 @@ test('only an explicit allowed switch moves a registered Web POS till', async (t
       allowed = true;
     });
     assert.equal(allowed, true);
+    assert.equal(String(stale.tenantContext.branchId), String(south));
+    assert.equal(stale.session.selectedBranchId, String(home));
+    assert.equal(stale.session.register_id, undefined);
     const refreshed = await rows.findOne(filter);
     assert.equal(refreshed.branch, String(home));
     assert.ok(refreshed.last > new Date(0));
