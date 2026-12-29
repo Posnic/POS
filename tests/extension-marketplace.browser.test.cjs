@@ -156,6 +156,21 @@ test('marketplace filters, review details, shortcuts and offline retry', async (
   await picker.waitFor();
   if (process.env.PRINT_EVIDENCE_DIR)
     await page.screenshot({ path: path.join(process.env.PRINT_EVIDENCE_DIR, 'Local-browse.png') });
+  const dailyDescription = 'Daily Ledger (sample.0), version 1.2.0. Approved by Posnic.';
+  const stockDescription = 'Stock Alerts (sample.1), version 1.2.0. Not reviewed by Posnic.';
+  async function descriptions(name) {
+    if (desktop) return button(name).evaluateAll((buttons) => buttons.map((b) => b.getAttribute('aria-description')));
+    const session = await page.context().newCDPSession(page);
+    try {
+      const { nodes } = await session.send('Accessibility.getFullAXTree');
+      return nodes.filter((n) => n.role?.value === 'button' && n.name?.value === name)
+        .map((n) => n.description?.value);
+    } finally {
+      await session.detach();
+    }
+  }
+  assert.deepEqual((await descriptions('Install')).slice(0, 2), [dailyDescription, stockDescription]);
+  assert.deepEqual(await descriptions('Download ZIP'), [dailyDescription]);
   await button('View details').click();
   const dialog = page.getByRole('dialog');
   for (const value of [
@@ -301,6 +316,7 @@ test('marketplace filters, review details, shortcuts and offline retry', async (
   await ledger.getByText('Review selection (1)').click();
   await button('Review selected tills').click();
   assert.equal(await page.evaluate(() => window.assignment), undefined);
+  assert.deepEqual(await descriptions('Confirm assignment'), [dailyDescription]);
   await button('Confirm assignment').click();
   await button('Stop future delivery').waitFor();
   assert.deepEqual(await page.evaluate(() => window.assignment.targets), ['till-100012']);
@@ -353,12 +369,16 @@ test('marketplace filters, review details, shortcuts and offline retry', async (
   assert.equal(await ledger.locator('fieldset:focus').count(), 0);
   await page.evaluate(() => window.holdReviews['sample.1']());
   await stock.locator('fieldset:focus').waitFor();
+  const scope = ' Approving only West Market.';
+  assert.equal(await stock.locator('fieldset:focus').getAttribute('aria-description'), stockDescription + scope);
+  assert.deepEqual(await descriptions('Approve for this branch'), [dailyDescription + scope, stockDescription + scope]);
   assert.equal(await search.isDisabled(), false);
   await search.fill('stock alerts');
   await stock.getByText(/sample.1 .*2 branches must approve/).waitFor();
   await page.getByText('1 matching extension.', { exact: true }).waitFor();
   await search.fill('daily');
   await ledger.getByText(/sample.0 .*2 branches must approve/).waitFor();
+  assert.deepEqual(await descriptions('Approve for this branch'), [dailyDescription + scope]);
   assert.equal(await page.getByRole('article', { name: 'Daily Ledger' }).count(), 1);
   await page.evaluate(() => { window.failure = true; });
   await button('Download ZIP').press('Enter');
