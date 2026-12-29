@@ -1,7 +1,7 @@
 'use strict';
 const path = require('node:path');
 const queue = require('./extension-install-queue');
-const { pointer } = require('./extension-activation');
+const { pointer, assertStateCompatibility } = require('./extension-activation');
 const { key } = require('./extension-access');
 const { loadVerifiedDirectory } = require('./extension-package-loader');
 const policy = require('../../../src/extension-access-policy');
@@ -122,6 +122,12 @@ async function recover(db, scope, userId, input, emergency = false, beforeWrite)
   // against the saved package and its archive receipts before offering consent.
   require('./extension-release-review').assertApprovedPackage(config.root, previous);
   await queue.checkSource(db, scope, id, previous.packageDigest);
+  // Check before asking for consent, without returning other shops' details.
+  // Activation repeats the check under the runtime lock after restart.
+  const formats = await db.collection('extension_namespaces')
+    .find({ extensionId: id }, { projection: { _id: 0, 'data.version': 1 } })
+    .toArray();
+  assertStateCompatibility(formats, previous);
   return {
     id,
     version: previous.version,

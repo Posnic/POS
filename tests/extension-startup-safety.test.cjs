@@ -12,7 +12,7 @@ const runtime = require('../api/src/services/extension-runtime');
 const { privateKey, publicKey } = crypto.generateKeyPairSync('ed25519');
 const id = 'example.inventory';
 const scope = { license: '1'.repeat(24), branchId: '2'.repeat(24) };
-function signed(root, version, withAccess = false) {
+function signed(root, version, withAccess = false, initialState = {}) {
   const folder = path.join(root, id, 'versions', version);
   fs.mkdirSync(folder, { recursive: true });
   const metadata = {
@@ -39,7 +39,7 @@ function signed(root, version, withAccess = false) {
   const files = {
     'extension.json': JSON.stringify(metadata),
     'worker.js': 'module.exports = {};',
-    'state.json': '{}',
+    'state.json': JSON.stringify(initialState),
   };
   const manifest = {
     kind: 'extension:' + id,
@@ -348,7 +348,10 @@ test('safe launch skips the queue and shared activation cannot switch a second b
   assert.equal(fs.readFileSync(path.join(root, id, 'previous'), 'utf8').trim(), '1.0.0');
 });
 
-for (const damage of ['none', 'before-first-use', 'with-data'])
+for (const damage of [
+  'none', 'before-first-use', 'with-data',
+  'schema-compatible', 'schema-changed', 'schema-sibling', 'schema-after-consent',
+])
   test(
     'restoring a previous signed version keeps the branch disabled and blocks the replaced digest / ' +
       damage,
@@ -375,8 +378,10 @@ for (const damage of ['none', 'before-first-use', 'with-data'])
       const shop = { license: new ObjectId(scope.license), branchId: new ObjectId(scope.branchId) };
       const actor = { userId: '3'.repeat(24), permissions: ['manage'] };
       await db.collection('branches').insertOne({ _id: shop.branchId, license: shop.license });
-      const original = signed(root, '1.0.0', true),
-        bad = signed(root, '1.1.0', true);
+      const schemaCase = damage.startsWith('schema-');
+      const initial = schemaCase ? { version: 1, records: [] } : {};
+      const original = signed(root, '1.0.0', true, initial),
+        bad = signed(root, '1.1.0', true, initial);
       const approved = [
         { id, version: '1.0.0', packageDigest: original, execution: 'trusted-node-v1', status: 'approved' },
         { id, version: '1.1.0', packageDigest: bad, execution: 'trusted-node-v1', status: 'approved' },
@@ -384,7 +389,7 @@ for (const damage of ['none', 'before-first-use', 'with-data'])
       let releases = approved;
       t.mock.method(require('../api/src/services/extension-release-review'), 'approvals', () => releases);
       let revision = 0;
-      async function apply(version, rollbackFrom) {
+      async function apply(version, rollbackFrom, afterQueue) {
         await queue.queue({
           ...config,
           id,
@@ -407,6 +412,7 @@ for (const damage of ['none', 'before-first-use', 'with-data'])
             return { rollbackFrom };
           },
         });
+        if (afterQueue) await afterQueue();
         return queue.apply(config);
       }
       await apply('1.0.0');
@@ -421,6 +427,53 @@ for (const damage of ['none', 'before-first-use', 'with-data'])
         await db
           .collection('extension_namespaces')
           .updateOne({ extensionId: id }, { $set: { data: { records: ['saved'] } } });
+      }
+      if (schemaCase) {
+        const filter = { license: shop.license, branch_id: shop.branchId, extensionId: id };
+        const sale = { ...filter, _id: new ObjectId(), sales_id: 'QA-POST-UPDATE',
+          currency: 'USD', totalMinor: 2175, taxMinor: 175, status: 'paid' };
+        const receipt = { ...filter, operationId: 'checkout-0004', saleId: sale._id, status: 'committed' };
+        await db.collection('sales').insertOne(sale);
+        await db.collection('extension_command_receipts').insertOne(receipt);
+        const states = db.collection('extension_namespaces');
+        const data = { version: damage === 'schema-changed' ? 2 : 1, records: [sale.sales_id] };
+        const active = loader.loadVerifiedDirectory(path.join(root, id, 'versions', '1.1.0'), publicKey);
+        await namespace.setEnabled(db, shop, active.descriptor, actor, true);
+        await states.updateOne(filter, { $set: { data } });
+        if (damage === 'schema-sibling') {
+          await states.insertOne({ ...filter, branch_id: new ObjectId(), data: { version: 2 } });
+        }
+        await recovery.recover(db, shop, actor.userId, { id, action: 'disable' });
+        const review = () => recovery.recover(db, shop, actor.userId, { id, action: 'previous' });
+        const current = path.join(root, id, 'current');
+        const expected = damage === 'schema-compatible' ? '1.0.0' : '1.1.0';
+        if (damage === 'schema-changed' || damage === 'schema-sibling') {
+          await assert.rejects(review(), { code: 'extension_state_version_incompatible', status: 409 });
+          assert.ok(!queue.read(root));
+        } else {
+          const prior = await review();
+          if (damage === 'schema-after-consent') {
+            await assert.rejects(apply(prior.version, prior.currentDigest, async () => {
+              assert.ok(queue.read(root));
+              data.version = 2;
+              await states.updateOne(filter, { $set: { data } });
+            }),
+              { code: 'extension_state_version_incompatible' });
+            queue.cancel({ root, scope: shop });
+          } else {
+            await apply(prior.version, prior.currentDigest);
+          }
+        }
+        assert.equal(fs.readFileSync(current, 'utf8').trim(), expected);
+        assert.equal(fs.existsSync(path.join(root, id, 'activation.pending.json')), false);
+        const installed = await db.collection('extension_installations').findOne(filter);
+        assert.equal(installed.packageDigest, expected === '1.0.0' ? original : bad);
+        const retained = await states.findOne(filter);
+        assert.equal(retained.lifecycle.enabled, false);
+        assert.deepEqual(retained.data, data);
+        assert.deepEqual(await db.collection('sales').find().toArray(), [sale]);
+        assert.deepEqual(await db.collection('extension_command_receipts').find().toArray(), [receipt]);
+        return;
       }
       if (damage !== 'none')
         fs.writeFileSync(path.join(root, id, 'versions', '1.1.0', 'worker.js'), 'damaged');
@@ -925,6 +978,19 @@ test(
       };
       if (index === 0) {
         await assert.rejects(shared.inspect(db, shops[0], prior), /Use Recovery/);
+        // A retained namespace can change between the review and approval.
+        // Never identify the affected shop or write an obsolete approval.
+        const privateScope = { extensionId: id, license: shops[2].license, branch_id: shops[2].branchId };
+        const saved = await installations.findOne({ branch_id: shops[0].branchId });
+        const incompatible = await states.insertOne({ ...privateScope, data: { version: 2 } });
+        const denied = await post(0, 'activate', body, 409);
+        assert.equal(denied.error.code, 'extension_state_version_incompatible');
+        assert.match(denied.error.message, /leave the extension disabled.*signed repair/i);
+        assert.equal(JSON.stringify(denied).includes(String(shops[2].branchId)), false);
+        assert.equal(JSON.stringify(denied).includes(String(shops[2].license)), false);
+        assert.deepEqual(await installations.findOne({ branch_id: shops[0].branchId }), saved);
+        assert.equal(queue.read(root), null);
+        await states.deleteOne({ _id: incompatible.insertedId });
         await post(0, 'activate', { ...body, sharedPlan }, 409);
         await post(0, 'activate', { ...body, recovery: false }, 409);
       }

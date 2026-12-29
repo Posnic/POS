@@ -62,6 +62,16 @@ function pointer(directory, name) {
   if (!/^\d+\.\d+\.\d+(?:-[a-z0-9.-]+)?$/.test(version)) fail('extension_version_invalid');
   return version;
 }
+// A shared package pointer changes the code that reads every retained
+// branch namespace. Review and locked activation must agree on its format.
+function assertStateCompatibility(namespaces, descriptor) {
+  if (
+    namespaces.some(
+      (row) => row.data?.version !== undefined && row.data.version !== descriptor.initialState.version
+    )
+  )
+    fail('extension_state_version_incompatible');
+}
 /** Offline activation only. The API holds the same runtime lock for its whole
  * lifetime, so new commands cannot race the pending-operation inspection.
  * Journaled pointer/enablement writes resume after interruption. No namespace
@@ -158,17 +168,13 @@ async function activateStagedVersion({
       fail('extension_access_approval_required');
     const namespaces = await db
       .collection('extension_namespaces')
-      .find({ extensionId: id })
+      .find(
+        { extensionId: id },
+        { projection: { license: 1, branch_id: 1, lifecycle: 1, pending: 1, 'data.version': 1 } }
+      )
       .toArray();
     if (namespaces.some((row) => row.pending)) fail('extension_activation_operation_pending');
-    if (
-      namespaces.some(
-        (row) =>
-          row.data?.version !== undefined &&
-          row.data.version !== verified.descriptor.initialState.version
-      )
-    )
-      fail('extension_state_version_incompatible');
+    assertStateCompatibility(namespaces, verified.descriptor);
     const journalFile = path.join(directory, 'activation.pending.json');
     let journal;
     if (fs.existsSync(journalFile)) {
@@ -428,4 +434,4 @@ async function activateStagedVersion({
     await lock.release();
   }
 }
-module.exports = { activateStagedVersion, pointer };
+module.exports = { activateStagedVersion, pointer, assertStateCompatibility };

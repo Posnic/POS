@@ -1209,6 +1209,8 @@ function respondError(res, error) {
   const status = error.status || error.statusCode;
   const accessMessages = {
     extension_version_quarantined: 'This release is quarantined for this branch. Choose a different release.',
+    extension_state_version_incompatible:
+      'No compatible verified copy is available. Leave the extension disabled and install a signed repair.',
     extension_incompatible:
       'This package is incompatible with the current Posnic version or capabilities. Choose a compatible release.',
     extension_connector_not_provisioned:

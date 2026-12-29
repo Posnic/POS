@@ -249,6 +249,13 @@ source and fresh approval. Reconcile uncertain transactions before restarting.
    target version and access, then choose **Approve rollback for this branch**.
    A normal update approval cannot authorize this operation. The 24-hour
    review window and withdrawal controls also apply to rollback.
+   Posnic checks saved data versions across the host before offering the
+   previous package and checks them again at startup. If any declared
+   version differs, leave the extension disabled and obtain a signed repair
+   that supports the saved data. Do not edit a version number or restore an
+   older database to force a rollback. Retain post-update sales and receipts.
+   A matching version alone cannot verify compatibility of undeclared
+   format changes. Rehearse the rollback on an isolated copy first.
 3. After the last approval, restart the host. All branches must still be
    disabled. Posnic verifies the saved signed package, prior installation,
    permissions and source status. An unreadable current worker can be
