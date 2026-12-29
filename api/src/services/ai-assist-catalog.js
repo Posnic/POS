@@ -240,15 +240,28 @@ function parse(question) {
     text.match(
       /^(?:please )?(?:add|create) (?:a )?(.{3,20}?) tax(?: rate)? (?:at |of )?(\d{1,3}(?:\.\d{1,2})?)\s*(?:%|percent)[.!]?$/i
     );
-  const taxSuffix = text.match(
-    /(?:\s+(including|inclusive of|inclusive|with|plus|exclusive of|excluding)\s+|\s*(\+)\s*)(?:(\d+(?:\.\d+)?)\s*(?:%|per\s*cent\b)\s*)?(?:tax|gst)(?:\s+(\d+(?:\.\d+)?)\s*(?:%|per\s*cent\b))?[.!]?$/i
-  );
-  if (taxSuffix?.[3] && taxSuffix[4] && /^(?:add|create) /i.test(text))
+  // A default selects a rate. Only an explicit price basis overrides the outlet's tax treatment.
+  const defaultClause = /,\s*use (?:the )?default(?: (?:tax|gst))?[.!]?$/i;
+  const useDefault = defaultClause.test(text);
+  const taxSuffix = text
+    .replace(defaultClause, '')
+    .trimEnd()
+    .match(
+      /(?:\s+(including|inclusive of|inclusive|with|plus|before|exclusive of|excluding)\s+|\s*(\+)\s*)((?:the )?default\s+)?(?:(\d+(?:\.\d+)?)\s*(?:%|per\s*cent\b)\s*)?(?:tax|gst)(?:\s+(\d+(?:\.\d+)?)\s*(?:%|per\s*cent\b))?[.!]?$/i
+    );
+  const defaultRequested = useDefault || Boolean(taxSuffix?.[3]);
+  const explicitRate = taxSuffix?.[4] || taxSuffix?.[5];
+  if (useDefault && !taxSuffix) return null;
+  if (
+    taxSuffix &&
+    ((taxSuffix[4] && taxSuffix[5]) || (defaultRequested && explicitRate)) &&
+    /^(?:please )?(?:add|create) /i.test(text)
+  )
     return { kind: 'create', setup: true, conflictingTax: true };
   if (tax && !containsPrice(tax[1]))
     return { kind: 'tax', name: tax[1].trim(), amount: Number(tax[2]) };
   const exclusive =
-    taxSuffix && /^(?:plus|exclusive of|excluding|\+)$/i.test(taxSuffix[1] || taxSuffix[2]);
+    taxSuffix && /^(?:plus|before|exclusive of|excluding|\+)$/i.test(taxSuffix[1] || taxSuffix[2]);
   let itemText = taxSuffix ? text.slice(0, taxSuffix.index) : text;
   if (/^(?:add|create) /i.test(itemText))
     itemText = itemText
@@ -296,18 +309,24 @@ function parse(question) {
   // for an explicit price with a tax qualifier on a new catalog item.
   const local =
     taxSuffix &&
-    /^(?:please )?(?:create|add) .+ (?:at|price) \d{1,8}(?:\.\d{1,2})?$/i.test(itemText);
+    /^(?:please )?(?:create|add) .+ (?:at|price|for) \d{1,8}(?:\.\d{1,2})?$/i.test(itemText);
   const match = itemText.match(
     /^(?:please )?(add|create|edit|update|change) (?:(?:(?:a new|a|an|the|new) )?(?:item|product) (?:called |named )?)?([^<>\r\n]{1,200}?) (?:price )?(?:(?:at|to|for) )?(?:((?:indian )?rupees?|rs\.?|[a-z]{3}|[$₹€£])\s*(\d{1,8}(?:\.\d{1,2})?)|(\d{1,8}(?:\.\d{1,2})?)\s*((?:indian )?rupees?|rs\.?|[a-z]{3}|[$₹€£])?)(?: item)?[.!]?$/i
   );
   if (!match) return null;
   const token = (match[3] || match[6])?.toUpperCase();
   const currency = aliases.get(token) || token;
-  if (!currency && !local) return null;
+  if (!currency && !local) {
+    if (taxSuffix && /^(?:add|create)$/i.test(match[1]) && !token)
+      return { kind: 'create', setup: true, missingPrice: true };
+    return null;
+  }
   if (currency && currency !== '$' && !knownCurrencies.has(currency)) return null;
   const kind = costRequest ? 'cost' : /^(add|create)$/i.test(match[1]) ? 'create' : 'price';
   if (taxSuffix && kind !== 'create') return null;
   const name = match[2].trim();
+  if (kind === 'create' && local && !currency && /^\d+\s/.test(name))
+    return { kind: 'create', setup: true, missingPrice: true };
   if (kind === 'create' && containsPrice(name)) return { kind, setup: true };
   if (
     kind === 'create' &&
@@ -323,8 +342,12 @@ function parse(question) {
     name,
     ...(taxSuffix
       ? {
-          ...(exclusive ? { exclusive: true } : { inclusive: true }),
-          taxChoice: taxSuffix[3] || taxSuffix[4] || null,
+          ...(defaultRequested && /^with$/i.test(taxSuffix[1])
+            ? { outletBasis: true }
+            : exclusive
+              ? { exclusive: true }
+              : { inclusive: true }),
+          taxChoice: explicitRate || null,
         }
       : {}),
     ...(sku ? { sku: sku[1].trim() } : {}),
@@ -1388,9 +1411,11 @@ async function propose(req, question, op) {
   }
   if (op.setup && !op.individual) {
     const prompts = {
-      create: op.conflictingTax
-        ? 'Nothing was added. Give one item price and one tax rate, or say “plus tax” to use the outlet default.'
-        : 'Nothing was added. I found more than one price. Send one item and its selling price per message.',
+      create: op.missingPrice
+        ? 'What is the selling price per item? Include “at” before the price so it is clear which number is the price.'
+        : op.conflictingTax
+          ? 'Nothing was added. Give one item price and one tax rate, or say “plus tax” to use the outlet default.'
+          : 'Nothing was added. I found more than one price. Send one item and its selling price per message.',
       group_pricing:
         'Choose the customer group and its ongoing discount. Only members of that group will receive the price list.',
       seasonal_coupon:
@@ -1638,7 +1663,12 @@ async function propose(req, question, op) {
     return data;
   }
   // Match the new-item form when the request does not specify a tax treatment.
-  if (op.kind === 'create' && !op.inclusive && !op.exclusive && result.defaultTax) {
+  if (
+    op.kind === 'create' &&
+    !op.inclusive &&
+    !op.exclusive &&
+    (op.outletBasis || result.defaultTax)
+  ) {
     op = {
       ...op,
       implicitTax: true,
