@@ -1804,6 +1804,7 @@ class AskPosnicController {
       const invoiceEdit =
         (req.assistAccess.cloud || communityPurchases || unverifiedCloud) &&
         routing.invoiceRefinement(question);
+      const reminderRequest = receivableReport.reminderRequest(question);
       const ageReply =
         req.body?.conversation_id &&
         preferences.store_conversations &&
@@ -1811,7 +1812,8 @@ class AskPosnicController {
       const previousTurn =
         !namedOrder &&
         req.body?.conversation_id &&
-        (ageReply ||
+        (reminderRequest?.follow ||
+          ageReply ||
           (invoiceEdit && preferences.store_conversations) ||
           cost !== null ||
           purchase ||
@@ -2424,6 +2426,7 @@ class AskPosnicController {
         (creditSales && { intent: 'recent_sales', period: creditChoice.period }) ||
         selectedReport ||
         categoryReply ||
+        (reminderRequest && { intent: 'payment_reminders' }) ||
         balanceFollowup ||
         refinedInvoices ||
         (customerReceipts &&
@@ -4330,6 +4333,14 @@ class AskPosnicController {
             req.body?.client
           );
         if (data.cloud_offer === 'signup' || unverifiedCloud) {
+          if (intent === 'payment_reminders') {
+            const range = reminderRequest?.range;
+            data.answer = range?.invalid
+              ? 'Choose positive days in ascending order. Nothing was sent.'
+              : 'Open Invoices and check ' +
+                (range ? 'bills ' + range.label : 'each overdue balance') +
+                '.\nReview the name and amount. Nothing was sent.';
+          }
           if (intent === 'open_registers')
             data.answer = registers.allowed(req)
               ? 'I can’t check live till status here.\nAsk each cashier to confirm whether their register is open.'
@@ -5099,16 +5110,10 @@ class AskPosnicController {
         return res.json({ type: 'success', data });
       }
       if (receivableIntents.includes(intent)) {
-        const result = await receivableReport.read(
-          req,
-          model,
-          intent,
-          question,
-          false,
-          undefined,
-          undefined,
-          balanceFollowup?.range
-        );
+        const result = await receivableReport.read(req, model, intent, question, {
+          ageFilter: balanceFollowup?.range,
+          priorOverdue: reminderRequest?.follow ? previousTurn : undefined,
+        });
         const data = openAccounts.attachExport(req, {
           ...result,
           intent,

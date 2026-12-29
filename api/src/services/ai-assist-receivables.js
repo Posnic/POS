@@ -93,7 +93,43 @@ function ageReply(question) {
   return range ? { intent: 'overdue_customers', range } : null;
 }
 
+// Use the same range grammar for reports and reminder reviews. Only a
+// complete draft request can select a range. No delivery verbs or recipients.
+function reminderRequest(question) {
+  const text = ageWords(question).replace(/,? (?:do not send|don't send|without sending)$/, '');
+  const match =
+    /^(?:please )?(?:prepare|draft|write|compose|create|generate) (?:(?:a|one) )?(?:payment )?reminders?(?: drafts?)?(?: (?:per|for each) (invoice|bill|receipt|customer))?(?: for (.+))?$/.exec(
+      text
+    );
+  if (!match) return null;
+  const perBill = !!match[1] && match[1] !== 'customer';
+  const subject = match[2];
+  if (
+    !subject ||
+    /^(?:them|(?:the )?(?:above|listed) (?:list|customers|balances)|(?:each of )?(?:these|those)(?: overdue)?(?: customers| bills| invoices| balances)?)$/.test(
+      subject
+    )
+  )
+    return {
+      follow: true,
+      perBill: perBill || /^each of (?:these|those) (?:invoices|bills)$/.test(subject || ''),
+    };
+  const range = overdueThreshold(subject.replace(/^(bills?|invoices?) /, 'unpaid $1 '));
+  return range ? { range, perBill } : null;
+}
+
+function rangeKey(range) {
+  if (!range || range.label === 'past due') return;
+  return range.label.replace(/ past due$/, '');
+}
+function storedRange(key) {
+  if (typeof key !== 'string' || key.length > 40) return null;
+  const range = dayRange(key);
+  return range && !range.invalid && rangeKey(range) === key ? range : null;
+}
+
 function intentFrom(question) {
+  if (reminderRequest(question)?.range) return 'payment_reminders';
   if (overdueThreshold(question)) return 'overdue_customers';
   if (
     /\b(?:prepare|draft|compose|write|create|generate)\b/i.test(question) &&
@@ -569,10 +605,7 @@ async function read(
   model,
   intent,
   question,
-  ageSummary = false,
-  asOf = new Date(),
-  billMode,
-  ageFilter
+  { ageSummary = false, asOf = new Date(), billMode, ageFilter, priorOverdue } = {}
 ) {
   if (!canRead(req))
     throw Object.assign(new Error('Customer, invoice and financial report access is required.'), {
@@ -591,17 +624,35 @@ async function read(
   const home = money.policy(branch);
   const prompt = (answer) => ({ answer, scope, customer_ids: [], metrics: [] });
   const drafts = intent === 'payment_reminders';
+  const request = drafts && reminderRequest(question);
   const perBill =
     drafts &&
     (billMode ??
+      request?.perBill ??
       /\b(?:each|per|every|individual)\s+(?:(?:unpaid|overdue|late|outstanding|past[- ]due)\s+)?(?:bill|invoice|receipt)s?\b/i.test(
         question
       ));
-  const threshold = intent === 'overdue_customers' ? ageFilter || overdueThreshold(question) : null;
+  const oldScope = priorOverdue?.scope;
+  if (
+    request?.follow &&
+    (priorOverdue?.intent !== 'overdue_customers' ||
+      !priorOverdue.presentation ||
+      oldScope?.branch_id !== scope.branch_id ||
+      !oldScope.overdue_snapshot ||
+      (oldScope.overdue_range && !storedRange(oldScope.overdue_range)))
+  )
+    return prompt(
+      'Open an overdue customer report first, then ask for drafts from that list. Nothing was sent.'
+    );
+  const threshold = drafts
+    ? request?.range || (request?.follow ? storedRange(oldScope.overdue_range) : ageFilter)
+    : intent === 'overdue_customers'
+      ? ageFilter || overdueThreshold(question)
+      : null;
   if (threshold?.invalid)
     return prompt('Choose positive days in ascending order, such as 31 to 60 days past due.');
   const overdueOnly = drafts || intent === 'overdue_customers';
-  const instructions = question.replace(
+  const instructions = (request ? '' : question).replace(
     /\b(?:don['’]?t|do not|never|without)\s+(?:send(?:ing)?|contact(?:ing)?|notify(?:ing)?)\b/gi,
     ''
   );
@@ -628,6 +679,7 @@ async function read(
     );
   if (
     !threshold &&
+    !request &&
     /\d|\b(?:last|yesterday|tomorrow|since|between|before|after|except|excluding|above|below|only|across|branches|month|week|year)\b/i.test(
       question
     )
@@ -635,6 +687,12 @@ async function read(
     return prompt(
       'This report shows all current customer balances at this outlet. Ask for accounts receivable ageing to see overdue amounts by age.'
     );
+  // Bind a follow-up to the exact bills the operator just saw. Re-read
+  // permissions and current balances on every request, including copy.
+  const snapshot =
+    overdueOnly && (!drafts || request?.follow)
+      ? require('node:crypto').createHash('sha256')
+      : null;
   const visible = await customerFilter(req.tenantContext, {});
   const oid = (input) => ({ $convert: { input, to: 'objectId', onError: null, onNull: null } });
   const cursor = req.db.collection('sales').aggregate(
@@ -653,6 +711,7 @@ async function read(
           ],
         },
       },
+      ...(snapshot ? [{ $sort: { _id: 1 } }] : []),
       {
         $project: {
           invoice_payment_pending: 1,
@@ -755,6 +814,18 @@ async function read(
     }
     const age = bucket(dueDate, now);
     if (overdueOnly && !isOverdueBand(age)) continue;
+    if (snapshot)
+      snapshot.update(
+        JSON.stringify([
+          id,
+          sale.customer.name,
+          String(sale._id),
+          currency,
+          setting.currencyDigits,
+          due,
+          dueDate,
+        ])
+      );
     ids.add(id);
     const key = JSON.stringify([currency, setting.currencyDigits]);
     if (!groups.has(key))
@@ -803,6 +874,15 @@ async function read(
         'More than 500 customers have open balances. Review the full report in Invoices.'
       );
   }
+  if (overdueOnly) {
+    if (rangeKey(threshold)) scope.overdue_range = rangeKey(threshold);
+    const current = snapshot?.digest('hex');
+    if (!drafts) scope.overdue_snapshot = current;
+    if (request?.follow && current !== oldScope.overdue_snapshot)
+      return prompt(
+        'The overdue list changed. Check the latest balances before preparing reminders. Nothing was sent.'
+      );
+  }
   if (ageSummary) return { scope, customer_ids: [...ids], groups, uncertain };
   const ageing = intent === 'receivable_ageing',
     rows = [],
@@ -811,7 +891,7 @@ async function read(
     totals = [];
   for (const group of [...groups.values()].sort((a, b) => a.currency.localeCompare(b.currency))) {
     const value = (n) => money.fromMinor(n, group.setting).toFixed(group.setting.currencyDigits);
-    if (threshold) {
+    if (threshold && !drafts) {
       const sum = group.bands.reduce((total, band) => total + BigInt(band.sum), 0n);
       if (sum > BigInt(Number.MAX_SAFE_INTEGER))
         return prompt(
@@ -840,8 +920,9 @@ async function read(
                 a.name +
                 ', our records show ' +
                 amount +
-                ' past due' +
-                bill +
+                (scope.overdue_range
+                  ? (bill || ' for bills') + ' ' + scope.overdue_range + ' past due'
+                  : ' past due' + bill) +
                 '. Please arrange payment or let us know if you have already paid. Thank you.',
             ]);
             customerIds.push(a.id);
@@ -854,6 +935,7 @@ async function read(
                     branchId,
                     a.id,
                     perBill,
+                    ...(scope.overdue_range ? [scope.overdue_range] : []),
                     perBill ? charge : charges,
                     rows.at(-1),
                   ])
@@ -880,31 +962,33 @@ async function read(
   }
   if (rows.length > 500)
     return prompt('This report exceeds the chat limit. Review balances in Invoices.');
-  const answer = threshold
-    ? (bills ? 'Customer balances ' : 'No verified customer balances ') +
-      threshold.label +
-      '.' +
-      (totals.length ? '\n' + totals.join(' · ') : '')
-    : drafts
-      ? rows.length
-        ? 'Review ' +
-          rows.length +
-          ' payment reminder draft' +
-          (rows.length === 1 ? '' : 's') +
-          '. Nothing was sent.'
-        : 'No verified overdue balances are eligible for reminders. Nothing was sent.'
-      : overdueOnly
-        ? bills
-          ? 'Past-due balances by customer and currency.'
-          : 'No verified overdue balances for visible customers.'
-        : bills
-          ? 'Open balances for ' +
-            ids.size +
-            (ids.size === 1 ? ' customer' : ' customers') +
-            ' across ' +
-            bills +
-            (bills === 1 ? ' bill.' : ' bills.')
-          : 'No verified outstanding balances for visible customers.';
+  const answer =
+    threshold && !drafts
+      ? (bills ? 'Customer balances ' : 'No verified customer balances ') +
+        threshold.label +
+        '.' +
+        (totals.length ? '\n' + totals.join(' · ') : '')
+      : drafts
+        ? rows.length
+          ? 'Review ' +
+            rows.length +
+            ' payment reminder draft' +
+            (rows.length === 1 ? '' : 's') +
+            (threshold ? ' for bills ' + threshold.label : '') +
+            '. Nothing was sent.'
+          : 'No verified overdue balances are eligible for reminders. Nothing was sent.'
+        : overdueOnly
+          ? bills
+            ? 'Past-due balances by customer and currency.'
+            : 'No verified overdue balances for visible customers.'
+          : bills
+            ? 'Open balances for ' +
+              ids.size +
+              (ids.size === 1 ? ' customer' : ' customers') +
+              ' across ' +
+              bills +
+              (bills === 1 ? ' bill.' : ' bills.')
+            : 'No verified outstanding balances for visible customers.';
   const note =
     (drafts
       ? 'Confirm the recipient and current balance before sharing. Drafts include only amounts past due.'
@@ -964,7 +1048,7 @@ async function read(
 // Rebuild the draft from today's authorised open balances. A different bill
 // with the same total must not silently replace the reviewed one.
 async function verifyDraft(req, res) {
-  const { report_branch, signature, perBill } = req.body;
+  const { report_branch, signature, perBill, overdue_range } = req.body;
   const platform = require('./ask-posnic-platform.service');
   if (
     !req.assistAccess?.cloud ||
@@ -977,21 +1061,17 @@ async function verifyDraft(req, res) {
       { statusCode: 403 }
     );
   if (
+    (overdue_range !== undefined && !storedRange(overdue_range)) ||
     typeof signature !== 'string' ||
     !/^[a-f0-9]{64}$/.test(signature) ||
     typeof perBill !== 'boolean'
   )
     throw Object.assign(new Error('Request a new reminder review.'), { statusCode: 400 });
   const model = await require('../controllers/dashboard.controller').ensureContext(req);
-  const { presentation: view } = await read(
-    req,
-    model,
-    'payment_reminders',
-    '',
-    false,
-    new Date(),
-    perBill
-  );
+  const { presentation: view } = await read(req, model, 'payment_reminders', '', {
+    billMode: perBill,
+    ageFilter: storedRange(overdue_range),
+  });
   const i = view?.draftChecks?.indexOf(signature) ?? -1;
   if (i < 0)
     throw Object.assign(
@@ -1016,6 +1096,7 @@ module.exports = {
   isOverdueBand,
   intentFrom,
   ageReply,
+  reminderRequest,
   overdueThreshold,
   canRead,
   read,

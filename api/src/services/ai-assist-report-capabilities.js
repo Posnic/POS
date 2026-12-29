@@ -24,7 +24,7 @@ const reportCapabilities = {
     intent: 'payment_reminders',
     permission: 'receivableReportAllowed',
     description:
-      'Draft polite messages to follow up on late payments. Includes suggested wording for chasing overdue bills per customer or per invoice, for review only. No delivery, scheduling, payment recording or individual filters.',
+      'Draft polite messages to follow up on late payments. Includes suggested wording for chasing overdue bills per customer or per invoice, optionally limited to overdue days or the current overdue list, for review only. No delivery, scheduling, payment recording or individual filters.',
   },
   overdueCustomers: {
     intent: 'overdue_customers',
