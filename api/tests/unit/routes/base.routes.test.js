@@ -52,6 +52,9 @@ describe('base routes', () => {
     const findOne = jest.fn()
       .mockResolvedValueOnce({ routeId, license: 'private', _id: 'private' })
       .mockResolvedValueOnce(null)
+      .mockResolvedValueOnce({ routeId })
+      .mockResolvedValueOnce(null)
+      .mockResolvedValueOnce(null)
       .mockRejectedValueOnce(new Error('unavailable'));
     const req = { get: () => '1', db: { collection: () => ({ findOne }) } };
     const res = { set: jest.fn(), json: jest.fn(), sendStatus: jest.fn() };
@@ -59,10 +62,12 @@ describe('base routes', () => {
     expect(res.set).toHaveBeenCalledWith('Cache-Control', 'no-store');
     expect(res.json).toHaveBeenCalledWith({ status: 'UP', routeId });
     await healthHandler()(req, res);
+    expect(res.json).toHaveBeenCalledTimes(2);
+    await healthHandler()(req, res);
     expect(res.sendStatus).toHaveBeenCalledWith(404);
     await healthHandler()(req, res);
     expect(res.sendStatus).toHaveBeenCalledWith(503);
-    expect(res.json).toHaveBeenCalledTimes(1);
+    expect(res.json).toHaveBeenCalledTimes(2);
   });
 
   test('tells a stranger that it is up, and nothing else', () => {

@@ -57,10 +57,16 @@ router.get('/health', optionalProtect, async (req, res) => {
         {},
         { sort: { completedAt: -1 }, projection: { _id: 0, routeId: 1 } }
       );
-      if (typeof receipt?.routeId !== 'string' || !/^[a-f0-9-]{36}$/.test(receipt.routeId)) {
+      // Older installations have no creation receipt. A verified binding
+      // records only the routing identity, never a synthetic installation.
+      const record = receipt || await req.db.collection('shop_route_bindings').findOne(
+        { _id: 'legacy' },
+        { projection: { _id: 0, routeId: 1 } }
+      );
+      if (typeof record?.routeId !== 'string' || !/^[a-f0-9-]{36}$/.test(record.routeId)) {
         return res.sendStatus(404);
       }
-      return res.json({ status: 'UP', routeId: receipt.routeId });
+      return res.json({ status: 'UP', routeId: record.routeId });
     } catch {
       return res.sendStatus(503);
     }
