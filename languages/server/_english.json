@@ -1924,6 +1924,9 @@
   "Purchase voided - stock reversed, record kept": [
     "src/models/receiving.model.js"
   ],
+  "Purchase voided. Stock unchanged.": [
+    "src/models/receiving.model.js"
+  ],
   "Push unavailable": [
     "app.js"
   ],

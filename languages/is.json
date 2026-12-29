@@ -5663,5 +5663,9 @@
   "lang_zero_commission_up_to_the_first_threshold": "Núll þóknun upp að fyrsta þröskuldi.",
   "lang_automatically_send_whatsapp_receipts_after": "Senda kvittanir sjálfkrafa með WhatsApp eftir greiðslu",
   "lang_could_not_save_whatsapp_receipt_settings": "Ekki tókst að vista stillingar fyrir WhatsApp-kvittanir.",
-  "lang_manage_whatsapp_templates": "Stjórna WhatsApp-sniðmátum"
+  "lang_manage_whatsapp_templates": "Stjórna WhatsApp-sniðmátum",
+  "lang_purchase_stock_hint": "Taktu hakið af ef þú hefur þegar bætt þessum vörum við í Quick Stock eða birgðum.",
+  "lang_purchase_stock_separate": "Birgðir skráðar sérstaklega",
+  "lang_sl_label_position": "Miði {current} af {total}",
+  "lang_sl_pending": "Prentverk bíður. Athugaðu prentarann og prentröðina áður en þú prentar aftur."
 }

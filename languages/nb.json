@@ -5663,5 +5663,9 @@
   "lang_zero_commission_up_to_the_first_threshold": "Null provisjon opp til første terskel.",
   "lang_automatically_send_whatsapp_receipts_after": "Send kvitteringer automatisk via WhatsApp etter betaling",
   "lang_could_not_save_whatsapp_receipt_settings": "Kunne ikke lagre innstillingene for WhatsApp-kvitteringer.",
-  "lang_manage_whatsapp_templates": "Administrer WhatsApp-maler"
+  "lang_manage_whatsapp_templates": "Administrer WhatsApp-maler",
+  "lang_purchase_stock_hint": "Fjern merket hvis du allerede har lagt til disse varene i Quick Stock eller på lageret.",
+  "lang_purchase_stock_separate": "Lagerbeholdning registrert separat",
+  "lang_sl_label_position": "Etikett {current} av {total}",
+  "lang_sl_pending": "Utskriftsjobben venter. Kontroller skriveren og køen før du skriver ut på nytt."
 }

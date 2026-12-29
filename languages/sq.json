@@ -5663,5 +5663,9 @@
   "lang_zero_commission_up_to_the_first_threshold": "Komision zero deri në pragun e parë.",
   "lang_automatically_send_whatsapp_receipts_after": "Dërgo automatikisht faturat me WhatsApp pas pagesës",
   "lang_could_not_save_whatsapp_receipt_settings": "Cilësimet e faturave të WhatsApp nuk u ruajtën.",
-  "lang_manage_whatsapp_templates": "Menaxho shabllonet e WhatsApp"
+  "lang_manage_whatsapp_templates": "Menaxho shabllonet e WhatsApp",
+  "lang_purchase_stock_hint": "Hiqni shenjën nëse i keni shtuar tashmë këta artikuj te Quick Stock ose te Inventari.",
+  "lang_purchase_stock_separate": "Stoku u regjistrua veçmas",
+  "lang_sl_label_position": "Etiketa {current} nga {total}",
+  "lang_sl_pending": "Printimi është në pritje. Kontrolloni printerin dhe radhën para se të printoni përsëri."
 }

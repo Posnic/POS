@@ -2367,6 +2367,8 @@
   "lang_ps_margin_category": "कीमत सेटिंग - मार्जिन श्रेणी",
   "lang_ps_margin_scope": "कीमत सेटिंग - मार्जिन दायरा",
   "lang_purchase": "खरीद",
+  "lang_purchase_stock_hint": "अगर आप ये आइटम त्वरित स्टॉक या इन्वेंट्री में पहले ही जोड़ चुके हैं, तो यह विकल्प हटाएँ।",
+  "lang_purchase_stock_separate": "स्टॉक अलग से दर्ज किया गया",
   "lang_purchase_2": "खरीद #",
   "lang_purchase_3": "खरीद",
   "lang_purchase_4": "खरीद",
@@ -5744,5 +5746,7 @@
   "lang_zero_commission_up_to_the_first_threshold": "पहली सीमा तक जीरो कमीशन।",
   "lang_automatically_send_whatsapp_receipts_after": "भुगतान के बाद WhatsApp पर रसीदें अपने आप भेजें",
   "lang_could_not_save_whatsapp_receipt_settings": "WhatsApp रसीद की सेटिंग सेव नहीं हो सकी।",
-  "lang_manage_whatsapp_templates": "WhatsApp टेम्पलेट प्रबंधित करें"
+  "lang_manage_whatsapp_templates": "WhatsApp टेम्पलेट प्रबंधित करें",
+  "lang_sl_label_position": "{total} में से लेबल {current}",
+  "lang_sl_pending": "प्रिंट का काम लंबित है। दोबारा प्रिंट करने से पहले प्रिंटर और प्रिंट कतार की जाँच करें।"
 }

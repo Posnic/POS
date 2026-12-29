@@ -5663,5 +5663,9 @@
   "lang_zero_commission_up_to_the_first_threshold": "Comision zero până la primul prag.",
   "lang_automatically_send_whatsapp_receipts_after": "Trimite automat bonurile prin WhatsApp după plată",
   "lang_could_not_save_whatsapp_receipt_settings": "Setările pentru bonurile WhatsApp nu au putut fi salvate.",
-  "lang_manage_whatsapp_templates": "Gestionează șabloanele WhatsApp"
+  "lang_manage_whatsapp_templates": "Gestionează șabloanele WhatsApp",
+  "lang_purchase_stock_hint": "Debifați dacă ați adăugat deja aceste articole în Quick Stock sau în Inventar.",
+  "lang_purchase_stock_separate": "Stoc înregistrat separat",
+  "lang_sl_label_position": "Eticheta {current} din {total}",
+  "lang_sl_pending": "Imprimare în așteptare. Verificați imprimanta și coada înainte de a imprima din nou."
 }

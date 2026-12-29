@@ -5663,5 +5663,9 @@
   "lang_zero_commission_up_to_the_first_threshold": "Μηδενική προμήθεια μέχρι το πρώτο όριο.",
   "lang_automatically_send_whatsapp_receipts_after": "Αυτόματη αποστολή αποδείξεων μέσω WhatsApp μετά την πληρωμή",
   "lang_could_not_save_whatsapp_receipt_settings": "Δεν ήταν δυνατή η αποθήκευση ρυθμίσεων αποδείξεων WhatsApp.",
-  "lang_manage_whatsapp_templates": "Διαχείριση προτύπων WhatsApp"
+  "lang_manage_whatsapp_templates": "Διαχείριση προτύπων WhatsApp",
+  "lang_purchase_stock_hint": "Αποεπιλέξτε αν έχετε ήδη προσθέσει αυτά τα είδη στο Quick Stock ή στην Αποθήκη.",
+  "lang_purchase_stock_separate": "Το απόθεμα καταχωρίστηκε ξεχωριστά",
+  "lang_sl_label_position": "Ετικέτα {current} από {total}",
+  "lang_sl_pending": "Η εκτύπωση εκκρεμεί. Ελέγξτε τον εκτυπωτή και την ουρά πριν εκτυπώσετε ξανά."
 }

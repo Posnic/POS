@@ -232,7 +232,12 @@ class ReceivingRepository extends BaseModel {
 
     // Stock log integration (PHP line 950-965)
     // Only log if receiving_status is 'Received' AND stock_management is enabled
-    if (stockManagement && receiving.receiving_status === 'Received' && receiving.items) {
+    if (
+      stockManagement &&
+      receiving.add_to_stock !== false &&
+      receiving.receiving_status === 'Received' &&
+      receiving.items
+    ) {
       const stockLogsRepository = new StockLogsRepository();
       const itemsCollection = await this.getCollection('items');
       const now = new Date();

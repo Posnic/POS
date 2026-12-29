@@ -5663,5 +5663,9 @@
   "lang_zero_commission_up_to_the_first_threshold": "Nolla palkkio ensimmäiseen kynnykseen asti.",
   "lang_automatically_send_whatsapp_receipts_after": "Lähetä kuitit automaattisesti WhatsAppissa maksun jälkeen",
   "lang_could_not_save_whatsapp_receipt_settings": "WhatsApp-kuittien asetuksia ei voitu tallentaa.",
-  "lang_manage_whatsapp_templates": "Hallitse WhatsApp-malleja"
+  "lang_manage_whatsapp_templates": "Hallitse WhatsApp-malleja",
+  "lang_purchase_stock_hint": "Poista valinta, jos lisäsit nämä nimikkeet jo Quick Stockissa tai varastossa.",
+  "lang_purchase_stock_separate": "Varastosaldo kirjattu erikseen",
+  "lang_sl_label_position": "Tarra {current}/{total}",
+  "lang_sl_pending": "Tulostustyö odottaa. Tarkista tulostin ja tulostusjono ennen uutta tulostusta."
 }

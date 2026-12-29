@@ -2188,6 +2188,8 @@
   "lang_ps_margin_category": "Marge : catégorie",
   "lang_ps_margin_scope": "Marge : portée",
   "lang_purchase": "Achat",
+  "lang_purchase_stock_hint": "Décochez si vous avez déjà ajouté ces articles dans Stock rapide ou Inventaire.",
+  "lang_purchase_stock_separate": "Stock enregistré séparément",
   "lang_purchase_2": "N° d'achat",
   "lang_purchase_3": "ACHAT",
   "lang_purchase_4": "achat",
@@ -5744,5 +5746,7 @@
   "lang_zero_commission_up_to_the_first_threshold": "Aucune commission jusqu'au premier seuil.",
   "lang_automatically_send_whatsapp_receipts_after": "Envoyer automatiquement les reçus par WhatsApp après le paiement",
   "lang_could_not_save_whatsapp_receipt_settings": "Impossible d’enregistrer les paramètres des reçus WhatsApp.",
-  "lang_manage_whatsapp_templates": "Gérer les modèles WhatsApp"
+  "lang_manage_whatsapp_templates": "Gérer les modèles WhatsApp",
+  "lang_sl_label_position": "Étiquette {current} sur {total}",
+  "lang_sl_pending": "Impression en attente. Vérifiez l’imprimante et la file d’attente avant de relancer l’impression."
 }
