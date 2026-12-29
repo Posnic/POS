@@ -5909,6 +5909,45 @@ async function taxCorrectionFixture(){
  const read=()=>items.findOne({...scope,name:/^coke$/i});
  return {standard,reduced,taxes,items,fields,read};
 }
+test('catalog follow-ups distinguish current stock, assigned supplier and checkout quantities', async () => {
+  const {read,items} = await taxCorrectionFixture();
+  const made = await ask('add coke to the items price 40rs plus tax');
+  assert.match(made.answer,/18% default tax/);
+  const found = await ask('we have coke already ?');
+  const chat = (question,opts) => post('ask',{question,conversation_id:found.conversation_id},opts);
+  const suppliers = db.collection('suppliers');
+  const {insertedId: supplier_id} = await suppliers.insertOne({...scope,name:'Current Bottler'});
+  const key = {_id:(await read())._id};
+  const users = db.collection('users');
+  const {access} = await users.findOne({_id:owner});
+  try {
+    await users.updateOne({_id:owner},{$set:{'access.supplier.read':true}});
+    assert.match((await chat('What is its stock now?')).answer,/not tracked/i);
+    await items.updateOne(key,{$set:{supplier_id,supplier_name:'Obsolete Bottler',track_inventory:true,available_quantity:17}});
+    for (const [question,expected] of [
+      ['What about stock?',/coke.*17/i],
+      ['How many bottles of it do we have?',/coke.*17/i],
+      ['Which supplier do we buy it from?',/Assigned supplier: Current Bottler/],
+      ['What will the customer pay for 2?',/94\.40/],
+      ['what about 3 pieces?',/141\.60/],
+    ]) {
+      const reply = await chat(question);
+      assert.match(reply.answer,expected,question+' '+reply.answer);
+      assert.ok(!reply.proposal && !reply.action);
+    }
+    await items.updateOne(key,{$set:{selling_price:50}});
+    assert.match((await chat('What will the customer pay for two?')).answer,/118\.00/);
+    await suppliers.updateOne({_id:supplier_id},{$set:{branch_id:new ObjectId()}});
+    assert.match((await chat('Who supplies it?')).answer,/No active supplier is linked to coke/i);
+    await users.updateOne({_id:owner},{$set:{'access.supplier.read':false}});
+    await chat('Which supplier do we buy it from?',{status:403});
+    assert.equal((await read()).available_quantity,17);
+    assert.equal(await db.collection('sales').countDocuments(scope),0);
+  } finally {
+    await users.updateOne({_id:owner},{$set:{access}});
+  }
+});
+
 test('single product follow-ups keep the quantity and reload the new product price and tax',async()=>{
   const {read,items}=await taxCorrectionFixture();
   await ask('add coke to the items price 40rs plus tax');
