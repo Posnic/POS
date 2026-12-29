@@ -2842,6 +2842,15 @@ body.customer-editor-open > :is(#ai-assist-launch, #posnic-desktop-fab) {
 }
 .counter-inbox:not([hidden]) + #bell_feed_list .bellfeed-empty { display: none; }
 .counter-inbox button { min-height: 40px; max-width: 100%; white-space: normal; overflow-wrap: anywhere; }
+.counter-inbox .btn-outline-secondary {
+    color: var(--theme-text-primary, #23334a);
+    border-color: currentColor;
+    background-color: transparent;
+}
+.counter-inbox .btn-outline-secondary:hover, .counter-inbox .btn-outline-secondary:focus {
+    color: var(--theme-text-primary, #23334a);
+    background-color: rgba(127, 127, 127, 0.14);
+}
 #bell_feed_list {
     max-height: 40vh;
     overflow-y: auto;
