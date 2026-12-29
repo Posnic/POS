@@ -1,4 +1,6 @@
 {
+  "lang_verify_cash_entry": "Проверете касовите движения, преди да опитате отново.",
+  "lang_read_only": "Само за четене",
   "lang_invoice_caption": "Благодарим за покупката! Ето вашата фактура.",
   "lang_invoice_attachment": "Прикачен PDF",
   "lang_invoice_pdf_link": "Връзка за изтегляне на PDF",

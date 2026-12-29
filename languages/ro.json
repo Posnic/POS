@@ -1,4 +1,6 @@
 {
+  "lang_verify_cash_entry": "Verifică mișcările de numerar înainte de a încerca din nou.",
+  "lang_read_only": "Numai citire",
   "lang_invoice_caption": "Vă mulțumim pentru cumpărături! Iată factura dvs.",
   "lang_invoice_attachment": "PDF atașat",
   "lang_invoice_pdf_link": "Link de descărcare PDF",

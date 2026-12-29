@@ -1,4 +1,6 @@
 {
+  "lang_verify_cash_entry": "יש לבדוק את תנועות המזומן לפני ניסיון נוסף.",
+  "lang_read_only": "לקריאה בלבד",
   "lang_invoice_caption": "תודה על הקנייה! הנה החשבונית שלך.",
   "lang_invoice_attachment": "קובץ PDF מצורף",
   "lang_invoice_pdf_link": "קישור להורדת PDF",
