@@ -274,8 +274,18 @@
         moveFields(form, basics, ['store_name', 'store_email', 'store_telephone', 'store_alternativephone', 'store_address', 'setting_country', 'setting_state', 'city', 'pincode']);
         var regional = section(form, 'lang_record_regional', 'Regional & tax');
         moveFields(form, regional, ['currency_setting', 'currency_type', 'number_format', 'time_zone', 'storedate', 'branch_gstin_number']);
-        details(form, 'lang_record_print_details', 'Printing details', ['printing_address', 'website']);
+        var printing = section(form, 'lang_record_print_details', 'Printing details');
+        moveFields(form, printing, ['printing_address', 'website']);
+        // Keep the original loader and register rows together. The fieldset legend
+        // identifies this section after the outlet fields have moved to their tabs.
+        var registers = form.querySelector('.loader-view-generalsetting');
+        if (registers) {
+            var header = registers.querySelector('.card-header');
+            if (header) header.hidden = true;
+            form.prepend(registers);
+        }
         form.prepend(basics.parentElement, regional.parentElement);
+        if (registers) registers.after(printing.parentElement);
         var submit = form.querySelector('button[type="submit"]');
         if (submit) {
             var actions = submit.closest('.card-footer') || submit.parentElement;
