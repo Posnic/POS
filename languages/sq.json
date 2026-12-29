@@ -6440,5 +6440,7 @@
   "lang_refund_currency_check": "Kontrolloni monedhën dhe numrin e shifrave dhjetore të faturës te historiku i shitjeve.",
   "lang_sl_label_position": "Etiketa {current} nga {total}",
   "lang_sl_pending": "Printimi është në pritje. Kontrolloni printerin dhe radhën para se të printoni përsëri.",
-  "lang_po_converted_copy": "Skedarë PDF deri në 20 faqe. Ruhet vetëm një kopje e konvertuar. Mbajeni origjinalin."
+  "lang_po_converted_copy": "Skedarë PDF deri në 20 faqe. Ruhet vetëm një kopje e konvertuar. Mbajeni origjinalin.",
+  "lang_purchase_stock_hint": "Hiqni shenjën nëse i keni shtuar tashmë këta artikuj te Quick Stock ose te Inventari.",
+  "lang_purchase_stock_separate": "Stoku u regjistrua veçmas"
 }

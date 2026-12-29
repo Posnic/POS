@@ -6521,5 +6521,7 @@
   "lang_refund_currency_check": "Prüfe im Verkaufsverlauf die Währung und die Anzahl der Nachkommastellen auf dem Beleg.",
   "lang_sl_label_position": "Etikett {current} von {total}",
   "lang_sl_pending": "Druckauftrag ausstehend. Prüfen Sie vor dem erneuten Drucken den Drucker und die Warteschlange.",
-  "lang_po_converted_copy": "PDF-Dateien mit bis zu 20 Seiten. Nur eine konvertierte Kopie wird gespeichert. Bewahren Sie das Original auf."
+  "lang_po_converted_copy": "PDF-Dateien mit bis zu 20 Seiten. Nur eine konvertierte Kopie wird gespeichert. Bewahren Sie das Original auf.",
+  "lang_purchase_stock_hint": "Haken entfernen, wenn diese Artikel bereits über Quick Stock oder im Lager erfasst wurden.",
+  "lang_purchase_stock_separate": "Bestand separat erfasst"
 }

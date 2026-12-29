@@ -6440,5 +6440,7 @@
   "lang_refund_currency_check": "Kontrolli müügiajaloost kviitungi valuutat ja komakohtade arvu.",
   "lang_sl_label_position": "Silt {current}/{total}",
   "lang_sl_pending": "Prinditöö on ootel. Enne uuesti printimist kontrollige printerit ja prindijärjekorda.",
-  "lang_po_converted_copy": "Kuni 20-leheküljelised PDF-failid. Salvestatakse ainult teisendatud koopia. Hoidke originaal alles."
+  "lang_po_converted_copy": "Kuni 20-leheküljelised PDF-failid. Salvestatakse ainult teisendatud koopia. Hoidke originaal alles.",
+  "lang_purchase_stock_hint": "Eemaldage märge, kui lisasite need kaubad juba Quick Stocki kaudu või laos.",
+  "lang_purchase_stock_separate": "Laoseis registreeriti eraldi"
 }

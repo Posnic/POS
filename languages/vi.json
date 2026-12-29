@@ -6443,5 +6443,7 @@
   "lang_refund_currency_check": "Kiểm tra loại tiền và số chữ số thập phân của biên lai trong lịch sử bán hàng.",
   "lang_sl_label_position": "Nhãn {current} trên {total}",
   "lang_sl_pending": "Lệnh in đang chờ. Kiểm tra máy in và hàng đợi trước khi in lại.",
-  "lang_po_converted_copy": "Tệp PDF tối đa 20 trang. Chỉ bản sao đã chuyển đổi được lưu. Hãy giữ lại bản gốc."
+  "lang_po_converted_copy": "Tệp PDF tối đa 20 trang. Chỉ bản sao đã chuyển đổi được lưu. Hãy giữ lại bản gốc.",
+  "lang_purchase_stock_hint": "Bỏ chọn nếu bạn đã thêm các mặt hàng này trong Quick Stock hoặc Kho hàng.",
+  "lang_purchase_stock_separate": "Đã ghi nhận tồn kho riêng"
 }

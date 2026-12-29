@@ -6440,5 +6440,7 @@
   "lang_refund_currency_check": "בדקו בהיסטוריית המכירות את המטבע ואת מספר הספרות אחרי הנקודה בקבלה.",
   "lang_sl_label_position": "תווית {current} מתוך {total}",
   "lang_sl_pending": "משימת ההדפסה ממתינה. יש לבדוק את המדפסת ואת תור ההדפסה לפני הדפסה חוזרת.",
-  "lang_po_converted_copy": "קובצי PDF עד 20 עמודים. נשמר רק עותק שעבר המרה. יש לשמור את הקובץ המקורי."
+  "lang_po_converted_copy": "קובצי PDF עד 20 עמודים. נשמר רק עותק שעבר המרה. יש לשמור את הקובץ המקורי.",
+  "lang_purchase_stock_hint": "יש להסיר את הסימון אם הפריטים כבר נוספו דרך Quick Stock או במלאי.",
+  "lang_purchase_stock_separate": "המלאי נרשם בנפרד"
 }

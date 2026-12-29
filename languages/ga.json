@@ -6440,5 +6440,7 @@
   "lang_refund_currency_check": "Seiceáil airgeadra agus líon na n-ionad deachúlach ar an admháil i stair na ndíolachán.",
   "lang_sl_label_position": "Lipéad {current} as {total}",
   "lang_sl_pending": "Tá an jab priontála ar feitheamh. Seiceáil an printéir agus an scuaine sula bpriontálann tú arís.",
-  "lang_po_converted_copy": "Comhaid PDF suas le 20 leathanach. Ní shábháiltear ach cóip thiontaithe. Coinnigh an bunchomhad."
+  "lang_po_converted_copy": "Comhaid PDF suas le 20 leathanach. Ní shábháiltear ach cóip thiontaithe. Coinnigh an bunchomhad.",
+  "lang_purchase_stock_hint": "Díthiceáil má chuir tú na hearraí seo le Quick Stock nó le Fardal cheana féin.",
+  "lang_purchase_stock_separate": "Taifeadadh an stoc ar leithligh"
 }

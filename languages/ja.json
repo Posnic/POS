@@ -6443,5 +6443,7 @@
   "lang_refund_currency_check": "販売履歴でレシートの通貨と小数点以下の桁数を確認してください。",
   "lang_sl_label_position": "全{total}枚中{current}枚目のラベル",
   "lang_sl_pending": "印刷待ちです。再印刷する前にプリンターと印刷キューを確認してください。",
-  "lang_po_converted_copy": "PDFは20ページまでです。変換後のコピーのみが保存されます。元のファイルは保管してください。"
+  "lang_po_converted_copy": "PDFは20ページまでです。変換後のコピーのみが保存されます。元のファイルは保管してください。",
+  "lang_purchase_stock_hint": "Quick Stock または在庫管理でこれらの商品を追加済みの場合はチェックを外してください。",
+  "lang_purchase_stock_separate": "在庫は別途記録済みです"
 }

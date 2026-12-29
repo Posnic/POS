@@ -6521,5 +6521,7 @@
   "lang_refund_currency_check": "Confira a moeda e o número de casas decimais do recibo no histórico de vendas.",
   "lang_sl_label_position": "Etiqueta {current} de {total}",
   "lang_sl_pending": "Impressão pendente. Verifique a impressora e a fila antes de imprimir novamente.",
-  "lang_po_converted_copy": "PDFs de até 20 páginas. Apenas uma cópia convertida é salva. Guarde o original."
+  "lang_po_converted_copy": "PDFs de até 20 páginas. Apenas uma cópia convertida é salva. Guarde o original.",
+  "lang_purchase_stock_hint": "Desmarque se já adicionou estes itens em Quick Stock ou no Inventário.",
+  "lang_purchase_stock_separate": "Estoque registrado separadamente"
 }

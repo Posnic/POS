@@ -6521,5 +6521,7 @@
   "lang_refund_currency_check": "Angalia sarafu na idadi ya nafasi za desimali za risiti katika historia ya mauzo.",
   "lang_sl_label_position": "Lebo ya {current} kati ya {total}",
   "lang_sl_pending": "Kazi ya uchapishaji inasubiri. Angalia kichapishi na foleni kabla ya kuchapisha tena.",
-  "lang_po_converted_copy": "Faili za PDF za hadi kurasa 20. Nakala iliyobadilishwa umbizo pekee ndiyo huhifadhiwa. Hifadhi faili asili."
+  "lang_po_converted_copy": "Faili za PDF za hadi kurasa 20. Nakala iliyobadilishwa umbizo pekee ndiyo huhifadhiwa. Hifadhi faili asili.",
+  "lang_purchase_stock_hint": "Ondoa tiki ikiwa tayari umeongeza bidhaa hizi kupitia Quick Stock au kwenye orodha ya hisa.",
+  "lang_purchase_stock_separate": "Idadi ya bidhaa imerekodiwa kando"
 }

@@ -6443,5 +6443,7 @@
   "lang_refund_currency_check": "판매 내역에서 영수증의 통화와 소수 자릿수를 확인하세요.",
   "lang_sl_label_position": "전체 {total}개 중 {current}번째 라벨",
   "lang_sl_pending": "인쇄 대기 중입니다. 다시 인쇄하기 전에 프린터와 인쇄 대기열을 확인하세요.",
-  "lang_po_converted_copy": "PDF는 최대 20페이지까지 가능합니다. 변환된 사본만 저장됩니다. 원본을 보관하세요."
+  "lang_po_converted_copy": "PDF는 최대 20페이지까지 가능합니다. 변환된 사본만 저장됩니다. 원본을 보관하세요.",
+  "lang_purchase_stock_hint": "Quick Stock 또는 재고 관리에서 이미 이 품목을 추가했다면 선택을 해제하세요.",
+  "lang_purchase_stock_separate": "재고가 별도로 기록되었습니다"
 }

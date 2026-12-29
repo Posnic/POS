@@ -6440,5 +6440,7 @@
   "lang_refund_currency_check": "V histórii predaja skontrolujte menu a počet desatinných miest na účtenke.",
   "lang_sl_label_position": "Štítok {current} z {total}",
   "lang_sl_pending": "Tlačová úloha čaká. Pred opakovaním tlače skontrolujte tlačiareň a tlačový front.",
-  "lang_po_converted_copy": "Súbory PDF do 20 strán. Ukladá sa iba skonvertovaná kópia. Originál si ponechajte."
+  "lang_po_converted_copy": "Súbory PDF do 20 strán. Ukladá sa iba skonvertovaná kópia. Originál si ponechajte.",
+  "lang_purchase_stock_hint": "Zrušte začiarknutie, ak ste už tieto položky pridali cez Quick Stock alebo v sklade.",
+  "lang_purchase_stock_separate": "Zásoby zaznamenané samostatne"
 }
