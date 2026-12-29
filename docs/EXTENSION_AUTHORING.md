@@ -88,6 +88,16 @@ The simulator checks the current till revision, company connection revision and 
 
 Every till must supply the same stable event identity for the same business transaction. The shared journal reserves the event and refund balance together before the simulated provider write. The receipt collection allows duplicates so the test can detect accidental extra writes. A local acknowledgement uses the till revision captured before dispatch.
 
+### Run the local QuickBooks connector exercise
+
+The independent till command above also builds a separate signed practice variant, `1.2.1-connector.1`. The normal accounting ZIP keeps its existing permissions. The variant declares `practice.export` and `practice.reconcile`, requires manager access and adds `reports.export` to the review. The connector implementation is in `examples/extensions/accounting-practice-connector.cjs`. Leave it outside the ZIP.
+
+The test launches an isolated child process on loopback. Posnic signs each request for the selected shop, branch, manager and package. The export payload accepts a synthetic event ID only. The supervisor supplies the till and settlement callbacks, which check current branch consent. The child uses a separate practice database and rejects repeated request IDs even after a restart.
+
+The test loses a reply after a $25 practice sale, restarts the child, rejects the repeated transport request and reconciles the sale through a new request. A $5 refund waits during a company disconnect. After reconnecting, two refund attempts leave a single refund receipt. The final report contains two matched transactions.
+
+This test calls the host transport directly. Its supervisor, grants, event feed and provider are fixtures. The standard browser sample still runs locally without the connector. Do not use the test harness with live records or Intuit credentials.
+
 ### Check QuickBooks Online practice documents
 
 Run `node --test tests/extension-quickbooks.test.cjs` from the POS root. This offline check uses synthetic US, USD, non-taxable, single-line sales and refunds. The companion in `examples/extensions/quickbooks-practice.cjs` has no HTTP client. Use the independent till exercise above to test its integration with the shared practice queue.

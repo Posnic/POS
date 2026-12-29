@@ -8,11 +8,15 @@ const fs = require('node:fs'),
 const { AssetUpdater } = require('../src/asset-updater');
 const { stageExtensionArchive } = require('../api/src/services/extension-installation');
 const { loadVerifiedDirectory } = require('../api/src/services/extension-package-loader');
-async function sample(t) {
+async function sample(t, connector = false) {
   const root = fs.mkdtempSync(path.join(os.tmpdir(), 'accounting-'));
   t.after(() => fs.rmSync(root, { recursive: true, force: true }));
   const folder = path.join(__dirname, '../examples/extensions/accounting-fixture');
-  const { id, version } = require(path.join(folder, 'extension.json'));
+  const metadata = require(path.join(folder, 'extension.json'));
+  const variant = connector
+    ? require('../examples/extensions/accounting-practice-connector.cjs').connectorManifest(metadata)
+    : metadata;
+  const { id, version } = variant;
   const { privateKey, publicKey } = crypto.generateKeyPairSync('ed25519');
   const manifest = { kind: 'extension:' + id, version, files: [] };
   const zip = require('archiver')('zip'),
@@ -27,7 +31,8 @@ async function sample(t) {
     'review.js',
     'review.css',
   ]) {
-    const bytes = fs.readFileSync(path.join(folder, name));
+    let bytes = fs.readFileSync(path.join(folder, name));
+    if (connector && name === 'extension.json') bytes = Buffer.from(JSON.stringify(variant));
     manifest.files.push({ path: name, sha256: AssetUpdater.hash(bytes) });
     zip.append(bytes, { name });
   }
@@ -144,15 +149,15 @@ test('independent till databases replay only one sale and enforce a shared refun
   const company = 'demo-company';
   const mapping = { consent: true, item: 'demo-item', account: 'demo-account' };
   const event = 'demo-sale';
-  async function till(name) {
+  async function till(name, worker = descriptor) {
     const db = await database(name);
     const actor = { userId: new ObjectId(), permissions: ['read', 'write', 'manage'] };
-    const read = () => readNamespace(db, scope, descriptor, actor);
+    const read = () => readNamespace(db, scope, worker, actor);
     async function run(command, revision) {
       return executeNamespace(
         db,
         scope,
-        descriptor,
+        worker,
         actor,
         {
           requestKey: crypto.randomUUID(),
@@ -175,7 +180,7 @@ test('independent till databases replay only one sale and enforce a shared refun
     const acknowledge = (company, eventId, revision) =>
       run({ type: 'flush', company, eventId, online: true }, revision);
     await run({ type: 'connect', ...mapping });
-    return { read, run, preview, approve, acknowledge };
+    return { read, run, preview, approve, acknowledge, actor, db };
   }
   const a = await till('practice_till_a');
   const b = await till('practice_till_b');
@@ -509,6 +514,15 @@ test('independent till databases replay only one sale and enforce a shared refun
   assert.equal(statusOf(await one.reconcile(), interrupted), 'duplicate');
   await receipts.deleteMany(key);
   assert.equal(statusOf(await one.reconcile(), interrupted), 'missing');
+
+  const linked = await sample(t, true);
+  const isolated = await database('practice_connector');
+  const outbox = coordinator(isolated);
+  await outbox.connect(mapping);
+  await require('./helpers/extension-accounting-transport.cjs')({
+    db: isolated, uri: mongo.getUri(), descriptor: linked, scope,
+    till: await till('practice_linked_till', linked), events, outbox,
+  });
 });
 
 test('two tills review the same synthetic company through the signed frame and durable branch namespace', async (t) => {
