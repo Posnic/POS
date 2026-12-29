@@ -243,6 +243,13 @@ test('search respects the selected shop, branch, feature and staff permissions',
   assert.equal((await call('/history', 'GET', undefined, { sales: 'yes' })).events.length, 1);
   assert.equal((await call('/history', 'GET', undefined, { sales: 'yes' })).records.length, 1);
   assert.equal((await call('/history', 'GET')).events.length, 0);
+  const privateRoute = 'extensions/posnic.service/find/ticket/SR-12';
+  await call('/history', 'POST', { hash: privateRoute });
+  const history = shop.collection('pos_search_history');
+  assert.equal(await history.countDocuments({ 'events.hash': privateRoute }), 0);
+  // Older clients already wrote these routes. Never return them to the next session.
+  await history.updateOne({}, { $push: { events: { hash: privateRoute, at: Date.now() } } });
+  assert.equal((await call('/history', 'GET')).events.length, 0);
   await call('/history', 'DELETE');
   await call('/history', 'POST', event, { sales: 'yes' });
   assert.equal((await call('/history', 'GET', undefined, { sales: 'yes' })).events.length, 0);

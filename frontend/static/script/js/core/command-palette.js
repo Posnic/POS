@@ -543,13 +543,20 @@
     requestedSearches.splice(5);
   }
   function resetSession() {
+    pendingItem = null;
     requestedSearches.length = 0;
     historyData = { events: [], records: [] };
     if (opened) close();
   }
   const node = (id) => document.getElementById(id);
   const scope = () =>
-    [PosnicPro.local.get('username'), PosnicPro.local.get('branch_id_set'), location.origin].join('|');
+    JSON.stringify(['userid', 'username', 'branch_id_set'].map((key) => PosnicPro.local.get(key)).concat(location.origin));
+  function activeScope() {
+    if (opened && searchScope !== scope()) resetSession();
+    return opened;
+  }
+  window.addEventListener('storage', activeScope);
+  window.addEventListener('focus', activeScope);
   let sequence = 0,
     opened = false,
     tab = 'All',
@@ -655,12 +662,12 @@
     PosnicPro.post(
       { url: 'search', data: JSON.stringify({ q, page, group: tab === 'All' ? '' : tab }) },
       (r) => {
-        if (!opened || version !== sequence || searchScope !== scope()) return;
+        if (version !== sequence || !activeScope()) return;
         renderList((r.data.results || []).concat(pageLinks(r.data.more)));
         node('cmdk-status').textContent = r.data.partial ? 'Some records are unavailable' : '';
       },
       () => {
-        if (version === sequence) node('cmdk-status').textContent = 'Record search unavailable';
+        if (version === sequence && activeScope()) node('cmdk-status').textContent = 'Record search unavailable';
       },
     );
   }
@@ -672,7 +679,7 @@
     }));
   }
   function render() {
-    if (itemMenu) return;
+    if (!activeScope() || itemMenu) return;
     clearTimeout(timer);
     const version = ++sequence;
     const q = node('cmdk-input').value.trim();
@@ -692,8 +699,9 @@
     if ((q.length < 2 && !/^\d$/.test(q)) || ['Reports', 'Settings'].includes(tab)) return;
     timer = setTimeout(() => {
       function current() {
-        return opened && version === sequence && searchScope === scope();
+        return version === sequence && activeScope();
       }
+      if (!current()) return;
       PosnicPro.post(
         { url: 'search', data: JSON.stringify({ q, group: tab === 'All' ? '' : tab }) },
         (r) => {
@@ -800,10 +808,7 @@
     node('cmdk-status').textContent = '';
   }
   function pick(entry) {
-    if (searchScope !== scope()) {
-      close();
-      return;
-    }
+    if (!activeScope()) return;
     if (entry.back) {
       itemMenu = false;
       render();
@@ -832,14 +837,21 @@
             quietStatuses: [403, 404, 503],
           },
           (r) => {
-            if (opened && sequence === version && scope() === searchScope && r.data?.hash === entry.hash)
+            if (sequence === version && activeScope() && r.data?.hash === entry.hash)
               pick({ ...r.data, resolved: true });
           },
           () => {
-            if (opened && sequence === version)
+            if (sequence === version && activeScope())
               node('cmdk-status').textContent = 'This record is unavailable';
           },
         );
+        return;
+      }
+      // Extension destinations can contain private record references. Leave
+      // them out of both recent terms and persistent navigation history.
+      if (/^extensions\//i.test(entry.hash)) {
+        close();
+        hasher.setHash(entry.hash);
         return;
       }
       if (!entry.kind && !entry.control) rememberTerm(node('cmdk-input').value);
@@ -885,6 +897,17 @@
     itemMenu = false;
     sequence++;
     clearTimeout(timer);
+    results = [];
+    catalog = [];
+    actionsByPhrase.clear();
+    historyData = { events: [], records: [] };
+    const input = node('cmdk-input');
+    if (input) {
+      input.value = '';
+      input.removeAttribute('aria-activedescendant');
+      node('cmdk-list').replaceChildren();
+      node('cmdk-status').textContent = '';
+    }
     if (node('cmdk-overlay')?.open) node('cmdk-overlay').close();
     if (previousFocus?.isConnected) previousFocus.focus();
   }
@@ -920,9 +943,10 @@
     });
     node('cmdk-close').onclick = dismiss;
     node('cmdk-clear').onclick = () => {
-      const owner = searchScope;
+      if (!activeScope()) return;
+      const owner = session;
       PosnicPro.delete({ url: 'search/history' }, (r) => {
-        if (opened && searchScope === owner) {
+        if (session === owner && activeScope()) {
           requestedSearches.length = 0;
           historyData = { events: [], records: [], generation: r.data?.generation || 0 };
           render();
@@ -931,6 +955,7 @@
     };
     node('cmdk-input').oninput = () => { itemMenu = false; render(); };
     node('cmdk-input').onkeydown = (e) => {
+      if (!activeScope()) return;
       if (e.key === 'Enter') {
         e.preventDefault();
         if (results[selected]) pick(results[selected]);
@@ -952,7 +977,7 @@
   function open() {
     if (PosnicPro.lockScreen?.isOpen()) return;
     ensureDom();
-    if (opened) return;
+    if (activeScope()) return;
     if (scope() !== searchScope) resetSession();
     const token = ++session;
     previousFocus = document.activeElement;
@@ -964,13 +989,15 @@
     node('cmdk-input').value = '';
     node('cmdk-input').focus();
     historyData = { events: [], records: [] };
-    catalog = commands();
+    // A previous branch's sidebar may outlive its authorization. Only the
+    // current directory response can contribute installed extension links.
+    catalog = commands().filter((entry) => !/^extensions\//i.test(entry.hash));
     actionsByPhrase = actionIndex(catalog);
     render();
     PosnicPro.get(
       { url: 'extensions/v1', quietStatuses: [403, 404] },
       (r) => {
-        if (!opened || token !== session || scope() !== searchScope) return;
+        if (token !== session || !activeScope()) return;
         if (r.canManage) catalog.push({hash:'extensions/installation', name:'Extension updates',
           group:'Extensions', keywords:'check update installed extensions available updates private extension download signed package',
           phrases:['update extension','extension updates'], extension:true});
@@ -1009,7 +1036,7 @@
     PosnicPro.get(
       { url: 'search/history' },
       (r) => {
-        if (!opened || token !== session || scope() !== searchScope) return;
+        if (token !== session || !activeScope()) return;
         historyData = r.data || historyData;
         if (!node('cmdk-input').value) render();
       },
