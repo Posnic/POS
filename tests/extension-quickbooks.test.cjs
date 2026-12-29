@@ -286,6 +286,12 @@ test('sandbox transport binds the company, reconciles lost replies and never pos
     app.get('/', (req, res) => res.sendFile(path.resolve('frontend/modules/extensions.html')));
     app.use('/extensions', require('../api/src/routes/extensions.routes').createRouter({
       registry,
+      operator: {
+        async revalidateOperator(req) {
+          if (req.get('Authorization') !== auth) throw Error('Sandbox session ended');
+          return { _id: new ObjectId(actor.userId), usertype: 'owner' };
+        },
+      },
       authenticate(req, res, next) {
         if (req.get('Authorization') !== auth) return res.sendStatus(401);
         req.db = local;

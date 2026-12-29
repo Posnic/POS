@@ -282,14 +282,16 @@ async function reconcile(db, row, source, config) {
       .findOne(key, { projection: { lifecycle: 1 } });
     return namespace?.lifecycle?.enabled === false || namespace?.lifecycle?.installed === false;
   }
-  // The exact quarantined package stays blocked across policy changes,
-  // even if it remains loaded for a different branch on this host.
-  if (cachedDigest && installed?.quarantinedDigests?.includes(cachedDigest))
-    return save('quarantined', { version, packageDigest: cachedDigest });
+  // A branch stop takes priority in the delivery report. Keep the digest
+  // only as a cache hint so a later refresh still enforces quarantine.
   if (await disabled()) {
     const digest = previous?.releaseId === releaseId && (previous.packageDigest || previous.stagingDigest);
     return save('disabled', { version, ...(digest && { stagingDigest: digest }) });
   }
+  // The exact quarantined package stays blocked across policy changes,
+  // even if it remains loaded for a different branch on this host.
+  if (cachedDigest && installed?.quarantinedDigests?.includes(cachedDigest))
+    return save('quarantined', { version, packageDigest: cachedDigest });
   if (
     installed?.enabled &&
     installed.version === version &&

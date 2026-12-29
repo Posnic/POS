@@ -725,6 +725,13 @@ async function browserFlow(t, linked) {
     '/extensions',
     require('../api/src/routes/extensions.routes').createRouter({
       registry,
+      operator: {
+        async revalidateOperator(req) {
+          const user = sessions.get(req.get('Authorization'));
+          if (!user) throw Error('Practice session ended');
+          return { _id: user.userId, usertype: user.permissions.includes('manage') ? 'owner' : 'cashier' };
+        },
+      },
       authenticate(req, res, next) {
         const user = sessions.get(req.get('Authorization'));
         if (!user) return res.sendStatus(401);

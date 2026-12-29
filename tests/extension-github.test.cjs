@@ -829,6 +829,15 @@ test('paired assignment pins a signed package, preserves emergency disable and n
   assert.equal(await reconcile(), 'quarantined');
   await db.collection('extension_namespaces').insertOne({ ...key, lifecycle: { enabled: false } });
   assert.equal(await reconcile(), 'disabled');
+  const paused = await db.collection('extension_device_assignments').findOne(key);
+  assert.equal(paused.packageDigest, undefined);
+  assert.equal(paused.stagingDigest, review.packageDigest);
+  assert.deepEqual((await db.collection('extension_installations').findOne(key)).quarantinedDigests,
+    [review.packageDigest]);
+  await db.collection('extension_namespaces').deleteOne(key);
+  assert.equal(await reconcile(), 'quarantined');
+  assert.equal(queue.read(root), null);
+  assert.equal(assignmentDownloads, 3);
   assert.equal(await reconcile({ revision: 3, mode: 'optional' }), 'optional');
   assert.equal(await policy.required(db, scope, id), false);
 
@@ -1442,6 +1451,7 @@ test('recommendation choices survive reconnect and only a manager can opt in to 
   app.use(
     '/api/extensions/v1',
     createRouter({
+      operator: { revalidateOperator: async () => ({ _id: actor, usertype: role }) },
       authenticate(req, res, next) {
         req.db = db;
         req.tenantContext = { licenseId: license, branchId };

@@ -199,7 +199,15 @@ test('local manager sees connector health only for a currently authorized till',
   const app = require('express')();
   app.get('/', (_, res) => res.sendFile(path.resolve('frontend/modules/extensions.html')));
   app.use(require('express').json());
+  let managerActive = true;
+  let checks = 0;
   app.use('/extensions/v1', require('../api/src/routes/extensions.routes').createRouter({
+    operator: {
+      async revalidateOperator() {
+        checks++;
+        return managerActive ? req.user : { ...req.user, usertype: 'cashier' };
+      },
+    },
     authenticate(request, response, next) {
       Object.assign(request, req);
       next();
@@ -258,8 +266,16 @@ test('local manager sees connector health only for a currently authorized till',
   const panel = page.getByRole('group', { name: 'Recovery for ' + id });
   await panel.waitFor({ timeout: 4000 });
   assert.equal(await panel.evaluate((node) => node === document.activeElement), true);
+  managerActive = false;
+  const denied = await page.request.post('http://127.0.0.1:' + server.address().port +
+    '/extensions/v1/installation/recovery', { data: { id, action: 'disable' } });
+  assert.equal(denied.status(), 403);
+  assert.equal(checks, 1);
+  assert.equal((await inventory())[0].enabled, true);
+  managerActive = true;
   await panel.getByRole('button', { name: 'Disable and retain data' }).click();
   await panel.getByText('Disabled · data retained').waitFor({ timeout: 4000 });
+  assert.equal(checks, 2);
   const [disabled] = await inventory();
   assert.equal(disabled.enabled, false);
   assert.equal(disabled.connectorState, undefined);
