@@ -222,3 +222,11 @@ Run `node --test api/tests/extension-stock-restart.integration.cjs` with a local
 Extension stock writes and command decisions request MongoDB journal acknowledgement. On an uncertain outcome, replay the original operation ID and payload against its saved receipt. Never create a replacement debit or restore an older database to clear a stuck marker.
 
 For the local sync helper, retain the marker snapshot from before reading and sending stock. After confirmed delivery, pass that snapshot to outbox.resolve. Bare IDs still acknowledge immutable events such as sales. Inventory requires the matching marker ID and revision. A stale acknowledgement leaves the current quantity queued for a fresh read and delivery. Do not reread a revision merely to acknowledge an older send. The separate sync agent and Gateway require their own end-to-end verification.
+
+### Interrupted extension payments
+
+If the terminal accepted a request but the till lost its reply, keep the original payment open for reconciliation. Check the original terminal transaction and the shop’s sale history. Never initiate another charge, switch tenders or cancel the reservation to clear an uncertain state. An unresolved intent or terminal session does not prove that money moved or that the transaction failed. Escalate unmatched records for reconciliation.
+
+After restart, a verified capture can complete the original authorized sale. Check the sale ID, amount, tender breakdown and stock against the original receipt. If a split payment was already inserted, reuse the same confirmation. Any different split requires investigation even if the total matches. A disabled extension cannot initiate a fresh terminal request through recovery.
+
+For an isolated local rehearsal, run `node --test --test-name-pattern="database restart" api/tests/extension-payments.integration.cjs` with the test prerequisites above. The synthetic provider keeps its counters while a disposable MongoDB instance stops and reopens the same data. Expect unresolved replies to stay locked, one paid sale after a verified capture, and one unchanged split sale after concurrent replays. A separate assertion checks journal acknowledgement on the actual database commands for payment, provider and sale writes. The test does not model physical disk failure or confirm real terminal settlement.

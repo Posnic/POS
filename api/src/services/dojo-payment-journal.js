@@ -51,7 +51,9 @@ async function startPayment(db, scope, quote, provider) {
     environment: provider.environment,
   };
   const digest = hash(JSON.stringify(binding));
-  const collection = db.collection('dojo_payment_operations');
+  // A lost response cannot tell us whether the terminal accepted a request.
+  // Persist its claim to the journal before either external call.
+  const collection = db.collection('dojo_payment_operations', { writeConcern: { j: true } });
   try {
     await collection.insertOne({
       ...key,
@@ -149,7 +151,7 @@ async function confirmedCapture(db, scope, payment) {
 
 async function pollPayment(db, scope, paymentId, configurationId, provider) {
   const key = identity(scope, paymentId);
-  const collection = db.collection('dojo_payment_operations');
+  const collection = db.collection('dojo_payment_operations', { writeConcern: { j: true } });
   const row = await collection.findOne(key);
   if (!row || row.configurationId !== configurationId || row.environment !== provider.environment)
     fail('dojo_payment_unavailable');

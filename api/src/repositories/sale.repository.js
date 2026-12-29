@@ -335,7 +335,11 @@ class SalesRepository {
       origin: require('../utils/sale-origin').stamp(data),
     });
     try {
-      await doc.save();
+      // Extension checkout can restart between inserting the sale and marking
+      // its payment paid. Journal the reserved sale before acknowledging it.
+      if (data.extension_stock_operation && data.extension_id)
+        await doc.save({ writeConcern: { j: true } });
+      else await doc.save();
     } catch (error) {
       // Only reconcile a fresh checkout attempt. A competing receipt with the
       // same transaction key must never run this attempt's stock posting.

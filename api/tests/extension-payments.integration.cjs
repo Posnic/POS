@@ -17,16 +17,24 @@ before(async () => {
   mongo = await MongoMemoryServer.create({
     binary: { systemBinary: process.env.MONGOMS_SYSTEM_BINARY },
   });
+  await connectTill();
+});
+async function connectTill(observe) {
   process.env.MONGODB_URI = mongo.getUri('extension_payments');
-  client = await MongoClient.connect(process.env.MONGODB_URI);
+  const options = { monitorCommands: Boolean(observe) };
+  client = await MongoClient.connect(process.env.MONGODB_URI, options);
   db = client.db('extension_payments');
   BaseModel = require('../src/models/base.model');
   BaseModel.database = db;
   BaseModel.mongoClient = client;
   BaseModel._connectedUri = process.env.MONGODB_URI;
   mongoose = require('mongoose');
-  await mongoose.connect(process.env.MONGODB_URI);
-});
+  await mongoose.connect(process.env.MONGODB_URI, options);
+  if (observe) {
+    client.on('commandStarted', observe);
+    mongoose.connection.getClient().on('commandStarted', observe);
+  }
+}
 after(async () => {
   await mongoose?.disconnect();
   await client?.close();
@@ -1592,4 +1600,106 @@ test('gross-unit pricing keeps two one-pound exclusive items at two pounds throu
   assert.deepEqual(sale.multi_payment, { Cash: 1, Card: 1 });
   assert.equal(sale.items[0].pricing.roundGrossUnit, true);
   assert.equal(await f.stock(), 1);
+});
+
+// Only the isolated mongod is restarted. The synthetic terminal retains its
+// own counters, as a real provider would after losing the till connection.
+async function restartTill(observe) {
+  await mongoose.disconnect();
+  await client.close();
+  await mongo.stop({ doCleanup: false });
+  await mongo.start();
+  await connectTill(observe);
+}
+
+for (const lost of ['intent', 'session']) {
+  test('database restart after lost terminal ' + lost + ' reply requires reconciliation', async () => {
+    const f = await fixture();
+    const { paymentId } = await preparePayment(f.context, { ...f.input, method: 'card' });
+    const calls = { intents: 0, sessions: 0 };
+    const provider = {
+      environment: 'sandbox',
+      async createIntent(row) {
+        calls.intents++;
+        if (lost === 'intent') throw Error('synthetic lost reply');
+        return { id: 'pi_restart', reference: row.reference, captureMode: 'Auto',
+          amount: { value: row.valueMinor, currencyCode: 'GBP' } };
+      },
+      async createSession() {
+        calls.sessions++;
+        throw Error('synthetic lost reply');
+      },
+    };
+    const options = { provider, configurationId: 'restart-test', terminalId: 'tm_restart' };
+    const retry = () => processDojoPayment({ ...f.context, db }, { paymentId }, options);
+    await assert.rejects(retry(), /synthetic lost reply/);
+    await restartTill();
+    await assert.rejects(retry(), /dojo_reconciliation_required/);
+    assert.deepEqual(calls, { intents: 1, sessions: Number(lost === 'session') });
+    await assert.rejects(cancelPayment({ ...f.context, db }, { paymentId }), /provider_payment_in_progress/);
+    const { license } = f.context.scope;
+    assert.equal((await db.collection('dojo_payment_operations').findOne({ license })).status,
+      lost === 'intent' ? 'creating-intent' : 'creating-session');
+    assert.equal(await db.collection('sales').countDocuments({ license }), 0);
+    assert.equal(await f.stock(), 2);
+  });
+}
+
+test('database restart preserves verified capture, paid sale and stock across replay', async () => {
+  const { f, input, calls, options } = await interruptedCapture();
+  const { license } = f.context.scope;
+  const retry = () => processDojoPayment({ ...f.context, db }, input, options);
+  await restartTill();
+  const operation = await db.collection('dojo_payment_operations').findOne({ license });
+  assert.equal(operation?.status, 'captured');
+  assert.match(operation.captureDigest, /^[a-f0-9]{64}$/);
+  assert.equal(await db.collection('sales').countDocuments({ license }), 0);
+  const paid = await retry();
+  assert.equal(paid.status, 'paid');
+  await restartTill();
+  const saved = await db.collection('extension_payments').findOne({ _id: input.paymentId });
+  assert.equal(saved.status, 'paid');
+  assert.equal(String(saved.saleId), paid.saleId);
+  assert.equal(await db.collection('sales').countDocuments({ license, payment_status: 'Paid' }), 1);
+  assert.deepEqual(await retry(), paid);
+  assert.deepEqual(calls, { intents: 1, sessions: 1, reads: 4 });
+  assert.equal(await db.collection('sales').countDocuments({ license }), 1);
+  assert.equal(await f.stock(), 2);
+});
+
+test('database restart between split sale insertion and payment acknowledgement preserves both tenders', async () => {
+  const { f, input, row, sale } = await interruptedTerminal(true);
+  await restartTill();
+  const retained = await db.collection('sales').findOne(sale);
+  assert.deepEqual(retained?.multi_payment, { Cash: 0.3, Card: 0.7 });
+  const pending = await db.collection('extension_payments').findOne({ _id: input.paymentId });
+  assert.equal(pending.status, 'submitting');
+  assert.deepEqual(pending.commitDocument, row.commitDocument);
+  const context = { ...f.context, db };
+  await assert.rejects(confirmSplit(context, { ...input, cashMinor: 40, cardMinor: 60 }),
+    /extension_payment_confirmation_conflict/);
+  const results = await Promise.all(Array.from({ length: 4 }, () => confirmSplit(context, input)));
+  assert.ok(results.every(result => result.status === 'paid' && result.saleId === String(row.saleId)));
+  assert.equal(await db.collection('sales').countDocuments({ license: f.context.scope.license }), 1);
+  assert.deepEqual(await db.collection('sales').findOne(sale), retained);
+  assert.equal(await f.stock(), 2);
+});
+
+test('database restart protection requests journal acknowledgement on actual payment writes', async () => {
+  // An unjournaled write can survive by chance. Inspect only collection names
+  // and write concern flags, never the contents of a payment.
+  const writes = [];
+  await restartTill(({ commandName, command }) => {
+    if (!['insert', 'update', 'findAndModify'].includes(commandName)) return;
+    const name = command[commandName];
+    if (['extension_payments', 'dojo_payment_operations', 'sales'].includes(name))
+      writes.push({ name, journal: command.writeConcern?.j });
+  });
+  const { f, input, options } = await interruptedCapture();
+  assert.equal((await processDojoPayment(f.context, input, options)).status, 'paid');
+  for (const name of ['extension_payments', 'dojo_payment_operations', 'sales']) {
+    const observed = writes.filter(row => row.name === name);
+    assert.ok(observed.length > 0, name);
+    assert.ok(observed.every(row => row.journal === true), name + ' requires journal acknowledgement');
+  }
 });

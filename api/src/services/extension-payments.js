@@ -114,7 +114,7 @@ async function preparePayment(context, input) {
       customer: input.customer || '',
     })
   );
-  const collection = db.collection('extension_payments');
+  const collection = db.collection('extension_payments', { writeConcern: { j: true } });
   try {
     await collection.insertOne({
       _id: id,
@@ -257,7 +257,7 @@ const paidResult = (row) => ({
 async function confirmRecordedPayment(context, input, method, options = {}) {
   const { db } = context,
     scope = paymentScope(context),
-    collection = db.collection('extension_payments');
+    collection = db.collection('extension_payments', { writeConcern: { j: true } });
   if (!/^[a-f\d]{64}$/.test(input.paymentId || '')) fail('extension_payment_invalid');
   const confirmation =
     method === 'cash'
@@ -524,7 +524,7 @@ const confirmExternalCard = (context, input, options) =>
 // by manual confirmation/cancellation before making any provider request.
 async function processDojoPayment(context, input, { provider, configurationId, terminalId } = {}) {
   const scope = paymentScope(context),
-    collection = context.db.collection('extension_payments');
+    collection = context.db.collection('extension_payments', { writeConcern: { j: true } });
   if (!/^[a-f\d]{64}$/.test(input.paymentId || '')) fail('extension_payment_invalid');
   const filter = { _id: input.paymentId, ...scope };
   let row = await collection.findOne(filter);
@@ -687,7 +687,7 @@ async function finishCapturedSale(context, paymentId, expectedDigest) {
 async function cancelPayment(context, input) {
   const { db } = context,
     scope = paymentScope(context),
-    collection = db.collection('extension_payments');
+    collection = db.collection('extension_payments', { writeConcern: { j: true } });
   if (!/^[a-f\d]{64}$/.test(input.paymentId || '')) fail('extension_payment_invalid');
   const { actorId: requestingActor, ...shopScope } = scope;
   let row = await collection.findOne({ _id: input.paymentId, ...shopScope });

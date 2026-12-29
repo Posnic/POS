@@ -70,7 +70,7 @@ async function settle(db, scope, manager, input, revalidate) {
       Object.keys(input).some(k => !['id', 'paymentId', 'cashReceived', 'tenderMinor', 'confirmation'].includes(k)))
     unavailable();
   const { filter, revision } = await disabledBranch(db, scope, input.id);
-  const payments = db.collection('extension_payments');
+  const payments = db.collection('extension_payments', { writeConcern: { j: true } });
   const row = await payments.findOne({ ...filter, _id: input.paymentId });
   if (!row) unavailable();
   const current = review(row, revision, manager);
