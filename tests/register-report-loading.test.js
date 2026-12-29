@@ -373,6 +373,10 @@ test('worksheet reload keeps saved coins, precise totals, keyboard edits and con
   assert.equal(s.writes.length,1);
   const write = JSON.parse(s.writes[0][0].data);
   assert.equal(write.register_id,'session');
+  s.writes[0][1]({ type: 'success', message: 'Saved' });
+  assert.equal(s.$('#register-sheet-status').text(), 'Saved.');
+  s.$('#register_render_amount input:first').val('4').trigger('input');
+  assert.equal(s.$('#register-sheet-status').text(), '');
   assert.deepEqual(write.denomination_values,[{cash:'0.005',value:'3',amount:'0.015'},{cash:'0.25',value:'1',amount:'0.250'}]);
   s.dom.window.close();
 });
@@ -567,11 +571,50 @@ test('a stale close offers a focused report refresh without resubmitting the clo
     assert.equal(s.$('#register_cloeButton').prop('disabled'), true);
     retry.trigger('click');
     assert.equal(s.requests.length, 2);
+    s.requests.at(-1).failure({ status: 503 });
+    s.$('.register-load-error button').trigger('click');
+    assert.equal(s.requests.length, 3);
     respond(s, data({ paymentTally: { Cash: 15, Card: 55 }, countedAmount: [{ paymenttype: 'card', value: 0 }] }));
     loaded(s);
     assert.equal(s.writes.length, 1);
     assert.equal(s.$('#counted_card_amount').text(), '0.00');
+    const panel = s.$('.register-tally-changes');
+    assert.equal(s.dom.window.document.activeElement, panel[0]);
+    assert.match(panel.text(), /Card.*Counted.*—.*0[.]00/);
+    assert.doesNotMatch(panel.text(), /Cash/);
+    s.registers.cashReportRegister('till');
+    respond(s, data());
+    assert.equal(s.$('.register-tally-changes').length, 0);
   } finally { s.dom.window.close(); }
+});
+
+test('a refreshed tally shows changed methods only for the same shift and currency', () => {
+  for (const [next, visible, changedUser] of [[{}, true], [{}, false, true],
+    [{_id: 'replacement'}, false], [{currencyCode: 'USD'}, false],
+    [{currencyDigits: 2}, false]]) {
+    const s = screen();
+    try {
+      const start = { currencyCode: 'KWD', currencyDigits: 3 };
+      const method = 'Gift <express> / 店';
+      s.registers.cashReportRegister('till');
+      respond(s, data({ ...start, paymentTally: { Cash: 15, [method]: 4.125, Card: 10 } }));
+      s.registers.registercloseFormSubmit();
+      s.writes[0][2]({ status: 409, responseJSON: { data: { code: 'REGISTER_REVIEW_CHANGED' } } });
+      s.$('.register-load-error button').trigger('click');
+      if (changedUser) s.storage.set('userid', 'other operator');
+      respond(s, data({ ...start, paymentTally: { Cash: 16, Card: 10, Upi: 2 }, ...next }));
+      loaded(s);
+      const panel = s.$('.register-tally-changes');
+      assert.equal(panel.length, visible ? 1 : 0);
+      if (visible) {
+        assert.match(panel.text(), /Cash.*15[.]000.*16[.]000/);
+        assert.match(panel.text(), /Gift <express> .+4[.]125.*—/);
+        assert.match(panel.text(), /Upi.*—.*2[.]000/);
+        assert.equal(panel.find('express').length, 0);
+        assert.doesNotMatch(panel.text(), /Card/);
+      }
+    } finally { s.dom.window.close(); }
+  }
 });
 
 test('a pending or unconfirmed count cannot be closed with the previous value', () => {

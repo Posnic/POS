@@ -670,6 +670,9 @@ module.exports = async function verifyShift(page, { origin, db }) {
     await capture('counted');
     if (process.argv.includes('--changed-card')) {
         assert.ok(tenders.length);
+        assert.ok(await page.$eval('#register-sheet-status', el => el.textContent.trim()));
+        await page.setViewport({ width: 1024, height: 768 });
+        await page.focus('#register_cloeButton');
         const change = await registers.updateOne(
             { _id: shift._id, 'countedAmount.paymenttype': 'Credit Card' },
             { $set: { 'countedAmount.$.value': 57 } }
@@ -689,6 +692,28 @@ module.exports = async function verifyShift(page, { origin, db }) {
         assert.equal(closes, 1);
         assert.equal(await page.$eval('#counted_card_amount', el => el.textContent), '57.00');
         assert.equal(await page.$eval('#diffrent_card_amount', el => el.textContent), '2.00');
+        await page.waitForSelector('.register-tally-changes:focus', { visible: true, timeout: 5000 });
+        for (const width of [1024, 390]) {
+            await page.setViewport({ width, height: 768 });
+            const delta = await page.$eval('.register-tally-changes', el => {
+                el.scrollIntoView({ block: 'center', behavior: 'instant' });
+                const box = el.getBoundingClientRect();
+                const scroll = document.querySelector('#payment_tally_tbody').closest('.table-responsive');
+                return { text: el.textContent, rows: el.childElementCount, width: box.width,
+                    overflow: scroll.scrollWidth - scroll.clientWidth,
+                    toast: !!document.querySelector('.toast-error, .iziToast-error, .toast-success, .iziToast-success'),
+                    visible: box.top > 60 && box.bottom < innerHeight && box.left >= 0 &&
+                        box.right <= innerWidth && el.scrollWidth <= el.clientWidth };
+            });
+            console.log('STATE shift tally comparison', width, JSON.stringify(delta));
+            assert.equal(delta.rows, 1);
+            assert.match(delta.text, /Card.*Counted.*56[.]00.*57[.]00/);
+            await capture('review-' + width);
+            assert.ok(delta.visible);
+            assert.equal(delta.overflow, 0);
+            assert.equal(delta.toast, false);
+        }
+        await page.setViewport({ width: 1366, height: 768 });
         await page.focus('#register_cloeButton');
         console.log('STATE shift stale card count rejected and refreshed for review');
     }

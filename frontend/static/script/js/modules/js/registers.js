@@ -183,7 +183,46 @@ PosnicPro.registers = {
     canMoveCash: function () {
         return typeof PosnicPro.posCan === 'function' && PosnicPro.posCan('cash_in_out');
     },
-    cashReportRegister: function (id, movement) {
+    // Only a rejected close supplies a previous review. Keep it out of storage
+    // and compare only within the same operator, shift and currency.
+    showTallyChanges: function (previous, current, focus) {
+        $('.register-tally-changes').remove();
+        if (!previous || previous.scope !== current.scope) return;
+        var panel = $('<div class="register-tally-changes" tabindex="-1" role="group"></div>');
+        var amount = function (value) {
+            return value == null ? '—' : value.toFixed(current.digits);
+        };
+        var fields = {
+            expected: PosnicPro.i18n.t('lang_expected', 'Expected'),
+            counted: PosnicPro.i18n.t('lang_counted', 'Counted')
+        };
+        new Set([...current.rows.keys(), ...previous.rows.keys()]).forEach(function (method) {
+            var before = previous.rows.get(method);
+            var after = current.rows.get(method);
+            Object.keys(fields).forEach(function (field) {
+                var oldValue = before ? before[field] : null;
+                var newValue = after ? after[field] : null;
+                if (oldValue === newValue) return;
+                var line = $('<div>').appendTo(panel);
+                $('<bdi>').text((after || before).name).appendTo(line);
+                $('<span>').text(fields[field]).appendTo(line);
+                var change = $('<bdi dir="ltr">').appendTo(line);
+                $('<del>').text(amount(oldValue)).appendTo(change);
+                change.append(' → ');
+                $('<strong>').text(amount(newValue)).appendTo(change);
+            });
+        });
+        if (!panel.children().length) return;
+        panel.attr('aria-label', PosnicPro.i18n.t('lang_payment_tally', 'Payment Tally'));
+        panel.insertBefore($('#payment_tally_tbody').closest('.table-responsive'));
+        if (focus && panel[0].isConnected && !document.querySelector('.modal.show')) {
+            panel[0].focus({ preventScroll: true });
+            if (panel[0].scrollIntoView) panel[0].scrollIntoView({ block: 'center' });
+        }
+    },
+
+    cashReportRegister: function (id, movement, previousReview) {
+        $('.register-tally-changes').remove();
         var branch = PosnicPro.local.get('branch_id_set');
         var requestId = (PosnicPro.registers.reportRequestId || 0) + 1;
         PosnicPro.registers.reportRequestId = requestId;
@@ -221,7 +260,8 @@ PosnicPro.registers = {
                 .text(PosnicPro.i18n.t('lang_retry', 'Retry')).on('click', function () {
                     if (requestId !== PosnicPro.registers.reportRequestId ||
                         branch !== PosnicPro.local.get('branch_id_set')) return;
-                    PosnicPro.registers.cashReportRegister(id, changedReview ? null : movement);
+                    PosnicPro.registers.cashReportRegister(id, changedReview ? null : movement,
+                        changedReview || previousReview);
                 }));
             notice.prependTo(loader);
             // Hiding the tally can leave Retry underneath the fixed header.
@@ -426,7 +466,12 @@ PosnicPro.registers = {
                         counted: Object.prototype.hasOwnProperty.call(countedAmounts, 'cash') ? countedAmounts.cash : null
                     };
                     register.reviewedCash = reviewed;
-                    register.reviewChanged = function (detail) { failLoad(detail, false, true); };
+                    var currentReview = {
+                        scope: JSON.stringify([branch, data._id, PosnicPro.local.get('userid'), currency, digits]),
+                        digits: digits,
+                        rows: new Map()
+                    };
+                    register.reviewChanged = function (detail) { failLoad(detail, false, currentReview); };
                     var reviewedTenders = [];
                     register.reviewedTenders = reviewedTenders;
                     // The denomination worksheet is independent of the confirmed drawer count.
@@ -477,6 +522,9 @@ PosnicPro.registers = {
                             displayName = PosnicPro.i18n.t('lang_cash', 'Cash');
                         }
 
+                        currentReview.rows.set(methodLower, {
+                            name: displayName, expected: expectedAmount, counted: tenderReview.counted
+                        });
                         var trow = '<tr>' +
                             '<th scope="row"><bdi></bdi></th>' +
                             '<td><span class="sign display-currency"></span>&nbsp;<span class="expected_' + methodId + ' register_price_fields" id="expected_' + methodId + '_amount">' + expectedAmount.toFixed(digits) + '</span></td>' +
@@ -546,6 +594,8 @@ PosnicPro.registers = {
                                         return saved.reject(xhr);
                                     }
                                     tenderReview.counted = Number(params.value);
+                                    currentReview.rows.get(methodLower).counted = tenderReview.counted;
+                                    register.showTallyChanges(previousReview, currentReview, false);
                                     if (methodLower === 'cash') {
                                         reviewed.counted = Number(params.value);
                                         showReviewedCash();
@@ -691,6 +741,7 @@ PosnicPro.registers = {
                 $('#register_cloeButton').prop('disabled', false);
                 PosnicPro.registers.showSaleReturn(data._id, branch);
                 PosnicPro.registers.reviewCashMovement(data, branch, movement);
+                PosnicPro.registers.showTallyChanges(previousReview, currentReview, true);
             } catch (error) {
                 console.error('Cash Register report rendering failed:', error);
                 failLoad('The register data could not be displayed. Please share this error with support: ' + error.message);
@@ -1048,6 +1099,7 @@ PosnicPro.registers = {
         let params = {
             method: 'POST',
             url: 'registers/registerClose',
+            quietStatuses: [409], // The close failure callback owns the alert and focused Retry.
             data: JSON.stringify(Object.assign(registerCloseData))
         };
         PosnicPro.request(params, function (response) {
@@ -1509,6 +1561,9 @@ PosnicPro.registers.initRegisterDenominationButtons = function (digits, currency
     var reg = this, scale = Math.pow(10, digits);
     var rows = new Map();
     var grid = $('#register_render_amount').empty();
+    $('#register-sheet-status').remove();
+    $('<span id="register-sheet-status" role="status" class="d-block"></span>')
+        .insertAfter($('#denomTotal').parent());
     var configured = PosnicPro.sales.SaleDenomination;
     var values = configured && configured.length ? configured.map(function (item) { return item.amount; }) :
         PosnicPro.sales.defaultDenominations();
@@ -1562,7 +1617,10 @@ PosnicPro.registers.initRegisterDenominationButtons = function (digits, currency
         plus.on('click', function () { step(1); });
         minus.on('click', function () { step(-1); });
         input.on('focus', function () { this.select(); })
-            .on('input', function () { reg.updateRegisterDenomTotal(); })
+            .on('input', function () {
+                $('#register-sheet-status').empty();
+                reg.updateRegisterDenomTotal();
+            })
             .on('keydown', function (event) {
                 if (event.altKey || event.ctrlKey || event.metaKey || event.isComposing) return;
                 if (['+', '-', 'ArrowUp', 'ArrowDown'].includes(event.key)) {
@@ -1619,6 +1677,7 @@ PosnicPro.registers.writeRegisterWorksheet = function (remove) {
     reg.updateRegisterDenomTotal();
     if (!remove && !reg.denomRows.length) return;
     reg.denomPending = true;
+    $('#register-sheet-status').empty();
     $('#register_cloeButton').prop('disabled', true);
     reg.updateRegisterDenomTotal();
     function finish(response) {
@@ -1638,7 +1697,12 @@ PosnicPro.registers.writeRegisterWorksheet = function (remove) {
             }
         }
         reg.updateRegisterDenomTotal();
-        if (response && response.type) PosnicPro.alert(response.type, response.message);
+        // Keep worksheet confirmation next to the amount it describes. A
+        // generic success toast can outlive the request and cover a close conflict.
+        if (response && response.type === 'success') {
+            $('#register-sheet-status').text(remove && response.message ? response.message
+                : PosnicPro.i18n.t('lang_saved', 'Saved.'));
+        } else if (response && response.type) PosnicPro.alert(response.type, response.message);
         else PosnicPro.alert('error', PosnicPro.i18n.t('lang_register_open_unknown','Check the register status before trying again.'));
     }
     var request = remove ? {

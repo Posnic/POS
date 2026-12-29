@@ -3650,6 +3650,35 @@ dialog.seller-picker::backdrop { background: rgb(17 33 68 / 12%); }
     .sales-search-toolbar:has(#classic-salesperson:not([hidden])) .sales-customer-entry { flex: 1 1 150px; min-width: 128px; }
 }
 
+/* Base stacking on the space left after the settings navigation. */
+#v-pills-cashregister .register_details_data { container: register-detail / inline-size; }
+@container register-detail (max-width: 870px) {
+    .register_details_data > .col-lg-8,
+    .register_details_data > .col-lg-4 {
+        flex: 0 0 100%;
+        max-width: 100%;
+    }
+}
+.register-tally-changes {
+    margin-block: .375rem 1rem;
+    padding: .625rem .75rem;
+    color: var(--theme-text-primary, #212529);
+    background: var(--theme-card-bg, #fff);
+    border-inline-start: 4px solid var(--theme-danger-color, #b42318);
+    font-variant-numeric: tabular-nums;
+}
+.register-tally-changes:focus { outline: 2px solid currentColor; outline-offset: 2px; }
+.register-tally-changes > div {
+    display: flex;
+    align-items: baseline;
+    flex-wrap: wrap;
+    gap: .125rem .75rem;
+    overflow-wrap: anywhere;
+}
+.register-tally-changes > div + div { margin-top: .375rem; }
+.register-tally-changes bdi:first-child { font-weight: 600; }
+.register-tally-changes bdi:last-child { margin-inline-start: auto; }
+
 /* A changed tally must remain readable when the theme uses pale alert colors. */
 .register-load-error.alert {
     background-color: var(--theme-card-bg, #fff) !important;
