@@ -3925,6 +3925,7 @@ function getBackupManager() {
   if (!backupManager) {
     backupManager = new BackupManager({
       userDataPath: app.getPath('userData'),
+      getDocumentsPath: () => app.getPath('documents'),
       getMongoUri: () => process.env.MONGODB_URI || `mongodb://127.0.0.1:${process.env.POSNIC_MONGO_PORT || 47017}/PosnicPro`,
       dbName: 'PosnicPro'
     });
@@ -3945,9 +3946,9 @@ function getBackupManager() {
         }
       }
 
-      // Broadcast to backup window if open (to refresh UI)
+      // A manual run already returns its result to the requesting window.
       try {
-        if (backupWindow && !backupWindow.isDestroyed()) {
+        if (!isManual && backupWindow && !backupWindow.isDestroyed()) {
           backupWindow.webContents.send('backup:result', result);
         }
       } catch (e) { }
@@ -3992,12 +3993,7 @@ function requireBackupWindow(event, managerOnly = false) {
 // Get default backup path (Documents/Posnic-Backups)
 ipcMain.handle('backup:get-default-path', (event) => {
   requireBackupWindow(event);
-  try {
-    const documentsPath = app.getPath('documents');
-    return path.join(documentsPath, 'Posnic-Backups');
-  } catch (e) {
-    return path.join(app.getPath('userData'), 'backups');
-  }
+  return getBackupManager().defaultConfig.path;
 });
 
 // Open folder picker
