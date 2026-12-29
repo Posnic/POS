@@ -21,7 +21,13 @@
 
 /* ---------------------------------------------------------- the chrome --- */
 
-/* Sidebar on the right, content and top bar pushed left. */
+/* Keep the expanded rail and both offsets in sync with _custom-general.scss. */
+[dir="rtl"] #containerbar { --rtl-navigation-width: 280px; }
+@media (min-width: 768px) {
+    [dir="rtl"] .vertical-layout:not(.toggle-menu) #containerbar > .leftbar {
+        width: var(--rtl-navigation-width);
+    }
+}
 [dir="rtl"] .leftbar {
     left: auto;
     right: 0;
@@ -29,13 +35,13 @@
 
 [dir="rtl"] .rightbar {
     margin-left: 0;
-    margin-right: 256px;
+    margin-right: var(--rtl-navigation-width, 280px);
     transition: margin-right 0.3s ease;
 }
 
 [dir="rtl"] .topbar {
     left: 0;
-    right: 250px;
+    right: var(--rtl-navigation-width, 280px);
 }
 
 [dir="rtl"] .toggle-menu .leftbar {
@@ -71,10 +77,10 @@
     [dir="rtl"] .vertical-layout .rightbar .topbar { right: 0; left: 0; }
 }
 
-@media (min-width: 1025px) {
-    [dir="rtl"] .vertical-layout.toggle-menu .leftbar:hover~.rightbar .topbar {
+@media (min-width: 768px) {
+    [dir="rtl"] .vertical-layout.toggle-menu .leftbar:hover:not(.sale-rail-resting)~.rightbar .topbar {
         left: 0;
-        right: 250px;
+        right: 285px;
     }
 }
 

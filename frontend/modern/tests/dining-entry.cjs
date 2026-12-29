@@ -181,6 +181,7 @@ module.exports = async function diningEntry(page,{db,origin,preparePage}) {
             assert.equal(updated.payment_status,'Unpaid');
             assert.equal(await customers.countDocuments(scope),count);
             await snap('customer-saved');
+            await checkArabicTicket(page,snap);
             console.log('STATE shift second-page customer saved on unpaid ticket with amounts and items intact');
             return;
         }
@@ -3046,3 +3047,59 @@ module.exports = async function diningEntry(page,{db,origin,preparePage}) {
     assert.equal(await tickets.countDocuments(),count);
     console.log('STATE customer country partial match, Escape, reopen and keyboard selection passed');
 };
+
+
+async function checkArabicTicket(page,snap){
+    const order='.kv2-order',menu='#kv2-actions-menu';
+    for(const width of [1366,1024,768,390,320]){
+        await page.evaluate(()=>window.scrollTo(0,0));
+        await page.setViewport({width,height:width<=390?844:768});
+        await page.evaluate(()=>window.scrollTo(0,0));
+        await page.waitForFunction(()=>document.querySelector('.kv2-order').classList.contains('kv2-compact-bill')===
+            (document.querySelector('.kv2-order').getBoundingClientRect().width<620));
+        await page.evaluate(()=>new Promise(resolve=>requestAnimationFrame(()=>requestAnimationFrame(()=>resolve()))));
+        const layout=await page.evaluate(()=>{
+            const el=sel=>document.querySelector(sel),box=sel=>el(sel).getBoundingClientRect();
+            const ticket=box('.kv2-order'),footer=box('.kv2-order>footer'),lines=box('.kv2-lines');
+            const rail=box('.leftbar'),pay=box('.kv2-order [data-action=pay]');
+            const actions=[...document.querySelectorAll('.kv2-order>footer button,.kv2-order>nav button')].filter(b=>b.offsetWidth);
+            return {width:innerWidth,overlap:rail.width?Math.max(box('.rightbar').right,box('.topbar').right)-rail.left:0,
+                printed:!!box('.kv2-order [data-action=printBill]').width,
+                compact:ticket.width<620,lines:lines.height,payBottom:pay.bottom,
+                visible:el('.kv2-order [data-action=pay]').contains(document.elementFromPoint(pay.x+pay.width/2,pay.y+pay.height/2)),
+                payment:el('.kv2-order [data-action=pay]').textContent,
+                clipped:footer.bottom>ticket.bottom+1 || pay.bottom>footer.bottom || actions.some(b=>b.getBoundingClientRect().left<ticket.left ||
+                    b.getBoundingClientRect().right>ticket.right || b.scrollWidth>b.clientWidth+1)};
+        });
+        console.log('STATE shift ticket',JSON.stringify(layout));
+        await snap('ticket-'+width);
+        assert.ok(layout.overlap<=1 && !layout.clipped && layout.lines>=100 && layout.lines<=500 && layout.visible);
+        assert.equal(layout.payment.trim(),'تحصيل الدفع');
+        assert.equal(layout.printed,!layout.compact);
+        await page.focus(order+' [data-action=actions]');
+        await page.keyboard.press('Enter');
+        await page.waitForSelector(menu+' button:focus');
+        assert.equal(await page.$$eval(menu+' [data-action=printKOT]',buttons=>buttons.length),Number(layout.compact));
+        if(layout.compact){
+            assert.ok(await page.$(menu+' [data-action=printBill]:focus'));
+            await page.keyboard.press('ArrowDown');
+            assert.ok(await page.$(menu+' [data-action=printKOT]:focus'));
+            if(width===390)await snap('ticket-print');
+        }
+        await page.keyboard.press('Escape');
+        await page.waitForSelector(order+' [data-action=actions]:focus');
+        await page.focus(order+' [data-action=add]');
+        await page.keyboard.press('Tab');
+        await page.waitForSelector('.kv2-lines button:focus',{timeout:4000});
+        const targetVisible=()=>page.evaluate(()=>{
+            const button=document.activeElement,r=button.getBoundingClientRect();
+            return button.contains(document.elementFromPoint(r.x+r.width/2,r.y+r.height/2));
+        });
+        assert.ok(await targetVisible(),'Focused dish control covered at '+width);
+        await page.focus(order+' [data-action=pay]');
+        assert.ok(await page.evaluate(()=>{
+            const button=document.activeElement,r=button.getBoundingClientRect();
+            return button.contains(document.elementFromPoint(r.x+r.width/2,r.y+r.height/2));
+        }));
+    }
+}

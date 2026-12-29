@@ -489,6 +489,28 @@ test('visible Split payment opens the selected unpaid table once and is absent w
  } finally {h.close();}
 });
 
+test('compact order menu keeps both print destinations separate and ignores repeated clicks',async t=>{
+ const h=setup();t.after(()=>h.close());
+ const doc=h.w.document,prints=[];
+ h.app.showDataTablePage();await flush();await h.click('table');
+ h.w.PosnicPro.kot.printKOTReceipt=id=>prints.push(['bill',id]);
+ h.w.PosnicPro.kot.printKOTSlip=id=>prints.push(['kitchen',id]);
+ const show=async()=>{
+  doc.querySelector('.kv2-order').classList.add('kv2-compact-bill');
+  await h.click('actions');
+  return doc.querySelector('#kv2-actions-menu');
+ };
+ for(const action of ['printBill','printKOT']){
+  const menu=await show();
+  const button=menu.querySelector('[data-action='+action+']');
+  assert.equal(menu.querySelectorAll('[data-action='+action+']').length,1);
+  assert.equal(menu.querySelector('button:last-child').dataset.action,'cancel');
+  button.click();button.click();await flush();
+  assert.equal(doc.querySelector('#kv2-actions-menu'),null);
+ }
+ assert.deepEqual(prints,[['bill',h.sale._id],['kitchen',h.sale._id]]);
+});
+
 test('recorded table shares keep service, receipts and collection without inviting a new split',async()=>{
  const h=setup();
  try {
@@ -2044,6 +2066,15 @@ test('Arabic round text follows the operator language and isolates mixed custome
     doc.documentElement.lang='ar';
     doc.documentElement.dir='rtl';
     const labels={
+        lang_captain_collect_payment:'تحصيل الدفع',
+        lang_print_bill:'طباعة الفاتورة',
+        lang_kot_print:'طباعة تذاكر المطبخ',
+        lang_discount_title:'خصم',
+        lang_action_title:'الإجراءات',
+        lang_add_items:'إضافة أصناف',
+        lang_kot_workspace_merge:'دمج الطاولات',
+        lang_kot_workspace_note:'ملاحظة للمطبخ',
+        lang_summary:'الملخص',
         lang_choose_customer_2:'اختر العميل',
         lang_walk_in_customer:'عميل عابر',
         lang_refresh_orders:'تحديث "الطلبات" & KOT',
@@ -2061,6 +2092,12 @@ test('Arabic round text follows the operator language and isolates mixed custome
     assert.equal(query('.kv2-heading [data-action=refresh]').title,labels.lang_refresh_orders);
     assert.match(query('.kv2-heading small').textContent,/آخر تحديث/);
     assert.equal(query('.kv2-customer strong bdi').textContent,h.sale.customer_name);
+    for (const [action,key] of Object.entries({pay:'lang_captain_collect_payment',printKOT:'lang_kot_print',
+        printBill:'lang_print_bill',discount:'lang_discount_title',actions:'lang_action_title'}))
+        assert.equal(query('.kv2-order [data-action='+action+'] span').textContent,labels[key]);
+    assert.equal(query('.kv2-order [data-action=merge]').getAttribute('aria-label'),labels.lang_kot_workspace_merge);
+    assert.equal(query('.kv2-order [data-action=add]').textContent,'＋ '+labels.lang_add_items);
+    assert.equal(query('.kv2-breakdown summary').textContent,labels.lang_summary+' · '+labels.lang_kot_workspace_note);
     await h.click('add');
     assert.equal(query('.kv2-editor-table bdi').textContent,h.sale.table_number);
     assert.equal(query('.kv2-customer strong bdi').textContent,h.sale.customer_name);
