@@ -148,7 +148,7 @@ export function mountSale(root, { loadBasketFields, displayCheck, branchCountry,
         </div>
         </div><dl aria-live="polite"></dl></div>
         <div id="split-due" role="status" hidden><span>Cash due</span><bdi></bdi></div>
-        <div id="excluded-cash" role="status" aria-atomic="true" hidden></div>
+        <div id="excluded-cash" class="excluded-tender" role="status" aria-atomic="true" hidden></div>
         <div id="change-panel" hidden>
           <label>Cash received<input id="cash-given" inputmode="decimal" autocomplete="off" aria-describedby="change-result"></label>
           <div id="change-result" dir="auto" role="status" aria-atomic="true"></div>
@@ -1793,8 +1793,9 @@ export function mountSale(root, { loadBasketFields, displayCheck, branchCountry,
     }
     const excludedCash=get('#excluded-cash');
     function describePayment(){
-        if(uncertain)confirm.setAttribute('aria-describedby','cash-alert');
-        else if(!excludedCash.hidden)confirm.setAttribute('aria-describedby',excludedCash.id);
+        const description=uncertain?'cash-alert':
+            [split.description,excludedCash.hidden?'':excludedCash.id].filter(Boolean).join(' ');
+        if(description)confirm.setAttribute('aria-describedby',description);
         else confirm.removeAttribute('aria-describedby');
     }
     function showTender(selected) {

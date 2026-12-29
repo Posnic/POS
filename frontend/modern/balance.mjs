@@ -136,6 +136,8 @@ export function mountBalance(root,{on,reviewBalance,settleBalance,cashCount,load
         left.textContent=valid ? remaining+' · '+money(attempt.remaining) :
             t('lang_enter_a_valid_amount','Enter a valid amount.')+' '+money(1/scale)+' – '+money(info.due);
         const manual=split.review(valid ? attempt.amount : info.due,false);
+        if(split.description)action.setAttribute('aria-describedby',split.description);
+        else action.removeAttribute('aria-describedby');
         attempt.allocation=manual?.allocation;
         get('dl dt:last-of-type').textContent=info.partialRevision || manual ? t('lang_balance_due_2','Balance due') : cashDue;
         remainder.hidden=!valid || !manual?.allocation;
@@ -162,6 +164,8 @@ export function mountBalance(root,{on,reviewBalance,settleBalance,cashCount,load
         if(closed?.refresh)closed.changed(closed.message);
     });
     function lookup() {
+        action.removeAttribute('aria-describedby');
+        split.reset([]);
         count?.reset();
         attempt=null;
         action.disabled=loading || unknown;
@@ -205,6 +209,7 @@ export function mountBalance(root,{on,reviewBalance,settleBalance,cashCount,load
         for(const row of dialog.querySelectorAll('dl > :nth-child(-n+4)'))row.hidden=info.paid===0;
         const totals=[info.total,info.paid,info.due];
         dialog.querySelectorAll('dd').forEach((cell,i)=>{cell.textContent=money(totals[i]);});
+        action.removeAttribute('aria-describedby');
         attempt={info,key:crypto.randomUUID()};
         form.hidden=true;
         summary.hidden=false;

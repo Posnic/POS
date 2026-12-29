@@ -873,7 +873,7 @@
     border:0;
     font:inherit;
 }
-.modern-sale #excluded-cash:not([hidden]) {
+.modern-sale .excluded-tender:not([hidden]) {
     flex:none;
     border-inline-start:3px solid var(--accent);
     padding:4px 10px;
@@ -891,6 +891,37 @@
         & #excluded-cash { margin-block:2px 6px; }
         & #split-due { padding-block:3px; }
         & :is(#payment-note,footer button) { padding:6px 8px; min-height:46px; }
+    }
+}
+@media (max-width:480px) and (max-height:700px) {
+    .modern-sale #cash[open]:has(#split-excluded:not([hidden])):has(#split-panel[hidden]):not(:has(#cash-count[open])) {
+        max-height:calc(100dvh - 8px);
+        padding-block:6px;
+        & .tender-methods {
+            display:grid;
+            grid-template-columns:repeat(2,minmax(0,1fr));
+            gap:4px 8px;
+        }
+        & .tender-methods > * { grid-column:1 / -1; }
+        & .tender-methods:has(#use-wallet:not([hidden])):has(#split-toggle:not([hidden])) :is(#use-wallet,#split-toggle) {
+            grid-column:auto;
+        }
+        & :is(#pay-later,#use-wallet,#split-toggle) {
+            margin:0;
+            padding:4px;
+            min-height:44px;
+            overflow-wrap:anywhere;
+        }
+        & #split-excluded { margin:0; padding:3px 6px; }
+        & dl { margin-block:4px; row-gap:4px; }
+        & #change-panel > label {
+            display:grid;
+            grid-template-columns:1fr minmax(0,1fr);
+            gap:8px;
+            align-items:center;
+        }
+        & #cash-given { min-width:0; margin-block:3px; }
+        & #change-panel { margin-block-end:4px; }
     }
 }
 .modern-sale #split-due:not([hidden]) {

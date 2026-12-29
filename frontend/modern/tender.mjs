@@ -114,17 +114,48 @@ export function splitEditor(root,{t,on,amounts,scale,money,refresh,prefix='split
     const fields=panel.querySelector('div');
     const inputs=new Map();
     const labels=splitLabels(t);
+    const excluded=document.createElement('div');
+    excluded.id=prefix+'-excluded';
+    excluded.className='excluded-tender';
+    excluded.hidden=true;
+    excluded.setAttribute('role','status');
+    excluded.setAttribute('aria-atomic','true');
+    panel.after(excluded);
+    let resume;
+    function describeExcluded(){
+        const parts=[];
+        resume=null;
+        if(panel.hidden){
+            for(const [method,input] of inputs){
+                const minor=amounts.parse(input.value);
+                if(!(minor>0))continue;
+                resume ??= input;
+                parts.push('\u2068'+tenderLabel(t,method)+'\u2069 \u2068'+money(minor/scale)+'\u2069');
+            }
+        }
+        if(parts.length)parts.push(t('lang_not_applied','Not applied'));
+        const text=parts.join(' · ');
+        excluded.hidden=!text;
+        if(excluded.textContent!==text)excluded.textContent=text;
+    }
     on(toggle,'click',()=>{
+        const previous=resume;
         panel.hidden=!panel.hidden;
         toggle.setAttribute('aria-expanded',String(!panel.hidden));
         refresh();
-        if(!panel.hidden) fields.querySelector('input')?.focus();
+        if(!panel.hidden){
+            const target=previous || fields.querySelector('input');
+            target?.focus();
+            if(previous)previous.select();
+        }
     });
     on(fields,'input',refresh);
     return {
         labels,
+        get description(){return excluded.hidden?'':excluded.id;},
         reset(methods) {
             inputs.clear();
+            describeExcluded();
             fields.replaceChildren();
             panel.hidden=true;
             toggle.setAttribute('aria-expanded','false');
@@ -148,6 +179,7 @@ export function splitEditor(root,{t,on,amounts,scale,money,refresh,prefix='split
                 toggle.setAttribute('aria-expanded','false');
             }
             toggle.textContent=panel.hidden?labels.other:due<=0?t('lang_modern_wallet_only','Use wallet only'):labels.cash;
+            describeExcluded();
             if(panel.hidden) return null;
             const rows=Array.from(inputs,([method,input])=>[method,input.value]);
             const result=allocateTender(rows,due,amounts,scale);

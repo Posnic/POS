@@ -80,6 +80,48 @@ run(async (page, packs, errors) => {
     assert.equal(await page.$eval('#cash-given',el=>el.value),'500');
     await page.focus('#split-toggle');
     await press('Enter');
+    // Switch back to cash, then restore the other tenders without retyping them.
+    await press('Tab');
+    await page.keyboard.type('25');
+    await page.keyboard.down('Shift');
+    await press('Tab');
+    await press('Tab');
+    await page.keyboard.up('Shift');
+    assert.ok(await page.$('#split-toggle:focus'),locale);
+    await press('Enter');
+    const paused=await page.evaluate(async ()=>{
+      await new Promise(resolve=>requestAnimationFrame(()=>requestAnimationFrame(resolve)));
+      const dialog=document.querySelector('#cash');
+      const notice=dialog.querySelector('#split-excluded');
+      const confirm=dialog.querySelector('#confirm');
+      const visible=el=>{
+        const r=el.getBoundingClientRect();
+        return el.contains(document.elementFromPoint(r.left+r.width/2,r.top+r.height/2));
+      };
+      return {
+        described:!!notice && confirm.getAttribute('aria-describedby')===notice.id,
+        text:notice?.innerText || '',
+        fits:!!notice && [notice,confirm,dialog.querySelector('#cash-given'),dialog.querySelector('#split-toggle')].every(visible)
+          && dialog.scrollWidth<=dialog.clientWidth+1,
+        cash:dialog.querySelector('#cash-given').value,
+      };
+    });
+    const words=require('../../../languages/'+locale+'.json');
+    assert.equal(paused.cash,'500');
+    assert.ok(paused.described && paused.text.includes(words.lang_not_applied) &&
+      paused.text.includes(words.lang_upi || 'UPI'),locale+' missing excluded payment');
+    if(process.env.BOARD && (!paused.fits || ['ar','ta','de'].includes(locale)))
+      await page.screenshot({path:path.join(process.env.BOARD,locale+'-cash.png')});
+    if(!paused.fits) errors.push({locale,method:'cash'});
+    await press('Enter');
+    assert.ok(await page.$('#split-excluded[hidden]'));
+    const resumed=await page.evaluate(()=>[document.activeElement.value,document.activeElement.selectionStart,
+      document.activeElement.selectionEnd]);
+    assert.deepEqual(resumed,['25',0,2],locale);
+    await press('Backspace');
+    await page.keyboard.down('Shift');
+    await press('Tab');
+    await page.keyboard.up('Shift');
     await page.keyboard.type('200');
     await check('card');
     await press('Enter');
