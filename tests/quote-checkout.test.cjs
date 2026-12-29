@@ -33,6 +33,36 @@ test('a quote has one checkout owner on the issuing ledger', async (t) => {
       .insertedId;
   const reserve = (id) => checkout.reserve(db, scope, id, null, null, policy);
   const read = (id) => quotes.findOne({ _id: id });
+  await t.test('Classic basket matches its visible breakdown before reserving a number', async () => {
+    const outlet = { ...context, branchId: new ObjectId(), userId: new ObjectId() };
+    await db.collection('branches').insertOne({ _id: outlet.branchId, license: scope.license, ...policy });
+    const data = {
+      idempotencyKey: require('node:crypto').randomBytes(16).toString('hex'),
+      items: [{ item_id: String(new ObjectId()), item_name: 'Coffee', qty: 2, unit_price: 100,
+        discount: { type: 'percent', value: 10 }, tax_name: 'VAT', tax_type: 'exclusive', tax_value: 5 }],
+      discount: { type: 'percent', value: 10 },
+      charges: [{ name: 'Packing', type: 'amount', value: 4.2, sign: 1 },
+        { name: 'Rounding', type: 'amount', value: 0.3, sign: -1 }],
+      total: 174, tax_total: 9, basket_line_totals: [189],
+    };
+    for (const patch of [{ total: 189 }, { tax_total: 0 }, { basket_line_totals: [188] },
+      { basket_line_totals: [] }, { charges: data.charges.concat({}) },
+      { items: [{ ...data.items[0], discount: null }], charges: [], discount: null }]) {
+      const refused = await repo.upsertQuote({ ...data, ...patch }, '', outlet);
+      assert.equal(refused.code, 'QUOTE_BASKET_MISMATCH');
+    }
+    assert.equal(await quotes.countDocuments({ branch_id: outlet.branchId }), 0);
+    assert.equal(await db.collection('counters').countDocuments({ branch_key: String(outlet.branchId) }), 0);
+    const result = await repo.upsertQuote(data, '', outlet);
+    assert.ok(result.status, result.message);
+    const saved = await read(new ObjectId(result.data.id));
+    assert.equal(saved.total, 174);
+    assert.equal(saved.tax_total, 9);
+    assert.equal(saved.items[0].discount.computed, 20);
+    assert.equal(saved.discount.computed, 18.9);
+    assert.equal(saved.charges_total, 3.9);
+    assert.equal(saved.basket_line_totals, undefined);
+  });
   await t.test('Classic recovers one saved quote after lost acknowledgement, conflict and deletion', async () => {
     const outlet = { ...context, branchId: new ObjectId(), userId: new ObjectId() };
     await db.collection('branches').insertOne({ _id: outlet.branchId, license: scope.license, ...policy });

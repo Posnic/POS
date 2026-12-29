@@ -23,6 +23,14 @@ exports.exercise = async (
   assert.ok(branch.roundOff);
   const manual = invoice && branch.custom_charges_enable;
   const product = base;
+  const taxedBasket = process.argv.includes('--basket-quote-tax');
+  if (taxedBasket) {
+    assert.ok(process.argv.includes('--classic-quote-only') && process.argv.includes('--basket-quote-discount'));
+    await items.updateOne({ ...scope, _id: product._id }, { $set: {
+      selling_price: 200, tax: 5, tax_type: 'exclusive', tax_name: 'VAT',
+      discount_percentage: 10, discount_amount: 0,
+    } });
+  }
   const mixed = process.argv.includes('--counter-scripts');
   if (mixed) {
     product.item_name = 'قهوة عربية SKU-14 · தேநீர் · 茉莉花茶 · Croissant';
@@ -946,7 +954,38 @@ exports.exercise = async (
       await add();
       const first = await cart();
       assert.equal(first.length, 1);
-      await page.evaluate(() => {
+      const money = process.argv.includes('--basket-quote-money');
+      const discounted = process.argv.includes('--basket-quote-discount');
+      if (money) {
+        await wait('#sale_add_charge');
+        await page.focus('#sale_add_charge');
+        await press('Enter');
+        await wait('#sale_charge_entry .sc-name:focus');
+        await change('Packing');
+        await press('Tab');
+        await wait('#sale_charge_entry .sc-amt:focus');
+        await page.keyboard.type('4.20');
+        await press('Enter');
+        const payable = expected => page.waitForFunction(amount =>
+          Number(document.querySelector('#sales_new_grand_total').textContent) === amount,
+          { timeout: 8000 }, expected);
+        console.log('STATE packing and line amounts', await page.evaluate(() => {
+          const q = window.PosnicPro.quotes._basketQuote();
+          return [q.items[0].unit_price, q.items[0].tax_value, q.items[0].discount?.value, q.tax_total, q.total];
+        }));
+        await payable(taxedBasket ? 193 : 44);
+        await snap('basket-money');
+        if (discounted) {
+          await page.focus('#sale_add_discount');
+          await press('Enter');
+          await wait('.editable-input input:focus');
+          await change('5');
+          await press('Enter');
+          await payable(taxedBasket ? 188 : 39);
+          await snap('discounted-basket');
+        }
+      }
+      if (!discounted) await page.evaluate(() => {
         const app = window.PosnicPro, post = app.post;
         app.post = function (options, done, fail) {
           if (options.url !== 'quotes') return post.apply(this, arguments);
@@ -955,6 +994,35 @@ exports.exercise = async (
         };
       });
       await wait('#saveQuoteButton');
+      if (taxedBasket) {
+        // Simulate a stale client subtotal for the first request only.
+        await page.evaluate(() => {
+          const app = window.PosnicPro, post = app.post;
+          app.post = function (options, done, fail) {
+            if (options.url !== 'quotes') return post.apply(this, arguments);
+            app.post = post;
+            const data = JSON.parse(options.data);
+            data.total = 189;
+            return post.call(this, { ...options, data: JSON.stringify(data) }, done, fail);
+          };
+        });
+        const refused = page.waitForResponse(r => r.request().method() === 'POST' &&
+          new URL(r.url()).pathname.endsWith('/quotes'), { timeout: 10000 });
+        await page.focus('#saveQuoteButton');
+        await press('Enter');
+        const rejected = await refused;
+        assert.equal(rejected.status(), 409);
+        assert.equal((await rejected.json()).code, 'QUOTE_BASKET_MISMATCH');
+        await page.waitForFunction(() => !window.PosnicPro.quotes._creating);
+        assert.equal(await ledger.countDocuments(scope), count);
+        assert.deepEqual(await cart(), first);
+        assert.equal(await page.$eval('#sales_new_grand_total', el => Number(el.innerText)), 188);
+        await wait('#basket-quote-issue[role=alert]');
+        assert.match(await page.$eval('#basket-quote-issue', el => el.textContent), /cannot match this cart/);
+        assert.equal(await page.evaluate(() => document.activeElement.id), 'saveQuoteButton');
+        await snap('quote-basket-mismatch');
+        console.log('STATE Rejected 189, retained 188 and original items');
+      }
       await page.focus('#saveQuoteButton');
       const response = page.waitForResponse(r => r.request().method() === 'POST' &&
         new URL(r.url()).pathname.endsWith('/quotes'), { timeout: 10000 });
@@ -962,6 +1030,34 @@ exports.exercise = async (
       const saved = await response;
       assert.equal(saved.status(), 200);
       const original = (await saved.json()).data;
+      if (money) {
+        const quote = await ledger.findOne({ ...scope, quote_id: original.quote_id });
+        assert.equal(quote.total, taxedBasket ? 188 : discounted ? 39 : 44);
+        assert.equal(quote.items[0].line_total, taxedBasket ? 189 : 40);
+        if (taxedBasket) {
+          assert.equal(quote.tax_total, 9);
+          assert.equal(quote.items[0].discount.computed, 20);
+          assert.equal(quote.items[0].tax_type, 'exclusive');
+        }
+        assert.deepEqual(quote.charges.map(c => [c.name, c.sign, c.value]), [
+          ['Packing', 1, 4.2], ['Rounding', -1, 0.2],
+        ]);
+        if (discounted) {
+          assert.equal(quote.discount.computed, 5);
+          assert.equal(quote.discount.type, 'amount');
+          await wait('#qe_disc_value');
+          assert.equal(await page.$('#basket-quote-issue'), null);
+          assert.equal(await page.$eval('#qe_disc_value', el => Number(el.value)), 5);
+          await page.waitForFunction(expected => document.querySelector('#qe_preview').innerText.includes(expected),
+            { timeout: 8000 }, taxedBasket ? '188.00' : '39.00');
+          await snap('discounted-quotation');
+          assert.equal(await ledger.countDocuments(scope), count + 1);
+          assert.equal((await cart()).length, 0);
+          console.log('STATE Classic saved and reopened', quote.total, 'tax', quote.tax_total);
+          return;
+        }
+        console.log('STATE Classic basket 40 + Packing 4.20 - rounding 0.20 saved as 44');
+      }
       await page.waitForFunction(() => !window.PosnicPro.quotes._creating);
       assert.deepEqual(await cart(), first);
       assert.equal(await ledger.countDocuments(scope), count + 1);

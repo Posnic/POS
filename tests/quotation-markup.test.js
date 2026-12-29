@@ -157,6 +157,48 @@ test('PDF renders markup with the saved currency after an outlet change, or fina
     assert.match(printed.join(' '), /\$ 120\.00/);
 });
 
+test('Classic quotation uses selling price, tax, discounts and named charges from the basket', () => {
+    const { q, $, PosnicPro } = editor();
+    const math = require('../api/src/services/document-math');
+    PosnicPro.sales = { SaleTableLineItems: { a: { tax_name: 'VAT' } },
+        charges: [{ name: 'Packing', amount: 4.2 }] };
+    $('body').append('<table id="sales_new_items_table"><tbody><tr>' +
+        '<td name="addSalesLineItemId" id="addSalesLineItemId_a" data-product-id="644000000000000000000001">a</td>' +
+        '<td id="addSalesLineItemName_a">Coffee</td><td id="addSalesLineItemSellingPrice_a">100</td>' +
+        '<td id="addSalesLineItemPrice_a">95.24</td><td><input id="touchsale_item_qtya" value="2"></td>' +
+        '<td id="addSalesLineItemDiscount_a">10<span id="discountSigna">%</span></td>' +
+        '<td id="addSalesLineItemTax_a">5%</td><td id="addSalesLineItemTaxType_a">Exc</td>' +
+        '<td id="addSalesLineTotal_a">189</td></tr></tbody></table>' +
+        '<input id="grand_total" value="189"><span id="sales_new_grand_total">174.00</span>' +
+        '<span id="extraDisc">10</span><span id="percentIcon"></span><span id="tax">9</span>' +
+        '<span id="RoundOff">-0.30</span>');
+    const payload = q._basketQuote();
+    assert.equal(payload.total, 174);
+    assert.equal(payload.items[0].item_id, '644000000000000000000001');
+    assert.equal(payload.items[0].unit_price, 100);
+    assert.equal(payload.items[0].tax_name, 'VAT');
+    const { lines } = math.normalizeLines(payload.items);
+    const money = math.computeTotals({ lines, charges: math.normalizeCharges(payload.charges), discount: payload.discount });
+    assert.equal(money.tax_total, 9);
+    assert.equal(money.total, 174);
+    assert.equal(money.discount.computed, 18.9);
+    assert.equal(money.charges_total, 3.9);
+    $('#addSalesLineItemTaxType_a').text('Inc');
+    $('#discountSigna').text('');
+    $('#addSalesLineTotal_a').text('179');
+    const inc = math.normalizeLines(q._basketQuote().items).lines[0];
+    assert.equal(inc.tax_type, 'inclusive');
+    assert.equal(inc.line_total, 179);
+    assert.equal(inc.tax_amount, 8.52);
+    PosnicPro.alert = (kind, warning) => { assert.match(warning, /Taxed charges|coupons/); };
+    PosnicPro.post = () => assert.fail('cannot drop a sale-only adjustment');
+    PosnicPro.sales.charges[0].taxed = true;
+    q.saveFromSale();
+    PosnicPro.sales.charges = [];
+    PosnicPro.coupons = { codeForPayload: () => 'TEST' };
+    q.saveFromSale();
+});
+
 test('Classic keeps the basket on a currency refusal and ignores duplicate saves and late callbacks', () => {
     const { q, $, PosnicPro } = editor();
     const calls = [], alerts = [];

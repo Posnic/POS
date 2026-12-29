@@ -182,13 +182,28 @@ class QuoteRepository extends BaseModel {
 
       /* Money authority (QUOTATION_MODULE_DESIGN rule 4) lives in
          document-math.computeTotals, shared with invoices. */
+      const basket = requestId && Object.hasOwn(data, 'basket_line_totals');
       const money = docMath.computeTotals({
         lines: parsed.lines,
         charges: this._normalizeCharges(data.charges),
         discount: markup ? null : data.discount,
-        clientTotal: data.total,
-        clientTaxTotal: data.tax_total,
+        clientTotal: basket ? undefined : data.total,
+        clientTaxTotal: basket ? undefined : data.tax_total,
       });
+      // A basket becomes an editable document only if the shared document
+      // calculation reproduces the prices the operator actually reviewed.
+      if (basket && (
+        !Array.isArray(data.basket_line_totals) ||
+        parsed.lines.length !== data.basket_line_totals.length ||
+        parsed.lines.some((line, i) => line.line_total !== data.basket_line_totals[i]) ||
+        money.charges.length !== data.charges?.length ||
+        money.total !== data.total || money.tax_total !== data.tax_total
+      )) {
+        return {
+          status: false, code: 'QUOTE_BASKET_MISMATCH', data: null,
+          message: 'The quotation cannot match this cart. Your cart is unchanged.',
+        };
+      }
 
       const now = new Date();
       const collection = await this.getCollection(this.collectionName);

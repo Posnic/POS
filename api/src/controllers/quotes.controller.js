@@ -79,7 +79,7 @@ module.exports = {
           type: 'error', code: r.code, message: r.message, data: null,
           ...(can(req, 'read') ? { number: r.number } : {}),
         });
-      if (r.code === 'QUOTE_CURRENCY_UNAVAILABLE')
+      if (r.code === 'QUOTE_CURRENCY_UNAVAILABLE' || r.code === 'QUOTE_BASKET_MISMATCH')
         return res.status(409).json({ type: 'error', code: r.code, message: r.message, data: null });
       return r.status ? ok(res, r.data, r.message) : fail(res, r.message);
     } catch (error) {
