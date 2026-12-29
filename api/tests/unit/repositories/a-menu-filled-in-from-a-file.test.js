@@ -157,6 +157,57 @@ describe('a menu filled in from a file', () => {
 
   /* ------------------------------------------- the file that says nothing */
 
+  describe('optional numeric item columns', () => {
+    const blanks = {
+      discount_amount: undefined,
+      discount_percentage: '',
+      mrp_price: '  ',
+      company_price: null,
+    };
+
+    test('a new item with empty discounts, MRP and cost gets numeric zeroes', async () => {
+      const result = await run([row({ ...blanks, name: '3/4" Sample fitting' })]);
+      expect(result.status).toBe(true);
+      const saved = insertedItem();
+      expect(saved.name).toBe('3/4" Sample fitting');
+      for (const field of Object.keys(blanks)) expect(saved[field]).toBe(0);
+    });
+
+    test('blank cells leave stored values untouched, explicit zero still clears a value', async () => {
+      col.findOne.mockResolvedValueOnce({
+        _id: 'existing-1',
+        discount_amount: 2,
+        discount_percentage: 5,
+        mrp_price: 260,
+        company_price: 120,
+      });
+      const result = await run([row({ ...blanks, discount_amount: '0', selling_price: '199.99' })]);
+      expect(result.status).toBe(true);
+      const update = itemUpdate();
+      expect(update).toMatchObject({ discount_amount: 0, selling_price: 199.99 });
+      for (const field of ['discount_percentage', 'mrp_price', 'company_price']) {
+        expect(update).not.toHaveProperty(field);
+      }
+    });
+
+    test.each([
+      ['discount_amount', '-1'],
+      ['discount_percentage', '101'],
+      ['company_price', 'bad'],
+      ['mrp_price', '1,234'],
+      ['selling_price', ''],
+      ['available_quantity', ''],
+    ])('an invalid %s still blocks every row before writes', async (field, value) => {
+      const result = await run([row(blanks), row({ name: 'Other', [field]: value })]);
+      expect(result.status).toBe(false);
+      expect(result.data).toEqual([
+        expect.objectContaining({ row: 3, status: expect.stringContaining(field) }),
+      ]);
+      expect(col.insertOne).not.toHaveBeenCalled();
+      expect(col.updateOne).not.toHaveBeenCalled();
+    });
+  });
+
   describe('an ordinary price re-import', () => {
     test('DOES NOT TOUCH THE MENU SOMEBODY WROTE', async () => {
       /*
