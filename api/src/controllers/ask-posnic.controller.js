@@ -2406,7 +2406,14 @@ class AskPosnicController {
       const customerReceipts = req.assistAccess.cloud && routing.customerReceiptReply(question);
       const customerTrends = require('../services/ai-assist-customer-trends');
       const segment = req.assistAccess.cloud && customerTrends.segment(question);
+      const expenseChange =
+        req.assistAccess.cloud &&
+        req.body.conversation_id &&
+        !req.body.checkout_draft &&
+        !req.body.cart_review &&
+        spending.categorySwitch(question);
       const contextNeeded =
+        !!expenseChange ||
         !!segment ||
         !!refinedInvoices ||
         !!planChoice ||
@@ -2433,6 +2440,7 @@ class AskPosnicController {
             priorReport ||
             (await platform.previousAnswer(req, req.body?.conversation_id, {
               requireLastMessage:
+                !!expenseChange ||
                 !!segment ||
                 !!quantityEdit ||
                 !!budgetRevision ||
@@ -2456,6 +2464,7 @@ class AskPosnicController {
           .status(categoryReply.status)
           .json({ type: 'error', message: categoryReply.message });
       const followup =
+        spending.switchReport(expenseChange, priorAnswer, req.tenantContext.branchId) ||
         customerTrends.followUp(segment, priorAnswer, req.tenantContext.branchId) ||
         productReports.followup(productReply, priorAnswer) ||
         (planChoice && { intent: 'purchase_budget', planning: previousTurn.scope }) ||
@@ -5848,11 +5857,12 @@ class AskPosnicController {
             message: 'Outlet expense and financial report access is required.',
           });
         const category =
-          followup.intent === intent &&
+          followup.expenseCategory ||
+          (followup.intent === intent &&
           priorAnswer?.intent === intent &&
           priorAnswer.scope?.branch_id === String(model.branchId)
             ? priorAnswer.scope.expense_category
-            : undefined;
+            : undefined);
         const result = await spending.read(req, model, intent, period, question, category);
         const data = {
           ...result,

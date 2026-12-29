@@ -58649,7 +58649,7 @@ test('Expense category questions keep the requested category across periods and 
  await add('Fuel',800,0,{type:'credit'});
  const snapshot=()=>expenses.find({}).sort({_id:1}).toArray();
  const before=await snapshot();
- for(const q of ['Total expenses for fuel this month','How much did I spend on fuel this month?','Show Fuel expenses today','Show expenses for fuel today']){
+ for(const q of ['How much did I spend this month on fuel?','Total expenses this month for fuel','This month, show expenses for fuel','Show my fuel spending today','How much were my fuel expenses today?','Total expenses for fuel this month','How much did I spend on fuel this month?','Show Fuel expenses today','Show expenses for fuel today']){
    const r=await ask(q);
    assert.equal(r.intent,'expense_categories',q+' '+r.answer);
    assert.deepEqual(r.presentation?.rows,[['Fuel','INR',1,'35.00']],q+' '+r.answer);
@@ -58667,7 +58667,24 @@ test('Expense category questions keep the requested category across periods and 
  const chat=question=>post('ask',{conversation_id:first.conversation_id,question});
  const past=await chat('Last month');
  assert.deepEqual(past.presentation?.rows,[['Fuel','INR',1,'50.00']],past.answer);
+ const switchRent=await chat('What about rent?');
+ assert.equal(switchRent.period,'last_month',switchRent.answer);
+ assert.deepEqual(switchRent.presentation?.rows,[['Rent','INR',1,'900.00']],switchRent.answer);
+ const back=await chat('And fuel today?');
+ assert.equal(back.period,'today',back.answer);
+ assert.deepEqual(back.presentation?.rows,[['Fuel','INR',1,'35.00']],back.answer);
+ const categoryWithSuffix=await chat('And rent expenses last month?');
+ assert.deepEqual(categoryWithSuffix.presentation?.rows,[['Rent','INR',1,'900.00']],categoryWithSuffix.answer);
+ const next=await chat('And fuel spending today?');
+ assert.deepEqual(next.presentation?.rows,[['Fuel','INR',1,'35.00']],next.answer);
+ const switchComparison=await post('ask',{question:'What about rent?',conversation_id:r.conversation_id});
+ assert.deepEqual(switchComparison.presentation?.rows,[['Rent','INR','900.00','600.00','-300.00']],switchComparison.answer);
  assert.equal((await chat('Show total expenses today')).presentation.rows.length,2);
+ const other=await chat('What about sales today?');
+ assert.ok(!other.scope?.expense_category&&!other.expense_export,other.answer);
+ const spending=require('../../src/services/ai-assist-spending');
+ assert.equal(spending.switchReport(spending.categorySwitch('What about rent?'),first,otherBranch),undefined);
+ assert.equal(spending.switchReport(spending.categorySwitch('What about rent?'),other,branch),undefined);
  const none=await ask('Total expenses for insurance this month');
  assert.match(none.answer,/No Money Out entries.*insurance/i);
  assert.ok(!none.presentation&&!none.expense_export);

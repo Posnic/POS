@@ -25,21 +25,32 @@ function allowed(req) {
   );
 }
 
-function categoryRequest(question) {
-  const text = question
+// Keep date parsing in periodFrom. Strip the window only when extracting
+// the category so "expenses this month for fuel" cannot become an outlet total.
+function expenseText(question) {
+  return question
     .trim()
     .replace(/[?.!]+$/, '')
     .replace(/\s+/g, ' ')
     .replace(/^(?:please |can you |could you )/i, '')
+    .replace(/^(?:for )?(?:today|yesterday|(?:this|last|previous) (?:week|month|year)),? /i, '')
+    .replace(
+      /\b(spend|spent|expenses?|spending|money out) (?:today|yesterday|(?:this|last|previous) (?:week|month|year)) (on|for|in) /i,
+      '$1 $2 '
+    )
     .replace(
       / (?:for |between )?(?:today|yesterday|(?:this|last|previous) (?:week|month|year))(?: (?:and|vs\.?|versus|to) (?:today|yesterday|(?:this|last|previous) (?:week|month|year)))?$/i,
       ''
     );
+}
+
+function categoryRequest(question) {
+  const text = expenseText(question);
   const match =
     /^(?:(?:how much|what) (?:did|do) (?:i|we) spend (?:on|for)|how much (?:have|had) (?:i|we) spent (?:on|for)|(?:(?:show(?: me)?|list|compare|calculate|what are|what is) )?(?:(?:my|our|the|total) )*(?:expenses?|spending|money out) (?:for|on|in)) (.+)$/i.exec(
       text
     ) ||
-    /^(?:(?:show(?: me)?|list|compare|calculate|what are|what is|how much are) )?(?:(?:my|our|the|total) )*(.+?) expenses?$/i.exec(
+    /^(?:(?:show(?: me)?|list|compare|calculate|what are|what is|how much (?:are|were|was)) )?(?:(?:my|our|the|total) )*(.+?) (?:expenses?|spending)$/i.exec(
       text
     );
   const name = match?.[1].replace(/^(?:the )?category /i, '').trim();
@@ -57,11 +68,41 @@ function categoryRequest(question) {
   return name;
 }
 
+function categorySwitch(question) {
+  const match =
+    /^(?:what about|how about|and|same for) (.{1,120}?)(?: expenses?| spending)?$/i.exec(
+      expenseText(question)
+    );
+  if (
+    !match ||
+    /\b(?:today|yesterday|tomorrow|week|month|year|days?|last|previous|current|next|all|total|instead|it|that|those|them|this|stock|items?|products?|revenue|income|refunds?|invoices?|tax|discount|margin|balances?|payments?|cash flow|branches?|outlets?|period|expenses?|spending)\b/i.test(
+      match[1]
+    )
+  )
+    return;
+  const category = categoryRequest('Show expenses for ' + match[1]);
+  if (category) return { category, question };
+}
+
+function switchReport(change, last, branch) {
+  if (
+    !change ||
+    !['expense_categories', 'expense_comparison'].includes(last?.intent) ||
+    !last.scope?.expense_category ||
+    last.scope.branch_id !== String(branch) ||
+    !periods.includes(last.period)
+  )
+    return;
+  return {
+    intent: last.intent,
+    expenseCategory: change.category,
+    period: require('./ask-posnic.service').periodFrom(change.question, null, last.period),
+  };
+}
+
 function intentFrom(text) {
   if (categoryRequest(text))
-    return /^\s*(?:(?:please|can you|could you) )?compare /i.test(text)
-      ? 'expense_comparison'
-      : 'expense_categories';
+    return /^compare /i.test(expenseText(text)) ? 'expense_comparison' : 'expense_categories';
   // Only shop-wide spending requests can use "costs" as
   // operating expenses. Product, supplier and inventory costs are separate.
   text = text.replace(
@@ -148,7 +189,7 @@ async function read(req, model, intent, period, question, savedCategory) {
     to,
     ...((review || compare) && { previous_from: prior, previous_to: new Date(+from - 1) }),
   };
-  const selected = categoryRequest(question) || savedCategory;
+  const selected = savedCategory || categoryRequest(question);
   if (selected) scope.expense_category = selected;
   const base = { scope, period, metrics: [], link: '#/expenses' };
   const stop = (answer) => ({ ...base, answer });
@@ -429,4 +470,4 @@ async function checkExport(req, res) {
     data: { check, view: result.presentation, scope: result.scope, summary: result.answer },
   });
 }
-module.exports = { allowed, intentFrom, intents, read, checkExport };
+module.exports = { allowed, categorySwitch, switchReport, intentFrom, intents, read, checkExport };
