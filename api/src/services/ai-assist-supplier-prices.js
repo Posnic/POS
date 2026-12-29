@@ -481,6 +481,7 @@ async function read(req, prefs, intent, period, watch, product, expectedId) {
   let comparison;
   if (selected?.unresolved) return selected;
   const groups = new Map();
+  const historyCounts = { comparable: 0, missingPrevious: 0 };
   // A new receipt can invalidate a comparison even if the conflicting group
   // stays excluded. Bind exports to the source set as well as the output.
   const sources = watch ? null : crypto.createHash('sha256');
@@ -662,8 +663,14 @@ async function read(req, prefs, intent, period, watch, product, expectedId) {
       }
       if (intent === 'cheapest_supplier' && latest.price !== candidates[0][0].price) break;
       if (selected && intent === 'cheapest_supplier') offers.push(latest);
-      if (intent === 'purchase_increases' && !(valid(previous) && latest.price > previous.price))
-        continue;
+      if (intent === 'purchase_increases') {
+        if (!valid(previous)) {
+          historyCounts.missingPrevious++;
+          continue;
+        }
+        historyCounts.comparable++;
+        if (latest.price <= previous.price) continue;
+      }
       const change = valid(previous)
         ? (((latest.price - previous.price) * 100) / previous.price).toFixed(2) + '%'
         : '—';
@@ -716,6 +723,7 @@ async function read(req, prefs, intent, period, watch, product, expectedId) {
     excluded,
     timezone,
     unopposed,
+    historyCounts,
     monthly,
     tradeoffs,
     productId: selected?.id,
@@ -948,6 +956,37 @@ function purchaseEstimate(comparison, cost) {
   );
 }
 
+function increaseSummary(rows, { comparable, missingPrevious }, period) {
+  const lines = [];
+  const count = rows.length;
+  if (count === 1) {
+    const [product, supplier, , currency, latest, previous, change] = rows[0];
+    lines.push(`${product} · ${supplier} · ${currency} ${previous} → ${latest} (+${change})`);
+  }
+  if (comparable) {
+    const increases =
+      count === 1 ? '1 purchase price increase' : (count || 'No') + ' purchase price increases';
+    lines.push(
+      increases +
+        ' in ' +
+        comparable +
+        (comparable === 1 ? ' comparison' : ' comparisons') +
+        (period ? ' · ' + period : '') +
+        '.'
+    );
+  }
+  if (missingPrevious) {
+    lines.push(
+      'No comparable previous price for ' +
+        missingPrevious +
+        (missingPrevious === 1 ? ' entry' : ' entries') +
+        (period && !comparable ? ' · ' + period : '') +
+        '.'
+    );
+  }
+  return lines.join('\n');
+}
+
 async function fromChat(req, question, prefs, { intent, period, product, expectedId, cost }) {
   const result = await read(req, prefs, intent, period, undefined, product, expectedId);
   if (cost?.signature && result.signature !== cost.signature)
@@ -965,15 +1004,17 @@ async function fromChat(req, question, prefs, { intent, period, product, expecte
     return response;
   }
   const { rows, signature, excluded, timezone, unopposed, monthly, tradeoffs, productId } = result;
-  const summary = rows.length
-    ? rows.length +
-      (rows.length === 1 ? ' result' : ' results') +
-      ' · ' +
-      (period || 'all recorded dates') +
-      '.'
-    : intent === alternatives
-      ? 'No comparable alternative supplier found for this outlet and period.'
-      : 'No matching purchase prices for this outlet and period.';
+  const summary =
+    (intent === 'purchase_increases' && increaseSummary(rows, result.historyCounts, period)) ||
+    (rows.length
+      ? rows.length +
+        (rows.length === 1 ? ' result' : ' results') +
+        ' · ' +
+        (period || 'all recorded dates') +
+        '.'
+      : intent === alternatives
+        ? 'No comparable alternative supplier found for this outlet and period.'
+        : 'No matching purchase prices for this outlet and period.');
   const note = [
     intent === terms
       ? 'Current supplier terms alongside the latest received unit prices. Compare only the same product, unit, tax basis and currency. Longest credit uses known terms only. Freight and other charges are excluded. Confirm quotes and invoice due dates with the supplier.'

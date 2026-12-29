@@ -53525,6 +53525,59 @@ test('supplier price comparisons retain one item and period through follow-ups a
  assert.deepEqual(retry.presentation.rows.map(row=>row[1]),['Atlas','Equal','Brook']);
 });
 
+test('purchase increases distinguish missing prices, missing history and unchanged or falling prices',async()=>{
+ const receipts=db.collection('receivings');
+ const tea=await item('LEAF',{name:'Tea'});
+ const atlas=new ObjectId(),brook=new ObjectId();
+ const bill=(supplier_id,price,minutes,extra={})=>({...scope,supplier_id,supplier_name:supplier_id===atlas?'Atlas':'Brook',
+   currencyCode:'INR',receiving_status:'Received',date:new Date(Date.now()-minutes*60000),
+   items:[{item_id:String(tea),item_name:'Tea',item_sku:'LEAF',item_price:price,item_quantity:2,tax_type:'exclusive'}],...extra});
+ const question='Find products whose purchase costs have increased.';
+ const reports=[];
+ const read=async()=>{
+   const before=await receipts.find({}).sort({_id:1}).toArray();
+   const r=await ask(question);
+   assert.equal(r.intent,'purchase_increases',r.answer);
+   assert.equal(r.summary,r.answer);
+   assert.deepEqual(await receipts.find({}).sort({_id:1}).toArray(),before);
+   reports.push({answer:r.answer,rows:r.presentation.rows,note:r.presentation.note});
+   return r;
+ };
+ await receipts.insertMany([bill(atlas,1,40,{branch_id:otherBranch}),bill(atlas,3,35,{receiving_status:'Cancelled'})]);
+ assert.match((await read()).answer,/No matching purchase prices/);
+ await receipts.insertMany([bill(atlas,10,30),bill(brook,7,25)]);
+ const single=await read();
+ assert.deepEqual(single.presentation.rows,[]);
+ assert.match(single.answer,/previous price/i);
+ assert.doesNotMatch(single.answer,/No matching purchase prices|No purchase price increases/i);
+ await receipts.insertOne(bill(atlas,10,20));
+ const same=await read();
+ assert.match(same.answer,/No purchase price increases in 1 comparison\./);
+ assert.match(same.answer,/No comparable previous price for 1 entry\./);
+ await receipts.insertOne(bill(brook,6,15));
+ const lower=await read();
+ assert.match(lower.answer,/No purchase price increases in 2 comparisons\./);
+ assert.deepEqual(lower.presentation.rows,[]);
+ await receipts.insertOne(bill(atlas,12,10));
+ const higher=await read();
+ assert.match(higher.answer,/1 purchase price increase in 2 comparisons\./);
+ assert.match(higher.answer,/Tea · LEAF · Atlas · INR 10 → 12 \(\+20\.00%\)/);
+ assert.deepEqual(higher.presentation.rows.map(r=>r.slice(0,7)),[['Tea · LEAF','Atlas','qty · exclusive','INR',12,10,'20.00%']]);
+ const prices=await ask('Find the cheapest supplier for each product.');
+ assert.deepEqual(prices.presentation.rows.map(row=>[row[1],row[4]]),[['Brook',6]]);
+ const otherUnit=bill(atlas,235,5);
+ otherUnit.items[0].item_unit='case';
+ const inclusive=bill(atlas,40,4);
+ inclusive.items[0].tax_type='inclusive';
+ await receipts.insertMany([otherUnit,inclusive,bill(atlas,20,3,{currencyCode:'USD'})]);
+ const separate=await read();
+ assert.deepEqual(separate.presentation.rows,higher.presentation.rows);
+ assert.match(separate.answer,/No comparable previous price for 3 entries\./);
+ assert.equal(separate.answer.split('\n').length,3);
+ await post('ask',{question},{bearer:staffToken,status:403});
+ if(process.env.ASSIST_PRICE_GAPS)fs.writeFileSync(process.env.ASSIST_PRICE_GAPS,JSON.stringify({question,reports},null,2));
+});
+
 test('supplier price comparisons reconcile received costs, ties, historical changes and scoped exports',async()=>{
   const receipts=db.collection('receivings'),items=db.collection('items');
   await receipts.deleteMany(scope);
