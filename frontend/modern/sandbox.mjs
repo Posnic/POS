@@ -437,7 +437,13 @@ async function start(client) {
             }
         },
     }:undefined;
+    let recoveredReceipt;
+    try{
+        const link=journal.takeReceipt(sessionStorage,session.registerId);
+        if(session.canPreview)recoveredReceipt=link;
+    }catch{ /* A damaged or unavailable shortcut never blocks checkout. */ }
     mountSale(root,{
+        recoveredReceipt,
         historyCorrection:correction,
         readTender:session.canPreview?readTender:undefined,
         readCopy:session.canPreview?async record=>{

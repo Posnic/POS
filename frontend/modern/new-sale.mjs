@@ -33,7 +33,7 @@ import { mountShortcuts } from './shortcuts.mjs';
 // The host provides the authorized catalog page, checkout service and configured keys.
 import {connectDisplay,customerBasket} from './display-host.mjs';
 
-export function mountSale(root, { loadBasketFields, displayCheck, branchCountry, readTender, readCopy, historyCorrection, savedPreview, recoverPoints, pendingPoints, pointsReview, allowDeferred, keyboardActions, loadDenominations, saleTimeZone, invoiceClient, quotationClient, refundClient, authorizeDrawer, readReceipt, findReceipt, lockedReceipt, correctPayment, correctBill, browseReceipts, receiptShare, receiptDesign, previewReceiptQr, sellerClient, parkedZone, t = (_, english) => english, catalog, firstPage, loadTiles, products, lookup, lookupFirst, scale, askQuantity = false, quickEdit = false, tipsEnabled = false, chargesEnabled = false, couponsEnabled = false, customers, findCustomers, createCustomer, customerFields, locale, currency, digits, shop, registerName, readShift, openRegister, resumeRegister, preview, pay, hold, parked, cashRecovery, previewHold, resumeClassic, reviewClear, clearParked, reviewHold, cancelHold, settleHold, reviewBalance, settleBalance, canCollectCredit=true, authorizeDiscount, authorizeCheckoutDiscount, bindings, autoFocus = true, classic }) {
+export function mountSale(root, { loadBasketFields, displayCheck, branchCountry, recoveredReceipt, readTender, readCopy, historyCorrection, savedPreview, recoverPoints, pendingPoints, pointsReview, allowDeferred, keyboardActions, loadDenominations, saleTimeZone, invoiceClient, quotationClient, refundClient, authorizeDrawer, readReceipt, findReceipt, lockedReceipt, correctPayment, correctBill, browseReceipts, receiptShare, receiptDesign, previewReceiptQr, sellerClient, parkedZone, t = (_, english) => english, catalog, firstPage, loadTiles, products, lookup, lookupFirst, scale, askQuantity = false, quickEdit = false, tipsEnabled = false, chargesEnabled = false, couponsEnabled = false, customers, findCustomers, createCustomer, customerFields, locale, currency, digits, shop, registerName, readShift, openRegister, resumeRegister, preview, pay, hold, parked, cashRecovery, previewHold, resumeClassic, reviewClear, clearParked, reviewHold, cancelHold, settleHold, reviewBalance, settleBalance, canCollectCredit=true, authorizeDiscount, authorizeCheckoutDiscount, bindings, autoFocus = true, classic }) {
     const money = new Intl.NumberFormat(locale, { style: 'currency', currency,
         minimumFractionDigits: digits, maximumFractionDigits: digits }).format;
     const life = new AbortController();
@@ -306,13 +306,24 @@ export function mountSale(root, { loadBasketFields, displayCheck, branchCountry,
     let correctingHistory=false,lastPayment;
     // History and collected bills use the same freshly authorized saved copy.
     let copies,copyDenied;
+    function copyViewer(){
+        return copies??=mountReceipt(root,{on,t,locale,currency,digits,readReceipt:async record=>{
+                if(!record.recovered)return readCopy(record);
+                const result=await browseReceipts({id:record._id});
+                const sale=result.list[0];
+                if(result.list.length!==1 || sale._id!==record._id || sale.sales_id!==record.sales_id ||
+                    sale.counterCopy!==true || sale.currencyCode!==currency || sale.currencyDigits!==precision ||
+                    !(sale.sales_total>0))throw Object.assign(Error(),{status:409});
+                return readCopy(sale);
+            },
+            denied:error=>copyDenied?.(error)});
+    }
     function previewCopy(record,denied){
         if(copies?.dialog.open)return;
         copyDenied=denied;
-        copies??=mountReceipt(root,{on,t,locale,currency,digits,readReceipt:readCopy,
-            denied:error=>copyDenied?.(error)});
-        copies.openCopy(record);
+        copyViewer().openCopy(record);
     }
+    let recoveredAction;
     if(browseReceipts && !readReceipt){
         const canStartReturn=()=>refund && !refund.find.disabled && !refund.pending &&
             !pending && !uncertain && !cart.size && !life.signal.aborted;
@@ -358,6 +369,23 @@ export function mountSale(root, { loadBasketFields, displayCheck, branchCountry,
             }
         });
         billActions.register(picker.trigger,picker.dialog);
+        if(recoveredReceipt && readCopy){
+            const action=document.createElement('button');
+            action.type='button';
+            action.id='recovered-receipt';
+            action.setAttribute('aria-haspopup','dialog');
+            action.textContent=t('lang_receipt_preview','Receipt preview');
+            appendNumber(recoveredReceipt.sales_id,action);
+            recoveredAction=action;
+            billActions.register(action,copyViewer().dialog);
+            on(action,'click',()=>{
+                if(action.hidden || pending || uncertain || get('dialog[open]'))return;
+                previewCopy({...recoveredReceipt,recovered:true},()=>{
+                    action.hidden=true;
+                    status.textContent=get('#receipt-status').textContent=t('lang_you_do_not_have_permission_for_that','You do not have permission for that.');
+                });
+            });
+        }
     }
     const renderPoints=mountLoyalty(root,{
         actions:billActions,t,
@@ -2275,6 +2303,7 @@ export function mountSale(root, { loadBasketFields, displayCheck, branchCountry,
             // The earlier refusal says nothing about this new submission.
             if(status.querySelector('.reviewed-price-change'))status.replaceChildren();
             const saved=await pay(saleTime?.apply(documented) ?? documented,total,key,quote.pricing.items,quote.approval,quote.pricing.header.salesTotalForDoc,wallet,credit,allocation);
+            if(recoveredAction)recoveredAction.hidden=true;
             quote.done?.();
             drawer?.afterSale(saved);
             uncertain = false;

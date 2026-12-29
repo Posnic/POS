@@ -162,6 +162,81 @@ module.exports=async function reopen(page,db,open){
     await Promise.all([page.waitForNavigation({waitUntil:'domcontentloaded'}),press('Enter')]);
     await page.waitForSelector('#product-query:focus',{visible:true,timeout:15000});
     assert.equal(await page.$eval('.layout-choice',el=>el.value),layout);
+    if(process.argv.includes('--recovered-preview')){
+        const action='#recovered-receipt';
+        const calls=[];
+        const watch=req=>{
+            const url=new URL(req.url());
+            if(url.pathname.endsWith('/sales/keyboard-receipt'))calls.push(JSON.parse(req.postData()));
+        };
+        page.on('request',watch);
+        assert.equal(await page.$eval(action+' bdi',el=>el.textContent),'#'+sale.sales_id);
+        assert.equal(await page.evaluate(()=>sessionStorage.getItem('posnic.recovered-receipt.v1')),null);
+        if(layout==='grid')await page.click('.coupon-more summary');
+        else {await page.keyboard.down('Alt');await press('a');await page.keyboard.up('Alt');}
+        for(let i=0;i<30 && !(await page.$(action+':focus'));i++)await press('Tab');
+        await page.waitForSelector(action+':focus',{timeout:3000});
+        await shot('receipt-shortcut');
+        assert.ok(await page.$eval(action,el=>{
+            const r=el.getBoundingClientRect(),number=el.querySelector('bdi');
+            return el.scrollWidth<=el.clientWidth+1 && r.height>=44 &&
+                number.getBoundingClientRect().height<32 && el.contains(document.elementFromPoint(r.x+r.width/2,r.y+r.height/2));
+        }));
+        assert.equal(calls.length,0);
+        await press('Enter');
+        await page.waitForSelector('#saved-receipt[open] iframe',{timeout:15000,visible:true});
+        await shot('receipt-open');
+        assert.equal(calls.length,1);
+        assert.equal(calls[0].saleId,String(sale._id));
+        assert.equal(calls[0].receiptCopy,true);
+        if(process.argv.includes('--print-recovered')){
+            assert.equal(new URL(page.url()).hostname,'127.0.0.1');
+            await page.evaluate(()=>{
+                window.copyCalls=[];
+                window.PosnicPro.receiptDesigner.print=async (html,format,options)=>{
+                    window.copyCalls.push({id:options.receiptLog.saleId,format,contains:html.includes(options.receiptLog.saleId)});
+                    return {saved:true};
+                };
+            });
+            await page.waitForSelector('#saved-receipt .receipt-output button:enabled',{visible:true});
+            await page.keyboard.down('Control');await press('p');await page.keyboard.up('Control');
+            await page.waitForFunction(()=>window.copyCalls.length,{timeout:10000});
+            const printed=await page.evaluate(()=>window.copyCalls);
+            assert.equal(printed.length,1);
+            assert.equal(printed[0].id,sale.sales_id);
+            assert.equal(printed[0].contains,true);
+            assert.equal(calls.length,2);
+            console.log('STATE simulated authorized reprint',printed.length,printed[0].format);
+            await shot('receipt-simulated');
+        }
+        if(process.argv.includes('--revoke-copy')){
+            assert.equal(new URL(page.url()).hostname,'127.0.0.1');
+            const users=db.collection('users');
+            const owner=await users.findOne({username:'bakery'},{projection:{usertype:1,access:1}});
+            const restricted={usertype:'cashier','access.pos.reprint_receipt':false};
+            await page.evaluate(()=>{
+                window.copyCalls=0;
+                window.PosnicPro.receiptDesigner.print=()=>{window.copyCalls++;throw Error('unexpected print');};
+            });
+            assert.equal((await users.updateOne({_id:owner._id},{$set:restricted})).modifiedCount,1);
+            try{
+                await page.click('#saved-receipt .receipt-output button');
+                await page.waitForSelector(action+'[hidden]',{timeout:10000});
+                assert.equal(await page.evaluate(()=>window.copyCalls),0);
+                await shot('receipt-revoked');
+            }finally{
+                const restore={};
+                for(const key of ['usertype','access']){
+                    if(Object.hasOwn(owner,key))(restore.$set??={})[key]=owner[key];
+                    else (restore.$unset??={})[key]='';
+                }
+                assert.equal((await users.updateOne({_id:owner._id,...restricted},restore)).matchedCount,1);
+            }
+        }else await press('Escape');
+        await page.waitForSelector('#saved-receipt[open]',{hidden:true,timeout:4000});
+        await press('F2');
+        page.off('request',watch);
+    }
     await page.keyboard.type('Cro');await press('Enter');
     await page.waitForSelector('#kb-save:enabled',{timeout:12000});
     assert.deepEqual(await counts(),[1,1]);

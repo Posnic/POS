@@ -76,7 +76,7 @@
                         } catch (error) { PosnicPro.alert('error', error.message); }
                         finally {
                             busy.delete(key);
-                            if (completed) showConfirmation(holding,response.data.sale_number,response.data.duplicate===true);
+                            if (completed) showConfirmation(holding,response.data,entry);
                             else render();
                             refresh();
                         }
@@ -221,7 +221,8 @@
     }
     // Keep the receipt number visible until a deliberate return to the till.
     // A hidden request, rejection or cross-tab change is never a confirmation.
-    function showConfirmation(holding,number,duplicate) {
+    function showConfirmation(holding,data,entry) {
+        var number=data.sale_number, duplicate=data.duplicate===true;
         renderedOrders=signature([]);
         var heading=holding ? text('lang_hold_saved','Sale held','h4')
             : text('lang_submission_saved','Order saved','h4');
@@ -241,6 +242,11 @@
         var next=node('a',undefined,'btn btn-primary');
         next.href='keyboard-sale.html';
         next.id='recovery-new-sale';
+        next.addEventListener('click',function(event){
+            if (event.defaultPrevented || event.ctrlKey || event.metaKey || event.shiftKey || event.altKey) return;
+            try { PosnicPro.sales.submissionJournal().rememberReceipt(window.sessionStorage,entry,data); }
+            catch (error) { /* Storage denial must not block the next sale. */ }
+        });
         next.setAttribute('aria-describedby',heading.id+(receipt?' '+receipt.id:''));
         next.style.cssText='display:inline-flex;align-items:center;justify-content:center;gap:4px 12px;min-height:44px;flex:4 1 14rem;flex-wrap:wrap';
         var hint=node('kbd','Enter');

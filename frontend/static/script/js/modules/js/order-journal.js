@@ -105,7 +105,28 @@
             storage.setItem(key(scope, entry.id), JSON.stringify(saved));
             return true;
         }
-        return { save: save, saveHold: saveHold, pending: pending, setHidden: setHidden, confirm: confirm, reject: reject };
+        // Tab-local navigation only. Never store a second payment payload or
+        // treat a link as permission to read a sale.
+        var receiptKey='posnic.recovered-receipt.v1';
+        function rememberReceipt(tab,entry,data) {
+            tab.removeItem(receiptKey);
+            if (entry.owner!==owner() || entry.operation==='hold' || entry.payload.table_number ||
+                entry.payload.counter_credit || !(entry.payload.sales_total>0) || !entry.payload.counter_money) return;
+            tab.setItem(receiptKey,JSON.stringify({owner:entry.owner,shift:entry.payload.register_id || '',
+                id:data._id,number:data.sale_number,at:Date.now()}));
+        }
+        function takeReceipt(tab,shift) {
+            var raw=tab.getItem(receiptKey);
+            if (!raw) return;
+            tab.removeItem(receiptKey);
+            var link=JSON.parse(raw);
+            if (!link || link.owner!==owner() || link.shift!==(shift || '') ||
+                !Number.isSafeInteger(link.at) || link.at>Date.now() || Date.now()-link.at>60000 ||
+                typeof link.id!=='string' || !/^[a-f0-9]{24}$/i.test(link.id) ||
+                typeof link.number!=='string' || !link.number.trim() || link.number.length>128) return;
+            return {_id:link.id,sales_id:link.number};
+        }
+        return { rememberReceipt:rememberReceipt, takeReceipt:takeReceipt, save: save, saveHold: saveHold, pending: pending, setHidden: setHidden, confirm: confirm, reject: reject };
     }
     if (typeof module === 'object' && module.exports) module.exports = { create: create };
     else root.PosnicOrderJournal = { create: create };

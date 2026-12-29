@@ -75,3 +75,47 @@ test('journal validation messages use the supplied translator',()=>{
  const a=setup();const journal=create(a.storage,()=>a.scope,(key)=>'translated:'+key);
  assert.throws(()=>journal.save({}),/translated:lang_submission_id_required/);
 });
+
+test('a recovered counter receipt is a one-use tab shortcut without payment or customer data',()=>{
+ const a=setup(),tab=setup().storage,j=a.open();
+ const entry=j.save({...payload(),register_id:'shift',counter_money:{currency:'INR',digits:2}});
+ const data={_id:'1234567890abcdef12345678',sale_number:'T-10',customer:'Private',payments:[200]};
+ j.confirm(entry,{type:'success',data});
+ j.rememberReceipt(tab,entry,data);
+ const stored=JSON.parse(tab.getItem(tab.key(0)));
+ assert.deepEqual(Object.keys(stored).sort(),['at','id','number','owner','shift']);
+ assert.equal(a.storage.length,0);
+ assert.deepEqual(a.open().takeReceipt(tab,'shift'),{_id:data._id,sales_id:'T-10'});
+ assert.equal(a.open().takeReceipt(tab,'shift'),undefined);
+});
+test('recovered receipt shortcuts expire and cannot cross server, branch, staff or register',()=>{
+ for(const field of ['server','branch','user','shift','expired','future','id','number']){
+  const a=setup(),tab=setup().storage,j=a.open();
+  const entry=j.save({...payload(),register_id:'shift',counter_money:{currency:'INR',digits:2}});
+  const data={_id:'1234567890abcdef12345678',sale_number:'T-10'};
+  j.confirm(entry,{type:'success',data});
+  j.rememberReceipt(tab,entry,data);
+  const key=tab.key(0),raw=JSON.parse(tab.getItem(key));
+  if(field in a.scope)a.scope[field]='other';
+  if(field==='expired')raw.at-=61000;
+  if(field==='future')raw.at+=60000;
+  if(field==='id')raw.id='invalid';
+  if(field==='number')raw.number='';
+  tab.setItem(key,JSON.stringify(raw));
+  assert.equal(j.takeReceipt(tab,field==='shift'?'other':'shift'),undefined,field);
+  assert.equal(tab.length,0);
+ }
+});
+
+test('unpaid, credit, table, zero and non-counter orders cannot replace a tab shortcut',()=>{
+ for(const variant of [{hold:true},{counter_credit:true},{table_number:'T1'},{sales_total:0},{counter_money:null}]){
+  const a=setup(),tab=setup().storage,j=a.open();
+  const item={...payload(),counter_money:{currency:'INR',digits:2},...variant};
+  const entry=variant.hold?j.saveHold(item):j.save(item);
+  const data={_id:'1234567890abcdef12345678',sale_number:'T-10'};
+  j.confirm(entry,{type:'success',data});
+  tab.setItem('posnic.recovered-receipt.v1','old');
+  j.rememberReceipt(tab,entry,data);
+  assert.equal(tab.length,0);
+ }
+});
