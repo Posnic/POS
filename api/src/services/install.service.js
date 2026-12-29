@@ -318,6 +318,20 @@ class InstallService {
         console.log('Clean catalogue selected. No starter products inserted.');
       }
 
+      // A lost HTTP response must never cause the provisioner to repeat a create.
+      // Bind the receipt to this process launch, never to a browser-supplied ID.
+      const attempt = process.env.POSNIC_INSTALL_ATTEMPT;
+      if (!sourceSetup && attempt && /^[0-9a-f-]{36}$/.test(attempt)) {
+        const receipts = await this.repository.getCollection('installation_receipts');
+        await receipts.insertOne({
+          _id: attempt,
+          license: licenseId,
+          userId,
+          branchId,
+          completedAt: new Date(),
+        });
+      }
+
       return {
         status: true,
         data: recovery
