@@ -85679,6 +85679,69 @@ test('Replacement checkout rejects stale quotes and charges the freshly quoted v
  assert.deepEqual(await balances(),[2,6]);
  assert.equal(await logs.countDocuments({view_item_id:green}),2);
  assert.equal(await logs.countDocuments({view_item_id:tea}),0);
+ // A more recent sale must not displace the receipt that was just refunded.
+ await sales.insertOne({...scope,sale_process:'Add',date:new Date(),sales_id:'OTHER-901',payment_status:'Paid',sales_total:900});
+ const beforeReads=await sales.find(scope).sort({_id:1}).toArray();
+ for(const [question,amount] of [
+  ['How much did we refund?','224.20'],['How much did the customer pay originally?','560.50'],
+  ['What is left on the bill?','336.30'],['How much tax is left?','51.30'],
+  ['What is the total after the refund?','336.30'],['What was the refund amount?','224.20'],
+  ['How much did we give back?','224.20'],['How much is left on that receipt?','336.30']
+ ]){
+  const result=await stale(question);
+  assert.equal(result.intent,'return_status',result.answer);
+  assert.equal(result.receipt_context,String(bill._id));
+  assert(result.answer.split('\n')[0].includes('INR '+amount),result.answer);
+  assert(result.answer.split('\n').length<=2);
+  assert(!result.action&&!result.refund_request&&!result.proposal&&!result.cash_review);
+ }
+ assert.deepEqual(await sales.find(scope).sort({_id:1}).toArray(),beforeReads);
+ assert.deepEqual(await balances(),[2,6]);
+ const rest=await stale('Return 3 Green Tea from this receipt');
+ assert.equal(rest.receipt_context,String(bill._id));
+ const final=await post(route+'preview',{...rest.refund_request,refund_turn:rest.refund_turn});
+ assert.equal(final.return_amount,336.3);
+ await post(route+'confirm',{review_id:final.review_id});
+ const all=await stale('How much did we refund?');
+ assert.match(all.answer,/INR 560\.50.*\n.*INR 0\.00/);
+ assert.deepEqual(await balances(),[2,9]);
+});
+test('Refund amounts require a reconciled receipt, exact currency precision and current access',async()=>{
+ const {start}=await discountedQuoteFixture();
+ await db.collection('ask_posnic_preferences').updateOne({license:String(license)},
+  {$addToSet:{allowed_actions:{$each:['sale_checkout','sale_draft','sale_refund']}}},{upsert:true});
+ const next=await start('How much for two Coke?');
+ const review=await next('Sell them for cash');
+ const paid=await post('cash-sales/'+review.cash_review+'/confirm',{revision:0,cash_received:'100'});
+ const route='receipts/'+paid.sales_id+'/refund-';
+ const request=await next('Return one of them');
+ const preview=await post(route+'preview',{...request.refund_request,refund_turn:request.refund_turn});
+ await post(route+'confirm',{review_id:preview.review_id});
+ const sales=db.collection('sales'),filter={_id:new ObjectId(paid.sales_id)};
+ const original=await sales.findOne(filter);
+ const q='How much did we refund?';
+ assert.match((await next(q)).answer,/Total refunded · INR 47\.20/);
+ for(const change of [
+  {items_total:42},{items_return_total:47.201},{payment_pending:2},{refund_reconciliation_pending:true},
+  {return_refund_transactions:[]},{return_refund_transactions:[...original.return_refund_transactions,...original.return_refund_transactions]},
+  {'return_refund_transactions.0.amount':46},{'items_return.0.returnArray.itemsTotalAmount':42},
+  {currency_digits:3},{tax:'invalid'}
+ ]){
+  await sales.updateOne(filter,{$set:change});
+  const answer=await next(q);
+  assert.match(answer.answer,/couldn’t verify/,JSON.stringify(change)+' '+answer.answer);
+  assert.doesNotMatch(answer.answer,/47\.20|94\.40/);
+  assert(!answer.action&&!answer.refund_request);
+  await sales.replaceOne(filter,original);
+ }
+ const other=await next('List duplicate products');
+ assert.equal(other.intent,'duplicate_products');
+ assert.doesNotMatch((await next(q)).answer,/47\.20|94\.40/);
+ const staff=await post('ask',{question:'Tax on receipt '+original.sales_id},{bearer:staffToken});
+ assert.equal(staff.receipt_context,paid.sales_id);
+ await db.collection('users').updateOne({_id:cashier},{$set:{'access.sales.read':false}});
+ await post('ask',{question:q,conversation_id:staff.conversation_id},{bearer:staffToken,status:403});
+ assert.deepEqual(await sales.findOne(filter),original);
 });
 test('A spoken return binds only to the posted checkout in the same conversation',async()=>{
  const {id,items,start}=await discountedQuoteFixture();

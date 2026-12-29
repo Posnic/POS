@@ -1469,6 +1469,8 @@ class AskPosnicController {
         if (resumed) return res.json({ type: 'success', data: resumed });
       }
       const receipts = require('../services/ai-assist-receipts');
+      const amounts = await receipts.returnAmounts(req, preferences, question);
+      if (amounts) return res.json({ type: 'success', data: amounts });
       const choice = req.assistAccess.cloud && conversation.operationChoice(question);
       if (choice?.lookup === 'return_status') {
         const data = await receipts.recordedReturnStatus(req, preferences, choice.tamil);

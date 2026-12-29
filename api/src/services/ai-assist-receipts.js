@@ -2143,6 +2143,188 @@ async function latestReturnCandidate(req, prefs) {
 
 // Read the posted receipt, including a fully returned latest sale. A return
 // review in another conversation is neither a posted return nor a payment.
+// Only a direct follow-up to an identified receipt can use its saved amounts.
+// Never substitute a more recent bill or interpret a refund instruction as a read.
+function returnAmountQuestion(question) {
+  const text = question
+    .toLowerCase()
+    .trim()
+    .replace(/[?.!]+$/, '')
+    .replace(/\s+/g, ' ')
+    .replace(/^(?:please |can you |could you )+/, '')
+    .replace(/ (?:on|for|from) (?:this|that|the) (?:bill|sale|receipt|invoice)$/, '');
+  if (
+    /^(?:how much (?:did (?:we|i|you) (?:refund|give back)|(?:was|has been) refunded|did the customer get back)|what(?:'s| was| is) (?:the )?(?:refund amount|total refunded|refund))$/.test(
+      text
+    )
+  )
+    return 'refund';
+  if (
+    /^(?:how much did (?:the customer|they) (?:originally pay|pay(?: originally)?)|what(?:'s| was| is) (?:the )?original (?:total|amount|payment))$/.test(
+      text
+    )
+  )
+    return 'paid';
+  if (
+    /^(?:how much (?:tax|gst) (?:is left|remains|is remaining)|what(?:'s| is) (?:the )?(?:remaining (?:tax|gst)|(?:tax|gst) after (?:the )?(?:refund|return)))$/.test(
+      text
+    )
+  )
+    return 'tax';
+  if (
+    /^(?:(?:what(?:'s| is)|how much is) (?:left|remaining)|what(?:'s| is) (?:the )?(?:remaining (?:total|amount)|total (?:left|remaining|after (?:the )?(?:return|refund))))$/.test(
+      text
+    )
+  )
+    return 'balance';
+}
+
+function reconciledAmounts(sale, branch) {
+  const { recordedCurrency, units } = require('./ai-assist-daily-ledger');
+  const currency = recordedCurrency(sale, branch);
+  if (
+    !currency ||
+    sale.return_refund_lock?.token ||
+    sale.refund_reconciliation_pending ||
+    sale.payment_correction_pending ||
+    !['Paid', 'Completed'].includes(sale.payment_status) ||
+    !['FullReturn', 'PartialReturn'].includes(sale.sale_process)
+  )
+    return;
+  const digits = currency.currencyDigits;
+  const amount = (value) => units(value, digits);
+  const paid = amount(sale.sales_total),
+    balance = amount(sale.items_total),
+    refund = amount(sale.items_return_total),
+    tax = amount(sale.tax);
+  if (
+    [paid, balance, refund, tax].includes(null) ||
+    paid !== balance + refund ||
+    (sale.sale_process === 'FullReturn' && (balance !== 0n || tax !== 0n)) ||
+    (sale.payment_pending != null && amount(sale.payment_pending) !== 0n)
+  )
+    return;
+  if (
+    !Array.isArray(sale.items_return) ||
+    !sale.items_return.length ||
+    !Array.isArray(sale.return_refund_transactions)
+  )
+    return;
+  // Return lines and the payment ledger record the same event. Pair by ID
+  // and compare in minor currency units instead of adding them together.
+  const returns = new Map();
+  for (const block of sale.items_return) {
+    for (const entry of [block?.returnArray].flat()) {
+      const value = amount(entry?.itemsTotalAmount);
+      if (!entry?.returnId || value === null || returns.has(entry.returnId)) return;
+      returns.set(entry.returnId, value);
+    }
+  }
+  let sum = 0n;
+  for (const entry of sale.return_refund_transactions) {
+    const value = amount(entry?.amount);
+    if (value === null || !returns.has(entry?.return_id) || returns.get(entry.return_id) !== value)
+      return;
+    returns.delete(entry.return_id);
+    sum += value;
+  }
+  if (returns.size || sum !== refund) return;
+  const money = (value) =>
+    currency.currencyCode + ' ' + require('./ai-assist-stock-value').format(value, digits);
+  return { paid: money(paid), balance: money(balance), refund: money(refund), tax: money(tax) };
+}
+
+async function returnAmounts(req, prefs, question) {
+  if (
+    !req.assistAccess.cloud ||
+    !req.body.conversation_id ||
+    req.body.checkout_draft ||
+    req.body.cart_review
+  )
+    return;
+  const field = returnAmountQuestion(question);
+  if (!field) return;
+  const previous = await platform.previousAnswer(req, req.body.conversation_id, {
+    requireLastMessage: true,
+  });
+  if (
+    !['sale_return', 'return_status', 'refund_print', 'receipt_tax'].includes(previous?.intent) ||
+    !/^[a-f\d]{24}$/i.test(previous.receipt_context || '')
+  )
+    return;
+  if (
+    !platform.capabilityAllowed(prefs, 'insights', req.user) ||
+    !allowed(req.user, 'sales', 'read')
+  )
+    throw Object.assign(new Error('Sales read and AI Assist insights access required.'), {
+      statusCode: 403,
+    });
+  const verify = require('./ai-assist-verified-read').begin(req, prefs);
+  const db = await Base.getDb();
+  const filter = await saleFilter(req, db, { includeFullyReturned: true });
+  throughNow(filter);
+  filter._id = new ObjectId(previous.receipt_context);
+  const sale = await db.collection('sales').findOne(filter, {
+    projection: {
+      ...require('./ai-assist-daily-ledger').currencyProjection,
+      sales_id: 1,
+      sales_total: 1,
+      items_total: 1,
+      items_return_total: 1,
+      tax: 1,
+      sale_process: 1,
+      payment_status: 1,
+      refund_reconciliation_pending: 1,
+      payment_correction_pending: 1,
+      payment_pending: 1,
+      'return_refund_lock.token': 1,
+      'items_return.returnArray.returnId': 1,
+      'items_return.returnArray.itemsTotalAmount': 1,
+      'return_refund_transactions.return_id': 1,
+      'return_refund_transactions.amount': 1,
+    },
+  });
+  const branch = await db
+    .collection('branches')
+    .findOne(
+      { _id: req.tenantContext.branchId, license: req.tenantContext.licenseId },
+      { projection: require('./ai-assist-daily-ledger').currencyProjection }
+    );
+  const values = sale && branch && reconciledAmounts(sale, branch);
+  await verify();
+  const data = {
+    intent: 'return_status',
+    answer: 'I couldn’t verify the refund amounts. Check this bill in Sales History.',
+  };
+  if (sale) {
+    data.receipt_context = previous.receipt_context;
+    if (values) {
+      const lines = {
+        refund: 'Total refunded',
+        paid: 'Originally paid',
+        balance: 'Remaining total',
+        tax: 'Remaining tax',
+      };
+      data.answer =
+        lines[field] +
+        ' · ' +
+        values[field] +
+        '.\nBill ' +
+        String(sale.sales_id || sale._id) +
+        ' · ' +
+        (field === 'balance'
+          ? 'Remaining tax ' + values.tax
+          : 'Remaining total ' + values.balance) +
+        '.';
+    }
+  }
+  data.conversation_id = await platform.saveMessage(req, req.body.conversation_id, 'user', {
+    question,
+  });
+  await platform.saveMessage(req, data.conversation_id, 'assistant', data);
+  return data;
+}
+
 async function recordedReturnStatus(req, prefs, tamil) {
   if (
     !req.assistAccess.cloud ||
@@ -2219,6 +2401,7 @@ async function recordedReturnStatus(req, prefs, tamil) {
 }
 
 module.exports = {
+  returnAmounts,
   refundReceiptReply,
   recordedReturnStatus,
   latestReturnCandidate,
