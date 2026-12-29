@@ -51,7 +51,9 @@ function approvals() {
 // ZIP bytes and manifest bytes have different digests. Keep their association
 // outside the executable version tree, including when a ZIP is imported twice.
 function assertAllowed({ root, id, packageDigest, sha256 }) {
-  const entries = module.exports.approvals();
+  checkWithdrawal(module.exports.approvals(), { root, id, packageDigest, sha256 });
+}
+function checkWithdrawal(entries, { root, id, packageDigest, sha256 }) {
   if (!entries && process.env.POSNIC_EXTENSION_REVIEWS_FILE)
     throw Object.assign(
       new Error('Release review unavailable. Refresh the signed approval list.'),
@@ -75,6 +77,18 @@ function assertAllowed({ root, id, packageDigest, sha256 }) {
       new Error('This release was withdrawn. Choose a different approved version.'),
       { status: 409, code: 'extension_release_withdrawn' }
     );
+}
+// A directory lookup shares a single signed snapshot. Enabling always reads a fresh one.
+function installedWarnings() {
+  const entries = module.exports.approvals();
+  const root = process.env.POSNIC_EXTENSIONS_ROOT;
+  return (id, packageDigest) => {
+    try {
+      checkWithdrawal(entries, { root, id, packageDigest });
+    } catch (error) {
+      return error.code === 'extension_release_withdrawn' ? 'withdrawn' : 'unavailable';
+    }
+  };
 }
 function archiveStatus(entries, { id, version, sha256 }) {
   if (!entries) return 'unknown';
@@ -195,4 +209,5 @@ module.exports = {
   verdict,
   releases,
   assertAllowed,
+  installedWarnings,
 };

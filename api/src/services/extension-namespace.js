@@ -471,6 +471,12 @@ async function changeLifecycle(db, scope, descriptor, actor, action) {
     (row.lifecycle?.installed !== false) === installed
   )
     return { enabled, generation: row.lifecycle?.generation || 0 };
+  if (enabled)
+    require('./extension-release-review').assertAllowed({
+      root: process.env.POSNIC_EXTENSIONS_ROOT,
+      id: descriptor.id,
+      packageDigest: descriptor.packageDigest,
+    });
   if (action === 'removed') {
     const unresolved = await db.collection('extension_payments').findOne({
       license: key.license,

@@ -1775,6 +1775,15 @@
               : "Open this extension to use its tools.";
             body.append(enabled, heading, note);
             if (data.canManage) {
+              if (item.releaseWarning) {
+                note.className = "alert alert-warning py-2 px-2";
+                note.setAttribute("role", "status");
+                note.textContent = item.releaseWarning === "withdrawn"
+                  ? "Posnic withdrew this version. " + (item.enabled === false
+                    ? "Install an approved replacement before enabling it."
+                    : "Use Recovery to disable it and keep your data.")
+                  : "Release review unavailable. Refresh the signed approval list before enabling this version.";
+              }
               var assignment = item.assignment;
               var required = assignment && assignment.policy === "required";
               if (assignment) {
@@ -1803,7 +1812,7 @@
                   progress.classList.add("alert", "alert-warning", "py-2", "px-2");
                 body.append(policy, progress);
               }
-              if (required || (assignment && assignment.policy === "unknown") || item.enabled === false) {
+              if (item.releaseWarning || required || (assignment && assignment.policy === "unknown") || item.enabled === false) {
                 var recover = document.createElement("button");
                 recover.type = "button";
                 recover.className = "btn btn-outline-primary mt-3 mr-2";
@@ -1842,7 +1851,8 @@
                   }
                 }
               };
-              if (item.installed !== false && (!required || item.enabled === false)) body.append(toggle);
+              if (item.installed !== false && (!required || item.enabled === false) &&
+                  !(item.releaseWarning && item.enabled === false)) body.append(toggle);
               var removal = document.createElement("button");
               removal.type = "button";
               removal.className = "btn btn-light mt-3 ml-2";
@@ -1924,6 +1934,7 @@
         search.oninput = renderInstalled;
         renderInstalled();
         if (data.canManage && !data.offlineKit && data.extensions.some(item => item.installed !== false)) {
+          var reviewNeeded = data.extensions.some(item => item.installed !== false && item.releaseWarning);
           var updateNotice = document.createElement('div');
           updateNotice.className = 'alert alert-light border';
           updateNotice.setAttribute('role', 'status');
@@ -1938,7 +1949,8 @@
             }).length;
             updateNotice.textContent = available.length
               ? PosnicPro.i18n.t('lang_extension_updates_available', 'Updates available') + ': ' + available.length + ' '
-              : pendingAssignments ? "" : PosnicPro.i18n.t('lang_no_extension_updates_available', 'No extension updates available.');
+              : pendingAssignments || reviewNeeded ? "" : PosnicPro.i18n.t('lang_no_extension_updates_available', 'No extension updates available.');
+            if (reviewNeeded) updateNotice.append("Check the release warnings below. ");
             if (pendingAssignments) {
               updateNotice.append(pendingAssignments === 1 ? "One branch assignment needs attention." :
                 pendingAssignments + " branch assignments need attention.");
@@ -1954,7 +1966,8 @@
             }
           }).catch(function () {
             if (run !== generation || branch !== String(PosnicPro.local.get('branch_id_set') || '')) return;
-            updateNotice.textContent = PosnicPro.i18n.t('lang_extension_updates_retry', 'Unable to check updates. Keep using your installed extensions and retry from Install or update.');
+            updateNotice.textContent = reviewNeeded ? "Unable to check updates. Check the release warnings below." :
+              PosnicPro.i18n.t('lang_extension_updates_retry', 'Unable to check updates. Keep using your installed extensions and retry from Install or update.');
           });
         }
       } catch (error) {

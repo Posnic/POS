@@ -51,6 +51,11 @@ async function visibleExtensions(req, registry = runtime) {
   if (canManage && extensions.length) {
     // Only expose policy for tools already visible in this branch. Keep
     // package hashes, grant details and assignments for other tills private.
+    const warning = require('./extension-release-review').installedWarnings();
+    for (const item of extensions) {
+      const reason = warning(item.id, enabled.get(item.id));
+      if (reason) item.releaseWarning = reason;
+    }
     let assignments;
     try {
       assignments = await req.db

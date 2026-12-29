@@ -1031,6 +1031,54 @@ async function runJourney(t, paired = false) {
     true
   );
   await states.updateOne(key, { $set: { data } });
+  // A manager can still stop a withdrawn version. An old tab cannot turn it back on.
+  const toggle = (enabled) => fetch(origin + '/extensions/v1/' + id + '/enabled', {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify({ enabled }),
+  });
+  publish([{ ...releases[0], status: 'blocked', packageDigest: current }]);
+  await open();
+  await button('Your extensions (1)').click();
+  await page.getByText(/Posnic withdrew this version. Use Recovery/).waitFor();
+  await page.getByText(/Check the release warnings below/).waitFor();
+  assert.equal(runtime.get(id).packageDigest, current);
+  if (process.env.PRINT_EVIDENCE_DIR)
+    await page.screenshot({
+      path: path.join(process.env.PRINT_EVIDENCE_DIR, 'Installed-withdrawal.png'),
+      fullPage: true,
+    });
+  await button('Open recovery for ' + id).click();
+  await button('Disable and retain data').click();
+  await page.getByText(/Disabled · data retained/).waitFor();
+  await button('Your extensions (1)').click();
+  await page.getByText(/Install an approved replacement before enabling/).waitFor();
+  assert.equal(await button('Enable ' + id).count(), 0);
+  const deniedEnable = await toggle(true);
+  assert.equal(deniedEnable.status, 409);
+  assert.equal((await deniedEnable.json()).error.code, 'extension_release_withdrawn');
+  assert.equal((await states.findOne(key)).lifecycle.enabled, false);
+  assert.deepEqual((await states.findOne(key)).data, data);
+  const oldFile = process.env.POSNIC_EXTENSION_REVIEWS_FILE;
+  try {
+    process.env.POSNIC_EXTENSION_REVIEWS_FILE = path.join(root, 'missing-reviews.json');
+    review.approvals.mock.mockImplementation(() => null);
+    await open();
+    await button('Your extensions (1)').click();
+    await page.getByText(/Release review unavailable. Refresh/).waitFor();
+    assert.equal(await button('Enable ' + id).count(), 0);
+    const unavailable = await toggle(true);
+    assert.equal(unavailable.status, 409);
+    assert.equal((await unavailable.json()).error.code, 'extension_review_unavailable');
+    assert.deepEqual((await states.findOne(key)).data, data);
+  } finally {
+    if (oldFile === undefined) delete process.env.POSNIC_EXTENSION_REVIEWS_FILE;
+    else process.env.POSNIC_EXTENSION_REVIEWS_FILE = oldFile;
+    review.approvals.mock.mockImplementation(() => review.verifyReview(records, publicKey, Date.now()));
+  }
+  publish(releases);
+  assert.equal((await toggle(true)).status, 200);
+  assert.equal((await states.findOne(key)).lifecycle.enabled, true);
   // An early check retains the prompt. A denied grant or lost repository
   // access resets the form without changing this installation.
   await open();

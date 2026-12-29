@@ -115,6 +115,8 @@ A GitHub grant only authorizes reading releases. Posnic approval uses a separate
 
 Use a lowercase repository identifier. Approval is tied to the exact reviewed archive. Set status to `blocked` for a withdrawal. Missing, expired or invalid review data cannot authorize an import. Never reuse an approved version for different bytes. The manager sees explicit unreviewed, unavailable or blocked warnings. The API verifies the downloaded digest and package against host trust before staging. The signed access policy and current shop revision remain required. The local pin is checked again at approval and queued startup. Existing offline installations do not need a live GitHub connection.
 
+In **Your extensions**, managers see a warning when the signed list withdraws an installed package. A running version stays available until stopped. Open **Recovery** and choose **Disable and retain data** to stop it. A withdrawn version cannot be enabled again while blocked. Install an approved replacement. If the host cannot verify its configured review list, restore the signed list before enabling a disabled version. Hosts without a configured review list keep their existing offline behavior.
+
 ### Issue an approval or withdrawal
 
 Use a controlled publisher machine with the POS and API dependencies installed. A central reviewer must first inspect the exact archive, access request, license, audience and release identity. The signing tool checks the supplied decision and bytes. It cannot decide whether a release deserves approval.
