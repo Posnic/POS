@@ -167,6 +167,20 @@ For an interrupted sale, look up the bill and check payment status before trying
 
 Before enabling extensions again, resolve any missing signing key through a trusted Posnic installation and review the pending update. Keep the original sales database. A missing key never authorizes an unsigned package.
 
+### Full local marketplace check
+
+Run `npm run test:extensions` from the POS root in a trusted checkout with root and API development dependencies installed. Use an isolated test environment with no production configuration. Install the matching Chromium build for your local Playwright package beforehand. Set these variables for the test process only.
+
+| Variable | Value |
+| --- | --- |
+| `MONGOMS_SYSTEM_BINARY` | Absolute path to the local mongod executable used for disposable databases |
+| `POSNIC_TEST_EXTENSION_ELECTRON` | Absolute path to the Electron executable for the offscreen renderer |
+| `PLAYWRIGHT_MODULE` | Path to a local Playwright or playwright-core package if playwright is not installed in this checkout |
+
+The command discovers extension tests in the root tests directory, native Node and integration suites in api/tests, connector supervision and startup recovery. It runs at most two test files concurrently, enables the interrupted keyboard checkout scenario and disables MongoDB binary downloads. Missing prerequisites, failed tests, skips and unfinished tests fail the command. The regular `npm test` and hosted workflows are unchanged.
+
+Review the result alongside the installed Windows, deployed develop and applicable physical device checks. Provider responses use fixtures. Passing this command does not verify real GitHub authorization, private release availability, an Intuit sandbox company or the private administration and delivery repositories.
+
 ### Local regression check
 
 Run `node --test tests/extension-startup-safety.test.cjs api/tests/extension-safe-sale.integration.cjs` from the POS root with API dependencies and an isolated MongoDB test binary. The test checks a paused loader, an unchanged interrupted request, a signed-in cashier, one paid sale after a duplicate submission and a single stock deduction. Repeat on an installed Windows till before rollout.

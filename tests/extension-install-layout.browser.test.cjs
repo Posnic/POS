@@ -48,6 +48,12 @@ test('installation shows both sources and catalogue without clipping or hidden s
     await page.evaluate(dir => { document.documentElement.dir = dir; }, dir);
     for (const control of [zip, connect, check]) assert.ok(await control.isVisible());
     assert.equal(await page.locator('.px-installer details').count(), 0);
+    const area = page.locator('.px-upload-area');
+    const box = await area.boundingBox();
+    const hit = await zip.boundingBox();
+    assert.ok(Math.abs(hit.x - box.x) < 2 && Math.abs(hit.y - box.y) < 2 &&
+      Math.abs(box.width - hit.width) < 3 && Math.abs(box.height - hit.height) < 3,
+      'The file input must cover the upload area at ' + width + 'px');
     const overflow = await page.evaluate(() => [...document.querySelectorAll(
       'html, #extensions, .px-source, .px-catalogue, .px-fields, .px-repo-option, .nav-tabs'
     )].filter(n => n.scrollWidth > n.clientWidth + 1).map(n => n.className || n.id || n.tagName));
@@ -92,6 +98,12 @@ test('installation shows both sources and catalogue without clipping or hidden s
   await page.getByLabel('GitHub repository URL').fill('https://github.com/example/other');
   assert.equal(await saved.getAttribute('aria-current'), 'false');
   const verify = page.getByRole('button', { name: 'Verify package' });
+  const [picker] = await Promise.all([
+    page.waitForEvent('filechooser'),
+    page.locator('.px-upload-area').click({ position: { x: 12, y: 12 } }),
+  ]);
+  assert.equal(await picker.element().getAttribute('id'), 'extension-package-upload');
+  await picker.setFiles([]);
   await zip.focus();
   assert.equal(await page.locator('.px-upload-area').evaluate(el => getComputedStyle(el).outlineStyle), 'solid');
   await zip.setInputFiles({ name: 'empty.zip', mimeType: 'application/zip', buffer: Buffer.alloc(0) });
