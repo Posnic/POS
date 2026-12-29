@@ -86959,6 +86959,30 @@ test('Basket questions price and check quantities without preparing or posting a
  }
  assert.deepEqual(await snapshot(),before);
 });
+test('Stock alert wording distinguishes fractional gaps, equality and unavailable stock on both reads',async()=>{
+ const id=await item('TEA-F',{name:'Tea',track_inventory:true,unit:'kg',available_quantity:1.25,reorder_point:2});
+ for(const [available_quantity,expected] of [
+   [1.25,/1\.25 kg on hand.*\n0\.75 below the alert level of 2\./],
+   [1.9999,/Less than 0\.001 below the alert level of 2/],
+   [2,/At the alert level of 2/],
+   [2.5,/In stock\.$/],
+   [0,/Out of stock\.$/],
+   [-1,/Negative stock\.$/]
+ ]){
+   await db.collection('items').updateOne({_id:id},{$set:{available_quantity}});
+   for(const q of ['How to check stock of Tea?','We have Tea already?']){
+     const a=await ask(q);
+     assert.match(a.answer,expected,q+' '+a.answer);
+     assert.ok(a.answer.split('\n').length<=2);
+     assert.ok(!a.action&&!a.proposal);
+   }
+ }
+ await db.collection('items').updateOne({_id:id},{$set:{available_quantity:1,unit:'qty'}});
+ const reply=await ask('How to check stock of Tea?');
+ assert.match(reply.answer,/1 on hand.*\n1 below the alert level of 2/);
+ assert.equal(reply.presentation.rows[0][1],'1');
+});
+
 test('Outlet availability answers local stock and sale feasibility without a sale',async()=>{
  await setMode('ask');
  const tea=await item('LOCAL-TEA',{name:'Tea',selling_price:20,available_quantity:4,reorder_point:6,track_inventory:true});
@@ -86981,17 +87005,17 @@ test('Outlet availability answers local stock and sale feasibility without a sal
   assert.match(r.answer,expected);
   assert(!r.action&&!r.cash_review&&!r.proposal);
   assert.doesNotMatch(r.answer,/200 on hand/);
-  if(!/sell|5 Tea/.test(q))assert.match(r.answer,/\nLow stock · Alert level 6\./);
+  if(!/sell|5 Tea/.test(q))assert.match(r.answer,/\n2 below the alert level of 6\./);
   assert(r.answer.split('\n').length<=2);
  }
  assert.deepEqual(await snapshot(),before);
  await db.collection('branches').updateOne({_id:branch},{$set:{notification_range:9}});
  await items.updateOne({_id:tea},{$set:{available_quantity:6}});
- assert.match((await ask('Is Tea available here?')).answer,/6 on hand.*\nLow stock · Alert level 6/);
+ assert.match((await ask('Is Tea available here?')).answer,/6 on hand.*\nAt the alert level of 6\./);
  await items.updateOne({_id:tea},{$set:{available_quantity:7}});
- assert.doesNotMatch((await ask('Is Tea available here?')).answer,/Low stock/);
+ assert.doesNotMatch((await ask('Is Tea available here?')).answer,/Low stock|alert level/i);
  await items.updateOne({_id:tea},{$unset:{reorder_point:1}});
- assert.match((await ask('Is Tea available here?')).answer,/7 on hand.*\nLow stock · Alert level 9/);
+ assert.match((await ask('Is Tea available here?')).answer,/7 on hand.*\n2 below the alert level of 9\./);
 });
 test('Stock target follow-ups refresh balances and allow independent item and quantity changes',async()=>{
  await setMode('ask');

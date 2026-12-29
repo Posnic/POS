@@ -326,7 +326,7 @@ function stockRow(item, today) {
   const tracked = String(item.track_inventory) === 'true';
   const value = catalogNumber(item.available_quantity);
   const known = tracked && Number.isFinite(value);
-  const unit = typeof item.unit === 'string' ? item.unit.trim() : '';
+  const unit = typeof item.unit === 'string' ? item.unit.trim().replace(/^qty$/i, '') : '';
   const amount = known ? [String(value), unit].filter(Boolean).join(' ') : '—';
   const state = !tracked
     ? 'Quantity not tracked'
@@ -348,12 +348,22 @@ function stockAlertLevel(item, branch) {
   return level >= 0 ? level : fallback >= 0 ? fallback : 10;
 }
 
+function stockPosition(count, limit) {
+  const difference = limit - count;
+  const gap = difference < 0.001 ? 'Less than 0.001' : Number(difference.toFixed(3));
+  return (
+    (difference > 0 ? gap + ' below' : difference === 0 ? 'At' : 'Above') +
+    ' the alert level of ' +
+    limit +
+    '.'
+  );
+}
+
 function stockNotice(item, branch, state) {
   if (state !== 'In stock') return '';
   const limit = stockAlertLevel(item, branch);
-  return catalogNumber(item.available_quantity) <= limit
-    ? '\nLow stock · Alert level ' + limit + '.'
-    : '';
+  const count = catalogNumber(item.available_quantity);
+  return count <= limit ? '\n' + stockPosition(count, limit) : '';
 }
 
 function stockSnapshot(items, branch) {
@@ -853,7 +863,6 @@ function stockLevel(item, branch, snapshot, replenish) {
 
   const row = snapshot.presentation.rows[0];
   const difference = limit - count;
-  const gap = difference < 0.001 ? 'Less than 0.001' : Number(difference.toFixed(3));
   const status = count > 0 && count <= limit && row[2] === 'In stock' ? 'Low stock' : row[2];
   row[2] = status;
   if (
@@ -875,16 +884,7 @@ function stockLevel(item, branch, snapshot, replenish) {
     return { ...snapshot, answer, summary: answer };
   }
   const answer =
-    item.name +
-    ' · ' +
-    row[1] +
-    ' on hand · ' +
-    status +
-    '.\n' +
-    (difference > 0 ? gap + ' below' : difference === 0 ? 'At' : 'Above') +
-    ' the alert level of ' +
-    limit +
-    '.';
+    item.name + ' · ' + row[1] + ' on hand · ' + status + '.\n' + stockPosition(count, limit);
   return { ...snapshot, answer, summary: answer };
 }
 
