@@ -865,7 +865,7 @@
         const note = t('lang_kot_workspace_note','Kitchen note');
         const breakdown = t('lang_summary','Bill breakdown') + ' · ' + note;
         const locked = recordedShare(s);
-        return `<section class="kv2-order${locked ? ' kv2-collecting' : ''}"><header><div><h2>${esc(s.dine_type === 'Take away' ? t('lang_takeaway','Takeaway') + ' ' + (s.takeaway_number || s.token_id || '') : s.dine_type === 'Room' ? s.venue?.label || s.table_number : P.i18n.t('lang_table', 'Table') + ' ' + s.table_number)}${orderReference(s)}</h2>${takeawayStatus(s)}<small>${[Number(s.person_count) > 0 ? floorCount(Number(s.person_count), true) : '', esc(details.taken_by), esc(time(s.created_date))].filter(Boolean).join(' · ')}</small></div><div>${locked ? '' : iconButton('move',t('lang_kot_workspace_move','Move table')) + iconButton('merge',t('lang_kot_workspace_merge','Merge tables')) + (s.payment_status === 'Paid' ? '' : iconButton('split',t('lang_split_payment','Split payment')))}${button(t('lang_action_title','Actions'), 'actions', 'aria-haspopup="true" aria-expanded="false" aria-controls="kv2-actions-menu"')}</div></header><div class="kv2-customer"><lang class="lang_customer">Customer</lang> <strong><bdi>${esc(s.customer_name || P.i18n.t('lang_walk_in_customer','Walk-in customer'))}</bdi></strong> <bdi dir="ltr">${esc(s.customer_phone || '')}</bdi>${locked ? '' : button(P.i18n.t('lang_choose_customer_2','Choose customer'), 'customer')}</div><nav>${button(t('lang_items_title','Order'), 'tab', `data-value="order" class="kv2-tab ${state.tab === 'order' ? 'active' : ''}"`)}${button(t('lang_activity','Activity'), 'tab', `data-value="activity" class="kv2-tab ${state.tab === 'activity' ? 'active' : ''}"`)}${serviceControls(s)}${locked || s.payment_status === 'Paid' ? '' : button('＋ ' + t('lang_add_items','Add items'), 'add', 'class="primary" aria-keyshortcuts="F2" title="F2"')}</nav><div class="kv2-lines">${state.tab === 'activity' ? (details.events || []).map((e) => `<article><strong>${esc(e.kind)}</strong> · ${esc(time(e.at))} · ${esc(e.actor)}<p>${esc((e.items || []).map((l) => l.quantity + ' × ' + l.name).join(', '))}</p></article>`).join('') : roundHTML(s)}</div><details class="kv2-breakdown"><summary>${esc(breakdown)}</summary><div class="kv2-bill-content"><div class="kv2-bill-summary">${billSummary(s)}</div><div class="kv2-bill-notes"><p>${esc(note)}<bdi>${esc(details.preparation_note || t('lang_none','None'))}</bdi></p><div class="kv2-bill-actions">${locked || s.payment_status === 'Paid' ? '' : button(t('lang_additional_charges','Additional charges'), 'charges') + button(t('lang_edit_title','Edit details'), 'notes')}</div></div></div></details><footer><div>${orderTotal(s)}</div>${locked || s.payment_status === 'Paid' ? '' : button(t('lang_discount_title','Discount'), 'discount')}${locked ? '' : printActions()}${s.payment_status === 'Paid' ? '<strong>' + esc(P.i18n.t('lang_paid', 'Paid')) + '</strong>' : button(t('lang_captain_collect_payment','Take payment'), 'pay', 'class="primary"')}</footer></section>`;
+        return `<section class="kv2-order${locked ? ' kv2-collecting' : ''}"><header><div><h2>${esc(s.dine_type === 'Take away' ? t('lang_takeaway','Takeaway') + ' ' + (s.takeaway_number || s.token_id || '') : s.dine_type === 'Room' ? s.venue?.label || s.table_number : P.i18n.t('lang_table', 'Table') + ' ' + s.table_number)}${orderReference(s)}</h2>${takeawayStatus(s)}<small>${[Number(s.person_count) > 0 ? floorCount(Number(s.person_count), true) : '', esc(details.taken_by), esc(time(s.created_date))].filter(Boolean).join(' · ')}</small></div><div>${locked ? '' : iconButton('move',t('lang_kot_workspace_move','Move table')) + iconButton('merge',t('lang_kot_workspace_merge','Merge tables')) + (s.payment_status === 'Paid' ? '' : iconButton('split',t('lang_split_payment','Split payment')))}${button(t('lang_action_title','Actions'), 'actions', 'aria-haspopup="true" aria-expanded="false" aria-controls="kv2-actions-menu"')}</div></header><div class="kv2-customer"><lang class="lang_customer">Customer</lang> <strong><bdi>${esc(s.customer_name || P.i18n.t('lang_walk_in_customer','Walk-in customer'))}</bdi></strong> <bdi dir="ltr">${esc(s.customer_phone || '')}</bdi>${locked ? '' : button(P.i18n.t('lang_choose_customer_2','Choose customer'), 'customer')}</div><nav>${button(t('lang_items_title','Order'), 'tab', `data-value="order" class="kv2-tab ${state.tab === 'order' ? 'active' : ''}"`)}${button(t('lang_activity','Activity'), 'tab', `data-value="activity" class="kv2-tab ${state.tab === 'activity' ? 'active' : ''}"`)}${serviceControls(s)}${locked || s.payment_status === 'Paid' ? '' : button('＋ ' + t('lang_add_items','Add items'), 'add', 'class="primary" aria-keyshortcuts="F2" title="F2"')}</nav><div class="kv2-lines">${state.tab === 'activity' ? (details.events || []).map((e) => `<article><strong>${esc(e.kind)}</strong> · ${esc(time(e.at))} · ${esc(e.actor)}<p>${esc((e.items || []).map((l) => l.quantity + ' × ' + l.name).join(', '))}</p></article>`).join('') : roundHTML(s)}</div><details class="kv2-breakdown"><summary>${esc(breakdown)}</summary><div class="kv2-bill-content"><div class="kv2-bill-summary">${billSummary(s)}</div><div class="kv2-bill-notes"><p>${esc(note)}<bdi>${esc(details.preparation_note || t('lang_none','None'))}</bdi></p><div class="kv2-bill-actions">${locked || s.payment_status === 'Paid' ? '' : (canEditCharges(s) ? button(t('lang_additional_charges','Additional charges'), 'charges') : '') + button(t('lang_edit_title','Edit details'), 'notes')}</div></div></div></details><footer><div>${orderTotal(s)}</div>${locked || s.payment_status === 'Paid' ? '' : button(t('lang_discount_title','Discount'), 'discount')}${locked ? '' : printActions()}${s.payment_status === 'Paid' ? '<strong>' + esc(P.i18n.t('lang_paid', 'Paid')) + '</strong>' : button(t('lang_captain_collect_payment','Take payment'), 'pay', 'class="primary"')}</footer></section>`;
     }
     function catalogueHTML() {
         return state.catalogue.map((item, i) => {
@@ -2270,7 +2270,7 @@ default: return text; } };
             '</small><strong><bdi translate="no">' + esc(money(sale.payment_pending)) + '</bdi></strong>';
     }
     function billSummary(sale) {
-        const row = (label, amount) => '<p><span><bdi>' + esc(label) + '</bdi></span> <b><bdi translate="no">' +
+        const row = (label, amount, charge = false) => (charge ? '<p data-bill-charge>' : '<p>') + '<span><bdi>' + esc(label) + '</bdi></span> <b><bdi translate="no">' +
             esc(money(amount,sale)) + '</bdi></b></p>';
         const discount = Number(sale.discount || 0) + Number(sale.sale_extra_discount || 0);
         const rounding = Number(sale.round_off ?? sale.sales_round_off ?? 0);
@@ -2278,7 +2278,7 @@ default: return text; } };
             taxBreakdown(sale,row) +
             (sale.charges || []).map(charge => row(charge.name +
                 (charge.source === 'room' && Number(charge.percent) > 0 ?
-                    ' (' + P.kot.tableFormat(sale).quantity(charge.percent) + '%)' : ''),charge.amount)).join('') +
+                    ' (' + P.kot.tableFormat(sale).quantity(charge.percent) + '%)' : ''),charge.amount,true)).join('') +
             (discount ? row(P.i18n.t('lang_discount_title','Discount'),discount) : '') +
             (rounding ? row(P.i18n.t('lang_rounding','Rounding'),rounding) : '') +
             (hasBalance(sale) ? row(P.i18n.t('lang_total_title','Total'),sale.sales_total) +
@@ -2322,41 +2322,152 @@ default: return text; } };
         return row(tax,total) + parts.map(([name, amount]) =>
             `<p class="kv2-tax-detail"><span><bdi>${esc(name)}</bdi></span><b><bdi translate="no">${esc(money(amount,sale))}</bdi></b></p>`).join('');
     }
+    function chargesEnabled() {
+        try { return JSON.parse(P.local.get('general_settings') || '{}').custom_charges_enable === true; }
+        catch (_) { return false; }
+    }
+    const editableCharges = sale => (sale.charges || []).filter(c => !['outlet','parcel'].includes(c.source));
+    function canEditCharges(sale) {
+        return !sale.captain_transfer_allocation && (chargesEnabled() || editableCharges(sale).length > 0);
+    }
     async function charges() {
-        const sale = state.sale;
-        let enabled = false;
-        try { enabled = JSON.parse(P.local.get('general_settings') || '{}').custom_charges_enable === true; } catch (_) {}
-        if (!enabled && !(sale.charges || []).length) throw new Error('Enable Custom charges in Settings to add charges to this bill.');
-        if (sale.captain_transfer_allocation) throw new Error('Additional charges cannot be changed on a transferred bill.');
-        const list = (sale.charges || []).filter(c => c.source !== 'outlet').map(c => ({...c}));
-        const taxes = await api('get', 'setting/getTaxAjaxList', {query: ''});
-        const defaultTax = (taxes.suggestions || []).find(t => String(t.tax_id) === String(P.local.get('default_tax_id')));
-        const rate = Number(defaultTax?.tax_value) || 0;
-        const row = (charge = {}) => `<div class="kv2-charge-row" ${charge.source === 'room' ? 'data-room-charge' : ''}><label>Charge name<input name="charge-name" maxlength="60" required value="${esc(charge.name || '')}"></label><label>Amount<input name="charge-amount" type="number" min="0.01" step="0.01" required value="${esc(charge.amount || '')}"></label><label>Tax<select name="charge-tax"><option value="no" data-t="lang_no_tax">No tax</option>${rate > 0 || charge.taxed ? `<option value="yes" ${charge.taxed ? 'selected' : ''}>${esc(defaultTax?.tax_name || charge.tax_name || 'Tax')}${rate > 0 ? ' (' + rate + '%)' : ''}</option>` : ''}</select></label><button type="button" data-remove-charge><lang class="lang_remove">Remove</lang></button></div>`;
-        const d = dialog('Additional charges', `<div class="kv2-charge-list">${list.map(row).join('')}</div><button type="button" data-add-charge><lang class="lang_add_charge">Add charge</lang></button>`, async (_, modal) => {
-            const values = [...modal.querySelectorAll('.kv2-charge-row')].map(el => {
-                if (el.hasAttribute('data-room-charge')) return list.find(c => c.source === 'room');
-                const name = el.querySelector('[name=charge-name]').value.trim();
-                const amount = Number(el.querySelector('[name=charge-amount]').value);
-                const taxed = el.querySelector('[name=charge-tax]').value === 'yes';
-                const previous = list.find(c => c.name === name && Number(c.amount) === amount && c.taxed === taxed);
-                if (previous) return previous;
-                if (taxed && !rate) throw new Error('Configure a default tax before taxing additional charges.');
-                return {name,amount,taxed,tax_name:taxed ? defaultTax.tax_name : '',tax_amount:taxed ? Math.round(amount * rate) / 100 : 0,source:'manual'};
-            });
-            await api('post', 'sales/updateOrder', {...P.kotWorkspace.editPayload(sale, sale.items.map(l => P.kot.editLine(l))),charges:values});
-            await refresh();
-        }, 'Save', sale);
-        d.querySelectorAll('[data-room-charge] input, [data-room-charge] select').forEach(el => el.disabled = true);
-        const add = () => {
-            if (d.querySelectorAll('.kv2-charge-row').length >= 20) return;
-            d.querySelector('.kv2-charge-list').insertAdjacentHTML('beforeend', row());
-            d.querySelector('.kv2-charge-row:last-child input').focus();
+        const sale = state.sale, scope = scopeKey(), route = location.hash;
+        const current = () => state.sale === sale && scopeKey() === scope && location.hash === route;
+        if (!canEditCharges(sale)) return;
+        const list = editableCharges(sale);
+        const format = P.kot.tableFormat(sale);
+        const t = (key, fallback) => P.i18n.t(key, fallback);
+        const label = (key, fallback) => esc(t(key,fallback));
+        const taxes = await api('get','setting/getTaxAjaxList',{chargeDefault:'1',expectedBranch:branch()});
+        if (!current()) return;
+        const tax = taxes.chargeDefault;
+        const rate = Number(tax?.rate);
+        const validRate = Number.isFinite(rate) && rate > 0;
+        const taxLabel = validRate ? (tax.name || t('lang_module_tax','Tax')) + ' (' + format.quantity(rate) + '%)' :
+            t('lang_apply_default_tax','Apply default tax');
+        const row = (charge = {}, index = -1) => {
+            const room = charge.source === 'room';
+            return `<div class="kv2-charge-row" data-index="${index}" ${room ? 'data-room-charge' : ''}>
+                <label>${label('lang_name_title','Name')}<input name="charge-name" dir="auto" maxlength="60" required value="${esc(charge.name || '')}"></label>
+                <label>${label('lang_amount_title','Amount')} <bdi>${esc(format.currency)}</bdi>
+                    <input name="charge-amount" type="text" dir="ltr" inputmode="decimal" required value="${charge.amount ? esc(format.quantity(charge.amount)) : ''}"></label>
+                <label>${label('lang_module_tax','Tax')}<select name="charge-tax">
+                    <option value="no">${label('lang_no_tax','No tax')}</option>
+                    ${validRate || charge.taxed ? `<option value="yes" ${charge.taxed ? 'selected' : ''}>${esc(taxLabel)}</option>` : ''}
+                </select></label>
+                <button type="button" data-remove-charge>${label('lang_remove','Remove')}</button>
+                <output dir="auto"></output>
+            </div>`;
         };
-        d.querySelector('footer [data-close]').textContent = P.i18n.t('lang_close_title', 'Close');
-        d.querySelector('[data-add-charge]').onclick = add;
-        d.addEventListener('click', e => e.target.closest('[data-remove-charge]')?.closest('.kv2-charge-row')?.remove());
-        if (!list.length) add();
+        const read = el => {
+            const original = list[Number(el.dataset.index)];
+            if (el.hasAttribute('data-room-charge')) return original;
+            const name = el.querySelector('[name=charge-name]').value.trim();
+            const amount = format.readCharge(el.querySelector('[name=charge-amount]').value);
+            const taxed = el.querySelector('[name=charge-tax]').value === 'yes';
+            if (original && original.name === name && Number(original.amount) === amount &&
+                !!original.taxed === taxed) return original;
+            return {name,amount,taxed,tax_name:taxed ? tax?.name : '',
+                tax_amount:taxed ? Math.round(amount * rate) / 100 : 0,source:'manual'};
+        };
+        const invalid = (el,message) => {
+            el.setAttribute('aria-invalid','true');
+            el.setAttribute('aria-describedby','kv2-charge-error');
+            el.focus();
+            el.select?.();
+            throw new Error(message);
+        };
+        const d = dialog(t('lang_additional_charges','Additional charges'),
+            `<div class="kv2-charge-list">${list.map(row).join('')}</div>
+             <button type="button" data-add-charge>${label('lang_add_charge','Add charge')}</button>`,
+            async (_, modal) => {
+                if (!current()) throw new Error(draftChanged());
+                const values = [...modal.querySelectorAll('.kv2-charge-row')].map(el => {
+                    const value = read(el);
+                    if (value === list[Number(el.dataset.index)]) return value;
+                    if (!value.name) invalid(el.querySelector('[name=charge-name]'),t('lang_enter_name','Enter a name.'));
+                    if (!Number.isFinite(value.amount))
+                        invalid(el.querySelector('[name=charge-amount]'),t('lang_enter_a_valid_amount','Enter a valid amount.'));
+                    if (value.taxed && !validRate)
+                        invalid(el.querySelector('select'),t('lang_invoice_tax_unavailable','The saved tax is unavailable. Choose a current rate.'));
+                    return value;
+                });
+                await api('post', 'sales/updateOrder', {...P.kotWorkspace.editPayload(sale, sale.items.map(l => P.kot.editLine(l))),charges:values});
+                if (!current()) return;
+                await refresh();
+                modal.addEventListener('close', () => {
+                    if (scopeKey() !== scope || location.hash !== route || !state.sale ||
+                        String(state.sale._id) !== String(sale._id) || document.querySelector('dialog[open]')) return;
+                    const summary = root()?.querySelector('.kv2-order .kv2-breakdown');
+                    if (!summary) return;
+                    summary.open = true;
+                    summary.scrollTop = 0;
+                    summary.querySelector('summary').focus();
+                    summary.scrollIntoView?.({block:'center',inline:'nearest'});
+                    const charges = summary.querySelectorAll('[data-bill-charge]');
+                    const changed = values.findLast?.(value => !list.includes(value));
+                    const row = changed && [...charges].find(el => el.querySelector('span').textContent === changed.name);
+                    (row || charges[charges.length - 1])?.scrollIntoView?.({block:'nearest',inline:'nearest'});
+                }, {once:true});
+            }, t('lang_save_title','Save'), sale);
+        d.classList.add('kv2-charge-dialog');
+        d.querySelector('[role=alert]').id = 'kv2-charge-error';
+        d.querySelectorAll('[data-room-charge] input, [data-room-charge] select').forEach(el => el.disabled = true);
+        const add = d.querySelector('[data-add-charge]');
+        const update = el => {
+            const value = read(el);
+            const output = el.querySelector('output');
+            const saved = value === list[Number(el.dataset.index)];
+            const yes = el.querySelector('option[value=yes]');
+            if (yes) yes.textContent = saved && value.taxed ? value.tax_name || t('lang_module_tax','Tax') : taxLabel;
+            output.hidden = !value.taxed;
+            output.replaceChildren();
+            if (value.taxed && !saved && !validRate) {
+                output.textContent = t('lang_invoice_tax_unavailable','The saved tax is unavailable. Choose a current rate.');
+            } else if (value.taxed && Number.isFinite(value.tax_amount)) {
+                const amount = document.createElement('bdi');
+                amount.dir = 'ltr';
+                amount.textContent = format.money(value.tax_amount);
+                output.append(t('lang_tax_amount','Tax amount') + ' · ', amount);
+            }
+            el.querySelector('[data-remove-charge]').setAttribute('aria-label',
+                t('lang_remove','Remove') + (value.name ? ' · ' + value.name : ''));
+        };
+        const syncAdd = () => {
+            add.hidden = !chargesEnabled();
+            add.disabled = d.querySelectorAll('.kv2-charge-row:not([data-room-charge])').length >= 20;
+        };
+        d.querySelectorAll('.kv2-charge-row').forEach(update);
+        syncAdd();
+        d.querySelector('footer [data-close]').textContent = t('lang_close_title','Close');
+        add.onclick = () => {
+            if (add.hidden || add.disabled) return;
+            d.querySelector('.kv2-charge-list').insertAdjacentHTML('beforeend',row());
+            const last = d.querySelector('.kv2-charge-row:last-child');
+            update(last);
+            syncAdd();
+            last.querySelector('input').focus();
+        };
+        d.addEventListener('input', e => {
+            const el = e.target.closest('.kv2-charge-row');
+            if (!el) return;
+            el.querySelectorAll('[aria-invalid]').forEach(field => {
+                field.removeAttribute('aria-invalid');
+                field.removeAttribute('aria-describedby');
+            });
+            d.querySelector('[role=alert]').textContent = '';
+            update(el);
+        });
+        d.addEventListener('click', e => {
+            const el = e.target.closest('[data-remove-charge]')?.closest('.kv2-charge-row');
+            if (!el) return;
+            const neighbour = el.nextElementSibling || el.previousElementSibling;
+            el.remove();
+            syncAdd();
+            (neighbour?.querySelector('input:not(:disabled),button') || (add.hidden ? d.querySelector('[type=submit]') : add)).focus();
+        });
+        if (!list.length) add.click();
+        else d.querySelector('.kv2-charge-row :is(input,button):not(:disabled)')?.focus();
     }
     function discount() {
         const s = state.sale;

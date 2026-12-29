@@ -360,6 +360,11 @@
 
 #kot_v2 .kv2-order>.kv2-breakdown{max-height:32vh}
 @media (max-height:850px) {
+    /* Two additional tax rows can exceed the compact dish list. Keep the
+       subtotal and the reviewed charge together above the pinned total. */
+    #kot_v2 .kv2-stack-bill>.kv2-compact-bill:has(>.kv2-breakdown[open]) {
+        height:calc(var(--kv2-order-height, 100dvh) + 88px);
+    }
     /* The open breakdown uses the item area. Keep the list mounted at its scroll position. */
     #kot_v2 .kv2-order:not(.kv2-editor)>.kv2-lines:has(+ .kv2-breakdown[open]) {
         flex:0 0 0;
@@ -850,4 +855,19 @@
     #kot_v2 .kv2-compact-bill>footer strong {font-size:21px}
     #kot_v2 .kv2-compact-bill>footer>div {min-width:0;overflow-wrap:anywhere}
     #kot_v2 .kv2-compact-bill>nav button {padding-inline:6px}
+}
+
+.kv2-charge-dialog form{display:flex;flex-direction:column;max-height:88dvh}
+.kv2-charge-dialog section{min-height:0;overflow:auto}
+.kv2-charge-dialog .kv2-charge-row{grid-template-columns:minmax(0,1.3fr) minmax(0,1fr) minmax(0,1fr) auto}
+.kv2-charge-dialog .kv2-charge-row>*{min-width:0;overflow-wrap:anywhere}
+.kv2-charge-dialog .kv2-charge-row output{grid-column:1/-1;text-align:end;font-variant-numeric:tabular-nums}
+.kv2-charge-dialog [hidden]{display:none!important}
+.kv2-charge-dialog [aria-invalid]{border-color:var(--theme-danger-color,#b33443)}
+.kv2-charge-dialog button[data-remove-charge]{color:var(--theme-danger-color,#b33443)}
+@media(max-width:620px){
+    .kv2-charge-dialog section,.kv2-charge-dialog header,.kv2-charge-dialog footer{padding:10px 12px}
+    .kv2-charge-dialog .kv2-charge-row{grid-template-columns:repeat(2,minmax(0,1fr));gap:8px}
+    .kv2-charge-dialog .kv2-charge-row label:first-child{grid-column:1/-1}
+    .kv2-charge-dialog .kv2-charge-row output{grid-column:2;align-self:center}
 }

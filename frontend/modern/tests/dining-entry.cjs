@@ -60,6 +60,10 @@ module.exports = async function diningEntry(page,{db,origin,preparePage}) {
     }
     assert.equal(await page.$eval('a:focus',a=>a.getAttribute('href')),'dashboard.html#/kot_v2');
     assert.equal(await page.$('#kb-save,#find-return,a[href*="sales/new"]'),null);
+    if(process.argv.includes('--charge-review')){
+        await reviewCharges(page,{db,origin,snap,outlet:await branches.findOne(branch)});
+        return;
+    }
     if(process.argv.includes('--ticket-review')){
         await reviewLongTicket(page,{db,origin,snap,outlet:await branches.findOne(branch)});
         return;
@@ -3185,4 +3189,101 @@ async function reviewLongTicket(page,{db,origin,snap,outlet}){
         assert.ok(last.offset>0 && Math.abs(back.offset-last.offset)<2);
     }
     assert.deepEqual(await sales.findOne({_id:ticket.insertedId}),bill);
+}
+
+
+async function reviewCharges(page,{db,origin,snap,outlet}){
+    const scope={branch_id:outlet._id,license:outlet.license};
+    const taxes=db.collection('grouptax'),sales=db.collection('sales');
+    await taxes.insertMany(Array.from({length:52},(_,i)=>({...scope,name:'A fixture '+i,rate:2})));
+    const tax=(await taxes.insertOne({...scope,name:'Z GST',rate:5})).insertedId;
+    await db.collection('branches').updateOne({_id:outlet._id},{$set:{default_tax:tax}});
+    const now=new Date(),item_id=new outlet._id.constructor();
+    const line={item_id,item_name:'Tea',item_quantity:2,item_price:30,line_id:'first',item_subtotal:60,total_amount:60,
+        pricing:{version:1,item_id:String(item_id),selling_price:30,tax:0,tax_type:'exclusive',
+            catalogue_price:30,modifier_delta:0,channel:'counter',source:'catalogue'}};
+    const saved={name:'Delivery',amount:10,taxed:true,tax_name:'Old VAT',tax_amount:1,source:'manual'};
+    const bill={...scope,sale_process:'KOT',payment_status:'Unpaid',dine_type:'Dine-in',table_number:'815',
+        sales_id:'K-831',person_count:2,date:now,created_date:now,updated_date:now,sales_sub_total:60,
+        sales_total:71,tax:1,charges:[saved],items:[line]};
+    const ticket=await sales.insertOne(bill);
+    const read=()=>sales.findOne({...scope,_id:ticket.insertedId});
+    await page.evaluate(()=>localStorage.setItem('language_code','ar'));
+    await page.setViewport({width:1366,height:768});
+    await page.goto(origin+'/public/dashboard.html#/kot_v2/'+ticket.insertedId,{waitUntil:'domcontentloaded'});
+    await page.waitForSelector('.kv2-order [data-action=pay]',{visible:true,timeout:90000});
+    await page.evaluate(()=>{
+        const local=window.PosnicPro.local;
+        local.set('general_settings',JSON.stringify({...JSON.parse(local.get('general_settings')||'{}'),custom_charges_enable:true}));
+    });
+    const key=k=>page.keyboard.press(k),dialog='.kv2-charge-dialog[open]',last=dialog+' .kv2-charge-row:last-child';
+    const enter=async selector=>{await page.focus(selector);await key('Enter');};
+    await enter('.kv2-breakdown summary');
+    await enter('.kv2-breakdown [data-action=charges]');
+    await page.waitForSelector(dialog+' [name=charge-name]:focus',{timeout:6000});
+    assert.equal(await page.$eval(dialog+' select option:checked',e=>e.textContent),'Old VAT');
+    await enter(dialog+' [data-add-charge]');
+    await page.waitForSelector(last+' [name=charge-name]:focus');
+    await page.keyboard.type('Packing');
+    await key('Tab');
+    await page.keyboard.type('١٢٫٣٤٥');
+    await key('Enter');
+    await page.waitForSelector(last+' [aria-invalid=true]:focus',{timeout:4000});
+    assert.deepEqual(await read(),bill);
+    await snap('charges-invalid');
+    await page.keyboard.type('١٢٫٤٠');
+    await key('Tab');
+    await key('ArrowDown');
+    await key('Tab');
+    assert.equal(await page.$eval(last+' select option:checked',e=>e.textContent.includes('Z GST')),true);
+    assert.ok(await page.$eval(last+' output',e=>e.textContent.includes('0.62')));
+    await snap('charges-desktop');
+    await page.setViewport({width:360,height:720});
+    await page.focus(last+' [name=charge-amount]');
+    await snap('charges-narrow');
+    assert.ok(await page.$eval(dialog+' section',e=>e.scrollWidth<=e.clientWidth+1));
+    const response=page.waitForResponse(r=>r.request().method()==='POST' && new URL(r.url()).pathname==='/sales/updateOrder',{timeout:7000});
+    await enter(dialog+' [type=submit]');
+    const res=await response;
+    console.log('STATE shift charges save',res.status(),(await res.json()).message);
+    await page.waitForSelector(dialog,{hidden:true,timeout:6000});
+    const changed=await read();
+    console.log('STATE shift charges after',JSON.stringify([changed.sales_total,changed.tax,changed.charges]));
+    assert.equal(changed.sales_total,84.02);
+    assert.equal(changed.tax,1.62);
+    assert.deepEqual(changed.charges[0],saved);
+    assert.deepEqual(changed.charges[1],{name:'Packing',amount:12.4,taxed:true,tax_name:'Z GST',tax_amount:0.62,source:'manual'});
+    assert.equal(changed.items.length,1);
+    assert.equal(changed.items[0].item_quantity,2);
+    assert.equal(changed.payment_status,'Unpaid');
+    await page.waitForSelector('.kv2-breakdown[open] summary:focus',{timeout:5000});
+    assert.ok(await page.$eval('.kv2-bill-summary',el=>el.textContent.includes('Packing') && el.textContent.includes('1.62')));
+    await snap('charges-saved');
+    assert.ok(await page.$eval('.kv2-bill-summary p:first-child',el=>
+        el.getBoundingClientRect().top>=document.querySelector('.kv2-breakdown summary').getBoundingClientRect().bottom));
+    assert.ok(await page.$eval('.kv2-bill-summary [data-bill-charge]:last-of-type',el=>{
+        const rect=el.getBoundingClientRect();
+        return el.textContent.includes('Packing') && el.contains(document.elementFromPoint(rect.x+rect.width/2,rect.y+rect.height/2));
+    }));
+    await key('Tab');
+    assert.ok(await page.$('[data-action=charges]:focus'));
+    await key('Enter');
+    await page.waitForSelector(dialog+' [name=charge-name]:focus',{timeout:6000});
+    await enter(last+' [data-remove-charge]');
+    assert.equal(await page.$eval(dialog+' input:focus',el=>el.value),'Delivery');
+    await key('Escape');
+    await page.waitForSelector(dialog,{hidden:true});
+    assert.deepEqual(await read(),changed);
+    await enter('.kv2-breakdown [data-action=charges]');
+    await page.waitForSelector(dialog+' [name=charge-name]:focus',{timeout:6000});
+    await enter(last+' [data-remove-charge]');
+    await enter(dialog+' [type=submit]');
+    await page.waitForSelector('.kv2-breakdown[open] summary:focus',{timeout:7000});
+    const restored=await read();
+    assert.deepEqual(restored.charges,[saved]);
+    assert.equal(restored.sales_total,71);
+    assert.equal(restored.tax,1);
+    assert.equal(restored.payment_status,'Unpaid');
+    assert.equal(restored.items[0].item_quantity,2);
+    console.log('STATE shift charge removal cancelled, then saved, total and tax restored');
 }

@@ -793,6 +793,48 @@ test('unnamed saved tax uses one local label and isolates amounts from mixed-scr
  assert.ok([...bill.querySelectorAll('span bdi')].some(el=>el.textContent==='تغليف <Pack>'));
  assert.equal(bill.querySelectorAll('b bdi[translate=no]').length,bill.querySelectorAll('p').length);
 });
+test('charge input accepts local currency digits and rejects grouping, excess precision and invalid numbers',t=>{
+ const h=setup();t.after(()=>h.close());
+ h.w.document.documentElement.lang='de';
+ const euro=h.w.PosnicPro.kot.tableFormat({currencyCode:'EUR',currencyDigits:2});
+ assert.equal(euro.readCharge('12,40'),12.4);
+ assert.equal(euro.readCharge('١٢٫٤٠'),12.4);
+ for(const input of ['0','1.234','1.000,00','12,','1e2','-1','NaN','1 000'])assert.ok(Number.isNaN(euro.readCharge(input)),input);
+ const yen=h.w.PosnicPro.kot.tableFormat({currencyCode:'JPY',currencyDigits:0});
+ assert.equal(yen.readCharge('100'),100);
+ assert.ok(Number.isNaN(yen.readCharge('10,5')));
+});
+
+test('same-name charges preserve their own tax when deleting a row and leave system charges to the server',async t=>{
+ const h=setup();t.after(()=>h.close());
+ const row={name:'Handling',amount:20,taxed:true,tax_amount:1,tax_name:'VAT 5',source:'manual'};
+ const second={...row,tax_name:'VAT 10',tax_amount:2};
+ Object.assign(h.sale,{charges:[{name:'Delivery',amount:30,source:'outlet'},row,second,
+    {name:'Parcel',amount:12,source:'parcel'}]});
+ h.app.showDataTablePage();await flush();await h.click('table');await h.click('charges');
+ const modal=h.w.document.querySelector('.kv2-charge-dialog');
+ assert.equal(modal.querySelectorAll('.kv2-charge-row').length,2);
+ assert.equal(modal.querySelector('[data-add-charge]').hidden,true);
+ modal.querySelector('[data-remove-charge]').click();
+ assert.equal(modal.querySelector('[name=charge-name]'),h.w.document.activeElement);
+ assert.equal(modal.querySelector('option:checked').textContent,'VAT 10');
+ modal.querySelector('form').dispatchEvent(new h.w.Event('submit',{cancelable:true}));await flush();
+ assert.deepEqual(h.calls.find(c=>c.url==='sales/updateOrder').body.charges,[second]);
+});
+
+test('automatic charges and transfer allocations do not offer an unusable charge editor',async t=>{
+ const h=setup();t.after(()=>h.close());
+ h.sale.charges=[{name:'Parcel',amount:15,source:'parcel'}];
+ h.app.showDataTablePage();await flush();await h.click('table');
+ const button=()=>h.w.document.querySelector('.kv2-order [data-action=charges]');
+ assert.equal(button(),null);
+ assert.match(h.w.document.querySelector('.kv2-bill-summary').textContent,/Parcel/);
+ h.sale.charges=[{name:'Packing',amount:20,source:'manual'}];
+ h.sale.captain_transfer_allocation={};
+ await h.app.refresh();
+ assert.equal(button(),null);
+});
+
 test('additional charges save named values with revision',async()=>{
  const h=setup();const localGet=h.w.PosnicPro.local.get;h.w.PosnicPro.local.get=k=>k==='general_settings'?'{"custom_charges_enable":true}':localGet(k);h.app.showDataTablePage();await flush();await h.click('table');await h.click('charges');const d=h.w.document.querySelector('dialog');assert.ok(d);d.querySelector('[name=charge-name]').value='Parcel';d.querySelector('[name=charge-amount]').value='10';d.querySelector('form').dispatchEvent(new h.w.Event('submit',{cancelable:true}));await flush();const request=h.calls.find(c=>c.url==='sales/updateOrder');assert.equal(request.body.charges[0].amount,10);assert.equal(request.body.charges[0].name,'Parcel');assert.equal(request.body.seen_at,h.sale.updated_date);h.close();
 });
@@ -803,7 +845,7 @@ test('group tax components share the saved tax amount without adding it twice',a
 });
 
 test('additional charges respect the existing disabled setting',async()=>{
- const h=setup();h.app.showDataTablePage();await flush();await h.click('table');await h.click('charges');assert.equal(h.w.document.querySelector('dialog'),null);assert.match(h.errors.at(-1),/Enable Custom charges/);h.close();
+ const h=setup();h.app.showDataTablePage();await flush();await h.click('table');assert.equal(h.w.document.querySelector('[data-action=charges]'),null);assert.equal(h.calls.some(c=>c.url==='setting/getTaxAjaxList'),false);h.close();
 });
 
 test('paid takeaway remains selectable without offering payment or price editing',async()=>{

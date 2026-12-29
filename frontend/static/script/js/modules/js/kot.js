@@ -818,6 +818,14 @@ PosnicPro.kot = {
             key, digits, currency:policy?.currencyCode || currencySymbol,
             money: value => (policy?.currencyCode ? '' : currencySymbol) + amount.format(Number(value)),
             quantity: value => quantity.format(value),
+            readCharge(value) {
+                // The charge service currently stores cent precision at most.
+                const text = decimalText(value);
+                if (!/^(?:\d+(?:\.\d+)?|\.\d+)$/.test(text) ||
+                    (text.split('.')[1] || '').length > Math.min(digits,2)) return NaN;
+                const amount = Number(text);
+                return amount > 0 && Number.isSafeInteger(Math.round(amount * 100)) ? amount : NaN;
+            },
             readQuickPrice(value) {
                 const text = decimalText(value);
                 if (!/^(?:\d+(?:\.\d+)?|\.\d+)$/.test(text) || (text.split('.')[1] || '').length > digits) return NaN;

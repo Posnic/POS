@@ -1059,6 +1059,17 @@ class SettingController extends BaseController {
 
   async getTaxAjaxList(req, res) {
     try {
+      // A saved order may use a tax outside the first page of the settings picker.
+      if (req.query.chargeDefault === '1') {
+        if (!req.tenantContext?.branchId || !req.tenantContext.licenseId ||
+            req.query.expectedBranch !== String(req.tenantContext.branchId))
+          return res.sendStatus(409);
+        const { branch, branchId, license } = await require('../utils/branch-access').context(req);
+        const tax = await require('../services/sale-charges').loadChargeTax({
+          branchSettings: branch, branchId, licenseId: license,
+        });
+        return res.json({ chargeDefault: tax ? { name: tax.name, rate: tax.rate } : null });
+      }
       const query = req.query.query || '';
       const settingModel = this.createModelWithContext(req);
       const result = await settingModel.getSelectTaxAjaxList(query);
