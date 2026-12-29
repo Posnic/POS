@@ -19,6 +19,9 @@ function create({directory,safeStorage,origin,chooseFile}){
   if(!exists)return {state:'choice_saved',commandId:choice.commandId};
   return require('./books-recovery-working').check(workingOptions(saved,passphrase,()=>choice,authorize));
  }
+ function branchSlots(saved){
+  return require('./books-recovery-slots').slots({root:saved.root,scopes:saved.details.scopes,safeStorage,origin,sourceBundleHash:saved.details.summary.sha256});
+ }
  async function review(passphrase,authorize){
   if(busy||typeof authorize!=='function')fail();busy=true;
   try{protect();const file=await chooseFile();if(!file)return {state:'cancelled'};
@@ -29,10 +32,13 @@ function create({directory,safeStorage,origin,chooseFile}){
     backup.stage(bytes,passphrase,{directory:path.join(root,'evidence'),safeStorage});
    }
    const saved=context(details.summary.sha256,passphrase),current=saved.readReview();await authorize(saved.details.scopes);const plan=choices.reviewPlan(saved.readReview());if(plan.reviewHash!==choices.reviewPlan(current).reviewHash)fail();
-   const selection=require('./books-recovery-device').readSelection({directory:path.join(saved.root,'replacement'),safeStorage,origin,sourceBundleHash:details.summary.sha256,scopes:saved.details.scopes});
-   let replacement=null;if(selection){const review=require('./books-recovery-review-record').create({directory:path.join(saved.root,'approval-reviews'),safeStorage}).read({sourceBundleHash:details.summary.sha256,manifestHash:selection.manifestHash,workspaceId:selection.workspaceId,reviewHash:selection.reviewHash});replacement={...selection,review};}
+   const replacements=branchSlots(saved).filter(slot=>slot.selection).map(({selection})=>{
+    const review=require('./books-recovery-review-record').create({directory:path.join(saved.root,'approval-reviews'),safeStorage}).read({sourceBundleHash:details.summary.sha256,manifestHash:selection.manifestHash,workspaceId:selection.workspaceId,reviewHash:selection.reviewHash});
+    return {...selection,review};
+   });
+   const replacement=replacements.length===1?replacements[0]:null;
    await authorize(saved.details.scopes);
-   return {state:'reviewed',bundleHash:details.summary.sha256,reviewHash:plan.reviewHash,shops:plan.shops,recovery:await savedResult(saved,passphrase,authorize),replacement};
+   return {state:'reviewed',bundleHash:details.summary.sha256,reviewHash:plan.reviewHash,shops:plan.shops,recovery:await savedResult(saved,passphrase,authorize),replacement,replacements};
   }finally{busy=false;}
  }
  async function prepare(input,authorize){
@@ -68,11 +74,13 @@ function create({directory,safeStorage,origin,chooseFile}){
   if(busy||!input||!['prepare','inspect','submit'].includes(operation)||Object.keys(input).sort().join(',')!==keys||typeof authorize!=='function'||typeof readSource!=='function'||operation!=='inspect'&&input.confirmed!==true)fail();busy=true;
   try{
    const saved=context(input.bundleHash,input.passphrase);await authorize(saved.details.scopes);
-   const scope=saved.details.scopes.find(row=>hash(JSON.stringify([row.databaseName,row.licenseId,row.branchId]))===input.shop);if(!scope)fail();
+   const slots=branchSlots(saved),slot=slots.find(row=>row.shop===input.shop);if(!slot)fail();
+   const {scope}=slot;
+   if(slots.some(row=>row!==slot&&row.selection?.reviewHash===input.reviewHash))fail();
    const choice=choiceStore(saved,authorize),checked=await require('./books-recovery-reconciled').check({bytes:saved.bytes,passphrase:input.passphrase,sourceDirectory:saved.options.directory,workingDirectory:path.join(saved.root,'working'),directory:path.join(saved.root,'reconciled'),recordDirectory:path.join(saved.root,'pending-checks'),safeStorage,origin,scopes:saved.details.scopes,readChoice:()=>choice.saved(),authorize:()=>authorize(saved.details.scopes),readSource});
    const review=require('./books-recovery-review-record').create({directory:path.join(saved.root,'approval-reviews'),safeStorage}).read({sourceBundleHash:input.bundleHash,manifestHash:checked.manifestHash,workspaceId:input.workspaceId,reviewHash:input.reviewHash});
    if(!review.connections.some(row=>row.licenseId===scope.licenseId&&row.branchId===scope.branchId))fail();
-   const device=require('./books-recovery-device').create({directory:path.join(saved.root,'replacement'),safeStorage,origin,sourceBundleHash:input.bundleHash,manifestHash:checked.manifestHash,reviewHash:input.reviewHash,scopes:[scope],fetch});
+   const device=require('./books-recovery-device').create({directory:slot.directory,safeStorage,origin,sourceBundleHash:input.bundleHash,manifestHash:checked.manifestHash,reviewHash:input.reviewHash,scopes:[scope],fetch});
    await authorize(saved.details.scopes);let result;
    if(operation==='prepare'){if(input.invitation?.workspaceId!==input.workspaceId)fail();result=device.prepare({scope,invitation:input.invitation,confirmed:true});}
    else {const prior=device.inspect();if(prior.claim.binding.workspaceId!==input.workspaceId||review.connections.some(row=>row.installationId===prior.claim.device.installationId||row.publicKeyHash===prior.claim.device.publicKeyHash))fail();result=operation==='submit'?await device.submit():prior;}
@@ -86,9 +94,10 @@ function create({directory,safeStorage,origin,chooseFile}){
   try{
    const saved=context(input.bundleHash,input.passphrase);await authorize(saved.details.scopes);
    const choice=choiceStore(saved,authorize);
-   const store=require('./books-recovery-approval-intent').create({directory:path.join(saved.root,'approval-intent'),safeStorage,authorize:()=>authorize(saved.details.scopes),readProposal:async retained=>{
+   const slot=branchSlots(saved).find(row=>row.selection&&row.selection.reviewHash===input.reviewHash);if(!slot)fail();
+   const store=require('./books-recovery-approval-intent').create({directory:slot.intent,safeStorage,authorize:()=>authorize(saved.details.scopes),readProposal:async retained=>{
     const checked=await require('./books-recovery-reconciled').check({bytes:saved.bytes,passphrase:input.passphrase,sourceDirectory:saved.options.directory,workingDirectory:path.join(saved.root,'working'),directory:path.join(saved.root,'reconciled'),recordDirectory:path.join(saved.root,'pending-checks'),safeStorage,origin,scopes:saved.details.scopes,readChoice:()=>choice.saved(),authorize:()=>authorize(saved.details.scopes),readSource});
-    const {claim}=require('./books-recovery-device').create({directory:path.join(saved.root,'replacement'),safeStorage,origin,sourceBundleHash:input.bundleHash,manifestHash:checked.manifestHash,reviewHash:input.reviewHash,scopes:saved.details.scopes}).inspect();
+    const {claim}=require('./books-recovery-device').create({directory:slot.directory,safeStorage,origin,sourceBundleHash:input.bundleHash,manifestHash:checked.manifestHash,reviewHash:input.reviewHash,scopes:[slot.scope]}).inspect();
     if(!claim||!saved.details.scopes.some(scope=>scope.licenseId===claim.device?.licenseId&&scope.branchId===claim.device?.branchId))fail();
     const review=require('./books-recovery-review-record').create({directory:path.join(saved.root,'approval-reviews'),safeStorage}).read({sourceBundleHash:input.bundleHash,manifestHash:checked.manifestHash,workspaceId:claim.binding.workspaceId,reviewHash:input.reviewHash});
     if(retained&&JSON.stringify(retained.request.recovery.review)!==JSON.stringify(review))fail();
