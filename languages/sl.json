@@ -6437,5 +6437,7 @@
   "lang_refund_currency_check": "V zgodovini prodaje preverite valuto in število decimalnih mest na računu.",
   "lang_sl_label_position": "Nalepka {current} od {total}",
   "lang_sl_pending": "Tiskalno opravilo čaka. Pred ponovnim tiskanjem preverite tiskalnik in čakalno vrsto.",
-  "lang_po_converted_copy": "Datoteke PDF z največ 20 stranmi. Shrani se samo pretvorjena kopija. Obdržite izvirnik."
+  "lang_po_converted_copy": "Datoteke PDF z največ 20 stranmi. Shrani se samo pretvorjena kopija. Obdržite izvirnik.",
+  "lang_purchase_stock_hint": "Odstranite kljukico, če ste te artikle že dodali prek Quick Stock ali v zalogah.",
+  "lang_purchase_stock_separate": "Zaloga je zabeležena posebej"
 }
