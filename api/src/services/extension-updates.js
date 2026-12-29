@@ -70,7 +70,10 @@ async function install(id, scope, registry = runtime, row) {
     if (verified.metadata.id !== id || verified.metadata.version !== entry.version)
       throw new Error('Published extension identity does not match its package.');
     checkRollback({ ...entry, packageDigest: verified.packageDigest });
-    const staged = await stageExtensionArchive(bytes, config);
+    const staged = await stageExtensionArchive(bytes, {
+      ...config,
+      privateUpdate: Boolean(source.authorization),
+    });
     // Consent is bound to the signed package digest, including for an update.
     // Use the same approval endpoint as a manually staged archive.
     if (staged.accessReview) {
@@ -83,7 +86,13 @@ async function install(id, scope, registry = runtime, row) {
         restartRequired: false,
       };
     }
-    const pending = queue.queue({ ...config, id: staged.id, version: staged.version, scope });
+    const pending = queue.queue({
+      ...config,
+      id: staged.id,
+      version: staged.version,
+      scope,
+      privateUpdate: source.authorization ? staged.sha256 : undefined,
+    });
     feed.cache(config.root, result.envelope, source.publicKey);
     return { id: pending.id, version: pending.version, restartRequired: true };
   } finally {

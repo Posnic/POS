@@ -123,6 +123,21 @@ for (const [privateRelease, consent] of [[false,false],[true,false],[true,true]]
   const pending=JSON.parse(fs.readFileSync(path.join(root,'.activation-request.json')));
   assert.equal(pending.version,'1.0.0');assert.equal(pending.branchId,'b'.repeat(24));
   await assert.rejects(updates.install(installed.id,{license:'a'.repeat(24),branchId:'b'.repeat(24)},registry),/queued/);
+  assert.equal(pending.privateUpdate, privateRelease ? AssetUpdater.hash(bytes) : undefined);
+  const { verifyPending } = require('../src/services/extension-marketplace');
+  await verifyPending(pending, [], pending.privateUpdate);
+  global.fetch = async () => Response.json({ catalogues: [] });
+  if (privateRelease) {
+    await assert.rejects(verifyPending(pending, [], pending.privateUpdate), {
+      code: 'extension_assignment_changed',
+    });
+    global.fetch = async () => { throw Error('offline'); };
+    await assert.rejects(verifyPending(pending, [], pending.privateUpdate), {
+      code: 'extension_assignment_offline',
+    });
+  } else {
+    await verifyPending(pending, [], pending.privateUpdate);
+  }
   assert.equal(downloads,3);
 });
 for (const name of [

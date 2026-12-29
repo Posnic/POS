@@ -162,14 +162,17 @@ async function acquireSigned(input, asDownload, recommendation, installation, ve
   };
 }
 // A signed listing describes package contents. Shop eligibility can change
-// between download and first activation. Only new private marketplace grants
-// use this check. Assigned packages have their own policy and offline paths.
-async function verifyPending(target, grants) {
+// between download and activation. Assigned packages have separate policy
+// and offline paths. A private update can be published only to existing users.
+async function verifyPending(target, grants, privateUpdate) {
+  const receipts = grants.filter((grant) => !grant.assignment).map((grant) => grant.archiveReview);
+  const requireListing = receipts.some((receipt) => receipt?.privateMarketplace);
   const releases = new Set(
-    grants
-      .filter((grant) => !grant.assignment && grant.archiveReview?.privateMarketplace)
-      .map((grant) => grant.archiveReview.sha256)
+    receipts
+      .filter((receipt) => receipt?.privateMarketplace || receipt?.privateUpdate)
+      .map((receipt) => receipt.sha256)
   );
+  if (privateUpdate !== undefined) releases.add(privateUpdate);
   if (!releases.size) return;
   let listing;
   try {
@@ -184,7 +187,7 @@ async function verifyPending(target, grants) {
       (entry) =>
         entry.id === target.id &&
         entry.version === target.version &&
-        entry.marketplace === true &&
+        (!requireListing || entry.marketplace === true) &&
         releases.has(entry.sha256) &&
         entry.url ===
           new URL(

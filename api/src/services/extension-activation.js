@@ -100,6 +100,7 @@ async function activateStagedVersion({
   afterPointer,
   desktopPolicy,
   requestedByShop = false,
+  privateUpdate,
   reviewedSource = false,
   sharedPlan,
   rollbackFrom,
@@ -355,7 +356,8 @@ async function activateStagedVersion({
       if (!resuming && !rollbackFrom && requestedByShop)
         await require('./extension-marketplace').verifyPending(
           targetDescriptor,
-          pending.map(({ grant }) => grant)
+          pending.map(({ grant }) => grant),
+          privateUpdate
         );
       const sources = sharedPlan
         ? pending
@@ -380,6 +382,9 @@ async function activateStagedVersion({
       }
       for (const { grant } of pending)
         if (grant.archiveReview) review.checkReceipt(root, targetDescriptor, grant.archiveReview);
+      // Older packages queue directly, without a pending consent record.
+      if (privateUpdate)
+        review.checkReceipt(root, targetDescriptor, { sha256: privateUpdate, status: 'approved' });
       review.assertApprovedPackage(root, targetDescriptor);
       if (!resuming) atomicWrite(journalFile, JSON.stringify(journal));
     }

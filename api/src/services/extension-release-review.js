@@ -257,6 +257,8 @@ function checkReceipt(root, descriptor, decision) {
   const marker = path.join(root, id, '.archive-receipts', packageDigest, 'gateway-' + sha256);
   if (require('node:fs').lstatSync(marker, { throwIfNoEntry: false }))
     current.privateMarketplace = true;
+  const update = path.join(root, id, '.archive-receipts', packageDigest, 'update-' + sha256);
+  if (require('node:fs').lstatSync(update, { throwIfNoEntry: false })) current.privateUpdate = true;
   return current;
 }
 function verdict(entries, asset) {

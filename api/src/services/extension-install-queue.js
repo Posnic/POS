@@ -35,6 +35,9 @@ function read(root) {
 function validate(request) {
   if (
     !request ||
+    (request.privateUpdate !== undefined &&
+      (typeof request.privateUpdate !== 'string' ||
+        !/^[a-f0-9]{64}$/.test(request.privateUpdate))) ||
     ['id', 'version', 'packageDigest', 'license', 'branchId'].some(
       (key) => typeof request[key] !== 'string'
     ) ||
@@ -46,7 +49,7 @@ function validate(request) {
   )
     throw Object.assign(new Error('extension_install_queue_invalid'), { status: 422 });
 }
-function queue({ root, publicKey, id, version, scope, beforeQueue }) {
+function queue({ root, publicKey, id, version, scope, beforeQueue, privateUpdate }) {
   const requested = {
     id,
     version,
@@ -70,7 +73,9 @@ function queue({ root, publicKey, id, version, scope, beforeQueue }) {
     branchId: String(scope.branchId),
     packageDigest: verified.packageDigest,
     ...(verified.descriptor.accessPolicy && { requiresConsent: true }),
+    ...(privateUpdate !== undefined && { privateUpdate }),
   };
+  validate(request);
   require('./extension-release-review').assertAllowed({
     root,
     id,
@@ -246,6 +251,8 @@ async function reviewPending(db, root, request) {
       const decision = row.pendingAccessConsent?.archiveReview;
       if (decision) review.checkReceipt(root, request, decision);
     }
+    if (request.privateUpdate)
+      review.checkReceipt(root, request, { sha256: request.privateUpdate, status: 'approved' });
     review.assertApprovedPackage(root, request);
     const hold = startupHolds.get(root);
     if (hold === 'waiting-checkout' && !(await checkoutPending(db, id))) return;
@@ -277,9 +284,20 @@ async function checkPausedAssignment(db, root, scope, target) {
     { projection: { license: 1, branch_id: 1, pendingAccessConsent: 1 } }
   );
   const grant = row?.pendingAccessConsent;
-  if (!grant?.assignment && !grant?.archiveReview?.privateMarketplace) return 'changed';
+  if (
+    !grant?.assignment &&
+    !grant?.archiveReview?.privateMarketplace &&
+    !grant?.archiveReview?.privateUpdate &&
+    !pending.privateUpdate
+  )
+    return 'changed';
   try {
-    if (!grant.assignment) await require('./extension-marketplace').verifyPending(pending, [grant]);
+    if (!grant?.assignment)
+      await require('./extension-marketplace').verifyPending(
+        pending,
+        grant ? [grant] : [],
+        pending.privateUpdate
+      );
     else
       await require('./extension-device-policy').verifyStartup(
         db,
@@ -322,6 +340,7 @@ async function apply({ root, publicKey, db, desktopPolicy }) {
     id: request.id,
     version: request.version,
     requestedByShop: true,
+    privateUpdate: request.privateUpdate,
     sharedPlan: request.sharedPlan,
     reviewedSource: request.reviewedSource,
     rollbackFrom: request.rollbackFrom,
