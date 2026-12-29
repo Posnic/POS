@@ -5989,6 +5989,56 @@ test('price quote corrections keep the product, reload tax and never start check
   assert.equal(await db.collection('sales').countDocuments(scope),0);
 });
 
+test('catalog checks preserve the item across listing, quantity quotes and stock directions',async()=>{
+ const {read,items}=await taxCorrectionFixture();
+ const {conversation_id}=await ask('what is the sales today ?');
+ const chat=question=>post('ask',{question,conversation_id});
+ assert.match((await chat('add coke to the items price 40rs plus tax')).answer,/18% default tax/);
+ const before=await read();
+ assert.ok(before);
+ for(const [question,expected] of [
+  ['we have coke already ?',/already exists/],
+  ['how much including gst?',/47\.20/],
+  ['and for 2 bottles?',/94\.40/],
+  ['what if I sell three?',/141\.60/],
+  ['coke in our system?',/coke .*already exists/i],
+  ['can you see if coke is already in our catalog?',/coke .*already exists/i],
+  ['did you save coke?',/coke .*already exists/i],
+  ['did it get added?',/coke .*already exists/i],
+  ['is it in stock?',/coke .*quantity not tracked/i],
+ ]){
+  const r=await chat(question);
+  assert.match(r.answer,expected,question+' '+r.answer);
+  assert.ok(!r.action&&!r.proposal&&!r.cash_review);
+ }
+ const other=await chat('Can you see if Ginger Beer is already in our catalogue?');
+ assert.match(other.answer,/no exact match for “Ginger Beer”/i);
+ assert.deepEqual(await read(),before);
+ assert.equal(await items.countDocuments(scope),1);
+ assert.equal(await db.collection('sales').countDocuments(scope),0);
+});
+
+test('stock page directions stay separate from live stock and named products',async()=>{
+ await item('CR-1',{name:'Cream Soda',available_quantity:4,reorder_point:10});
+ for(const question of ['Where to look for low stock?','Where do I go for low stock?',
+  'How can I pull up low stock items?','How can I get a list of low stock products?']){
+  const r=await ask(question);
+  assert.equal(r.mode,'directory',question+' '+r.answer);
+  assert.match(r.answer,/Open Low Stock/);
+  assert.ok(r.answer.split('\n').length<=3&&!r.citations&&!r.action&&!r.presentation);
+ }
+ const live=await ask('Show me low stock items');
+ assert.equal(live.intent,'low_stock');
+ assert.match(live.answer,/Cream Soda/);
+ const named=await ask('Is Cream Soda running out?');
+ assert.equal(named.intent,'item_availability');
+ assert.match(named.answer,/4 on hand/);
+ for(const q of ['Where do I go for low stock at another outlet?','How can I pull up low stock items yesterday?']){
+  const reply=await ask(q);
+  assert.notEqual(reply.mode,'directory',q);
+ }
+});
+
 test('Conversational product tax checks separate a quoted price from the requested quantity',async()=>{
  const {read,items}=await taxCorrectionFixture();
  const {conversation_id}=await ask('what is the sales today ?');

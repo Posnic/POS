@@ -1830,10 +1830,13 @@ async function selection(req, res, prefs, question) {
 // Catalog questions can describe an existing listing in the past tense.
 // Keep historical, outlet-specific and multi-step requests out of this read.
 function listingSubject(input, question) {
-  const checked = /^(?:check|confirm|tell me|find out) (?:if|whether) /i.test(input);
-  const text = input.replace(/^(?:check|confirm|tell me|find out) (?:if|whether) /i, '');
+  const added = /^did (it|this|that) get (?:added|created|saved|listed)$/i.exec(input);
+  if (added) return added;
+  const prefix = /^(?:check|confirm|tell me|find out|see) (?:if|whether) /i;
+  const checked = prefix.test(input);
+  const text = input.replace(prefix, '');
   const match =
-    /^(?:did (?:we|i|you) (?:already )?(?:add|create|list)|have (?:we|i|you) (?:already )?(?:added|created|listed)) (.+?)(?: already| before| yet)?$/i.exec(
+    /^(?:did (?:we|i|you) (?:already )?(?:add|create|list|save)|have (?:we|i|you) (?:already )?(?:added|created|listed|saved)) (.+?)(?: already| before| yet)?$/i.exec(
       text
     ) ||
     /^(?:is|was|has) (.+?) (?:already )?(?:been )?(?:added|created|listed)(?: (?:to|in) (?:our |the |my )?(?:items|products|catalog(?:ue)?|item list|product list))?(?: already| yet)?$/i.exec(
@@ -1843,7 +1846,7 @@ function listingSubject(input, question) {
       text
     ) ||
     ((checked || /\?\s*$/.test(question)) &&
-      /^(.+?) (?:is )?(?:already )?in (?:our |the |my )?(?:(?:item|product) list|items|products|catalog(?:ue)?|inventory|list)$/i.exec(
+      /^(.+?) (?:is )?(?:already )?in (?:our |the |my )?(?:(?:item|product) list|items|products|catalog(?:ue)?|inventory|system|list)$/i.exec(
         text
       )) ||
     /^does (?:this|our|the) (?:store|shop|outlet) (?:sell|carry|stock) (.+)$/i.exec(text) ||
@@ -1872,7 +1875,7 @@ function productQuestion(text, question) {
     .replace(/^(?:please |(?:can|could) you )+/i, '')
     .replace(/^(?:can|could) (?:i|we) (?=check (?:if|whether) )/i, '');
   const input = request
-    .replace(/^(?:check|confirm|tell me|find out) (?:if|whether) /i, '')
+    .replace(/^(?:check|confirm|tell me|find out|see) (?:if|whether) /i, '')
     .replace(/ (available|in stock) or not$/i, ' $1');
   // Preserve complete on-hand requests, including "Loose Rice stock on hand".
   if (onHandItem(input)) return null;
@@ -2411,15 +2414,16 @@ function shortProductRead(text) {
   // Let the existing unit-price path reset a previous multi-unit quote.
   if (priceReference(phrase).unit) return;
   const amount =
-    /^(?:what|how) about (.+?) (?:pieces?|units?|pcs?)$/.exec(phrase) ||
-    /^(?:total for|what (?:will|would|does) (?:the )?customer pay for|how much if (?:i|we) (?:take|buy|sell)) (.+)$/.exec(
+    // Bare "and for 3?" belongs to the existing conversation-aware quantity handler.
+    /^(?:(?:what|how) about|for) (.+?) (?:pieces?|units?|pcs?|bottles?)$/.exec(phrase) ||
+    /^(?:total for|what if (?:i|we) sell|what (?:will|would|does) (?:the )?customer pay for|how much if (?:i|we) (?:take|buy|sell)) (.+)$/.exec(
       phrase
     ) ||
     /^if (?:i|we) sell (.+?)(?: of (?:these|them))?[,]? (?:how much (?:is it|would it be|will it be)|what(?:'s| is) the total)$/.exec(
       phrase
     );
   if (amount) {
-    const raw = amount[1].replace(/ (?:pieces?|units?|pcs?)$/, '');
+    const raw = amount[1].replace(/ (?:pieces?|units?|pcs?|bottles?)$/, '');
     const n = standaloneQuantity(raw);
     if (
       !validQuantity(n) &&

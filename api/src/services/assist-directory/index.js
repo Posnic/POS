@@ -366,9 +366,15 @@ function directionDestination(question) {
     return 'item reorder point';
   // Match the whole destination. Keep product names, dates and other qualifiers
   // intact so requests for business data cannot silently become page directions.
-  const destination = topic.match(
-    /^(?:how (?:to|(?:do|can) (?:i|we)) (?:find|check|see|view|reach|open|access|get to)|where (?:(?:do|can) (?:i|we) (?:find|check|see|view|open|access)|is|are)) (?:the |my |an? )?(.+?)(?: page| screen)?$/
-  )?.[1];
+  const destination = topic
+    .replace(/^where (?:do|can) (?:i|we) go for /, 'where can i find ')
+    .replace(
+      /^((?:how|where) (?:(?:do|can) (?:i|we)|to)) (?:look for|pull up|get a list of) /,
+      '$1 find '
+    )
+    .match(
+      /^(?:how (?:to|(?:do|can) (?:i|we)) (?:find|check|see|view|reach|open|access|get to)|where (?:(?:do|can) (?:i|we) (?:find|check|see|view|open|access)|is|are)) (?:the |my |an? )?(.+?)(?: page| screen)?$/
+    )?.[1];
   // Informal questions can name a stock condition instead of the page.
   // Only accept an unqualified condition after a request for directions.
   const condition =
