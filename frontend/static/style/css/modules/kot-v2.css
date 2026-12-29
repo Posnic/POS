@@ -76,7 +76,9 @@
 .kv2-guest-section{border-left:1px solid var(--theme-border-color, #e0e7ef);padding-left:26px}
 .kv2-seating-dialog .kv2-seat-grid{grid-template-columns:repeat(3,minmax(0,1fr));max-height:280px;overflow:auto;padding:3px;margin:-3px -3px 20px}
 .kv2-seating-dialog .kv2-seat{position:relative;display:flex;flex-direction:column;align-items:center;gap:6px;min-height:98px;margin:0;padding:12px 6px;color:var(--theme-text-muted, #75879c);background:var(--theme-table-header-bg, #f7f9fc)}
-.kv2-seat strong{font-size:18px;color:var(--theme-text-primary, #183047)}.kv2-seat small{font-size:10px}
+.kv2-seat strong{font-size:18px;color:var(--theme-text-primary, #183047)}.kv2-seat small{font-size:12px;line-height:1.3;text-align:center;overflow-wrap:anywhere}
+.kv2-seating-dialog .kv2-over-capacity small{font-weight:700;color:var(--theme-danger-color, #b33443)}
+.kv2-seating-dialog .kv2-over-capacity small::before{content:"⚠ ";}
 .kv2-seating-dialog .kv2-seat input{position:absolute;opacity:0;width:1px;height:1px;padding:0;min-height:0}
 .kv2-seat:focus-within{outline:3px solid var(--theme-primary-color, #0867ee);outline-offset:1px}
 .kv2-seating-dialog .kv2-seat.occupied{background:var(--theme-table-header-bg, #f7f9fc);color:var(--theme-text-muted, #75879c);cursor:not-allowed}.kv2-seat.occupied strong{color:var(--theme-text-muted, #75879c)}

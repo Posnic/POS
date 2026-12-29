@@ -1489,6 +1489,25 @@ module.exports = async function diningEntry(page,{db,origin}) {
             const draft=window.PosnicPro.kot_v2.state.draft;
             return draft.tableId===id && draft.guests===3 && !draft.items.length && !draft.intent;
         },String(seats[0]._id)));
+        // Simulate another tab saving a newer round just before empty-draft discard.
+        const snapshot=await page.evaluate(()=>{
+            const client=window.PosnicPro;
+            const key=['posnic.kot-v2.draft',location.origin,client.local.get('branch_id_set'),client.local.get('username')].join(':');
+            const previous=localStorage.getItem(key);
+            const updated=JSON.stringify({...JSON.parse(previous),guests:5});
+            localStorage.setItem(key,updated);
+            return {key,previous,updated};
+        });
+        assert.ok(snapshot.previous);
+        await page.click('#kot_v2 [data-action=discard]');
+        await page.waitForFunction(()=>document.body.innerText.includes('This sale has changed'),{timeout:5000});
+        await snap('stale-discard');
+        assert.ok(await page.evaluate(({key,previous,updated})=>{
+            if(localStorage.getItem(key)!==updated || window.PosnicPro.kot_v2.state.draft?.guests!==3)return false;
+            localStorage.setItem(key,previous);
+            return true;
+        },snapshot));
+        console.log('STATE shift stale discard refused and saved guest change preserved');
         await page.click('#kot_v2 [data-action=discard]');
         await page.waitForFunction(()=>!window.PosnicPro.kot_v2.state.draft);
         console.log('STATE Modern available table, area, cancel, partial name and one-time guest confirmation');
@@ -1504,6 +1523,29 @@ module.exports = async function diningEntry(page,{db,origin}) {
         const modal='dialog.kv2-seating-dialog[open]';
         await page.waitForSelector(modal+' [name=guests]:focus');
         await page.keyboard.type('3');
+        assert.equal(await page.$eval(modal+' .kv2-over-capacity small',node=>node.textContent),'Maximum seats · 2');
+        // Hold only the response to the real floor read. A guest edit must not
+        // silently submit the earlier count or start a draft in the background.
+        await page.evaluate(()=>{
+            const client=window.PosnicPro, get=client.get;
+            client.get=function(options,done,fail){
+                if(options.url!=='captain/v1/tables')return get.call(this,options,done,fail);
+                client.get=get;
+                return get.call(this,options,result=>{ window.finishSeatRead=()=>done(result); },fail);
+            };
+        });
+        await page.keyboard.press('Enter');
+        await page.waitForFunction(()=>typeof window.finishSeatRead==='function');
+        await page.click(modal+' [data-guests="4"]');
+        await page.evaluate(()=>{ window.finishSeatRead();delete window.finishSeatRead; });
+        await page.waitForFunction(()=>document.querySelector('.kv2-seating-dialog [role=alert]')?.textContent.includes('Review changes'));
+        assert.equal(await page.$eval(modal+' [name=guests]',el=>el.value),'4');
+        assert.equal(await page.evaluate(()=>window.PosnicPro.kot_v2.state.draft),null);
+        assert.equal(await tickets.countDocuments(),count);
+        await snap('guest-recheck');
+        await page.click(modal+' [data-guests="3"]');
+        await page.focus(modal+' [name=guests]');
+        console.log('STATE shift delayed table response kept edited guests without a draft');
         await tickets.insertOne(claimedTicket);
         await page.keyboard.press('Enter');
         await page.waitForFunction(()=>document.querySelector('.kv2-seating-dialog [role=alert]')?.textContent.includes('Patio 14'));

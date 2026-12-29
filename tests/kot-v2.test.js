@@ -1583,6 +1583,13 @@ test('fresh floor checks guest policy, capacity and closing before starting an e
             const count=w.document.querySelector('dialog [name=guests]');
             assert.equal(count.required,true);
             assert.equal(Number(count.value),guests);
+            if(guests)assert.ok(w.document.querySelector('[data-guests="3"][aria-pressed=true]'));
+            if(mode==='smaller'){
+                const small=w.document.querySelector('.kv2-over-capacity small');
+                assert.equal(small.textContent,'Maximum seats · 2');
+                w.document.querySelector('[data-guests="2"]').click();
+                assert.equal(w.document.querySelector('.kv2-over-capacity'),null);
+            }
         }
     }
 });
@@ -1815,3 +1822,65 @@ test('fractional saved dishes retain served floor, localized entry and reduction
  assert.equal(writes[0].body.items[0].quantity,1.5);
  assert.equal(writes[0].body.change_reason,'Changed portion');
 });
+
+for(const change of ['branch','user','route','other draft','guest edit']){
+    test('seating recheck must not overwrite a changed '+change,async t=>{
+        const h=setup();
+        t.after(()=>h.close());
+        const {w,app}=h;
+        app.showDataTablePage();
+        await flush();
+        await h.click('new');
+        const modal=w.document.querySelector('.kv2-seating-dialog');
+        modal.querySelector('[value=t7]').click();
+        modal.querySelector('[data-guests="3"]').click();
+        const get=w.PosnicPro.get;
+        let finish;
+        w.PosnicPro.get=(o,done,fail)=>get(o,data=>{
+            if(o.url==='captain/v1/tables')finish=()=>done(data);
+            else done(data);
+        },fail);
+        modal.querySelector('[type=submit]').click();
+        assert.equal(typeof finish,'function');
+        const saved='posnic.kot-v2.draft:http://localhost:b:owner';
+        const local=w.PosnicPro.local.get;
+        if(change==='branch')w.PosnicPro.local.get=k=>k==='branch_id_set'?'elsewhere':local(k);
+        if(change==='user')w.PosnicPro.local.get=k=>k==='userid'?'other':local(k);
+        if(change==='route')w.location.hash='#/sales';
+        if(change==='other draft')w.localStorage.setItem(saved,'{"key":"newer"}');
+        if(change==='guest edit')modal.querySelector('[data-guests="4"]').click();
+        finish();
+        await flush();
+        assert.equal(app.state.draft,null);
+        assert.equal(w.localStorage.getItem(saved),change==='other draft'?'{"key":"newer"}':null);
+        assert.equal(w.localStorage.getItem('posnic.kot-v2.draft:http://localhost:elsewhere:owner'),null);
+        assert.ok(modal.querySelector('[role=alert]').textContent);
+        assert.equal(h.calls.some(call=>call.method!=='get'),false);
+    });
+}
+
+for(const filled of [false,true]){
+    test('a stale '+(filled?'discard confirmation':'empty round')+' cannot erase another tab’s draft',async t=>{
+        const h=setup();
+        t.after(()=>h.close());
+        const {w,app}=h;
+        app.showDataTablePage();
+        await flush();
+        app.state.selected=h.sale._id;
+        await app.refresh();
+        await h.click('add');
+        if(filled){
+            h.search()({item_id:'new',selling_price:10,item_name:'Naan'},1,()=>{});
+            await h.click('discard');
+        }
+        const key='posnic.kot-v2.draft:http://localhost:b:owner';
+        const replacement=JSON.stringify({key:'newer',items:[{name:'Cake'}]});
+        w.localStorage.setItem(key,replacement);
+        if(filled)w.document.querySelector('dialog footer button').click();
+        else await h.click('discard');
+        await flush();
+        assert.equal(w.localStorage.getItem(key),replacement);
+        assert.ok(app.state.draft);
+        assert.ok(h.errors.length || w.document.querySelector('dialog [role=alert]')?.textContent);
+    });
+}
