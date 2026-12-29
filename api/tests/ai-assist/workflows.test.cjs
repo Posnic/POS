@@ -85642,8 +85642,13 @@ test('Replacement checkout rejects stale quotes and charges the freshly quoted v
  await stale('cash',{status:409});
  assert.equal(await reviewCount(),before);
  assert.deepEqual(await balances(),[2,9]);
- const fresh=await start(['INR 85.50','INR 560.50']);
- const review=await fresh('cash');
+ const updated=await stale('Give me a fresh quote');
+ assert.equal(updated.intent,'price_estimate',updated.answer);
+ assert.deepEqual(updated.presentation.rows,[['Green Tea',5,'INR 85.50','INR 560.50']]);
+ assert(!updated.action&&!updated.cash_review&&!updated.proposal);
+ assert.equal(await reviewCount(),before);
+ assert.match((await stale('Bill them')).answer,/How will the customer pay/);
+ const review=await stale('cash');
  assert.equal(review.receipt_summary.total,560.5);
  assert.deepEqual(review.receipt_summary.lines.map(line=>[line.item_id,line.qty]),[[String(green),5]]);
  assert.equal(await sales.countDocuments(scope),0);
@@ -87430,6 +87435,35 @@ async function mixedProfitFixture(){
  return {quote,id,second,items};
 }
 
+test('Fresh quotes retain requested discounts but discard payment choices and recheck access',async()=>{
+ const {quote,id,second,items}=await mixedProfitFixture();
+ const single=await ask('How much for 3 Coke with 5% discount?');
+ const next=question=>post('ask',{question,conversation_id:single.conversation_id});
+ const basket=await quote();
+ await basket('what if i give a 10% discount?');
+ await basket('Bill them');
+ await items.updateOne({_id:second},{$set:{selling_price:30}});
+ await basket('card',{status:409});
+ const refreshed=await basket('Refresh the quote');
+ assert.equal(refreshed.intent,'price_estimate',refreshed.answer);
+ assert.match(refreshed.answer,/165\.96/);
+ assert(!refreshed.cash_review&&!refreshed.action&&!refreshed.proposal);
+ const bare=await basket('card');
+ assert(!bare.cash_review&&!bare.action);
+ await items.updateOne({_id:id},{$set:{selling_price:50}});
+ const discounted=await next('Requote it');
+ assert.match(discounted.answer,/168\.15/,discounted.answer);
+ assert(!discounted.cash_review&&!discounted.action);
+ const staff=await post('ask',{question:'How much for 2 Coke?'},{bearer:staffToken});
+ await db.collection('users').updateOne({_id:cashier},{$set:{'access.sales.read':false}});
+ await post('ask',{question:'Refresh the quote',conversation_id:staff.conversation_id},{bearer:staffToken,status:403});
+ const other=await quote();
+ await other('List duplicate products');
+ const unrelated=await other('Give me a fresh quote');
+ assert.notEqual(unrelated.intent,'price_estimate');
+ assert.equal(await db.collection('sales').countDocuments(scope),0);
+ assert.equal(await db.collection('assist_cash_reviews').countDocuments({}),0);
+});
 test('mixed quote retains quantities and tax through profit and payment review',async()=>{
  const {quote,id,second,items}=await mixedProfitFixture();
  const chat=await quote();

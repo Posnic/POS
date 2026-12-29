@@ -954,13 +954,17 @@ async function quotedCheckout(req, input) {
   const prompt = checkoutPrompt(text) || deal;
   const sale = checkoutSale(text);
   const inquiry = paymentQuestion(text);
-  if (!prompt && !sale && !choice && !inquiry) return;
+  const refresh =
+    /^(?:(?:get|give|show|prepare|calculate)(?: me)? (?:a |the )?(?:fresh|updated|revised) (?:quote|price estimate|total)|(?:fresh|updated|revised) (?:quote|price estimate)|(?:refresh|recalculate|recheck) (?:the |this |that |my )?(?:quote|price estimate|total)|re-?quote(?: (?:it|them|that))?)(?: please)?$/.test(
+      text
+    );
+  if (!prompt && !sale && !choice && !inquiry && !refresh) return;
   const last = await platform.previousAnswer(req, req.body.conversation_id, {
     requireLastMessage: true,
   });
   if (choice && !last?.awaiting_quote_method) return;
   const prior =
-    last?.awaiting_quote_method || (last?.quoted_price && (sale || prompt || inquiry))
+    last?.awaiting_quote_method || (last?.quoted_price && (sale || prompt || inquiry || refresh))
       ? last.quoted_price
       : last;
   const context = require('./ai-assist-product-context');
@@ -973,6 +977,21 @@ async function quotedCheckout(req, input) {
   const line = prior.basket_context[0];
   if (!validQuantity(line.qty)) return;
   requireQuoteRead(req);
+  if (refresh) {
+    // Rebuild from the quoted IDs and counts. No tender or approval carries over.
+    const rows = prior.basket_context;
+    if (rows.some((row) => !validQuantity(row.qty) || !/^[a-f0-9]{24}$/i.test(row.id))) return;
+    if (line.quote && line.quote.mode !== 'discount') return;
+    const rate = basket ? prior.quote_basis.rate : line.quote?.rate;
+    return {
+      refresh: {
+        kind: 'price',
+        lines: rows.map((row) => row.qty + ' x @item:' + row.id).join('\n'),
+        refreshed: true,
+        ...(rate ? { comparison: { mode: 'discount', rate } } : {}),
+      },
+    };
+  }
   if (inquiry) return { inquiry, prior };
   if (deal) {
     const rate = Number(deal[1]);
@@ -1081,6 +1100,7 @@ async function followUp(req, text, subject, local, fragment, conversation) {
   const named = /^(?:use|take|try|choose|check|pick|go with) (.+ instead(?: of .+)?)$/.exec(input);
   if (named) return replacement(req, { kind: 'named', text: named[1] });
   const checkout = await quotedCheckout(req, input);
+  if (checkout?.refresh) return checkout.refresh;
   if (checkout?.inquiry)
     return { kind: 'price', askMethod: checkout.prior, inquiry: checkout.inquiry };
   if (checkout?.clarify) return { kind: 'sale', clarify: checkout.clarify };
@@ -3089,6 +3109,7 @@ async function fromChat(req, question, prefs, selected) {
           (detail ||
             selected?.taxDetail ||
             follow?.switched ||
+            follow?.refreshed ||
             conversation?.subject === 'price') &&
           draft.lines.length === 1
             ? productPrice.explain(draft.lines[0], format, tax, total) +
