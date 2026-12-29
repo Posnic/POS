@@ -21,7 +21,8 @@ const registry = require('../api/src/services/extension-runtime');
 const review = require('../api/src/services/extension-release-review');
 
 const full = process.env.POSNIC_SOAK_MODE === 'eight-hours';
-const cycles = full ? 480 : 6;
+const comparison = process.env.POSNIC_SOAK_MODE === 'comparison';
+const cycles = full ? 480 : comparison ? 20 : 6;
 const minute = 60000;
 const limits = {
   maxGapMs: 2 * minute, p95Ms: 2000, maxMs: 10000, allowedOverheadMs: 500,
@@ -63,7 +64,7 @@ async function fixture(root, t) {
   t.mock.method(review, 'approvals', () => review.verifyReview(signed, publicKey, Date.now()));
   await stageExtensionArchive(bytes, { root, publicKey });
   fs.writeFileSync(path.join(root, id, 'current'), version);
-  return { id, publicKey };
+  return { id, publicKey, version };
 }
 test('cash checkout and signed accounting under intermittent outages', {
   timeout: (full ? 490 : 3) * minute,
@@ -73,7 +74,7 @@ test('cash checkout and signed accounting under intermittent outages', {
   storageCheck();
   const root = fs.mkdtempSync(path.join(os.tmpdir(), 'checkout-endurance-'));
   t.after(() => fs.rmSync(root, { recursive: true, force: true }));
-  const { id, publicKey } = await fixture(root, t);
+  const { id, publicKey, version } = await fixture(root, t);
   const mongo = await MongoMemoryServer.create();
   let server;
   t.after(async () => {
@@ -89,6 +90,10 @@ test('cash checkout and signed accounting under intermittent outages', {
     NODE_ENV: 'test', DEMO_MODE: 'false', MONGODB_URI: mongo.getUri('endurance'),
     JWT_SECRET: secret, SESSION_SECRET: secret, POSNIC_EXTENSIONS_ROOT: root,
   });
+  if (comparison) {
+    process.env.SYNC_OUTBOX_ENABLED = 'true';
+    t.mock.method(require('../api/src/sync/nudge'), 'nudgeSyncAgent', () => {});
+  }
   const localFetch = global.fetch;
   let outbound = 0;
   t.mock.method(global, 'fetch', async () => { outbound++; throw Error('offline'); });
@@ -99,7 +104,7 @@ test('cash checkout and signed accounting under intermittent outages', {
   Base.database = db;
   const license = new ObjectId(), branch = new ObjectId(), user = new ObjectId(), item = new ObjectId();
   const scope = { license, branch_id: branch };
-  await db.collection('branches').insertOne({ _id: branch, license, branch_name: 'Test', currency: 'USD' });
+  await db.collection('branches').insertOne({ _id: branch, license, branch_name: 'Test', time_zone: 'UTC', currency: 'USD' });
   await db.collection('users').insertOne({
     _id: user, license, role: 'cashier', usertype: 'cashier', username: 'cashier',
     isActive: true, status: 'active', branch_access: [{ branch_id: branch }],
@@ -126,8 +131,8 @@ test('cash checkout and signed accounting under intermittent outages', {
     state = await worker.finalize(plan.state, []);
     return plan.result;
   }
-  async function checkout(enabled, i) {
-    const transaction = 'demo-' + (enabled ? 'active-' : 'base-') + i;
+  async function checkout(enabled, i, mode) {
+    const transaction = 'demo-' + (mode ? mode + '-' : enabled ? 'active-' : 'base-') + i;
     const headers = {
       authorization: 'Bearer ' + jwt.sign({ id: String(user) }, secret, { expiresIn: '5m' }),
       'x-branch-id': String(branch), 'content-type': 'application/json',
@@ -151,7 +156,8 @@ test('cash checkout and signed accounting under intermittent outages', {
     assert.equal(sales[0].payment_status, 'Paid');
     assert.equal(sales[0].sales_total, 90);
     sent++;
-    assert.equal((await db.collection('items').findOne({ _id: item })).available_quantity, initial - sent * 2);
+    assert.equal((await db.collection('items').findOne({ _id: item })).available_quantity, initial - sent * 2 + (comparison ? sent - 1 : 0));
+    if (comparison) return { sale: sales[0], transaction, headers };
     if (!enabled) return;
     await command('preview', transaction, { settled: true, currency: 'USD', cents: 9000, kind: 'sale' });
     await command('approve', transaction, { confirmed: true });
@@ -169,6 +175,141 @@ test('cash checkout and signed accounting under intermittent outages', {
     process.stdout.write('SOAK ' + JSON.stringify({ utc: new Date().toISOString(), ...row }) + '\n');
   }
   log({ full, cycles, limits });
+  if (comparison) {
+    const outbox = require('../api/src/sync/outbox');
+    const { saleContribution } = require('../api/src/services/business-metrics');
+    assert.equal(outbox.isEnabled(), true);
+    const reader = new ObjectId();
+    await db.collection('users').insertOne({
+      _id: reader, license, role: 'cashier', usertype: 'cashier', username: 'reader',
+      isActive: true, status: 'active', branch_access: [{ branch_id: branch }],
+      access: { sales: { read: true, write: false } },
+    });
+    const modes = ['disabled', 'enabled', 'damaged', 'recovered'];
+    const samples = Object.fromEntries(modes.map(mode =>
+      [mode, { checkout: [], refund: [], report: [], queue: [] }]));
+    const file = path.join(root, id, 'versions', version, 'worker.cjs');
+    const original = fs.readFileSync(file);
+    let pendingIds = [];
+    for (let i = 0; i < cycles; i++) {
+      storageCheck();
+      // Rotate pairs while always exercising repair immediately after damage.
+      const order = i % 2 ? [...modes.slice(2), ...modes.slice(0, 2)] : modes;
+      for (const mode of order) {
+        const active = mode === 'enabled' || mode === 'recovered';
+        const times = samples[mode];
+        let boot;
+        try {
+          if (mode === 'damaged') fs.writeFileSync(file, '');
+          boot = await initializeInstalledExtensions({ root, publicKey, safeMode: mode === 'disabled' });
+          assert.deepEqual(boot.failures.map(row => row.id), mode === 'damaged' ? [id] : []);
+          assert.deepEqual(boot.loaded, active ? [id] : []);
+          worker = registry.get(id);
+          assert.equal(Boolean(worker), active);
+          if (active && !state) {
+            state = worker.initialState;
+            await command('connect', 'demo-first', { consent: true, item: 'demo-item', account: 'demo-account' });
+          }
+          // Simulate acknowledgement only after a runtime restart.
+          assert.equal((await outbox.pending()).count, pendingIds.length);
+          assert.equal(await outbox.resolve(pendingIds), pendingIds.length);
+          assert.equal(await outbox.resolve(pendingIds), 0);
+          assert.equal((await outbox.pending()).count, 0);
+          const { sale, transaction, headers } = await checkout(active, i, mode);
+          times.checkout.push(timings[Number(active)].at(-1));
+          const line = { ...sale.items[0], item_price: 45, item_quantity: 1, total_amount: 45 };
+          const body = JSON.stringify({ sales_id: String(sale._id), expected_return_count: 0,
+            items: [line], items_return: [line], reason: 'Synthetic partial return' });
+          async function refund(auth, status) {
+            const res = await localFetch(origin + '/api/sales/returnSales', {
+              method: 'POST', headers: auth, body, redirect: 'error', signal: AbortSignal.timeout(limits.maxMs),
+            });
+            const data = await res.json();
+            assert.equal(res.status, status, JSON.stringify(data));
+            return data.data;
+          }
+          await refund({ ...headers, authorization: 'Bearer ' +
+            jwt.sign({ id: String(reader) }, secret, { expiresIn: '5m' }) }, 403);
+          const before = performance.now();
+          const result = await refund(headers, 200);
+          times.refund.push(performance.now() - before);
+          assert.equal(result.return_amount, 45);
+          await refund(headers, 409);
+          const saved = await db.collection('sales').findOne({ ...scope, _id: sale._id });
+          assert.equal(saved.items_return_total, 45);
+          assert.equal(saved.items_return.length, 1);
+          assert.equal(saved.return_refund_transactions.length, 1);
+          assert.equal(saved.items[0].item_quantity, 1);
+          assert.equal((await db.collection('items').findOne({ _id: item })).available_quantity, initial - sent);
+          const logs = await db.collection('audit_log').find({ entity_id: String(sale._id) }).toArray();
+          const refunds = logs.filter(row => row.details?.return_id === result.return_id);
+          assert.equal(refunds.length, 1);
+          assert.equal(String(refunds[0].actor_user_id), String(user));
+          assert.equal(refunds[0].amount, 45);
+          const refundId = String(saved.items_return[0].returnArray.returnObjId);
+          assert.equal(result.sale_id, refundId);
+          const print = await localFetch(origin + '/api/sales/returnPrintDetails?id=' + refundId,
+            { headers, redirect: 'error', signal: AbortSignal.timeout(limits.maxMs) });
+          assert.equal(print.status, 200);
+          assert.equal((await print.json()).data.return_data[0].itemsTotalAmount, 45);
+          const reportStart = performance.now();
+          const { entries } = saleContribution(saved,
+            { id: branch, license, timezone: 'UTC', currency: 'USD', currencyDigits: 2 });
+          const sum = key => entries.reduce((total, entry) => total + entry[key], 0);
+          assert.deepEqual(['billedSalesMinor', 'refundsMinor', 'completedSales'].map(sum), [9000, 4500, 1]);
+          times.report.push(performance.now() - reportStart);
+          const queueStart = performance.now();
+          const markers = db.collection(outbox.COLLECTION);
+          while (await markers.countDocuments({ collection: 'sales' }) < 3 &&
+            performance.now() - queueStart < limits.maxMs) await sleep(10);
+          const rows = await markers.find().toArray();
+          assert.deepEqual(rows.filter(r => r.collection === 'sales').map(r => r.reason + ':' + r.documentId).sort(),
+            ['sale_inventory:' + sale._id, 'sale_return:' + sale._id, 'sale_return:' + refundId].sort());
+          assert.deepEqual(rows.filter(r => r.collection !== 'sales').map(r =>
+            [r.collection, String(r.documentId)]), [['items', String(item)]]);
+          pendingIds = rows.map(r => r._id);
+          times.queue.push(performance.now() - queueStart);
+          if (active) {
+            for (const kind of ['sale', 'refund']) {
+              const event = kind === 'sale' ? transaction : transaction + '-refund';
+              await command('preview', event, { settled: true, currency: 'USD', kind,
+                ...(kind === 'sale' ? { cents: 9000 } : { cents: 4500, saleId: transaction }) });
+              await command('approve', event, { confirmed: true });
+              if (i % 5 === 0) assert.equal((await command('flush', event,
+                { online: true, simulateLostReply: true })).uncertain, true);
+              assert.equal((await command('flush', event, { online: true })).posted, true);
+            }
+          }
+          assert.equal(outbound, 0);
+        } finally {
+          if (mode === 'damaged') fs.writeFileSync(file, original);
+          await boot?.release?.();
+          registry.clear();
+        }
+      }
+    }
+    assert.equal(await outbox.resolve(pendingIds), pendingIds.length);
+    assert.equal((await outbox.pending()).count, 0);
+    assert.equal(await db.collection('sales').countDocuments(scope), cycles * modes.length);
+    assert.equal(await db.collection('stocklogs').countDocuments(), sent * 2);
+    assert.equal(state.receipts.length, cycles * 4);
+    for (const [kind, amount] of [['SalesReceipt', 9000], ['RefundReceipt', 4500]]) {
+      const receipts = state.receipts.filter(row => row.document.kind === kind);
+      assert.equal(receipts.length, 2 * cycles);
+      assert.ok(receipts.every(row => row.document.amountMinor === amount));
+    }
+    assert.equal(new Set(state.receipts.map(row => row.jobId)).size, cycles * 4);
+    for (const [mode, times] of Object.entries(samples)) {
+      for (const [operation, values] of Object.entries(times)) {
+        const maxMs = Math.max(...values), p95Ms = p95(values);
+        log({ mode, operation, count: values.length, p95Ms, maxMs });
+        assert.ok(maxMs < limits.maxMs && p95Ms < limits.p95Ms);
+        assert.ok(p95Ms <= p95(samples.disabled[operation]) + limits.allowedOverheadMs);
+      }
+    }
+    log({ comparison: true, complete: true, sent, receipts: state.receipts.length, outbound });
+    return;
+  }
   for (let i = 0; i < cycles; i++) {
     if (full) await sleep(Math.max(0, start + i * minute - performance.now()));
     const now = performance.now();
