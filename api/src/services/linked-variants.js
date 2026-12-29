@@ -159,7 +159,11 @@ function historyFor(op, context, branch, date) {
 
 async function flushHistory(repo, collection, filter, context, id, event) {
   if (event.stock) {
-    const result = await new StockLogs().createStockLog({ ...event.stock, view_item_id: id });
+    const result = await new StockLogs().createStockLog({
+      ...event.stock,
+      view_item_id: id,
+      linkedHistoryWrite: true,
+    });
     if (!result?.status) throw new Error('Stock history pending');
   }
   if (Object.keys(event.after).length) {
@@ -179,7 +183,7 @@ async function flushHistory(repo, collection, filter, context, id, event) {
   // Never acknowledge a newer event that replaced the one we just flushed.
   const cleared = await collection.updateOne(
     { ...filter, _id: id, 'linked_pending_history.id': event.id },
-    { $unset: { linked_pending_history: '' } }
+    { $unset: { linked_pending_history: '' }, $currentDate: { updated_date: true } }
   );
   if (cleared.matchedCount !== 1) throw new Error('Pending history changed during repair.');
 }
@@ -203,7 +207,7 @@ async function applyRow(repo, collection, filter, context, branch, op, groupId) 
         variant_group_id: existing.variant_group_id,
         variant_catalog_parent: { $eq: prior },
       },
-      { $set: { variant_catalog_parent: updated } }
+      { $set: { variant_catalog_parent: updated, updated_date: now } }
     );
     if (result.matchedCount !== 1) throw Error('Parent changed. Preview again.');
     return { id: existing._id };
@@ -285,6 +289,7 @@ async function execute(repo, body, ctx) {
       ...filter,
       'linked_pending_history.branch': branchId,
     });
+    if (repaired) require('../sync/nudge').nudgeSyncAgent();
     return { repaired, pending: remaining };
   }
   if (body.mode === 'export') return exportItems(items, body.item_id);

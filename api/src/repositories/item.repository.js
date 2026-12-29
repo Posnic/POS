@@ -650,7 +650,7 @@ class ItemRepository extends BaseModel {
           .collection('price_history')
           .updateOne(
             { _id: id },
-            { $setOnInsert: { ...row, license: context.licenseId } },
+            { $setOnInsert: { ...row, license: context.licenseId, updated_date: new Date() } },
             { upsert: true }
           );
       }
