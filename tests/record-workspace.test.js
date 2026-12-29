@@ -244,6 +244,8 @@ test('branch setup leads with registers and exposes the required printing addres
     w.eval(read('frontend/static/script/js/core/record-workspace.js'));
     w.PosnicPro.recordWorkspace.init();
     const form = d.querySelector('#setting_add');
+    assert.equal(form.parentElement.parentElement.firstElementChild, form.parentElement);
+    assert.ok(form.parentElement.classList.contains('order-lg-last'));
     form.querySelectorAll('[role="tab"]')[2].click();
     const setup = form.querySelector('[role="tabpanel"]:not([hidden])');
     assert.ok(setup.firstElementChild.contains(d.querySelector('#be_register_rows')));
