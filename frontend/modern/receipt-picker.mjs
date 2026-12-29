@@ -495,7 +495,7 @@ export function mountReceiptPicker(root,lookup,{on,t,locale,digits,browseReceipt
             }else status.textContent=t('lang_receipt_no_matches',
                 t('lang_no_entries_match_these_filters','No matching receipts. Try fewer filters.'));
             if([...result.list,...(result.summary?.currencies||[])].some(r=>!r.currencyCode&&!r.currencySymbol))
-                get('small').textContent=t('lang_receipt_unspecified_currency','* '+t('lang_currency','Currency')+' · '+t('lang_unavailable','Unavailable'));
+                get('small').textContent=t('lang_receipt_unspecified_currency','* No currency was recorded for this amount.');
             liveResults=live && result.list.length>0;
             rows.replaceChildren(list);
             page=target;

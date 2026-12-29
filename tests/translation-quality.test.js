@@ -38,3 +38,21 @@ test('Tamil operational labels retain their reviewed business meanings', () => {
   assert.equal(glossary.terms.Apply.ta, ta.lang_filter_title);
   assert.equal(glossary.terms.Cash.ta, ta.lang_cash);
 });
+
+test('cashiers can recognize saved sales, unknown currency and pending hold actions in every pack',()=>{
+  const required=[
+    'lang_register_sale_review','lang_sale_saved','lang_print_unavailable',
+    'lang_hold_release_pending','lang_hold_clear_effect','lang_hold_cancelled',
+    'lang_document_copy_warning','lang_modern_check_printer','lang_receipt_unspecified_currency'
+  ];
+  assert.equal(english.lang_receipt_unspecified_currency,'* No currency was recorded for this amount.');
+  for(const file of fs.readdirSync(dir).filter(name=>/^[a-z]{2}(?:-[A-Z]{2})?\.json$/.test(name))){
+    const pack=JSON.parse(fs.readFileSync(path.join(dir,file),'utf8'));
+    for(const key of required){
+      const value=pack[key];
+      assert.ok(typeof value==='string' && value.trim() && value!==english[key],file+' '+key);
+    }
+    assert.match(pack.lang_receipt_unspecified_currency,/^\* \S.+/u,file);
+    assert.notEqual(pack.lang_hold_release_pending,pack.lang_hold_cancelled,file);
+  }
+});

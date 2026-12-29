@@ -4799,7 +4799,7 @@
   "lang_receipt_replacement": "Replacement receipt",
   "lang_receipt_text_size": "Text size",
   "lang_receipt_title": "Receipt",
-  "lang_receipt_unspecified_currency": "*",
+  "lang_receipt_unspecified_currency": "* No currency was recorded for this amount.",
   "lang_receipt_you_saved": "You saved",
   "lang_receiptbarcode_title": "Receipt Barcode",
   "lang_receipts_reminders_and_customer_messages": "Receipts, reminders and customer messages.",

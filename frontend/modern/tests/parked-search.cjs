@@ -110,8 +110,26 @@ module.exports=async(page,{db})=>{
                     assert.equal(metrics.overflow,0);
                     assert.equal(metrics.lines,1);
                     assert.ok(metrics.isolated>=4 && metrics.target>=44);
-                    assert.ok(metrics.visible>=(width>=960?5:1));
+                    assert.ok(metrics.visible>=(width>=960?5:2));
+                    const pack=require('../../../languages/'+code+'.json');
+                    assert.ok(await page.$eval('#parked-list [aria-live]',el=>el.innerText.includes('*')));
+                    assert.ok(await page.$eval('#parked-list [aria-live]',(el,phrase)=>el.innerText.includes(phrase),pack.lang_receipt_unspecified_currency));
+                    assert.equal(await page.$eval('#reload-parked',el=>el.getAttribute('aria-label')),pack.lang_refresh);
+                    if(width<=420)assert.ok(await page.$eval('#reload-parked',el=>{
+                        const r=el.getBoundingClientRect();
+                        return r.height>=44 && r.width>=44 && el.contains(document.elementFromPoint(r.left+r.width/2,r.top+r.height/2));
+                    }));
                     assert.ok(metrics.aligned);
+                    if(width<=420){
+                        assert.ok(await page.$eval('#parked-list footer',el=>{
+                            const controls=[...el.querySelectorAll('button:not([hidden])')];
+                            return el.scrollWidth<=el.clientWidth+1 && controls.every(b=>b.offsetTop===controls[0].offsetTop);
+                        }));
+                        await page.click('#reload-parked');
+                        await page.waitForSelector('#reload-parked:enabled',{timeout:10000});
+                        await waitCount(20);
+                        assert.ok(await page.$(box+':focus'));
+                    }
                     if(code==='ar')assert.equal(await page.$eval(box,el=>getComputedStyle(el).direction),'rtl');
                     assert.equal(metrics.label,'dialog');
                     await press('ArrowDown');

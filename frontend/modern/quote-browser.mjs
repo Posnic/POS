@@ -623,7 +623,7 @@ export function mountDocumentBrowser(root,{actions,invoices=false,branchCountry,
             }
             if(localInvoices && !q.currencyCode && !q.currencySymbol)
                 dates.after(node('small',t('lang_receipt_unspecified_currency',
-                    '* '+t('lang_currency','Currency')+' · '+t('lang_unavailable','Unavailable'))));
+                    '* No currency was recorded for this amount.')));
             if(q.tax)detail.append(node('p',t('lang_tax_amount','Tax Amount')+' '+amount(q.tax)));
             if(!linked && !invoices){
                 const adjustment=!q.elapsed && q.charges?.find(c=>!c.rounding && c.amount<=0);

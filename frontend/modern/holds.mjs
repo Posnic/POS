@@ -36,11 +36,15 @@ export function mountHolds(root,{notes,unfinishedSearch,showPaymentStatus,offerC
     get('#close-parked').textContent=t('lang_back_title','Back');
     let timer;
     get('#parked-title').textContent=t('lang_parked_title','Parked');
-    get('#reload-parked').textContent=t('lang_refresh','Refresh');
+    const reload=get('#reload-parked');
+    reload.title=t('lang_refresh','Refresh');
+    reload.setAttribute('aria-label',reload.title);
+    reload.innerHTML='<svg aria-hidden="true" viewBox="0 0 24 24" width="20" height="20" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M20 10a8 8 0 1 0-1 7M20 4v6h-6"/></svg><span></span>';
+    reload.lastElementChild.textContent=reload.title;
     if(previewHold && !reviewHold)list.querySelector('p').textContent='↑ ↓   ·   '+t('lang_enter','Enter')+'   ·   '+t('lang_ask_review_sale','Review sale');
     else if(reviewHold)list.querySelector('p').textContent=t('lang_hold_choose','Choose a sale to review its items and amount due.');
     else list.querySelector('p').textContent=t('lang_resume_this_sale','Resume this sale')+' · '+t('lang_modern_keys_classic','Classic');
-    const reload=get('#reload-parked'), rows=list.querySelector('div'), message=list.querySelector('[aria-live]');
+    const rows=list.querySelector('div'), message=list.querySelector('[aria-live]');
     // Use the outlet clock even when the operator works from another zone.
     const format=zone=>new Intl.DateTimeFormat(locale,{timeZone:zone,year:'numeric',month:'short',
         day:'numeric',hour:'numeric',minute:'2-digit',timeZoneName:'short'});
@@ -53,7 +57,7 @@ export function mountHolds(root,{notes,unfinishedSearch,showPaymentStatus,offerC
     const more=get('#more-parked');
     more.textContent=t('lang_load_more','Load more');
     const ordinaryHint=list.querySelector('p').textContent;
-    const unspecified=t('lang_receipt_unspecified_currency','* '+t('lang_currency','Currency')+' · '+t('lang_unavailable','Unavailable'));
+    const unspecified=t('lang_receipt_unspecified_currency','* No currency was recorded for this amount.');
     const formats=new Map();
     function parkedMoney({currencyCode:code,currencyDigits:places}){
         if(code===undefined || (code===currency && places===digits))return money;

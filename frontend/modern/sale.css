@@ -1323,6 +1323,17 @@
 .modern-sale #parked-list > div:not(:empty) { border-block-end: var(--edge); }
 .modern-sale #parked-list > footer { grid-row: 6; }
 .modern-sale #parked-list footer { gap: 8px; flex-wrap: wrap; }
+.modern-sale #reload-parked svg { display:none; }
+@media (max-width: 420px) {
+    .modern-sale #parked-list > .parked-search-hint { font-size:.875em; padding-inline:12px; }
+    .modern-sale #parked-list > [aria-live] { font-size:.875em; }
+    .modern-sale #parked-list footer button { min-height:44px; font-size:.9em; }
+    .modern-sale #parked-list footer:not(:has(#clear-parked:not([hidden]))) { flex-wrap:nowrap; }
+    .modern-sale #parked-list footer #more-parked { flex:1 1 min-content; min-width:0; }
+    .modern-sale #reload-parked { min-width:44px; }
+    .modern-sale #reload-parked svg { display:block; margin-inline:auto; }
+    .modern-sale #reload-parked span { display:none; }
+}
 .modern-sale #clear-parked { margin-inline-start: auto; -webkit-tap-highlight-color: transparent; }
 .modern-sale #clear-parked:active { background: var(--theme-body-bg); }
 .modern-sale #clear-scope { font-weight: 700; overflow-wrap: anywhere; margin-block: 1rem; }
