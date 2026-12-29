@@ -105,7 +105,9 @@ export async function previewDocument({q,client,panel,paper,t,node,signal,amount
             canvas.height=Math.ceil(viewport.height);
             await page.render({canvas,viewport}).promise;
             canvas.setAttribute('role','img');
-            canvas.setAttribute('aria-label',(await page.getTextContent()).items.map(item=>item.str).join(' '));
+            const accessible=doc.documentPageText?.[number-1]?.join(' ').replace('{tp}',String(pdf.numPages)) ||
+                (await page.getTextContent()).items.map(item=>item.str).join(' ');
+            canvas.setAttribute('aria-label',accessible.replace(/\s+/g,' ').trim());
             return canvas;
         };
         const zoom=node('select','');

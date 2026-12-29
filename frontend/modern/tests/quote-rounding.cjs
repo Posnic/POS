@@ -23,6 +23,13 @@ exports.exercise = async (
   assert.ok(branch.roundOff);
   const manual = invoice && branch.custom_charges_enable;
   const product = base;
+  const mixed = process.argv.includes('--counter-scripts');
+  if (mixed) {
+    product.item_name = 'قهوة عربية SKU-14 · தேநீர் · 茉莉花茶 · Croissant';
+    assert.equal((await items.updateOne({ ...scope, _id: product._id }, {
+      $set: { name: product.item_name, item_name: product.item_name },
+    })).modifiedCount, 1);
+  }
   assert.ok(product.available_quantity >= 2);
   const wait = (selector) => page.waitForSelector(selector, { visible: true, timeout: 10000 });
   const press = (key) => page.keyboard.press(key);
@@ -301,6 +308,7 @@ exports.exercise = async (
       );
       assert.equal(seeded.matchedCount, 1);
     }
+    if (mixed) assert.equal(doc.items[0].item_name, product.item_name);
     assert.equal(doc.charges.length, 1);
     assert.equal(doc.charges[0].source, manual ? 'manual' : 'rounding');
     assert.equal(doc.charges[0].computed * doc.charges[0].sign, manual ? 3 : rounding);
@@ -340,6 +348,13 @@ exports.exercise = async (
         const accessible = await page.$eval('#invoice-paper canvas', el => el.getAttribute('aria-label'));
         assert.ok(accessible.includes(issued.number) && accessible.includes('Croissant'), accessible);
         assert.ok(accessible.includes(total.toFixed(2)), accessible);
+        if (mixed) {
+          for (const part of ['قهوة عربية', 'SKU-14', 'தேநீர்', '茉莉花茶'])
+            assert.ok(accessible.includes(part), accessible);
+          assert.equal((await page.accessibility.snapshot({
+            root: await page.$('#invoice-paper canvas'), interestingOnly: false,
+          })).name, accessible);
+        }
         assert.equal(await page.$('#invoice-paper footer, #invoice-preview-message, #quote-preview-message'), null);
         await snap('sheet-' + label);
         await press('Escape');

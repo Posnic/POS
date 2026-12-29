@@ -3,6 +3,90 @@ globalThis.PosnicDocumentSheet = function (C, q, seller, logo, opts, helpers) {
       var o = opts || null;
       var paper = o && ['a4', 'a5', 'letter'].indexOf(o.paperSize) !== -1 ? o.paperSize : 'a4';
       var doc = new C({ unit: 'mm', format: paper, orientation: 'portrait' });
+    // Helvetica only covers the standard PDF character set. Use the host's
+    // font shaping for other scripts and retain the logical text per page.
+    function pageWriter(doc) {
+        var canvas, ctx, segmenter;
+        var px = 12; // pixels per millimetre, about 305 dpi
+        var special = function (value) { return typeof document !== 'undefined' && /[^\x20-\x7e\xa0-\xff]/.test(value); };
+        var characters = function (text) {
+            if (!special(text) || !Intl.Segmenter) return Array.from(text);
+            if (!segmenter) segmenter = new Intl.Segmenter(undefined, { granularity: 'grapheme' });
+            return Array.from(segmenter.segment(text), function (part) { return part.segment; });
+        };
+        var font = function () {
+            if (!canvas) {
+                canvas = document.createElement('canvas');
+                ctx = canvas.getContext('2d');
+            }
+            ctx.font = (doc.getFont().fontStyle === 'bold' ? 'bold ' : '') +
+                (doc.getFontSize() * 25.4 / 72 * px) + 'px sans-serif';
+        };
+        var width = function (value) {
+            if (!special(value)) return doc.getTextWidth(value);
+            font();
+            return ctx.measureText(value).width / px;
+        };
+        var wrap = function (value, limit) {
+            if (!special(value)) return doc.splitTextToSize(value, limit);
+            if (/[\r\n]/.test(value)) return value.split(/\r\n?|\n/).flatMap(function (part) {
+                return part ? wrap(part, limit) : [''];
+            });
+            var lines = [], line = '';
+            value.split(/\s+/).forEach(function (word) {
+                var next = line ? line + ' ' + word : word;
+                if (width(next) <= limit) { line = next; return; }
+                if (line) lines.push(line);
+                line = '';
+                characters(word).forEach(function (ch) {
+                    if (line && width(line + ch) > limit) { lines.push(line); line = ''; }
+                    line += ch;
+                });
+            });
+            if (line) lines.push(line);
+            return lines;
+        };
+        var pages = [];
+        doc.documentPageText = pages;
+        function write(value, x, y, options) {
+            if (Array.isArray(value)) {
+                value.forEach(function (line, i) {
+                    write(line, x, y + i * doc.getFontSize() * 25.4 / 72 * 1.15, options);
+                });
+                return;
+            }
+            var index = doc.internal.getNumberOfPages() - 1;
+            if (!pages[index]) pages[index] = [];
+            pages[index].push(value);
+            if (!special(value)) { doc.text(value, x, y, options); return; }
+            font();
+            ctx.textAlign = 'left';
+            var direction = /^[^\p{Letter}]*[\u0590-\u08ff]/u.test(value) ? 'rtl' : 'ltr';
+            ctx.direction = direction;
+            var metrics = ctx.measureText(value);
+            var ascent = Math.ceil(metrics.actualBoundingBoxAscent) + 3;
+            var descent = Math.ceil(metrics.actualBoundingBoxDescent) + 3;
+            var pad = Math.max(4, Math.ceil(metrics.actualBoundingBoxLeft || 0) + 1,
+                Math.ceil((metrics.actualBoundingBoxRight || 0) - metrics.width) + 1);
+            canvas.width = Math.ceil(metrics.width) + pad * 2;
+            canvas.height = ascent + descent;
+            font();
+            ctx.fillStyle = doc.getTextColor();
+            ctx.textAlign = 'left';
+            ctx.direction = direction;
+            ctx.fillText(value, pad, ascent);
+            var align = options && options.align;
+            var left = x - (align === 'right' ? metrics.width : align === 'center' ? metrics.width / 2 : 0) / px;
+            var utf16 = 'FEFF';
+            for (var i = 0; i < value.length; i++) utf16 += value.charCodeAt(i).toString(16).padStart(4, '0');
+            doc.internal.write('/Span << /ActualText <' + utf16 + '> >> BDC');
+            doc.text(' ', left, y, { renderingMode: 'invisible' });
+            doc.addImage(canvas, 'PNG', left - pad / px, y - ascent / px, canvas.width / px, canvas.height / px, undefined, 'FAST');
+            doc.internal.write('EMC');
+        }
+        return { getTextWidth: width, splitTextToSize: wrap, characters: characters, text: write };
+    }
+    var writer = pageWriter(doc);
         var W = paper === 'a5' ? 148 : paper === 'letter' ? 215.9 : 210;
         var H = paper === 'a5' ? 210 : paper === 'letter' ? 279.4 : 297;
         var compact = paper === 'a5', M = compact ? 10 : 16, R = W - M, bottom = H - 19;
@@ -35,8 +119,8 @@ globalThis.PosnicDocumentSheet = function (C, q, seller, logo, opts, helpers) {
         };
         var pageFooter = function () {
           doc.setFont('helvetica', 'normal'); doc.setFontSize(7.5); doc.setTextColor(140, 148, 160);
-          doc.text(doc.splitTextToSize(txt(o && o.number ? o.number : q.quote_id) + '  -  ' + txt(seller.name), R - M - 35).slice(0, 2), M, H - 8);
-          doc.text('Page ' + doc.internal.getNumberOfPages() + ' of ' + totalAlias, R, H - 8, { align: 'right' });
+          writer.text(writer.splitTextToSize(txt(o && o.number ? o.number : q.quote_id) + '  -  ' + txt(seller.name), R - M - 35).slice(0, 2), M, H - 8);
+          writer.text('Page ' + doc.internal.getNumberOfPages() + ' of ' + totalAlias, R, H - 8, { align: 'right' });
         };
         var ensure = function (h) {
           if (y + h > bottom) { pageFooter(); doc.addPage(); y = M + 2; }
@@ -53,46 +137,46 @@ globalThis.PosnicDocumentSheet = function (C, q, seller, logo, opts, helpers) {
           try { doc.addImage(logo.data, 'PNG', M, leftY, lw, lh); leftY += lh + 4; } catch (e) { /* no logo */ }
         }
         doc.setFont('helvetica', 'bold'); doc.setFontSize(12.5); doc.setTextColor(26, 32, 44);
-        var nameLines = doc.splitTextToSize(txt(seller.name), identityWidth).slice(0, 2);
-        nameLines.forEach(function (ln) { doc.text(ln, M, leftY + 4); leftY += 5.8; });
+        var nameLines = writer.splitTextToSize(txt(seller.name), identityWidth).slice(0, 2);
+        nameLines.forEach(function (ln) { writer.text(ln, M, leftY + 4); leftY += 5.8; });
         doc.setFont('helvetica', 'normal'); doc.setFontSize(8.5); doc.setTextColor(103, 112, 127);
         /* filter(Boolean): splitTextToSize('') yields [''], and an empty line
            still costs 4.3mm of header. No address means no gap either. */
-        doc.splitTextToSize(txt(seller.address), identityWidth).filter(Boolean).slice(0, 2).forEach(function (ln) {
-          doc.text(ln, M, leftY + 3.5); leftY += 4.3;
+        writer.splitTextToSize(txt(seller.address), identityWidth).filter(Boolean).slice(0, 2).forEach(function (ln) {
+          writer.text(ln, M, leftY + 3.5); leftY += 4.3;
         });
         var contact = [seller.phone, seller.email].filter(Boolean).map(txt).join('  -  ');
-        if (contact) { doc.splitTextToSize(contact, identityWidth).forEach(function (ln) { doc.text(ln, M, leftY + 3.5); leftY += 4.3; }); }
+        if (contact) { writer.splitTextToSize(contact, identityWidth).forEach(function (ln) { writer.text(ln, M, leftY + 3.5); leftY += 4.3; }); }
         var taxLabel = seller.taxLabel || 'GSTIN';
-        if (seller.gstin) { doc.text(taxLabel + ': ' + txt(seller.gstin), M, leftY + 3.5); leftY += 4.3; }
+        if (seller.gstin) { writer.text(taxLabel + ': ' + txt(seller.gstin), M, leftY + 3.5); leftY += 4.3; }
 
         var rightY = compact ? leftY + 5 : y;
         doc.setFont('helvetica', 'bold'); doc.setFontSize(17); doc.setTextColor(45, 55, 72);
-        doc.text(o && o.title ? o.title : helpers.t('lang_quotation', 'QUOTATION'), R, rightY + 6, { align: 'right' });
+        writer.text(o && o.title ? o.title : helpers.t('lang_quotation', 'QUOTATION'), R, rightY + 6, { align: 'right' });
         doc.setFontSize(10.5); doc.setTextColor(26, 32, 44);
-        doc.text(txt(o && o.number ? o.number : q.quote_id), R, rightY + 12.5, { align: 'right' });
+        writer.text(txt(o && o.number ? o.number : q.quote_id), R, rightY + 12.5, { align: 'right' });
         doc.setFont('helvetica', 'normal'); doc.setFontSize(8.5); doc.setTextColor(103, 112, 127);
         if (o && o.headLines) {
           /* the generalized head: any number of small lines, then a stamp */
           var ry = rightY + 17.5;
-          o.headLines.forEach(function (ln) { if (ln) { doc.splitTextToSize(txt(ln), compact ? R - M : 70).forEach(function (line) { doc.text(line, R, ry, { align: 'right' }); ry += 4; }); } });
+          o.headLines.forEach(function (ln) { if (ln) { writer.splitTextToSize(txt(ln), compact ? R - M : 70).forEach(function (line) { writer.text(line, R, ry, { align: 'right' }); ry += 4; }); } });
           if (o.stamp) {
             doc.setFont('helvetica', 'bold');
-            doc.text(String(o.stamp).toUpperCase(), R, ry + 0.5, { align: 'right' });
+            writer.text(String(o.stamp).toUpperCase(), R, ry + 0.5, { align: 'right' });
             ry += 4.5;
           }
           y = Math.max(leftY + 3, ry - 1);
         } else {
-          doc.text('Date: ' + dmy(q.created_date), R, rightY + 17.5, { align: 'right' });
+          writer.text('Date: ' + dmy(q.created_date), R, rightY + 17.5, { align: 'right' });
           var lastY = rightY + 17.5;
           if (q.valid_until) {
             lastY += 4;
-            doc.text('Valid till: ' + dmy(q.valid_until), R, lastY, { align: 'right' });
+            writer.text('Valid till: ' + dmy(q.valid_until), R, lastY, { align: 'right' });
           }
           if (q.status && q.status !== 'open') {
             lastY += 4.5;
             doc.setFont('helvetica', 'bold');
-            doc.text(String(q.status).toUpperCase(), R, lastY, { align: 'right' });
+            writer.text(String(q.status).toUpperCase(), R, lastY, { align: 'right' });
           }
           y = Math.max(leftY + 3, lastY + 4);
         }
@@ -102,20 +186,20 @@ globalThis.PosnicDocumentSheet = function (C, q, seller, logo, opts, helpers) {
 
         /* bill to */
         doc.setFont('helvetica', 'bold'); doc.setFontSize(7.5); doc.setTextColor(138, 148, 166);
-        doc.text('BILL TO', M, y);
+        writer.text('BILL TO', M, y);
         y += 5;
         doc.setFontSize(10.5); doc.setTextColor(26, 32, 44);
-        doc.splitTextToSize(txt(q.customer_name || 'Walk-in customer'), R - M).forEach(function (ln) { doc.text(ln, M, y); y += 4.6; });
+        writer.splitTextToSize(txt(q.customer_name || 'Walk-in customer'), R - M).forEach(function (ln) { writer.text(ln, M, y); y += 4.6; });
         doc.setFont('helvetica', 'normal'); doc.setFontSize(8.5); doc.setTextColor(103, 112, 127);
         if (q.customer_address) {
-          doc.splitTextToSize(txt(q.customer_address), R - M).slice(0, 2).forEach(function (ln) {
-            doc.text(ln, M, y); y += 4.3;
+          writer.splitTextToSize(txt(q.customer_address), R - M).slice(0, 2).forEach(function (ln) {
+            writer.text(ln, M, y); y += 4.3;
           });
         }
         var cLine = [q.customer_phone ? 'Phone: ' + txt(q.customer_phone) : '',
           q.customer_gstin ? taxLabel + ': ' + txt(q.customer_gstin) : ''].filter(Boolean).join('   ');
-        if (cLine) { doc.splitTextToSize(cLine, R - M).forEach(function (ln) { doc.text(ln, M, y); y += 4.3; }); }
-        if (q.customer_email) { doc.splitTextToSize(txt(q.customer_email), R - M).forEach(function (ln) { doc.text(ln, M, y); y += 4.3; }); }
+        if (cLine) { writer.splitTextToSize(cLine, R - M).forEach(function (ln) { writer.text(ln, M, y); y += 4.3; }); }
+        if (q.customer_email) { writer.splitTextToSize(txt(q.customer_email), R - M).forEach(function (ln) { writer.text(ln, M, y); y += 4.3; }); }
         y += 4;
 
         /* items table: fixed professional columns */
@@ -126,8 +210,8 @@ globalThis.PosnicDocumentSheet = function (C, q, seller, logo, opts, helpers) {
         var padY = 2.1, lineH = 4.1;
         var chunkFit = function (t, wAvail) {
           var out = [], cur = '';
-          String(t).split('').forEach(function (ch) {
-            if (cur && doc.getTextWidth(cur + ch) > wAvail) { out.push(cur); cur = ch; }
+          writer.characters(String(t)).forEach(function (ch) {
+            if (cur && writer.getTextWidth(cur + ch) > wAvail) { out.push(cur); cur = ch; }
             else { cur += ch; }
           });
           if (cur) { out.push(cur); }
@@ -135,11 +219,11 @@ globalThis.PosnicDocumentSheet = function (C, q, seller, logo, opts, helpers) {
         };
         var tableHead = function () {
           doc.setFont('helvetica', 'bold'); doc.setFontSize(8); doc.setTextColor(45, 55, 72);
-          doc.text('#', xIdx, y + 4);
-          doc.text('ITEM', xItem, y + 4);
-          doc.text('QTY', xQty + colQty - 1, y + 4, { align: 'right' });
-          doc.text('UNIT PRICE', xPrice + colPrice - 1, y + 4, { align: 'right' });
-          doc.text('AMOUNT', xAmt + colAmt, y + 4, { align: 'right' });
+          writer.text('#', xIdx, y + 4);
+          writer.text('ITEM', xItem, y + 4);
+          writer.text('QTY', xQty + colQty - 1, y + 4, { align: 'right' });
+          writer.text('UNIT PRICE', xPrice + colPrice - 1, y + 4, { align: 'right' });
+          writer.text('AMOUNT', xAmt + colAmt, y + 4, { align: 'right' });
           doc.setDrawColor(45, 55, 72); doc.setLineWidth(0.4);
           doc.line(M, y + 6, R, y + 6);
           y += 6;
@@ -160,19 +244,19 @@ globalThis.PosnicDocumentSheet = function (C, q, seller, logo, opts, helpers) {
           doc.setFont('helvetica', 'normal'); doc.setFontSize(8.8);
           var wAvail = colItem - 4;
           var lines = [];
-          doc.splitTextToSize(txt(l.item_name), wAvail).forEach(function (ln) {
-            if (doc.getTextWidth(ln) <= wAvail) { lines.push(ln); }
+          writer.splitTextToSize(txt(l.item_name), wAvail).forEach(function (ln) {
+            if (writer.getTextWidth(ln) <= wAvail) { lines.push(ln); }
             else { chunkFit(ln, wAvail).forEach(function (p2) { lines.push(p2); }); }
           });
           var qtyLabel = String(l.qty);
           var unit = l.item_id && savedUnits.get(String(l.item_id));
           if (unit) {
             var combined = qtyLabel + ' ' + unit;
-            if (doc.getTextWidth(combined) <= colQty - 2) {
+            if (writer.getTextWidth(combined) <= colQty - 2) {
               qtyLabel = combined;
             } else {
               // Keep a long unit legible without taking space from money columns.
-              doc.splitTextToSize('Unit - ' + unit, wAvail).forEach(function (ln) {
+              writer.splitTextToSize('Unit - ' + unit, wAvail).forEach(function (ln) {
                 chunkFit(ln, wAvail).forEach(function (part) { lines.push(part); });
               });
             }
@@ -194,8 +278,8 @@ globalThis.PosnicDocumentSheet = function (C, q, seller, logo, opts, helpers) {
           var subLines = [];
           if (subText) {
             doc.setFontSize(7.6);
-            doc.splitTextToSize(subText, wAvail).forEach(function (ln) {
-              if (doc.getTextWidth(ln) <= wAvail) { subLines.push(ln); }
+            writer.splitTextToSize(subText, wAvail).forEach(function (ln) {
+              if (writer.getTextWidth(ln) <= wAvail) { subLines.push(ln); }
               else { chunkFit(ln, wAvail).forEach(function (p2) { subLines.push(p2); }); }
             });
             subLines = subLines.slice(0, markupNote ? 6 : 2);
@@ -206,18 +290,18 @@ globalThis.PosnicDocumentSheet = function (C, q, seller, logo, opts, helpers) {
           if (y + rowH > bottom) { pageFooter(); doc.addPage(); y = M + 2; tableHead(); }
           doc.setFont('helvetica', 'normal'); doc.setFontSize(8.8); doc.setTextColor(26, 32, 44);
           var base = y + padY + lineH * 0.78;
-          doc.text(String(i + 1), xIdx, base);
-          lines.forEach(function (ln, li) { doc.text(ln, xItem, base + li * lineH); });
+          writer.text(String(i + 1), xIdx, base);
+          lines.forEach(function (ln, li) { writer.text(ln, xItem, base + li * lineH); });
           if (subLines.length) {
             doc.setFontSize(7.6); doc.setTextColor(120, 128, 140);
             subLines.forEach(function (ln, li) {
-              doc.text(ln, xItem, base + lines.length * lineH + li * 3.6);
+              writer.text(ln, xItem, base + lines.length * lineH + li * 3.6);
             });
             doc.setFontSize(8.8); doc.setTextColor(26, 32, 44);
           }
-          doc.text(qtyLabel, xQty + colQty - 1, base, { align: 'right' });
-          doc.text(money(l.unit_price), xPrice + colPrice - 1, base, { align: 'right' });
-          doc.text(money(l.line_total), xAmt + colAmt, base, { align: 'right' });
+          writer.text(qtyLabel, xQty + colQty - 1, base, { align: 'right' });
+          writer.text(money(l.unit_price), xPrice + colPrice - 1, base, { align: 'right' });
+          writer.text(money(l.line_total), xAmt + colAmt, base, { align: 'right' });
           doc.setDrawColor(228, 232, 238); doc.setLineWidth(0.12);
           doc.line(M, y + rowH, R, y + rowH);
           y += rowH;
@@ -228,19 +312,19 @@ globalThis.PosnicDocumentSheet = function (C, q, seller, logo, opts, helpers) {
         ensure(26);
         y += 3;
         doc.setFont('helvetica', 'normal'); doc.setFontSize(9); doc.setTextColor(70, 78, 92);
-        doc.text('Subtotal', totX, y + 4);
-        doc.text(money(q.subtotal), R, y + 4, { align: 'right' });
+        writer.text('Subtotal', totX, y + 4);
+        writer.text(money(q.subtotal), R, y + 4, { align: 'right' });
         y += 6;
         if (q.discount && Number(q.discount.computed) > 0) {
           var dLabel = 'Discount' + (q.discount.type === 'percent' ? ' (' + q.discount.value + '%)' : '');
-          doc.text(dLabel, totX, y + 4);
-          doc.text('-' + money(q.discount.computed), R, y + 4, { align: 'right' });
+          writer.text(dLabel, totX, y + 4);
+          writer.text('-' + money(q.discount.computed), R, y + 4, { align: 'right' });
           y += 6;
         }
         (q.charges || []).forEach(function (c) {
           ensure(12);
-          doc.text(txt(c.name).slice(0, 34), totX, y + 4);
-          doc.text((c.sign === -1 ? '-' : '') + money(c.computed), R, y + 4, { align: 'right' });
+          writer.text(txt(c.name).slice(0, 34), totX, y + 4);
+          writer.text((c.sign === -1 ? '-' : '') + money(c.computed), R, y + 4, { align: 'right' });
           y += 6;
         });
         if (Number(q.tax_total) > 0) {
@@ -248,8 +332,8 @@ globalThis.PosnicDocumentSheet = function (C, q, seller, logo, opts, helpers) {
           if (!taxRows.length) { taxRows = [{ label: helpers.t('lang_module_tax', 'Tax'), amount: Number(q.tax_total) }]; }
           taxRows.forEach(function (t) {
             ensure(12);
-            doc.text(txt(t.label).slice(0, 34), totX, y + 4);
-            doc.text(money(t.amount), R, y + 4, { align: 'right' });
+            writer.text(txt(t.label).slice(0, 34), totX, y + 4);
+            writer.text(money(t.amount), R, y + 4, { align: 'right' });
             y += 6;
           });
         }
@@ -257,16 +341,16 @@ globalThis.PosnicDocumentSheet = function (C, q, seller, logo, opts, helpers) {
         doc.setDrawColor(45, 55, 72); doc.setLineWidth(0.4);
         doc.line(totX, y + 1.5, R, y + 1.5);
         doc.setFont('helvetica', 'bold'); doc.setFontSize(11); doc.setTextColor(26, 32, 44);
-        doc.text('TOTAL', totX, y + 8);
-        doc.text(money(q.total), R, y + 8, { align: 'right' });
+        writer.text('TOTAL', totX, y + 8);
+        writer.text(money(q.total), R, y + 8, { align: 'right' });
         y += 14;
         /* an invoice says what was paid and what is still due, under the total */
         if (o && o.afterTotal && o.afterTotal.length) {
           o.afterTotal.forEach(function (row) {
             ensure(8);
             doc.setFont('helvetica', row.bold ? 'bold' : 'normal'); doc.setFontSize(9.5); doc.setTextColor(row.bold ? 26 : 70, row.bold ? 32 : 78, row.bold ? 44 : 92);
-            doc.text(txt(row.label), totX, y + 2);
-            doc.text(typeof row.value === 'number' ? money(row.value) : txt(row.value), R, y + 2, { align: 'right' });
+            writer.text(txt(row.label), totX, y + 2);
+            writer.text(typeof row.value === 'number' ? money(row.value) : txt(row.value), R, y + 2, { align: 'right' });
             y += 6;
           });
           y += 2;
@@ -275,13 +359,13 @@ globalThis.PosnicDocumentSheet = function (C, q, seller, logo, opts, helpers) {
         /* payment, bank, terms - stacked, skipped when empty */
         var block = function (label, text) {
           if (!text) { return; }
-          var lines = doc.splitTextToSize(txt(text), tableW);
+          var lines = writer.splitTextToSize(txt(text), tableW);
           ensure(13);
           doc.setFont('helvetica', 'bold'); doc.setFontSize(7.5); doc.setTextColor(138, 148, 166);
-          doc.text(label, M, y + 4);
+          writer.text(label, M, y + 4);
           doc.setFont('helvetica', 'normal'); doc.setFontSize(8.5); doc.setTextColor(60, 68, 82);
           y += 8.5;
-          lines.forEach(function (ln) { ensure(4.3); doc.text(ln, M, y); y += 4.3; });
+          lines.forEach(function (ln) { ensure(4.3); writer.text(ln, M, y); y += 4.3; });
           y += 2;
         };
         /* Footer sections obey the quote's own layout order (dragged on the
@@ -302,13 +386,13 @@ globalThis.PosnicDocumentSheet = function (C, q, seller, logo, opts, helpers) {
             if (paras.length) {
               var payLines = [];
               paras.forEach(function (para) {
-                doc.splitTextToSize(para, tableW).forEach(function (ln) { payLines.push(ln); });
+                writer.splitTextToSize(para, tableW).forEach(function (ln) { payLines.push(ln); });
               });
               ensure(8 + payLines.length * 4.3);
               doc.setFont('helvetica', 'bold'); doc.setFontSize(7.5); doc.setTextColor(138, 148, 166);
-              doc.text('PAYMENT DETAILS', M, y + 4);
+              writer.text('PAYMENT DETAILS', M, y + 4);
               doc.setFont('helvetica', 'normal'); doc.setFontSize(8.5); doc.setTextColor(60, 68, 82);
-              payLines.forEach(function (ln, i) { doc.text(ln, M, y + 8.5 + i * 4.3); });
+              payLines.forEach(function (ln, i) { writer.text(ln, M, y + 8.5 + i * 4.3); });
               y += 8.5 + payLines.length * 4.3 + 2;
             }
           }
@@ -329,7 +413,7 @@ globalThis.PosnicDocumentSheet = function (C, q, seller, logo, opts, helpers) {
           doc.setDrawColor(138, 148, 166); doc.setLineWidth(0.3);
           doc.line(R - 56, y + 10, R, y + 10);
           doc.setFont('helvetica', 'normal'); doc.setFontSize(8.5); doc.setTextColor(103, 112, 127);
-          doc.text('Authorised signatory', R - 28, y + 14.5, { align: 'center' });
+          writer.text('Authorised signatory', R - 28, y + 14.5, { align: 'center' });
         }
 
         pageFooter();
