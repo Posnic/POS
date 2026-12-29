@@ -40,7 +40,7 @@ const SettingsRepository = require('../repositories/settings.repository');
 const validId = (value) => typeof value === 'string' && /^[a-f0-9]{24}$/.test(value);
 const amount = (value) => Number.isFinite(value) && value >= 0;
 const {
-  weighed, measured, validQuantity, matchesMeasurement, measurementReview,
+  weighed, measured, validQuantity, validPackLines, matchesMeasurement, measurementReview,
 } = require('../helpers/counter-measurement');
 
 // Read only the identifiers needed to open an existing kitchen ticket.
@@ -894,12 +894,13 @@ async function keyboardSale(req, res, next, operation) {
           ({
             item_id,
             item_quantity,
-            item_unit,
+            item_unit, line_id, counter_pack,
             counter_quick,
             sale_inline_discount_value,
             sale_inline_discount_pervalue,
           }) => ({
             ...(item_unit !== undefined ? { item_unit } : {}),
+            ...(counter_pack !== undefined ? { counter_pack, line_id } : {}),
             ...(counter_quick !== undefined ? { counter_quick } : {}),
             item_id,
             item_quantity,
@@ -940,12 +941,11 @@ async function keyboardSale(req, res, next, operation) {
       }
       const result = await service.previewSale(payload, context, pointsPreview);
       if (!result.status) return result;
-      // Only measured lines have a submitted unit in a regular basket.
-      // The scoped catalogue check below has already verified that unit.
+      // A piece and a box share a product ID. Preserve each priced line's unit.
       if (!reviewedQuote && items.some(measured)) {
-        const units = new Map(items.filter(measured).map((line) => [line.item_id, line.item_unit]));
-        for (const line of result.data.items) {
-          if (units.has(line.itemId)) line.unit = units.get(line.itemId);
+        for (const [index, line] of result.data.items.entries()) {
+          if (items[index]?.item_id !== line.itemId) throw new Error('Check the priced item order');
+          if (measured(items[index])) line.unit = items[index].item_unit;
         }
       }
       // Record only manual tenders, never initiate a provider charge.
@@ -1030,11 +1030,12 @@ async function keyboardSale(req, res, next, operation) {
             unit: 1,
             itemid: 1,
             item_code: 1,
+            selling_units: 1, track_inventory: 1, negative_stock: 1, available_quantity: 1,
             ...(kind === 'tiles' || (kind === 'search' && (!displayFields || displayFields.includes('image')))
               ? { image: 1 } : {}),
             ...(kind === 'search' || kind === 'barcode' ? {
               category_name: 1, supplier_name: 1, stock_locations: 1,
-              track_inventory: 1, item_kind: 1, available_quantity: 1,
+              item_kind: 1,
             } : {}),
             barcode_id: 1,
             barcodes: 1,
@@ -1057,6 +1058,24 @@ async function keyboardSale(req, res, next, operation) {
         return res.status(409).json({ message: 'Use Classic for a large catalogue.' });
       // A unique scan has no chooser. Avoid a settings read on that hot path.
       if (kind === 'barcode' && rows.length > 1) await searchPreferences();
+      function packChoices(item) {
+        if (weighed(item) || !item.selling_units?.length) return {};
+        const baseUnit = String(item.unit || 'qty');
+        let units;
+        try {
+          units = require('../helpers/selling-units').normalize(item.selling_units, baseUnit);
+        } catch {
+          // Keep the rest of the shelf usable and require an explicit base choice.
+          units = [];
+        }
+        return {
+          baseUnit, units, pickPack: true,
+          ...(!displayFields && Array.isArray(branch.sales_search_display_fields) ? { fields: branch.sales_search_display_fields } : {}),
+          ...(branch.stock_management !== false && item.track_inventory === true &&
+            !item.negative_stock && Number.isFinite(item.available_quantity)
+            ? { available: item.available_quantity } : {}),
+        };
+      }
       function details(item) {
         if (!displayFields) return {};
         const show = field => displayFields.includes(field);
@@ -1086,7 +1105,7 @@ async function keyboardSale(req, res, next, operation) {
       // The exact lookup has already applied the item, shop and branch filters.
       // Only a unique match can price one ordinary walk-in unit. No writes.
       let firstPricing;
-      if (kind === 'barcode' && req.query.firstUnit === 'true' && rows.length === 1 && !weighed(rows[0])) {
+      if (kind === 'barcode' && req.query.firstUnit === 'true' && rows.length === 1 && !weighed(rows[0]) && !rows[0].selling_units?.length) {
         const preview = await price({
           items: [{ item_id: String(rows[0]._id), item_quantity: 1 }],
           customer_id: '',
@@ -1167,6 +1186,7 @@ async function keyboardSale(req, res, next, operation) {
             : { whole: true }),
           price: Number(item.selling_price),
           ...details(item),
+          ...packChoices(item),
           ...(item.image ? productPhoto(item.image, req.tenant?._id || req.tenant?.id || req.tenantId || 'local') : {}),
           sku: String(item.itemid || item.item_code || codes(item)[0] || ''),
           barcodes: codes(item),
@@ -1235,13 +1255,15 @@ async function keyboardSale(req, res, next, operation) {
     // fractional quantity, and only in its current base unit.
     const products = await db.collection('items').find(
       { ...filter, _id: { $in: ids } },
-      { projection: { item_weight_machine_based: 1, unit: 1 } }
+      { projection: { item_weight_machine_based: 1, unit: 1, selling_units: 1 } }
     ).toArray();
     const byId = new Map(products.map((item) => [String(item._id), item]));
-    if (products.length !== ids.length || catalogue.some((line) => !byId.has(line.item_id)))
+    const packed = catalogue.some(line => line.counter_pack);
+    if (packed && !validPackLines(items)) return res.sendStatus(422);
+    if ((!packed && products.length !== ids.length) || catalogue.some(line => !byId.has(line.item_id)))
       return res.status(422).json({ message: 'Check item availability.' });
     const stale = catalogue.find((line) => !matchesMeasurement(line, byId.get(line.item_id)));
-    if (stale) return res.status(422).json(measurementReview(stale.item_id));
+    if (stale) return res.status(422).json(measurementReview(stale.item_id, undefined, stale));
     const { coupon_code } = req.body;
     // Only identify an adjustment already submitted by this cashier.
     if (coupon_code && !couponsEnabled)

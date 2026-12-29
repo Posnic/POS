@@ -1050,7 +1050,10 @@ saleSchema.pre('save', async function () {
       const src = item && typeof item.toObject === 'function' ? item.toObject() : item || {};
 
       return {
-        ...(String(this.billing_transaction_id || '').startsWith('mobile:')
+        // Two units of the same product have different conversion snapshots.
+        // Keep their stable line references for later edits and returns.
+        ...(String(this.billing_transaction_id || '').startsWith('mobile:') ||
+          (src.unit_conversion && /^pack_[a-zA-Z0-9_-]{1,75}$/.test(src.line_id))
           ? require('../utils/order-line').identity(src)
           : {}),
         ...(src.mobile_price_review ? { mobile_price_review: src.mobile_price_review } : {}),

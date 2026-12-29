@@ -51,7 +51,7 @@ export function unitChoices(item) {
         ...item,
         get available() { return item.available; },
         selectedUnit:choice.unit,
-        factor:choice.factor, whole:choice.whole_units === true,
+        factor:choice.factor, whole:item.pickPack === true || choice.whole_units === true,
         price:choice.price ?? item.price * choice.factor
     }));
 }
@@ -70,6 +70,17 @@ export function mountUnits(root, {t, money, locale, remaining, on, signal}) {
     dialog.querySelector('h2').textContent=t('lang_unit_title','Unit');
     cancel.textContent=t('lang_cancel','Cancel');
     on(cancel,'click',()=>dialog.close());
+    on(list,'keydown',event=>{
+        if(event.isComposing || event.altKey || event.ctrlKey || event.metaKey)return;
+        if(event.key==='Enter' && event.repeat){event.preventDefault();return;}
+        if(!['ArrowUp','ArrowDown','Home','End'].includes(event.key))return;
+        const choices=[...list.querySelectorAll('button:enabled')];
+        const index=choices.indexOf(event.target);
+        if(index<0)return;
+        event.preventDefault();
+        const next=event.key==='Home'?0:event.key==='End'?choices.length-1:index+(event.key==='ArrowDown'?1:-1);
+        choices[next]?.focus();
+    });
     return (item,prompt = false,stock = remaining) => new Promise(resolve=>{
         let selected;
         dialog.querySelector('p').textContent = item.name;

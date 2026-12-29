@@ -24,6 +24,8 @@ async function run(){
     try{
         const branches=fixture.db.collection('branches');
         if(photos)await photos.seed(fixture.db);
+        const packs=process.argv.includes('--selling-packs') && require('./selling-packs.cjs');
+        if(packs)await packs.seed(fixture.db);
         const weightSale=process.argv.includes('--weight-sale') && require('./weight-sale.cjs');
         if(weightSale)await weightSale.seed(fixture.db);
         if(process.argv.includes('--scan-draft'))await branches.updateOne({branch_name:'Test Bakery'},
@@ -1003,6 +1005,11 @@ async function run(){
         }
         if(process.argv.includes('--sale-labels')){
             await require('./sale-labels.cjs')(page);
+            assert.deepEqual(errors,[]);
+            return;
+        }
+        if(packs){
+            await packs.exercise(page,fixture.db,session);
             assert.deepEqual(errors,[]);
             return;
         }

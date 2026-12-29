@@ -568,6 +568,10 @@ const processSaleWithWalletAccess = async (
     }
     // Product stock is shared, but edits and conversion snapshots belong to a line.
     const orderLine = require('../utils/order-line');
+    if ((context.checkMeasurement || ((counter || counterHold) && data.counter_money !== undefined)) &&
+        items.some(line => line.counter_pack !== undefined) &&
+        !require('../helpers/counter-measurement').validPackLines(items))
+      return { status: false, data: missingItemOutcome, message: 'Check selling units.' };
     const unitsByProduct = new Map();
     for (const line of items) {
       const key = String(line.item_id || '');
@@ -834,7 +838,7 @@ const processSaleWithWalletAccess = async (
         (context.checkMeasurement ||
           ((counter || counterHold) && data.counter_money !== undefined && !reviewedQuote)) &&
         !matchesMeasurement(item, document)
-      ) return measurementReview(itemId, missingItemOutcome);
+      ) return measurementReview(itemId, missingItemOutcome, item);
 
       // Determine Values (Logic from PHP)
       // Prefer numeric overrides from payload, then per-item discount fields,

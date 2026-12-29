@@ -813,7 +813,8 @@ export function mountSale(root, { stockEntry, quickSale, loadSaleGuides, loadBas
         status.replaceChildren(code,' · ',t('lang_till_currency_review','Outlet currency changed. Payment paused.'),' ',retry);
     }
     function measurementReview(refusal,focus=false){
-        const line=Array.from(cart.values()).find(entry=>entry.item.id===refusal.item_id);
+        const line=Array.from(cart.values()).find(entry=>entry.item.id===refusal.item_id &&
+            (!refusal.line_id || entry.lineId===refusal.line_id));
         if(!line)return;
         const notice=get('#stock-notice');
         const group=document.createElement('div');
@@ -822,7 +823,7 @@ export function mountSale(root, { stockEntry, quickSale, loadSaleGuides, loadBas
         group.setAttribute('role','group');
         group.setAttribute('aria-labelledby','measurement-message');
         const name=document.createElement('bdi');
-        name.textContent=line.item.name;
+        name.textContent=line.item.name+(line.item.pickPack?' · '+line.item.selectedUnit:'');
         const message=t('lang_till_measurement_changed','Selling unit changed. Remove the item and scan it again.');
         const label=t('lang_remove','Remove');
         const remove=button(label+' · '+line.item.name,label,()=>{
@@ -1117,7 +1118,7 @@ export function mountSale(root, { stockEntry, quickSale, loadSaleGuides, loadBas
     }
     async function addProduct(product,manual=false) {
         let item=product;
-        if (product.units?.length) item=await chooseUnit(product,manual && askQuantity);
+        if (product.pickPack || product.units?.length) item=await chooseUnit(product,manual && askQuantity);
         if (!item) return false;
         if (!item.weighed) {
             if (!manual || !promptQuantity) return change(item,1);
@@ -1145,7 +1146,7 @@ export function mountSale(root, { stockEntry, quickSale, loadSaleGuides, loadBas
             return false;
         }
         if (qty > 0) cart.set(key, {item:product, count:qty, adjustment:previous?.adjustment,
-            lineId:previous?.lineId ?? (product.selectedUnit ? 'unit_' + crypto.randomUUID() : undefined)});
+            lineId:previous?.lineId ?? (product.selectedUnit ? (product.pickPack ? 'pack_' : 'unit_') + crypto.randomUUID() : undefined)});
         else cart.delete(key);
         lines.replaceChildren();
         for (const line of cart.values()) {
@@ -1513,6 +1514,7 @@ export function mountSale(root, { stockEntry, quickSale, loadSaleGuides, loadBas
                 return {
                     ...lineFields(line===target ? replacement : line.adjustment),
                     ...(lineId ? {line_id:lineId,item_unit:item.selectedUnit} : {}),
+                    ...(item.pickPack ? {counter_pack:{base:item.baseUnit,factor:item.factor}} : {}),
                     ...(item.counterQuick ? {counter_quick:item.counterQuick} : {}),
                     item_id: item.id, item_name: item.name, item_quantity: count
                 };
