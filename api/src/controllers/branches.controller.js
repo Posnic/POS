@@ -495,12 +495,19 @@ class BranchesController extends BaseController {
       const user = await User.findById(userId).select('+branch_access').lean();
 
       let branchAccess = Array.isArray(user?.branch_access) ? user.branch_access : [];
-      if (require('../utils/account-authority').installationOwner(req.user)) {
+      const owner = accountAuthority.installationOwner(req.user);
+      const { sessionBranches, activeAssignment, toObjectId } = require('../utils/tenant-context');
+      const licenseId = req.tenantContext?.licenseId || req.user.license || req.user.license_id;
+      if (owner || sessionBranches(licenseId)) {
         const { license } = require('../utils/record-scope').requestScope(req, false);
-        const rows = await this.branchModel.model
-          .find({ license }, 'branch_name branch_image')
-          .lean();
-        branchAccess = rows.map((branch) => ({ ...branch, branch_id: branch._id }));
+        const filter = { license, ...activeAssignment(license) };
+        const ids = branchAccess.map((entry) => toObjectId(entry?.branch_id)).filter(Boolean);
+        if (!owner) filter._id = { $in: ids };
+        const rows = await this.branchModel.model.find(filter, 'branch_name branch_image').lean();
+        // Staff keep their assigned order, using the current names and availability.
+        const byId = new Map(rows.map((row) => [String(row._id), row]));
+        const available = owner ? rows : ids.map((id) => byId.get(String(id))).filter(Boolean);
+        branchAccess = available.map((branch) => ({ ...branch, branch_id: branch._id }));
       }
 
       const branches = branchAccess.map((entry) => ({
