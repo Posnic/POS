@@ -351,16 +351,23 @@
             }
         }
         if (!active()) return;
-        const orderSummary = (order, label) => '<strong>' + esc(text('Table') + ' ' + label) + '</strong><small>' + esc(Number(order.person_count) || 0) + ' ' + esc(text('Guests')) + (Array.isArray(order.items) ? ' · ' + esc(order.items.reduce((sum, item) => sum + (Number(item.item_quantity) || 0), 0)) + ' ' + esc(text('Items')) : '') + '</small>';
+        const orderSummary = (order, label) => {
+            const units = Array.isArray(order.items) ?
+                ' · ' + esc(order.items.reduce((sum, item) => sum + (Number(item.item_quantity) || 0), 0)) + ' ' + esc(text('Items')) : '';
+            const ticket = order.sales_id ? ' · <bdi>' + esc(order.sales_id) + '</bdi>' : '';
+            return '<strong>' + esc(text('Table')) + ' <bdi>' + esc(label) + '</bdi></strong><small>' +
+                esc(Number(order.person_count) || 0) + ' ' + esc(text('Guests')) + units + ticket + '</small>';
+        };
         const d = dialog(merge ? PosnicPro.i18n.t('lang_kot_workspace_merge', 'Merge tables') : PosnicPro.i18n.t('lang_kot_workspace_move', 'Move table'), sale);
         d.classList.add('kot-move-dialog');
+        if (merge) d.classList.add('kot-merge-dialog');
         const confirm = d.querySelector('[type=submit]');
         const close = P.i18n.t('lang_close_title','Close');
         d.querySelector('header button').setAttribute('aria-label',close);
         d.querySelector('footer [data-close]').textContent = P.i18n.t('lang_cancel_title','Cancel');
         d.querySelector('h3').id = 'kot-move-title';
         d.setAttribute('aria-labelledby','kot-move-title');
-        d.querySelector('section').innerHTML = (merge ? '<div class="kot-merge-source"><span>' + esc(text('From')) + '</span>' + orderSummary(sale, sale.table_number) + '</div>' : '') + '<p>' + esc(text('Choose a destination table')) + '</p><label>' + esc(text('Table')) + '<select name="table" required><option value="">—</option>' +
+        d.querySelector('section').innerHTML = (merge ? '<div class="kot-merge-source"><span>' + esc(text('From')) + '</span>' + orderSummary(sale, sale.table_number) + '</div>' : '') + '<label>' + esc(text('Choose a destination table')) + '<select name="table" required><option value="">—</option>' +
             candidates.map(t => '<option value="' + esc(t.id) + '">' + esc([t.tableorder_value,t.area].filter(Boolean).join(' · ')) + '</option>').join('') + (merge ? '' : '<option value="custom">' + esc(P.i18n.t('lang_custom_2', 'Custom')) + '</option>') + '</select></label><div class="kot-destination-list"></div>' +
             (merge ? '' : '<label hidden data-custom-table>' + esc(text('Table')) + '<input name="customTable" maxlength="6" pattern="[A-Za-z0-9]{1,6}" autocomplete="off" placeholder="e.g. A12"></label>');
         let updateChoice;
@@ -372,7 +379,7 @@
                 const preview = d.querySelector('.kot-merge-preview');
                 preview.hidden = !target;
                 preview.innerHTML = target ? '<span>' + esc(text('To')) + '</span>' + orderSummary(activeOrders.find(o => o._id === target.orders[0].id) || { person_count: target.orders[0].guests }, target.tableorder_value) : '';
-                d.querySelector('[type=submit]').textContent = target ? text('Merge tables') + ' · ' + sale.table_number + ' → ' + target.tableorder_value : text('Merge tables');
+                d.querySelector('[type=submit]').textContent = target ? text('Merge tables') + ' · \u2068' + target.tableorder_value + '\u2069' : text('Merge tables');
                 d.querySelector('[type=submit]').disabled = !target;
             };
             updateChoice = updatePreview;

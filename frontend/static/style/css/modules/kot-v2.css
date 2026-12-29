@@ -946,3 +946,15 @@
     position:static!important;display:block;width:100%!important
 }
 .kot-destination-list .select2-dropdown {border:1px solid var(--theme-border-color,#aaa)}
+
+.kot-merge-dialog :is(.kot-merge-source,.kot-merge-preview):not([hidden]) {
+    display:grid;grid-template-columns:auto minmax(0,1fr);gap:3px 12px;
+    align-items:baseline;padding:10px 12px;margin-block-end:10px
+}
+.kot-merge-dialog :is(.kot-merge-source,.kot-merge-preview) small {grid-column:2;font-size:14px}
+.kot-merge-dialog .kot-merge-help {color:inherit;margin:0;font-size:14px}
+.kot-merge-dialog .kot-destination-list:not(:empty) {margin-block-end:10px}
+@media (max-width:560px), (max-height:720px) {
+    .kot-workspace-dialog.kot-merge-dialog :is(header,footer,section) {padding:10px 12px}
+    .kot-workspace-dialog.kot-merge-dialog footer {gap:8px}
+}

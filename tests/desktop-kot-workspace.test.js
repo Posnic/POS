@@ -132,12 +132,38 @@ test('merge shows source and destination and includes unregistered custom orders
  assert.equal(w.document.querySelector('[type=submit]').disabled,true);
  const select=w.document.querySelector('select');select.value='legacy:target';select.dispatchEvent(new w.Event('change'));
  assert.match(w.document.querySelector('.kot-merge-preview').textContent,/Table 33.*3 Guests.*1 Items/);
- assert.match(w.document.querySelector('[type=submit]').textContent,/66 → 33/);
+ assert.equal(w.document.querySelector('[type=submit]').textContent,'Merge tables · \u206833\u2069');
  assert.equal(writes.length,0);
  w.document.querySelector('form').dispatchEvent(new w.Event('submit',{cancelable:true}));await flush();
  assert.equal(writes[0].body.tableorder_value,'33');assert.equal(writes[2].body.targetOrderId,'target');assert.equal(writes[2].body.primaryId,'registered');dom.window.close();
 });
 
+test('restricted merge never loads other bills or opens a picker',async t=>{
+ const reads=[];
+ const {dom,w,app,calls}=setup({get:(o,done)=>{
+   reads.push(o.url);
+   done({type:'success',data:o.url.includes('tables')?{canMerge:false,tables:[]}:{_id:'source'}});
+ }});
+ t.after(()=>dom.window.close());
+ await assert.rejects(app.move('source',true),/permission/i);
+ assert.deepEqual(reads,['sales/source','captain/v1/tables']);
+ assert.equal(w.document.querySelector('dialog'),null);
+ assert.equal(calls.length,0);
+});
+test('ticket identifiers stay isolated and cannot create markup in a merge preview',async t=>{
+ const source={_id:'source',table_number:'66',sales_id:'K-<em>831</em>'};
+ const target={_id:'target',table_number:'33',sales_id:'K-913'};
+ const {dom,w,app}=setup({get:(o,done)=>done({type:'success',data:o.url==='sales'?
+   {list:[source,target],total:2}:o.url.includes('tables')?{canMerge:true,tables:[]}:source})});
+ t.after(()=>dom.window.close());
+ await app.move('source',true);
+ const select=w.document.querySelector('select');
+ select.value='legacy:target';
+ select.dispatchEvent(new w.Event('change'));
+ assert.equal(w.document.querySelector('.kot-merge-source em'),null);
+ assert.equal(w.document.querySelector('.kot-merge-source small bdi').textContent,source.sales_id);
+ assert.equal(w.document.querySelector('.kot-merge-preview small bdi').textContent,target.sales_id);
+});
 test('merge empty state explains missing destinations and cannot submit',async()=>{
  const {dom,w,app}=setup({get:(o,done)=>done({type:'success',data:o.url==='sales'?{list:[]}:o.url.includes('tables')?{canMerge:true,tables:[]}:{_id:'source',table_number:'66'}})});
  await app.move('source',true);assert.match(w.document.querySelector('dialog').textContent,/No other open table orders/);assert.equal(w.document.querySelector('[type=submit]').disabled,true);dom.window.close();

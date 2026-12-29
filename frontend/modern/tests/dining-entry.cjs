@@ -60,7 +60,7 @@ module.exports = async function diningEntry(page,{db,origin,preparePage}) {
     }
     assert.equal(await page.$eval('a:focus',a=>a.getAttribute('href')),'dashboard.html#/kot_v2');
     assert.equal(await page.$('#kb-save,#find-return,a[href*="sales/new"]'),null);
-    if(process.argv.includes('--move-review') || process.argv.includes('--charge-review') || process.argv.includes('--note-review')){
+    if(process.argv.includes('--merge-review') || process.argv.includes('--move-review') || process.argv.includes('--charge-review') || process.argv.includes('--note-review')){
         await reviewCharges(page,{db,origin,snap,outlet:await branches.findOne(branch)});
         return;
     }
@@ -3237,11 +3237,20 @@ async function reviewCharges(page,{db,origin,snap,outlet}){
         Object.assign(bill,{sales_sub_total:720,extra_discount:10,extra_discount_type:'percent',sale_extra_discount:72,
             sales_total:659,discount_description:'loyalty'});
     }
-    if(process.argv.includes('--move-review')){
+    const merge=process.argv.includes('--merge-review');
+    let destination;
+    if(merge || process.argv.includes('--move-review')){
         const tables=Array.from({length:16},(_,i)=>({...scope,tableorder_value:i===0?'815':'Patio '+(100+i),
             capacity:4,max_capacity:4,area:'Terrace'}));
         await db.collection('tableorder').insertMany(tables);
         bill.table_id=String(tables[0]._id);
+        if(merge){
+            const orders=tables.slice(1).map((table,i)=>({...bill,table_id:String(table._id),
+                table_number:table.tableorder_value,sales_id:'K-'+(901+i),person_count:1,
+                sales_total:60,tax:0,charges:[]}));
+            await sales.insertMany(orders);
+            destination=async()=>sales.find({...scope,table_number:'Patio 113'}).toArray();
+        }
     }
     const ticket=await sales.insertOne(bill);
     const read=()=>sales.findOne({...scope,_id:ticket.insertedId});
@@ -3249,7 +3258,7 @@ async function reviewCharges(page,{db,origin,snap,outlet}){
     await page.setViewport({width:1366,height:768});
     await page.goto(origin+'/public/dashboard.html#/kot_v2/'+ticket.insertedId,{waitUntil:'domcontentloaded'});
     await page.waitForSelector('.kv2-order [data-action=pay]',{visible:true,timeout:90000});
-    if(process.argv.includes('--move-review'))return reviewTableMove(page,{snap,read});
+    if(merge || process.argv.includes('--move-review'))return reviewTableMove(page,{snap,read,destination});
     if(process.argv.includes('--note-review'))return reviewKitchenNotes(page,{snap,read});
     await page.evaluate(()=>{
         const local=window.PosnicPro.local;
@@ -3550,7 +3559,9 @@ async function reviewKitchenNotes(page,{snap,read}){
     assert.deepEqual(await read(),saved);
 }
 
-async function reviewTableMove(page,{snap,read}){
+async function reviewTableMove(page,{snap,read,destination}){
+    const merge=!!destination;
+    const original=merge?(await destination())[0]:null;
     const dialog='dialog.kot-move-dialog[open]',open=dialog+' .select2-selection',search=dialog+' .select2-search__field';
     const key=k=>page.keyboard.press(k);
     const before=await read(),writes=[];
@@ -3558,7 +3569,7 @@ async function reviewTableMove(page,{snap,read}){
         const url=new URL(req.url()).pathname;
         if(url.includes('/tables/') && req.method()==='POST')writes.push(url);
     });
-    await page.focus('.kv2-order [data-action=move]');
+    await page.focus('.kv2-order [data-action='+(merge?'merge':'move')+']');
     await key('Enter');
     await page.waitForSelector(dialog,{timeout:6000});
     await snap('move-start');
@@ -3576,7 +3587,7 @@ async function reviewTableMove(page,{snap,read}){
     assert.ok(await page.$$eval(dialog+' .select2-results__option',els=>els.length)>10);
     await key('ArrowDown');await key('Escape');
     assert.equal(await page.$eval(dialog+' select',el=>el.value),'');
-    await page.setViewport({width:360,height:720});
+    if(!merge)await page.setViewport({width:360,height:720});
     await page.click(open);
     await page.waitForSelector(search+':focus',{timeout:4000});
     await page.keyboard.type('Tio 113');
@@ -3588,7 +3599,25 @@ async function reviewTableMove(page,{snap,read}){
     await page.waitForFunction(sel=>document.querySelector(sel)?.textContent.includes('Patio 113'),{timeout:4000},submit);
     assert.deepEqual(writes,[]);
     assert.deepEqual(await read(),before);
+    if(merge){
+        assert.deepEqual(await destination(),[original]);
+        assert.match(await page.$eval(dialog+' .kot-merge-preview',e=>e.innerText),/Patio 113/);
+        await snap('merge-desktop');
+        await page.setViewport({width:360,height:720});
+    }
     await snap('move-confirm');
+    if(merge){
+        const summary=await page.$eval(dialog,d=>{
+            const help=d.querySelector('.kot-merge-help').getBoundingClientRect();
+            const footer=d.querySelector('footer').getBoundingClientRect();
+            return {source:d.querySelector('.kot-merge-source').textContent,
+                target:d.querySelector('.kot-merge-preview').textContent,
+                clear:help.bottom<=footer.top && footer.bottom<=innerHeight && d.scrollWidth<=d.clientWidth};
+        });
+        console.log('STATE shift merge review',summary);
+        assert.ok(summary.clear);
+        assert.ok(summary.source.includes(before.sales_id) && summary.target.includes(original.sales_id));
+    }
     await page.focus(submit);
     await key('Enter');
     await page.waitForSelector(dialog,{hidden:true,timeout:9000});
@@ -3600,5 +3629,28 @@ async function reviewTableMove(page,{snap,read}){
     assert.deepEqual(moved.charges,before.charges);
     assert.deepEqual(writes.map(path=>path.split('/').pop()),['prepare','complete']);
     await page.waitForFunction(()=>document.querySelector('.kv2-order h2')?.innerText.includes('Patio 113'),{timeout:7000});
+    if(merge){
+        assert.ok(writes[0].endsWith('/merge/prepare'));
+        const pair=await destination();
+        assert.equal(pair.length,2);
+        const other=pair.find(o=>String(o._id)===String(original._id));
+        for(const field of ['sales_id','items','charges','sales_total','payment_status','person_count']){
+            assert.deepEqual(other[field],original[field]);
+            assert.deepEqual(moved[field],before[field]);
+        }
+        console.log('STATE shift separate checks',pair.map(o=>o.sales_total));
+        const bill=await page.evaluate(()=>new Promise((resolve,reject)=>{
+            PosnicPro.get({url:'captain/v1/bill',data:{branchId:PosnicPro.local.get('branch_id_set'),table:'Patio 113'},
+                processData:true},result=>{
+                const {orderIds,totalMinor,dueMinor,guests}=result.data||result;
+                resolve({orderIds,totalMinor,dueMinor,guests});
+            },()=>reject(new Error('Table bill unavailable')));
+        }));
+        console.log('STATE shift combined bill',bill.totalMinor,bill.dueMinor,bill.guests);
+        assert.equal(bill.totalMinor,13100);
+        assert.equal(bill.dueMinor,13100);
+        assert.equal(bill.guests,3);
+        assert.deepEqual(bill.orderIds.sort(),pair.map(o=>String(o._id)).sort());
+    }
     await snap('move-saved');
 }
