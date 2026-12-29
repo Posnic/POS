@@ -386,10 +386,28 @@ This action requires extension management and sales write permissions.
    Never edit the journal or change the amounts to make the total match.
 
 The host endpoint `/extensions/v1/installation/terminal-recovery` excludes
-provider-managed payments, unconfirmed payments and pending extension commands.
+unconfirmed payments, unsupported providers and pending extension commands.
 GET uses the extension id and returns a branch-scoped review. POST accepts
 only id, paymentId, confirmation and receiptVerified. The approval and audit
 belong to the manager. Terminal references remain on the host.
+
+### Recover a locally recorded Dojo capture
+
+In **Review terminal sales**, **Dojo · Capture recorded locally** means the
+host previously checked both the terminal session and payment intent and
+recorded a matching capture. Recovery reads the local records only. It cannot
+detect later refunds or reversals at the provider. Verify the receipt and any
+subsequent adjustments before finishing the original sale. If uncertain, stop
+and reconcile through the provider. Never retry the charge to clear a hold.
+
+The host checks the original branch, merchant configuration, environment,
+terminal, session, payment intent, reference, amount, currency and saved sale.
+A local checksum helps detect inconsistent records. It provides no independent
+proof against a database administrator who can rewrite both data and checksum.
+Legacy captures without this marker need a fresh session and intent check via
+the original provider flow before local recovery. If no confirmed capture was
+recorded, a response was lost during payment creation, or records disagree,
+leave the payment unresolved. The manager cannot override the hold.
 
 ### Host recovery for cash payments (development)
 
@@ -412,5 +430,5 @@ The payment journal records the recovering manager separately from the original
 sale owner. The host reuses the existing sale and stock reservation. A confirmed
 sale does not clear a private extension's basket automatically. Before re-enabling
 the extension, reconcile that basket against the saved sale to prevent a second
-checkout. Provider payments and unresolved commands require separate reconciliation.
-For authorized external terminal sales, use the terminal review above. This API does not cancel a payment or issue a refund.
+checkout. Unresolved commands require separate reconciliation.
+For eligible terminal sales and recorded Dojo captures, use the terminal review above. This API does not cancel a payment or issue a refund.

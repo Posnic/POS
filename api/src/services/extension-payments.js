@@ -329,6 +329,7 @@ async function confirmRecordedPayment(context, input, method, options = {}) {
       attempt: row.attempt || { $exists: false },
       ...(options.cashRecovery?.expected || {}),
       provider: options.authorization === dojoAuthorization ? row.provider : { $exists: false },
+      ...(options.captureMatch || {}),
     },
     {
       $set: {
@@ -368,6 +369,7 @@ async function confirmRecordedPayment(context, input, method, options = {}) {
     row.attempt.digest !== confirmationDigest
   )
     fail('extension_payment_submission_conflict');
+  if (options.captureMatch) await capturedSale(db, context.scope, row);
   if (options.resumeOnly && (!row.attempt.authorized || !row.commitDocument))
     fail('extension_payment_sale_unresolved');
   const saleFilter = {
@@ -623,6 +625,8 @@ async function processDojoPayment(context, input, { provider, configurationId, t
   );
   if (result.status !== 'captured')
     return { paymentId: row._id, status: result.status, provider: 'dojo' };
+  const verified = await journal.confirmedCapture(context.db, context.scope, row);
+  if (verified.paymentIntentId !== result.paymentIntentId) fail('dojo_reconciliation_required');
   const committed = await confirmRecordedPayment(
     { ...context, operationId: 'dojo-confirm:' + row._id },
     { paymentId: row._id, terminalConfirmed: true, reference: result.paymentIntentId },
@@ -634,6 +638,52 @@ async function processDojoPayment(context, input, { provider, configurationId, t
   if (committed.rejected) fail('extension_dojo_sale_reconciliation_required');
   return committed;
 }
+// Read-only provider reconciliation. Never invoke startPayment or create a
+// terminal session while an operator is reviewing a disabled extension.
+async function capturedSale(db, scope, row) {
+  if (!row?.providerCommitDocument || !['pending', 'submitting'].includes(row.status))
+    fail('dojo_reconciliation_required');
+  const capture = await require('./dojo-payment-journal').confirmedCapture(db, scope, row);
+  const operationId = 'dojo-confirm:' + row._id;
+  const confirmation = { method: 'card', reference: capture.paymentIntentId, recording: 'dojo' };
+  const attempt = { id: operationId, authorized: true, status: 'submitting', digest: fingerprint(confirmation) };
+  const frozen = row.providerCommitDocument;
+  if (String(frozen._id) !== String(row.saleId) || String(frozen.license) !== String(row.license) ||
+      String(frozen.branch_id) !== String(row.branch_id) || frozen.extension_id !== row.extensionId ||
+      frozen.extension_stock_operation !== row.stockOperationId || frozen.payment_status !== 'Paid' ||
+      frozen.payment_mode !== 'Card' || Money.toMinor(frozen.sales_total, row.currency) !== row.valueMinor)
+    fail('dojo_reconciliation_required');
+  if (row.status === 'pending') {
+    if (row.attempt || row.confirmation || row.commitDocument) fail('dojo_reconciliation_required');
+  } else if (row.attempt?.id !== operationId || row.attempt.authorized !== true ||
+      row.attempt.status !== 'submitting' || row.attempt.digest !== attempt.digest ||
+      fingerprint(row.confirmation) !== attempt.digest || !row.commitDocument ||
+      !BSON.serialize(row.commitDocument).equals(BSON.serialize(frozen))) {
+    fail('dojo_reconciliation_required');
+  }
+  const reviewed = { ...row, confirmation, attempt, commitDocument: frozen };
+  require('./extension-sale-commit').assertPaymentLedger(reviewed, frozen);
+  return { reviewed, captureDigest: capture.digest };
+}
+
+async function finishCapturedSale(context, paymentId, expectedDigest) {
+  const row = await context.db.collection('extension_payments').findOne({
+    _id: paymentId, ...paymentScope(context),
+  });
+  const { reviewed, captureDigest } = await capturedSale(context.db, context.scope, row);
+  if (captureDigest !== expectedDigest || context.operationId !== reviewed.attempt.id)
+    fail('dojo_reconciliation_required');
+  return confirmRecordedPayment(context, {
+    paymentId, terminalConfirmed: true, reference: reviewed.confirmation.reference,
+  }, 'card', {
+    authorization: dojoAuthorization, captureMatch: {
+      ...paymentScope(context), method: 'card', saleId: row.saleId, valueMinor: row.valueMinor,
+      currency: row.currency, providerCommitDocument: row.providerCommitDocument,
+      provider: row.provider, stockOperationId: row.stockOperationId, digest: row.digest,
+    },
+  });
+}
+
 async function cancelPayment(context, input) {
   const { db } = context,
     scope = paymentScope(context),
@@ -709,5 +759,7 @@ module.exports = {
   confirmSplit,
   confirmExternalCard,
   processDojoPayment,
+  capturedSale,
+  finishCapturedSale,
   cancelPayment,
 };

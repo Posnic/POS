@@ -288,11 +288,130 @@ async function paymentRecoveryClient(t, scope, endpoint = 'cash-recovery') {
   return { manager, request, url };
 }
 
-for (const method of ['cash', 'card', 'split']) test('manager screen settles one branch ' + method + ' sale through real recovery routes', {
+async function interruptedCapture(capture = true) {
+  const f = await fixture(false, 'example.provider');
+  const { paymentId } = await preparePayment(f.context, { ...f.input, method: 'card' });
+  const input = { paymentId };
+  const calls = { intents: 0, sessions: 0, reads: 0 };
+  let intent, captured = false;
+  const session = () => ({
+    id: 'ts_recovery', terminalId: 'tm_recovery', status: captured ? 'Captured' : 'Initiated',
+    details: { sessionType: 'Sale', sale: { paymentIntentId: 'pi_recovery' } },
+  });
+  const provider = {
+    environment: 'sandbox',
+    async createIntent(quote) {
+      calls.intents++;
+      const amount = { value: quote.valueMinor, currencyCode: 'GBP' };
+      intent = { id: 'pi_recovery', reference: quote.reference, captureMode: 'Auto', amount, totalAmount: amount };
+      return intent;
+    },
+    async createSession() { calls.sessions++; return session(); },
+    async getSession() { calls.reads++; return session(); },
+    async getIntent() { calls.reads++; return { ...intent, status: captured ? 'Captured' : 'Created' }; },
+  };
+  const options = { provider, configurationId: 'synthetic-merchant', terminalId: 'tm_recovery' };
+  assert.equal((await processDojoPayment(f.context, input, options)).status, 'pending');
+  if (capture) {
+    // Stop at the durable capture boundary, before the host writes the sale.
+    captured = true;
+    const result = await require('../src/services/dojo-payment-journal')
+      .pollPayment(db, f.context.scope, paymentId, options.configurationId, provider);
+    assert.equal(result.status, 'captured');
+  }
+  return { f, input, calls, options };
+}
+
+for (const afterInsert of [false, true]) {
+  test('provider recovery after interrupted local write ' + (afterInsert ? 'after' : 'before') + ' insert', async t => {
+    const { f, input, calls, options } = await interruptedCapture();
+    const { scope, extensionId: id } = f.context;
+    const filter = { license: scope.license, branch_id: scope.branchId, extensionId: id };
+    const repository = require('../src/repositories/sale.repository');
+    const save = repository.createSaleUnique;
+    const interrupted = t.mock.method(repository, 'createSaleUnique', async (...args) => {
+      if (afterInsert) await save.apply(repository, args);
+      throw Error('Synthetic local interruption');
+    });
+    await assert.rejects(processDojoPayment(f.context, input, options), /Synthetic local interruption/);
+    interrupted.mock.restore();
+    const sales = db.collection('sales');
+    assert.equal(await sales.countDocuments({ license: scope.license }), Number(afterInsert));
+    await db.collection('extension_installations').insertOne({
+      ...filter, enabled: true, version: '1.1.0', packageDigest: 'e'.repeat(64),
+    });
+    await db.collection('extension_namespaces').insertOne({
+      ...filter, lifecycle: { enabled: false, generation: 1 },
+    });
+    const { request } = await paymentRecoveryClient(t, scope, 'terminal-recovery');
+    const [entry] = (await request(id)).items;
+    assert.equal(entry?.paymentId, input.paymentId);
+    const action = { id, paymentId: entry.paymentId, receiptVerified: true, confirmation: entry.confirmation };
+    const result = await request(action);
+    assert.equal(result.status, 'paid');
+    assert.equal(result.saleId, entry.saleId);
+    await request(action, 'manager', 409);
+    const [sale] = await sales.find({ license: scope.license }).toArray();
+    assert.equal(String(sale._id), entry.saleId);
+    assert.deepEqual(sale.multi_payment, { Card: 1 });
+    assert.equal(await sales.countDocuments({ license: scope.license }), 1);
+    assert.equal(await f.stock(), 2);
+    assert.deepEqual(calls, { intents: 1, sessions: 1, reads: 4 });
+  });
+}
+
+test('disabled provider recovery requires the original verified capture without contacting a terminal', async t => {
+  const { f, input, calls } = await interruptedCapture();
+  const { scope, extensionId: id } = f.context;
+  const filter = { license: scope.license, branch_id: scope.branchId, extensionId: id };
+  await db.collection('extension_installations').insertOne({
+    ...filter, enabled: true, version: '1.1.0', packageDigest: 'e'.repeat(64),
+  });
+  await db.collection('extension_namespaces').insertOne({
+    ...filter, lifecycle: { enabled: false, generation: 1 },
+  });
+  const { request, manager } = await paymentRecoveryClient(t, scope, 'terminal-recovery');
+  const operations = db.collection('dojo_payment_operations');
+  const original = await operations.findOne({ license: scope.license });
+  const [item] = (await request(id)).items;
+  assert.equal(item?.paymentId, input.paymentId);
+  assert.equal(item.provider, 'dojo');
+  assert.doesNotMatch(JSON.stringify(item), /pi_recovery|ts_recovery|tm_recovery|synthetic-merchant/);
+  const action = { id, paymentId: item.paymentId, confirmation: item.confirmation, receiptVerified: true };
+  await request(action, 'revoked', 403);
+  await request(action, 'other', 409);
+  await request({ ...action, provider: 'dojo' }, 'manager', 409);
+  for (const patch of [
+    { status: 'pending' }, { environment: 'production' }, { configurationId: 'wrong' },
+    { valueMinor: 99 }, { currencyCode: 'EUR' }, { terminalId: 'tm_wrong' },
+    { paymentIntentId: 'pi_wrong' }, { sessionId: 'ts_wrong' }, { reference: 'changed' },
+    { branch_id: new ObjectId() }, { capturedAt: null }, { digest: '0'.repeat(64) },
+  ]) {
+    await operations.replaceOne({ _id: original._id }, { ...original, ...patch });
+    const blocked = await request(id);
+    assert.equal(blocked.items.length, 0);
+    assert.equal(blocked.needsReview, true);
+    await request(action, 'manager', 409);
+  }
+  await operations.replaceOne({ _id: original._id }, original);
+  assert.equal(await db.collection('sales').countDocuments({ license: scope.license }), 0);
+  assert.deepEqual(await request(action), { status: 'paid', saleId: item.saleId });
+  await request(action, 'manager', 409);
+  const row = await db.collection('extension_payments').findOne({ _id: input.paymentId });
+  assert.equal(row.terminalRecoveryResumes[0].manager, String(manager));
+  assert.equal(row.confirmation.recording, 'dojo');
+  assert.equal(row.confirmation.reference, 'pi_recovery');
+  assert.equal(await db.collection('sales').countDocuments({ license: scope.license }), 1);
+  assert.equal(await f.stock(), 2);
+  assert.deepEqual(calls, { intents: 1, sessions: 1, reads: 4 });
+});
+
+for (const method of ['cash', 'card', 'split', 'dojo']) test('manager screen settles one branch ' + method + ' sale through real recovery routes', {
   skip: !process.env.PLAYWRIGHT_MODULE,
 }, async t => {
   const { renderer } = require('../../tests/helpers/extension-renderer.cjs');
-  const interrupted = method === 'cash' ? null : await interruptedTerminal(false, method);
+  const interrupted = method === 'cash' ? null : method === 'dojo' ? await interruptedCapture() :
+    await interruptedTerminal(false, method);
   const f = interrupted?.f || await fixture(false, 'example.cash');
   const { scope, extensionId: id } = f.context;
   const filter = { license: scope.license, branch_id: scope.branchId, extensionId: id };
@@ -342,6 +461,7 @@ for (const method of ['cash', 'card', 'split']) test('manager screen settles one
     assert.ok(await page.getByRole('button', { name: 'Finish interrupted sale' }).isDisabled());
     assert.equal(await page.getByText('Cash payment').count(), method === 'split' ? 1 : 0);
     assert.equal(await page.getByText('Card payment').count(), 1);
+    assert.equal(await page.getByText(/Dojo · Capture recorded locally/).count(), method === 'dojo' ? 1 : 0);
     assert.equal(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth), true);
     await page.getByRole('checkbox').check();
     if (process.env.PRINT_EVIDENCE_DIR)
@@ -356,7 +476,7 @@ for (const method of ['cash', 'card', 'split']) test('manager screen settles one
     assert.equal(await f.stock(), 2);
     await click('Back to Recovery');
     await click('Review terminal sales');
-    await page.getByText(/No authorized external terminal sales/).waitFor();
+    await page.getByText(/No authorized terminal sales/).waitFor();
     return;
   }
   await click('Review cash sales');

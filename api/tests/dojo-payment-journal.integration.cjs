@@ -60,3 +60,38 @@ test('expired session is uncertain and mismatch never creates a capture receipt'
   f.provider.getIntent = async () => ({ ...await getIntent(), reference: 'wrong-payment' });
   await assert.rejects(pollPayment(db, f.scope, f.quote.paymentId, f.quote.configurationId, f.provider), /payment_mismatch/);
 });
+
+test('a changed terminal binding during a poll cannot receive the captured result', async () => {
+  const f = fixture();
+  const started = await startPayment(db, f.scope, f.quote, f.provider);
+  const operations = db.collection('dojo_payment_operations');
+  const read = f.provider.getIntent;
+  f.provider.getIntent = async () => {
+    await operations.updateOne({ _id: started.id }, { $set: { terminalId: 'tm_changed' } });
+    return read();
+  };
+  await assert.rejects(pollPayment(db, f.scope, f.quote.paymentId, f.quote.configurationId, f.provider),
+    /dojo_reconciliation_required/);
+  const saved = await operations.findOne({ _id: started.id });
+  assert.equal(saved.status, 'pending');
+  assert.equal(saved.captureDigest, undefined);
+});
+
+test('legacy capture needs fresh read-only verification and a damaged marker stays blocked', async () => {
+  const f = fixture();
+  const started = await startPayment(db, f.scope, f.quote, f.provider);
+  const operations = db.collection('dojo_payment_operations');
+  const poll = () => pollPayment(db, f.scope, f.quote.paymentId, f.quote.configurationId, f.provider);
+  await poll();
+  await operations.updateOne({ _id: started.id }, { $unset: { captureDigest: '' } });
+  const read = f.provider.getIntent;
+  f.provider.getIntent = async () => ({ ...await read(), refundedAmount: 1050 });
+  await assert.rejects(poll(), /dojo_payment_mismatch/);
+  assert.equal((await operations.findOne({ _id: started.id })).captureDigest, undefined);
+  f.provider.getIntent = read;
+  assert.equal((await poll()).status, 'captured');
+  assert.match((await operations.findOne({ _id: started.id })).captureDigest, /^[a-f0-9]{64}$/);
+  await operations.updateOne({ _id: started.id }, { $set: { captureDigest: 'damaged' } });
+  await assert.rejects(poll(), /dojo_reconciliation_required/);
+  assert.deepEqual(f.calls, { intents: 1, sessions: 1 });
+});

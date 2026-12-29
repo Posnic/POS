@@ -280,6 +280,8 @@
             entry.cardMinor <= 0 || (split && (!Number.isSafeInteger(entry.cashMinor) || entry.cashMinor <= 0 ||
               !Number.isSafeInteger(entry.tenderMinor) || entry.tenderMinor < entry.cashMinor)) ||
             entry.cardMinor + (split ? entry.cashMinor : 0) !== entry.valueMinor) return uncertain();
+        if (entry.provider === "dojo")
+          field(t("provider", "Payment provider"), t("dojo_capture", "Dojo · Capture recorded locally"));
         field(t("terminal_card", "Card payment"), amount(entry, entry.cardMinor));
         if (split) field(t("terminal_cash", "Cash payment"), amount(entry, entry.cashMinor));
       }
@@ -325,7 +327,7 @@
         current();
         branchName = data.branch;
         screen(openLabel);
-        if (!data.items.length) body.append(el("p", terminal ? t("terminal_empty", "No authorized external terminal sales to finish. Check any uncertain payment with the provider.") : t("empty", "No eligible cash sales found. Check the original sale before assuming it was paid.")));
+        if (!data.items.length) body.append(el("p", terminal ? t("terminal_empty", "No authorized terminal sales to finish. Check any uncertain payment with the provider.") : t("empty", "No eligible cash sales found. Check the original sale before assuming it was paid.")));
         if (data.needsReview) body.append(el("p", t("more", "Some records need separate review. Check the till journal."), "alert alert-warning"));
         for (const entry of data.items) {
           const row = el("div", "", "border-top pt-3 pb-2");

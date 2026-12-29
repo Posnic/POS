@@ -111,28 +111,85 @@ async function startPayment(db, scope, quote, provider) {
   }
   return publicResult(row);
 }
+// Consistency check for the local journal, not a provider signature. Only a
+// successful verifySale poll writes this marker. Older or partial records must
+// be reconciled separately before an offline manager can act on them.
+function captureDigest(row) {
+  return hash(JSON.stringify([
+    row._id, row.license, row.branch_id, row.digest, row.reference,
+    row.paymentIntentId, row.sessionId, row.capturedAt,
+  ]));
+}
+
+async function confirmedCapture(db, scope, payment) {
+  const key = identity(scope, payment._id);
+  const binding = payment.provider;
+  if (binding?.name !== 'dojo' || payment.method !== 'card' ||
+      !['sandbox', 'production'].includes(binding.environment) ||
+      !/^tm_[A-Za-z0-9_-]{1,180}$/.test(binding.terminalId || '') ||
+      !/^[A-Za-z0-9_-]{1,120}$/.test(binding.configurationId || '') ||
+      payment.currency?.currencyCode !== 'GBP' || payment.currency.currencyDigits !== 2 ||
+      !Number.isSafeInteger(payment.valueMinor) || payment.valueMinor <= 0 ||
+      String(payment.license) !== String(key.license) || String(payment.branch_id) !== String(key.branch_id))
+    fail('dojo_reconciliation_required');
+  const expected = {
+    valueMinor: payment.valueMinor, currencyCode: 'GBP', terminalId: binding.terminalId,
+    configurationId: binding.configurationId, environment: binding.environment,
+  };
+  const row = await db.collection('dojo_payment_operations').findOne({
+    ...key, ...expected, status: 'captured', digest: hash(JSON.stringify(expected)),
+    reference: 'POS-' + key._id.slice(0, 48),
+  });
+  if (!(row?.capturedAt instanceof Date) || !Number.isFinite(row.capturedAt.getTime()) ||
+      !/^pi_[A-Za-z0-9_-]{1,180}$/.test(row.paymentIntentId || '') ||
+      !/^ts_[A-Za-z0-9_-]{1,180}$/.test(row.sessionId || '') ||
+      row.captureDigest !== captureDigest(row)) fail('dojo_reconciliation_required');
+  return { paymentIntentId: row.paymentIntentId, digest: row.captureDigest };
+}
+
 async function pollPayment(db, scope, paymentId, configurationId, provider) {
   const key = identity(scope, paymentId);
   const collection = db.collection('dojo_payment_operations');
   const row = await collection.findOne(key);
   if (!row || row.configurationId !== configurationId || row.environment !== provider.environment)
     fail('dojo_payment_unavailable');
-  if (row.status === 'captured') return publicResult(row);
+  const binding = {
+    valueMinor: row.valueMinor, currencyCode: row.currencyCode, terminalId: row.terminalId,
+    configurationId, environment: provider.environment,
+  };
+  if (hash(JSON.stringify(binding)) !== row.digest || row.reference !== 'POS-' + key._id.slice(0, 48))
+    fail('dojo_reconciliation_required');
+  if (row.status === 'captured' && row.captureDigest !== undefined) {
+    if (row.captureDigest !== captureDigest(row) || !(row.capturedAt instanceof Date))
+      fail('dojo_reconciliation_required');
+    return publicResult(row);
+  }
   if (!row.sessionId || !row.paymentIntentId) fail('dojo_reconciliation_required');
   const session = await provider.getSession(row.sessionId);
   const intent = await provider.getIntent(row.paymentIntentId);
   const status = verifySale(intent, session, row);
+  // A legacy capture lacks the local consistency marker. Revalidate by
+  // reading the original session and intent only, never by creating a payment.
+  if (row.status === 'captured' && status !== 'captured') fail('dojo_reconciliation_required');
+  const capturedAt = new Date();
+  const observed = { ...key, ...binding, digest: row.digest, paymentIntentId: row.paymentIntentId,
+    sessionId: row.sessionId, reference: row.reference };
   // A stale pending poll cannot overwrite a later confirmed capture.
   await collection.updateOne(
-    { ...key, status: { $ne: 'captured' } },
+    { ...observed, ...(row.status === 'captured'
+      ? { status: 'captured', captureDigest: { $exists: false } }
+      : { status: { $ne: 'captured' } }) },
     {
       $set: {
         status,
         checkedAt: new Date(),
-        ...(status === 'captured' ? { capturedAt: new Date() } : {}),
+        ...(status === 'captured' ? { capturedAt, captureDigest: captureDigest({ ...row, capturedAt }) } : {}),
       },
     }
   );
-  return publicResult(await collection.findOne(key));
+  const latest = await collection.findOne(observed);
+  if (!latest || (latest.status === 'captured' && latest.captureDigest !== captureDigest(latest)))
+    fail('dojo_reconciliation_required');
+  return publicResult(latest);
 }
-module.exports = { startPayment, pollPayment };
+module.exports = { startPayment, pollPayment, confirmedCapture };
