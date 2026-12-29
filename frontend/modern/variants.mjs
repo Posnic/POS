@@ -1,4 +1,4 @@
-import {canSell} from './units.mjs';
+import {canSell,showStock} from './units.mjs';
 
 // The shelf endpoint pages by family. Search and barcode matches remain
 // individual products so a specific SKU never asks for a second selection.
@@ -92,7 +92,14 @@ export function mountVariants(root,{askQuantity,t,number,money,remaining,countFo
                 const value=document.createElement('b'),price=document.createElement('span'),detail=document.createElement('span');
                 value.dir='auto';
                 value.textContent=label;
+                const base=item.pickPack && item.units?.length && item.baseUnit;
                 price.textContent=money(item.price);
+                if (base) {
+                    price.dir='ltr';
+                    const unit=document.createElement('bdi');
+                    unit.textContent=base;
+                    price.append(' / ',unit);
+                }
                 const stock=remaining(item);
                 b.disabled=!canSell(item,stock,askQuantity,countFor);
                 if (item.sku) {
@@ -101,7 +108,8 @@ export function mountVariants(root,{askQuantity,t,number,money,remaining,countFo
                     detail.append(t('lang_sku','SKU')+' ',code);
                 }
                 const availability=b.disabled ? t('lang_about_unavailable','Unavailable') :
-                    Number.isFinite(stock) ? t('lang_available','Available')+' '+number(stock) : '';
+                    Number.isFinite(stock) && showStock(item)
+                        ? t('lang_available','Available')+' '+number(stock)+(base?' '+base:'') : '';
                 if (availability) detail.append((item.sku?' · ':'')+availability);
                 b.append(value,price);
                 if (detail.textContent) b.append(detail);
