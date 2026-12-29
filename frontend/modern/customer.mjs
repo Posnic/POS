@@ -85,7 +85,6 @@ export function mountCustomer(root,{fields,allowDeferred=true,create,on,picker,s
             input.type=({phone:'tel',email:'email',date_of_birth:'date'})[key] || 'text';
             input.required=required;
             input.maxLength=({name:100,phone:40,email:250,address:500})[key] || 100;
-            input.setAttribute('aria-describedby','customer-error');
             label.append(input);
             if(inputs.has(key))input.value=inputs.get(key).value;
             next.set(key,input);
@@ -114,7 +113,16 @@ export function mountCustomer(root,{fields,allowDeferred=true,create,on,picker,s
             labels.now;
         save.textContent=defer.checked?'Use for this sale':labels.save;
     }
+    function clearIssue() {
+        error.textContent='';
+        for(const input of inputs.values()){
+            input.removeAttribute('aria-invalid');
+            input.removeAttribute('aria-describedby');
+        }
+    }
     function invalid(input,message) {
+        clearIssue();
+        input.setAttribute('aria-describedby','customer-error');
         input.closest('label').after(error);
         error.textContent=message;
         input.setAttribute('aria-invalid','true');
@@ -146,17 +154,20 @@ export function mountCustomer(root,{fields,allowDeferred=true,create,on,picker,s
         save.hidden=false;
         effect.hidden=false;
         cancel.removeAttribute('aria-describedby');
-        error.textContent='';
+        clearIssue();
         cancel.textContent=t('lang_cancel','Cancel');
-        for (const input of inputs.values()) input.removeAttribute('aria-invalid');
         get('#new-person').textContent=draft ? edit.textContent : add.textContent;
         const query=fromPicker ? search.value.trim() : '';
-        if (/^\+?[0-9][0-9 ()-]{5,}$/.test(query)) {
-            if (inputs.has('phone')) inputs.get('phone').value=query;
-        } else inputs.get('name').value=query;
         if(draft){
             for(const [key,control] of inputs)control.value=draft[key] || '';
             defer.checked=true;
+        }else if(query){
+            // Infer only the destination, never permission to store a contact.
+            // Keep the original lookup intact behind this form on cancellation.
+            const key=/^[^@\s]+@[^@\s]+$/u.test(query)?'email':
+                /^\+?[0-9]{6,}$/.test(query.replace(/[ ()-]/g,''))?'phone':'name';
+            const target=inputs.get(key);
+            if(target)target.value=query;
         }
         lock(false);
         dialog.showModal();
@@ -190,8 +201,8 @@ export function mountCustomer(root,{fields,allowDeferred=true,create,on,picker,s
     });
     on(dialog,'cancel',event=>{event.preventDefault();cancel.click();});
     on(form,'input',event=>{
-        error.textContent='';
-        event.target.removeAttribute('aria-invalid');
+        const invalidInput=get('input[aria-invalid=true]');
+        if(!invalidInput || event.target===invalidInput)clearIssue();
         refresh();
     });
     on(form,'keydown',event=>{
@@ -204,7 +215,9 @@ export function mountCustomer(root,{fields,allowDeferred=true,create,on,picker,s
         const data={};
         for (const [key,input] of inputs) {
             let text=value(key);
-            if (input.required && !text) return invalid(input,names[key]+' · '+t('lang_rd_required','Required'));
+            if (input.required && !text) return invalid(input,key==='name'
+                ? t('lang_enter_a_customer_name','Enter a customer name.')
+                : names[key]+' · '+t('lang_rd_required','Required'));
             if (!input.validity.valid) return invalid(input,input.validationMessage);
             if (!text) continue;
             if (key==='phone') {
@@ -218,7 +231,7 @@ export function mountCustomer(root,{fields,allowDeferred=true,create,on,picker,s
         get('footer').before(error);
         const deferred=defer.checked;
         pending=true;
-        error.textContent='';
+        clearIssue();
         lock(true);
         save.textContent=deferred?'Adding…':labels.saving;
         try {

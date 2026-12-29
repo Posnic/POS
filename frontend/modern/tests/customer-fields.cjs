@@ -23,6 +23,22 @@ module.exports=async function customerFields(page,db,session){
     const name='Field sample '+Date.now();
     const people=db.collection('customers');
     const sales=await db.collection('sales').countDocuments();
+    const fromLookup=async query=>{
+        await page.keyboard.down('Alt');
+        try{await press('c');}finally{await page.keyboard.up('Alt');}
+        await page.waitForSelector('#customer-picker input:focus');
+        await page.keyboard.sendCharacter(query);
+        await press('F3');
+        await page.waitForSelector('#new-name:focus',{timeout:5000});
+    };
+    const back=async query=>{
+        await press('Escape');
+        await page.waitForSelector('#customer-picker input:focus',{timeout:5000});
+        assert.equal(await page.$eval('#customer-picker input',el=>el.value),query);
+        await press('Escape');
+    };
+    const email='test+counter@example.invalid';
+    const phone='(202) 555-0136';
     try{
         if(process.argv.includes('--no-customers')){
             const current=await reload(['city:required']);
@@ -48,6 +64,56 @@ module.exports=async function customerFields(page,db,session){
         assert.deepEqual(nameOnly.customerFields,[]);
         assert.deepEqual(await open(),['name:required']);
         await press('Escape');
+        for(const query of [email,phone]){
+            await fromLookup(query);
+            assert.equal(await page.$eval('#new-name',el=>el.value),'');
+            assert.equal(await page.$('#new-email,#new-phone'),null);
+            await back(query);
+        }
+        console.log('STATE hidden contacts stayed out of Name, Escape preserved the search');
+        if(process.argv.includes('--customer-prefill')){
+            await reload(['phone','email']);
+            await press('F2');
+            await page.keyboard.type('Cro');
+            await press('Enter');
+            await page.waitForSelector('#kb-save:enabled');
+            const count=await people.countDocuments();
+            const basket=()=>page.$eval('.lines',el=>el.innerText);
+            const before=await basket();
+            for(const [layout,query,target] of [['keyboard',email,'email'],['grid',phone,'phone'],['modern','Rina 42','name']]){
+                await page.select('.layout-choice',layout);
+                await fromLookup(query);
+                const values=await page.$$eval('.customer-fields input',els=>Object.fromEntries(els.map(el=>[el.name,el.value])));
+                assert.deepEqual(values,{name:'',email:'',phone:'',[target]:query});
+                await back(query);
+            }
+            await page.select('.layout-choice','keyboard');
+            await fromLookup(email);
+            await press('Enter');
+            assert.ok(await page.$('#new-name:focus[aria-invalid=true][aria-describedby=customer-error]'));
+            assert.equal(await page.$eval('#customer-error',el=>el.innerText),'Enter a customer name.');
+            assert.equal(await page.$('#new-email[aria-describedby], #new-phone[aria-describedby]'),null);
+            await press('Tab');
+            await page.keyboard.type('2');
+            await press('Backspace');
+            assert.ok(await page.$('#new-name[aria-invalid=true]'));
+            await page.keyboard.down('Shift');
+            try{await press('Tab');}finally{await page.keyboard.up('Shift');}
+            assert.ok(await page.$('#new-name:focus'));
+            assert.equal(await people.countDocuments(),count);
+            if(process.env.BOARD)await page.screenshot({path:process.env.BOARD+'/name-required.png'});
+            await page.keyboard.type('Example Buyer');
+            assert.equal(await page.$('#new-name[aria-invalid],#new-name[aria-describedby],#customer-error:not(:empty)'),null);
+            await press('Enter');
+            await page.waitForSelector('#product-query:focus',{timeout:6000});
+            await page.waitForSelector('#kb-save:enabled');
+            assert.equal(await people.countDocuments({name:'Example Buyer',email}),1);
+            assert.equal(await people.countDocuments(),count+1);
+            assert.equal(await basket(),before);
+            assert.equal(await db.collection('sales').countDocuments(),sales);
+            console.log('STATE lookup contact placed correctly in all layouts, cancelled and saved once, basket retained');
+            return;
+        }
         for(const choice of ['grid','modern','keyboard']){
             await page.select('.layout-choice',choice);
             if(choice==='grid'){
