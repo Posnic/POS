@@ -893,10 +893,20 @@ export function mountSale(root, { stockEntry, quickSale, loadSaleGuides, loadBas
         ready();
     }
     const photos=get('#shelf-photos');
+    // Keep media off the scan path. A result may move between layouts
+    // without being rebuilt, including a cached page restored after search.
+    function showPhotos(){
+        if(root.dataset.view!=='touch' || grid.classList.contains('price-list'))return;
+        for(const image of grid.querySelectorAll('img[data-photo]')){
+            image.src=image.dataset.photo;
+            delete image.dataset.photo;
+        }
+    }
     on(photos,'click',()=>{
         const first=Array.from(grid.children).find(el=>el.offsetTop+el.offsetHeight>grid.scrollTop+grid.offsetTop);
         const list=grid.classList.toggle('price-list');
         photos.setAttribute('aria-pressed',String(!list));
+        if(!list)showPhotos();
         if(first && grid.scrollHeight>grid.clientHeight)grid.scrollTop=first.offsetTop-grid.offsetTop;
     });
     const grid=get('.shelf'), productFeedback=get('#product-feedback'), message=productFeedback.querySelector('p');
@@ -992,6 +1002,7 @@ export function mountSale(root, { stockEntry, quickSale, loadSaleGuides, loadBas
         // and price refreshes invalidate it. Never cache search results.
         if(pageTiles && pageTiles.items===items){
             grid.replaceChildren(...pageTiles.buttons);
+            showPhotos();
             visibleCatalogue=items;
             searchState('idle');
             return;
@@ -1043,7 +1054,10 @@ export function mountSale(root, { stockEntry, quickSale, loadSaleGuides, loadBas
             if (product.image && (!fields || fields.includes('image'))) {
                 const image=document.createElement('img');
                 image.alt='';
-                image.src=product.image;
+                image.loading='lazy';
+                image.decoding='async';
+                image.dataset.photo=product.image;
+                image.addEventListener('error',()=>image.remove(),{once:true});
                 b.prepend(image);
             }
             if(showPrice)b.append(price);
@@ -1058,6 +1072,7 @@ export function mountSale(root, { stockEntry, quickSale, loadSaleGuides, loadBas
             pageTiles={items:page.products,buttons:Array.from(fragment.children)};
         }
         grid.replaceChildren(fragment);
+        showPhotos();
         if (!matches.length) searchState('empty',t('lang_sl_no_matches','No matching products.'));
         else if (suggested) searchState('suggested',t('lang_suggested','Suggested:')+(keyboard.active()?' ↓ Enter':''));
         else if (search.value.trim()) searchState('results',
@@ -2797,6 +2812,7 @@ export function mountSale(root, { stockEntry, quickSale, loadSaleGuides, loadBas
         browsePending:()=>submitSearch('browse'),
         showProducts(){
             if(catalogueDeferred && !search.value.trim())showCatalogue();
+            else showPhotos();
         },
         status,review,editCount,lineDiscount:!!editLine,canPrint:!!receipt||!!savedPreview,previewOnly:!!savedPreview,contributions:keyboardActions,signal:life.signal,
         missedScan:()=>barcode?.unresolved(),

@@ -3622,3 +3622,20 @@
         & footer button { line-height:1.2; }
     }
 }
+
+/* The till must keep the same rows in reach when only some items have a photo. */
+@media (min-width:960px) {
+    .modern-sale[data-view=touch] #product-results:not(.price-list) > button {
+        display:grid; grid-template-columns:minmax(0,1fr); align-content:center;
+        align-items:center; text-align:start; padding:10px; gap:4px 12px; min-height:88px;
+    }
+    .modern-sale[data-view=touch] #product-results:not(.price-list) > button:has(img) {
+        grid-template-columns:64px minmax(0,1fr);
+    }
+    .modern-sale[data-view=touch] #product-results:not(.price-list) > button > img {
+        grid-area:1/1/3; width:64px; height:64px; margin:0; border-radius:9px; object-fit:cover;
+    }
+    .modern-sale[data-view=touch] #product-results:not(.price-list) > button > :is(b,span) {
+        grid-column:-2/-1; grid-row:auto;
+    }
+}

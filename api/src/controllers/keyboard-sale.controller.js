@@ -12,6 +12,24 @@ const { counterPolicy } = require('../utils/currency');
 const { activeCatalog } = require('../services/ask-posnic-catalog');
 const demoData = require('../services/demo-data');
 const { codes } = require('../utils/item-barcodes');
+const imageStore = require('../utils/image-store');
+
+// Resolve only bundled demo photos and local uploads. Do not expose a
+// stored remote URL, an unrelated upload, or another shop's content key.
+function productPhoto(stored, tenant) {
+  if (typeof stored !== 'string') return {};
+  const demo = stored.match(/^\/?(?:public\/)?static\/images\/demo\/([\w-]+\.webp)$/i);
+  if (demo) return { image: '/static/images/demo/' + demo[1] };
+  const url = imageStore.resolve(stored);
+  if (!url.startsWith('/uploads/')) return {};
+  const key = url.slice('/uploads/'.length);
+  if (imageStore.isValidKey(key)) {
+    if (!key.startsWith(String(tenant) + '/items/')) return {};
+  } else if (!imageStore.isLegacyFile(key) || (key.includes('/') && !/^item_images\/[^/]+$/.test(key))) {
+    return {};
+  }
+  return { image: url };
+}
 const { searchPattern } = require('../utils/safe-search');
 const {
   conditions,
@@ -1012,6 +1030,8 @@ async function keyboardSale(req, res, next, operation) {
             unit: 1,
             itemid: 1,
             item_code: 1,
+            ...(kind === 'tiles' || (kind === 'search' && (!displayFields || displayFields.includes('image')))
+              ? { image: 1 } : {}),
             ...(kind === 'search' || kind === 'barcode' ? {
               category_name: 1, supplier_name: 1, stock_locations: 1,
               track_inventory: 1, item_kind: 1, available_quantity: 1,
@@ -1147,6 +1167,7 @@ async function keyboardSale(req, res, next, operation) {
             : { whole: true }),
           price: Number(item.selling_price),
           ...details(item),
+          ...(item.image ? productPhoto(item.image, req.tenant?._id || req.tenant?.id || req.tenantId || 'local') : {}),
           sku: String(item.itemid || item.item_code || codes(item)[0] || ''),
           barcodes: codes(item),
         })),

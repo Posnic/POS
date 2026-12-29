@@ -18,10 +18,12 @@ async function run(){
     if(shiftReports && (restricted || !process.argv.includes('--shift-roundtrip') || !process.argv.includes('--many-registers'))){
         throw Error('--shift-reports requires an unrestricted --shift-roundtrip --many-registers fixture');
     }
+    const photos=process.argv.includes('--product-photos') && require('./product-photos.cjs');
     const fixture=await require('./shop.cjs').start({restricted});
     let browser,page,timing;
     try{
         const branches=fixture.db.collection('branches');
+        if(photos)await photos.seed(fixture.db);
         const weightSale=process.argv.includes('--weight-sale') && require('./weight-sale.cjs');
         if(weightSale)await weightSale.seed(fixture.db);
         if(process.argv.includes('--scan-draft'))await branches.updateOne({branch_name:'Test Bakery'},
@@ -132,6 +134,7 @@ async function run(){
         if(large)await require('./catalogue.cjs').seed(fixture.db,(rtlCatalogue || delayedCatalogue)?45:1200);
         browser=await puppeteer.launch({headless:true});
         page=await browser.newPage();
+        if(photos)photos.track(page);
         let rosterReady;
         if(optionalTeam)page.on('response',response=>{
             if(new URL(response.url()).pathname==='/sales-team/lookup' && response.ok())rosterReady=response;
@@ -575,7 +578,7 @@ async function run(){
         const {catalog}=session;
         if(!large)assert.deepEqual(catalog.map(item=>item.name),['Cinnamon Roll','Croissant','Danish Pastry','Sourdough']);
         await page.waitForSelector('.keyboard-sale');
-        for(const layout of ['grid','modern','keyboard'])await page.select('.layout-choice',layout);
+        if(!photos)for(const layout of ['grid','modern','keyboard'])await page.select('.layout-choice',layout);
         if(compactHeader){
             await compactHeader.exercise(page,session);
             assert.deepEqual(errors,[]);
@@ -766,6 +769,11 @@ async function run(){
             assert.equal(await fixture.db.collection('sales').countDocuments(),0);
             assert.deepEqual(errors,[]);
             console.log('Sandbox dismissal restored scanner focus and F3. Keyboard reopen and dismissal passed');
+            return;
+        }
+        if(photos){
+            await photos.exercise(page,fixture.db);
+            assert.deepEqual(errors,[]);
             return;
         }
         if(process.argv.includes('--search-details')){
@@ -1453,6 +1461,7 @@ async function run(){
         finally{
             await browser?.close();
             await fixture.close();
+            photos && photos.cleanup();
         }
     }
 }
