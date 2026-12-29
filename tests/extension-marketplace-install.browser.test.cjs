@@ -294,7 +294,19 @@ test(
     delete process.env.POSNIC_EXTENSION_REVIEWS_FILE;
     reviews = [];
     await button('Verify package').click();
-    await p.getByText(/Not reviewed by Posnic. Only continue/).waitFor();
+    const warning = p.getByText(/Not reviewed by Posnic. Only continue/);
+    await warning.waitFor();
+    const contrast = await warning.evaluate((element) => {
+      const luminance = (color) => color.match(/[0-9.]+/g).slice(0, 3).reduce((sum, value, i) => {
+        const c = Number(value) / 255;
+        return sum + [0.2126, 0.7152, 0.0722][i] *
+          (c <= 0.04045 ? c / 12.92 : ((c + 0.055) / 1.055) ** 2.4);
+      }, 0);
+      const style = getComputedStyle(element);
+      const a = luminance(style.color), b = luminance(style.backgroundColor);
+      return (Math.max(a, b) + 0.05) / (Math.min(a, b) + 0.05);
+    });
+    assert.ok(contrast >= 4.5, 'The unreviewed publisher warning must be legible');
     await p.getByText(/Package signature verified for/).waitFor();
     if (process.env.PRINT_EVIDENCE_DIR)
       await p.screenshot({
