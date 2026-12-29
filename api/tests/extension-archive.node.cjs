@@ -2,7 +2,7 @@
 const { test } = require('node:test');
 const assert = require('node:assert/strict');
 const crypto = require('node:crypto');
-const zlib = require('node:zlib');
+const { zip } = require('../../tests/helpers/extension-zip.cjs');
 const fs = require('node:fs');
 const os = require('node:os');
 const path = require('node:path');
@@ -12,46 +12,7 @@ const { readExtensionArchive, MAX_ARCHIVE_BYTES } = require('../src/services/ext
 const keys = crypto.generateKeyPairSync('ed25519');
 const options = { publicKey: keys.publicKey, capabilities: ['namespace.commands.v1'] };
 
-// Small ZIP fixture writer: deliberately permits malformed metadata for
-// boundary tests. Production packaging must not use this helper.
-function zip(entries) {
-  const local = [],
-    central = [];
-  let offset = 0;
-  for (const entry of entries) {
-    const name = Buffer.from(entry.name),
-      body = entry.body || Buffer.from('x');
-    const method = entry.method ?? 8;
-    const compressed = method === 8 ? zlib.deflateRawSync(body) : body;
-    const header = Buffer.alloc(30),
-      directory = Buffer.alloc(46);
-    header.writeUInt32LE(0x04034b50);
-    header.writeUInt16LE(20, 4);
-    header.writeUInt16LE(entry.flags || 0, 6);
-    header.writeUInt16LE(method, 8);
-    header.writeUInt32LE(zlib.crc32(body), 14);
-    header.writeUInt32LE(compressed.length, 18);
-    header.writeUInt32LE(entry.declaredSize ?? body.length, 22);
-    header.writeUInt16LE(name.length, 26);
-    directory.writeUInt32LE(0x02014b50);
-    directory.writeUInt16LE(0x0314, 4);
-    header.copy(directory, 6, 4, 30);
-    directory.writeUInt32LE(entry.attributes ?? (0o100644 << 16) >>> 0, 38);
-    directory.writeUInt32LE(offset, 42);
-    local.push(header, name, compressed);
-    central.push(directory, name);
-    offset += header.length + name.length + compressed.length;
-  }
-  const directory = Buffer.concat(central),
-    end = Buffer.alloc(22);
-  end.writeUInt32LE(0x06054b50);
-  end.writeUInt16LE(entries.length, 8);
-  end.writeUInt16LE(entries.length, 10);
-  end.writeUInt32LE(directory.length, 12);
-  end.writeUInt32LE(offset, 16);
-  return Buffer.concat([...local, directory, end]);
-}
-function signedEntries(extra = [], consent = false) {
+function signedEntries(extra = [], consent = false, dependency) {
   const metadata = {
     id: 'posnic.example',
     version: '1.0.0',
@@ -62,6 +23,10 @@ function signedEntries(extra = [], consent = false) {
     commands: { 'payment.confirmCash': ['write'] },
     requiredCapabilities: ['namespace.commands.v1'],
   };
+  if (dependency) {
+    metadata.desktopConnector = dependency;
+    metadata.requiredCapabilities.push('desktop.connectors.v1');
+  }
   if (consent) {
     metadata.requiredCapabilities.push('access.consent.v1');
     metadata.accessPolicy = {
@@ -325,4 +290,48 @@ test('activation queue persists only a verified package identity and rejects par
     );
     fs.rmSync(directory, { recursive: true, force: true });
   }
+});
+
+test('staging rejects undeclared archives, nested dependencies and inconsistent directories before writes', async t => {
+  const root = fs.mkdtempSync(path.join(os.tmpdir(), 'nested-extension-'));
+  t.after(() => fs.rmSync(root, { recursive: true, force: true }));
+  const dependency = { name:'shipping', version:'1.0.0',
+    archive:'desktop/connector.zip', manifest:'desktop/connector.json' };
+  const config = { ...options, root, capabilities: [...options.capabilities, 'desktop.connectors.v1'] };
+  const script = { name: 'src/index.js', body: Buffer.from('module.exports = {};') };
+  const inner = zip([script]);
+  const bundle = (entries, expected = entries) => {
+    const manifest = { version: dependency.version, kind:'connector:shipping',
+      files: expected.map(item => ({ path:item.name, sha256: AssetUpdater.hash(item.body) })) };
+    manifest.signature = crypto.sign(null, Buffer.from(AssetUpdater.signedPayload(manifest)),
+      keys.privateKey).toString('base64');
+    return zip(signedEntries([
+      { name: dependency.archive, body: zip(entries) },
+      { name: dependency.manifest, body: Buffer.from(JSON.stringify(manifest)) },
+    ], false, dependency));
+  };
+  const fixture = extras => zip(signedEntries(extras));
+  for (const [bytes, code] of [
+    [fixture([{ name: 'assets/second.ZIP', body: inner }]), 'extension_archive_nested'],
+    [fixture([{ name: 'assets/second.bin', body: inner }]), 'extension_archive_nested'],
+    [fixture([{ name: dependency.archive, body: inner }]), 'extension_archive_nested'],
+    [fixture([{ name: 'Views/a.js', body: script.body }, { name: 'views/b.js', body: script.body }]),
+      'extension_archive_path_invalid'],
+    [bundle([script, { name: 'data.bin', body: inner }]), 'extension_archive_nested'],
+    [bundle([script, { name: 'other.js', body: script.body }], [script]), 'extension_desktop_bundle_invalid'],
+    [bundle([{ ...script, body: Buffer.from('changed') }], [script]), 'extension_desktop_bundle_invalid'],
+    [bundle([{ ...script, attributes: (0o120777 << 16) >>> 0 }]), 'extension_archive_special_file'],
+    [bundle([{ name: 'COM2.js', body: script.body }]), 'extension_archive_path_invalid'],
+    [bundle([script, script]), 'extension_archive_path_invalid'],
+    [bundle([{ ...script, body: Buffer.alloc(20 * 1024 * 1024) }]), 'extension_archive_expansion_limit'],
+    [fixture([]).subarray(0, -3), 'extension_archive_invalid'],
+  ]) {
+    await assert.rejects(stageExtensionArchive(bytes, config), { code });
+    assert.deepEqual(fs.readdirSync(root), []);
+  }
+  const approved = await stageExtensionArchive(bundle([script]), config);
+  assert.equal(approved.existing, false);
+  assert.deepEqual(fs.readdirSync(path.join(approved.directory, 'desktop')).sort(),
+    ['connector.json', 'connector.zip']);
+  assert.equal(fs.existsSync(path.join(root, approved.id, 'current')), false);
 });

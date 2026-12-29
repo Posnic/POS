@@ -30,7 +30,9 @@ const files = [
   'tests/startup-recovery-actions.test.js',
 ];
 console.log('Running ' + files.length + ' local extension and recovery suites');
-const stream = run({ files, concurrency: 2, timeout: 180000 });
+// On a shared test volume keep only one isolated database suite active.
+const concurrency = process.argv.includes('--serial') ? 1 : 2;
+const stream = run({ files, concurrency, timeout: 180000 });
 let completed = 0;
 stream.on('test:fail', () => { process.exitCode = 1; });
 stream.on('test:pass', ({ skip, todo }) => {

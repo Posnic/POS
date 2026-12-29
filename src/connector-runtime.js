@@ -28,6 +28,7 @@
 const fs = require('fs');
 const path = require('path');
 const { spawn } = require('child_process');
+const { readExtensionFile } = require('./extension-file');
 const { AssetUpdater, MAX_BOOT_ATTEMPTS } = require('./asset-updater');
 
 // Kept outside versions so pruning or reinstalling a package cannot erase a rollback.
@@ -99,6 +100,14 @@ class ConnectorSupervisor {
   /* ---------------------------------------------------------------- *
    * What exists on this till
    * ---------------------------------------------------------------- */
+
+  async _readDesktopBundle(filename, manifest) {
+    // In packaged Electron the API lives alongside the application archive.
+    const packaged = process.versions.electron && require('electron').app?.isPackaged;
+    const host = packaged ? process.resourcesPath : path.resolve(__dirname, '..');
+    const { readConnectorArchive } = require(path.join(host, 'api/src/services/extension-archive'));
+    return readConnectorArchive(readExtensionFile(filename, 2 * 1024 * 1024), manifest);
+  }
 
   _engine(name) {
     const entry = this._entry(name);
@@ -235,6 +244,7 @@ class ConnectorSupervisor {
         fs.rmSync(path.join(this.incomingDir, name), { recursive: true, force: true });
         continue;
       }
+      if ((!extract || !loadTree) && !this.desktopGrants?.has(name)) continue;
       const nameDir = path.join(this.incomingDir, name);
       const versions = fs
         .readdirSync(nameDir, { withFileTypes: true })
@@ -245,13 +255,20 @@ class ConnectorSupervisor {
       for (const version of versions) {
         const dir = path.join(nameDir, version);
         try {
+          const delivery = path.join(dir, '.extension-delivery');
+          if (fs.lstatSync(delivery, { throwIfNoEntry: false })) {
+            const assigned = this.desktopGrants?.get(name)?.connectorDigest;
+            if (!assigned || readExtensionFile(delivery, 64).toString('utf8') !== assigned) continue;
+          }
           const manifestFile = path.join(dir, 'manifest.json');
           const zipFile = path.join(dir, 'bundle.zip');
           if (!fs.existsSync(manifestFile) || !fs.existsSync(zipFile)) {
             this.log(`[connector:${name}] ${version}: incomplete download, discarding`);
             continue;
           }
-          const manifest = JSON.parse(fs.readFileSync(manifestFile, 'utf8'));
+          const manifest = JSON.parse(this.desktopGrants?.has(name)
+            ? readExtensionFile(manifestFile, 128 * 1024)
+            : fs.readFileSync(manifestFile, 'utf8'));
           if (manifest.kind !== 'connector:' + name || String(manifest.version) !== String(version)) {
             this.log(`[connector:${name}] ${version}: manifest does not describe this release, discarding`);
             continue;
@@ -274,13 +291,21 @@ class ConnectorSupervisor {
           }
           // Replaying the same dependency must not reset the boot counter.
           if (pin && engine.activeVersion() === version && sameDesktopBuild(engine, pin)) continue;
-          const treeDir = path.join(dir, 'tree');
-          fs.mkdirSync(treeDir, { recursive: true });
-          await extract(zipFile, treeDir);
+          let contents;
+          if (grant) {
+            // No external extractor or filesystem tree for extension dependencies.
+            contents = await this._readDesktopBundle(zipFile, manifest);
+          } else {
+            const treeDir = path.join(dir, 'tree');
+            fs.mkdirSync(treeDir, { recursive: true });
+            await extract(zipFile, treeDir);
+            if (this.stopped || this.desktopGrants?.get(name) !== grant) continue;
+            contents = loadTree(treeDir);
+          }
           // Disabling or reassigning a connector while the extractor runs
           // invalidates this delivery, even when the versions are identical.
           if (this.stopped || this.desktopGrants?.get(name) !== grant) continue;
-          const staged = engine.stage(manifest, loadTree(treeDir));
+          const staged = engine.stage(manifest, contents);
           if (!staged.ok) {
             this.log(`[connector:${name}] stage refused ${version}: ${staged.reason}`);
             continue;
@@ -478,7 +503,7 @@ class ConnectorSupervisor {
 
   /* Everything installed AND enabled, after adopting downloads. */
   async startAll({ extract, loadTree } = {}) {
-    if (extract && loadTree) {
+    if ((extract && loadTree) || this.desktopGrants?.size) {
       try {
         await this.applyIncoming({ extract, loadTree });
       } catch (err) {

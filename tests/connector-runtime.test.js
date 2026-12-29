@@ -40,7 +40,9 @@ function signedManifest(name, version, files, privateKey = keys.privateKey) {
 function download(root, name, version, files, manifest) {
   const dir = path.join(root, 'incoming', name, version);
   fs.mkdirSync(dir, { recursive: true });
-  fs.writeFileSync(path.join(dir, 'bundle.zip'), 'zipbytes');
+  const { zip } = require('./helpers/extension-zip.cjs');
+  fs.writeFileSync(path.join(dir, 'bundle.zip'), zip(Object.entries(files).map(([name, bytes]) =>
+    ({ name, body: Buffer.from(bytes) }))));
   fs.writeFileSync(path.join(dir, 'manifest.json'), JSON.stringify(manifest));
   return async (zip, dest) => {
     for (const [p, body] of Object.entries(files)) {
@@ -205,7 +207,7 @@ test('desktop restarts preserve failed attempts, isolate the failed build and ac
     });
     t.after(() => sup.stopAll());
     const manifest = signedManifest(name, version, contents);
-    const extract = download(root, name, version, contents, manifest);
+    download(root, name, version, contents, manifest);
     let extractions = 0;
     sup.registerDesktop(name, {
       connectorVersion: version,
@@ -213,7 +215,9 @@ test('desktop restarts preserve failed attempts, isolate the failed build and ac
       revoke() {},
       config: () => ({enabled: true, token: 'synthetic'}),
     });
-    await sup.startAll({extract: async (...args) => { extractions++; await extract(...args); }, loadTree});
+    const read = sup._readDesktopBundle.bind(sup);
+    sup._readDesktopBundle = (...args) => { extractions++; return read(...args); };
+    await sup.startAll({extract: () => assert.fail('external extraction'), loadTree});
     assert.equal(extractions, allowExtract ? 1 : 0);
     return sup;
   }
@@ -271,11 +275,14 @@ test('disabling a desktop connector during extraction leaves the current release
     revoke() { revoked = true; },
     config: () => ({enabled: true, token: 'synthetic'}),
   });
-  await sup.startAll({extract: async (...args) => {
-    await extract(...args);
+  const read = sup._readDesktopBundle.bind(sup);
+  sup._readDesktopBundle = async (...args) => {
+    const result = await read(...args);
     sup.registerDesktop(name, null);
     sup.stop(name);
-  }, loadTree});
+    return result;
+  };
+  await sup.startAll({extract, loadTree});
   assert.equal(revoked, true);
   assert.equal(sup._engine(name).activeVersion(), '1.0.0');
   assert.equal(fs.existsSync(path.join(sup._engine(name).versionsDir, next.version)), false);
@@ -299,7 +306,8 @@ test('a failed adoption cannot give an old connector the new desktop grant or st
     config() { reads++; return {enabled: true, token: 'synthetic'}; },
   });
   download(root, 'example', '2.0.0', files, signedManifest('example', '2.0.0', files));
-  await sup.startAll({extract: async () => { throw Error('interrupted'); }, loadTree});
+  fs.writeFileSync(path.join(root, 'incoming', 'example', '2.0.0', 'bundle.zip'), 'interrupted');
+  await sup.startAll({extract: () => assert.fail('external extraction'), loadTree});
   assert.equal(reads, 0);
   assert.equal(spawned.length, 1);
   assert.equal(sup.desktopState('example', '2.0.0'), 'version-mismatch');
@@ -561,4 +569,32 @@ test('a spawn that throws parks the connector instead of crashing the till', asy
   assert.strictEqual(sup.start('whatsapp'), false);
   const st = sup.status().find((s) => s.name === 'whatsapp');
   assert.strictEqual(st.state, 'broken');
+});
+
+test('an interrupted extension delivery cannot become an independent connector after restart', async t => {
+  const profile = fs.mkdtempSync(path.join(os.tmpdir(), 'connector-handoff-'));
+  t.after(() => fs.rmSync(profile, { recursive: true, force: true }));
+  const { stage } = require('../src/extension-desktop-connector');
+  const { zip } = require('./helpers/extension-zip.cjs');
+  const root = path.join(profile, 'connector-runtime');
+  const name = 'shipping', version = '1.0.0';
+  const dependency = { name, version, archive:'desktop/connector.zip', manifest:'desktop/connector.json' };
+  const files = { 'src/index.js':'module.exports = {};' };
+  const manifest = signedManifest(name, version, files);
+  const archive = zip([{ name:'src/index.js', body:Buffer.from(files['src/index.js']) }]);
+  const deliver = () => stage({ profile, dependency, archive, manifest, publicKey: PUBLIC_KEY });
+  const sup = new ConnectorSupervisor({ root, publicKey: PUBLIC_KEY, spawnImpl: () => fakeChild() });
+  t.after(() => sup.stopAll());
+  let calls = 0;
+  deliver();
+  assert.deepEqual(await sup.applyIncoming({ extract: () => { calls++; }, loadTree }), { applied: [] });
+  assert.equal(calls, 0);
+  assert.equal(sup._engine(name).activeVersion(), null);
+  const { digest } = deliver();
+  sup.registerDesktop(name, { connectorVersion:version, connectorDigest:digest,
+    config: () => ({ enabled:true, token:'synthetic' }), revoke() {} });
+  assert.deepEqual(await sup.startAll(), [name]);
+  assert.equal(sup._engine(name).activeVersion(), version);
+  assert.equal(fs.readFileSync(path.join(sup._engine(name).activeDir(), 'src/index.js'), 'utf8'),
+    files['src/index.js']);
 });

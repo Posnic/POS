@@ -55,10 +55,14 @@ function stage({ profile, dependency, archive, manifest, publicKey }) {
   )
     fail('extension_desktop_signature_invalid');
   const target = path.join(profile, 'connector-runtime', 'incoming', dep.name, dep.version);
+  // Mark the delivery before the ZIP appears. An interrupted handoff cannot
+  // later be mistaken for an independently provisioned connector.
+  const digest = AssetUpdater.hash(AssetUpdater.signedPayload(manifest));
+  atomicWrite(path.join(target, '.extension-delivery'), digest);
   // The supervisor independently verifies every archive member before running it.
   atomicWrite(path.join(target, 'bundle.zip'), archive);
   atomicWrite(path.join(target, 'manifest.json'), JSON.stringify(manifest));
-  return { name: dep.name, version: dep.version, digest: AssetUpdater.hash(AssetUpdater.signedPayload(manifest)) };
+  return { name: dep.name, version: dep.version, digest };
 }
 
 async function provision({ cloud, identity, extensionId, packageDigest, branchId, fetcher = fetch }) {
@@ -310,8 +314,8 @@ async function prepare({ profile, db, descriptors, publicKey, storage, register,
       const staged = stage({
         profile,
         dependency: dep,
-        archive: fs.readFileSync(path.join(descriptor.packageDirectory, dep.archive)),
-        manifest: JSON.parse(fs.readFileSync(path.join(descriptor.packageDirectory, dep.manifest))),
+        archive: readExtensionFile(path.join(descriptor.packageDirectory, dep.archive), 2 * 1024 * 1024),
+        manifest: JSON.parse(readExtensionFile(path.join(descriptor.packageDirectory, dep.manifest), 128 * 1024)),
         publicKey,
       });
       if (typeof register !== 'function') fail('extension_desktop_registration_required');

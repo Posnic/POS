@@ -1,5 +1,32 @@
 # Build a signed extension for Posnic
 
+## Package limits and desktop dependencies
+
+Use one signed ZIP with the root manifest and at most 250 signed files.
+The upload limit is 24 MiB, the expanded file budget is 20 MiB and the
+root manifest has a separate 128 KiB limit. Use ordinary files, consistent
+directory spelling and paths that are valid on Windows. For example, use
+one spelling for the parent of both `views/index.html` and `views/app.js`.
+Avoid nested archives in runtime packages and source handovers. The reader
+rejects common archive suffixes and file signatures even when renamed.
+These checks do not establish that arbitrary binary content is safe.
+
+A declared desktop connector is the one supported nested ZIP. Declare
+`desktop.connectors.v1` and specify the exact dependency name, version,
+`desktop/connector.zip` and `desktop/connector.json`. Keep its compressed
+ZIP within 2 MiB and its separate signed manifest within 128 KiB. Every
+inner file must match that manifest. Inner files count toward the shared
+expanded budget and may not contain further archives. Package inspection
+checks inventory and hashes. The desktop host independently verifies the
+connector signer and checks the assigned build before installation.
+
+For a new delivery, the host records the expected connector digest before
+writing the ZIP. An unassigned delivery cannot be adopted as an independent
+connector on restart. The supervisor checks the assigned ZIP in memory and
+passes only verified members to staging. Leave independently provisioned
+connectors on their existing update path. Before rollout check for older
+deliveries without this marker and reissue incompatible packages.
+
 ## Run a disposable example
 
 Use a development checkout with the root and API dependencies installed. From its root in PowerShell run
