@@ -4,30 +4,93 @@ const moment = require('moment-timezone');
 const money = require('../utils/currency');
 const { customerFilter } = require('./ai-assist-largest-bill');
 
-// Keep a threshold attached to the exact read. It must never relax the
-// separate reminder or export rules, or silently include all overdue bills.
-function overdueThreshold(question) {
-  const q = question
-    .trim()
-    .replace(/\s+/g, ' ')
-    .replace(/[?.!]+$/, '');
-  const match =
-    /^(?:(?:can|could|would) you )?(?:(?:show|list|find|display)(?: me)? |which )?(?:(?:the|all) )?(?:customer )?(debts?|receivables?|outstanding balances?|unpaid (?:bills?|invoices?)|customers?) (?:(?:that|which|who) )?(?:are |is )?(older than|more than|over|at least) ([0-9]{1,5}) days?(?: (overdue|past[ -]due|late))?$/i.exec(
-      q
+// Resolve day counts relative to the outlet's due dates. Bounds are inclusive
+// internally. Explicitly different wording such as "over" and "at least"
+// must remain distinguishable at the boundary.
+function dayRange(text) {
+  const span = /^(?:between )?(\d{1,5}) *(?:-|to|through|and) *(\d{1,5})[ -]days?$/.exec(text);
+  if (span) {
+    const min = Number(span[1]),
+      max = Number(span[2]);
+    if (text.startsWith('between ') !== text.includes('and')) return null;
+    if (!min || max < min) return { invalid: true };
+    return { min, max, label: min + ' to ' + max + ' days past due' };
+  }
+  const single =
+    /^(?:(older than|more than|over|at least|under|less than|up to|at most|exactly) )?(\d{1,5})(\+)?[ -]days?( or more)?$/.exec(
+      text
     );
-  if (!match || (!match[4] && (!/^older than$/i.test(match[2]) || /^customers?$/i.test(match[1]))))
-    return null;
-  const days = Number(match[3]);
-  const inclusive = /^at least$/i.test(match[2]);
-  if (inclusive && !days) return null;
+  if (!single || [single[1], single[3], single[4]].filter(Boolean).length > 1) return null;
+  const days = Number(single[2]),
+    unit = days === 1 ? ' day' : ' days';
+  const op = single[1] || (single[3] || single[4] ? 'at least' : 'exactly');
+  if (/^(older than|over|more than)$/.test(op))
+    return { min: days + 1, label: 'more than ' + days + unit + ' past due' };
+  if (!days) return { invalid: true };
+  if (op === 'at least') return { min: days, label: 'at least ' + days + unit + ' past due' };
+  if (op === 'exactly')
+    return { min: days, max: days, label: 'exactly ' + days + unit + ' past due' };
+  const strict = op === 'under' || op === 'less than';
+  if (strict && days === 1) return { invalid: true };
   return {
-    min: days + (inclusive ? 0 : 1),
-    label:
-      (inclusive ? 'at least ' : 'more than ') +
-      days +
-      (days === 1 ? ' day' : ' days') +
-      ' past due',
+    min: 1,
+    max: days - Number(strict),
+    label: (strict ? 'under ' : 'up to ') + days + unit + ' past due',
   };
+}
+function ageWords(question) {
+  return question
+    .trim()
+    .toLowerCase()
+    .replace(/[?.!]+$/, '')
+    .replace(/\s+/g, ' ')
+    .replace(/[\u2013\u2014]/g, '-');
+}
+function overdueThreshold(question) {
+  const subject = ageWords(question)
+    .replace(
+      /^((?:show|list|find|display|which) (?:all )?)?customers with (?:outstanding )?balances /,
+      '$1customer balances '
+    )
+    .replace(
+      /^(?:(?:can|could|would) you )?(?:(?:show|list|find|display)(?: me)? |which )?(?:(?:the|all) )?/,
+      ''
+    );
+  const match =
+    /^(overdue )?(?:(?:customer )?(debts?|receivables?|outstanding balances?|balances?|unpaid (?:bills?|invoices?)|customers?|buyers?|clients?)|who (?:is|owes us money)) (?:(?:that|which|who) )?(?:(?:are|is) )?(?:(overdue|past[ -]due|late)(?: by)? )?(.+?)(?: (overdue|past[ -]due|late))?$/.exec(
+      subject
+    );
+  if (!match) return null;
+  if (
+    !match[1] &&
+    !match[3] &&
+    !match[5] &&
+    (!match[2] ||
+      !/^older than /.test(match[4]) ||
+      /^(customers?|buyers?|clients?|balances?)$/.test(match[2]))
+  )
+    return null;
+  return dayRange(match[4]);
+}
+
+// A short age fragment is only meaningful immediately after a customer
+// balance report. Never use the fragment to schedule or prepare reminders.
+function ageReply(question) {
+  const text = ageWords(question);
+  if (/^(?:break (?:it|these|them) down by age|show (?:the )?ag(?:e)?ing breakdown)$/.test(text))
+    return { intent: 'receivable_ageing' };
+  if (/^(?:only|just) (?:the )?(?:overdue|past due)(?: ones| customers)?$/.test(text))
+    return { intent: 'overdue_customers', range: { min: 1, label: 'past due' } };
+  const value = text
+    .replace(
+      /^(?:(?:what|how) about |and |who is in |show |list )?(?:(?:only|just) )?(?:the )?/,
+      ''
+    )
+    .replace(/ instead$/, '')
+    .replace(/ (?:bucket|band|overdue|late|past[ -]due)$/, '');
+  if (value === text && /^\d+ days?$/.test(value)) return null;
+  const range = dayRange(value);
+  return range ? { intent: 'overdue_customers', range } : null;
 }
 
 function intentFrom(question) {
@@ -501,7 +564,16 @@ async function invoiceSummary(req, model) {
   };
 }
 
-async function read(req, model, intent, question, ageSummary = false, asOf = new Date(), billMode) {
+async function read(
+  req,
+  model,
+  intent,
+  question,
+  ageSummary = false,
+  asOf = new Date(),
+  billMode,
+  ageFilter
+) {
   if (!canRead(req))
     throw Object.assign(new Error('Customer, invoice and financial report access is required.'), {
       statusCode: 403,
@@ -525,7 +597,9 @@ async function read(req, model, intent, question, ageSummary = false, asOf = new
       /\b(?:each|per|every|individual)\s+(?:(?:unpaid|overdue|late|outstanding|past[- ]due)\s+)?(?:bill|invoice|receipt)s?\b/i.test(
         question
       ));
-  const threshold = intent === 'overdue_customers' ? overdueThreshold(question) : null;
+  const threshold = intent === 'overdue_customers' ? ageFilter || overdueThreshold(question) : null;
+  if (threshold?.invalid)
+    return prompt('Choose positive days in ascending order, such as 31 to 60 days past due.');
   const overdueOnly = drafts || intent === 'overdue_customers';
   const instructions = question.replace(
     /\b(?:don['’]?t|do not|never|without)\s+(?:send(?:ing)?|contact(?:ing)?|notify(?:ing)?)\b/gi,
@@ -548,7 +622,9 @@ async function read(req, model, intent, question, ageSummary = false, asOf = new
     )
   )
     return prompt(
-      'I can prepare drafts for all overdue customers at this outlet. Nothing was sent or scheduled.'
+      drafts
+        ? 'I can prepare drafts for all overdue customers at this outlet. Nothing was sent or scheduled.'
+        : 'Choose a single overdue range, such as 31 to 60 days past due.'
     );
   if (
     !threshold &&
@@ -672,7 +748,11 @@ async function read(req, model, intent, question, ageSummary = false, asOf = new
     }
     if (!due) continue;
     const dueDate = invoice?.due_date ?? sale.due_date;
-    if (threshold && (daysPastDue(dueDate, now) ?? 0) < threshold.min) continue;
+    if (threshold) {
+      const ageDays = daysPastDue(dueDate, now);
+      if (ageDays === null || ageDays < threshold.min || ageDays > (threshold.max ?? Infinity))
+        continue;
+    }
     const age = bucket(dueDate, now);
     if (overdueOnly && !isOverdueBand(age)) continue;
     ids.add(id);
@@ -727,9 +807,18 @@ async function read(req, model, intent, question, ageSummary = false, asOf = new
   const ageing = intent === 'receivable_ageing',
     rows = [],
     customerIds = [],
-    draftChecks = [];
+    draftChecks = [],
+    totals = [];
   for (const group of [...groups.values()].sort((a, b) => a.currency.localeCompare(b.currency))) {
     const value = (n) => money.fromMinor(n, group.setting).toFixed(group.setting.currencyDigits);
+    if (threshold) {
+      const sum = group.bands.reduce((total, band) => total + BigInt(band.sum), 0n);
+      if (sum > BigInt(Number.MAX_SAFE_INTEGER))
+        return prompt(
+          'The outstanding balance exceeds the report precision limit. Review the original invoices.'
+        );
+      totals.push(group.currency + ' ' + value(Number(sum)));
+    }
     if (ageing)
       group.bands.forEach(({ count, sum }, i) =>
         rows.push([bands[i], group.currency, count, value(sum)])
@@ -792,7 +881,10 @@ async function read(req, model, intent, question, ageSummary = false, asOf = new
   if (rows.length > 500)
     return prompt('This report exceeds the chat limit. Review balances in Invoices.');
   const answer = threshold
-    ? (bills ? 'Customer balances ' : 'No verified customer balances ') + threshold.label + '.'
+    ? (bills ? 'Customer balances ' : 'No verified customer balances ') +
+      threshold.label +
+      '.' +
+      (totals.length ? '\n' + totals.join(' · ') : '')
     : drafts
       ? rows.length
         ? 'Review ' +
@@ -923,6 +1015,8 @@ module.exports = {
   bands,
   isOverdueBand,
   intentFrom,
+  ageReply,
+  overdueThreshold,
   canRead,
   read,
   balance,
