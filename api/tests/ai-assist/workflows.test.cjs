@@ -39573,6 +39573,49 @@ test('invoice payment replacement blocks the previous chat review but preserves 
   assert.deepEqual(await snap(),{balance:69.25,pending:69.25,receipts:3,ledger:3});
 });
 
+test('unverified Cloud access gives manual invoice payment steps without opening a draft',async()=>{
+  cloud=false;subscriptionState='unknown';
+  for(const question of ['Collect 40rs for invoice INV-REVISE by UPI','Record payment against an outstanding invoice.','Record a customer payment.']){
+    const reply=await ask(question);
+    assert.equal(reply.intent,'help');
+    assert.match(reply.answer,/Cloud access is unverified.*Nothing was recorded.*\nOpen Invoices.*Record payment/);
+    assert.equal(reply.answer.split('\n').length,2);
+    assert.ok(!reply.action&&!reply.collection&&!reply.invoice_payment_review&&!reply.invoice_payment_draft);
+  }
+  for(const name of ['sales','transaction','invoices'])
+    assert.equal(await db.collection(name).countDocuments(scope),0);
+});
+
+test('invoice payment terms can surround the reference without combining conflicting tenders',async t=>{
+  const invoices=db.collection('invoices'),sales=db.collection('sales');
+  const invoiceId=new ObjectId(),saleId=new ObjectId();
+  await invoices.insertOne({...scope,_id:invoiceId,invoice_id:'INV-ORDER',sale_id:saleId,status:'unpaid',balance:120,total:120});
+  await sales.insertOne({...scope,_id:saleId,source_invoice_id:invoiceId,sales_id:'ORDER',
+    currencyCode:'INR',currencyDigits:2,sales_total:120,payment_status:'Unpaid',payment_pending:120});
+  t.after(async()=>{
+    await invoices.deleteOne({_id:invoiceId});
+    await sales.deleteOne({_id:saleId});
+  });
+  for(const question of ['Record payment for invoice INV-ORDER of 40rs by UPI','Collect 40rs for invoice INV-ORDER by UPI',
+    'Customer paid ₹40 on invoice INV-ORDER via UPI','For invoice INV-ORDER, record Rs. 40 by UPI',
+    'Apply payment to invoice #INV-ORDER for 40 INR by UPI','Collect payment on invoice INV-ORDER: 40 by UPI']){
+    const review=await ask(question);
+    assert.equal(review.intent,'invoice_payment_review',question);
+    assert.equal(review.collection.amount,4000);
+    assert.equal(review.collection.method,'UPI');
+    assert.match(review.answer,/INV-ORDER.*80\.00/);
+  }
+  for(const question of ['Record 40 cash for invoice INV-ORDER by UPI','Record 40 for invoice INV-ORDER by UPI and refund 10',
+    'I paid 40 for supplier invoice INV-ORDER by UPI','Did the customer pay 40 on invoice INV-ORDER by UPI?',
+    'For invoice INV-ORDER, do not record 40 by UPI','Record payment for invoice INV-ORDER of 40 USD by UPI']){
+    const result=await ask(question);
+    assert.ok(!result.invoice_payment_review&&!result.collection&&!result.action,question);
+  }
+  assert.equal((await invoices.findOne({_id:invoiceId})).balance,120);
+  assert.equal((await sales.findOne({_id:saleId})).payment_pending,120);
+  assert.equal(await db.collection('transaction').countDocuments({invoice_id:invoiceId}),0);
+});
+
 test('invoice payment accepts rupee shorthand on selection and follow-up without recording a receipt',async t=>{
   const invoices=db.collection('invoices'),sales=db.collection('sales');
   const invoiceId=new ObjectId(),saleId=new ObjectId();
