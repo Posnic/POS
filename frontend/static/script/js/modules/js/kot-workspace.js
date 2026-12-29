@@ -302,8 +302,33 @@
             }
         });
     }
+    function destinationChoice(d, field, update) {
+        if (field.disabled) return;
+        if (!window.jQuery?.fn?.select2) { field.focus(); return; }
+        const label = text('Choose a destination table');
+        const picker = window.jQuery(field);
+        picker.select2({width:'100%', minimumResultsForSearch:0,
+            dropdownParent:window.jQuery(d.querySelector('.kot-destination-list') || d), dir:getComputedStyle(d).direction});
+        const trigger = field.nextElementSibling.querySelector('.select2-selection');
+        trigger.setAttribute('aria-label', label);
+        picker.on('change.destination', update);
+        picker.on('select2:open.destination', () => {
+            const search = d.querySelector('.select2-search__field');
+            search?.setAttribute('aria-label',label);
+            search?.focus();
+        });
+        trigger.focus();
+        return picker;
+    }
     async function move(saleId, merge = false) {
+        const outlet = branch(), route = location.hash;
+        const active = () => branch() === outlet && location.hash === route;
+        const write = (url, payload) => {
+            if (!active()) throw new Error(text('Please retry'));
+            return request('post',url,payload);
+        };
         const [sale, floor] = await Promise.all([request('get', 'sales/' + saleId), request('get', 'captain/v1/tables', { branchId: branch() })]);
+        if (!active()) return;
         if (merge && !floor.canMerge) throw new Error(text('Permission is required'));
         // Include legacy custom labels without creating floor records merely by opening the dialog.
         const candidates = floor.tables.filter(t => merge ? t.orders?.length === 1 && !t.orders[0].paid && t.orders[0].id !== saleId : t.status === 'available').map(t => ({ ...t }));
@@ -311,6 +336,7 @@
         if (merge) {
             let page = 1, result;
             do {
+                if (!active()) return;
                 result = await request('get', 'sales', { page: page++, limit: 1000, filters: JSON.stringify({ branch_id: branch(), sale_process: 'KOT', payment_status: 'Unpaid', order_state: { $nin: ['pending', 'rejected', 'cancelled'] }, floor_closed_at: { $exists: false } }) });
                 activeOrders.push(...(result.list || []));
             } while (result.list?.length && activeOrders.length < Number(result.total || 0));
@@ -324,14 +350,23 @@
                 candidates.push({ id: 'legacy:' + orders[0]._id, tableorder_value: label, legacy: true, orders: [{ id: orders[0]._id, guests: orders[0].person_count }] });
             }
         }
+        if (!active()) return;
         const orderSummary = (order, label) => '<strong>' + esc(text('Table') + ' ' + label) + '</strong><small>' + esc(Number(order.person_count) || 0) + ' ' + esc(text('Guests')) + (Array.isArray(order.items) ? ' · ' + esc(order.items.reduce((sum, item) => sum + (Number(item.item_quantity) || 0), 0)) + ' ' + esc(text('Items')) : '') + '</small>';
         const d = dialog(merge ? PosnicPro.i18n.t('lang_kot_workspace_merge', 'Merge tables') : PosnicPro.i18n.t('lang_kot_workspace_move', 'Move table'), sale);
+        d.classList.add('kot-move-dialog');
+        const confirm = d.querySelector('[type=submit]');
+        const close = P.i18n.t('lang_close_title','Close');
+        d.querySelector('header button').setAttribute('aria-label',close);
+        d.querySelector('footer [data-close]').textContent = P.i18n.t('lang_cancel_title','Cancel');
+        d.querySelector('h3').id = 'kot-move-title';
+        d.setAttribute('aria-labelledby','kot-move-title');
         d.querySelector('section').innerHTML = (merge ? '<div class="kot-merge-source"><span>' + esc(text('From')) + '</span>' + orderSummary(sale, sale.table_number) + '</div>' : '') + '<p>' + esc(text('Choose a destination table')) + '</p><label>' + esc(text('Table')) + '<select name="table" required><option value="">—</option>' +
-            candidates.map(t => '<option value="' + esc(t.id) + '">' + esc(t.tableorder_value) + '</option>').join('') + (merge ? '' : '<option value="custom">' + esc(P.i18n.t('lang_custom_2', 'Custom')) + '</option>') + '</select></label>' +
+            candidates.map(t => '<option value="' + esc(t.id) + '">' + esc([t.tableorder_value,t.area].filter(Boolean).join(' · ')) + '</option>').join('') + (merge ? '' : '<option value="custom">' + esc(P.i18n.t('lang_custom_2', 'Custom')) + '</option>') + '</select></label><div class="kot-destination-list"></div>' +
             (merge ? '' : '<label hidden data-custom-table>' + esc(text('Table')) + '<input name="customTable" maxlength="6" pattern="[A-Za-z0-9]{1,6}" autocomplete="off" placeholder="e.g. A12"></label>');
+        let updateChoice;
         if (merge) {
             d.querySelector('section').insertAdjacentHTML('beforeend', '<div class="kot-merge-preview" role="status" hidden></div><p class="kot-merge-help">' + esc(P.i18n.t('lang_merge_tables_separate_bills', 'Both orders will be on the destination table. Bills stay separate.')) + '</p>');
-            d.querySelector('footer [data-close]').textContent = text('Close');
+            d.querySelector('footer [data-close]').textContent = close;
             const updatePreview = () => {
                 const target = candidates.find(t => t.id === d.querySelector('select').value);
                 const preview = d.querySelector('.kot-merge-preview');
@@ -340,7 +375,7 @@
                 d.querySelector('[type=submit]').textContent = target ? text('Merge tables') + ' · ' + sale.table_number + ' → ' + target.tableorder_value : text('Merge tables');
                 d.querySelector('[type=submit]').disabled = !target;
             };
-            d.querySelector('select').addEventListener('change', updatePreview);
+            updateChoice = updatePreview;
             updatePreview();
             if (!candidates.length) {
                 d.querySelector('select').disabled = true;
@@ -355,8 +390,12 @@
                 d.querySelector('[data-custom-table]').hidden = !custom;
                 d.querySelector('[data-custom-table]').style.display = custom ? '' : 'none';
                 customInput.required = custom;
+                const chosen = custom ? customInput.value.trim().toUpperCase() :
+                    candidates.find(t => t.id === tableSelect.value)?.tableorder_value;
+                confirm.textContent = text('Move table') + (chosen ? ' · ' + chosen : '');
             };
-            tableSelect.addEventListener('change', updateCustom);
+            updateChoice = updateCustom;
+            customInput.addEventListener('input', updateCustom);
             if (!floor.tables.some(t => t.status === 'available')) tableSelect.value = 'custom';
             updateCustom();
         }
@@ -375,20 +414,30 @@
             }
             if (![...select.options].some(o => o.value === intent.primaryId)) select.add(new Option(text('Table') + ' · ' + text('Please retry'), intent.primaryId));
             select.value = intent.primaryId;
-            select.dispatchEvent(new Event('change'));
+            updateChoice();
             if (merge) d.querySelector('[type=submit]').disabled = false;
             select.disabled = true;
             if (customInput) { customInput.disabled = true; d.querySelector('[data-custom-table]').hidden = true; d.querySelector('[data-custom-table]').style.display = 'none'; }
         }
-        let prepared = false;
-        d.save(async form => {
+        const picker = destinationChoice(d,tableSelect,updateChoice);
+        if (!picker) tableSelect.addEventListener('change',updateChoice);
+        if (picker) d.addEventListener('close', () => {
+            if (picker.data('select2')) picker.off('.destination').select2('destroy');
+        }, {once:true});
+        if (intent) {
+            confirm.textContent = text('Please retry');
+            confirm.focus();
+        } else if (customInput?.required) customInput.focus();
+        let prepared = false, saving = false, cancelling = false;
+        async function commit(form) {
             if (!prepared) {
                 let destination = intent?.primaryId || form.get('table');
+                if (!destination) throw new Error(text('Choose a destination table'));
                 const selectedTarget = candidates.find(t => t.id === destination);
                 if (!intent && merge) {
                     if (!selectedTarget) throw new Error(text('Choose a destination table'));
                     if (selectedTarget.legacy) {
-                        const table = await request('post', 'captain/v1/tables/temporary', { branchId: branch(), tableorder_value: selectedTarget.tableorder_value });
+                        const table = await write('captain/v1/tables/temporary', { branchId: branch(), tableorder_value: selectedTarget.tableorder_value });
                         if (!table.id) throw new Error(text('Please retry'));
                         destination = table.id;
                     }
@@ -397,7 +446,7 @@
                     const label = String(form.get('customTable') || '').trim().toUpperCase();
                     if (!/^[A-Z0-9]{1,6}$/.test(label)) throw new Error('Use up to 6 letters or numbers for the table.');
                     if (label === String(sale.table_number || '').toUpperCase()) throw new Error('Choose a different table.');
-                    const table = await request('post', 'captain/v1/tables/temporary', { branchId: branch(), tableorder_value: label });
+                    const table = await write('captain/v1/tables/temporary', { branchId: branch(), tableorder_value: label });
                     destination = table.id;
                     if (!destination) throw new Error(text('Please retry'));
                 }
@@ -407,32 +456,51 @@
                 if (!intent && !sale.seating_request_id && !sale.table_id &&
                     /^[A-Z0-9]{1,6}$/.test(String(sale.table_number || '')) &&
                     !floor.tables.some(t => String(t.tableorder_value) === String(sale.table_number))) {
-                    await request('post', 'captain/v1/tables/temporary', {
+                    await write('captain/v1/tables/temporary', {
                         branchId: branch(), tableorder_value: String(sale.table_number)
                     });
                 }
-                intent = intent || { branchId: branch(), orderId: saleId,
+                if (!active()) throw new Error(text('Please retry'));
+                intent = intent || { branchId: outlet, orderId: saleId,
                     request_id: id, tableIds: [destination], primaryId: destination,
                     guests: sale.person_count, dineType: sale.dine_type || 'Dine-in',
                     ...(merge ? { targetOrderId: selectedTarget?.orders[0]?.id } : {}) };
                 localStorage.setItem(key, JSON.stringify(intent));
                 d.querySelector('select').disabled = true;
                 if (customInput) customInput.disabled = true;
-                await request('post', merge ? 'captain/v1/tables/merge/prepare' : 'captain/v1/tables/move/prepare', intent);
+                await write(merge ? 'captain/v1/tables/merge/prepare' : 'captain/v1/tables/move/prepare', intent);
                 prepared = true;
             }
-            await request('post', 'captain/v1/tables/move/complete', { branchId: branch(), request_id: id });
+            await write('captain/v1/tables/move/complete', { branchId: branch(), request_id: id });
             localStorage.removeItem(key);
-            refresh();
+            if (active()) refresh();
+        }
+        d.save(async form => {
+            if (!active() || cancelling) throw new Error(text('Please retry'));
+            saving = true;
+            tableSelect.disabled = true;
+            if (customInput) customInput.disabled = true;
+            try { await commit(form); }
+            finally {
+                saving = false;
+                if (!intent) {
+                    tableSelect.disabled = false;
+                    if (customInput) customInput.disabled = false;
+                }
+            }
         });
         // Release a prepared reservation on explicit cancellation, using the same operation.
         d.querySelectorAll('[data-close]').forEach(b => b.onclick = async () => {
+            if (saving || cancelling) return;
             try {
-                if (!intent) { d.close(); return; }
-                await request('post', 'captain/v1/tables/move/cancel', { branchId: branch(), request_id: id, orderId: saleId });
+                if (!intent || !active()) { d.close(); return; }
+                cancelling = true;
+                confirm.disabled = true;
+                await write('captain/v1/tables/move/cancel', { branchId: branch(), request_id: id, orderId: saleId });
                 localStorage.removeItem(key);
-                d.close(); refresh();
+                d.close(); if (active()) refresh();
             } catch (error) { d.querySelector('[role=alert]').textContent = error.message; }
+            finally { cancelling = false; confirm.disabled = false; }
         });
         d.addEventListener('cancel', event => { event.preventDefault(); d.querySelector('[data-close]').click(); });
     }
@@ -490,27 +558,14 @@
         }
         let picker;
         function releasePicker() {
-            if (picker?.data('select2')) picker.off('.transfer').select2('destroy');
+            if (picker?.data('select2')) picker.off('.destination').select2('destroy');
             picker = null;
         }
         d.addEventListener('close', releasePicker, {once:true});
         function destinationPicker() {
             const field = d.querySelector('select[name=table]');
             field.disabled = !destinations.length;
-            if (field.disabled || !window.jQuery?.fn?.select2) return;
-            const label = text('Choose a destination table');
-            picker = window.jQuery(field);
-            picker.select2({width:'100%', minimumResultsForSearch:0,
-                dropdownParent:window.jQuery(d), dir:getComputedStyle(d).direction});
-            const trigger = field.nextElementSibling.querySelector('.select2-selection');
-            trigger.setAttribute('aria-label', label);
-            picker.on('change.transfer', update);
-            picker.on('select2:open.transfer', () => {
-                const search = d.querySelector('.select2-search__field');
-                search?.setAttribute('aria-label',label);
-                search?.focus();
-            });
-            trigger.focus();
+            picker = destinationChoice(d,field,update);
         }
         d.querySelector('footer [data-close]').textContent = text('Close');
         const section = d.querySelector('section'), submit = d.querySelector('[type=submit]');

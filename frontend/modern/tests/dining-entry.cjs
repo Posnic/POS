@@ -60,7 +60,7 @@ module.exports = async function diningEntry(page,{db,origin,preparePage}) {
     }
     assert.equal(await page.$eval('a:focus',a=>a.getAttribute('href')),'dashboard.html#/kot_v2');
     assert.equal(await page.$('#kb-save,#find-return,a[href*="sales/new"]'),null);
-    if(process.argv.includes('--charge-review') || process.argv.includes('--note-review')){
+    if(process.argv.includes('--move-review') || process.argv.includes('--charge-review') || process.argv.includes('--note-review')){
         await reviewCharges(page,{db,origin,snap,outlet:await branches.findOne(branch)});
         return;
     }
@@ -3237,12 +3237,19 @@ async function reviewCharges(page,{db,origin,snap,outlet}){
         Object.assign(bill,{sales_sub_total:720,extra_discount:10,extra_discount_type:'percent',sale_extra_discount:72,
             sales_total:659,discount_description:'loyalty'});
     }
+    if(process.argv.includes('--move-review')){
+        const tables=Array.from({length:16},(_,i)=>({...scope,tableorder_value:i===0?'815':'Patio '+(100+i),
+            capacity:4,max_capacity:4,area:'Terrace'}));
+        await db.collection('tableorder').insertMany(tables);
+        bill.table_id=String(tables[0]._id);
+    }
     const ticket=await sales.insertOne(bill);
     const read=()=>sales.findOne({...scope,_id:ticket.insertedId});
     await page.evaluate(()=>localStorage.setItem('language_code','ar'));
     await page.setViewport({width:1366,height:768});
     await page.goto(origin+'/public/dashboard.html#/kot_v2/'+ticket.insertedId,{waitUntil:'domcontentloaded'});
     await page.waitForSelector('.kv2-order [data-action=pay]',{visible:true,timeout:90000});
+    if(process.argv.includes('--move-review'))return reviewTableMove(page,{snap,read});
     if(process.argv.includes('--note-review'))return reviewKitchenNotes(page,{snap,read});
     await page.evaluate(()=>{
         const local=window.PosnicPro.local;
@@ -3541,4 +3548,57 @@ async function reviewKitchenNotes(page,{snap,read}){
     await page.waitForSelector('.kv2-tab[data-value=order][aria-pressed=true]:focus',{timeout:5000});
     assert.equal(writes,1);
     assert.deepEqual(await read(),saved);
+}
+
+async function reviewTableMove(page,{snap,read}){
+    const dialog='dialog.kot-move-dialog[open]',open=dialog+' .select2-selection',search=dialog+' .select2-search__field';
+    const key=k=>page.keyboard.press(k);
+    const before=await read(),writes=[];
+    page.on('request',req=>{
+        const url=new URL(req.url()).pathname;
+        if(url.includes('/tables/') && req.method()==='POST')writes.push(url);
+    });
+    await page.focus('.kv2-order [data-action=move]');
+    await key('Enter');
+    await page.waitForSelector(dialog,{timeout:6000});
+    await snap('move-start');
+    console.log('STATE shift move choices',await page.$$eval(dialog+' option',nodes=>nodes.length));
+    await page.waitForSelector(open+':focus',{timeout:4000});
+    await key('Enter');
+    await page.waitForSelector(search+':focus',{timeout:4000});
+    const visibleChoices = () => page.$$eval('dialog.kot-move-dialog .select2-results__option', rows =>
+        rows.filter(row => {
+            const r = row.getBoundingClientRect();
+            return row.contains(document.elementFromPoint(r.left + r.width / 2, r.top + r.height / 2));
+        }).length);
+    await snap('move-list');
+    assert.ok(await visibleChoices() >= 3, 'Browse must expose several clickable destinations');
+    assert.ok(await page.$$eval(dialog+' .select2-results__option',els=>els.length)>10);
+    await key('ArrowDown');await key('Escape');
+    assert.equal(await page.$eval(dialog+' select',el=>el.value),'');
+    await page.setViewport({width:360,height:720});
+    await page.click(open);
+    await page.waitForSelector(search+':focus',{timeout:4000});
+    await page.keyboard.type('Tio 113');
+    await page.waitForFunction(sel=>document.querySelectorAll(sel).length===1,{timeout:4000},dialog+' .select2-results__option');
+    await snap('move-match');
+    assert.equal(await visibleChoices(),1);
+    await key('Enter');
+    const submit=dialog+' [type=submit]';
+    await page.waitForFunction(sel=>document.querySelector(sel)?.textContent.includes('Patio 113'),{timeout:4000},submit);
+    assert.deepEqual(writes,[]);
+    assert.deepEqual(await read(),before);
+    await snap('move-confirm');
+    await page.focus(submit);
+    await key('Enter');
+    await page.waitForSelector(dialog,{hidden:true,timeout:9000});
+    const moved=await read();
+    console.log('STATE shift table move',moved.table_number,moved.sales_total,writes);
+    assert.equal(moved.table_number,'Patio 113');
+    assert.equal(moved.sales_total,before.sales_total);
+    assert.deepEqual(moved.items,before.items);
+    assert.deepEqual(moved.charges,before.charges);
+    assert.deepEqual(writes.map(path=>path.split('/').pop()),['prepare','complete']);
+    await page.waitForFunction(()=>document.querySelector('.kv2-order h2')?.innerText.includes('Patio 113'),{timeout:7000});
+    await snap('move-saved');
 }

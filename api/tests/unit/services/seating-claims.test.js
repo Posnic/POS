@@ -720,6 +720,33 @@ test('preparing an overlapping group move reserves both old and new seats atomic
     status: 409,
   });
 });
+test('a destination claimed during table search leaves the order and both claims intact', async () => {
+  const order = await movableOrder();
+  const source = await seating.find(db, scope, order.seating_request_id);
+  const other = await seating.reserve(
+    db,
+    scope,
+    request({
+      request_id: 'other-party-0001',
+      actor: 'staff-2',
+      table_ids: [ids[2]],
+      primary_id: ids[2],
+      guests: 2,
+    })
+  );
+  const input = request({
+    request_id: 'stale-picker-0001',
+    table_ids: ids.slice(1),
+    primary_id: ids[1],
+  });
+  await expect(seating.prepareMove(db, scope, String(order._id), input)).rejects.toMatchObject({
+    status: 409,
+  });
+  expect(await seating.find(db, scope, other.id)).toEqual(other);
+  expect(await seating.find(db, scope, source.id)).toEqual(source);
+  expect(await db.collection('sales').findOne({ _id: order._id })).toEqual(order);
+});
+
 test('two simultaneous moves cannot replace the same group twice', async () => {
   const order = await movableOrder();
   const results = await Promise.allSettled(

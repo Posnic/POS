@@ -434,3 +434,41 @@ test('compact kitchen edit keeps the draft after a failed save and guards an out
   assert.equal(writes,1);
   assert.equal(q('dialog').open,true);
 });
+
+test('move cannot race cancellation or submit twice while the reservation is being confirmed',async t=>{
+ const writes=[];let release;
+ const {dom,w,app}=setup({
+   get:(o,done)=>done({type:'success',data:o.url.includes('tables')?
+      {tables:[{id:'to',tableorder_value:'Patio 113',status:'available'}]}:
+      {_id:'sale',table_number:'1',table_id:'from',person_count:2}}),
+   post:(o,ok)=>{writes.push(o.url);if(o.url.endsWith('prepare'))release=ok;else ok({type:'success',data:{}});}
+ });
+ t.after(()=>dom.window.close());
+ await app.move('sale');
+ const q=s=>w.document.querySelector(s);
+ q('select').value='to';q('select').dispatchEvent(new w.Event('change'));
+ assert.match(q('button[type=submit]').textContent,/Patio 113/);
+ q('button[type=submit]').click();
+ q('[data-close]').click();
+ q('button[type=submit]').click();
+ assert.equal(q('dialog').open,true);
+ assert.deepEqual(writes,['captain/v1/tables/move/prepare']);
+ release({type:'success',data:{}});await flush();
+ assert.deepEqual(writes,['captain/v1/tables/move/prepare','captain/v1/tables/move/complete']);
+ assert.equal(w.localStorage.length,0);
+});
+test('a different outlet cannot receive an old table selection',async t=>{
+ let outlet='one';
+ const {dom,w,app,calls}=setup({local:{get:()=>outlet},
+   get:(o,done)=>done({type:'success',data:o.url.includes('tables')?
+      {tables:[{id:'to',tableorder_value:'2',status:'available'}]}:
+      {_id:'sale',table_number:'1',table_id:'from',person_count:2}})});
+ t.after(()=>dom.window.close());
+ await app.move('sale');
+ w.document.querySelector('select').value='to';
+ outlet='two';
+ w.document.querySelector('button[type=submit]').click();await flush();
+ assert.equal(w.localStorage.length,0);
+ assert.equal(calls.length,0);
+ assert.match(w.document.querySelector('[role=alert]').textContent,/retry/i);
+});

@@ -928,3 +928,21 @@
 #kot_v2 .kv2-event-heading time {font-size:14px;font-variant-numeric:tabular-nums}
 #kot_v2 .kv2-lines[data-activity] :is(ul,p) {margin:5px 0 0;padding:0;list-style:none;color:inherit}
 #kot_v2 .kv2-lines[data-activity] li {border-inline-start:3px solid var(--theme-border-color,#dce3ed);padding-inline-start:10px;margin-block-start:6px}
+
+/* Anchor the trigger. Opening results on pointer down must not move a row under pointer up. */
+.kot-workspace-dialog.kot-move-dialog {
+    width:min(530px,94vw);overflow-wrap:anywhere;margin-block:8dvh auto;max-height:88dvh
+}
+.kot-move-dialog :is(.select2-container,.select2-dropdown) {max-width:100%}
+.kot-move-dialog .select2-selection--single {display:flex;align-items:center;min-height:46px;height:auto}
+.kot-move-dialog .select2-selection--single .select2-selection__rendered {white-space:normal;overflow-wrap:anywhere}
+.kot-move-dialog .select2-selection--single .select2-selection__arrow {height:100%}
+.kot-move-dialog .select2-results__option {padding:12px;min-height:44px;overflow-wrap:anywhere}
+.kot-move-dialog .select2-results__options {max-height:min(240px,32dvh)!important}
+.kot-workspace-dialog.kot-move-dialog footer {flex-wrap:wrap}
+.kot-workspace-dialog.kot-move-dialog button {min-height:44px;white-space:normal}
+/* Keep results in the dialog's scroll area so a short form cannot clip the list. */
+.kot-destination-list :is(.select2-container,.select2-dropdown) {
+    position:static!important;display:block;width:100%!important
+}
+.kot-destination-list .select2-dropdown {border:1px solid var(--theme-border-color,#aaa)}
