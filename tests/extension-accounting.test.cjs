@@ -1055,6 +1055,37 @@ async function browserFlow(t, linked) {
           await a.page.screenshot({
             path: path.join(process.env.PRINT_EVIDENCE_DIR, 'QuickBooks-connector.png'),
           });
+        // Another session disconnects and reconnects to the same company
+        // while the connector reads evidence. The old report is stale.
+        const changeCompany = async (command) =>
+          executeNamespace(
+            db,
+            scope,
+            descriptor,
+            actor,
+            { requestKey: crypto.randomUUID(), expectedRevision: (await read()).revision, command },
+            {}
+          );
+        const reconnect = async () => {
+          await changeCompany({ type: 'disconnect' });
+          await changeCompany({
+            type: 'connect', company, consent: true, item: source.item, account: source.account,
+          });
+        };
+        onSaleRead = reconnect;
+        await a.click('Reconcile receipts', /Refresh to review the latest records/);
+        assert.equal(onSaleRead, undefined);
+        assert.equal(await a.button('Reconcile receipts').isDisabled(), true);
+        await a.click('Refresh', /Reconcile receipts/);
+        await a.frame.locator('#message:empty').waitFor({ state: 'attached' });
+        // A valid connector report for a newer till revision must also
+        // be discarded if the manager clicked on a stale page.
+        await reconnect();
+        await a.click('Reconcile receipts', /The branch changed during reconciliation/);
+        await a.click('Refresh', /Reconcile receipts/);
+        await a.frame.locator('#message:empty').waitFor({ state: 'attached' });
+        await a.click('Reconcile receipts', '2 practice receipts matched.');
+        assert.equal(await receipts.countDocuments(), 2);
         const before = await read();
         // Change a provider row after the child connector reads its snapshot.
         // The signed page must discard the old success and require a refresh.

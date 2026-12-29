@@ -92,7 +92,7 @@ Every till must supply the same stable event identity for the same business tran
 
 ### Run the local QuickBooks connector exercise
 
-The independent till command above also builds a separate signed practice variant, `1.3.0-connector.1`. The normal accounting ZIP keeps its existing permissions. The variant declares `practice.export` and `practice.reconcile`, requires manager access and adds `reports.export` to the review. The connector implementation is in `examples/extensions/accounting-practice-connector.cjs`. Leave it outside the ZIP.
+The independent till command above also builds a separate signed practice variant, `1.3.0-connector.2`. The normal accounting ZIP keeps its existing permissions. The variant declares `practice.export` and `practice.reconcile`, requires manager access and adds `reports.export` to the review. The connector implementation is in `examples/extensions/accounting-practice-connector.cjs`. Leave it outside the ZIP.
 
 The test launches an isolated child process on loopback. Posnic signs each request for the selected shop, branch, manager and package. The export payload accepts a synthetic event ID only. The supervisor supplies the till and settlement callbacks, which check current branch consent. The child uses a separate practice database and rejects repeated request IDs even after a restart.
 
@@ -106,7 +106,9 @@ Run `node --test --test-name-pattern="signed accounting frame" tests/extension-a
 
 Choose **Connect demo company**, preview the $25 sale, choose **Approve export**, then **Export through connector**. Preview the $5 refund on that sale and repeat the approval and export. Choose **Reconcile receipts**. Expect two matched receipts, $20 net and zero pending. Changing the simulated refund total must identify a conflict without changing either local receipt. The test feed contains only this sale and refund.
 
-The normal sample at version 1.2.1 keeps its simulator controls and permissions. Neither exercise connects to Intuit. Live authorization, provider records, a production supervisor and installed desktop verification remain separate.
+A report requires the till’s current company, item and deposit account to match the shared journal. Disconnecting the till or switching the company or mapping stops reconciliation. Even a reconnect to the same company during a scan invalidates the old report. Choose **Refresh**, confirm the company and mapping, then choose **Reconcile receipts** again. The two receipts should still match without resending either transaction.
+
+The normal sample at version 1.2.2 keeps its simulator controls and permissions. Neither exercise connects to Intuit. Live authorization, provider records, a production supervisor and installed desktop verification remain separate.
 
 ### Check QuickBooks Online practice documents
 

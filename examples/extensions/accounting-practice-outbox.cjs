@@ -58,9 +58,25 @@ function practiceOutbox(db, shop, company, readEvent) {
       'Original settlement changed'
     );
   }
-  async function reconcile() {
+  async function reconcile(till) {
     const current = await journal.findOne({ _id: key });
     requireDemo(current?.connected, 'Company disconnected');
+    // Standalone journal audits have no till. A connector report must
+    // belong to the same active till mapping throughout the scan.
+    async function tillRevision() {
+      const local = await till.read();
+      const mapping = local.state?.company;
+      requireDemo(
+        !local.busy &&
+          Number.isSafeInteger(local.revision) &&
+          mapping?.id === company &&
+          mapping.item === current.item &&
+          mapping.account === current.account,
+        'Till disconnected or mapping changed'
+      );
+      return local.revision;
+    }
+    const revision = till && (await tillRevision());
     const readReceipts = () => receipts.find({ scope: key }).sort({ _id: 1 }).limit(201).toArray();
     const records = await readReceipts();
     const evidence = new Map();
@@ -123,6 +139,7 @@ function practiceOutbox(db, shop, company, readEvent) {
       requireDemo(same(source, await readEvent(eventId)), 'Practice events changed during reconciliation');
     }
     requireDemo(same(records, await readReceipts()), 'Practice receipts changed during reconciliation');
+    if (till) requireDemo((await tillRevision()) === revision, 'Till changed during reconciliation');
     const unchanged = await journal.findOne(
       { _id: key, connected: true, revision: current.revision },
       { projection: { _id: 1 } }
