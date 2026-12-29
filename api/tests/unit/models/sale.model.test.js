@@ -60,6 +60,34 @@ jest.mock('axios', () => jest.fn().mockResolvedValue({ data: 'ok' }));
 
 const mongoose = require('mongoose');
 const Sale = require('../../../src/models/sale.model');
+test('POS exports preserve calculated discounts without inventing legacy amounts', () => {
+  const { calculateSaleHeader } = require('../../../src/services/sale-header');
+  const { exportSale } = require('../../../src/v1/accounting-source');
+  const license = new mongoose.Types.ObjectId();
+  for (const [coupon, loyalty] of [[0, 0], [4.25, 1.75], [80, 80]]) {
+    const header = calculateSaleHeader(
+      { coupon_discount_value: coupon, loyalty_redeem_value: loyalty },
+      100,
+      { roundOff: false }
+    );
+    const saved = {
+      coupon_discount_value: header.couponDiscountValue,
+      loyalty_redeem_value: header.loyaltyRedeemValue,
+    };
+    const sale = Sale.hydrate(new Sale({ license, ...saved }).toObject()).toObject();
+    expect(sale).toMatchObject(saved);
+    const record = exportSale({
+      _id: sale._id,
+      license,
+      coupon_discount_value: sale.coupon_discount_value,
+      loyalty_redeem_value: sale.loyalty_redeem_value,
+    }, String(license));
+    expect(JSON.parse(record.sourceJson).values).toMatchObject(saved);
+  }
+  const legacy = Sale.hydrate({ _id: new mongoose.Types.ObjectId(), license }).toObject();
+  expect(legacy).not.toHaveProperty('coupon_discount_value');
+  expect(legacy).not.toHaveProperty('loyalty_redeem_value');
+});
 test('outlet context survives Mongoose construction and hydration', () => {
   const context = {
     outlet_id: '000000000000000000000123',

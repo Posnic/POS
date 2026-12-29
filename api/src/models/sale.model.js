@@ -610,6 +610,10 @@ const saleSchema = new mongoose.Schema(
       type: Number,
       default: 0,
     },
+    // Persist the amounts calculated by sale-header. A missing legacy
+    // amount must remain unknown, including after document hydration.
+    coupon_discount_value: Number,
+    loyalty_redeem_value: Number,
     sale_extra_discount: {
       type: Number,
       default: 0,
