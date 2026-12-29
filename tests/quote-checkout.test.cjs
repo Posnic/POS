@@ -110,6 +110,21 @@ test('a quote has one checkout owner on the issuing ledger', async (t) => {
     assert.equal(await source(generated), 'rounding');
     assert.ok((await invoices.upsertInvoice({ ...rounded, notes: 'Updated' }, generated, outlet)).status);
     assert.equal(await source(generated), 'rounding');
+    const edit = async (packing, delta, total = 188) => invoices.upsertInvoice({
+      ...rounded, total, basket_rounding: delta,
+      charges: [{ ...rounded.charges[0], value: packing },
+        { ...adjustment, sign: Math.sign(delta) || 1, value: Math.abs(delta) }],
+    }, generated, outlet);
+    assert.equal((await edit(3.8, -0.2, 187.6)).status, false);
+    assert.equal((await edit(3.8, 0.2, 189)).status, false);
+    assert.equal((await edit(4, 0)).status, true);
+    assert.equal(await source(generated), 'rounding');
+    assert.equal((await edit(3.8, 0.2)).status, true);
+    const revised = await records.findOne({ _id: new ObjectId(generated) });
+    assert.deepEqual([revised.total, revised.balance, revised.charges.at(-1).sign], [188, 188, 1]);
+    await db.collection('branches').updateOne({ _id: outlet.branchId }, { $set: { roundOff: false } });
+    assert.equal((await edit(4.2, -0.2)).status, false);
+    await db.collection('branches').updateOne({ _id: outlet.branchId }, { $set: { roundOff: true } });
     const manual = { ...rounded, idempotencyKey: 'b'.repeat(32) };
     delete manual.basket_rounding;
     adjustment.source = 'rounding';

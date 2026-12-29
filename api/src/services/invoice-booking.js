@@ -351,7 +351,7 @@ async function issueInvoice(invoiceId, context = {}, { payment, checkOnly, revie
   }
   const last = invoice.charges?.at(-1);
   if ((invoice.counter_revision && (last?.source === 'rounding' || review?.rounding)) ||
-      (invoice.classic_revision && last?.source === 'rounding')) {
+      (invoice.classic_revision && last?.source === 'rounding' && last.computed !== 0)) {
     const rounding = last?.sign * last?.computed;
     if (
       !saleContext.roundOff ||

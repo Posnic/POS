@@ -954,6 +954,7 @@ exports.exercise = async (
       await add();
       const first = await cart();
       assert.equal(first.length, 1);
+      const issueUI = invoice && process.argv.includes('--classic-issue-ui');
       const money = process.argv.includes('--basket-quote-money');
       const discounted = process.argv.includes('--basket-quote-discount');
       if (money) {
@@ -964,7 +965,7 @@ exports.exercise = async (
         await change('Packing');
         await press('Tab');
         await wait('#sale_charge_entry .sc-amt:focus');
-        await page.keyboard.type('4.20');
+        await page.keyboard.type(issueUI ? '3.80' : '4.20');
         await press('Enter');
         const payable = expected => page.waitForFunction(amount =>
           Number(document.querySelector('#sales_new_grand_total').textContent) === amount,
@@ -1076,14 +1077,97 @@ exports.exercise = async (
         assert.match(await page.$eval('#ie_preview', el => el.innerText), /188[.]00/);
         assert.equal((await cart()).length, 0);
         console.log('STATE invoice editor 188 and no sale, payment or stock change');
-        if (process.argv.includes('--classic-issue-draft')) {
+        if (issueUI || process.argv.includes('--classic-issue-draft')) {
           const issue = () => page.evaluate(id => new Promise(resolve => {
             window.PosnicPro.post({ url: 'invoices/' + id + '/issue', data: '{}' },
               r => resolve([r.type, r.message]), xhr => resolve([xhr.status, xhr.responseJSON?.message]));
           }), result.id);
-          const issued = await issue();
-          console.log('STATE issue result', issued);
-          assert.equal(issued[0], 'success');
+          const revise = issueUI && process.argv.includes('--revise-packing');
+          if (issueUI) {
+            const geometry = await page.evaluate(() => {
+              const table = document.querySelector('#ie_lines_table');
+              return [table.parentElement.scrollWidth - table.parentElement.clientWidth,
+                ...['.qe-l-qty', '.qe-l-price'].map(selector => {
+                  const field = table.querySelector(selector);
+                  return [field.value, field.clientWidth, field.getAttribute('aria-label')];
+                })];
+            });
+            console.log('STATE invoice line widths', geometry);
+            assert.ok(geometry[0] <= 1 && geometry[1][1] >= 60 && geometry[2][1] >= 85);
+            assert.ok(geometry[1][2] && geometry[2][2]);
+            if (process.argv.includes('--invoice-widths')) {
+              const original = page.viewport();
+              for (const width of [1024, 390]) {
+                await page.setViewport({ width, height: 768 });
+                await page.focus('#ie_lines .qe-l-price');
+                await page.evaluate(() => document.activeElement.scrollIntoView({ block: 'center' }));
+                const state = await page.evaluate(() => {
+                  const field = document.activeElement, box = field.getBoundingClientRect();
+                  const table = field.closest('table').parentElement;
+                  return {
+                    overflow: document.documentElement.scrollWidth - document.documentElement.clientWidth,
+                    tableOverflow: table.scrollWidth - table.clientWidth,
+                    visible: box.left >= 0 && box.right <= innerWidth && field.value === '200',
+                    focused: field.matches('.qe-l-price:focus'),
+                  };
+                });
+                console.log('STATE invoice width', width, JSON.stringify(state));
+                await snap('invoice-width-' + width);
+                assert.ok(state.visible && state.focused && state.overflow <= 1);
+                assert.ok(state.tableOverflow <= 1);
+                assert.ok(await page.$eval('#ie_charges', el => el.scrollWidth <= el.clientWidth + 1));
+                assert.ok(await page.$$eval('#ie_charges input, #ie_charges button, #ie_charges select',
+                  fields => fields.length === 5 && fields.every(field => field.getAttribute('aria-label')?.trim())));
+              }
+              await page.setViewport(original);
+            }
+            if (revise) {
+              await page.focus('#ie_charges .qe-c-val');
+              await change('4.20');
+              const revised = await page.$eval('#ie_preview', el => el.innerText);
+              console.log('STATE revised invoice', revised.slice(-180));
+              await snap('revised-packing');
+              assert.match(revised, /188[.]00/);
+              assert.equal(await page.$$eval('#ie_charges .qe-c-val', rows => rows.length), 1);
+            }
+            await page.focus('#ie_notes');
+            await change('Collect after noon');
+            await page.focus('#ie_save');
+            await press('Enter');
+            const button = 'button[onclick*="invoices.issue("]';
+            await wait(button);
+            const edited = await ledger.findOne({ ...scope, _id: draft._id });
+            assert.equal(edited.notes, 'Collect after noon');
+            assert.equal(edited.charges.at(-1).source, 'rounding');
+            assert.equal(edited.total, 188);
+            await snap('before-issue');
+            const confirm = async accept => {
+              await page.focus(button);
+              let prompt;
+              page.once('dialog', async dialog => {
+                prompt = dialog.message();
+                if (accept) await dialog.accept();
+                else await dialog.dismiss();
+              });
+              await press('Enter');
+              assert.ok(prompt?.includes(draft.invoice_id));
+            };
+            await confirm(false);
+            assert.equal(await sales.countDocuments(scope), beforeSales);
+            assert.equal((await ledger.findOne({ ...scope, _id: draft._id })).status, 'draft');
+            assert.equal(await page.$eval(button, el => document.activeElement === el), true);
+            console.log('STATE keyboard note saved, issue cancelled with focus retained');
+            const issued = page.waitForResponse(r => new URL(r.url()).pathname.endsWith('/' + result.id + '/issue'));
+            await confirm(true);
+            assert.equal((await issued).status(), 200);
+            await page.waitForSelector(button, { hidden: true, timeout: 8000 });
+            await snap('after-issue');
+            console.log('STATE keyboard issue confirmed');
+          } else {
+            const issued = await issue();
+            console.log('STATE issue result', issued);
+            assert.equal(issued[0], 'success');
+          }
           await issue();
           const posted = await sales.find({ ...scope, source_invoice_id: draft._id }).toArray();
           assert.equal(posted.length, 1);
@@ -1091,7 +1175,7 @@ exports.exercise = async (
           const amounts = [bill.sales_total, bill.round_off, bill.sale_extra_discount, bill.tax];
           console.log('STATE booked total rounding discount tax', amounts);
           assert.equal((await items.findOne({ ...scope, _id: product._id })).available_quantity, beforeStock - 1);
-          assert.deepEqual(amounts, [188, -0.2, 5, 9]);
+          assert.deepEqual(amounts, [188, issueUI && !revise ? 0.2 : -0.2, 5, 9]);
         }
         return;
       }

@@ -150,7 +150,12 @@ PosnicPro.invoices = {
                     tax_type: l.tax_type || ''
                 };
             });
-            ed.charges = (inv.charges || []).map(function (c) {
+            // The till adjustment follows the edited total, never a manually named fee.
+            var adjustments = (inv.charges || []).slice();
+            if (inv.classic_revision && adjustments.at(-1)?.source === 'rounding') {
+                ed.tillRounding = adjustments.pop().name;
+            }
+            ed.charges = adjustments.map(function (c) {
                 return { name: c.name || '', type: c.type === 'amount' ? 'amount' : 'percent', value: Number(c.value) || 0, sign: Number(c.sign) === -1 ? -1 : 1 };
             });
             PosnicPro.invoices._ed = ed;
@@ -214,17 +219,36 @@ PosnicPro.invoices = {
                 + '</tr>';
         });
         $('#ie_lines').html(html || '<tr><td colspan="6" class="text-center text-muted"><lang class="lang_search_an_item_above_or_add_a_custom_line">Search an item above, or add a custom line.</lang></td></tr>');
+        var labels = {
+            '.qe-l-name': ['lang_newitem_title', 'Item'],
+            '.qe-l-qty': ['lang_qty_title', 'Qty'],
+            '.qe-l-price': ['lang_unit_price', 'Unit price'],
+            '.qe-l-dtype': ['lang_invoice_discount_type', 'Invoice discount type'],
+            '.qe-l-dval': ['lang_line_discount', 'Line discount'],
+            '.qe-l-desc': ['lang_description_optional', 'Description (optional)'],
+            '.qe-l-del': ['lang_remove_line', 'Remove line']
+        };
+        Object.keys(labels).forEach(function (selector) {
+            var label = PosnicPro.i18n.t(labels[selector][0], labels[selector][1]);
+            $('#ie_lines').find(selector).attr('aria-label', label);
+        });
+        var headings = $('#ie_lines_table thead th');
+        $('#ie_lines tr[data-i]').each(function () {
+            $(this).children('td').slice(1, 5).each(function (index) {
+                $(this).attr('data-caption', headings.eq(index + 1).text().trim());
+            });
+        });
         var chtml = '';
         ed.charges.forEach(function (c, i) {
             chtml += '<div class="input-group input-group-sm mb-1 qe-charge" data-i="' + i + '">'
-                + '<input type="text" class="qe-c-name form-control" maxlength="60" placeholder="e.g. CGST 9% / Freight / Installation" value="' + esc(c.name) + '">'
-                + '<select class="qe-c-type form-control" style="max-width:80px;"><option value="percent"' + (c.type === 'percent' ? ' selected' : '') + '>%</option>'
+                + '<input type="text" aria-label="Charge name" data-t-aria-label="lang_charge_name" class="qe-c-name form-control" maxlength="60" placeholder="e.g. CGST 9% / Freight / Installation" value="' + esc(c.name) + '">'
+                + '<select aria-label="Type" data-t-aria-label="lang_type_title" class="qe-c-type form-control" style="max-width:80px;"><option value="percent"' + (c.type === 'percent' ? ' selected' : '') + '>%</option>'
                 + '<option value="amount"' + (c.type === 'amount' ? ' selected' : '') + '>amt</option></select>'
-                + '<input type="number" class="qe-c-val form-control" style="max-width:100px;" min="0" step="0.01" value="' + esc(c.value) + '">'
-                + '<select class="qe-c-sign form-control" style="max-width:80px;"><option value="1"' + (c.sign !== -1 ? ' selected' : '') + '>add</option>'
+                + '<input type="number" aria-label="Charge amount" data-t-aria-label="lang_charge_amount" class="qe-c-val form-control" style="max-width:100px;" min="0" step="0.01" value="' + esc(c.value) + '">'
+                + '<select aria-label="' + esc(PosnicPro.i18n.t('lang_charge_amount', 'Charge amount')) + ' (+/−)" class="qe-c-sign form-control" style="max-width:80px;"><option value="1"' + (c.sign !== -1 ? ' selected' : '') + '>add</option>'
                 + '<option value="-1"' + (c.sign === -1 ? ' selected' : '') + '>less</option></select>'
                 + '<span class="input-group-text qe-c-out">0.00</span>'
-                + '<div class="input-group-append"><button type="button" class="btn btn-outline-danger qe-c-del">&times;</button></div>'
+                + '<div class="input-group-append"><button type="button" aria-label="Remove charge" data-t-aria-label="lang_remove_charge" class="btn btn-outline-danger qe-c-del">&times;</button></div>'
                 + '</div>';
         });
         $('#ie_charges').html(chtml || '<div class="text-muted small mb-1"><lang class="lang_no_charges_yet_add_gst_freight_installatio">No charges yet - add GST, freight, installation, anything, under its own name.</lang></div>');
@@ -261,6 +285,12 @@ PosnicPro.invoices = {
         });
         chargesSum = r2(chargesSum);
         var total = Math.max(0, r2(base + chargesSum));
+        if (ed.tillRounding) {
+            ed.roundingDelta = r2(Math.round(total) - total);
+            if (ed.roundingDelta) chargeRows.push({ name: ed.tillRounding,
+                sign: Math.sign(ed.roundingDelta), computed: Math.abs(ed.roundingDelta) });
+            total = Math.round(total);
+        }
         PosnicPro.invoices._edPreviewRender({
             subtotal: subtotal, taxSum: taxSum, qdisc: qdisc, dtype: dtype, dval: dval,
             taxRows: PosnicPro.quotes._taxBreakup(ed.lines, PosnicPro.quotes._edLineTax),
@@ -420,6 +450,11 @@ PosnicPro.invoices = {
             due_date: $('#ie_due_date').val() || '',
             total: PosnicPro.invoices.edRecalc()
         };
+        if (ed.tillRounding) {
+            payload.basket_rounding = ed.roundingDelta;
+            payload.charges.push({ name: ed.tillRounding, type: 'amount',
+                sign: Math.sign(ed.roundingDelta) || 1, value: Math.abs(ed.roundingDelta) });
+        }
         var dtype = $('#ie_disc_type').val();
         if (dtype && Number($('#ie_disc_value').val()) > 0) {
             payload.discount = { type: dtype, value: Number($('#ie_disc_value').val()) };

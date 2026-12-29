@@ -465,18 +465,28 @@ class InvoiceRepository extends BaseModel {
         }
         /* An edit keeps the balance honest: nothing is owed on a draft, so
            the balance IS the total until a sale says otherwise. */
-        // A text-only edit must not turn verified rounding into a discount.
-        // Never infer a system adjustment from the name of a manual fee.
-        const last = doc.charges.at(-1);
-        if (last?.type === 'amount') {
-          const original = await collection.findOne(
-            { ...wall, _id: new ObjectId(String(id)), classic_revision: { $exists: true } },
-            { projection: { charges: 1, total: 1 } }
+        // Only a previously verified till adjustment can be recalculated on edit.
+        // A manual fee with the same name must remain a manual fee.
+        const original = await collection.findOne(
+          { ...wall, _id: new ObjectId(String(id)), classic_revision: { $exists: true } },
+          { projection: { charges: 1, total: 1, currencyDigits: 1, currencyCode: 1 } }
+        );
+        const prior = original?.charges?.at(-1);
+        if (prior?.source === 'rounding') {
+          const last = doc.charges.at(-1);
+          const delta = data.basket_rounding ?? prior.sign * prior.computed;
+          const settings = await this._defaults(wall);
+          const policy = require('../utils/currency').counterPolicy(settings);
+          const check = require('../services/sale-header').roundSaleTotal(
+            doc.total - delta, settings.roundOff, original.currencyDigits
           );
-          const prior = original?.charges?.at(-1);
-          if (prior?.source === 'rounding' && prior.name === last.name &&
-              prior.sign === last.sign && prior.computed === last.computed &&
-              original.total === doc.total) last.source = 'rounding';
+          if (!Number.isFinite(delta) || last?.type !== 'amount' || last.name !== prior.name ||
+              last.sign * last.computed !== delta || doc.charges.length !== data.charges?.length ||
+              check.total !== doc.total || check.roundOff !== delta ||
+              (data.basket_rounding !== undefined && data.total !== doc.total) ||
+              policy.currencyCode !== original.currencyCode || policy.currencyDigits !== original.currencyDigits)
+            return { status: false, data: null, message: 'Review invoice rounding.' };
+          last.source = 'rounding';
         }
         doc.balance = money.total;
         doc.paid_amount = 0;

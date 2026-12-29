@@ -4761,6 +4761,60 @@ td.payable-total, td.pay_amount_total, td.discount-percentage-line-heigth { padd
     outline: 2px solid var(--theme-text-primary, #202633);
     outline-offset: 3px;
 }
+/* Classic invoice editor shares the document preview space with its line table.
+   Stack the preview when the form would otherwise squeeze the number fields. */
+#invoices_edit_card #ie_edit_col { flex: 3 1 680px; max-width: 100%; min-width: 0; }
+#invoices_edit_card #ie_edit_col + .col-lg-6 { flex: 2 1 460px; max-width: 100%; min-width: 0; }
+#ie_lines_table :is(th, td) { padding-inline: 4px; vertical-align: top; }
+#ie_lines_table .qe-l-qty { min-width: 4.5rem; }
+#ie_lines_table .qe-l-price { min-width: 6.5rem; }
+#ie_lines_table .qe-l-dval { min-width: 4rem; }
+#ie_lines_table input[type=number] { padding-inline: 6px; font-variant-numeric: tabular-nums; }
+#ie_lines_table .qe-l-grip { float: inline-start; }
+#ie_lines_table .qe-l-name { width: calc(100% - 24px); }
+#ie_lines_table .qe-l-del { min-width: 32px; padding-inline: 6px; }
+#ie_edit_col .d-flex:has(> #ie_due_date) { flex-wrap: wrap; }
+#ie_edit_col .ie-due-chip { white-space: nowrap; }
+#ie_edit_col { container: invoice-form / inline-size; }
+@container invoice-form (max-width: 640px) {
+    #ie_lines_table, #ie_lines { display: block; width: 100%; }
+    #ie_lines_table thead { position: absolute; width: 1px; height: 1px; clip-path: inset(50%); overflow: hidden; }
+    #ie_lines tr[data-i] {
+        display: grid;
+        grid-template-columns: minmax(0, 1fr) minmax(0, 1fr);
+        gap: 8px;
+        padding-block: 10px;
+        border-block-end: 1px solid var(--theme-border-color, currentColor);
+    }
+    #ie_lines tr[data-i] > td { padding: 0; border: 0; min-width: 0; }
+    #ie_lines td[data-caption]::before {
+        content: attr(data-caption);
+        display: block;
+        font-size: 0.875rem;
+        font-weight: 600;
+        overflow-wrap: anywhere;
+        white-space: normal;
+        margin-block-end: 3px;
+    }
+    #ie_lines tr[data-i] > td:first-child { grid-area: 1 / 1 / 2 / 3; padding-inline-end: 44px; }
+    #ie_lines tr[data-i] > td:last-child { grid-area: 1 / 2; justify-self: end; align-self: start; }
+    #ie_lines .qe-l-del { min-width: 40px; min-height: 40px; }
+    #ie_lines tr[data-i] > td:nth-child(4) { grid-column: 1 / -1; }
+    #ie_lines tr[data-i] > .qe-l-total { grid-column: 1 / -1; padding-top: 0 !important; font-weight: 600; }
+    #ie_lines td.qe-l-total::before { display: inline; margin-inline-end: 8px; }
+    #ie_lines_table .form-control { min-width: 0; min-height: 38px; }
+    #ie_charges .qe-charge {
+        display: grid;
+        grid-template-columns: minmax(0, 1fr) minmax(0, 1.2fr) minmax(0, 1fr);
+        gap: 6px;
+    }
+    #ie_charges .qe-charge > .form-control { width: 100%; min-height: 38px; max-width: none !important; }
+    #ie_charges .qe-c-name { grid-column: 1 / -1; }
+    #ie_charges .qe-c-out { grid-column: 1 / 3; }
+    #ie_charges .input-group-append { justify-self: end; }
+    #ie_charges button { min-width: 40px; min-height: 40px; }
+    #ie_edit_col .ie-due-chip { white-space: normal; }
+}
 /* End quotation rail */
 
 /* Phones: the split stacks - list on top (its own scroll), document below.
