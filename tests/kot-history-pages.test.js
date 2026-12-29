@@ -36,6 +36,26 @@ function setup(t,saved){
     return {w,$,pending,local,history,reply,records};
 }
 
+test('same-table tickets show recorded quantities and totals without extra lookups or restricted amounts',t=>{
+    const {w,$,records,pending,reply,history}=setup(t);
+    const P=w.PosnicPro;
+    P.kot={tableFormat:row=>({quantity:q=>String(q),money:v=>row.currencyCode+' '+Number(v).toFixed(row.currencyDigits)})};
+    Object.assign(records[0],{table_number:'42',table_quantity:1.5,sales_total:8.125,currencyCode:'KWD',currencyDigits:3});
+    Object.assign(records[1],{table_number:'42',table_quantity:0,sales_total:0,currencyCode:'JPY',currencyDigits:0});
+    Object.assign(records[2],{table_quantity:null,sales_total:''});
+    reply();
+    const summary=i=>$('#view_kothistory tbody [data-ticket-summary]').eq(i).text();
+    assert.equal(summary(0),'1.5 · KWD 8.125');
+    assert.equal(summary(1),'0 · JPY 0');
+    assert.equal(summary(2),'— · —');
+    assert.equal(pending.length,0);
+    P.aclLoaded=()=>true;
+    P.checkAccess=()=>false;
+    history.kothistoryTable();reply();
+    assert.equal(summary(0),'');
+    assert.equal($('#view_kothistory [data-ticket-tools] button').length,0);
+});
+
 test('KOT table choices and saved filters reach a ticket beyond the first thousand',t=>{
     const {$,pending,reply,history}=setup(t,'Patio 42');
     assert.equal(pending[0].data.table_number,undefined);

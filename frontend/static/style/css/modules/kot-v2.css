@@ -697,6 +697,14 @@
     }
     #view_kothistory.m-cards td:has([data-ticket-view])::before { display:none; }
     #view_kothistory.m-cards [data-ticket-view] { max-width:100%; }
+    #view_kothistory.m-cards tbody td[data-ticket-summary] {
+        grid-row:2; align-items:baseline; flex-wrap:wrap; gap:2px 8px;
+        font-variant-numeric:tabular-nums; font-weight:600;
+    }
+    #view_kothistory.m-cards td[data-ticket-summary]::before {
+        flex:0 1 auto; max-width:100%; font-weight:400; text-align:start;
+    }
+    #view_kothistory.m-cards [data-ticket-summary] span { min-width:0; text-align:end; }
     #view_kothistory.m-cards tbody [data-ticket-tools] {
         grid-area:1 / 2; width:auto; max-width:42vw; padding:6px 0;
     }

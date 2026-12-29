@@ -3462,6 +3462,9 @@ async function reviewCharges(page,{db,origin,snap,preparePage,outlet}){
     if(process.argv.includes('--history-collect')){
         const interrupt=process.argv.includes('--ticket-recovery');
         if(interrupt)await page.setViewport({width:390,height:768});
+        await sales.updateOne({...scope,_id:ticket.insertedId},{$set:{
+            'items.0.item_quantity':1,'items.0.item_subtotal':30,'items.0.total_amount':30,sales_sub_total:30,sales_total:41
+        }});
         const before=await read();
         const other=await sales.insertOne({...bill,_id:new outlet._id.constructor(),sales_id:'K-832'});
         const key=k=>page.keyboard.press(k);
@@ -3472,8 +3475,26 @@ async function reviewCharges(page,{db,origin,snap,preparePage,outlet}){
         page.on('request',r=>{if(r.url().endsWith('/tablePayments/record'))records++;});
         await trigger('#kot_v2 [data-action=ticketHistory]');
         const tools='#view_kothistory [data-ticket-tools] button[aria-label$="K-832"]';
+        await wait(tools);
+        assert.equal(await page.$$eval('#view_kothistory thead [data-ticket-summary]',nodes=>nodes.length),1);
+        const summaries=await page.$$eval('#view_kothistory tbody tr[data-table-number="815"]',rows=>rows.map(row=>{
+            const summary=row.querySelector('[data-ticket-summary]');
+            const box=summary.getBoundingClientRect();
+            return [row.querySelector('[data-ticket-view]').textContent,
+                ...Array.from(summary.querySelectorAll('bdi'),el=>el.textContent),
+                box.width>0 && box.left>=0 && box.right<=innerWidth];
+        }).sort());
+        const amounts=await page.evaluate(()=>[41,71].map(v=>PosnicPro.kot.tableFormat().money(v)));
+        assert.deepEqual(summaries,[['K-831','1',amounts[0],true],['K-832','2',amounts[1],true]]);
+        await snap('ticket-list');
+        assert.ok(await page.$eval('#view_kothistory tbody [data-ticket-summary] span',el=>{
+            const r=el.getBoundingClientRect();
+            return r.top>=0 && r.bottom<=innerHeight && el.scrollWidth<=el.clientWidth+1 &&
+                el.contains(document.elementFromPoint(r.left+r.width/2,r.top+r.height/2));
+        }));
         await trigger(tools);
         await wait('#kot-ticket-actions[open] [data-ticket-action=lang_view]:focus');
+        assert.ok(await page.$eval('#kot-ticket-title',(el,amount)=>el.textContent.includes(amount),amounts[1]));
         await snap('ticket-choices');
         await trigger('#kot-ticket-actions [data-ticket-action=lang_settlement]');
         try{

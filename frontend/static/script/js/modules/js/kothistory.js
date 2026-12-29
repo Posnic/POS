@@ -154,6 +154,8 @@ PosnicPro.kothistory = {
                 $('.kothistory_header').show();
             }
 
+            const clocks = new Map();
+            const summaryLabel = PosnicPro.i18n.t('lang_qty_title','Qty')+' · '+PosnicPro.i18n.t('lang_total_title','Total');
             const labels = ['#', PosnicPro.i18n.t('lang_id_title','Id'),
                 PosnicPro.i18n.t('lang_date_title','Date'), PosnicPro.i18n.t('lang_table','Table'),
                 PosnicPro.i18n.t('lang_no_of_pax_2','Guests'), PosnicPro.i18n.t('lang_ordertype_title','Order type')];
@@ -166,7 +168,7 @@ PosnicPro.kothistory = {
                 let person_count = (typeof row.person_count !== 'undefined' && row.person_count !== null) ? row.person_count : '';
                 var row_no = start + i + 1;
 
-                var updateDate = PosnicPro.convertDate(row.string_date);
+                var updateDate = history.ticketDate(row.string_date,clocks);
 
                 const line = $('<tr>').attr('data-table-number',table_number);
                 const values = [row_no, '', updateDate, table_number, person_count, history.orderTypeLabel(dine_type)];
@@ -175,6 +177,16 @@ PosnicPro.kothistory = {
                     if (index === 0) cell.attr('scope','row');
                     if (index !== 1) $('<span dir="auto">').text(values[index]).appendTo(cell);
                 });
+                const summary = $('<td class="text-center" data-ticket-summary>').attr('data-label',summaryLabel).appendTo(line);
+                if (!PosnicPro.aclLoaded?.() || PosnicPro.checkAccess('sales','read')) {
+                    const format = PosnicPro.kot?.tableFormat?.(row);
+                    const qty = Number.isFinite(row.table_quantity) && format ? format.quantity(row.table_quantity) : '—';
+                    const total = history.ticketTotal(row,format);
+                    const figures = $('<span>').appendTo(summary);
+                    $('<bdi>').text(qty).appendTo(figures);
+                    figures.append(' · ');
+                    $('<bdi translate="no">').text(total || '—').appendTo(figures);
+                }
                 $('<td class="text-center" data-ticket-tools>').appendTo(line);
                 history.attachTicketActions(line,row,current);
                 table.children('tbody').append(line);
@@ -217,8 +229,22 @@ PosnicPro.kothistory = {
                 .appendTo(document.body);
             const header = $('<div>').css({display:'flex',alignItems:'center',gap:12,marginBottom:12}).appendTo(dialog);
             const title = $('<div id="kot-ticket-title">').css({flex:1,overflowWrap:'anywhere'}).appendTo(header);
-            $('<strong>').css('display','block').text(number).appendTo(title);
-            $('<bdi>').text(row.table_number || history.orderTypeLabel(row.dine_type)).appendTo(title);
+            const t = (key,fallback)=>PosnicPro.i18n.t(key,fallback);
+            const identity = $('<strong>').appendTo(title);
+            $('<bdi>').text(number).appendTo(identity);
+            if (row.table_number != null && String(row.table_number).trim()) {
+                identity.append(' · ',document.createTextNode(t('lang_table_title','Table')+' '));
+                $('<bdi>').text(row.table_number).appendTo(identity);
+            } else if (row.dine_type) {
+                identity.append(' · ');
+                $('<bdi>').text(history.orderTypeLabel(row.dine_type)).appendTo(identity);
+            }
+            const figures = line.find('[data-ticket-summary] bdi');
+            if (figures.length===2) {
+                const caption = $('<div>').text(t('lang_qty_title','Qty')+' ').appendTo(title);
+                caption.append(figures.eq(0).clone(),' · ',document.createTextNode(t('lang_total_title','Total')+' '),
+                    figures.eq(1).clone());
+            }
             const dismiss = () => {
                 window.removeEventListener('hashchange',dismiss);
                 if (dialog[0].open) dialog[0].close();
@@ -367,7 +393,13 @@ PosnicPro.kothistory = {
         return this.view(id, origin, valid, {refresh, options});
     },
 
-    ticketDate: function (date) {
+    ticketTotal: function (data,format) {
+        const amount = data.sales_total;
+        if (!format || amount == null || !String(amount).trim() || !Number.isFinite(Number(amount))) return '';
+        return format.money(amount);
+    },
+
+    ticketDate: function (date, clocks = new Map()) {
         const P = PosnicPro;
         if (typeof date !== 'string') return P.convertDate(date);
         // sale.repository sends MM/DD/YYYY hh:mm am/pm already in outlet time.
@@ -383,7 +415,12 @@ PosnicPro.kothistory = {
             const base = {timeZone:wall?'UTC':P.timeZone(),calendar:'gregory'};
             const pattern = P.local.get('dateformatset');
             const named = ['MM dd yyyy','d MM yy'].includes(pattern);
-            const parts = new Intl.DateTimeFormat(locale,{...base,weekday:'short',
+            const clock = (key,options) => {
+                key = base.timeZone+'|'+key;
+                if (!clocks.has(key)) clocks.set(key,new Intl.DateTimeFormat(locale,{...base,...options}));
+                return clocks.get(key);
+            };
+            const parts = clock('fields',{weekday:'short',
                 day:'2-digit',month:named ? 'long' : '2-digit',year:pattern==='d MM yy'?'2-digit':'numeric'})
                 .formatToParts(instant);
             const {day,month,year,weekday} = Object.fromEntries(parts.map(p=>[p.type,p.value]));
@@ -396,9 +433,9 @@ PosnicPro.kothistory = {
                 'd MM yy':[day,month,year].join(' ')
             };
             const stamp = Object.hasOwn(formats,pattern) ? formats[pattern] :
-                new Intl.DateTimeFormat(locale,{...base,dateStyle:'medium'}).format(instant);
+                clock('date',{dateStyle:'medium'}).format(instant);
             return P.local.get('timeformat')==='enable' ?
-                stamp+' '+new Intl.DateTimeFormat(locale,{...base,timeStyle:'short'}).format(instant) : stamp;
+                stamp+' '+clock('time',{timeStyle:'short'}).format(instant) : stamp;
         } catch (_) { return P.convertDate(date); }
     },
 
@@ -412,10 +449,10 @@ PosnicPro.kothistory = {
             t('lang_kotview_title','KOT Details')).appendTo(title);
         $('<h2 id="kot-history-title" dir="auto">').text(data.sales_id || data._id).appendTo(title);
         const format = PosnicPro.kot?.tableFormat?.(data);
-        if (format && data.sales_total != null && String(data.sales_total).trim() &&
-            Number.isFinite(Number(data.sales_total))) {
+        const savedTotal = this.ticketTotal(data,format);
+        if (savedTotal) {
             const total = $('<div data-ticket-total>').text(t('lang_total_title','Total')+' ').appendTo(title);
-            $('<bdi translate="no">').text(format.money(data.sales_total)).appendTo(total);
+            $('<bdi translate="no">').text(savedTotal).appendTo(total);
         }
         const close = () => {
             window.removeEventListener('hashchange',close);
