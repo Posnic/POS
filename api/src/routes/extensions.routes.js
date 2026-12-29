@@ -712,8 +712,13 @@ function createRouter({ authenticate = protect, registry = runtime, executor = e
   });
   router.get('/', async (req, res) => {
     try {
-      const { extensions, canManage } =
-        await require('../services/extension-directory').visibleExtensions(req, registry);
+      const { extensions: inventory, canManage } =
+        await require('../services/extension-directory').visibleExtensions(req, registry, {
+          includeBackground: true,
+        });
+      // Navigation and workspace clients only consume extensions with a page.
+      const extensions = inventory.filter((item) => !item.backgroundOnly);
+      const backgroundExtensions = inventory.filter((item) => item.backgroundOnly);
       const offlineKit =
         canManage &&
         !!process.env.POSNIC_EXTENSION_KIT_DIR &&
@@ -723,6 +728,7 @@ function createRouter({ authenticate = protect, registry = runtime, executor = e
         .json({
           extensions,
           canManage,
+          ...(backgroundExtensions.length && { backgroundExtensions }),
           ...(offlineKit ? { offlineKit: true } : {}),
           ...(req.app?.locals?.extensionSafeReason
             ? { safeReason: req.app.locals.extensionSafeReason }

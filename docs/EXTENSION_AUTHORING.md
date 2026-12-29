@@ -33,6 +33,16 @@ The offscreen window loads Posnic’s desktop preload and checks sandboxing, con
 6. Retain the immutable ZIP and its digest. Follow [GitHub approval and dependency locking](EXTENSION_GITHUB.md) or [signed updates](EXTENSION_UPDATES.md). Publish only to the authorized audience. Repository access alone cannot approve a release. A hosted listing must explicitly opt in with marketplace set to true. Separate ZIP download requires allowDownload set to true.
 7. Test initial install, denied access, offline restart, concurrent branches, queue cancellation, bad updates, disabled recovery, rollback and data retention on an isolated shop. Keep earlier verified versions. Do not write a migration that requires restoring unrelated shop data.
 
+### Packages without a page
+
+Omit the optional `ui` entry for a package that needs no page. A manager with
+read access to its module can still find its version and assignment under
+**Extensions → Your extensions**. The package adds no navigation link.
+Disable it to pause use. **Remove from shop** retains the data, and **Restore**
+leaves the package disabled until the manager enables it. For a required
+package, use **Recovery**. Only central Posnic administrators can change
+the requirement.
+
 ## Accounting fixture contract
 
 The sample uses synthetic demo-prefixed identifiers and USD cents. Connect requires explicit consent, company, item and account. Preview accepts a settled sale or refund and reserves the refund against its original sale. Inspect the proposed document in the practice page. Approve queues it. Flush offline leaves the queue intact. A simulated lost reply leaves an uncertain result. On replay the fixture checks its receipt ledger before writing. Disconnect suspends work. Switching company or changing mappings cannot post an existing job under different settings.

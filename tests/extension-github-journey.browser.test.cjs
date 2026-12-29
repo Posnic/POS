@@ -71,7 +71,7 @@ async function runJourney(t, paired = false) {
     [12, paired === 'private-pilot' ? '1.0.0-rc.1' : '1.0.0'],
     [13, paired === 'private-pilot' ? '1.0.0-rc.2' : version],
   ]) {
-    const bytes = await zip(v, true);
+    const bytes = await zip(v, paired !== 'private-pilot');
     files.set(assetId, bytes);
     releases.push({
       id,
@@ -350,6 +350,31 @@ async function runJourney(t, paired = false) {
       true
     );
     assert.equal((await states.updateOne(key, { $set: { data } })).matchedCount, 1);
+    const { visibleExtensions } = require('../api/src/services/extension-directory');
+    const scope = { db, tenantContext: { licenseId: license, branchId } };
+    const manager = { ...scope, user: { usertype: 'owner' } };
+    const staff = { ...scope, user: { access: { extensions: { read: true } } } };
+    assert.deepEqual((await visibleExtensions(manager)).extensions, []);
+    assert.deepEqual((await visibleExtensions(staff, runtime, { includeBackground: true })).extensions, []);
+    await page.evaluate(() => PosnicPro.extensions.showDataTablePage('installed'));
+    const card = page.locator('article').filter({ hasText: first.version });
+    await card.getByText('This extension runs without a separate page.').waitFor();
+    assert.equal(await card.locator('a[href]').count(), 0);
+    if (process.env.PRINT_EVIDENCE_DIR)
+      await page.screenshot({ path: path.join(process.env.PRINT_EVIDENCE_DIR, 'Background-manager.png'), fullPage: true });
+    await card.getByText('Disable', { exact: true }).click();
+    await card.getByText('Disabled', { exact: true }).waitFor();
+    assert.equal((await states.findOne(key)).lifecycle.enabled, false);
+    page.once('dialog', (dialog) => dialog.accept());
+    await card.getByText('Remove from shop').click();
+    await card.getByText('Removed · data retained').waitFor();
+    assert.deepEqual((await states.findOne(key)).data, data);
+    await card.getByText('Restore', { exact: true }).click();
+    await card.getByText('Disabled', { exact: true }).waitFor();
+    await card.getByText('Enable', { exact: true }).click();
+    await card.getByText('Enabled', { exact: true }).waitFor();
+    assert.equal((await states.findOne(key)).lifecycle.enabled, true);
+    assert.deepEqual((await states.findOne(key)).data, data);
     await queuePilot(1);
     await approve([releases[0], {...releases[1], status: 'blocked'}]);
     await boot();

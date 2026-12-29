@@ -1766,6 +1766,9 @@
           return;
         }
         var content = document.getElementById("extensions_content");
+        if (data.canManage && Array.isArray(data.backgroundExtensions)) {
+          data = Object.assign({}, data, { extensions: data.extensions.concat(data.backgroundExtensions) });
+        }
         var installing = (selectedTab === "installation" || selectedTab === "upload") && data.canManage;
         var tabs = document.createElement("div");
         tabs.className = "nav nav-tabs mb-3";
@@ -1864,8 +1867,8 @@
             var body = document.createElement("div");
             body.className = "card-body";
             var heading = document.createElement("h5");
-            var link = document.createElement("a");
-            if (item.enabled !== false)
+            var link = document.createElement(item.backgroundOnly ? "span" : "a");
+            if (!item.backgroundOnly && item.enabled !== false)
               link.href = "#/extensions/" + encodeURIComponent(item.id);
             link.textContent = item.displayName + " · " + item.version;
             link.style.overflowWrap = "anywhere";
@@ -1878,6 +1881,7 @@
             note.textContent = item.installed === false ? "Removed from this shop. Restore the verified package, then enable it to resume."
               : item.enabled === false
               ? "Data is retained. Enable this extension to use its tools."
+              : item.backgroundOnly ? "This extension runs without a separate page."
               : "Open this extension to use its tools.";
             body.append(enabled, heading, note);
             if (data.canManage) {
