@@ -545,35 +545,71 @@ module.exports = async function verifyShift(page, { origin, db, preparePage }) {
     await page.waitForSelector('#kb-save:enabled');
     await capture('shift-sale');
     let payment;
-    if (process.argv.includes('--compact-sale')) {
+    const compact = process.argv.includes('--compact-sale');
+    if (compact) {
         await page.click('#open-cart');
         await page.waitForSelector('#review:enabled', { visible: true });
         await page.click('#review');
         await page.waitForSelector('#cash[open] #confirm:enabled', { visible: true });
         await capture('compact-payment');
-        if (process.argv.includes('--switch-before-save')) {
+    }
+    if (process.argv.includes('--switch-before-save')) {
+        if (compact) {
             await page.$eval('#cash-given', input => input.select());
             await page.keyboard.type('50');
-            const other = await page.browserContext().newPage();
-            try {
-                await preparePage?.(other);
-                await other.setViewport({ width: 1024, height: 768 });
-                await other.goto(origin + '/public/dashboard.html#/registers', { waitUntil: 'domcontentloaded', timeout: 90000 });
-                const resume = async (index, id) => {
-                    await other.bringToFront();
-                    console.log('STATE shift selecting register row', index);
-                    const button = '#register-overview-action-' + index;
-                    await other.waitForSelector(button, { visible: true, timeout: 60000 });
-                    assert.equal(await other.$eval(button, el => el.textContent.trim()), 'Resume');
-                    await other.click(button);
-                    await other.waitForSelector('#register_open_modal.show .modal-footer .btn-primary:focus');
-                    await other.keyboard.press('Enter');
-                    await other.waitForFunction(id => window.PosnicPro.registers.reportSession === id &&
-                        window.PosnicPro.registers.reportReady, {}, id);
-                    await page.bringToFront();
-                    await page.waitForFunction(id => localStorage.getItem('cash_register_id') === id, {}, id);
-                };
-                await resume(0, String(shift._id));
+        }
+        const other = await page.browserContext().newPage();
+        try {
+            await preparePage?.(other);
+            await other.setViewport({ width: 1024, height: 768 });
+            await other.goto(origin + '/public/dashboard.html#/registers', { waitUntil: 'domcontentloaded', timeout: 90000 });
+            const resume = async (index, id) => {
+                await other.bringToFront();
+                console.log('STATE shift selecting register row', index);
+                const button = '#register-overview-action-' + index;
+                await other.waitForSelector(button, { visible: true, timeout: 60000 });
+                assert.equal(await other.$eval(button, el => el.textContent.trim()), 'Resume');
+                await other.click(button);
+                await other.waitForSelector('#register_open_modal.show .modal-footer .btn-primary:focus');
+                await other.keyboard.press('Enter');
+                await other.waitForFunction(id => window.PosnicPro.registers.reportSession === id &&
+                    window.PosnicPro.registers.reportReady, {}, id);
+                await page.bringToFront();
+                await page.waitForFunction(id => localStorage.getItem('cash_register_id') === id, {}, id);
+            };
+            await resume(0, String(shift._id));
+            if (!compact) {
+                await page.keyboard.down('Shift');
+                await press('F9');
+                await page.keyboard.up('Shift');
+                await page.waitForSelector('#cash[open] #confirm:disabled', { visible: true, timeout: 5000 });
+                await capture('paused-keyboard-save');
+                await press('Escape');
+                await page.waitForSelector('#cash:not([open])');
+                await page.focus('#product-query');
+                await press('F7');
+                await page.waitForSelector('#cash[open] #confirm:disabled', { visible: true, timeout: 5000 });
+                await capture('paused-keyboard-print');
+                await press('Escape');
+                await page.waitForSelector('#cash:not([open])');
+                await page.focus('#product-query');
+                await press('ArrowRight');
+                await page.waitForSelector('#kb-save:disabled', { timeout: 5000 });
+                await page.waitForFunction(() => document.querySelector('.modern-sale [role=status]')?.textContent.includes('704'), { timeout: 5000 });
+                await capture('paused-quantity');
+                await resume(1, sessionId);
+                await capture('returned-quantity');
+                await page.waitForSelector('#kb-save:enabled', { timeout: 5000 });
+                await page.waitForFunction(() => document.querySelector('#sale-cart .total output').textContent.includes('80'));
+                assert.equal(await sales.countDocuments(), 0);
+                assert.equal(await db.collection('stocklogs').countDocuments(), 0);
+                await capture('recovered-quantity');
+                await page.focus('#product-query');
+                await press('ArrowLeft');
+                await page.waitForFunction(() => document.querySelector('#kb-save:enabled') &&
+                    document.querySelector('#sale-cart .total output').textContent.includes('40'));
+                console.log('STATE shift keyboard recovered edited basket without submitting');
+            } else {
                 await capture('other-shift');
                 const paused = await page.$eval('#confirm', el => el.disabled);
                 if (!paused) {
@@ -597,8 +633,10 @@ module.exports = async function verifyShift(page, { origin, db, preparePage }) {
                 assert.ok(await page.$eval('#cash-register-warning', el => el.hidden));
                 await capture('original-shift-restored');
                 console.log('STATE shift returned to original payment with basket intact and zero prior charges');
-            } finally { await other.close(); }
-        }
+            }
+        } finally { await other.close(); }
+    }
+    if (compact) {
         payment = watch('/sales');
         await page.click('#confirm');
     } else {

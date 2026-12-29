@@ -1491,10 +1491,11 @@ export function mountSale(root, { stockEntry, quickSale, loadSaleGuides, loadBas
             return action;
         }
     }
-    let refreshBasketDetails;
+    let refreshBasketDetails, interruptedPrice;
     async function update(typing=false,firstPrice) {
         clearTimeout(discountTimer);
         const version = ++revision;
+        interruptedPrice=undefined;
         get('#stock-notice .measurement-review')?.remove();
         keyboard.clear();
         quote = null;
@@ -1624,6 +1625,12 @@ export function mountSale(root, { stockEntry, quickSale, loadSaleGuides, loadBas
                 if (deferred && error.response?.data?.code==='customer_review')
                     customerIssue={field:error.response.data.customer_field,message:error.message};
                 keyboard.clear();
+                if(error.checkoutMismatch==='register'){
+                    interruptedPrice=version;
+                    amountDue('—');
+                    showRegisterWarning(status,'register');
+                    return;
+                }
                 if(error.response?.data?.code==='measurement_review'){
                     amountDue('—');
                     measurementReview(error.response.data);
@@ -1753,23 +1760,31 @@ export function mountSale(root, { stockEntry, quickSale, loadSaleGuides, loadBas
     function refreshPaymentContext(){
         const mismatch=dialog.open && !pending && !uncertain && checkoutMismatch?.();
         registerWarning.hidden=!mismatch;
-        if(mismatch){
-            registerWarning.textContent=t('lang_register_open_unknown','Check the register status before trying again.');
-            if(mismatch==='register' && registerName){
-                const name=document.createElement('bdi');
-                name.textContent=registerName;
-                registerWarning.append(' ',t('lang_resume','Resume'),' ',name);
-            }
-        }
+        if(mismatch) showRegisterWarning(registerWarning,mismatch);
         disablePayment(tenderDisabled);
         return !mismatch;
     }
+    function showRegisterWarning(target,mismatch){
+        target.textContent=t('lang_register_open_unknown','Check the register status before trying again.');
+        if(mismatch==='register' && registerName){
+            const name=document.createElement('bdi');
+            name.textContent=registerName;
+            target.append(' ',t('lang_resume','Resume'),' ',name);
+        }
+    }
+    function contextChanged(){
+        if(dialog.open) refreshPaymentContext();
+        // Only repeat a blocked price preview for the same, still-unpriced basket.
+        // A later edit cancels this request. Never replay a Save or Print command.
+        if(interruptedPrice===revision && !pending && !uncertain && !quote && !checkoutMismatch())
+            update();
+    }
     if(checkoutMismatch){
         on(window,'storage',event=>{
-            if(dialog.open && (event.key===null || ['cash_register_id','branch_id_set','userid'].includes(event.key)))
-                refreshPaymentContext();
+            if(event.key===null || ['cash_register_id','branch_id_set','userid'].includes(event.key))
+                contextChanged();
         });
-        on(window,'focus',()=>{ if(dialog.open) refreshPaymentContext(); });
+        on(window,'focus',contextChanged);
         on(dialog,'close',refreshPaymentContext);
     }
     const given=get('#cash-given'), changePanel=get('#change-panel'), feedback=get('#change-result');

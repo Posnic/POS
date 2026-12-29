@@ -187,7 +187,8 @@ async function start(client) {
         return session.registerId && local.get('cash_register_id')!==session.registerId ? 'register' : '';
     }
     function check(){
-        if(checkoutMismatch()) throw Error('Your session changed. Reopen the till.');
+        const mismatch=checkoutMismatch();
+        if(mismatch) throw Object.assign(Error('Your session changed. Reopen the till.'),{checkoutMismatch:mismatch});
     }
     check();
     // Keep the Classic picker and its roster requests off tills without Sales Team.
