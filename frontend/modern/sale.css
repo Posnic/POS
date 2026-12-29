@@ -2852,10 +2852,12 @@
         }
         & .shelf button:enabled:hover {background:var(--tint)}
         & #sale-cart {padding:14px 18px;gap:10px}
+        & #sale-cart .cart-heading {column-gap:4px}
+        & #sale-cart #parked kbd {margin-inline-start:4px}
         & #sale-cart .cart-heading h1 {margin:0;letter-spacing:-.03em;order:-1}
         & .cart-heading .line-count {order:-1;margin-inline-end:auto;padding-inline:7px}
-        & #sale-cart .cart-heading button {border:0;background:var(--soft);padding-inline:9px}
-        & #sale-cart .coupon-more summary {padding-inline:9px}
+        & #sale-cart .cart-heading button {border:0;background:var(--soft);padding-inline:6px}
+        & #sale-cart .coupon-more summary {padding-inline:6px}
         & #choose-customer {text-align:start;background:var(--soft);border-color:transparent}
         & #sale-cart .lines > div:has(> [role=spinbutton]) {
             padding:6px 9px;column-gap:4px;

@@ -42,6 +42,96 @@ exports.exercise=async(page,db,session)=>{
         await page.keyboard.up('Shift');
     };
     const stock=async()=> (await db.collection('items').findOne({name:'Croissant'})).available_quantity;
+    if(process.argv.includes('--pack-layouts')){
+        const tap=async selector=>{
+            await wait(selector);
+            const hit=await page.$eval(selector,el=>{
+                const r=el.getBoundingClientRect();
+                return [el.contains(document.elementFromPoint(r.x+r.width/2,r.y+r.height/2)),r.width,r.height];
+            });
+            if(!hit[0] || hit[1]<44 || hit[2]<44)await capture('obstructed');
+            assert.ok(hit[0] && hit[1]>=44 && hit[2]>=44,selector+' '+hit);
+            await page.tap(selector);
+        };
+        const layout=async(value,width)=>{
+            await page.setViewport({width,height:768,hasTouch:true});
+            await wait('.layout-choice');
+            await page.select('.layout-choice',value);
+            await page.waitForFunction(view=>document.querySelector('.layout-choice').value===view,{},value);
+        };
+        const pick=async()=>{
+            await wait('#product-results button');
+            const index=await page.$$eval('#product-results button',els=>els.findIndex(el=>el.innerText.includes('Croissant')));
+            assert.ok(index>=0);
+            const tile='#product-results button:nth-of-type('+(index+1)+')';
+            assert.match(await page.$eval(tile,el=>el.innerText),/₹40\.00 \/ Pc/);
+            await tap(tile);
+            await wait('#unit-picker[open]');
+        };
+        const check=async(count,total)=>{
+            await page.waitForFunction((n,amount)=>document.querySelectorAll('.lines>div').length===n &&
+                document.querySelector('.total output').innerText.includes(amount),{timeout:8000},count,total);
+            assert.equal(await stock(),8);
+            assert.equal(await db.collection('sales').countDocuments(),0);
+        };
+        await layout('grid',1024);
+        await pick();
+        await capture('touch-units');
+        await tap('#unit-options button:nth-child(2)');
+        await check(1,'210.00');
+        await capture('touch-box');
+        const positions=await page.$$eval('.cart-heading > *',els=>els.filter(el=>el.offsetHeight).map(el=>{
+            const r=el.getBoundingClientRect();
+            return [el.id||el.tagName,r.width,r.height,r.y];
+        }));
+        console.log('STATE touch header',JSON.stringify(positions));
+        const sameRow=async()=>{
+            const rects=await page.$$eval('.cart-heading > *',els=>els.filter(el=>el.offsetHeight).map(el=>{
+                const r=el.getBoundingClientRect();
+                return [r.top+r.height/2,r.width,r.height,el.tagName];
+            }));
+            assert.ok(rects.every(([y,w,h,tag])=>Math.abs(y-rects[0][0])<2 &&
+                (tag==='H1'||(w>=44 && h>=44))),JSON.stringify(rects));
+        };
+        await sameRow();
+        await tap('#sale-note');
+        await wait('#note-editor[open] textarea:focus');
+        await page.keyboard.sendCharacter('Separate bags');
+        await tap('#apply-note');
+        await wait('#sale-note.has-note');
+        await capture('touch-note');
+        await sameRow();
+        await layout('modern',1366);
+        await check(1,'210.00');
+        await pick();
+        await capture('modern-units');
+        assert.ok(await page.$('#unit-options button:nth-child(2):disabled'));
+        await tap('#unit-options button:first-child');
+        await check(2,'250.00');
+        await capture('modern-mixed');
+        await layout('keyboard',1366);
+        await check(2,'250.00');
+        await capture('keyboard-mixed');
+        const finish=process.argv.includes('--finish-modern')?'modern':'grid';
+        await layout(finish,finish==='modern'?1366:1024);
+        await check(2,'250.00');
+        await capture('before-payment');
+        if(finish==='grid')await sameRow();
+        await tap(finish==='grid'?'#review:enabled':'#kb-review:enabled');
+        await wait('#cash[open]');
+        await tap('#confirm:enabled');
+        await page.waitForFunction(()=>!document.querySelector('#cash').open && !document.querySelector('.lines>div'),{timeout:9000});
+        const sales=await db.collection('sales').find({}).toArray();
+        assert.equal(sales.length,1);
+        assert.equal(sales[0].sales_total,250);
+        assert.equal(sales[0].sales_description,'Separate bags');
+        assert.equal(sales[0].payment_status,'Paid');
+        assert.deepEqual(sales[0].items.map(line=>line.item_unit),['Box','Pc']);
+        assert.equal(await stock(),1);
+        assert.equal(await db.collection('stocklogs').countDocuments(),2);
+        console.log('STATE populated basket preserved across layouts, paid once',finish);
+        return;
+    }
     await page.setViewport({width:1024,height:768});
     await scan();
     await capture('choose');

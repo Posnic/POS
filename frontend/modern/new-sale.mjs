@@ -1027,7 +1027,9 @@ export function mountSale(root, { stockEntry, quickSale, loadSaleGuides, loadBas
             const label=family ? product.parent || product.name.split(' / ')[0] : product.name;
             const prices=group.map(p=>p.price);
             const range=family && Math.min(...prices)!==Math.max(...prices);
-            const display=range ? money(Math.min(...prices))+' – '+money(Math.max(...prices)) : money(product.price);
+            const unit=!family && product.pickPack && product.units?.length && product.baseUnit;
+            const display=range ? money(Math.min(...prices))+' – '+money(Math.max(...prices)) :
+                money(product.price)+(unit?' / '+unit:'');
             const count=family ? t('lang_options','Options')+' '+number(group.length) : '';
             const fields=searching && Array.isArray(product.fields)?product.fields:null;
             const details=searching?productDetails(product,t,number,duplicates.has(key(product))):[];
@@ -1051,7 +1053,11 @@ export function mountSale(root, { stockEntry, quickSale, loadSaleGuides, loadBas
             tileProducts.set(b,product.id);
             if (family) variants.bind(b,group,label);
             const price = document.createElement('b');
-            price.textContent = display;
+            if(unit){
+                const base=document.createElement('bdi');
+                base.textContent=unit;
+                price.append(money(product.price)+' / ',base);
+            }else price.textContent = display;
             if (product.image && (!fields || fields.includes('image'))) {
                 const image=document.createElement('img');
                 image.alt='';
