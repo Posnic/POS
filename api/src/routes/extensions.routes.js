@@ -13,6 +13,11 @@ const extensionAccess = require('../services/extension-access');
 const sharedUpdate = require('../services/extension-shared-update');
 const accessPolicy = require('../../../src/extension-access-policy');
 
+function activeManager(user) {
+  return !!user && user.activate !== false && user.isActive !== false &&
+    access.allowed(user, 'extensions', 'manage');
+}
+
 function githubLoginKey(req, scope, user, operator) {
   const actor = String(user?._id || user?.id);
   const login = operator.operatorLogin(req);
@@ -20,7 +25,7 @@ function githubLoginKey(req, scope, user, operator) {
     ? ['login', login.digest]
     : typeof login?.sessionID === 'string' && login.sessionID
       ? ['session', login.sessionID] : null;
-  if (!credential || !/^[a-f0-9]{24}$/i.test(actor) || !access.allowed(user, 'extensions', 'manage'))
+  if (!credential || !/^[a-f0-9]{24}$/i.test(actor) || !activeManager(user))
     access.fail('Sign in as an extension manager to connect GitHub.', 403);
   return createHash('sha256').update(JSON.stringify([
     req.db.databaseName, String(scope.license), String(scope.branchId), actor, credential,
@@ -28,6 +33,23 @@ function githubLoginKey(req, scope, user, operator) {
 }
 
 function createRouter({ authenticate = protect, registry = runtime, executor = effects, operator = auth } = {}) {
+  function managerGuard(req, scope) {
+    const actor = String(req.user._id || req.user.id);
+    return async () => {
+      try {
+        const fresh = await operator.revalidateOperator(req);
+        if (
+          String(fresh._id || fresh.id) === actor &&
+          String(req.tenantContext?.licenseId) === String(scope.license) &&
+          String(req.tenantContext?.branchId) === String(scope.branchId) &&
+          activeManager(fresh)
+        ) return;
+      } catch {
+        // Session store errors must never reach the manager or grant access.
+      }
+      access.fail('Access changed. Sign in and review extension permissions again.', 403);
+    };
+  }
   const router = express.Router();
   router.use(
     rateLimit({ windowMs: 60000, limit: 600, standardHeaders: 'draft-8', legacyHeaders: false })
@@ -569,6 +591,7 @@ function createRouter({ authenticate = protect, registry = runtime, executor = e
             req.body?.approval,
             {
               pending: true,
+              beforeWrite: managerGuard(req, req.installScope),
               sharedPlan: impact?.plan,
               reviewedSource,
               assignment,
@@ -723,7 +746,8 @@ function createRouter({ authenticate = protect, registry = runtime, executor = e
             scope,
             descriptor,
             { userId: String(req.user._id || req.user.id), permissions: ['manage'] },
-            req.body
+            req.body,
+            { beforeWrite: managerGuard(req, scope) }
           )
         );
     } catch (error) {

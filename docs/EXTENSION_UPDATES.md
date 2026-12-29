@@ -3,6 +3,12 @@
 Shop administrators open **Extensions** to see available updates automatically,
 then choose **View updates**. **Install or update** also checks when opened and
 provides **Check for updates** for an explicit retry.
+
+Posnic checks your login and extension management permission again before
+saving an installation approval, permission change or revocation. If your
+session expires or your role changes during review, sign in again and check
+the current permissions. Ask an authorized manager to repeat any unsaved
+revocation. A rejected request leaves the previous permissions in place.
 Installed versions and available versions appear together. **Update** downloads
 the signed ZIP, verifies its catalogue hash, package signature, identity and host
 capabilities, then queues activation on the next normal restart. No ZIP selection

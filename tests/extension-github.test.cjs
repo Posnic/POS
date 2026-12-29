@@ -855,6 +855,7 @@ test('paired assignment pins a signed package, preserves emergency disable and n
   app.use(
     express.json(),
     createRouter({
+      operator: { revalidateOperator: async req => req.user },
       authenticate(req, res, next) {
         req.db = db;
         req.user = { _id: actor, usertype: 'owner' };

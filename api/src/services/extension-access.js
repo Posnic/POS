@@ -111,7 +111,7 @@ async function save(
   descriptor,
   actor,
   input,
-  { pending = false, sharedPlan, reviewedSource, archiveReview, assignment } = {}
+  { pending = false, sharedPlan, reviewedSource, archiveReview, assignment, beforeWrite } = {}
 ) {
   if (!descriptor.accessPolicy) policy.fail('extension_access_legacy_migration_required', 409);
   if (!actor?.permissions?.includes('manage') || !/^[a-f0-9]{24}$/i.test(actor.userId || ''))
@@ -169,6 +169,8 @@ async function save(
     },
   };
   if (!pending && (input.revoke || before?.pendingAccessConsent)) change.$unset = { pendingAccessConsent: '' };
+  // Recheck the operator after the last asynchronous installation read.
+  if (beforeWrite) await beforeWrite();
   let result;
   if (before)
     result = await installations.updateOne(

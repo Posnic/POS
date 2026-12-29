@@ -110,6 +110,7 @@ test(
     app.use(
       '/api/extensions/v1',
       local('api/src/routes/extensions.routes').createRouter({
+        operator: { revalidateOperator: async req => req.user },
         authenticate: (req, res, next) => {
           req.db = db;
           req.tenantContext = { licenseId: license, branchId };

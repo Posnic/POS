@@ -632,6 +632,7 @@ test(
     app.use(
       express.json(),
       createRouter({
+        operator: { revalidateOperator: async req => req.user },
         authenticate(req, res, next) {
           req.db = db;
           req.user = { _id: active.actor, usertype: 'owner' };
