@@ -5513,8 +5513,16 @@ function startServer() {
   // Server startup is now async due to MongoDB setup
   const startServerFn = require(serverPath);
   const booksIdentity=require('./books-installation-identity').create({directory:app.getPath('userData'),safeStorage});
-  booksPairingHost = !app.isPackaged && process.env.BOOKS_PAIRING_ORIGIN ? require('./books-pairing-host').create({directory:app.getPath('userData'),safeStorage,origin:process.env.BOOKS_PAIRING_ORIGIN,
-    createRecoveryOwner:()=>require('./books-recovery-owner-window').create({origin:process.env.BOOKS_PAIRING_ORIGIN,BrowserWindow,session,parent:mainWindow}),
+  let booksTarget;
+  try {
+    booksTarget=require('./books-pairing-target').resolve({
+      packaged:app.isPackaged,appData:app.getPath('appData'),
+      mode:app.isPackaged?require('../package.json').booksAccountMode:process.argv.includes('--books-local-paired')?'local-paired':null,
+      developmentOrigin:process.env.BOOKS_PAIRING_ORIGIN
+    });
+  } catch { console.warn('[Books] Local pairing unavailable. Start Books web and restart POS.'); }
+  booksPairingHost = booksTarget ? require('./books-pairing-host').create({directory:app.getPath('userData'),safeStorage,origin:booksTarget.origin,fetch:booksTarget.fetch,
+    createRecoveryOwner:()=>require('./books-recovery-owner-window').create({origin:booksTarget.origin,configureSession:booksTarget.configureSession,BrowserWindow,session,parent:mainWindow}),
     chooseSavedConnectorBackupFile:async()=>{
       const result=await dialog.showOpenDialog(mainWindow,{title:'Check Books connector backup',properties:['openFile'],filters:[{name:'Encrypted Books connector backup',extensions:['posbooks']}]});
       return result.canceled?null:result.filePaths[0];
