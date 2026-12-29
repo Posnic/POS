@@ -462,6 +462,14 @@
       });
     }
     for (const hash of blocked) if (!permitted.has(hash)) list.delete(hash);
+    if (aclCan('sales','read') && ['enable','true','1','enabled'].includes(
+      String(PosnicPro.local?.get?.('table_options')).toLowerCase())) {
+      const hash = 'kothistory';
+      const page = list.get(hash) || { hash, group: groupFor(hash,'sales'), create: false,
+        name: PosnicPro.i18n.t('lang_table_kot_activity', 'Table / KOT activity') };
+      page.keywords = (page.keywords || '') + ' kitchen tickets kot history table orders';
+      list.set(hash, page);
+    } else list.delete('kothistory');
     // A standalone document editor is distinct from saving the current cart.
     for (const [module, name] of [['quotes', 'New quotation'], ['invoices', 'New invoice']]) {
       if (list.has(module) && aclCan('sales', 'write') && !blocked.has(module + '/new')) {

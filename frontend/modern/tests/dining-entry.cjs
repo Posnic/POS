@@ -3365,6 +3365,26 @@ async function reviewCharges(page,{db,origin,snap,outlet}){
     await page.setViewport({width:1366,height:768});
     await page.goto(origin+'/public/dashboard.html#/kot_v2/'+ticket.insertedId,{waitUntil:'domcontentloaded'});
     await page.waitForSelector('.kv2-order [data-action=pay]',{visible:true,timeout:90000});
+    if(process.argv.includes('--history-return')){
+        const before=await read();
+        const action='#kot_v2 [data-action=ticketHistory]';
+        for(const width of [1366,390]){
+            await page.setViewport({width,height:768});
+            await page.waitForSelector(action,{visible:true,timeout:6000});
+            await page.focus(action);
+            await snap('activity-'+width);
+            assert.ok(await page.$eval(action,b=>b.scrollWidth<=b.clientWidth+1 && b.getBoundingClientRect().right<=innerWidth+1));
+            await page.keyboard.press('Enter');
+            await page.waitForSelector('#kothistory',{visible:true,timeout:10000});
+            assert.equal(new URL(page.url()).hash,'#/kothistory');
+            await snap('history-'+width);
+            await page.evaluate(()=>history.back());
+            await page.waitForSelector('.kv2-order [data-action=pay]',{visible:true,timeout:10000});
+            assert.equal(await page.evaluate(()=>String(PosnicPro.kot_v2.state.sale._id)),String(ticket.insertedId));
+        }
+        assert.deepEqual(await read(),before);
+        return;
+    }
     if(process.argv.includes('--share-review'))return reviewShares(page,{snap,read});
     if(process.argv.includes('--guests-review'))return reviewGuests(page,{snap,read,sales,scope});
     if(team)return reviewHandover(page,{snap,read,team,sales,scope});

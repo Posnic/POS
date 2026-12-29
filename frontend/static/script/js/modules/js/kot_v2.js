@@ -7,6 +7,11 @@
     const enabled = () =>
         ['enable', 'true', '1', 'enabled'].includes(String(P.local.get('table_options')).toLowerCase());
     let activeScope = '';
+    let historyReturn = null;
+    const canReadHistory = () => enabled() && P.userACL?.sales?.read === true;
+    const historyButton = () => canReadHistory()
+        ? button(P.i18n.t('lang_table_kot_activity', 'Table / KOT activity'), 'ticketHistory')
+        : '';
     let waitingForSettings = null;
     let settingsScope = '';
 
@@ -324,6 +329,8 @@
         } catch (_) { /* Storage unavailable. The regular floor still works. */ }
     }
     function open(saleId = null) {
+        const previous = historyReturn;
+        historyReturn = null;
         recoverySummary = undefined;
         emptyRound = null;
         if (activeScope !== scopeKey()) {
@@ -388,6 +395,23 @@
         state.paymentMessage = '';
         state.expanded = false;
         state.filter = !saleId && fromTableFinder() ? 'all' : 'active';
+        // Restore only this operator's immediate visit. Never retain a ticket snapshot.
+        if (previous && previous.scope === activeScope && previous.user === P.local.get('userid') &&
+            previous.hash === location.hash && canReadHistory()) {
+            if (!state.draft) state.selected = previous.id;
+            state.filter = previous.filter;
+            state.expanded = previous.expanded;
+            render();
+            return void run(async () => {
+                await refresh();
+                if (activeScope !== scopeKey() || location.hash !== previous.hash) return;
+                const grid = root()?.querySelector('.kv2-grid');
+                if (grid) grid.scrollTop = previous.scroll;
+                if (document.activeElement === document.body)
+                    (grid?.querySelector('.kv2-table.selected') ||
+                        root()?.querySelector('[data-action="ticketHistory"]'))?.focus({ preventScroll: true });
+            });
+        }
         const choice = takeSeatChoice();
         if (!saleId || !fromTableFinder()) {
             render();
@@ -720,7 +744,7 @@
                 sales: [sale],
             });
         if (only && !rows.length) {
-            return `<aside class="kv2-floor"><div class="kv2-floor-empty">${icon('table')}<p role="status">${esc(P.i18n.t('lang_no_active_orders_2','No active orders'))}</p></div></aside>`;
+            return `<aside class="kv2-floor"><div class="kv2-floor-empty">${icon('table')}<p role="status">${esc(P.i18n.t('lang_no_active_orders_2','No active orders'))}</p>${historyButton()}</div></aside>`;
         }
         // Unassigned table labels can occur on multiple separate bills.
         const labels = new Map();
@@ -729,7 +753,7 @@
             const label = String(row.tableorder_value);
             labels.set(label, (labels.get(label) || 0) + 1);
         }
-        return `<aside class="kv2-floor"><header><strong><lang class="lang_orders_tables">Orders & tables</lang></strong><small>${esc(P.i18n.t('lang_active','Active'))} · ${state.sales.length}</small>${only ? '' : button(state.expanded ? PosnicPro.i18n.t('lang_po_receive_back', 'Back to order') : PosnicPro.i18n.t('lang_expand_tables', 'Expand tables'), 'expand')}</header><nav>${['active', 'available', 'all'].map((f) => button(labelsByFilter[f], 'filter', `aria-pressed="${state.filter === f}" data-value="${f}" class="${state.filter === f ? 'selected' : ''}"`)).join('')}</nav><div class="kv2-grid">${
+        return `<aside class="kv2-floor"><header><strong><lang class="lang_orders_tables">Orders & tables</lang></strong><small>${esc(P.i18n.t('lang_active','Active'))} · ${state.sales.length}</small>${only ? '' : button(state.expanded ? PosnicPro.i18n.t('lang_po_receive_back', 'Back to order') : PosnicPro.i18n.t('lang_expand_tables', 'Expand tables'), 'expand')}</header><nav>${['active', 'available', 'all'].map((f) => button(labelsByFilter[f], 'filter', `aria-pressed="${state.filter === f}" data-value="${f}" class="${state.filter === f ? 'selected' : ''}"`)).join('')}${historyButton()}</nav><div class="kv2-grid">${
             rows
                 .filter(
                     (t) =>
@@ -2855,6 +2879,14 @@ default: return text; } };
             if (recordedShare(s) && ['add','again','editLine','cancelLine','move','merge','customer',
                 'notes','charges','discount','transfer','split'].includes(a)) return;
             if (['discard', 'qty', 'removeDraft', 'draftNote', 'draftQuantity'].includes(a) && pendingSendReview()) return;
+            if (a === 'ticketHistory') {
+                if (!b.isConnected || !canReadHistory() || activeScope !== scopeKey()) return;
+                historyReturn = { scope: activeScope, user: P.local.get('userid'), hash: location.hash,
+                    id: state.selected, filter: state.filter, expanded: state.expanded,
+                    scroll: root().querySelector('.kv2-grid')?.scrollTop || 0 };
+                location.hash = '#/kothistory';
+                return;
+            }
             if (a === 'resumePayment') {
                 if (!b.isConnected || state.draft || activeScope !== scopeKey()) return;
                 if (!await window.CaptainPayments?.resume?.(b.dataset.attempt)) paintRecovery();
@@ -3163,6 +3195,8 @@ default: return text; } };
         }
     });
     window.addEventListener('hashchange', () => {
+        if (historyReturn && location.hash !== '#/kothistory' && location.hash !== historyReturn.hash)
+            historyReturn = null;
         // The router can start this page's first refresh before the native
         // hashchange is delivered. A subsequent refresh has its own generation.
         if (!/^#\/kot(?:_v2)?(?:\/|$)/.test(location.hash)) {

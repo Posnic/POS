@@ -50,6 +50,20 @@ test('header search resolves action wording, settings and role changes through t
     input.dispatchEvent(new w.Event('input'));
     return [...d.querySelectorAll('#cmdk-list [role=option]')];
   }
+  const originalGet = w.PosnicPro.local.get;
+  w.PosnicPro.local.get = key => key === 'table_options' ? 'enable' : originalGet(key);
+  assert.equal(matches('kitchen tickets').length,0);
+  w.PosnicPro.palette.close();
+  w.PosnicPro.userACL.sales.read = true;
+  assert.equal(matches('kitchen tickets').length,1);
+  assert.match(matches('kot history')[0].textContent,/Table \/ KOT activity/);
+  matches('kot history')[0].click();
+  assert.match(routes.pop(),/kothistory$/);
+  w.PosnicPro.palette.close();
+  w.PosnicPro.local.get = originalGet;
+  assert.equal(matches('kitchen tickets').length,0);
+  w.PosnicPro.palette.close();
+  delete w.PosnicPro.userACL.sales.read;
   const registerMatches = () => matches('till drawer').filter(row => row.textContent.includes('Cash Register'));
   w.PosnicPro.userACL.sales.read = true;
   let cashRegister = false;

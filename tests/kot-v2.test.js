@@ -2306,3 +2306,55 @@ test('an empty activity log never implies that a dish was served',async t=>{
  h.w.document.querySelector('[data-value=activity]').click();await flush();
  assert.equal(h.w.document.querySelector('[data-activity]').textContent,'No activity yet.');
 });
+
+test('table activity checks access at use and returns to a freshly read ticket only once',async t=>{
+    const h=setup(); t.after(h.close);
+    const show=async()=>{h.app.showDataTablePage();await flush();};
+    const history=()=>h.w.document.querySelector('[data-action="ticketHistory"]');
+    await show();
+    assert.equal(history(),null);
+    const sales={read:true,write:true};
+    h.w.PosnicPro.userACL={sales};
+    await show();
+    await h.click('table');
+    sales.read=false;
+    await h.click('ticketHistory');
+    assert.equal(h.w.location.hash,'#/kot_v2');
+    sales.read=true;
+    await h.click('ticketHistory');
+    assert.equal(h.w.location.hash,'#/kothistory');
+    h.sale.person_count=5;
+    h.w.location.hash='#/kot_v2';
+    await show();
+    assert.equal(h.app.state.sale.person_count,5);
+    await show();
+    assert.equal(h.app.state.selected,null);
+    await h.click('table');
+    await h.click('ticketHistory');
+    h.sale.payment_status='Paid';
+    h.w.location.hash='#/kot_v2';
+    await show();
+    assert.equal(h.app.state.sale,null);
+    assert.equal(h.calls.some(c=>c.method!=='get'),false);
+});
+
+test('an unsent round survives activity history and a change of operator discards the selection',async t=>{
+    const h=setup(); t.after(h.close);
+    h.w.PosnicPro.userACL={sales:{read:true,write:true}};
+    const show=async()=>{h.app.showDataTablePage();await flush();};
+    await show();await h.click('table');await h.click('add');
+    h.search()({item_id:'new',selling_price:10,item_name:'Naan'},1,()=>{});
+    await h.click('expand');await h.click('ticketHistory');
+    assert.equal(h.w.location.hash,'#/kothistory');
+    h.w.location.hash='#/kot_v2';
+    await show();
+    assert.equal(h.app.state.draft.items.length,1);
+    await h.click('ticketHistory');
+    const get=h.w.PosnicPro.local.get;
+    h.w.PosnicPro.local.get=k=>k==='username'?'another':get(k);
+    h.w.location.hash='#/kot_v2';
+    await show();
+    assert.equal(h.app.state.draft,null);
+    assert.equal(h.app.state.selected,null);
+    assert.equal(h.calls.some(c=>c.method!=='get'),false);
+});

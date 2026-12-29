@@ -1051,3 +1051,6 @@
 @media(max-width:520px),(max-height:680px) {
     .kot-workspace-dialog.kot-share-dialog :is(header,footer,section) {padding:10px 14px}
 }
+
+#kot_v2 .kv2-floor nav{flex-wrap:wrap}
+#kot_v2 .kv2-floor nav button[data-action="ticketHistory"]{flex:1 0 auto;max-width:100%;min-height:44px;white-space:normal;overflow-wrap:anywhere;text-decoration:underline;text-underline-offset:3px;color:var(--theme-text-primary,#183047)}
