@@ -611,6 +611,7 @@
   "lang_bill_2": "Bon",
   "lang_bill_a_customer_now_get_paid_later_and_see": "Factureer een klant nu en ontvang later de betaling - en zie wie u nog moet betalen.",
   "lang_bill_copies_from_the_floor": "Kopieën van een in de zaal gevraagde rekening",
+  "lang_bill_discount_changed": "De bon is gewijzigd. Sluit dit venster en probeer het opnieuw.",
   "lang_bill_customer_details_help": "Optionele gegevens voor dit wetsvoorstel. Gebruik Nieuwe klant toevoegen om een klantrecord op te slaan.",
   "lang_bill_date": "Bondatum",
   "lang_bill_date_oldest": "Bondatum: oudste",
@@ -5758,6 +5759,8 @@
   "lang_f3_add_customer_f6_add_product_your_sale_s": "F3 - Klant toevoegen · F6 - Product toevoegen. Je verkoop blijft open terwijl je gegevens toevoegt.",
   "lang_invoice_payment_tax_details": "Factuur-, betalings- en belastinggegevens",
   "lang_no_items_added_yet": "Nog geen artikelen toegevoegd",
+  "lang_purchase_stock_hint": "Haal het vinkje weg als je deze artikelen al via Snel voorraad bijwerken of Voorraad hebt toegevoegd.",
+  "lang_purchase_stock_separate": "Voorraad apart geregistreerd",
   "lang_purchase_order_saved_stock_has_not_changed": "Inkooporder opgeslagen. De voorraad is niet gewijzigd.",
   "lang_receive_stock": "Voorraad ontvangen",
   "lang_received_on": "Ontvangen op",
@@ -5878,5 +5881,7 @@
   "lang_starter_plans": "Startersplannen",
   "lang_automatically_send_whatsapp_receipts_after": "Na betaling automatisch bonnen via WhatsApp versturen",
   "lang_could_not_save_whatsapp_receipt_settings": "Instellingen voor WhatsApp-bonnen konden niet worden opgeslagen.",
-  "lang_manage_whatsapp_templates": "WhatsApp-sjablonen beheren"
+  "lang_manage_whatsapp_templates": "WhatsApp-sjablonen beheren",
+  "lang_sl_label_position": "Etiket {current} van {total}",
+  "lang_sl_pending": "Afdruktaak in behandeling. Controleer de printer en de wachtrij voordat u opnieuw afdrukt."
 }

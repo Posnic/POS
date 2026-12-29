@@ -5702,5 +5702,9 @@
   "lang_zero_commission_up_to_the_first_threshold": "Kummissjoni żero sal-ewwel limitu.",
   "lang_automatically_send_whatsapp_receipts_after": "Ibgħat l-irċevuti awtomatikament permezz ta’ WhatsApp wara l-ħlas",
   "lang_could_not_save_whatsapp_receipt_settings": "Ma setgħux jiġu ssejvjati s-settings tal-irċevuti ta’ WhatsApp.",
-  "lang_manage_whatsapp_templates": "Immaniġġja l-mudelli ta’ WhatsApp"
+  "lang_manage_whatsapp_templates": "Immaniġġja l-mudelli ta’ WhatsApp",
+  "lang_purchase_stock_hint": "Neħħi l-marka jekk diġà żidt dawn l-oġġetti fi Quick Stock jew fl-Inventarju.",
+  "lang_purchase_stock_separate": "L-istokk ġie rreġistrat separatament",
+  "lang_sl_label_position": "Tikketta {current} minn {total}",
+  "lang_sl_pending": "L-istampar għadu pendenti. Iċċekkja l-istampatur u l-kju qabel terġa’ tipprintja."
 }

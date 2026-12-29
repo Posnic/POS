@@ -4683,7 +4683,7 @@ PosnicPro.sales.addSale = {
                     customer_gst_type: $('#sales_new_customer_gst_type').val(),
                     customer_gst_number: $('#sales_new_customer_gst_number').val(),
                     sales_total_company_price: TotalCompanyPrice,
-                    date: $('#time-format').val(),
+                    date: PosnicPro.sales.checkoutDate(),
                     tax: parseFloat(String($("#tax").text() || '').replace(/,/g, '')),
                     payment_descriptiondiscount: String($("#discount_sale_amount").text() || '').replace(/,/g, ''),
                     payment_mode: payment_mode_val,
@@ -5134,7 +5134,7 @@ PosnicPro.sales.editSale = {
             var data = {
                 sale_process: process_status,
                 return_register_id: PosnicPro.sales.saleRegisterId(),
-                date: $('#time-format').val(),
+                date: PosnicPro.sales.checkoutDate(),
                 sales_id: SalesDocumentId,
                 alternative_id: PosnicPro.sales.salesId,
                 addInventory: false,
@@ -5330,7 +5330,7 @@ PosnicPro.sales.editSale = {
             var dataEdit = {
                 salesperson_code: PosnicPro.sales.seller?.value(),
                 sale_process: sale_process,
-                date: $('#time-format').val(),
+                date: PosnicPro.sales.checkoutDate(),
                 sales_sub_total: editSalesSubTotal,
                 sales_total: $("#grand_total").val(),
                 customer_id: $('#sales_new_customer_id').val(),
@@ -5695,7 +5695,7 @@ PosnicPro.sales.holdSale = {
                 customer_gst_type: $('#sales_new_customer_gst_type').val(),
                 customer_gst_number: $('#sales_new_customer_gst_number').val(),
                 sales_total_company_price: TotalCompanyPrice,
-                date: $('#time-format').val(),
+                date: PosnicPro.sales.checkoutDate(),
                 tax: parseFloat(String($("#tax").text() || '').replace(/,/g, '')),
                 discount: String($("#discount_sale_amount").text() || '').replace(/,/g, ''),
                 payment_mode: '',
@@ -7376,8 +7376,16 @@ $(document).on('click', '#sale_add_discount', function () {
     var open = function () {
         $('.addDisc-hide-show').show();
         setTimeout(function () {
-            try { $('#extraDisc').editable('show'); } catch (e) { $('#extraDisc').trigger('click'); }
-            setTimeout(function () { $('.editable-input input').focus().select(); }, 120);
+            var discount = $('#extraDisc');
+            // X-editable moves the caret to the end after emitting shown.
+            // Select before the first keystroke, without a timer stealing focus.
+            discount.off('shown.billDiscount').one('shown.billDiscount', function () {
+                queueMicrotask(function () {
+                    var input = document.activeElement;
+                    if (input && input.matches('.editable-input input#extraDisc')) input.select();
+                });
+            });
+            try { discount.editable('show'); } catch (e) { discount.trigger('click'); }
         }, 60);
     };
     // New sales request approval once the manager can see the actual amount.
@@ -7640,6 +7648,8 @@ PosnicPro.sales.calculation = {
         outputVal = Math.round(outputVal * 100) / 100;
         $('#sales_new_grand_total').number(outputVal, 2);
         PosnicPro.sales.extraDiscount.sale_new_tot = outputVal;
+        $('#bill_discount_adjust').prop('hidden', !(outputVal > 0 && PosnicPro.sales.SaleAction === 'add'
+            && PosnicPro.sales.saleProcess !== 'KOT' && !PosnicPro.sales.paymentOnlyMode));
         // Update customer display with extra discount
         var isPercent = !$('#percentIcon').hasClass('d-none');
         var extraDiscAmount = (inputValue > 0) ? (isPercent ? grand_total * (inputValue / 100) : inputValue) : 0;
@@ -12078,7 +12088,7 @@ PosnicPro.sales.quickSale = {
  * capture-phase listener beats the x-editable's own direct binding.
  */
 document.addEventListener('click', function (e) {
-    var t = e.target.closest && e.target.closest('#extraDisc, #percentIcon, #rupeeIcon, #click_discount_description');
+    var t = e.target.closest && e.target.closest('#extraDisc, #percentIcon, #rupeeIcon, #click_discount_description, #bill_discount_adjust');
     if (!t) { return; }
     if (PosnicPro.sales.SaleAction === 'add' && PosnicPro.sales.saleProcess !== 'KOT') return;
     if (PosnicPro._discountApproved) { PosnicPro._discountApproved = false; return; }
@@ -13172,6 +13182,27 @@ PosnicPro.sales.updateCustomerChip = function () {
         $btn.attr('data-original-title', t).attr('title', t).attr('aria-label', 'Customer: ' + t);
     }
 };
+// The Classic picker shows outlet wall time. Send the corresponding instant
+// so a server or desktop in another zone cannot move a sale outside its shift.
+PosnicPro.sales.checkoutDate = function () {
+    var field = $('#time-format');
+    var value = field.val();
+    // commonEditDate displays the original document in terminal time.
+    if (!value || field.hasClass('commonEditDate')) return value;
+    var zone = PosnicPro.timeZone();
+    if (!moment.tz.zone(zone)) return value;
+    var selected = moment.tz(value, ['YYYY/MM/DD hh:mm A', 'YYYY/MM/DD h:mm A'], 'en', true, zone);
+    if (!selected.isValid()) return value;
+    // The picker has no offset. During the repeated hour, prefer the current
+    // occurrence for a live checkout instead of always choosing the first.
+    var current = moment().tz(zone);
+    var minute = 'YYYY-MM-DD HH:mm';
+    // A locked field is frozen at cart creation. Keep live seconds so the
+    // first payment of a shift cannot round back before its opening.
+    if (PosnicPro.local.get('allow_sale_date_edit') === 'false' ||
+        selected.format(minute) === current.format(minute)) return current.toISOString();
+    return selected.toISOString();
+};
 // Super-admin "lock sale date": when the setting is off, the New Sale date is
 // pinned to the current date/time and the picker is disabled, so cashiers can't
 // backdate a sale. The value is set explicitly so it is never blank on submit;
@@ -13592,6 +13623,101 @@ $('#tendered_amount').on('keyup keydown', function () {
     PosnicPro.sales.calculateDenominations(Number(tenderedAmountInput));
 });
 // Denomination render_mode click handler moved to initDenominationCounter function
+// Bill discount calculator. The sale stores one discount, so preview the
+// equivalent fixed amount and leave validation and approval to checkout.
+(function () {
+    const dialog = document.getElementById('bill_discount_dialog');
+    if (!dialog) return;
+    const extra = $('#bill_extra'), target = $('#bill_target'), apply = $('#bill_apply');
+    const sales = PosnicPro.sales;
+    let original, digits, scale, edited;
+    const minor = value => Math.round(Number(value) * scale);
+    const format = value => (value / scale).toFixed(digits);
+    const money = value => $('.display-currency').first().text().trim() + ' ' + format(value);
+    function snapshot() {
+        return {
+            branch: PosnicPro.local.get('branch_id_set'), user: PosnicPro.local.get('userid'),
+            customer: $('#sales_new_customer_name').val(), rows: $('#sales_new_items_table tbody').text(),
+            quantities: $('#sales_new_items_table tbody input').map(function () { return [this.id, this.value]; }).get(),
+            base: Number($('#grand_total').val()), payable: minor(sales.extraDiscount.sale_new_tot),
+            percent: !$('#percentIcon').hasClass('d-none'), value: $('#extraDisc').text(),
+            promos: sales.calculation.billLevelDiscount(), fees: sales.chargesTotal() + sales.chargesTax(),
+            round: PosnicPro.roundoff === true, precision: sales.currencyDigits
+        };
+    }
+    function available() {
+        return sales.SaleAction === 'add' && !sales.paymentOnlyMode && sales.saleProcess !== 'KOT'
+            && !$('#extraDisc').prop('disabled') && !$('#extraDisc').hasClass('editable-disabled') && !$('input#extraDisc').length;
+    }
+    $('#bill_discount_adjust').on('click', function () {
+        if (!available() || dialog.open) return;
+        digits = Number(sales.currencyDigits ?? 2);
+        scale = 10 ** digits;
+        original = snapshot();
+        if (!(original.payable > 0)) return;
+        $('#bill_current').text(money(original.payable));
+        extra.val('');
+        target.val(format(original.payable));
+        $('#bill_combined').text('?');
+        $('#bill_invalid, #bill_changed').prop('hidden', true);
+        apply.prop('disabled', true);
+        dialog.showModal();
+        extra.trigger('focus');
+    });
+    function preview() {
+        const fromExtra = edited === extra[0];
+        const other = fromExtra ? target : extra;
+        const raw = edited.value.trim().replace(',', '.');
+        const amount = /^(?:\d+|\d*\.\d+)$/.test(raw) && (raw.split('.')[1] || '').length <= digits
+            ? minor(raw) : NaN;
+        const due = fromExtra ? original.payable - amount : amount;
+        const availableGoods = minor(original.base - original.promos);
+        const fixed = minor(original.base - original.promos + original.fees) - due;
+        const valid = Number.isSafeInteger(fixed) && fixed > 0 && fixed <= availableGoods
+            && due > 0 && due < original.payable && (!original.round || due % scale === 0);
+        other.val(valid ? format(fromExtra ? due : original.payable - due) : '');
+        $('#bill_combined').text(valid ? money(fixed) : '?');
+        $('#bill_invalid').prop('hidden', valid || !raw);
+        apply.prop('disabled', !valid);
+        return valid ? { due, fixed } : null;
+    }
+    extra.add(target).on('input', function () { edited = this; preview(); });
+    function setDiscount(value, percent) {
+        $('#percentIcon').toggleClass('d-none', !percent);
+        $('#rupeeIcon').toggleClass('d-none', percent);
+        $('#extraDisc').editable('setValue', value).text(value);
+        sales.calculation.extraDiscoundCalculation();
+    }
+    apply.on('click', function () {
+        const change = preview();
+        if (!change) return;
+        if (available() && JSON.stringify(original) === JSON.stringify(snapshot())) {
+            setDiscount(format(change.fixed), false);
+            if (minor(sales.extraDiscount.sale_new_tot) === change.due) {
+                dialog.close();
+                return;
+            }
+            // A dependent charge changed. Never silently accept a different total.
+            setDiscount(original.value, original.percent);
+        }
+        $('#bill_changed').prop('hidden', false);
+        extra.add(target).prop('disabled', true);
+        apply.prop('disabled', true);
+        $('#bill_cancel').trigger('focus');
+    });
+    $('#bill_cancel').on('click', () => dialog.close());
+    $(dialog).on('close', function () {
+        extra.add(target).prop('disabled', false);
+        $('#bill_discount_adjust').trigger('focus');
+    }).on('keydown keyup keypress', function (event) {
+        event.stopPropagation();
+        if (event.type === 'keydown' && event.key === 'Enter' && event.target.tagName === 'INPUT') {
+            event.preventDefault();
+            if (!apply.prop('disabled')) apply.trigger('click');
+        }
+    });
+})();
+// End bill discount calculator
 $('#extraDisc').on('change', function () {
     PosnicPro.sales.calculation.extraDiscoundCalculation();
 });

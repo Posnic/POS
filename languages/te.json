@@ -5783,5 +5783,9 @@
   "lang_zero_commission_up_to_the_first_threshold": "మొదటి ప్రవేశ వరకు జీరో కమీషన్.",
   "lang_automatically_send_whatsapp_receipts_after": "చెల్లింపు తర్వాత WhatsApp ద్వారా రసీదులను ఆటోమేటిక్‌గా పంపండి",
   "lang_could_not_save_whatsapp_receipt_settings": "WhatsApp రసీదు సెట్టింగ్‌లను సేవ్ చేయలేకపోయాము.",
-  "lang_manage_whatsapp_templates": "WhatsApp టెంప్లేట్‌లను నిర్వహించండి"
+  "lang_manage_whatsapp_templates": "WhatsApp టెంప్లేట్‌లను నిర్వహించండి",
+  "lang_purchase_stock_hint": "ఈ వస్తువులను Quick Stock లేదా ఇన్వెంటరీలో ఇప్పటికే చేర్చినట్లయితే టిక్ తీసివేయండి.",
+  "lang_purchase_stock_separate": "స్టాక్ విడిగా నమోదు చేయబడింది",
+  "lang_sl_label_position": "{total}లో {current}వ లేబుల్",
+  "lang_sl_pending": "ప్రింట్ పని పెండింగ్‌లో ఉంది. మళ్లీ ప్రింట్ చేసే ముందు ప్రింటర్ మరియు ప్రింట్ క్యూ తనిఖీ చేయండి."
 }

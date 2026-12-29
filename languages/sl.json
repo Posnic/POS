@@ -5702,5 +5702,9 @@
   "lang_zero_commission_up_to_the_first_threshold": "Nič provizije do prvega praga.",
   "lang_automatically_send_whatsapp_receipts_after": "Samodejno pošlji račune prek WhatsAppa po plačilu",
   "lang_could_not_save_whatsapp_receipt_settings": "Nastavitev računov za WhatsApp ni bilo mogoče shraniti.",
-  "lang_manage_whatsapp_templates": "Upravljaj predloge WhatsApp"
+  "lang_manage_whatsapp_templates": "Upravljaj predloge WhatsApp",
+  "lang_purchase_stock_hint": "Odstranite kljukico, če ste te artikle že dodali prek Quick Stock ali v zalogah.",
+  "lang_purchase_stock_separate": "Zaloga je zabeležena posebej",
+  "lang_sl_label_position": "Nalepka {current} od {total}",
+  "lang_sl_pending": "Tiskalno opravilo čaka. Pred ponovnim tiskanjem preverite tiskalnik in čakalno vrsto."
 }

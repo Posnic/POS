@@ -196,3 +196,48 @@ test('scope and invalid or future dates are rejected before any DB call', async 
       readBusinessInsights({}, context, query, { now: () => Date.parse(checked) })
     );
 });
+
+test('customer item offsets require valid pages, customer scope and branch access', async () => {
+  const prior = process.env.POSNIC_BUSINESS_CUSTOMER_SALES;
+  process.env.POSNIC_BUSINESS_CUSTOMER_SALES = '1';
+  try {
+    const query = { branchId: branch.id, ...range, customers: '1', customerItemOffset: '20' };
+    const denied = (changes, status, customerRead = true) =>
+      assert.rejects(
+        readBusinessInsights(null, { ...context, customerRead }, { ...query, ...changes }),
+        (error) => error.status === status
+      );
+    for (const offset of ['-20', '1', '020', '20.0', '10000', ['20', '40']]) {
+      await denied({ customerItemOffset: offset }, 400);
+    }
+    await denied({ customers: undefined }, 400);
+    await denied({ branchId: String(new ObjectId()) }, 403);
+    await denied({}, 403, false);
+  } finally {
+    if (prior === undefined) delete process.env.POSNIC_BUSINESS_CUSTOMER_SALES;
+    else process.env.POSNIC_BUSINESS_CUSTOMER_SALES = prior;
+  }
+});
+
+test('branch item paging is explicit, gated and scoped before reads', async () => {
+  const prior = process.env.POSNIC_BUSINESS_RANKED_ITEMS;
+  try {
+    delete process.env.POSNIC_BUSINESS_RANKED_ITEMS;
+    const query = { branchId: branch.id, ...range, rankingOffset: '20' };
+    const denied = (patch, status, scope = context) =>
+      assert.rejects(
+        readBusinessInsights(null, scope, { ...query, ...patch }),
+        (e) => e.status === status
+      );
+    await denied({}, 404);
+    process.env.POSNIC_BUSINESS_RANKED_ITEMS = '1';
+    for (const rankingOffset of ['1', '020', '-20', '20.0', '10000', ['20', '40']])
+      await denied({ rankingOffset }, 400);
+    await denied({ customers: '1' }, 400);
+    await denied({ branchId: String(new ObjectId()) }, 403);
+    await denied({}, 403, { ...context, capabilities: ['overview.read'] });
+  } finally {
+    if (prior === undefined) delete process.env.POSNIC_BUSINESS_RANKED_ITEMS;
+    else process.env.POSNIC_BUSINESS_RANKED_ITEMS = prior;
+  }
+});

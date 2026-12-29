@@ -5705,5 +5705,9 @@
   "lang_zero_commission_up_to_the_first_threshold": "最初の基準額までは手数料はゼロ。",
   "lang_automatically_send_whatsapp_receipts_after": "支払い後にWhatsAppでレシートを自動送信",
   "lang_could_not_save_whatsapp_receipt_settings": "WhatsAppのレシート設定を保存できませんでした。",
-  "lang_manage_whatsapp_templates": "WhatsAppテンプレートの管理"
+  "lang_manage_whatsapp_templates": "WhatsAppテンプレートの管理",
+  "lang_purchase_stock_hint": "Quick Stock または在庫管理でこれらの商品を追加済みの場合はチェックを外してください。",
+  "lang_purchase_stock_separate": "在庫は別途記録済みです",
+  "lang_sl_label_position": "全{total}枚中{current}枚目のラベル",
+  "lang_sl_pending": "印刷待ちです。再印刷する前にプリンターと印刷キューを確認してください。"
 }
