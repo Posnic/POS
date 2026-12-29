@@ -35,6 +35,18 @@ Use the same flags without `--continuous` for the paced comparison. The custom k
 
 Report `completedInMinute` as throughput. If a sale is underway at the cutoff, let it finish. Include that transaction in `count`, elapsed time, latency percentiles, `overOneSecond`, receipt, stock and register checks. The first product costs ₹40 and the second ₹60, so an odd count includes one more ₹40 sale. Record the final reconciliation even when the timed target is missed. This internal test excludes human handling time, physical hardware and printing.
 
+## Investigating a slow save
+
+Add `--sale-timing` to the continuous run to measure the local POST /sales request from arrival at the HTTP server through response finish. The `api` sample includes database, application and scheduling time. The rest of the Save interval (`outsideApi`) includes browser, automation and transport overhead. These measurements use the same Node clock and require the in-process local sandbox.
+
+For database activity run the separate two-sale diagnostic.
+
+~~~sh
+node frontend/modern/tests/sandbox.cjs --shift-roundtrip --shift-sales --many-registers --large --barcodes --optional-team --custom-save --sale-timing
+~~~
+
+Only the short diagnostic enables the temporary MongoDB profiler. It groups operations overlapping each response window by collection and operation. Other activity can overlap, operations can run concurrently, and millisecond readings are rounded. Avoid attributing a slow response to a collection from these counts alone. The diagnostic disables profiling before reading the aggregates and discards the synthetic database on shutdown.
+
 ## Ordinary scans with Sales Team enabled
 
 Run a two-sale check first. The second command adds the timed register and barcode-only cases.

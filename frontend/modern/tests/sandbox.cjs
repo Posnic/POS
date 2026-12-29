@@ -19,7 +19,7 @@ async function run(){
         throw Error('--shift-reports requires an unrestricted --shift-roundtrip --many-registers fixture');
     }
     const fixture=await require('./shop.cjs').start({restricted});
-    let browser,page;
+    let browser,page,timing;
     try{
         const branches=fixture.db.collection('branches');
         const weightSale=process.argv.includes('--weight-sale') && require('./weight-sale.cjs');
@@ -1136,6 +1136,8 @@ async function run(){
                 return {samples,rangeWrites,idleWrites,redundantLocks};
             };
         });
+        if(process.argv.includes('--sale-timing'))
+            timing=await require('./sale-timing.cjs')(fixture,target===2);
         const start=performance.now();
         const durations=[],samples=[];
         let completedInMinute=0;
@@ -1190,6 +1192,7 @@ async function run(){
             durations.push(end-begin);
         }
         const elapsed=performance.now()-start;
+        if(timing)await timing.report(samples);
         const count=durations.length;
         if(!continuous)assert.equal(count,target);
         else assert.ok(count===completedInMinute || count===completedInMinute+1);
@@ -1308,8 +1311,11 @@ async function run(){
         console.error(await page?.evaluate(()=>document.body.innerText.slice(0,750)));
         throw error;
     }finally{
-        await browser?.close();
-        await fixture.close();
+        try{await timing?.stop();}
+        finally{
+            await browser?.close();
+            await fixture.close();
+        }
     }
 }
 run().then(()=>process.exit(0),error=>{console.error(error);process.exit(1);});

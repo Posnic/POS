@@ -98,6 +98,6 @@ exports.start = async function ({restricted=false}={}) {
         }
         server=app.listen(0,'127.0.0.1');
         await require('node:events').once(server,'listening');
-        return {db,password,close,origin:'http://127.0.0.1:'+server.address().port};
+        return {db,password,close,server,origin:'http://127.0.0.1:'+server.address().port};
     }catch(error){await close();throw error;}
 };
