@@ -378,6 +378,31 @@ test('standalone history keeps Classic edit while a blocked table edit offers ro
     assert.deepEqual(routes,['kotorder/'+id+'/edit']);
 });
 
+test('history routes item and discount through the active workspace and preserves standalone actions',t=>{
+    const {w,$,reply}=setup(t);
+    const proto=w.HTMLDialogElement.prototype;
+    proto.showModal=function(){this.open=true;};
+    proto.close=function(){this.open=false;};
+    const calls=[];
+    w.PosnicPro.kot={showAddItemFromPanel:id=>calls.push(['classic add',id]),
+        showDiscount:id=>calls.push(['classic discount',id])};
+    reply();
+    const back=$('<button data-return-order>').appendTo('#kothistory');
+    w.PosnicPro.kot_v2={canReturnToOrder:()=>true,openFromHistory:(id,action)=>{
+        calls.push([action,id]);return false;
+    }};
+    const choose=key=>{
+        $('[data-ticket-tools] button').eq(3).click();
+        $('[data-ticket-action='+key+']').click();
+    };
+    choose('lang_add_item');choose('lang_add_discount');
+    assert.deepEqual(calls,[['add','3'],['discount','3']]);
+    assert.equal(w.document.activeElement,back[0]);
+    back.remove();
+    choose('lang_add_item');choose('lang_add_discount');
+    assert.deepEqual(calls.slice(2),[['classic add','3'],['classic discount','3']]);
+});
+
 test('an unsent round never falls through to Classic payment, standalone history still opens that ticket',t=>{
     const {w,$,history}=setup(t);
     const id='a'.repeat(24),calls=[];

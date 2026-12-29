@@ -2444,6 +2444,39 @@ test('editing a ticket closed between the history list and detail never offers b
     assert.equal(h.w.document.querySelector('.kv2-order [data-action=pay]'),null);
 });
 
+for (const action of ['add','discount']) {
+    test('history '+action+' opens the selected bill without posting',async t=>{
+        const h=setup();t.after(h.close);
+        const {app,w,sale}=h;
+        w.PosnicPro.userACL={sales:{read:true,write:true}};
+        app.showDataTablePage();await flush();
+        await h.click('ticketHistory');
+        assert.equal(app.openFromHistory(sale._id,action),true);
+        app.showDetails(sale._id);await flush();
+        if(action==='add'){
+            assert.equal(app.state.draft.saleId,sale._id);
+            assert.equal(w.document.activeElement.id,'kv2-search');
+        }else{
+            assert.ok(w.document.querySelector('.kv2-discount-dialog[open]'));
+            assert.equal(app.state.draft,null);
+        }
+        assert.equal(h.calls.some(c=>c.method!=='get'),false);
+    });
+    test('history '+action+' cannot change a bill collected in part during navigation',async t=>{
+        const h=setup();t.after(h.close);
+        const {app,w,sale}=h;
+        w.PosnicPro.userACL={sales:{read:true,write:true}};
+        app.showDataTablePage();await flush();
+        await h.click('ticketHistory');
+        assert.equal(app.openFromHistory(sale._id,action),true);
+        Object.assign(sale,{partial_check:true,payment_pending:20,captain_payment_plan:'plan'});
+        app.showDetails(sale._id);await flush();
+        assert.equal(app.state.draft,null);
+        assert.equal(w.document.querySelector('.kv2-discount-dialog[open]'),null);
+        assert.equal(h.calls.some(c=>c.method!=='get'),false);
+    });
+}
+
 test('history payment targets the selected bill and a different bill cannot dismiss it',async t=>{
     const h=setup();t.after(h.close);
     const {app,w,sale}=h;

@@ -240,10 +240,15 @@ PosnicPro.kothistory = {
             };
             choice('lang_view','View','read',()=>show(trigger[0]));
             choice('lang_edit_kot','Edit KOT','write',()=>history.edit(id));
-            if (PosnicPro.kot?.showAddItemFromPanel)
-                choice('lang_add_item','Add item','write',()=>PosnicPro.kot.showAddItemFromPanel(id));
-            if (PosnicPro.kot?.showDiscount)
-                choice('lang_add_discount','Add discount','write',()=>PosnicPro.kot.showDiscount(id));
+            const fromOrder = PosnicPro.kot_v2?.canReturnToOrder?.();
+            if (fromOrder || PosnicPro.kot?.showAddItemFromPanel)
+                choice('lang_add_item','Add item','write',()=>{
+                    if (!history.routeTableAction(id,'add')) PosnicPro.kot?.showAddItemFromPanel?.(id);
+                });
+            if (fromOrder || PosnicPro.kot?.showDiscount)
+                choice('lang_add_discount','Add discount','write',()=>{
+                    if (!history.routeTableAction(id,'discount')) PosnicPro.kot?.showDiscount?.(id);
+                });
             choice('lang_settlement','Take Payment','write',()=>PosnicPro.kothistory.proceed(id));
             choice('lang_print_bill','Print Bill','read',()=>PosnicPro.kothistory.print(id));
             if (PosnicPro.kotPrint?.print)

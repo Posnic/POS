@@ -3590,6 +3590,13 @@ async function reviewCharges(page,{db,origin,snap,preparePage,outlet}){
         await wait('#kothistory [data-return-order]:focus');
         assert.equal(await round(),originalRound);
         await snap('activity-protected');
+        for (const action of ['lang_add_item','lang_add_discount']) {
+            await activate('#view_kothistory tr[data-table-number="815"] [data-ticket-tools] button');
+            await activate('#kot-ticket-actions[open] [data-ticket-action='+action+']');
+            await wait('#kothistory [data-return-order]:focus');
+            assert.equal(await round(),originalRound);
+            assert.deepEqual(await read(),before);
+        }
         await key('Enter');
         await wait('.kv2-editor [data-action=send]');
         await page.waitForFunction(()=>!PosnicPro.kot_v2.state.busy,{timeout:10000});
@@ -3605,6 +3612,19 @@ async function reviewCharges(page,{db,origin,snap,preparePage,outlet}){
         assert.equal(Number(changed.tax),1);
         assert.deepEqual(await read(),before);
         await snap('activity-amended');
+        for (const action of ['lang_add_discount','lang_add_item']) {
+            await activate('#kot_v2 [data-action=ticketHistory]');
+            await activate(tools);
+            await activate('#kot-ticket-actions[open] [data-ticket-action='+action+']');
+            const adding=action==='lang_add_item';
+            await wait(adding?'#kv2-search:focus':'.kv2-discount-dialog[open] [name=amount]:focus');
+            assert.equal(await page.evaluate(()=>String(PosnicPro.kot_v2.state.sale._id)),String(other.insertedId));
+            await snap('activity-'+action);
+            await key('Escape');
+            await wait('.kv2-order [data-action=editLine]');
+            assert.deepEqual(await sales.findOne({...scope,_id:other.insertedId}),changed);
+            assert.deepEqual(await read(),before);
+        }
         return;
     }
     if(process.argv.includes('--history-return')){

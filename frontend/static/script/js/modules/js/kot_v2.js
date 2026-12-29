@@ -415,6 +415,17 @@
                     await window.CaptainPayments.open(ticketKey(state.sale),branch());
                     return;
                 }
+                if (previous.action === 'add' || previous.action === 'discount') {
+                    const sale = state.sale;
+                    if (String(sale?._id) !== saleId || String(state.selected) !== saleId ||
+                        !acceptsRound(sale) || recordedShare(sale) || state.draft ||
+                        previous.user !== P.local.get('userid') || !canReadHistory() ||
+                        P.userACL.sales.write !== true || localStorage.getItem(activeScope) !== null)
+                        throw new Error(P.i18n.t('lang_unavailable','Unavailable'));
+                    if (previous.action === 'add') beginAdditionalRound();
+                    else discount();
+                    return;
+                }
                 const edit = previous.action === 'edit' && root()?.querySelector('.kv2-order [data-action="editLine"]:not(:disabled)');
                 if (edit && String(state.sale?._id) === saleId) edit.focus();
                 else if (target) {
@@ -1349,6 +1360,11 @@
     // Escape can back out of a newly opened, untouched round. Restored drafts
     // and customer edits always need the existing explicit discard action.
     let emptyRound;
+    function beginAdditionalRound() {
+        startDraft();
+        emptyRound = JSON.stringify(state.draft);
+        root()?.querySelector('#kv2-search')?.focus();
+    }
     function startDraft(meta, firstLine) {
         requireRound(state.draft);
         state.paymentMessage = '';
@@ -2990,9 +3006,7 @@ default: return text; } };
             else if (a === 'add') {
                 if (!b.isConnected || state.draft || activeScope !== scopeKey() || !s?._id ||
                     String(state.selected) !== String(s._id) || s.payment_status === 'Paid') return;
-                startDraft();
-                emptyRound = JSON.stringify(state.draft);
-                root()?.querySelector('#kv2-search')?.focus();
+                beginAdditionalRound();
             }
             else if (a === 'offmenu') await offmenu();
             else if (a === 'send') await send();
