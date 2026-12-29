@@ -881,20 +881,39 @@
 /* Whole-order instructions stay above the searchable per-dish editor. */
 .kot-workspace-dialog.kot-notes-dialog form {max-height:88dvh}
 .kot-workspace-dialog.kot-notes-dialog section {padding:14px 18px;scroll-padding-block:12px}
-.kot-notes-dialog :is(details,small,p)[hidden],.kot-notes-dialog small:empty {display:none!important}
-.kot-notes-dialog details {border-block-start:1px solid var(--theme-border-color,#dce3ed)}
-.kot-notes-dialog summary {cursor:pointer;padding:12px 4px;min-height:46px;font-weight:600;overflow-wrap:anywhere}
-.kot-notes-dialog summary small {display:block;font-size:14px;line-height:1.5;font-weight:400;margin-block-start:4px}
-.kot-notes-dialog summary:focus-visible {outline:2px solid currentColor;outline-offset:-2px}
-.kot-workspace-dialog.kot-notes-dialog fieldset {min-width:0;margin:0 0 12px;padding:12px;border-color:var(--theme-border-color,#dce3ed)}
+.kot-workspace-dialog.kot-notes-dialog {width:min(960px,95vw)}
+.kot-workspace-dialog.kot-notes-dialog [role=alert]:not(:empty) {color:var(--theme-danger-color,#b42318);padding:6px 14px;font-weight:600;overflow-wrap:anywhere}
+.kot-workspace-dialog.kot-notes-dialog [aria-invalid=true] {border-color:var(--theme-danger-color,#b42318)!important}
+.kot-notes-dialog [hidden],.kot-notes-dialog small:empty {display:none!important}
+.kot-note-panes {display:grid;grid-template-columns:minmax(0,2fr) minmax(0,3fr);align-items:start;gap:20px}
+.kot-note-list {overflow:auto;max-height:min(42dvh,410px);scroll-padding-block:4px}
+.kot-workspace-dialog.kot-notes-dialog .kot-note-list button {
+    display:block;width:100%;padding:10px 12px;text-align:start;font-weight:600;overflow-wrap:anywhere;
+    border:0;border-radius:0;border-block-end:1px solid var(--theme-border-color,#dce3ed);
+    border-inline-start:4px solid transparent
+}
+.kot-workspace-dialog.kot-notes-dialog .kot-note-list button:is(:hover,[aria-pressed=true]) {
+    background:color-mix(in srgb,var(--theme-btn-primary-bg,#0969da) 9%,var(--theme-card-bg,#fff))
+}
+.kot-workspace-dialog.kot-notes-dialog .kot-note-list button[aria-pressed=true] {border-inline-start-color:var(--theme-btn-primary-bg,#0969da)}
+.kot-note-list button small {display:block;font-size:14px;line-height:1.5;font-weight:400;margin-block-start:4px}
+.kot-note-list button:focus-visible {outline:2px solid currentColor!important;outline-offset:-3px!important}
+.kot-workspace-dialog.kot-notes-dialog fieldset {min-width:0;margin:0;padding:0;border:none;overflow-wrap:anywhere}
+.kot-workspace-dialog.kot-notes-dialog legend {width:100%;font-size:17px;padding:0;font-weight:600}
+.kot-workspace-dialog.kot-notes-dialog label {margin-block-end:10px}
+.kot-workspace-dialog.kot-notes-dialog .fields {grid-template-columns:minmax(72px,1fr) minmax(0,2fr)}
+@media(max-width:720px){
+    .kot-note-panes {grid-template-columns:minmax(0,1fr);gap:12px}
+    .kot-note-list {max-height:16dvh}
+}
 .kot-workspace-dialog.kot-notes-dialog input[type=search] {min-height:44px;margin:0 0 10px}
 .kot-workspace-dialog.kot-notes-dialog textarea {min-height:66px;resize:vertical}
 .kot-workspace-dialog.kot-notes-dialog button {min-height:44px}
 .kot-workspace-dialog.kot-notes-dialog input[type=search]::placeholder {color:var(--theme-text-primary,#17314f)!important;opacity:1!important}
-.kot-notes-dialog button bdi {margin-inline:8px;font-size:13px}
-.kot-notes-dialog summary > bdi:first-child {display:inline-block;min-width:2ch;text-align:center;font-variant-numeric:tabular-nums}
+.kot-notes-dialog footer button bdi {margin-inline:8px;font-size:13px}
+.kot-note-list button > bdi:first-child {display:inline-block;min-width:2ch;text-align:center;font-variant-numeric:tabular-nums}
 @media(max-width:480px) {
-    .kot-notes-dialog button bdi {display:none}
+    .kot-notes-dialog footer button bdi {display:none}
 }
 .kot-workspace-dialog.kot-notes-dialog .check {margin:0;min-height:44px}
 @media(max-width:480px) {

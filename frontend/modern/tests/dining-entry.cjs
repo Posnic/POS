@@ -3434,15 +3434,51 @@ async function reviewKitchenNotes(page,{snap,read}){
     await snap('notes-desktop');
     await key('Tab');
     await page.waitForSelector(d+' [type=search]:focus');
+    const search=d+' [type=search]',activeRow=d+' .kot-note-list button[aria-pressed=true]';
+    await key('ArrowDown');await key('End');
+    assert.equal(await page.$eval(activeRow,el=>el.getAttribute('aria-controls')),'kot-note-line-11');
+    await key('ArrowUp');
+    await key('Enter');
+    await page.waitForSelector(d+' [name=note10]:focus',{timeout:4000});
+    await key('Tab');
+    await page.waitForSelector(d+' [name=seat10]:focus',{timeout:4000});
+    await key('Home');await key('Delete');await page.keyboard.type('101');
+    await page.focus(search);
     await page.keyboard.type('sku-112');
-    assert.equal(await page.$$eval(d+' details:not([hidden])',els=>els.length),1);
-    assert.match(await page.$eval(d+' details:not([hidden]) summary',el=>el.textContent),/milk/);
-    await key('Enter');await key('Enter');await key('Tab');
+    assert.equal(await page.$$eval(d+' .kot-note-list button:not([hidden])',els=>els.length),1);
+    assert.match(await page.$eval(d+' .kot-note-list button:not([hidden])',el=>el.textContent),/milk/);
+    await key('Enter');
     await page.waitForSelector(d+' [name=note11]:focus',{timeout:5000});
     await page.keyboard.type('Extra hot');
     await page.setViewport({width:360,height:720});
     await snap('notes-compact');
     assert.equal(writes,0);
+    await page.keyboard.down('Control');
+    try{await key('Enter');}finally{await page.keyboard.up('Control');}
+    await page.waitForSelector(d+' [name=seat10]:invalid:focus',{timeout:4000});
+    assert.equal(await page.$eval(search,el=>el.value),'');
+    assert.equal(writes,0);
+    assert.match(await page.$eval(d+' [role=alert]',el=>el.innerText),/0–99/);
+    await snap('notes-invalid');
+    await key('Home');await page.keyboard.down('Shift');await key('End');await page.keyboard.up('Shift');
+    await page.keyboard.type('0');
+    assert.equal(await page.$eval(d+' [role=alert]',el=>el.innerText),'');
+    await page.focus(search);
+    await page.keyboard.type('sku-112');
+    await key('Enter');
+    assert.equal(await page.$eval(d+' [name=note11]',el=>el.value),'Extra hot');
+    await page.setViewport({width:320,height:640});
+    await key('Tab');await key('Tab');await key('Tab');await key('Tab');
+    await page.waitForSelector(d+' [name=held11]:focus',{timeout:4000});
+    const access=await page.$eval(d,el=>{
+        const r=document.activeElement.getBoundingClientRect();
+        return {over:el.scrollWidth-el.clientWidth,check:r.bottom<=el.querySelector('footer').getBoundingClientRect().top,
+            save:el.querySelector('[type=submit]').getBoundingClientRect().bottom<=innerHeight};
+    });
+    console.log('STATE shift narrow notes',JSON.stringify(access));
+    await snap('notes-hold');
+    assert.deepEqual(access,{over:0,check:true,save:true});
+    await page.setViewport({width:360,height:720});
     await page.keyboard.down('Control');
     try{await key('Enter');}finally{await page.keyboard.up('Control');}
     await page.waitForSelector(trigger+':focus',{timeout:8000});

@@ -121,10 +121,23 @@
         d.querySelector('footer [data-close]').textContent = tr('lang_cancel_title','Cancel');
         d.querySelector('[type=submit]').textContent = tr('lang_save_title','Save');
         const section = d.querySelector('section');
-        const rows = [...section.querySelectorAll('fieldset')].map((fields, i) => {
+        const panes = document.createElement('div');
+        panes.className = 'kot-note-panes';
+        const picker = document.createElement('div');
+        const list = document.createElement('div');
+        list.className = 'kot-note-list';
+        list.setAttribute('role','group');
+        list.setAttribute('aria-label',tr('lang_items_title','Items'));
+        picker.append(list);
+        panes.append(picker);
+        section.append(panes);
+        const fieldsByLine = [...section.querySelectorAll('fieldset')];
+        const rows = fieldsByLine.map((fields, i) => {
             const line = sale.items[i];
-            const details = document.createElement('details');
-            const summary = document.createElement('summary');
+            const summary = document.createElement('button');
+            summary.type = 'button';
+            fields.id = 'kot-note-line-' + i;
+            summary.setAttribute('aria-controls',fields.id);
             const caption = document.createElement('bdi');
             const preview = document.createElement('small');
             const number = document.createElement('bdi');
@@ -155,39 +168,85 @@
             };
             describe();
             fields.addEventListener('input',describe);
-            fields.querySelector('legend').classList.add('sr-only');
-            fields.before(details);
-            details.append(summary,fields);
-            return details;
+            fields.querySelector('legend').textContent = (i + 1) + ' · ' + line.item_name;
+            list.append(summary);
+            panes.append(fields);
+            summary.onclick = () => select(i,'edit');
+            summary.onkeydown = e => {
+                if (!['ArrowDown','ArrowUp','Home','End'].includes(e.key)) return;
+                e.preventDefault();
+                const visible = rows.filter(row => !row.hidden);
+                const next = e.key === 'Home' ? 0 : e.key === 'End' ? visible.length - 1 :
+                    visible.indexOf(summary) + (e.key === 'ArrowDown' ? 1 : -1);
+                if (visible[next]) select(rows.indexOf(visible[next]),'list');
+            };
+            return summary;
         });
+        let selected = -1;
+        function select(index, focus) {
+            selected = index;
+            rows.forEach((row,i) => {
+                row.setAttribute('aria-pressed',String(i === index));
+                row.tabIndex = i === index ? 0 : -1;
+                fieldsByLine[i].hidden = i !== index;
+            });
+            if (index < 0) return;
+            if (focus === 'edit') fieldsByLine[index].querySelector('textarea').focus();
+            if (focus === 'list') rows[index].focus();
+        }
+        select(rows.length ? 0 : -1);
+        let search;
+        const empty = document.createElement('p');
         if (rows.length > 4) {
-            const search = document.createElement('input');
+            search = document.createElement('input');
             search.type = 'search';
             search.placeholder = tr('lang_search_items','Search items');
             search.dir = 'auto';
             search.setAttribute('aria-label',search.placeholder);
-            const empty = document.createElement('p');
             empty.setAttribute('role','status');
             empty.textContent = tr('lang_no_items_found','No items found');
             empty.hidden = true;
-            rows[0].before(search,empty);
+            list.before(search,empty);
             search.oninput = () => {
                 const term = search.value.trim().toLowerCase();
-                rows.forEach(row => row.hidden = !row.querySelector('summary').textContent.toLowerCase().includes(term));
-                empty.hidden = rows.some(row => !row.hidden);
+                rows.forEach(row => row.hidden = !row.textContent.toLowerCase().includes(term));
+                const match = rows.findIndex(row => !row.hidden);
+                empty.hidden = match >= 0;
+                select(rows[selected] && !rows[selected].hidden ? selected : match);
+                list.scrollTop = 0;
             };
             search.onkeydown = e => {
-                if (e.isComposing || !['Enter','ArrowDown','Escape'].includes(e.key)) return;
+                if (e.isComposing || e.ctrlKey || !['Enter','ArrowDown','Escape'].includes(e.key)) return;
                 if (e.key === 'Escape' && !search.value) return;
                 e.preventDefault();
                 if (e.key === 'Escape') { search.value = ''; search.oninput(); return; }
-                rows.find(row => !row.hidden)?.querySelector('summary').focus();
+                select(selected,e.key === 'Enter' ? 'edit' : 'list');
             };
-            section.addEventListener('invalid', () => { search.value = ''; search.oninput(); }, true);
         }
+        const error = d.querySelector('[role=alert]');
+        error.id = 'kot-note-error';
+        section.addEventListener('input', e => {
+            if (!e.target.hasAttribute('aria-invalid') || !e.target.validity.valid) return;
+            e.target.removeAttribute('aria-invalid');
+            e.target.removeAttribute('aria-describedby');
+            error.textContent = '';
+        });
+        // Open the first invalid line even if a filter currently excludes it.
         section.addEventListener('invalid', e => {
-            const row = e.target.closest('details');
-            if (row) row.open = true;
+            const first = section.querySelector(':invalid:not(fieldset)');
+            const index = fieldsByLine.indexOf(first?.closest('fieldset'));
+            if (index < 0 || first !== e.target) return;
+            if (search) { search.value = ''; search.oninput(); }
+            first.setAttribute('aria-invalid','true');
+            first.setAttribute('aria-describedby',error.id);
+            if (first.name === 'seat' + index) {
+                const range = document.createElement('bdi');
+                range.dir = 'ltr';
+                range.textContent = first.min + '–' + first.max;
+                error.replaceChildren(text('Seat') + ' · ', range);
+            } else error.textContent = first.validationMessage;
+            select(index);
+            rows[index].scrollIntoView?.({block:'nearest'});
         },true);
         section.querySelectorAll('textarea').forEach(field => field.dir = 'auto');
         d.addEventListener('keydown', e => {
