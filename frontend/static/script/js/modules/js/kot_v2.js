@@ -349,6 +349,7 @@
             document.querySelector('#kot').after(el);
             el.addEventListener('click', onClick);
             el.addEventListener('focusin', revealTicketControl);
+            el.addEventListener('toggle', alignOpenBill, true);
         }
         root().style.display = 'block';
         clearTimeout(waitingForSettings?.timer);
@@ -865,7 +866,7 @@
         const note = t('lang_kot_workspace_note','Kitchen note');
         const breakdown = t('lang_summary','Bill breakdown') + ' · ' + note;
         const locked = recordedShare(s);
-        return `<section class="kv2-order${locked ? ' kv2-collecting' : ''}"><header><div><h2>${esc(s.dine_type === 'Take away' ? t('lang_takeaway','Takeaway') + ' ' + (s.takeaway_number || s.token_id || '') : s.dine_type === 'Room' ? s.venue?.label || s.table_number : P.i18n.t('lang_table', 'Table') + ' ' + s.table_number)}${orderReference(s)}</h2>${takeawayStatus(s)}<small>${[Number(s.person_count) > 0 ? floorCount(Number(s.person_count), true) : '', esc(details.taken_by), esc(time(s.created_date))].filter(Boolean).join(' · ')}</small></div><div>${locked ? '' : iconButton('move',t('lang_kot_workspace_move','Move table')) + iconButton('merge',t('lang_kot_workspace_merge','Merge tables')) + (s.payment_status === 'Paid' ? '' : iconButton('split',t('lang_split_payment','Split payment')))}${button(t('lang_action_title','Actions'), 'actions', 'aria-haspopup="true" aria-expanded="false" aria-controls="kv2-actions-menu"')}</div></header><div class="kv2-customer"><lang class="lang_customer">Customer</lang> <strong><bdi>${esc(s.customer_name || P.i18n.t('lang_walk_in_customer','Walk-in customer'))}</bdi></strong> <bdi dir="ltr">${esc(s.customer_phone || '')}</bdi>${locked ? '' : button(P.i18n.t('lang_choose_customer_2','Choose customer'), 'customer')}</div><nav>${button(t('lang_items_title','Order'), 'tab', `data-value="order" class="kv2-tab ${state.tab === 'order' ? 'active' : ''}"`)}${button(t('lang_activity','Activity'), 'tab', `data-value="activity" class="kv2-tab ${state.tab === 'activity' ? 'active' : ''}"`)}${serviceControls(s)}${locked || s.payment_status === 'Paid' ? '' : button('＋ ' + t('lang_add_items','Add items'), 'add', 'class="primary" aria-keyshortcuts="F2" title="F2"')}</nav><div class="kv2-lines">${state.tab === 'activity' ? (details.events || []).map((e) => `<article><strong>${esc(e.kind)}</strong> · ${esc(time(e.at))} · ${esc(e.actor)}<p>${esc((e.items || []).map((l) => l.quantity + ' × ' + l.name).join(', '))}</p></article>`).join('') : roundHTML(s)}</div><details class="kv2-breakdown"><summary>${esc(breakdown)}</summary><div class="kv2-bill-content"><div class="kv2-bill-summary">${billSummary(s)}</div><div class="kv2-bill-notes"><p>${esc(note)}<bdi>${esc(details.preparation_note || t('lang_none','None'))}</bdi></p><div class="kv2-bill-actions">${locked || s.payment_status === 'Paid' ? '' : (canEditCharges(s) ? button(t('lang_additional_charges','Additional charges'), 'charges') : '') + button(t('lang_edit_title','Edit details'), 'notes')}</div></div></div></details><footer><div>${orderTotal(s)}</div>${locked || s.payment_status === 'Paid' ? '' : button(t('lang_discount_title','Discount'), 'discount')}${locked ? '' : printActions()}${s.payment_status === 'Paid' ? '<strong>' + esc(P.i18n.t('lang_paid', 'Paid')) + '</strong>' : button(t('lang_captain_collect_payment','Take payment'), 'pay', 'class="primary"')}</footer></section>`;
+        return `<section class="kv2-order${locked ? ' kv2-collecting' : ''}"><header><div><h2>${esc(s.dine_type === 'Take away' ? t('lang_takeaway','Takeaway') + ' ' + (s.takeaway_number || s.token_id || '') : s.dine_type === 'Room' ? s.venue?.label || s.table_number : P.i18n.t('lang_table', 'Table') + ' ' + s.table_number)}${orderReference(s)}</h2>${takeawayStatus(s)}<small>${[Number(s.person_count) > 0 ? floorCount(Number(s.person_count), true) : '', esc(details.taken_by), esc(time(s.created_date))].filter(Boolean).join(' · ')}</small></div><div>${locked ? '' : iconButton('move',t('lang_kot_workspace_move','Move table')) + iconButton('merge',t('lang_kot_workspace_merge','Merge tables')) + (s.payment_status === 'Paid' ? '' : iconButton('split',t('lang_split_payment','Split payment')))}${button(t('lang_action_title','Actions'), 'actions', 'aria-haspopup="true" aria-expanded="false" aria-controls="kv2-actions-menu"')}</div></header><div class="kv2-customer"><lang class="lang_customer">Customer</lang> <strong><bdi>${esc(s.customer_name || P.i18n.t('lang_walk_in_customer','Walk-in customer'))}</bdi></strong> <bdi dir="ltr">${esc(s.customer_phone || '')}</bdi>${locked ? '' : button(P.i18n.t('lang_choose_customer_2','Choose customer'), 'customer')}</div><nav>${button(t('lang_items_title','Order'), 'tab', `data-value="order" class="kv2-tab ${state.tab === 'order' ? 'active' : ''}"`)}${button(t('lang_activity','Activity'), 'tab', `data-value="activity" class="kv2-tab ${state.tab === 'activity' ? 'active' : ''}"`)}${serviceControls(s)}${locked || s.payment_status === 'Paid' ? '' : button('＋ ' + t('lang_add_items','Add items'), 'add', 'class="primary" aria-keyshortcuts="F2" title="F2"')}</nav><div class="kv2-lines">${state.tab === 'activity' ? (details.events || []).map((e) => `<article><strong>${esc(e.kind)}</strong> · ${esc(time(e.at))} · ${esc(e.actor)}<p>${esc((e.items || []).map((l) => l.quantity + ' × ' + l.name).join(', '))}</p></article>`).join('') : roundHTML(s)}</div><details class="kv2-breakdown"><summary>${esc(breakdown)}</summary><div class="kv2-bill-content"><div class="kv2-bill-summary">${billSummary(s)}</div><div class="kv2-bill-notes"><p${details.preparation_note ? '' : ' class="kv2-empty-note"'}>${esc(note)}<bdi>${esc(details.preparation_note || t('lang_none','None'))}</bdi></p><div class="kv2-bill-actions">${locked || s.payment_status === 'Paid' ? '' : (canEditCharges(s) ? button(t('lang_additional_charges','Additional charges'), 'charges') : '') + button(t('lang_edit_title','Edit details'), 'notes')}</div></div></div></details><footer><div>${orderTotal(s)}</div>${locked || s.payment_status === 'Paid' ? '' : button(t('lang_discount_title','Discount'), 'discount')}${locked ? '' : printActions()}${s.payment_status === 'Paid' ? '<strong>' + esc(P.i18n.t('lang_paid', 'Paid')) + '</strong>' : button(t('lang_captain_collect_payment','Take payment'), 'pay', 'class="primary"')}</footer></section>`;
     }
     function catalogueHTML() {
         return state.catalogue.map((item, i) => {
@@ -1136,6 +1137,27 @@
                 ...root().querySelectorAll('.kv2-order:not(.kv2-editor) > :is(header,nav,footer,.kv2-customer)')])
                 if (element) chromeSize.observe(element);
         }
+    }
+    function alignOpenBill(event) {
+        const panel = event.target;
+        if (!panel.matches('.kv2-stack-bill .kv2-compact-bill > .kv2-breakdown[open]')) return;
+        const ticket = panel.parentElement;
+        if (!window.scrollY) return;
+        const bar = Math.max(0, ...Array.from(document.querySelectorAll('.topbar-mobile,.topbar'),
+            el => el.getBoundingClientRect().bottom));
+        if (!bar) return;
+        // Opening a bill changes its height. Keep a partially obscured table
+        // or customer row clear of the dashboard bar when the summary fits.
+        const edge = bar + 5;
+        const top = Array.from(ticket.querySelectorAll(':scope > header, :scope > .kv2-customer, :scope > nav'))
+            .map(row => row.getBoundingClientRect()).find(row => row.top < edge && row.bottom > edge);
+        if (!top) return;
+        const shift = Math.ceil(edge - top.top);
+        const visibleBottom = window.innerHeight -
+            (parseFloat(ticket.style.getPropertyValue('--kv2-bottom-inset')) || 0);
+        const footer = ticket.querySelector(':scope > footer').getBoundingClientRect();
+        if (panel.getBoundingClientRect().bottom + footer.height + shift <= visibleBottom)
+            window.scrollBy({top:-shift,behavior:'instant'});
     }
     function revealTicketControl(event) {
         const control = event.target.closest('.kv2-stack-bill :is(button,summary)');

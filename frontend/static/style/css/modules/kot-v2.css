@@ -391,6 +391,9 @@
     #kot_v2 .kv2-breakdown>.kv2-bill-content{grid-template-columns:minmax(0,1fr);gap:8px}
     .kv2-bill-summary,.kv2-bill-notes{grid-column:1;grid-row:auto}
     .kv2-bill-notes{border-block-start:1px solid var(--theme-border-color,#e0e7ef);padding-block-start:6px}
+    /* Leave room for the actions without spending two rows on an empty note. */
+    #kot_v2 .kv2-bill-notes:has(.kv2-bill-actions button) .kv2-empty-note { display:none; }
+    #kot_v2 .kv2-empty-note + .kv2-bill-actions { margin-top:2px; }
     #kot_v2 .kv2-bill-actions button{max-width:100%;white-space:normal;overflow-wrap:anywhere}
 }
 

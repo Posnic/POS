@@ -3114,6 +3114,27 @@ async function checkArabicTicket(page,snap){
     }
 }
 
+async function checkCompactBill(page) {
+    const bounds=await page.evaluate(()=>{
+        const ticket=document.querySelector('.kv2-order');
+        const rect=selector=>ticket.querySelector(selector).getBoundingClientRect();
+        const header=rect(':scope > header'),customer=rect(':scope > .kv2-customer');
+        const bar=document.querySelector('.topbar-mobile').getBoundingClientRect().bottom;
+        const footer=rect(':scope > footer');
+        const panel=rect(':scope > .kv2-breakdown');
+        const buttons=Array.from(ticket.querySelectorAll('.kv2-bill-actions button,.kv2-customer button'),b=>{
+            const r=b.getBoundingClientRect();
+            return [r.top,r.bottom].every(y=>b.contains(document.elementFromPoint(r.x+r.width/2,y===r.top?y+2:y-2)));
+        });
+        return {width:innerWidth,bar,header:header.top,customer:customer.top,customerEnd:customer.bottom,
+            action:rect('.kv2-bill-actions').bottom,bottom:panel.bottom,footer:footer.top,buttons};
+    });
+    console.log('STATE shift compact bill',JSON.stringify(bounds));
+    assert.ok(bounds.bar>0 && bounds.buttons.length===3 && bounds.buttons.every(Boolean));
+    assert.ok(bounds.customer>=bounds.bar || bounds.customerEnd<=bounds.bar);
+    return bounds;
+}
+
 async function reviewLongTicket(page,{db,origin,snap,outlet}){
     const sales=db.collection('sales'),now=new Date();
     const bill={branch_id:outlet._id,license:outlet.license,sale_process:'KOT',payment_status:'Unpaid',
@@ -3151,6 +3172,7 @@ async function reviewLongTicket(page,{db,origin,snap,outlet}){
             return style.outlineStyle!=='none' && parseFloat(style.outlineWidth)>=2;
         }));
         await snap('breakdown-'+width);
+        if(width<400)await checkCompactBill(page);
         const geometry=await page.evaluate(()=>{
             const bill=document.querySelector('.kv2-breakdown');
             const amounts=Array.from(bill.querySelectorAll('.kv2-bill-summary b'),el=>el.getBoundingClientRect().left);
@@ -3375,7 +3397,9 @@ async function reviewCharges(page,{db,origin,snap,outlet}){
     assert.equal(partial.sales_total,92);
     assert.deepEqual(partial.charges,[saved]);
     await enter('.kv2-breakdown summary');
+    await page.evaluate(()=>new Promise(resolve=>requestAnimationFrame(()=>requestAnimationFrame(()=>resolve()))));
     await snap('discount-partial');
+    await checkCompactBill(page);
     console.log('STATE shift partial item edit',partial.sales_total,partial.sale_extra_discount,partial.extra_discount_type);
 
 

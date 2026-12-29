@@ -780,6 +780,20 @@ test('bill breakdown shows saved tax labels, charges and the full discount',asyn
  const h=setup();h.sale.items[0].tax_name='GST';h.sale.items[0].tax_rate=5;h.sale.items[0].tax_amount=3;h.sale.tax=3;h.sale.charges=[{name:'Parcel',amount:10}];h.sale.discount=2;h.sale.sale_extra_discount=4;
  h.app.showDataTablePage();await flush();await h.click('table');const bill=h.w.document.querySelector('.kv2-breakdown');assert.match(bill.textContent,/GST \(5%\)/);assert.match(bill.textContent,/Parcel/);assert.match(bill.textContent,/₹10.00/);assert.match(bill.textContent,/Discount ₹6.00/);assert.ok(bill.querySelector('[data-action=charges]'));h.close();
 });
+test('compact bill distinguishes real kitchen instructions from an empty note',async t=>{
+ const h=setup();t.after(()=>h.close());
+ const doc=h.w.document;
+ h.app.showDataTablePage();await flush();await h.click('table');
+ assert.ok(doc.querySelector('.kv2-bill-notes .kv2-empty-note'));
+ assert.ok(doc.querySelector('.kv2-bill-actions [data-action=notes]'));
+ const note='بدون حليب · Tea <hot>';
+ h.sale.restaurant_details={preparation_note:note};
+ await h.app.refresh();
+ assert.equal(doc.querySelector('.kv2-bill-notes .kv2-empty-note'),null);
+ assert.equal(doc.querySelector('.kv2-bill-notes bdi').textContent,note);
+ assert.ok(doc.querySelector('.kv2-bill-actions [data-action=notes]'));
+});
+
 test('unnamed saved tax uses one local label and isolates amounts from mixed-script charge names',async t=>{
  const h=setup();t.after(()=>h.close());
  h.w.PosnicPro.i18n.t=(key,fallback)=>key==='lang_module_tax'?'الضريبة':fallback;
