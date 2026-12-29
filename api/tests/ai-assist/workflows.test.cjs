@@ -86959,6 +86959,38 @@ test('Basket questions price and check quantities without preparing or posting a
  }
  assert.deepEqual(await snapshot(),before);
 });
+test('Outstanding order questions carry a single forecast item and refresh the outstanding balance',async()=>{
+ await setMode('ask');
+ const id=await item('T-01',{name:'Tea',track_inventory:true,available_quantity:4,reorder_point:10});
+ await db.collection('users').updateOne({_id:owner},{$set:{'access.dashboard.financials':true,'access.receiving.read':true,'access.receiving.write':true}});
+ const orders=db.collection('purchase_orders');
+ const {insertedId}=await orders.insertOne({...scope,status:'partial',items:[{item_id:id,qty_ordered:6,qty_received:2}]});
+ const before=await orders.findOne({_id:insertedId});
+ const plan=await ask('How many units of Tea do we need to order?');
+ assert.equal(plan.intent,'reorder_suggestions',plan.answer);
+ assert.match(plan.answer,/Tea.*Order 2.*\nTarget 10 .*4 incoming/);
+ const follow=question=>post('ask',{question,conversation_id:plan.conversation_id});
+ const outstanding=await follow('How many are already on order?');
+ assert.match(outstanding.answer,/Tea · 4 on order/);
+ assert.ok(!outstanding.presentation&&!outstanding.proposal&&!outstanding.action&&!outstanding.purchase_review);
+ assert.deepEqual(await orders.findOne({_id:insertedId}),before);
+ await orders.updateOne({_id:insertedId},{$set:{'items.0.qty_received':5}});
+ assert.match((await follow('How much is on order?')).answer,/Tea · 1 on order/);
+ assert.match((await ask('How many Tea are on order?')).answer,/Tea · 1 on order/);
+ await orders.updateOne({_id:insertedId},{$set:{status:'cancelled'}});
+ assert.match((await follow('How many are on order?')).answer,/Tea · Nothing on order/);
+ const large=await item('ML',{name:'Milk Large',available_quantity:2,reorder_point:7});
+ await item('MS',{name:'Milk Small',available_quantity:21,reorder_point:9});
+ await orders.insertOne({...scope,status:'ordered',items:[{item_id:String(large),qty_ordered:7}]});
+ const choice=await ask('How many Milk are on order?');
+ assert.equal(choice.basket_picker?.enquiry,'stock',choice.answer);
+ const chosen=await post('ask',{question:'Milk Large',conversation_id:choice.conversation_id,basket_selection:{enquiry:'stock',lines:'1 x @item:'+large}});
+ assert.match(chosen.answer,/Milk Large · 7 on order/);
+ await db.collection('users').updateOne({_id:owner},{$set:{'access.receiving.read':false,'access.receiving.write':false}});
+ await post('ask',{question:'How many Tea are on order?'},{status:403});
+ assert.equal(await orders.countDocuments(scope),2);
+});
+
 test('Stock replenishment follows remaining order quantities without placing orders or exposing restricted purchases',async()=>{
  await setMode('ask');
  const id=await item('T-01',{name:'Tea',track_inventory:true,available_quantity:4,reorder_point:10});

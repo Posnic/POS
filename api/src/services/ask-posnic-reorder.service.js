@@ -198,10 +198,10 @@ function productRequest(question) {
       ''
     );
   const match =
-    /^how (?:many(?: units)?|much)(?: stock)? should (?:we|i) (?:order|reorder|restock|buy|purchase) (?:of |for )?(.+)$/i.exec(
+    /^how (?:many(?: units)?|much)(?: stock)? (?:should (?:we|i)|do (?:we|i) need to) (?:order|reorder|restock|buy|purchase) (?:of |for )?(.+)$/i.exec(
       text
     ) ||
-    /^how (?:many|much) (?:units? of |of )?(.+?) should (?:we|i) (?:order|reorder|restock|buy|purchase)$/i.exec(
+    /^how (?:many|much) (?:units? of |of )?(.+?) (?:should (?:we|i)|do (?:we|i) need to) (?:order|reorder|restock|buy|purchase)$/i.exec(
       text
     ) ||
     /^(?:should (?:we|i) (?:reorder|restock)|(?:what(?:'s| is)|recommend|suggest|show(?: me)?|estimate) (?:the )?(?:reorder|replenishment|purchase|restocking) quantit(?:y|ies) (?:of|for)) (.+)$/i.exec(
