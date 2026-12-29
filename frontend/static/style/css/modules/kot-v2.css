@@ -1054,3 +1054,11 @@
 
 #kot_v2 .kv2-floor nav{flex-wrap:wrap}
 #kot_v2 .kv2-floor nav button[data-action="ticketHistory"]{flex:1 0 auto;max-width:100%;min-height:44px;white-space:normal;overflow-wrap:anywhere;text-decoration:underline;text-underline-offset:3px;color:var(--theme-text-primary,#183047)}
+
+/* The legacy toolbar's negative margins put Filter over the ID input in RTL. */
+@media (max-width:991.98px) {
+    #kothistory .row_filter > div:first-child { order:-2; flex:1 1 0; min-width:0; overflow-wrap:anywhere; }
+    #kothistory .row_filter > .tb_widget { order:-1; flex:0 0 auto; width:auto !important; margin:0 !important; }
+    #kothistory .tb_widget .click-action-button { margin:0 !important; min-height:44px; min-width:44px; }
+    #kothistory .row_filter > .show-button-action:empty { display:none !important; }
+}

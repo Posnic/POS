@@ -3377,8 +3377,30 @@ async function reviewCharges(page,{db,origin,snap,outlet}){
             await page.keyboard.press('Enter');
             await page.waitForSelector('#kothistory',{visible:true,timeout:10000});
             assert.equal(new URL(page.url()).hash,'#/kothistory');
+            const back='#kothistory [data-return-order]';
+            await page.waitForSelector('#kothistory [data-ticket-view]',{visible:true,timeout:10000});
+            assert.ok(await page.$eval(back,b=>b===document.activeElement && b.offsetHeight>=44));
+            await page.keyboard.press('Tab');
+            assert.ok(await page.evaluate(()=>document.activeElement.matches('#kothistory .select2-selection')));
+            await page.keyboard.press('Enter');
+            await page.waitForSelector('.select2-container--open .select2-search__field',{visible:true,timeout:4000});
+            await page.keyboard.type('815');
+            await page.keyboard.press('Enter');
+            await page.waitForFunction(()=>document.querySelector('#kot-history-table')?.value==='815' &&
+                !!document.querySelector('#kothistory [data-ticket-view]'),{timeout:8000});
+            assert.equal(await page.$eval('#view_kothistory tbody .table-number-hide',td=>td.dataset.label),'الطاولة');
+            await page.keyboard.down('Shift');
+            await page.keyboard.press('Tab');
+            await page.keyboard.up('Shift');
+            assert.ok(await page.$eval(back,b=>b===document.activeElement));
+            assert.ok(await page.evaluate(()=>{
+                const filter=document.querySelector('#kothistory .tb_widget button').getBoundingClientRect();
+                const input=document.querySelector('#view_kothistory_input').getBoundingClientRect();
+                return filter.right<=innerWidth+1 && filter.left>=-1 && (filter.bottom<=input.top ||
+                    filter.top>=input.bottom || filter.right<=input.left || filter.left>=input.right);
+            }));
             await snap('history-'+width);
-            await page.evaluate(()=>history.back());
+            await page.keyboard.press('Enter');
             await page.waitForSelector('.kv2-order [data-action=pay]',{visible:true,timeout:10000});
             assert.equal(await page.evaluate(()=>String(PosnicPro.kot_v2.state.sale._id)),String(ticket.insertedId));
         }

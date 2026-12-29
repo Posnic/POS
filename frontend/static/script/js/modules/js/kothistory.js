@@ -1,4 +1,9 @@
 PosnicPro.kothistory = {
+    orderTypeLabel: function (value) {
+        if (/^dine[ _-]?in$/i.test(value)) return PosnicPro.i18n.t('lang_dine_in','Dine-in');
+        if (/^take[ _-]?away$/i.test(value)) return PosnicPro.i18n.t('lang_takeaway','Takeaway');
+        return value || '';
+    },
     refreshVisible: function () {
         const bar = $('#kothistory_table_filter_buttons');
         if (!bar.length || document.querySelector('#kot-ticket-actions[open], #kot-history-detail[open], #kot_view_modal.show') ||
@@ -149,6 +154,11 @@ PosnicPro.kothistory = {
                 $('.kothistory_header').show();
             }
 
+            const labels = ['#', PosnicPro.i18n.t('lang_id_title','Id'),
+                PosnicPro.i18n.t('lang_date_title','Date'), PosnicPro.i18n.t('lang_table','Table'),
+                PosnicPro.i18n.t('lang_no_of_pax_2','Guests'), PosnicPro.i18n.t('lang_ordertype_title','Order type')];
+            const classes = ['', 'sale_id', 'sale_id', 'text-center table-number-hide',
+                'text-center', 'text-center order-type-column'];
             for (var i = 0; i < response.data.list.length; i++) {
                 var row = response.data.list[i];
                 let table_number = row.table_number ?? '';
@@ -158,30 +168,19 @@ PosnicPro.kothistory = {
 
                 var updateDate = PosnicPro.convertDate(row.string_date);
 
-                $('#date_view').html(updateDate);
-                var trow = '<tr>' +
-                    '<td scope="row" data-label="#">' + row_no + '</td>' +
-                    '<td class="sale_id" data-label="Sale"></td>' +
-                    '<td class="sale_id" data-label="Date">' + updateDate + '</td>' +
-                    '<td class="text-center table-number-hide" data-label="Table"><span></span></td>' +
-                    '<td class="text-center" data-label="Guests"><span>' + person_count + '</span></td>' +
-                    '<td class="text-center order-type-column" data-label="Order type"><span>' + dine_type + '</span></td>' +
-                    '<td class="text-center" data-ticket-tools></td>' +
-                    '</tr>';
-                const line = $(trow).attr('data-table-number',table_number);
-                line.find('.table-number-hide span').text(table_number);
+                const line = $('<tr>').attr('data-table-number',table_number);
+                const values = [row_no, '', updateDate, table_number, person_count, history.orderTypeLabel(dine_type)];
+                labels.forEach((label,index)=>{
+                    const cell = $('<td>').addClass(classes[index]).attr('data-label',label).appendTo(line);
+                    if (index === 0) cell.attr('scope','row');
+                    if (index !== 1) $('<span dir="auto">').text(values[index]).appendTo(cell);
+                });
+                $('<td class="text-center" data-ticket-tools>').appendTo(line);
                 history.attachTicketActions(line,row,current);
                 table.children('tbody').append(line);
             }
-            if (PosnicPro.local.get('table_options') === 'enable') {
-                $('.table-number-hide').show();
-                $('.table-phone-hide').hide();
-                $('.order-type-column').show();
-            } else {
-                $('.table-number-hide').hide();
-                $('.table-phone-hide').show();
-                $('.order-type-column').hide();
-            }
+            table.find('.table-number-hide,.order-type-column').toggle(tables);
+            table.find('.table-phone-hide').toggle(!tables);
             PosnicPro.setSelectedCheckbox(PosnicPro["kothistory_checkbox"], 'kothistory');
             PosnicPro.ACLForModule('kothistory');
 
@@ -219,7 +218,7 @@ PosnicPro.kothistory = {
             const header = $('<div>').css({display:'flex',alignItems:'center',gap:12,marginBottom:12}).appendTo(dialog);
             const title = $('<div id="kot-ticket-title">').css({flex:1,overflowWrap:'anywhere'}).appendTo(header);
             $('<strong>').css('display','block').text(number).appendTo(title);
-            $('<bdi>').text(row.table_number || row.dine_type || '').appendTo(title);
+            $('<bdi>').text(row.table_number || history.orderTypeLabel(row.dine_type)).appendTo(title);
             const dismiss = () => {
                 window.removeEventListener('hashchange',dismiss);
                 if (dialog[0].open) dialog[0].close();
@@ -271,6 +270,15 @@ PosnicPro.kothistory = {
         $('.page_loader,#osk-container,#closeSaleButton,#closeEditButton').hide();
         $('.page-title-box,#kothistory').show();
         PosnicPro.kothistory.kothistoryTable('kothistory');
+        const bar = $('#kothistory_table_filter_buttons');
+        bar.find('[data-return-order]').remove();
+        if (PosnicPro.kot_v2?.canReturnToOrder?.()) {
+            const back = $('<button type="button" class="btn btn-outline-primary" data-return-order>')
+                .css({minHeight:'44px',maxWidth:'100%',whiteSpace:'normal',overflowWrap:'anywhere'})
+                .text(PosnicPro.i18n.t('lang_po_receive_back','Back to order'))
+                .on('click',()=>PosnicPro.kot_v2.returnToOrder()).prependTo(bar);
+            back.trigger('focus');
+        }
         $('#image_sidebar_dashboard,#image_sidebar_newsale').hide();
         $('.dashboard_img_menu').hide();
         $('#image_sidebar_salehistry').show();
@@ -357,7 +365,7 @@ PosnicPro.kothistory = {
         };
         fact(t('lang_table_title','Table'),data.table_number);
         fact(t('lang_kot_workspace_covers','Number of guests'),data.person_count);
-        fact(t('lang_ordertype_title','Order Type'),data.dine_type);
+        fact(t('lang_ordertype_title','Order Type'),PosnicPro.kothistory.orderTypeLabel(data.dine_type));
         if (data.date) fact(t('lang_date_title','Date'),PosnicPro.convertDate(data.date));
         const cancelled = line => line.cancelled || ['cancelled','canceled'].includes(String(line.status || '').toLowerCase());
         const removed = t('lang_cancelled','Cancelled');
@@ -529,7 +537,7 @@ PosnicPro.kothistory = {
                 var updateDate = PosnicPro.convertDate(data.date);
                 $('#kot_view_date').text(updateDate || '');
 
-                var dineType = data.dine_type || '';
+                var dineType = PosnicPro.kothistory.orderTypeLabel(data.dine_type);
                 $('#kot_view_dine_type').text(dineType);
 
                 var tableNumber = data.table_number || '-';

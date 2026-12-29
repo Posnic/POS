@@ -33,7 +33,7 @@ function setup(t,saved){
             kitchenTables:[...new Set(records.map(row=>row.table_number))]}});
     }
     history.kothistoryTable();
-    return {$,pending,local,history,reply,records};
+    return {w,$,pending,local,history,reply,records};
 }
 
 test('KOT table choices and saved filters reach a ticket beyond the first thousand',t=>{
@@ -340,4 +340,22 @@ test('history cancellation uses the reviewed revision and a single order-specifi
     assert.equal(pending.length,1);
     reply();
     assert.equal(writes.length,1);
+});
+
+test('history cards translate headings and order types while keeping custom text literal',t=>{
+    const {w,$,records,reply}=setup(t);
+    w.PosnicPro.i18n.t=(key,fallback)=>({lang_table:'الطاولة',lang_no_of_pax_2:'عدد الأشخاص',
+        lang_dine_in:'داخل المطعم',lang_takeaway:'طلب خارجي'}[key] || fallback);
+    records[0].person_count='<b>2</b>';
+    records[1].dine_type='Take away';
+    records[2].dine_type='<b>رئيسي</b>';
+    const unrelated=$('<div class="table-number-hide" style="display:none">').appendTo('body');
+    reply();
+    assert.equal(unrelated.css('display'),'none');
+    const rows=$('#view_kothistory tbody tr');
+    assert.equal(rows.eq(0).find('[data-label="الطاولة"]').text(),'1');
+    assert.equal(rows.eq(0).find('[data-label="عدد الأشخاص"]').text(),'<b>2</b>');
+    assert.equal(rows.find('b').length,0);
+    assert.deepEqual(Array.from(rows.slice(0,3).find('.order-type-column'),cell=>cell.textContent),
+        ['داخل المطعم','طلب خارجي','<b>رئيسي</b>']);
 });

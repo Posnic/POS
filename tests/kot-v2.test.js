@@ -2358,3 +2358,43 @@ test('an unsent round survives activity history and a change of operator discard
     assert.equal(h.app.state.selected,null);
     assert.equal(h.calls.some(c=>c.method!=='get'),false);
 });
+
+test('return to order validates the immediate entry and permission again before navigating once',async t=>{
+    const h=setup(); t.after(h.close);
+    const {w,app}=h;
+    const sales={read:true};
+    w.PosnicPro.userACL={sales};
+    const order={index:0,key:'order',url:w.location.href};
+    w.navigation={currentEntry:order,entries:()=>[order]};
+    let count=0;
+    w.history.back=()=>count++;
+    app.showDataTablePage();await flush();
+    assert.equal(app.canReturnToOrder(),false);
+    await h.click('ticketHistory');
+    w.navigation.currentEntry={index:1,key:'activity'};
+    assert.equal(app.canReturnToOrder(),true);
+    sales.read=false;
+    app.returnToOrder();
+    sales.read=true;
+    w.navigation.entries=()=>[{...order,key:'replaced'}];
+    app.returnToOrder();
+    w.navigation.entries=()=>[{...order,url:'http://localhost/#/sales'}];
+    app.returnToOrder();
+    assert.equal(count,0);
+    w.navigation.entries=()=>[order];
+    app.returnToOrder();app.returnToOrder();
+    assert.equal(count,1);
+});
+
+test('return without Navigation API replaces only the saved local order hash',async t=>{
+    const h=setup(); t.after(h.close);
+    h.w.PosnicPro.userACL={sales:{read:true}};
+    h.app.showDataTablePage();await flush();
+    await h.click('table');
+    await h.click('ticketHistory');
+    h.app.returnToOrder();
+    assert.equal(h.w.location.hash,'#/kot_v2');
+    h.app.showDataTablePage();await flush();
+    assert.equal(h.app.state.selected,h.sale._id);
+    assert.equal(h.app.canReturnToOrder(),false);
+});

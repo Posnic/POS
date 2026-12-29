@@ -2881,7 +2881,8 @@ default: return text; } };
             if (['discard', 'qty', 'removeDraft', 'draftNote', 'draftQuantity'].includes(a) && pendingSendReview()) return;
             if (a === 'ticketHistory') {
                 if (!b.isConnected || !canReadHistory() || activeScope !== scopeKey()) return;
-                historyReturn = { scope: activeScope, user: P.local.get('userid'), hash: location.hash,
+                if (!/^#\/kot(?:_v2)?(?:\/[a-f0-9]{24})?$/i.test(location.hash)) return;
+                historyReturn = { key: window.navigation?.currentEntry?.key, scope: activeScope, user: P.local.get('userid'), hash: location.hash,
                     id: state.selected, filter: state.filter, expanded: state.expanded,
                     scroll: root().querySelector('.kv2-grid')?.scrollTop || 0 };
                 location.hash = '#/kothistory';
@@ -3116,7 +3117,24 @@ default: return text; } };
             }
         });
     }
+    // Never traverse an unrelated history entry, including a replaced route.
+    function canReturnToOrder() {
+        const visit = historyReturn;
+        if (!visit || location.hash !== '#/kothistory' || visit.scope !== scopeKey() ||
+            visit.user !== P.local.get('userid') || !canReadHistory()) return false;
+        if (!visit.key) return true;
+        const nav = window.navigation;
+        const before = nav?.entries()[nav.currentEntry.index - 1];
+        return before?.key === visit.key && before.url === new URL(visit.hash, location.href).href;
+    }
     P.kot_v2 = {
+        canReturnToOrder,
+        returnToOrder() {
+            if (!canReturnToOrder() || historyReturn.leaving) return;
+            historyReturn.leaving = true;
+            if (historyReturn.key) window.history.back();
+            else location.replace(historyReturn.hash);
+        },
         settingsLoaded() {
             settingsScope = scopeKey();
             const pending = waitingForSettings;
