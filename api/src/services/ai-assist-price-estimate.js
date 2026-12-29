@@ -760,7 +760,7 @@ async function stockReference(req, prefs, check) {
   });
   if (check.listed && last?.intent !== 'low_stock') return null;
   requireItems(req, prefs);
-  if (last?.intent === 'low_stock' && (check.reach || check.replenish)) {
+  if (last?.intent === 'low_stock' && (check.reach || check.replenish || check.gap)) {
     const ids = last.stock_item_ids;
     if (
       last.scope?.branch_id !== String(req.tenantContext.branchId) ||
@@ -930,6 +930,30 @@ async function stockLevel(item, branch, snapshot, follow, req, prefs, model) {
   row[2] = status;
   // Reaching the threshold leaves the item on Low Stock. This is an on-hand
   // comparison, distinct from ordering enough to clear the alert.
+  if (
+    follow?.gap &&
+    difference >= 0 &&
+    difference < Number.MAX_SAFE_INTEGER &&
+    !expiryIssue(item.items_expiry_date, outletDay(branch))
+  ) {
+    const gap = Number(difference.toFixed(9));
+    const whole = Math.floor(gap) + 1;
+    const answer =
+      item.name +
+      ' · ' +
+      row[1] +
+      ' on hand · Alert level ' +
+      limit +
+      '.\n' +
+      (difference === 0
+        ? 'At the alert level'
+        : (gap < 0.001 ? 'Less than 0.001' : gap) + ' more to reach it') +
+      ', ' +
+      whole +
+      (whole === 1 ? ' whole unit' : ' whole units') +
+      ' to clear it.';
+    return { ...snapshot, answer, summary: answer };
+  }
   if (follow?.reach && difference > 0 && difference < Number.MAX_SAFE_INTEGER) {
     const gap = Number(difference.toFixed(9));
     const amount = gap < 0.001 ? 'Less than 0.001' : String(gap);

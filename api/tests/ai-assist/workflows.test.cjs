@@ -51174,6 +51174,35 @@ test('negative inventory excludes sold-out items and preserves fractional stock 
   if(process.env.NEGATIVE_PROOF)fs.writeFileSync(process.env.NEGATIVE_PROOF,JSON.stringify({question,answer:result.answer,rows,exported:page.rows,empty:empty.answer},null,2));
 });
 
+test('Short low stock gaps use the only visible item or the selected row and never place an order',async()=>{
+  await setMode('auto');
+  const items=db.collection('items');
+  const id=await item('C-1',{name:'Coke',available_quantity:4,reorder_point:10});
+  const guide=await ask('how to find low stock ?');
+  const chat=question=>post('ask',{conversation_id:guide.conversation_id,question});
+  const question='How many more do I need?';
+  const orders=db.collection('purchase_orders');
+  const initial=await orders.countDocuments({});
+  await chat('show me those items');
+  const gap=await chat(question);
+  assert.match(gap.answer,/4 on hand.*Alert level 10\.\n6 more to reach it, 7 whole units to clear it\./,gap.answer);
+  assert.ok(!gap.action&&!gap.purchase_review&&!gap.proposal);
+  await items.updateOne({_id:id},{$set:{available_quantity:9.75}});
+  assert.match((await chat('how much more do we need?')).answer,/0\.25 more to reach it, 1 whole unit to clear it/);
+  await item('T-1',{name:'Tea',available_quantity:1,reorder_point:3});
+  await chat('show low stock');
+  assert.match((await chat(question)).answer,/Which item/);
+  await chat('show low stock');
+  await chat('show me the first item');
+  assert.match((await chat(question)).answer,/Tea.*2 more to reach it, 3 whole units/s);
+  await chat('show low stock');
+  await chat('show me the second item');
+  await items.updateOne({_id:id},{$set:{available_quantity:10}});
+  assert.match((await chat(question)).answer,/At the alert level, 1 whole unit to clear it/);
+  assert.equal(await orders.countDocuments({}),initial);
+  assert.equal((await items.findOne({_id:id})).available_quantity,10);
+});
+
 test('Low stock follow-ups distinguish reaching the alert from clearing it',async()=>{
   await setMode('read');
   const items=db.collection('items');
