@@ -5735,5 +5735,7 @@
   "lang_zero_commission_up_to_the_first_threshold": "පළමු සීමාව දක්වා ශුන්ය කොමිස් මුදල.",
   "lang_automatically_send_whatsapp_receipts_after": "ගෙවීමෙන් පසු WhatsApp හරහා ස්වයංක්‍රීයව රිසිට්පත් යවන්න",
   "lang_could_not_save_whatsapp_receipt_settings": "WhatsApp රිසිට්පත් සැකසුම් සුරැකිය නොහැකි විය.",
-  "lang_manage_whatsapp_templates": "WhatsApp ආකෘති කළමනාකරණය කරන්න"
+  "lang_manage_whatsapp_templates": "WhatsApp ආකෘති කළමනාකරණය කරන්න",
+  "lang_purchase_stock_hint": "මෙම අයිතම දැනටමත් Quick Stock හෝ ඉන්වෙන්ටරියට එක් කර ඇත්නම් සලකුණ ඉවත් කරන්න.",
+  "lang_purchase_stock_separate": "තොගය වෙනම සටහන් කර ඇත"
 }

@@ -5654,5 +5654,7 @@
   "lang_zero_commission_up_to_the_first_threshold": "עמלה אפסית עד הסף הראשון.",
   "lang_automatically_send_whatsapp_receipts_after": "שליחת קבלות אוטומטית ב-WhatsApp לאחר התשלום",
   "lang_could_not_save_whatsapp_receipt_settings": "לא ניתן לשמור את הגדרות הקבלות ב-WhatsApp.",
-  "lang_manage_whatsapp_templates": "ניהול תבניות WhatsApp"
+  "lang_manage_whatsapp_templates": "ניהול תבניות WhatsApp",
+  "lang_purchase_stock_hint": "יש להסיר את הסימון אם הפריטים כבר נוספו דרך Quick Stock או במלאי.",
+  "lang_purchase_stock_separate": "המלאי נרשם בנפרד"
 }
