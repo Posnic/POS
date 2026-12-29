@@ -193,6 +193,42 @@ describe('recordPayment', () => {
     }
   );
 
+  test.each([
+    ['outlet', { currencyCode: 'USD' }, {}, {}],
+    ['outlet precision', { currencyDigits: 3 }, {}, {}],
+    ['missing outlet currency', { currencyCode: '' }, {}, {}],
+    ['invoice', {}, { currencyCode: 'USD' }, {}],
+    ['invoice precision', {}, { currencyDigits: 0 }, {}],
+    ['missing draft proof', {}, { currencyCode: '', classic_revision: 'v1' }, {}],
+    ['sale', {}, {}, { currencyCode: 'USD' }],
+    ['unknown sale', {}, {}, { currencyCode: '' }],
+  ])('refuses inconsistent %s even without a cash drawer', async (_, branch, document, bill) => {
+    const money = { currencyCode: 'INR', currencyDigits: 2 };
+    collections.branches = { findOne: jest.fn().mockResolvedValue({
+      cash_register_enable: false, ...money, ...branch,
+    }) };
+    collections.sales.findOne.mockResolvedValue(sale({ ...money, ...bill }));
+    await expect(sync.recordPayment({ ...invoice(), ...money, ...document },
+      { method: 'Card', amount: 50 }, { ...scope, counterPayment: true }))
+      .rejects.toMatchObject({ statusCode: 409 });
+    expect(collections.sales.updateOne).not.toHaveBeenCalled();
+    expect(collections.transaction.insertOne).not.toHaveBeenCalled();
+    expect(mockRecordPayment).not.toHaveBeenCalled();
+  });
+
+  test.each([['JPY', 0, 1.2], ['USD', 2, 1.005], ['KWD', 3, 1.005]])(
+    'does not round a %s counter payment silently when a drawer is disabled',
+    async (currencyCode, currencyDigits, amount) => {
+      const money = { currencyCode, currencyDigits };
+      collections.branches = { findOne: jest.fn().mockResolvedValue({ cash_register_enable: false, ...money }) };
+      collections.sales.findOne.mockResolvedValue(sale(money));
+      await expect(sync.recordPayment({ ...invoice(), ...money },
+        { method: 'Cash', amount }, { ...scope, counterPayment: true }))
+        .rejects.toMatchObject({ statusCode: 409 });
+      expect(collections.sales.updateOne).not.toHaveBeenCalled();
+    }
+  );
+
   test('full payment with a customer: the money-in row, the sale row, the sale itself, the balance', async () => {
     collections.sales.findOne.mockResolvedValue(
       sale({ customer_id: new ObjectId(CUSTOMER), customer_name: 'Acme' })

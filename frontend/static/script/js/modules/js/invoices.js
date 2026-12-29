@@ -1112,6 +1112,7 @@ PosnicPro.invoices = {
                 ? PosnicPro.sales.saleRegisterId() : PosnicPro.local.get('cash_register_id') || '',
             key: 'counter-' + Array.from(window.crypto.getRandomValues(new Uint32Array(4))).join('-')
         };
+        $('#invoice-payment-error').remove();
         $('#ie_pay_amount').val(due.toFixed(2));
         $('#ie_pay_balance').html(PosnicPro.invoices._money(due));
         $('#ie_pay_reference').val('');
@@ -1130,9 +1131,10 @@ PosnicPro.invoices = {
             PosnicPro.invoices.payClose();
             return;
         }
+        $('#invoice-payment-error').remove();
         var $btn = $('#ie_pay_confirm').prop('disabled', true);
         PosnicPro.post({
-            url: 'invoices/' + inv._id + '/payment',
+            url: 'invoices/' + inv._id + '/payment', quietStatuses: [400, 409],
             data: JSON.stringify({
                 request_id: attempt.key,
                 payment_revision: attempt.revision,
@@ -1143,6 +1145,7 @@ PosnicPro.invoices = {
             })
         }, function (r) {
             $btn.prop('disabled', false);
+            if (PosnicPro.invoices._current !== inv || PosnicPro.invoices._paymentAttempt !== attempt) return;
             PosnicPro.alert(r.type, r.message);
             if (r.type === 'success') {
                 $('#invoices_pay_strip').hide();
@@ -1153,7 +1156,12 @@ PosnicPro.invoices = {
         }, function (xhr) {
             $btn.prop('disabled', false);
             var resp = {}; try { resp = JSON.parse(xhr.responseText); } catch (e) { /* plain */ }
-            PosnicPro.alert('error', resp.message || 'Could not record the payment');
+            if (PosnicPro.invoices._current !== inv || PosnicPro.invoices._paymentAttempt !== attempt ||
+                !$('#invoices_pay_strip').is(':visible')) return;
+            var message = resp.message || PosnicPro.i18n.t('lang_business_status_unconfirmed',
+                'We could not confirm the current status. Keep this bill pending and check again. Do not create a second sale.');
+            $('<div id="invoice-payment-error" role="alert"></div>').text(message).appendTo('#invoices_pay_strip');
+            $btn.focus();
         });
     },
     /* From the quote page: the quote's numbers become an invoice, the quote

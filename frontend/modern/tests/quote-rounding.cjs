@@ -1208,6 +1208,82 @@ exports.exercise = async (
           console.log('STATE booked total rounding discount tax', amounts);
           assert.equal((await items.findOne({ ...scope, _id: product._id })).available_quantity, beforeStock - 1);
           assert.deepEqual(amounts, [188, issueUI && !revise ? 0.2 : -0.2, 5, 9]);
+          if (process.argv.includes('--classic-collect')) {
+            const button = 'button[onclick*="invoices.payOpen("]';
+            await wait(button);
+            await page.focus(button);
+            await press('Enter');
+            await wait('#ie_pay_amount:focus');
+            await change('50');
+            await page.focus('#ie_pay_reference');
+            await change('Collect-50');
+            const collect = async () => {
+              const reply = page.waitForResponse(r => new URL(r.url()).pathname.endsWith('/' + result.id + '/payment'),
+                { timeout: 10000 });
+              await page.focus('#ie_pay_confirm');
+              await press('Enter');
+              const response = await reply;
+              console.log('STATE counter payment', response.status(), (await response.json()).message);
+              return response;
+            };
+            const outlets = db.collection('branches');
+            const key = { _id: branch._id, license: branch.license };
+            const before = await outlets.findOne(key);
+            const record = { _id: bill._id, ...scope };
+            const original = await sales.findOne(record);
+            console.log('STATE payment currency', draft.currencyCode, bill.currencyCode, bill.currencyDigits);
+            try {
+              await outlets.updateOne(key, { $set: { currencyCode: draft.currencyCode === 'USD' ? 'EUR' : 'USD' } });
+              const refused = await collect();
+              const changed = await ledger.findOne({ ...scope, _id: draft._id });
+              console.log('STATE balance after currency change', changed.balance);
+              assert.equal(refused.status(), 409);
+              assert.match((await refused.json()).message, /currency/i);
+              await wait('#invoice-payment-error[role=alert]');
+              assert.equal(await page.$eval('#ie_pay_amount', el => el.value), '50');
+              assert.equal(await page.$eval('#ie_pay_reference', el => el.value), 'Collect-50');
+              await snap('payment-currency');
+              assert.equal(changed.balance, 188);
+              assert.deepEqual(await sales.findOne(record), original);
+            } finally {
+              await outlets.updateOne(key, Object.hasOwn(before, 'currencyCode')
+                ? { $set: { currencyCode: before.currencyCode } } : { $unset: { currencyCode: '' } });
+            }
+            await page.focus('#ie_pay_amount');
+            await change('50.005');
+            const fractional = await collect();
+            assert.equal(fractional.status(), 409);
+            assert.match((await fractional.json()).message, /precision/i);
+            assert.deepEqual(await sales.findOne(record), original);
+            await page.focus('#ie_pay_amount');
+            await change('50');
+            const saved = await collect();
+            assert.equal(saved.status(), 200);
+            const paid = await ledger.findOne({ ...scope, _id: draft._id });
+            assert.equal(paid.balance, 138);
+            assert.equal(paid.paid_amount, 50);
+            assert.equal((await sales.findOne(record)).invoice_payment_receipts.length, 1);
+            const registers = db.collection('cashregister');
+            const active = await registers.findOne({ ...scope, register_status: 'Opened' });
+            assert.equal(active.invoice_collections?.length, 1);
+            assert.equal(active.invoice_payment_locks?.length || 0, 0);
+            const replay = JSON.parse(saved.request().postData());
+            try {
+              await outlets.updateOne(key, { $set: { currencyCode: 'USD' } });
+              const duplicate = await page.evaluate(({ id, replay }) => new Promise(resolve =>
+                window.PosnicPro.post({ url: 'invoices/' + id + '/payment', data: JSON.stringify(replay) },
+                  body => resolve(body.data?.already), () => resolve(false))), { id: result.id, replay });
+              assert.equal(duplicate, true);
+              assert.equal((await registers.findOne({ _id: active._id })).invoice_collections.length, 1);
+              assert.equal((await sales.findOne(record)).invoice_payment_receipts.length, 1);
+              assert.equal((await ledger.findOne({ ...scope, _id: draft._id })).balance, 138);
+            } finally {
+              await outlets.updateOne(key, Object.hasOwn(before, 'currencyCode')
+                ? { $set: { currencyCode: before.currencyCode } } : { $unset: { currencyCode: '' } });
+            }
+            await snap('payment-recovered');
+            console.log('STATE one payment 50 balance 138, same-key replay after outlet change');
+          }
         }
         return;
       }

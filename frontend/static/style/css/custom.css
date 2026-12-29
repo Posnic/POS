@@ -4707,7 +4707,7 @@ td.payable-total, td.pay_amount_total, td.discount-percentage-line-heigth { padd
     .quotes-split #quotes_view_head .q-actions { gap: 5px; }
 }
 #basket-invoice-issue { display: flex; align-items: center; flex-wrap: wrap; gap: 6px 12px; }
-#invoice-issue-error, #basket-invoice-issue, #basket-quote-issue, #basket-quote-recovery, #qe_save_issue {
+#invoice-payment-error, #invoice-issue-error, #basket-invoice-issue, #basket-quote-issue, #basket-quote-recovery, #qe_save_issue {
     color: var(--theme-text-primary, #202633);
     background: var(--theme-card-bg, #fff);
     border-inline-start: 4px solid var(--theme-warning-color, #b45309);

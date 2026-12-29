@@ -2,7 +2,7 @@
 
 const { localRegister } = require('../utils/register-authority');
 const { ObjectId } = require('mongodb');
-const { snapshot, toMinor, fromMinor } = require('../utils/currency');
+const { counterPolicy, snapshot, toMinor, fromMinor } = require('../utils/currency');
 const { tender } = require('../helpers/register-tally');
 
 function changed(
@@ -13,14 +13,31 @@ function changed(
 
 // Only the invoice counter sends a register. A remote settlement or a wallet
 // debit is not evidence of cash entering a particular physical drawer.
-async function target(db, context, payment) {
+async function target(db, context, payment, sale, invoice) {
   if (!context.counterPayment) return null;
   const branch_id = new ObjectId(String(context.branchId));
   const license = new ObjectId(String(context.licenseId));
   const branch = await db
     .collection('branches')
-    .findOne({ _id: branch_id, license }, { projection: { cash_register_enable: 1, register: 1 } });
+    .findOne({ _id: branch_id, license }, { projection: {
+      cash_register_enable: 1, register: 1, currency: 1, currencyCode: 1, currency_code: 1,
+      currency_type: 1, currency_text: 1, currencyDigits: 1, currency_digits: 1,
+    } });
   if (!branch) changed();
+  // Only new counter collections reach reserve. An existing receipt may still
+  // need reconciliation after the outlet changes currency. Never reprice it.
+  const outlet = counterPolicy(branch);
+  if (sale) {
+    const bill = snapshot(sale);
+    const draft = snapshot(invoice);
+    if (!bill.currencyCode || bill.currencyCode !== outlet.currencyCode ||
+        bill.currencyDigits !== outlet.currencyDigits ||
+        (draft.currencyCode && (draft.currencyCode !== bill.currencyCode ||
+          draft.currencyDigits !== bill.currencyDigits)) ||
+        (!draft.currencyCode && (invoice.classic_revision || invoice.counter_revision))) {
+      changed({ message: 'Check the invoice and outlet currency before collecting payment.' });
+    }
+  }
   if (branch.cash_register_enable === false) return null;
   const id = payment.register_id;
   if (!id && !branch.register?.length) return null;
@@ -64,19 +81,29 @@ async function target(db, context, payment) {
   const method = tender(payment.method || 'Other');
   if (!['cash', 'bank transfer', 'upi', 'card', 'cheque', 'other'].includes(method))
     changed({ message: 'Choose a single payment method.' });
-  return { query: { ...query, register_id: row.register_id }, money: snapshot(row), method };
+  const money = snapshot(row);
+  if (sale && (money.currencyCode !== outlet.currencyCode || money.currencyDigits !== outlet.currencyDigits))
+    changed({ message: 'Check the invoice amount and register currency.' });
+  return { query: { ...query, register_id: row.register_id, currencyCode: row.currencyCode ?? null,
+    currencyDigits: row.currencyDigits ?? null, currency_digits: row.currency_digits ?? null }, money, method };
 }
 
 async function reserve(db, context, payment, sale, invoice, entry) {
-  const till = await target(db, context, payment);
+  // The register may be optional. Minor-unit validation is not.
+  if (context.counterPayment) {
+    const money = snapshot(sale);
+    let exact;
+    try {
+      exact = fromMinor(toMinor(entry.amount, money), money);
+    } catch {
+      exact = null;
+    }
+    if ((entry.input.amount !== null && entry.input.amount !== entry.amount) || exact !== entry.amount)
+      changed({ message: 'Check the invoice amount and currency precision.' });
+  }
+  const till = await target(db, context, payment, sale, invoice);
   if (!till) return null;
-  const { query, money, method } = till;
-  if (
-    (sale.currencyCode && money.currencyCode && sale.currencyCode !== money.currencyCode) ||
-    fromMinor(toMinor(entry.amount, money), money) !== entry.amount ||
-    (entry.input.amount !== null && entry.input.amount !== entry.amount)
-  )
-    changed({ message: 'Check the invoice amount and register currency.' });
+  const { query, method } = till;
   const lock = {
     attempt: entry.ledgerId,
     sale: sale._id,

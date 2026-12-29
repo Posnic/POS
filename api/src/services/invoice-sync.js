@@ -413,7 +413,7 @@ async function recordPayment(invoice, payment = {}, context = {}) {
         ...context.paymentClaimFilter,
         ...identity,
         customer_id: { $eq: sale.customer_id ?? null },
-        ...(context.reviewedIdentity
+        ...(context.reviewedIdentity || context.counterPayment
           ? Object.fromEntries(paymentFields.map((key) => [key, { $eq: sale[key] ?? null }]))
           : {}),
         invoice_payment_pending: null,
