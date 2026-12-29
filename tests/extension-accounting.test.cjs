@@ -512,6 +512,36 @@ test('independent till databases replay only one sale and enforce a shared refun
   assert.equal(statusOf(await orphan.reconcile(), concurrent), 'orphan');
   assert.deepEqual(await one.reconcile(), report);
   assert.equal(await receipts.countDocuments(earlyKey), 1);
+  // Provider readback and settlement can change independently of the journal.
+  // Never return a clean scan built from an obsolete earlier row.
+  const duringScan = (change) => {
+    let once = true;
+    return practiceOutbox(shared, 'demo-shop', company, async (id) => {
+      if (id === early && once) {
+        once = false;
+        await change();
+      }
+      return events.get(id);
+    });
+  };
+  const snapshot = await journal.findOne({ 'jobs.jobId': earlyKey.jobId });
+  const creditKey = { _id: earlier._id };
+  await assert.rejects(
+    duringScan(() => receipts.updateOne(creditKey, {
+      $inc: { 'provider.response.RefundReceipt.TotalAmt': 1 },
+    })).reconcile(),
+    /receipts changed during reconciliation/
+  );
+  assert.equal(statusOf(await one.reconcile(), sharedRefund), 'conflict');
+  await receipts.updateOne(creditKey, { $set: { provider: earlier.provider } });
+  await assert.rejects(
+    duringScan(() => { events.get(event).settled = false; }).reconcile(),
+    /events changed during reconciliation/
+  );
+  assert.equal(statusOf(await one.reconcile(), event), 'conflict');
+  events.get(event).settled = true;
+  assert.deepEqual(await journal.findOne({ _id: snapshot._id }), snapshot);
+  assert.deepEqual(await one.reconcile(), report);
   // A lost reply does not authorize acknowledging a refund against a
   // changed sale or an earlier credit whose settlement was reversed.
   for (const dependency of [event, sharedRefund]) {
@@ -936,12 +966,22 @@ async function browserFlow(t, linked) {
         },
         {}
       );
+    let onSaleRead;
     await require('./helpers/extension-accounting-transport.cjs')({
       db: shared,
       uri: mongo.getUri(),
       descriptor,
       scope,
-      events,
+      events: {
+        async get(id) {
+          if (id === 'demo-sale-1' && onSaleRead) {
+            const change = onSaleRead;
+            onSaleRead = undefined;
+            await change();
+          }
+          return events.get(id);
+        },
+      },
       outbox,
       till: { actor, db, read, acknowledge },
       async browserCheck(receipts) {
@@ -970,10 +1010,18 @@ async function browserFlow(t, linked) {
             path: path.join(process.env.PRINT_EVIDENCE_DIR, 'QuickBooks-connector.png'),
           });
         const before = await read();
-        await receipts.updateOne(
+        // Change a provider row after the child connector reads its snapshot.
+        // The signed page must discard the old success and require a refresh.
+        onSaleRead = () => receipts.updateOne(
           { jobId: company + ':demo-refund-2' },
           { $inc: { 'provider.response.RefundReceipt.TotalAmt': 1 } }
         );
+        await a.click('Reconcile receipts', /Refresh to review the latest records/);
+        assert.equal(onSaleRead, undefined);
+        assert.equal(await a.button('Reconcile receipts').isDisabled(), true);
+        assert.deepEqual(await read(), before);
+        await a.click('Refresh', /Reconcile receipts/);
+        await a.frame.locator('#message:empty').waitFor({ state: 'attached' });
         await a.click(
           'Reconcile receipts',
           'Check these practice receipts: demo-company:demo-refund-2 · conflict'

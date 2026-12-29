@@ -61,7 +61,9 @@ function practiceOutbox(db, shop, company, readEvent) {
   async function reconcile() {
     const current = await journal.findOne({ _id: key });
     requireDemo(current?.connected, 'Company disconnected');
-    const records = await receipts.find({ scope: key }).limit(201).toArray();
+    const readReceipts = () => receipts.find({ scope: key }).sort({ _id: 1 }).limit(201).toArray();
+    const records = await readReceipts();
+    const evidence = new Map();
     requireDemo(records.length <= 200, 'Check the practice receipt volume');
     const claims = new Map(current.jobs.map((entry) => [entry.jobId, entry]));
     const ids = new Set([...claims.keys(), ...records.map((row) => row.jobId)]);
@@ -90,7 +92,9 @@ function practiceOutbox(db, shop, company, readEvent) {
       else if (!job) status = 'orphan';
       else if (!rows.length) status = job.posted ? 'missing' : 'uncertain';
       else {
-        const source = await readEvent(jobId.slice(company.length + 1));
+        const eventId = jobId.slice(company.length + 1);
+        const source = structuredClone(await readEvent(eventId));
+        evidence.set(eventId, source);
         try {
           requireDemo(!job.posted || job.receiptId, 'Receipt conflict');
           requireDemo(same(job.request, quickbooks.prepare(shop, company, job, source)), 'Event conflict');
@@ -113,6 +117,12 @@ function practiceOutbox(db, shop, company, readEvent) {
       }
       report.push({ jobId, status });
     }
+    // A lost reply can leave a provider write without a journal revision.
+    // Reject stale evidence instead of reporting a reconciled balance.
+    for (const [eventId, source] of evidence) {
+      requireDemo(same(source, await readEvent(eventId)), 'Practice events changed during reconciliation');
+    }
+    requireDemo(same(records, await readReceipts()), 'Practice receipts changed during reconciliation');
     const unchanged = await journal.findOne(
       { _id: key, connected: true, revision: current.revision },
       { projection: { _id: 1 } }

@@ -121,7 +121,7 @@ The example reads a separate synthetic event feed. It checks the company, shop, 
 
 ### Read-only company reconciliation
 
-Call `await outbox.reconcile()` on the connected practice companion to compare journal claims, settled events and simulated provider documents. The result is a snapshot of this shop and company. A change to the journal or connection during the scan requires a fresh scan. The practice scan stops above 200 provider records. It never writes a receipt, acknowledges a till or retries an export.
+Call `await outbox.reconcile()` on the connected practice companion to compare journal claims, settled events and simulated provider documents. The report covers one shop and company. Before returning it, the companion rereads the settled events it used, the provider receipts and the journal revision. If a comparison detects a change, run reconciliation again. A changed receipt can invalidate the balance for later refunds. A failed scan never authorizes another export. These comparisons detect changes between reads and do not lock the external provider. The practice scan stops above 200 provider records. It never writes a receipt, acknowledges a till or retries an export.
 
 | Status | What to do |
 |---|---|
