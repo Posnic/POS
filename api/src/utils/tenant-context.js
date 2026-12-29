@@ -99,7 +99,7 @@ const setActiveTenantContext = (req, { branchId, branchName, licenseId }) => {
   }
   if (req.session) {
     if (
-      sessionBranches(normalizedLicenseId) &&
+      (sessionBranches(normalizedLicenseId) || req.session.webPosRegistration) &&
       idString(req.session.selectedBranchId) !== normalizedBranchId.toString()
     ) {
       delete req.session.selectedRegisterId;
@@ -229,7 +229,11 @@ async function attachTenantContext(req, user) {
   user.license = licenseId;
   // A report or lookup for a different branch is scoped to that request.
   // Only the explicit switch and login handlers may change the working till.
-  if (req.session && !sessionBranches(licenseId)) {
+  if (
+    req.session &&
+    !req.session.webPosRegistration &&
+    !sessionBranches(licenseId)
+  ) {
     req.session.selectedBranchId = branchId.toString();
     req.session.branch_id = branchId.toString();
     req.session.branch_name = branchName;
