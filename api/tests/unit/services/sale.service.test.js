@@ -9,6 +9,7 @@ jest.mock('../../../src/services/desktop-submission', () => ({
 
 const mockItemRepositoryInstance = {
   findItemById: jest.fn(),
+  findStockForSale: jest.fn(),
   updateStock: jest.fn(),
   deductStockIfAvailable: jest.fn(),
 };
@@ -169,6 +170,7 @@ describe('SalesService', () => {
 
   beforeEach(() => {
     jest.clearAllMocks();
+    mockItemRepositoryInstance.findStockForSale.mockResolvedValue(new Map([[ITEM_ID, makeItemDoc()]]));
     // Use a known outlet without Captain or tills unless the case configures them.
     branchesRepository.findById.mockResolvedValue({
       _id: BRANCH_ID,
@@ -302,6 +304,8 @@ describe('SalesService', () => {
     const result = await salesService.processSale(makeSaleData(), '', 'Add', makeContext());
     expect(result.status).toBe(true);
     expect(repo.findItemById).toHaveBeenCalledTimes(2);
+    expect(repo.findItemById).toHaveBeenLastCalledWith(ITEM_ID, { stockOnly: true });
+    expect(repo.findStockForSale).not.toHaveBeenCalled();
     expect(repo.deductStockIfAvailable).toHaveBeenCalledTimes(1);
     expect(repo.updateStock).not.toHaveBeenCalled();
     expect(mockStockLogsRepositoryInstance.createStockLog).toHaveBeenCalledWith(
@@ -458,6 +462,20 @@ describe('SalesService', () => {
     expect(logs[0].opening_balance - logs[0].closing_balance).toBeCloseTo(6, 9);
     expect(logs[1].opening_balance).toBeCloseTo(logs[0].closing_balance, 9);
     expect(logs[1].opening_balance - logs[1].closing_balance).toBeCloseTo(3.048, 9);
+  });
+
+  test('a missing item in the fresh basket read stops all deductions before insertion', async () => {
+    const second = '64f8f2f4c2b9c0a1e4b11112';
+    const repo = mockItemRepositoryInstance;
+    repo.findItemById.mockResolvedValueOnce(makeItemDoc()).mockResolvedValueOnce(makeItemDoc({ _id: second }));
+    const result = await salesService.processSale(
+      makeSaleData({ items: [makeItemPayload(), makeItemPayload({ item_id: second })], sales_total: '400' }),
+      '', 'Add', makeContext()
+    );
+    expect(repo.findStockForSale).toHaveBeenCalledWith([ITEM_ID, second]);
+    expect(result.stockRejected).toBe(true);
+    expect(repo.deductStockIfAvailable).not.toHaveBeenCalled();
+    expect(salesRepository.create).not.toHaveBeenCalled();
   });
 
   test('mixed units without distinct line identities cannot reserve stock', async () => {

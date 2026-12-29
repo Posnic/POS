@@ -51,6 +51,30 @@ async function fixture(track = true) {
     stockFact(await db.collection('items').findOne({ _id: row._id }), branch);
   return { row, branch, read };
 }
+test('checkout availability stays scoped, omits deleted items and cannot promise the last unit twice', async () => {
+  const { row } = await fixture();
+  const other = new ObjectId();
+  const deleted = new ObjectId();
+  await db.collection('items').insertMany([
+    { ...row, _id: other, license: new ObjectId() },
+    { ...row, _id: deleted, del_status: '1' },
+  ]);
+  const text = String(row._id);
+  const stock = await repo.findStockForSale([deleted, text, other, row._id]);
+  assert.equal(stock.get(deleted), undefined);
+  assert.equal(stock.get(other), undefined);
+  assert.equal(stock.get(row._id), stock.get(text));
+  assert.deepEqual(stock.get(text), {
+    _id: row._id, name: row.name, available_quantity: 6, track_inventory: true, negative_stock: false,
+  });
+  assert.deepEqual(await repo.findItemById(text, { stockOnly: true }), stock.get(text));
+  assert.equal(await repo.findItemById(other, { stockOnly: true }), null);
+  assert.equal(await repo.findItemById(deleted, { stockOnly: true }), null);
+  const attempts = await Promise.all([1, 2].map(() => repo.deductStockIfAvailable(row._id, 6)));
+  assert.equal(attempts.filter(Boolean).length, 1);
+  assert.equal((await repo.findItemById(text)).available_quantity, 0);
+});
+
 test('actual stock delta writer crosses a reorder point and restocking clears it without losing units', async () => {
   const f = await fixture();
   assert.equal((await f.read()).low, false);

@@ -2496,9 +2496,14 @@ const processSaleWithWalletAccess = async (
     const stockRequests = new Map();
     if (id === '' && !extensionStock && !quickDocument) {
       const insufficientItems = [];
-      for (const item of items) {
-        if (quickLines?.has(item.item_id)) continue;
-        const doc = await itemRepository.findItemById(item.item_id);
+      const catalogItems = quickLines ? items.filter(item => !quickLines.has(item.item_id)) : items;
+      const stock = catalogItems.length > 1
+        ? await itemRepository.findStockForSale(catalogItems.map(item => item.item_id))
+        : null;
+      for (const item of catalogItems) {
+        const doc = stock
+          ? stock.get(item.item_id)
+          : await itemRepository.findItemById(item.item_id, { stockOnly: true });
         if (!doc)
           return {
             status: false,

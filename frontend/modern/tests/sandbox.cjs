@@ -992,6 +992,11 @@ async function run(){
             assert.deepEqual(errors,[]);
             return;
         }
+        if(process.argv.includes('--basket-stock')){
+            await require('./basket-stock.cjs')(page,fixture.db,session);
+            assert.deepEqual(errors,[]);
+            return;
+        }
         if(process.argv.includes('--checkout')){
             await require('./checkout.cjs')(page,fixture.db,session);
             assert.deepEqual(errors,[]);

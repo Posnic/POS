@@ -1857,6 +1857,23 @@ describe('ItemRepository', () => {
     });
   });
 
+  test('one scoped stock read maps unordered, repeated and missing items to the basket', async () => {
+    const a = new ObjectId(FAKE_ID);
+    const b = new ObjectId('64f9a1c2e3b4d5e6f7000003');
+    const missing = new ObjectId('64f9a1c2e3b4d5e6f7000004');
+    repo.find = jest.fn().mockResolvedValue([{ _id: b, available_quantity: 3 }, { _id: a, available_quantity: 2 }]);
+    const stock = await repo.findStockForSale([a, b, String(a), missing]);
+    expect(repo.find).toHaveBeenCalledTimes(1);
+    expect(repo.find).toHaveBeenCalledWith(
+      { _id: { $in: [String(a), b, missing] } },
+      { projection: { _id: 1, name: 1, track_inventory: 1, negative_stock: 1, available_quantity: 1 } }
+    );
+    expect(stock.get(a)).toBe(stock.get(String(a)));
+    expect(stock.get(a).available_quantity).toBe(2);
+    expect(stock.get(b).available_quantity).toBe(3);
+    expect(stock.get(missing)).toBeUndefined();
+  });
+
   describe('findItemById', () => {
     test('calls findOne via BaseModel', async () => {
       col.findOne.mockResolvedValue({ _id: FAKE_ID });
