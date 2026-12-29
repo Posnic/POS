@@ -127,3 +127,34 @@ test('legacy desktop card and Captain card payments are combined under Card', as
     { method: 'Cash', amount: 25 },
   ]);
 });
+
+test('returned rows cannot contribute original payments to net sales', async () => {
+  const paid = { payment_status: 'Paid', payment_mode: 'Cash', paid_amount: 18, sales_total: 18 };
+  await Model.insertMany([
+    { ...paid, sale_process: 'FullReturn', items_total: 0, multi_payment: { Cash: 18 } },
+    { ...paid, sale_process: 'FullReturn', items_total: 0 },
+    { ...paid, sale_process: 'PartialReturn', items_total: 12, items_return_total: 6 },
+    {
+      ...paid,
+      sale_process: 'PartialReturn',
+      items_total: 8,
+      items_return_total: 10,
+      multi_payment: { Cash: 12, Card: 6 },
+    },
+    {
+      ...paid,
+      sale_process: 'PartialReturn',
+      items_total: 7,
+      items_return_total: 11,
+      multi_payment: { Cash: 2, Card: 5 },
+    },
+  ]);
+  const { currencies, count } = await summary(Model, {});
+  expect(count).toBe(5);
+  expect(currencies[0].total).toBe(27);
+  expect(currencies[0].payments).toEqual([
+    { method: 'Card', amount: 5 },
+    { method: 'Cash', amount: 14 },
+    { method: 'Unallocated after return', amount: 8 },
+  ]);
+});
