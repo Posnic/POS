@@ -73,6 +73,8 @@ async function renderer(t, viewport, configureDesktop) {
 async function readDownload(page, button, expectedName) {
   const native = nativeDownloads.get(page);
   if (native) {
+    // Each click must wait for its own file, even when the filename repeats.
+    await native.app.evaluate(({ app }) => app.expectDownload());
     await button.click();
     const state = await native.app.evaluate(({ app }) =>
       Promise.race([

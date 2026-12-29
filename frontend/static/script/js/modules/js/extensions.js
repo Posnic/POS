@@ -1581,6 +1581,7 @@
           if (!approved) return;
           if (asset.installedLock) {
             badge.textContent += " · Already installed in this branch";
+            card.append(lockButton("Save version lock", asset.installedLock));
             recordPin(asset, asset.installedLock);
             return;
           }
@@ -2217,7 +2218,7 @@
         state.className = "form-control mb-3";
         state.style.maxWidth = "180px";
         state.setAttribute("aria-label", "Extension status");
-        [["","All statuses"],["enabled","Enabled"],["disabled","Disabled"],["removed","Removed"]].forEach(function (entry) {
+        [["","All statuses"],["enabled","Enabled"],["disabled","Disabled"],["blocked","Blocked"],["removed","Removed"]].forEach(function (entry) {
           state.add(new Option(entry[1],entry[0]));
         });
         if (data.extensions.length) {
@@ -2234,7 +2235,7 @@
           list.replaceChildren();
           var query = search.value.trim().toLowerCase();
           var matches = data.extensions.filter(function (item) {
-            var status = item.installed === false ? "removed" : item.enabled === false ? "disabled" : "enabled";
+            var status = item.needsRecoveryStop ? "blocked" : item.installed === false ? "removed" : item.enabled === false ? "disabled" : "enabled";
             if (state.value && status !== state.value) return false;
             return (item.displayName + " " + item.id + " " + item.version)
               .toLowerCase().includes(query);
@@ -2255,7 +2256,7 @@
             heading.append(link);
             var enabled = document.createElement("span");
             enabled.className = "badge mb-2 " + (item.enabled === false ? "badge-secondary" : "badge-success");
-            enabled.textContent = item.installed === false ? "Removed · data retained" : item.enabled === false ? "Disabled" : "Enabled";
+            enabled.textContent = item.needsRecoveryStop ? "Blocked" : item.installed === false ? "Removed · data retained" : item.enabled === false ? "Disabled" : "Enabled";
             var note = document.createElement("p");
             note.className = "text-muted mb-0";
             note.textContent = item.installed === false ? "Removed from this shop. Restore the verified package, then enable it to resume."
@@ -2269,7 +2270,7 @@
                 note.className = "alert alert-warning py-2 px-2";
                 note.setAttribute("role", "status");
                 note.textContent = item.releaseWarning === "withdrawn"
-                  ? "Posnic withdrew this version. " + (item.enabled === false
+                  ? "Posnic withdrew this version. " + (item.enabled === false && !item.needsRecoveryStop
                     ? "Install an approved replacement before enabling it."
                     : "Use Recovery to disable it and keep your data.")
                   : "Release review unavailable. Refresh the signed approval list before enabling this version.";

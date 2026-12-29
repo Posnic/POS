@@ -423,12 +423,11 @@ function createSource({
         const update = await current(s.update, s.repo);
         const ids = [...new Set(assets.filter((a) => a.status === 'approved').map((a) => a.id))];
         const rows = ids.length ? await history(ids) : [];
-        const local = !update && assets.some((a) => a.lockedDigest) ? await installed() : [];
+        const local = !update && s.manifest && ids.length ? await installed() : [];
         await confirmLogin(key, s, revalidate);
         check(key, s);
         // Keep the complete repository selection even for a single-product update view.
-        s.selection = s.manifest ? assets : undefined;
-        s.assets = update
+        const visible = update
           ? assets
               .filter((a) => a.status !== 'approved' || a.id === update.id)
               .map((a) => {
@@ -441,30 +440,41 @@ function createSource({
                 };
               })
           : assets;
-        s.assets = s.assets.map((asset) =>
+        const listed = visible.map((asset) =>
           asset.status === 'approved' &&
           rows.some((row) => review.quarantined(config?.root, row, asset))
             ? { ...asset, status: 'quarantined' }
             : asset
         );
-        // Replaying a lock after restart must not refetch or requeue an
-        // already loaded branch package. Require its exact local release pin.
-        for (const asset of s.assets) {
-          if (asset.status !== 'approved' || !asset.lockedDigest) continue;
+        // Resolve ranges first. Only reuse the exact selected release, never
+        // an older installed version that also happens to satisfy the range.
+        for (const asset of listed) {
+          if (asset.status !== 'approved' || !local.length) continue;
           const match = local.find(
             (row) =>
               row.id === asset.id &&
               row.repository === s.repo &&
               row.version === asset.version &&
-              row.packageDigest === asset.lockedDigest &&
+              (!asset.lockedDigest || row.packageDigest === asset.lockedDigest) &&
               row.pin?.assetId === asset.assetId &&
               row.pin.sha256 === asset.sha256 &&
               row.pin.asset === asset.asset &&
               row.pin.tag === asset.tag
           );
-          if (match && require('./extension-runtime').get(asset.id)?.packageDigest === match.packageDigest)
-            asset.installedLock = dependencies.lock(asset, match.packageDigest);
+          if (!match) continue;
+          const loaded = require('./extension-runtime').get(asset.id);
+          if (loaded?.packageDigest !== match.packageDigest || !loaded.assertRelease) continue;
+          if (rows.some((row) => review.quarantined(config?.root, row, match))) {
+            asset.status = 'quarantined';
+            continue;
+          }
+          loaded.assertRelease();
+          asset.installedLock = dependencies.lock(asset, match.packageDigest);
         }
+        // Publish the session selection only after all installed releases
+        // have passed their current execution review.
+        s.selection = s.manifest ? assets : undefined;
+        s.assets = listed;
         return {
           assets: s.assets,
           ...(emptyReason && { emptyReason }),
@@ -489,7 +499,8 @@ function createSource({
         const rows = await history(selection.map((item) => item.id));
         for (const item of selection) {
           const packageDigest =
-            item.id === asset.id && verifiedDigest ? verifiedDigest : item.lockedDigest;
+            item.id === asset.id && verifiedDigest ? verifiedDigest :
+              item.lockedDigest || item.installedLock?.extensions[item.id].packageDigest;
           if (rows.some((row) => review.quarantined(config?.root, row, { ...item, packageDigest })))
             fail('A selected release was rolled back in this branch. Choose a different release.');
         }

@@ -540,18 +540,20 @@ async function runJourney(t, paired = false) {
       clock += 6000;
       await button('Check authorization').click();
       if (matched) {
-        await page.getByText(matched + ' of 2 packages verified.').waitFor();
+        await page.getByText(/packages verified|Verify all 2 packages/).waitFor();
+        assert.equal(await page.getByText(matched + ' of 2 packages verified.').count(), 1);
         assert.equal(await page.getByText(/Already installed in this branch/).count(), matched);
       } else await page.getByText(/Verify all 2 packages/).waitFor();
     };
-    await connect(JSON.stringify({
+    const ranges = JSON.stringify({
       schemaVersion: 1,
       extensions: {
         [id]: { repository, version: '^1.0.0', asset: 'orders.zip' },
         [secondId]: { repository, version: '~1.0.0', asset: 'stock.zip' },
         'example.other': { repository: repository + '-other', version, asset: 'elsewhere.zip' },
       },
-    }));
+    });
+    await connect(ranges);
     const verify = button('Verify and review access');
     const save = button('Save repository lock');
     await verify.last().click();
@@ -610,6 +612,14 @@ async function runJourney(t, paired = false) {
     const data = { records: ['preserve-on-replay'] };
     const namespaces = db.collection('extension_namespaces');
     await namespaces.updateOne(key, { $set: { data } }, { upsert: true });
+    await connect(ranges, 1);
+    assert.equal(await verify.count(), 1);
+    const installedPin = button('Save version lock');
+    assert.equal(await installedPin.count(), 1);
+    assert.deepEqual(JSON.parse((await readDownload(page, installedPin, 'posnic-extensions.lock.json')).toString('utf8')),
+      { schemaVersion: 1, extensions: { [id]: JSON.parse(saved).extensions[id] } });
+    assert.equal(downloads, 5);
+    assert.equal(queue.read(root), null);
     await connect(saved, 1);
     assert.equal(await verify.count(), 1);
     assert.equal(downloads, 5);
@@ -625,7 +635,24 @@ async function runJourney(t, paired = false) {
     assert.equal(await verify.count(), 0);
     assert.equal(await button('Apply on next restart').count(), 0);
     assert.equal(downloads, 6);
-    assert.equal(recentLookups, before);
+    assert.equal(recentLookups, before + 1);
+    await connect(ranges, 2);
+    assert.equal(await verify.count(), 0);
+    assert.equal(await button('Apply on next restart').count(), 0);
+    assert.deepEqual(JSON.parse((await readDownload(page, save, 'posnic-extensions.lock.json')).toString('utf8')),
+      JSON.parse(saved));
+    assert.equal(downloads, 6);
+    // Installing a compatible version must not conceal a newer approved one.
+    const next = await zip('1.0.2', true);
+    files.set(15, next);
+    releases.push({ ...releases[1], version: '1.0.2', tag: 'v1.0.2', assetId: 15,
+      sha256: AssetUpdater.hash(next), packageDigest: await verifiedDigest(next) });
+    publish(releases);
+    await connect(ranges, 1);
+    assert.equal(await verify.count(), 1);
+    assert.match(await page.locator('.px-release').filter({ has: verify }).innerText(), /1\.0\.2/);
+    assert.equal(downloads, 6);
+    await connect(saved, 2);
     assert.equal(await installations.countDocuments(), 2);
     assert.equal((await installations.findOne(key)).accessRevision, first.accessRevision);
     assert.deepEqual((await namespaces.findOne(key)).data, data);
@@ -1527,6 +1554,12 @@ async function runJourney(t, paired = false) {
   await open();
   await button('Your extensions (1)').click();
   await page.getByText(/Posnic withdrew this version. Use Recovery/).waitFor();
+  const statusFilter = page.getByRole('combobox', { name: 'Extension status' });
+  await statusFilter.selectOption('disabled');
+  assert.equal(await page.getByText(/Posnic withdrew this version/).count(), 0);
+  await statusFilter.selectOption('blocked');
+  await page.locator('article').getByText('Blocked', { exact: true }).waitFor();
+  assert.equal(await button('Enable ' + id).count(), 0);
   await page.getByText(/Check the release warnings below/).waitFor();
   assert.equal(runtime.get(id).packageDigest, current);
   if (process.env.PRINT_EVIDENCE_DIR)

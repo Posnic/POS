@@ -38,16 +38,18 @@ app.whenReady().then(() => {
   app.setupDelivery = (options) =>
     require('./extension-setup-delivery.cjs')({ ...options, window: win, root: profile });
   let complete;
-  app.testDownload = new Promise((resolve) => {
-    complete = resolve;
-  });
+  app.expectDownload = () => {
+    app.testDownload = new Promise((resolve) => { complete = resolve; });
+  };
   win.webContents.session.on('will-download', (event, item, source) => {
     const name = item.getFilename();
     const lock = name === 'posnic-extensions.lock.json';
-    if (source !== win.webContents || (!lock && !name.endsWith('.zip')))
+    if (!complete || source !== win.webContents || (!lock && !name.endsWith('.zip')))
       return event.preventDefault();
     item.setSavePath(path.join(profile, lock ? 'version-lock.json' : 'verified-download.zip'));
-    item.once('done', (_event, state) => complete({ state, name }));
+    const finish = complete;
+    complete = undefined;
+    item.once('done', (_event, state) => finish({ state, name }));
   });
   win.webContents.setWindowOpenHandler(() => ({ action: 'deny' }));
   win.on('show', () => app.exit(1));

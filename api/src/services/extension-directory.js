@@ -72,12 +72,18 @@ async function visibleExtensions(req, registry = runtime, { includeBackground = 
     for (const item of extensions) {
       const reason = warning(item.id, enabled.get(item.id));
       if (reason) item.releaseWarning = reason;
+      // Execution can be blocked while the branch switch is still on.
+      // Recovery must let the manager persist a stop before approval returns.
+      if (reason === 'withdrawn' && !states.some((state) => state.extensionId === item.id)) {
+        item.needsRecoveryStop = true;
+        item.enabled = false;
+      }
     }
     const observe = includeBackground && registry === runtime && runtime.desktopObserver(req.db);
     if (observe) {
       // Keep local diagnostics out of menus, hosted shops and staff responses.
       for (const item of extensions) {
-        if (!item.enabled || !item.installed || !runtime.get(item.id)?.desktopConnector) continue;
+        if ((!item.enabled && !item.needsRecoveryStop) || !item.installed || !runtime.get(item.id)?.desktopConnector) continue;
         item.connectorState = await require('./extension-device-policy').connectorState(
           req.db,
           { license: String(scope.license), branchId: String(scope.branchId), extensionId: item.id },
