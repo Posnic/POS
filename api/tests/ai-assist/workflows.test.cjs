@@ -65801,6 +65801,43 @@ test('profit explanations show the actual direction and separate cost changes in
  ]);
  assert.deepEqual(r.presentations[1].rows.at(-1),['Net profit',400,230,-170]);
  assert.deepEqual(await snapshot(),before);
+ if(process.env.ASSIST_PROFIT_ACCESS_UI){
+  const dir=process.env.ASSIST_PROFIT_ACCESS_UI;
+  const users=db.collection('users');
+  const prior=await users.findOne({_id:cashier},{projection:{access:1}});
+  try{
+   await users.updateOne({_id:cashier},{$set:{'access.dashboard.financials':true,'access.sales.read':true,
+    'access.expense.read':true,'access.report.read':true,'access.sales.session_filter':false}});
+   const {page,panel}=await openReviewWidget(t,390,dir,question,false,880,undefined,undefined,staffToken);
+   const selector='#ai-assist-chat button::-p-text(Download full CSV)';
+   await page.waitForSelector(selector);
+   const download=()=>page.$eval(selector,b=>b.click());
+   await download();
+   await page.waitForFunction(()=>window.exported);
+   const csv=await page.evaluate(()=>window.exported);
+   assert.equal(csv.trim().split('\n').length,5);
+   assert.ok(csv.includes('"INR","Net profit","400","230","-170"'));
+   fs.writeFileSync(path.join(dir,'profit.csv'),csv);
+   await page.evaluate(()=>{window.exported=null;});
+   await users.updateOne({_id:cashier},{$set:{'access.dashboard.financials':false,'access.report.read':false,'access.expense.read':false}});
+   await download();
+   await page.waitForFunction(()=>!document.querySelector('.assist-feed').innerText.includes('Download full CSV'));
+   const restriction=await page.evaluate(()=>({
+    download:window.exported,
+    counts:window.events.filter(e=>e.route.includes('view=report_access')).map(e=>e.response?.exchanges?.length),
+    text:document.querySelector('.assist-feed').innerText
+   }));
+   assert.equal(restriction.download,null);
+   assert.deepEqual(restriction.counts.slice(-2),[1,0]);
+   assert.match(restriction.text,/Report access is required/);
+   assert.doesNotMatch(restriction.text,/230\.00|170\.00/);
+   assert.deepEqual(await snapshot(),before);
+   await panel.screenshot({path:path.join(dir,'restricted.png')});
+   fs.writeFileSync(path.join(dir,'restriction.json'),JSON.stringify(restriction));
+  }finally{
+   await users.updateOne({_id:cashier},{$set:{access:prior.access}});
+  }
+ }
  await sales.updateOne({_id:now._id},{$set:{total_companyprice:400}});
  const opposite=await ask(question);
  assert.match(opposite.answer,/Net profit rose by 220\.00/);
