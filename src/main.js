@@ -2129,6 +2129,27 @@ function createWindow(showStartupLoader = !isWarmStartup()) {
    * failure than the one underneath it.
    */
   mainWindow.once('show', closeSplash);
+  // No renderer flag, environment variable or remote preference can turn this on.
+  const sharing = require('../diagnostics/adapter.cjs').binding();
+  if (sharing) {
+    try {
+      const view = mainWindow;
+      const origin = 'http://localhost:' + apiPort();
+      const host = require('../diagnostics/host.cjs').install({
+        ...sharing, ipcMain, windowFor: () => view, origin, profile: runningProfile,
+      });
+      if (host) {
+        view.webContents.on('did-finish-load', () => {
+          try {
+            const url = new URL(view.webContents.getURL());
+            if (url.origin === origin && url.pathname === '/public/dashboard.html')
+              view.webContents.send('privacy:ready');
+          } catch { /* No offer on other pages. */ }
+        });
+        view.once('closed', () => host.close());
+      }
+    } catch { /* Optional reporting must never prevent checkout. */ }
+  }
   /* A cold start creates the window with show: true, so that event has
      already fired by the time this listener is attached. */
   if (mainWindow.isVisible()) closeSplash();

@@ -6,6 +6,7 @@ const { inventory } = require('./inventory.cjs');
 const DAY = 86400000;
 function runtime({
   enabled = false,
+  version = 1,
   persistence,
   identity,
   clock = Date.now,
@@ -14,7 +15,10 @@ function runtime({
   random = Math.random,
 } = {}) {
   if (enabled !== true) return null;
+  check(version === 1 || version === 2);
   const vault = persistence.load();
+  for (const state of vault.profiles.values())
+    check(!state.receipt || state.receipt.version === version);
   const clients = new Map();
   let timer,
     stopped = false;
@@ -26,7 +30,8 @@ function runtime({
   }
   function client(profile) {
     check(!stopped && typeof profile === 'string' && profile.length > 0);
-    if (!clients.has(profile)) clients.set(profile, reporter(vault, profile, authorized, true));
+    if (!clients.has(profile))
+      clients.set(profile, reporter(vault, profile, authorized, true, version));
     return clients.get(profile);
   }
   function persist() {
@@ -112,6 +117,13 @@ function runtime({
       const result = r.sample(kind, read, Math.floor(clock() / DAY));
       if (result) persist();
     }
+    if (version === 2)
+      return {
+        snapshot(kind, read) {
+          check(authorized(profile));
+          sample(kind, read);
+        },
+      };
     return {
       sale(config) {
         if (!stopped && committed(r, Math.floor(clock() / DAY), config)) persist();

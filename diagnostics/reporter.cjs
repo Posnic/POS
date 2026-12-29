@@ -1,9 +1,11 @@
 // Disabled by default. The caller supplies an installation-local vault and trusted role resolver.
 const { randomUUID: id } = require('node:crypto');
-const { validate, fields, sources, check } = require('./contract.cjs');
-const categories = ['usage', 'hardware', 'crash'];
+const { validate, sources, check } = require('./contract.cjs');
+const legacy = ['usage', 'hardware', 'crash'];
 const group = (k) => (k === 'performance' ? 'hardware' : k);
-function reporter(vault, profile, authorized, enabled = false) {
+function reporter(vault, profile, authorized, enabled = false, version = 1) {
+  const profileContract = require('./profile.cjs');
+  const categories = version === 2 ? profileContract.categories : legacy;
   const s = vault.profiles.get(profile) ?? {
     grants: {},
     pending: {},
@@ -11,6 +13,7 @@ function reporter(vault, profile, authorized, enabled = false) {
     next: 0,
     failures: 0,
   };
+  check(!s.receipt || s.receipt.version === version);
   vault.profiles.set(profile, s);
   function decide(selected, source, now) {
     check(
@@ -22,12 +25,12 @@ function reporter(vault, profile, authorized, enabled = false) {
         selected.every((k) => categories.includes(k)),
     );
     if (s.receipt && source !== 'settings') return;
-    s.receipt = { version: 1, at: now, source, selected: [...selected] };
+    s.receipt = { version, at: now, source, selected: [...selected] };
     for (const k of categories) {
       if (selected.includes(k)) {
         vault.root ??= id();
         s.scope ??= id();
-        s.grants[k] ??= { request: id(), source, since: now, version: 1 };
+        s.grants[k] ??= { request: id(), source, since: now, version };
       } else if (s.grants[k]) {
         if (s.grants[k].attempted) s.revokes.push(s.grants[k].request);
         delete s.grants[k];
@@ -46,19 +49,20 @@ function reporter(vault, profile, authorized, enabled = false) {
     }
   }
   function sample(category, read, day) {
-    if (!enabled || !Object.hasOwn(fields, category) || !s.grants[group(category)]) return;
+    if (!enabled || !categories.includes(group(category)) || !s.grants[group(category)]) return;
     if (day < Math.floor(s.grants[group(category)].since / 86400000)) return;
     const key = category + day,
       prev = s.pending[key];
-    const x = validate({
-      v: 1,
+    const x = (version === 2 ? profileContract.validateProfile : validate)({
+      v: version,
       day,
       category,
-      event_source: sources[category],
+      event_source: version === 2 ? 'profile' : sources[category],
       batch: id(),
       revision: (prev?.revision || 0) + 1,
       data: structuredClone(read(prev ? structuredClone(prev.data) : undefined)),
     });
+    if (version === 2 && prev && JSON.stringify(prev.data) === JSON.stringify(x.data)) return;
     if (category === 'hardware') {
       const fingerprint = JSON.stringify(x.data, (_, v) => {
         if (Array.isArray(v))

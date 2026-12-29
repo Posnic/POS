@@ -3,7 +3,10 @@
 const fs = require('node:fs');
 const path = require('node:path');
 const { serialize, deserialize } = require('node:v8');
-const { hasRealKeystore } = require('../src/local-crypto');
+// The public build places this helper in resources beside app.asar.
+const { hasRealKeystore } = path.basename(path.dirname(__dirname)) === 'app.asar'
+  ? require(path.resolve(__dirname, '..', '..', 'local-crypto.js'))
+  : require('../src/local-crypto');
 function storage(directory, safeStorage) {
   if (!path.isAbsolute(directory) || !hasRealKeystore(safeStorage))
     throw Error('Protected storage unavailable');

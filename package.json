@@ -228,6 +228,7 @@
       "src/windows-printer-health.ps1",
       "src/escpos-report.js",
       "src/preload.js",
+      "diagnostics/*.cjs",
       "package.json",
       "!**/*.md",
       "THIRD-PARTY-NOTICES.md",

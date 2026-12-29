@@ -24,6 +24,7 @@ function register({ ipcMain, runtime, windowFor, profile, origin }) {
     if (
       !Array.isArray(choices) ||
       choices.length > 3 ||
+      choices.some((k) => !(runtime.categories || ['usage', 'hardware', 'crash']).includes(k)) ||
       new Set(choices).size !== choices.length ||
       !['assist', 'future', 'settings'].includes(source)
     )

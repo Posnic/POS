@@ -464,3 +464,88 @@ contextBridge.exposeInMainWorld('posnicKitchenScreen', {
     return () => ipcRenderer.removeListener('kitchen-screen:tickets', h);
   }
 });
+
+// Activated only by the trusted desktop host in an isolated synthetic review.
+ipcRenderer.once('privacy:ready', async () => {
+  if (window.top !== window || !location.pathname.endsWith('/dashboard.html')) return;
+  const review = () => ipcRenderer.invoke('privacy:review');
+  try { await review(); } catch { return; }
+  let dialog;
+  async function show(source) {
+    if (dialog) return;
+    let info;
+    try { info = await review(); } catch { return; }
+    if (dialog || (source !== 'settings' && !info.offer)) return;
+    const view = document.createElement('dialog');
+    dialog = view;
+    view.setAttribute('aria-labelledby','sharing-title');
+    view.style.cssText = 'margin:auto;padding:22px;max-width:min(94vw,560px);max-height:90vh;overflow:auto;box-sizing:border-box;border:1px solid #9aa9bb;border-radius:12px;font:16px/1.45 system-ui;color:CanvasText;background:Canvas';
+    view.innerHTML = `<small>Synthetic review · Policy v2</small>
+    <h2 id="sharing-title">Help improve Posnic</h2>
+    <p>Choose what this shop shares with Posnic for analytics. Your choices help us improve the product and make it easier to use with your equipment. AI Assist works either way.</p>
+    <p><strong>We won’t sell your information or use it for marketing.</strong></p>
+    <label style="display:block;padding:8px"><input type="checkbox" value="shop"> Share shop information<br>Shop name, type, business email, phone, address, IP address and approximate location by country.</label>
+    <label style="display:block;padding:8px"><input type="checkbox" value="equipment"> Share equipment details<br>Computer, operating system, storage and display ranges, peripherals and configured printer types, drivers, paper sizes and connections.</label>
+    <p>Reports wait on this device for up to 7 days. Posnic keeps them for up to 30 days. Withdraw in Privacy settings anytime. Queued reports clear immediately and deletion reaches Posnic when online.</p>
+    <button id="decline" type="button" autofocus>Continue without sharing</button>
+    <button id="save" type="button">Save choices</button>
+    <button id="withdraw" type="button">Withdraw all</button>
+    <button id="close" type="button">Close</button>
+    <p role="status"></p><h3>Queued reports</h3><pre style="white-space:pre-wrap;overflow-wrap:anywhere"></pre>`;
+    const find = selector => view.querySelector(selector);
+    const boxes = [...view.querySelectorAll('input')];
+    let saving = false;
+    function display(state) {
+      const receipt = state.receipt;
+      for (const box of boxes) box.checked = receipt?.selected.includes(box.value) || false;
+      find('pre').textContent = state.pending.length ? JSON.stringify(state.pending,null,2) : 'Nothing queued';
+      find('[role=status]').textContent = (receipt ? 'Saved · v' + receipt.version + ' · ' + receipt.source + ' · ' + new Date(receipt.at).toISOString() : 'Sharing is off') + (state.deletionPending ? ' · Deletion requested' : '');
+      find('#decline').hidden = source === 'settings';
+      find('#withdraw').hidden = !receipt?.selected.length;
+      find('#close').hidden = source !== 'settings';
+    }
+    async function save(selected,dismiss=false) {
+      if (saving) return;
+      saving = true;
+      const controls = view.querySelectorAll('button,input');
+      controls.forEach(el => { el.disabled = true; });
+      try {
+        const state = await ipcRenderer.invoke('privacy:choose',selected,source);
+        source = 'settings';
+        if (dismiss) view.close();
+        else display(state);
+      } catch {
+        find('pre').textContent = '';
+        find('[role=status]').textContent = 'Could not confirm your choices. Check access and try again.';
+      } finally {
+        saving = false;
+        controls.forEach(el => { el.disabled = false; });
+      }
+    }
+    find('#save').onclick = () => save(boxes.filter(b=>b.checked).map(b=>b.value));
+    find('#decline').onclick = () => save([],true);
+    find('#withdraw').onclick = () => save([]);
+    find('#close').onclick = () => view.close();
+    view.oncancel = e => { if (saving || source !== 'settings') { e.preventDefault(); if (!saving) save([],true); } };
+    view.onclose = () => { view.remove(); dialog = null; };
+    display(info);
+    document.body.append(view);
+    view.showModal();
+  }
+  contextBridge.exposeInMainWorld('optionalDiagnostics', { enabled: () => show('assist') });
+  function attachPrivacy() {
+    const pane = document.getElementById('settings_page_title');
+    if (!pane || document.getElementById('privacy-reporting')) return;
+    const button = document.createElement('button');
+    button.type = 'button';
+    button.id = 'privacy-reporting';
+    button.className = 'btn btn-outline-primary';
+    button.textContent = 'Privacy settings';
+    button.onclick = () => show('settings');
+    pane.after(button);
+  }
+  attachPrivacy();
+  const observer = new MutationObserver(attachPrivacy);
+  observer.observe(document.body,{childList:true,subtree:true});
+  window.addEventListener('pagehide',()=>{ observer.disconnect(); dialog?.close(); },{once:true});
+});
