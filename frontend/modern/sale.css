@@ -405,8 +405,12 @@
     .modern-sale .shelf { grid-template-columns: repeat(auto-fill, minmax(min(136px,100%),1fr)); gap: 10px; align-content: start; }
     .modern-sale .shelf button { align-content: start; }
     .modern-sale img { height: 80px; }
-    .modern-sale .discount { flex-wrap: wrap; }
-    .modern-sale .discount label { min-width: min(110px, 100%); }
+    .modern-sale .discount { flex-wrap: wrap; container-type:inline-size; }
+    .modern-sale .discount label { min-width: min(max(110px, 6em), 100%); }
+    @container (width < 14em) {
+        .modern-sale .discount label { flex-basis:100%; }
+        .modern-sale .discount button { flex:1 1 0; min-inline-size:0; }
+    }
     .modern-sale #sale-cart:has(.bill-actions:not([hidden])) { gap: 8px; }
     .modern-sale .lines { min-height: 124px; }
     .modern-sale .lines > div { padding: 5px 6px; }
@@ -433,7 +437,7 @@
         bottom:-14px;
         z-index:1;
     }
-    .modern-sale #sale-cart .checkout-dock .checkout-actions { flex-wrap:nowrap; }
+    .modern-sale #sale-cart .checkout-dock .checkout-actions { container-type:inline-size; }
     .modern-sale #sale-cart .checkout-dock button {
         min-inline-size:0;
         padding-inline:8px;
@@ -442,6 +446,13 @@
     }
     .modern-sale #sale-cart .checkout-dock #hold-sale { max-inline-size:46%; }
     .modern-sale #sale-cart .checkout-dock #review { flex-basis:0; }
+    /* Stack before enlarged labels break mid-word. Keep both actions in reach. */
+    @container (width < 14em) {
+        .modern-sale #sale-cart .checkout-dock :is(#hold-sale,#review) {
+            max-inline-size:100%;
+            flex-basis:100%;
+        }
+    }
 }
 @media (max-height: 480px) and (max-width: 760px) {
     .modern-sale section { padding-block: 8px; }

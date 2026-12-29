@@ -15,6 +15,63 @@ module.exports=async function basketStock(page,db,session){
             document.querySelector('#product-query:focus') && document.querySelector('#kb-save:enabled'),
             {timeout:6000},i+1);
     }
+    if(process.argv.includes('--large-cart-text')){
+        const viewport=page.viewport();
+        const settle=()=>page.evaluate(async()=>{
+            await document.fonts.ready;
+            await new Promise(resolve=>requestAnimationFrame(()=>requestAnimationFrame(resolve)));
+        });
+        const choose=async layout=>{
+            assert.deepEqual(await page.select('.layout-choice',layout),[layout]);
+            await settle();
+            await page.waitForSelector(layout==='grid'?'#review:enabled':'#kb-save:enabled',{visible:true,timeout:3000});
+            const rows=await page.$$eval('.lines>div',els=>els.map(el=>el.textContent));
+            assert.equal(rows.length,4);
+            names.forEach((name,i)=>assert.ok(rows[i].includes(name)));
+            assert.match(await page.$eval('.modern-sale .total output',el=>el.textContent),/255/);
+        };
+        for(const layout of ['grid','modern','keyboard','grid'])await choose(layout);
+        await page.setViewport({...viewport,width:320,height:568});
+        await page.click('#open-cart');
+        const font=await page.$eval('.modern-sale',el=>{
+            const key='--theme-font-size-base';
+            const prior=el.style.getPropertyValue(key);
+            const size=()=>parseFloat(getComputedStyle(el).fontSize);
+            const base=size();
+            el.style.setProperty(key,base*2+'px');
+            return {prior,base,actual:size()};
+        });
+        await settle();
+        assert.equal(font.actual,font.base*2);
+        const overflow=await page.$$eval('#sale-cart,#sale-cart *',els=>els.filter(el=>
+            el.clientWidth && el.scrollWidth>el.clientWidth+1 && !el.matches('input'))
+            .map(el=>[el.id||el.className||el.tagName,el.scrollWidth-el.clientWidth]));
+        console.log('STATE enlarged',font,JSON.stringify(overflow));
+        for(const [i,selector] of ['.discount input','#review'].entries()){
+            await page.focus('#sale-cart '+selector);
+            await settle();
+            if(process.env.BOARD)await page.screenshot({path:process.env.BOARD+'/large-'+i+'.png'});
+            assert.ok(await page.$eval('#sale-cart '+selector,el=>{
+                const r=el.getBoundingClientRect();
+                return el.matches(':focus') && r.left>=0 && r.right<=innerWidth &&
+                    el.contains(document.elementFromPoint(r.x+r.width/2,r.y+r.height/2));
+            }),selector);
+        }
+        assert.deepEqual(overflow,[]);
+        const geometry=await page.$eval('#sale-cart',cart=>{
+            const rect=selector=>cart.querySelector(selector).getBoundingClientRect();
+            return {
+                paired:rect('.discount button').top===rect('.discount button:last-child').top,
+                stacked:rect('#review').top>=rect('#hold-sale').bottom,
+                readable:rect('.total').top>=0 && rect('#review').bottom<=innerHeight
+            };
+        });
+        assert.deepEqual(geometry,{paired:true,stacked:true,readable:true});
+        await page.$eval('.modern-sale',(el,prior)=>el.style.setProperty('--theme-font-size-base',prior),font.prior);
+        await page.setViewport(viewport);
+        await choose('keyboard');
+        assert.equal(await db.collection('sales').countDocuments(),0);
+    }
     if(process.argv.includes('--stock-resize')){
         if(process.argv.includes('--stock-rtl')){
             assert.equal(await page.$eval('html',el=>el.dir),'rtl');
