@@ -192,6 +192,54 @@ test('clearing while refresh is pending ignores the old result and never clears 
     assert.equal(pending[0].data.table_number,'Patio 42');
 });
 
+test('history bill checks the reviewed sale and current branch through printer dispatch',async t=>{
+    const {w,$,history,reply,records,local}=setup(t);
+    const P=w.PosnicPro;
+    const row=Object.assign(records[0],{sales_total:71,currencyCode:'INR',sale_process:'KOT'});
+    reply();
+    const origin=$('[data-ticket-tools] button')[0];
+    const source=fs.readFileSync('frontend/static/script/js/modules/js/sales_view.js','utf8');
+    const method=source.slice(source.indexOf('    printSale: function'),source.indexOf('    /* Shared by printing'));
+    P.sales={view:w.eval('({'+method+'})')};
+    const dispatched=[],errors=[];
+    P.alert=(_,message)=>errors.push(message);
+    let response,lookups=0,release;
+    P.get=(url,done)=>{lookups++;response=data=>done({type:'success',data});};
+    P.receiptDesigner={printSale:async(sale,layout,kitchen,options)=>{
+        assert.equal(kitchen,true);
+        assert.equal(options.preserveWorkspace,true);
+        await new Promise(resolve=>release=resolve);
+        options.beforeDispatch();
+        dispatched.push(sale._id);
+    }};
+    const print=()=>history.print(row._id,{origin,row,valid:()=>local.branch_id_set==='a'});
+    for (const change of [{_id:'other'},{table_number:'12'},{sale_process:'Add'},{sales_total:81},
+        {order_state:'cancelled'},{floor_closed_at:'yesterday'},{currencyCode:'USD'}]) {
+        const pending=print();
+        response({...row,...change});
+        await pending;
+        assert.equal(release,undefined);
+        assert.equal(history.viewLoading,false);
+    }
+    assert.equal(errors.length,7);
+    const first=print();
+    await print();
+    assert.equal(lookups,8);
+    response(row);
+    local.branch_id_set='b';
+    release();
+    await first;
+    assert.deepEqual(dispatched,[]);
+    assert.equal(errors.length,7);
+    assert.equal(origin.hasAttribute('aria-busy'),false);
+    local.branch_id_set='a';
+    const retry=print();
+    response(row);
+    release();
+    await retry;
+    assert.deepEqual(dispatched,[row._id]);
+});
+
 test('history actions keep one ticket, respect access changes and never act on dismissal',t=>{
     const {$,pending,history,reply}=setup(t);
     const win=$('#view_kothistory')[0].ownerDocument.defaultView;

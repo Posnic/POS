@@ -3496,6 +3496,51 @@ async function reviewCharges(page,{db,origin,snap,preparePage,outlet}){
         await wait('#kot-ticket-actions[open] [data-ticket-action=lang_view]:focus');
         assert.ok(await page.$eval('#kot-ticket-title',(el,amount)=>el.textContent.includes(amount),amounts[1]));
         await snap('ticket-choices');
+        if(process.argv.includes('--history-bill')){
+            const original=await sales.findOne({...scope,_id:other.insertedId});
+            await page.evaluate(()=>{
+                const p=PosnicPro;
+                const proof=window.billProof={ready:p.waitForPrintAssets,after:p.afterPrint,calls:[],clears:0};
+                p.afterPrint=()=>proof.clears++;
+                p.waitForPrintAssets=async function(doc){
+                    doc.defaultView.print=()=>{
+                        proof.calls.push(doc.body.innerText);
+                        doc.defaultView.onafterprint();
+                    };
+                    await proof.ready.call(p,doc);
+                    await new Promise(resolve=>proof.release=resolve);
+                };
+            });
+            try {
+                await trigger('#kot-ticket-actions [data-ticket-action=lang_print_bill]');
+                await wait(tools+'[aria-busy=true]:focus');
+                await key('Enter');
+                assert.equal(await page.$('#kot-ticket-actions[open]'),null);
+                await page.waitForFunction(()=>!!window.billProof.release,{timeout:12000});
+                await page.evaluate(()=>window.billProof.release());
+                await page.waitForFunction(()=>!PosnicPro.kothistory.viewLoading,{timeout:12000});
+                await wait(tools+':focus');
+                const proof=await page.evaluate(()=>({calls:billProof.calls,clears:billProof.clears}));
+                assert.equal(proof.calls.length,1);
+                assert.equal(proof.clears,0);
+                assert.match(proof.calls[0],/71[.,]00/);
+                assert.doesNotMatch(proof.calls[0],/K-831|41[.,]00/);
+                assert.deepEqual(await sales.findOne({...scope,_id:other.insertedId}),original);
+                assert.deepEqual(await read(),before);
+                await snap('ticket-bill-return');
+                console.log('STATE shift bill sent once, no workspace reset, both tickets intact');
+            } catch(error) {
+                await snap('ticket-print-error');
+                throw error;
+            } finally {
+                await page.evaluate(()=>{
+                    PosnicPro.waitForPrintAssets=window.billProof.ready;
+                    PosnicPro.afterPrint=window.billProof.after;
+                    window.billProof.release?.();
+                });
+            }
+            return;
+        }
         await trigger('#kot-ticket-actions [data-ticket-action=lang_settlement]');
         try{
             await wait('#cp-received:focus');

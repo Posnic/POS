@@ -1074,6 +1074,7 @@ PosnicPro.sales.view = {
                             throw new Error('Could not verify this receipt. Reopen the sale before printing.');
                         if (!PosnicPro.receiptDesigner?.printSale || /Return/.test(sale.sale_process || ''))
                             throw new Error('Open the sale to print this document.');
+                        options.verifySale?.(sale);
                         options.beforeDispatch?.();
                         resolve(PosnicPro.receiptDesigner.printSale(sale, layoutOverride, !!isKotHistoryPrint, options));
                     } catch (error) { reject(error); }

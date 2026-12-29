@@ -276,7 +276,7 @@ PosnicPro.kothistory = {
                     if (!history.routeTableAction(id,'discount')) PosnicPro.kot?.showDiscount?.(id);
                 });
             choice('lang_settlement','Take Payment','write',()=>PosnicPro.kothistory.proceed(id));
-            choice('lang_print_bill','Print Bill','read',()=>PosnicPro.kothistory.print(id));
+            choice('lang_print_bill','Print Bill','read',()=>history.print(id,{row,valid,origin:trigger[0]}));
             if (PosnicPro.kotPrint?.print)
                 choice('lang_kot_print_button','Print KOT','read',()=>PosnicPro.kotPrint.print(id));
             choice('lang_cancel_order','Cancel order','write',()=>{
@@ -371,10 +371,45 @@ PosnicPro.kothistory = {
         }
     },
 
-    print: function (id) {
+    print: function (id, review) {
+        if (review) return this.printReviewedBill(id,review);
         if (PosnicPro && PosnicPro.sales && PosnicPro.sales.view && typeof PosnicPro.sales.view.printSale === 'function') {
             // KOT History specific print: hide payment/payment status on the receipt
             PosnicPro.sales.view.printSale(id, 'sale', true);
+        }
+    },
+
+    async printReviewedBill(id,{row,valid,origin}) {
+        const P = PosnicPro;
+        if (!valid() || this.viewLoading) return;
+        const t = (key,fallback)=>P.i18n.t(key,fallback);
+        const changed = t('lang_held_order_changed','This sale has changed');
+        const beforeDispatch = () => {
+            if (!valid()) throw new Error(changed);
+        };
+        const verifySale = sale => {
+            if (sale.sale_process !== 'KOT' || sale.floor_closed_at ||
+                ['cancelled','rejected'].includes(sale.order_state) ||
+                String(sale.sales_id || id) !== String(row.sales_id || id) ||
+                String(sale.table_number ?? '') !== String(row.table_number ?? '') ||
+                Number(sale.sales_total) !== Number(row.sales_total) ||
+                (row.currencyCode && row.currencyCode !== (sale.currencyCode || sale.currency_code)))
+                throw new Error(changed);
+        };
+        this.viewLoading = true;
+        origin.setAttribute('aria-busy','true');
+        try {
+            await P.sales.view.printSale(id,'sale',true,undefined,{
+                preserveWorkspace:true,propagateFailure:true,verifySale,beforeDispatch
+            });
+        } catch (error) {
+            if (valid()) P.alert('error',error.code === 'PARTIAL_RECEIPT' ?
+                t('lang_check_printers','Check printers') :
+                error.message === changed ? changed : t('lang_print_failed','Print failed'));
+        } finally {
+            this.viewLoading = false;
+            origin.removeAttribute('aria-busy');
+            if (valid() && document.activeElement === document.body) origin.focus();
         }
     },
 
