@@ -3786,6 +3786,46 @@ dialog.seller-picker::backdrop { background: rgb(17 33 68 / 12%); }
     background: var(--theme-card-bg);
     vertical-align: middle;
 }
+/* Bootstrap's inline form can put a count error across the next tender column. */
+#payment_tally_tbody .editableform .control-group {
+    display: block;
+    width: 11em;
+    max-width: 100%;
+    white-space: normal;
+}
+#payment_tally_tbody .editable-buttons-bottom {
+    display: flex;
+    flex-wrap: wrap;
+    gap: .375rem;
+}
+#payment_tally_tbody .editable-buttons-bottom button {
+    margin: 0;
+    min-height: 44px;
+    white-space: normal;
+    overflow-wrap: anywhere;
+}
+#payment_tally_tbody .editable-buttons-bottom .editable-submit {
+    color: var(--theme-card-bg) !important;
+    background: var(--theme-text-primary) !important;
+    border-color: var(--theme-text-primary) !important;
+}
+#payment_tally_tbody .editable-buttons-bottom .editable-cancel {
+    color: var(--theme-text-primary) !important;
+    background: var(--theme-card-bg) !important;
+    border-color: currentColor !important;
+}
+#payment_tally_tbody .editable-buttons-bottom button:hover { text-decoration: underline; }
+#payment_tally_tbody .editable-buttons-bottom button:focus-visible {
+    outline: 2px solid var(--theme-text-primary);
+    outline-offset: 2px;
+}
+#payment_tally_tbody .editable-error-block {
+    white-space: normal;
+    overflow-wrap: anywhere;
+    color: var(--theme-text-primary) !important;
+    border-inline-start: 3px solid var(--theme-danger-color, currentColor);
+    padding-inline-start: .5rem;
+}
 .register-note-actions {
     display: flex;
     justify-content: center;

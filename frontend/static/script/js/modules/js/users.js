@@ -1127,8 +1127,10 @@ PosnicPro.users = {
         }
         return PosnicPro.i18n.t('lang_register_open_unknown', 'Check the register status before trying again.');
     },
-    readOpeningFloat: function ($field) {
-        var text = String($field.val() || '').trim().replace(/[^0-9.]/gu, function (ch) {
+    // Register opening and reconciliation accept the same keyboard numerals.
+    // Keep the canonical decimal string until the caller checks currency precision.
+    registerAmountText: function (value) {
+        var text = String(value ?? '').trim().replace(/[^0-9.]/gu, function (ch) {
             if (ch === '٫') return '.';
             for (var zero of '٠۰०০੦૦୦௦౦೦൦෦๐໐၀០０') {
                 var n = ch.codePointAt(0) - zero.codePointAt(0);
@@ -1138,10 +1140,14 @@ PosnicPro.users = {
         });
         // A comma with three trailing digits could be a grouping separator.
         if (text.length > 32 || !/^(?:\d+|\d*[.]\d{1,4}|\d*,\d{1,2})$/.test(text)) {
-            PosnicPro.users.openingFloatError($field);
             return null;
         }
         return text.replace(',', '.').replace(/^\./, '0.');
+    },
+    readOpeningFloat: function ($field) {
+        var text = PosnicPro.users.registerAmountText($field.val());
+        if (text === null) PosnicPro.users.openingFloatError($field);
+        return text;
     },
 
     /*

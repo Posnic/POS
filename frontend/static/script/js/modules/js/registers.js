@@ -493,13 +493,22 @@ PosnicPro.registers = {
                             inputclass: 'form-control form-control-sm',
                             validate: function (value) {
                                 if ($.trim(value) == '') {
-                                    return 'Counted ' + method + ' Amount is required.';
+                                    return PosnicPro.i18n.t('lang_enter_a_valid_amount', 'Enter a valid amount.');
                                 }
-                                var count = Number(value);
-                                if (!/^\d+(?:\.\d+)?$/.test($.trim(value)) || !Number.isFinite(count) ||
-                                    Number(count.toFixed(digits)) !== count) {
-                                    return 'Enter a non-negative amount with up to ' + digits + ' decimal places.';
+                                var text = PosnicPro.users.registerAmountText(value);
+                                if (text === null) return PosnicPro.i18n.t('lang_enter_a_valid_amount', 'Enter a valid amount.');
+                                var parts = text.split('.');
+                                var fraction = parts[1] || '';
+                                if (fraction.length > digits) {
+                                    return PosnicPro.i18n.t('lang_assist_tender_precision',
+                                        'Enter an amount with up to {digits} decimal places.').replace('{digits}', digits);
                                 }
+                                // Refuse a number if conversion would silently change a minor unit.
+                                var minor = Number(parts[0] + fraction.padEnd(digits, '0'));
+                                if (!Number.isSafeInteger(minor) || Math.round(Number(text) * 10 ** digits) !== minor)
+                                    return PosnicPro.i18n.t('lang_enter_a_valid_amount', 'Enter a valid amount.');
+                                // x-editable uses newValue for the request and the confirmed tally.
+                                return { newValue: text };
                             },
                             url: function (params) {
                                 // An unconfirmed save requires a fresh report before closing.
@@ -559,8 +568,10 @@ PosnicPro.registers = {
                             }).css('width', '10em');
                             editor.find('.editable-submit').text(PosnicPro.i18n.t('lang_save_title', 'Save'));
                             editor.find('.editable-cancel').text(PosnicPro.i18n.t('lang_cancel_title', 'Cancel'));
-                            editor.find('.editable-error-block').attr('role', 'alert').css({
-                                'white-space': 'normal', 'max-width': '15em'
+                            var errorId = this.id + '_error';
+                            editor.find('.editable-error-block').attr({role: 'alert', id: errorId});
+                            editor.find('input').attr('aria-describedby', errorId).on('input.registerCount', function () {
+                                editor.find('.editable-error-block').empty().hide();
                             });
                         });
 

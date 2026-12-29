@@ -259,7 +259,10 @@ test('an immediate open response dismisses the real Bootstrap dialog and backdro
       assert.equal(w.document.activeElement, field[0]);
       assert.equal(state.has('cash_register_id'), false);
     }
-    for (const [raw, canonical] of [['12,50','12.50'], ['٣٥٫٥٠','35.50'], ['.5','0.5'], ['१२.५०','12.50']]) {
+    for (const bad of ['1,400', '1.234,56', '١٬٤٠٠', '1 000', '1e2', '-1', '12.', '', null]) {
+      assert.equal(w.PosnicPro.users.registerAmountText(bad), null);
+    }
+    for (const [raw, canonical] of [[0,'0'], ['௧௪௦.௫௦','140.50'], ['۱۴۰٫۵','140.5'], ['12,50','12.50'], ['٣٥٫٥٠','35.50'], ['.5','0.5'], ['१२.५०','12.50']]) {
       field.val(raw).trigger('input');
       assert.equal(w.PosnicPro.users.readOpeningFloat(field), canonical);
       assert.equal(field.attr('aria-invalid'), undefined);

@@ -450,8 +450,57 @@ module.exports = async function verifyShift(page, { origin, db }) {
     await page.keyboard.down('Control');
     await press('a');
     await page.keyboard.up('Control');
-    await page.keyboard.type('140');
-    await press('Enter');
+    if(process.argv.includes('--local-count')){
+        const writes=[];
+        page.on('request',req=>{
+            if(new URL(req.url()).pathname==='/registers/registerCountedAmount' && req.method()==='POST')
+                writes.push(JSON.parse(req.postData()).countedAmount);
+        });
+        const selectAll=async()=>{
+            await page.keyboard.down('Control');await press('a');await page.keyboard.up('Control');
+        };
+        for(const bad of ['1,400','١٤٠٫٠٠١','1,40.00','-10','١٬٤٠٠']){
+            await page.keyboard.type(bad);
+            await press('Enter');
+            await page.waitForSelector('.editable-error-block:not(:empty)',{visible:true,timeout:3500});
+            const error=await page.$eval('#payment_tally_tbody .editable-error-block',el=>{
+                const bounds=el.getBoundingClientRect(),cell=el.closest('td');
+                const buttons=cell.querySelector('.editable-buttons').getBoundingClientRect();
+                return {fits:bounds.right<=cell.getBoundingClientRect().right+1 &&
+                    bounds.left>=cell.getBoundingClientRect().left-1 && bounds.top>=buttons.bottom-1,
+                    described:el.id && cell.querySelector('input').getAttribute('aria-describedby')===el.id};
+            });
+            assert.ok(error.fits && error.described,JSON.stringify(error));
+            if(bad==='١٤٠٫٠٠١'){
+                const targets=await page.$$eval('#payment_tally_tbody .editable-buttons button',buttons=>buttons.map(button=>{
+                    const luminance=color=>color.match(/[0-9.]+/g).slice(0,3).reduce((sum,n,i)=>{
+                        const ratio=Number(n)/255;
+                        return sum+[.2126,.7152,.0722][i]*(ratio<=.04045?ratio/12.92:((ratio+.055)/1.055)**2.4);
+                    },0);
+                    const style=getComputedStyle(button),a=luminance(style.color),b=luminance(style.backgroundColor);
+                    return {height:button.getBoundingClientRect().height,contrast:(Math.max(a,b)+.05)/(Math.min(a,b)+.05)};
+                }));
+                assert.equal(targets.length,2);
+                assert.ok(targets.every(x=>x.height>=44 && x.contrast>=4.5),JSON.stringify(targets));
+                console.log('STATE count control bounds',JSON.stringify(targets));
+                await capture('count-precision');
+            }
+            assert.equal(writes.length,0);
+            assert.equal(await page.$eval('#close_cash_counted',el=>el.textContent.endsWith('130.00')),true);
+            await page.focus('.editable-input input');
+            await selectAll();
+        }
+        const raw=process.argv.includes('--arabic-float')?'١٤٠٫٠٠':'140,00';
+        await page.keyboard.type(raw);
+        await capture('local-count');
+        await press('Enter');
+        await page.waitForSelector('#close_cash_edit:focus',{timeout:5500});
+        assert.deepEqual(writes,[140]);
+        console.log('STATE local count rejected ambiguous input and posted 140 once');
+    }else{
+        await page.keyboard.type('140');
+        await press('Enter');
+    }
     await page.waitForFunction(() => document.querySelector('#diffrent_cash_amount')?.textContent === '0.00');
     await page.waitForSelector('#close_cash_edit:focus');
     await page.waitForSelector('#register_close_reason[aria-required="false"]:not([aria-invalid])');
