@@ -3,7 +3,7 @@
  const doc=container.ownerDocument,scope=JSON.stringify(currentScope()),t=(en,ar)=>language()==='ar'?ar:en;
  let recovery=null,recoveryOpen=false,recoveryComparison=null,pendingSelection=null,pendingMessage="";
  let reconcileMode='prepare',reconcileMessage='',reconcileResult=null,reconcileOpen=false;
- let replacementReview=null,replacementSelection=0,replacementState=null,replacementMessage='',replacementLocked=false,replacementResume=false;
+ let replacementReview=null,replacementSelection=0,replacementState=null,replacementMessage='',preparedBranches=new Set(),replacementResume=false;
  let approvalReview=null,approvalOutcome=null,approvalMessage='';
  let coverageReview=null,coverageSaved=null,coverageMessage='',coverageCommand=null,coverageUnknown=false,coverageKey=null;
  let backupOpen=false,backupMode='export';
@@ -80,7 +80,7 @@
   const consent=node('label',''),confirmed=node('input','');confirmed.type='checkbox';confirmed.name='confirmed';confirmed.disabled=busy;consent.className='d-flex my-3';consent.style.gap='8px';consent.append(confirmed,doc.createTextNode(approvalReview?t('I checked this branch and new device. Approve the replacement.','تحققت من هذا الفرع والجهاز الجديد. الموافقة على البديل.'):t('Review this device using my owner access.','مراجعة هذا الجهاز باستخدام صلاحياتي كمالك.')));form.append(consent);
   const action=node('button',approvalReview?t('Approve replacement','الموافقة على البديل'):t('Review replacement','مراجعة البديل'));action.type='submit';action.className='btn btn-outline-primary';action.disabled=true;confirmed.onchange=()=>{action.disabled=busy||!confirmed.checked||!!approvalOutcome;};form.append(action);
   async function perform(operation){
-   if(!current()||busy||!canBackup()||password.value.length<12||operation!=='check'&&!confirmed.checked||operation==='check'&&!approvalReview)return;
+   if(!form.isConnected||!current()||busy||!canBackup()||password.value.length<12||operation!=='check'&&!confirmed.checked||operation==='check'&&!approvalReview)return;
    const original=replacementState.claim,passphrase=password.value,reviewed=approvalReview;password.value='';confirmed.checked=false;approvalOutcome=null;approvalMessage='';
    await work(async()=>{try{
     const call=async(op)=>{const body={confirmed:true,bundleHash:recovery.bundleHash,reviewHash:selected.review.reviewHash,operation:op,passphrase};if(op!=='review')body.intentHash=reviewed.intentHash;const response=await request('POST','books-pairing/connector-recovery/approval',body);if(!current()||response?.type!=='success')throw Error();return response.data;};
@@ -97,28 +97,76 @@
  }
  function replacementPanel(){
   const panel=node('section','');panel.dataset.role='recovery-replacement';
-  const candidates=replacementReview.connections.map(row=>({...row,review:replacementReview.serverReviews.find(review=>review.workspaceId===row.workspaceId&&(!row.connectionId||review.connections.some(connection=>connection.connectionId===row.connectionId)))})).filter((row,index,all)=>row.review&&all.findIndex(other=>other.shop===row.shop&&other.workspaceId===row.workspaceId)===index);
-  const unique=[...new Map(candidates.map(row=>[row.shop+row.workspaceId,row])).values()],selected=unique[replacementSelection];if(!selected)return panel;
-  panel.append(node('h3',t('Prepare a new connection','تجهيز اتصال جديد')),node('p',t('Your existing connection stays stopped. Paste a private invitation from the matching Books workspace.','يبقى اتصالك الحالي متوقفًا. الصق دعوة خاصة من مساحة العمل المطابقة في بوكس.')));
-  const form=node('form',''),branch=node('select',''),branchLabel=node('label',t('Recovered branch','الفرع المستعاد'));branch.name='branch';branch.className='form-control';branch.disabled=busy||replacementLocked;
-  unique.forEach((row,index)=>{const name=recovery.shops.find(shop=>shop.shop===row.shop)?.branchName;const option=node('option',typeof name==='string'&&name.trim()?name:t('Branch name unavailable','اسم الفرع غير متاح')+' · '+row.shop.slice(0,8));option.value=String(index);branch.append(option);});branch.value=String(replacementSelection);branch.onchange=()=>{replacementSelection=Number(branch.value);replacementState=null;replacementMessage='';render();};branchLabel.className='d-block';branchLabel.append(branch);form.append(branchLabel);
+  const unique=replacementReview.branches,selected=unique[replacementSelection];
+  if(!selected)return panel;
+  panel.append(node('h3',t('Reconnect a branch','إعادة ربط فرع')));
+  const form=node('form',''),picker=node('div',''),label=node('strong',t('Recovered branch','الفرع المستعاد'));
+  const names=unique.map(row=>recovery.shops.find(shop=>shop.shop===row.shop)?.branchName?.trim()||t('Branch name unavailable','اسم الفرع غير متاح'));
+  const title=i=>names[i]+(names.indexOf(names[i])!==names.lastIndexOf(names[i])?' · '+unique[i].shop.slice(0,8)+' · '+unique[i].workspaceId:'');
+  const trigger=button(title(replacementSelection),toggle,'recovery-branch');
+  function style(b){b.className='btn btn-outline-secondary w-100';Object.assign(b.style,{textAlign:'start',minHeight:'44px',whiteSpace:'normal'});}
+  style(trigger);trigger.setAttribute('aria-label',label.textContent+' · '+trigger.textContent);
+  trigger.setAttribute('aria-expanded','false');trigger.disabled=busy||unique.length===1;
+  if(unique.length===1)Object.assign(trigger.style,{opacity:'1',color:'inherit',borderColor:'transparent',fontWeight:'600',paddingInline:'0'});
+  if(unique.length>1)trigger.append(doc.createTextNode(' ▾'));
+  const menu=node('div',''),search=node('input',''),list=node('div','');
+  search.type='search';search.className='form-control';search.placeholder=t('Find a branch','ابحث عن فرع');search.setAttribute('aria-label',search.placeholder);
+  list.style.maxHeight='14rem';list.style.overflowY='auto';
+  menu.hidden=true;menu.append(search,list);picker.append(label,trigger,menu);panel.append(picker);
+  function toggle(){
+   menu.hidden=!menu.hidden;trigger.setAttribute('aria-expanded',String(!menu.hidden));
+   if(menu.hidden){trigger.focus();return;}
+   search.value='';filter();search.focus();
+  }
+  function select(index){
+   if(busy||!current()||!picker.isConnected||!canBackup())return;
+   if(index===replacementSelection){toggle();return;}
+   replacementSelection=index;replacementState=null;replacementMessage='';
+   replacementResume=preparedBranches.has(unique[index].review.reviewHash);
+   approvalReview=null;approvalOutcome=null;approvalMessage='';
+   render();container.querySelector('[data-action=recovery-branch]')?.focus();
+  }
+  function filter(){
+   list.replaceChildren();
+   unique.forEach((row,index)=>{
+    if(!title(index).toLowerCase().includes(search.value.trim().toLowerCase()))return;
+    const option=button(title(index),()=>select(index),'choose-branch');style(option);
+    option.setAttribute('aria-pressed',String(index===replacementSelection));
+    if(preparedBranches.has(row.review.reviewHash))option.append(doc.createTextNode(t(' · Saved',' · محفوظ')));
+    list.append(option);
+   });
+   if(!list.childElementCount){const empty=node('p',t('No matching branches','لا توجد فروع مطابقة'));empty.setAttribute('role','status');list.append(empty);}
+  }
+  search.oninput=filter;
+  picker.onkeydown=event=>{
+   if(event.isComposing||busy)return;
+   if(event.key==='Escape'&&!menu.hidden){event.preventDefault();event.stopPropagation();toggle();return;}
+   if(event.key==='Enter'&&event.target===search){event.preventDefault();list.querySelector('button')?.click();return;}
+   if(!['ArrowDown','ArrowUp'].includes(event.key))return;
+   event.preventDefault();if(menu.hidden)toggle();
+   const items=Array.from(list.querySelectorAll('button')),i=items.indexOf(event.target);
+   if(items.length)items[i<0?(event.key==='ArrowDown'?0:items.length-1):(i+(event.key==='ArrowDown'?1:-1)+items.length)%items.length].focus();
+  };
+  picker.onfocusout=event=>{if(event.relatedTarget&&!picker.contains(event.relatedTarget)&&!menu.hidden){menu.hidden=true;trigger.setAttribute('aria-expanded','false');}};
   let invitation;if(!replacementState&&!replacementResume){const label=node('label',t('Private invitation from Books','الدعوة الخاصة من بوكس'));label.className='d-block';invitation=node('textarea','');invitation.name='invitation';invitation.className='form-control';invitation.rows=4;invitation.dir='ltr';invitation.maxLength=2048;invitation.disabled=busy;label.append(invitation);form.append(label);}
-  if(replacementState?.claim){const label=node('p',t('New device code','رمز الجهاز الجديد')),code=node('code',replacementState.claim.device.publicKeyHash);code.dir='ltr';code.style.overflowWrap='anywhere';panel.append(label,code);}
+  if(replacementState?.claim){const label=node('p',t('New device code','رمز الجهاز الجديد')),code=node('code',replacementState.claim.device.publicKeyHash);code.dir='ltr';Object.assign(code.style,{overflowWrap:'anywhere',color:'inherit',display:'block',textAlign:'start',unicodeBidi:'isolate'});panel.append(label,code);}
   const passwordLabel=node('label',t('Backup password','كلمة مرور النسخة الاحتياطية')),password=node('input','');passwordLabel.className='d-block';password.name='password';password.type='password';password.minLength=12;password.maxLength=256;password.required=true;password.autocomplete='off';password.className='form-control';password.disabled=busy;passwordLabel.append(password);form.append(passwordLabel);
   const confirmLabel=node('label',''),confirmed=node('input','');confirmed.type='checkbox';confirmed.name='confirmed';confirmed.disabled=busy;confirmLabel.className='d-flex my-3';confirmLabel.style.gap='8px';confirmLabel.append(confirmed,doc.createTextNode(t('I checked the branch. Keep transfers stopped.','تحققت من الفرع. إبقاء التحويلات متوقفة.')));form.append(confirmLabel);
   const submitted=replacementState?.request?.status==='awaiting_owner',action=node('button',replacementResume?t('Check prepared connection','التحقق من الاتصال المجهز'):replacementState?t('Send original connection request','إرسال طلب الاتصال الأصلي'):t('Prepare connection','تجهيز الاتصال'));action.type='submit';action.className='btn btn-outline-primary';action.disabled=true;confirmed.onchange=()=>{action.disabled=busy||!confirmed.checked||submitted;};form.append(action);
   async function perform(operation){
-   if(!current()||busy||!canBackup()||password.value.length<12||operation!=='inspect'&&!confirmed.checked)return;
+   if(!form.isConnected||!current()||busy||!canBackup()||password.value.length<12||operation!=='inspect'&&!confirmed.checked)return;
    const body={confirmed:true,bundleHash:recovery.bundleHash,reviewHash:selected.review.reviewHash,workspaceId:selected.workspaceId,shop:selected.shop,operation,passphrase:password.value};
    if(operation==='prepare'){try{const value=JSON.parse(invitation.value);if(!value||Object.keys(value).sort().join(',')!=='commandId,issuer,secret,workspaceId'||value.workspaceId!==selected.workspaceId)throw Error();const origin=new URL(value.issuer);if(origin.protocol!=='https:'||origin.origin!==value.issuer)throw Error();body.invitation={workspaceId:value.workspaceId,commandId:value.commandId,secret:value.secret};}catch{password.value='';confirmed.checked=false;replacementMessage=t('Paste the private invitation for this Books workspace.','الصق الدعوة الخاصة لمساحة العمل هذه في بوكس.');render();return;}}
-   password.value='';if(invitation)invitation.value='';confirmed.checked=false;replacementMessage='';replacementLocked=true;
+   password.value='';if(invitation)invitation.value='';confirmed.checked=false;replacementMessage='';preparedBranches.add(selected.review.reviewHash);
    await work(async()=>{try{const response=await request('POST','books-pairing/connector-recovery/replacement',body);if(!current())return;const value=response?.data,claim=value?.claim;
     if(response?.type!=='success'||value?.state!=='replacement_prepared_held'||claim?.binding?.workspaceId!==selected.workspaceId||! /^[a-f0-9]{64}$/.test(claim?.device?.publicKeyHash)||!selected.review.connections.some(row=>row.licenseId===claim.device.licenseId&&row.branchId===claim.device.branchId)||!['pending','awaiting_owner'].includes(value.request?.status)||value.request.commandId!==claim.binding.commandId||value.request.workspaceId!==selected.workspaceId||replacementState?.claim&&JSON.stringify(replacementState.claim)!==JSON.stringify(claim))throw Error();
     replacementState=value;replacementResume=false;replacementMessage=value.request.status==='awaiting_owner'?t('Books received the connection request. Owner approval is still required. Transfers remain stopped.','استلم بوكس طلب الاتصال. لا تزال موافقة المالك مطلوبة. تبقى التحويلات متوقفة.'):t('Prepared connection found. Review the device before sending the original request.','وُجد الاتصال المجهز. راجع الجهاز قبل إرسال الطلب الأصلي.');
-   }catch{if(current())replacementMessage=t('Result not confirmed. Check the prepared connection before trying again.','لم تتأكد النتيجة. تحقق من الاتصال المجهز قبل المحاولة مجددًا.');}});
+   }catch{if(current()){replacementResume=true;replacementState=null;replacementMessage=t('Result not confirmed. Check the prepared connection before trying again.','لم تتأكد النتيجة. تحقق من الاتصال المجهز قبل المحاولة مجددًا.');}}});
   }
   form.onsubmit=event=>{event.preventDefault();if(!submitted)void perform(replacementResume?'inspect':replacementState?'submit':'prepare');};const check=button(t('Check prepared connection','التحقق من الاتصال المجهز'),()=>{void perform('inspect');},'recovery-replacement-check');form.append(check);
-  const status=node('p',replacementMessage);status.setAttribute('role','status');if(submitted){const details=node('details','');details.append(node('summary',t('Prepared connection details','تفاصيل الاتصال المجهز')),form,status);panel.append(details,approvalPanel(selected));}else panel.append(form,status);return panel;
+  const status=node('p',replacementMessage);status.setAttribute('role','status');
+  if(!submitted)panel.append(form);
+  panel.append(status);if(submitted)panel.append(approvalPanel(selected));return panel;
  }
  function reconciliationPanel(){
   const panel=node('details','');panel.dataset.role='recovery-reconcile';panel.open=reconcileOpen;panel.ontoggle=()=>{reconcileOpen=panel.open;};panel.append(node('summary',t('Update the paused copy','تحديث النسخة المتوقفة')),node('p',t('Recheck pending requests with Books and carry verified receipts into a separate copy. Your original backup and earlier copy stay unchanged.','أعد التحقق من الطلبات المعلقة لدى بوكس وانقل الإيصالات المتحقق منها إلى نسخة منفصلة. تبقى النسخة الأصلية والنسخة السابقة دون تغيير.')));
@@ -127,12 +175,20 @@
   const label=node('label',t('Backup password','كلمة مرور النسخة')),password=node('input','');label.className='d-block';password.name='password';password.type='password';password.required=true;password.minLength=12;password.maxLength=256;password.autocomplete='off';password.disabled=busy;password.className='form-control';label.append(password);form.append(label);
   const confirmLabel=node('label',''),confirmed=node('input','');confirmed.type='checkbox';confirmed.name='confirmed';confirmed.required=true;confirmed.disabled=busy;confirmLabel.className='d-flex my-3';confirmLabel.style.gap='8px';confirmLabel.style.alignItems='baseline';confirmLabel.append(confirmed,doc.createTextNode(t('Recheck pending requests and keep collection and sending off.','إعادة التحقق من الطلبات المعلقة وإبقاء الجمع والإرسال متوقفين.')));form.append(confirmLabel);
   const action=node('button',reconcileMode==='compare'?t('Compare updated copy','مقارنة النسخة المحدثة'):reconcileMode==='check'?t('Check prepared copy','التحقق من النسخة المجهزة'):t('Prepare updated copy','تجهيز النسخة المحدثة'));action.type='submit';action.className='btn btn-outline-primary';action.disabled=true;confirmed.onchange=()=>{action.disabled=busy||!confirmed.checked;};form.append(action);
-  form.onsubmit=event=>{event.preventDefault();if(!current()||busy||!canBackup()||!confirmed.checked||password.value.length<12)return;const original=recovery,passphrase=password.value,operation=reconcileMode;password.value='';confirmed.checked=false;reconcileOpen=true;reconcileMessage='';reconcileResult=null;replacementReview=null;replacementState=null;replacementMessage='';replacementLocked=false;replacementResume=false;approvalReview=null;approvalOutcome=null;approvalMessage='';
+  form.onsubmit=event=>{event.preventDefault();if(!current()||busy||!canBackup()||!confirmed.checked||password.value.length<12)return;const original=recovery,passphrase=password.value,operation=reconcileMode;password.value='';confirmed.checked=false;reconcileOpen=true;reconcileMessage='';reconcileResult=null;replacementReview=null;replacementState=null;replacementMessage='';preparedBranches=new Set();replacementResume=false;approvalReview=null;approvalOutcome=null;approvalMessage='';
    void work(async()=>{try{const response=await request('POST','books-pairing/connector-recovery/reconcile',{confirmed:true,bundleHash:original.bundleHash,passphrase,operation});if(!current())return;const value=response?.data,integer=n=>Number.isSafeInteger(n)&&n>=0;
     if(operation==='compare'){
      const reasons={connections_missing_from_backup:t('Connections are missing from this backup.','توجد اتصالات غير موجودة في هذه النسخة.'),active_replacement:t('A replacement connection is still active.','لا يزال اتصال بديل نشطًا.'),pending_pairing_approval:t('A replacement is awaiting owner approval.','ينتظر اتصال بديل موافقة المالك.'),receipt_history_mismatch:t('Saved receipts do not match Books records.','لا تتطابق الإيصالات المحفوظة مع سجلات بوكس.'),pending_originals:t('Some original requests remain unresolved.','لا تزال بعض الطلبات الأصلية دون حسم.')};
      if(response?.type!=='success'||value?.state!=='reconciled_comparison_held'||value.sourceBundleHash!==original.bundleHash||value.choiceCommandId!==original.commandId||! /^[a-f0-9]{64}$/.test(value.manifestHash)||typeof value.matched!=='boolean'||!Array.isArray(value.connections)||!value.connections.length||!value.connections.every(row=>Array.isArray(row.reasons)&&row.reasons.every(reason=>Object.hasOwn(reasons,reason)))||value.matched!==value.connections.every(row=>row.reasons.length===0))throw Error();
-     if(value.matched&&Array.isArray(value.serverReviews)&&value.serverReviews.length&&value.serverReviews.every(row=>row.state==='reviewed_held'&&typeof row.workspaceId==='string'&&/^[a-f0-9]{64}$/.test(row.reviewHash)&&Array.isArray(row.connections))&&value.connections.every(row=>typeof row.workspaceId==='string'&&/^[a-f0-9]{64}$/.test(row.shop)))replacementReview=value;
+     if(value.matched&&Array.isArray(value.serverReviews)&&value.serverReviews.length&&value.serverReviews.every(row=>row.state==='reviewed_held'&&typeof row.workspaceId==='string'&&/^[a-f0-9]{64}$/.test(row.reviewHash)&&Array.isArray(row.connections))&&value.connections.every(row=>typeof row.workspaceId==='string'&&/^[a-f0-9]{64}$/.test(row.shop))){
+      const branches=[];
+      for(const row of value.connections){
+       const matches=value.serverReviews.filter(review=>review.workspaceId===row.workspaceId&&(!row.connectionId||review.connections.some(c=>c.connectionId===row.connectionId)));
+       if(matches.length!==1)throw Error();
+       if(!branches.some(b=>b.shop===row.shop&&b.workspaceId===row.workspaceId))branches.push({...row,review:matches[0]});
+      }
+      replacementSelection=0;replacementReview={manifestHash:value.manifestHash,branches};
+     }
      reconcileMessage=value.matched?t('Updated copy matches Books records in this check. Recovery remains paused; activation checks are still required.','تتطابق النسخة المحدثة مع سجلات بوكس في هذا الفحص. تبقى الاستعادة متوقفة؛ لا تزال فحوص التفعيل مطلوبة.'):t('Updated copy does not match Books records. ','لا تتطابق النسخة المحدثة مع سجلات بوكس. ')+[...new Set(value.connections.flatMap(row=>row.reasons))].map(reason=>reasons[reason]).join(' ');return;
     }
     if(response?.type!=='success'||value?.state!=='reconciled_held'||value.sourceBundleHash!==original.bundleHash||value.choiceCommandId!==original.commandId||! /^[a-f0-9]{64}$/.test(value.manifestHash)||!integer(value.receiptsAdded)||!integer(value.pending)||value.shops!==original.shops.length||!integer(value.files)||value.files<1)throw Error();reconcileResult=value;reconcileMode='compare';
@@ -147,7 +203,7 @@
   if(recovery)panel.append(node('p',t('Branches reviewed: ','الفروع التي تمت مراجعتها: ')+recovery.shops.length));
   if(completed)panel.append(node('p',t('Recovery copy verified and paused. Owner and server checks are still required before activation.','تم التحقق من نسخة الاستعادة وهي متوقفة. لا تزال فحوص المالك والخادم مطلوبة قبل التفعيل.')));
   if(completed){
-   panel.append(button(t('Sign in as Books owner','تسجيل الدخول كمالك بوكس'),()=>{if(!canBackup())return;coverageSaved=null;coverageMessage='';recoveryComparison=null;if(replacementReview){replacementState=null;replacementResume=true;replacementLocked=true;}approvalReview=null;approvalOutcome=null;approvalMessage='';pendingMessage='';pendingSelection=null;void work(async()=>{try{const response=await request('POST','books-pairing/connector-recovery/owner',{confirmed:true,language:language()==='ar'?'ar':'en'});if(!current())return;if(response?.type!=='success'||response.data?.state!=='owner_window_open')throw Error();message=t('Sign in in the Books window, then return here. Keep that window open while checking.','سجّل الدخول في نافذة بوكس ثم عد إلى هنا. أبقِ النافذة مفتوحة أثناء الفحص.');}catch{if(current())message=t('Owner sign-in could not be opened. Check your access and try again.','تعذر فتح تسجيل دخول المالك. تحقق من صلاحيتك وحاول مجددًا.');}});},'recovery-owner'));
+   panel.append(button(t('Sign in as Books owner','تسجيل الدخول كمالك بوكس'),()=>{if(!canBackup())return;coverageSaved=null;coverageMessage='';recoveryComparison=null;if(replacementReview){replacementResume=!!replacementState||replacementResume;replacementState=null;}approvalReview=null;approvalOutcome=null;approvalMessage='';pendingMessage='';pendingSelection=null;void work(async()=>{try{const response=await request('POST','books-pairing/connector-recovery/owner',{confirmed:true,language:language()==='ar'?'ar':'en'});if(!current())return;if(response?.type!=='success'||response.data?.state!=='owner_window_open')throw Error();message=t('Sign in in the Books window, then return here. Keep that window open while checking.','سجّل الدخول في نافذة بوكس ثم عد إلى هنا. أبقِ النافذة مفتوحة أثناء الفحص.');}catch{if(current())message=t('Owner sign-in could not be opened. Check your access and try again.','تعذر فتح تسجيل دخول المالك. تحقق من صلاحيتك وحاول مجددًا.');}});},'recovery-owner'));
    panel.append(node('p',t('Closing the Books window clears this recovery session.','إغلاق نافذة بوكس يمسح جلسة الاستعادة.')));
   }
   if(recoveryComparison){const reasons={connections_missing_from_backup:t('Connections are missing from this backup.','توجد اتصالات غير موجودة في هذه النسخة.'),active_replacement:t('A replacement connection is still active.','لا يزال اتصال بديل نشطًا.'),pending_pairing_approval:t('A replacement is awaiting owner approval.','ينتظر اتصال بديل موافقة المالك.'),receipt_history_mismatch:t('Saved receipts do not match Books records.','لا تتطابق الإيصالات المحفوظة مع سجلات بوكس.'),pending_originals:t('Pending transfers need their saved results checked.','تحتاج التحويلات المعلقة إلى التحقق من نتائجها المحفوظة.')};
@@ -158,7 +214,7 @@
   const confirmLabel=node('label',''),confirmed=node('input','');confirmed.type='checkbox';confirmed.name='confirmed';confirmed.required=true;confirmed.disabled=busy;confirmLabel.className='d-flex my-3';confirmLabel.style.gap='8px';confirmLabel.style.alignItems='baseline';confirmLabel.append(confirmed,doc.createTextNode(recovery&&!completed?t('Keep collection and sending off for every restored branch. Preserve original requests as evidence.','إبقاء الجمع والإرسال متوقفين لكل الفروع المستعادة. الاحتفاظ بالطلبات الأصلية كدليل.'):t('Review this backup using my owner access.','مراجعة هذه النسخة باستخدام صلاحياتي كمالك.')));form.append(confirmLabel);
   const action=node('button',completed?t('Compare with Books records','المقارنة مع سجلات بوكس'):recovery?t('Prepare paused copy','تجهيز نسخة متوقفة'):t('Choose backup and review','اختيار النسخة ومراجعتها'));action.type='submit';action.className='btn btn-outline-primary mt-2';action.disabled=true;confirmed.onchange=()=>{action.disabled=busy||!confirmed.checked;};form.append(action);
   form.onsubmit=event=>{event.preventDefault();if(!current()||busy||!canBackup()||!confirmed.checked||password.value.length<12)return;
-   const original=recovery,comparing=completed,passphrase=password.value;recoveryComparison=null;replacementReview=null;replacementState=null;replacementMessage='';replacementLocked=false;replacementResume=false;approvalReview=null;approvalOutcome=null;approvalMessage='';pendingMessage='';pendingSelection=null;reconcileResult=null;reconcileMessage='';password.value='';confirmed.checked=false;recoveryOpen=true;
+   const original=recovery,comparing=completed,passphrase=password.value;recoveryComparison=null;replacementReview=null;replacementState=null;replacementMessage='';preparedBranches=new Set();replacementResume=false;approvalReview=null;approvalOutcome=null;approvalMessage='';pendingMessage='';pendingSelection=null;reconcileResult=null;reconcileMessage='';password.value='';confirmed.checked=false;recoveryOpen=true;
    void work(async()=>{try{
     const body=comparing?{confirmed:true,passphrase,bundleHash:original.bundleHash}:original?{confirmed:true,passphrase,bundleHash:original.bundleHash,reviewHash:original.reviewHash,commandId:original.commandId}:{confirmed:true,passphrase};
     const result=await request('POST','books-pairing/connector-recovery/'+(comparing?'compare':original?'prepare':'review'),body);if(!current())return;if(result?.type!=='success')throw Error();const value=result.data;
@@ -170,12 +226,23 @@
     else{if(value?.state!=='reviewed'||!hex(value.bundleHash)||!hex(value.reviewHash)||!Array.isArray(value.shops)||!value.shops.length||value.shops.length>1000||!value.shops.every(row=>hex(row?.shop))||new Set(value.shops.map(row=>row.shop)).size!==value.shops.length)throw Error();
      const saved=value.recovery;if(saved!==null&&!(saved?.state==='choice_saved'&&uuid(saved.commandId))&&!(prepared(saved,value.bundleHash)&&saved.shops===value.shops.length))throw Error();
      recovery={...value,commandId:saved?.commandId||saved?.choiceCommandId||recoveryCommand()};
-     const selected=value.replacement;if(selected!=null){if(selected.state!=='replacement_selection_saved'||!hex(selected.shop)||!value.shops.some(row=>row.shop===selected.shop)||!hex(selected.manifestHash)||!hex(selected.reviewHash)||selected.review?.state!=='reviewed_held'||selected.review.reviewHash!==selected.reviewHash||selected.review.workspaceId!==selected.workspaceId||!Array.isArray(selected.review.connections)||!selected.review.connections.length)throw Error();
-      replacementReview={manifestHash:selected.manifestHash,connections:[{shop:selected.shop,workspaceId:selected.workspaceId}],serverReviews:[selected.review]};replacementSelection=0;replacementResume=true;replacementLocked=true;replacementMessage=t('Saved connection selected. Sign in as Books owner and check it before continuing.','تم تحديد الاتصال المحفوظ. سجّل الدخول كمالك بوكس وتحقق منه قبل المتابعة.');
+     const savedBranches=value.replacements??(value.replacement?[value.replacement]:[]);
+     const pending=value.remainingReviews??[];
+     if(!Array.isArray(savedBranches)||!Array.isArray(pending)||pending.length&&!savedBranches.length)throw Error();
+     if(savedBranches.length){
+      const branches=[...savedBranches,...pending],manifestHash=branches[0].manifestHash;
+      if(!hex(manifestHash)||new Set(branches.map(row=>row.shop)).size!==branches.length||new Set(branches.map(row=>row.reviewHash)).size!==branches.length)throw Error();
+      for(const row of branches){
+       if(!value.shops.some(shop=>shop.shop===row.shop)||row.manifestHash!==manifestHash||!hex(row.reviewHash)||row.review?.state!=='reviewed_held'||row.review.reviewHash!==row.reviewHash||row.review.workspaceId!==row.workspaceId||!Array.isArray(row.review.connections)||!row.review.connections.length)throw Error();
+      }
+      if(savedBranches.some(row=>row.state!=='replacement_selection_saved'))throw Error();
+      preparedBranches=new Set(savedBranches.map(row=>row.reviewHash));
+      replacementReview={manifestHash,branches};replacementSelection=0;replacementResume=true;
+      replacementMessage=t('Saved connection selected. Sign in as Books owner and check it before continuing.','تم تحديد الاتصال المحفوظ. سجّل الدخول كمالك بوكس وتحقق منه قبل المتابعة.');
      }
     }
    }catch{if(current()){recovery=null;message=t('Recovery is not confirmed. Choose the same backup again to check its saved result. Keep the original installation and files.','لم يتم تأكيد الاستعادة. اختر النسخة نفسها مجددًا للتحقق من النتيجة المحفوظة. احتفظ بالتثبيت والملفات الأصلية.');}}});
-  };if(completed&&recoveryComparison){const repeat=node('details','');repeat.append(node('summary',t('Compare backup again','مقارنة النسخة مجددًا')),form);panel.append(repeat);}else panel.append(form);if(recovery)panel.append(button(t('Review a backup again','مراجعة نسخة مجددًا'),()=>{recovery=null;recoveryComparison=null;replacementReview=null;replacementState=null;replacementSelection=0;replacementResume=false;replacementLocked=false;replacementMessage='';approvalReview=null;approvalOutcome=null;approvalMessage='';coverageKey=null;render();},'recovery-review-again'));return panel;
+  };if(completed&&recoveryComparison){const repeat=node('details','');repeat.append(node('summary',t('Compare backup again','مقارنة النسخة مجددًا')),form);panel.append(repeat);}else panel.append(form);if(recovery)panel.append(button(t('Review a backup again','مراجعة نسخة مجددًا'),()=>{recovery=null;recoveryComparison=null;replacementReview=null;replacementState=null;replacementSelection=0;replacementResume=false;preparedBranches=new Set();replacementMessage='';approvalReview=null;approvalOutcome=null;approvalMessage='';coverageKey=null;render();},'recovery-review-again'));return panel;
  }
  function backupPanel(){
   const panel=node('details','');panel.dataset.role='connector-backup';panel.open=backupOpen;panel.ontoggle=()=>{backupOpen=panel.open;};

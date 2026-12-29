@@ -32,13 +32,18 @@ function create({directory,safeStorage,origin,chooseFile}){
     backup.stage(bytes,passphrase,{directory:path.join(root,'evidence'),safeStorage});
    }
    const saved=context(details.summary.sha256,passphrase),current=saved.readReview();await authorize(saved.details.scopes);const plan=choices.reviewPlan(saved.readReview());if(plan.reviewHash!==choices.reviewPlan(current).reviewHash)fail();
-   const replacements=branchSlots(saved).filter(slot=>slot.selection).map(({selection})=>{
-    const review=require('./books-recovery-review-record').create({directory:path.join(saved.root,'approval-reviews'),safeStorage}).read({sourceBundleHash:details.summary.sha256,manifestHash:selection.manifestHash,workspaceId:selection.workspaceId,reviewHash:selection.reviewHash});
+   const slots=branchSlots(saved);
+   const reviews=require('./books-recovery-review-record').create({directory:path.join(saved.root,'approval-reviews'),safeStorage});
+   const replacements=slots.filter(slot=>slot.selection).map(({selection})=>{
+    const review=reviews.read({sourceBundleHash:details.summary.sha256,manifestHash:selection.manifestHash,workspaceId:selection.workspaceId,reviewHash:selection.reviewHash});
     return {...selection,review};
    });
+   const manifestHash=replacements[0]?.manifestHash;
+   if(replacements.some(row=>row.manifestHash!==manifestHash))fail();
+   const remainingReviews=manifestHash?reviews.remaining({sourceBundleHash:details.summary.sha256,manifestHash,slots}):[];
    const replacement=replacements.length===1?replacements[0]:null;
    await authorize(saved.details.scopes);
-   return {state:'reviewed',bundleHash:details.summary.sha256,reviewHash:plan.reviewHash,shops:plan.shops,recovery:await savedResult(saved,passphrase,authorize),replacement,replacements};
+   return {state:'reviewed',bundleHash:details.summary.sha256,reviewHash:plan.reviewHash,shops:plan.shops,recovery:await savedResult(saved,passphrase,authorize),replacement,replacements,remainingReviews};
   }finally{busy=false;}
  }
  async function prepare(input,authorize){
