@@ -380,7 +380,7 @@ async function run(){
             console.log('One sale module per cold load, 503 retry and four locales passed');
             return;
         }
-        if(rtlCatalogue || process.argv.includes('--quote-split-ar') || process.argv.includes('--quantity-ar'))await page.evaluate(()=>localStorage.setItem('language_code','ar'));
+        if(rtlCatalogue || process.argv.includes('--stock-rtl') || process.argv.includes('--quote-split-ar') || process.argv.includes('--quantity-ar'))await page.evaluate(()=>localStorage.setItem('language_code','ar'));
         if(process.argv.includes('--wrapped-cash') || process.argv.includes('--zero-due') || process.argv.includes('--scan-draft'))await page.evaluate(()=>localStorage.setItem('language_code','ta'));
         if(weightSale && process.argv.includes('--weight-tamil'))await page.evaluate(()=>localStorage.setItem('language_code','ta'));
         if(weightSale && process.argv.includes('--scale-sim'))await weightSale.simulate(page);

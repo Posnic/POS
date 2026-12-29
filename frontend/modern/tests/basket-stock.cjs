@@ -16,6 +16,9 @@ module.exports=async function basketStock(page,db,session){
             {timeout:6000},i+1);
     }
     if(process.argv.includes('--stock-resize')){
+        if(process.argv.includes('--stock-rtl')){
+            assert.equal(await page.$eval('html',el=>el.dir),'rtl');
+        }
         await page.select('.layout-choice','grid');
         const tap=async selector=>{
             await page.waitForSelector(selector,{visible:true,timeout:5000});
@@ -45,17 +48,39 @@ module.exports=async function basketStock(page,db,session){
                 };
                 const row=button.closest('.lines>div').getBoundingClientRect();
                 const viewport=button.closest('.lines').getBoundingClientRect();
-                return {whole:row.top>=viewport.top-1 && row.bottom<=viewport.bottom+1,
+                return {pay:shown(document.querySelector('#review')),total:shown(document.querySelector('#sale-cart .total output')),
+                    whole:row.top>=viewport.top-1 && row.bottom<=viewport.bottom+1,
                     button:shown(button),notice:shown(document.querySelector('#stock-notice')),
                     focus:button===document.activeElement,blocked:document.querySelector('#review').disabled,
                     fits:document.documentElement.scrollWidth<=innerWidth};
             },action);
             console.log('STATE narrow correction',JSON.stringify(state));
             if(process.env.BOARD)await page.screenshot({path:process.env.BOARD+'/narrow-'+i+'.png'});
-            assert.deepEqual(state,{whole:true,button:true,notice:true,focus:true,blocked:true,fits:true});
+            assert.deepEqual(state,{pay:true,total:true,whole:true,button:true,notice:true,focus:true,blocked:true,fits:true});
             assert.equal(await db.collection('sales').countDocuments(),0);
             await tap(action);
         }
+        await page.waitForSelector('#review:enabled');
+        const ready=await page.$eval('#review',el=>{
+            const r=el.getBoundingClientRect();
+            return r.bottom<=innerHeight && r.top>=0 && el.contains(document.elementFromPoint(r.x+r.width/2,r.y+r.height/2));
+        });
+        if(process.env.BOARD)await page.screenshot({path:process.env.BOARD+'/ready.png'});
+        assert.ok(ready,'Pay should be tappable without scrolling or driver assistance');
+        const layout=await page.evaluate(()=>{
+            const hold=document.querySelector('#hold-sale'),pay=document.querySelector('#review');
+            const bounds=[hold,pay].map(el=>el.getBoundingClientRect());
+            const discount=document.querySelector('#sale-cart .discount input');
+            discount.focus();
+            return {sameRow:Math.abs(bounds[0].top-bounds[1].top)<1,
+                fits:[hold,pay].every(el=>el.scrollWidth<=el.clientWidth+1 && el.offsetHeight>=44)};
+        });
+        assert.deepEqual(layout,{sameRow:true,fits:true});
+        await page.waitForFunction(()=>{
+            const input=document.querySelector('#sale-cart .discount input');
+            const r=input.getBoundingClientRect();
+            return r.top>=0 && r.bottom<=document.querySelector('.checkout-dock').getBoundingClientRect().top;
+        },{timeout:3000});
         await tap('#review:enabled');
         await tap('#cash[open] #confirm:enabled');
         await page.waitForSelector('#product-query:focus',{visible:true,timeout:6000});

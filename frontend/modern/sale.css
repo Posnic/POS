@@ -413,22 +413,35 @@
     .modern-sale #cash { padding: 16px; }
     .modern-sale #cash dl { grid-template-columns: minmax(0,1fr) minmax(0,auto); }
 }
-/* Reserve room for the running total when focusing a field in a short cart. */
+/* Keep the amount and payment action together without shrinking the touch targets. */
+.modern-sale .checkout-dock { display:contents; }
+.modern-sale .checkout-dock > * { flex-shrink:0; }
 @media (max-width:760px) and (min-height:560px) {
-    .modern-sale #sale-cart { scroll-padding-block-end: 5em; }
-    .modern-sale #sale-cart > .total {
-        position: sticky;
-        bottom: -14px;
-        padding: 8px 14px;
-        margin: -8px -14px;
-        background: var(--paper);
-        border-block-start: var(--edge);
+    .modern-sale #sale-cart { scroll-padding-block-end:calc(var(--payment-space,0px) + 8px); }
+    .modern-sale #sale-cart .checkout-dock {
+        display:grid;
+        grid-template-columns:minmax(0,1fr);
+        gap:6px;
+        padding:8px 14px max(10px,env(safe-area-inset-bottom));
+        margin:0 -14px -14px;
+        background:var(--paper);
+        border-block-start:var(--edge);
+        overflow-wrap:anywhere;
     }
-    /* Keep the last applied action's focus outline above the sticky total. */
-    .modern-sale #sale-cart .bill-actions:not([hidden]) ~ .total {
-        margin-block-start: -2px;
-        padding-block-start: 2px;
+    .modern-sale #sale-cart .checkout-dock[data-pinned] {
+        position:sticky;
+        bottom:-14px;
+        z-index:1;
     }
+    .modern-sale #sale-cart .checkout-dock .checkout-actions { flex-wrap:nowrap; }
+    .modern-sale #sale-cart .checkout-dock button {
+        min-inline-size:0;
+        padding-inline:8px;
+        white-space:normal;
+        overflow-wrap:anywhere;
+    }
+    .modern-sale #sale-cart .checkout-dock #hold-sale { max-inline-size:46%; }
+    .modern-sale #sale-cart .checkout-dock #review { flex-basis:0; }
 }
 @media (max-height: 480px) and (max-width: 760px) {
     .modern-sale section { padding-block: 8px; }
@@ -2805,11 +2818,11 @@
             & button:enabled:hover {background:var(--tint);text-decoration:underline}
         }
         & .lines > [data-recent] {background:var(--tint);border-radius:9px}
-        & #sale-cart > .total {
+        & #sale-cart .checkout-dock > .total {
             display:flex;justify-content:space-between;align-items:baseline;
             font-size:1.1em;font-weight:600;letter-spacing:-.02em;
         }
-        & #sale-cart > .total output {font-size:1.65em;font-weight:750}
+        & #sale-cart .checkout-dock > .total output {font-size:1.65em;font-weight:750}
         & .checkout-actions {gap:6px}
         & .checkout-actions button {padding-inline:10px;font-size:.9em}
         & .checkout-actions #review {min-height:54px;font-size:1em;font-weight:700}

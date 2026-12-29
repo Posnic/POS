@@ -1494,6 +1494,11 @@ export function mountSale(root, { stockEntry, quickSale, loadSaleGuides, loadBas
         // Focusing the minus button alone can leave the product name clipped.
         const row=action.closest('.lines > div');
         if(row && row.offsetHeight<=lines.clientHeight)revealLine(row);
+        if(compact.matches && dock.hasAttribute('data-pinned')){
+            const bottom=get('#stock-notice').getBoundingClientRect().bottom;
+            const overlap=bottom-dock.getBoundingClientRect().top+6;
+            if(overlap>0)basket.scrollTop+=Math.ceil(overlap);
+        }
         return true;
     }
     function stockCorrection() {
@@ -2727,6 +2732,24 @@ export function mountSale(root, { stockEntry, quickSale, loadSaleGuides, loadBas
     });
     // Leave the original controls with their events, permission gates and
     // shortcut targets intact. On tills, group other documents above the sale.
+    // Keep the existing controls and keyboard layout's move/restore anchors.
+    // Hold is optional, so the payment button can also stand alone.
+    const dock=document.createElement('div');
+    dock.className='checkout-dock';
+    const basket=get('#sale-cart'), basketTotal=get('#sale-cart > .total');
+    basketTotal.before(dock);
+    dock.append(basketTotal,review.closest('.checkout-actions') || review);
+    const fitDock=new ResizeObserver(()=>{
+        const height=dock.offsetHeight;
+        // Leave room for the active field at high zoom or with long translations.
+        const pin=height>0 && height<=basket.clientHeight*.4;
+        dock.toggleAttribute('data-pinned',pin);
+        if(pin)basket.style.setProperty('--payment-space',height+'px');
+        else basket.style.removeProperty('--payment-space');
+    });
+    fitDock.observe(dock);
+    fitDock.observe(basket);
+    on(life.signal,'abort',()=>fitDock.disconnect());
     const wide=window.matchMedia('(min-width:960px)');
     const documents=Array.from(root.querySelectorAll('.cart-heading > :is(#find-receipt,#find-return,#take-payment,[id^=saved-])'));
     const tools=document.createElement('div');
