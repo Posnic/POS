@@ -50,15 +50,19 @@ function productComparison(question) {
   if (!/^(?:please )?compare /i.test(text)) return;
   // A complete unfiltered question must win before treating any of its
   // words (e.g. "the" in "for the last seven days") as an item name.
-  if (comparisonDays(text)?.days || adjacentCalendarPeriods(text)) return;
+  if (
+    comparisonDays(text)?.days ||
+    adjacentCalendarPeriods(text) ||
+    require('./ai-assist-income-language').periodComparison(text)
+  )
+    return;
   const after = /^(.*) for (.+)$/i.exec(text);
   const before =
-    /^(?:please )?compare (?:sales|revenue) (?:for|of|from) (.+?) ((?:for |in |over |this |last |previous |past |the last |the past |today |yesterday |\d+ ).+)$/i.exec(
+    /^(?:please )?compare (?:sales|revenue) (?:for|of|from) (.+?)(?: ((?:for |in |over |this |last |previous |past |the last |the past |\d+ ).+|today|yesterday))?$/i.exec(
       text
     );
-  const named = /^(?:please )?compare (.+?) (?:sales|revenue) (?:(?:for|in|over) )?(.+)$/i.exec(
-    text
-  );
+  const named =
+    /^(?:please )?compare (.+?) (?:sales|revenue)(?: (?:(?:for|in|over) )?(.+))?$/i.exec(text);
   for (const match of [after, before, named]) {
     // Keep unfiltered totals and other report dimensions with their normal routes.
     if (
@@ -71,7 +75,7 @@ function productComparison(question) {
       continue;
     if (!match) continue;
     const name = match === after ? match[2] : match[1];
-    const dates = match[2].replace(/^(?:for|over|in) /i, '');
+    const dates = (match[2] || '').replace(/^(?:for|over|in) /i, '');
     const base = match === after ? match[1] : 'Compare ' + dates;
     if (!/^(?:please )?compare\b/i.test(base) || /\b(?:profit|margin)\b/i.test(base)) continue;
     const period = adjacentCalendarPeriods(base);
@@ -81,6 +85,27 @@ function productComparison(question) {
     )
       continue;
     if (period) return { name, period };
+    if (match !== after) {
+      // Date-only, tender, employee and outlet requests are not product names.
+      if (
+        /^(?:today|yesterday|(?:this|previous|last|past|the last|the past) .+|(?:all|my|our|the) (?:branches|stores|outlets)|(?:cash|card|upi|credit)(?: only)?)$/i.test(
+          name
+        ) ||
+        /\b(?:days?|months?|weeks?|years?|against|vs|versus|branches|outlets|cashiers?|employees?|customers?|profit|margin|category)\b/i.test(
+          name
+        )
+      )
+        continue;
+      if (!dates) return { name };
+      if (/^(?:today|yesterday|(?:this|last|previous) (?:week|month|year))$/i.test(dates))
+        return {
+          name,
+          period: dates
+            .toLowerCase()
+            .replace(/^this /, '')
+            .replace(/^(?:last|previous) /, 'last_'),
+        };
+    }
     // Parse the period separately from the product. Use the same bounds and
     // equal-length validation as an outlet comparison, including full days.
     const window = comparisonDays(match === after ? base : 'Compare sales for ' + dates);

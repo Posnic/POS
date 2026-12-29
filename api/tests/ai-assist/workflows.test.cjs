@@ -49835,6 +49835,25 @@ test('calendar comparison groups both rupee labels without hiding currency preci
   assert.deepEqual(await sales.find(scope).sort({_id:1}).toArray(),before);
 });
 
+test('product comparison retains the product with a default period or a single calendar window',async t=>{
+  await useReportTestZone(t,'Asia/Kolkata');
+  const tea=await item('LEAF-6',{name:'Green Tea'}),cup=await item('CUP-9',{name:'Cup'});
+  const line=(item_id,item_name,total_amount)=>({item_id,item_name,total_amount,tax_amount:0,item_quantity:1});
+  const sales=db.collection('sales');
+  await sales.insertOne({...scope,date:new Date(),sale_process:'Add',payment_status:'Paid',currencyCode:'INR',
+    currencyDigits:2,sales_total:580,items_total:580,items:[line(tea,'Green Tea',80),line(cup,'Cup',500)]});
+  for(const question of ['Compare Green Tea sales','Compare sales of Green Tea','Compare sales for LEAF-6',
+    'Compare Green Tea sales this week','Compare revenue for Green Tea this month','Compare Green Tea revenue today']){
+    const r=await ask(question);
+    assert.equal(r.scope?.product_id,String(tea),question+' '+r.answer);
+    assert.deepEqual(r.presentation.rows,[['Previous period',0],['Current period',80]]);
+    assert.match(r.presentation.note,/Previous: .*Current: .*Asia\/Kolkata/);
+    assert.equal(r.period,question.includes('week')?'week':question.includes('month')?'month':'today');
+  }
+  const general=await ask('Compare my sales today');
+  assert.deepEqual(general.presentation.rows,[['Previous period',0],['Current period',580]]);
+});
+
 test('product comparison honours rolling windows and preserves the range across product changes',async t=>{
   await useReportTestZone(t,'Asia/Kolkata');
   const now=require('moment-timezone').tz('Asia/Kolkata');
@@ -49958,7 +49977,7 @@ test('product comparison isolates receipt lines, carries the item and refuses am
   }
   const classifier=require('../../src/services/ask-posnic.service');
   for(const q of ['Compare my sales today with yesterday','Compare total sales this month to last month',
-    'Compare gross profit this month to last month','Compare sales this week with last week'])
+    'Compare gross profit this month to last month','Compare sales this week with last week','Compare cost of sales today vs yesterday'])
     assert.equal(classifier.productComparison(q),undefined,q);
   const next=await post('ask',{question:'What about this week?',conversation_id:reply.conversation_id});
   assert.equal(next.scope.product_id,String(tea));
