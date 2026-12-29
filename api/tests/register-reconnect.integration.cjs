@@ -423,7 +423,7 @@ test('a shift synced before disconnection publishes its offline journal and clos
   assert.equal((await edge.collection(collection).findOne(thirdId)).register_status, 'Closed');
 });
 
-test('a register hold arriving after the last agent check prevents desktop retirement', async (t) => {
+test('local parked stock or a late register hold prevents desktop retirement', async (t) => {
   const fs = require('node:fs');
   const { randomUUID } = require('node:crypto');
   const { runRegisterSync } = require(path.join(root, 'apps/sync-agent/src/register-sync'));
@@ -471,6 +471,41 @@ test('a register hold arriving after the last agent check prevents desktop retir
     initialSyncComplete: true,
     replicaReady: { deviceId, revision, branches: ['one'] },
   });
+  // A replica can see another till's held cart. Only the reserving writer
+  // owns the local stock receipt and must remain available to settle it.
+  const held = { _id: new ObjectId(), sale_process: 'Hold', parked_stock_local: true };
+  await local.collection('sales').insertOne(held);
+  const ticket = { deviceId, revision, expiresAt: Date.now() + 60000, id: randomUUID() };
+  let backups = 0;
+  const retire = (phase) =>
+    gate.command(
+      { ...ticket, phase },
+      () => true,
+      async () => {
+        backups++;
+        return { success: true, verifiedAtCreation: true };
+      },
+      local
+    );
+  assert.equal(await retire('hold'), 'held');
+  assert.equal(await retire('backup'), 'verified');
+  await require('../src/services/parked-stock').record(
+    local,
+    held._id,
+    { branch_id: branchId, license: 'training' },
+    new Map([['line', { itemId: new ObjectId(), quantity: 2 }]])
+  );
+  assert.equal(await retire('commit'), 'blocked');
+  assert.equal(fs.existsSync(path.join(dir, 'retired-v1.lock')), false);
+  assert.equal(await retire('hold'), 'held');
+  assert.equal(await retire('backup'), 'blocked');
+  assert.equal(backups, 1);
+  assert.ok(await local.collection('_local_parked_stock').findOne({ _id: held._id }));
+  await local.collection('sales').updateOne(
+    { _id: held._id },
+    { $set: { sale_process: 'Add', payment_status: 'Paid' } }
+  );
+
   for (const code of ['REGISTER_RECEIVER_INCOMPATIBLE', 'REGISTER_SYNC_CONFLICT', null]) {
     const task = { deviceId, revision, expiresAt: Date.now() + 60000, id: randomUUID() };
     const command = (phase) =>

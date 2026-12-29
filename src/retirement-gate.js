@@ -48,6 +48,16 @@ module.exports = function retirementGate(profile) {
         ['_posnic_sync', {type:'counter-v1','responses.0':{$exists:true}}]]) {
         if (await db.collection(name).findOne(filter, {projection:{_id:1}, maxTimeMS:3000}) !== null) return false;
       }
+      // A drained outbox does not transfer cancellation authority. Keep the
+      // writer available while a held sale still has a local stock receipt.
+      const reservations = await db.collection('_local_parked_stock').aggregate([
+        { $project: { _id: 1 } },
+        { $lookup: { from: 'sales', localField: '_id', foreignField: '_id', as: 'cart' } },
+        { $match: { 'cart.sale_process': 'Hold' } },
+        { $limit: 1 },
+        { $project: { _id: 1 } },
+      ], { maxTimeMS: 3000 }).toArray();
+      if (reservations.length) return false;
       // The register lane can be held with an empty outbox. Recheck the
       // prepared replica here, including after the agent verified the backup.
       const status = await db.collection('_posnic_sync').findOne({_id:'__status'}, {

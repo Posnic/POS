@@ -25,7 +25,13 @@ test('desktop and LAN admissions, verified copy, retained data and restart', asy
   const ready={initialSyncComplete:true,replicaReady:{deviceId:msg.deviceId,revision:msg.revision}};
   let status=ready;
   const command=(phase,overrides)=>gate.command({...msg,phase,...overrides},()=>current,async()=>copy,
-    {collection:name=>({findOne:async query=>query._id==='__status'?status:dirty===name?{}:null})});
+    {collection:name=>({
+      aggregate:()=>({toArray:async()=>{
+        if (dirty===name) throw new Error('Stock check timed out');
+        return [];
+      }}),
+      findOne:async query=>query._id==='__status'?status:dirty===name?{}:null
+    })});
   let finish,started;
   const saleStarted=new Promise(resolve=>{started=resolve;});
   const server=http.createServer((req,res)=>{
@@ -45,7 +51,7 @@ test('desktop and LAN admissions, verified copy, retained data and restart', asy
   assert.equal(await command('inspect',{expiresAt:1}),'expired');
   assert.equal(await post('/desktop'),200);
   assert.equal(await command('hold',{revision:3}),'blocked');
-  for(dirty of ['sync_outbox','cashregister','_posnic_sync']){
+  for(dirty of ['sync_outbox','cashregister','_posnic_sync','_local_parked_stock']){
     assert.equal(await command('hold'),'held');
     assert.equal(await post('/desktop'),423);
     assert.equal(await command('backup'),'blocked');
