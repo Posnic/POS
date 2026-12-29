@@ -67,6 +67,8 @@ The connection is scoped to the application instance, database, license, branch 
 
 For an unlocked manifest, Posnic also shows warnings for recent ZIPs with the requested filename when approval is missing, blocked or unavailable. A tag and filename alone cannot establish the extension identity or version. Only an approved match offers **Verify and review access**. If any dependency in this repository lacks a unique approved match, no package from that selection can be staged. Choose **Refresh releases** after Posnic updates its review. Exact locks still use only the pinned tag and asset.
 
+Before downloading and again before staging, Posnic rechecks approval and branch rollback history for the resolved packages in the selected repository. If one loses approval or matches a known rollback, refresh the list and choose a reviewed replacement for that dependency. Other repositories are checked separately. Each package still needs its own permission review.
+
 Paste an optional manifest into the repository form. Exact versions, caret and tilde ranges for stable releases are supported. Only entries for the selected repository are resolved. For each it selects the highest matching approved version available among up to 50 ZIPs in the 20 most recent releases. Drafts and prereleases are ignored. No code is executed from a repository checkout.
 
 ```json
