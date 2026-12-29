@@ -1,9 +1,44 @@
 const units = require('../../../src/helpers/selling-units');
+const { netChanges, stockUnits } = require('../../../src/helpers/parked-stock-units');
 const pipe = {
   unit: 'm',
   selling_price: 100,
   selling_units: [{ unit: 'ft', factor: 0.3048, price: 32 }],
 };
+
+test('a held box and its reversal preserve all nine stock decimals', () => {
+  const line = { unit_conversion: { unit: 'Box', base_unit: 'kg', factor: 0.45359237, whole_units: true } };
+  const change = units.stockChange(line, 1, 2);
+  const forward = netChanges([{ item_id: 'a', stock_quantity: change, process: 'add' }]).get('a');
+  expect(stockUnits(forward)).toBe(-0.45359237);
+  expect(units.stockBalance(1.546407639, stockUnits(forward))).toBe(1.092815269);
+  expect(units.stockBalance(1.092815269, -stockUnits(forward))).toBe(1.546407639);
+  expect(units.stockChange(line, 2, 1)).toBe(change);
+  expect(stockUnits(-305)).toBe(-0.305);
+  expect(stockUnits(6000)).toBe(6);
+});
+
+test('mixed pack changes net by product before conversion to the recovery format', () => {
+  const net = netChanges([
+    { item_id: 'a', stock_quantity: 100000000, process: 'add' },
+    { item_id: 'b', item_quantity: 3, process: 'cancel' },
+    { item_id: 'a', stock_quantity: 0.000000001, process: 'add' },
+    { item_id: 'a', stock_quantity: 100000000, process: 'cancel' },
+  ]);
+  expect(stockUnits(net.get('a'))).toBe(-0.000000001);
+  expect(net.get('b')).toBe(3000);
+  for (const amount of [NaN, Infinity, 0, -1, 1e-10, Number.MAX_SAFE_INTEGER]) {
+    expect(() => netChanges([{ item_id: 'a', stock_quantity: amount, process: 'add' }])).toThrow();
+  }
+});
+
+test('editing a repeating conversion uses the difference of the two line totals', () => {
+  const line = { unit_conversion: { factor: 1 / 3 } };
+  expect(units.stockChange(line, 1, 2)).toBe(0.333333334);
+  expect(units.stockChange(line, 2, 1)).toBe(0.333333334);
+  expect(units.stockChange(line, 2, 3)).toBe(0.333333333);
+});
+
 test('feet use an explicit conversion and returns retain the sale snapshot', () => {
   const snapshot = units.resolve(pipe, 'ft');
   expect(snapshot).toMatchObject({ unit: 'ft', base_unit: 'm', factor: 0.3048, price: 32 });

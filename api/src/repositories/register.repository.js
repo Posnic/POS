@@ -1,4 +1,5 @@
 const { localRegister, isReplica } = require('../utils/register-authority');
+const { stockUnits } = require('../helpers/parked-stock-units');
 const { policy, snapshot, toMinor, fromMinor } = require('../utils/currency');
 const {
   tally,
@@ -2132,7 +2133,7 @@ class RegisterRepository {
       if (refused && await (await BaseModel.getDb()).collection('items').findOne({
         _id: refused.id, license: licenseId, branch_id: branchId,
         track_inventory: { $in: [true, 'true'] }, negative_stock: { $ne: true },
-        available_quantity: { $type: 'number', $lt: -refused.milli / 1000 },
+        available_quantity: { $type: 'number', $lt: -stockUnits(refused.milli) },
       }, { projection: { _id: 1 } })) error.parkedShortItem = String(refused.id);
       throw error;
     }

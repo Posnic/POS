@@ -3,25 +3,8 @@ const { ObjectId } = require('mongodb');
 const StockLogs = require('../repositories/stock-log.repository');
 const outbox = require('../sync/outbox');
 
-// One net delta per SKU in stock units, even if the sale uses several packs.
-function netChanges(changes) {
-  const quantities = new Map();
-  for (const change of changes) {
-    const key = String(change.item_id);
-    const scaled = Number(change.stock_quantity ?? change.item_quantity) * 1000;
-    if (
-      !Number.isSafeInteger(Math.round(scaled)) ||
-      scaled <= 0 ||
-      Math.abs(scaled - Math.round(scaled)) > 1e-6
-    )
-      throw new Error('Check unit precision before resuming this sale.');
-    quantities.set(
-      key,
-      (quantities.get(key) || 0) + (change.process === 'add' ? -1 : 1) * Math.round(scaled)
-    );
-  }
-  return quantities;
-}
+const { netChanges, stockUnits } = require('../helpers/parked-stock-units');
+const { stockBalanceExpression, stockChange } = require('../helpers/selling-units');
 
 // Review is advisory. Only the conditional stock movement can authorize payment.
 async function shortageIndex(db, scope, items, counts) {
@@ -33,7 +16,7 @@ async function shortageIndex(db, scope, items, counts) {
     const id = String(line.item_id);
     changes.push({
       item_id: id, process: delta > 0 ? 'add' : 'cancel',
-      stock_quantity: require('../helpers/selling-units').stockQuantity(line, Math.abs(delta)),
+      stock_quantity: stockChange(line, line.item_quantity, counts[index]),
     });
     if (delta > 0 && !increased.has(id)) increased.set(id, index);
   }
@@ -44,7 +27,7 @@ async function shortageIndex(db, scope, items, counts) {
     ...scope, _id: { $in: ids }, track_inventory: { $in: [true, 'true'] }, negative_stock: { $ne: true },
   }, { projection: { available_quantity: 1 } }).toArray();
   const short = new Set(tracked.filter(item =>
-    item.available_quantity < -net.get(String(item._id)) / 1000).map(item => String(item._id)));
+    item.available_quantity < -stockUnits(net.get(String(item._id)))).map(item => String(item._id)));
   for (const [id, index] of increased) if (short.has(id)) return index;
   return -1;
 }
@@ -80,9 +63,10 @@ async function move(db, scope, line, audit, reverse = false) {
   const items = db.collection('items');
   const key = { ...scope, _id: line.id };
   const field = 'parked_stock.' + line.forward;
-  const amount = ((reverse ? -1 : 1) * line.milli) / 1000;
+  const movement = stockUnits(line.milli);
+  const amount = reverse ? -movement : movement;
   const current = '$available_quantity';
-  const balance = { $round: [{ $add: [current, amount] }, 3] };
+  const balance = stockBalanceExpression(current, amount);
   const receipt = { opening: current, closing: balance, at: '$$NOW' };
   const condition = reverse
     ? {
@@ -135,8 +119,8 @@ async function move(db, scope, line, audit, reverse = false) {
   await outbox.enqueueInventory(line.id, outbox.REASONS.ADJUSTMENT, db);
   if (audit.enabled) {
     for (const [operationId, record, delta] of [
-      [line.forward, saved, line.milli],
-      [line.reverse, saved.undo, -line.milli],
+      [line.forward, saved, movement],
+      [line.reverse, saved.undo, -movement],
     ]) {
       if (!record) continue;
       const log = await new StockLogs().createStockLog(
@@ -152,10 +136,10 @@ async function move(db, scope, line, audit, reverse = false) {
           changed_by: audit.userName,
           changed_by_userid: audit.userId,
           action: delta > 0 ? 'Add' : 'Subtract',
-          item_quantity: Math.abs(delta) / 1000,
+          item_quantity: Math.abs(delta),
           opening_balance: record.opening,
           closing_balance: record.closing,
-          count: (delta > 0 ? '+' : '') + delta / 1000,
+          count: (delta > 0 ? '+' : '') + delta,
         },
         { db, license: scope.license }
       );

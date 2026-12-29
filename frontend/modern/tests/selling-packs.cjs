@@ -1,9 +1,13 @@
 const assert=require('node:assert/strict');
 const code='8123000002186';
 const packs=factor=>[{unit:'Box',factor,price:210,whole_units:true}];
+const pound=process.argv.includes('--pound-box');
+const kg=0.45359237;
 exports.seed=async db=>{
     assert.equal((await db.collection('items').updateOne({name:'Croissant'},{$set:{
-        unit:'Pc',available_quantity:8,quantity:8,barcodes:[code],selling_units:packs(6)
+        barcodes:[code],...(pound
+            ? {unit:'kg',available_quantity:2.000000009,quantity:2.000000009,selling_units:packs(kg)}
+            : {unit:'Pc',available_quantity:8,quantity:8,selling_units:packs(6)})
     }})).matchedCount,1);
 };
 exports.exercise=async(page,db,session)=>{
@@ -14,10 +18,12 @@ exports.exercise=async(page,db,session)=>{
     },()=>resolve(200),xhr=>resolve(xhr.status))),lines,session.registerId);
     const box={item_id:selected.id,item_unit:'Box',item_quantity:1,line_id:'pack_a',counter_pack:{base:'Pc',factor:6}};
     const piece={...box,item_unit:'Pc',line_id:'pack_b',counter_pack:{base:'Pc',factor:1}};
-    assert.equal(await preview([piece,box]),200);
-    for(const invalid of [[box,{...piece,line_id:'pack_a'}],[box,{...box,line_id:'pack_c'}],
-        [{...box,item_quantity:.5}],[{...box,counter_pack:{base:'Pc',factor:5}}],
-        [{...piece,item_unit:'Case'}],[{...box,line_id:undefined}]])assert.equal(await preview(invalid),422);
+    if(!pound){
+        assert.equal(await preview([piece,box]),200);
+        for(const invalid of [[box,{...piece,line_id:'pack_a'}],[box,{...box,line_id:'pack_c'}],
+            [{...box,item_quantity:.5}],[{...box,counter_pack:{base:'Pc',factor:5}}],
+            [{...piece,item_unit:'Case'}],[{...box,line_id:undefined}]])assert.equal(await preview(invalid),422);
+    }
     const press=k=>page.keyboard.press(k);
     const wait=selector=>page.waitForSelector(selector,{visible:true,timeout:6000});
     const capture=async name=>{
@@ -47,6 +53,75 @@ exports.exercise=async(page,db,session)=>{
     await press('Enter');
     await wait('#kb-save:enabled');
     assert.match(await page.$eval('.lines',el=>el.innerText),/Box/);
+    if(pound){
+        const reduce=process.argv.includes('--fewer-boxes');
+        if(reduce){
+            await page.focus('#product-query');
+            await press('ArrowDown');
+            await press('+');
+            await page.waitForFunction(()=>document.querySelector('#sale-cart .total output').innerText.includes('420'));
+        }
+        await press('F4');
+        await wait('#park-confirm:focus');
+        await press('Enter');
+        await wait('#product-query:focus');
+        const held=await db.collection('sales').findOne();
+        assert.equal(held.sale_process,'Hold');
+        const before=reduce?1.092815269:1.546407639;
+        assert.equal(await stock(),before);
+        console.log('STATE pound hold',before);
+        await page.focus('#parked');
+        await press('Enter');
+        const row='#parked-list .parked-entry > button:first-child';
+        await wait(row);
+        await page.focus(row);
+        await press('Enter');
+        await wait('#adjust-held:enabled');
+        await page.focus('#adjust-held');
+        await press('Enter');
+        await wait('#held-qty-0:focus');
+        await press(reduce?'-':'+');
+        await press('Enter');
+        await wait('#held-given:focus');
+        assert.equal(await stock(),before);
+        await page.keyboard.type('500');
+        await capture('box-change');
+        await press('Enter');
+        await wait('#collect-held:focus');
+        await press('Enter');
+        await wait('#product-query:focus');
+        const sale=await db.collection('sales').findOne({_id:held._id});
+        assert.equal(sale.payment_status,'Paid');
+        assert.equal(await db.collection('sales').countDocuments(),1);
+        assert.equal(sale.items.length,1);
+        assert.equal(sale.items[0].line_id,held.items[0].line_id);
+        assert.equal(sale.items[0].unit_conversion.factor,kg);
+        assert.equal(sale.items[0].item_quantity,reduce?1:2);
+        assert.equal(sale.sales_total,reduce?210:420);
+        assert.equal(sale.change_due,reduce?290:80);
+        if(session.registerId){
+            const shift=await db.collection('cashregister').findOne({register_status:'Opened'});
+            assert.equal(String(shift._id),session.registerId);
+            assert.equal(shift.parked_checkout_locks?.length||0,0);
+            const entries=shift.register_sales.filter(row=>String(row.sales_id)===String(held._id));
+            assert.equal(entries.length,1);
+            assert.equal(entries[0].register_amount,sale.sales_total);
+            const {tally}=require('../../../api/src/helpers/register-tally');
+            assert.equal(tally(shift,{currencyDigits:session.digits}).get('cash'),(100+sale.sales_total)*100);
+        }else assert.equal(sale.parked_checkout_locks?.length||0,0);
+        const after=reduce?1.546407639:1.092815269;
+        assert.equal(await stock(),after);
+        const logs=await db.collection('stocklogs').find({}).sort({_id:1}).toArray();
+        assert.equal(logs.length,2);
+        const log=logs[1];
+        assert.equal(log.opening_balance,before);
+        assert.equal(log.closing_balance,after);
+        assert.equal(Number(log.item_quantity),kg);
+        assert.equal(log.action,reduce?'Add':'Subtract');
+        assert.equal(Number(log.count),reduce?kg:-kg);
+        console.log('STATE pound box paid',sale.sales_total,'stock and audit',before,after);
+        return;
+    }
     await scan();
     assert.ok(await page.$('#unit-options button:nth-child(2):disabled'));
     await press('Enter');

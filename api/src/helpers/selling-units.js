@@ -66,6 +66,12 @@ function stockBalance(opening, change) {
   return Number((Number(opening) + Number(change)).toFixed(9));
 }
 
+// A revised line must use exactly the stock of a fresh sale at that count.
+// With a repeating factor, rounding the count difference alone can drift.
+function stockChange(line, previous, next) {
+  return Math.abs(stockBalance(stockQuantity(line, next), -stockQuantity(line, previous)));
+}
+
 function stockBalanceExpression(opening, change) {
   if (!Number.isFinite(change)) throw new Error('Invalid stock movement.');
   return { $round: [{ $add: [opening, change] }, 9] };
@@ -84,4 +90,4 @@ function returnUnit(line) {
   return { unit, base: { quantity: stockQuantity(line), unit: conversion.base_unit } };
 }
 
-module.exports = { normalize, resolve, stockQuantity, stockBalance, stockBalanceExpression, returnUnit };
+module.exports = { normalize, resolve, stockQuantity, stockChange, stockBalance, stockBalanceExpression, returnUnit };

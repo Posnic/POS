@@ -1092,6 +1092,7 @@ const processSaleWithWalletAccess = async (
 
       // Calculate Changes (Old Item logic)
       let changeQty = 0;
+      let oldQty = 0;
       let changeProcess = '';
       let finalStatus = quickLines?.has(itemId) ? 'instant' : item.item_status || '';
 
@@ -1102,7 +1103,6 @@ const processSaleWithWalletAccess = async (
       } else {
         // Edit Mode
         const itemIdStr = orderLine.key(item);
-        let oldQty = 0;
         let oldStatus = '';
 
         if (oldItemsData[itemIdStr]) {
@@ -1130,9 +1130,8 @@ const processSaleWithWalletAccess = async (
           item_name: document.name,
           ...require('../utils/item-localization').snapshot(document),
           item_quantity: changeQty,
-          stock_quantity: require('../helpers/selling-units').stockQuantity(
-            { unit_conversion: unitConversion },
-            changeQty
+          stock_quantity: id === '' ? stockQuantity : require('../helpers/selling-units').stockChange(
+            { unit_conversion: unitConversion }, oldQty, itemQuantity
           ),
           process: changeProcess,
           item_code: document.itemid,
