@@ -4171,7 +4171,7 @@ $(function () {
             return removeReportViews(view,error.message,row=>row.intent===view.intent && row.branch===view.branch);
         return retireReports(view,error.message,error.code==='ASSIST_CATALOG_FINANCIALS');
     }
-    const itemOnlyCatalog=new Set(['low_stock','negative_stock','zero_stock','out_of_stock','missing_product_images',
+    const itemOnlyCatalog=new Set(['low_stock','negative_stock','stock_quantity','zero_stock','out_of_stock','missing_product_images',
         'missing_selling_prices','catalog_name_review','duplicate_products']);
     // Only recheck chats that still show an employee list. A new directory
     // answer is already current. Otherwise use the same scoped history read
@@ -4926,7 +4926,7 @@ $(function () {
         if(!window.crypto?.subtle)throw Error('Use a secure POS connection to verify this report.');
         const view=report.presentation;
         const pricing=report.intent==='margin_review';
-        const stock=['negative_stock','zero_stock','out_of_stock'].includes(report.intent);
+        const stock=['negative_stock','stock_quantity','zero_stock','out_of_stock'].includes(report.intent);
         const fields=fieldReviews.has(report.intent);
         const {count,digits}=fields?{count:view.catalogCount}:stock?{count:view.stockCount}:pricing?view.marginScenario:view.valuation;
         const preview=new Map(view.itemIds.map((id,i)=>[id,view.rows[i]]));
@@ -4957,7 +4957,7 @@ $(function () {
     async function exportCatalog(report,current,collect){
         const pricing=report.intent==='margin_review';
         if(pricing && !report.presentation?.marginScenario)throw Error('Run the pricing review again to verify current prices.');
-        const stock=['negative_stock','zero_stock','out_of_stock'].includes(report.intent);
+        const stock=['negative_stock','stock_quantity','zero_stock','out_of_stock'].includes(report.intent);
         if(stock && !Number.isSafeInteger(report.presentation?.stockCount))throw Error('Run the inventory report again.');
         const fields=fieldReviews.has(report.intent);
         if(fields && (!Number.isSafeInteger(report.presentation?.catalogCount) ||
@@ -4969,7 +4969,7 @@ $(function () {
         const parts=['\uFEFF'];
         let count=0, after=null, roleScope, pageIndex=0;
         do {
-            const page=await request('reports/catalog',{report_branch:report.catalog_branch,intent:report.intent,after,gaps:report.gaps,category:report.category,bps:report.bps,stockLocale:report.stockLocale});
+            const page=await request('reports/catalog',{report_branch:report.catalog_branch,intent:report.intent,after,gaps:report.gaps,quantity:report.intent==='stock_quantity'?report.quantity:undefined,category:report.category,bps:report.bps,stockLocale:report.stockLocale});
             if(!current())return 0;
             // A permitted quantity export may be the first response after a role change.
             if(page.costVisible===false){
@@ -5482,7 +5482,7 @@ $(function () {
             recordLink($('<div class="assist-record-actions">').appendTo(feed),report.link,i18n.t('lang_new_purchase','New Purchase'));
             return;
         }
-        if(['margin_review','stock_valuation','out_of_stock','negative_stock','zero_stock','missing_selling_prices','below_purchase_cost','missing_purchase_costs','missing_product_images','incomplete_catalog','catalog_name_review','duplicate_products'].includes(report.intent) && report.link==='#/items'){
+        if(['margin_review','stock_valuation','out_of_stock','negative_stock','stock_quantity','zero_stock','missing_selling_prices','below_purchase_cost','missing_purchase_costs','missing_product_images','incomplete_catalog','catalog_name_review','duplicate_products'].includes(report.intent) && report.link==='#/items'){
             const actions=reportControls(report);
             recordLink(actions,report.link,i18n.t('lang_items','Items'));
             if(saved && nameReports.has(report.intent)){

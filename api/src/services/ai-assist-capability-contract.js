@@ -14,7 +14,7 @@ const groups = {
   Customers:
     'paymentReminders overdueCustomers customerBalances receivableAgeing lowerSpend spendingGroups retentionOpportunities customerBreakdown customerRanking loyaltyPoints customerMatches customerExists lapsedCustomers repeatBuyers distinctBuyers customerBirthdays unconvertedCustomers multiMethodCustomers returningCustomers customerStatement customerPurchases customerSuggestions customer',
   Inventory:
-    'stockCover surplusStock stockVelocity compareBranchStock suggestTransfers clearanceReview dormantStock stockForecast negativeStock zeroStock lowStock depletedStock stockValuation adjustmentOutliers stockHealth unsold',
+    'stockCover surplusStock stockVelocity compareBranchStock suggestTransfers clearanceReview dormantStock stockForecast stockQuantity negativeStock zeroStock lowStock depletedStock stockValuation adjustmentOutliers stockHealth unsold',
   Products:
     'duplicateProducts catalogNameReview incompleteCatalog missingProductImages missingSellingPrices marginReview belowPurchaseCost missingPurchaseCosts',
   Purchasing:
