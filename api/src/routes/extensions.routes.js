@@ -364,10 +364,17 @@ function createRouter({ authenticate = protect, registry = runtime, executor = e
     }
   );
   installer.get('/status', async (req, res) => {
+    res.set('Cache-Control', 'no-store');
+    let unavailableReason = process.env.POSNIC_EXTENSIONS_ROOT &&
+      (process.env.POSNIC_EXTENSIONS_PUBLIC_KEY || process.env.POSNIC_EXTENSIONS_PUBLIC_KEY_FILE)
+      ? 'configuration'
+      : undefined;
     try {
       const queue = require('../services/extension-install-queue'),
         config = queue.configuration();
+      unavailableReason = 'queue';
       const pending = queue.read(config.root);
+      unavailableReason = 'status';
       const owned =
         pending &&
         pending.license === String(req.installScope.license) &&
@@ -406,7 +413,13 @@ function createRouter({ authenticate = protect, registry = runtime, executor = e
         busy: !!pending,
       });
     } catch {
-      res.json({ available: false, pending: null, busy: false });
+      res.json({
+        available: false,
+        unavailableReason,
+        safeMode: !!req.app?.locals?.extensionSafeMode,
+        pending: null,
+        busy: false,
+      });
     }
   });
   installer.post(

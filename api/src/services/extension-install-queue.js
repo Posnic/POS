@@ -22,7 +22,11 @@ function file(root) {
 function read(root) {
   const filename = file(root);
   try {
-    return JSON.parse(readExtensionFile(filename, 4096).toString('utf8'));
+    const request = JSON.parse(readExtensionFile(filename, 4096).toString('utf8'));
+    // Only a missing file means an empty queue. Never let JSON null or
+    // an incomplete request appear to leave the host open for installation.
+    validate(request);
+    return request;
   } catch (error) {
     if (error.code === 'ENOENT') return null;
     throw error;

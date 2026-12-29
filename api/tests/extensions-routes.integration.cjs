@@ -88,6 +88,60 @@ const request = (path, { token = 'owner', body, key = 'request-operation-001' } 
     },
     ...(body ? { body: JSON.stringify(body) } : {}),
   });
+test('damaged queue is distinct from missing setup and does not prevent a branch emergency stop', async (t) => {
+  const fs = require('node:fs');
+  const path = require('node:path');
+  const root = fs.mkdtempSync(path.join(require('node:os').tmpdir(), 'queue-recovery-'));
+  const file = path.join(root, '.activation-request.json');
+  const installation = url.replace('/posnic.example', '/installation');
+  const headers = { Authorization: 'Bearer owner', 'Content-Type': 'application/json' };
+  const filter = { license, branch_id: branchId, extensionId: 'example.broken' };
+  const data = { note: 'retain this branch' };
+  const keys = ['POSNIC_EXTENSIONS_ROOT', 'POSNIC_EXTENSIONS_PUBLIC_KEY', 'POSNIC_EXTENSIONS_PUBLIC_KEY_FILE'];
+  const previous = keys.map((key) => process.env[key]);
+  t.after(async () => {
+    keys.forEach((key, i) => {
+      if (previous[i] === undefined) delete process.env[key];
+      else process.env[key] = previous[i];
+    });
+    fs.rmSync(root, { recursive: true, force: true });
+    await db.collection('extension_installations').deleteOne(filter);
+    await db.collection('extension_namespaces').deleteOne(filter);
+  });
+  const status = async () => (await fetch(installation + '/status', { headers })).json();
+  keys.forEach((key) => delete process.env[key]);
+  assert.equal((await status()).available, false);
+  process.env.POSNIC_EXTENSIONS_ROOT = root;
+  process.env.POSNIC_EXTENSIONS_PUBLIC_KEY_FILE = path.join(root, 'missing.pub');
+  assert.equal((await status()).unavailableReason, 'configuration');
+  process.env.POSNIC_EXTENSIONS_PUBLIC_KEY = require('node:crypto')
+    .generateKeyPairSync('ed25519').publicKey.export({ type: 'spki', format: 'pem' });
+  assert.equal((await status()).available, true);
+  for (const content of ['null', '{}', '{"id":"other.private",']) {
+    fs.writeFileSync(file, content);
+    const response = await status();
+    assert.equal(response.available, false);
+    assert.equal(response.unavailableReason, 'queue');
+    assert.equal(response.pending, null);
+    assert.doesNotMatch(JSON.stringify(response), /other.private|missing.pub|queue-recovery-/);
+    assert.equal(fs.readFileSync(file, 'utf8'), content);
+  }
+  await db.collection('extension_installations').insertOne({
+    ...filter, version: '1.0.0', packageDigest: 'd'.repeat(64), enabled: true,
+  });
+  const namespaceId = require('node:crypto').createHash('sha256')
+    .update([license, branchId, filter.extensionId].join(':')).digest('hex');
+  await db.collection('extension_namespaces').insertOne({ _id: namespaceId, ...filter, data, revision: 1 });
+  const stopped = await fetch(installation + '/recovery', {
+    method: 'POST', headers, body: JSON.stringify({ id: filter.extensionId, action: 'disable' }),
+  });
+  assert.equal(stopped.status, 200);
+  const row = await db.collection('extension_namespaces').findOne(filter);
+  assert.equal(row.lifecycle.enabled, false);
+  assert.deepEqual(row.data, data);
+  assert.equal(fs.readFileSync(file, 'utf8'), '{"id":"other.private",');
+});
+
 test('only managers see the current branch policy and required packages retain emergency protection', async t => {
   const collection = db.collection('extension_device_assignments');
   const row = {

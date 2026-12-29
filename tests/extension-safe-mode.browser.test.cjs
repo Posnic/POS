@@ -59,7 +59,7 @@ test('startup fallback works without API and the manager sees why the till pause
       local: { get: () => 'demo' },
       request(options, done) {
         if (options.url.endsWith('/installation/status'))
-          return done({ available: true, safeMode: true });
+          return done({ available: !window.broken, safeMode: true, unavailableReason: window.broken });
         if (options.url.endsWith('/installation/recovery'))
           return done({ items: [{ id: 'example.orders', version: '1.2.0', enabled: true }] });
         done({ extensions: [], canManage: window.owner, safeReason: 'interrupted' });
@@ -76,6 +76,21 @@ test('startup fallback works without API and the manager sees why the till pause
   if (process.env.PRINT_EVIDENCE_DIR)
     await page.screenshot({
       path: path.join(process.env.PRINT_EVIDENCE_DIR, 'extension-auto-paused.png'),
+      animations: 'disabled',
+      fullPage: true,
+    });
+  await page.evaluate(() => { window.broken = 'queue'; });
+  await page.getByRole('button', { name: 'Install or update', exact: true }).click();
+  await page.getByText(/cannot read the installation queue/).waitFor();
+  assert.equal(await page.getByRole('button', { name: 'Cancel queued installation' }).count(), 0);
+  assert.equal(await page.locator('input[type=file]').count(), 0);
+  await page.getByRole('button', { name: 'Recovery', exact: true }).click();
+  await page.getByText(/cannot read the installation queue.*retain its data/).waitFor();
+  await page.getByRole('button', { name: 'Disable and retain data' }).waitFor();
+  assert.equal(await page.getByRole('button', { name: 'Review previous version' }).count(), 0);
+  if (process.env.PRINT_EVIDENCE_DIR)
+    await page.screenshot({
+      path: path.join(process.env.PRINT_EVIDENCE_DIR, 'extension-queue-recovery.png'),
       animations: 'disabled',
       fullPage: true,
     });
