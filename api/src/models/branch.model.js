@@ -1579,7 +1579,9 @@ class BranchModel {
         const existing = await this.model.findOne(filter).select('register').lean();
         if (!existing) return { status: false, message: 'Branch not found' };
         const edit = require('../utils/branch-register-edit').editRegisters(
-          existing, data, () => new Types.ObjectId()
+          existing,
+          data,
+          () => new Types.ObjectId()
         );
         if (!edit.status) return edit;
         registerUpdate.register = edit.register;

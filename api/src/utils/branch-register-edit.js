@@ -20,14 +20,27 @@ function editRegisters(doc, data, makeId) {
   const tracked = data.register_ids !== undefined || data.register_before !== undefined;
   const ids = data.register_ids;
   const before = data.register_before;
-  if (tracked && (!Array.isArray(ids) || ids.length !== data.register.length ||
-      !Array.isArray(before) || before.length !== rows.length)) return conflict();
+  if (
+    tracked &&
+    (!Array.isArray(ids) ||
+      ids.length !== data.register.length ||
+      !Array.isArray(before) ||
+      before.length !== rows.length)
+  )
+    return conflict();
 
   for (const [i, row] of rows.entries()) {
     const id = String(row?.register_id || '');
     const name = String(row?.register_name || row?.name || row || '').trim();
-    if (tracked && (!Array.isArray(before[i]) || before[i][0] !== id ||
-        before[i][1] !== name || !id || byId.has(id))) return conflict();
+    if (
+      tracked &&
+      (!Array.isArray(before[i]) ||
+        before[i][0] !== id ||
+        before[i][1] !== name ||
+        !id ||
+        byId.has(id))
+    )
+      return conflict();
     if (id) byId.set(id, row);
     if (name) byName.set(name, row);
   }
@@ -41,8 +54,12 @@ function editRegisters(doc, data, makeId) {
     if (!tracked && !name) continue;
     const old = tracked ? byId.get(ids[i]) : byName.get(name);
     if (tracked && ids[i] !== null && !old) return conflict();
-    if (!name || (tracked && name.length < 3 && name !== old?.register_name) ||
-        names.has(name.toLowerCase())) return invalid();
+    if (
+      !name ||
+      (tracked && name.length < 3 && name !== old?.register_name) ||
+      names.has(name.toLowerCase())
+    )
+      return invalid();
     names.add(name.toLowerCase());
     if (old?.register_id) {
       const key = String(old.register_id);

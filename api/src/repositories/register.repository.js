@@ -1783,7 +1783,8 @@ class RegisterRepository {
           status: false,
           statusCode: 422,
           data: { code: error.code },
-          message: 'These shifts have different or missing currency details. View individual shifts or select a shorter date range.',
+          message:
+            'These shifts have different or missing currency details. View individual shifts or select a shorter date range.',
         };
       }
       console.error('Error in getRegisterReportDetailsPage:', error);

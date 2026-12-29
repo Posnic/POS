@@ -919,7 +919,9 @@ class SettingModel extends BaseModel {
         );
         if (!existingDoc) return { status: false, message: 'Branch not found' };
         const edit = require('../utils/branch-register-edit').editRegisters(
-          existingDoc, data, () => new ObjectId()
+          existingDoc,
+          data,
+          () => new ObjectId()
         );
         if (!edit.status) return edit;
         registerUpdate.register = edit.register;

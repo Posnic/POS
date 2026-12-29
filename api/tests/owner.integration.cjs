@@ -45,37 +45,35 @@ test('owner golden day, separation, journal, replay and concurrent dispatch', as
     })),
     capabilities: ['overview.read', 'stock.read', 'tenders.read'],
   };
-  await db
-    .collection('owner_grants')
-    .insertMany(
-      users.flatMap((user) =>
-        context.branches.map((b) => ({
-          userId: user._id,
-          license,
-          verified: true,
-          expiresAt: new Date(Date.now() + 600000),
-          branchId: b.id,
-          currency: 'GBP',
-          companyId: b.id === central ? 'B' : 'A',
-          singleWriter: true,
-          actions: [
-            'summary',
-            'report',
-            'cash',
-            'stock',
-            'transfers',
-            'request',
-            'approve',
-            'dispatch',
-            'receive',
-            'cancel',
-            'cost',
-            'hold',
-            'writeoff',
-          ],
-        }))
-      )
-    );
+  await db.collection('owner_grants').insertMany(
+    users.flatMap((user) =>
+      context.branches.map((b) => ({
+        userId: user._id,
+        license,
+        verified: true,
+        expiresAt: new Date(Date.now() + 600000),
+        branchId: b.id,
+        currency: 'GBP',
+        companyId: b.id === central ? 'B' : 'A',
+        singleWriter: true,
+        actions: [
+          'summary',
+          'report',
+          'cash',
+          'stock',
+          'transfers',
+          'request',
+          'approve',
+          'dispatch',
+          'receive',
+          'cancel',
+          'cost',
+          'hold',
+          'writeoff',
+        ],
+      }))
+    )
+  );
   const call = (action, body = {}, i = 0) =>
     owner(db, { user: users[i], session: { authenticatedAt: new Date() } }, context, action, body);
   await ensureCloudReportingIndexes(db);
@@ -98,17 +96,15 @@ test('owner golden day, separation, journal, replay and concurrent dispatch', as
     ],
   });
   await db.collection('sales').insertMany(sales);
-  await db
-    .collection('cashregister')
-    .insertOne({
-      license,
-      branch_id: branches[0]._id,
-      register_name: 'North 1',
-      register_status: 'Closed',
-      register_closedate: date,
-      closing_expected: 120,
-      closing_counted: 117,
-    });
+  await db.collection('cashregister').insertOne({
+    license,
+    branch_id: branches[0]._id,
+    register_name: 'North 1',
+    register_status: 'Closed',
+    register_closedate: date,
+    closing_expected: 120,
+    closing_counted: 117,
+  });
   const { rows } = await call('summary', { businessDate });
   assert.equal(
     rows.reduce((n, b) => n + b.netMinor, 0),
@@ -120,31 +116,27 @@ test('owner golden day, separation, journal, replay and concurrent dispatch', as
   );
   assert.equal(rows.find((b) => b.name === 'North').cashVarianceMinor, -300);
   assert.equal((await call('report', { branchId: from, businessDate })).companyId, 'A');
-  const items = branches
-    .slice(0, 2)
-    .map((b, i) => ({
-      _id: new ObjectId(),
-      license,
-      branch_id: b._id,
-      itemid: 'TEA',
-      name: 'Tea',
-      unit: 'ea',
-      available_quantity: i ? 3 : 20,
-      track_inventory: true,
-    }));
+  const items = branches.slice(0, 2).map((b, i) => ({
+    _id: new ObjectId(),
+    license,
+    branch_id: b._id,
+    itemid: 'TEA',
+    name: 'Tea',
+    unit: 'ea',
+    available_quantity: i ? 3 : 20,
+    track_inventory: true,
+  }));
   await db.collection('items').insertMany(items);
-  await db
-    .collection('owner_variants')
-    .insertOne({
-      license,
-      sku: 'TEA',
-      unit: 'ea',
-      companyId: 'A',
-      simple: true,
-      currency: 'GBP',
-      costMinor: 200,
-      items: items.map((p) => p._id),
-    });
+  await db.collection('owner_variants').insertOne({
+    license,
+    sku: 'TEA',
+    unit: 'ea',
+    companyId: 'A',
+    simple: true,
+    currency: 'GBP',
+    costMinor: 200,
+    items: items.map((p) => p._id),
+  });
   const post = (action, data, i) => call(action, { operationId: randomUUID(), ...data }, i);
   const draft = (quantity) => ({
     version: 0,
@@ -315,39 +307,82 @@ test('owner golden day, separation, journal, replay and concurrent dispatch', as
 });
 
 test('transfer pages retain older open work and recheck both endpoints on every read', async (t) => {
-  const rs = await MongoMemoryReplSet.create({ replSet: { count: 1, storageEngine: 'wiredTiger' } });
+  const rs = await MongoMemoryReplSet.create({
+    replSet: { count: 1, storageEngine: 'wiredTiger' },
+  });
   const client = new MongoClient(rs.getUri());
-  t.after(async () => { await client.close(); await rs.stop(); });
+  t.after(async () => {
+    await client.close();
+    await rs.stop();
+  });
   await client.connect();
   const db = client.db('directory');
-  const license = new ObjectId(), userId = new ObjectId();
+  const license = new ObjectId(),
+    userId = new ObjectId();
   const [from, to, other] = Array.from({ length: 3 }, () => String(new ObjectId()));
   const branches = [from, to, other].map((id) => ({ id, currency: 'GBP' }));
   const grants = db.collection('owner_grants');
-  await grants.insertMany(branches.map(({ id }) => ({
-    branchId: id, userId, license, currency: 'GBP', verified: true,
-    companyId: id === other ? 'B' : 'A', actions: ['transfers'], expiresAt: new Date(Date.now() + 600000),
-  })));
-  const list = (data, capabilities = ['stock.read']) => owner(db, { user: { _id: userId, license }, session: {} },
-    { branches, capabilities }, 'list', data);
+  await grants.insertMany(
+    branches.map(({ id }) => ({
+      branchId: id,
+      userId,
+      license,
+      currency: 'GBP',
+      verified: true,
+      companyId: id === other ? 'B' : 'A',
+      actions: ['transfers'],
+      expiresAt: new Date(Date.now() + 600000),
+    }))
+  );
+  const list = (data, capabilities = ['stock.read']) =>
+    owner(
+      db,
+      { user: { _id: userId, license }, session: {} },
+      { branches, capabilities },
+      'list',
+      data
+    );
   await assert.rejects(list({ scope: 'open' }, []), { status: 403 });
   const orders = db.collection('owner_transfers');
-  const row = { from, to, license, currency: 'GBP', companyId: 'A', status: 'cancelled',
-    version: 1, timeline: [], lines: [{ sku: 'sample', cost: 12 }] };
+  const row = {
+    from,
+    to,
+    license,
+    currency: 'GBP',
+    companyId: 'A',
+    status: 'cancelled',
+    version: 1,
+    timeline: [],
+    lines: [{ sku: 'sample', cost: 12 }],
+  };
   const states = ['transit', 'held', 'requested', 'approved', 'disputed'];
   const visible = Array.from({ length: 105 }, (_, i) => ({
-    ...row, _id: new ObjectId(), status: states[i] || row.status,
+    ...row,
+    _id: new ObjectId(),
+    status: states[i] || row.status,
   }));
-  await orders.insertMany([...visible, { ...row, to: other }, { ...row, currency: 'USD' },
-    { ...row, companyId: 'B' }, { ...row, license: new ObjectId() }]);
+  await orders.insertMany([
+    ...visible,
+    { ...row, to: other },
+    { ...row, currency: 'USD' },
+    { ...row, companyId: 'B' },
+    { ...row, license: new ObjectId() },
+  ]);
   const legacy = await list();
   assert.deepEqual(Object.keys(legacy), ['transfers']);
   assert.equal(legacy.transfers.length, 100);
   const open = await list({ scope: 'open' });
-  assert.deepEqual(open.transfers.map((x) => x.status), [...states].reverse());
+  assert.deepEqual(
+    open.transfers.map((x) => x.status),
+    [...states].reverse()
+  );
   assert.equal(open.nextBefore, null);
-  for (const body of [{ scope: 'other' }, { before: String(visible[0]._id) },
-    { scope: 'all', before: ['invalid'] }, { scope: 'open', before: 'x' }])
+  for (const body of [
+    { scope: 'other' },
+    { before: String(visible[0]._id) },
+    { scope: 'all', before: ['invalid'] },
+    { scope: 'open', before: 'x' },
+  ])
     await assert.rejects(list(body), { status: 422 });
   const first = await list({ scope: 'all' });
   const ids = first.transfers.map((x) => x.id);

@@ -145,7 +145,11 @@ describe('tenant context', () => {
 
   test('an old background header cannot undo a confirmed switch during lost reply recovery', async () => {
     const req = {
-      session: { selectedBranchId: OTHER_BRANCH, branch_id: OTHER_BRANCH, explicitTillBranch: true },
+      session: {
+        selectedBranchId: OTHER_BRANCH,
+        branch_id: OTHER_BRANCH,
+        explicitTillBranch: true,
+      },
       query: {},
       body: {},
       headers: { 'x-branch-id': BRANCH },

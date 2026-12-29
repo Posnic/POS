@@ -8,7 +8,9 @@ const cached = require('../src/services/counter-cache');
 test('a sync refresh cannot lose a cashier reply or undo another response', async (t) => {
   const server = await MongoMemoryServer.create({
     instance: { ip: '127.0.0.1' },
-    binary: process.env.MONGOMS_SYSTEM_BINARY ? { systemBinary: process.env.MONGOMS_SYSTEM_BINARY } : {},
+    binary: process.env.MONGOMS_SYSTEM_BINARY
+      ? { systemBinary: process.env.MONGOMS_SYSTEM_BINARY }
+      : {},
   });
   t.after(() => server.stop());
   const client = await MongoClient.connect(server.getUri());
@@ -19,43 +21,67 @@ test('a sync refresh cannot lose a cashier reply or undo another response', asyn
     const id = '1'.repeat(24);
     const session = '2'.repeat(24);
     const actor = '3'.repeat(24);
-    const message = { id, text: 'Delivery', createdAt: Date.now(), closedAt: null, acknowledgedAt: null };
+    const message = {
+      id,
+      text: 'Delivery',
+      createdAt: Date.now(),
+      closedAt: null,
+      acknowledgedAt: null,
+    };
     const scope = { _id: '__counter:2:' + key };
     const send = (store, action) =>
       cached(store, { method: 'POST', body: { id, session, action } }, bound, key, session, actor);
     const run = async (action, change, expected) => {
-      await sync.replaceOne(scope, {
-        ...bound, type: 'counter-v1', key, activeUntil: new Date(Date.now() + 120000),
-        fetchedAt: new Date(Date.now() - 1000), messages: [message], responses: [],
-      }, { upsert: true });
-      const result = await send({
-        findOne: async (query) => {
-          const before = await sync.findOne(query);
-          await sync.updateOne(scope, { $set: change });
-          return before;
+      await sync.replaceOne(
+        scope,
+        {
+          ...bound,
+          type: 'counter-v1',
+          key,
+          activeUntil: new Date(Date.now() + 120000),
+          fetchedAt: new Date(Date.now() - 1000),
+          messages: [message],
+          responses: [],
         },
-        updateOne: sync.updateOne.bind(sync),
-      }, action);
+        { upsert: true }
+      );
+      const result = await send(
+        {
+          findOne: async (query) => {
+            const before = await sync.findOne(query);
+            await sync.updateOne(scope, { $set: change });
+            return before;
+          },
+          updateOne: sync.updateOne.bind(sync),
+        },
+        action
+      );
       assert.equal(result.queued, expected);
       const row = await sync.findOne(scope);
       assert.deepEqual(row.responses, expected ? [{ id, session, actor, action }] : []);
     };
     await t.test('unchanged content refreshed during an acknowledgement', () =>
-      run('acknowledge', { fetchedAt: new Date() }, true));
+      run('acknowledge', { fetchedAt: new Date() }, true)
+    );
     await t.test('same timestamp, already acknowledged', () =>
-      run('acknowledge', { 'messages.0.acknowledgedAt': Date.now() }, false));
+      run('acknowledge', { 'messages.0.acknowledgedAt': Date.now() }, false)
+    );
     await t.test('same timestamp, already closed', () =>
-      run('close', { 'messages.0.closedAt': Date.now() }, false));
+      run('close', { 'messages.0.closedAt': Date.now() }, false)
+    );
     await t.test('different content, removed entry or expired data', async () => {
       await run('close', { 'messages.0.text': 'Replacement' }, false);
       await run('close', { messages: [] }, false);
       await run('close', { fetchedAt: new Date(Date.now() - 86401000) }, false);
     });
-    await t.test('Revision changes, reassignment and a future clock cannot accept a response', async () => {
-      await run('acknowledge', { revision: 3 }, false);
-      await run('close', { deviceId: 'another' }, false);
-      await run('close', { fetchedAt: new Date(Date.now() + 360000) }, false);
-    });
+    await t.test(
+      'Revision changes, reassignment and a future clock cannot accept a response',
+      async () => {
+        await run('acknowledge', { revision: 3 }, false);
+        await run('close', { deviceId: 'another' }, false);
+        await run('close', { fetchedAt: new Date(Date.now() + 360000) }, false);
+      }
+    );
     await t.test('only one concurrent response is stored', async () => {
       await run('close', { messages: [] }, false);
       await sync.updateOne(scope, { $set: { messages: [message] } });
