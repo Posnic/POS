@@ -1775,6 +1775,25 @@ async function editCartLines(req, bill, change, allowEmpty = false) {
     return lines.length ? encodeLines(lines) + '\n' + extra : extra;
   }
   const keys = await cartKeys(req, lines);
+  if (change.replacement) {
+    const source = change.text.toLowerCase();
+    const matches = lines.filter((_, index) => keys[index].includes(source));
+    if (matches.length !== 1) fail('Choose one item on this bill by its exact name or code.');
+    const replacement = await chatLines(req, change.replacement, {
+      deferChoices: true,
+      forSale: true,
+      channel: 'pos',
+    });
+    const rows = drafts.parse(replacement);
+    if (rows.length !== 1) fail('Choose one replacement product at a time.');
+    const qty =
+      startsWithQuantity(change.replacement) || hasTrailingSpokenQuantity(change.replacement)
+        ? rows[0].qty
+        : matches[0].qty;
+    return lines
+      .map((line) => (line === matches[0] ? qty + ' x ' + rows[0].query : encodeLines([line])))
+      .join('\n');
+  }
   if (Object.hasOwn(change, 'count')) {
     if (!(change.count > 0 && change.count <= 100000))
       fail('Enter a positive quantity with up to three decimal places.');
@@ -1844,15 +1863,26 @@ function billDiscount(question) {
   );
 }
 
+function replacementStep(text) {
+  const match =
+    /^(?:(?:please|could you|can you)\s+)?(?:replace\s+(.+?)\s+with|swap\s+(.+?)\s+for)\s+(.+?)[?!.]?$/i.exec(
+      text.trim()
+    );
+  if (!match) return null;
+  return { text: (match[1] || match[2]).trim(), replacement: match[3].trim() };
+}
+
 // A series of edits has one approval boundary. Resolve intermediate products
 // in memory and let prepareReview price and persist only the final basket.
-function cartPlan(question) {
+function cartPlan(question, visible) {
   const parts = question
     .trim()
     .split(
-      /(?:\s*[,;]\s*(?:(?:and|then)\s+)?|\s+(?:and(?:\s+then)?|then)\s+)(?=(?:please\s+)?(?:add|remove|drop|take|apply|give|set|change|increase|reduce|decrease|make)\s)/i
+      /(?:\s*[,;]\s*(?:(?:and|then)\s+)?|\s+(?:and(?:\s+then)?|then)\s+)(?=(?:please\s+)?(?:replace|swap|add|remove|drop|take|apply|give|set|change|increase|reduce|decrease|make)\s)/i
     );
-  if (parts.length < 2 || !(cartEdit(parts[0]) || billDiscount(parts[0]))) return null;
+  const replacement = visible && replacementStep(parts[0]);
+  if (!replacement && (parts.length < 2 || !(cartEdit(parts[0]) || billDiscount(parts[0]))))
+    return null;
   const steps = [];
   let discount;
   if (parts.length > 8) return { invalid: true };
@@ -1860,7 +1890,7 @@ function cartPlan(question) {
     const deal = billDiscount(part);
     if (deal && !discount) discount = deal;
     else {
-      const step = cartEdit(part);
+      const step = (visible && replacementStep(part)) || cartEdit(part);
       if (!step || pricedBasket(part)) return { invalid: true };
       steps.push(step);
     }
@@ -2211,7 +2241,7 @@ async function reviseFromChat(req, question) {
         });
     }
   }
-  const plan = cartPlan(question);
+  const plan = cartPlan(question, req.body.cart_review || req.body.checkout_draft);
   const discount = plan ? plan.discount : billDiscount(question);
   const itemDeal = plan
     ? null

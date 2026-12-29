@@ -44069,6 +44069,40 @@ async function compoundBasket() {
     balances:()=>Promise.all(ids.map(async _id=>(await db.collection('items').findOne({_id})).available_quantity))};
 }
 
+test('visible cart replacements carry quantities and preserve the original review on errors',async()=>{
+  const {prompt,balances}=await compoundBasket();
+  const first=await ask(prompt);
+  const edit=(question,revision=0,status=200)=>post('ask',{conversation_id:first.conversation_id,question,cart_review:first.cash_review+':'+revision},{status});
+  const draft=()=>db.collection('assist_cash_reviews').findOne({_id:new ObjectId(first.cash_review)});
+  const original=await draft();
+  for(const q of ['Replace Tea with Unlisted','Swap Unknown for Milk','Replace Tea with Milk and remove 9 Bread']){
+    await edit(q,0,400);
+    assert.deepEqual(await draft(),original);
+  }
+  const swapped=await edit('Could you swap Tea for Milk?');
+  assert.equal(swapped.receipt_summary?.total,40,swapped.answer);
+  await edit('Replace Tea with Milk',0,409);
+  const next=await edit('Replace Milk with three Tea and apply a 10% discount',1);
+  assert.equal(next.receipt_summary?.total,63,next.answer);
+  assert.deepEqual(await balances(),[10,10,10]);
+  assert.equal(await db.collection('sales').countDocuments(scope),0);
+});
+
+test('visible checkout draft replaces a named line after checking the total',async()=>{
+  await setMode('ask');
+  const {ids,balances}=await compoundBasket();
+  await db.collection('ask_posnic_preferences').updateOne({license:String(license)},{$addToSet:{allowed_actions:{$each:['sale_checkout','sale_draft']}}},{upsert:true});
+  const {conversation_id}=await ask('Create a bill for 2 Tea and 1 Bread.');
+  const checkout_draft={branch_id:String(branch),lines_text:'2 x '+ids[0]+'\n1 x '+ids[1]};
+  const read=question=>post('ask',{question,conversation_id,checkout_draft});
+  assert.match((await read('How much is that?')).answer,/50\.00/);
+  const changed=await read('Replace Tea with 3 Milk');
+  assert.equal(changed.receipt_summary?.total,55,changed.answer);
+  assert.match(changed.answer,/3 × Milk/);
+  assert.deepEqual(await balances(),[10,10,10]);
+  assert.equal(await db.collection('sales').countDocuments(scope),0);
+});
+
 test('compound cart changes preserve the draft on failure and require a fresh approval',async()=>{
   const {prompt,question,balances}=await compoundBasket();
   const first=await ask(prompt);
