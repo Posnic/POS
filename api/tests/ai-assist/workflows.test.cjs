@@ -56320,6 +56320,36 @@ test('stock cover manual steps use unit sales without inventing a forecast',asyn
   assert.ok(!result.action&&!result.proposal&&!result.presentation);
 });
 
+test('Inventory summaries identify excess, unsold stock and comparable fast and slow sellers',async t=>{
+ const {orders}=await demandFixture(t);
+ const snapshot=()=>Promise.all([orders,db.collection('items'),db.collection('sales')].map(c=>c.find({}).sort({_id:1}).toArray()));
+ const before=await snapshot();
+ for(const [question,expected] of [
+   ['Identify excess stock.',/Stock above the 7-day target\nTea · 10 pieces.*Jam · 7 pieces.*New · 2 pieces/],
+   ['Find slow-moving and fast-moving products.',/Fastest · Bread, Coffee · 60 pieces each.*Slowest · Tea · 15 pieces\nSold over 30 complete days/],
+   ['Identify dead stock.',/On hand with no sales in the last 30 complete days\nJam · 7 pieces/]
+ ]){
+   const report=await ask(question);
+   assert.match(report.answer,expected,report.answer);
+   assert.equal(report.summary,report.answer);
+   assert.equal(report.answer.split('\n').length,2);
+   assert.doesNotMatch(report.answer,/Hidden|Moved|Retired|Unknown|Rice/);
+   assert.ok(!report.action&&!report.proposal&&!report.purchase_review);
+ }
+ assert.deepEqual(await snapshot(),before);
+});
+test('Slow seller answers avoid ranking a lone seller or treating new stock as dead',async()=>{
+ const soap=await item('S',{name:'Soap',unit:'bars',available_quantity:4,reorder_point:5,created_date:new Date()});
+ assert.match((await ask('Identify dead stock')).answer,/No stocked products.*\nSome products lacked/);
+ assert.match((await ask('Identify excess stock')).answer,/No products above/);
+ assert.match((await ask('Find slow-moving and fast-moving products')).answer,/No recorded product sales/);
+ await db.collection('sales').insertOne({...scope,sale_process:'Add',date:new Date(Date.now()-2*86400000),items:[{item_id:soap,item_quantity:10}]});
+ const alone=await ask('Find slow-moving and fast-moving products');
+ assert.match(alone.answer,/Soap.*10 bars sold over 30 complete days.*\nOnly one product had recorded sales/,alone.answer);
+ assert.doesNotMatch(alone.answer,/Fastest|Slowest/);
+
+});
+
 test('Outlet stock cover answers give days, depleted products and missing sales history in two lines',async t=>{
   await demandFixture(t);
   for(const question of ['Calculate how many days the current inventory will last.','How long will my stock last?','How long will our stock last?']){

@@ -760,6 +760,73 @@ function coverSummary({ rows, count, plan, excluded }, heading) {
   return examples.join(' | ') + more + '\n' + basis;
 }
 
+function inventorySummary({ rows, count, plan, excluded }, intent, heading, label) {
+  const period = plan.lookback_days + ' complete days';
+  const quantity = (row, value) => {
+    const unit = row.unit.trim();
+    return value + ' ' + (!unit || /^qty$/i.test(unit) ? (value === 1 ? 'unit' : 'units') : unit);
+  };
+  if (!count) {
+    const none = {
+      stock_excess: 'No products above the ' + plan.coverage_days + '-day target.',
+      dormant_stock: 'No stocked products met the no-sales criteria for the last ' + period + '.',
+      stock_velocity: 'No recorded product sales to compare over the last ' + period + '.',
+    };
+    return none[intent] + (excluded ? '\nSome products lacked complete data or history.' : '');
+  }
+  if (intent === 'stock_velocity') {
+    // Use the ranks computed over the full unit group, never the last visible row.
+    const fast = rows.find((row) => row.pace === 'Fastest');
+    if (fast) {
+      const rank = (pace) => {
+        const tied = rows.filter((row) => row.unit === fast.unit && row.pace === pace);
+        if (!tied.length) return '';
+        const names =
+          tied.slice(0, 2).map(label).join(', ') +
+          (tied.length > 2 ? ' +' + (tied.length - 2) + ' more' : '');
+        return (
+          pace +
+          ' · ' +
+          names +
+          ' · ' +
+          quantity(tied[0], tied[0].sold) +
+          (tied.length > 1 ? ' each' : '')
+        );
+      };
+      return (
+        [rank('Fastest'), rank('Slowest')].filter(Boolean).join(' | ') +
+        '\nSold over ' +
+        period +
+        '. Compare within each unit.'
+      );
+    }
+    const row = rows[0];
+    return (
+      label(row) +
+      ' · ' +
+      quantity(row, row.sold) +
+      ' sold over ' +
+      period +
+      (count === 1
+        ? '.\nOnly one product had recorded sales.'
+        : '.\nNo distinct fastest or slowest in the displayed groups.')
+    );
+  }
+  const excess = intent === 'stock_excess';
+  const examples = [];
+  for (const row of rows.slice(0, 3)) {
+    const example = label(row) + ' · ' + quantity(row, excess ? row.excess : row.current_quantity);
+    if (examples.length && [...examples, example].join(' | ').length > 110) break;
+    examples.push(example);
+  }
+  return (
+    (excess ? heading : 'On hand with no sales in the last ' + period) +
+    '\n' +
+    examples.join(' | ') +
+    (count > examples.length ? ' · +' + (count - examples.length) + ' more' : '')
+  );
+}
+
 function stockAnswer(result, intent) {
   if (intent === 'clearance_review') return clearance(result);
   const { rows, count, plan, excluded } = result;
@@ -824,14 +891,7 @@ function stockAnswer(result, intent) {
   const answer =
     intent === 'stock_cover'
       ? coverSummary(result, heading)
-      : heading +
-        ' · ' +
-        count +
-        ' matching product' +
-        (count === 1 ? '' : 's') +
-        ' over the last ' +
-        history +
-        ' complete days.';
+      : inventorySummary(result, intent, heading, label);
   return {
     answer,
     summary: answer,
