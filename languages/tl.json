@@ -6540,5 +6540,6 @@
   "lang_modern_partial": "Kumpirmahin ang bahagyang bayad",
   "lang_modern_record_unpaid": "Itala ang bentang hindi pa bayad",
   "lang_modern_credit_changed": "Nagbago ang kredito ng customer. Suriin muli ang bayad.",
-  "lang_register_previously_billed": "Bill mula sa naunang shift"
+  "lang_register_previously_billed": "Bill mula sa naunang shift",
+  "lang_quote_currency_review": "Hindi makumpirma ang pera ng quotation para sa sangay na ito. Gumawa ng bagong quotation gamit ang mga kasalukuyang presyo."
 }

@@ -6602,5 +6602,6 @@
   "lang_modern_partial": "Konfirmasi pembayaran sebagian",
   "lang_modern_record_unpaid": "Catat penjualan belum dibayar",
   "lang_modern_credit_changed": "Kredit pelanggan berubah. Periksa kembali pembayaran.",
-  "lang_register_previously_billed": "Tagihan dari sif sebelumnya"
+  "lang_register_previously_billed": "Tagihan dari sif sebelumnya",
+  "lang_quote_currency_review": "Mata uang penawaran tidak dapat diverifikasi untuk cabang ini. Buat penawaran baru dengan harga saat ini."
 }

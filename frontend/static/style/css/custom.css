@@ -4688,6 +4688,26 @@ td.payable-total, td.pay_amount_total, td.discount-percentage-line-heigth { padd
        will show and then only right side detail page will show") */
     .purchases-split .p-col-num { display: none; }
 }
+/* Quotation rail: allow room for the currency code and the full status. */
+@media (max-width: 1499px) {
+    .quotes-split #quotes_list_rows .table :is(th, td) {
+        padding-inline: 5px !important;
+    }
+    .quotes-split #quotes_list_rows .table :is(th, td):is(:first-child, :nth-child(2)) {
+        overflow-wrap: anywhere;
+        white-space: normal;
+    }
+    .quotes-split #quotes_list_rows .table .rs-pill {
+        white-space: nowrap;
+        padding-inline: 5px;
+    }
+}
+@media (max-width: 1199px) {
+    .quotes-split #quotes_view_head .btn { padding-inline: 8px; }
+    .quotes-split #quotes_view_head .q-actions { gap: 5px; }
+}
+/* End quotation rail */
+
 /* Phones: the split stacks - list on top (its own scroll), document below.
    The pull button still hides the list entirely for full-width reading. */
 @media (max-width: 767.98px) {

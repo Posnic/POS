@@ -463,10 +463,12 @@ class InvoiceRepository extends BaseModel {
       const defaults = await this._defaults(wall);
       const moneyPolicy = context.counterInvoice
         ? require('../utils/currency').counterPolicy(context.branchSettings)
-        : require('../utils/currency').policy(defaults);
-      if (conversionId && context.sourceQuoteMoney &&
+        : conversionId
+          ? require('../utils/currency').counterPolicy(defaults)
+          : require('../utils/currency').policy(defaults);
+      if (conversionId &&
           !require('../services/quote-review').matchesCurrency(context.sourceQuoteMoney, moneyPolicy))
-        return { status: false, data: null, message: 'The quotation currency does not match this outlet.' };
+        return { status: false, data: null, message: 'Cannot verify the quotation currency for this outlet. Create a new quotation at current prices.' };
       if (context.counterInvoice) {
         doc._id = context.counterInvoice.id;
         doc.counter_revision = context.counterInvoice.revision;

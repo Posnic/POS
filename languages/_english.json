@@ -4572,6 +4572,7 @@
   "lang_quote_change_pricing_confirm": "Changing pricing mode clears the current discounts and markups. Base prices stay unchanged. Continue?",
   "lang_quote_contact": "Quote contact",
   "lang_quote_contact_hint": "These details print on this quote and carry over to a new invoice. The customer account stays unchanged.",
+  "lang_quote_currency_review": "The quote currency cannot be verified for this outlet. Create a new quotation at current prices.",
   "lang_quote_decision_changed": "This quote changed. Reload it before recording a decision.",
   "lang_quote_decision_unknown": "Decision not confirmed. Reload to check the current status.",
   "lang_quote_decline": "Mark declined",

@@ -6602,5 +6602,6 @@
   "lang_modern_partial": "අර්ධ ගෙවීම තහවුරු කරන්න",
   "lang_modern_record_unpaid": "ණයට කළ විකිණීම සටහන් කරන්න",
   "lang_modern_credit_changed": "පාරිභෝගිකයාගේ ණය තත්ත්වය වෙනස් වී ඇත. ගෙවීම නැවත පරීක්ෂා කරන්න.",
-  "lang_register_previously_billed": "පෙර මුරයක නිකුත් කළ බිල්පත"
+  "lang_register_previously_billed": "පෙර මුරයක නිකුත් කළ බිල්පත",
+  "lang_quote_currency_review": "මෙම ශාඛාව සඳහා මිල ගණන් පත්‍රයේ මුදල් ඒකකය තහවුරු කළ නොහැක. වත්මන් මිල ගණන් අනුව නව මිල ගණන් පත්‍රයක් සාදන්න."
 }

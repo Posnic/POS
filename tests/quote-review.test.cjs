@@ -6,6 +6,7 @@ const review = require('../api/src/services/quote-review');
 
 const item = '665500000000000000000001';
 const doc = {
+  currencyCode: 'USD', currencyDigits: 2,
   status: 'accepted',
   updated_date: new Date('2026-01-01T00:00Z'),
   valid_until: new Date('2026-03-08T00:00Z'),
@@ -22,7 +23,17 @@ const doc = {
     },
   ],
 };
-const access = { convert: true, buyers: true };
+const access = { convert: true, buyers: true, currencyCode: 'USD', digits: 2 };
+
+test('missing, incomplete or conflicting currency cannot authorize a quote conversion', () => {
+  for (const fields of [
+    { currencyCode: undefined, currencyDigits: undefined },
+    { currencyCode: undefined, currencyDigits: 2 },
+    { currencyCode: 'USD', currencyDigits: null },
+    { currencyCode: 'EUR' }, { currencyDigits: 3 },
+  ]) assert.equal(review.available({ ...doc, ...fields }, access), false);
+  assert.equal(review.available(doc, access), true);
+});
 
 test('quote pricing changes only after the final local date, including DST and fractional offsets', () => {
   for (const [zone, boundary] of [

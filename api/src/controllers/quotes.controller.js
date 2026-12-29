@@ -157,8 +157,14 @@ module.exports = {
   async getById(req, res) {
     try {
       if (!can(req, 'read')) return fail(res, 'Unauthorized access', 403);
-      const r = await repository.getQuote(req.params.id, contextOf(req));
-      return r.status ? ok(res, r.data, r.message) : fail(res, r.message, 404);
+      const context = contextOf(req);
+      const r = await repository.getQuote(req.params.id, context);
+      if (!r.status) return fail(res, r.message, 404);
+      if (can(req, 'write') && ['draft', 'sent', 'open', 'accepted'].includes(r.data.status)) {
+        const verified = await repository.conversionCurrencyMatches(r.data, context).catch(() => false);
+        if (!verified) return ok(res, { ...r.data, currencyReview: true }, r.message);
+      }
+      return ok(res, r.data, r.message);
     } catch (error) {
       console.error('Error in quotes getById:', error);
       return fail(res, error.message, 500);

@@ -10275,6 +10275,13 @@ PosnicPro.quotes = {
     _rows: [],
     _status: '',
     _esc: function (v) { return $('<i>').text(v == null ? '' : v).html(); },
+    _currencyReview: function (quote) {
+        return quote.currencyReview === true || !/^[A-Z]{3}$/.test(quote.currencyCode || '') ||
+            !Number.isInteger(quote.currencyDigits) || quote.currencyDigits < 0 || quote.currencyDigits > 4;
+    },
+    _currencyNotice: function () {
+        return PosnicPro.i18n.t('lang_quote_currency_review', 'The quote currency cannot be verified for this outlet. Create a new quotation at current prices.');
+    },
     _money: function (n, quote) {
         if (!quote) return (PosnicPro.local.get('currencySign') || '') + '&nbsp;' + Number(n || 0).toFixed(2);
         var code = /^[A-Z]{3}$/.test(quote.currencyCode || '') ? quote.currencyCode : '';
@@ -11028,7 +11035,10 @@ PosnicPro.quotes = {
              * owner-editable in place while the quote is open.
              */
             var logo = PosnicPro.local.get('branchimage');
+            var currencyReview = (open || q.status === 'accepted') && PosnicPro.quotes._currencyReview(q);
             var body = '<div class="q-sheet">'
+                + (currencyReview ? '<p role="status" data-module="sales" data-access="write">'
+                    + esc(PosnicPro.quotes._currencyNotice()) + '</p>' : '')
                 + (!q.currencyCode ? '<p>' + esc(PosnicPro.i18n.t('lang_receipt_unspecified_currency',
                     '* No currency was recorded for this amount.')) + '</p>' : '')
                 + '<div class="q-head">'
@@ -11182,7 +11192,7 @@ PosnicPro.quotes = {
             /* Quote -> invoice (INVOICING_MODULE_DESIGN): while the quote is
                open or accepted and the Invoices feature is on, the numbers
                can become a bill. Once it has one, the quote points at it. */
-            var canInvoice = (open || q.status === 'accepted')
+            var canInvoice = !currencyReview && (open || q.status === 'accepted')
                 && PosnicPro.invoices && PosnicPro.invoices._on();
             if (canInvoice) {
                 moreItems += mi('PosnicPro.invoices.fromQuote(\'' + String(q._id) + '\');', 'Create invoice', '', 'write')
@@ -11212,7 +11222,10 @@ PosnicPro.quotes = {
             }
             visible += share;
             if (moreItems) { visible += menu('More', moreItems, 'write||delete'); }
-            if (open || q.status === 'accepted') {
+            if (currencyReview) {
+                visible += '<a class="btn btn-sm btn-primary" data-module="sales" data-access="write" href="#/quotes/new">'
+                    + esc(PosnicPro.i18n.t('lang_new_quotation', 'New quotation')) + '</a>';
+            } else if (open || q.status === 'accepted') {
                 /* The accent, not green: green now means "succeeded", and
                    converting a quote is an action, not an outcome. */
                 visible += '<button type="button" class="btn btn-sm btn-primary" data-module="sales" data-access="write" onclick="PosnicPro.quotes.convert();"><lang class="lang_convert_to_sale">Convert to sale</lang></button>';
@@ -11439,6 +11452,10 @@ PosnicPro.quotes = {
     convert: function () {
         var q = PosnicPro.quotes._current;
         if (!q) { return; }
+        if (PosnicPro.quotes._currencyReview(q)) {
+            PosnicPro.alert('warning', PosnicPro.quotes._currencyNotice());
+            return;
+        }
         var lapsed = !!(q.valid_until && new Date(q.valid_until) < new Date());
         PosnicPro.sales._sourceQuoteId = String(q._id);
         PosnicPro.sales._quoteHonoured = !lapsed;

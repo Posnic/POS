@@ -7004,5 +7004,6 @@
   "lang_supplier_invoice_number_if_available": "வழங்குநரின் விலைப்பட்டியல் எண் (இருந்தால்)",
   "lang_switch_to_this_branch_to_edit_its_settings": "அமைப்புகளைத் திருத்த இந்தக் கிளைக்கு மாறவும்.",
   "lang_view_cart_invoice": "விலைப்பட்டியலைப் பார்",
-  "lang_view_cart_quotation": "விலைப்புள்ளியைக் காண்க"
+  "lang_view_cart_quotation": "விலைப்புள்ளியைக் காண்க",
+  "lang_quote_currency_review": "இந்தக் கிளைக்கான விலைப்புள்ளியின் நாணயத்தை உறுதிப்படுத்த முடியவில்லை. தற்போதைய விலைகளில் புதிய விலைப்புள்ளியை உருவாக்கவும்."
 }

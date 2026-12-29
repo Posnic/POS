@@ -629,7 +629,11 @@ export function mountDocumentBrowser(root,{actions,invoices=false,branchCountry,
             if(q.tax)detail.append(node('p',t('lang_tax_amount','Tax Amount')+' '+amount(q.tax)));
             if(!linked && !invoices){
                 const adjustment=!q.elapsed && q.charges?.find(c=>!c.rounding && c.amount<=0);
-                if(q.saleRevision && startSale && adjustment){
+                if(q.currencyReview && startSale){
+                    const warning=node('p',t('lang_quote_currency_review','The quote currency cannot be verified for this outlet. Create a new quotation at current prices.'));
+                    warning.setAttribute('role','status');
+                    detail.append(warning);
+                }else if(q.saleRevision && startSale && adjustment){
                     const reason=node('p',t('lang_convert_to_sale','Convert to sale')+' · '+t('lang_unavailable','Unavailable')+' · ');
                     reason.append(node('bdi',adjustment.name+' '+amount(adjustment.amount)));
                     detail.append(reason);

@@ -6604,5 +6604,6 @@
   "lang_modern_partial": "आंशिक भुगतान की पुष्टि करें",
   "lang_modern_record_unpaid": "बिना भुगतान की बिक्री दर्ज करें",
   "lang_modern_credit_changed": "ग्राहक का उधार बदल गया है। भुगतान दोबारा जाँचें।",
-  "lang_register_previously_billed": "पिछली शिफ़्ट में बना बिल"
+  "lang_register_previously_billed": "पिछली शिफ़्ट में बना बिल",
+  "lang_quote_currency_review": "इस शाखा के लिए कोटेशन की मुद्रा की पुष्टि नहीं हो सकी। मौजूदा कीमतों पर नया कोटेशन बनाएँ।"
 }

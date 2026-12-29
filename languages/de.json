@@ -6623,5 +6623,6 @@
   "lang_modern_keys_edit": "Tastenkürzel · Bearbeiten",
   "lang_modern_quote_range": "Wählen Sie ein Enddatum am oder nach dem Startdatum.",
   "lang_quote_print_notes": "Notizen (werden auf dem Angebot gedruckt)",
-  "lang_receipt_back": "Zurück zur Quittung"
+  "lang_receipt_back": "Zurück zur Quittung",
+  "lang_quote_currency_review": "Die Angebotswährung lässt sich für diese Filiale nicht bestätigen. Erstellen Sie ein neues Angebot mit den aktuellen Preisen."
 }

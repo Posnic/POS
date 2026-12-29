@@ -6525,5 +6525,6 @@
   "lang_modern_partial": "جزوی ادائیگی کی تصدیق کریں",
   "lang_modern_record_unpaid": "بغیر ادائیگی کے فروخت درج کریں",
   "lang_modern_credit_changed": "گاہک کے ادھار میں تبدیلی ہوئی ہے۔ ادائیگی دوبارہ چیک کریں۔",
-  "lang_register_previously_billed": "پچھلی شفٹ میں بنایا گیا بل"
+  "lang_register_previously_billed": "پچھلی شفٹ میں بنایا گیا بل",
+  "lang_quote_currency_review": "اس شاخ کے لیے کوٹیشن کی کرنسی کی تصدیق نہیں ہو سکی۔ موجودہ قیمتوں پر نئی کوٹیشن بنائیں۔"
 }

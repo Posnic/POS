@@ -20,12 +20,12 @@ function revision(doc, zone, now = new Date()) {
   });
 }
 
-// Older offers have no currency metadata. Keep the legacy review path for
-// those documents without backfilling an assumed currency.
+// A historical price needs both its original unit and decimal precision.
+// Neither today's outlet settings nor a symbol alone establishes those.
 function matchesCurrency(doc, policy) {
-  if (doc.currencyCode == null && doc.currencyDigits == null) return true;
-  return Boolean(doc.currencyCode) && doc.currencyCode === policy?.currencyCode &&
-    Number.isInteger(doc.currencyDigits) && doc.currencyDigits === policy.currencyDigits;
+  return typeof doc?.currencyCode === 'string' && /^[A-Z]{3}$/.test(doc.currencyCode) &&
+    doc.currencyCode === policy?.currencyCode && Number.isInteger(doc.currencyDigits) &&
+    doc.currencyDigits >= 0 && doc.currencyDigits <= 4 && doc.currencyDigits === policy.currencyDigits;
 }
 
 function available(doc, access) {

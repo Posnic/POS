@@ -99,11 +99,24 @@ test('PDF renders markup with the saved currency after an outlet change, or fina
     assert.match(printed.join(' '), /\$ 120\.00/);
 });
 
+test('unverified quotations cannot change the current Classic basket or load old prices', () => {
+    const { q, PosnicPro } = editor();
+    PosnicPro.sales = { _sourceQuoteId: 'other', loadDocumentIntoCart: () => assert.fail('loaded') };
+    const warnings = [];
+    PosnicPro.alert = (_, message) => warnings.push(message);
+    for (const fields of [{}, { currencyCode: 'USD' }, { currencyCode: 'USD', currencyDigits: 2, currencyReview: true }]) {
+        q._current = { _id: 'old', ...fields, items: [{ item_id: 'a', qty: 2, unit_price: 120 }] };
+        q.convert();
+        assert.equal(PosnicPro.sales._sourceQuoteId, 'other');
+        assert.match(warnings.pop(), /new quotation/);
+    }
+});
+
 test('sale conversion uses the saved marked-up price for a valid catalogue quote', () => {
     const { q, PosnicPro } = editor();
     let cart;
     PosnicPro.sales = { loadDocumentIntoCart: (spec) => { cart = spec; } };
-    q._current = { _id: 'quote', pricing_mode: 'markup', items: [{ kind: 'item', item_id: 'item',
+    q._current = { _id: 'quote', currencyCode: 'USD', currencyDigits: 2, pricing_mode: 'markup', items: [{ kind: 'item', item_id: 'item',
         qty: 2, base_unit_price: 100, unit_price: 120, markup: { type: 'percent', value: 20 } }] };
     q.convert();
     assert.equal(cart.honour, true);

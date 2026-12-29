@@ -6543,5 +6543,6 @@
   "lang_modern_partial": "確認部分付款",
   "lang_modern_record_unpaid": "記錄未付款銷售",
   "lang_modern_credit_changed": "客戶信用額度已變更。請重新核對付款資訊。",
-  "lang_register_previously_billed": "先前班次開立的帳單"
+  "lang_register_previously_billed": "先前班次開立的帳單",
+  "lang_quote_currency_review": "無法確認此門市報價單的幣別。請依目前價格建立新報價單。"
 }

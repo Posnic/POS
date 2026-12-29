@@ -6998,5 +6998,6 @@
   "lang_supplier_invoice_number_if_available": "رقم فاتورة المورّد (إن وُجد)",
   "lang_switch_to_this_branch_to_edit_its_settings": "انتقل إلى هذا الفرع لتعديل إعداداته.",
   "lang_view_cart_invoice": "عرض الفاتورة",
-  "lang_view_cart_quotation": "عرض عرض السعر"
+  "lang_view_cart_quotation": "عرض عرض السعر",
+  "lang_quote_currency_review": "تعذّر التحقق من عملة عرض السعر لهذا الفرع. أنشئ عرض سعر جديدًا بالأسعار الحالية."
 }

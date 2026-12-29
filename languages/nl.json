@@ -7054,5 +7054,6 @@
   "lang_view_cart_quotation": "Offerte bekijken",
   "lang_wallet_credit_currency_hold": "Portemonnee en verkoop op rekening zijn gepauzeerd. Vraag de eigenaar de valuta van de portemonnee en de onbetaalde rekeningen te controleren.",
   "lang_wallet_entry": "Boeking in portemonnee",
-  "lang_wallet_time_check": "Controleer de datum en tijd van de vestiging. Kies een tijdstip dat maar één keer voorkomt."
+  "lang_wallet_time_check": "Controleer de datum en tijd van de vestiging. Kies een tijdstip dat maar één keer voorkomt.",
+  "lang_quote_currency_review": "De valuta van de offerte kan voor deze vestiging niet worden gecontroleerd. Maak een nieuwe offerte met de huidige prijzen."
 }

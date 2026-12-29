@@ -6525,5 +6525,6 @@
   "lang_modern_partial": "부분 결제 확인",
   "lang_modern_record_unpaid": "미결제 판매 기록",
   "lang_modern_credit_changed": "고객의 외상 한도가 변경되었습니다. 결제 내용을 다시 확인하세요.",
-  "lang_register_previously_billed": "이전 근무조에서 청구됨"
+  "lang_register_previously_billed": "이전 근무조에서 청구됨",
+  "lang_quote_currency_review": "이 매장에서는 견적서의 통화를 확인할 수 없습니다. 현재 가격으로 새 견적서를 작성하세요."
 }

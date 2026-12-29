@@ -27,11 +27,34 @@ test('a quote has one checkout owner on the issuing ledger', async (t) => {
   const repo = Object.create(Quote.prototype);
   repo.collectionName = 'quotes';
   repo.getCollection = async (name) => db.collection(name);
+  const policy = { currencyCode: 'USD', currencyDigits: 2 };
   const seed = async (fields) =>
-    (await quotes.insertOne({ ...scope, status: 'open', updated_date: new Date(), ...fields }))
+    (await quotes.insertOne({ ...scope, ...policy, status: 'open', updated_date: new Date(), ...fields }))
       .insertedId;
-  const reserve = (id) => checkout.reserve(db, scope, id);
+  const reserve = (id) => checkout.reserve(db, scope, id, null, null, policy);
   const read = (id) => quotes.findOne({ _id: id });
+  await t.test('legacy quote remains intact and unlocked when checkout cannot prove its currency', async () => {
+    const id = await seed({ total: 45 });
+    await quotes.updateOne({ _id: id }, { $unset: { currencyCode: '', currencyDigits: '' } });
+    const before = await read(id);
+    assert.equal(await reserve(id), null);
+    assert.deepEqual(await read(id), before);
+  });
+  await t.test('legacy lost acknowledgement recovers only its already committed sale', async () => {
+    const saleId = new ObjectId();
+    const id = await seed({ sale_pending: saleId });
+    await quotes.updateOne({ _id: id }, { $unset: { currencyCode: '', currencyDigits: '' } });
+    assert.equal(await reserve(id), null);
+    assert.deepEqual((await read(id)).sale_pending, saleId);
+    const sales = db.collection('sales');
+    await sales.insertOne({ ...scope, _id: saleId, source_quote_id: id });
+    assert.equal(await reserve(id), null);
+    assert.equal(await reserve(id), null);
+    const recovered = await read(id);
+    assert.deepEqual(recovered.converted_sale_id, saleId);
+    assert.equal(recovered.currencyCode, undefined);
+    assert.equal(await sales.countDocuments({ ...scope, source_quote_id: id }), 1);
+  });
   await t.test('a currency switch cannot reserve a quotation at unchanged prices', async () => {
     const id = await seed({ currencyCode: 'KWD', currencyDigits: 3 });
     const lock = (currencyCode, currencyDigits) => checkout.reserve(db, scope, id, null, null,

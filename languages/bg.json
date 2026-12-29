@@ -6522,5 +6522,6 @@
   "lang_modern_partial": "Потвърждаване на частично плащане",
   "lang_modern_record_unpaid": "Запис на неплатена продажба",
   "lang_modern_credit_changed": "Кредитът на клиента е променен. Проверете плащането отново.",
-  "lang_register_previously_billed": "Фактурирано в предишна смяна"
+  "lang_register_previously_billed": "Фактурирано в предишна смяна",
+  "lang_quote_currency_review": "Валутата на офертата не може да бъде потвърдена за този обект. Създайте нова оферта с текущите цени."
 }

@@ -503,6 +503,20 @@ class QuoteRepository extends BaseModel {
     }
   }
 
+  async conversionCurrencyMatches(doc, context) {
+    const wall = this._wall(context);
+    if (!wall || !doc.currencyCode || !Number.isInteger(doc.currencyDigits)) return false;
+    const branches = await this.getCollection('branches');
+    const branch = await branches.findOne(
+      { _id: wall.branch_id, ...(wall.license ? { license: wall.license } : {}) },
+      { projection: { currency: 1, currencyCode: 1, currencyDigits: 1, currency_code: 1,
+        currency_digits: 1, currency_text: 1, currency_type: 1 } }
+    );
+    return require('../services/quote-review').matchesCurrency(
+      doc, require('../utils/currency').counterPolicy(branch || {})
+    );
+  }
+
   async getQuote(id, context = {}) {
     try {
       const wall = this._wall(context);

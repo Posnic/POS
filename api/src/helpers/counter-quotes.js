@@ -81,6 +81,11 @@ function present(doc, options, today, detail, invoices) {
     ...(!invoices && require('../services/quote-review').available(doc, options)
       ? { saleRevision: require('../services/quote-review').revision(doc, options.zone) }
       : {}),
+    ...(!invoices && options.convert && options.buyers &&
+      ['open', 'draft', 'sent', 'accepted'].includes(doc.status) &&
+      !require('../services/quote-review').matchesCurrency(doc, {
+        currencyCode: options.currencyCode, currencyDigits: options.digits,
+      }) ? { currencyReview: true } : {}),
     ...(doc.counter_discount_note ? { discountNote: doc.counter_discount_note } : {}),
     ...(invoices && options.write && doc.issue_pending ? { checkIssue: true } : {}),
     ...(invoices && reviewable(doc, options)

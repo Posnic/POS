@@ -365,6 +365,31 @@ exports.exercise = async (
         await wait('#' + kind + '-browser .qb-detail');
       }
 
+      if (!invoice && label === 'down' && process.argv.includes('--legacy-quote')) {
+        const offer = { ...scope, _id: doc._id };
+        try {
+          await ledger.updateOne(offer, { $unset: { currencyCode: '', currencyDigits: '' } });
+          const legacy = await ledger.findOne(offer);
+          await open(issued.number);
+          await wait('#quote-browser .qb-detail p[role=status]');
+          const message = await page.$eval('#quote-browser .qb-detail', el => el.innerText);
+          assert.match(message, /No currency was recorded/);
+          assert.match(message, /new quotation at current prices/);
+          assert.ok(!message.includes(session.currency));
+          assert.equal(await page.$('#quote-to-sale'), null);
+          await wait('#quote-preview-pdf');
+          await snap('legacy-quote');
+          await press('Escape');
+          await wait('#quote-browser .qb-rows button');
+          assert.deepEqual(await ledger.findOne(offer), legacy);
+          assert.equal(await sales.countDocuments({ ...scope, source_quote_id: doc._id }), 0);
+          console.log('STATE legacy quote readable with preview, no conversion or mutation');
+        } finally {
+          await ledger.updateOne(offer, { $set: {
+            currencyCode: doc.currencyCode, currencyDigits: doc.currencyDigits,
+          } });
+        }
+      }
       await open(issued.number);
       if (process.argv.includes('--counter-sheet')) {
         const button = '#' + kind + '-preview-pdf';
@@ -954,6 +979,48 @@ exports.exercise = async (
         );
       assert.ok(bytes.includes(Buffer.from('(1 Pc)')), 'Missing reviewed unit on ' + kind);
       console.log('STATE saved document PDF', kind, bytes.length);
+    }
+    if (process.argv.includes('--legacy-quote')) {
+      const historical = {
+        ...scope, quote_id: 'OLD-Q-14', status: 'open', created_date: new Date(), updated_date: new Date(),
+        items: [{ kind: 'item', item_id: product._id, item_name: 'Coffee', qty: 2, unit_price: 20, line_total: 40 }],
+        customer_name: 'Test counter', subtotal: 40, total: 40, charges: [],
+      };
+      const { insertedId } = await ledger.insertOne(historical);
+      await page.evaluate(id => { location.hash = '#/quotes/' + id; }, String(insertedId));
+      const fresh = '#quotes_view_actions a[href="#/quotes/new"]';
+      await wait(fresh);
+      assert.match(await page.$eval('#quotes_view_body', el => el.innerText), /new quotation at current prices/);
+      assert.doesNotMatch(await page.$eval('#quotes_view_actions', el => el.textContent), /Convert to sale|Create invoice/i);
+      await wait('#quotes_list_rows .rs-pill');
+      await page.evaluate(() => document.fonts.ready);
+      const original = page.viewport();
+      for (const width of [1366, 1024]) {
+        await page.setViewport({ width, height: 768 });
+        await page.focus(fresh);
+        await snap(width === 1366 ? 'legacy-classic' : 'legacy-compact');
+        const rail = await page.$eval('#quotes_list_rows .table-responsive', el => ({
+          visible: el.clientWidth,
+          content: el.scrollWidth,
+          wrapped: [...el.querySelectorAll('.rs-pill')].some(node => {
+            const range = document.createRange();
+            range.selectNodeContents(node);
+            return range.getClientRects().length > 1;
+          }),
+          clipped: [...el.querySelectorAll('td, .rs-pill')].some(node =>
+            node.clientWidth && node.scrollWidth > node.clientWidth + 1),
+        }));
+        console.log('STATE quote rail', width, rail);
+        assert.ok(rail.visible && rail.content <= rail.visible + 1 && !rail.clipped && !rail.wrapped);
+      }
+      await page.setViewport(original);
+      await page.focus(fresh);
+      await press('Enter');
+      await wait('#qe_cust_name');
+      assert.equal(await page.$eval('#qe_cust_name', el => el.value), '');
+      assert.equal(await page.evaluate(() => window.PosnicPro.quotes._ed.lines.length), 0);
+      assert.deepEqual(await ledger.findOne({ ...scope, _id: insertedId }), historical);
+      console.log('STATE Classic unverified quote to blank editor by keyboard, original intact');
     }
   }
 };
