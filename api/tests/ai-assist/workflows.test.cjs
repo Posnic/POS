@@ -6034,6 +6034,62 @@ test('combined product details check every requested field before reading or rep
   assert.equal(await db.collection('sales').countDocuments(scope),0);
 });
 
+test('Cloud status distinguishes unavailable, unconfirmed and expired access without exposing service diagnostics',async t=>{
+  const {runWithTenant}=require('../../src/db/tenant-context');
+  const beta=require('../../src/services/ai-assist-beta');
+  const original=process.env.ASK_POSNIC_BILLING_TOKEN;
+  try {
+    delete process.env.ASK_POSNIC_BILLING_TOKEN;
+    let reason;
+    const unavailable=await runWithTenant({db,tenantDb:'synthetic'},()=>beta.access(issue=>{reason=issue;}));
+    assert.deepEqual(unavailable,{cloud:false,voice:false,state:'unknown'});
+    assert.equal(reason,'configuration');
+  } finally {
+    process.env.ASK_POSNIC_BILLING_TOKEN=original;
+  }
+  const current=global.fetch;
+  let response;
+  const question='Why is Cloud access unverified?';
+  const run=async(opts={})=>post('ask',{question},opts);
+  t.mock.method(global,'fetch',async(target,options)=>{
+    if(new URL(target).pathname.endsWith('/ai-assist/access'))return response();
+    return current(target,options);
+  });
+  const cases=[
+    [()=>new Response('private service detail',{status:401}),/rejected this connection/],
+    [()=>Response.json({error:'private service detail'},{status:403}),/rejected this connection/],
+    [()=>Response.json({error:'private service detail'},{status:500}),/check failed/],
+    [()=>{throw new DOMException('private service detail','TimeoutError')},/timed out/],
+    [()=>Response.json({state:'unknown',reason:'private service detail'}),/did not confirm a plan/],
+    [()=>Response.json({state:'expired'}),/has expired/],
+    [()=>Response.json({state:'community'}),/Community Edition/],
+    [()=>Response.json({cloud:true}),/Cloud is active/],
+  ];
+  for(const [make,pattern] of cases){
+    response=make;
+    const answer=await run();
+    assert.match(answer.answer,pattern);
+    assert.ok(answer.answer.split('\n').length<=2);
+    assert.ok(!answer.proposal&&!answer.action&&!answer.cloud_offer);
+    assert.doesNotMatch(JSON.stringify(answer),/private service detail/);
+    const history=await call(assistant+'history/'+answer.conversation_id);
+    assert.doesNotMatch(JSON.stringify(history),/private service detail|rejected this connection|check failed|did not confirm a plan/);
+    const check=await call(assistant+'access');
+    assert.doesNotMatch(JSON.stringify(check),/private service detail|assistAccessIssue/);
+    if(check.state==='unknown'){
+      assert.equal(check.cloud,false);
+      assert.equal(check.mode,'read');
+      const staff=await run({bearer:staffToken});
+      assert.match(staff.answer,/shop owner/);
+      assert.doesNotMatch(staff.answer,pattern);
+    }
+  }
+  const denied={bearer:staffToken};
+  await db.collection('users').updateOne({_id:cashier},{$set:{'access.item.read':false}});
+  assert.match((await post('ask',{question:'Why can’t Assist check my stock?'},denied)).answer,/Item read access/);
+  assert.equal(await db.collection('sales').countDocuments(scope),0);
+});
+
 test('single product follow-ups keep the quantity and reload the new product price and tax',async()=>{
   const {read,items}=await taxCorrectionFixture();
   await ask('add coke to the items price 40rs plus tax');
