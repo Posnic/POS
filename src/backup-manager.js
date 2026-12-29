@@ -37,7 +37,7 @@ class BackupManager {
     // Default config
     this.defaultConfig = {
       enabled: false,
-      path: this._getDefaultBackupPath(),
+      path: this._getDefaultBackupPath(options.getDocumentsPath),
       frequency: 'daily',     // 'hourly' | 'daily' | 'weekly'
       time: '02:00',          // HH:MM (24h format)
       dayOfWeek: 0,           // 0-6, 0=Sunday (only for weekly)
@@ -52,10 +52,15 @@ class BackupManager {
 
   // ============== CONFIG MANAGEMENT ==============
 
-  _getDefaultBackupPath() {
+  _getDefaultBackupPath(getDocumentsPath) {
     try {
-      const homeDir = require('os').homedir();
-      return path.join(homeDir, 'Documents', 'Posnic-Backups');
+      const documents = getDocumentsPath ? getDocumentsPath() : path.join(require('os').homedir(), 'Documents');
+      const root = path.join(documents, 'Posnic-Backups');
+      // A secondary shop must not inherit the original till's default list.
+      if (path.basename(path.dirname(this.userDataPath)) === 'shop-profiles') {
+        return path.join(root, 'shops', path.basename(this.userDataPath));
+      }
+      return root;
     } catch (e) {
       return path.join(this.userDataPath, 'backups');
     }
@@ -117,25 +122,37 @@ class BackupManager {
   _hasIntactCopy(root, dataHash, collections) {
     try {
       const previous = this.loadHistory().find(entry => entry.status === 'success' && entry.hash === dataHash);
+      return this._verifyCopy(root, previous, dataHash, collections);
+    } catch {
+      return false;
+    }
+  }
+
+  _readBackupFile(folder, name, root = folder, maxBytes = Infinity) {
+    const file = path.join(folder, name);
+    const fd = fs.openSync(file, fs.constants.O_RDONLY | (fs.constants.O_NOFOLLOW || 0) | (fs.constants.O_NONBLOCK || 0));
+    try {
+      const opened = fs.fstatSync(fd, { bigint: true });
+      const entry = fs.lstatSync(file, { bigint: true });
+      if (opened.size > maxBytes || !opened.isFile() || !entry.isFile() || entry.dev !== opened.dev || entry.ino !== opened.ino ||
+          path.dirname(fs.realpathSync(file)) !== fs.realpathSync(folder) ||
+          !this._isInside(root, file)) throw new Error('Missing backup file');
+      return fs.readFileSync(fd);
+    } finally {
+      fs.closeSync(fd);
+    }
+  }
+
+  _verifyCopy(root, previous, dataHash, collections, expectedManifest) {
+    try {
       if (!previous || !path.isAbsolute(previous.path) ||
           !path.basename(previous.path).startsWith('posnic-backup-') ||
           fs.lstatSync(previous.path).isSymbolicLink() ||
           path.dirname(fs.realpathSync(previous.path)) !== fs.realpathSync(root)) return false;
-      const read = name => {
-        const file = path.join(previous.path, name);
-        const fd = fs.openSync(file, fs.constants.O_RDONLY | (fs.constants.O_NOFOLLOW || 0) | (fs.constants.O_NONBLOCK || 0));
-        try {
-          const opened = fs.fstatSync(fd, { bigint: true });
-          const entry = fs.lstatSync(file, { bigint: true });
-          if (!opened.isFile() || !entry.isFile() || entry.dev !== opened.dev || entry.ino !== opened.ino ||
-              path.dirname(fs.realpathSync(file)) !== fs.realpathSync(previous.path) ||
-              !this._isInside(root, file)) throw new Error('Missing backup file');
-          return fs.readFileSync(fd);
-        } finally {
-          fs.closeSync(fd);
-        }
-      };
-      const manifest = JSON.parse(read('manifest.json').toString('utf8'));
+      const read = name => this._readBackupFile(previous.path, name, root);
+      const raw = read(expectedManifest ? 'manifest.pending' : 'manifest.json');
+      if (expectedManifest && !raw.equals(Buffer.from(expectedManifest))) return false;
+      const manifest = JSON.parse(raw.toString('utf8'));
       if (manifest.dbName !== this.dbName || manifest.format !== 'ejson' || manifest.version !== '2.0' ||
           manifest.totalDocuments !== collections.reduce((sum, c) => sum + c.documents, 0) ||
           manifest.dataHash !== dataHash ||
@@ -250,11 +267,16 @@ class BackupManager {
         durationMs: Date.now() - startTime
       };
       
-      fs.writeFileSync(
-        path.join(backupFolder, 'manifest.json'),
-        JSON.stringify(manifest, null, 2)
-      );
-      
+      const manifestText = JSON.stringify(manifest, null, 2);
+      // The final manifest makes a copy visible for restore. Publish only
+      // after readback so a failed scheduled write cannot expire a good copy.
+      const pending = path.join(backupFolder, 'manifest.pending');
+      fs.writeFileSync(pending, manifestText, { flag: 'wx' });
+      if (!this._verifyCopy(
+        config.path, { path: backupFolder }, dataHash, collections, manifestText
+      )) throw new Error('Backup verification failed. The previous copies have been retained.');
+      fs.renameSync(pending, path.join(backupFolder, 'manifest.json'));
+
       // Update config
       this._saveConfig({
         status: 'success',
@@ -275,7 +297,16 @@ class BackupManager {
         duration: manifest.durationMs
       });
       
-      // Clean up old backups based on retention
+      // A directory can be shared by multiple shops. Record local ownership
+      // separately from the portable files and the rotating display history.
+      try {
+        const receipt = this._retentionReceipt(backupFolder);
+        fs.mkdirSync(path.dirname(receipt), { recursive: true });
+        fs.writeFileSync(receipt, crypto.createHash('sha256').update(manifestText).digest('hex'), { flag: 'wx' });
+      } catch {
+        console.warn('[BackupManager] Copy retained without automatic expiry');
+      }
+
       this._cleanupOldBackups(config.path, config.retentionDays);
       
       console.log(`[BackupManager] ✅ Backup complete: ${collections.length} collections, ${totalDocs} docs, ${(totalSize / 1024 / 1024).toFixed(2)} MB`);
@@ -729,11 +760,10 @@ class BackupManager {
         const stat = fs.statSync(folderPath);
         if (!stat.isDirectory()) continue;
         
-        let manifest = null;
-        if (fs.existsSync(manifestPath)) {
-          manifest = JSON.parse(fs.readFileSync(manifestPath, 'utf8'));
-        }
-        
+        if (!fs.existsSync(manifestPath)) continue;
+        const manifest = JSON.parse(this._readBackupFile(folderPath, 'manifest.json', backupRoot).toString('utf8'));
+        if (!Array.isArray(manifest?.collections)) continue;
+
         // Calculate folder size
         const size = this._getFolderSize(folderPath);
         
@@ -853,6 +883,33 @@ class BackupManager {
     return `${date.getFullYear()}-${pad(date.getMonth() + 1)}-${pad(date.getDate())}_${pad(date.getHours())}-${pad(date.getMinutes())}-${pad(date.getSeconds())}`;
   }
 
+  _retentionReceipt(folder) {
+    const key = crypto.createHash('sha256').update(fs.realpathSync(folder)).digest('hex');
+    const directory = path.join(this.userDataPath, 'backup-retention');
+    if (fs.existsSync(directory) && !fs.lstatSync(directory).isDirectory()) {
+      throw new Error('Invalid local retention directory');
+    }
+    return path.join(directory, key);
+  }
+
+  _ownsRetentionCopy(root, folder) {
+    const receipt = this._retentionReceipt(folder);
+    // The local ownership receipt is a single SHA-256 hex digest. Read
+    // through the same verified descriptor, never reopen a checked path.
+    let recorded;
+    try {
+      recorded = this._readBackupFile(path.dirname(receipt), path.basename(receipt), this.userDataPath, 64);
+    } catch {
+      return false;
+    }
+    const bytes = this._readBackupFile(folder, 'manifest.json', root);
+    if (recorded.toString('utf8') !== crypto.createHash('sha256').update(bytes).digest('hex')) return false;
+    const files = new Set(['manifest.json']);
+    for (const row of JSON.parse(bytes.toString('utf8')).collections) files.add(row.name + '.json.gz');
+    const entries = fs.readdirSync(folder, { withFileTypes: true });
+    return entries.length === files.size && entries.every(entry => entry.isFile() && files.has(entry.name));
+  }
+
   _cleanupOldBackups(rootPath, retentionDays) {
     if (!retentionDays || retentionDays <= 0) return;
     
@@ -864,8 +921,8 @@ class BackupManager {
       for (const folder of folders) {
         const folderPath = path.join(rootPath, folder);
         try {
-          const stat = fs.statSync(folderPath);
-          if (stat.isDirectory() && stat.mtime.getTime() < cutoff) {
+          const stat = fs.lstatSync(folderPath);
+          if (stat.isDirectory() && stat.mtime.getTime() < cutoff && this._ownsRetentionCopy(rootPath, folderPath)) {
             if (this.deleteBackup(folderPath).success) removedCount++;
           }
         } catch (e) {
@@ -1017,7 +1074,12 @@ class BackupManager {
       if (!path.basename(target).startsWith('posnic-backup-') || !Array.isArray(manifest.collections) || !manifest.timestamp) {
         return { success: false, error: 'Invalid backup manifest' };
       }
+      const receipt = this._retentionReceipt(target);
       this._deleteFolder(target);
+      try { fs.unlinkSync(receipt); } catch (error) {
+        if (error.code !== 'ENOENT') console.warn('[BackupManager] Could not remove retention receipt');
+      }
+
       return { success: true };
     } catch (err) {
       return { success: false, error: err.message };
