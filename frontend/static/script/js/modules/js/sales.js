@@ -1593,6 +1593,10 @@ PosnicPro.sales = {
         }).catch(function () { /* dismissed */ });
     },
     addSalesLineItems: function (params) {
+        if (PosnicPro.branchSwitchPending === true) {
+            PosnicPro.alert('warning', PosnicPro.i18n.t('lang_loading_branches', 'Loading branches ...'));
+            return;
+        }
         if (!params._quantityConfirmed && PosnicPro.sales.isWeighedItem && PosnicPro.sales.isWeighedItem(params) && PosnicPro.sales.SaleAction !== 'return') {
             PosnicPro.sales.askSearchQuantity(Object.assign({}, params, { _searchDetailsLoaded: true }), params.id || params.item_id);
             return;
@@ -8000,7 +8004,9 @@ PosnicPro.sales.itemCache = {
             onData(JSON.parse(hit.json));
             return;
         }
+        var revision = PosnicPro.saleBranchRevision;
         PosnicPro.get('items/' + id, function (response) {
+            if (PosnicPro.branchSwitchPending === true || revision !== PosnicPro.saleBranchRevision) return;
             if (response.type === 'success') {
                 if (response.data.available_for_sale === false) { PosnicPro.alert('error', PosnicPro.i18n.t('lang_this_product_is_hidden_from_sales_your_bas', 'This product is hidden from sales. Your basket has not been changed.')); return; }
                 PosnicPro.sales.itemCache._map[id] = { at: Date.now(), json: JSON.stringify(response.data) };
@@ -8847,6 +8853,10 @@ PosnicPro.sales.itemsMenu = {
         PosnicPro.sales.itemsMenu.addToLineItemsList(item_id, true);
     },
     addToLineItemsList: function (item_id, manualPick) {
+        if (PosnicPro.branchSwitchPending === true) {
+            PosnicPro.alert('warning', PosnicPro.i18n.t('lang_loading_branches', 'Loading branches ...'));
+            return;
+        }
         PosnicPro.sales.itemCache.get(item_id, function (item) {
             // Browsing includes sold-out products; it must not authorize a sale.
             var tracked = item.track_inventory === true || item.track_inventory === 'true';
@@ -11520,6 +11530,7 @@ PosnicPro.sales.addScannedItem = function (itemData) {
 };
 PosnicPro.sales.chooseBarcodeItem = function (items) {
     if ($('#sharedBarcodePicker').length) { return; }
+    var revision = PosnicPro.saleBranchRevision;
     var autocomplete = $('#sales_new_item_name').data('autocomplete');
     if (autocomplete && typeof autocomplete.disable === 'function') { autocomplete.disable(); }
     if (autocomplete && typeof autocomplete.hide === 'function') { autocomplete.hide(); }
@@ -11550,7 +11561,7 @@ PosnicPro.sales.chooseBarcodeItem = function (items) {
             (item.supplier_name || '') + ' | ' + (PosnicPro.local.get('currencySign') || '') + price.toFixed(2) +
             ' | Stock: ' + (Number(item.available_quantity) || 0)).appendTo(button);
         }
-        button.on('click', function () { modal.modal('hide'); PosnicPro.sales.addScannedItem(item); });
+        button.on('click', function () { modal.modal('hide'); if (revision === PosnicPro.saleBranchRevision) PosnicPro.sales.addScannedItem(item); });
         list.append(button);
     });
     var footer = $('<div class="modal-footer"></div>').appendTo(content);
@@ -11574,6 +11585,10 @@ PosnicPro.sales.mountSalesperson = function(sale) {
         function(){ $('#sales_new_item_name').focus(); });
 };
 PosnicPro.sales.addByBarcode = function (barcode) {
+    if (PosnicPro.branchSwitchPending === true) {
+        PosnicPro.alert('warning', PosnicPro.i18n.t('lang_loading_branches', 'Loading branches ...'));
+        return;
+    }
     if (PosnicPro.sales.seller && /^PNSELL1-/i.test(String(barcode).trim())) {
         $('#sales_new_item_name').val('');
         PosnicPro.sales.seller.scan(String(barcode).trim());
@@ -11581,7 +11596,9 @@ PosnicPro.sales.addByBarcode = function (barcode) {
     }
     var code = String(barcode || '').trim();
     if (!code) { return; }
+    var revision = PosnicPro.saleBranchRevision;
     PosnicPro.get({ url: 'items/getOnlineItemsAjaxList', data: 'query=' + encodeURIComponent(code) + '&type=barcode' }, function (response) {
+        if (PosnicPro.branchSwitchPending === true || revision !== PosnicPro.saleBranchRevision) return;
         var items = response && response.suggestions || [];
         if (items.length > 1) { PosnicPro.sales.chooseBarcodeItem(items); }
         else if (items.length === 1) { PosnicPro.sales.addScannedItem(items[0]); }
