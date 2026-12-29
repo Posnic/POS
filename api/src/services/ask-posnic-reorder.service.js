@@ -724,6 +724,42 @@ function clearance(result) {
   };
 }
 
+function coverSummary({ rows, count, plan, excluded }, heading) {
+  const history = plan.lookback_days + ' complete days';
+  if (!count) {
+    if (excluded) return 'No matching estimates. Check the excluded stock records.';
+    return plan.within_horizon
+      ? heading + ' · No matches with recorded sales.'
+      : 'No tracked products to estimate.';
+  }
+  const noSales = rows.every((row) => row.days === null);
+  const examples = [];
+  for (const row of rows.slice(0, 3)) {
+    const duration =
+      row.current_quantity <= 0
+        ? 'out of stock'
+        : noSales
+          ? row.current_quantity + ' on hand'
+          : row.days === null
+            ? 'no sales'
+            : row.days < 0.001
+              ? 'under 0.001 day'
+              : 'about ' + row.days + (row.days === 1 ? ' day' : ' days');
+    const sku =
+      row.barcode_id && row.barcode_id !== row.item_name ? ' (SKU ' + row.barcode_id + ')' : '';
+    const example = row.item_name + sku + ' · ' + duration;
+    if (examples.length && [...examples, example].join(' | ').length > 110) break;
+    examples.push(example);
+  }
+  const more = count > examples.length ? ' · +' + (count - examples.length) + ' more' : '';
+  const basis = plan.within_horizon
+    ? heading
+    : noSales
+      ? 'No sales in the last ' + history + '. No reliable estimate.'
+      : 'Sales history · ' + history + '.';
+  return examples.join(' | ') + more + '\n' + basis;
+}
+
 function stockAnswer(result, intent) {
   if (intent === 'clearance_review') return clearance(result);
   const { rows, count, plan, excluded } = result;
@@ -777,7 +813,8 @@ function stockAnswer(result, intent) {
     (excluded
       ? ' Excluded ' +
         excluded +
-        ' records with incomplete data' +
+        (excluded === 1 ? ' record' : ' records') +
+        ' with incomplete data' +
         (intent === 'dormant_stock' ? ' or insufficient history' : '') +
         '.'
       : '');
@@ -785,14 +822,16 @@ function stockAnswer(result, intent) {
     ? 'Stock running out within ' + horizon + (horizon === 1 ? ' day' : ' days')
     : view.title;
   const answer =
-    heading +
-    ' · ' +
-    count +
-    ' matching product' +
-    (count === 1 ? '' : 's') +
-    ' over the last ' +
-    history +
-    ' complete days.';
+    intent === 'stock_cover'
+      ? coverSummary(result, heading)
+      : heading +
+        ' · ' +
+        count +
+        ' matching product' +
+        (count === 1 ? '' : 's') +
+        ' over the last ' +
+        history +
+        ' complete days.';
   return {
     answer,
     summary: answer,

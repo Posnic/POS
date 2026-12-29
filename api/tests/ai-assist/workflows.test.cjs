@@ -56320,6 +56320,27 @@ test('stock cover manual steps use unit sales without inventing a forecast',asyn
   assert.ok(!result.action&&!result.proposal&&!result.presentation);
 });
 
+test('Outlet stock cover answers give days, depleted products and missing sales history in two lines',async t=>{
+  await demandFixture(t);
+  for(const question of ['Calculate how many days the current inventory will last.','How long will my stock last?','How long will our stock last?']){
+    const result=await ask(question);
+    assert.equal(result.intent,'stock_cover',result.answer);
+    assert.match(result.answer,/Bread · out of stock.*Coffee · about 1\.5 days.*Rice · about 6 days.*\+3 more\n.*30 complete days/,result.answer);
+    assert.equal(result.answer.split('\n').length,2);
+    assert.match(result.presentation.note,/Excluded 1 record with incomplete data/);
+    assert.ok(!result.action&&!result.proposal);
+  }
+  const risk=await ask('Which products will run out within two days?');
+  assert.match(risk.answer,/Bread · out of stock.*Coffee · about 1\.5 days\n.*within 2 days/,risk.answer);
+  assert.doesNotMatch(risk.answer,/Rice|Tea|Hidden/);
+});
+test('Outlet stock cover without sales never invents an end date',async()=>{
+  await item('A',{name:'Soap',available_quantity:4});
+  const report=await ask('How long will our stock last?');
+  assert.match(report.answer,/Soap \(SKU A\) · 4 on hand\nNo sales in the last 30 complete days\. No reliable estimate\./,report.answer);
+  assert.equal(report.presentation.rows[0][5],'No sales');
+});
+
 test('stock cover resolves one outlet item before estimating days left',async t=>{
   await demandFixture(t);
   for(const question of ['How many days of stock are left for Coffee?', 'How long will Coffee last?',
