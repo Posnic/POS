@@ -1,0 +1,57 @@
+'use strict';
+const { test } = require('node:test');
+const assert = require('node:assert/strict');
+const fs = require('node:fs');
+const path = require('node:path');
+
+test('installation shows both sources and catalogue without clipping or hidden steps', async t => {
+  const { chromium } = require(process.env.PLAYWRIGHT_MODULE || 'playwright');
+  const browser = await chromium.launch({ headless: true });
+  t.after(() => browser.close());
+  const page = await browser.newPage({ viewport: { width: 1100, height: 880 } });
+  page.setDefaultTimeout(4000);
+  await page.route('**/*', route => route.abort());
+  await page.setContent('<!doctype html>' + fs.readFileSync('frontend/modules/extensions.html', 'utf8'));
+  for (const file of ['bootstrap.min.css', 'theme-variables.css'])
+    await page.addStyleTag({ path: path.resolve('frontend/static/style/css', file) });
+  await page.evaluate(() => {
+    window.$ = selector => ({
+      hide() { document.querySelectorAll(selector).forEach(n => n.style.display = 'none'); },
+      show() { document.querySelectorAll(selector).forEach(n => n.style.display = 'block'); },
+    });
+    const item = { id: 'example.orders', displayName: 'Order Manager', currentVersion: '1.2.3' };
+    window.PosnicPro = {
+      HideSideBarModal() {}, local: { get: () => 'branch' }, i18n: { t: (key, fallback) => fallback },
+      request(p, done) {
+        if (p.url.endsWith('/status')) return done({ available: true, github: true, githubAppSlug: 'example-app' });
+        if (p.url.endsWith('/updates')) return done({ updates: [item] });
+        if (p.url.endsWith('/github-sources')) return done({ sources: [
+          { ...item, version: item.currentVersion, repository: 'example/orders' },
+        ] });
+        return done({ canManage: true, extensions: [item] });
+      },
+    };
+  });
+  await page.addScriptTag({ path: 'frontend/static/script/js/modules/js/extensions.js' });
+  await page.evaluate(() => PosnicPro.extensions.showDataTablePage('installation'));
+  await page.getByText('No update in the catalogue').waitFor();
+  await page.getByRole('button', { name: 'Check updates for example.orders' }).click();
+  assert.equal(await page.getByLabel('GitHub repository URL').inputValue(), 'https://github.com/example/orders');
+  const zip = page.getByLabel('Signed extension package');
+  const connect = page.getByRole('button', { name: 'Connect with GitHub' });
+  const check = page.getByRole('button', { name: 'Check for updates' });
+  const evidence = process.env.PRINT_EVIDENCE_DIR;
+  for (const [width, dir] of [[1100,'ltr'], [891,'ltr'], [720,'ltr'], [390,'ltr'], [320,'rtl']]) {
+    await page.setViewportSize({ width, height: 880 });
+    await page.evaluate(dir => { document.documentElement.dir = dir; }, dir);
+    for (const control of [zip, connect, check]) assert.ok(await control.isVisible());
+    assert.equal(await page.locator('.px-installer details').count(), 0);
+    const overflow = await page.evaluate(() => [...document.querySelectorAll(
+      'html, #extensions, .px-source, .px-catalogue, .px-fields, .px-repo-option, .nav-tabs'
+    )].filter(n => n.scrollWidth > n.clientWidth + 1).map(n => n.className || n.id || n.tagName));
+    assert.deepEqual(overflow, [], width + ' ' + dir + ' overflow in ' + overflow.join(', '));
+    if (evidence) await page.screenshot({
+      path: path.join(evidence, 'install-' + width + '.png'), fullPage: true, animations: 'disabled',
+    });
+  }
+});

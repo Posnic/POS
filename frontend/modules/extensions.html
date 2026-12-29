@@ -48,6 +48,105 @@
       .px-market .px-choice section {left:0;right:auto}
       .px-market .px-bar>input,.px-market .px-bar h5 {flex-basis:100%}
     }
+    /* Keep the workspace independent of Bootstrap's generic card and tab rules. */
+    #extensions {
+      --px-ink:var(--theme-text-primary,#15233b);
+      --px-muted:var(--theme-text-secondary,#53647c);
+      --px-line:var(--theme-border-color,#dbe2ed);
+      --px-paper:var(--theme-card-bg,#fff);
+      --px-accent:var(--theme-primary-color,#3657cf);
+      --px-wash:color-mix(in srgb,var(--px-accent) 5%,var(--px-paper));
+      color:var(--px-ink);font-family:"DM Sans","Segoe UI",sans-serif;
+      background:var(--theme-body-bg,#f5f7fb);min-height:100vh;
+    }
+    #extensions>.crumbbar_padding,#extensions>.contentbar {max-width:1260px;margin-inline:auto!important;padding-inline:clamp(14px,3vw,38px)!important}
+    #extensions>.crumbbar_padding {padding-top:26px!important;padding-bottom:5px!important}
+    #extensions #extensions_title {font-size:26px;line-height:1.25;font-weight:700;letter-spacing:-.65px;color:var(--px-ink)}
+    #extensions_status {font-size:14px;color:var(--px-muted);margin:0 0 14px;line-height:1.55}
+    #extensions_content {container-type:inline-size;padding-bottom:32px}
+    #extensions .px-glyph {stroke:currentColor;fill:none;stroke-width:1.8;stroke-linecap:round;stroke-linejoin:round;flex:none;vertical-align:middle}
+    #extensions_content>.nav-tabs {display:flex;align-items:stretch;gap:clamp(8px,2.3vw,28px);border:0;border-bottom:1px solid var(--px-line);margin:0 0 22px!important}
+    #extensions_content>.nav-tabs .nav-link {display:flex;gap:8px;align-items:center;border:0!important;border-bottom:3px solid transparent!important;background:transparent!important;border-radius:0;padding:12px 2px;font:600 14px/1.4 "DM Sans","Segoe UI",sans-serif;min-height:46px;color:var(--px-muted);white-space:normal}
+    #extensions_content>.nav-tabs .nav-link:hover,#extensions_content>.nav-tabs .active {color:var(--px-accent)!important}
+    #extensions_content>.nav-tabs .nav-link.active {border-bottom-color:var(--px-accent)!important}
+    #extensions_content :is(a,button,input,textarea,select):focus-visible {outline:3px solid var(--px-accent);outline-offset:3px;box-shadow:none}
+    #extensions .px-installer {font-size:14px;line-height:1.5;color:var(--px-ink);overflow-wrap:anywhere}
+    #extensions .px-hidden-heading {position:absolute;width:1px;height:1px;overflow:hidden;clip-path:inset(50%);white-space:nowrap}
+    #extensions .px-install-body>p:empty,#extensions .px-connection-status:empty {display:none}
+    #extensions .px-install-grid {display:grid;grid-template-columns:minmax(0,1.6fr) minmax(300px,1fr);align-items:start;gap:20px}
+    #extensions .px-sources {display:grid;grid-template-columns:minmax(0,1fr);gap:18px;min-width:0}
+    #extensions .px-source,#extensions .px-catalogue {background:var(--px-paper);border:1px solid var(--px-line);border-radius:15px;box-shadow:0 3px 8px #20376106;padding:clamp(18px,2.2cqi,26px);min-width:0}
+    #extensions .px-source>h5,#extensions .px-catalogue>h5 {display:flex;align-items:center;gap:13px;font-size:17px;letter-spacing:-.24px;line-height:1.35;font-weight:650;margin:0 0 20px;color:var(--px-ink)}
+    #extensions .px-source>h5 strong {font-weight:650}
+    #extensions .px-source>h5 small,#extensions .px-saved small,#extensions .px-zip-help {display:block;margin-top:4px;color:var(--px-muted);font-size:13px;line-height:1.5;font-weight:400;letter-spacing:0}
+    #extensions .px-sources h5>.px-glyph {width:40px;height:40px;padding:10px;box-sizing:border-box;background:#e9efff;color:#3657cf;border-radius:11px}
+    #extensions .px-sources h5>.px-github-glyph {background:#182338;color:white;padding:9px}
+    #extensions .px-sources h5>.px-zip-glyph {background:#dcf5ef;color:#107565}
+    #extensions .px-installer .btn {border-radius:8px;font-size:14px;font-weight:600;line-height:1.4;min-height:42px;padding:10px 16px;white-space:normal;max-width:100%;overflow-wrap:anywhere}
+    #extensions .px-installer .btn-primary {background:#3859d5;border-color:#3859d5;color:white}
+    #extensions .px-installer .btn-primary:hover {background:#2846bd}
+    #extensions .px-installer .px-connect {background:#19263c;border-color:#19263c}
+    #extensions .px-installer .px-connect:hover {background:#0a1427}
+    #extensions .px-installer .btn:disabled {opacity:.65;cursor:default}
+    #extensions .px-fields>label {display:flex;align-items:center;flex-wrap:wrap;gap:8px;color:var(--px-ink);font-size:14px;font-weight:600;margin:17px 0 7px}
+    #extensions .px-fields>label small {font-size:12px;font-weight:400;color:var(--px-muted)}
+    #extensions .px-fields>.form-control {font:14px/1.5 "DM Sans","Segoe UI",sans-serif;color:var(--px-ink);background:var(--px-paper);min-height:44px;border:1px solid color-mix(in srgb,var(--px-line),var(--px-muted) 20%);border-radius:8px;padding:10px 12px;margin:0!important;direction:ltr}
+    #extensions .px-fields>textarea[hidden] {display:none!important}
+    #extensions .px-fields>textarea.form-control {font:13px/1.6 Consolas,monospace;resize:vertical;min-height:94px;background:color-mix(in srgb,var(--px-ink) 2%,var(--px-paper))}
+    #extensions .px-trust {display:flex;gap:7px;align-items:flex-start;margin:14px 0 18px;font-size:13px;color:var(--px-muted)}
+    #extensions .px-trust svg {color:#14816a;margin-top:1px}
+    #extensions .px-saved {border:0;min-width:0;margin:0;padding:0}
+    #extensions .px-saved>div {font-size:14px;background:var(--px-wash);border-radius:9px;padding:12px;display:flex;align-items:center;gap:11px;flex-wrap:wrap}
+    #extensions .px-saved>div>span {min-width:0;flex:1 1 145px}
+    #extensions .px-saved small {margin-top:1px;font-size:12px}
+    #extensions .px-saved .btn {border:1px solid var(--px-line);background:var(--px-paper);color:var(--px-accent);min-height:36px;padding:7px 11px;font-size:13px;margin:0!important}
+    #extensions .px-repo-option+.px-repo-option {margin-top:8px}
+    #extensions .px-lock-preview:not([hidden]) {display:flex;align-items:center;gap:12px;flex-wrap:wrap;padding:11px 14px;border:1px solid var(--px-line);border-radius:9px}
+    #extensions .px-lock-preview span {flex:1 1 155px}
+    #extensions .px-lock-preview small {display:block;font-size:13px;color:var(--px-muted);margin-top:2px}
+    #extensions .px-lock-preview svg {color:var(--px-muted)}
+    #extensions .px-lock-preview .btn {color:var(--px-accent);padding:6px;font-size:13px}
+    #extensions .px-installer #px-upload>.btn:disabled {background:var(--px-wash);color:var(--px-muted);border-color:var(--px-line);opacity:1}
+    #extensions .px-saved .btn:hover {border-color:currentColor}
+    #extensions .px-app-access {display:flex;align-items:center;flex-wrap:wrap;justify-content:space-between;gap:6px;margin:19px 0 0;padding-top:15px;border-top:1px solid var(--px-line);color:var(--px-muted);font-size:13px}
+    #extensions .px-app-access a {display:inline-flex;align-items:center;gap:4px;color:var(--px-accent);font-weight:600;margin-inline-end:8px}
+    #extensions .px-link-glyph {width:14px;height:14px}
+    #extensions .px-connection-status {margin:15px 0 0;font-size:14px}
+    #extensions .px-access-warning:not([hidden]),#extensions .px-access-warning:not([hidden])+.px-connection-status {border:1px solid #f3d494;background:#fff8e9;color:#77430a;line-height:1.55}
+    #extensions .px-access-warning:not([hidden]) {display:flex;gap:8px;align-items:center;border-bottom:0;border-radius:9px 9px 0 0;margin-top:16px;padding:12px 14px 3px;font-weight:650}
+    #extensions .px-access-warning:not([hidden])+.px-connection-status {border-top:0;border-radius:0 0 9px 9px;padding:0 14px 12px 40px;margin:0;font-size:13px}
+    #extensions .px-file-status:empty {display:none}
+    #extensions .px-file-status {margin:0 0 14px;font-size:14px}
+    #extensions .px-versions {color:var(--px-muted);font-size:14px}
+    #extensions .px-version {border-top:1px solid var(--px-line);padding:16px 0 0}
+    #extensions .px-version+.px-version {margin-top:14px}
+    #extensions .px-version strong {display:block;color:var(--px-ink);font-size:15px;font-weight:650;margin-bottom:2px}
+    #extensions .px-version small {display:table;background:var(--px-wash);border-radius:6px;padding:4px 9px;margin-top:9px;font-weight:500;font-size:12px}
+    #extensions .px-version .px-new-version {color:#08604c;background:#def7ef}
+    #extensions .px-version .btn {margin-top:12px}
+    #extensions .px-catalogue>.btn {width:100%;margin:18px 0 0!important;color:var(--px-accent);background:var(--px-paper);border:1px solid var(--px-line)}
+    #extensions .px-catalogue>.btn:hover {background:var(--px-wash);border-color:var(--px-accent)}
+    #extensions .px-upload-area {margin:0 0 14px;border:1px dashed color-mix(in srgb,var(--px-muted) 40%,var(--px-line));border-radius:9px;padding:14px;background:var(--px-wash)}
+    #extensions .px-upload-area input {font-size:13px!important;color:var(--px-muted)}
+    #extensions .px-upload-area input::file-selector-button {cursor:pointer;background:var(--px-paper);border:1px solid var(--px-line);padding:8px 11px;border-radius:7px;color:var(--px-ink);font:600 13px "Segoe UI",sans-serif;margin-inline-end:10px}
+    #extensions #px-upload>button {width:100%}
+    #extensions .px-zip-help {margin-top:10px;text-align:center}
+    #extensions .px-sources fieldset {min-width:0}
+    #extensions .px-installer textarea[readonly] {background:var(--px-wash)}
+    #extensions .px-sources .btn-link,#extensions .px-app-access a,#extensions .px-saved .btn,#extensions .px-catalogue>.btn {color:color-mix(in srgb,var(--px-accent) 72%,var(--px-ink))}
+    #extensions .px-sources button:focus-visible {outline-offset:2px}
+    @container (max-width: 775px) {
+      #extensions .px-install-grid {grid-template-columns:minmax(0,1fr)}
+      #extensions_content>.nav-tabs {gap:0 16px}
+      #extensions_content>.nav-tabs .nav-link {font-size:13px}
+    }
+    @container (max-width: 575px) {
+      #extensions_content>.nav-tabs {display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:0 8px}
+      #extensions_content>.nav-tabs .nav-link {text-align:start;gap:6px}
+      #extensions .px-source>h5,#extensions .px-catalogue>h5 {font-size:16px;gap:10px}
+      #extensions .px-saved .btn {min-height:42px}
+      #extensions .px-fields>.btn {margin:4px 0!important;width:100%}
+    }
   </style>
   <div class="crumbbar_padding" style="padding: 10px 20px; margin-left: 0; margin-right: 0">
     <div>

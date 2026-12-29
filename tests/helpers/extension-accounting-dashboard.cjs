@@ -56,7 +56,7 @@ async function upload(t, page, scope, db, descriptor, { filename, permission, ti
   const loader = require('../../api/src/services/extension-package-loader');
   const action = (name) => page.getByRole('button', { name, exact: true });
   await page.evaluate(() => PosnicPro.extensions.showDataTablePage('upload'));
-  await page.locator('#px-upload[open] input[type=file]').setInputFiles({
+  await page.locator('#px-upload input[type=file]').setInputFiles({
     name: filename,
     mimeType: 'application/zip',
     buffer: bytes,

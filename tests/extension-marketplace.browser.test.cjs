@@ -272,10 +272,10 @@ test('marketplace filters, review details, shortcuts and offline retry', async (
   assert.ok(await optional.isChecked());
   assert.equal(await page.evaluate(() => window.posts), 2);
   await button('Connect GitHub').click();
-  await page.locator('#px-repository[open] input:focus').waitFor();
+  await page.locator('#px-repository input:focus').waitFor();
   await button('Marketplace').click();
   await button('Upload ZIP').click();
-  await page.locator('#px-upload[open] input:focus').waitFor();
+  await page.locator('#px-upload input:focus').waitFor();
   await page.evaluate(() => {
     window.failure = true;
     Object.defineProperty(navigator, 'onLine', { value: false, configurable: true });

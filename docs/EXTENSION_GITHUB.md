@@ -4,7 +4,11 @@ This optional manager workflow is off until the host sets a GitHub App client ID
 
 ## First connection and repository selection
 
-Set `POSNIC_EXTENSIONS_GITHUB_CLIENT_ID` to the public client ID. To show **Set up repository access on GitHub**, also set `POSNIC_EXTENSIONS_GITHUB_APP_SLUG` to the same app’s public slug from its GitHub URL. Use only the slug, such as `posnic-example`, without a URL, owner or credentials. Restart the host. The link is optional. Leaving the slug unset keeps the existing device flow available. Verify that the app shown at both steps matches the one registered by your organization.
+Set `POSNIC_EXTENSIONS_GITHUB_CLIENT_ID` to the public client ID. To show **Set up repository access on GitHub**, also set `POSNIC_EXTENSIONS_GITHUB_APP_SLUG` to the same app’s public slug from its GitHub URL. Use only the slug, such as `posnic-example`, without a URL, owner or credentials. Restart the host. For Basket Review and HKTVmall, configure both values. Existing hosts with only the client ID retain their previous device flow without the installation checks below. Verify that the app shown at both steps matches the one registered by your organization.
+
+With the slug configured, Posnic checks the repository identity before listing releases, before downloading and again before staging. For private repositories it reads [GitHub’s installation permissions](https://docs.github.com/en/rest/apps/installations#list-app-installations-accessible-to-the-user-access-token) for the repository owner. The app must match the configured slug, be active, use **Only select repositories** and have exactly read-only Contents and Metadata. GitHub also controls whether that user and app can read the requested repository. Posnic checks up to ten pages of 100 installations. No account list is sent to the shop.
+
+If the app was reinstalled, the repository was replaced or its visibility changed, reconnect before retrying. If access is too broad, have the organization owner correct it on GitHub. Public repositories can still be browsed without an installation on the publisher’s account. Private pilot releases still require private visibility and exact locks. A successful access check never marks a release as Posnic approved.
 
 Under **Extensions → Install or update → Connect a GitHub repository**, follow the setup link if access is missing. On GitHub choose **Only select repositories**, select the intended repositories and verify read-only Contents and required metadata. Request the organization owner’s approval if needed. Follow [GitHub’s installation guide](https://docs.github.com/en/apps/using-github-apps/installing-a-github-app-from-a-third-party) for account and organization options. Return to Posnic, enter the repository URL and choose **Connect with GitHub**. Installation grants the app access to selected repositories. Device authorization connects the current user. Posnic checks the specific release independently before offering installation.
 
@@ -29,6 +33,8 @@ When the one-time code expires, Posnic clears the code and link automatically. C
 If you choose **Check authorization** too soon, the device code stays visible. Wait the indicated time before checking again. Enter the code only on GitHub. If you decline or the connection expires, choose **Connect with GitHub** to start again.
 
 If GitHub cannot provide the repository or release, Posnic clears the release list and unlocks the form. Check the HTTPS address, the app’s selected repositories and whether the release is still published. Reconnect and review the exact version again. A failed download leaves the installed extension and its data in place. A temporary request limit keeps the connection available until it expires. Wait before retrying.
+
+If access changes while reviewing an update, Posnic clears the GitHub code and release list. The repository URL and version lock remain in the form. If the focused button disappears, keyboard focus returns to **Connect with GitHub**. Check the GitHub installation, reconnect and review the release again. A rejected download leaves the installed version, its permissions and shop records intact.
 
 GitHub access lets you read a release. Posnic approval and branch permission review still apply.
 
