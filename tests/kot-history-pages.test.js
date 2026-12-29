@@ -327,6 +327,22 @@ test('history cancellation uses the reviewed revision and a single order-specifi
     open();$('[data-confirm-cancel]').click();
     current=false;request.yes({});current=true;
     assert.equal(writes.length,0);
+    let clear=false;
+    const guarded=()=>history.showHistoryTicket(sale,origin,()=>current,{options:{canCancel:()=>clear}});
+    const previousApprovals=approvals;
+    guarded();$('[data-confirm-cancel]').click();
+    assert.equal(approvals,previousApprovals);
+    assert.equal($('[data-cancel-ticket] [role=alert]').length,1);
+    $('#kot-history-detail header button').click();
+    clear=true;
+    guarded();$('[data-confirm-cancel]').click();
+    assert.equal(approvals,previousApprovals+1);
+    clear=false;
+    request.yes({approval_token:'expired'});
+    clear=true;
+    request.yes({approval_token:'expired'});
+    assert.equal(writes.length,0);
+    assert.equal(history.viewLoading,false);
     open();$('#kot-history-detail textarea').val('  Duplicate  ');$('[data-confirm-cancel]').click();
     request.yes({approval_token:'synthetic'});request.yes({});
     assert.equal(writes.length,1);
@@ -378,7 +394,7 @@ test('standalone history keeps Classic edit while a blocked table edit offers ro
     assert.deepEqual(routes,['kotorder/'+id+'/edit']);
 });
 
-test('history routes item and discount through the active workspace and preserves standalone actions',t=>{
+test('history routes item, discount and cancellation through the active workspace and preserves standalone actions',t=>{
     const {w,$,reply}=setup(t);
     const proto=w.HTMLDialogElement.prototype;
     proto.showModal=function(){this.open=true;};
@@ -387,6 +403,7 @@ test('history routes item and discount through the active workspace and preserve
     w.PosnicPro.kot={showAddItemFromPanel:id=>calls.push(['classic add',id]),
         showDiscount:id=>calls.push(['classic discount',id])};
     reply();
+    w.PosnicPro.kothistory.cancel=id=>calls.push(['classic cancel',id]);
     const back=$('<button data-return-order>').appendTo('#kothistory');
     w.PosnicPro.kot_v2={canReturnToOrder:()=>true,openFromHistory:(id,action)=>{
         calls.push([action,id]);return false;
@@ -395,12 +412,12 @@ test('history routes item and discount through the active workspace and preserve
         $('[data-ticket-tools] button').eq(3).click();
         $('[data-ticket-action='+key+']').click();
     };
-    choose('lang_add_item');choose('lang_add_discount');
-    assert.deepEqual(calls,[['add','3'],['discount','3']]);
+    choose('lang_add_item');choose('lang_add_discount');choose('lang_cancel_order');
+    assert.deepEqual(calls,[['add','3'],['discount','3'],['cancel','3']]);
     assert.equal(w.document.activeElement,back[0]);
     back.remove();
-    choose('lang_add_item');choose('lang_add_discount');
-    assert.deepEqual(calls.slice(2),[['classic add','3'],['classic discount','3']]);
+    choose('lang_add_item');choose('lang_add_discount');choose('lang_cancel_order');
+    assert.deepEqual(calls.slice(3),[['classic add','3'],['classic discount','3'],['classic cancel','3']]);
 });
 
 test('an unsent round never falls through to Classic payment, standalone history still opens that ticket',t=>{

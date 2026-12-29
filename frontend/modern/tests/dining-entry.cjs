@@ -3590,7 +3590,7 @@ async function reviewCharges(page,{db,origin,snap,preparePage,outlet}){
         await wait('#kothistory [data-return-order]:focus');
         assert.equal(await round(),originalRound);
         await snap('activity-protected');
-        for (const action of ['lang_add_item','lang_add_discount']) {
+        for (const action of ['lang_add_item','lang_add_discount','lang_cancel_order']) {
             await activate('#view_kothistory tr[data-table-number="815"] [data-ticket-tools] button');
             await activate('#kot-ticket-actions[open] [data-ticket-action='+action+']');
             await wait('#kothistory [data-return-order]:focus');
@@ -3624,6 +3624,43 @@ async function reviewCharges(page,{db,origin,snap,preparePage,outlet}){
             await wait('.kv2-order [data-action=editLine]');
             assert.deepEqual(await sales.findOne({...scope,_id:other.insertedId}),changed);
             assert.deepEqual(await read(),before);
+        }
+        const dialog='#kot-history-detail[open]',confirm=dialog+' [data-confirm-cancel]';
+        const review=async()=>{
+            await activate('#kot_v2 [data-action=ticketHistory]');
+            await activate(tools);
+            await activate('#kot-ticket-actions[open] [data-ticket-action=lang_cancel_order]');
+            await wait(dialog+' header button:focus');
+            assert.equal(await page.$eval(dialog+' h2',el=>el.textContent),'K-832');
+        };
+        await review();
+        await key('Escape');
+        await wait('.kv2-order [data-action=actions]:focus');
+        assert.deepEqual(await sales.findOne({...scope,_id:other.insertedId}),changed);
+        await review();
+        await activate(confirm);
+        await wait(dialog+' textarea:required:focus');
+        await page.keyboard.type('Duplicate');
+        await snap('activity-cancel-review');
+        await page.evaluate(()=>{
+            const print=PosnicPro.kotPrint;
+            window.activityPrint={saved:print.afterSave,ids:[]};
+            print.afterSave=id=>window.activityPrint.ids.push(id);
+        });
+        try {
+            const response=page.waitForResponse(r=>r.url().endsWith('/sales/updateOrder'),{timeout:12000});
+            await activate(confirm);
+            assert.equal((await (await response).json()).type,'success');
+            await wait('#kot_v2 [data-action=refresh]:focus');
+            const cancelled=await sales.findOne({...scope,_id:other.insertedId});
+            assert.equal(cancelled.sale_process,'cancelled');
+            assert.equal(cancelled.captain_audit.length,(changed.captain_audit?.length||0)+1);
+            assert.equal(cancelled.captain_audit.at(-1).reason,'Duplicate');
+            assert.deepEqual(await page.evaluate(()=>window.activityPrint.ids),[String(other.insertedId)]);
+            assert.deepEqual(await read(),before);
+            await snap('activity-cancelled');
+        } finally {
+            await page.evaluate(()=>{PosnicPro.kotPrint.afterSave=window.activityPrint.saved;delete window.activityPrint;});
         }
         return;
     }

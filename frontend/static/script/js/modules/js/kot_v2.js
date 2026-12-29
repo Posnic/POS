@@ -415,7 +415,7 @@
                     await window.CaptainPayments.open(ticketKey(state.sale),branch());
                     return;
                 }
-                if (previous.action === 'add' || previous.action === 'discount') {
+                if (['add','discount','cancel'].includes(previous.action)) {
                     const sale = state.sale;
                     if (String(sale?._id) !== saleId || String(state.selected) !== saleId ||
                         !acceptsRound(sale) || recordedShare(sale) || state.draft ||
@@ -423,7 +423,12 @@
                         P.userACL.sales.write !== true || localStorage.getItem(activeScope) !== null)
                         throw new Error(P.i18n.t('lang_unavailable','Unavailable'));
                     if (previous.action === 'add') beginAdditionalRound();
-                    else discount();
+                    else if (previous.action === 'discount') discount();
+                    else {
+                        const trigger = root()?.querySelector('.kv2-order [data-action="actions"]:not(:disabled)');
+                        if (!trigger) throw new Error(P.i18n.t('lang_unavailable','Unavailable'));
+                        reviewFloorCancellation(sale, trigger, floorReviewContext(sale,trigger));
+                    }
                     return;
                 }
                 const edit = previous.action === 'edit' && root()?.querySelector('.kv2-order [data-action="editLine"]:not(:disabled)');
@@ -2229,7 +2234,12 @@ default: return text; } };
     }
     function reviewFloorCancellation(sale, trigger, context, reason) {
         const {valid, finish} = context;
-        const options = {reasons:cancellationReasons(), appendTemplate, requireReason:true};
+        const options = {reasons:cancellationReasons(), appendTemplate, requireReason:true,
+            canCancel: () => {
+                try { return ownsRound(null); }
+                catch (_) { return false; }
+            }
+        };
         if (!P.kothistory?.cancel || !valid() || P.kothistory.viewLoading ||
             document.getElementById('kot-history-detail'))
             throw new Error(P.i18n.t('lang_unavailable','Unavailable'));

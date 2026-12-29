@@ -2477,6 +2477,30 @@ for (const action of ['add','discount']) {
     });
 }
 
+test('history cancellation requires a reason and loses authorization if a peer starts a round',async t=>{
+    const h=setup();t.after(h.close);
+    const {app,w,sale}=h;
+    const reviews=[];
+    w.PosnicPro.userACL={sales:{read:true,write:true}};
+    w.PosnicPro.kothistory={cancel:(...args)=>reviews.push(args)};
+    app.showDataTablePage();await flush();
+    await h.click('ticketHistory');
+    assert.equal(app.openFromHistory(sale._id,'cancel'),true);
+    app.showDetails(sale._id);await flush();
+    assert.equal(reviews.length,1);
+    const [id,trigger,valid,,options]=reviews[0];
+    assert.equal(id,sale._id);
+    assert.equal(trigger.dataset.action,'actions');
+    assert.equal(options.requireReason,true);
+    assert.equal(valid(),true);
+    const key='posnic.kot-v2.draft:http://localhost:b:owner';
+    assert.equal(options.canCancel(),true);
+    w.localStorage.setItem(key,'{');
+    assert.equal(options.canCancel(),false);
+    assert.equal(w.localStorage.getItem(key),'{');
+    assert.equal(h.calls.some(c=>c.method!=='get'),false);
+});
+
 test('history payment targets the selected bill and a different bill cannot dismiss it',async t=>{
     const h=setup();t.after(h.close);
     const {app,w,sale}=h;

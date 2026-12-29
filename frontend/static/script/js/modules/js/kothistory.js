@@ -253,7 +253,10 @@ PosnicPro.kothistory = {
             choice('lang_print_bill','Print Bill','read',()=>PosnicPro.kothistory.print(id));
             if (PosnicPro.kotPrint?.print)
                 choice('lang_kot_print_button','Print KOT','read',()=>PosnicPro.kotPrint.print(id));
-            choice('lang_cancel_order','Cancel order','write',()=>history.cancel(id,trigger[0],()=>valid() && allowed('write')));
+            choice('lang_cancel_order','Cancel order','write',()=>{
+                if (!history.routeTableAction(id,'cancel'))
+                    history.cancel(id,trigger[0],()=>valid() && allowed('write'));
+            });
             window.addEventListener('hashchange',dismiss);
             dialog[0].showModal();
             dialog.find('[data-ticket-action=lang_view]').trigger('focus');
@@ -476,9 +479,12 @@ PosnicPro.kothistory = {
         }
         const confirm = $('<button type="button" data-confirm-cancel>')
             .text(t('lang_cancel_order','Cancel order')).appendTo(footer);
+        // Check again after approval, but never suppress a completed handoff
+        // just because another window started a round while the PUT was in flight.
+        const draftConflict = () => options.canCancel && !options.canCancel();
         confirm.on('click',()=>{
             if (!ticket[0].open || this.viewLoading || confirm.prop('disabled')) return;
-            if (!valid()) return unavailable();
+            if (!valid() || draftConflict()) return unavailable();
             if (options.requireReason && !reason.val().trim()) {
                 reason[0].setCustomValidity(t('lang_a_reason_is_required','A reason is required'));
                 reason[0].reportValidity();
@@ -518,6 +524,10 @@ PosnicPro.kothistory = {
             const send = approval => {
                 if (submitted || settled) return;
                 if (!this.viewLoading || !valid()) return release();
+                if (draftConflict()) {
+                    release();
+                    return P.alert('error',t('lang_review_this_round','Review this round'));
+                }
                 submitted = true;
                 if (approval?.approval_token) payload.approval_token = approval.approval_token;
                 P.put({url:'sales/updateOrder',data:JSON.stringify(payload)},
