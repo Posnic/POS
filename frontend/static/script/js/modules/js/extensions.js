@@ -2,6 +2,42 @@
  * receive data and command results only, never credentials or arbitrary URLs. */
 (function () {
   "use strict";
+  // Host-owned paths only. Names, versions and repository data stay text nodes.
+  function extensionIcon(name) {
+    var paths = {
+      marketplace: "M3 3h7v7H3zM14 3h7v7h-7zM3 14h7v7H3zM14 14h7v7h-7z",
+      installed: "M12 2 3 7v10l9 5 9-5V7zM3 7l9 5 9-5M12 12v10M7.5 4.5l9 5",
+      installation: "M12 15V3M7 8l5-5 5 5M4 14v5a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2v-5",
+      recovery: "M3 4v6h6M3 10a9 9 0 1 1 2 8M12 7v5l3 2",
+      updates: "M21 4v6h-6M3 20v-6h6M21 10a9 9 0 0 0-16-4M3 14a9 9 0 0 0 16 4",
+      github: "M9 19c-5 1.5-5-2.5-7-3m14 6v-3.87a3.37 3.37 0 0 0-.94-2.61c3.14-.35 6.44-1.54 6.44-7A5.44 5.44 0 0 0 20 4.77 5.07 5.07 0 0 0 19.91 1S18.73.65 16 2.48a13.38 13.38 0 0 0-7 0C6.27.65 5.09 1 5.09 1A5.07 5.07 0 0 0 5 4.77a5.44 5.44 0 0 0-1.5 3.78c0 5.42 3.3 6.61 6.44 7A3.37 3.37 0 0 0 9 18.13V22",
+      zip: "M14 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V8zM14 2v6h6M9 3h1M10 6h1M9 9h1M10 12h1M9 15h3v3H9z",
+      link: "M14 4h6v6M20 4 10 14M10 5H5a1 1 0 0 0-1 1v13a1 1 0 0 0 1 1h13a1 1 0 0 0 1-1v-5",
+      repo: "M5 18V5a2 2 0 0 1 2-2h12v14H7a2 2 0 1 0 0 4h12v-4M9 7h6",
+      shield: "M12 2 4 5v6q0 7 8 11 8-4 8-11V5zM8.5 11.5l2.5 2.5 5-5",
+      alert: "M12 8v5m0 3v.2M22 12a10 10 0 1 1-20 0 10 10 0 1 1 20 0",
+      lock: "M5 10h14v11H5zM8 10V7a4 4 0 0 1 8 0v3M12 14v3"
+    };
+    var svg = document.createElementNS("http://www.w3.org/2000/svg", "svg");
+    var path = document.createElementNS(svg.namespaceURI, "path");
+    path.setAttribute("d", paths[name]);
+    svg.setAttribute("viewBox", "0 0 24 24");
+    svg.setAttribute("class", "px-glyph px-" + name + "-glyph");
+    svg.setAttribute("aria-hidden", "true");
+    svg.setAttribute("width", "18");
+    svg.setAttribute("height", "18");
+    svg.append(path);
+    return svg;
+  }
+  function sourceHeader(summary, name, label, description) {
+    var copy = document.createElement("span");
+    var title = document.createElement("strong");
+    var detail = document.createElement("small");
+    title.textContent = label;
+    detail.textContent = description;
+    copy.append(title, detail);
+    summary.append(extensionIcon(name), copy);
+  }
   var generation = 0,
     menuGeneration = 0,
     githubExpiry,
@@ -385,7 +421,6 @@
           await PosnicPro.extensions.showDataTablePage(target === "px-upload" ? "upload" : "installation");
           var panel = document.getElementById(target);
           if (panel) {
-            panel.open = true;
             panel.querySelector("input").focus();
           }
         });
@@ -828,13 +863,31 @@
       }
       return;
     }
+    section.className = "px-installer";
+    section.style.maxWidth = "none";
+    body.className = "px-install-body";
+    if (!state.safeMode) heading.className = "px-hidden-heading";
+    var layout = document.createElement("div");
+    layout.className = "px-install-grid";
+    var sources = document.createElement("div");
+    sources.className = "px-sources";
+    var catalogue = document.createElement("section");
+    catalogue.className = "px-catalogue";
+    var catalogueTitle = document.createElement("h5");
+    catalogueTitle.append(extensionIcon("updates"), "Catalogue updates");
     var checkUpdates = document.createElement('button');
     checkUpdates.className = 'btn btn-primary mb-3';
     checkUpdates.textContent = 'Check for updates';
     checkUpdates.setAttribute('data-search-aliases', 'extension updates|update installed extensions');
     var updateResults = document.createElement('div');
     updateResults.setAttribute('aria-live', 'polite');
-    body.append(checkUpdates, updateResults);
+    updateResults.className = "px-versions";
+    catalogue.append(catalogueTitle, updateResults, checkUpdates);
+    var sidebar = document.createElement("div");
+    sidebar.className = "px-sources";
+    sidebar.append(catalogue);
+    layout.append(sources, sidebar);
+    var preferZip = uploadOnly || (!state.offlineKit && navigator.onLine === false);
     checkUpdates.onclick = async function () {
       checkUpdates.disabled = true;
       updateResults.textContent = 'Checking published updates…';
@@ -844,11 +897,18 @@
         updateResults.textContent = '';
         (result.updates || []).forEach(function (item) {
           var row = document.createElement('div');
-          row.className = 'border rounded p-3 mb-2';
-          var title = document.createElement('p');
-          title.textContent = (item.displayName || item.id) + ' · Installed ' + item.currentVersion + (item.version ? ' · Available ' + item.version :
-            state.github ? ' · No update in the catalogue' :
-            item.published === false ? ' · No published update' : ' · Up to date');
+          row.className = 'px-version';
+          var title = document.createElement('div');
+          var product = document.createElement('strong');
+          product.textContent = item.displayName || item.id;
+          var versionLabel = document.createElement('span');
+          versionLabel.textContent = 'Installed ' + item.currentVersion;
+          var availability = document.createElement('small');
+          availability.className = item.version ? 'px-new-version' : 'px-current-version';
+          availability.textContent = item.version ? 'Available ' + item.version :
+            state.github ? 'No update in the catalogue' :
+            item.published === false ? 'No published update' : 'Up to date';
+          title.append(product, versionLabel, availability);
           row.append(title);
           if (item.quarantinedVersion) {
             title.textContent = (item.displayName || item.id) + " · Installed " + item.currentVersion;
@@ -888,10 +948,7 @@
       } catch (error) { updateResults.textContent = error.message; }
       finally { checkUpdates.disabled = false; }
     };
-    note.textContent =
-      state.github
-        ? "Check the catalogue for updates. For private releases, connect to GitHub below. Review access before applying an update on restart."
-        : "Check for published updates. POSNIC downloads and verifies them for you, then applies them on your next restart.";
+    note.textContent = "";
     if (uploadOnly || (!state.offlineKit && navigator.onLine === false)) {
       checkUpdates.textContent = "Check online for updates";
       note.textContent = "Choose a signed ZIP from this device. Posnic checks the package and its permissions before installation.";
@@ -1044,15 +1101,16 @@
         }
       }).catch(function () { assignments.textContent = "Assignments unavailable. Your installed versions are unchanged."; });
     }
+    body.append(layout);
     if (state.github) {
-      var sourcePanel = document.createElement("details");
+      var sourcePanel = document.createElement("section");
       sourcePanel.id = "px-repository";
-      sourcePanel.className = "border rounded p-3 my-3";
-      var summary = document.createElement("summary");
-      summary.textContent = "Connect a GitHub repository";
+      sourcePanel.className = "px-source";
+      var summary = document.createElement("h5");
+      sourceHeader(summary, "github", "Connect a GitHub repository", "Install approved releases from a public or private repository.");
       var instructions = document.createElement("p");
-      instructions.className = "small my-2";
-      instructions.textContent = "Choose a repository you can access. Authorize read-only access on GitHub. Never paste a key here. Only releases approved by Posnic can be imported.";
+      instructions.className = "px-trust";
+      instructions.append(extensionIcon("shield"), "Read-only access. Sign in on GitHub. Never paste a key here.");
       var repo = document.createElement("input");
       repo.type = "url";
       repo.setAttribute("aria-label", "GitHub repository URL");
@@ -1060,78 +1118,140 @@
       repo.placeholder = "https://github.com/owner/repository";
       repo.autocomplete = "off";
       var connect = document.createElement("button");
-      connect.className = "btn btn-primary";
+      connect.className = "btn btn-primary px-connect";
       connect.textContent = "Connect with GitHub";
       var disconnect = document.createElement("button");
       disconnect.className = "btn btn-light ml-2";
       disconnect.textContent = "Disconnect";
       disconnect.hidden = true;
       var message = document.createElement("div");
-      message.className = "my-2";
+      message.className = "px-connection-status";
+      var accessWarning = document.createElement("strong");
+      accessWarning.className = "px-access-warning";
+      accessWarning.append(extensionIcon("alert"), "Repository access needs attention");
+      accessWarning.hidden = true;
       message.setAttribute("role", "status");
       var results = document.createElement("div");
       var manifest = document.createElement("textarea");
       manifest.className = "form-control mb-2";
-      manifest.rows = 3;
+      manifest.rows = 4;
       manifest.maxLength = 64000;
       manifest.placeholder = "Optional extension manifest or lock JSON for this repository";
       manifest.setAttribute("aria-label", manifest.placeholder);
+      var lockPreview = document.createElement("div");
+      lockPreview.hidden = true;
+      lockPreview.className = "px-lock-preview";
+      function showManifestEditor() {
+        lockPreview.hidden = true;
+        manifest.hidden = false;
+      }
+      function previewLock(input) {
+        if (!input.manifest || Object.keys(input.manifest.extensions).length !== 1) return;
+        var id = Object.keys(input.manifest.extensions)[0];
+        var entry = input.manifest.extensions[id];
+        if (!entry.packageDigest || Object.keys(JSON.parse(manifest.value).extensions).length !== 1) return;
+        var identity = document.createElement("span");
+        var name = document.createElement("strong");
+        name.textContent = id;
+        var file = document.createElement("small");
+        file.textContent = entry.version + " · " + entry.asset;
+        identity.append(name, file);
+        var edit = document.createElement("button");
+        edit.className = "btn btn-link";
+        edit.textContent = "View JSON";
+        edit.onclick = function () {
+          showManifestEditor();
+          if (manifest.disabled) {
+            manifest.readOnly = true;
+            manifest.disabled = false;
+          }
+          manifest.focus();
+        };
+        lockPreview.replaceChildren(extensionIcon("lock"), identity, edit);
+        manifest.hidden = true;
+        lockPreview.hidden = false;
+      }
       var saved = document.createElement("fieldset");
       saved.hidden = true;
-      saved.className = "mb-2";
+      saved.className = "px-saved";
       var selectedUpdate;
       repo.oninput = function () {
         selectedUpdate = null;
+        accessWarning.hidden = true;
+        showManifestEditor();
         message.textContent = "";
       };
-      sourcePanel.ontoggle = async function () {
-        if (!sourcePanel.open) return;
-        sourcePanel.ontoggle = null;
+      async function loadSavedRepositories() {
         try {
           current();
           var data = await request("/installation/github-sources");
           current();
           (data.sources || []).forEach(function (source) {
             var row = document.createElement("div");
-            row.className = "mb-2 small";
+            row.className = "px-repo-option";
             var choose = document.createElement("button");
             choose.className = "btn btn-sm btn-outline-primary mr-2";
-            choose.textContent = "Check updates for " + source.id;
+            choose.setAttribute("aria-label", "Check updates for " + source.id);
+            choose.textContent = "Use repository";
             choose.onclick = function () {
               repo.value = "https://github.com/" + source.repository;
               selectedUpdate = {id:source.id, packageDigest:source.packageDigest};
+              accessWarning.hidden = true;
               var pilot = /-(rc|pilot)\.\d+$/.test(source.version);
               message.textContent = "Checking " + source.id + " from version " + source.version +
                 (pilot ? ". For a private prerelease, paste the new version lock before connecting. Leave it blank to browse stable releases."
                   : ". Connect to GitHub to see releases.");
+              showManifestEditor();
               if (pilot) manifest.focus();
               else connect.focus();
             };
-            row.append(choose, source.repository + " · Installed " + source.version);
+            var savedName = document.createElement("strong");
+            savedName.textContent = source.repository;
+            var savedDetail = document.createElement("small");
+            savedDetail.textContent = source.id + " · " + source.version;
+            var savedCopy = document.createElement("span");
+            savedCopy.append(savedName, savedDetail);
+            row.append(extensionIcon("repo"), savedCopy, choose);
             saved.append(row);
             saved.hidden = false;
           });
         } catch (error) { /* Manual entry remains available. */ }
-      };
+      }
       var promptPanel = document.createElement("div");
       promptPanel.setAttribute("role", "status");
-      sourcePanel.append(summary, instructions);
+      sourcePanel.append(summary);
+      var repoLabel = document.createElement("label");
+      repoLabel.textContent = "Repository URL";
+      repoLabel.htmlFor = repo.id = "px-repo-address";
+      var manifestLabel = document.createElement("label");
+      manifestLabel.htmlFor = manifest.id = "px-manifest";
+      manifestLabel.textContent = "Manifest or version lock";
+      var optional = document.createElement("small");
+      optional.textContent = "Optional";
+      manifestLabel.append(optional);
+      manifest.placeholder = "Paste JSON to select specific versions";
+      var fields = document.createElement("div");
+      fields.className = "px-fields";
       // Only the host chooses the app. Never send the shop, repository or
       // device code to GitHub as part of an installation link.
       if (typeof state.githubAppSlug === "string" && /^[a-z0-9][a-z0-9-]{0,99}$/.test(state.githubAppSlug)) {
         var appAccess = document.createElement("p");
-        appAccess.className = "small mb-2";
+        appAccess.className = "px-app-access";
         appAccess.style.overflowWrap = "anywhere";
         var installApp = document.createElement("a");
         installApp.href = "https://github.com/apps/" + state.githubAppSlug + "/installations/new";
         installApp.target = "_blank";
         installApp.rel = "noopener noreferrer";
         installApp.textContent = "Set up repository access on GitHub";
-        appAccess.append("First connection? ", installApp, " (" + state.githubAppSlug + "). Choose “Only select repositories” and check for read-only access. If GitHub requires an owner’s approval, wait for it before connecting here.");
-        sourcePanel.append(appAccess);
+        installApp.append(extensionIcon("link"));
+        appAccess.append(installApp, state.githubAppSlug);
+        fields.append(appAccess);
       }
-      sourcePanel.append(saved, repo, manifest, promptPanel, connect, disconnect, message, results);
-      body.append(sourcePanel);
+      fields.prepend(saved, repoLabel, repo, manifestLabel, manifest, lockPreview, instructions, promptPanel, connect, disconnect, accessWarning, message);
+      fields.append(results);
+      sourcePanel.append(fields);
+      (preferZip ? sidebar : sources).append(sourcePanel);
+      loadSavedRepositories();
       var connection, devicePrompt, githubGeneration = 0;
       function showDevicePrompt(wait) {
         var authorize = document.createElement("a");
@@ -1159,6 +1279,8 @@
       function resetGitHub() {
         if (run === generation) clearTimeout(githubExpiry);
         connection = devicePrompt = null;
+        manifest.readOnly = false;
+        if (!lockPreview.hidden) lockPreview.querySelector("button").textContent = "Edit JSON";
         promptPanel.replaceChildren();
         promptPanel.className = "";
         results.textContent = "";
@@ -1175,10 +1297,11 @@
         }).catch(function (error) {
           if (attempt === githubGeneration && error.code === "extension_github_reconnect") {
             resetGitHub();
+            accessWarning.hidden = false;
             // The failed action may have removed the focused release button.
             // Keep the repository and lock, and respect focus moved elsewhere.
             connect.disabled = false;
-            if (run === generation && sourcePanel.open && document.activeElement === document.body)
+            if (run === generation && sourcePanel.isConnected && document.activeElement === document.body)
               connect.focus();
           }
           throw error;
@@ -1297,6 +1420,7 @@
       connect.onclick = async function () {
         var attempt = githubGeneration;
         connect.disabled = true;
+        accessWarning.hidden = true;
         disconnect.disabled = false;
         try {
           if (!connection) {
@@ -1329,6 +1453,7 @@
             manifest.scrollTop = 0;
             var requestedAt = Date.now();
             var start = await githubCall(input);
+            previewLock(input);
             connection = start.ref;
             disconnect.hidden = false;
             devicePrompt = start.code;
@@ -1382,19 +1507,19 @@
         connect.disabled = false;
       };
     }
-    var manual = document.createElement('details');
-    var manualTitle = document.createElement('summary');
-    manualTitle.textContent = 'Advanced: install a package from a file';
+    var manual = document.createElement('section');
+    var manualTitle = document.createElement('h5');
+    manual.className = "px-source";
+    sourceHeader(manualTitle, "zip", "Install from a ZIP file", "Choose a signed package from this device, up to 24 MB.");
     manual.id = "px-upload";
-    manual.open = Boolean(uploadOnly || (!state.offlineKit && navigator.onLine === false));
     manual.append(manualTitle);
-    body.append(manual);
+    (state.github && !preferZip ? sidebar : sources).append(manual);
     var upload = document.createElement("div");
-    upload.style.cssText = "padding:16px;border:1px dashed #c5ceda;border-radius:8px;background:#f7f9fc;margin:16px 0;";
+    upload.className = "px-upload-area";
     var label = document.createElement("label");
     label.textContent = "Extension package";
     label.htmlFor = "extension-package-upload";
-    label.style.cssText = "display:block;font-weight:600;margin-bottom:8px";
+    label.className = "px-hidden-heading";
     upload.append(label);
     var file = document.createElement("input");
     file.id = "extension-package-upload";
@@ -1405,19 +1530,22 @@
     upload.append(file);
     var hint = document.createElement("small");
     hint.textContent = "ZIP only · Maximum 24 MB";
-    hint.style.cssText = "display:block;color:#66758a;margin-top:10px";
+    hint.className = "px-hidden-heading";
     hint.id = "extension-package-hint";
     file.setAttribute("aria-describedby", hint.id);
     upload.append(hint);
-    manual.append(upload);
+    var fileStatus = document.createElement("p");
+    fileStatus.className = "px-file-status";
+    fileStatus.setAttribute("role", "status");
+    manual.append(upload, fileStatus);
     var review = document.createElement("button");
     review.className = "btn btn-primary";
     review.textContent = "Verify package";
     review.disabled = true;
     manual.append(review);
     var help = document.createElement("small");
-    help.textContent = "Verification does not enable the extension. You’ll review the package before applying it.";
-    help.style.cssText = "display:block;color:#66758a;margin-top:12px;line-height:1.5";
+    help.textContent = "Review permissions before installing on restart.";
+    help.className = "px-zip-help";
     manual.append(help);
     function validSelection() {
       var selected = file.files[0];
@@ -1425,7 +1553,7 @@
     }
     file.onchange = function () {
       review.disabled = !validSelection();
-      note.textContent = !file.files.length ? "Choose a signed ZIP package to continue." : validSelection() ? "Package selected. Ready to verify." : "Choose a non-empty ZIP file no larger than 24 MB.";
+      fileStatus.textContent = !file.files.length ? "Choose a signed ZIP package to continue." : validSelection() ? "Package selected. Ready to verify." : "Choose a non-empty ZIP file no larger than 24 MB.";
     };
     function current() {
       if (
@@ -1663,7 +1791,7 @@
         review.disabled = true;
         review.textContent = "Verifying…";
         file.disabled = true;
-        note.textContent = "Verifying package…";
+        fileStatus.textContent = "Verifying package…";
         var staged = await new Promise(function (resolve, reject) {
           PosnicPro.request(
             {
@@ -1685,12 +1813,12 @@
           );
         });
         current();
-        var permissions = reviewAccess(staged, manual, review);
+        var permissions = reviewAccess(staged, manual, review, fileStatus);
         permissions.tabIndex = -1;
         if (document.activeElement === document.body || document.activeElement === review)
           permissions.focus();
       } catch (error) {
-        note.textContent = error.message;
+        fileStatus.textContent = error.message;
         review.textContent = "Verify package";
         review.disabled = !validSelection();
         file.disabled = false;
@@ -1799,7 +1927,7 @@
           var button = document.createElement("button");
           button.type = "button";
           button.className = "nav-link" + (active ? " active" : "");
-          button.textContent = label;
+          button.append(extensionIcon(name), label);
           button.setAttribute("aria-pressed", String(active));
           button.onclick = function () {
             PosnicPro.extensions.showDataTablePage(name);
@@ -1840,7 +1968,7 @@
         }
         if (installing) {
           status(selectedTab === "upload" ? "Review a signed extension package." :
-            typeof assignmentNotice === "string" ? assignmentNotice : "Check for updates to your installed extensions.");
+            typeof assignmentNotice === "string" ? assignmentNotice : "Manage extensions and review updates for this shop.");
           await installationControls(run, false, false, data.extensions, null, selectedTab === "upload");
           return;
         }

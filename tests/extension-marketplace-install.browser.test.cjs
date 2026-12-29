@@ -170,7 +170,7 @@ test(
     // A withdrawn first upload must leave no empty installation for startup.
     reviews = [{ ...approval, status: 'blocked' }];
     await button('Upload ZIP').click();
-    await p.locator('#px-upload[open] input[type=file]').setInputFiles({
+    await p.locator('#px-upload input[type=file]').setInputFiles({
       name: 'withdrawn.zip',
       mimeType: 'application/zip',
       buffer: archive,
@@ -251,7 +251,7 @@ test(
     assert.equal(await p.getByText(/is ready to install/).count(), 0);
     reviews = [];
     await button('Cancel queued installation').click();
-    await p.getByText('Advanced: install a package from a file').waitFor();
+    await p.getByText('Install from a ZIP file').waitFor();
     assert.equal(queue.read(root), null);
     await restartWithoutApproval();
     unavailable = true;
@@ -276,7 +276,7 @@ test(
     });
     await p.evaluate(() => { delete navigator.onLine; });
     await button('Upload ZIP').click();
-    const file = p.locator('#px-upload[open] input[type=file]');
+    const file = p.locator('#px-upload input[type=file]');
     await file.waitFor();
     assert.ok(await file.evaluate((node) => node === document.activeElement));
     await file.setInputFiles({ name: 'sample.zip', mimeType: 'application/zip', buffer: archive });

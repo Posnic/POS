@@ -398,7 +398,12 @@ async function runJourney(t, paired = false) {
       assert.ok(await retry.isEnabled());
       assert.ok(await retry.evaluate(node => node === document.activeElement));
       assert.equal(await page.getByLabel('GitHub repository URL').inputValue(), repository);
-      assert.deepEqual(JSON.parse(await page.getByLabel(/Optional extension manifest/).inputValue()), locks[1]);
+      await page.locator('.px-lock-preview').getByText(id, { exact: true }).waitFor();
+      await button('Edit JSON').press('Enter');
+      const editor = page.getByLabel(/Optional extension manifest/);
+      assert.ok(await editor.isEditable());
+      assert.ok(await editor.evaluate(node => node === document.activeElement));
+      assert.deepEqual(JSON.parse(await editor.inputValue()), locks[1]);
       assert.equal(downloads, downloadCount);
       assert.equal(queue.read(root), null);
       assert.deepEqual(await installs.findOne(key), before);
@@ -1531,7 +1536,8 @@ async function runJourney(t, paired = false) {
   assert.equal(downloads, 4);
   await open();
   await page.getByText('Connect a GitHub repository').click();
-  await page.getByText('example/orders · Installed ' + version, { exact: false }).waitFor();
+  const savedRepo = page.locator('#px-repository fieldset').filter({ hasText: 'example/orders' });
+  await savedRepo.getByText(id + ' · ' + version, { exact: true }).waitFor();
   assert.deepEqual((await states.findOne(key)).data, data);
   await button('Recovery').click();
   await button('Disable and retain data').click();
