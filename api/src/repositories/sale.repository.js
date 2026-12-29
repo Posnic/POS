@@ -1830,11 +1830,15 @@ class SalesRepository {
     }
   }
 
-  async deleteSales(ids, { SaleModel, requireRecycleBackup = false, strictCleanup = false } = {}) {
+  async deleteSales(
+    ids,
+    { SaleModel, requireRecycleBackup = false, strictCleanup = false, expectedHold = false } = {}
+  ) {
     const scopedId = (value) => (strictCleanup ? { $in: [value, String(value)] } : value);
     const captainEdits = [];
     let deletionStarted = false;
     let deletionCompleted = false;
+    const releases = new Map();
     try {
       if (!Array.isArray(ids) || ids.length === 0) {
         return { status: false, data: null, message: 'No IDs provided' };
@@ -1932,6 +1936,13 @@ class SalesRepository {
       };
 
       const salesDocs = await salesCollection.find(salesFilter).toArray();
+      if (expectedHold && (salesDocs.length !== 1 || salesDocs[0].sale_process !== 'Hold')) {
+        return {
+          status: false,
+          statusCode: 409,
+          message: 'The parked sale changed. Refresh sales.',
+        };
+      }
       if (requireRecycleBackup || strictCleanup) {
         for (const doc of salesDocs) {
           const retained = { ...doc };
@@ -1953,6 +1964,10 @@ class SalesRepository {
         }
       }
 
+      for (const doc of salesDocs) {
+        const released = await require('../services/parked-stock').claim(db, doc);
+        if (released) releases.set(String(doc._id), released);
+      }
       // Write change logs for each sale id (PHP BaseModel::changeLog parity)
       for (const { _id: oid } of salesDocs) {
         try {
@@ -2129,9 +2144,10 @@ class SalesRepository {
           console.error('Error backing up deleted sale document:', e);
         }
 
-        // Restore stock quantities and write stock logs (skip Hold sales)
+        // Only restore verified reserved units for a parked cart.
+        const reserved = releases.get(String(doc._id));
         const saleProcess = doc.sale_process || null;
-        if (saleProcess && String(saleProcess).toLowerCase() === 'hold') {
+        if (!reserved && saleProcess && String(saleProcess).toLowerCase() === 'hold') {
           continue;
         }
 
@@ -2157,7 +2173,7 @@ class SalesRepository {
 
         const stockLogStatus = [true, 'true'].includes(branchSettings?.stock_management_log);
 
-        const items = Array.isArray(doc.items) ? doc.items : [];
+        const items = reserved || (Array.isArray(doc.items) ? doc.items : []);
         const salesIdentifier = doc.sales_id || doc.invoice_number || (saleId && saleId.toString());
 
         for (const item of items) {
@@ -2212,6 +2228,7 @@ class SalesRepository {
               ],
               { returnDocument: 'before', includeResultMetadata: false }
             );
+            if (!itemDoc && reserved) throw new Error('Reserved item unavailable');
             if (!itemDoc) continue;
             const openingBalance = Number(itemDoc.available_quantity || 0);
             const availableQuantity = stockBalance(openingBalance, itemQty);
@@ -2236,13 +2253,13 @@ class SalesRepository {
                 changed_by: BaseModel.loggedUserName || 'System',
               });
               if (
-                (strictCleanup || captainEdits.some((entry) => entry.filter)) &&
+                (reserved || strictCleanup || captainEdits.some((entry) => entry.filter)) &&
                 stockLog?.status === false
               )
                 throw new Error('Stock log could not be saved during deletion.');
             }
           } catch (e) {
-            if (strictCleanup || captainEdits.some((entry) => entry.filter)) throw e;
+            if (reserved || strictCleanup || captainEdits.some((entry) => entry.filter)) throw e;
             console.error('Error restoring stock for deleted sale item:', e);
           }
         }
@@ -2261,7 +2278,8 @@ class SalesRepository {
     } catch (error) {
       console.error('Error in deleteSaleCollectionData:', error);
       const needsReview =
-        deletionStarted && (strictCleanup || captainEdits.some((entry) => entry.filter));
+        deletionStarted &&
+        (releases.size || strictCleanup || captainEdits.some((entry) => entry.filter));
       return {
         status: false,
         statusCode: needsReview ? 409 : error.statusCode || error.status || 500,

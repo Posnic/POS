@@ -303,6 +303,8 @@ const saleSchema = new mongoose.Schema(
       index: true,
     },
     parked_checkout_attempt: String,
+    parked_stock_local: Boolean,
+    parked_release_pending: Boolean,
     // Inserted with the bill, cleared only after checkout side effects finish.
     assist_posting_pending: Boolean,
     billing_transaction_id: {
