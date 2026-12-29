@@ -1287,6 +1287,9 @@ async function runJourney(t, paired = false) {
         await busyPanel.getByRole('button', { name: 'Refresh status' }).click();
         await busyPanel.getByRole('button', { name: 'Disable and retain data' }).waitFor();
         await button('Your extensions (2)').click();
+        const viewOf = (extension) => page.request.get(origin + '/extensions/v1/' + extension + '/view');
+        assert.equal((await viewOf(id)).status(), 200);
+        await pendingState.updateOne(key, { $set: { 'data.savedOrder': 'retained' } });
         // A broken signing-key path must not hide the emergency stop.
         queue.configuration.mock.mockImplementation(() => {
           throw Error('missing key');
@@ -1304,6 +1307,42 @@ async function runJourney(t, paired = false) {
         );
         assert.deepEqual(await installations.findOne(key), before);
         queue.configuration.mock.mockImplementation(() => config);
+        // A required release must stay stopped even after offline restart and policy refresh.
+        const stopped = await pendingState.findOne(key);
+        assert.equal(stopped.data.savedOrder, 'retained');
+        const transfers = download.mock.callCount();
+        const checkViews = async () => {
+          assert.equal((await viewOf(id)).status(), 403);
+          const other = await viewOf(otherId);
+          assert.equal(other.status(), 200);
+          assert.equal((await other.json()).extensionId, otherId);
+        };
+        connected = false;
+        await boot([id, otherId]);
+        await checkViews();
+        connected = true;
+        // Reconnect through the paired watcher independently of the manual retry limit.
+        const reportCount = reports.length;
+        const result = await policy.refresh(db, { license, branchId });
+        assert.equal(result.failed, 0);
+        const latest = reports.slice(reportCount);
+        assert.equal(latest.find((row) => row.extensionId === id)?.state, 'disabled');
+        assert.equal(latest.find((row) => row.extensionId === otherId)?.state, 'installed');
+        assert.equal(download.mock.callCount(), transfers);
+        assert.equal(queue.read(root), null);
+        assert.equal(await policy.required(db, { license, branchId }, id), true);
+        assert.deepEqual(await pendingState.findOne(key), stopped);
+        assert.deepEqual(await installations.findOne(key), before);
+        await checkViews();
+        await button('Your extensions (2)').click();
+        await required.getByText('Assignment retained while stopped.').waitFor();
+        assert.equal(await required.getByRole('link').count(), 0);
+        await shop.getByRole('link', { name: otherId + ' · ' + version }).waitFor();
+        if (process.env.PRINT_EVIDENCE_DIR)
+          await page.screenshot({
+            path: path.join(process.env.PRINT_EVIDENCE_DIR, 'Required-stopped.png'),
+            fullPage: true,
+          });
       }
       // Stale pending assignment metadata cannot conceal damage to an installed copy.
       await db
