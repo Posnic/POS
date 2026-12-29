@@ -142,6 +142,7 @@
             "static/script/js/modules/js/cash-denominations.js",
             "static/script/js/modules/js/salesperson.js",
             "static/script/js/modules/js/sales-team.js",
+            "static/script/js/core/document-sheet.js",
             "static/script/js/modules/js/sales.js",
             "static/script/js/modules/js/payment-correction.js",
             "static/script/js/modules/js/order-recovery.js",

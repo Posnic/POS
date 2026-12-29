@@ -875,7 +875,7 @@ test('the PDF filters the same way, and leaves no gap behind', () => {
   }
   /* splitTextToSize('') is [''], which prints nothing and still costs 4.3mm. */
   assert.match(
-    salesSource,
+    fs.readFileSync(path.join(__dirname, '../frontend/static/script/js/core/document-sheet.js'), 'utf8'),
     /splitTextToSize\(txt\(seller\.address\), identityWidth\)\.filter\(Boolean\)/,
     'an empty address still reserves a line of header space',
   );

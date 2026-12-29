@@ -249,6 +249,11 @@ async function start(client) {
         if(!access)return undefined;
         return {
             buyers:access.buyers,
+            shop:session.shop,
+            paperProfile(kind){
+                try{return JSON.parse(local.get('document_print_profiles')||'{}')?.[kind];}
+                catch{return undefined;}
+            },
             zone:access.zone,
             localOnly:true,
             ...(invoice && access.write ? {

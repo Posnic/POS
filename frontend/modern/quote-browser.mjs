@@ -776,7 +776,7 @@ export function mountDocumentBrowser(root,{actions,invoices=false,branchCountry,
                     (q.overdue?t('lang_overdue','Overdue'):q.dueToday?labels.due_today:t('lang_due_date','Due date'))+' · '+when(q.due,validity)));
             }
             if(invoices && q.linkedSale)offerLinkedSale(q);
-            if(!linked && q.paperRevision){
+            if(!linked && (q.paperRevision || q.previewRevision)){
                 const paper=node('button',invoices?t('lang_invoice_preview_pdf','Preview invoice PDF'):
                     t('lang_quote_preview_pdf','Preview quotation PDF'));
                 paper.id=invoices?'invoice-preview-pdf':'quote-preview-pdf';
@@ -788,7 +788,7 @@ export function mountDocumentBrowser(root,{actions,invoices=false,branchCountry,
                 const previews=node('div','');
                 previews.className='invoice-previews';
                 previews.append(paper);
-                if(invoices || q.canMessage)previews.append(message);
+                if(q.paperRevision && (invoices || q.canMessage))previews.append(message);
                 detail.append(previews);
                 message.onclick=()=>{
                     alert.textContent='';
@@ -802,6 +802,7 @@ export function mountDocumentBrowser(root,{actions,invoices=false,branchCountry,
                         const module=await import('./invoice-paper.mjs');
                         if(paper.isConnected && panel.open)await module.previewDocument({
                             q,client,panel,paper,t,node,signal,amount,quotation:!invoices,
+                            caption:current,created:when(q.created),deadline:when(q.due||q.valid,validity),
                             reload:async()=>{
                                 if(!live(request))return;
                                 refresh=true;
@@ -810,7 +811,14 @@ export function mountDocumentBrowser(root,{actions,invoices=false,branchCountry,
                             }
                         });
                     }catch(e){
-                        if(paper.isConnected)alert.textContent=e.status===409?
+                        if(paper.isConnected && q.previewRevision && [403,404,409].includes(e.status)){
+                            detail.replaceChildren();
+                            failed(e,()=>showDocument(id));
+                            retry.textContent=t('lang_reload','Reload');
+                            if(e.status===409)alert.textContent=invoices?
+                                t('lang_invoice_message_changed','Invoice changed. Reopen it to review the latest details.'):
+                                t('lang_quote_paper_changed','Quotation changed. Reopen it before printing.');
+                        }else if(paper.isConnected)alert.textContent=e.status===409?
                             (invoices?t('lang_invoice_paper_changed','Invoice changed. Reopen it before printing.'):
                                 t('lang_quote_paper_changed','Quotation changed. Reopen it before printing.')):
                             t('lang_document_prepare_failed','Could not prepare the document. Check print settings and try again.');

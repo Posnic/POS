@@ -26,7 +26,7 @@ function encodedPdf(bytes){
     return btoa(binary);
 }
 
-export async function previewDocument({q,client,panel,paper,t,node,signal,amount,quotation=false,reload}){
+export async function previewDocument({q,client,panel,paper,t,node,signal,amount,quotation=false,reload,caption,created,deadline}){
     const kind=quotation?'quotation':'invoice';
     const dialog=node('dialog','');
     dialog.id='invoice-paper';
@@ -64,23 +64,33 @@ export async function previewDocument({q,client,panel,paper,t,node,signal,amount
     dialog.oncancel=e=>{e.stopPropagation();if(busy)e.preventDefault();};
     dialog.showModal();
     const printer=window.electronAPI?.printer;
-    const read=()=>client.read({id:q.id,paperRevision:q.paperRevision});
+    const preview=!!q.previewRevision;
+    const read=()=>client.read(preview?{id:q.id,previewRevision:q.previewRevision}:{id:q.id,paperRevision:q.paperRevision});
     try{
-        const [result,brand,settings,pdfjs]=await Promise.all([read(),logo(),printer?.getDocumentSettings?.(),import('../lazy/pdf.min.mjs'),
-            import('../static/script/js/core/document-pdf.js'),import('../static/script/js/core/print-settings.js'),
-            import('../lazy/jspdf2.js')]);
+        const [result,brand,settings,pdfjs]=await Promise.all([read(),preview?null:logo(),printer?.getDocumentSettings?.(),
+            import('../lazy/assist-pdf.mjs'),
+            preview?import('../static/script/js/core/document-sheet.js'):import('../static/script/js/core/document-pdf.js'),
+            preview?null:import('../static/script/js/core/print-settings.js'),import('../lazy/jspdf2.js')]);
         if(!active())return;
-        const tools=window.PosnicPro.documentPdf;
-        const profile=settings?.[kind] || window.PosnicPro.printSettings.get(kind);
-        const sheet=profile.paperSize||'a4';
-        const opts=quotation?{title:t('lang_quotation','QUOTATION'),currency:client.currency,paperSize:sheet}:
-            tools._pdfOpts(result.paper,client.currency,sheet);
-        const seller=tools._seller();
-        seller.name=client.shop || seller.name;
-        const doc=tools._buildPdf(window.jspdf.jsPDF,result.paper,seller,brand,opts);
+        const profile=settings?.[kind] || (preview?client.paperProfile(kind):window.PosnicPro.printSettings.get(kind)) || {};
+        const sheet=['a4','a5','letter'].includes(profile.paperSize)?profile.paperSize:'a4';
+        let doc,opts;
+        if(preview){
+            if(result.id!==q.id || result.previewRevision!==q.previewRevision)throw Object.assign(Error(),{status:409});
+            const {counterSheet}=await import('./counter-sheet.mjs');
+            if(!active())return;
+            ({doc,opts}=counterSheet({result,client,t,quotation,sheet,caption,created,deadline}));
+        }else{
+            const tools=window.PosnicPro.documentPdf;
+            opts=quotation?{title:t('lang_quotation','QUOTATION'),currency:client.currency,paperSize:sheet}:
+                tools._pdfOpts(result.paper,client.currency,sheet);
+            const seller=tools._seller();
+            seller.name=client.shop || seller.name;
+            doc=tools._buildPdf(window.jspdf.jsPDF,result.paper,seller,brand,opts);
+        }
         const bytes=new Uint8Array(doc.output('arraybuffer'));
         url=URL.createObjectURL(new Blob([bytes],{type:'application/pdf'}));
-        pdfjs.GlobalWorkerOptions.workerSrc=new URL('../lazy/pdf.worker.min.mjs',import.meta.url).href;
+        pdfjs.GlobalWorkerOptions.workerSrc=new URL('../lazy/assist-pdf-worker.mjs',import.meta.url).href;
         loader=pdfjs.getDocument({data:bytes.slice(),useSystemFonts:true,isEvalSupported:false});
         const pdf=await loader.promise;
         if(!active())return;
@@ -95,7 +105,7 @@ export async function previewDocument({q,client,panel,paper,t,node,signal,amount
             canvas.height=Math.ceil(viewport.height);
             await page.render({canvas,viewport}).promise;
             canvas.setAttribute('role','img');
-            canvas.setAttribute('aria-label',doc.documentPageText[number-1].join(' ').replace('{tp}',String(pdf.numPages)));
+            canvas.setAttribute('aria-label',(await page.getTextContent()).items.map(item=>item.str).join(' '));
             return canvas;
         };
         const zoom=node('select','');
@@ -151,6 +161,12 @@ export async function previewDocument({q,client,panel,paper,t,node,signal,amount
             const nav=node('nav','');
             nav.append(prev,count,next);
             bar.append(nav);
+        }
+        if(preview){
+            dialog.classList.add('counter-preview');
+            header.insertBefore(status,close);
+            dialog.append(bar,frame);
+            return;
         }
         dialog.append(bar,frame,footer);
         const email=node('button',t('lang_invoice_email_pdf','Email PDF'));

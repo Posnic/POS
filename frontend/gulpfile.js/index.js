@@ -344,7 +344,7 @@ function copyReceiptEngine() {
 }
 function copyReceiptScripts() {
     return src(['static/script/js/jquery-barcode.min.js',
-        'static/script/js/core/{print-settings,receipt-design-labels,receipt-designer}.js'],
+        'static/script/js/core/{document-sheet,print-settings,receipt-design-labels,receipt-designer}.js'],
         { base: '.', encoding: false }).pipe(dest(publicDir + '/script'));
 }
 const buildKeyboardSale = series(copyKeyboardSale, copyReceiptEngine, copyReceiptScripts, bundleKeyboardSale);

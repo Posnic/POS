@@ -331,6 +331,21 @@ exports.exercise = async (
       }
 
       await open(issued.number);
+      if (process.argv.includes('--counter-sheet')) {
+        const button = '#' + kind + '-preview-pdf';
+        await wait(button);
+        await page.focus(button);
+        await press('Enter');
+        await wait('#invoice-paper[open] canvas');
+        const accessible = await page.$eval('#invoice-paper canvas', el => el.getAttribute('aria-label'));
+        assert.ok(accessible.includes(issued.number) && accessible.includes('Croissant'), accessible);
+        assert.ok(accessible.includes(total.toFixed(2)), accessible);
+        assert.equal(await page.$('#invoice-paper footer, #invoice-preview-message, #quote-preview-message'), null);
+        await snap('sheet-' + label);
+        await press('Escape');
+        await wait(button + ':focus');
+        console.log('STATE reviewed counter sheet and returned to trigger',kind,label);
+      }
 
       if (invoice) {
         await wait('#invoice-issue');
@@ -402,6 +417,60 @@ exports.exercise = async (
         await snap('issued-' + label);
         const saved = await ledger.findOne({ ...scope, _id: doc._id });
         assert.deepEqual([saved.status, saved.balance], ['unpaid', total]);
+        if (process.argv.includes('--counter-sheet') && label === 'down') {
+          const button = '#invoice-preview-pdf';
+          const record = { ...scope, _id: doc._id };
+          // Simulate a concurrent change only in the isolated invoice mirror.
+          // No collection or payment command may result from opening preview.
+          const changed = await ledger.updateOne({ ...record, balance: total }, { $set: { balance: total - 1 } });
+          assert.equal(changed.modifiedCount, 1);
+          try {
+            await click(button);
+            await wait('#invoice-retry:focus');
+            assert.equal(await page.$('#invoice-paper[open], #invoice-receive'), null);
+            await snap('sheet-changed');
+          } finally {
+            const restored = await ledger.updateOne({ ...record, balance: total - 1 }, { $set: { balance: total } });
+            assert.equal(restored.modifiedCount, 1);
+          }
+          await press('Enter');
+          await wait(button);
+          await page.focus(button);
+          await press('Enter');
+          await wait('#invoice-paper[open] canvas');
+          const text = await page.$eval('#invoice-paper canvas', el => el.getAttribute('aria-label'));
+          assert.ok(text.includes('INR ' + total.toFixed(2)) && text.includes('INR 0.00'), text);
+          await snap('sheet-issued');
+          const checkFrame = () => page.$eval('#invoice-paper', el => {
+            const frame = el.querySelector('section');
+            const bounds = el.getBoundingClientRect();
+            return bounds.left >= 0 && bounds.right <= innerWidth && bounds.bottom <= innerHeight &&
+              el.scrollWidth <= el.clientWidth + 1 && frame.clientHeight >= 140 &&
+              frame.scrollWidth <= frame.clientWidth + 1 &&
+              Math.abs(frame.querySelector('canvas').clientWidth - frame.clientWidth) <= 1 &&
+              frame.querySelector('canvas').clientHeight > frame.clientWidth;
+          });
+          assert.ok(await checkFrame());
+          if (!capture) {
+            const before = page.viewport();
+            await page.setViewport({ width: 360, height: 740 });
+            await snap('sheet-phone');
+            assert.ok(await checkFrame());
+            await page.select('#invoice-paper select', '200');
+            assert.ok(await page.$eval('#invoice-paper section', el =>
+              el.scrollWidth > el.clientWidth * 1.9 && el.scrollHeight > el.clientHeight));
+            await snap('sheet-phone-zoom');
+            await page.select('#invoice-paper select', '100');
+            await page.setViewport(before);
+          }
+          await page.select('#invoice-paper select', '200');
+          assert.ok(await page.$eval('#invoice-paper section', el => el.scrollWidth > el.clientWidth * 1.9));
+          await page.focus('#invoice-paper section');
+          await press('End');
+          await press('Escape');
+          await wait(button + ':focus');
+          console.log('STATE refused changed balance, reloaded issued invoice and returned to preview trigger');
+        }
         const posted = await sales.find({ ...scope, source_invoice_id: doc._id }).toArray();
         assert.equal(posted.length, 1);
         const sale = posted[0];

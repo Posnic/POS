@@ -12,7 +12,7 @@ const source = fs.readFileSync(
 );
 const start = source.indexOf('PosnicPro.quotes = {');
 const PosnicPro = { i18n: { t: (_, text) => text }, local: { get: () => 'Rs' } };
-vm.runInNewContext(source.slice(start, source.indexOf('\n};', start) + 3), { PosnicPro });
+vm.runInNewContext(fs.readFileSync(path.join(__dirname, '../frontend/static/script/js/core/document-sheet.js'), 'utf8') + '\n' + source.slice(start, source.indexOf('\n};', start) + 3), { PosnicPro });
 
 for (const paper of ['a5', 'a4', 'letter']) {
   for (const invoice of [false, true]) {
