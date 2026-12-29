@@ -58946,6 +58946,54 @@ test('Expense category questions keep the requested category across periods and 
  assert.deepEqual(await snapshot(),before);
 });
 
+test('expense categories use the same spelling rules for totals, prior medians and CSV exports',async t=>{
+ await useReportTestZone(t,'Asia/Kolkata');
+ await db.collection('users').updateOne({_id:owner},{$set:{'access.report.read':true,'access.expense.read':true}});
+ const expenses=db.collection('expenses');
+ const now=require('moment-timezone').tz('Asia/Kolkata').startOf('day');
+ const debit=(category,amount,months=0,extra={})=>({...scope,date:(months?now.clone().startOf('month').subtract(months,'month'):now).toDate(),type:'debit',category,amount,...extra});
+ const records=[
+  debit('Office Fuel',10,1),debit(' OFFICE FUEL ',20,1),debit('Office  Fuel',30,1),debit('office fuel',40,1),
+  debit('Office Fuel',50),debit('office   FUEL','49.99'),debit('Fuel',12),debit('Office Fuel',3.125,0,{currencyCode:'KWD'}),
+  debit('office fuel',900,0,{type:'credit'}),debit('Office Fuel',800,1,{branch_id:otherBranch}),
+  debit('OFFICE FUEL',500,1,{license:new ObjectId()}),debit('Office Fuel',100,0,{is_deleted:true})
+ ];
+ await expenses.insertMany(records);
+ const snapshot=()=>expenses.find({}).sort({_id:1}).toArray();
+ const questions=['Generate an expense breakdown by category.','Compare expenses between this month and last month.','Identify unnecessary or unusually high expenses.'];
+ const reports=[];
+ for(const question of questions){
+  if(question===questions[2]){
+   const date=now.clone().subtract(1,'day').toDate();
+   await expenses.insertMany(records.slice(0,4).map(({category,amount})=>debit(category,amount,0,{date})));
+  }
+  const before=await snapshot();
+  const r=await ask(question);
+  reports.push({question,answer:r.answer,period:r.period,intent:r.intent,rows:r.presentation?.rows,stats:r.presentation?.stats});
+  if(process.env.ASSIST_EXPENSE_VARIANTS)fs.writeFileSync(process.env.ASSIST_EXPENSE_VARIANTS,JSON.stringify(reports,null,2));
+  await post('ask',{question},{bearer:staffToken,status:403});
+  assert.deepEqual(await snapshot(),before);
+ }
+ assert.deepEqual(reports[0].rows,[['Fuel','INR',1,'12.00'],['Office Fuel','INR',2,'99.99'],['Office Fuel','KWD',1,'3.125']]);
+ assert.deepEqual(reports[1].rows,[['Fuel','INR','0.00','12.00','12.00'],['Office Fuel','INR','100.00','99.99','-0.01'],['Office Fuel','KWD','0.000','3.125','3.125']]);
+ assert.deepEqual(reports[2].rows,[['Office Fuel','INR',now.format('YYYY-MM-DD'),'50.00','50.00']]);
+ assert.deepEqual(reports[2].stats,[['Flagged',1],['Assessed',2],['No baseline',2]]);
+ assert.match(reports[2].answer,/Office Fuel · INR 50\.00 was twice the previous category median\./);
+ assert.doesNotMatch(reports[2].answer,/unnecessary|wasteful/i);
+ const before=await snapshot();
+ const selected=await ask('How much did I spend on OFFICE FUEL today?');
+ assert.deepEqual(selected.presentation.rows,reports[0].rows.slice(1));
+ assert.deepEqual(await snapshot(),before);
+ const review=await ask(questions[2]);
+ const payload={report_branch:String(branch),intent:review.intent,period:review.period,check:review.expense_export};
+ assert.deepEqual((await post('reports/expenses',payload)).view,review.presentation);
+ await post('reports/expenses',payload,{bearer:staffToken,status:403});
+ await expenses.updateOne({_id:records[4]._id},{$set:{category:'OFFICE   fuel',amount:75}});
+ await post('reports/expenses',payload,{status:409});
+ const changed=await ask(questions[2]);
+ assert.match(changed.answer,/INR 75\.00 exceeded the INR 50\.00 review threshold/);
+});
+
 test('expense reports reconcile money out and compare categories to prior medians',async t=>{
   await useReportTestZone(t,'Asia/Kolkata');
   const users=db.collection('users'),expenses=db.collection('expenses');

@@ -301,10 +301,12 @@ async function read(req, model, intent, period, question, savedCategory, savedWi
     .toArray();
   if (docs.length > 20000) return stop('More than 20,000 entries. Choose a shorter period.');
   const currencies = new Map();
+  const categoryLabel = (name) => name.trim().replace(/\s+/g, ' ');
+  const filterKey = selected && categoryLabel(selected).toLowerCase();
   for (const doc of docs) {
-    const category = String(doc.category || '').trim() || 'Uncategorised';
-    if (selected && category.replace(/\s+/g, ' ').toLowerCase() !== selected.toLowerCase())
-      continue;
+    const category = categoryLabel(String(doc.category || '')) || 'Uncategorised';
+    const key = category.toLowerCase();
+    if (filterKey && key !== filterKey) continue;
     const code = doc.currencyCode ?? doc.currency_code ?? home.currencyCode;
     const explicit = doc.currencyDigits ?? doc.currency_digits;
     const digits =
@@ -334,9 +336,11 @@ async function read(req, model, intent, period, question, savedCategory, savedWi
     if (!currencies.has(code))
       currencies.set(code, { digits, groups: new Map(), total: 0n, previous: 0n });
     const currency = currencies.get(code);
-    if (!currency.groups.has(category))
-      currency.groups.set(category, { current: [], past: [], sum: 0n, previous: 0n });
-    const group = currency.groups.get(category);
+    // Keep one display label per currency while matching the same way as a
+    // category question, including when comparing against an earlier period.
+    if (!currency.groups.has(key))
+      currency.groups.set(key, { category, current: [], past: [], sum: 0n, previous: 0n });
+    const group = currency.groups.get(key);
     if (doc.date < from) {
       group.past.push(amount);
       group.previous += amount;
@@ -377,11 +381,11 @@ async function read(req, model, intent, period, question, savedCategory, savedWi
         largest = 0n,
         leader = '',
         ties = 0;
-      for (const [category, g] of groups) {
+      for (const g of groups.values()) {
         count += g.current.length;
         if (g.sum > largest) {
           largest = g.sum;
-          leader = category;
+          leader = g.category;
           ties = 1;
         } else if (g.sum === largest) ties++;
       }
@@ -401,7 +405,8 @@ async function read(req, model, intent, period, question, savedCategory, savedWi
       }
       summary.push(line);
     }
-    for (const [category, g] of [...groups].sort(([a], [b]) => a.localeCompare(b))) {
+    for (const g of [...groups.values()].sort((a, b) => a.category.localeCompare(b.category))) {
+      const { category } = g;
       if (compare)
         rows.push([category, code, fmt(g.previous), fmt(g.sum), fmt(g.sum - g.previous)]);
       else if (!review) rows.push([category, code, g.current.length, fmt(g.sum)]);
@@ -439,6 +444,17 @@ async function read(req, model, intent, period, question, savedCategory, savedWi
     ? ' Previous period ' + day(prior) + ' – ' + day(scope.previous_to) + '.'
     : '';
   // Empty results can mean no debits, no usable comparison, or a clean review.
+  const reviewSummary = () => {
+    const flagged = rows.length + ' flagged among ' + checked + ' assessed.';
+    const coverage = missing ? ' ' + missing + ' lacked a reliable baseline.' : '';
+    if (rows.length !== 1) return flagged + coverage;
+    const [category, code, , amount, threshold] = rows[0];
+    const finding =
+      amount === threshold
+        ? 'was twice the previous category median.'
+        : `exceeded the ${code} ${threshold} review threshold.`;
+    return `${category} · ${code} ${amount} ${finding}\n${flagged}${coverage}`;
+  };
   const answer = review
     ? !checked && !missing
       ? 'No recorded Money Out entries for this period.'
@@ -448,12 +464,7 @@ async function read(req, model, intent, period, question, savedCategory, savedWi
           ? 'No expenses reached twice the previous category median.\nChecked ' +
             checked +
             (checked === 1 ? ' expense.' : ' expenses.')
-          : rows.length +
-            ' flagged among ' +
-            checked +
-            ' assessed. ' +
-            missing +
-            ' lacked a reliable baseline.'
+          : reviewSummary()
     : summary.length
       ? 'Cash Book expenses' + subject + ' for ' + label + '\n' + summary.join('\n')
       : selected
