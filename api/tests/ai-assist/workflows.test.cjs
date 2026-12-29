@@ -39573,6 +39573,50 @@ test('invoice payment replacement blocks the previous chat review but preserves 
   assert.deepEqual(await snap(),{balance:69.25,pending:69.25,receipts:3,ledger:3});
 });
 
+test('invoice payment accepts rupee shorthand on selection and follow-up without recording a receipt',async t=>{
+  const invoices=db.collection('invoices'),sales=db.collection('sales');
+  const invoiceId=new ObjectId(),saleId=new ObjectId();
+  await invoices.insertOne({...scope,_id:invoiceId,invoice_id:'INV-RS',sale_id:saleId,status:'unpaid',balance:120,total:120});
+  await sales.insertOne({...scope,_id:saleId,source_invoice_id:invoiceId,sales_id:'RS',
+    currencyCode:'INR',currencyDigits:2,sales_total:120,payment_status:'Unpaid',payment_pending:120});
+  t.after(async()=>{
+    await invoices.deleteOne({_id:invoiceId});
+    await sales.deleteOne({_id:saleId});
+  });
+  const first=await post('ask',{question:'Record payment against an outstanding invoice.'});
+  const selected=await post('ask',{question:'invoice INV-RS',conversation_id:first.conversation_id});
+  const reply=await post('ask',{question:'40rs by UPI',conversation_id:selected.conversation_id});
+  assert.equal(reply.collection?.amount,4000,reply.answer);
+  assert.equal(reply.collection.method,'UPI');
+  assert.equal(reply.collection.due,12000);
+  const amount=await post('ask',{question:'Record 55 for invoice INV-RS'});
+  const next=question=>post('ask',{question,conversation_id:amount.conversation_id});
+  for(const question of ['40rs 50 by UPI','40 USD by UPI','UPI']){
+    const retry=await next(question);
+    assert.equal(retry.intent,'invoice_payment_details',retry.answer);
+    assert.match(retry.answer,/How much.*INV-RS.*INR 120/);
+    assert.equal(retry.invoice_payment_review,undefined);
+  }
+  const corrected=await next('Rs. 40 by card');
+  assert.equal(corrected.collection?.amount,4000,corrected.answer);
+  assert.equal(corrected.collection.method,'Card');
+  const collect=value=>post('ask',{question:'Record '+value+' by UPI for invoice INV-RS'});
+  for(const value of ['Rs. 40.50','40.50 INR','40.5Rs','rs40.50']){
+    const review=await collect(value);
+    assert.equal(review.collection?.amount,4050,review.answer);
+    assert.equal(review.collection.method,'UPI');
+  }
+  for(const value of ['40rs 50','40 USD','40.555rs','40rs-50','40rs USD']){
+    assert.equal((await collect(value)).invoice_payment_review,undefined,value);
+  }
+  await sales.updateOne({_id:saleId},{$set:{currencyCode:'USD'}});
+  assert.equal((await collect('40rs')).invoice_payment_review,undefined);
+  assert.equal((await sales.findOne({_id:saleId})).payment_pending,120);
+  const saved=await invoices.findOne({_id:invoiceId});
+  assert.equal(saved.balance,120);
+  assert.equal(saved.payments?.length||0,0);
+});
+
 test('correcting a full balance before invoice selection collects only the revised amount',async t=>{
   const invoices=db.collection('invoices'),sales=db.collection('sales');
   const invoiceId=new ObjectId(),saleId=new ObjectId();
