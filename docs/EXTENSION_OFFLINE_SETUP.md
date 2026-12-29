@@ -98,6 +98,8 @@ Operators must opt in with POSNIC_EXTENSION_ASSIGN_TILLS=1 on the hosted API and
 
 Managed tills confirm local branch readiness again before each scheduled check. If the replica is out of date, the till waits locally, starting at 5 seconds and doubling up to one minute. Once ready, it resumes the pending check. A network failure waits for the next configured interval or a manager retry. Reconnecting does not grant permissions or restart the till.
 
+If a single response contains more than one assignment for the same shop, branch and extension, the till skips all copies for that combination. It keeps the previous verified policy and package pin, makes no download for those rows and sends no success report for them. Other extensions and branches continue normally. Resolve conflicting entries centrally, then choose **Check branch assignments** or wait for the next configured check.
+
 ## Reconnect after an offline start
 
 On a paired Windows till, sign in as a manager, choose the branch and open **Extensions → Install or update → Check branch assignments**. This runs one delivery check for the selected branch. It does not turn on scheduled checks. If another check is running, wait for it to finish. If the connection is unavailable, reconnect the till and try again.
