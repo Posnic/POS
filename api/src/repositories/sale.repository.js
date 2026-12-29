@@ -1,6 +1,6 @@
 const { recordedUserName } = require('../utils/recorded-user-name');
 const { reportableSales, reportSaleTotal } = require('../helpers/reportable-sales');
-const { stockBalance, stockBalanceExpression } = require('../helpers/selling-units');
+const { stockBalance, stockBalanceExpression, stockChange, stockQuantity } = require('../helpers/selling-units');
 const pricingAuthority = require('../services/pricing-authority');
 const Money = require('../utils/currency');
 const serviceLine = require('../utils/service-line');
@@ -5432,6 +5432,7 @@ class SalesRepository {
       const itemsReturn = [];
       const effects = [];
       const restockUnits = new Map();
+      const convertedReturns = new Map();
       let itemsTotalAmount = 0;
 
       const available = { $ifNull: ['$available_quantity', 0] };
@@ -5504,14 +5505,19 @@ class SalesRepository {
         }
 
         const qty = toNumberSafe(item.item_quantity, 0);
-        // Check the saved rule even for damaged or untracked items, which
-        // skip stockQuantity. A caller cannot replace a receipt's unit.
+        // Damaged and untracked items also follow the receipt's whole-unit rule.
         if (originalLine?.unit_conversion?.whole_units === true && !Number.isSafeInteger(qty)) {
           await releaseReturnLock();
           return { status: false, statusCode: 400, data: { whole: true },
             message: 'Choose an available quantity for each receipt line.' };
         }
         const originalQty = toNumberSafe(originalLine?.item_quantity);
+        // Receipt lines retain the remaining count. Use its before/after
+        // difference so successive refunds restore the original conversion.
+        const converted = originalLine?.unit_conversion?.whole_units === true && originalQty >= qty
+          ? stockChange(originalLine, originalQty, originalQty - qty)
+          : stockQuantity(originalLine || {}, qty);
+        convertedReturns.set(normalizeReturnItemKey(item), converted);
         const price = toNumberSafe(originalLine?.item_price ?? item.item_price);
         // Paid line totals include line-level discounts and tax. Allocate the
         // remaining recorded value in proportion to the quantity coming back.
@@ -5522,8 +5528,7 @@ class SalesRepository {
         const companyPrice =
           originalQty > 0 && Number.isFinite(Number(originalLine?.company_price_total))
             ? (qty * Number(originalLine.company_price_total)) / originalQty
-            : require('../helpers/selling-units').stockQuantity(originalLine || item, qty) *
-              toNumberSafe(itemDoc.company_price, 0);
+            : converted * toNumberSafe(itemDoc.company_price, 0);
 
         const discountAmountRaw = toNumberSafe(originalLine && originalLine.item_discount, 0);
         const discountPercentageRaw = toNumberSafe(
@@ -5550,10 +5555,7 @@ class SalesRepository {
         const damaged =
           (preview || expectedRefund !== undefined) && item.refund_condition === 'damaged';
         const tracked = itemDoc.track_inventory === true || itemDoc.track_inventory === 'true';
-        const restock =
-          tracked && !damaged
-            ? require('../helpers/selling-units').stockQuantity(originalLine || item, qty)
-            : 0;
+        const restock = tracked && !damaged ? converted : 0;
         // The historical conversion restores base units. A later catalogue
         // edit must never post that same number to a different stock unit.
         const base = originalLine?.unit_conversion?.base_unit;
@@ -5806,7 +5808,7 @@ class SalesRepository {
             items: itemsReturn.map((line) => ({
               name: line.item_name,
               quantity: line.item_quantity,
-              ...require('../helpers/selling-units').returnUnit(line),
+              ...require('../helpers/selling-units').returnUnit(line, convertedReturns.get(normalizeReturnItemKey(line))),
             })),
           },
         };
@@ -5979,10 +5981,7 @@ class SalesRepository {
             String(rawItemId) === require('../services/quick-sale').identity(saleDocument.license)
           )
             continue;
-          const itemQty = require('../helpers/selling-units').stockQuantity(
-            sourceLine,
-            item.item_quantity || 0
-          );
+          const itemQty = convertedReturns.get(normalizeReturnItemKey(item));
           if (!itemQty || itemQty <= 0) {
             continue;
           }

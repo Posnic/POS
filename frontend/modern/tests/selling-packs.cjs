@@ -1,11 +1,12 @@
 const assert=require('node:assert/strict');
 const code='8123000002186';
 const packs=factor=>[{unit:'Box',factor,price:210,whole_units:true}];
-const pound=process.argv.includes('--pound-box');
-const kg=0.45359237;
+const thirds=process.argv.includes('--third-box');
+const fractional=thirds||process.argv.includes('--pound-box');
+const kg=thirds?1/3:0.45359237;
 exports.seed=async db=>{
     assert.equal((await db.collection('items').updateOne({name:'Croissant'},{$set:{
-        barcodes:[code],...(pound
+        barcodes:[code],...(fractional
             ? {unit:'kg',available_quantity:2.000000009,quantity:2.000000009,selling_units:packs(kg)}
             : {unit:'Pc',available_quantity:8,quantity:8,selling_units:packs(6)})
     }})).matchedCount,1);
@@ -18,7 +19,7 @@ exports.exercise=async(page,db,session)=>{
     },()=>resolve(200),xhr=>resolve(xhr.status))),lines,session.registerId);
     const box={item_id:selected.id,item_unit:'Box',item_quantity:1,line_id:'pack_a',counter_pack:{base:'Pc',factor:6}};
     const piece={...box,item_unit:'Pc',line_id:'pack_b',counter_pack:{base:'Pc',factor:1}};
-    if(!pound){
+    if(!fractional){
         assert.equal(await preview([piece,box]),200);
         for(const invalid of [[box,{...piece,line_id:'pack_a'}],[box,{...box,line_id:'pack_c'}],
             [{...box,item_quantity:.5}],[{...box,counter_pack:{base:'Pc',factor:5}}],
@@ -53,7 +54,7 @@ exports.exercise=async(page,db,session)=>{
     await press('Enter');
     await wait('#kb-save:enabled');
     assert.match(await page.$eval('.lines',el=>el.innerText),/Box/);
-    if(pound){
+    if(fractional){
         const reduce=process.argv.includes('--fewer-boxes');
         if(reduce){
             await page.focus('#product-query');
@@ -67,9 +68,11 @@ exports.exercise=async(page,db,session)=>{
         await wait('#product-query:focus');
         const held=await db.collection('sales').findOne();
         assert.equal(held.sale_process,'Hold');
-        const before=reduce?1.092815269:1.546407639;
+        const one=thirds?1.666666676:1.546407639;
+        const two=thirds?1.333333342:1.092815269;
+        const before=reduce?two:one;
         assert.equal(await stock(),before);
-        console.log('STATE pound hold',before);
+        console.log('STATE fractional hold',before);
         await page.focus('#parked');
         await press('Enter');
         const row='#parked-list .parked-entry > button:first-child';
@@ -109,17 +112,54 @@ exports.exercise=async(page,db,session)=>{
             const {tally}=require('../../../api/src/helpers/register-tally');
             assert.equal(tally(shift,{currencyDigits:session.digits}).get('cash'),(100+sale.sales_total)*100);
         }else assert.equal(sale.parked_checkout_locks?.length||0,0);
-        const after=reduce?1.546407639:1.092815269;
+        const after=reduce?one:two;
         assert.equal(await stock(),after);
         const logs=await db.collection('stocklogs').find({}).sort({_id:1}).toArray();
         assert.equal(logs.length,2);
         const log=logs[1];
         assert.equal(log.opening_balance,before);
         assert.equal(log.closing_balance,after);
-        assert.equal(Number(log.item_quantity),kg);
+        const moved=thirds?0.333333334:kg;
+        assert.equal(Number(log.item_quantity),moved);
         assert.equal(log.action,reduce?'Add':'Subtract');
-        assert.equal(Number(log.count),reduce?kg:-kg);
-        console.log('STATE pound box paid',sale.sales_total,'stock and audit',before,after);
+        assert.equal(Number(log.count),reduce?moved:-moved);
+        console.log('STATE fractional box paid',sale.sales_total,'stock and audit',before,after);
+        if(thirds && !reduce){
+            const balances=[];
+            for(const n of [1,2]){
+                await wait('#find-return:enabled');
+                await page.focus('#find-return');
+                await press('Enter');
+                await wait('#refund-number:focus');
+                await page.keyboard.sendCharacter(sale.sales_id);
+                await press('Enter');
+                await wait('#refund .refund-line input:focus');
+                await press('ArrowUp');
+                await press('Enter');
+                await wait('#refund footer button[type=button]:focus');
+                await capture('part-'+n);
+                const label=await page.$eval('#refund section',el=>el.innerText);
+                assert.ok(label.includes('₹210.00'),label);
+                assert.ok(label.includes(n===1?'0.333333334 kg':'0.333333333 kg'),label);
+                await press('Tab');
+                await wait('#refund .primary:focus');
+                await press('Enter');
+                await page.waitForFunction(()=>document.querySelector('#refund .primary').hidden &&
+                    document.querySelector('#refund').getAttribute('aria-busy')==='false',{timeout:10000});
+                const receipt=await db.collection('sales').findOne({_id:held._id});
+                assert.equal(receipt.items_return_total,210*n);
+                const movement=await db.collection('stocklogs').find({}).sort({_id:-1}).limit(1).next();
+                balances.push([await stock(),movement.closing_balance,Number(movement.item_quantity)]);
+                console.log('STATE fractional refund',n,balances[n-1]);
+                await press('Escape');
+            }
+            assert.deepEqual(balances,[[one,one,0.333333334],[2.000000009,2.000000009,0.333333333]]);
+            if(session.registerId){
+                const shift=await db.collection('cashregister').findOne({register_status:'Opened'});
+                assert.equal(shift.refund_postings.length,2);
+                assert.equal(require('../../../api/src/helpers/register-tally').tally(shift,{currencyDigits:session.digits}).get('cash'),10000);
+            }
+        }
         return;
     }
     await scan();

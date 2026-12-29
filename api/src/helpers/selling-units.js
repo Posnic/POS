@@ -79,7 +79,7 @@ function stockBalanceExpression(opening, change) {
 
 // Receipt quantities describe the conversion at purchase, independent
 // of current catalogue settings and whether returned goods are restocked.
-function returnUnit(line) {
+function returnUnit(line, converted) {
   const unit = line.item_unit;
   const conversion = line.unit_conversion;
   if (typeof unit !== 'string' || !unit || unit === 'qty') return {};
@@ -87,7 +87,7 @@ function returnUnit(line) {
       !conversion.base_unit || conversion.base_unit === unit ||
       !(conversion.factor > 0) || !Number.isFinite(conversion.factor))
     return { unit };
-  return { unit, base: { quantity: stockQuantity(line), unit: conversion.base_unit } };
+  return { unit, base: { quantity: converted ?? stockQuantity(line), unit: conversion.base_unit } };
 }
 
 module.exports = { normalize, resolve, stockQuantity, stockChange, stockBalance, stockBalanceExpression, returnUnit };
