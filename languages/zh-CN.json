@@ -6311,6 +6311,7 @@
   "lang_assist_report_changed": "举报 · 最近更新",
   "lang_branch_admin_access": "分支 · 管理员 · 访问",
   "lang_branch_default": "分支 · 默认",
+  "lang_branch_finish_sale": "切换分店前，请先完成销售或挂单。",
   "lang_campaign_draft": "竞选活动 · 草稿",
   "lang_campaign_draft_saved": "竞选活动 · 草稿 ✓ 已保存",
   "lang_campaign_min_points": "积分 ≥ {points}",

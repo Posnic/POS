@@ -6308,6 +6308,7 @@
   "lang_assist_report_changed": "Raporti · Përditësuar së fundmi",
   "lang_branch_admin_access": "degë · Admin · Qasja",
   "lang_branch_default": "degë · parazgjedhur",
+  "lang_branch_finish_sale": "Përfundoni shitjen ose vendoseni në pritje para se të ndërroni degën.",
   "lang_campaign_draft": "Fushata · Draft",
   "lang_campaign_draft_saved": "Fushata · Draft ✓ Ruajtur",
   "lang_campaign_min_points": "Pikët ≥ {points}",

@@ -283,6 +283,7 @@ PosnicPro.branches = {
             PosnicPro.alert('warning', PosnicPro.i18n.t('lang_this_window_belongs_to_one_branch_open_ano', 'This window belongs to one branch. Open another outlet from the main window.'));
             return;
         }
+        if (!PosnicPro.settings.canLeaveSale()) return;
         PosnicPro.local.set('changebranchid', id);
         return db.currentregister.get('1').then(function (record) {
             if ((record && record.register_status === 'open') || PosnicPro.local.get('userRegisterStatus') === 'Open') {

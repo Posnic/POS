@@ -6391,6 +6391,7 @@
   "lang_assist_report_changed": "रिपोर्ट · हाल में अपडेट",
   "lang_branch_admin_access": "शाखा · एडमिन · पहुंच",
   "lang_branch_default": "शाखा · डिफ़ॉल्ट",
+  "lang_branch_finish_sale": "शाखा बदलने से पहले बिक्री पूरी करें या उसे होल्ड पर रखें।",
   "lang_campaign_draft": "अभियान · ड्राफ़्ट",
   "lang_campaign_draft_saved": "अभियान · ड्राफ़्ट ✓ सेव किया गया",
   "lang_campaign_min_points": "पॉइंट ≥ {points}",

@@ -6311,6 +6311,7 @@
   "lang_assist_report_changed": "Báo cáo · Cập nhật gần đây",
   "lang_branch_admin_access": "Chi nhánh · Quản trị viên · Truy cập",
   "lang_branch_default": "Chi nhánh · mặc định",
+  "lang_branch_finish_sale": "Hoàn tất hoặc tạm giữ giao dịch trước khi đổi chi nhánh.",
   "lang_campaign_draft": "Chiến dịch · Dự thảo",
   "lang_campaign_draft_saved": "Chiến dịch · Dự thảo ✓ Đã lưu",
   "lang_campaign_min_points": "Điểm ≥ {points}",

@@ -6311,6 +6311,7 @@
   "lang_assist_report_changed": "보고서 · 최근 업데이트",
   "lang_branch_admin_access": "분기 · 관리자 · 액세스",
   "lang_branch_default": "분기 · 기본값입니다",
+  "lang_branch_finish_sale": "지점을 변경하기 전에 판매를 완료하거나 보류하세요.",
   "lang_campaign_draft": "캠페인 · 초안",
   "lang_campaign_draft_saved": "캠페인 · 초안 ✓ 저장됨",
   "lang_campaign_min_points": "포인트 ≥ {points}",

@@ -6295,6 +6295,7 @@
   "lang_allow_this_branch_s_sales_summary": "Toegang tot het verkoopoverzicht van deze vestiging",
   "lang_branch_admin_access": "Toegang voor de vestigingsbeheerder",
   "lang_branch_default": "Standaardinstelling van de vestiging",
+  "lang_branch_finish_sale": "Rond de verkoop af of parkeer deze voordat u van filiaal wisselt.",
   "lang_choose_an_invoice_file_of_up_to_2_mb": "Kies een factuurbestand van maximaal 2 MB.",
   "lang_confirm_owner_password": "Bevestig het wachtwoord van de eigenaar",
   "lang_could_not_read_the_invoice_file": "Het factuurbestand kon niet worden gelezen.",

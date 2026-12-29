@@ -6308,6 +6308,7 @@
   "lang_assist_report_changed": "Raportti · Äskettäin päivitetty",
   "lang_branch_admin_access": "haara · Ylläpitäjä · Pääsy",
   "lang_branch_default": "haara · oletusarvo",
+  "lang_branch_finish_sale": "Viimeistele myynti tai aseta se pitoon ennen toimipisteen vaihtamista.",
   "lang_campaign_draft": "Kampanja · Luonnos",
   "lang_campaign_draft_saved": "Kampanja · Luonnos ✓ Tallennettu",
   "lang_campaign_min_points": "Pisteet ≥ {points}",

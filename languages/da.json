@@ -6308,6 +6308,7 @@
   "lang_assist_report_changed": "Rapport · Senest opdateret",
   "lang_branch_admin_access": "Afdeling · Administrator · Adgang",
   "lang_branch_default": "Afdeling · standard",
+  "lang_branch_finish_sale": "Afslut salget, eller sæt det på pause, før du skifter afdeling.",
   "lang_campaign_draft": "Kampagne · Udkast",
   "lang_campaign_draft_saved": "Kampagne · Udkast ✓ Gemt",
   "lang_campaign_min_points": "Punkter ≥ {points}",

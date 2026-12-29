@@ -6308,6 +6308,7 @@
   "lang_assist_report_changed": "Poročilo · Nedavno posodobljeno",
   "lang_branch_admin_access": "Podružnica · Administrator · Dostop",
   "lang_branch_default": "Podružnica · prednastavljeno",
+  "lang_branch_finish_sale": "Pred menjavo poslovalnice zaključite prodajo ali jo dajte na čakanje.",
   "lang_campaign_draft": "Kampanja · Osnutek",
   "lang_campaign_draft_saved": "Kampanja · Osnutek ✓ Shranjeno",
   "lang_campaign_min_points": "Točke ≥ {points}",
