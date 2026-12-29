@@ -75526,6 +75526,7 @@ test('stock CSV on web verifies every page at '+width,async t=>{
 
 for(const [name,question,intent,expected] of [
   ['lowStock','Which products are running out of stock?','low_stock',['DEBT','ZERO','LOW']],
+  ['stockQuantity','Which items have fewer than 2 units left?','stock_quantity',['DEBT','ZERO']],
   ['negativeStock','Find products with negative inventory.','negative_stock',['DEBT']],
   ['zeroStock','Show products with exactly zero stock','zero_stock',['ZERO']],
   ['depletedStock','Show all out-of-stock products','out_of_stock',['DEBT','ZERO']]
@@ -75597,6 +75598,44 @@ for(const [name,question,intent,expected] of [
   assert.equal(entry.components.includes('Metrics'),low);
   assert.ok(entry.userActions.includes(low?'View report':'Items'));
   assert.equal(entry.userActions.includes('Download full CSV'),!low);
+});
+
+test('stock quantity comparisons retain boundaries, outlet, export and follow-up scope',async t=>{
+  await setMode('read');
+  for(const [name,n,extra] of [['Deficit',-2],['Empty',0],['Half',0.5],['Pair',2],['Four',4],['Five',5],['Six',6],['High',10],['Elsewhere',1,{branch_id:otherBranch}],['Untracked',3,{track_inventory:false}]]){
+   await item(name.toUpperCase(),{name,track_inventory:true,available_quantity:n,reorder_point:2,...extra});
+  }
+  const snapshot=()=>db.collection('items').find({}).sort({_id:1}).toArray();
+  const before=await snapshot();
+  const users=db.collection('users'),key={_id:cashier},auth={bearer:staffToken};
+  await users.updateOne(key,{$set:{'access.item.read':true,'access.dashboard.financials':false}});
+  const first=await post('ask',{question:'Which products have fewer than five units left?'},auth);
+  const values=r=>r.presentation.rows.map(x=>x[2]);
+  assert.equal(first.intent,'stock_quantity',first.answer);
+  assert.deepEqual(values(first),[-2,0,0.5,2,4]);
+  const next=question=>post('ask',{question,conversation_id:first.conversation_id},auth);
+  assert.deepEqual(values(await next('What about at most 5?')),[-2,0,0.5,2,4,5]);
+  assert.deepEqual(values(await next('And exactly 5?')),[5]);
+  const span=await next('Show items with between 2 and 5 units in stock');
+  assert.deepEqual(values(span),[2,4,5]);
+  assert.deepEqual(values(await next('Above 5?')),[6,10]);
+  assert.deepEqual(values(await next('What about under 0.5?')),[-2,0]);
+  const csv={intent:span.intent,report_branch:span.catalog_branch,quantity:span.quantity};
+  const page=await post('reports/catalog',csv,auth);
+  assert.deepEqual(page.rows.map(row=>row[2]).sort((a,b)=>a-b),[2,4,5]);
+  assert.equal(page.pageHash,span.pageHashes[0]);
+  for(const quantity of [undefined,{op:'lt',value:'5'},{op:'between',value:5,upper:2},{op:'lt',value:5,extra:1},{op:'other',value:5}])
+    await post('reports/catalog',{...csv,quantity},{...auth,status:400});
+  await post('reports/catalog',{...csv,report_branch:String(otherBranch)},{...auth,status:400});
+  assert.equal((await next('How to find low stock?')).intent,'help');
+  assert.notEqual((await next('Above 5?')).intent,'stock_quantity');
+  for(const question of ['Which products had less than 5 units yesterday?','Show items with less than 5 units at another branch','Alert me when stock falls below 12 units','Which items cost less than 5?'])
+    assert.notEqual((await ask(question)).intent,'stock_quantity',question);
+  await users.updateOne(key,{$set:{'access.item.read':false}});
+  await post('reports/catalog',csv,{...auth,status:403});
+  const history=await call(assistant+'history/'+first.conversation_id,auth);
+  assert.ok(!JSON.stringify(history).includes('Deficit'));
+  assert.deepEqual(await snapshot(),before);
 });
 
 test('stock snapshots distinguish exact zero and depleted quantities at page boundaries',async()=>{

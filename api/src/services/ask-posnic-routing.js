@@ -3259,6 +3259,10 @@ async function clarify(question, kind, context, ask = ai.ask) {
           plan.period !== require('./ask-posnic.service').periodFrom(question, null, 'month')))
     )
       return fallback;
+    if (plan.report === 'stockQuantity') {
+      const quantity = require('./ai-assist-stock-quantity');
+      if (plan.period || !quantity.valid(quantity.explicit(question))) return fallback;
+    }
     const snapshot = require('./ai-assist-outlet-reports').find(capability.intent);
     if (snapshot && !snapshot.supports(question)) return fallback;
     if (

@@ -23,7 +23,7 @@ const reports = {
   Sales:
     'quoteFunnel fewestOutletBills weakestOutlet cancelledInvoices performance total unspecifiedSalesAverages averageTransactionValue averageCustomerSpend latest averageRevenuePerCalendarDay items peak bill slow unsold categories segments promotions busiestHours weekdaySales hourly salesForecast weeklyTrend monthlyTrend dailyDiscounts dailyRefunds dailyTrend salesByTender teamSales',
   Inventory:
-    'stockCover surplusStock stockVelocity compareBranchStock suggestTransfers clearanceReview dormantStock stockForecast negativeStock zeroStock depletedStock stockValuation adjustmentOutliers stockHealth stockAgeing countVariance',
+    'stockCover surplusStock stockVelocity compareBranchStock suggestTransfers clearanceReview dormantStock stockForecast stockQuantity negativeStock zeroStock depletedStock stockValuation adjustmentOutliers stockHealth stockAgeing countVariance',
   Products:
     'duplicateProducts catalogNameReview incompleteCatalog missingProductImages missingSellingPrices marginReview belowPurchaseCost missingPurchaseCosts productMargin negativeProductMargin zeroTaxSales productLoss productRevenue productProfit items slow unsold categories',
   Purchasing:
