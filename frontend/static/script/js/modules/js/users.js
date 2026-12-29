@@ -796,6 +796,10 @@ PosnicPro.users = {
         var users = PosnicPro.users;
         var request = users.roleRequest = {};
         var select = $('#user_role_id').val('').prop('disabled', true).attr('aria-busy', 'true');
+        if (!select.data('select2')) {
+            select.select2({ width: '100%', minimumResultsForSearch: 0 });
+        }
+        select.trigger('change.select2');
         var failed = function () {
             if (users.roleRequest !== request) return;
             select.removeAttr('aria-busy');
@@ -828,7 +832,7 @@ PosnicPro.users = {
             }
             $sel.val(preselectId || '');
             if (preselectId && !$sel.val()) return failed();
-            $sel.prop('disabled', false).removeAttr('aria-busy');
+            $sel.prop('disabled', false).removeAttr('aria-busy').trigger('change.select2');
             PosnicPro.users.applyRoleToForm($sel.val());
         }, failed);
     },
@@ -1722,7 +1726,7 @@ PosnicPro.users = {
         }
         $('#select_all_checkbox').show();
         PosnicPro.users.roleRequest = null;
-        $('#user_role_id').val('').prop('disabled', false).removeAttr('aria-busy');
+        $('#user_role_id').val('').prop('disabled', false).removeAttr('aria-busy').trigger('change.select2');
         PosnicPro.users.applyRoleToForm('');
         $('#adminUser,#normalUser').prop('checked', false);
         $('#apiUser').prop('checked', true).css({"cursor": "pointer", "pointer-events": "auto"});
