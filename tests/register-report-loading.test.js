@@ -557,6 +557,94 @@ test('custom tender labels keep independent editors, counts and text on reload',
   } finally { s.dom.window.close(); }
 });
 
+test('opening cash separates review from confirmation and locks an in-flight shift request', () => {
+  const s = screen(true);
+  const w = s.dom.window;
+  try {
+    const users = read('frontend/static/script/js/modules/js/users.js');
+    w.eval('PosnicPro.users = {' + users.slice(users.indexOf('    openingFloatError: function'),
+      users.indexOf('    fillRegisterSelect: function')) + '};');
+    s.storage.set('branch_id_set', 'branch');
+    s.registers.renderOverview({ register_data: [{ register_name: 'Counter 704', register_id: '704' }] });
+    const opener = s.$('.register-open-btn')[0];
+    opener.focus();
+    s.registers.promptOpen(0);
+    const field = s.$('#register_open_float');
+    const dialog = s.$('#register_open_modal');
+    const confirm = dialog.find('.modal-footer .btn-primary');
+    const enter = options => new w.KeyboardEvent('keydown', {
+      key: 'Enter', bubbles: true, cancelable: true, ...options
+    });
+    field.val('125,50');
+    for (const options of [{ isComposing: true }, { repeat: true }, { ctrlKey: true }]) {
+      field[0].dispatchEvent(enter(options));
+      assert.equal(w.document.activeElement, field[0]);
+    }
+    field[0].dispatchEvent(enter());
+    assert.equal(w.document.activeElement, confirm[0]);
+    assert.equal(confirm[0].dispatchEvent(enter({ repeat: true })), false);
+    assert.equal(s.writes.length, 0);
+    s.registers.confirmOpen();
+    s.registers.confirmOpen();
+    assert.equal(s.writes.length, 1);
+    assert.equal(JSON.parse(s.writes[0][0].data).opening_float, '125.50');
+    assert.equal(dialog.attr('aria-busy'), 'true');
+    assert.equal(confirm.prop('disabled'), true);
+    assert.equal(field.prop('disabled'), true);
+    dialog.modal('hide');
+    assert.ok(dialog.hasClass('show'));
+    s.writes[0][2]({status: 400, responseJSON: {data: { field: 'opening_float', digits: 0 }}});
+    assert.equal(dialog.attr('aria-busy'), 'false');
+    assert.equal(field.prop('disabled'), false);
+    assert.equal(confirm.prop('disabled'), false);
+    assert.equal(w.document.activeElement, field[0]);
+    assert.equal(field.val(), '125,50');
+    assert.equal(field.attr('aria-invalid'), 'true');
+    dialog.modal('hide');
+    assert.equal(w.document.activeElement, opener);
+    assert.equal(s.storage.has('cash_register_id'), false);
+  } finally { w.close(); }
+});
+
+test('only the exact owned local session is current when multiple tills are open', () => {
+  const s = screen(true);
+  try {
+    const sessions = ['703', '704'].map(register_id => ({
+      register_id, register_name: 'Counter ' + register_id, in_use: true, in_use_by_me: true,
+      resume_required: false, resume_session_id: 'session-' + register_id
+    }));
+    s.storage.set('branch_id_set', 'branch');
+    s.storage.set('cash_register_id', 'session-704');
+    s.storage.set('register_id', '704');
+    s.storage.set('userRegisterStatus', 'Open');
+    const show = () => s.registers.renderOverview({ register_data: sessions });
+    show();
+    const current = '#register_overview_body tr[aria-current=true]';
+    assert.equal(s.$(current + ' th').text(), 'Counter 704');
+    assert.equal(s.$(current + ' button').length, 0);
+    assert.equal(s.$('#register-overview-action-0').text(), 'Resume');
+    s.registers.promptOpen(0);
+    assert.equal(s.dom.window.document.activeElement, s.$('#register_open_modal .modal-footer .btn-primary')[0]);
+    s.registers.confirmOpen();
+    const body = JSON.parse(s.writes[0][0].data);
+    assert.equal(body.register_Id, '703');
+    assert.equal(body.resume_session_id, 'session-703');
+    assert.equal(body.opening_float, 0);
+    s.storage.set('branch_id_set', 'other branch');
+    s.writes[0][1]({type:'success',data:'session-703'});
+    assert.equal(s.storage.get('cash_register_id'), 'session-704');
+    assert.equal(s.$('#register_open_modal').hasClass('show'), false);
+    s.storage.set('register_id', '703');
+    show();
+    assert.equal(s.$(current).length, 0);
+    s.storage.set('register_id', '704');
+    sessions[1].read_only = true;
+    show();
+    assert.equal(s.$(current).length, 0);
+    assert.equal(s.$('#register-overview-action-1').length, 0);
+  } finally { s.dom.window.close(); }
+});
+
 test('overview names actions by register, omits unavailable actions and ignores late branches', () => {
   const s = screen(true);
   try {

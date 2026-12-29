@@ -206,7 +206,7 @@ module.exports = async function verifyShift(page, { origin, db }) {
         assert.equal(await registers.countDocuments(), 1);
     }
     await page.waitForFunction(() => location.pathname.endsWith('dashboard.html') && localStorage.getItem('branch_id_set'));
-    const sessionId = await page.evaluate(() => localStorage.getItem('cash_register_id'));
+    let sessionId = await page.evaluate(() => localStorage.getItem('cash_register_id'));
     const shift = await registers.findOne();
     assert.equal(shift.register_status, 'Opened');
     assert.equal(Number(shift.opening_float), 100);
@@ -268,7 +268,48 @@ module.exports = async function verifyShift(page, { origin, db }) {
         assert.equal(await registers.countDocuments(), 1);
         assert.equal(await sales.countDocuments(), 0);
         console.log('STATE shift overview cancel restored focus and preserved the original shift');
-        return;
+        if (!process.argv.includes('--overview-sale')) return;
+        let opens = 0;
+        page.on('request', req => {
+            if (req.method() === 'POST' && new URL(req.url()).pathname === '/registers/registerAdd') opens++;
+        });
+        await press('Enter');
+        await page.waitForSelector('#register_open_float:focus', { visible: true, timeout: 5000 });
+        await page.keyboard.type('1,250');
+        await press('Enter');
+        await page.waitForSelector('#register_open_float:focus[aria-invalid="true"]', { timeout: 4000 });
+        await page.keyboard.down('Control');
+        await press('a');
+        await page.keyboard.up('Control');
+        await page.keyboard.type('125,50');
+        await page.keyboard.down('Enter');
+        await page.keyboard.down('Enter');
+        await page.keyboard.up('Enter');
+        const confirm = '#register_open_modal .modal-footer .btn-primary';
+        await page.waitForSelector(confirm + ':focus', { visible: true, timeout: 4000 });
+        assert.equal(opens, 0);
+        await capture('confirm-float');
+        const written = watch('/registers/registerAdd');
+        await press('Enter');
+        await press('Enter');
+        const response = await (await written).json();
+        assert.equal(response.type, 'success');
+        sessionId = String(response.data);
+        await page.waitForFunction(id => localStorage.getItem('cash_register_id') === id &&
+            window.PosnicPro.registers.reportSession === id && window.PosnicPro.registers.reportReady, {}, sessionId);
+        assert.equal(await page.$eval('#register_name', el => el.textContent), extra[0].register_name);
+        assert.equal(opens, 1);
+        const other = await registers.findOne({ register_id: new (require('mongodb').ObjectId)(extra[0].register_id) });
+        assert.equal(String(other._id), sessionId);
+        assert.equal(Number(other.opening_float), 125.5);
+        assert.equal(await registers.countDocuments(), 2);
+        assert.deepEqual(await registers.findOne({ _id: shift._id }), shift);
+        await page.waitForSelector(table + ' tr[aria-current=true] #register-overview-name-1', { timeout: 5000 });
+        assert.equal(await page.$$eval(table + ' tr[aria-current=true]', rows => rows.length), 1);
+        assert.equal(await page.$eval(table + ' tr:first-child button', el => el.textContent.trim()), 'Resume');
+        await capture('selected-register');
+        if (!process.argv.includes('--compact-sale')) await page.setViewport({ width: 1366, height: 768 });
+        console.log('STATE shift overview confirmed once with original register unchanged');
     }
     if (process.argv.includes('--register-header')) {
         await page.setViewport({ width: 390, height: 768 });
@@ -504,9 +545,18 @@ module.exports = async function verifyShift(page, { origin, db }) {
     await page.waitForSelector('#kb-save:enabled');
     await capture('shift-sale');
     const payment = watch('/sales');
-    await page.keyboard.down('Shift');
-    await press('F9');
-    await page.keyboard.up('Shift');
+    if (process.argv.includes('--compact-sale')) {
+        await page.click('#open-cart');
+        await page.waitForSelector('#review:enabled', { visible: true });
+        await page.click('#review');
+        await page.waitForSelector('#cash[open] #confirm:enabled', { visible: true });
+        await capture('compact-payment');
+        await page.click('#confirm');
+    } else {
+        await page.keyboard.down('Shift');
+        await press('F9');
+        await page.keyboard.up('Shift');
+    }
     assert.equal((await (await payment).json()).type, 'success');
     await page.waitForSelector('.lines:empty');
     assert.equal(await sales.countDocuments(), 1);
@@ -514,6 +564,42 @@ module.exports = async function verifyShift(page, { origin, db }) {
     const sale = await sales.findOne();
     assert.equal(String(sale.cashregister_id), sessionId);
     console.log('STATE posted one sale to opened register');
+    if (process.argv.includes('--overview-sale')) {
+        assert.equal(await registers.countDocuments(), 2);
+        assert.deepEqual(await registers.findOne({ _id: shift._id }), shift);
+        const selected = await registers.findOne({ register_id: new (require('mongodb').ObjectId)('000000000000000000000704') });
+        assert.equal(selected.register_sales.length, 1);
+        assert.equal(Number(selected.register_sales[0].register_amount), 40);
+        console.log('STATE shift first sale posted once to 704 with 703 unchanged');
+        if (!process.argv.includes('--compact-sale')) return;
+        await page.goto(origin + '/public/dashboard.html#/registers');
+        const resume = '#register-overview-action-0';
+        await page.waitForSelector(resume, { visible: true, timeout: 60000 });
+        await page.waitForSelector('#expected_cash_amount', { visible: true, timeout: 60000 });
+        assert.equal(Number(await page.$eval('#expected_cash_amount', el => el.textContent)), 165.50);
+        await page.focus(resume);
+        await press('Enter');
+        await page.waitForSelector('#register_open_modal.show .modal-footer .btn-primary:focus', { timeout: 5000 });
+        assert.equal(await page.$eval('#register_open_name', el => el.textContent), 'Counter 703');
+        assert.equal(await page.$eval('#register_open_float', el => el.getClientRects().length), 0);
+        await capture('resume-original');
+        const resumed = watch('/registers/registerAdd');
+        await press('Enter');
+        const reply = await resumed;
+        assert.equal(JSON.parse(reply.request().postData()).resume_session_id, String(shift._id));
+        assert.equal((await reply.json()).type, 'success');
+        await page.waitForFunction(id => localStorage.getItem('cash_register_id') === id &&
+            window.PosnicPro.registers.reportSession === id && window.PosnicPro.registers.reportReady, {}, String(shift._id));
+        await page.waitForSelector('#register_overview_body tr[aria-current=true] #register-overview-name-0');
+        assert.equal(Number(await page.$eval('#expected_cash_amount', el => el.textContent)), 100);
+        assert.equal(await registers.countDocuments(), 2);
+        assert.deepEqual(await registers.findOne({ _id: selected._id }), selected);
+        assert.equal(await sales.countDocuments(), 1);
+        assert.equal(await db.collection('stocklogs').countDocuments(), 1);
+        await capture('resumed-original');
+        console.log('STATE shift resumed 703 at 100, retained 704 at 165.50 and one sale');
+        return;
+    }
     const tenders = [];
     if (process.argv.includes('--custom-counts')) {
         // Synthetic tender history only in this disposable test register.

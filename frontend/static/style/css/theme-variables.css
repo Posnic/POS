@@ -3835,7 +3835,13 @@ dialog.seller-picker::backdrop { background: rgb(17 33 68 / 12%); }
     font-weight: 600;
     text-transform: none;
 }
-#register_open_modal .modal-footer .btn { min-height: 44px; }
+#register_open_modal .modal-footer .btn,
+#register_open_float { min-height: 44px; }
+#register_open_modal .modal-footer .btn:focus-visible {
+    outline: 3px solid var(--theme-text-primary, #212529) !important;
+    outline-offset: 3px;
+    box-shadow: none !important;
+}
 #register_open_modal .modal-footer .btn-secondary,
 #register_overview_body .register-open-btn {
     background: var(--theme-card-bg, #fff) !important;
