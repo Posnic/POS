@@ -641,7 +641,7 @@ module.exports = async function verifyShift(page, { origin, db }) {
     assert.match(summary[0], /140[.]00$/);
     assert.equal(summary[1], summary[0]);
     assert.equal(summary[2], summary[0].replace(/140[.]00$/, '0.00'));
-    const button = await page.$eval('#register_cloeButton', el => {
+    const measureButton = el => {
         const style = getComputedStyle(el);
         function luminance(color) {
             const [r,g,b] = color.match(/[0-9.]+/g).map(Number).slice(0,3).map(channel => {
@@ -654,7 +654,8 @@ module.exports = async function verifyShift(page, { origin, db }) {
         const fg = luminance(style.color);
         return { focused: document.activeElement === el, height: el.getBoundingClientRect().height,
             outline: parseFloat(style.outlineWidth), contrast: (Math.max(bg,fg)+0.05)/(Math.min(bg,fg)+0.05) };
-    });
+    };
+    const button = await page.$eval('#register_cloeButton', measureButton);
     console.log('STATE close button', JSON.stringify(button));
     assert.ok(button.focused && button.height >= 44 && button.outline >= 2 && button.contrast >= 4.5);
     const bounds = await page.evaluate(() => ({
@@ -667,6 +668,30 @@ module.exports = async function verifyShift(page, { origin, db }) {
     assert.ok(bounds.close <= bounds.height);
     if (bounds.width >= 1200 && bounds.height >= 680) assert.ok(bounds.title >= bounds.header);
     await capture('counted');
+    if (process.argv.includes('--changed-card')) {
+        assert.ok(tenders.length);
+        const change = await registers.updateOne(
+            { _id: shift._id, 'countedAmount.paymenttype': 'Credit Card' },
+            { $set: { 'countedAmount.$.value': 57 } }
+        );
+        assert.equal(change.modifiedCount, 1);
+        const conflict = watch('/registers/registerClose');
+        await press('Enter');
+        assert.equal((await conflict).status(), 409);
+        assert.equal((await registers.findOne()).register_status, 'Opened');
+        await page.waitForSelector('.register-load-error button:focus', { visible: true, timeout: 8000 });
+        const retry = await page.$eval('.register-load-error button', measureButton);
+        console.log('STATE shift refresh button', JSON.stringify(retry));
+        assert.ok(retry.focused && retry.height >= 44 && retry.outline >= 2 && retry.contrast >= 4.5);
+        await capture('changed-tally');
+        await press('Enter');
+        await page.waitForSelector('#counted_card_amount', { visible: true });
+        assert.equal(closes, 1);
+        assert.equal(await page.$eval('#counted_card_amount', el => el.textContent), '57.00');
+        assert.equal(await page.$eval('#diffrent_card_amount', el => el.textContent), '2.00');
+        await page.focus('#register_cloeButton');
+        console.log('STATE shift stale card count rejected and refreshed for review');
+    }
     // Capture the report at the print boundary. Never invoke a native printer in QA.
     await page.evaluate(() => {
         PosnicPro.registers.printSummaryFrame = html => {
@@ -680,7 +705,7 @@ module.exports = async function verifyShift(page, { origin, db }) {
     const closing = watch('/registers/registerClose');
     await press('Enter');
     assert.equal((await closing).status(), 200);
-    assert.equal(closes, 1);
+    assert.equal(closes, process.argv.includes('--changed-card') ? 2 : 1);
     await page.waitForFunction(id => window.capturedShift?.includes(id), {}, sessionId);
     assert.ok(await page.evaluate(() => window.capturedShift.includes('Counter 703')));
     console.log('STATE captured saved report for the same shift before printing');
@@ -689,6 +714,11 @@ module.exports = async function verifyShift(page, { origin, db }) {
     if (tenders.length) {
         const expected = [['cash', '140.00', '140.00', '0.00'], ...tenders.map(([name, amount]) =>
             [name.toLowerCase(), amount.toFixed(2), (amount + 1).toFixed(2), '1.00'])];
+        if (process.argv.includes('--changed-card')) {
+            const card = expected.find(row => row[0] === 'card');
+            card[2] = '57.00';
+            card[3] = '2.00';
+        }
         const printed = await page.evaluate(() => window.shiftPrints);
         assert.equal(printed.length, 1);
         assert.deepEqual(printed[0].sort(), expected.sort());
@@ -696,7 +726,7 @@ module.exports = async function verifyShift(page, { origin, db }) {
         await page.waitForFunction(() => window.shiftPrints.length === 2);
         const repeats = await page.evaluate(() => window.shiftPrints);
         assert.deepEqual(repeats[1], repeats[0]);
-        assert.equal(closes, 1);
+        assert.equal(closes, process.argv.includes('--changed-card') ? 2 : 1);
         console.log('STATE shift custom expected, counted and difference matched on close and reprint');
     }
     const blocked = watch('/sales/keyboard-preview');

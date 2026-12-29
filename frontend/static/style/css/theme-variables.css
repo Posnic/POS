@@ -3650,6 +3650,29 @@ dialog.seller-picker::backdrop { background: rgb(17 33 68 / 12%); }
     .sales-search-toolbar:has(#classic-salesperson:not([hidden])) .sales-customer-entry { flex: 1 1 150px; min-width: 128px; }
 }
 
+/* A changed tally must remain readable when the theme uses pale alert colors. */
+.register-load-error.alert {
+    background-color: var(--theme-card-bg, #fff) !important;
+    color: var(--theme-text-primary, #212529) !important;
+    border-inline-start: 4px solid var(--theme-danger-color, #b42318);
+    overflow-wrap: anywhere;
+}
+.register-load-error > span:first-child { font-weight: 700; }
+.register-load-error .btn {
+    margin-block-start: .625rem;
+    min-height: 44px;
+    min-width: 6rem;
+    background-color: var(--theme-card-bg, #fff) !important;
+    color: var(--theme-text-primary, #212529) !important;
+    border-color: currentColor !important;
+}
+.register-load-error .btn:hover { text-decoration: underline; }
+.register-load-error .btn:focus {
+    outline: 3px solid currentColor !important;
+    outline-offset: 3px;
+    box-shadow: none !important;
+}
+
 #v-pills-cashregister #close_cash_edit {
     min-height: 44px;
     color: var(--theme-text-primary, #212529);

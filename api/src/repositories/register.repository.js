@@ -22,6 +22,42 @@ const {
 
 const PARKED_TIMEOUT_MS = 120000;
 
+// Keep a count visible even if its last payment was corrected to another method.
+function includeCountedTenders(session, totals) {
+  for (const row of session.countedAmount || []) {
+    const method = tender(row.paymenttype);
+    if (!totals.has(method)) totals.set(method, 0);
+  }
+  return totals;
+}
+
+// Cash has a separate review and reason check. Check the remaining methods by
+// key, without relying on table order or treating an uncounted row as zero.
+function matchesTenderReview(review, session, totals, money) {
+  if (!Array.isArray(review)) return false;
+  const remaining = includeCountedTenders(session, new Map(totals));
+  remaining.delete('cash');
+  if (review.length !== remaining.size) return false;
+  const counted = new Map();
+  for (const row of session.countedAmount || []) {
+    const key = tender(row.paymenttype);
+    if (counted.has(key) || row.value == null) return false;
+    counted.set(key, fromMinor(toMinor(row.value, money), money));
+  }
+  for (const row of review) {
+    if (
+      !row ||
+      !remaining.has(row.method) ||
+      row.expected !== fromMinor(remaining.get(row.method), money) ||
+      row.counted !== (counted.get(row.method) ?? null)
+    ) {
+      return false;
+    }
+    remaining.delete(row.method);
+  }
+  return true;
+}
+
 class RegisterRepository {
   constructor(model) {
     this.model = model || new RegisterModel();
@@ -1214,8 +1250,20 @@ class RegisterRepository {
             return {
               status: false,
               statusCode: 409,
+              data: { code: 'REGISTER_REVIEW_CHANGED' },
               message: 'Cash totals changed. Refresh and review the count before closing.',
             };
+        }
+        if (
+          data.reviewed_tenders !== undefined &&
+          !matchesTenderReview(data.reviewed_tenders, session, totals, money)
+        ) {
+          return {
+            status: false,
+            statusCode: 409,
+            data: { code: 'REGISTER_REVIEW_CHANGED' },
+            message: 'Payment totals or counts changed. Review the register again before closing.',
+          };
         }
         const reason = typeof data.closing_reason === 'string' ? data.closing_reason.trim() : '';
         if (
@@ -1326,8 +1374,11 @@ class RegisterRepository {
 
       const money = snapshot(document);
       const paymentTally = Object.fromEntries(
-        [...tally(document, money)].map(([method, units]) => [
-          method.charAt(0).toUpperCase() + method.slice(1),
+        [...includeCountedTenders(document, tally(document, money))].map(([method, units]) => [
+          // Capitalize only when the UI can recover the same key (e.g. ß vs ss).
+          method.charAt(0).toUpperCase().toLowerCase() === method.charAt(0)
+            ? method.charAt(0).toUpperCase() + method.slice(1)
+            : method,
           fromMinor(units, money),
         ])
       );

@@ -541,11 +541,36 @@ test('custom tender labels keep independent editors, counts and text on reload',
       assert.equal(row.find('[id^=diffrent_]').text(), '1.00');
       countedAmount.push({ paymenttype: name.toLowerCase(), value: value + 1 });
     }
+    s.$('#register_close_reason').val('Recounted');
+    s.registers.registercloseFormSubmit();
+    assert.deepEqual(JSON.parse(s.writes.at(-1)[0].data).reviewed_tenders,
+      amounts.slice(1).map(([name, expected]) => ({ method: name.toLowerCase(), expected, counted: expected + 1 })));
     s.registers.cashReportRegister('till');
     respond(s, data({ paymentTally, countedAmount }));
     loaded(s);
     assert.deepEqual(s.$('#payment_tally_tbody a').toArray().map(el => el.textContent).join('/'),
       '16.00/11.00/21.00/31.00/41.00');
+  } finally { s.dom.window.close(); }
+});
+
+test('a stale close offers a focused report refresh without resubmitting the close', () => {
+  const s = screen();
+  try {
+    s.registers.cashReportRegister('till');
+    respond(s, data({ paymentTally: { Cash: 15, Card: 55 } }));
+    s.registers.registercloseFormSubmit();
+    const [request, , fail] = s.writes[0];
+    assert.deepEqual(JSON.parse(request.data).reviewed_tenders, [{ method: 'card', expected: 55, counted: null }]);
+    fail({ status: 409, responseJSON: { data: { code: 'REGISTER_REVIEW_CHANGED' }, message: 'Review again' } });
+    const retry = s.$('.register-load-error button');
+    assert.equal(s.dom.window.document.activeElement, retry[0]);
+    assert.equal(s.$('#register_cloeButton').prop('disabled'), true);
+    retry.trigger('click');
+    assert.equal(s.requests.length, 2);
+    respond(s, data({ paymentTally: { Cash: 15, Card: 55 }, countedAmount: [{ paymenttype: 'card', value: 0 }] }));
+    loaded(s);
+    assert.equal(s.writes.length, 1);
+    assert.equal(s.$('#counted_card_amount').text(), '0.00');
   } finally { s.dom.window.close(); }
 });
 

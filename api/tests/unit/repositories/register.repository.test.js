@@ -679,6 +679,54 @@ describe('RegisterRepository', () => {
       ).toThrow('Precision mismatch');
     });
 
+    test('close requires the same reviewed noncash totals, methods and saved counts', async () => {
+      const session = {
+        _id: FAKE_ID,
+        register_status: REGISTER_STATUS.OPENED,
+        opening_float: 100,
+        register_sales: [
+          { register_paymentmode: 'Debit Card', register_amount: 55 },
+          { register_paymentmode: 'Gift / 店', register_amount: 4 },
+        ],
+        countedAmount: [{ paymenttype: 'Credit Card', value: 0 }],
+      };
+      col.findOne.mockResolvedValue(session);
+      modelMock.getCollection = jest.fn().mockResolvedValue(col);
+      const card = { method: 'card', expected: 55, counted: 0 };
+      const gift = { method: 'gift / 店', expected: 4, counted: null };
+      const close = (review) => repo.registercloseUpdate({
+        cash_register_id: FAKE_ID,
+        reviewed_cash: { expected: 100, counted: null },
+        reviewed_tenders: review,
+      });
+      for (const stale of [
+        [gift, { ...card, counted: null }],
+        [card, { ...gift, expected: 3 }],
+        [card, { ...gift, counted: 0 }],
+        [gift, gift],
+        [card],
+        [card, gift, { method: 'upi', expected: 0, counted: null }],
+        null,
+      ]) {
+        expect(await close(stale)).toMatchObject({ status: false, statusCode: 409 });
+      }
+      expect(col.updateOne).not.toHaveBeenCalled();
+      expect(await close([gift, card])).toMatchObject({ status: true });
+      expect(col.updateOne).toHaveBeenCalledTimes(1);
+    });
+
+    test('a corrected payment keeps its count visible and distinct from similarly named methods', async () => {
+      const session = {
+        register_status: REGISTER_STATUS.OPENED,
+        register_sales: [{ register_paymentmode: 'ss card', register_amount: 4 }],
+        countedAmount: [{ paymenttype: 'ß card', value: 3 }],
+      };
+      col.findOne.mockResolvedValue(session);
+      modelMock.getCollection = jest.fn().mockResolvedValue(col);
+      const report = await repo.cashRegisterOpenManualModel(FAKE_ID);
+      expect(report.data.paymentTally).toEqual({ Cash: 0, 'Ss card': 4, 'ß card': 0 });
+    });
+
     test('a blind close (nothing counted) stores expected with null counted', async () => {
       col.findOne.mockResolvedValue({
         _id: FAKE_ID,
