@@ -6139,12 +6139,10 @@ class AskPosnicController {
       if (intent === 'comparison' && followup.product_period) {
         const saved = followup.product_period;
         if (saved.timezone !== model.timeZone)
-          return res
-            .status(409)
-            .json({
-              type: 'error',
-              message: 'The outlet timezone changed. Start a new comparison.',
-            });
+          return res.status(409).json({
+            type: 'error',
+            message: 'The outlet timezone changed. Start a new comparison.',
+          });
         range = { start_date: new Date(saved.from), end_date: new Date(saved.to) };
       }
       let filtered = range;
@@ -6837,10 +6835,16 @@ class AskPosnicController {
               (end.isSame(end.clone().endOf('day')) ? '' : end.format(' HH:mm'))
             );
           };
+          const concise =
+            product &&
+            productReports.shortDates(
+              local(previousStart),
+              local(previousEnd),
+              local(currentStart),
+              local(currentEnd)
+            );
           comparison.answer =
-            span(previousStart, previousEnd) +
-            ' → ' +
-            span(currentStart, currentEnd) +
+            (concise || span(previousStart, previousEnd) + ' → ' + span(currentStart, currentEnd)) +
             '\n' +
             comparison.answer;
         }

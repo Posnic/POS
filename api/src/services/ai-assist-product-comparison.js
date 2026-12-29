@@ -65,9 +65,9 @@ function movement(group, code) {
     a +
     ' → ' +
     b +
-    ' · Average revenue per unit (' +
+    ' · Avg/unit ' +
     code +
-    ') ' +
+    ' ' +
     before.toFixed(digits) +
     ' → ' +
     after.toFixed(digits) +
@@ -183,4 +183,22 @@ async function compareProduct(req, model, selection, previous, current, explain)
         : {}),
   };
 }
-module.exports = { compareProduct, substitution, followup };
+// The report note retains both full timestamps and the outlet time zone.
+// Only share a year or cut-off time when the two ranges actually agree.
+function shortDates(start, end, from, to) {
+  if (
+    !start.isSame(end, 'month') ||
+    !from.isSame(to, 'month') ||
+    end.format('HH:mm') !== to.format('HH:mm')
+  )
+    return;
+  const span = (a, b, year) =>
+    (a.isSame(b, 'day') ? '' : a.format('D') + '–') + b.format(year ? 'D MMM YYYY' : 'D MMM');
+  return (
+    span(start, end, !end.isSame(to, 'year')) +
+    ' → ' +
+    span(from, to, true) +
+    (to.isSame(to.clone().endOf('day')) ? '' : ' · ' + to.format('HH:mm'))
+  );
+}
+module.exports = { compareProduct, substitution, followup, shortDates };

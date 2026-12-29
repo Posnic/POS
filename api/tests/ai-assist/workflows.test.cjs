@@ -49855,7 +49855,9 @@ test('product comparison switches the item without losing dates or accepting a s
   const why=await turn('Why?');
   assert.equal(why.scope?.product_id,String(coffee),why.answer);
   assert.equal(why.scope.to,first.scope.to);
-  assert.match(why.answer,/Units 1 → 1.*Average revenue per unit .INR. 99.00 → 100.00/);
+  assert.match(why.answer,/Units 1 → 1 · Avg\/unit INR 99\.00 → 100\.00/);
+  assert.match(why.presentation.note,/Previous: .*Current: .*Asia\/Kolkata/);
+  assert.equal(why.answer.split('\n').length,3);
   await item('TEA-02',{name:'Tea'});
   const ambiguous=await turn('And Tea?');
   assert.equal(ambiguous.intent,'clarification',ambiguous.answer);
