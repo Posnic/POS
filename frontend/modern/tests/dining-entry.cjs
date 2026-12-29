@@ -3644,8 +3644,14 @@ async function reviewCharges(page,{db,origin,snap,preparePage,outlet}){
         assert.deepEqual(await sales.findOne({...scope,_id:other.insertedId}),changed);
         await review();
         await activate(confirm);
-        await wait(dialog+' textarea:required:focus');
+        await wait(dialog+' textarea:required:focus[aria-invalid=true]');
+        await wait('#kot-cancel-feedback');
+        await page.keyboard.press('Space');
+        assert.ok(await page.$eval('#kot-cancel-feedback',el=>el.textContent.trim()));
+        await snap('activity-cancel-required');
         await page.keyboard.type('Duplicate');
+        assert.equal(await page.$eval('#kot-cancel-feedback',el=>el.textContent),'');
+        assert.equal(await page.$(dialog+' [aria-invalid=true]'),null);
         await snap('activity-cancel-review');
         await page.evaluate(()=>{
             const print=PosnicPro.kotPrint;

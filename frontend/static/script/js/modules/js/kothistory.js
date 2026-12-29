@@ -502,12 +502,15 @@ PosnicPro.kothistory = {
         const label = $('<label>').text(options.requireReason ? t('lang_reason_required','Reason (required)') :
             t('lang_note_reason','Note / reason')).appendTo(footer);
         const reason = $('<textarea maxlength="200" rows="1" dir="auto">').appendTo(label);
-        if (options.requireReason) {
-            reason.val(options.reason || '').attr('name','reason').prop('required',true).on('input',()=>reason[0].setCustomValidity(''));
-        }
+        const warning = $('<span id="kot-cancel-feedback" role="alert">').insertAfter(reason);
+        reason.attr('aria-describedby',warning.attr('id')).on('input',()=>{
+            if (reason.attr('aria-invalid') && !reason.val().trim()) return;
+            reason.removeAttr('aria-invalid');
+            warning.empty();
+        });
+        if (options.requireReason)
+            reason.val(options.reason || '').attr('name','reason').prop('required',true);
         if (options.reasons?.length) {
-            const warning = $('<span role="alert">').insertAfter(reason);
-            reason.on('input',()=>warning.empty());
             const templates = $('<details>').appendTo(footer);
             $('<summary>').text(t('lang_template','Template')).appendTo(templates);
             for (const value of options.reasons) {
@@ -528,8 +531,8 @@ PosnicPro.kothistory = {
             if (!ticket[0].open || this.viewLoading || confirm.prop('disabled')) return;
             if (!valid() || draftConflict()) return unavailable();
             if (options.requireReason && !reason.val().trim()) {
-                reason[0].setCustomValidity(t('lang_a_reason_is_required','A reason is required'));
-                reason[0].reportValidity();
+                warning.text(t('lang_a_reason_is_required','A reason is required'));
+                reason.attr('aria-invalid','true').trigger('focus');
                 return;
             }
             const payload = {
