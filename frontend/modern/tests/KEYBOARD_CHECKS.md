@@ -25,6 +25,16 @@ node frontend/modern/tests/sandbox.cjs --minute --barcodes --large --scanner-int
 
 The original mode passes a 35 ms delay to Puppeteer for each character. Its total time also includes browser automation overhead. The comparison sends one digit at a time and waits out the remainder of 35 ms from the start of each dispatch. A late digit delays the following digit. Both use real keyboard events, Enter and Shift+F9. Both require confirmed responses, empty baskets, restored focus, unique sales and correct stock and totals. Compare inputMode and completedInMinute, including misses. Keep the two results separate. Neither measures a physical scanner or a human cashier.
 
+## Continuous one-minute capacity
+
+~~~sh
+node frontend/modern/tests/sandbox.cjs --minute --barcodes --large --scanner-interval --continuous --custom-save --optional-team --shift-roundtrip --many-registers
+~~~
+
+Use the same flags without `--continuous` for the paced comparison. The custom key case assigns F10 to exact cash in the shortcut editor. In continuous mode the next barcode starts when the previous response, empty basket and scan focus have all been verified. Keep the same digit interval. The target is at least 60 completed sales before 60,000 ms.
+
+Report `completedInMinute` as throughput. If a sale is underway at the cutoff, let it finish. Include that transaction in `count`, elapsed time, latency percentiles, `overOneSecond`, receipt, stock and register checks. The first product costs ₹40 and the second ₹60, so an odd count includes one more ₹40 sale. Record the final reconciliation even when the timed target is missed. This internal test excludes human handling time, physical hardware and printing.
+
 ## Ordinary scans with Sales Team enabled
 
 Run a two-sale check first. The second command adds the timed register and barcode-only cases.

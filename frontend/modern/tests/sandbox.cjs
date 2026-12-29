@@ -8,6 +8,8 @@ async function run(){
     if(optionalTeam && (!process.argv.includes('--barcodes') || process.argv.includes('--seller') ||
         process.argv.includes('--seller-scanner')))throw Error('--optional-team needs a standalone barcode run');
     const scannerInterval=process.argv.includes('--scanner-interval');
+    const continuous=process.argv.includes('--continuous');
+    if(continuous && !scannerInterval)throw Error('--continuous requires --scanner-interval');
     if(scannerInterval && !(process.argv.includes('--minute') && process.argv.includes('--barcodes'))){
         throw Error('--scanner-interval requires --minute --barcodes');
     }
@@ -1011,7 +1013,7 @@ async function run(){
         }
         // --minute paces starts at one per second. --barcodes uses 13 digits
         // outside the synthetic large catalogue and exercises uncached lookup.
-        const count=process.argv.includes('--minute')?60:2;
+        const target=process.argv.includes('--minute')?60:2;
         const customSave=process.argv.includes('--custom-save');
         if(customSave){
             // Assign the cashier's single physical key using only the editor.
@@ -1137,8 +1139,11 @@ async function run(){
         const start=performance.now();
         const durations=[],samples=[];
         let completedInMinute=0;
-        for(let i=0;i<count;i++){
-            if(count===60)await new Promise(done=>setTimeout(done,Math.max(0,start+i*1000-performance.now())));
+        // Keep the paced regression. In capacity mode start the next scan
+        // only after confirmation and focus recovery. Finish and audit any
+        // in-flight sale at the deadline, but exclude it from throughput.
+        for(let i=0;continuous ? performance.now()-start<60000 : i<target;i++){
+            if(!continuous && target===60)await new Promise(done=>setTimeout(done,Math.max(0,start+i*1000-performance.now())));
             const begin=performance.now();
             if(!i)await page.focus('#product-query');
             if(scannerInterval){
@@ -1185,6 +1190,9 @@ async function run(){
             durations.push(end-begin);
         }
         const elapsed=performance.now()-start;
+        const count=durations.length;
+        if(!continuous)assert.equal(count,target);
+        else assert.ok(count===completedInMinute || count===completedInMinute+1);
         page.off('request',track);
         assert.ok(await page.$('#classic:enabled'));
         assert.ok(await page.$('#find-basket-line:disabled'));
@@ -1250,23 +1258,23 @@ async function run(){
             assert.equal(sale.idempotency_key,'desktop-sale-'+createHash('sha256').update(identity).digest('hex'));
             assert.equal(Number(sale.sales_total),i%2?60:40);
         }
-        for(const product of baseline){
+        for(const [index,product] of baseline.entries()){
             const current=await items.findOne({_id:product._id});
-            assert.equal(current.available_quantity,product.available_quantity-count/2);
+            assert.equal(current.available_quantity,product.available_quantity-Math.floor((count+1-index)/2));
         }
         assert.deepEqual(errors,[]);
         durations.sort((a,b)=>a-b);
-        console.log(JSON.stringify({elapsed,count,completedInMinute,customSave,barcodes,large,barcodeOnly,scans,searches,reprices,receiptReads,
+        console.log(JSON.stringify({elapsed,count,completedInMinute,continuous,overOneSecond:durations.filter(ms=>ms>1000).length,customSave,barcodes,large,barcodeOnly,scans,searches,reprices,receiptReads,
             optionalTeam,teamRequests,drawerReads,
             inputMode:scannerInterval?'minimum-interval-35ms':'typing-delay-35ms',confirmations:confirmed.length,
             p50:durations[Math.ceil(count*.5)-1],p95:durations[Math.ceil(count*.95)-1],max:durations.at(-1)}));
-        if(count===60)console.log(JSON.stringify({samples}));
+        if(target===60)console.log(JSON.stringify({samples}));
         if(process.argv.includes('--shift-roundtrip')){
             const register=await fixture.db.collection('cashregister').findOne({register_status:'Opened'});
             assert.equal(String(register._id),session.registerId);
             assert.equal(register.register_sales.length,count);
             assert.equal(Number(register.opening_float),100);
-            const collected=count*50; // Alternating INR 40 and INR 60
+            const collected=Math.ceil(count/2)*40+Math.floor(count/2)*60; // Alternating INR 40 and INR 60
             assert.ok(await page.$('#review-shift:enabled'),'Drawer should reopen without a new scan');
             await page.keyboard.down('Alt');
             try{await page.keyboard.press('g');}finally{await page.keyboard.up('Alt');}
@@ -1283,7 +1291,8 @@ async function run(){
                 {_id:register._id,lock_device_id:register.lock_device_id},{$unset:{lock_device_id:''}});
             assert.equal(released.modifiedCount,1);
         }
-        assert.equal(completedInMinute,count);
+        if(continuous)assert.ok(completedInMinute>=target,completedInMinute+' completed sales in one minute');
+        else assert.equal(completedInMinute,target);
         await fixture.db.collection('branches').updateOne({},{$set:{cash_register_enable:true}});
         const [locked]=await Promise.all([response(),open()]);
         assert.equal(locked.status(),409);
