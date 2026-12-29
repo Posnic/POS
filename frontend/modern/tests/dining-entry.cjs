@@ -346,6 +346,12 @@ module.exports = async function diningEntry(page,{db,origin,preparePage}) {
         {payment_status:'Paid'},{payment_status:'Cancelled'},{order_state:'rejected'},
         {floor_closed_at:now},{dine_type:'Take away'},{branch_id:new shop._id.constructor()},
         {license:new shop._id.constructor()}].map(row=>({...template,...row})));
+    if(process.argv.includes('--transfer-focused')){
+        await page.setViewport({width:360,height:720});
+        await page.goto(origin+'/public/dashboard.html#/kot_v2/'+target.insertedId,{waitUntil:'domcontentloaded'});
+        await page.waitForSelector('.kv2-order [data-action=pay]',{visible:true,timeout:90000});
+        return checkDishTransfer(db.collection('tableorder'));
+    }
     const count=await tickets.countDocuments();
     await visit(true,409);
     const releaseReview=process.argv.includes('--review-release');
@@ -2407,6 +2413,7 @@ module.exports = async function diningEntry(page,{db,origin,preparePage}) {
             [rect.top+6,rect.bottom-6].every(y=>el.contains(document.elementFromPoint(rect.left+rect.width/2,y)));
     }),'Selected bill should be visible in the floor grid');
     await snap('chosen');
+    async function checkDishTransfer(tables){
     // Two open tickets share this table. Transferring dishes must never open
     // a whole-order cancellation or change either ticket on Escape.
     const actions='.kv2-order [data-action=actions]';
@@ -2422,8 +2429,11 @@ module.exports = async function diningEntry(page,{db,origin,preparePage}) {
         await tables.insertMany(available);
         await page.focus(actions);
         await page.keyboard.press('Enter');
-        await page.waitForSelector('#kv2-actions-menu [data-action=details]:focus');
-        for(let step=0;step<3;step++)await page.keyboard.press('ArrowDown');
+        await page.waitForSelector('#kv2-actions-menu button:focus',{timeout:5000});
+        const steps=await page.$$eval('#kv2-actions-menu button',buttons=>
+            buttons.findIndex(b=>b.dataset.action==='transfer'));
+        assert.ok(steps>0);
+        for(let step=0;step<steps;step++)await page.keyboard.press('ArrowDown');
         assert.ok(await page.$('#kv2-actions-menu [data-action=transfer]:focus'));
         await page.keyboard.press('Enter');
         await page.waitForSelector(moveDialog,{visible:true,timeout:10000});
@@ -2436,6 +2446,13 @@ module.exports = async function diningEntry(page,{db,origin,preparePage}) {
         await page.keyboard.press('Enter');
         await page.waitForSelector(search+':focus',{timeout:5000});
         assert.ok((await page.$$(options)).length>=13);
+        if(process.argv.includes('--transfer-focused')){
+            await snap('transfer-browse');
+            assert.ok(await page.$$eval(options,rows=>rows.filter(row=>{
+                const r=row.getBoundingClientRect();
+                return row.contains(document.elementFromPoint(r.left+r.width/2,r.top+r.height/2));
+            }).length>=3));
+        }
         await page.keyboard.type(recoverTransfer?available[11].tableorder_value.toLowerCase():'rDeN 12');
         await page.waitForFunction(selector=>document.querySelectorAll(selector).length===1,{},options);
         await snap('transfer-find');
@@ -2479,6 +2496,14 @@ module.exports = async function diningEntry(page,{db,origin,preparePage}) {
         assert.ok(await page.$eval(moveDialog+' .kot-transfer-direction',(node,name)=>
             node.textContent.includes(name),targetTable.tableorder_value));
         await snap('transfer-totals');
+        if(process.argv.includes('--transfer-focused')){
+            const review=await page.$eval(moveDialog,d=>({
+                guest:d.querySelector('.kot-transfer-direction strong:last-child').textContent,
+                fit:d.scrollWidth<=d.clientWidth && d.querySelector('section').scrollWidth<=d.querySelector('section').clientWidth,
+                visible:d.querySelector('footer').getBoundingClientRect().bottom<=innerHeight
+            }));
+            assert.deepEqual(review,{guest:'1',fit:true,visible:true});
+        }
         assert.ok(await page.$(moveDialog+' footer button:focus:not([type=submit]):not([data-close])'));
         await page.keyboard.press('Enter');
         await page.waitForSelector(picker+':focus',{timeout:5000});
@@ -2577,6 +2602,9 @@ module.exports = async function diningEntry(page,{db,origin,preparePage}) {
     } finally {
         await tables.deleteMany({license:shop.license,branch_id:shop._id,_id:{ $in:available.filter(row=>row!==reservedTable).map(row=>row._id) }});
     }
+    }
+    await checkDishTransfer(tables);
+    if(process.argv.includes('--transfer-recovery'))return;
     await page.focus(ticketTitle);
     console.log('STATE Transfer items opened dish selection, Escape restored Actions and preserved the order');
 

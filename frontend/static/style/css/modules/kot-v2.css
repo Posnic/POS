@@ -958,3 +958,20 @@
     .kot-workspace-dialog.kot-merge-dialog :is(header,footer,section) {padding:10px 12px}
     .kot-workspace-dialog.kot-merge-dialog footer {gap:8px}
 }
+
+.kot-workspace-dialog.kot-transfer-dialog {margin-block:8dvh auto;max-height:88dvh}
+.kot-transfer-dialog .kot-transfer-direction {
+    display:grid;grid-template-columns:auto minmax(0,1fr);gap:8px 14px;
+    align-items:baseline;justify-content:normal;overflow-wrap:anywhere
+}
+.kot-transfer-dialog .kot-transfer-direction span {font-size:14px;color:inherit}
+.kot-transfer-dialog .kot-transfer-direction strong {font-size:16px;margin:0}
+.kot-transfer-dialog .kot-transfer-totals p {flex-wrap:wrap;overflow-wrap:anywhere}
+.kot-transfer-dialog .kot-transfer-totals strong {margin-inline-start:auto}
+.kot-transfer-dialog .kot-transfer-review {overflow-wrap:anywhere}
+.kot-transfer-dialog .select2-results__options {max-height:min(240px,30dvh)!important}
+.kot-transfer-dialog .kot-transfer-fields {align-items:end}
+.kot-transfer-dialog .kot-transfer-fields label {min-width:0;overflow-wrap:anywhere}
+.kot-transfer-dialog .kot-transfer-fields input {min-height:46px}
+.kot-workspace-dialog.kot-transfer-dialog footer {flex-wrap:wrap}
+.kot-workspace-dialog.kot-transfer-dialog footer button {min-height:44px;white-space:normal}

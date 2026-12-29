@@ -578,7 +578,10 @@
         const section = d.querySelector('section'), submit = d.querySelector('[type=submit]');
         const back = document.createElement('button'); back.type = 'button'; back.hidden = true; back.textContent = P.i18n.t('lang_back_title', 'Back');
         submit.before(back);
-        const direction = target => '<div class="kot-transfer-direction"><span>' + esc(text('From')) + '<strong>' + esc(orderLabel(sale)) + '</strong></span><b aria-hidden="true">→</b><span>' + esc(text('To')) + '<strong>' + esc(target || text('Choose a destination table')) + '</strong></span></div>';
+        const direction = (target, guests) => '<div class="kot-transfer-direction">' +
+            '<span>' + esc(text('From')) + '</span><strong><bdi>' + esc(orderLabel(sale)) + '</bdi></strong>' +
+            '<span>' + esc(text('To')) + '</span><strong>' + esc(text('Table')) + ' <bdi>' + esc(target.tableorder_value) + '</bdi></strong>' +
+            '<span>' + esc(text('Guests')) + '</span><strong>' + esc(guests) + '</strong></div>';
         const lineValues = () => lines.map((line, i) => ({ id: line.id, quantity: Number(d.querySelector('[name=qty' + i + ']').value), servedQuantity: Number(d.querySelector('[name=served' + i + ']')?.value || 0) })).filter(l => l.quantity > 0);
         function update() {
             lines.forEach((line, i) => {
@@ -600,7 +603,7 @@
         }
         function edit() {
             back.hidden = true; submit.textContent = text('Review transfer'); submit.disabled = !destinations.length || !lines.length;
-            section.innerHTML = '<div class="kot-transfer-fields"><label>' + esc(text('Choose a destination table')) + '<select name="table" required><option value="">—</option>' + destinations.map(t => '<option value="' + esc(t.id) + '">' + esc(text('Table') + ' ' + t.tableorder_value) + '</option>').join('') + '</select></label>' + field('Guests', 'guests', 1, 'type="number" min="1" max="1000" step="1" required') + '</div>' +
+            section.innerHTML = '<div class="kot-transfer-fields"><label>' + esc(text('Choose a destination table')) + '<select name="table" required><option value="">—</option>' + destinations.map(t => '<option value="' + esc(t.id) + '">' + esc(text('Table') + ' ' + t.tableorder_value) + '</option>').join('') + '</select></label>' + field('Guests', 'guests', 1, 'type="number" min="1" max="1000" step="1" required') + '</div><div class="kot-destination-list"></div>' +
                 (!destinations.length ? '<p role="status">' + esc(P.i18n.t('lang_no_available_tables', 'No available tables.')) + '</p>' : '') +
                 '<div class="kot-transfer-list">' + lines.map((line,i) => '<article data-transfer-row="' + i + '"><div class="kot-transfer-name"><strong>' + esc(line.name) + '</strong><small>' + esc(text('Quantity')) + ': ' + esc(line.quantity) + ' · ' + esc(text('Served')) + ': ' + esc(line.served || 0) + '</small></div><div class="kot-transfer-stepper"><button type="button" data-step="' + i + ':-1" aria-label="' + esc(text('Decrease quantity') + ' · ' + line.name) + '">−</button><input aria-label="' + esc(text('Quantity') + ' · ' + line.name) + '" name="qty' + i + '" type="number" min="0" max="' + esc(line.quantity) + '" step="0.001" value="0" required><button type="button" data-step="' + i + ':1" aria-label="' + esc(text('Increase quantity') + ' · ' + line.name) + '">+</button></div>' +
                 (line.served ? '<label class="kot-transfer-served">' + esc(text('Served quantity to transfer')) + '<input name="served' + i + '" type="number" min="0" max="' + esc(line.served) + '" step="0.001" value="0" required></label>' : '') + '</article>').join('') + '</div><p data-transfer-count role="status"></p>';
@@ -614,12 +617,24 @@
             };
             update();
         }
-        function review(value) {
+        function review(value, candidate) {
+            const target = destinations.find(t => t.id === candidate.destination.primaryId);
+            const amounts = [value?.totalMinor, value?.source?.totalMinor, value?.destination?.totalMinor];
+            if (!target || value?.sourceId !== String(saleId) ||
+                typeof value.revision !== 'string' || !/^[a-f0-9]{64}$/.test(value.revision) ||
+                !Number.isInteger(value.currencyDigits) || value.currencyDigits < 0 || value.currencyDigits > 4 ||
+                typeof value.currencySymbol !== 'string' ||
+                !amounts.every(n => Number.isSafeInteger(n) && n >= 0) || amounts[0] !== amounts[1] + amounts[2])
+                throw new Error(text('Please retry'));
+
+            const money = n => {
+                const digits = value.currencyDigits, raw = String(n).padStart(digits + 1, '0');
+                return '<bdi>' + esc(value.currencySymbol + (digits ? raw.slice(0,-digits) + '.' + raw.slice(-digits) : raw)) + '</bdi>';
+            };
+            const summary = direction(target, candidate.destination.guests) + '<div class="kot-transfer-review">' + candidate.items.map(item => '<p><strong>' + esc(item.quantity + ' × ' + lines.find(l => l.id === item.id)?.name) + '</strong>' + (item.servedQuantity ? '<small>' + esc(text('Served')) + ': ' + esc(item.servedQuantity) + '</small>' : '') + '</p>').join('') + '</div><div class="kot-transfer-totals"><p>' + esc(text('Remaining on this order')) + '<strong>' + money(value.source.totalMinor) + '</strong></p><p>' + esc(text('Transfer total')) + '<strong>' + money(value.destination.totalMinor) + '</strong></p></div>';
             releasePicker();
             section.oninput = section.onchange = section.onclick = null;
-            const target = destinations.find(t => t.id === intent.destination.primaryId);
-            const money = n => value.currencySymbol + (n / Math.pow(10, value.currencyDigits)).toFixed(value.currencyDigits);
-            section.innerHTML = direction(target ? text('Table') + ' ' + target.tableorder_value : '') + '<div class="kot-transfer-review">' + intent.items.map(item => '<p><strong>' + esc(item.quantity + ' × ' + lines.find(l => l.id === item.id)?.name) + '</strong>' + (item.servedQuantity ? '<small>' + esc(text('Served')) + ': ' + esc(item.servedQuantity) + '</small>' : '') + '</p>').join('') + '</div><div class="kot-transfer-totals"><p>' + esc(text('Remaining on this order')) + '<strong>' + esc(money(value.source.totalMinor)) + '</strong></p><p>' + esc(text('Transfer total')) + '<strong>' + esc(money(value.destination.totalMinor)) + '</strong></p></div>';
+            section.innerHTML = summary;
             back.hidden = false; submit.textContent = text('Confirm transfer');
         }
         back.onclick = () => { if (localStorage.getItem(key)) return; intent = null; d.querySelector('[role=alert]').textContent = ''; edit(); };
@@ -642,8 +657,10 @@
                     const preview = await request('post', 'captain/v1/tables/transfer/preview', { branchId: branch(), orderId: saleId, items });
                     if (!d.open || !current()) { d.close(); return; }
                     editing = [...form.entries()];
-                    intent = { branchId, orderId: saleId, requestId: requestId(), revision: preview.revision, items, destination: { tableIds: [form.get('table')], primaryId: form.get('table'), guests: Number(form.get('guests')) } };
-                    review(preview);
+                    const candidate = { branchId, orderId: saleId, requestId: requestId(), revision: preview?.revision, items, destination: { tableIds: [form.get('table')], primaryId: form.get('table'), guests: Number(form.get('guests')) } };
+                    // A failed preview must leave the next submit in read-only review mode.
+                    review(preview, candidate);
+                    intent = candidate;
                     back.disabled = false;
                     back.focus();
                 } else {

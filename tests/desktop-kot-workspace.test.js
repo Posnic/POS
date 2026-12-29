@@ -92,7 +92,7 @@ test('transfer is read-only until the reviewed amounts are confirmed',async()=>{
   const {dom,w,app}=setup({get:(o,done)=>done({type:'success',data:o.url.includes('tables')?{canMerge:true,tables:[{id:'destination',tableorder_value:'7',status:'available'}]}:{_id:'sale',restaurant_details:{rounds:[{items:[{id:'c0i0',name:'Tea',quantity:2,served:0}]}]}}}),post:(o,done)=>{
     requests.push({url:o.url,body:JSON.parse(o.data)});
     if(o.url.endsWith('/complete'))return done({state:'completed',sourceId:'sale',destinationId:'other',requestId:JSON.parse(o.data).requestId});
-    done({type:'success',data:{revision:'rev',currencySymbol:'₹',currencyDigits:2,source:{totalMinor:1000},destination:{totalMinor:1000}}});
+    done({type:'success',data:{sourceId:'sale',revision:'a'.repeat(64),totalMinor:2000,currencySymbol:'₹',currencyDigits:2,source:{totalMinor:1000},destination:{totalMinor:1000}}});
   }});
   await app.transfer('sale');
   const button=w.document.querySelector('[type=submit]');
@@ -106,7 +106,7 @@ test('transfer is read-only until the reviewed amounts are confirmed',async()=>{
   const submit=()=>w.document.querySelector('form').dispatchEvent(new w.Event('submit',{cancelable:true}));
   submit();await flush();assert.equal(requests.length,1);assert.ok(requests[0].url.endsWith('/preview'));assert.equal(w.localStorage.length,0);
   assert.match(w.document.querySelector('dialog').textContent,/₹10\.00/);
-  submit();await flush();assert.ok(requests[1].url.endsWith('/complete'));assert.equal(requests[1].body.revision,'rev');assert.deepEqual(requests[1].body.items,[{id:'c0i0',quantity:1,servedQuantity:0}]);assert.equal(w.localStorage.length,0);dom.window.close();
+  submit();await flush();assert.ok(requests[1].url.endsWith('/complete'));assert.equal(requests[1].body.revision,'a'.repeat(64));assert.deepEqual(requests[1].body.items,[{id:'c0i0',quantity:1,servedQuantity:0}]);assert.equal(w.localStorage.length,0);dom.window.close();
 });
 
 test('merge registers a legacy custom source in the current branch only after Save',async()=>{
@@ -181,7 +181,7 @@ test('saved merge can be retried when the target no longer appears in the curren
 test('compact transfer bounds quantities, reviews direction and supports editing before confirmation',async()=>{
  const requests=[];
  const sale={_id:'sale',table_number:'66',restaurant_details:{rounds:[{items:[{id:'c0i0',name:'Tea',quantity:2,served:1}]}]}};
- const {dom,w,app}=setup({get:(o,done)=>done({type:'success',data:o.url.includes('tables')?{canMerge:true,tables:[{id:'destination',tableorder_value:'33',status:'available'}]}:sale}),post:(o,done)=>{requests.push({url:o.url,body:JSON.parse(o.data)});done({type:'success',data:{revision:'rev',currencySymbol:'₹',currencyDigits:2,source:{totalMinor:1000},destination:{totalMinor:1000}}});}});
+ const {dom,w,app}=setup({get:(o,done)=>done({type:'success',data:o.url.includes('tables')?{canMerge:true,tables:[{id:'destination',tableorder_value:'33',status:'available'}]}:sale}),post:(o,done)=>{requests.push({url:o.url,body:JSON.parse(o.data)});done({type:'success',data:{sourceId:'sale',revision:'a'.repeat(64),totalMinor:2000,currencySymbol:'₹',currencyDigits:2,source:{totalMinor:1000},destination:{totalMinor:1000}}});}});
  await app.transfer('sale');assert.equal(w.document.querySelector('.kot-action-context').textContent,'Table 66');
  const plus=w.document.querySelector('[data-step="0:1"]');plus.click();plus.click();plus.click();
  assert.equal(w.document.querySelector('[name=qty0]').value,'2');assert.equal(w.document.querySelector('[name=served0]').value,'1');
@@ -197,11 +197,60 @@ test('compact transfer bounds quantities, reviews direction and supports editing
  assert.equal(requests.length,1);assert.ok(requests[0].url.endsWith('/preview'));assert.equal(w.localStorage.length,0);dom.window.close();
 });
 
+test('an incomplete or mismatched transfer preview never arms confirmation on retry',async t=>{
+ const requests=[];
+ const sale={_id:'sale',table_number:'66',restaurant_details:{rounds:[{items:[{id:'tea',name:'Tea',quantity:2}]}]}};
+ const valid={sourceId:'sale',revision:'a'.repeat(64),currencySymbol:'₹',currencyDigits:2,
+   totalMinor:6000,source:{totalMinor:3000},destination:{totalMinor:3000}};
+ const attempts=[{destination:null},{sourceId:'other'},{revision:''},{totalMinor:7000},
+   {currencyDigits:99},{source:{totalMinor:NaN}},{destination:{totalMinor:-1}},{}];
+ const {dom,w,app}=setup({
+   get:(o,done)=>done({type:'success',data:o.url.includes('tables')?
+     {canMerge:true,tables:[{id:'to',tableorder_value:'33',status:'available'}]}:sale}),
+   post:(o,done)=>{requests.push(o.url);done({type:'success',data:{...valid,...attempts.shift()}});}
+ });
+ t.after(()=>dom.window.close());
+ await app.transfer('sale');
+ const q=s=>w.document.querySelector(s);
+ q('[name=table]').value='to';q('[data-step="0:1"]').click();
+ const count=attempts.length;
+ for(let i=1;i<=count;i++){
+   q('[type=submit]').click();await flush();
+   assert.equal(requests.length,i);
+   assert.ok(requests.every(url=>url.endsWith('/preview')));
+   assert.equal(w.localStorage.length,0);
+   if(attempts.length){
+     assert.equal(q('[name=qty0]').value,'1');
+     assert.equal(q('[role=alert]').textContent,'Please retry');
+     assert.equal(q('.kot-transfer-totals'),null);
+   }
+ }
+ assert.match(q('.kot-transfer-totals').textContent,/₹30.00/);
+});
+test('transfer review isolates table labels and keeps exact minor units and destination guests',async t=>{
+ const sale={_id:'sale',table_number:'66',restaurant_details:{rounds:[{items:[{id:'tea',name:'Tea',quantity:2}]}]}};
+ const preview={sourceId:'sale',revision:'b'.repeat(64),currencySymbol:'د.ك ',currencyDigits:3,
+   totalMinor:Number.MAX_SAFE_INTEGER,source:{totalMinor:Number.MAX_SAFE_INTEGER-1},destination:{totalMinor:1}};
+ const {dom,w,app}=setup({
+   get:(o,done)=>done({type:'success',data:o.url.includes('tables')?
+     {canMerge:true,tables:[{id:'to',tableorder_value:'شرق <em>12</em>',status:'available'}]}:sale}),
+   post:(o,done)=>done(preview)
+ });
+ t.after(()=>dom.window.close());
+ await app.transfer('sale');
+ const q=s=>w.document.querySelector(s);
+ q('[name=table]').value='to';q('[name=guests]').value='3';q('[data-step="0:1"]').click();
+ q('[type=submit]').click();await flush();
+ assert.equal(q('.kot-transfer-direction em'),null);
+ assert.match(q('.kot-transfer-direction').textContent,/شرق <em>12<\/em>.*Guests3/);
+ assert.deepEqual([...w.document.querySelectorAll('.kot-transfer-totals bdi')].map(n=>n.textContent),
+   ['د.ك 9007199254740.990','د.ك 0.001']);
+});
 test('uncertain item transfer keeps its saved intent and cannot go back to change quantities',async()=>{
  const requests=[];let fail=true;
  const {dom,w,app}=setup({get:(o,done)=>done({type:'success',data:o.url.includes('tables')?{canMerge:true,tables:[{id:'destination',tableorder_value:'33',status:'available'}]}:{_id:'sale',table_number:'66',restaurant_details:{rounds:[{items:[{id:'i',name:'Tea',quantity:1,served:0}]}]}}}),post:(o,done,bad)=>{requests.push({url:o.url,body:JSON.parse(o.data)});if(o.url.endsWith('/complete')&&fail)bad({responseJSON:{message:'Offline'}});
  else if(o.url.endsWith('/complete'))return done({state:'completed',sourceId:'sale',destinationId:'other',requestId:JSON.parse(o.data).requestId});
- else done({type:'success',data:{revision:'rev',currencySymbol:'₹',currencyDigits:2,source:{totalMinor:0},destination:{totalMinor:1000}}});}});
+ else done({type:'success',data:{sourceId:'sale',revision:'a'.repeat(64),totalMinor:1000,currencySymbol:'₹',currencyDigits:2,source:{totalMinor:0},destination:{totalMinor:1000}}});}});
  await app.transfer('sale');w.document.querySelector('[name=table]').value='destination';w.document.querySelector('[data-step="0:1"]').click();
  const submit=()=>w.document.querySelector('form').dispatchEvent(new w.Event('submit',{cancelable:true}));submit();await flush();submit();await flush();
  const back=[...w.document.querySelectorAll('footer button')].find(b=>b.textContent==='Back');assert.equal(back.hidden,true);back.click();assert.equal(w.document.querySelector('[name=qty0]'),null);assert.equal(w.localStorage.length,1);
