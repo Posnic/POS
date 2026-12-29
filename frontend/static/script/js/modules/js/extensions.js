@@ -2096,6 +2096,7 @@
           document.querySelector("#extensions .crumbbar_padding").style.display = "none";
           document.querySelector("#extensions .contentbar").style.setProperty("padding", "60px 0 0", "important");
         }
+        var printTickets = new Map();
         mounted = PosnicExtensionFrame.mount({
           container: embedded ? embedded.container : document.getElementById("extensions_content"),
           extensionId: id,
@@ -2142,6 +2143,14 @@
             if (method === "connector") return request(base + "/connector", input).then(function(value) {
               if (run !== generation || branch !== String(PosnicPro.local.get("branch_id_set") || ""))
                 throw Error('Workspace changed. Reopen the extension.');
+              if (value?.printPurpose === 'shipping-label' && value.printTicket) {
+                var key = crypto.randomUUID();
+                // Keep the connector operation and reservation data in the parent.
+                printTickets.clear();
+                printTickets.set(key, {operation:input.operation, value:value.printTicket, html:value.html,
+                  orderId:value.orderId, trackingId:value.trackingId});
+                return Object.assign({}, value, {printTicket:key});
+              }
               return value;
             });
             function hostAction(action, perform) {
@@ -2152,7 +2161,35 @@
               });
             }
             function previewDocument() {
+              var ticket = input.printTicket && printTickets.get(input.printTicket);
+              if (input.printTicket && (!ticket || ticket.html !== input.html ||
+                  input.printPurpose !== 'shipping-label' || !ticket.trackingId ||
+                  ticket.trackingId !== input.trackingId || ticket.orderId !== input.orderId))
+                throw Error('Reopen the shipping label before printing.');
+              if (ticket) printTickets.delete(input.printTicket);
+              function coordinate(payload) {
+                if (run !== generation || branch !== String(PosnicPro.local.get("branch_id_set") || ""))
+                  throw Error('Workspace changed. Check the printer queue before trying again.');
+                return request(base + "/connector", {operation:ticket.operation, payload:payload});
+              }
               return PosnicExtensionFrame.showDocument(Object.assign({}, input, {
+                reservePrint: ticket ? async function () {
+                  var claim;
+                  try {
+                    claim = await coordinate({printPhase:'reserve', ticket:ticket.value});
+                    if (!claim || typeof claim.token !== 'string' || typeof claim.id !== 'string') throw Error();
+                  } catch (_) {
+                    throw Error('This label could not be reserved. Check the printer queue and reopen the shipment.');
+                  }
+                  return async function () {
+                    try {
+                      var result = await coordinate({printPhase:'finish', claim:claim});
+                      if (!result || !result.settled) throw Error();
+                    } catch (_) {
+                      throw Error('Print status could not be saved. Check the printer queue before retrying.');
+                    }
+                  };
+                } : undefined,
                 printExtensionId: id, printProfileId: undefined,
                 authorizePrint: function () {
                   if (run !== generation || branch !== String(PosnicPro.local.get("branch_id_set") || ""))

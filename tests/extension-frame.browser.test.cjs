@@ -87,7 +87,51 @@ test('desktop labels require an explicit device and paper and remember them sepa
     assert.match(await page.getByRole('status').innerText(), /Access withdrawn/);
     assert.equal(await page.evaluate(() => pdfCalls), 0);
     await close.click();
-    await page.evaluate(() => { delete window.electronAPI; restricted(); });
+    await page.evaluate(() => {
+      window.reservations = 0;
+      window.finishes = 0;
+      window.coordinated = () => PosnicExtensionFrame.showDocument({
+        printPurpose:'shipping-label', orderId:'demo', trackingId:'001', html:'<div>Demo</div>',
+        reservePrint: async () => {
+          reservations++;
+          return async () => { finishes++; };
+        },
+      });
+      PosnicPro.printSettings.printDocument = async (_, html, pdf) =>
+        pdf ? {success:true,saved:true} : {success:false};
+      coordinated();
+    });
+    await page.getByRole('button', {name:'Save PDF'}).click();
+    assert.equal(await page.evaluate(() => reservations), 0);
+    await print.click();
+    assert.match(await page.getByRole('status').innerText(), /outcome unknown/);
+    assert.deepEqual(await page.evaluate(() => [reservations, finishes]), [1, 0]);
+    await close.click();
+    await page.evaluate(() => {
+      var checks = 0;
+      window.abandoned = false;
+      PosnicExtensionFrame.showDocument({
+        printPurpose:'shipping-label', trackingId:'002', html:'<div>Changed</div>',
+        authorizePrint:async () => { if (++checks === 2) throw Error('Access changed'); },
+        reservePrint:async () => async () => { abandoned = true; },
+      });
+    });
+    await print.click();
+    assert.match(await page.getByRole('status').innerText(), /Access changed/);
+    assert.equal(await page.evaluate(() => abandoned), true);
+    await close.click();
+    await page.evaluate(() => { delete window.electronAPI; coordinated(); });
+    const child = page.frames().find(frame => frame.parentFrame());
+    await child.evaluate(() => {
+      window.print = () => { window.opened = true; };
+    });
+    await print.click();
+    await child.waitForFunction(() => window.opened);
+    assert.deepEqual(await page.evaluate(() => [reservations, finishes]), [2, 0]);
+    await child.evaluate(() => window.dispatchEvent(new Event('afterprint')));
+    await page.waitForFunction(() => window.finishes === 1);
+    await close.click();
+    await page.evaluate(() => { restricted(); });
     await print.click();
     assert.match(await page.getByRole('status').innerText(), /Access withdrawn/);
   } finally {await browser.close();await new Promise(resolve=>server.close(resolve));}

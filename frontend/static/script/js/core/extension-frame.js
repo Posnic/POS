@@ -184,11 +184,51 @@
       if (typeof value.authorizePrint === 'function') await value.authorizePrint();
       if (!overlay.isConnected) throw Error('Preview closed.');
     }
+    async function dispatchPrint(savePdf, submit) {
+      await checkPrint();
+      if (savePdf || !shipment || typeof value.reservePrint !== 'function') return submit();
+      var finish = await value.reservePrint();
+      var sent = false;
+      try {
+        // The workspace or print consent may change during the reservation.
+        await checkPrint();
+        sent = true;
+        var result = await submit();
+        if (!result || (!result.success && !result.cancelled)) throw Error();
+      } catch (error) {
+        if (!sent) {
+          await finish();
+          throw error;
+        }
+        // An uncertain spooler response must not enable automatic resubmission.
+        throw Error('Print outcome unknown. Check the printer queue and contact a manager.');
+      }
+      await finish();
+      return result;
+    }
+    function browserPrint() {
+      if (!shipment || typeof value.reservePrint !== 'function') {
+        frame.contentWindow.postMessage({type:'posnic-print-document'},'*');
+        return;
+      }
+      return new Promise(function (resolve, reject) {
+        var channel = new MessageChannel();
+        var timer = setTimeout(function () {
+          channel.port1.close();
+          reject(Error('No print response.'));
+        }, 120000);
+        channel.port1.onmessage = function () {
+          clearTimeout(timer);
+          channel.port1.close();
+          resolve({success:true});
+        };
+        frame.contentWindow.postMessage({type:'posnic-print-document'},'*',[channel.port2]);
+      });
+    }
     print.onclick=async function(){
       print.disabled=true;
       try {
-        await checkPrint();
-        frame.contentWindow.postMessage({type:'posnic-print-document'},'*');
+        await dispatchPrint(false, browserPrint);
       } catch (error) {
         var message=bar.querySelector('[role="status"]') || document.createElement('span');
         message.setAttribute('role','status');
@@ -209,8 +249,9 @@
         if (!savePdf && !reserveLabel(feedback)) return;
         print.disabled=true;pdf.disabled=true;feedback.textContent=savePdf?'Preparing PDF…':'Preparing document…';
         try {
-          await checkPrint();
-          var result=typeof value.onPrint === 'function' ? await value.onPrint(savePdf) : await settings.printDocument(profile,safe,savePdf);
+          var result=await dispatchPrint(savePdf, function () {
+            return typeof value.onPrint === 'function' ? value.onPrint(savePdf) : settings.printDocument(profile,safe,savePdf);
+          });
           if(result && result.cancelled){feedback.textContent='Cancelled. Nothing was submitted.';return;}
           if(!result || !result.success)throw Error(result && result.error || 'Printing did not confirm submission. Check the queue before retrying.');
           feedback.textContent=result.saved?'PDF saved.':'Submitted to the printer. Check the printed output.';
@@ -244,10 +285,9 @@
         if (!reserveLabel(status)) return;
         print.disabled=true;devices.disabled=true;paper.disabled=true;status.textContent='Sending labels to '+name+'…';
         try{
-          await checkPrint();
           var policy="default-src 'none'; img-src data:; style-src 'unsafe-inline'; script-src 'none'; connect-src 'none'; base-uri 'none'; form-action 'none'";
           var html='<!doctype html><html><head><meta charset="utf-8"><meta http-equiv="Content-Security-Policy" content="'+policy+'"></head><body>'+safe+'<style>@page{size:'+size[0]/1000+'mm '+size[1]/1000+'mm;margin:0}html,body{margin:0;padding:0}</style></body></html>';
-          var result=await printer.print(html,{printerName:name,pageSize:{width:size[0],height:size[1]},fitLabelWidth:true,exactPageSize:true,silent:true,copies:1,landscape:false,printBackground:true});
+          var result=await dispatchPrint(false, function () { return printer.print(html,{printerName:name,pageSize:{width:size[0],height:size[1]},fitLabelWidth:true,exactPageSize:true,silent:true,copies:1,landscape:false,printBackground:true}); });
           if(!result||!result.success)throw Error(result&&result.error||'Printer did not confirm submission. Check its queue before retrying.');
           try{host.localStorage.setItem(key,JSON.stringify({printer:name,paper:paper.value}));}catch(_){}
           status.textContent='Labels sent to '+name+'. Check the printed output.';
@@ -259,7 +299,7 @@
     frame.title=value.title||'Document preview';frame.setAttribute('sandbox','allow-scripts allow-modals');frame.setAttribute('referrerpolicy','no-referrer');frame.style.cssText='width:100%;flex:1;border:1px solid #ddd';
     var policy="default-src 'none'; img-src data:; style-src 'unsafe-inline'; script-src 'nonce-"+nonce+"'; connect-src 'none'; frame-src 'none'; base-uri 'none'; form-action 'none'";
     var preview=profile && settings.documentPreview ? settings.documentPreview(profile,safe) : safe;
-    frame.srcdoc='<!doctype html><html><head><meta charset="utf-8"><meta http-equiv="Content-Security-Policy" content="'+policy+'"></head><body>'+preview+'<script nonce="'+nonce+'">window.addEventListener("message",function(e){if(e.source===parent&&e.data&&e.data.type==="posnic-print-document")window.print();});</script></body></html>';
+    frame.srcdoc='<!doctype html><html><head><meta charset="utf-8"><meta http-equiv="Content-Security-Policy" content="'+policy+'"></head><body>'+preview+'<script nonce="'+nonce+'">window.addEventListener("message",function(e){if(e.source===parent&&e.data&&e.data.type==="posnic-print-document"){var port=e.ports[0];if(port)window.addEventListener("afterprint",function(){port.postMessage(true);},{once:true});window.print();}});</script></body></html>';
     overlay.appendChild(bar);overlay.appendChild(frame);document.body.appendChild(overlay);close.focus();
     return {opened:true};
   }
