@@ -5526,6 +5526,11 @@ $(window).on('hashchange', function () {
 // #/settings/<section>, so a refresh reopens exactly where you were.
 // The Core Settings inner tab is remembered per device the same way.
 $(function () {
+    // A delayed Bootstrap shown event can write an older section back to
+    // the router and restart navigation. Switch only the outer panes
+    // synchronously, leaving nested tabs and other screens unchanged.
+    $('#settings .loader-view-mystore > .tab-pane.fade').removeClass('fade');
+
     // Delegated from #settings, NOT from '#v-pills-tab': that id exists
     // TWICE (the main sidebar rail uses it too, first in the DOM), so the
     // original binding caught RAIL clicks - pressing Purchase wrote
