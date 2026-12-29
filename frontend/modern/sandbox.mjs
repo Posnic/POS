@@ -461,10 +461,10 @@ async function start(client) {
         invoiceClient:documentClient(session.invoiceAccess,true),
         quotationClient:documentClient(session.quoteAccess,false),
         stockEntry:session.canAddStockItem===true ? {
-            async options(){
+            async options(cursor){
                 check();
                 const response=await new Promise((resolve,reject)=>client.get({
-                    url:'inventory-counts/quick-stock',data:{fromSale:1},timeout:12000,quietStatuses:[403,404,409,500]
+                    url:'inventory-counts/quick-stock',data:{fromSale:1,...cursor},timeout:12000,quietStatuses:[403,404,409,500]
                 },resolve,reject));
                 check();
                 const info=response?.data;

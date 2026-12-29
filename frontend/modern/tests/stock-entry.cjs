@@ -11,7 +11,9 @@ module.exports=async(page,db,session)=>{
     const items=db.collection('items'), sales=db.collection('sales');
     const scope={branch_id:branch._id,license:branch.license};
     const before=await items.countDocuments();
-    await db.collection('categories').insertMany(Array.from({length:15},(_,i)=>({...scope,name:'Grocery aisle '+(i+1)})));
+    const large=process.argv.includes('--stock-many');
+    const aisle=large?2015:15;
+    await db.collection('categories').insertMany(Array.from({length:aisle},(_,i)=>({...scope,name:'Grocery aisle '+(i+1)})));
     const barcode='4011122233334';
     await items.updateOne({name:'Croissant'},{$set:{barcode_id:'001234'}});
     await page.select('.layout-choice','keyboard');
@@ -165,9 +167,9 @@ module.exports=async(page,db,session)=>{
     await press('Enter');
     await wait('.stock-category input:focus');
     assert.ok(await page.$$eval('.stock-category [role=option]',els=>els.length)>10);
-    await page.keyboard.type('SLe 15');
+    await page.keyboard.type('SLe '+aisle);
     await press('Enter');
-    assert.match(await page.$eval('#stock-category-choice',el=>el.textContent),/aisle 15/);
+    assert.equal(await page.$eval('#stock-category-choice',el=>el.textContent),'Grocery aisle '+aisle);
     await shot('review');
     await page.focus('#stock-entry .primary');
     await press('Enter');
@@ -189,7 +191,7 @@ module.exports=async(page,db,session)=>{
     assert.equal(await page.$$eval('.lines>div',rows=>rows.length),2);
     const row=await items.findOne({barcode_id:barcode});
     assert.equal(row.name,'Green tea');
-    assert.equal(row.category_name,'Grocery aisle 15');
+    assert.equal(row.category_name,'Grocery aisle '+aisle);
     assert.equal(row.available_quantity,6);
     assert.equal(row.company_price,28.25);
     assert.equal(await items.countDocuments(),before+1);

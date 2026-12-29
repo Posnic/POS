@@ -25,7 +25,7 @@ const referenceScope = (c) => ({
   is_deleted: { $ne: true },
   del_status: { $nin: [1, '1', true] },
 });
-async function options(req, { sale = false } = {}) {
+async function options(req, { sale = false, categoryAfter, taxAfter } = {}) {
   const c = await access(req);
   const q = text(req.query?.q, 100);
   const escaped = q.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
@@ -34,12 +34,18 @@ async function options(req, { sale = false } = {}) {
     filter.$or = ['name', 'category_name', 'supplier_name', 'unit_name'].map((key) => ({
       [key]: { $regex: escaped, $options: 'i' },
     }));
-  const rows = async (collection) =>
-    req.db.collection(collection).find(filter).sort({ _id: 1 }).limit(1001).toArray();
+  const rows = async (collection, after) => {
+    if (sale && after === 'end') return [];
+    if (sale && after !== undefined && (typeof after !== 'string' || !/^[a-f0-9]{24}$/.test(after)))
+      mobile.fail('Invalid product reference.', 400);
+    const query = sale && after ? { ...filter, _id: { $gt: new ObjectId(after) } } : filter;
+    const projection = sale ? { name: 1, category_name: 1, rate: 1, tax_value: 1 } : undefined;
+    return req.db.collection(collection).find(query, { projection }).sort({ _id: 1 }).limit(1001).toArray();
+  };
   const [categories, suppliers, taxes, units] = await Promise.all([
-    rows('categories'),
+    rows('categories', categoryAfter),
     !sale && mobile.allowed(req.user, 'supplier', 'read') ? rows('suppliers') : [],
-    rows('grouptax'),
+    rows('grouptax', taxAfter),
     sale ? [] : rows('unit'),
   ]);
   const map = (list) =>
@@ -51,6 +57,10 @@ async function options(req, { sale = false } = {}) {
     shopId: c.shopId,
     branchId: String(c.branchId),
     staffId: String(c.userId),
+    ...(sale ? {
+      categoryAfter: categories.length > 1000 ? String(categories[999]._id) : 'end',
+      taxAfter: taxes.length > 1000 ? String(taxes[999]._id) : 'end',
+    } : {}),
     categories: map(categories),
     suppliers: map(suppliers),
     units: map(units),

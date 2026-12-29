@@ -111,19 +111,38 @@ export function mountStockEntry(root,{client,actions,on,t,amounts,currency,searc
         try{
             const settings=await client.options();
             if(!dialog.open || generation!==current)return;
-            info=settings;
-            const {scope,options}=info;
+            const {scope,options}=settings;
             key=['posnic.sale-product.v1',scope.shopId,scope.branchId,scope.staffId].join('.');
             const previous=JSON.parse(localStorage.getItem(key)||'null');
             if(previous){
                 if(!previous.command?.product?.name || previous.command.fromSale!==true ||
                     previous.command.scope?.branchId!==scope.branchId || previous.command.scope.staffId!==scope.staffId ||
                     previous.command.scope.shopId!==scope.shopId || !previous.command.id)throw Error();
+                info=settings;
                 ({command,savedId}=previous);
                 save.hidden=false;
                 resume();
                 return;
             }
+            // Fetch additional pages only on a large branch and only inside Add product.
+            // A stopped or changed page must never expose a partial list for saving.
+            let categoryAfter='', taxAfter='';
+            while(options.truncated){
+                const advances=(prev,next)=>next==='end' ||
+                    (prev!=='end' && /^[0-9a-f]{24}$/.test(next) && next>prev);
+                if(!advances(categoryAfter,options.categoryAfter) || !advances(taxAfter,options.taxAfter) ||
+                    (options.categoryAfter==='end' && options.taxAfter==='end'))throw Error();
+                ({categoryAfter,taxAfter}=options);
+                const page=await client.options({categoryAfter,taxAfter});
+                if(!dialog.open || generation!==current)return;
+                if(['shopId','branchId','staffId'].some(field=>page.scope[field]!==scope[field]) ||
+                    ['defaultTax','taxEnabled','taxInclusive'].some(field=>page[field]!==settings[field]))throw Error();
+                options.categories.push(...page.options.categories);
+                options.taxes.push(...page.options.taxes);
+                Object.assign(options,{categoryAfter:page.options.categoryAfter,taxAfter:page.options.taxAfter,
+                    truncated:page.options.truncated});
+            }
+            info=settings;
             branch.textContent=info.branch+' · '+t('lang_inventory_title','Inventory');
             const barcode=query===scanned || /^[0-9]+$/u.test(query);
             name.value=barcode?'':query;

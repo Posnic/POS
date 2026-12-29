@@ -54,7 +54,10 @@ async function lookup(req) {
       info.defaultTax = info.taxEnabled ? String(c.branch.default_tax || '') : '';
       info.taxInclusive = c.branch.tax_type !== 'exclusive';
     }
-    return { ...info, options: await items.options({ ...quick, query: {} }, { sale: req.query?.fromSale === '1' }) };
+    const saleOptions = req.query?.fromSale === '1'
+      ? { sale: true, categoryAfter: req.query.categoryAfter, taxAfter: req.query.taxAfter }
+      : {};
+    return { ...info, options: await items.options({ ...quick, query: {} }, saleOptions) };
   }
   const exact = await items.lookup({ ...quick, query: { barcode: q } });
   const page = exact.rows.length

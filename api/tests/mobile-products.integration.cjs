@@ -372,3 +372,23 @@ test('till product creation rechecks outlet, role, currency, tax, duplicate code
   assert.equal(await db.collection('items').countDocuments(), 1);
   assert.equal(await db.collection('stocklogs').countDocuments(), 1);
 });
+
+test('checkout reference pages advance independently and stay in the authorized outlet', async () => {
+  const scope = { license, branch_id: branch };
+  const rows = Array.from({ length: 1002 }, (_, i) => ({ ...scope, name: 'Shelf ' + i }));
+  await db.collection('categories').insertMany([...rows, { ...scope, name: 'Other', branch_id: new ObjectId() },
+    { ...scope, name: 'Deleted', is_deleted: true }, { ...scope, name: 'Other license', license: new ObjectId() }]);
+  await db.collection('grouptax').insertMany(rows.slice(0, 1001).map(row => ({ ...row, rate: 2 })));
+  const page = async query => (await quick.lookup({ ...req, query: { fromSale: '1', ...query } })).options;
+  const first = await page({});
+  assert.equal(first.categories.length, 1000);
+  assert.equal(first.taxes.length, 1000);
+  assert.ok(first.truncated);
+  const last = await page({ categoryAfter: first.categoryAfter, taxAfter: first.taxAfter });
+  assert.deepEqual(last.categories.map(x => x.name), ['Shelf 1000', 'Shelf 1001']);
+  assert.deepEqual(last.taxes.map(x => x.name), ['Shelf 1000']);
+  assert.equal(last.truncated, false);
+  assert.equal((await page({ categoryAfter: 'end', taxAfter: first.taxAfter })).categories.length, 0);
+  await assert.rejects(page({ taxAfter: { $ne: null } }), { status: 400 });
+  await assert.rejects(page({ categoryAfter: 'garbage' }), { status: 400 });
+});
