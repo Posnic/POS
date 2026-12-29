@@ -293,6 +293,11 @@ function taxGuide(question) {
   return 'Open Reports → Tax and select ' + range + '.\nCheck Sales Tax Collected for this outlet.';
 }
 
+function comparedItems(scope) {
+  if (scope?.product_ids) return { product_ids: scope.product_ids };
+  return scope?.product_id ? { product_id: scope.product_id } : {};
+}
+
 function resolve(question, previous, { community = false } = {}) {
   if (
     (previous?.intent === 'tax' ||
@@ -788,6 +793,7 @@ function resolve(question, previous, { community = false } = {}) {
         comparison_metric: 'sales',
         sales_window: days,
         sales_branch: previous.scope?.branch_id,
+        ...comparedItems(previous.scope),
         explain_sales_change: previous.explain_sales_change,
       };
   }
@@ -800,11 +806,15 @@ function resolve(question, previous, { community = false } = {}) {
       intent: 'comparison',
       comparison_metric: 'sales',
       sales_branch: previous.scope?.branch_id,
+      ...comparedItems(previous.scope),
       ...(previous.period === 'custom'
         ? {
             sales_window: previous.scope?.sales_window || { invalid: true },
             sales_until: previous.scope?.to,
           }
+        : {}),
+      ...(previous.scope?.product_id || previous.scope?.product_ids
+        ? { product_period: previous.scope }
         : {}),
       explain_sales_change: true,
       period: previous.period,
@@ -1173,6 +1183,9 @@ function resolve(question, previous, { community = false } = {}) {
           return {
             intent: 'comparison',
             comparison_metric: metric,
+            ...(previous.scope?.product_id || previous.scope?.product_ids
+              ? { ...comparedItems(previous.scope), sales_branch: previous.scope.branch_id }
+              : {}),
             period: assistant.periodFrom(question),
             ...(previous.explain_profit
               ? { explain_profit: true, profit_branch: previous.scope?.branch_id }
