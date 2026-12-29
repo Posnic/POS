@@ -35,7 +35,11 @@ export function mountBalance(root,{on,reviewBalance,settleBalance,cashCount,load
             </div>
         </div>
         <p role="alert"></p>
-        <footer><button id="cancel-balance">Cancel</button><button class="primary" id="balance-action">Find receipt</button></footer>`;
+        <footer>
+            <button id="cancel-balance">Cancel</button>
+            <button id="balance-find" hidden></button>
+            <button class="primary" id="balance-action">Find receipt</button>
+        </footer>`;
     root.append(dialog);
     const get=s=>dialog.querySelector(s);
     const form=get('form'),input=get('input'),summary=get('div'),title=get('h3');
@@ -100,6 +104,8 @@ export function mountBalance(root,{on,reviewBalance,settleBalance,cashCount,load
         else dialog.removeAttribute('aria-describedby');
     }
     get('dl dt').textContent=t('lang_modern_bill_total','Bill total');
+    const find=get('#balance-find');
+    find.textContent=t('lang_modern_find_receipt','Find receipt');
     const cancel=t('lang_cancel','Cancel');
     const cashDue=t('lang_modern_cash_due','Cash due');
     get('label[for="bill-number"]').textContent=t('lang_rd_receipt_number','Receipt number');
@@ -163,22 +169,45 @@ export function mountBalance(root,{on,reviewBalance,settleBalance,cashCount,load
         action.hidden=false;
         if(closed?.refresh)closed.changed(closed.message);
     });
+    function focusNumber(){
+        input.focus();
+        input.select();
+    }
     function lookup() {
         action.removeAttribute('aria-describedby');
         split.reset([]);
         count?.reset();
         attempt=null;
+        find.hidden=true;
+        received.value='';
+        received.removeAttribute('aria-invalid');
+        left.textContent='';
+        left.removeAttribute('data-change');
+        title.replaceChildren();
+        get('ul').replaceChildren();
+        for(const cell of dialog.querySelectorAll('dd'))cell.textContent='';
+        summary.scrollTop=0;
         action.disabled=loading || unknown;
         action.hidden=false;
         summary.hidden=true;
         form.hidden=false;
         back.textContent=cancel;
-        action.textContent=t('lang_modern_find_receipt','Find receipt');
-        input.select();
-        input.focus();
+        action.textContent=find.textContent;
+        if(!input.disabled)focusNumber();
     }
+    // A read-only bill should not lock the next lookup into read-only mode.
+    // A draft, however, must stay protected throughout the dialog.
+    let draftReview=false;
+    on(find,'click',()=>{
+        if(source || loading || unknown || !inspect || !attempt)return;
+        mode(draftReview || hasDraft());
+        error.textContent='';
+        input.value='';
+        lookup();
+    });
     on(button,'click',()=>{
         mode();
+        draftReview=inspect;
         error.textContent='';
         input.value=recent;
         dialog.showModal();
@@ -224,6 +253,7 @@ export function mountBalance(root,{on,reviewBalance,settleBalance,cashCount,load
             get('dl dt:last-of-type').textContent=t('lang_balance_due_2','Balance due');
             get('#balance-amount').hidden=true;
             split.reset([]);
+            find.hidden=!!source;
             action.hidden=true;
             back.textContent=t('lang_back_to_sale','Back to sale');
             title.focus();
@@ -306,7 +336,10 @@ export function mountBalance(root,{on,reviewBalance,settleBalance,cashCount,load
                 refresh();
                 if(enterCash && !inspect && attempt.info.cashTender)received.focus();
             }
-            if(dialog.open && !attempt)(source?back:input).focus();
+            if(dialog.open && !attempt){
+                if(source)back.focus();
+                else focusNumber();
+            }
             if(unknown){
                 action.focus();
                 if(attempt.allocation)summary.scrollTop=summary.scrollHeight;

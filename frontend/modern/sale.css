@@ -1484,6 +1484,11 @@
 .modern-sale #balance ul { list-style: none; padding: 0; max-height: 25dvh; overflow: auto; }
 .modern-sale #balance li { border-block-end: var(--edge); padding-block: 8px; }
 .modern-sale #balance footer .primary { flex: 1 1 11em; }
+.modern-sale #balance footer:has(#balance-find:not([hidden])) button {
+    flex:1 1 8em;
+    min-width:0;
+    overflow-wrap:anywhere;
+}
 .modern-sale #balance-amount { margin-bottom: 12px; }
 .modern-sale #balance-amount label { font-weight: 600; }
 .modern-sale #balance #balance-received {
