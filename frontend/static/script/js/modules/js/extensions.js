@@ -167,9 +167,15 @@
     note.setAttribute("role", "status");
     body.append(note);
     document.getElementById("extensions_content").append(section);
+    var issue = state.unavailableReason === "queue"
+      ? "Posnic cannot read the installation queue. Leave it in place and ask your administrator to check it before restarting normally."
+      : state.unavailableReason === "status"
+        ? "Posnic could not check the pending installation. Reopen Extensions to try again."
+        : state.unavailableReason === "configuration"
+          ? "Posnic cannot access the extension setup. Ask your administrator to check the package folder and signing key."
+          : "";
     if (!state.available && !recovery) {
-      note.textContent =
-        "Extension installation is not configured on this host. Contact your installation administrator.";
+      note.textContent = issue || "Extension installation is not configured on this host. Contact your installation administrator.";
       return;
     }
     if (state.busy && !recovery) {
@@ -290,9 +296,11 @@
       if (stopOnly) note.textContent = state.busy
         ? "An installation is pending. Finish open sales before disabling a tool. Check Install or update before restarting."
         : "Installation is unavailable. You can still disable a tool and retain its data.";
+      if (issue) note.textContent = issue + " You can still disable a tool and retain its data.";
       var inventory = await request("/installation/recovery");
       current();
-      if (!inventory.items.length) note.textContent = "No installed extensions need recovery in this shop.";
+      if (!inventory.items.length) note.textContent = (issue ? issue + " " : "") +
+        "No installed extensions need recovery in this shop.";
       inventory.items.forEach(function (item) {
         var panel = document.createElement("div");
         panel.className = "border rounded p-3 mb-2";
@@ -1744,7 +1752,7 @@
             : data.safeReason === "unavailable"
               ? "Posnic paused extensions because the startup safety record is unavailable. Check local storage."
               : "Extensions and connectors are paused for this session.") +
-            (data.canManage ? " Check Recovery and cancel any unwanted update. When ready, choose Exit extension safe mode in the Windows tray." : " Contact your shop manager.");
+            (data.canManage ? " Check Recovery first. When the installation is safe, choose Exit extension safe mode in the Windows tray." : " Contact your shop manager.");
           content.append(paused);
         }
         if (recovery) {

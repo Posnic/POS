@@ -141,6 +141,8 @@ The added field carries a fixed state label. No credentials, endpoints, connecto
 
 If startup fails, choose **Restart without extensions**. After two interrupted launches with pending extension work, the Windows startup guard also pauses extensions automatically. Check the pause notice before using the core till. Extension pages and their background jobs remain unavailable. A pending package stays queued. The recovery launch skips package and signing key reads in the loader.
 
+If Posnic says it cannot read the installation queue, leave the queue file and package folders in place. Keep extensions paused and ask the installation administrator to verify the host storage and reconcile the pending request with the activation journal. Do not delete the queue or copy one from another till. A manager can still choose **Recovery → Disable and retain data** for a tool with no unfinished operation. Resume normal startup only after the administrator confirms the installation is safe.
+
 For an interrupted sale, look up the bill and check payment status before trying again. A retry of the same cash sale must keep the original billing transaction ID. Starting a fresh sale creates a different ID. Confirm any uncertain terminal payment separately.
 
 Before enabling extensions again, resolve any missing signing key through a trusted Posnic installation and review the pending update. Keep the original sales database. A missing key never authorizes an unsigned package.
