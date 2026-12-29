@@ -122,7 +122,6 @@ async function catalogPages(cursor, columns, exportPage, rowFor, compare) {
 async function depletedStock(items, match, exportPage, model, intent, quantity) {
   const balance =
     intent === 'stock_quantity' ? quantities.describe(quantity) : stockBalances[intent];
-  const { branch_id: outlet, ...catalog } = match;
   const demo = await require('./demo-data').filter({
     branchId: model.branchId,
     licenseId: model.licenseId,
@@ -131,12 +130,8 @@ async function depletedStock(items, match, exportPage, model, intent, quantity) 
     [
       {
         $match: {
-          ...catalog,
+          ...match,
           ...demo,
-          $or: [
-            { 'branch_access.branch_id': outlet },
-            { 'branch_access.0': { $exists: false }, branch_id: outlet },
-          ],
           track_inventory: { $in: [true, 'true'] },
           available_quantity: { $type: ['string', 'int', 'long', 'double', 'decimal'] },
           ...(exportPage?.after ? { _id: { $gt: exportPage.after } } : {}),
@@ -759,10 +754,14 @@ async function readReport(
 
   const model = await dashboard.ensureContext(req);
   const items = await model.getCollection('items');
-  const match = model.getContextMatch({ ...activeCatalog(), is_deleted: { $ne: true } });
-  if (intent === margin.intent) return margin.read(req, items, match, exportPage, bps);
+  const context = model.getContextMatch(activeCatalog());
   if (intent === valuation.intent)
-    return valuation.read(req, items, match, exportPage, category, basis, locale);
+    return valuation.read(req, items, context, exportPage, category, basis, locale);
+  // Catalog reports and their downloads follow current assignments. Use
+  // the original outlet only for items without an explicit assignment.
+  const { branch_id, ...catalog } = context;
+  const match = { ...catalog, ...require('../utils/item-barcodes').branchScope(branch_id) };
+  if (intent === margin.intent) return margin.read(req, items, match, exportPage, bps);
   if (intent === 'below_purchase_cost') return belowCost(req, items, match, exportPage);
   if (Object.hasOwn(stockBalances, intent) || intent === 'stock_quantity')
     return depletedStock(items, match, exportPage, model, intent, quantity);

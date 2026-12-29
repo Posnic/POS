@@ -44809,6 +44809,84 @@ test('catalog photo counts use the question language and Community only guides',
   }
 });
 
+test('missing catalog details and exports follow current outlet assignments for prices, costs and photos',async()=>{
+  await setMode('read');
+  const active=[{branch_id:branch}],away=[{branch_id:otherBranch}];
+  for(const [sku,extra] of [
+    ['LOCAL',{}],['LEGACY',{branch_access:[]}],
+    ['SHARED',{branch_id:otherBranch,branch_access:active}],
+    ['ASSIGNED',{branch_id:otherBranch,branch_access:[{branch_id:String(branch)}]}],
+    ['MOVED',{branch_access:away}],['REMOTE',{branch_id:otherBranch}],
+    ['FOREIGN',{license:new ObjectId(),branch_access:active}],
+    ['DELETED',{is_deleted:true,branch_access:active}],
+    ['INACTIVE',{is_active:false,branch_access:active}],
+    ['VARIABLE',{open_price:true,image:'a.jpg',purchase_price:0}],
+    ['ZERO',{selling_price:0,company_price:0,multi_image:[{name:'one.jpg'}]}],
+  ])await item(sku,{selling_price:null,company_price:null,...extra});
+  const items=db.collection('items');
+  const read=()=>items.find({license}).sort({itemid:1}).toArray();
+  const before=await read();
+  const skus=rows=>rows.map(row=>row[1]).sort();
+  const expected=['ASSIGNED','LEGACY','LOCAL','SHARED'];
+  for(const [question,intent] of [
+    ['Find products without selling prices.','missing_selling_prices'],
+    ['Find products without purchase costs.','missing_purchase_costs'],
+    ['Find products without images.','missing_product_images'],
+    ['List items missing price or photo','incomplete_catalog'],
+  ]){
+    const report=await ask(question);
+    assert.equal(report.intent,intent,question);
+    assert.deepEqual(skus(report.presentation.rows),expected,question);
+    const params={intent,report_branch:report.catalog_branch,gaps:report.gaps};
+    const file=await post('reports/catalog',params);
+    assert.deepEqual(skus(file.rows),expected,question);
+    if(intent==='missing_purchase_costs'){
+      await post('ask',{question},{bearer:staffToken,status:403});
+      await post('reports/catalog',params,{bearer:staffToken,status:403});
+    }
+  }
+  assert.deepEqual(await read(),before);
+  await items.updateOne({...scope,itemid:'LOCAL'},{$set:{branch_access:away}});
+  const fresh=await ask('Find products without images.');
+  assert.deepEqual(skus(fresh.presentation.rows),['ASSIGNED','LEGACY','SHARED']);
+});
+
+test('catalog name and pricing reports use assigned products without offering shared price changes',async()=>{
+  await setMode('read');
+  for(const [sku,extra] of [
+    ['LOCAL',{}],['LEGACY',{branch_access:[]}],
+    ['SHARED',{branch_id:otherBranch,branch_access:[{branch_id:branch},{branch_id:otherBranch}]}],
+    ['ASSIGNED',{branch_id:otherBranch,branch_access:[{branch_id:String(branch)}]}],
+    ['MOVED',{branch_access:[{branch_id:otherBranch}]}],
+    ['FOREIGN',{license:new ObjectId(),branch_access:[{branch_id:branch}]}],
+  ])await item(sku,{name:'  Shared  tea  ',selling_price:12,company_price:20,...extra});
+  const read=()=>db.collection('items').find({license}).sort({itemid:1}).toArray();
+  const before=await read();
+  const skus=rows=>rows.map(row=>row[1]).sort();
+  const expected=['ASSIGNED','LEGACY','LOCAL','SHARED'];
+  for(const [question,intent] of [
+    ['Identify incorrect or inconsistent product names.','catalog_name_review'],
+    ['List duplicate products','duplicate_products'],
+    ['Show items selling below cost','below_purchase_cost'],
+    ['Suggest prices for a 30% margin','margin_review'],
+  ]){
+    const report=await ask(question);
+    assert.equal(report.intent,intent,question);
+    assert.ok(!report.proposal&&!report.action);
+    assert.deepEqual(skus(report.presentation.rows),expected,question);
+    const file=await post('reports/catalog',{intent,report_branch:report.catalog_branch,bps:report.bps});
+    assert.deepEqual(skus(file.rows),expected,question);
+    for(const row of file.rows){
+      if(intent==='below_purchase_cost')assert.equal(Number(row[4]),8);
+      if(intent==='margin_review'){
+        if(['ASSIGNED','SHARED'].includes(row[1]))assert.deepEqual(row.slice(5),['-','-','Shared across outlets']);
+        else assert.deepEqual(row.slice(5),['28.58','16.58','Review increase']);
+      }
+    }
+  }
+  assert.deepEqual(await read(),before);
+});
+
 test('single missing catalog fields share language and outlet rules with combined reports',async()=>{
   await setMode('read');
   await item('PRICE',{selling_price:null,image:'a.jpg'});
