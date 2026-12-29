@@ -1056,7 +1056,13 @@ async function stockLevel(item, branch, snapshot, follow, req, prefs, model) {
     return { ...snapshot, answer, summary: answer, ...(permitted && { incoming_checked: true }) };
   }
   const answer =
-    item.name + ' · ' + row[1] + ' on hand · ' + status + '.\n' + stockPosition(stockDistance(count, limit));
+    item.name +
+    ' · ' +
+    row[1] +
+    ' on hand · ' +
+    status +
+    '.\n' +
+    stockPosition(stockDistance(count, limit));
   return { ...snapshot, answer, summary: answer };
 }
 

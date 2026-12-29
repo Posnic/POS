@@ -39176,7 +39176,7 @@ if(process.env.ASSIST_LOCAL_STOCK_UI)for(const [index,width] of [320,390,768,144
 test('localized on-hand widget refreshes a fractional stock count at '+width,async t=>{
   const [lang,question,follow,positive,empty]=localStockCases[index+1];
   const dir=process.env.ASSIST_LOCAL_STOCK_UI;
-  const id=await item('RICE-1',{name:'Loose Rice',unit:'kg',available_quantity:0.375});
+  const id=await item('RICE-1',{name:'Loose Rice',unit:'kg',available_quantity:0.375,reorder_point:10});
   const {page,panel,audit}=await openReviewWidget(t,width,dir,question,false,width<=390?690:850);
   const capture=async(name,label,amount)=>{
     // The Tamil prompt itself contains the positive stock label.
@@ -39195,11 +39195,16 @@ test('localized on-hand widget refreshes a fractional stock count at '+width,asy
     return data;
   };
   const initial=await capture('initial',positive,'0.375 kg');
+  const warning=initial.reply.answer.split('\n')[1];
+  assert.ok(warning?.includes(['es','fr'].includes(lang)?'9,625':'9.625'));
+  assert.ok(warning.includes('10'));
+  assert.ok(await page.$eval('.assist-feed',(feed,line)=>feed.innerText.includes(line),warning));
   await db.collection('items').updateOne({_id:id},{$set:{available_quantity:0}});
   await page.waitForSelector('#ai-assist-chat textarea:enabled');
   await page.type('#ai-assist-chat textarea',follow);
   await page.keyboard.press('Enter');
   const refreshed=await capture('refreshed',empty,'0 kg');
+  assert.equal(refreshed.reply.answer,'Loose Rice · 0 kg · '+empty);
   fs.writeFileSync(path.join(dir,width+'-stock.json'),JSON.stringify({lang,question,follow,initial,refreshed}));
 });
 

@@ -81,7 +81,9 @@ const languages = {
     atAlert: (limit) => 'En el nivel de alerta de ' + limit.replace('.', ',') + '.',
     belowAlert: (limit, gap) =>
       (gap === null ? 'Menos de 0,001' : gap.replace('.', ',')) +
-      ' por debajo del nivel de alerta de ' + limit.replace('.', ',') + '.',
+      ' por debajo del nivel de alerta de ' +
+      limit.replace('.', ',') +
+      '.',
     invalidQuantity: 'Introduce una cantidad positiva con hasta tres decimales.',
     requested: 'Solicitado',
     short: (n) => (n === '1' ? 'Falta ' : 'Faltan ') + n.replace('.', ','),
@@ -113,7 +115,9 @@ const languages = {
     atAlert: (limit) => 'Au seuil d’alerte de ' + limit.replace('.', ',') + '.',
     belowAlert: (limit, gap) =>
       (gap === null ? 'Moins de 0,001' : gap.replace('.', ',')) +
-      ' sous le seuil d’alerte de ' + limit.replace('.', ',') + '.',
+      ' sous le seuil d’alerte de ' +
+      limit.replace('.', ',') +
+      '.',
     invalidQuantity: 'Saisissez une quantité positive avec trois décimales au maximum.',
     requested: 'Demandé',
     short: (n) => 'Il manque ' + n.replace('.', ','),
