@@ -7163,6 +7163,7 @@ class AskPosnicController {
             'missing_selling_prices',
             'out_of_stock',
             'negative_stock',
+            'stock_quantity',
             'zero_stock',
           ].includes(intent) ||
           (intent === 'incomplete_catalog' && message.payload.checks_purchase_cost === false);
