@@ -180,6 +180,32 @@ test('private release checks distinguish lost access, temporary limits and expir
   clock += 60000;
   await assert.rejects(list(), lost);
 });
+test('concurrent starts cannot replace a newer authorization with a delayed code', async () => {
+  let finish, calls = 0;
+  const source = createSource({
+    clientId,
+    fetcher: async () => {
+      calls++;
+      if (calls === 1) await new Promise((resolve) => { finish = resolve; });
+      return Response.json({ device_code: 'private', user_code: 'DEMO-CODE', expires_in: 60 });
+    },
+  });
+  const start = () => source.run('shop', { action: 'start', repository });
+  const first = start();
+  await new Promise((resolve) => setImmediate(resolve));
+  await assert.rejects(start(), /already starting/);
+  assert.equal(calls, 1);
+  finish();
+  const original = await first;
+  assert.equal(original.expiresInMs, 60000);
+  const replacement = await start();
+  assert.notEqual(replacement.ref, original.ref);
+  await assert.rejects(source.run('shop', { action: 'disconnect', ref: original.ref }),
+    { code: 'extension_github_reconnect' });
+  assert.deepEqual(await source.run('shop', { action: 'disconnect', ref: replacement.ref }),
+    { disconnected: true });
+});
+
 test('disconnect cancels GitHub work and ignores redirects from the old connection', async () => {
   const bytes = await zip();
   const sha256 = AssetUpdater.hash(bytes);

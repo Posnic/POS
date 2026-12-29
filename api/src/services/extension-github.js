@@ -115,6 +115,7 @@ function createSource({
   reviews = review.approvals,
 } = {}) {
   const sessions = new Map();
+  const starting = new Set();
   const configured = typeof clientId === 'string' && /^Iv[0-9A-Za-z]{12,40}$/.test(clientId);
   function deadline(session, ms) {
     const timeout = AbortSignal.timeout(ms);
@@ -239,7 +240,6 @@ function createSource({
         !dependencies.parse(input.manifest).some((dep) => dep.repository === repo)
       )
         fail('The manifest does not include this repository.');
-      if (sessions.size >= 100) fail('Too many active connections. Try later.');
       const codes = await oauth('device/code', {});
       if (
         !codes.device_code ||
@@ -264,7 +264,7 @@ function createSource({
       s.timer = setTimeout(() => forget(key), ttl).unref();
       s.manifest = input.manifest;
       sessions.set(key, s);
-      return { ref, code: codes.user_code, retry: interval };
+      return { ref, code: codes.user_code, retry: interval, expiresInMs: ttl };
     }
     const s = sessions.get(key);
     if (!s || input.ref !== s.ref) reconnect('Connect to GitHub again.');
@@ -447,14 +447,24 @@ function createSource({
   }
   return {
     configured,
-    run: async (...args) => {
+    run: async (key, input, ...args) => {
+      const opening = input?.action === 'start';
+      if (opening) {
+        // Reserve before the first await, including any installed-source lookup.
+        if (starting.has(key)) fail('GitHub authorization is already starting. Try again shortly.');
+        if (sessions.size + starting.size >= 100 && !sessions.has(key))
+          fail('Too many active connections. Try later.');
+        starting.add(key);
+      }
       try {
-        return await run(...args);
+        return await run(key, input, ...args);
       } catch (e) {
         if (e.code === 'extension_github_error' || e.code === 'extension_github_reconnect') throw e;
         fail(
           'Could not verify this GitHub release. Check repository access and package compatibility.'
         );
+      } finally {
+        if (opening) starting.delete(key);
       }
     },
   };

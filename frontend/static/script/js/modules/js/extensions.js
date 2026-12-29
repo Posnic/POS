@@ -4,6 +4,7 @@
   "use strict";
   var generation = 0,
     menuGeneration = 0,
+    githubExpiry,
     mounted = null;
   // Only host sale lines may supply identity and price. Never use extension HTML
   // or the receipt queue for a product ticket.
@@ -94,6 +95,7 @@
   }
   function close() {
     generation++;
+    clearTimeout(githubExpiry);
     if (mounted) mounted.destroy();
     mounted = null;
   }
@@ -1094,6 +1096,7 @@
           (wait ? " Wait " + Math.ceil(wait/1000) + " seconds before checking again." : ""));
       }
       function resetGitHub() {
+        if (run === generation) clearTimeout(githubExpiry);
         connection = devicePrompt = null;
         promptPanel.replaceChildren();
         promptPanel.className = "";
@@ -1248,6 +1251,7 @@
             }
             saved.disabled = repo.disabled = manifest.disabled = true;
             manifest.scrollTop = 0;
+            var requestedAt = Date.now();
             var start = await githubCall(input);
             connection = start.ref;
             disconnect.hidden = false;
@@ -1256,6 +1260,15 @@
             showDevicePrompt();
             if (document.activeElement === document.body) promptPanel.firstChild.focus();
             connect.textContent = "Check authorization";
+            if (Number.isFinite(start.expiresInMs)) {
+              githubExpiry = setTimeout(function () {
+                if (run !== generation || attempt !== githubGeneration || !devicePrompt) return;
+                githubGeneration++;
+                resetGitHub();
+                connect.disabled = false;
+                message.textContent = "GitHub code expired. Choose Connect with GitHub to get a new code.";
+              }, Math.max(0, start.expiresInMs - (Date.now() - requestedAt)));
+            }
           } else {
             results.textContent = "";
             message.textContent = "Checking GitHub releases…";
@@ -1267,6 +1280,7 @@
               connect.textContent = "Check authorization";
               return;
             }
+            clearTimeout(githubExpiry);
             devicePrompt = null;
             promptPanel.replaceChildren();
             promptPanel.className = "";
@@ -1280,6 +1294,7 @@
         } finally { if (attempt === githubGeneration) connect.disabled = false; }
       };
       disconnect.onclick = async function () {
+        clearTimeout(githubExpiry);
         githubGeneration++;
         promptPanel.replaceChildren();
         connect.disabled = disconnect.disabled = true;

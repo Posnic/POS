@@ -14,6 +14,8 @@ On a shared host, Posnic checks every participating branch’s approval before s
 
 Choose **Open GitHub** to open the device authorization page. The link goes to https://github.com/login/device and includes no repository name or code. Confirm the app and read-only access on GitHub, then return to Posnic and choose **Check authorization**. If the browser does not open, type that address directly into your browser. Keep the code private. GitHub access alone does not approve a release for installation.
 
+When the one-time code expires, Posnic clears the code and link automatically. Choose **Connect with GitHub** again. A delayed response from the expired attempt cannot fill the new prompt. If another tab is already requesting a code for the same manager and branch, wait for that request to finish and use one tab.
+
 If you choose **Check authorization** too soon, the device code stays visible. Wait the indicated time before checking again. Enter the code only on GitHub. If you decline or the connection expires, choose **Connect with GitHub** to start again.
 
 If GitHub cannot provide the repository or release, Posnic clears the release list and unlocks the form. Check the HTTPS address, the app’s selected repositories and whether the release is still published. Reconnect and review the exact version again. A failed download leaves the installed extension and its data in place. A temporary request limit keeps the connection available until it expires. Wait before retrying.

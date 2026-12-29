@@ -137,7 +137,7 @@ test('private releases show warnings, scope changes stop staging and disconnect 
                 sha256: 'a'.repeat(64),
               })),
             });
-          if (input.action === 'start') return done({ ref: 'demo', code: 'DEMO-CODE' });
+          if (input.action === 'start') return done({ ref: 'demo', code: 'DEMO-CODE', expiresInMs: window.codeLifetime || 60000 });
           if (input.action === 'list')
             return done({
               assets: ['approved', 'unreviewed', 'blocked', 'unknown'].map((status, i) => ({
@@ -300,4 +300,18 @@ test('private releases show warnings, scope changes stop staging and disconnect 
       assert.equal(await button('Apply on next restart').count(), 0);
       assert.ok(await button('Check authorization').isEnabled());
     }
+    await button('Disconnect').click();
+    await page.evaluate(() => { window.codeLifetime = 1200; window.holdAction = 'list'; });
+    await button('Connect with GitHub').click();
+    await button('Check authorization').click();
+    await page.getByText(/GitHub code expired/).waitFor();
+    assert.equal(await link.count(), 0);
+    assert.equal(await page.getByText(/DEMO-CODE/).count(), 0);
+    assert.ok(await page.getByLabel('GitHub repository URL').isEnabled());
+    await page.evaluate(() => { window.codeLifetime = 60000; window.holdAction = null; });
+    await button('Connect with GitHub').click();
+    await page.evaluate(() => window.lateReply());
+    await link.waitFor();
+    assert.equal(await page.getByText(/late.zip|cancelled.orders/).count(), 0);
+    assert.ok(await button('Check authorization').isEnabled());
 });
