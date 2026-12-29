@@ -32,7 +32,8 @@ test('Register summary reads on demand, discards late replies and clears figures
         panel.open=false;
         panel.dispatchEvent(new dom.window.Event('close'));
     };
-    const refresh=panel.querySelector('button');
+    const refresh=panel.querySelector('footer button:first-child');
+    assert.notEqual(refresh,panel.querySelector('#shift-wallet-return'));
     const details=panel.querySelector('#shift-details');
     const figures=()=>[...panel.querySelectorAll('dd')].map(e=>e.textContent);
     const data={expected:12,opening:10,cashNet:2,received:2,total:2};

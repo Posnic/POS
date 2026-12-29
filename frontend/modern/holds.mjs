@@ -911,7 +911,24 @@ export function mountHolds(root,{notes,unfinishedSearch,showPaymentStatus,offerC
         for(const info of entries){
             const action=document.createElement('button');
             const label=[info.number,money(info.total)].join(' · ');
-            action.textContent=label;
+            const single=direct && entries.length===1 && !recoveryUnavailable;
+            if(direct){
+                action.textContent=t('lang_modern_check_payment','Check payment');
+                if(single){
+                    action.classList.add('primary');
+                    notice.id='cash-review-status';
+                    action.setAttribute('aria-describedby',notice.id);
+                }else{
+                    const reference=document.createElement('bdi');
+                    reference.textContent=info.number;
+                    const amount=document.createElement('bdi');
+                    amount.textContent=money(info.total);
+                    const check=document.createElement('span');
+                    check.textContent=action.textContent;
+                    action.classList.add('cash-choice');
+                    action.replaceChildren(reference,check,amount);
+                }
+            }else action.textContent=label;
             action.onclick=async()=>{
                 if(panel.getAttribute('aria-busy'))return;
                 panel.setAttribute('aria-busy','true');
@@ -939,7 +956,14 @@ export function mountHolds(root,{notes,unfinishedSearch,showPaymentStatus,offerC
                     action.remove();
                     close.focus();
                 }catch{
-                    if(panel.open)notice.textContent=label+' · '+warning;
+                    if(!panel.open)return;
+                    if(direct){
+                        const reference=document.createElement('bdi');
+                        reference.textContent=info.number;
+                        const amount=document.createElement('strong');
+                        amount.textContent=money(info.total);
+                        notice.replaceChildren(reference,amount,warning);
+                    }else notice.textContent=label+' · '+warning;
                 }finally{
                     panel.removeAttribute('aria-busy');
                     action.removeAttribute('aria-disabled');

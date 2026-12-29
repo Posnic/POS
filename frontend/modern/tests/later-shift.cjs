@@ -32,6 +32,12 @@ module.exports=async function laterShift(page,db,register,bill,capture,onShift,p
     await page.waitForSelector('.layout-choice',{visible:true,timeout:30000});
     if(!await page.$('.keyboard-sale'))await page.select('.layout-choice','keyboard');
     await page.waitForSelector('#product-query',{visible:true,timeout:10000});
+    // This fixture uses INR. Compare the full display, including decimal commas,
+    // local digits and bidi marks, instead of stripping punctuation to parse it.
+    const cash=await page.evaluate(code=>{
+        const format=new Intl.NumberFormat(code||document.documentElement.lang,{style:'currency',currency:'INR'}).format;
+        return Object.fromEntries([0,5,10,40,50,75,80,90].map(value=>[value,format(value)]));
+    },locale);
     if(process.argv.includes('--balance-layouts')){
         const wait=selector=>page.waitForSelector(selector,{visible:true,timeout:6000});
         const partial=await db.collection('sales').findOne({customer_id:bill.customer_id,payment_status:'Partialy Paid'});
@@ -54,7 +60,7 @@ module.exports=async function laterShift(page,db,register,bill,capture,onShift,p
             await wait('#balance h3:focus');
             assert.ok(await page.$('#balance-action[hidden]'));
             assert.ok(await page.$('#balance-amount[hidden]'));
-            assert.deepEqual(await page.$$eval('#balance dd',els=>els.map(el=>Number(el.textContent.replace(/[^0-9.]/g,'')))),[80,75,5]);
+            assert.deepEqual(await page.$$eval('#balance dd',els=>els.map(el=>el.textContent)),[cash[80],cash[75],cash[5]]);
             assert.ok(await page.$eval('#cancel-balance',el=>{
                 const r=el.getBoundingClientRect();
                 return r.left>=0 && r.right<=innerWidth && r.bottom<=innerHeight && r.height>=44;
@@ -90,7 +96,7 @@ module.exports=async function laterShift(page,db,register,bill,capture,onShift,p
             await page.tap(note);
             await page.keyboard.type('1');
             assert.ok(await page.$('#balance-action:enabled'));
-            assert.ok(await page.$eval('#balance-left',el=>el.textContent.includes('10')));
+            assert.ok(await page.$eval('#balance-left',(el,change)=>el.textContent.includes(change),cash[10]));
             assert.ok(await page.$eval('#balance-count',el=>el.scrollWidth<=el.clientWidth &&
                 [...el.querySelectorAll('input')].every(input=>input.getBoundingClientRect().height>=44)));
             assert.ok(await page.$eval(note,el=>{
@@ -113,18 +119,20 @@ module.exports=async function laterShift(page,db,register,bill,capture,onShift,p
             await page.focus('#product-query');
             await page.keyboard.type(product,{delay:22});
             await page.keyboard.press('Enter');
+            const line='.lines [role=spinbutton]';
             if(narrow){
-                await wait('#open-cart');
+                // The basket button stays visible but inert during item lookup.
+                await page.waitForSelector(line,{timeout:6000});
+                await wait('#open-cart:not([inert])');
                 await page.tap('#open-cart');
             }
-            const line='.lines [role=spinbutton]';
             await wait(line);
             const total='#sale-cart .total output';
-            await page.waitForFunction(selector=>document.querySelector(selector).textContent.includes('40'),
-                {timeout:5000},total);
+            await page.waitForFunction((selector,value)=>document.querySelector(selector).textContent.includes(value),
+                {timeout:5000},total,cash[40]);
             await page.tap('.lines [role=spinbutton] + button');
-            await page.waitForFunction(selector=>document.querySelector(selector).textContent.includes('80'),
-                {timeout:5000},total);
+            await page.waitForFunction((selector,value)=>document.querySelector(selector).textContent.includes(value),
+                {timeout:5000},total,cash[80]);
             const before=await page.$eval(total,el=>el.textContent);
             await page.tap(more+' summary');
             await wait('#take-payment:enabled');
@@ -134,8 +142,7 @@ module.exports=async function laterShift(page,db,register,bill,capture,onShift,p
             await page.tap('#balance-action');
             await wait('#balance h3');
             assert.ok(await page.$eval('#balance-action',el=>el.hidden && !el.offsetWidth));
-            assert.deepEqual(await page.$$eval('#balance dd:not([hidden])',els=>els.map(
-                el=>Number(el.textContent.replace(/[^0-9.]/g,'')))),[40]);
+            assert.deepEqual(await page.$$eval('#balance dd:not([hidden])',els=>els.map(el=>el.textContent)),[cash[40]]);
             await capture('collect-draft-'+layout);
             await page.keyboard.press('Enter');
             await page.tap('#cancel-balance');
@@ -143,8 +150,8 @@ module.exports=async function laterShift(page,db,register,bill,capture,onShift,p
             assert.equal(await page.$eval(total,el=>el.textContent),before);
             assert.equal(await page.$eval(line,el=>el.getAttribute('aria-valuenow')),'2');
             await page.tap('.lines button:has(+ [role=spinbutton])');
-            await page.waitForFunction(selector=>document.querySelector(selector).textContent.includes('40'),
-                {timeout:5000},total);
+            await page.waitForFunction((selector,value)=>document.querySelector(selector).textContent.includes(value),
+                {timeout:5000},total,cash[40]);
             await page.tap('.lines button:has(+ [role=spinbutton])');
             await page.waitForSelector(line,{hidden:true,timeout:5000});
             assert.equal((await db.collection('sales').findOne({_id:bill._id})).payment_status,'Unpaid');
@@ -191,8 +198,8 @@ module.exports=async function laterShift(page,db,register,bill,capture,onShift,p
     await page.keyboard.press('a');
     await page.keyboard.up('Control');
     await page.keyboard.type('50');
-    assert.ok(await page.$eval('#balance-left',el=>el.textContent.includes('10') &&
-        parseFloat(getComputedStyle(el).fontSize)>=16 && el.scrollWidth<=el.clientWidth));
+    assert.ok(await page.$eval('#balance-left',(el,change)=>el.textContent.includes(change) &&
+        parseFloat(getComputedStyle(el).fontSize)>=16 && el.scrollWidth<=el.clientWidth,cash[10]));
     assert.equal((await db.collection('sales').findOne({_id:bill._id})).payment_status,'Unpaid');
     await capture('balance-review');
     assert.equal(await page.$('#balance-count input'),null);
@@ -211,7 +218,7 @@ module.exports=async function laterShift(page,db,register,bill,capture,onShift,p
         for(let i=0;i<target;i++)await page.keyboard.press('Tab');
         await page.waitForSelector('#balance-count input[data-minor="5000"]:focus',{timeout:3000});
         for(const key of ['+','+','-'])await page.keyboard.press(key);
-        assert.ok(await page.$eval('#balance-left',el=>el.textContent.includes('10')));
+        assert.ok(await page.$eval('#balance-left',(el,change)=>el.textContent.includes(change),cash[10]));
         assert.ok(await page.$('#balance-action:enabled'));
         await capture('count-keyboard');
     }
@@ -234,8 +241,8 @@ module.exports=async function laterShift(page,db,register,bill,capture,onShift,p
         await page.waitForSelector('#balance',{hidden:true,timeout:6000});
         await page.waitForSelector('#product-query:focus',{timeout:4000});
         assert.equal(await page.evaluate(()=>window.cashWrites),1);
-        assert.ok(await page.$eval('#receipt-status',(el,number)=>el.textContent.includes(number) &&
-            el.textContent.includes('40.00') && el.textContent.includes('10.00'),bill.sales_id));
+        assert.ok(await page.$eval('#receipt-status',(el,number,amounts)=>el.textContent.includes(number) &&
+            el.textContent.includes(amounts[40]) && el.textContent.includes(amounts[10]),bill.sales_id,cash));
         await capture('direct-confirmed');
         console.log('STATE cash confirmed directly, returned change and scan focus');
     }else await checkInterruptedPayment();
@@ -284,9 +291,10 @@ module.exports=async function laterShift(page,db,register,bill,capture,onShift,p
     try{await page.keyboard.press('g');}finally{await page.keyboard.up('Alt');}
     await page.waitForSelector('#shift-details',{visible:true,timeout:10000});
     const figures=await page.$$eval('#shift-summary dd',rows=>Object.fromEntries(
-        rows.map(row=>[row.dataset.shift,Number(row.textContent.replace(/[^0-9.-]/g,''))])));
+        rows.map(row=>[row.dataset.shift,row.textContent])));
+    const expected={expected:cash[90],opening:cash[50],received:cash[40],earlier:cash[40],sales:cash[0]};
     await capture('later-shift');
-    assert.deepEqual(figures,{expected:90,opening:50,received:40,earlier:40,sales:0});
+    assert.deepEqual(figures,expected);
     await page.keyboard.press('Escape');
     await close(next,90);
     const current=await registers.findOne({register_name:register.register_name,register_status:'Closed',
@@ -371,6 +379,11 @@ module.exports=async function laterShift(page,db,register,bill,capture,onShift,p
                     await wait('#product-query:focus');
                 }
                 assert.equal(await page.$eval('#check-credit-cash',el=>el.getBoundingClientRect().height>=44),true);
+                if(pack){
+                    assert.equal(await page.$eval('#check-credit-cash',el=>el.textContent),
+                        [pack.lang_payment_unknown,pack.lang_check_payment_status].join(' · '));
+                    assert.ok(await page.$eval('#product-query',el=>el.getAttribute('aria-describedby')?.split(/\s+/).includes('check-credit-cash')));
+                }
                 await capture('recover-on-open');
                 const openCheck=async()=>{
                     if(!pointer){
@@ -384,6 +397,40 @@ module.exports=async function laterShift(page,db,register,bill,capture,onShift,p
                     await activate('#check-credit-cash');
                     await wait('.cash-review[open]');
                 };
+                if(process.argv.includes('--multiple-recovery')){
+                    // Add a local reference only. Opening a list must not verify an arbitrary receipt.
+                    const extra=await page.evaluate(id=>{
+                        const key=Object.keys(localStorage).find(k=>k.startsWith('posnic.parked.cash.v1.') && k.endsWith('.'+id));
+                        if(!key)throw Error('Pending collection missing');
+                        const other=key.slice(0,-id.length)+'0123456789abcdefabcdef12';
+                        if(localStorage.getItem(other)!==null)throw Error('Fixture key in use');
+                        localStorage.setItem(other,JSON.stringify({number:'TEST-ALT-007',total:50,received:50,source:'credit'}));
+                        return other;
+                    },String(bill._id));
+                    try{
+                        await openCheck();
+                        const rows=await page.$$eval('.cash-review section button',buttons=>buttons.map(el=>({
+                            reference:el.querySelector('bdi')?.textContent,text:el.textContent,
+                            fits:el.scrollWidth<=el.clientWidth+1 && el.getBoundingClientRect().height>=44 &&
+                                [...el.querySelectorAll('bdi')].every(field=>{
+                                    const range=document.createRange();
+                                    range.selectNodeContents(field);
+                                    return new Set([...range.getClientRects()].map(rect=>Math.round(rect.top))).size===1;
+                                })
+                        })));
+                        await capture('recover-choose');
+                        assert.equal(rows.length,2);
+                        for(const [number,amount] of [[bill.sales_id,cash[40]],['TEST-ALT-007',cash[50]]]){
+                            const row=rows.find(item=>item.reference===number);
+                            assert.ok(row?.fits && row.text.includes(amount) &&
+                                row.text.includes(pack?.lang_modern_check_payment||'Check payment'));
+                        }
+                        assert.deepEqual(checks,[]);
+                        assert.deepEqual(writes,[]);
+                        await page.keyboard.press('Escape');
+                        await wait('#check-credit-cash:focus');
+                    }finally{await page.evaluate(key=>localStorage.removeItem(key),extra);}
+                }
                 // A failed check cannot dismiss the marker or claim the payment failed.
                 await page.evaluate(()=>{
                     const client=window.PosnicPro,get=client.get.bind(client);
@@ -395,18 +442,40 @@ module.exports=async function laterShift(page,db,register,bill,capture,onShift,p
                 });
                 await openCheck();
                 await wait('.cash-review:not([aria-busy]) section button');
-                await page.keyboard.press('Escape');
-                await wait('#check-credit-cash:focus');
-                await openCheck();
-                await wait('.cash-review [role=status] strong');
-                assert.ok(await page.$eval('.cash-review [role=status]',(el,number)=>
-                    el.textContent.includes(number) && el.textContent.includes('40') && el.textContent.includes('10'),bill.sales_id));
+                await capture('recover-offline');
+                if(pack){
+                    assert.ok(await page.$eval('.cash-review [role=status]',(el,warning)=>{
+                        const r=el.getBoundingClientRect();
+                        return el.textContent.includes(warning) && r.top>=0 && r.bottom<=innerHeight &&
+                            el.scrollWidth<=el.clientWidth+1;
+                    },pack.lang_modern_balance_unknown));
+                }
+                const retry='.cash-review section button';
+                assert.ok(await page.$eval(retry,(el,label,number,amount)=>{
+                    const status=document.getElementById(el.getAttribute('aria-describedby'));
+                    const r=el.getBoundingClientRect();
+                    return el.textContent===label && status?.querySelector('bdi')?.textContent===number &&
+                        status.querySelector('strong')?.textContent===amount &&
+                        r.height>=44 && el.contains(document.elementFromPoint(r.left+r.width/2,r.top+r.height/2));
+                },pack?.lang_modern_check_payment||'Check payment',bill.sales_id,cash[40]));
+                if(process.argv.includes('--retry-in-place')){
+                    if(!pointer)assert.ok(await page.$(retry+':focus'));
+                    await activate(retry);
+                }else{
+                    await page.keyboard.press('Escape');
+                    await wait('#check-credit-cash:focus');
+                    await openCheck();
+                }
+                await wait('.cash-review:not([aria-busy]):has(section:empty) [role=status] strong');
+                assert.ok(await page.$eval('.cash-review [role=status]',(el,number,amounts)=>
+                    el.textContent.includes(number) && el.textContent.includes(amounts[40]) && el.textContent.includes(amounts[10]),bill.sales_id,cash));
                 assert.equal(await page.$('#check-credit-cash:not([hidden])'),null);
                 await capture('recover-confirmed');
                 if(pointer)await activate('.cash-review footer button');
                 else await page.keyboard.press('Escape');
                 await page.waitForSelector('#check-credit-cash',{hidden:true,timeout:5000});
                 await wait('#product-query:focus');
+                assert.ok(await page.$eval('#product-query',el=>!el.getAttribute('aria-describedby')?.split(/\s+/).includes('check-credit-cash')));
                 assert.deepEqual(writes,[]);
                 assert.deepEqual(checks,['GET']);
                 console.log('STATE',restart?'restart':'reload','failed check, receipt confirmed with one GET and no second cash request');

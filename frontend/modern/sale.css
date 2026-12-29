@@ -1298,6 +1298,12 @@
 .modern-sale .cash-review section { display: grid; gap: 8px; overflow: auto; flex-shrink: 1; }
 .modern-sale .cash-review section:empty { display: none; }
 .modern-sale .cash-review section button { margin: 5px; min-block-size: 44px; }
+.modern-sale .cash-review .cash-choice {
+    display: flex; flex-wrap: wrap; gap: 4px 12px; align-items: center;
+    justify-content: space-between; min-inline-size: 0; text-align: start; white-space: normal;
+}
+.modern-sale .cash-review .cash-choice bdi:first-child { flex-basis: 100%; text-align: match-parent; }
+.modern-sale .cash-review .cash-choice bdi:last-child { font-weight: 700; font-variant-numeric: tabular-nums; }
 .modern-sale .cash-review p strong { display: block; font-size: 1.6em; font-variant-numeric: tabular-nums; margin-block: 6px; }
 .modern-sale .cash-review footer { margin-block-start: 12px; }
 .modern-sale .parked-preview #held-customer { margin-block: 0; }
