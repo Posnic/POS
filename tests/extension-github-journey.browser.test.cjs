@@ -19,6 +19,8 @@ const {
 } = require('./helpers/extension-github-fixture.cjs');
 test('GitHub browser installation, restart, withdrawal and approved retry use the same branch pin', (t) =>
   runJourney(t));
+test('GitHub clears a consumed code even when the first release lookup must wait', (t) =>
+  runJourney(t, 'release-delay'));
 for (const mode of ['required', 'optional', 'mixed'])
   test('a paired manager retries offline startup without repeated downloads · ' + mode, (t) =>
     runJourney(t, mode)
@@ -109,6 +111,7 @@ async function runJourney(t, paired = false) {
   let tagLookups = 0;
   let recentLookups = 0;
   let denied = false;
+  let tokenRequests = 0;
   let assetFailure = 0;
   let tagFailure = 0;
   async function fetcher(url, opts) {
@@ -119,8 +122,12 @@ async function runJourney(t, paired = false) {
         interval: 5,
         expires_in: 900,
       });
-    if (url.endsWith('/access_token'))
+    if (url.endsWith('/access_token')) {
+      tokenRequests++;
+      if (paired === 'release-delay' && tokenRequests === 1)
+        return new Response(null, { status: 429, headers: { 'retry-after': '7' } });
       return Response.json(denied ? { error: 'access_denied' } : { access_token: 'fixture-only' });
+    }
     assert.equal(opts.headers.Authorization, 'Bearer fixture-only');
     const base = 'https://api.github.com/repos/example/orders/releases';
     const release = (r) => ({
@@ -137,6 +144,8 @@ async function runJourney(t, paired = false) {
     });
     if (url === base + '?per_page=20') {
       recentLookups++;
+      if (paired === 'release-delay' && recentLookups === 1)
+        return new Response(null, { status: 429, headers: { 'retry-after': '12' } });
       return Response.json(releases.map(release));
     }
     const pinned = releases.find((r) => url === base + '/tags/' + r.tag);
@@ -221,6 +230,48 @@ async function runJourney(t, paired = false) {
     });
     await page.evaluate(() => PosnicPro.extensions.showDataTablePage('installation'));
   };
+  if (paired === 'release-delay') {
+    await open();
+    await page.getByText('Connect a GitHub repository').click();
+    await page.getByLabel('GitHub repository URL').fill(repository);
+    await button('Connect with GitHub').click();
+    const code = page.getByText(/DEMO-CODE/);
+    const link = page.getByRole('link', { name: 'Open GitHub' });
+    await code.waitFor();
+    clock += 6000;
+    await button('Check authorization').click();
+    await page.getByText(/Wait 7 seconds/).waitFor();
+    assert.ok(await code.isVisible());
+    assert.ok(await link.isVisible());
+    assert.equal(recentLookups, 0);
+    clock += 7000;
+    await button('Check authorization').click();
+    await page.getByText(/Authorization succeeded.*Wait 12 seconds/).waitFor();
+    assert.equal(await code.count(), 0);
+    assert.equal(await link.count(), 0);
+    assert.equal(await button('Check authorization').count(), 0);
+    assert.equal(await button('Verify and review access').count(), 0);
+    assert.ok(await button('Refresh releases').isEnabled());
+    if (process.env.PRINT_EVIDENCE_DIR)
+      await page.screenshot({
+        path: path.join(process.env.PRINT_EVIDENCE_DIR, 'GitHub-release-delay.png'),
+        fullPage: true,
+      });
+    clock += 11000;
+    await button('Refresh releases').click();
+    await page.getByText(/Wait 1 second before/).waitFor();
+    assert.equal(recentLookups, 1);
+    clock += 1000;
+    await button('Refresh releases').click();
+    await button('Verify and review access').waitFor();
+    assert.equal(recentLookups, 2);
+    assert.equal(tokenRequests, 2);
+    assert.equal(downloads, 0);
+    assert.equal(queue.read(root), null);
+    await button('Disconnect').click();
+    await page.getByText(/Disconnected. Revoke/).waitFor();
+    return;
+  }
   if (paired === 'repository-lock') {
     const secondId = 'example.stock';
     const bytes = await zip(version, true, false, secondId);

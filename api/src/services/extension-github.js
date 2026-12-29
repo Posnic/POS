@@ -478,10 +478,19 @@ function createSource({
       try {
         return await run(key, input, ...args);
       } catch (e) {
-        if (e.code === 'extension_github_error' || e.code === 'extension_github_reconnect') throw e;
-        fail(
-          'Could not verify this GitHub release. Check repository access and package compatibility.'
-        );
+        if (e.code === 'extension_github_reconnect') throw e;
+        const known = e.code === 'extension_github_error';
+        const message = known
+          ? e.message
+          : 'Could not verify this GitHub release. Check repository access and package compatibility.';
+        // The device code was consumed even if a later release lookup failed.
+        // Never reveal another session's state or forward a provider error body.
+        const session = sessions.get(key);
+        if (input?.action === 'list' && session?.token && session.ref === input.ref) {
+          check(key, session);
+          throw Object.assign(new Error(message), { status: 409, code: 'extension_github_list_retry' });
+        }
+        fail(message);
       } finally {
         if (opening) starting.delete(key);
       }

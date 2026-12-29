@@ -1095,6 +1095,13 @@
           ". Confirm the Posnic app and read-only access, then return here and choose Check authorization." +
           (wait ? " Wait " + Math.ceil(wait/1000) + " seconds before checking again." : ""));
       }
+      function githubAuthorized() {
+        clearTimeout(githubExpiry);
+        devicePrompt = null;
+        promptPanel.replaceChildren();
+        promptPanel.className = "";
+        connect.textContent = "Refresh releases";
+      }
       function resetGitHub() {
         if (run === generation) clearTimeout(githubExpiry);
         connection = devicePrompt = null;
@@ -1280,16 +1287,15 @@
               connect.textContent = "Check authorization";
               return;
             }
-            clearTimeout(githubExpiry);
-            devicePrompt = null;
-            promptPanel.replaceChildren();
-            promptPanel.className = "";
-            connect.textContent = "Refresh releases";
+            githubAuthorized();
             renderReleases(response.assets, response.warnings, response.unresolved);
           }
         } catch (error) {
           if (attempt !== githubGeneration) return;
-          message.textContent = error.message;
+          if (connection && error.code === "extension_github_list_retry") {
+            githubAuthorized();
+            message.textContent = "Authorization succeeded. " + error.message;
+          } else message.textContent = error.message;
           if (!connection) saved.disabled = repo.disabled = manifest.disabled = false;
         } finally { if (attempt === githubGeneration) connect.disabled = false; }
       };

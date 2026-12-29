@@ -230,6 +230,40 @@ test('GitHub rate limits delay browsing and staging only on the affected connect
   await second('disconnect');
 });
 
+test('release lookup failures after authorization hide provider details and respect session scope', async () => {
+  let clock = 0;
+  let polls = 0;
+  const source = createSource({
+    clientId,
+    now: () => clock,
+    reviews: () => [],
+    fetcher: async (url) => {
+      if (url.endsWith('/device/code'))
+        return Response.json({ device_code: 'synthetic', user_code: 'DEMO-CODE', expires_in: 60 });
+      if (url.endsWith('/access_token')) {
+        polls++;
+        return Response.json({ access_token: 'fixture-only' });
+      }
+      if (clock === 5000) throw Error('private provider details');
+      return Response.json([]);
+    },
+  });
+  const { ref } = await source.run('shop', { action: 'start', repository });
+  const list = () => source.run('shop', { action: 'list', ref });
+  clock = 5000;
+  await assert.rejects(list(), {
+    code: 'extension_github_list_retry',
+    message: 'Could not verify this GitHub release. Check repository access and package compatibility.',
+  });
+  await assert.rejects(source.run('shop', { action: 'list', ref: 'stale' }), {
+    code: 'extension_github_reconnect',
+  });
+  clock++;
+  assert.deepEqual(await list(), { assets: [] });
+  assert.equal(polls, 1);
+  await source.run('shop', { action: 'disconnect', ref });
+});
+
 test('device poll interval survives transport errors and temporary rate limits', async () => {
   let clock = 0;
   let polls = 0;

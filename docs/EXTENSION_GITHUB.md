@@ -12,6 +12,8 @@ On a shared host, Posnic checks every participating branch’s approval before s
 
 ## If GitHub access changes
 
+If **Check authorization** shows a wait time and the code is still visible, wait and check again. Once Posnic confirms authorization, the code and **Open GitHub** link disappear. If the release list is delayed, choose **Refresh releases** after the indicated wait. You can use the same active connection. This step does not download or install an extension.
+
 If GitHub temporarily limits requests, wait the number of seconds shown before trying again. For an active connection Posnic uses the later of GitHub’s retry time and the reset time for an exhausted quota. It waits 60 seconds when neither gives a future time. Checking early shows the remaining wait without contacting GitHub. Disconnect still works. If the authorization expires during the wait, reconnect after the wait ends. Posnic does not automatically retry downloads.
 
 Choose **Open GitHub** to open the device authorization page. The link goes to https://github.com/login/device and includes no repository name or code. Confirm the app and read-only access on GitHub, then return to Posnic and choose **Check authorization**. If the browser does not open, type that address directly into your browser. Keep the code private. GitHub access alone does not approve a release for installation.
