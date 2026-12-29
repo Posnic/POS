@@ -60,7 +60,8 @@ module.exports = {
   async creationStatus(req, res) {
     if (!can(req, 'read') || !can(req, 'write')) return fail(res, 'Unauthorized access', 403);
     try {
-      const data = await repository.creationStatus(req.body?.idempotencyKey, contextOf(req));
+      res.set('Cache-Control', 'private, no-store');
+      const data = await repository.creationStatus(req.headers?.['idempotency-key'], contextOf(req));
       return ok(res, data, data ? 'Quote saved' : 'Quotation not confirmed');
     } catch {
       return fail(res, 'Could not check quotation', 503);

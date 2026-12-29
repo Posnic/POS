@@ -4706,7 +4706,7 @@ td.payable-total, td.pay_amount_total, td.discount-percentage-line-heigth { padd
     .quotes-split #quotes_view_head .btn { padding-inline: 8px; }
     .quotes-split #quotes_view_head .q-actions { gap: 5px; }
 }
-#qe_save_issue {
+#basket-quote-recovery, #qe_save_issue {
     color: var(--theme-text-primary, #202633);
     background: var(--theme-card-bg, #fff);
     border-inline-start: 4px solid var(--theme-warning-color, #b45309);
@@ -4714,7 +4714,19 @@ td.payable-total, td.pay_amount_total, td.discount-percentage-line-heigth { padd
     padding: 6px 12px;
     overflow-wrap: anywhere;
 }
-#qe_save_issue a {
+#basket-quote-recovery {
+    display: flex;
+    align-items: center;
+    flex-wrap: wrap;
+    gap: .5rem;
+    padding-block: 0;
+    font-size: .875rem;
+    line-height: 1.25;
+}
+@media (pointer: coarse) {
+    #basket-quote-recovery a { min-height: 44px; display: inline-flex; align-items: center; }
+}
+#basket-quote-recovery a, #qe_save_issue a {
     display: inline-block;
     padding: .35rem .25rem;
     color: inherit;
@@ -4722,7 +4734,7 @@ td.payable-total, td.pay_amount_total, td.discount-percentage-line-heigth { padd
     text-underline-offset: .2em;
 }
 /* Keep native keyboard focus visible despite the Classic link reset. */
-#qe_save_issue a:focus { outline: 2px solid currentColor !important; outline-offset: 2px; }
+#basket-quote-recovery :focus, #qe_save_issue a:focus { outline: 2px solid currentColor !important; outline-offset: 2px; }
 #quote-retry-choice {
     inline-size: min(27rem, calc(100% - 2rem));
     padding: 1.25rem;

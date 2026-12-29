@@ -10,7 +10,11 @@ jest.mock(
     }
 );
 const mockUpsert = jest.fn();
+const mockStatus = jest.fn();
 jest.mock('../../../src/repositories/quote.repository', () => class {
+  creationStatus(...args) {
+    return mockStatus(...args);
+  }
   upsertQuote(...args) {
     return mockUpsert(...args);
   }
@@ -35,6 +39,16 @@ test('checking a quotation creation requires both sale permissions', async () =>
     await controller.creationStatus({ user: { access: { sale } } }, res);
     expect(res.status).toHaveBeenCalledWith(403);
   }
+});
+test('a read uses only the header reference and prevents caching across cashiers', async () => {
+  const res = { ...response(), set: jest.fn() };
+  mockStatus.mockResolvedValue({ id: 'saved', quote_id: 'QUO-000123' });
+  await controller.creationStatus({
+    ...req, headers: { 'idempotency-key': 'ticket' }, body: { idempotencyKey: 'ignored' },
+  }, res);
+  expect(mockStatus).toHaveBeenCalledWith('ticket', expect.objectContaining({ branchId: req.user.branch_id }));
+  expect(res.set).toHaveBeenCalledWith('Cache-Control', 'private, no-store');
+  expect(res.json.mock.calls[0][0].data.quote_id).toBe('QUO-000123');
 });
 test('a retry cannot expose the saved number without sale read or create without write', async () => {
   mockUpsert.mockResolvedValue({

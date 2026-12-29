@@ -1059,6 +1059,7 @@ const buildCorsOptions = (req) => ({
     'X-XSRF-TOKEN',
     'X-Device-Id',
     'X-Branch-Id',
+    'Idempotency-Key',
     'kioskkey',
   ],
   exposedHeaders: ['set-cookie', CSRF_RESPONSE_HEADER],

@@ -103,6 +103,7 @@ PosnicPro.sales = {
         return sub;
     },
     showAdd: function () {
+        PosnicPro.sales._quoteBasketGeneration = (PosnicPro.sales._quoteBasketGeneration || 0) + 1;
         PosnicPro.sales.resetOrderRequest();
         PosnicPro.sales.refreshDrawer();
         if (PosnicPro.askposnic) PosnicPro.askposnic.checkout = null;
@@ -144,6 +145,7 @@ PosnicPro.sales = {
         var element = document.getElementById("table_return_page_parent");
         element.appendChild(newDiv);
         $('#sales_table').find('table').attr('id', 'sales_new_items_table');
+        PosnicPro.quotes._checkPreviousCreate(true);
         $('#sale_return_view_list').remove();
         if (PosnicPro.sales.SaleAction === 'return' || PosnicPro.sales.SaleAction === 'edit') {
             PosnicPro.sales.setDefaults();
@@ -8514,6 +8516,7 @@ PosnicPro.sales.setDefaults = function () {
 // "Sales cancelled" notification when isFalse is not explicitly false.
 PosnicPro.sales.clear = PosnicPro.sales.clear || {};
 PosnicPro.sales.clear.cartItems = function (isFalse) {
+    PosnicPro.sales._quoteBasketGeneration = (PosnicPro.sales._quoteBasketGeneration || 0) + 1;
     PosnicPro.sales.resetOrderRequest();
     /*
      * setDefaults fills the walk-in customer, so NOTHING before it may
@@ -10788,36 +10791,62 @@ PosnicPro.quotes = {
             }
         };
     },
-    _checkPreviousCreate: function () {
-        var quotes = PosnicPro.quotes, editor = quotes._ed, receipt = quotes._quoteReceipt(true);
+    _basketQuotesEnabled: function () {
+        try { return JSON.parse(PosnicPro.local.get('general_settings') || '{}').quotes_enable !== false; }
+        catch (_) { return true; }
+    },
+    _checkPreviousCreate: function (basket) {
+        var quotes = PosnicPro.quotes, editor = quotes._ed, receipt = quotes._quoteReceipt(!basket);
         var key = receipt.read(), route = window.location.hash;
-        if (!key) return;
+        if (basket) $('#basket-quote-recovery').remove();
+        if (!key || (basket && !quotes._basketQuotesEnabled())) return;
+        function current() {
+            return window.location.hash === route && (basket || editor === quotes._ed) &&
+                quotes._quoteReceipt(!basket).slot === receipt.slot && receipt.read() === key;
+        }
         function draftState() {
+            if (basket) return JSON.stringify(quotes._basketQuote());
             return JSON.stringify([editor, $('#quotes_edit_card :input').map(function () {
                 return this.type === 'checkbox' || this.type === 'radio' ? this.checked : this.value;
             }).get()]);
         }
         var initial = draftState();
-        var notice = $('<div id="qe_save_issue" role="status"></div>')
-            .text(PosnicPro.i18n.t('lang_modern_quote_check', 'Check Quotes before starting another quotation.'))
-            .insertAfter('#qe_title');
-        PosnicPro.post({ url: 'quotes/creation-status', data: JSON.stringify({ idempotencyKey: key }),
+        var notice = $('<div role="status"></div>')
+            .text(PosnicPro.i18n.t('lang_modern_quote_check', 'Check Quotes before starting another quotation.'));
+        if (basket) notice.attr('id', 'basket-quote-recovery').appendTo('#sale-header-actions');
+        else notice.attr('id', 'qe_save_issue').insertAfter('#qe_title');
+        PosnicPro.get({ url: 'quotes/creation-status', data: {}, idempotencyKey: key,
             quietStatuses: [403, 503] }, function (response) {
             var saved = response && response.data;
-            if (!saved || !/^[a-f0-9]{24}$/.test(saved.id) || !notice[0]?.isConnected ||
-                window.location.hash !== route || editor !== quotes._ed ||
-                quotes._quoteReceipt(true).slot !== receipt.slot || receipt.read() !== key) return;
+            if (!saved || !/^[a-f0-9]{24}$/.test(saved.id) || !notice[0]?.isConnected || !current()) return;
             notice.text(PosnicPro.i18n.t('lang_modern_quote_saved', 'Quotation saved') + ' · ');
             $('<a></a>').attr('href', '#/quotes/' + saved.id)
                 .text(PosnicPro.i18n.t('lang_open', 'Open') + ' ' + saved.quote_id)
                 .on('click', function (event) {
-                    if (editor !== quotes._ed || quotes._quoteReceipt(true).slot !== receipt.slot ||
-                        receipt.read() !== key || route !== window.location.hash) return event.preventDefault();
+                    if (!current()) return event.preventDefault();
                     if (event.ctrlKey || event.metaKey || event.shiftKey) return;
+                    if (basket && (quotes._basketQuote().items.length || initial !== draftState())) {
+                        event.preventDefault();
+                        PosnicPro.alert('warning', PosnicPro.i18n.t('lang_quote_cart_kept',
+                            'Your cart is unchanged. You can continue the sale.'));
+                        return;
+                    }
                     if (initial !== draftState() && !window.confirm(PosnicPro.i18n.t(
                         'lang_discard_unsaved_changes', 'Discard unsaved changes?'))) return event.preventDefault();
-                    quotes._openingReceipt = { id: saved.id, receipt: receipt, key: key };
+                    quotes._openingReceipt = { id: saved.id, receipt: receipt, key: key, basket: basket };
                 }).appendTo(notice);
+            if (basket) {
+                $('<button type="button" class="btn btn-sm pos-compact-action"></button>')
+                    .text(PosnicPro.i18n.t('lang_keep_sale', 'Keep sale'))
+                    .on('click', function () {
+                        if (!current() || quotes._creating) return;
+                        receipt.forget(key);
+                        var body = document.querySelector('#sales_new_items_table tbody');
+                        if (quotes._quoteRequests?.get(body)?.key === key) quotes._quoteRequests.delete(body);
+                        notice.remove();
+                        $('#sales_new_item_name').focus();
+                    }).appendTo(notice);
+            }
         }, function () { /* Keep the warning and the same retry key. */ });
     },
     // A scan or repeated shortcut must not submit a second creation while
@@ -10840,9 +10869,12 @@ PosnicPro.quotes = {
             return;
         }
         if (!attempt) {
+            var previous = receipt.read();
             var bytes = window.crypto.getRandomValues(new Uint8Array(16));
             attempt = {
-                key: receipt.read() || Array.from(bytes, function (b) { return b.toString(16).padStart(2, '0'); }).join(''),
+                restored: !!previous,
+                generation: editor ? null : PosnicPro.sales._quoteBasketGeneration,
+                key: previous || Array.from(bytes, function (b) { return b.toString(16).padStart(2, '0'); }).join(''),
                 scope: scope(), until: payload.valid_until
             };
             requests.set(draft, attempt);
@@ -10865,6 +10897,13 @@ PosnicPro.quotes = {
             quotes._creating = null;
             if (flight.route !== window.location.hash || attempt.scope !== scope() || draft !== (editor ? quotes._ed : document.querySelector('#sales_new_items_table tbody'))) return;
             if (result && result.type === 'success') {
+                // Even a byte-identical basket may belong to the next customer.
+                if (!editor && (attempt.restored || attempt.generation !== PosnicPro.sales._quoteBasketGeneration)) {
+                    quotes._checkPreviousCreate(true);
+                    PosnicPro.alert('success', result.message);
+                    return;
+                }
+                if (!editor) $('#basket-quote-recovery').remove();
                 receipt.forget(attempt.key);
                 requests.delete(draft);
                 if (editor && JSON.stringify(quotes._editorQuote(editor)) !== snapshot) {
@@ -10934,6 +10973,7 @@ PosnicPro.quotes = {
                                     draft !== (editor ? quotes._ed : document.querySelector('#sales_new_items_table tbody'))) return;
                                 var current = editor ? quotes._editorQuote(editor) : quotes._basketQuote(attempt.until);
                                 if (JSON.stringify(current) !== snapshot) return;
+                                if (!editor && attempt.generation !== PosnicPro.sales._quoteBasketGeneration) return;
                                 receipt.forget(attempt.key);
                                 requests.delete(draft);
                                 quotes._createQuote(current, done, fail, editor);
@@ -11207,7 +11247,7 @@ PosnicPro.quotes = {
             if (!q) { PosnicPro.alert('error', PosnicPro.i18n.t('lang_quote_not_found', 'Quote not found')); return; }
             var opened = PosnicPro.quotes._openingReceipt;
             if (opened && opened.id === String(q._id) &&
-                opened.receipt.slot === PosnicPro.quotes._quoteReceipt(true).slot) {
+                opened.receipt.slot === PosnicPro.quotes._quoteReceipt(!opened.basket).slot) {
                 opened.receipt.forget(opened.key);
                 PosnicPro.quotes._openingReceipt = null;
             }
@@ -11854,11 +11894,8 @@ PosnicPro.quotes = {
 $(function () {
     // The quote button follows its feature switch, live like quick sale.
     var applyQuotesGate = function () {
-        var on = true;
-        try {
-            var gs = JSON.parse(PosnicPro.local.get('general_settings') || '{}');
-            on = gs.quotes_enable !== false;
-        } catch (e) { /* default on */ }
+        var on = PosnicPro.quotes._basketQuotesEnabled();
+        if (!on || window.location.hash !== '#/sales/new') $('#basket-quote-recovery').remove();
         // Toggle the tooltip WRAPPER too - hiding only the button left an
         // orphaned hoverable tooltip and an empty flex slot (owner report).
         var $wrap = $('#saveQuoteButton').closest('span[data-toggle="tooltip"]');

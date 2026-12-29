@@ -930,10 +930,89 @@ exports.exercise = async (
         location.pathname.endsWith('dashboard.html') &&
         window.PosnicPro?.quotes?._buildPdf &&
         typeof window.PosnicPro?.invoices?._pdfOpts === 'function',
-      { timeout: process.argv.includes('--quote-refresh-after-loss') ? 45000 : 15000 }
+      { timeout: process.argv.some(flag => ['--quote-refresh-after-loss', '--basket-quote-recovery'].includes(flag)) ? 45000 : 15000 }
     );
     await wait('#sales_new_item_name');
     await snap('classic-sale');
+    if (process.argv.includes('--basket-quote-recovery')) {
+      const count = await ledger.countDocuments(scope);
+      const add = async () => {
+        const tile = await page.waitForFunction(name => [...document.querySelectorAll('.wsk-cp')]
+          .find(el => el.offsetWidth && el.innerText.includes(name)), { timeout: 20000 }, productName);
+        await tile.asElement().click();
+        await wait('#sales_new_items_tbody tr[id^="touch_row_"]');
+      };
+      const cart = () => page.evaluate(() => window.PosnicPro.quotes._basketQuote().items);
+      await add();
+      const first = await cart();
+      assert.equal(first.length, 1);
+      await page.evaluate(() => {
+        const app = window.PosnicPro, post = app.post;
+        app.post = function (options, done, fail) {
+          if (options.url !== 'quotes') return post.apply(this, arguments);
+          app.post = post;
+          return post.call(this, options, () => fail({ status: 0 }), fail);
+        };
+      });
+      await wait('#saveQuoteButton');
+      await page.focus('#saveQuoteButton');
+      const response = page.waitForResponse(r => r.request().method() === 'POST' &&
+        new URL(r.url()).pathname.endsWith('/quotes'), { timeout: 10000 });
+      await press('Enter');
+      const saved = await response;
+      assert.equal(saved.status(), 200);
+      const original = (await saved.json()).data;
+      await page.waitForFunction(() => !window.PosnicPro.quotes._creating);
+      assert.deepEqual(await cart(), first);
+      assert.equal(await ledger.countDocuments(scope), count + 1);
+      const state = () => page.evaluate(() => [
+        location.hash === '#/sales/new', !!window.PosnicPro?.quotes?._quoteReceipt(false).read(),
+        !!document.querySelector('#basket-quote-recovery'), !!document.querySelector('#basket-quote-recovery a'),
+        !!document.querySelector('#saveQuoteButton')?.offsetWidth, !!window.PosnicPro?.sales?._quoteBasketGeneration
+      ]);
+      const status = res => {
+        if (new URL(res.url()).pathname.endsWith('/quotes/creation-status'))
+          console.log('STATE basket check', res.status());
+      };
+      page.on('response', status);
+      console.log('STATE before basket reload', await state());
+      await page.reload({ waitUntil: 'domcontentloaded' });
+      await page.waitForSelector('#sales_new_item_name', { visible: true, timeout: 45000 });
+      const link = '#basket-quote-recovery a';
+      try {
+        await wait(link);
+      } catch (error) {
+        console.log('STATE missing recovery', await state());
+        await snap('basket-missing');
+        throw error;
+      } finally {
+        page.off('response', status);
+      }
+      assert.equal(await page.$eval(link, el => el.hash), '#/quotes/' + original.id);
+      const paymentTop = () => page.$eval('#saveQuoteButton', button =>
+        button.getBoundingClientRect().top + window.scrollY);
+      await snap('basket-quote-recovered');
+      if (!(await cart()).length) await add();
+      const newer = await cart();
+      assert.equal(newer[0].item_name, first[0].item_name);
+      await page.focus(link);
+      await press('Enter');
+      assert.deepEqual(await cart(), newer);
+      assert.equal(new URL(page.url()).hash, '#/sales/new');
+      const withNotice = await paymentTop();
+      await snap('basket-quote-kept');
+      await page.focus('#basket-quote-recovery button');
+      await press('Enter');
+      await wait('#sales_new_item_name:focus');
+      assert.deepEqual(await cart(), newer);
+      assert.equal(await page.$('#basket-quote-recovery'), null);
+      const shift = withNotice - await paymentTop();
+      console.log('STATE payment area displacement', shift);
+      assert.ok(Math.abs(shift) <= 2);
+      assert.equal(await ledger.countDocuments(scope), count + 1);
+      console.log('STATE Recovered saved basket quote, protected newer basket and returned scan focus');
+      return;
+    }
     for (const [kind, id] of pdfRecords) {
       const encoded = await page.evaluate(
         async (kind, id) => {

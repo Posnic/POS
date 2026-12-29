@@ -95,6 +95,8 @@ test('a preflight is answered without falling through', () => {
   cors.corsHeaders({ method: 'OPTIONS', headers: { origin: 'http://localhost' } }, res, () => { nexted = true; });
   assert.equal(res.statusCode, 200);
   assert.equal(nexted, false, 'a preflight must not continue into the app');
+  assert.ok(cors.REQUEST_HEADERS.split(/, */).includes('Idempotency-Key'));
+  assert.ok(APP_JS.includes("'Idempotency-Key'"));
 });
 
 /* The kiosk login handler alone. mobileLogin next door is a near-copy, so a

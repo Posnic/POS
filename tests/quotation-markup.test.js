@@ -61,6 +61,7 @@ test('Classic keeps only a scoped reference across editor replacement and ignore
         getItem: key => values.get(key), setItem: (key, value) => values.set(key, value),
         removeItem: key => values.delete(key)
     } });
+    PosnicPro.get = (options, done, fail) => calls.push({ options, done, fail, method: 'GET' });
     const scope = { branch_id_set: 'north', userid: 'operator' };
     PosnicPro.local.get = key => scope[key];
     PosnicPro.post = (options, done, fail) => calls.push({ options, done, fail });
@@ -83,8 +84,10 @@ test('Classic keeps only a scoped reference across editor replacement and ignore
     scope.branch_id_set = 'north';
     q._ed = { ...q._ed };
     q._checkPreviousCreate();
+    assert.equal(calls[1].method, 'GET');
     assert.equal(calls[1].options.url, 'quotes/creation-status');
-    assert.deepEqual(JSON.parse(calls[1].options.data), { idempotencyKey: key });
+    assert.equal(calls[1].options.idempotencyKey, key);
+    assert.equal(Object.keys(calls[1].options.data).length, 0);
     q.edSave();
     assert.equal(JSON.parse(calls[2].options.data).idempotencyKey, key);
     calls[1].done({ data: { id: '0'.repeat(24), quote_id: 'Old' } });
@@ -224,6 +227,11 @@ test('Classic keeps the basket on a currency refusal and ignores duplicate saves
     assert.notEqual(revised.idempotencyKey, JSON.parse(calls[4].params.data).idempotencyKey);
     assert.equal(clears, 1);
     calls[7].done(ok);
+    assert.equal(clears, 2);
+    q.saveFromSale();
+    // A new basket can have an identical payload. A late success still belongs to the old one.
+    PosnicPro.sales._quoteBasketGeneration = 1;
+    calls[8].done(ok);
     assert.equal(clears, 2);
 });
 

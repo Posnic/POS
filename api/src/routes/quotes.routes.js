@@ -10,7 +10,7 @@ router.use(protect);
 // Quotes (LS2) - a priced offer, never stock, never payment.
 router.post('/', controller.create);
 // Read-only lookup. Keep the request key out of URLs and access logs.
-router.post('/creation-status', controller.creationStatus);
+router.get('/creation-status', controller.creationStatus);
 router.get('/', controller.list);
 router.get('/defaults', controller.defaults);
 router.get('/:id', controller.getById);
