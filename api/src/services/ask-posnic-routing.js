@@ -664,6 +664,126 @@ function customerProductSearch(text, trailingPeriod) {
   };
 }
 // A correction is only meaningful immediately after a failed customer lookup.
+// A short refinement is meaningful only immediately after an identified
+// customer's invoice list. Never turn an unrecognised clause into a wider list.
+function invoiceRefinement(question) {
+  const text = question
+    .trim()
+    .replace(/[?.!]+$/, '')
+    .replace(/\s+/g, ' ');
+  if (
+    /^(?:(?:how much|what['’]s the total|what is the total|total)(?: (?:altogether|in total|for (?:these|those|the listed|these listed) (?:invoices|receipts|bills)|for (?:these|those|them)))?|add (?:these|those|them) up)$/i.test(
+      text
+    )
+  )
+    return { total: true };
+  const open =
+    /^(?:open|view|show)(?: (?:receipt|bill|invoice))? #?((?=[\w./-]*\d)[\w./-]{1,100})$/i.exec(
+      text
+    );
+  if (open) return { number: open[1] };
+  const date = /(?:^| )((?:today|yesterday|(?:this|last) (?:week|month|year)))(?: instead)?$/i.exec(
+    text
+  );
+  const phrase = (date ? text.slice(0, date.index) : text).replace(/ instead$/i, '');
+  if (date && !phrase && / instead$/i.test(text)) return { period: date[1] };
+  const named =
+    /^(?:(?:show|list|find)(?: me)? )?([\p{L}][\p{L}\p{M} .’'-]{0,99})['’]s (cash|card|upi|paid|unpaid) (?:ones|bills|invoices|receipts)$/iu.exec(
+      phrase
+    );
+  const filter = named
+    ? [named[0], named[2]]
+    : /^(?:(?:show|list|find)(?: me)? )?(?:(?:only|just) )?(?:the )?(cash|upi|card|unpaid|outstanding|paid)(?: (?:ones|sales invoices|invoices|bills|receipts))?(?: only)?$/i.exec(
+        phrase
+      );
+  const product =
+    /^(?:(?:show|list|find)(?: me)? )?(?:(?:only|just) )?(?:the )?(?:ones|invoices|bills|receipts) (?:with|containing) (.{1,100})$/i.exec(
+      phrase
+    );
+  const person =
+    /^(?:(?:how|what) about |(?:the )?same for |and for |just )(?:(?:customer )?(.+?))(?:['’]s)?$/i.exec(
+      phrase
+    ) ||
+    (/ instead$/i.test(text) && /^(.+)$/.exec(phrase));
+  const value = product?.[1] || person?.[1];
+  if (filter) {
+    const kind = filter[1].toLowerCase();
+    return {
+      name: named?.[1],
+      period: date?.[1],
+      ...(/^(cash|card|upi)$/.test(kind)
+        ? { tender: kind }
+        : { selector: { field: kind === 'paid' ? 'paid' : 'unpaid' } }),
+    };
+  }
+  if (
+    !value ||
+    !/^[\p{L}][\p{L}\p{M}\p{N} .’'-]{0,99}$/u.test(value) ||
+    /\b(?:and|or|not|except|without|from|since|between|only|today|yesterday|last|week|month|year|instead|sales|stock|profit|low|payments?|invoices?|receipts?|bills?|print|refund|delete|return|sell|buy|add|remove|cancel|total|those|them|others?|that|these|it)\b/i.test(
+      value
+    )
+  )
+    return null;
+  if (product) return { selector: { field: 'product', value }, period: date?.[1] };
+  if (
+    /\b(?:cash|card|upi|paid|unpaid|outstanding)\b/i.test(value) ||
+    (/^just /i.test(phrase) && !/['’]s$/i.test(phrase))
+  )
+    return null;
+  return { name: value, period: date?.[1] };
+}
+function refineCustomerInvoices(edit, previous) {
+  if (
+    !edit ||
+    previous?.intent !== 'customer_revenue' ||
+    !previous.customer_id ||
+    !previous.customer_name ||
+    !previous.recent_sales?.periodList ||
+    !previous.scope?.branch_id ||
+    !previous.scope.to ||
+    previous.customer_profile
+  )
+    return null;
+  if (edit.number) {
+    const matches = previous.recent_sales.entries.filter((row) =>
+      [row.receipt, row.invoiceNumber].some(
+        (v) => v && String(v).toLowerCase() === edit.number.toLowerCase()
+      )
+    );
+    return matches.length
+      ? {
+          reference: {
+            field: 'view',
+            position:
+              matches.length === 1 ? previous.recent_sales.entries.indexOf(matches[0]) + 1 : 0,
+            expectedId: matches[0].id,
+          },
+        }
+      : null;
+  }
+  const prior = previous.scope.invoice_selector;
+  const selector = edit.selector || prior;
+  if (
+    (prior &&
+      edit.selector &&
+      (prior.field === 'product') !== (edit.selector.field === 'product')) ||
+    (selector?.field === 'unpaid' && (edit.tender || previous.scope.tender))
+  )
+    return { unsupported: true };
+  return {
+    intent: 'customer_revenue',
+    receiptBranch: previous.scope.branch_id,
+    period: edit.period ? require('./ask-posnic.service').periodFrom(edit.period) : previous.period,
+    reuseReportWindow: !edit.period,
+    invoiceEdit: {
+      ...(edit.total ? { totalOf: previous.recent_sales.entries } : {}),
+      name: edit.name,
+      selector,
+      tender: edit.tender || previous.scope.tender || null,
+    },
+  };
+}
+
 function invoiceCorrection(question, previous, branch) {
   const retry = previous?.invoice_retry;
   if (previous?.intent !== 'customer_revenue' || !retry || retry.branch !== String(branch))
@@ -3139,6 +3259,10 @@ async function clarify(question, kind, context, ask = ai.ask) {
           plan.period !== require('./ask-posnic.service').periodFrom(question, null, 'month')))
     )
       return fallback;
+    if (plan.report === 'stockQuantity') {
+      const quantity = require('./ai-assist-stock-quantity');
+      if (plan.period || !quantity.valid(quantity.explicit(question))) return fallback;
+    }
     const snapshot = require('./ai-assist-outlet-reports').find(capability.intent);
     if (snapshot && !snapshot.supports(question)) return fallback;
     if (
@@ -3270,4 +3394,6 @@ module.exports = {
   customerReceiptReply,
   invoiceSearch,
   invoiceCorrection,
+  invoiceRefinement,
+  refineCustomerInvoices,
 };

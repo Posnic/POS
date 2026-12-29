@@ -26,6 +26,7 @@ const belowCostInquiry =
   /^(?:(?:please|show|me|find|list|which|identify|all|any|the)\s+)*(?:items|products|skus)\s+(?:(?:whose|are|with|that|sell|selling|priced|prices?|retail|currently)\s+)*(?:below|under|less than|lower than)\s+(?:their\s+)?(?:purchase |buying |unit )?(?:costs?|purchase prices?)(?: (?:after (?:removing |excluding )?|excluding |net of |without )(?:included |sales )?(?:tax|gst|vat))?[?.!]*$/i;
 
 const variablePriceFlags = [true, 'true', 1, '1'];
+const quantities = require('./ai-assist-stock-quantity');
 const stockBalances = {
   out_of_stock: {
     filter: { $lte: 0 },
@@ -54,6 +55,7 @@ const reportIntents = [
   margin.intent,
   valuation.intent,
   ...Object.keys(stockBalances),
+  'stock_quantity',
   'below_purchase_cost',
   'missing_purchase_costs',
   'missing_selling_prices',
@@ -117,8 +119,9 @@ async function catalogPages(cursor, columns, exportPage, rowFor, compare) {
   };
 }
 
-async function depletedStock(items, match, exportPage, model, intent) {
-  const balance = stockBalances[intent];
+async function depletedStock(items, match, exportPage, model, intent, quantity) {
+  const balance =
+    intent === 'stock_quantity' ? quantities.describe(quantity) : stockBalances[intent];
   const { branch_id: outlet, ...catalog } = match;
   const demo = await require('./demo-data').filter({
     branchId: model.branchId,
@@ -146,7 +149,9 @@ async function depletedStock(items, match, exportPage, model, intent) {
           },
         },
       },
-      { $match: { onHand: { $gte: -Number.MAX_VALUE, ...balance.filter } } },
+      {
+        $match: { onHand: { $gte: -Number.MAX_VALUE, $lte: Number.MAX_VALUE, ...balance.filter } },
+      },
       { $sort: { _id: 1 } },
       ...(exportPage ? [{ $limit: 201 }] : []),
       { $project: { name: 1, itemid: 1, sku: 1, onHand: 1 } },
@@ -175,13 +180,20 @@ async function depletedStock(items, match, exportPage, model, intent) {
     intent,
     source: 'Outlet item catalog',
     link: '#/items',
-    answer: count
+    answer: quantity
       ? count +
-        (count === 1 ? ' product is' : ' products are') +
-        ' ' +
-        balance.label +
+        ' tracked product' +
+        (count === 1 ? '' : 's') +
+        ' with ' +
+        balance.description +
         ' at this outlet.'
-      : 'No active tracked products have ' + balance.description + ' at this outlet.',
+      : count
+        ? count +
+          (count === 1 ? ' product is' : ' products are') +
+          ' ' +
+          balance.label +
+          ' at this outlet.'
+        : 'No active tracked products have ' + balance.description + ' at this outlet.',
     presentation: {
       version: 1,
       title: balance.title,
@@ -450,6 +462,32 @@ async function fromChat(req, question, preferences, intent) {
     if (merge) return merge;
   }
   if (!intent && require('./ai-assist-business-health').composite(question)) return null;
+  if (!intent && quantities.unsupported(question))
+    return saveReply(req, question, {
+      intent: 'clarification',
+      answer:
+        'I can compare current quantities in the active outlet. Switch outlets to check another branch, or open Inventory Logs for past movements.',
+    });
+  const quantity =
+    !intent || intent === 'stock_quantity'
+      ? await quantities.select(req, question, preferences)
+      : undefined;
+  if (quantity) {
+    if (!quantities.valid(quantity))
+      return saveReply(req, question, {
+        intent: 'clarification',
+        answer: 'Enter the smaller stock quantity first, then the larger one.',
+      });
+    if (!req.assistAccess.cloud)
+      return saveReply(req, question, {
+        intent: 'help',
+        answer:
+          'Open Items and check the stock quantity for this outlet.\nLook for quantities ' +
+          quantities.describe(quantity).labelText +
+          '.',
+      });
+    intent = 'stock_quantity';
+  } else if (intent === 'stock_quantity') return null;
   if (!intent && require('./ai-assist-stock-snapshot').unresolvedCount(question)) {
     const offer =
       req.assistAccess.cloud &&
@@ -596,8 +634,10 @@ async function fromChat(req, question, preferences, intent) {
     selection?.basis ||
       (intent === valuation.intent && valuation.measure(question) === 'retail' ? 'retail' : 'cost'),
     locale,
-    gaps
+    gaps,
+    quantity
   );
+  if (quantity) response.quantity = quantity;
   if (intent === 'missing_product_images' && locale !== 'en' && Object.hasOwn(photoCopy, locale)) {
     const [title] = photoCopy[locale];
     response.presentation.title = title;
@@ -627,6 +667,9 @@ async function exportRows(req, res) {
   if (!req.assistAccess.cloud)
     return res.status(403).json({ type: 'error', message: 'Cloud catalog access is required.' });
   if (
+    (intent === 'stock_quantity'
+      ? !quantities.valid(req.body.quantity)
+      : req.body.quantity !== undefined) ||
     (req.body.gaps !== undefined &&
       (intent !== 'incomplete_catalog' || !validGaps(req.body.gaps))) ||
     !reportIntents.includes(intent) ||
@@ -646,7 +689,8 @@ async function exportRows(req, res) {
     req.body?.bps,
     undefined,
     req.body?.stockLocale,
-    req.body.gaps
+    req.body.gaps,
+    req.body.quantity
   );
   const { rows, columns, itemIds } = report.presentation;
   return res.json({
@@ -685,7 +729,8 @@ async function readReport(
   bps,
   basis,
   locale,
-  gaps
+  gaps,
+  quantity
 ) {
   const combined = intent === 'incomplete_catalog';
   const cost = intent === 'missing_purchase_costs';
@@ -719,8 +764,8 @@ async function readReport(
   if (intent === valuation.intent)
     return valuation.read(req, items, match, exportPage, category, basis, locale);
   if (intent === 'below_purchase_cost') return belowCost(req, items, match, exportPage);
-  if (Object.hasOwn(stockBalances, intent))
-    return depletedStock(items, match, exportPage, model, intent);
+  if (Object.hasOwn(stockBalances, intent) || intent === 'stock_quantity')
+    return depletedStock(items, match, exportPage, model, intent, quantity);
   const names = nameReports.includes(intent);
   const canEditNames =
     names &&

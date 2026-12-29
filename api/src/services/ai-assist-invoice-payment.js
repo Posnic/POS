@@ -52,7 +52,7 @@ function terms(text) {
   )
     return { payoff: true, ...method };
   const numeric =
-    /^(?:(INR|₹) *)?((?:\d+|\d{1,3}(?:,\d{3})+|\d{1,2}(?:,\d{2})+,\d{3})(?:\.\d{1,2})?)(?: (rupees?|रुपये|रुपया|ரூபாய்))?$/iu.exec(
+    /^(?:(INR|₹|Rs\.?) *)?((?:\d+|\d{1,3}(?:,\d{3})+|\d{1,2}(?:,\d{2})+,\d{3})(?:\.\d{1,2})?)(?: *(Rs\.?|INR|₹|rupees?|रुपये|रुपया|ரூபாய்))?$/iu.exec(
       value
     );
   if (numeric)
@@ -96,12 +96,21 @@ async function savedPaymentAccess(req, prefs, rows) {
     for (const { role, payload } of row.messages || []) {
       if (
         role !== 'assistant' ||
-        !['invoice_payment_details', 'invoice_payment_review', 'invoice_lookup'].includes(
-          payload?.intent
-        )
+        ![
+          'invoice_payment_details',
+          'invoice_payment_review',
+          'invoice_lookup',
+          'invoice_receipt_check',
+        ].includes(payload?.intent)
       )
         continue;
       payments.add(payload);
+      if (
+        payload.intent === 'invoice_receipt_check'
+          ? !canCheckReceipt(req, prefs)
+          : !canCollect(req, prefs)
+      )
+        continue;
       const draft = payload.invoice_payment_draft;
       const id = payload.intent === 'invoice_payment_details' ? draft?.id : payload.invoice_id;
       const source = payload.invoice_payment_source;
@@ -127,12 +136,7 @@ async function savedPaymentAccess(req, prefs, rows) {
         continue;
       if (typeof id === 'string' && /^[a-f0-9]{24}$/i.test(id)) ids.set(payload, id.toLowerCase());
     }
-  if (
-    !payments.size ||
-    !req.assistAccess.cloud ||
-    !canCollect(req, prefs) ||
-    !invoicesEnabled(req.assistFeatureValues)
-  )
+  if (!payments.size || !req.assistAccess.cloud || !invoicesEnabled(req.assistFeatureValues))
     return (payload) => !payments.has(payload);
   if (ids.size) {
     const filter = await invoiceScope(req);
@@ -293,23 +297,194 @@ function canSettle(sale, invoice, currency, amount) {
   });
 }
 
-async function prepare(req, question) {
-  const text = collectionText(question);
-  const match =
-    /^(?:please\s+)?(?:record|collect|receive|apply)\s+(?:(?:a\s+)?(?:customer\s+)?payment\s*(?:of\s+)?)?(.*?)\s*(?:against|on|for|towards?|to)\s+(?:(?:a|an|the|this)\s+)?(?:(?:outstanding|unpaid|overdue|open)\s+)?invoice(?:\s+#?([\w./-]{1,100}))?$/i.exec(
+// Put explicit invoice and payment slots in the same order for the existing
+// amount parser. Never infer a payment from a bare invoice number or tender.
+function collectionRequest(text) {
+  const leading =
+    /^for (?:the )?invoice #?([\w./-]{1,100}),? ((?:record|collect|receive|apply) .+)$/i.exec(text);
+  if (leading) text = leading[2] + ' for invoice ' + leading[1];
+  const trailing =
+    /^((?:record|collect|receive|apply) .+?) ((?:against|on|for|towards?|to) (?:the )?invoice #?[\w./-]{1,100})(?:(?: of | for |: *)(.+)| ((?:by|via|using|in) .+))$/i.exec(
       text
     );
+  if (trailing) {
+    const [, command, invoice, amount, method] = trailing;
+    if (
+      amount &&
+      /^(?:record|collect|receive|apply) (?:a )?(?:customer )?payment$/i.test(command)
+    ) {
+      text = command + ' of ' + amount + ' ' + invoice;
+    } else if (method && tenderSuffix.exec(method)?.index === 0) {
+      text = command + ' ' + method + ' ' + invoice;
+    }
+  }
+  return /^(?:please\s+)?(?:record|collect|receive|apply)\s+(?:(?:a\s+)?(?:customer\s+)?payment\s*(?:of\s+)?)?(.*?)\s*(?:against|on|for|towards?|to)\s+(?:(?:a|an|the|this)\s+)?(?:(?:outstanding|unpaid|overdue|open)\s+)?invoice(?:\s+#?([\w./-]{1,100}))?$/i.exec(
+    text
+  );
+}
+
+function canCheckReceipt(req, prefs) {
+  return (
+    require('./ai-assist-invoice-list').canReadInvoices(req) &&
+    platform.capabilityAllowed(prefs, 'insights', req.user)
+  );
+}
+
+function receiptQuestion(text) {
+  const before =
+    /^(?:did (?:the )?customer pay|has (?:the )?customer paid|did (?:we|you) receive|have (?:we|you) received) (.+?) (?:on|for|against|towards?) (?:the )?invoice #?([\w./-]{1,100})(?: (.+))?$/i.exec(
+      text
+    );
+  if (before)
+    return { number: before[2], filter: terms([before[1], before[3]].filter(Boolean).join(' ')) };
+  const after = /^(?:was|is) (?:the )?invoice #?([\w./-]{1,100}) paid (.+)$/i.exec(text);
+  if (after) return { number: after[1], filter: terms(after[2]) };
+}
+
+async function checkReceipt(req, { number, filter }) {
+  const manual = {
+    intent: 'help',
+    answer:
+      'Open Invoices and choose the invoice.\nCheck the payment history for the amount and payment method.',
+  };
+  if (!req.assistAccess?.cloud) return manual;
+  if (!canCheckReceipt(req, await platform.getPreferences(req)))
+    fail('Your role cannot read invoice reports.', 403);
+  if (
+    !filter ||
+    filter.payoff ||
+    (filter.amount != null && filter.amount <= 0) ||
+    !(filter.amount > 0 || filter.method)
+  )
+    return manual;
+  const invoice = await findInvoice(req, { number });
+  if (!invoice || invoice.status === 'cancelled' || !invoice.sale_id)
+    return {
+      intent: 'receipt_help',
+      answer: 'I could not identify one active invoice with that number in this outlet.',
+    };
+  const sale = await invoiceSync.loadInvoiceSale(invoice.sale_id, invoice._id, req.tenantContext);
+  const snapshot = invoiceSync.snapshotFromSale(sale);
+  if (
+    !snapshot ||
+    (invoice.customer_id && String(invoice.customer_id) !== String(sale.customer_id)) ||
+    (await invoiceSync.paymentReviewIssue(sale))
+  )
+    return manual;
+  const currency = await paymentCurrency(req, sale);
+  if (
+    !currency ||
+    !canSettle(sale, invoice, currency, filter.amount) ||
+    (filter.currency && filter.currency !== currency)
+  )
+    return manual;
+  // The initial checkout and later invoice receipts are different records.
+  // Only attest a receipt if both sides carry the same request, amount and method.
+  const receipts = invoice.payments ?? [],
+    entries = sale.invoice_payment_receipts ?? [];
+  if (!Array.isArray(receipts) || !Array.isArray(entries)) return manual;
+  const verified = new Map();
+  for (const entry of entries) {
+    if (!entry?.requestId || verified.has(entry.requestId)) return manual;
+    verified.set(entry.requestId, entry);
+  }
+  let count = 0;
+  for (const row of receipts) {
+    const entry = verified.get(row?.request_id);
+    if (
+      !entry ||
+      entry.amount !== row.amount ||
+      entry.input?.method !== row.method ||
+      !Number.isFinite(row.amount) ||
+      row.amount <= 0
+    )
+      return manual;
+    verified.delete(row.request_id);
+    if (
+      (!filter.method || row.method === filter.method) &&
+      (filter.amount == null || row.amount === filter.amount)
+    )
+      count++;
+  }
+  if (
+    verified.size ||
+    !Number.isFinite(snapshot.balance) ||
+    snapshot.balance < 0 ||
+    Number(invoice.balance) !== snapshot.balance ||
+    invoice.balance == null ||
+    invoice.balance === ''
+  )
+    return manual;
+  const description = [
+    filter.amount != null && currency + ' ' + filter.amount.toFixed(2),
+    filter.method,
+  ]
+    .filter(Boolean)
+    .join(' ');
+  return {
+    intent: 'invoice_receipt_check',
+    invoice_id: String(invoice._id),
+    invoice_payment_source: {
+      sale: String(sale._id),
+      linked: sale.source_invoice_id != null,
+      number: String(invoice.invoice_id),
+      customer: String(sale.customer_id ?? ''),
+    },
+    answer:
+      'Invoice ' +
+      number +
+      ' · Receipt check for ' +
+      description +
+      '\n' +
+      (count
+        ? count +
+          ' matching invoice receipt' +
+          (count === 1 ? '' : 's') +
+          ' recorded. Balance ' +
+          currency +
+          ' ' +
+          snapshot.balance.toFixed(2) +
+          '.'
+        : 'No matching invoice receipt found. Check the original sale for checkout payments.'),
+  };
+}
+
+function paymentGuidance(text) {
+  if (!/\binvoice\b/i.test(text)) return;
+  if (/\b(?:do not|don['’]t|never)\s+(?:record|collect|apply|take|receive|log)\b/i.test(text))
+    return 'No payment was recorded from this request.';
+  if (
+    /\b(?:supplier|vendor) invoice\b/i.test(text) &&
+    /^(?:(?:i|we) (?:already )?paid |(?:record|log|add|enter|save) (?:a )?(?:(?:vendor|supplier) )?payment\b)/i.test(
+      text
+    )
+  )
+    return 'Open Purchases and choose the supplier invoice.\nCheck existing payments before recording the amount paid. Nothing was recorded here.';
+  if (!/^(?:record|collect|apply|receive)\b/i.test(text)) return;
+  if (/\brefund\b/i.test(text))
+    return 'Review the payment and refund separately.\nNothing was recorded or refunded.';
+}
+
+async function prepare(req, question) {
+  const text = collectionText(question);
+  const guidance = paymentGuidance(text);
+  if (guidance) return { intent: 'help', answer: guidance };
+  const receipt = receiptQuestion(
+    /\?\s*$/.test(question)
+      ? question
+          .trim()
+          .slice(0, -1)
+          .replace(/\s+/g, ' ')
+          .replace(/^(?:the )?customer (?:has )?paid /i, 'Did the customer pay ')
+      : text
+  );
+  if (receipt) return checkReceipt(req, receipt);
+  const match = collectionRequest(text);
   let draft;
   const customerPayment =
     /^(?:record|collect|receive|apply|take) (?:a |the )?(?:customer payment|payment from (?:a |the )?customer)(?: of (.+))?$/i.exec(
       text
     );
-  if (req.assistAccess?.state === 'community' && (match || customerPayment))
-    return {
-      intent: 'help',
-      answer:
-        'Open Invoices and choose the unpaid invoice.\nSelect Record payment and enter only what you received. Nothing was recorded.',
-    };
   if (customerPayment) {
     const parsed = terms(customerPayment[1]);
     if (!parsed)
@@ -322,7 +497,10 @@ async function prepare(req, question) {
     const parsed = terms(match[1].trim());
     if (!parsed)
       return {
-        answer: 'Which amount and payment method should I use? Include the invoice number.',
+        answer:
+          (match[1].match(/\b(?:cash|card|upi|cheque|bank transfer)\b/gi) || []).length > 1
+            ? 'I found more than one payment method. Enter one amount and one method for this invoice.'
+            : 'Enter one amount in the invoice currency, the invoice number and the payment method.',
         intent: 'receipt_help',
       };
     draft = { ...parsed, number: match[2] };
@@ -331,13 +509,27 @@ async function prepare(req, question) {
   } else {
     const parsed = terms(text);
     const number = /^(?:invoice\s+#?|#)([\w./-]{1,100})$/i.exec(text);
-    if ((!parsed && !number) || !req.body.conversation_id) return null;
+    if (!req.body.conversation_id) return null;
+    // An unparseable amount with a tender can be a correction. Never reuse
+    // the previous amount or treat the tender as a payment breakdown query.
+    const retry =
+      !parsed &&
+      !number &&
+      /^(?:[₹$€£]|[a-z]{2,3}\.? *)?[+-]?\d/iu.test(text) &&
+      tenderSuffix.test(text);
+    if (!parsed && !number && !retry) return null;
     const previous = await platform.previousAnswer(req, req.body.conversation_id);
     if (!previous?.invoice_payment_draft) return null;
     draft = {
       ...previous.invoice_payment_draft,
       ...(number ? { number: number[1], id: undefined } : parsed),
     };
+    if (retry) {
+      delete draft.amount;
+      delete draft.payoff;
+      delete draft.method;
+      delete draft.currency;
+    }
     // A fixed receipt and a payoff are alternative instructions. Before the
     // invoice is chosen, keep only the latest explicit amount instruction.
     if (parsed?.amount != null) delete draft.payoff;
@@ -348,6 +540,18 @@ async function prepare(req, question) {
       delete draft.amount;
     }
   }
+  if (
+    !req.assistAccess?.cloud &&
+    ['community', 'unknown'].includes(req.assistAccess?.state) &&
+    (match || customerPayment)
+  )
+    return {
+      intent: 'help',
+      answer:
+        req.assistAccess.state === 'unknown'
+          ? 'Cloud access is unverified. Nothing was recorded.\nOpen Invoices, choose the unpaid invoice and select Record payment.'
+          : 'Open Invoices and choose the unpaid invoice.\nSelect Record payment and enter only what you received. Nothing was recorded.',
+    };
   const prefs = await authorize(req);
   const privateReview = prefs.store_conversations === false;
   const detected = require('./ai-assist-review-language').commandLanguage(question);

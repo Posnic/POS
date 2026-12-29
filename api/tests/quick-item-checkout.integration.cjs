@@ -710,3 +710,27 @@ test('delayed cash sale cannot write or compensate twice after recovery', async 
     assert.deepEqual(shift.register_sales, []);
     assert.deepEqual(shift.checkout_locks, []);
 });
+
+test('parked stock honors explicit outlet access through retirement', async () => {
+  const stock = require('../src/services/parked-sale-stock');
+  const products = db.collection('items');
+  const scope = { license: BaseModel.license, branch_id: BaseModel.currentBranch };
+  const item = { _id: new ObjectId(), license: scope.license, branch_access: [{ branch_id: scope.branch_id }],
+    track_inventory: true, available_quantity: 5 };
+  await products.insertOne(item);
+  const key = { _id: item._id };
+  const audit = { document: new ObjectId(), attempt: new ObjectId() };
+  await db.collection('sales').insertOne({
+    ...scope, _id: audit.document, parked_checkout_locks: [{ attempt: audit.attempt }],
+  });
+  const plan = () => stock.plan(db, scope, [{ item_id: item._id, item_quantity: 2, process: 'add' }], audit);
+  const marker = await plan();
+  assert.equal(await stock.reserve(db, scope, marker), true);
+  assert.equal((await products.findOne(key)).available_quantity, 3);
+  await stock.retire(db, scope, marker);
+  assert.deepEqual((await products.findOne(key)).parked_stock, {});
+  await products.updateOne(key, { $set: { branch_id: scope.branch_id, branch_access: [{ branch_id: new ObjectId() }] } });
+  await assert.rejects(plan(), /outlet/);
+  await products.updateOne(key, { $unset: { branch_access: '' } });
+  assert.equal((await plan()).lines.length, 1);
+});

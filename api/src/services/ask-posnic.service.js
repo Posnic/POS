@@ -523,6 +523,7 @@ function intentFrom(question) {
   if (reportLanguage.zeroTaxSales(question)) return 'zero_tax_sales';
   if (collectedTaxRequest(question)) return 'tax';
   const reorder = require('./ask-posnic-reorder.service');
+  if (reorder.coverProduct(question)) return 'stock_cover';
   if (reorder.outletForecast(question) || reorder.productRequest(question))
     return 'reorder_suggestions';
   const daily = require('./ai-assist-daily-measure').dailyMeasure(question);
@@ -735,7 +736,9 @@ function intentFrom(question) {
   if ((byWeekday && /\b(?:revenue|sales|takings|grossing)\b/i.test(question)) || byTraffic) {
     if (
       /\b(?:cash|upi|credit|card|employee|cashier|items?|products?|category|profit|customers?|average|forecast|excluding|except|across|all time|lifetime)\b/i.test(
-        question
+        byWeekday && !byTraffic && require('./ask-posnic-trends.service').dayGroups(question)
+          ? question.replace(/\baverage (?:daily )?(?=sales|revenue|takings)/i, '')
+          : question
       )
     )
       return 'unknown';

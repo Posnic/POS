@@ -452,10 +452,56 @@ function unresolvedCount(question) {
     !countRequest(question)
   );
 }
+// A conversational subject can identify the whole outlet catalog. Keep
+// names, locations, dates and extra conditions out of this grammar.
+function catalogBalance(input) {
+  const text = input
+    .replace(listRequest, '')
+    .replace(/ (?:please|pls)$/, '')
+    .replace(/ (?:right now|now|currently)$/, '')
+    .replace(/ (?:in|at) (?:my|this) (?:outlet|store|branch)$/, '');
+  const body = text.replace(/^(?:do we have |are there |is there )?(?:any |all |the )?/, '');
+  const bare = body.replace(/^(?:(?:what|which) |what's )?/, '');
+  const stock =
+    /^(?:stock|inventory) (?:is )?(?:below|less than|under) (?:zero|0)$|^(?:stock|inventory) in (?:minus|negative)$/.test(
+      bare
+    );
+  if (stock) return { report: 'negativeStock' };
+  if (/^(?:what have we|what (?:items|products|skus) have we) run out of$/.test(body))
+    return { report: 'depletedStock' };
+  if (/^(?:stock low|low stock) list$/.test(body)) return { below: false };
+  const match =
+    /^(?:what(?:'s| is)|anything|(?:what |which )?(?:products|items|goods|skus)) (?:(?:that |which )?(?:are|have|with|showing) )?(.+)$/.exec(
+      body
+    );
+  if (!match && body === text) return;
+  const condition = (match ? match[1] : body).replace(/^currently /, '');
+  if (/^(?:getting low|running (?:low|out))(?: on stock)?$/.test(condition))
+    return { below: false };
+  if (/^(?:below|under) (?:the |their )?minimum stock(?: level)?$/.test(condition))
+    return { below: true };
+  if (
+    /^(?:we (?:don't|do not) have in stock|completely sold out|no stock left|sold out|out of stock)$/.test(
+      condition
+    )
+  )
+    return { report: 'depletedStock' };
+  if (/^(?:at )?(?:zero|0) (?:balance in stock|stock|inventory)$/.test(condition))
+    return { report: 'zeroStock' };
+  if (
+    /^(?:(?:negative|minus) (?:stock|inventory|quantities)|(?:inventory|stock) (?:under|below|less than) (?:0|zero))$/.test(
+      condition
+    )
+  )
+    return { report: 'negativeStock' };
+}
+
 function quantityReport(question) {
   const count = countRequest(question);
   if (count) return count.report;
   const text = conversationalBody(question);
+  const balance = catalogBalance(text);
+  if (balance?.report) return balance.report;
   const list = text.replace(listRequest, '');
   if (list !== text) {
     const subject = list.replace(/^(?:only |just |all )?(?:the )?/, '');
@@ -571,6 +617,8 @@ function snapshot(question) {
     .replace(/\s+/gu, ' ')
     .trim()
     .replace(/री[- ]ऑर्डर/gu, 'रीऑर्डर');
+  const balance = catalogBalance(text);
+  if (balance && !balance.report) return balance;
   const tamil =
     /^(?:மறு ?ஆர்டர்|ரீ-? ?ஆர்டர்) (அளவுக்குக் கீழே|அளவில் அல்லது கீழே)(?: உள்ள பொருட்கள்)?$/u.exec(
       text

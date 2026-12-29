@@ -2365,8 +2365,14 @@ $(function () {
                         }
                         if(pendingCash?.awaitingResolution())return;
                         if(sending||queue.length){status.text(i18n.t('lang_finish_the_queued_requests_before_refreshi', 'Finish the queued requests before refreshing.'));return;}
-                        enqueue({text:view.perBill?'Draft a reminder for each overdue invoice, do not send':
-                            'Prepare payment reminders for overdue customers',keyboardChoice:true});
+                        if(scope.overdue_range && !/^(?:(?:at least|more than|under|up to|exactly) \d{1,5}|\d{1,5} to \d{1,5}) days?$/.test(scope.overdue_range)){
+                            status.text(i18n.t('lang_request_fresh_payment_reminders_before_cop', 'Request fresh payment reminders before copying.'));
+                            return;
+                        }
+                        const prompt=scope.overdue_range?
+                            'Draft one reminder per '+(view.perBill?'invoice':'customer')+' for customers '+scope.overdue_range+' overdue':
+                            view.perBill?'Draft a reminder for each overdue invoice, do not send':'Prepare payment reminders for overdue customers';
+                        enqueue({text:prompt,keyboardChoice:true});
                         renderQueue();drain();
                     });
             }
@@ -2387,7 +2393,7 @@ $(function () {
                 status.text('Checking balance…');
                 try {
                     const checked=await request('reports/payment-reminders/verify',{
-                        signature,perBill:view.perBill,report_branch:scope.branch_id
+                        signature,perBill:view.perBill,report_branch:scope.branch_id,overdue_range:scope.overdue_range
                     });
                     if(generation!==scopeRevision || !cell[0].isConnected ||
                         String(PosnicPro.local.get('branch_id_set'))!==scope.branch_id ||
@@ -2669,7 +2675,7 @@ $(function () {
             if (view.columns.length===2 && view.columns[0]==='Measure' && ['Amount','Value'].includes(view.columns[1]))
                 table.addClass('assist-measure-table');
             if (intent==='schedule_management' && view.columns.length===5) table.addClass('assist-run-history');
-            const ledger=intent==='stock_movements' && !adjustmentReview;
+            const ledger=(intent==='stock_movements' && !adjustmentReview) || (intent==='weekday_sales' && view.timeAxis==='dayGroups');
             if (ledger) table.addClass('assist-ledger');
             if (adjustmentReview && view.columns.length>=9)
                 table.addClass('assist-adjustment-table');
@@ -3158,6 +3164,15 @@ $(function () {
                 return details.length;
             },'Download weekday CSV');
         }
+        if(intent==='weekday_sales' && view.timeAxis==='dayGroups' && scope?.branch_id && view.rows.length){
+            const actions=$('<div class="assist-record-actions assist-calendar-export">').appendTo(card);
+            downloadButton(actions,scope.branch_id,async current=>{
+                if(!current())return 0;
+                const lines=view.rows.map(row=>csvRow(row));
+                await current.saveCsv(['\uFEFF',csvRow(view.columns),...lines],view.title+'-'+view.calendarDates.join('-'));
+                return lines.length;
+            },'Download comparison CSV');
+        }
         if(calendar && intent==='daily_sales' && scope?.branch_id){
             const actions=$('<div class="assist-record-actions assist-calendar-export">').appendTo(card);
             downloadButton(actions,scope.branch_id,async current=>{
@@ -3622,24 +3637,41 @@ $(function () {
         const days = ['Monday','Tuesday','Wednesday','Thursday','Friday','Saturday','Sunday'];
         return views.every(view => {
             const {rows,stats,columns,currencyDigits:digits} = view || {};
-            if (view?.timeAxis !== axis || view.currencyColumn !== 1 || view.chartColumn !== 1 ||
+            const grouped = axis === 'weekday' && view?.timeAxis === 'dayGroups';
+            const size = grouped ? 5 : 3;
+            const dates = [0,0];
+            if (grouped) {
+                if (!Array.isArray(view.calendarDates) || view.calendarDates.length !== 2 ||
+                    !view.calendarDates.every(d=>typeof d==='string' && /^\d{4}-\d{2}-\d{2}$/.test(d) &&
+                        Number.isFinite(Date.parse(d)) && new Date(d).toISOString().slice(0,10)===d)) return false;
+                const [from,to] = view.calendarDates.map(d=>Date.parse(d));
+                if (from>to || to-from>367*86400000) return false;
+                for(let d=from;d<=to;d+=86400000) dates[Number([0,6].includes(new Date(d).getUTCDay()))]++;
+                if (columns?.[0]!=='Day group' || columns[2]!=='Transactions' || columns[3]!=='Days' ||
+                    columns[4]!=='Sales/day' || rows?.length!==dates.filter(Boolean).length) return false;
+            }
+            if ((!grouped && view?.timeAxis !== axis) || view.currencyColumn !== 1 || view.chartColumn !== 1 ||
                 !Number.isInteger(digits) || digits < 0 || digits > 4 ||
-                !Array.isArray(columns) || columns.length !== 3 || typeof columns[1] !== 'string' ||
+                !Array.isArray(columns) || columns.length !== size || typeof columns[1] !== 'string' ||
                 !Array.isArray(rows) || rows.length > 367 || !Array.isArray(stats) ||
-                !rows.every(row => Array.isArray(row) && row.length === 3) || seen.has(columns[1])) return false;
+                !rows.every(row => Array.isArray(row) && row.length === size) || seen.has(columns[1])) return false;
             seen.add(columns[1]);
             if (axis !== 'weekday' && rows.length && !trendTicks(view,true)) return false;
             let total = 0n, count = 0, lastDay = -1;
-            for (const [label,value,bills] of rows) {
+            for (const [label,value,bills,span,average] of rows) {
                 if (axis === 'weekday') {
-                    const day = days.indexOf(label);
+                    const day = (grouped ? ['Weekdays','Weekends'] : days).indexOf(label);
                     if (day <= lastDay) return false;
                     lastDay = day;
                 }
-                if (!Number.isFinite(value) || value < 0 || !Number.isSafeInteger(bills) || bills <= 0) return false;
+                if (!Number.isFinite(value) || value < 0 || !Number.isSafeInteger(bills) || (grouped ? bills < 0 || (!bills && value!==0) : bills <= 0)) return false;
                 const fixed = value.toFixed(digits);
                 if (Number(fixed) !== value || value >= 1e21) return false;
-                total += BigInt(fixed.replace('.',''));
+                const units = BigInt(fixed.replace('.',''));
+                if (grouped && (span!==dates[lastDay] || !span || !Number.isFinite(average) ||
+                    average<0 || average>=1e21 || Number(average.toFixed(digits))!==average ||
+                    BigInt(average.toFixed(digits).replace('.',''))!==(units+BigInt(Math.floor(span/2)))/BigInt(span))) return false;
+                total += units;
                 count += bills;
             }
             if (!Number.isSafeInteger(count) || total > BigInt(Number.MAX_SAFE_INTEGER)) return false;
@@ -3652,7 +3684,7 @@ $(function () {
             if (!count) return stats.length === 2;
             const n = BigInt(count);
             if (stats[2]?.[0] !== 'Average bill' || stats[2]?.[1] !== money((total+n/2n)/n)) return false;
-            if (axis !== 'weekday') return stats.length === 3;
+            if (grouped || axis !== 'weekday') return stats.length === 3;
             const peak = Math.max(...rows.map(row=>row[1]));
             return stats.length === 4 && stats[3]?.[0] === 'Highest sales' &&
                 stats[3]?.[1] === rows.filter(row=>row[1]===peak).map(row=>row[0]).join(', ');
@@ -4139,7 +4171,7 @@ $(function () {
             return removeReportViews(view,error.message,row=>row.intent===view.intent && row.branch===view.branch);
         return retireReports(view,error.message,error.code==='ASSIST_CATALOG_FINANCIALS');
     }
-    const itemOnlyCatalog=new Set(['low_stock','negative_stock','zero_stock','out_of_stock','missing_product_images',
+    const itemOnlyCatalog=new Set(['low_stock','negative_stock','stock_quantity','zero_stock','out_of_stock','missing_product_images',
         'missing_selling_prices','catalog_name_review','duplicate_products']);
     // Only recheck chats that still show an employee list. A new directory
     // answer is already current. Otherwise use the same scoped history read
@@ -4894,7 +4926,7 @@ $(function () {
         if(!window.crypto?.subtle)throw Error('Use a secure POS connection to verify this report.');
         const view=report.presentation;
         const pricing=report.intent==='margin_review';
-        const stock=['negative_stock','zero_stock','out_of_stock'].includes(report.intent);
+        const stock=['negative_stock','stock_quantity','zero_stock','out_of_stock'].includes(report.intent);
         const fields=fieldReviews.has(report.intent);
         const {count,digits}=fields?{count:view.catalogCount}:stock?{count:view.stockCount}:pricing?view.marginScenario:view.valuation;
         const preview=new Map(view.itemIds.map((id,i)=>[id,view.rows[i]]));
@@ -4925,7 +4957,7 @@ $(function () {
     async function exportCatalog(report,current,collect){
         const pricing=report.intent==='margin_review';
         if(pricing && !report.presentation?.marginScenario)throw Error('Run the pricing review again to verify current prices.');
-        const stock=['negative_stock','zero_stock','out_of_stock'].includes(report.intent);
+        const stock=['negative_stock','stock_quantity','zero_stock','out_of_stock'].includes(report.intent);
         if(stock && !Number.isSafeInteger(report.presentation?.stockCount))throw Error('Run the inventory report again.');
         const fields=fieldReviews.has(report.intent);
         if(fields && (!Number.isSafeInteger(report.presentation?.catalogCount) ||
@@ -4937,7 +4969,7 @@ $(function () {
         const parts=['\uFEFF'];
         let count=0, after=null, roleScope, pageIndex=0;
         do {
-            const page=await request('reports/catalog',{report_branch:report.catalog_branch,intent:report.intent,after,gaps:report.gaps,category:report.category,bps:report.bps,stockLocale:report.stockLocale});
+            const page=await request('reports/catalog',{report_branch:report.catalog_branch,intent:report.intent,after,gaps:report.gaps,quantity:report.intent==='stock_quantity'?report.quantity:undefined,category:report.category,bps:report.bps,stockLocale:report.stockLocale});
             if(!current())return 0;
             // A permitted quantity export may be the first response after a role change.
             if(page.costVisible===false){
@@ -5450,7 +5482,7 @@ $(function () {
             recordLink($('<div class="assist-record-actions">').appendTo(feed),report.link,i18n.t('lang_new_purchase','New Purchase'));
             return;
         }
-        if(['margin_review','stock_valuation','out_of_stock','negative_stock','zero_stock','missing_selling_prices','below_purchase_cost','missing_purchase_costs','missing_product_images','incomplete_catalog','catalog_name_review','duplicate_products'].includes(report.intent) && report.link==='#/items'){
+        if(['margin_review','stock_valuation','out_of_stock','negative_stock','stock_quantity','zero_stock','missing_selling_prices','below_purchase_cost','missing_purchase_costs','missing_product_images','incomplete_catalog','catalog_name_review','duplicate_products'].includes(report.intent) && report.link==='#/items'){
             const actions=reportControls(report);
             recordLink(actions,report.link,i18n.t('lang_items','Items'));
             if(saved && nameReports.has(report.intent)){

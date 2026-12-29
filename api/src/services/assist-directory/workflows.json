@@ -1,5 +1,19 @@
 [
   {
+    "page": "onlineorders",
+    "aliases": ["pending online order review"],
+    "helpTerms": [["review", "see", "check", "find", "view"], ["online"], ["order", "orders"], ["pending", "awaiting approval", "waiting for approval"]],
+    "contextWords": ["my", "our", "incoming", "customer", "for"],
+    "guide": "Open Online orders for this outlet.\nThe queue appears when manual approval is on."
+  },
+  {
+    "page": "onlineorders",
+    "aliases": ["pending approval choices"],
+    "helpTerms": [["review", "see", "check", "find", "view"], ["pending approvals", "pending approval requests", "requests awaiting approval", "requests waiting for approval"]],
+    "contextWords": ["my", "our", "all"],
+    "guide": "Open Online orders for orders held for manual approval.\nFor other requests, which task needs approval?"
+  },
+  {
     "page": "settings/hardware",
     "aliases": ["receipt printer selection"],
     "helpTerms": [["choose", "select", "switch", "change", "set", "configure", "pick"], ["printer"], ["receipt", "receipts", "bill", "bills"]],
@@ -19,6 +33,36 @@
     "helpTerms": [["edit", "change", "customize", "customise", "design", "modify", "adjust"], ["receipt", "receipts"], ["layout", "design", "template", "format"]],
     "contextWords": ["my", "our", "on", "for", "of"],
     "guide": "Open Core Settings → Print → Receipt Design.\nIn the Receipt Designer, edit your layout and select Save designs."
+  },
+  {
+    "page": "users",
+    "form": "user_form_upload",
+    "aliases": ["employee refund access"],
+    "helpTerms": [["cashier", "cashiers", "staff", "employee", "employees", "user", "users", "team members"], ["give", "grant", "allow", "enable", "permit"], ["return", "returns", "refund", "refunds"]],
+    "contextWords": ["access", "permission", "permissions", "to", "for", "issue", "process", "make", "sales", "sale"],
+    "actionAccess": [["user", "write"]],
+    "readOnlyGuide": "Ask someone with employee write access to review this permission.",
+    "guide": "Employees → Edit → Role → Custom for individual permissions.\nTill / POS Actions → enable Refund / return. Review the refund limit and select Save."
+  },
+  {
+    "page": "users",
+    "form": "user_form_upload",
+    "aliases": ["employee discount approval"],
+    "helpTerms": [["cashier", "cashiers", "staff", "employee", "employees", "user", "users", "team members"], ["disable", "block", "prevent", "stop", "restrict", "disallow", "revoke", "remove"], ["discount", "discounts"], ["issuing", "giving", "applying", "apply", "issue", "give", "permission", "permissions", "access", "for", "from"]],
+    "contextWords": ["access", "permission", "permissions", "to", "for", "from", "applying", "issuing", "giving", "manual", "apply", "issue", "give"],
+    "actionAccess": [["user", "write"]],
+    "readOnlyGuide": "Ask someone with employee write access to review this permission.",
+    "guide": "Employees → Edit → Role → Custom for individual permissions.\nTill / POS Actions → turn off Apply discount for manager approval. Select Save."
+  },
+  {
+    "page": "users",
+    "form": "user_form_upload",
+    "aliases": ["employee financial visibility"],
+    "helpTerms": [["who can", "who may", "cashier", "cashiers", "staff", "employee", "employees", "user", "users", "team members"], ["change", "control", "manage", "restrict", "hide", "limit", "allow"], ["cost", "costs", "purchase prices", "purchase price"], ["hide", "access", "visibility", "see", "view"]],
+    "contextWords": ["purchase", "item", "product", "from", "to", "for", "can", "who", "may", "see", "view", "access", "visibility", "of"],
+    "actionAccess": [["user", "write"]],
+    "readOnlyGuide": "Ask someone with employee write access to review this permission.",
+    "guide": "Employees → Edit → Role → Custom for individual permissions.\nDashboard → Financial figures (₹) also covers profit and expenses. Review access and select Save."
   },
   {
     "page": "users",
@@ -87,6 +131,19 @@
     ],
     "excludeTerms": ["how many", "how much", "delete", "clear", "erase", "remove", "undo", "edit", "export", "cancel", "last", "this month", "this week", "and"],
     "guide": "Open Stock Counts → Inventory logs.\nSearch by item or reference and open the movement to check the adjustment."
+  },
+  {
+    "page": "purchaseorders",
+    "aliases": ["received quantity correction"],
+    "helpTerms": [
+      ["correct", "fix", "edit", "change"],
+      ["purchase", "supplier", "delivery", "received", "receiving"],
+      ["quantity", "quantities", "too many", "too few", "unit count"]
+    ],
+    "contextWords": ["on", "for", "in", "of", "a", "the", "my", "our", "receipt", "invoice", "units", "items", "wrong", "incorrect", "it", "this", "that", "accidentally", "entered", "recorded", "stock", "by", "mistake", "fully", "partially", "partial"],
+    "actionAccess": [["receiving", "write"]],
+    "readOnlyGuide": "Ask someone with receiving access to check the receipt and stock log.",
+    "guide": "Purchases → Received → Edit quantity.\nIf partial, check stock with a manager."
   },
   {
     "page": "purchaseorders",
@@ -381,6 +438,35 @@
   {
     "page": "settings/cashbook",
     "operation": "get_expenses",
+    "aliases": ["expense category entry"],
+    "helpTerms": [
+      ["expense", "expenses", "money out", "cash book", "cashbook"],
+      ["add", "enter", "create", "set up", "type"],
+      ["category", "categories"]
+    ],
+    "contextWords": ["for", "in", "to", "on", "my", "new", "another", "name", "custom"],
+    "actionAccess": [["expense", "write"]],
+    "readOnlyGuide": "Ask your shop admin for permission to record expenses in Cash Book.",
+    "guide": "Open Cash Book → Add → Money Out.\nType the new name in Category (3 to 20 characters) when recording the expense."
+  },
+  {
+    "page": "itemreport",
+    "aliases": ["item profit instructions"],
+    "reportIntent": "product_profit",
+    "helpTerms": [
+      ["profit", "profits", "profitability"],
+      ["item", "items", "product", "products"],
+      ["see", "view", "check", "find", "look up"],
+      ["per", "each", "individual", "by", "every", "breakdown", "item profit", "product profit", "product profitability", "item profitability"]
+    ],
+    "contextWords": ["the", "gross", "on", "for", "of", "from", "report", "my", "sold", "in", "sales", "made"],
+    "actionAccess": [["report", "read"]],
+    "readOnlyGuide": "Ask your shop admin for item, sales, report and financial access.",
+    "guide": "Reports → Inventory → Item.\nApply dates. Turn off Group by family for profit per item."
+  },
+  {
+    "page": "settings/cashbook",
+    "operation": "get_expenses",
     "aliases": ["expense entry"],
     "actionAccess": [["expense", "write"]],
     "readOnlyGuide": "Ask your shop admin for permission to record expenses in Cash Book.",
@@ -413,6 +499,20 @@
     "directions": "Open Items → Tools → Product availability. Search by SKU to find the product.",
     "aliases": ["product availability", "archive discontinued product", "restore product for sale", "take a product off the till"],
     "guide": "Open Items and choose Product availability. Search for the SKU, change Available for sale, then review and confirm. AI Assist can withdraw a product when you give its exact name or SKU. Check the affected bundles before approving. To offer it again, choose Product availability on the confirmation and turn Available for sale back on. Earlier receipts remain available for returns."
+  },
+  {
+    "page": "invoices",
+    "aliases": ["invoice line tax options"],
+    "helpTerms": [
+      ["invoice", "invoices"],
+      ["line", "lines", "item", "items", "row"],
+      ["tax", "gst", "vat"],
+      ["change", "edit", "select", "choose", "set", "adjust", "update", "remove"]
+    ],
+    "contextWords": ["one", "single", "just", "individual", "only", "on", "for", "in", "of", "rate", "my", "custom", "catalog", "catalogue", "draft", "issued", "per", "each", "different"],
+    "actionAccess": [["sales", "write"]],
+    "readOnlyGuide": "You need sales edit access to change a draft.\nOnly custom lines have a tax selector.",
+    "guide": "Invoices → Edit draft → choose tax on a custom line.\nCatalog lines and issued invoices have no tax selector."
   },
   {
     "page": "invoices",
@@ -454,6 +554,20 @@
       "vendor"
     ],
     "guide": "Open Suppliers and choose Add Supplier. Enter the supplier details, complete the required fields shown on the form, and save."
+  },
+  {
+    "page": "quickreport",
+    "view": "modules/dailyReport.html",
+    "aliases": ["day end export"],
+    "helpTerms": [
+      ["day end", "dayend", "end of day", "daily sales"],
+      ["download", "export", "save", "get"],
+      ["pdf", "csv", "excel", "xlsx", "export"]
+    ],
+    "contextWords": ["report", "summary", "sales", "as", "to", "file", "in", "format", "my", "our", "copy", "of"],
+    "actionAccess": [["report", "read"]],
+    "readOnlyGuide": "Ask your shop admin for report access to export the Day-End Summary.",
+    "guide": "Open Reports → Sales → Day-End. Choose the date and select Apply.\nSelect Export, then PDF, CSV or Excel."
   },
   {
     "page": "salereport",

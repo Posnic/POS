@@ -48,6 +48,12 @@ async function website(path, body, token) {
   });
   if (path === 'support') return require('./help-feedback.service').ticketResult(response);
   if (response.status === 204) return {};
+  // Access failures can be HTML or empty responses from the upstream
+  // service. Preserve the status without ever reading its error text.
+  if (path === 'ai-assist/access' && !response.ok) {
+    await response.body?.cancel().catch(() => {});
+    throw Object.assign(new Error('Cloud access check failed.'), { statusCode: response.status });
+  }
   const data = await response.json();
   if (!response.ok)
     throw Object.assign(
@@ -128,11 +134,19 @@ async function identity() {
   }
   return null;
 }
-async function access() {
+// Keep configuration hints request-local. The public access payload and saved
+// history must never contain service errors, tokens, tenant names or URLs.
+async function access(reportIssue) {
   const id = await identity();
   if (id) {
     try {
       const data = await website('ai-assist/access', { tenantDb: id.tenantDb }, id.token);
+      if (!data || typeof data !== 'object') {
+        reportIssue?.('unconfirmed');
+        return { cloud: false, voice: false, state: 'unknown' };
+      }
+      if (data?.cloud !== true && !['community', 'expired'].includes(data?.state))
+        reportIssue?.('unconfirmed');
       return {
         cloud: data.cloud === true,
         ...(data.cloud === true && Array.isArray(data.assignedModels)
@@ -168,10 +182,20 @@ async function access() {
               ? data.state
               : 'unknown',
       };
-    } catch {
+    } catch (error) {
+      reportIssue?.(
+        [401, 403].includes(error?.statusCode)
+          ? 'authorization'
+          : error?.name === 'TimeoutError'
+            ? 'timeout'
+            : error?.name === 'SyntaxError'
+              ? 'unconfirmed'
+              : 'unavailable'
+      );
       return { cloud: false, voice: false, state: 'unknown' };
     }
   }
+  if (currentTenant()) reportIssue?.('configuration');
   return { cloud: false, voice: false, state: currentTenant() ? 'unknown' : 'community' };
 }
 async function guard(req, res, next) {
@@ -181,7 +205,10 @@ async function guard(req, res, next) {
     if (!features.enabled)
       return res.status(403).json({ type: 'error', message: 'AI Assist is disabled in Features.' });
     req.assistFeatureValues = features.values;
-    req.assistAccess = { ...(await access()), restaurant: features.restaurant };
+    const current = await access((issue) => {
+      req.assistAccessIssue = issue;
+    });
+    req.assistAccess = { ...current, restaurant: features.restaurant };
     if (
       !req.assistAccess.cloud &&
       (/^\/(actions|schedules|supplier-messages|recovery|dictate)(\/|$)/.test(req.path) ||
