@@ -13,6 +13,7 @@ test('successful switching refreshes an already-open branch list or navigates to
         const chain = new Proxy(noop, { get: () => chain, apply: () => chain });
         const values = { branch_id_set: 'old' };
         const PosnicPro = new Proxy({
+            saleBranchRevision: 0,
             post: (_params, success) => success({ type: 'success', data: { branch_name: 'New branch' } }),
             local: { get: key => values[key], set: (key, value) => { values[key] = value; }, setVolatile: noop },
             branches: { branchClearform: noop, loadList: () => calls.push(['refresh', values.branch_id_set]) },
@@ -23,6 +24,8 @@ test('successful switching refreshes an already-open branch list or navigates to
             hasher: { getHash: () => hash, setHash: value => calls.push(['navigate', value]) } };
         Object.assign(PosnicPro.settings, vm.runInNewContext('({' + method + '})', context));
         PosnicPro.settings.listBranchName('new');
+        assert.equal(PosnicPro.saleBranchRevision, 1);
+        assert.equal(PosnicPro.branchSwitchPending, false);
         assert.deepEqual(calls, hash === 'branches' ? [['refresh', 'new']] : [['navigate', 'branches']]);
     }
 });
@@ -225,7 +228,11 @@ test('an unfinished sale stays on its till through header, register confirmation
     const methods = source.slice(source.indexOf('    changeBranch: function'), source.indexOf('    removePopupBranchImage: function'));
     Object.assign(PosnicPro.settings, vm.runInNewContext('({' + methods + '})', { PosnicPro, $ }));
     const posts = [];
-    PosnicPro.post = params => posts.push(JSON.parse(params.data).branch_no);
+    let reject;
+    PosnicPro.post = (params, success, failure) => {
+        posts.push(JSON.parse(params.data).branch_no);
+        reject = failure;
+    };
     const picker = $('<select id="branch_name"><option>a</option><option>b</option></select>').appendTo('body');
     const lines = [];
     lines['item-id'] = { quantity: 3 };
@@ -246,6 +253,15 @@ test('an unfinished sale stays on its till through header, register confirmation
     PosnicPro.sales = { SaleTableLineItems: [], charges: [] };
     PosnicPro.settings.changeBranch('b');
     PosnicPro.settings.listBranchName('b');
+    assert.deepEqual(posts, ['b']);
+    assert.equal(PosnicPro.branchSwitchPending, true);
+    reject({ status: 403, responseJSON: { message: 'Denied' } });
+    assert.equal(PosnicPro.branchSwitchPending, false);
+    assert.equal(picker.val(), 'a');
+    assert.equal(calls.at(-1)[2], 'Denied');
+    PosnicPro.settings.listBranchName('b');
     assert.deepEqual(posts, ['b', 'b']);
+    reject({ status: 0 });
+    assert.equal(PosnicPro.branchSwitchPending, false);
     dom.window.close();
 });
