@@ -3399,7 +3399,10 @@ class AskPosnicController {
           : op?.currency
             ? op.currency + ' ' + op.amount
             : '';
-        if (op?.kind === 'create' && (op.exclusive || op.inclusive)) {
+        if (op?.kind === 'create' && op.missingPrice)
+          answer =
+            'Nothing was added. In Items, enter the selling price separately from the pack size. Check the tax before saving.';
+        if (op?.kind === 'create' && (op.exclusive || op.inclusive || op.outletBasis)) {
           const reason =
             state === 'expired'
               ? 'Nothing was added. Cloud has expired.\n'
@@ -3412,9 +3415,13 @@ class AskPosnicController {
             op.name +
             '” first. If new, use ' +
             manualPrice +
-            ' with ' +
-            (op.exclusive ? 'exclusive' : 'inclusive') +
-            ' tax.';
+            (op.outletBasis
+              ? ' and check the outlet default tax.'
+              : ' with ' +
+                (op.exclusive ? 'exclusive' : 'inclusive') +
+                ' tax' +
+                (op.taxChoice ? ' at ' + op.taxChoice + '%' : '') +
+                '.');
         }
         if (
           state === 'community' &&
@@ -3422,6 +3429,7 @@ class AskPosnicController {
           op.name &&
           op.currency &&
           Number.isFinite(op.amount) &&
+          !op.outletBasis &&
           !op.exclusive &&
           !op.inclusive
         )
