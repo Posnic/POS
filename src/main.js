@@ -3937,6 +3937,7 @@ function getBackupManager() {
   if (!backupManager) {
     backupManager = new BackupManager({
       userDataPath: app.getPath('userData'),
+      getDocumentsPath: () => app.getPath('documents'),
       getMongoUri: () => process.env.MONGODB_URI || `mongodb://127.0.0.1:${process.env.POSNIC_MONGO_PORT || 47017}/PosnicPro`,
       dbName: 'PosnicPro'
     });
@@ -3957,9 +3958,9 @@ function getBackupManager() {
         }
       }
 
-      // Broadcast to backup window if open (to refresh UI)
+      // A manual run already returns its result to the requesting window.
       try {
-        if (backupWindow && !backupWindow.isDestroyed()) {
+        if (!isManual && backupWindow && !backupWindow.isDestroyed()) {
           backupWindow.webContents.send('backup:result', result);
         }
       } catch (e) { }
@@ -4004,12 +4005,7 @@ function requireBackupWindow(event, managerOnly = false) {
 // Get default backup path (Documents/Posnic-Backups)
 ipcMain.handle('backup:get-default-path', (event) => {
   requireBackupWindow(event);
-  try {
-    const documentsPath = app.getPath('documents');
-    return path.join(documentsPath, 'Posnic-Backups');
-  } catch (e) {
-    return path.join(app.getPath('userData'), 'backups');
-  }
+  return getBackupManager().defaultConfig.path;
 });
 
 // Open folder picker
@@ -4152,22 +4148,22 @@ ipcMain.handle('backup:restore', async (event, folderPath, options) => {
     if (result.success) {
       // Schedule restart AFTER returning the success response to the renderer,
       // so the UI can show the success toast first.
-      setTimeout(() => {
+      setTimeout(async () => {
+        if (shutdownInProgress) return;
         try {
-          console.log('🔄 Restore complete - restarting app for clean state...');
-
-          // Clear all storage caches just to be safe
           if (mainWindow && !mainWindow.isDestroyed()) {
-            mainWindow.webContents.session.clearStorageData({
+            await mainWindow.webContents.session.clearStorageData({
               storages: ['localstorage', 'sessionstorage', 'cookies', 'indexdb', 'cachestorage']
-            }).catch(() => { });
+            });
           }
-
-          app.relaunch();
-          app.exit(0);
         } catch (e) {
-          console.error('Failed to restart app:', e.message);
+          console.error('Failed to clear browser data after restore:', e.message);
         }
+        // Use the same shutdown as Restart so the API and bundled MongoDB
+        // release the profile before Electron starts the replacement process.
+        if (shutdownInProgress) return;
+        relaunchAfterQuit = true;
+        app.quit();
       }, 2000); // 2 second delay so user sees the success toast
     }
 
