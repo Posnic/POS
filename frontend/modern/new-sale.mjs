@@ -703,7 +703,7 @@ export function mountSale(root, { stockEntry, quickSale, loadSaleGuides, loadBas
         b.onclick = action;
         return b;
     }
-    let searchVersion = 0, searchTimer, runSearch, waiting = false, acceptUnique = false;
+    let searchVersion = 0, searchTimer, runSearch, waiting = false, productIntent;
     const tileProducts=new WeakMap();
     let visibleCatalogue, pageTiles, catalogueDeferred=false;
     const number=new Intl.NumberFormat(locale,{maximumFractionDigits:9}).format;
@@ -923,7 +923,8 @@ export function mountSale(root, { stockEntry, quickSale, loadSaleGuides, loadBas
         clearTimeout(searchTimer);
         runSearch=undefined;
         const version = ++searchVersion;
-        waiting = acceptUnique = false;
+        waiting = false;
+        productIntent = undefined;
         const term = search.value.trim();
         if(term)visibleCatalogue=undefined;
         const hideLookup=!barcode?.exact();
@@ -956,7 +957,7 @@ export function mountSale(root, { stockEntry, quickSale, loadSaleGuides, loadBas
                     const matches=Array.isArray(result)?result:result.items;
                     renderShelf(matches,result.truncated);
                     keyboard.resultsReady();
-                    if (acceptUnique && !result.truncated && document.activeElement === search && matches.length === 1)
+                    if (productIntent === 'select' && !result.truncated && document.activeElement === search && matches.length === 1)
                         get('.shelf button').click();
                 } catch {
                     if (version !== searchVersion || life.signal.aborted) return;
@@ -1740,22 +1741,26 @@ export function mountSale(root, { stockEntry, quickSale, loadSaleGuides, loadBas
     // Enter can queue a single match while the catalogue is loading.
     // Leaving the field or switching windows cancels that intent, even
     // when focus returns before the response. Keep the results browsable.
-    const cancelPendingSelection = () => { acceptUnique = false; };
+    const cancelPendingSelection = () => { productIntent = undefined; };
+    function submitSearch(intent) {
+        if (!waiting) return false;
+        productIntent = intent;
+        if (runSearch) {
+            clearTimeout(searchTimer);
+            void runSearch();
+        }
+        return true;
+    }
     on(search, 'blur', cancelPendingSelection);
     on(window, 'blur', cancelPendingSelection);
     on(search, 'keydown', e => {
         if (e.key !== 'Enter' || e.repeat || e.isComposing || !search.value.trim()) return;
         e.preventDefault();
+        // After arrow navigation, Enter belongs to a visible result. While
+        // it is loading a numeric prefix must not become an exact scan.
+        if (waiting && productIntent === 'browse') return;
         if (barcode?.enter() || scanning) return;
-        if (waiting) {
-            acceptUnique = true;
-            // Explicit submission need not wait for the typing debounce.
-            if(runSearch){
-                clearTimeout(searchTimer);
-                void runSearch();
-            }
-        }
-        else if (get('.shelf').childElementCount === 1) get('.shelf button').click();
+        if (!submitSearch('select') && get('.shelf').childElementCount === 1) get('.shelf button').click();
     });
     on(get('#classic'), 'click', classic);
     on(get('#about-design'), 'click', () => get('#design-story').showModal());
@@ -2726,6 +2731,7 @@ export function mountSale(root, { stockEntry, quickSale, loadSaleGuides, loadBas
             ...(Array.isArray(keyboardActions)?keyboardActions:[])];
     }
     const keyboard=mountKeyboard(root,{on,wide,bindings,claimsKey,t,search,customer,money,locale,registerName,billActions,
+        browsePending:()=>submitSearch('browse'),
         showProducts(){
             if(catalogueDeferred && !search.value.trim())showCatalogue();
         },

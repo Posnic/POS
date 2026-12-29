@@ -11,7 +11,7 @@ export function receiptAction(t,previewOnly){
 
 // The layout owns presentation only. Keep the live cart, service and payment dialog.
 export function mountKeyboard(root,{on,wide,bindings,claimsKey,t,search,customer,money,locale,registerName,billActions,
-    status,review,editCount,lineDiscount,showProducts,revealSearch,missedScan,finish,canPrint,previewOnly,contributions=[],signal}) {
+    status,review,editCount,lineDiscount,showProducts,browsePending,revealSearch,missedScan,finish,canPrint,previewOnly,contributions=[],signal}) {
     const get = selector=>root.querySelector(selector);
     const make = (tag,cls,label='')=>{
         const node=document.createElement(tag);
@@ -377,7 +377,7 @@ export function mountKeyboard(root,{on,wide,bindings,claimsKey,t,search,customer
             if(!choices.length){
                 if(vertical && e.target===search){
                     e.preventDefault();
-                    pendingResult+=key==='ArrowUp'?-1:1;
+                    if(browsePending())pendingResult+=key==='ArrowUp'?-1:1;
                 }
                 return;
             }

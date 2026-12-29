@@ -761,6 +761,7 @@ async function run(){
         }
         if(smallSearch){
             assert.equal(session.next,null);
+            await require('./product-navigation.cjs')(page);
             for(const term of ['81230000011','BAKE42']){
                 await page.focus('#product-query');
                 await page.keyboard.sendCharacter(term);
