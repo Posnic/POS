@@ -1228,16 +1228,50 @@ function answerOverview(intent, overview, period, currency) {
     const title = exact ? 'At reorder point' : 'Below reorder point';
     const thresholds =
       lowStock.length > 0 && lowStock.every((item) => Number.isFinite(item.threshold));
+    const summary =
+      below || exact
+        ? (count
+            ? count +
+              ' product' +
+              (count === 1 ? ' is' : 's are') +
+              ' ' +
+              comparison +
+              ' the reorder point right now.'
+            : 'No products are ' + comparison + ' the reorder point right now.') +
+          (count > preview.length ? ' Showing the lowest ' + preview.length + '.' : '')
+        : count
+          ? count + ' low-stock item' + (count === 1 ? '' : 's') + '.'
+          : 'No low-stock items need attention.';
+    // Keep the reply useful without opening the table. The report retains
+    // every preview row, full names and the total for the whole outlet.
+    const lines = preview.slice(0, summary.length > 38 ? 1 : 2).flatMap((row, index) => {
+      const item = lowStock[index];
+      const label = String(row.label).replace(/\s+/g, ' ').trim();
+      const qty = item.qty ?? item.available_quantity ?? item.quantity;
+      if (
+        !label ||
+        !['string', 'number'].includes(typeof qty) ||
+        String(qty).trim() === '' ||
+        !Number.isFinite(Number(qty))
+      )
+        return [];
+      const short = Array.from(label);
+      const name = short.length > 25 ? short.slice(0, 24).join('') + '…' : label;
+      return [
+        name +
+          ' · ' +
+          Number(qty) +
+          ' on hand' +
+          (Number.isFinite(item.threshold) ? ' · alert ' + item.threshold : ''),
+      ];
+    });
     return {
-      answer:
-        below || exact
-          ? (count
-              ? `${count} product${count === 1 ? ' is' : 's are'} ${comparison} the reorder point right now.`
-              : `No products are ${comparison} the reorder point right now.`) +
-            (count > preview.length ? ' Showing the lowest ' + preview.length + '.' : '')
-          : count
-            ? `${count} item${count === 1 ? ' needs' : 's need'} attention. The lowest-stock items are shown below.`
-            : 'No low-stock items need attention.',
+      answer: [
+        !below && !exact && lines.length && count > lines.length
+          ? summary.slice(0, -1) + ' · Lowest ' + lines.length
+          : summary,
+        ...lines,
+      ].join('\n'),
       metrics: preview,
       link: exact
         ? '#/lowstockitems/filter/at'

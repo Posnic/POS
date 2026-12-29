@@ -50693,6 +50693,35 @@ test('negative inventory excludes sold-out items and preserves fractional stock 
   if(process.env.NEGATIVE_PROOF)fs.writeFileSync(process.env.NEGATIVE_PROOF,JSON.stringify({question,answer:result.answer,rows,exported:page.rows,empty:empty.answer},null,2));
 });
 
+test('low stock answers name the lowest products, preserve exact thresholds and respect access',async()=>{
+  const items=db.collection('items');
+  const tea=await item('T1',{name:'Tea',available_quantity:1.25,reorder_point:2});
+  await item('OT',{name:'Private',available_quantity:-9,reorder_point:10,branch_access:[{branch_id:otherBranch}]});
+  const question='Which products are running out of stock?';
+  const one=await ask(question);
+  assert.equal(one.intent,'low_stock');
+  assert.match(one.answer,/Tea.*1\.25 on hand.*alert 2/i);
+  assert.ok(!one.answer.includes('Private'));
+  assert.ok(one.answer.split('\n').length<=2);
+  await item('B1',{name:'Bread',available_quantity:0,reorder_point:4});
+  const two=await ask('Show low stock');
+  assert.match(two.answer,/Bread.*0 on hand.*alert 4.*Tea.*1\.25 on hand.*alert 2/is);
+  await item('C1',{name:'Coffee',available_quantity:3,reorder_point:3});
+  const three=await ask(question);
+  assert.match(three.answer,/3 low.stock items.*Lowest 2.*Bread.*Tea/is);
+  assert.equal(three.presentation.rows.length,3);
+  assert.ok(three.answer.split('\n').length<=3);
+  const exact=await ask('Which products are exactly at the reorder point?');
+  assert.match(exact.answer,/exactly at.*Coffee.*3 on hand.*alert 3/is);
+  assert.ok(!exact.answer.includes('Bread'));
+  const guide=await ask('How to find low stock?');
+  assert.ok(!guide.answer.includes('Bread')&&guide.answer.split('\n').length<=3);
+  await items.updateOne({_id:tea},{$set:{available_quantity:10}});
+  assert.ok(!(await ask(question)).answer.includes('Tea'));
+  await db.collection('users').updateOne({_id:cashier},{$set:{'access.item.read':false}});
+  await post('ask',{question},{bearer:staffToken,status:403});
+});
+
 test('low-stock quantities and reorder levels agree across the outlet dashboard, item list and chat', async () => {
   await item('DEBT', {available_quantity:'-0.25', reorder_point:'1.25'});
   await item('FRACTION', {available_quantity:'1.5', reorder_point:2});
