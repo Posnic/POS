@@ -1,4 +1,6 @@
 {
+  "lang_currency_not_recorded": "Moeda não registada",
+  "lang_register_currency_conflict": "As moedas destes turnos são diferentes ou não estão registadas. Consulte cada turno em separado ou escolha um período mais curto.",
   "lang_assist_return_funds": "Registrar uma devolução não transfere dinheiro. Verifique o reembolso separadamente.",
   "lang_counter_messages": "Mensagens do caixa",
   "lang_counter_acknowledge": "Confirmar recebimento",
@@ -6387,6 +6389,7 @@
   "lang_assist_report_changed": "Relatório · Atualizados recentemente",
   "lang_branch_admin_access": "Filial · Administrador · Acesso",
   "lang_branch_default": "Filial · padrão",
+  "lang_branch_finish_sale": "Conclua ou suspenda a venda antes de mudar de filial.",
   "lang_campaign_draft": "Campanha · Esboço",
   "lang_campaign_draft_saved": "Campanha · Esboço ✓ Salvo",
   "lang_campaign_min_points": "Pontos ≥ {points}",

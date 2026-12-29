@@ -1,4 +1,6 @@
 {
+  "lang_currency_not_recorded": "Valuuta on märkimata",
+  "lang_register_currency_conflict": "Nende vahetuste valuutad on erinevad või märkimata. Vaadake vahetusi eraldi või valige lühem ajavahemik.",
   "lang_assist_return_funds": "Tagastuse registreerimisel raha üle ei kanta. Kontrollige tagasimakset eraldi.",
   "lang_counter_messages": "Kassa teated",
   "lang_counter_acknowledge": "Kinnita kättesaamine",
@@ -6306,6 +6308,7 @@
   "lang_assist_report_changed": "Aruanne · Hiljuti uuendatud",
   "lang_branch_admin_access": "Haru · Administraator · Juurdepääs",
   "lang_branch_default": "Haru · vaikimisi",
+  "lang_branch_finish_sale": "Enne filiaali vahetamist lõpeta müük või pane see ootele.",
   "lang_campaign_draft": "Kampaania · Eelnõu",
   "lang_campaign_draft_saved": "Kampaania · Eelnõu ✓ Salvestatud",
   "lang_campaign_min_points": "Punktid ≥ {points}",

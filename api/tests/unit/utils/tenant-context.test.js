@@ -143,6 +143,27 @@ describe('tenant context', () => {
     expect(context.licenseId.toString()).toBe(LICENSE);
   });
 
+  test('an old background header cannot undo a confirmed switch during lost reply recovery', async () => {
+    const req = {
+      session: {
+        selectedBranchId: OTHER_BRANCH,
+        branch_id: OTHER_BRANCH,
+        explicitTillBranch: true,
+      },
+      query: {},
+      body: {},
+      headers: { 'x-branch-id': BRANCH },
+    };
+    const user = { _id: USER, license: LICENSE };
+    const context = await attachTenantContext(req, user);
+    expect(context.branchId.toString()).toBe(BRANCH);
+    expect(req.session.selectedBranchId).toBe(OTHER_BRANCH);
+    expect(req.session.branch_id).toBe(OTHER_BRANCH);
+    req.headers = {};
+    const active = await attachTenantContext(req, user);
+    expect(active.branchId.toString()).toBe(OTHER_BRANCH);
+  });
+
   test('prefers the X-Branch-Id header over query and session branches', async () => {
     const req = {
       session: { selectedBranchId: OTHER_BRANCH },

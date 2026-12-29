@@ -3,71 +3,96 @@ const fs = require('node:fs/promises');
 const { ObjectId } = require('mongodb');
 const registerLinkId = require('./register-link');
 
+const equal = require('node:util').isDeepStrictEqual;
+
+function validIds(ids) {
+  return (
+    Array.isArray(ids) &&
+    ids.length <= 500 &&
+    new Set(ids).size === ids.length &&
+    ids.every((id) => typeof id === 'string' && /^[0-9a-f]{24}$/.test(id))
+  );
+}
+
+function validSelection(p) {
+  if (
+    p?.version !== 1 ||
+    p.mode !== 'selected' ||
+    !Number.isSafeInteger(p.revision) ||
+    p.revision < 1 ||
+    !['connected_desktop', 'branch_server', 'business_server'].includes(p.deviceType) ||
+    !validIds(p.operating) ||
+    !validIds(p.offline) ||
+    !p.offline.length ||
+    !p.offline.every((id) => p.operating.includes(id)) ||
+    (p.deviceType === 'branch_server' && p.offline.length !== 1) ||
+    (p.deviceType !== 'connected_desktop' && !equal(p.offline, p.operating)) ||
+    !Array.isArray(p.registers) ||
+    p.registers.length > 500 ||
+    !validIds(p.registers.map((row) => row?.branchId))
+  )
+    return false;
+  let total = 0;
+  return p.registers.every((row) => {
+    if (!p.operating.includes(row.branchId) || !validIds(row.ids)) return false;
+    total += row.ids.length;
+    return total <= 500;
+  });
+}
+
+// Match the sync agent's additive download rule. An online-only outlet may
+// get its first register list when prepared, but a prior grant cannot change.
+function approvedAddition(base, next) {
+  if (
+    !validSelection(next) ||
+    base.deviceType !== 'connected_desktop' ||
+    next.deviceType !== base.deviceType ||
+    next.revision <= base.revision ||
+    next.offline.length - base.offline.length !== next.revision - base.revision ||
+    !base.offline.every((id) => next.offline.includes(id)) ||
+    !base.operating.every((id) => next.operating.includes(id)) ||
+    !next.operating.every((id) => base.operating.includes(id) || next.offline.includes(id))
+  )
+    return false;
+  return base.operating.every((id) => {
+    const before = base.registers.find((row) => row.branchId === id);
+    const after = next.registers.find((row) => row.branchId === id);
+    return (
+      equal(before, after) || (!before && !base.offline.includes(id) && next.offline.includes(id))
+    );
+  });
+}
+
 // Only the desktop shell supplies this binding. It contains no connection secret.
 async function assignmentFor(db) {
   try {
     const binding = JSON.parse(await fs.readFile(process.env.POSNIC_MANAGED_PROFILE, 'utf8'));
+    const base = binding.devicePolicy;
+    if (binding.managed !== true || !binding.deviceId || !validSelection(base)) return false;
     const status = await db
       .collection('_posnic_sync')
       .findOne({ _id: '__status' }, { projection: { replicaReady: 1, initialSyncComplete: 1 } });
     const ready = status?.replicaReady;
-    const original = binding.devicePolicy;
-    let policy = original;
-    if (ready?.revision > original?.revision) {
-      policy = ready.policy;
+    if (status?.initialSyncComplete !== true || ready?.deviceId !== binding.deviceId) return false;
+    let policy = base;
+    if (ready.revision !== base.revision) {
       if (
-        ready.baseRevision !== original.revision ||
-        original.mode !== 'selected' ||
-        original.deviceType !== 'connected_desktop' ||
-        original.version !== 1 ||
-        !Number.isSafeInteger(original.revision) ||
-        original.revision < 1 ||
-        !original.offline.length ||
-        !original.offline.every((id) =>
-          require('node:util').isDeepStrictEqual(
-            original.registers.find((row) => row.branchId === id),
-            policy.registers.find((row) => row.branchId === id)
-          )
-        ) ||
-        policy.offline.length - original.offline.length !== ready.revision - original.revision ||
-        !original.offline.every((id) => policy.offline.includes(id)) ||
-        !require('node:util').isDeepStrictEqual(ready.branches, policy.offline)
+        ready.baseRevision !== base.revision ||
+        ready.policy?.revision !== ready.revision ||
+        !approvedAddition(base, ready.policy)
       )
         return false;
+      policy = ready.policy;
     }
-    if (
-      binding.managed !== true ||
-      !binding.deviceId ||
-      policy?.version !== 1 ||
-      !['connected_desktop', 'branch_server', 'business_server'].includes(policy.deviceType) ||
-      (policy.deviceType === 'branch_server' && policy.offline?.length !== 1) ||
-      (policy.deviceType !== 'connected_desktop' &&
-        (!require('node:util').isDeepStrictEqual(policy.offline, policy.operating) ||
-          !require('node:util').isDeepStrictEqual(policy.offline, ready?.branches))) ||
-      policy.mode !== 'selected' ||
-      !Number.isSafeInteger(policy.revision) ||
-      policy.revision < 1 ||
-      !Array.isArray(policy.offline) ||
-      !Array.isArray(policy.operating)
-    )
-      return false;
-    const assignment =
-      status?.initialSyncComplete === true &&
-      ready?.deviceId === binding.deviceId &&
-      ready.revision === policy.revision &&
-      Array.isArray(ready.branches)
-        ? {
-            deviceId: binding.deviceId,
-            tenantDb: binding.tenantDb,
-            deviceType: policy.deviceType,
-            revision: policy.revision,
-            registers: policy.registers,
-            branches: ready.branches.filter(
-              (id) => policy.operating.includes(id) && policy.offline.includes(id)
-            ),
-          }
-        : false;
-    return require('./lan-terminal').restrict(assignment);
+    if (!equal(ready.branches, policy.offline)) return false;
+    return require('./lan-terminal').restrict({
+      deviceId: binding.deviceId,
+      tenantDb: binding.tenantDb,
+      deviceType: policy.deviceType,
+      revision: policy.revision,
+      registers: policy.registers,
+      branches: policy.offline,
+    });
   } catch {
     return false;
   }
@@ -135,6 +160,15 @@ async function branchRequest(db, user, label) {
     { projection: { _id: 1 } }
   );
   if (!actor) return null;
+  const { activeAssignment } = require('./tenant-context');
+  const license = new ObjectId(String(user.license));
+  const current = await db
+    .collection('branches')
+    .findOne(
+      { _id: new ObjectId(String(user.branch_id)), license, ...activeAssignment(license) },
+      { projection: { _id: 1 } }
+    );
+  if (!current) return null;
   const { deviceId, revision, branches } = bound;
   const queue = db.collection('_posnic_sync');
   const now = new Date();

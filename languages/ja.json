@@ -1,4 +1,6 @@
 {
+  "lang_currency_not_recorded": "通貨の記録なし",
+  "lang_register_currency_conflict": "シフトごとに通貨が異なるか、通貨の記録がありません。シフトを個別に表示するか、期間を短くしてください。",
   "lang_assist_return_funds": "返品を記録しても送金されません。返金は別途確認してください。",
   "lang_counter_messages": "レジへのメッセージ",
   "lang_counter_acknowledge": "受信を確認",
@@ -6309,6 +6311,7 @@
   "lang_assist_report_changed": "報告書 · 最近更新されました",
   "lang_branch_admin_access": "ブランチ · 管理者 · アクセス",
   "lang_branch_default": "ブランチ · デフォルト",
+  "lang_branch_finish_sale": "店舗を切り替える前に、販売を完了するか保留にしてください。",
   "lang_campaign_draft": "キャンペーン · ドラフト",
   "lang_campaign_draft_saved": "キャンペーン · ドラフト ✓ 保存しました",
   "lang_campaign_min_points": "ポイント ≥ {points}",

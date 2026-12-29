@@ -1,4 +1,6 @@
 {
+  "lang_currency_not_recorded": "Sarafu haikurekodiwa",
+  "lang_register_currency_conflict": "Sarafu za zamu hizi zinatofautiana au hazijarekodiwa. Angalia kila zamu kivyake au chagua kipindi kifupi zaidi.",
   "lang_assist_return_funds": "Kurekodi bidhaa zilizorudishwa hakuhamishi pesa. Thibitisha urejeshaji wa pesa kando.",
   "lang_counter_messages": "Ujumbe wa kaunta",
   "lang_counter_acknowledge": "Thibitisha kupokea",
@@ -6387,6 +6389,7 @@
   "lang_assist_report_changed": "Ripoti · Zilizosasishwa hivi karibuni",
   "lang_branch_admin_access": "Tawi · Msimamizi · Ufikiaji",
   "lang_branch_default": "Tawi · chaguo-msingi",
+  "lang_branch_finish_sale": "Kamilisha au sitisha mauzo kwa muda kabla ya kubadilisha tawi.",
   "lang_campaign_draft": "Kampeni · Rasimu",
   "lang_campaign_draft_saved": "Kampeni · Rasimu ✓ Imeokowa",
   "lang_campaign_min_points": "Pointi ≥ {points}",

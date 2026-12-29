@@ -1,4 +1,6 @@
 {
+  "lang_currency_not_recorded": "Валута није забележена",
+  "lang_register_currency_conflict": "Валуте ових смена се разликују или недостају. Прегледајте смене појединачно или изаберите краћи период.",
   "lang_assist_return_funds": "Евидентирањем поврата робе не преноси се новац. Засебно проверите повраћај новца.",
   "lang_counter_messages": "Поруке за касу",
   "lang_counter_acknowledge": "Потврди пријем",
@@ -6306,6 +6308,7 @@
   "lang_assist_report_changed": "Izveštaj · Nedavno ažurirano",
   "lang_branch_admin_access": "Filijala · Admin · Pristup",
   "lang_branch_default": "Filijala · podrazumevano",
+  "lang_branch_finish_sale": "Завршите продају или је ставите на чекање пре промене пословнице.",
   "lang_campaign_draft": "Kampanja · Nacrt",
   "lang_campaign_draft_saved": "Kampanja · Nacrt ✓ Sačuvano",
   "lang_campaign_min_points": "Poeni ≥ {points}",

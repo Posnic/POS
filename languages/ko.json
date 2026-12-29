@@ -1,4 +1,6 @@
 {
+  "lang_currency_not_recorded": "통화 미기록",
+  "lang_register_currency_conflict": "각 근무조의 통화가 다르거나 통화 정보가 없습니다. 근무조별로 확인하거나 더 짧은 기간을 선택하세요.",
   "lang_assist_return_funds": "반품을 기록해도 돈이 이체되지 않습니다. 환불 여부를 별도로 확인하세요.",
   "lang_counter_messages": "계산대 메시지",
   "lang_counter_acknowledge": "수신 확인",
@@ -6309,6 +6311,7 @@
   "lang_assist_report_changed": "보고서 · 최근 업데이트",
   "lang_branch_admin_access": "분기 · 관리자 · 액세스",
   "lang_branch_default": "분기 · 기본값입니다",
+  "lang_branch_finish_sale": "지점을 변경하기 전에 판매를 완료하거나 보류하세요.",
   "lang_campaign_draft": "캠페인 · 초안",
   "lang_campaign_draft_saved": "캠페인 · 초안 ✓ 저장됨",
   "lang_campaign_min_points": "포인트 ≥ {points}",

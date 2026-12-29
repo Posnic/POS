@@ -1,4 +1,6 @@
 {
+  "lang_currency_not_recorded": "Валутата не е запишана",
+  "lang_register_currency_conflict": "Валутите на овие смени се различни или недостасуваат. Прегледајте ги смените поединечно или изберете пократок период.",
   "lang_assist_return_funds": "Со евидентирање на вратената стока не се префрлаат пари. Одделно проверете го повратот на парите.",
   "lang_counter_messages": "Пораки за касата",
   "lang_counter_acknowledge": "Потврди прием",
@@ -6306,6 +6308,7 @@
   "lang_assist_report_changed": "Извештај · Неодамна ажурирано",
   "lang_branch_admin_access": "Филијала · Администратор · Пристап",
   "lang_branch_default": "Филијала · стандардно",
+  "lang_branch_finish_sale": "Завршете ја продажбата или ставете ја на чекање пред да ја смените филијалата.",
   "lang_campaign_draft": "Кампања · Нацрт",
   "lang_campaign_draft_saved": "Кампања · Нацрт ✓ Зачуван",
   "lang_campaign_min_points": "Поени ≥ {points}",

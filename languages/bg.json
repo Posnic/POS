@@ -1,4 +1,6 @@
 {
+  "lang_currency_not_recorded": "Валутата не е записана",
+  "lang_register_currency_conflict": "Валутите на тези смени се различават или липсват. Прегледайте смените поотделно или изберете по-кратък период.",
   "lang_assist_return_funds": "Записването на връщане не превежда пари. Проверете възстановяването на сумата отделно.",
   "lang_counter_messages": "Съобщения за касата",
   "lang_counter_acknowledge": "Потвърди получаването",
@@ -6306,6 +6308,7 @@
   "lang_assist_report_changed": "Доклад · Наскоро актуализиран",
   "lang_branch_admin_access": "Клон · Администратор · Достъп",
   "lang_branch_default": "Клон · по подразбиране",
+  "lang_branch_finish_sale": "Завършете или задръжте продажбата, преди да смените обекта.",
   "lang_campaign_draft": "Кампания · Проект",
   "lang_campaign_draft_saved": "Кампания · Проект ✓ Запазено",
   "lang_campaign_min_points": "Точки ≥ {points}",

@@ -1,4 +1,6 @@
 {
+  "lang_currency_not_recorded": "لم تُسجّل العملة",
+  "lang_register_currency_conflict": "العملات مختلفة أو غير مسجّلة في هذه الورديات. اعرض كل وردية على حدة أو اختر فترة أقصر.",
   "lang_assist_return_funds": "تسجيل المرتجع لا يحوّل الأموال. تحقّق من ردّ المبلغ بشكل منفصل.",
   "lang_counter_messages": "رسائل نقطة البيع",
   "lang_counter_acknowledge": "تأكيد الاستلام",
@@ -6389,6 +6391,7 @@
   "lang_assist_report_changed": "تقرير · المحدَّثة مؤخرًا",
   "lang_branch_admin_access": "فرع · مدير · الوصول",
   "lang_branch_default": "فرع · افتراضي",
+  "lang_branch_finish_sale": "أكمل البيع أو علّقه قبل تبديل الفرع.",
   "lang_campaign_draft": "الحملة · مسودة",
   "lang_campaign_draft_saved": "الحملة · مسودة ✓ تم الحفظ",
   "lang_campaign_min_points": "النقاط ≥ {points}",

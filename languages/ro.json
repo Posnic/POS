@@ -1,4 +1,6 @@
 {
+  "lang_currency_not_recorded": "Moneda nu a fost înregistrată",
+  "lang_register_currency_conflict": "Monedele acestor ture diferă sau lipsesc. Consultați fiecare tură separat sau alegeți o perioadă mai scurtă.",
   "lang_assist_return_funds": "Înregistrarea unui retur nu transferă bani. Verificați rambursarea separat.",
   "lang_counter_messages": "Mesaje pentru casă",
   "lang_counter_acknowledge": "Confirmă primirea",
@@ -6306,6 +6308,7 @@
   "lang_assist_report_changed": "Raport · Actualizat recent",
   "lang_branch_admin_access": "Filială · Admin · Acces",
   "lang_branch_default": "Filială · implicit",
+  "lang_branch_finish_sale": "Finalizați sau puneți vânzarea în așteptare înainte de a schimba sucursala.",
   "lang_campaign_draft": "Campanie · Proiect",
   "lang_campaign_draft_saved": "Campanie · Proiect ✓ Salvat",
   "lang_campaign_min_points": "Puncte ≥ {points}",

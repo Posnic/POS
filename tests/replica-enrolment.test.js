@@ -8,7 +8,7 @@ const devicePolicy={version:1,revision:1,mode:'selected',deviceType:'connected_d
 test('only an unused profile qualifies for selective first download',async()=>{
   const db=occupied=>({collection:name=>({findOne:async()=>name===occupied?{_id:1}:null})});
   assert.equal(await isEmpty(db(null),collections),true);
-  for(const name of [...collections,'_posnic_sync','purchases']) assert.equal(await isEmpty(db(name),collections),false,name);
+  for(const name of [...collections,'_posnic_sync','sync_outbox','purchases']) assert.equal(await isEmpty(db(name),collections),false,name);
 });
 test('gateway identity and approval must match exactly and existing profiles stay bound',()=>{
   const identity={devicePolicy,branchIds:[a]}, approved={devicePolicy};

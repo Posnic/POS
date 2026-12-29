@@ -244,6 +244,12 @@ router.use((req, res, next) => {
   if (req.businessIdentity.session.ownerRead) {
     if (req.method === 'DELETE' && req.path === '/session') return next();
     if (
+      req.method === 'POST' &&
+      req.path === '/owner/v1/recovery/compare' &&
+      process.env.POSNIC_OWNER_RECOVERY_COMPARE === '1'
+    )
+      return next();
+    if (
       req.method !== 'GET' ||
       !/^\/owner\/v1\/(summary|stock|movements|report|statement)$/.test(req.path)
     )
@@ -272,6 +278,26 @@ router.use((req, res, next) => {
         return res.status(403).json({ error: { code: 'forbidden' } });
       res.json(result);
     });
+  router.post(
+    '/owner/v1/recovery/compare',
+    (req, res, next) => {
+      if (
+        !req.businessIdentity.session.ownerRead ||
+        process.env.POSNIC_OWNER_RECOVERY_COMPARE !== '1'
+      )
+        return res.status(403).json({ error: { code: 'forbidden' } });
+      if (
+        !req.is('application/json') ||
+        !req.body ||
+        Object.hasOwn(req.body, 'copy') ||
+        Object.keys(req.query).length
+      )
+        return res.status(422).json({ error: { code: 'unsupported' } });
+      res.set('Cache-Control', 'no-store');
+      next();
+    },
+    endpoint('compareRecovery')
+  );
   router.get('/owner/v1/summary', endpoint('summary'));
   router.get('/owner/v1/stock', endpoint('stock'));
   router.get('/owner/v1/movements', endpoint('movements'));

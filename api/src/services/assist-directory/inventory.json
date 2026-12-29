@@ -513,6 +513,7 @@
 ["post","/business/v1/approve","post_business_v1_approve"],
 ["post","/business/v1/token","post_business_v1_token"],
 ["post","/business/v1/device-decisions/{action}","post_business_v1_device_decisions_action"],
+["post","/business/v1/owner/v1/recovery/compare","post_business_v1_owner_v1_recovery_compare"],
 ["get","/business/v1/owner/v1/summary","get_business_v1_owner_v1_summary"],
 ["get","/business/v1/owner/v1/stock","get_business_v1_owner_v1_stock"],
 ["get","/business/v1/owner/v1/movements","get_business_v1_owner_v1_movements"],

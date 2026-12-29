@@ -1,4 +1,6 @@
 {
+  "lang_currency_not_recorded": "Valūta nav reģistrēta",
+  "lang_register_currency_conflict": "Šo maiņu valūtas atšķiras vai nav norādītas. Apskatiet katru maiņu atsevišķi vai izvēlieties īsāku periodu.",
   "lang_assist_return_funds": "Reģistrējot preču atgriešanu, nauda netiek pārskaitīta. Atsevišķi pārbaudiet naudas atmaksu.",
   "lang_counter_messages": "Kases ziņojumi",
   "lang_counter_acknowledge": "Apstiprināt saņemšanu",
@@ -6306,6 +6308,7 @@
   "lang_assist_report_changed": "Ziņojums · Nesen atjaunināts",
   "lang_branch_admin_access": "Filiāle · Administrators · Piekļuve",
   "lang_branch_default": "Filiāle · noklusējuma",
+  "lang_branch_finish_sale": "Pirms filiāles maiņas pabeidziet vai atlikiet pārdošanu.",
   "lang_campaign_draft": "Kampaņa · Melnraksts",
   "lang_campaign_draft_saved": "Kampaņa · Melnraksts ✓ Saglabāts",
   "lang_campaign_min_points": "Punkti ≥ {points}",

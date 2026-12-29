@@ -1,4 +1,6 @@
 {
+  "lang_currency_not_recorded": "Gjaldmiðill ekki skráður",
+  "lang_register_currency_conflict": "Gjaldmiðlar þessara vakta eru mismunandi eða óskráðir. Skoðaðu hverja vakt fyrir sig eða veldu styttra tímabil.",
   "lang_assist_return_funds": "Skráning á vöruskilum millifærir ekki fé. Athugaðu endurgreiðsluna sérstaklega.",
   "lang_counter_messages": "Skilaboð til kassa",
   "lang_counter_acknowledge": "Staðfesta móttöku",
@@ -6306,6 +6308,7 @@
   "lang_assist_report_changed": "Skýrsla · Nýlega uppfært",
   "lang_branch_admin_access": "Útibú · Stjórnandi · Aðgangur",
   "lang_branch_default": "Útibú · sjálfgefið",
+  "lang_branch_finish_sale": "Ljúktu sölu eða settu hana í bið áður en þú skiptir um útibú.",
   "lang_campaign_draft": "Herferð · Drög",
   "lang_campaign_draft_saved": "Herferð · Drög ✓ Vistað",
   "lang_campaign_min_points": "Stig ≥ {points}",
