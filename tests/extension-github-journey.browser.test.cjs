@@ -159,6 +159,13 @@ async function runJourney(t, paired = false) {
       recentLookups++;
       if (paired === 'release-delay' && recentLookups === 1)
         return new Response(null, { status: 429, headers: { 'retry-after': '12' } });
+      if (paired === 'release-delay') {
+        if (recentLookups === 3) return Response.json([]);
+        const item = release(releases[0]);
+        if (recentLookups === 4) return Response.json([{ ...item, draft: true }]);
+        if (recentLookups === 5) return Response.json([{ ...item, prerelease: true }]);
+        if (recentLookups === 6) return Response.json([{ ...item, assets: [] }]);
+      }
       return Response.json(releases.map(release));
     }
     const pinned = releases.find((r) => url === base + '/tags/' + r.tag);
@@ -280,6 +287,28 @@ async function runJourney(t, paired = false) {
     await button('Refresh releases').click();
     await button('Verify and review access').waitFor();
     assert.equal(recentLookups, 2);
+    for (const expected of [
+      /Connected to GitHub.*No published releases/,
+      /Connected to GitHub.*No published releases/,
+      /Connected to GitHub.*private pilot.*version lock/,
+      /Connected to GitHub.*no eligible ZIP/i,
+    ]) {
+      const listed = page.waitForResponse((res) => res.url().endsWith('/github'));
+      await button('Refresh releases').click();
+      await listed;
+      await page.getByText(expected).waitFor({ timeout: 4000 });
+      assert.equal(await button('Verify and review access').count(), 0);
+      assert.equal(await button('Check authorization').count(), 0);
+      assert.ok(await button('Refresh releases').isEnabled());
+      if (recentLookups === 4 && process.env.PRINT_EVIDENCE_DIR)
+        await page.screenshot({
+          path: path.join(process.env.PRINT_EVIDENCE_DIR, 'GitHub-unpublished.png'),
+          fullPage: true,
+        });
+    }
+    await button('Refresh releases').click();
+    await button('Verify and review access').waitFor();
+    assert.equal(recentLookups, 7);
     assert.equal(tokenRequests, 2);
     assert.equal(downloads, 0);
     assert.equal(queue.read(root), null);

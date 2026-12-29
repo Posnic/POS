@@ -1320,12 +1320,16 @@
         };
         return save;
       }
-      function renderReleases(assets, warnings, unresolved) {
+      function renderReleases(assets, warnings, unresolved, emptyReason) {
         results.textContent = "";
         message.textContent = unresolved ? "No unique approved match for this manifest. Check the requested versions and release files." :
           warnings?.length ? "Other releases use the requested filename. Posnic could not verify their versions against your manifest." :
           manifest.value.trim() && assets.length ? "Releases matching this manifest" :
-          assets.length ? "Recent release packages" : "No eligible ZIP files in the latest 20 releases.";
+          assets.length ? "Recent release packages" :
+          emptyReason === "unpublished" ? "Connected to GitHub. No published releases are visible. Refresh after the publisher releases a signed ZIP." :
+          emptyReason === "prerelease" ? "Connected to GitHub. Only prereleases are visible in the latest 20 releases. For a private pilot, disconnect and add the approved version lock." :
+          emptyReason === "no-zip" ? "Connected to GitHub. The latest 20 releases contain no eligible ZIP. Ask the publisher for a signed package up to 24 MB." :
+          "Connected to GitHub. No matching release packages were found.";
         // Each refresh starts a fresh selection. Only use pins from verified
         // server responses for this repository, never pasted manifest fields.
         var pins = new Map();
@@ -1482,7 +1486,7 @@
               return;
             }
             githubAuthorized();
-            renderReleases(response.assets, response.warnings, response.unresolved);
+            renderReleases(response.assets, response.warnings, response.unresolved, response.emptyReason);
           }
         } catch (error) {
           if (attempt !== githubGeneration) return;

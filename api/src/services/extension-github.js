@@ -266,7 +266,14 @@ function createSource({
     check(key, s);
     const records = reviews();
     const recent = review.releases(s.repo, releases, records);
-    if (!s.manifest) return { assets: recent };
+    if (!s.manifest) {
+      if (recent.length) return { assets: recent };
+      // Describe only the visible feed. Never expose draft names or assets.
+      const published = releases.filter((release) => !release.draft);
+      const emptyReason = !published.length ? 'unpublished'
+        : published.every((release) => release.prerelease) ? 'prerelease' : 'no-zip';
+      return { assets: recent, emptyReason };
+    }
     // A filename is enough to warn, never enough to infer identity or version.
     // Keep notices out of the session's stageable asset list.
     const names = new Set(requested.filter((dep) => !dep.sha256).map((dep) => dep.asset));
@@ -372,7 +379,7 @@ function createSource({
         }
         s.assets = [];
         await verifyInstallation(key, s);
-        const { assets, warnings, unresolved } = await listAssets(key, s);
+        const { assets, warnings, unresolved, emptyReason } = await listAssets(key, s);
         const update = await current(s.update, s.repo);
         const ids = [...new Set(assets.filter((a) => a.status === 'approved').map((a) => a.id))];
         const rows = ids.length ? await history(ids) : [];
@@ -419,6 +426,7 @@ function createSource({
         }
         return {
           assets: s.assets,
+          ...(emptyReason && { emptyReason }),
           ...(warnings?.length && { warnings }),
           ...(unresolved && { unresolved }),
         };
