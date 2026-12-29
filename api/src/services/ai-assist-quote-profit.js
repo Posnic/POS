@@ -10,7 +10,28 @@ const { sellableCatalog } = require('./ask-posnic-catalog');
 const { priceBasket, quoteBasis, basketBasis } = require('./ai-assist-cash-sales');
 const platform = require('./ask-posnic-platform.service');
 
+// Restrict per-unit questions to selling units. "Profit per day", per
+// employee and category comparisons belong to the reporting tools.
+function perUnit(text) {
+  const input = text
+    .trim()
+    .replace(/[?.!]+$/, '')
+    .trim()
+    .toLowerCase()
+    .replace(/\s+/g, ' ');
+  const label =
+    /^(?:(?:what(?:['’]?s| is| would be) (?:my |our |the |its )?|how much )?(?:gross )?(?:profit|margin|profit margin)(?: (?:on|for) (?:it|that|this))? (?:per |for (?:one|each) |on (?:one|each) |a |an )(\S+)|how much (?:do|will|would) (?:we|i) (?:make|earn) (?:per |on (?:one|each) )(\S+))$/.exec(
+      input
+    );
+  const word = label?.[1] || label?.[2];
+  if (!word) return;
+  if (['unit', 'item', 'each'].includes(word)) return { generic: true };
+  const units = require('./ask-posnic-sale-draft.service').sellingUnit(word);
+  if (units) return { units };
+}
+
 function requested(text) {
+  if (perUnit(text)) return true;
   return /^(?:(?:what(?:['’]?s| is| would be) (?:my |our |the )?|how much )?(?:gross )?(?:profit|margin|profit margin) (?:on|for|from|in) (?:that|this|it|them|these|those)(?: quote| price| basket)?|how much (?:would|will|do) (?:i|we) (?:make|earn) (?:on|from) (?:that|this|it|them))$/i.test(
     text
   );
@@ -33,12 +54,12 @@ async function answer(req, question, prefs) {
     !req.body.cart_review &&
     !req.body.checkout_draft &&
     (await platform.previousAnswer(req, req.body.conversation_id, { requireLastMessage: true }));
-  const quote =
-    previous?.intent === 'price_estimate' &&
-    !previous.taxReviewId &&
-    require('./ai-assist-product-context').productForRead(req, previous);
+  const unit = perUnit(question);
+  const product = require('./ai-assist-product-context').productForRead(req, previous);
+  const quote = previous?.intent === 'price_estimate' && !previous.taxReviewId && product;
   const basket = require('./ai-assist-product-context').quotedBasket(req, previous);
-  const refs = basket || (quote && previous.basket_context);
+  const fresh = unit && product && previous.intent !== 'price_estimate';
+  const refs = fresh ? [{ id: product, qty: 1 }] : basket || (quote && previous.basket_context);
   const ref = refs?.[0];
   const basis = basket
     ? previous.quote_basis.lines
@@ -71,13 +92,19 @@ async function answer(req, question, prefs) {
     return help(
       'That price used a hypothetical tax. Ask for the item price with its saved tax first.'
     );
-  if (!refs || !basis || (!basket && !/^[a-f0-9]{24}$/.test(quote)))
+  if (
+    (unit && !product) ||
+    !refs ||
+    (!fresh && !basis) ||
+    (!basket && !/^[a-f0-9]{24}$/.test(product))
+  )
     return help('Which item and quantity should I use? Ask for a price quote first.');
   const model = await require('../controllers/dashboard.controller').ensureContext(req);
   const branch = await req.db.collection('branches').findOne(
     { _id: req.tenantContext.branchId, license: req.tenantContext.licenseId },
     {
       projection: {
+        branch_name: 1,
         currency: 1,
         currencyCode: 1,
         currency_code: 1,
@@ -101,9 +128,12 @@ async function answer(req, question, prefs) {
   const retry = () =>
     help('The quoted item or price has changed. Ask for the current price before checking profit.');
   if (!branch || refs.some(({ id }) => !costs.has(id))) return retry();
+  // Reprice a single selling unit. Dividing the rounded basket by its
+  // count would carry rounding differences into the unit estimate.
+  const priced = unit ? [{ ...ref, qty: 1 }] : refs;
   const { lines } = await require('./ask-posnic-sale-draft.service').prepare(
     model,
-    { lines_text: refs.map(({ qty, id }) => qty + ' x @item:' + id).join('\n') },
+    { lines_text: priced.map(({ qty, id }) => qty + ' x @item:' + id).join('\n') },
     true,
     'pos',
     { requireStock: false }
@@ -115,16 +145,28 @@ async function answer(req, question, prefs) {
   );
   if (
     lines.length !== refs.length ||
-    !isDeepStrictEqual(
-      basis,
-      basket ? basketBasis(branch, lines, currency) : quoteBasis(branch, lines[0], currency)
-    )
+    (!fresh &&
+      !isDeepStrictEqual(
+        basis,
+        basket ? basketBasis(branch, lines, currency) : quoteBasis(branch, lines[0], currency)
+      ))
   )
     return retry();
+  if (
+    unit?.units &&
+    !unit.units.includes(
+      String(lines[0].unit || '')
+        .trim()
+        .toLowerCase()
+    )
+  )
+    return help(
+      'That unit does not match the selling unit. Check the item and request a fresh price quote.'
+    );
   const net = money.toMinor(header.salesTotalForDoc, currency) - money.toMinor(tax, currency);
   // Round each extended line cost once, including fractional quantities.
   let totalCost = 0n;
-  for (const row of refs) {
+  for (const row of priced) {
     const cost = costs.get(row.id);
     if (!cost || cost.units < 0n)
       return help(
@@ -146,9 +188,14 @@ async function answer(req, question, prefs) {
   const margin = net > 0 ? ((profit / net) * 100).toFixed(2) + '%' : 'unavailable';
   const data = {
     intent: 'price_estimate',
-    scope: previous.scope,
+    scope: fresh ? { outlet: branch.branch_name, branch_id: String(branch._id) } : previous.scope,
     answer:
-      (basket ? lines.length + ' lines' : ref.qty + ' × ' + lines[0].item_name) +
+      (basket
+        ? lines.length + ' lines'
+        : priced[0].qty +
+          ' × ' +
+          lines[0].item_name +
+          (unit && lines[0].unit ? ' (' + lines[0].unit + ')' : '')) +
       ' · Estimated gross profit ' +
       format(profit) +
       ' · Margin ' +
@@ -165,8 +212,13 @@ async function answer(req, question, prefs) {
   await platform.saveMessage(req, conversation_id, 'assistant', {
     ...data,
     quote_profit: true,
-    basket_context: previous.basket_context,
-    ...(previous.quote_basis ? { quote_basis: previous.quote_basis } : {}),
+    // Keep the original quoted count intact for subsequent checkout.
+    basket_context: fresh ? refs : previous.basket_context,
+    ...(fresh
+      ? { quote_basis: quoteBasis(branch, lines[0], currency) }
+      : previous.quote_basis
+        ? { quote_basis: previous.quote_basis }
+        : {}),
   });
   return { ...data, conversation_id };
 }

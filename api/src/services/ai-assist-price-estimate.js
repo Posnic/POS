@@ -252,7 +252,7 @@ function onHandItem(text) {
     ) ||
     /^how (?:many|much) (.+?) left$/i.exec(input) ||
     /^(.+?) stock (?:please|pls)$/i.exec(input) ||
-    /^(.+?) stock on hand$/i.exec(input);
+    /^(.+?) stock (?:on hand|how (?:much|many)(?: left)?)$/i.exec(input);
   const name = match?.[1].trim().replace(/^units? of /i, '');
   if (
     /^(?:(?:our|the|current|all|total) )*(?:stock|items|products|goods|merchandise|money|staff|features|shops|locations)$/i.test(
@@ -515,13 +515,13 @@ function stockQuestion(text) {
     .replace(/\s+/g, ' ')
     .replace(/^(?:please |can you |could you )/, '');
   if (
-    /^(?:how much stock (?:is (?:there |still )?(?:left|available|remaining)|do (?:we|i) (?:still )?have)|what(?:'s| is) (?:its|the item's|this item's|that item's) (?:current )?(?:stock|stock level|quantity)(?: on hand)?|how many (?:units|pieces) (?:are left|remain|do we have))$/.test(
+    /^(?:how much stock (?:is (?:there |still )?(?:left|available|remaining)|do (?:we|i) (?:still )?have)|what(?:'s| is) (?:its|the|the item's|this item's|that item's) (?:current )?(?:stock|stock level|quantity)(?: on hand)?|how many (?:units|pieces) (?:are left|remain|do we have))$/.test(
       input
     )
   )
     return { kind: 'stock' };
   if (
-    /^(?:is (?:it|this|that|this item|that item) (?:running low|low(?: (?:on |in )?stock)?|below (?:the |its )?reorder (?:point|level))|when should (?:we|i) reorder (?:it|this|that|this item|that item)|what(?:'s| is) (?:its|the) (?:reorder (?:point|level)|low stock (?:level|threshold)))$/.test(
+    /^(?:is (?:it|this|that|this item|that item) (?:running low|low(?: (?:on |in )?stock)?|below (?:the |its )?reorder (?:point|level))|(?:when should |should |do )(?:we|i) (?:need to )?reorder (?:it|this|that|this item|that item)|what(?:'s| is) (?:its|the) (?:reorder (?:point|level)|low stock (?:level|threshold)))$/.test(
       input
     )
   )
@@ -1190,9 +1190,13 @@ function listingSubject(input, question) {
     /^(?:is|was|has) (.+?) (?:already )?(?:been )?(?:added|created|listed)(?: (?:to|in) (?:our |the |my )?(?:items|products|catalog(?:ue)?|item list|product list))?(?: already| yet)?$/i.exec(
       text
     ) ||
-    /^(?:is there|is|check for|look for|search for) (.+?) (?:already )?in (?:our |the |my )?(?:items|products|catalog(?:ue)?|item list|product list|system)$/i.exec(
+    /^(?:is there|is|check for|look for|search for) (.+?) (?:already )?(?:there )?in (?:our |the |my )?(?:items|products|catalog(?:ue)?|item list|product list|inventory|system)$/i.exec(
       text
     ) ||
+    ((checked || /\?\s*$/.test(question)) &&
+      /^(.+?) (?:is )?(?:already )?in (?:our |the |my )?(?:(?:item|product) list|items|products|catalog(?:ue)?|inventory|list)$/i.exec(
+        text
+      )) ||
     /^does (?:this|our|the) (?:store|shop|outlet) (?:sell|carry|stock) (.+)$/i.exec(text) ||
     /^(?:is )?(.+?) (?:already there|there already|(?:is )?there or not)$/i.exec(text) ||
     ((checked || /\?\s*$/.test(question)) &&
@@ -1216,7 +1220,8 @@ function productQuestion(text, question) {
   const request = text
     .replace(/\s+/g, ' ')
     .trim()
-    .replace(/^(?:please |(?:can|could) you )+/i, '');
+    .replace(/^(?:please |(?:can|could) you )+/i, '')
+    .replace(/^(?:can|could) (?:i|we) (?=check (?:if|whether) )/i, '');
   const input = request
     .replace(/^(?:check|confirm|tell me|find out) (?:if|whether) /i, '')
     .replace(/ (available|in stock) or not$/i, ' $1');
@@ -1623,7 +1628,7 @@ function shortProductRead(text) {
   // Verification uses the saved unit price. A number supplied in a question
   // must never become a new rate, price, or quantity.
   if (
-    /^(?:is (?:it |the |its )?(?:(?:tax|gst) \d+(?:\.\d+)?\s*(?:%|percent)|\d+(?:\.\d+)?\s*(?:%|percent) (?:tax|gst)|(?:the )?price (?:tax )?(?:inclusive|exclusive)|(?:₹|rs\.? )?\d+(?:\.\d+)?(?:rs)? (?:including|plus|incl\.?) (?:gst|tax))|(?:tax|gst) included or extra|what is (?:the |its )?(?:tax|gst) rate)$/.test(
+    /^(?:is (?:it |the |its )?(?:(?:tax|gst) \d+(?:\.\d+)?\s*(?:%|percent)|\d+(?:\.\d+)?\s*(?:%|percent) (?:tax|gst)|(?:the )?price (?:tax )?(?:inclusive|exclusive)|(?:₹|rs\.? )?\d+(?:\.\d+)?(?:rs)? (?:including|plus|incl\.?) (?:gst|tax))|(?:tax|gst) included or extra|is it (?:tax )?(?:inclusive|exclusive)|(?:what is (?:the |its )?)?(?:tax|gst) rate)$/.test(
       phrase
     )
   )
@@ -1632,7 +1637,11 @@ function shortProductRead(text) {
     return { query: 'What is its price before tax', unit: true, qty: 1 };
   // Let the existing unit-price path reset a previous multi-unit quote.
   if (priceReference(phrase).unit) return;
-  const amount = /^(?:total for|how much if (?:i|we) (?:take|buy)) (.+)$/.exec(phrase);
+  const amount =
+    /^(?:total for|how much if (?:i|we) (?:take|buy|sell)) (.+)$/.exec(phrase) ||
+    /^if (?:i|we) sell (.+?)(?: of (?:these|them))?[,]? (?:how much (?:is it|would it be|will it be)|what(?:'s| is) the total)$/.exec(
+      phrase
+    );
   if (amount) {
     const n = standaloneQuantity(amount[1]);
     if (n && validQuantity(n))
@@ -1673,15 +1682,114 @@ function shortProductRead(text) {
     return { query: 'How much for ' + qty + ' of them including tax', qty, keepDiscount: true };
 }
 
-// MRP is a separate catalog field, not the tax-inclusive selling price.
-async function retailLimit(req, prefs, question, subject) {
-  const data = {
-    intent: 'help',
-    answer:
+// Share one outlet-scoped lookup, but project only the requested field.
+const productDetails = [
+  {
+    key: 'mrp',
+    label: 'MRP',
+    terms: /^(?:mrp|maximum retail price)$/i,
+    projection: { mrp_price: 1 },
+    guide:
       'Open Items and check the MRP field for the product.\nThe selling price and tax are separate.',
-  };
+  },
+  {
+    key: 'sku',
+    label: 'SKU',
+    terms: /^(?:sku|item code|product code)$/i,
+    projection: { itemid: 1 },
+    guide: 'Open Inventory → Items and search for the product.\nCheck its SKU in the item details.',
+  },
+  {
+    key: 'barcode',
+    label: 'Barcode',
+    terms: /^bar ?codes?$/i,
+    projection: { barcode_id: 1, barcodes: 1 },
+    guide:
+      'Open Inventory → Items and search for the product.\nCheck its barcode in the item details.',
+  },
+  {
+    key: 'cost',
+    label: 'Purchase cost',
+    terms: /^(?:cost price|purchase (?:cost|price)|buying price|unit cost)$/i,
+    projection: { company_price: 1 },
+    guide:
+      'Open Inventory → Items and search for the product.\nViewing purchase cost requires financial access.',
+  },
+];
+
+function detailRequest(text) {
+  const parts =
+    /^(?:(?:what(?:['’]?s| is| are)|show(?: me)?|check|tell me) )?(?:(?:the|its|this item's|that item's) )?(.+?)(?: (?:of|for) (.{1,100}))?$/i.exec(
+      text
+    );
+  if (!parts) return;
+  const field = productDetails.find((entry) => entry.terms.test(parts[1]));
+  if (field)
+    return {
+      field,
+      subject: /^(?:it|this|that|this item|that item)$/i.test(parts[2]) ? undefined : parts[2],
+    };
+}
+
+async function currentCostQuestion(req, question) {
+  if (!req.body.conversation_id) return false;
+  const detail = detailRequest(
+    question
+      .trim()
+      .replace(/[?.!]+$/, '')
+      .trim()
+  );
+  if (detail?.field.key !== 'cost' || detail.subject) return false;
+  const last = await platform.previousAnswer(req, req.body.conversation_id, {
+    requireLastMessage: true,
+  });
+  return !!require('./ai-assist-product-context').productForRead(req, last);
+}
+
+function describeDetail(item, field, branch) {
+  const title = require('../utils/item-barcodes').label(item);
+  const missing =
+    'No ' +
+    (field.key === 'cost' || field.key === 'barcode' ? field.label.toLowerCase() : field.label) +
+    ' is recorded for ' +
+    title +
+    '.';
+  const prefix = title + ' · ' + field.label + ' ';
+  if (field.key === 'sku') {
+    const sku = String(item.itemid ?? '').trim();
+    return sku ? prefix + sku : missing;
+  }
+  if (field.key === 'barcode') {
+    const codes = require('../utils/item-barcodes').codes(item);
+    if (!codes.length) return missing;
+    return (
+      prefix +
+      codes.slice(0, 3).join(', ') +
+      (codes.length > 3 ? '\nOpen Items to see all barcodes.' : '')
+    );
+  }
+  const cost = field.key === 'cost';
+  const amount = catalogNumber(cost ? item.company_price : item.mrp_price);
+  if (!Number.isFinite(amount) || amount < 0 || (!cost && amount === 0)) return missing;
+  const money = require('../utils/currency');
+  const currency = money.policy(branch);
+  if (cost && Number(amount.toFixed(currency.currencyDigits)) !== amount)
+    return (
+      prefix +
+      [currency.currencyCode, amount].filter((v) => v !== undefined && v !== '').join(' ') +
+      '.'
+    );
+  return prefix + money.format(amount, branch) + '.';
+}
+
+async function productDetail(req, prefs, question, { field, subject }) {
+  const data = { intent: 'help', answer: field.guide };
   if (req.assistAccess.cloud) {
     requireItems(req, prefs);
+    if (field.key === 'cost' && !dashboard.canSeeFinancials(req.user))
+      throw Object.assign(new Error('Financial access is required to view purchase cost.'), {
+        statusCode: 403,
+      });
     await dashboard.ensureContext(req);
     const { licenseId: license, branchId: branch_id } = req.tenantContext;
     const previous = subject
@@ -1702,7 +1810,7 @@ async function retailLimit(req, prefs, question, subject) {
               ...require('./ask-posnic-catalog').activeCatalog(),
               ...search,
             },
-            { projection: { name: 1, mrp_price: 1 } }
+            { projection: { name: 1, variant_value: 1, ...field.projection } }
           )
           .collation({ locale: 'en', strength: 2 })
           .limit(2)
@@ -1718,26 +1826,26 @@ async function retailLimit(req, prefs, question, subject) {
         );
       if (!branch)
         throw Object.assign(new Error('Choose an available outlet.'), { statusCode: 403 });
-      const amount = Number(item.mrp_price);
       data.intent = 'item_availability';
       data.catalogItemName = item.name;
-      data.answer =
-        Number.isFinite(amount) && amount > 0
-          ? item.name + ' · MRP ' + require('../utils/currency').format(amount, branch) + '.'
-          : 'No MRP is recorded for ' + item.name + '.';
+      data.scope = { branch_id: String(branch_id) };
+      data.answer = describeDetail(item, field, branch);
       data.catalogTargetId = String(item._id);
       data.catalog_branch = String(branch_id);
     } else {
       data.intent = 'clarification';
       data.answer = matches.length
-        ? 'More than one product matches. Give the exact SKU for the MRP.'
+        ? 'More than one product matches. Give the exact SKU for the ' + field.label + '.'
         : 'Which product should I check? Give its name or SKU.';
     }
   }
   const conversation_id = await platform.saveMessage(req, req.body.conversation_id, 'user', {
     question,
   });
-  await platform.saveMessage(req, conversation_id, 'assistant', data);
+  await platform.saveMessage(req, conversation_id, 'assistant', {
+    ...data,
+    ...(data.catalogTargetId ? { product_field: field.key } : {}),
+  });
   const { catalogTargetId, catalog_branch, ...response } = data;
   return { ...response, conversation_id };
 }
@@ -1748,13 +1856,12 @@ async function fromChat(req, question, prefs, selected) {
     .replace(/[?.!]+$/, '')
     .trim();
   const readPrice = !selected && !req.body.cart_review && !req.body.checkout_draft;
-  const mrp =
-    readPrice &&
-    /^(?:what(?:['’]?s| is) |show (?:me )?|check )?(?:the |its )?(?:mrp|maximum retail price)(?: (?:for|of) (.{1,100}))?$/i.exec(
-      text
-    );
-  if (mrp && (req.assistAccess.cloud || ['unknown', 'community'].includes(req.assistAccess.state)))
-    return retailLimit(req, prefs, question, mrp[1]);
+  const requestedDetail = readPrice && detailRequest(text);
+  if (
+    requestedDetail &&
+    (req.assistAccess.cloud || ['unknown', 'community'].includes(req.assistAccess.state))
+  )
+    return productDetail(req, prefs, question, requestedDetail);
   const taxQuestion = readPrice && taxPriceQuestion(text);
   if (taxQuestion) text = taxQuestion;
   const fragment = readPrice && req.body.conversation_id && shortProductRead(text);
@@ -1841,7 +1948,7 @@ async function fromChat(req, question, prefs, selected) {
       req.body.cart_review ||
       (req.assistAccess.state !== 'community' &&
         !(
-          (manualPrice || coverage || estimate || fragment) &&
+          (manualPrice || coverage || estimate || fragment || onHandItem(text)) &&
           req.assistAccess.state === 'unknown'
         ))
     )
@@ -2558,4 +2665,4 @@ async function fromChat(req, question, prefs, selected) {
   };
 }
 
-module.exports = { thresholdRead, fromChat, basket, search, selection };
+module.exports = { currentCostQuestion, thresholdRead, fromChat, basket, search, selection };

@@ -7152,16 +7152,32 @@ test('catalog paraphrases use the full name, active outlet and item read permiss
  await item('GT01',{name:'Green Tea',available_quantity:0});
  await item('GT02',{name:'Green Tea',available_quantity:50,branch_id:otherBranch});
  await item('S07',{name:'7 Up',available_quantity:3});
- for(const question of ['Is there Green Tea in our catalogue?','Did we add Green Tea?','Check whether Green Tea exists']){
+ for(const question of ['Is there Green Tea in our catalogue?','Did we add Green Tea?','Check whether Green Tea exists',
+   'Is Green Tea there in items?', 'Green Tea in the list?', 'Can I check if Green Tea is already in my items?',
+   'Is Green Tea in our inventory?']){
    const r=await ask(question);
    assert.match(r.answer,/Green Tea .*GT01.*already exists/,question+' '+r.answer);
    assert.doesNotMatch(r.answer,/GT02|50 on hand/);
  }
+ assert.match((await ask('7 Up stock how much?')).answer,/7 Up.*3 on hand/);
  assert.match((await ask('Already have 7 Up?')).answer,/7 Up .*S07/);
  const unknown=await ask('Is there Orange Juice in the catalog?');
  assert.match(unknown.answer,/no exact match for “Orange Juice”/i);
  await db.collection('users').updateOne({_id:owner},{$set:{'access.item.read':false}});
- await post('ask',{question:'Check if Green Tea exists'},{status:403});
+ for(const question of ['Check if Green Tea exists','Green Tea in the list?','7 Up stock how much?'])
+   await post('ask',{question},{status:403});
+});
+
+for(const state of ['community','unknown'])test('counter stock directions without live catalog access '+state,async()=>{
+ cloud=false;subscriptionState=state;
+ await item('GT01',{name:'Green Tea',available_quantity:47});
+ for(const question of ['Is Green Tea there in items?','Green Tea in the list?','Green Tea stock how much?']){
+   const r=await ask(question);
+   assert.match(r.answer,/Open Inventory → Items/);
+   assert.doesNotMatch(r.answer,/GT01|47|already exists/);
+   assert.equal(r.answer.split('\n').length,2);
+   assert.ok(!r.action&&!r.proposal&&!r.presentation);
+ }
 });
 
 test('counter product questions after a sales report distinguish catalog, availability and quantities',async()=>{
@@ -15126,7 +15142,9 @@ test('informal stock directions preserve product, branch and time qualifiers',as
     'How do I find low stock on mobile?', 'How to check low stock in POS?',
     'Where can I see items low in stock?', 'How do I see whats low on stock?',
     'Where to find stock alerts?', 'Where can I see products that are low on stock?',
-    'How do I see which items need reordering?']){
+    'Low stock where to see?', 'Low stock report how to open?', 'How to find low stcok?',
+    'How to check less stock items?', 'How do I know what to refill?', 'How to see what stock is getting over?',
+    'Where is the low stock option in Posnic?', 'How do I see which items need reordering?']){
     const reply=await post('ask',{question,client});
     assert.equal(reply.mode,'directory',question);
     assert.deepEqual(reply.suggestions,['Show low stock'],question);
@@ -15135,7 +15153,7 @@ test('informal stock directions preserve product, branch and time qualifiers',as
   }
   for(const question of ['How to find low stock for Coke?', 'Which products are running low?',
     'Where can I check items below reorder level in Delhi?', 'How do I restock an item tomorrow?',
-    'How to find lowstock for Coke?', 'How do I restock Tea?',
+    'Low stock for Coke where to see?', 'Low stock yesterday how to open?', 'How to find lowstock for Coke?', 'How do I restock Tea?',
     'Where to find stock alerts for Tea?', 'How do I see whats low on stock in Delhi?',
     'How do I see which items need reordering today?', 'How do I check if stock is low in Delhi?',
     'How do I know which items are running low and order them?', 'How to get stock for Coke?'])
@@ -83995,6 +84013,56 @@ test('Short product reads preserve the quoted discount until the operator asks f
   assert.equal((await items.findOne({_id:id})).selling_price,40);
   assert.equal(await db.collection('sales').countDocuments(scope),0);
 });
+test('unit profit follows the item, uses current cost and refuses a different selling unit',async()=>{
+ const {id,items,start}=await discountedQuoteFixture();
+ await items.updateOne({_id:id},{$set:{unit:'bottle',reorder_point:12,company_price:25}});
+ await item('COLA',{branch_id:otherBranch,name:'Coke',company_price:3,unit:'bottle',selling_price:400});
+ const {conversation_id}=await ask('we have coke already ?');
+ const chat=question=>post('ask',{question,conversation_id});
+ const profit=await chat('how much profit per bottle?');
+ assert.equal(profit.intent,'price_estimate');
+ assert.match(profit.answer,/1 × Coke \(bottle\).*gross profit INR 15\.00.*Margin 37\.50%.*40\.00 less current cost INR 25\.00/s);
+ assert.ok(!profit.action&&!profit.cash_review&&!profit.proposal);
+ await items.updateOne({_id:id},{$set:{company_price:30}});
+ assert.match((await chat('what is my margin per unit?')).answer,/INR 10\.00.*25\.00%/);
+ assert.match((await chat('profit per kg?')).answer,/selling unit/);
+ assert.match((await chat('profit per bottle?')).answer,/Which item/);
+ const discount=await start('How much for 3 Coke with 10% discount?');
+ assert.match((await discount('how much do I make per bottle?')).answer,/gross profit INR 5\.28 .*Margin 14\.97%/);
+ const review=await discount('sell them for cash');
+ assert.equal(review.receipt_summary.total,127.44);
+ assert.equal(review.receipt_summary.lines[0].qty,3);
+ await post('cash-sales/'+review.cash_review+'/cancel',{revision:0});
+ assert.equal(await db.collection('sales').countDocuments(scope),0);
+ assert.equal((await items.findOne({_id:id})).available_quantity,10);
+});
+test('unit profit and short stock or tax questions keep their current item',async()=>{
+ const {id,items}=await discountedQuoteFixture();
+ await items.updateOne({_id:id},{$set:{unit:'bottle',reorder_point:12,company_price:25,tax_type:'inclusive',selling_price:47.20}});
+ for(const [question,expected] of [['tax rate?',/18%/],['is it inclusive?',/18%/],["what's the stock?",/10 bottle/],
+   ['do i need to reorder it?',/2 below.*12/],['profit per bottle?',/15\.00.*37\.50%/]]){
+   const {conversation_id}=await ask('we have coke already ?');
+   const reply=await post('ask',{question,conversation_id});
+   assert.match(reply.answer,expected,reply.answer);
+   assert.ok(!reply.action&&!reply.cash_review&&!reply.proposal);
+ }
+ assert.equal(await db.collection('sales').countDocuments(scope),0);
+});
+test('unit profit never guesses between products or reuses stale or hypothetical terms',async()=>{
+ const {start,id,items}=await discountedQuoteFixture();
+ await items.updateOne({_id:id},{$set:{unit:'bottle'}});
+ await item('LEMON',{name:'Lemon Soda',unit:'bottle',selling_price:60});
+ const question='profit per bottle?';
+ const pair=await start('How much for 2 Coke and 1 Lemon Soda?');
+ assert.match((await pair(question)).answer,/Which item/);
+ const simulated=await start('How much for 3 Coke with 5% tax?');
+ assert.match((await simulated(question)).answer,/hypothetical tax/);
+ const stale=await start();
+ await items.updateOne({_id:id},{$set:{selling_price:50}});
+ assert.match((await stale(question)).answer,/changed/);
+ assert.equal((await ask('What is my profit today?')).intent,'profit');
+ assert.equal(await db.collection('sales').countDocuments(scope),0);
+});
 test('quoted profit uses the discounted tax-exclusive proceeds and keeps checkout in review',async()=>{
  const {start,id,items}=await discountedQuoteFixture();
  const chat=await start('How much for 3 Coke with 10% discount?');
@@ -84063,9 +84131,11 @@ test('quoted profit requires financial access on every read and when reopening h
  assert.match((await post('ask',{question,conversation_id},auth)).answer,/30\.84/);
  const history=async()=>JSON.stringify((await call(assistant+'history/'+conversation_id,auth)).messages);
  assert.match(await history(),/30\.84/);
+ assert.match((await post('ask',{question:'profit per unit?',conversation_id},auth)).answer,/10\.28/);
  await users.updateOne({_id:cashier},{$set:{'access.dashboard.financials':false}});
  await post('ask',{question,conversation_id},{...auth,status:403});
- assert.doesNotMatch(await history(),/30\.84|75\.00|quote_basis|basket_context|quoted_price/);
+ await post('ask',{question:'profit per unit?',conversation_id},{...auth,status:403});
+ assert.doesNotMatch(await history(),/10\.28|25\.00|30\.84|75\.00|quote_basis|basket_context|quoted_price/);
 });
 test('a quoted sale asks for a method, requires review, and reconciles partial returns on retry',async()=>{
  const {id,items,start}=await discountedQuoteFixture();
@@ -84285,6 +84355,78 @@ for(const state of ['community','unknown'])test('counter shorthand manual price 
   assert.equal(await db.collection('sales').countDocuments(scope),0);
 });
 
+for(const state of ['community','unknown'])test('counter details provide directions without live item values in '+state,async()=>{
+ cloud=false;subscriptionState=state;
+ await item('SECRET01',{name:'Coke',barcode_id:'007001',company_price:23.45});
+ const first=await ask('we have coke already ?');
+ for(const [question,expected] of [['what is the barcode?',/barcode/],["what's its SKU?",/SKU/],
+ ['what is the cost price?',/financial access/],['if i sell 3 how much is it?',/quantity to 3/]]){
+   const r=await post('ask',{question,conversation_id:first.conversation_id});
+   assert.match(r.answer,expected,r.answer);
+   assert.equal(r.answer.split('\n').length,2);
+   assert.doesNotMatch(r.answer,/SECRET01|007001|23\.45/);
+   assert.ok(!r.action&&!r.cash_review&&!r.proposal);
+ }
+ assert.equal(await db.collection('sales').countDocuments(scope),0);
+});
+test('counter details preserve codes and prices without selling or changing the item',async()=>{
+ const {id,items}=await discountedQuoteFixture();
+ await items.updateOne({_id:id},{$set:{itemid:'00071',barcode_id:'001234',barcodes:['001234','000555'],company_price:25.625,mrp_price:56}});
+ const before=await items.findOne({_id:id});
+ const {conversation_id}=await ask('we have coke already ?');
+ const chat=question=>post('ask',{question,conversation_id});
+ for(const [question,expected] of [
+   ['what is the barcode?',/Barcode 001234, 000555$/],["what's its SKU?",/SKU 00071$/],
+   ['what is the cost price?',/25\.625/],['What is the MRP?',/MRP.*56/],
+   ['if i sell 3 how much is it?',/141\.60/]]){
+   const reply=await chat(question);
+   assert.match(reply.answer,expected,question+' '+reply.answer);
+   assert.ok(!reply.catalogTargetId&&!reply.product_field&&!reply.action&&!reply.proposal&&!reply.cash_review);
+ }
+ assert.deepEqual(await items.findOne({_id:id}),before);
+ assert.equal(await db.collection('sales').countDocuments(scope),0);
+ assert.equal(await db.collection('stocklogs').countDocuments(scope),0);
+});
+test('counter details recheck outlet, duplicate names, missing fields and live values',async()=>{
+ const {id,items}=await discountedQuoteFixture();
+ await items.updateOne({_id:id},{$set:{company_price:null,barcode_id:'',barcodes:[]}});
+ await item('OTHER',{branch_id:otherBranch,name:'Coke',barcode_id:'FOREIGN',company_price:885});
+ const first=await ask('Barcode of Coke');
+ assert.match(first.answer,/no barcode/i);
+ const chat=question=>post('ask',{conversation_id:first.conversation_id,question});
+ assert.match((await chat('unit cost?')).answer,/no purchase cost/i);
+ await items.updateOne({_id:id},{$set:{company_price:0,barcode_id:'000872'}});
+ assert.match((await chat('purchase cost?')).answer,/0\.00/);
+ assert.match((await chat('its barcode?')).answer,/000872/);
+ await item('SECOND',{name:'Coke',barcode_id:'DOUBLE',company_price:999});
+ assert.match((await ask('barcode for Coke')).answer,/More than one/);
+ assert.match((await chat('what is the item code?')).answer,/COLA/);
+ await items.updateOne({_id:id},{$set:{branch_access:[{branch_id:otherBranch}]}});
+ assert.doesNotMatch((await chat('barcode?')).answer,/000872|DOUBLE|FOREIGN/);
+ assert.match((await ask('barcode for SECOND')).answer,/DOUBLE/);
+});
+test('counter details recheck item and financial access in chat and history',async t=>{
+ const users=db.collection('users');
+ const old=await users.findOneAndUpdate({_id:cashier},{$set:{'access.sales.read':true,'access.sales.session_filter':false,
+   'access.item.read':true,'access.dashboard.financials':true,'access.report.read':true}});
+ t.after(()=>users.replaceOne({_id:cashier},old));
+ const {id,items}=await discountedQuoteFixture();
+ await items.updateOne({_id:id},{$set:{company_price:23.45,barcode_id:'001001'}});
+ const auth={bearer:staffToken};
+ const {conversation_id}=await post('ask',{question:'barcode of Coke'},auth);
+ const question='what is the cost price?';
+ assert.match((await post('ask',{question,conversation_id},auth)).answer,/23\.45/);
+ const history=async()=>JSON.stringify((await call(assistant+'history/'+conversation_id,auth)).messages);
+ assert.match(await history(),/23\.45/);
+ assert.doesNotMatch(await history(),/catalogTargetId|product_field/);
+ await users.updateOne({_id:cashier},{$set:{'access.dashboard.financials':false}});
+ await post('ask',{question,conversation_id},{...auth,status:403});
+ assert.doesNotMatch(await history(),/23\.45/);
+ assert.match(await history(),/001001/);
+ await users.updateOne({_id:cashier},{$set:{'access.item.read':false}});
+ await post('ask',{question:'barcode of Coke',conversation_id},{...auth,status:403});
+ assert.doesNotMatch(await history(),/001001/);
+});
 test('counter shorthand uses the current assignment for MRP and product lookup',async()=>{
   await taxCorrectionFixture();
   const items=db.collection('items');

@@ -1180,6 +1180,17 @@ class AskPosnicController {
       }
       // An item's alert level is a stock read, even when scheduling is enabled.
       const estimates = require('../services/ai-assist-price-estimate');
+      // A bare purchase cost follow-up on a selected item is a catalog
+      // question. Preserve supplier reports outside that conversation.
+      if (
+        !req.body.cart_review &&
+        !req.body.checkout_draft &&
+        !directions &&
+        (await estimates.currentCostQuestion(req, question))
+      ) {
+        const data = await estimates.fromChat(req, question, preferences);
+        if (data) return res.json({ type: 'success', data });
+      }
       if (!req.body.cart_review && !directions && estimates.thresholdRead(question)) {
         const data = await estimates.fromChat(req, question, preferences);
         if (data) return res.json({ type: 'success', data });
@@ -7050,6 +7061,9 @@ class AskPosnicController {
             (req.assistAccess.cloud &&
               message.payload.scope?.branch_id === String(req.tenantContext.branchId) &&
               ranking.canRead(req.user, intent, message.payload.components))) &&
+          (!message.payload.product_field ||
+            (platform.capabilityAllowed(preferences, 'insights', req.user) &&
+              (message.payload.product_field !== 'cost' || financials))) &&
           (!message.payload.quote_profit ||
             require('../services/ai-assist-quote-profit').permitted(req, preferences)) &&
           (!['item_availability', 'price_estimate', 'price_estimate_help'].includes(intent) ||
@@ -7398,6 +7412,7 @@ class AskPosnicController {
           };
         }
         if (
+          message.payload.product_field ||
           message.payload.quoted_price ||
           message.payload.manual_cash_branch ||
           message.payload.basket_context ||
@@ -7407,6 +7422,11 @@ class AskPosnicController {
           delete payload.quoted_price;
           delete payload.awaiting_quote_method;
           delete payload.quote_basis;
+          if (payload.product_field) {
+            delete payload.product_field;
+            delete payload.catalogTargetId;
+            delete payload.catalog_branch;
+          }
           delete payload.quote_profit;
           delete payload.manual_cash_branch;
           delete payload.awaiting_cash_quantity;
