@@ -3524,6 +3524,89 @@ async function reviewCharges(page,{db,origin,snap,preparePage,outlet}){
             window.roundPrints=[];
             PosnicPro.kotPrint.afterSave=id=>window.roundPrints.push(String(id));
         });
+        if(process.argv.includes('--shared-note')){
+            const updates=[];
+            const record=req=>{
+                if(req.method()==='POST' && new URL(req.url()).pathname.endsWith('/sales/updateOrder'))
+                    updates.push(req.method());
+            };
+            page.on('request',record);
+            const note='بدون سكر · T-815';
+            await page.focus(edit);
+            await key('Enter');
+            await wait(qty+':focus');
+            await key('Tab');
+            await wait(editor+' [name=note]:focus');
+            await page.keyboard.sendCharacter(note);
+            await snap('edit-shared-note');
+            const updated=page.waitForResponse(r=>new URL(r.url()).pathname.endsWith('/sales/updateOrder') &&
+                r.request().method()==='POST',{timeout:12000});
+            await page.focus(editor+' [type=submit]');
+            await key('Enter');
+            const result=await (await updated).json();
+            assert.equal(result.type,'success',result.message);
+            await wait(edit+':focus');
+            await page.waitForFunction(value=>Array.from(document.querySelectorAll('.kv2-order .kv2-line small'))
+                .filter(el=>el.textContent===value).length===2,{timeout:8000},note);
+            const saved=await read();
+            assert.deepEqual(saved.captain_audit.map(entry=>entry.action),['modify']);
+            console.log('STATE shift note',saved.sales_total,saved.items[0].item_quantity,
+                saved.changes.length,saved.changes.at(-1).items.map(i=>i.process),saved.captain_audit?.length||0,
+                await page.$$eval('.kv2-order .kv2-line small',els=>els.map(el=>el.textContent)));
+            assert.equal(saved.sales_total,before.sales_total);
+            assert.equal(saved.items[0].item_quantity,2);
+            assert.equal(saved.items[0].item_description,note);
+            assert.equal(saved.changes.length,before.changes.length+1);
+            assert.deepEqual(saved.changes.at(-1).items.map(i=>i.process),['amend']);
+            assert.deepEqual(await page.evaluate(()=>window.roundPrints),[String(ticket.insertedId)]);
+            await page.evaluate(()=>PosnicPro.kot_v2.refresh());
+            await wait(edit);
+            assert.deepEqual(await page.$$eval('.kv2-order .kv2-line small',els=>els.map(el=>el.textContent)),[note,note]);
+            await page.focus(edit);
+            await key('Enter');
+            await wait(qty+':focus');
+            assert.equal(await page.$eval(editor+' [name=note]',el=>el.value),note);
+            await snap('saved-shared-note');
+            await key('Enter');
+            await wait(edit+':focus');
+            const unchanged=await read();
+            console.log('STATE shift repeat',updates.length,await page.evaluate(()=>window.roundPrints.length),unchanged.changes.length);
+            assert.equal(updates.length,1);
+            assert.deepEqual(unchanged,saved);
+            assert.deepEqual(await page.evaluate(()=>window.roundPrints),[String(ticket.insertedId)]);
+            // Clear the instruction from the other round. Empty is a deliberate amendment.
+            const second='.kv2-order [data-line=c1i0][data-action=editLine]';
+            await page.focus(second);
+            await key('Enter');
+            await wait(qty+':focus');
+            await key('Tab');
+            await wait(editor+' [name=note]:focus');
+            await page.keyboard.down('Control');
+            try{await key('a');}finally{await page.keyboard.up('Control');}
+            await key('Backspace');
+            const clearing=page.waitForResponse(r=>new URL(r.url()).pathname.endsWith('/sales/updateOrder') &&
+                r.request().method()==='POST',{timeout:12000});
+            await page.focus(editor+' [type=submit]');
+            await key('Enter');
+            const clearReply=await (await clearing).json();
+            assert.equal(clearReply.type,'success',clearReply.message);
+            await page.waitForFunction(()=>document.querySelectorAll('.kv2-order .kv2-line').length===2 &&
+                !document.querySelector('.kv2-order .kv2-line small'),{timeout:8000});
+            await wait(second+':focus');
+            await snap('note-cleared');
+            const cleared=await read();
+            page.off('request',record);
+            assert.equal(updates.length,2);
+            assert.equal(cleared.items[0].item_description,'');
+            assert.equal(cleared.items[0].item_quantity,2);
+            assert.equal(cleared.sales_total,before.sales_total);
+            assert.deepEqual(cleared.captain_audit.map(entry=>entry.action),['modify','modify']);
+            assert.equal(cleared.changes.length,before.changes.length+2);
+            assert.deepEqual(cleared.changes.at(-1).items.map(i=>[i.process,i.item_description]),[['amend','']]);
+            assert.deepEqual(await page.evaluate(()=>window.roundPrints),Array(2).fill(String(ticket.insertedId)));
+            console.log('STATE shift cleared',updates.length,cleared.sales_total,cleared.items[0].item_quantity);
+            return;
+        }
         await key('Enter');
         await wait(qty+':focus');
         await page.type(editor+' [name=reason]','One fewer tea');

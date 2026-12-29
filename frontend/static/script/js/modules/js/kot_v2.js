@@ -2359,6 +2359,10 @@ default: return text; } };
         const earlier = latest && latest.line !== line;
         const minimum = earlier ? line.quantity : line.served;
         const validQuantity = qty => Number.isFinite(qty) && qty >= minimum && (!cancelling || qty < line.quantity);
+        // Compare the editable snapshot, including browser newline normalization.
+        // A reason alone is not a kitchen amendment.
+        const initialNote = String(line.note ?? '').replace(/\r\n?/g,'\n');
+        const unchanged = (qty,note) => !cancelling && qty === Number(line.quantity) && note === initialNote;
         const shared = rounds.flatMap((round,i) => round.items.some(item =>
             item.line_key === line.line_key && item.quantity > 0) ? ['KOT ' + (i+1)] : []);
         const invalidQuantity = t('lang_enter_a_valid_quantity','Enter a valid quantity.');
@@ -2370,8 +2374,8 @@ default: return text; } };
             '<div data-dish-error aria-live="polite" hidden></div>' +
             '<strong role="status" data-last-dish hidden></strong>' +
             (cancelling ? '' : '<label>' + esc(t('lang_kot_workspace_note','Kitchen note')) +
-                (shared.length>1 ? ' · <bdi>' + shared.join(' + ') + '</bdi>' : '') +
-                '<textarea name="note" maxlength="500">' + esc(line.note) + '</textarea></label>' +
+                (shared.length>1 ? '<span data-note-scope> · <bdi>' + shared.join(' + ') + '</bdi></span>' : '') +
+                '<textarea name="note" dir="auto" maxlength="500"></textarea></label>' +
                 noteTemplates(['No onion', 'Less spicy', 'Less oil'])) +
             '<details class="kv2-note-templates" data-reason-panel><summary>' +
             esc(t('lang_reason_for_change','Reason for this change')) + '</summary>' +
@@ -2383,6 +2387,11 @@ default: return text; } };
                 const qty = format.read(f.get('qty'),true),
                     note = cancelling ? line.note : String(f.get('note'));
                 if (!validQuantity(qty)) throw new Error(invalidQuantity);
+                if (unchanged(qty,note)) {
+                    if (String(f.get('reason')).trim())
+                        throw new Error(t('lang_no_changes_to_save','No changes to save.'));
+                    return;
+                }
                 if (qty > line.quantity) {
                     addLine({
                         ...P.kot.editLine(original, Number((qty - line.quantity).toFixed(12))),
@@ -2465,6 +2474,9 @@ default: return text; } };
             modal.querySelector('.kv2-action-context').append(' · ',current);
         }
         const quantity = modal.querySelector('[name=qty]');
+        const kitchenNote = modal.querySelector('[name=note]');
+        const scopeLabel = modal.querySelector('[data-note-scope]');
+        if (kitchenNote) kitchenNote.value = initialNote;
         const warning = modal.querySelector('[data-last-dish]');
         const error = modal.querySelector('[data-dish-error]');
         error.id = modal.getAttribute('aria-labelledby') + '-quantity-error';
@@ -2508,7 +2520,9 @@ default: return text; } };
                 !sale.items.some(i=>i!==original && Number(i.item_quantity)>0);
             warning.hidden = !last;
             warning.textContent = last ? t('lang_cancel_whole_order','Cancel the whole order') + ' · ' + (sale.sales_id || sale._id) : '';
-            modal.querySelector('[type=submit]').textContent = last ? t('lang_review_change','Review change') :
+            if (scopeLabel) scopeLabel.hidden = valid && next > line.quantity;
+            modal.querySelector('[type=submit]').textContent = unchanged(next,kitchenNote?.value) ?
+                t('lang_done','Done') : last ? t('lang_review_change','Review change') :
                 !cancelling && valid && next > line.quantity ? t('lang_review_before_sending','Review before sending') : save;
         };
         quantity.addEventListener('keydown',event=>{
@@ -2522,6 +2536,7 @@ default: return text; } };
             }
         });
         quantity.addEventListener('input',updateImpact);
+        kitchenNote?.addEventListener('input',updateImpact);
         updateImpact();
     }
     const hasBalance = sale => sale.partial_check === true && Number(sale.payment_pending) > 0;

@@ -1172,6 +1172,38 @@ test('required guests cannot be omitted in the dine-in picker and takeaway stays
  }finally{setup.guestsRequired=false;h.close();}
 });
 
+test('unchanged kitchen edits close without a new order update, draft or print request',async t=>{
+ const h=setup();t.after(h.close);
+ const doc=h.w.document;
+ const note='\r\nTea · بدون سكر\r\n席 3';
+ h.sale.restaurant_details.rounds[0].items[0].note=note;
+ h.sale.items[0].item_description=note;
+ const prints=[];
+ h.w.PosnicPro.kotPrint={afterSave:id=>prints.push(id)};
+ h.app.showDataTablePage();await flush();await h.click('table');await h.click('editLine');
+ const d=doc.querySelector('dialog'),field=d.querySelector('[name=note]'),submit=d.querySelector('[type=submit]');
+ const original=field.value;
+ assert.equal(original,note.replaceAll('\r\n','\n'));
+ assert.equal(submit.textContent,'Done');
+ field.value='';field.dispatchEvent(new h.w.Event('input'));
+ assert.equal(submit.textContent,'Save changes');
+ field.value=original;field.dispatchEvent(new h.w.Event('input'));
+ assert.equal(submit.textContent,'Done');
+ const reason=d.querySelector('[name=reason]');
+ reason.value='Wrong item';
+ submit.click();await flush();
+ assert.ok(d.open);
+ assert.equal(d.querySelector('[role=alert]').textContent,'No changes to save.');
+ assert.equal(reason.value,'Wrong item');
+ reason.value='';
+ d.querySelector('[name=qty]').value='٢٫٠';
+ submit.click();await flush();
+ assert.ok(!d.open);
+ assert.equal(h.calls.filter(c=>c.method==='post').length,0);
+ assert.deepEqual(prints,[]);
+ assert.ok(!h.app.state.draft);
+});
+
 test('legacy shared rows follow newest-first deductions without conflating separate orders of the same product',async t=>{
  const h=setup();
  t.after(()=>h.close());
@@ -1258,7 +1290,7 @@ test('zeroing the last dish from edit or cancel requires review of that exact re
         assert.equal(submit.textContent,'Review before sending');
         assert.equal(d.querySelector('[data-quantity-change]').textContent,'2 → 3');
         qty.value='2';qty.dispatchEvent(new h.w.Event('input'));
-        assert.equal(submit.textContent,'Save changes');
+        assert.equal(submit.textContent,'Done');
     }
     qty.value='1';qty.dispatchEvent(new h.w.Event('input'));
     assert.ok(warning.hidden);assert.equal(submit.textContent,'Save changes');
