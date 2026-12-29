@@ -18,10 +18,10 @@ const {
   zip,
 } = require('./helpers/extension-github-fixture.cjs');
 
-async function fixture(t, version = '1.0.1') {
+async function fixture(t, version = '1.0.1', posnicVersions) {
   const root = fs.mkdtempSync(path.join(os.tmpdir(), 'github-lock-'));
   t.after(() => fs.rmSync(root, { recursive: true, force: true }));
-  const bytes = await zip(version);
+  const bytes = await zip(version, false, false, id, posnicVersions);
   const { packageDigest } = await readExtensionArchive(bytes, { publicKey, capabilities });
   const sha256 = AssetUpdater.hash(bytes);
   const approval = {
@@ -103,6 +103,25 @@ async function fixture(t, version = '1.0.1') {
   f.disconnect = () => run('disconnect');
   return f;
 }
+
+test('a valid private GitHub lock and approval cannot override a signed host requirement', async t => {
+  const previous = process.env;
+  process.env = { ...previous, POSNIC_DESKTOP_VERSION: '2.0.0' };
+  t.after(() => { process.env = previous; });
+  const f = await fixture(t, '1.0.1', '^2.0.0');
+  f.privateRepo = true;
+  await f.start();
+  const list = await f.list();
+  assert.equal(list.assets[0].status, 'approved');
+  process.env.POSNIC_DESKTOP_VERSION = '1.10.0';
+  await assert.rejects(f.stage(), /package compatibility/);
+  assert.ok(f.calls.includes('/assets/12'));
+  assert.deepEqual(fs.readdirSync(f.root), []);
+  process.env.POSNIC_DESKTOP_VERSION = '2.1.0';
+  await f.stage();
+  assert.ok(fs.existsSync(path.join(f.root, id, 'versions', '1.0.1')));
+  await f.disconnect();
+});
 
 test('invalid dependency sets leave the installed version intact without requesting GitHub access', async t => {
   const f = await fixture(t);

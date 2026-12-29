@@ -12,6 +12,20 @@ function safePath(value) {
     !part.endsWith('.') && !reserved.test(part));
 }
 
+// Signed package restrictions follow the ZIP even when no catalogue is
+// available. Older packages continue to use the API and capability checks.
+function compatibleHost(range) {
+  if (range === undefined) return true;
+  if (typeof range !== 'string' || range.length > 256 ||
+      range.split('||').some(part => !part.trim())) return false;
+  const semver = (() => {
+    try { return require('semver'); }
+    catch { return require('../api/node_modules/semver'); }
+  })();
+  const version = process.env.POSNIC_DESKTOP_VERSION ?? require('../api/package.json').version;
+  return Boolean(semver.valid(version) && semver.satisfies(version, range));
+}
+
 /** Validate an already bounded archive before any file is staged or executed.
  * The archive reader must reject symbolic links and duplicate entry names.
  * extension.json is hashed inside the signed payload: entrypoint, permissions
@@ -40,12 +54,13 @@ function verifyExtensionPackage(manifest, contents, { publicKey, capabilities = 
   let extension;
   try { extension = JSON.parse(contents.get('extension.json').toString('utf8')); }
   catch { fail('extension_metadata_invalid'); }
-  if (!extension || extension.manifestVersion !== 1 || `extension:${extension.id}` !== manifest.kind ||
+  if (!extension || typeof extension.id !== 'string' || extension.manifestVersion !== 1 || `extension:${extension.id}` !== manifest.kind ||
       extension.version !== manifest.version || !safePath(extension.entrypoint) ||
       !contents.has(extension.entrypoint) || extension.apiVersion !== apiVersion ||
+      !compatibleHost(extension.posnicVersions) ||
       !Array.isArray(extension.requiredCapabilities) || extension.requiredCapabilities.length > 30 ||
       extension.requiredCapabilities.some(value => typeof value !== 'string' || !capabilities.includes(value)))
-    fail('extension_incompatible');
+    throw Object.assign(new Error('extension_incompatible'), { code: 'extension_incompatible', status: 422 });
   if (extension.installScripts || extension.postInstall || extension.nativeModules)
     fail('extension_install_hooks_forbidden');
   if (extension.desktopConnector !== undefined) {

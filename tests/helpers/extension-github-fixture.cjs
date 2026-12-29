@@ -6,10 +6,11 @@ const id = 'example.orders';
 const version = '1.0.1';
 const repository = 'https://github.com/example/orders';
 const clientId = 'Iv' + '1'.repeat(18);
-async function zip(version = '1.0.1', withView = false, store = false, extensionId = id) {
+async function zip(version = '1.0.1', withView = false, store = false, extensionId = id, posnicVersions) {
   const metadata = {
     id: extensionId,
     version,
+    posnicVersions,
     manifestVersion: 1,
     apiVersion: 1,
     entrypoint: 'worker.js',

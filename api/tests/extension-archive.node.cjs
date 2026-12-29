@@ -12,7 +12,7 @@ const { readExtensionArchive, MAX_ARCHIVE_BYTES } = require('../src/services/ext
 const keys = crypto.generateKeyPairSync('ed25519');
 const options = { publicKey: keys.publicKey, capabilities: ['namespace.commands.v1'] };
 
-function signedEntries(extra = [], consent = false, dependency) {
+function signedEntries(extra = [], consent = false, dependency, fields = {}) {
   const metadata = {
     id: 'posnic.example',
     version: '1.0.0',
@@ -22,6 +22,7 @@ function signedEntries(extra = [], consent = false, dependency) {
     initialState: 'state.json',
     commands: { 'payment.confirmCash': ['write'] },
     requiredCapabilities: ['namespace.commands.v1'],
+    ...fields,
   };
   if (dependency) {
     metadata.desktopConnector = dependency;
@@ -43,7 +44,7 @@ function signedEntries(extra = [], consent = false, dependency) {
   ];
   const manifest = {
     kind: 'extension:posnic.example',
-    version: '1.0.0',
+    version: metadata.version,
     files: entries.map((entry) => ({ path: entry.name, sha256: AssetUpdater.hash(entry.body) })),
   };
   manifest.signature = crypto
@@ -72,7 +73,7 @@ for (const [privateRelease, consent] of [[false,false],[true,false],[true,true]]
   process.env.POSNIC_EXTENSIONS_ROOT = root;
   process.env.POSNIC_EXTENSIONS_PUBLIC_KEY = keys.publicKey.export({type:'spki',format:'pem'});
   process.env.POSNIC_EXTENSION_UPDATE_FEED = 'https://updates.example.test/feed';
-  const bytes = zip(signedEntries([], consent));
+  let bytes = zip(signedEntries([], consent));
   const data = {schemaVersion:1,expiresAt:new Date(Date.now()+86400000).toISOString(),extensions:[{id:'posnic.example',version:'1.0.0',url:'https://updates.example.test/package.zip',sha256:AssetUpdater.hash(bytes),posnicVersions:'>=1.0.0'}],appReleases:[]};
   delete process.env.POSNIC_EXTENSION_CLOUD_CONFIG;
   if (privateRelease) {
@@ -93,6 +94,21 @@ for (const [privateRelease, consent] of [[false,false],[true,false],[true,true]]
   await assert.rejects(updates.install(installed.id,{license:'a'.repeat(24),branchId:'b'.repeat(24)},registry),/verification failed/);
   assert.equal(fs.existsSync(path.join(root,'.activation-request.json')),false);
   data.extensions[0].sha256=AssetUpdater.hash(bytes);
+  // A broader catalogue entry cannot relax the signed package restriction.
+  const originalBytes = bytes;
+  const originalUrl = data.extensions[0].url;
+  bytes = zip(signedEntries([], consent, undefined, { posnicVersions: '>=999.0.0' }));
+  data.extensions[0].sha256 = AssetUpdater.hash(bytes);
+  if (privateRelease) data.extensions[0].url = originalUrl.replace(AssetUpdater.hash(originalBytes), data.extensions[0].sha256);
+  await assert.rejects(updates.install(installed.id, {
+    license: 'a'.repeat(24), branchId: 'b'.repeat(24),
+  }, registry), { code: 'extension_incompatible' });
+  assert.equal(fs.readFileSync(path.join(root, installed.id, 'current'), 'utf8'), '0.9.0');
+  assert.equal(fs.existsSync(path.join(root, installed.id, 'versions')), false);
+  assert.equal(fs.existsSync(path.join(root, '.activation-request.json')), false);
+  bytes = originalBytes;
+  data.extensions[0].sha256 = AssetUpdater.hash(bytes);
+  data.extensions[0].url = originalUrl;
   const result=await updates.install(installed.id,{license:'a'.repeat(24),branchId:'b'.repeat(24)},registry);
   if (consent) {
     assert.equal(result.restartRequired, false);
@@ -107,7 +123,7 @@ for (const [privateRelease, consent] of [[false,false],[true,false],[true,true]]
   const pending=JSON.parse(fs.readFileSync(path.join(root,'.activation-request.json')));
   assert.equal(pending.version,'1.0.0');assert.equal(pending.branchId,'b'.repeat(24));
   await assert.rejects(updates.install(installed.id,{license:'a'.repeat(24),branchId:'b'.repeat(24)},registry),/queued/);
-  assert.equal(downloads,2);
+  assert.equal(downloads,3);
 });
 for (const name of [
   '../outside.cjs',
@@ -334,4 +350,131 @@ test('staging rejects undeclared archives, nested dependencies and inconsistent 
   assert.deepEqual(fs.readdirSync(path.join(approved.directory, 'desktop')).sort(),
     ['connector.json', 'connector.zip']);
   assert.equal(fs.existsSync(path.join(root, approved.id, 'current')), false);
+});
+
+test('signed host, API and manifest limits reject an upload before any staging or branch changes', async t => {
+  const root = fs.mkdtempSync(path.join(os.tmpdir(), 'extension-host-'));
+  const previous = process.env;
+  process.env = { ...previous, POSNIC_DESKTOP_VERSION: '1.10.0',
+    POSNIC_EXTENSIONS_ROOT: root,
+    POSNIC_EXTENSIONS_PUBLIC_KEY: keys.publicKey.export({ type: 'spki', format: 'pem' }) };
+  t.after(() => {
+    process.env = previous;
+    fs.rmSync(root, { recursive: true, force: true });
+  });
+  const express = require('express');
+  const app = express();
+  const reads = [];
+  app.use(require('../src/routes/extensions.routes').createRouter({
+    authenticate(req, res, next) {
+      req.user = { usertype: 'owner' };
+      req.tenantContext = { branchId: 'b'.repeat(24), licenseId: 'a'.repeat(24) };
+      req.db = { collection(name) {
+        reads.push(name);
+        return { findOne: async () => ({}) };
+      } };
+      next();
+    },
+  }));
+  const server = app.listen(0, '127.0.0.1');
+  t.after(() => new Promise(resolve => server.close(resolve)));
+  await require('node:events').once(server, 'listening');
+  for (const fields of [
+    { manifestVersion: 2 }, { apiVersion: 2 }, { id: ['posnic.example'] },
+    ...['>=2.0.0', '<1.10.0', null, [], {}, '', '  ', 'invalid', '>=2 || ', '1'.repeat(257)]
+      .map(posnicVersions => ({ posnicVersions })),
+  ]) {
+    const response = await fetch('http://127.0.0.1:' + server.address().port + '/installation/stage', {
+      method: 'POST', headers: { 'Content-Type': 'application/octet-stream' },
+      body: zip(signedEntries([], false, undefined, fields)),
+    });
+    assert.equal(response.status, 422);
+    const { error } = await response.json();
+    assert.equal(error.code, 'extension_incompatible');
+    assert.match(error.message, /Choose a compatible release/);
+    assert.deepEqual(fs.readdirSync(root), []);
+  }
+  assert.ok(reads.length > 0 && reads.every(name => name === 'branches'));
+});
+
+test('a host downgrade keeps the previous release active and refuses queued or installed incompatible code', async t => {
+  const root = fs.mkdtempSync(path.join(os.tmpdir(), 'extension-downgrade-'));
+  const previous = process.env;
+  process.env = { ...previous, POSNIC_DESKTOP_VERSION: '2.0.0' };
+  t.after(() => {
+    process.env = previous;
+    fs.rmSync(root, { recursive: true, force: true });
+  });
+  const queue = require('../src/services/extension-install-queue');
+  const loader = require('../src/services/extension-package-loader');
+  const runtime = require('../src/services/extension-runtime');
+  const config = { root, publicKey: keys.publicKey };
+  process.env.POSNIC_EXTENSIONS_ROOT = root;
+  process.env.POSNIC_EXTENSIONS_PUBLIC_KEY = keys.publicKey.export({ type: 'spki', format: 'pem' });
+  const prior = await stageExtensionArchive(zip(signedEntries([], true)), config);
+  const current = path.join(root, prior.id, 'current');
+  fs.writeFileSync(current, prior.version);
+  const next = await stageExtensionArchive(zip(signedEntries([], false, undefined,
+    { version: '1.1.0', posnicVersions: '>=2.0.0 <3' })), config);
+  t.mock.method(require('../src/services/extension-release-review'), 'approvals', () =>
+    [prior, next].map(({ id, version, packageDigest }) =>
+      ({ id, version, packageDigest, status: 'approved', execution: 'trusted-node-v1' })));
+  const input = { ...config, id: next.id, version: next.version,
+    scope: { license: 'a'.repeat(24), branchId: 'b'.repeat(24) } };
+  const pending = queue.queue(input);
+  process.env.POSNIC_DESKTOP_VERSION = '1.10.0';
+  let accesses = 0;
+  const db = { collection() { accesses++; throw Error('unexpected database access'); } };
+  assert.throws(() => queue.queue(input), { code: 'extension_incompatible' });
+  await assert.rejects(queue.apply({ ...config, db }), { code: 'extension_incompatible' });
+  const startup = await loader.initializeInstalledExtensions({ ...config, db });
+  try {
+    assert.deepEqual(startup.loaded, [prior.id]);
+    assert.deepEqual(startup.failures, [{ code: 'extension_incompatible' }]);
+    assert.equal(runtime.get(prior.id).version, prior.version);
+    assert.equal(fs.readFileSync(current, 'utf8'), prior.version);
+    assert.deepEqual(queue.read(root), pending);
+    assert.equal(accesses, 0);
+  } finally { await startup.release(); }
+  assert.throws(() => queue.cancel({ root, scope: { ...input.scope, branchId: 'c'.repeat(24) } }),
+    /extension_install_scope_mismatch/);
+  assert.deepEqual(queue.read(root), pending);
+  queue.cancel(input);
+  assert.equal(queue.read(root), null);
+  assert.equal(fs.readFileSync(current, 'utf8'), prior.version);
+  const previousPointer = path.join(root, prior.id, 'previous');
+  const recovery = require('../src/services/extension-recovery');
+  const row = { version: prior.version, packageDigest: prior.packageDigest,
+    enabled: true, accessHistory: [{ packageDigest: prior.packageDigest }] };
+  const recoveryDb = { collection(name) {
+    if (name === 'extension_installations') return { findOne: async () => row };
+    if (name === 'extension_namespaces')
+      return { findOne: async () => ({ lifecycle: { enabled: false, installed: true } }) };
+    if (name === 'extension_release_pins') return { findOne: async () => null };
+    throw Error('Unexpected recovery access');
+  } };
+  const reviewPrevious = () => recovery.recover(recoveryDb, input.scope, 'c'.repeat(24),
+    { id: prior.id, action: 'previous' });
+  fs.writeFileSync(previousPointer, next.version);
+  await assert.rejects(reviewPrevious(), { code: 'extension_incompatible' });
+  assert.equal(fs.readFileSync(current, 'utf8'), prior.version);
+  fs.writeFileSync(previousPointer, prior.version);
+  fs.writeFileSync(current, next.version);
+  Object.assign(row, { version: next.version, packageDigest: next.packageDigest });
+  const incompatible = await loader.initializeInstalledExtensions(config);
+  try {
+    assert.deepEqual(incompatible.loaded, []);
+    assert.deepEqual(incompatible.failures, [{ id: next.id, code: 'extension_incompatible' }]);
+    assert.equal(runtime.get(next.id), null);
+  } finally { await incompatible.release(); }
+  const restore = await reviewPrevious();
+  assert.equal(restore.recovery, true);
+  assert.equal(restore.packageDigest, prior.packageDigest);
+  assert.equal(restore.currentDigest, next.packageDigest);
+  assert.equal(fs.readFileSync(current, 'utf8'), next.version);
+  assert.equal(queue.read(root), null);
+  delete process.env.POSNIC_DESKTOP_VERSION;
+  const apiVersion = require('../package.json').version;
+  const server = zip(signedEntries([], false, undefined, { posnicVersions: apiVersion }));
+  assert.equal((await readExtensionArchive(server, options)).metadata.id, prior.id);
 });

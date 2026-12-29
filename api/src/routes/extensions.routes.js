@@ -1139,6 +1139,8 @@ function updateError(res, error) {
 function respondError(res, error) {
   const status = error.status || error.statusCode;
   const accessMessages = {
+    extension_incompatible:
+      'This package is incompatible with the current Posnic version or capabilities. Choose a compatible release.',
     extension_connector_not_provisioned:
       'The connector is not linked to this extension version for this branch. Ask an administrator to link it before trying again.',
     extension_access_approval_required:
