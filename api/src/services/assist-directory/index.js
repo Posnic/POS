@@ -48,6 +48,10 @@ function directionQuestion(question) {
       // Only invert an explicit navigation question, never a plain data request.
       .replace(/^(.+?) (where to|how to) (find|check|see|view|open|access)$/, '$2 $3 $1')
       .replace(/^where s /, 'where is ')
+      .replace(
+        /^(?:which|what) (?:menu|screen|page|tab) (?:shows|lists|has|displays) /,
+        'where can i see '
+      )
       .replace(/^what (?:s|is) the way to (?:see|find|check) /, 'how to see ')
       .replace(/^where (?:do (?:i|we) go )?to /, 'where can i ')
       .replace(/ please$/, '')

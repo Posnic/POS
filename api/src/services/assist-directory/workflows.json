@@ -392,6 +392,11 @@
   },
   {
     "page": "items",
+    "aliases": ["stock on hand", "quantity on hand", "stock levels", "stock level", "current stock", "stock"],
+    "guide": "Open Items and search for the product.\nCheck the quantity at the selected branch."
+  },
+  {
+    "page": "items",
     "aliases": ["out of stock report", "out of stock items", "items out of stock", "items that are out of stock", "sold out items", "out of stock products", "products that are out of stock"],
     "guide": "Open Items and choose Out of stock in the Stock level filter.\nCheck the selected branch."
   },

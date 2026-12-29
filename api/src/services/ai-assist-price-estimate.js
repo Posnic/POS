@@ -69,7 +69,7 @@ function taxPriceQuestion(text) {
 function basket(question) {
   const text = question.trim().replace(/[?.!]$/, '');
   const priced =
-    /^(?:(?:please\s+)?(?:calculate|estimate|show me|give me)\s+(?:the\s+)?(?:total|price|cost)(?:\s+(?:including|with|after)\s+(?:applicable\s+)?(?:tax(?:es)?|GST))?\s+(?:of|for)|how much (?:for|are|is)|what(?:['’]?s| is) the (?:price|cost|total) (?:of|for))\s+([\s\S]+)$/i.exec(
+    /^(?:(?:please\s+)?(?:calculate|estimate|show me|give me)\s+(?:the\s+)?(?:total|price|cost)(?:\s+(?:including|with|after)\s+(?:applicable\s+)?(?:tax(?:es)?|GST))?\s+(?:of|for)|how much (?:for|are|is)|price (?:of|for)|what(?:['’]?s| is) the (?:price|cost|total) (?:of|for))\s+([\s\S]+)$/i.exec(
       text
     );
   const cost = !priced && /^what does (.+?) cost (?:with|including|after) (?:tax|GST)$/i.exec(text);
@@ -243,7 +243,7 @@ function onHandItem(text) {
     .replace(/\s+/g, ' ')
     .trim();
   const match =
-    /^(?:(?:check|show(?: me)?|what(?:'s| is)|(?:what|how) about|how (?:to|(?:do|can) (?:i|we)) (?:check|see)|what(?:'s| is) the process for checking)\s+)?(?:the )?(?:current )?stock(?: on hand| levels?)? (?:of|for) (.+)$/i.exec(
+    /^(?:(?:check|show(?: me)?|what(?:'s| is)|(?:what|how) about|how (?:to|(?:do|can) (?:i|we)) (?:check|see|find|view)|what(?:'s| is) the process for checking)\s+)?(?:the )?(?:current )?stock(?: on hand| levels?)? (?:of|for) (.+)$/i.exec(
       input
     ) ||
     /^how much stock (?:is left|do we have|is available) (?:of|for) (.+)$/i.exec(input) ||
@@ -1888,7 +1888,7 @@ function productQuestion(text, question) {
   const got = /^have (?:we|you) got (.+)$/i.exec(input);
   const catalog =
     namedItem ||
-    /^(?:do (?:we|you|i) (?:already )?have|have (?:we|you|i) (?:already )?got) (.+?) in (?:my|our|the) (?:shop|store|catalog(?:ue)?|items|products|(?:item|product) list|inventory)$/i.exec(
+    /^(?:(?:do )?(?:we|you|i) (?:already )?have|have (?:we|you|i) (?:already )?got) (.+?)(?: already)? in (?:(?:my|our|the) (?:shop|store)|(?:my |our |the )?(?:catalog(?:ue)?|items|products|(?:item|product) list|inventory))(?: already| yet)?$/i.exec(
       input
     ) ||
     listingSubject(request, question) ||

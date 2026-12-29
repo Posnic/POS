@@ -5909,6 +5909,62 @@ async function taxCorrectionFixture(){
  const read=()=>items.findOne({...scope,name:/^coke$/i});
  return {standard,reduced,taxes,items,fields,read};
 }
+test('counter navigation distinguishes stock screens from a product count and a live shortage list',async()=>{
+  await setMode('ask');
+  await item('BRN',{name:'Bran',available_quantity:4});
+  for(const [q,guide] of [
+    ['which menu shows low stock?',/^Open Low Stock/],
+    ['what screen lists out of stock items?',/^Open Items.*Out of stock/],
+    ['how do I find stock on hand?',/^Open Items/],
+    ['where can I see stock levels?',/^Open Items/],
+  ]){
+    const result=await ask(q);
+    assert.equal(result.intent,'help',q);
+    assert.match(result.answer,guide);
+    assert.ok(result.answer.split('\n').length<=3);
+    assert.doesNotMatch(result.answer,/4 on hand|\bBran\b|no sellable/i);
+  }
+  for(const q of ['Bran stock on hand','how do I find stock on hand for Bran?']){
+    const result=await ask(q);
+    assert.equal(result.intent,'item_availability',q);
+    assert.match(result.answer,/4 on hand/);
+  }
+  assert.equal((await ask('show me items running low')).intent,'low_stock');
+});
+
+test('counter catalog wording keeps product names separate from item list and inventory qualifiers',async()=>{
+  await setMode('ask');
+  await item('ZL',{name:'Zero Lime',available_quantity:0});
+  for(const q of ['do we already have Zero Lime in items','check if we have Zero Lime in our items',
+    'we have Zero Lime in inventory already?','have you got Zero Lime in the product list?']){
+    const result=await ask(q);
+    assert.equal(result.intent,'item_availability',q);
+    assert.match(result.answer,/Zero Lime.*already exists/);
+  }
+  assert.doesNotMatch((await ask('do we have Zero in items?')).answer,/already exists/);
+  assert.equal(await db.collection('items').countDocuments(scope),1);
+});
+
+test('counter selling price shows the stored basis, tax and total for the requested quantity',async()=>{
+  await setMode('ask');
+  await item('ZL',{name:'Zero Lime',selling_price:40,tax:18,tax_type:'exclusive'});
+  await item('LT',{name:'Lime Tea',selling_price:42,tax:5,tax_type:'inclusive'});
+  for(const [q,expected] of [
+    ['whats the selling price of Zero Lime?',/40\.00 plus 18% tax.*\nTax INR 7\.20.*47\.20/],
+    ['show the selling price for 2 Zero Lime',/40\.00 plus 18% tax each.*\nTax INR 14\.40.*94\.40/],
+    ['retail price of Lime Tea',/42\.00 including 5% tax.*\nTax INR 2\.00.*42\.00/],
+    ['price of Zero Lime?',/47\.20/],
+  ]){
+    const result=await ask(q);
+    assert.equal(result.intent,'price_estimate',q);
+    assert.match(result.answer,expected);
+  }
+  for(const suffix of ['yesterday','at another branch']){
+    assert.notEqual((await ask('what is the selling price of Zero Lime '+suffix+'?')).intent,'price_estimate');
+  }
+  assert.equal(await db.collection('sales').countDocuments(scope),0);
+});
+
 test('catalog follow-ups distinguish current stock, assigned supplier and checkout quantities', async () => {
   const {read,items} = await taxCorrectionFixture();
   const made = await ask('add coke to the items price 40rs plus tax');

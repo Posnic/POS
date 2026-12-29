@@ -21,6 +21,11 @@ function productPriceQuestion(input) {
     )
   )
     return;
+  // A selling price can exclude tax. Show the catalog basis and the payable total.
+  const selling =
+    /^(?:(?:what(?:['’]?s| is)|show(?: me)?|check) (?:the )?)?(?:selling|retail) price (?:of|for) (.+?)(?: (?:with|including) (?:tax|gst|vat))?$/i.exec(
+      text
+    );
   const rate =
     /^(?:what(?:'s| is) (?:the )?(?:tax|gst|vat)(?: rate| amount)? (?:on|for)|how much (?:is )?(?:the )?(?:tax|gst|vat)(?: amount)? (?:on|for|is in)|what (?:tax|gst|vat)(?: rate)? did you (?:apply|use|charge) (?:on|to|for)) (.+)$/i.exec(
       text
@@ -47,10 +52,11 @@ function productPriceQuestion(input) {
     /^is (.+?) (?:₹|rs\.? ?|inr )?(\d+(?:\.\d+)?)(?: ?rs)? (?:with|including) (?:gst|tax|vat) or (?:before|plus|excluding) (?:gst|tax|vat)$/i.exec(
       text
     );
-  if (!relative && !rate && !final && !included && !quoted) return;
+  if (!relative && !rate && !final && !selling && !included && !quoted) return;
   let target = relative
     ? 'it'
-    : rate?.[1] ||
+    : selling?.[1] ||
+      rate?.[1] ||
       final?.[1] ||
       final?.[2] ||
       included?.[1] ||
