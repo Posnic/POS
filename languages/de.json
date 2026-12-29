@@ -1,4 +1,8 @@
 {
+  "lang_branch_request_queued": "Auf dieser Kasse vorgemerkt. Versand bei der nächsten Online-Synchronisierung.",
+  "lang_counter_acknowledge": "Empfang bestätigen",
+  "lang_counter_acknowledged": "Empfang bestätigt",
+  "lang_counter_messages": "Kassennachrichten",
   "lang_verify_cash_entry": "Prüfen Sie vor einem erneuten Versuch die Bargeldbewegungen.",
   "lang_read_only": "Nur lesen",
   "lang_invoice_caption": "Vielen Dank für Ihren Einkauf! Hier ist Ihre Rechnung.",

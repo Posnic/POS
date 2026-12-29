@@ -1,4 +1,8 @@
 {
+  "lang_branch_request_queued": "На чекању на овој каси. Слање по наставку синхронизације.",
+  "lang_counter_acknowledge": "Потврди пријем",
+  "lang_counter_acknowledged": "Пријем потврђен",
+  "lang_counter_messages": "Поруке за касу",
   "lang_verify_cash_entry": "Проверите токове готовине пре следећег покушаја.",
   "lang_read_only": "Samo za čitanje",
   "lang_invoice_caption": "Хвала на куповини! Ево вашег рачуна.",

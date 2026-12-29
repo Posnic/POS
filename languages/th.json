@@ -1,4 +1,8 @@
 {
+  "lang_branch_request_queued": "อยู่ในคิวของเครื่องนี้ จะส่งเมื่อซิงค์ออนไลน์ได้อีกครั้ง",
+  "lang_counter_acknowledge": "ยืนยันการรับ",
+  "lang_counter_acknowledged": "ยืนยันการรับแล้ว",
+  "lang_counter_messages": "ข้อความสำหรับเคาน์เตอร์",
   "lang_verify_cash_entry": "ตรวจสอบรายการเงินสดก่อนลองอีกครั้ง",
   "lang_read_only": "อ่านอย่างเดียว",
   "lang_invoice_caption": "ขอบคุณที่อุดหนุน! นี่คือใบแจ้งหนี้ของคุณ",

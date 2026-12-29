@@ -1,4 +1,8 @@
 {
+  "lang_branch_request_queued": "Selle kassa järjekorras. Saadetakse sünkroonimise taastumisel.",
+  "lang_counter_acknowledge": "Kinnita kättesaamine",
+  "lang_counter_acknowledged": "Kättesaamine kinnitatud",
+  "lang_counter_messages": "Kassa teated",
   "lang_verify_cash_entry": "Enne uuesti proovimist kontrollige sularaha liikumisi.",
   "lang_read_only": "Ainult lugeda",
   "lang_invoice_caption": "Täname ostu eest! Siin on teie arve.",

@@ -1,4 +1,8 @@
 {
+  "lang_branch_request_queued": "Në radhë në këtë arkë. Dërgohet kur të rifillojë sinkronizimi.",
+  "lang_counter_acknowledge": "Konfirmo marrjen",
+  "lang_counter_acknowledged": "Marrja u konfirmua",
+  "lang_counter_messages": "Mesazhe për arkën",
   "lang_verify_cash_entry": "Kontrolloni lëvizjet e parave para se të provoni përsëri.",
   "lang_read_only": "Vetëm lexoni",
   "lang_invoice_caption": "Faleminderit për blerjen! Ja fatura juaj.",

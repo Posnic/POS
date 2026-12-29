@@ -1,4 +1,8 @@
 {
+  "lang_branch_request_queued": "En attente sur cette caisse. Envoi dès la reprise de la synchronisation.",
+  "lang_counter_acknowledge": "Confirmer la réception",
+  "lang_counter_acknowledged": "Réception confirmée",
+  "lang_counter_messages": "Messages de caisse",
   "lang_verify_cash_entry": "Vérifiez les mouvements d’espèces avant de réessayer.",
   "lang_read_only": "Lecture seule",
   "lang_invoice_caption": "Merci pour votre achat ! Voici votre facture.",

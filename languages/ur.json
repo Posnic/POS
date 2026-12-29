@@ -1,4 +1,8 @@
 {
+  "lang_branch_request_queued": "اس مشین پر قطار میں ہے۔ مطابقت بحال ہونے پر بھیجی جائے گی۔",
+  "lang_counter_acknowledge": "وصولی کی تصدیق کریں",
+  "lang_counter_acknowledged": "وصولی کی تصدیق ہو گئی",
+  "lang_counter_messages": "کاؤنٹر کے پیغامات",
   "lang_verify_cash_entry": "دوبارہ کوشش سے پہلے نقد لین دین دیکھیں۔",
   "lang_read_only": "صرف پڑھیں",
   "lang_invoice_caption": "خریداری کا شکریہ! یہ رہا آپ کا بل۔",

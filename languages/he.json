@@ -1,4 +1,8 @@
 {
+  "lang_branch_request_queued": "ממתינה בקופה זו. תישלח עם חידוש הסנכרון.",
+  "lang_counter_acknowledge": "אישור קבלה",
+  "lang_counter_acknowledged": "הקבלה אושרה",
+  "lang_counter_messages": "הודעות לקופה",
   "lang_verify_cash_entry": "יש לבדוק את תנועות המזומן לפני ניסיון נוסף.",
   "lang_read_only": "לקריאה בלבד",
   "lang_invoice_caption": "תודה על הקנייה! הנה החשבונית שלך.",

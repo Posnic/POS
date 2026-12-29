@@ -1,4 +1,8 @@
 {
+  "lang_branch_request_queued": "In coda su questa cassa. Invio alla ripresa della sincronizzazione.",
+  "lang_counter_acknowledge": "Conferma ricezione",
+  "lang_counter_acknowledged": "Ricezione confermata",
+  "lang_counter_messages": "Messaggi per la cassa",
   "lang_verify_cash_entry": "Verifica i movimenti di contante prima di riprovare.",
   "lang_read_only": "Sola lettura",
   "lang_invoice_caption": "Grazie per l'acquisto! Ecco la sua fattura.",

@@ -1,4 +1,8 @@
 {
+  "lang_branch_request_queued": "W kolejce na tej kasie. Wysyłka po wznowieniu synchronizacji.",
+  "lang_counter_acknowledge": "Potwierdź odbiór",
+  "lang_counter_acknowledged": "Odbiór potwierdzony",
+  "lang_counter_messages": "Wiadomości dla kasy",
   "lang_verify_cash_entry": "Przed kolejną próbą sprawdź operacje gotówkowe.",
   "lang_read_only": "Tylko do odczytu",
   "lang_invoice_caption": "Dziękujemy za zakup! Oto faktura.",

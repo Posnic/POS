@@ -1,4 +1,8 @@
 {
+  "lang_branch_request_queued": "На опашка на тази каса. Ще се изпрати при възобновяване на синхронизацията.",
+  "lang_counter_acknowledge": "Потвърди получаването",
+  "lang_counter_acknowledged": "Получаването е потвърдено",
+  "lang_counter_messages": "Съобщения за касата",
   "lang_verify_cash_entry": "Проверете касовите движения, преди да опитате отново.",
   "lang_read_only": "Само за четене",
   "lang_invoice_caption": "Благодарим за покупката! Ето вашата фактура.",

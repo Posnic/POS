@@ -1,4 +1,8 @@
 {
+  "lang_branch_request_queued": "이 계산대에서 대기 중입니다. 동기화가 재개되면 전송됩니다.",
+  "lang_counter_acknowledge": "수신 확인",
+  "lang_counter_acknowledged": "수신 확인됨",
+  "lang_counter_messages": "계산대 메시지",
   "lang_verify_cash_entry": "다시 시도하기 전에 현금 입출금 내역을 확인하세요.",
   "lang_read_only": "읽기 전용",
   "lang_invoice_caption": "구매해 주셔서 감사합니다! 청구서를 보내드립니다.",

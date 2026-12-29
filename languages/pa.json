@@ -1,4 +1,8 @@
 {
+  "lang_branch_request_queued": "ਇਸ ਮਸ਼ੀਨ ਉੱਤੇ ਕਤਾਰ ਵਿੱਚ ਹੈ। ਸਿੰਕ ਮੁੜ ਸ਼ੁਰੂ ਹੋਣ ਉੱਤੇ ਭੇਜੀ ਜਾਵੇਗੀ।",
+  "lang_counter_acknowledge": "ਪ੍ਰਾਪਤੀ ਦੀ ਪੁਸ਼ਟੀ ਕਰੋ",
+  "lang_counter_acknowledged": "ਪ੍ਰਾਪਤੀ ਦੀ ਪੁਸ਼ਟੀ ਹੋਈ",
+  "lang_counter_messages": "ਕਾਊਂਟਰ ਦੇ ਸੁਨੇਹੇ",
   "lang_verify_cash_entry": "ਮੁੜ ਕੋਸ਼ਿਸ਼ ਤੋਂ ਪਹਿਲਾਂ ਨਕਦ ਲੈਣ-ਦੇਣ ਵੇਖੋ।",
   "lang_read_only": "ਸਿਰਫ ਪੜ੍ਹੋ",
   "lang_invoice_caption": "ਖਰੀਦਦਾਰੀ ਲਈ ਧੰਨਵਾਦ! ਇਹ ਰਿਹਾ ਤੁਹਾਡਾ ਬਿੱਲ।",

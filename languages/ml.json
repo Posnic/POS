@@ -1,4 +1,8 @@
 {
+  "lang_branch_request_queued": "ഈ യന്ത്രത്തിൽ കാത്തിരിക്കുന്നു. സമന്വയം പുനരാരംഭിക്കുമ്പോൾ അയയ്ക്കും.",
+  "lang_counter_acknowledge": "ലഭിച്ചതായി സ്ഥിരീകരിക്കുക",
+  "lang_counter_acknowledged": "ലഭിച്ചതായി സ്ഥിരീകരിച്ചു",
+  "lang_counter_messages": "കൗണ്ടറിലേക്കുള്ള സന്ദേശങ്ങൾ",
   "lang_verify_cash_entry": "വീണ്ടും ശ്രമിക്കുന്നതിനു മുമ്പ് പണമിടപാടുകൾ പരിശോധിക്കുക.",
   "lang_read_only": "വായിക്കുക മാത്രം",
   "lang_invoice_caption": "വാങ്ങിയതിന് നന്ദി! ഇതാ നിങ്ങളുടെ ബിൽ.",

@@ -1,4 +1,8 @@
 {
+  "lang_branch_request_queued": "આ મશીન પર કતારમાં છે. સિંક ફરી શરૂ થશે ત્યારે મોકલાશે.",
+  "lang_counter_acknowledge": "પ્રાપ્તિની પુષ્ટિ કરો",
+  "lang_counter_acknowledged": "પ્રાપ્તિની પુષ્ટિ થઈ",
+  "lang_counter_messages": "કાઉન્ટર માટે સંદેશા",
   "lang_verify_cash_entry": "ફરી પ્રયાસ કરતાં પહેલાં રોકડ વ્યવહારો તપાસો.",
   "lang_read_only": "ફક્ત વાંચો",
   "lang_invoice_caption": "ખરીદી બદલ આભાર! આ રહ્યું તમારું બિલ.",

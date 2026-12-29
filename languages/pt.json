@@ -1,4 +1,8 @@
 {
+  "lang_branch_request_queued": "Na fila deste caixa. Envio quando a sincronização voltar.",
+  "lang_counter_acknowledge": "Confirmar recebimento",
+  "lang_counter_acknowledged": "Recebimento confirmado",
+  "lang_counter_messages": "Mensagens do caixa",
   "lang_verify_cash_entry": "Confira as movimentações em dinheiro antes de tentar novamente.",
   "lang_read_only": "Somente para leitura",
   "lang_invoice_caption": "Agradecemos a sua compra! Aqui está a sua fatura.",

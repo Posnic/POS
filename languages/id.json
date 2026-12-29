@@ -1,4 +1,8 @@
 {
+  "lang_branch_request_queued": "Mengantre di kasir ini. Akan dikirim saat sinkronisasi kembali daring.",
+  "lang_counter_acknowledge": "Konfirmasi penerimaan",
+  "lang_counter_acknowledged": "Penerimaan dikonfirmasi",
+  "lang_counter_messages": "Pesan kasir",
   "lang_verify_cash_entry": "Periksa mutasi kas sebelum mencoba lagi.",
   "lang_read_only": "Baca saja",
   "lang_invoice_caption": "Terima kasih telah berbelanja! Berikut faktur Anda.",

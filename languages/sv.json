@@ -1,4 +1,8 @@
 {
+  "lang_branch_request_queued": "Köad på denna kassa. Skickas när synkroniseringen är online igen.",
+  "lang_counter_acknowledge": "Bekräfta mottagande",
+  "lang_counter_acknowledged": "Mottagande bekräftat",
+  "lang_counter_messages": "Meddelanden till kassan",
   "lang_verify_cash_entry": "Kontrollera kontanttransaktionerna innan du försöker igen.",
   "lang_read_only": "Endast läsning",
   "lang_invoice_caption": "Tack för ditt köp! Här är din faktura.",

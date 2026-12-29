@@ -1,4 +1,8 @@
 {
+  "lang_branch_request_queued": "În așteptare pe această casă. Se trimite la reluarea sincronizării.",
+  "lang_counter_acknowledge": "Confirmă primirea",
+  "lang_counter_acknowledged": "Primire confirmată",
+  "lang_counter_messages": "Mesaje pentru casă",
   "lang_verify_cash_entry": "Verifică mișcările de numerar înainte de a încerca din nou.",
   "lang_read_only": "Numai citire",
   "lang_invoice_caption": "Vă mulțumim pentru cumpărături! Iată factura dvs.",

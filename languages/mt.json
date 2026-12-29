@@ -1,4 +1,8 @@
 {
+  "lang_branch_request_queued": "Fil-kju fuq dan ir-reġistru. Tintbagħat meta terġa’ tibda s-sinkronizzazzjoni.",
+  "lang_counter_acknowledge": "Ikkonferma li rċevejt",
+  "lang_counter_acknowledged": "Riċevuta kkonfermata",
+  "lang_counter_messages": "Messaġġi għall-kaxxier",
   "lang_verify_cash_entry": "Iċċekkja l-movimenti tal-flus kontanti qabel terġa’ tipprova.",
   "lang_read_only": "Aqra biss",
   "lang_invoice_caption": "Grazzi tax-xiri tiegħek! Hawn il-fattura tiegħek.",

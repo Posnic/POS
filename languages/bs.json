@@ -1,4 +1,8 @@
 {
+  "lang_branch_request_queued": "Na čekanju na ovoj kasi. Slanje nakon nastavka sinhronizacije.",
+  "lang_counter_acknowledge": "Potvrdi prijem",
+  "lang_counter_acknowledged": "Prijem potvrđen",
+  "lang_counter_messages": "Poruke za kasu",
   "lang_verify_cash_entry": "Prije novog pokušaja provjerite gotovinske transakcije.",
   "lang_read_only": "Samo za čitanje",
   "lang_invoice_caption": "Hvala na kupovini! Ovo je vaš račun.",

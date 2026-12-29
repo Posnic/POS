@@ -1,4 +1,8 @@
 {
+  "lang_branch_request_queued": "এই মেশিনে অপেক্ষমাণ। সিঙ্ক চালু হলে পাঠানো হবে।",
+  "lang_counter_acknowledge": "প্রাপ্তি নিশ্চিত করুন",
+  "lang_counter_acknowledged": "প্রাপ্তি নিশ্চিত হয়েছে",
+  "lang_counter_messages": "কাউন্টারের বার্তা",
   "lang_verify_cash_entry": "আবার চেষ্টা করার আগে নগদ লেনদেন দেখুন।",
   "lang_read_only": "শুধুমাত্র পড়ুন",
   "lang_invoice_caption": "কেনাকাটার জন্য ধন্যবাদ! এই নিন আপনার চালান।",

@@ -1,4 +1,8 @@
 {
+  "lang_branch_request_queued": "このレジで送信待ちです。同期が再開すると送信されます。",
+  "lang_counter_acknowledge": "受信を確認",
+  "lang_counter_acknowledged": "確認済み",
+  "lang_counter_messages": "レジへのメッセージ",
   "lang_verify_cash_entry": "再試行の前に現金の入出金を確認してください。",
   "lang_read_only": "[読み取り専用]",
   "lang_invoice_caption": "お買い上げありがとうございます。こちらが請求書です。",

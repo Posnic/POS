@@ -1,4 +1,8 @@
 {
+  "lang_branch_request_queued": "En cola en esta caja. Se enviará al reanudarse la sincronización.",
+  "lang_counter_acknowledge": "Confirmar recepción",
+  "lang_counter_acknowledged": "Recepción confirmada",
+  "lang_counter_messages": "Mensajes de caja",
   "lang_verify_cash_entry": "Revise los movimientos de efectivo antes de volver a intentarlo.",
   "lang_read_only": "Solo lectura",
   "lang_invoice_caption": "¡Gracias por su compra! Aquí tiene su factura.",

@@ -1,4 +1,8 @@
 {
+  "lang_branch_request_queued": "Ve frontě na této pokladně. Odešle se po obnovení synchronizace.",
+  "lang_counter_acknowledge": "Potvrdit příjem",
+  "lang_counter_acknowledged": "Příjem potvrzen",
+  "lang_counter_messages": "Zprávy pro pokladnu",
   "lang_verify_cash_entry": "Před dalším pokusem zkontrolujte pohyby hotovosti.",
   "lang_read_only": "Pouze ke čtení",
   "lang_invoice_caption": "Děkujeme za nákup! Zde je vaše faktura.",

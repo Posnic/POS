@@ -1,4 +1,8 @@
 {
+  "lang_branch_request_queued": "Linasubiri kwenye mashine hii. Litatumwa usawazishaji ukirejea mtandaoni.",
+  "lang_counter_acknowledge": "Thibitisha kupokea",
+  "lang_counter_acknowledged": "Imethibitishwa",
+  "lang_counter_messages": "Ujumbe wa kaunta",
   "lang_verify_cash_entry": "Angalia miamala ya pesa taslimu kabla ya kujaribu tena.",
   "lang_read_only": "Soma tu",
   "lang_invoice_caption": "Asante kwa ununuzi wako! Hii hapa ankara yako.",

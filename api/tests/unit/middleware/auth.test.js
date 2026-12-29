@@ -52,6 +52,37 @@ describe('middleware/auth', () => {
     expect(res.json).toHaveBeenCalledWith(expect.objectContaining({ status: 'success' }));
   });
 
+  test('only the configured shop receives the inbox hint on a shared server', async () => {
+    const { runWithTenant } = require('../../../src/db/tenant-context');
+    const previous = process.env.POSNIC_COUNTER_MESSAGES_DB;
+    process.env.POSNIC_COUNTER_MESSAGES_DB = 'posnic_t_north';
+    try {
+      const id = '507f1f77bcf86cd799439011';
+      jwt.verify.mockResolvedValue({ id, iat: 1 });
+      for (const databaseName of ['posnic_t_north', 'posnic_t_south']) {
+        const db = { databaseName, collection: () => ({ findOne: async () => ({ _id: id }) }) };
+        findUserByIdentifier.mockResolvedValue({
+          _id: id,
+          branch_id: id,
+          license: id,
+          changedPasswordAfter: () => false,
+        });
+        const res = { set: jest.fn() };
+        const next = jest.fn();
+        const req = { headers: { authorization: 'Bearer token' }, cookies: {} };
+        await runWithTenant({ db, connection: { db } }, () => auth.auth(req, res, next));
+        expect(next).toHaveBeenCalledWith();
+        expect(req.tenantContext.validated).toBe(true);
+        if (databaseName === 'posnic_t_north')
+          expect(res.set).toHaveBeenCalledWith('X-Posnic-Counters', '1');
+        else expect(res.set).not.toHaveBeenCalledWith('X-Posnic-Counters', '1');
+      }
+    } finally {
+      if (previous === undefined) delete process.env.POSNIC_COUNTER_MESSAGES_DB;
+      else process.env.POSNIC_COUNTER_MESSAGES_DB = previous;
+    }
+  });
+
   test('auth attaches user on success', async () => {
     jwt.verify.mockResolvedValue({ id: 'u1', iat: 1 });
     findUserByIdentifier.mockResolvedValue({ changedPasswordAfter: jest.fn(() => false) });

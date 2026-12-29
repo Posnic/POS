@@ -1,4 +1,8 @@
 {
+  "lang_branch_request_queued": "Í biðröð á þessum kassa. Sent þegar samstilling hefst aftur.",
+  "lang_counter_acknowledge": "Staðfesta móttöku",
+  "lang_counter_acknowledged": "Móttaka staðfest",
+  "lang_counter_messages": "Skilaboð til kassa",
   "lang_verify_cash_entry": "Athugaðu sjóðshreyfingar áður en þú reynir aftur.",
   "lang_read_only": "Lesa aðeins",
   "lang_invoice_caption": "Takk fyrir kaupin! Hér er reikningurinn þinn.",

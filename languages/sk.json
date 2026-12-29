@@ -1,4 +1,8 @@
 {
+  "lang_branch_request_queued": "V poradí na tejto pokladni. Odošle sa po obnovení synchronizácie.",
+  "lang_counter_acknowledge": "Potvrdiť prijatie",
+  "lang_counter_acknowledged": "Prijatie potvrdené",
+  "lang_counter_messages": "Správy pre pokladnicu",
   "lang_verify_cash_entry": "Pred ďalším pokusom skontrolujte pohyby hotovosti.",
   "lang_read_only": "Iba na čítanie",
   "lang_invoice_caption": "Ďakujeme za nákup! Tu je vaša faktúra.",

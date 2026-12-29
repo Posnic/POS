@@ -1,4 +1,8 @@
 {
+  "lang_branch_request_queued": "В очереди на этой кассе. Отправка при возобновлении синхронизации.",
+  "lang_counter_acknowledge": "Подтвердить получение",
+  "lang_counter_acknowledged": "Получение подтверждено",
+  "lang_counter_messages": "Сообщения для кассы",
   "lang_verify_cash_entry": "Перед повторной попыткой проверьте движение наличных.",
   "lang_read_only": "Только для чтения",
   "lang_invoice_caption": "Спасибо за покупку! Вот ваш счёт.",

@@ -1,4 +1,8 @@
 {
+  "lang_branch_request_queued": "Queued on this till. It will send when sync is online.",
+  "lang_counter_acknowledge": "Acknowledge",
+  "lang_counter_acknowledged": "Acknowledged",
+  "lang_counter_messages": "Counter messages",
   "lang_verify_cash_entry": "Check cash movements before trying again.",
   "lang_read_only": "Read only",
   "lang_login_branch_unavailable": "Your previous branch is no longer available. Choose a branch below to continue.",

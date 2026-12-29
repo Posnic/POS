@@ -1,4 +1,8 @@
 {
+  "lang_branch_request_queued": "Đang chờ trên máy này. Sẽ gửi khi đồng bộ trực tuyến trở lại.",
+  "lang_counter_acknowledge": "Xác nhận đã nhận",
+  "lang_counter_acknowledged": "Đã xác nhận",
+  "lang_counter_messages": "Tin nhắn cho quầy",
   "lang_verify_cash_entry": "Kiểm tra các giao dịch tiền mặt trước khi thử lại.",
   "lang_read_only": "Chỉ đọc",
   "lang_invoice_caption": "Cảm ơn bạn đã mua hàng! Đây là hóa đơn của bạn.",

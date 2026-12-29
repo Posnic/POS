@@ -1,4 +1,8 @@
 {
+  "lang_branch_request_queued": "මෙම යන්ත්‍රයේ පෝලිමේ ඇත. සමමුහුර්ත කිරීම නැවත ඇරඹූ විට යැවේ.",
+  "lang_counter_acknowledge": "ලැබුණු බව තහවුරු කරන්න",
+  "lang_counter_acknowledged": "ලැබුණු බව තහවුරු කළා",
+  "lang_counter_messages": "කවුන්ටරයේ පණිවිඩ",
   "lang_verify_cash_entry": "නැවත උත්සාහයට පෙර මුදල් ගනුදෙනු බලන්න.",
   "lang_read_only": "කියවන්න විතරයි",
   "lang_invoice_caption": "මිලදී ගැනීම ගැන ස්තූතියි! මෙන්න ඔබේ බිල්පත.",

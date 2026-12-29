@@ -1,4 +1,8 @@
 {
+  "lang_branch_request_queued": "Na čekanju na ovoj blagajni. Slanje nakon nastavka sinkronizacije.",
+  "lang_counter_acknowledge": "Potvrdi primitak",
+  "lang_counter_acknowledged": "Primitak potvrđen",
+  "lang_counter_messages": "Poruke za blagajnu",
   "lang_verify_cash_entry": "Prije novog pokušaja provjerite promet gotovine.",
   "lang_read_only": "Samo za čitanje",
   "lang_invoice_caption": "Hvala na kupnji! Ovo je vaš račun.",

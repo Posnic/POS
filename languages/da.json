@@ -1,4 +1,8 @@
 {
+  "lang_branch_request_queued": "I kø på denne kasse. Sendes, når synkroniseringen er online igen.",
+  "lang_counter_acknowledge": "Bekræft modtagelse",
+  "lang_counter_acknowledged": "Modtagelse bekræftet",
+  "lang_counter_messages": "Beskeder til kassen",
   "lang_verify_cash_entry": "Tjek kontantbevægelserne, før du prøver igen.",
   "lang_read_only": "Kun læse",
   "lang_invoice_caption": "Tak for dit køb! Her er din faktura.",

@@ -26,6 +26,10 @@ const bindController = (handler, controller = registersController) => {
 
 // Apply authentication middleware to all routes
 router.use(protect);
+if (process.env.POSNIC_COUNTER_MESSAGES_DB) {
+  router.get('/counterMessages', bindController(registersController.counterMessages));
+  router.post('/counterMessages', bindController(registersController.counterMessages));
+}
 
 // PHP: getDataChanges
 router.get('/getDataChanges', bindController(registersController.getDataChanges));

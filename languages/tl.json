@@ -1,4 +1,8 @@
 {
+  "lang_branch_request_queued": "Nakapila sa makinang ito. Ipapadala kapag online na ang pag-sync.",
+  "lang_counter_acknowledge": "Kumpirmahin ang pagtanggap",
+  "lang_counter_acknowledged": "Nakumpirma ang pagtanggap",
+  "lang_counter_messages": "Mga mensahe sa kaha",
   "lang_verify_cash_entry": "Suriin ang mga transaksyon sa cash bago subukang muli.",
   "lang_read_only": "Basahin lamang",
   "lang_invoice_caption": "Salamat sa pagbili! Narito ang iyong invoice.",

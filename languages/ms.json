@@ -1,4 +1,8 @@
 {
+  "lang_branch_request_queued": "Menunggu pada mesin ini. Akan dihantar apabila penyegerakan kembali dalam talian.",
+  "lang_counter_acknowledge": "Sahkan penerimaan",
+  "lang_counter_acknowledged": "Penerimaan disahkan",
+  "lang_counter_messages": "Mesej kaunter",
   "lang_verify_cash_entry": "Semak pergerakan tunai sebelum mencuba lagi.",
   "lang_read_only": "Baca sahaja",
   "lang_invoice_caption": "Terima kasih atas pembelian anda! Ini invois anda.",

@@ -1,4 +1,8 @@
 {
+  "lang_branch_request_queued": "In de wachtrij op deze kassa. Wordt verstuurd zodra de synchronisatie hervat.",
+  "lang_counter_acknowledge": "Ontvangst bevestigen",
+  "lang_counter_acknowledged": "Ontvangst bevestigd",
+  "lang_counter_messages": "Kassaberichten",
   "lang_verify_cash_entry": "Controleer de kasmutaties voordat je het opnieuw probeert.",
   "lang_read_only": "Alleen lezen",
   "lang_invoice_caption": "Bedankt voor uw aankoop! Hier is uw factuur.",

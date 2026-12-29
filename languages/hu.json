@@ -1,4 +1,8 @@
 {
+  "lang_branch_request_queued": "Sorban áll ezen a pénztáron. A szinkronizálás folytatásakor elküldjük.",
+  "lang_counter_acknowledge": "Átvétel igazolása",
+  "lang_counter_acknowledged": "Átvétel igazolva",
+  "lang_counter_messages": "Pénztári üzenetek",
   "lang_verify_cash_entry": "Újabb próbálkozás előtt ellenőrizze a készpénzmozgásokat.",
   "lang_read_only": "Csak olvasni",
   "lang_invoice_caption": "Köszönjük a vásárlást! Itt a számlája.",

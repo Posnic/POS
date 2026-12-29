@@ -1,4 +1,8 @@
 {
+  "lang_branch_request_queued": "यो मेसिनमा पालोमा छ। सिङ्क फेरि सुरु भएपछि पठाइनेछ।",
+  "lang_counter_acknowledge": "प्राप्ति पुष्टि गर्नुहोस्",
+  "lang_counter_acknowledged": "प्राप्ति पुष्टि भयो",
+  "lang_counter_messages": "काउन्टरका सन्देशहरू",
   "lang_verify_cash_entry": "फेरि प्रयास गर्नुअघि नगद कारोबार हेर्नुहोस्।",
   "lang_read_only": "पढ्न मात्र",
   "lang_invoice_caption": "किनमेलका लागि धन्यवाद! यो तपाईंको बिल हो।",

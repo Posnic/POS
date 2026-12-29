@@ -1,4 +1,8 @@
 {
+  "lang_branch_request_queued": "ಈ ಯಂತ್ರದಲ್ಲಿ ಸರದಿಯಲ್ಲಿದೆ. ಸಿಂಕ್ ಮತ್ತೆ ಆರಂಭವಾದಾಗ ಕಳುಹಿಸಲಾಗುತ್ತದೆ.",
+  "lang_counter_acknowledge": "ಸ್ವೀಕೃತಿಯನ್ನು ದೃಢೀಕರಿಸಿ",
+  "lang_counter_acknowledged": "ಸ್ವೀಕೃತಿ ದೃಢೀಕರಿಸಲಾಗಿದೆ",
+  "lang_counter_messages": "ಕೌಂಟರ್ ಸಂದೇಶಗಳು",
   "lang_verify_cash_entry": "ಮತ್ತೆ ಪ್ರಯತ್ನಿಸುವ ಮೊದಲು ನಗದು ವ್ಯವಹಾರಗಳನ್ನು ಪರಿಶೀಲಿಸಿ.",
   "lang_read_only": "ಓದಿ ಮಾತ್ರ",
   "lang_invoice_caption": "ಖರೀದಿಗೆ ಧನ್ಯವಾದಗಳು! ನಿಮ್ಮ ಬಿಲ್ ಇಲ್ಲಿದೆ.",

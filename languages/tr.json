@@ -1,4 +1,8 @@
 {
+  "lang_branch_request_queued": "Bu kasada sırada. Eşitleme yeniden başladığında gönderilecek.",
+  "lang_counter_acknowledge": "Alındığını onayla",
+  "lang_counter_acknowledged": "Alındığı onaylandı",
+  "lang_counter_messages": "Kasa mesajları",
   "lang_verify_cash_entry": "Tekrar denemeden önce nakit hareketlerini kontrol edin.",
   "lang_read_only": "Yalnızca okunur",
   "lang_invoice_caption": "Alışverişiniz için teşekkürler! İşte faturanız.",

@@ -1,4 +1,8 @@
 {
+  "lang_branch_request_queued": "या यंत्रावर रांगेत आहे. सिंक पुन्हा सुरू झाल्यावर पाठवली जाईल.",
+  "lang_counter_acknowledge": "प्राप्तीची पुष्टी करा",
+  "lang_counter_acknowledged": "प्राप्तीची पुष्टी झाली",
+  "lang_counter_messages": "काउंटरचे संदेश",
   "lang_verify_cash_entry": "पुन्हा प्रयत्न करण्यापूर्वी रोख व्यवहार तपासा.",
   "lang_read_only": "फक्त वाचा",
   "lang_invoice_caption": "खरेदीबद्दल धन्यवाद! हे तुमचे बिल आहे.",

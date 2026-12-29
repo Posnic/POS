@@ -1,4 +1,8 @@
 {
+  "lang_branch_request_queued": "Šīs kases rindā. Nosūtīs, kad atsāksies sinhronizācija.",
+  "lang_counter_acknowledge": "Apstiprināt saņemšanu",
+  "lang_counter_acknowledged": "Saņemšana apstiprināta",
+  "lang_counter_messages": "Kases ziņojumi",
   "lang_verify_cash_entry": "Pirms atkārtota mēģinājuma pārbaudiet skaidras naudas kustību.",
   "lang_read_only": "Tikai lasīt",
   "lang_invoice_caption": "Paldies par pirkumu! Šeit ir jūsu rēķins.",

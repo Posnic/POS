@@ -1,4 +1,8 @@
 {
+  "lang_branch_request_queued": "Šios kasos eilėje. Bus išsiųsta atnaujinus sinchronizavimą.",
+  "lang_counter_acknowledge": "Patvirtinti gavimą",
+  "lang_counter_acknowledged": "Gavimas patvirtintas",
+  "lang_counter_messages": "Kasos pranešimai",
   "lang_verify_cash_entry": "Prieš bandydami dar kartą patikrinkite grynųjų judėjimą.",
   "lang_read_only": "Tik skaityti",
   "lang_invoice_caption": "Ačiū, kad pirkote! Štai jūsų sąskaita.",

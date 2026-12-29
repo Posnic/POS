@@ -1,4 +1,8 @@
 {
+  "lang_branch_request_queued": "இந்தக் கணினியில் காத்திருக்கிறது. ஒத்திசைவு மீண்டும் தொடங்கியதும் அனுப்பப்படும்.",
+  "lang_counter_acknowledge": "பெற்றதை உறுதிசெய்",
+  "lang_counter_acknowledged": "பெற்றது உறுதிசெய்யப்பட்டது",
+  "lang_counter_messages": "கவுண்டருக்கான செய்திகள்",
   "lang_verify_cash_entry": "மீண்டும் முயலும் முன் பண வரவு செலவுகளைச் சரிபார்க்கவும்.",
   "lang_read_only": "மட்டும் படிக்க",
   "lang_invoice_caption": "வாங்கியதற்கு நன்றி! இதோ உங்கள் பில்.",
