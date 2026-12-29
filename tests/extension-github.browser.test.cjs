@@ -118,6 +118,9 @@ test('private releases show warnings, scope changes stop staging and disconnect 
           const input = JSON.parse(p.data);
           calls.push(input.action);
           if (window.holdAction === input.action) {
+            window.lateDenial = () => fail({ responseJSON: { error: {
+              code: 'extension_github_reconnect', message: 'Installation changed. Reconnect.',
+            } } });
             window.lateReply = () => done({
               id: 'cancelled.orders', version: '1.0.0', accessReview: { permissions: [] },
               assets: [{ tag: 'cancelled', asset: 'late.zip', status: 'unreviewed' }],
@@ -353,4 +356,11 @@ test('private releases show warnings, scope changes stop staging and disconnect 
     await link.waitFor();
     assert.equal(await page.getByText(/late.zip|cancelled.orders/).count(), 0);
     assert.ok(await button('Check authorization').isEnabled());
+    await page.evaluate(() => { window.holdAction = 'list'; });
+    await button('Check authorization').press('Enter');
+    await setupLink.focus();
+    await page.evaluate(() => window.lateDenial());
+    await page.getByText('Installation changed. Reconnect.').waitFor();
+    assert.ok(await setupLink.evaluate(node => node === document.activeElement));
+    assert.ok(await button('Connect with GitHub').isEnabled());
 });

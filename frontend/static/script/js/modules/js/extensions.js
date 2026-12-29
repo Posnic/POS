@@ -1173,7 +1173,14 @@
           current();
           return result;
         }).catch(function (error) {
-          if (attempt === githubGeneration && error.code === "extension_github_reconnect") resetGitHub();
+          if (attempt === githubGeneration && error.code === "extension_github_reconnect") {
+            resetGitHub();
+            // The failed action may have removed the focused release button.
+            // Keep the repository and lock, and respect focus moved elsewhere.
+            connect.disabled = false;
+            if (run === generation && sourcePanel.open && document.activeElement === document.body)
+              connect.focus();
+          }
           throw error;
         });
       }

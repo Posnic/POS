@@ -116,6 +116,8 @@ async function runJourney(t, paired = false) {
   let tokenRequests = 0;
   let assetFailure = 0;
   let tagFailure = 0;
+  let repositorySelection = 'selected';
+  let contentsPermission = 'read';
   async function fetcher(url, opts) {
     if (url.endsWith('/device/code'))
       return Response.json({
@@ -136,8 +138,8 @@ async function runJourney(t, paired = false) {
       return Response.json({ id: 11, owner: { id: 42 }, full_name: 'example/orders', private: true });
     if (url === 'https://api.github.com/user/installations?per_page=100&page=1')
       return Response.json({ total_count: 1, installations: [{
-        id: 12, account: { id: 42 }, app_slug: 'posnic-example', repository_selection: 'selected',
-        suspended_at: null, permissions: { contents: 'read', metadata: 'read' },
+        id: 12, account: { id: 42 }, app_slug: 'posnic-example', repository_selection: repositorySelection,
+        suspended_at: null, permissions: { contents: contentsPermission, metadata: 'read' },
       }] });
     const release = (r) => ({
       draft: false,
@@ -319,6 +321,7 @@ async function runJourney(t, paired = false) {
       await page.getByText(/DEMO-CODE/).waitFor();
       clock += 6000;
       await button('Check authorization').click();
+      if (repositorySelection === 'all') return;
       if (rolledBack) await page.getByText(/Rolled back in this branch/).waitFor();
       else await page.getByText(/Private prerelease/).waitFor();
       assert.equal(recentLookups, 0);
@@ -382,6 +385,35 @@ async function runJourney(t, paired = false) {
     await card.getByText('Enabled', { exact: true }).waitFor();
     assert.equal((await states.findOne(key)).lifecycle.enabled, true);
     assert.deepEqual((await states.findOne(key)).data, data);
+    // Expanding the GitHub grant must not replace an installed pilot, even
+    // when the manager already saw an approved update in this session.
+    const before = await installs.findOne(key);
+    const workspaceBefore = await states.findOne(key);
+    const downloadCount = downloads;
+    async function verifyAccessHold() {
+      await page.getByText(/Check the configured GitHub App/).waitFor();
+      assert.equal(await button('Verify and review access').count(), 0);
+      assert.equal(await page.getByText(/DEMO-CODE/).count(), 0);
+      const retry = button('Connect with GitHub');
+      assert.ok(await retry.isEnabled());
+      assert.ok(await retry.evaluate(node => node === document.activeElement));
+      assert.equal(await page.getByLabel('GitHub repository URL').inputValue(), repository);
+      assert.deepEqual(JSON.parse(await page.getByLabel(/Optional extension manifest/).inputValue()), locks[1]);
+      assert.equal(downloads, downloadCount);
+      assert.equal(queue.read(root), null);
+      assert.deepEqual(await installs.findOne(key), before);
+      assert.deepEqual(await states.findOne(key), workspaceBefore);
+      assert.equal(runtime.get(id).packageDigest, first.packageDigest);
+    }
+    repositorySelection = 'all';
+    await connect(1, true);
+    await verifyAccessHold();
+    repositorySelection = 'selected';
+    await connect(1, true);
+    contentsPermission = 'write';
+    await button('Verify and review access').press('Enter');
+    await verifyAccessHold();
+    contentsPermission = 'read';
     await queuePilot(1);
     await approve([releases[0], {...releases[1], status: 'blocked'}]);
     await boot();

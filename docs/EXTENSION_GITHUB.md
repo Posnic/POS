@@ -34,6 +34,8 @@ If you choose **Check authorization** too soon, the device code stays visible. W
 
 If GitHub cannot provide the repository or release, Posnic clears the release list and unlocks the form. Check the HTTPS address, the app’s selected repositories and whether the release is still published. Reconnect and review the exact version again. A failed download leaves the installed extension and its data in place. A temporary request limit keeps the connection available until it expires. Wait before retrying.
 
+If access changes while reviewing an update, Posnic clears the GitHub code and release list. The repository URL and version lock remain in the form. If the focused button disappears, keyboard focus returns to **Connect with GitHub**. Check the GitHub installation, reconnect and review the release again. A rejected download leaves the installed version, its permissions and shop records intact.
+
 GitHub access lets you read a release. Posnic approval and branch permission review still apply.
 
 ## Review changes before applying
