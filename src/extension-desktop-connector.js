@@ -180,23 +180,62 @@ async function retireLegacy({ profile, name, binding, db, storage }) {
 
 async function prepare({ profile, db, descriptors, publicKey, storage, register, fetcher = fetch }) {
   const outcomes = [];
+  // Resolve ownership before requesting credentials or staging files. Multiple
+  // packages can be present on disk, but a process name has only one owner.
+  const groups = new Map();
   for (const descriptor of descriptors) {
     if (!descriptor.desktopConnector) continue;
     const name = descriptor.desktopConnector.name;
-    register?.(name, null);
+    if (!groups.has(name)) groups.set(name, []);
+    groups.get(name).push(descriptor);
+  }
+  for (const [name, candidates] of groups) {
+    const claims = [];
+    let affected = candidates;
     try {
-      const installs = await db
-        .collection('extension_installations')
-        .find({
+      const configFile = path.join(profile, 'connector-runtime', name + '.config.json');
+      let prior = null;
+      try {
+        prior = JSON.parse(readExtensionFile(configFile, 1048576));
+      } catch (e) {
+        if (e.code !== 'ENOENT') {
+          register?.(name, null);
+          throw e;
+        }
+      }
+      // An independent connector may already own this name. Never replace
+      // its configuration, download a new build for it or suppress its start.
+      const independent = prior?.token && !prior.settings?.binding?.extensionId &&
+        prior.managedBy !== 'extension';
+      if (!independent) register?.(name, null);
+      const access = require('../api/src/services/extension-access');
+      for (const descriptor of candidates) {
+        const rows = await db.collection('extension_installations').find({
           extensionId: descriptor.id,
           packageDigest: descriptor.packageDigest,
           enabled: true,
-        })
-        .toArray();
-      if (!installs.length) continue;
+        }).toArray();
+        const installs = [];
+        for (const row of rows) {
+          // Removed packages retain data for recovery. A retained record
+          // cannot keep a different installed package from owning the name.
+          if (candidates.length > 1 || rows.length > 1) {
+            const key = access.key({ license: row.license, branchId: row.branch_id }, descriptor);
+            const saved = await db.collection('extension_namespaces').findOne(
+              key, { projection: { 'lifecycle.installed': 1 } }
+            );
+            if (saved?.lifecycle?.installed === false) continue;
+          }
+          installs.push(row);
+        }
+        if (installs.length) claims.push({ descriptor, installs });
+      }
+      if (!claims.length) continue;
+      affected = claims.map(({ descriptor }) => descriptor);
+      if (independent || claims.length > 1) fail('extension_desktop_name_conflict');
+      const [{ descriptor, installs }] = claims;
       // A connector is configured for exactly one branch; never guess among shops.
       if (installs.length !== 1) fail('extension_desktop_branch_selection_required');
-      const access = require('../api/src/services/extension-access');
       access.authorize(descriptor, installs[0], ['background.run']);
       const scope = { license: installs[0].license, branchId: installs[0].branch_id };
       const checkInstallation = async () => {
@@ -211,13 +250,6 @@ async function prepare({ profile, db, descriptors, publicKey, storage, register,
       // that retained record alone as permission to provision a background job.
       await checkInstallation();
       const dep = descriptor.desktopConnector;
-      const configFile = path.join(profile, 'connector-runtime', dep.name + '.config.json');
-      let prior = null;
-      try {
-        prior = JSON.parse(readExtensionFile(configFile, 1048576));
-      } catch (e) {
-        if (e.code !== 'ENOENT') throw e;
-      }
       if (prior?.enabled === false) {
         outcomes.push({ id: descriptor.id, state: 'disabled' });
         continue;
@@ -306,7 +338,7 @@ async function prepare({ profile, db, descriptors, publicKey, storage, register,
       }
       outcomes.push({ id: descriptor.id, state: 'ready' });
     } catch (error) {
-      outcomes.push({
+      for (const descriptor of affected) outcomes.push({
         id: descriptor.id,
         state: error.code === 'extension_access_revoked' ? 'disabled' : 'setup-required',
         code: /^extension_[a-z_]+$/.test(error.code || '')

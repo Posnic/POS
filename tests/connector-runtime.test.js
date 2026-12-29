@@ -372,6 +372,45 @@ test('dedicated connector key works without a legacy asset key and still checks 
   assert.equal(sup._engine('example').verifyManifest(signedManifest('example', '1.0.0', files)).ok, true);
 });
 
+test('an extension cannot reserve an independent connector or replace its signed build', async t => {
+  const { prepare } = require('../src/extension-desktop-connector');
+  const profile = fs.mkdtempSync(path.join(os.tmpdir(), 'connector-independent-'));
+  t.after(() => fs.rmSync(profile, {recursive: true, force: true}));
+  const root = path.join(profile, 'connector-runtime');
+  fs.mkdirSync(root);
+  const name = 'shipping', version = '1.0.0';
+  const sup = new ConnectorSupervisor({ root, publicKey: PUBLIC_KEY, apiPort: () => 8888, spawnImpl: fakeChild });
+  t.after(() => sup.stopAll());
+  enable(root, name, { settings: { session: 'existing' } });
+  const config = path.join(root, name + '.config.json');
+  const original = fs.readFileSync(config);
+  const descriptor = { id: 'example.shipping', desktopConnector: { name, version: '2.0.0' } };
+  const files = { 'src/index.js': 'original connector' };
+  const extract = download(root, name, version, files, signedManifest(name, version, files));
+  let installed = false, calls = 0;
+  const options = {
+    profile, descriptors: [descriptor],
+    db: {collection: () => ({find: () => ({toArray: async () => installed ? [{}] : []})})},
+    register: (key, grant) => sup.registerDesktop(key, grant),
+    fetcher: async () => { calls++; throw Error('unexpected setup'); },
+  };
+  assert.deepEqual(await prepare(options), []);
+  assert.deepEqual(await sup.startAll({extract, loadTree}), [name]);
+  const child = sup.connectors.get(name).child;
+  installed = true;
+  assert.deepEqual(await prepare(options), [{
+    id: descriptor.id, state: 'setup-required', code: 'extension_desktop_name_conflict',
+  }]);
+  assert.equal(calls, 0);
+  assert.equal(sup.connectors.get(name).child, child);
+  assert.deepEqual(fs.readFileSync(config), original);
+  assert.equal(sup.restart(name), true);
+  assert.equal(sup._engine(name).activeVersion(), version);
+  sup.stop(name);
+  enable(root, name, { managedBy: 'extension' });
+  assert.equal(sup.start(name), false);
+});
+
 test('a genuine signed bundle is adopted and runs with the local API as its whole world', async (t) => {
   const { root, sup, spawned } = setup(t);
   const files = { 'src/index.js': 'connector code' };

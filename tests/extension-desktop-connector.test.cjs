@@ -79,6 +79,18 @@ test('approved setup binds the registered grant to the signed connector version'
     }}),
     register(name, value) { assert.equal(name, dependency.name); grant = value; },
   };
+  const owner = options.descriptors[0];
+  const second = {...owner, id: 'example.second'};
+  for (const descriptors of [[owner, second], [second, owner]]) {
+    let calls = 0;
+    const conflicts = await prepare({...options, descriptors, fetcher: async () => { calls++; }});
+    assert.deepEqual(conflicts, descriptors.map(({id}) => ({
+      id, state: 'setup-required', code: 'extension_desktop_name_conflict',
+    })));
+    assert.equal(calls, 0);
+    assert.equal(record, undefined);
+    assert.ok(!grant);
+  }
   const interrupted = await prepare({...options, fetcher: async () => {
     const response = await options.fetcher();
     disabled = true;
@@ -88,6 +100,21 @@ test('approved setup binds the registered grant to the signed connector version'
   assert.equal(record, undefined);
   assert.ok(!grant);
   disabled = false;
+  const collection = options.db.collection;
+  options.db.collection = name => ({
+    ...collection(name),
+    find: query => ({toArray: async () => query.extensionId === owner.id ? [installation] : []}),
+  });
+  options.descriptors = [owner, second];
+  assert.deepEqual(await prepare(options), [{id: owner.id, state: 'ready'}]);
+  assert.ok(grant.config());
+  grant.revoke();
+  options.db.collection = name => ({
+    ...collection(name),
+    findOne: async query => name === 'extension_namespaces' && query.extensionId === second.id
+      ? { lifecycle: { installed: false, enabled: false } } : collection(name).findOne(query),
+  });
+  options.descriptors = [second, owner];
   const outcomes = await prepare(options);
   t.after(() => grant?.revoke());
   assert.deepEqual(outcomes, [{id: input.extensionId, state: 'ready'}]);
@@ -105,7 +132,12 @@ test('an unavailable desktop status file does not abort connector startup', asyn
   const outcomes = await prepare({
     profile,
     descriptors: [{id: input.extensionId, desktopConnector: dependency}],
-    db: {collection: () => ({find: () => ({toArray: async () => [{}, {}]})})},
+    db: {collection: () => ({
+      find: () => ({toArray: async () => ['1', '2'].map(n => ({
+        license: '3'.repeat(24), branch_id: n.repeat(24),
+      }))}),
+      findOne: async () => null,
+    })},
   });
   assert.deepEqual(outcomes, [{
     id: input.extensionId, state: 'setup-required', code: 'extension_desktop_branch_selection_required',
