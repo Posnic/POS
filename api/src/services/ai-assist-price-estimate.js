@@ -656,10 +656,14 @@ async function stockReference(req, prefs, check) {
 // match. Leave unrelated changes of topic for the regular router.
 async function switchProduct(req, prefs, text) {
   if (!req.body.conversation_id || req.body.cart_review || req.body.checkout_draft) return;
-  const change = /^(?:(?:what|how) about|and) (.{1,120}?)(?: instead)?$/i.exec(text);
+  const repeat =
+    /^(?:how (?:many|much)(?: units?)? (?:are we|am i) short(?: by)?|(?:do (?:we|i) have|is there) enough(?: stock)?|are we short(?: by (?:how many|how much))?)$/i.test(
+      text
+    );
+  const change = /^(?:(?:what|how) about|and(?: for)?) (.{1,120}?)(?: instead)?$/i.exec(text);
+  if (!change && !repeat) return;
   if (
-    !change ||
-    standaloneQuantity(change[1]) !== undefined ||
+    change &&
     /^(?:it|them|these|that|this|those|today|yesterday|tomorrow|(?:last|this|next) (?:week|month|year)|@item:.+)$/i.test(
       change[1]
     )
@@ -668,26 +672,54 @@ async function switchProduct(req, prefs, text) {
   const last = await platform.previousAnswer(req, req.body.conversation_id, {
     requireLastMessage: true,
   });
-  if (
-    !['item_availability', 'price_estimate'].includes(last?.intent) ||
-    !require('./ai-assist-product-context').productForRead(req, last)
-  )
+  if (!['item_availability', 'price_estimate'].includes(last?.intent)) return;
+  const id = require('./ai-assist-product-context').productForRead(req, last);
+  if (!/^[a-f0-9]{24}$/i.test(id || '')) {
+    if (repeat && last.intent === 'item_availability' && last.basket_context?.length > 1)
+      return { kind: 'availability', clarify: 'Which product and quantity should I check?' };
     return;
+  }
   const pricing = last.intent === 'price_estimate';
   const line = last.basket_context?.[0];
   // A discount or tax simulation belongs to the original product only.
   if (pricing && (line?.quote || last.taxReviewId || !validQuantity(line?.qty))) return;
   if (pricing) requireQuoteRead(req);
   requireItems(req, prefs);
+  const amount =
+    change && standaloneQuantity(change[1].toLowerCase().replace(/ (?:units?|pieces?)$/, ''));
+  if (repeat || amount !== undefined) {
+    if (pricing) return;
+    const quantity = repeat ? line?.qty : amount;
+    if (!validQuantity(quantity))
+      return { kind: 'availability', stockItem: id, clarify: 'How many units should I check?' };
+    return { kind: 'availability', quantity, lines: quantity + ' x @item:' + id };
+  }
   const model = await dashboard.ensureContext(req);
   try {
-    const item = await drafts.matchItem(model, await model.getCollection('items'), change[1], {
-      allowMissing: true,
-      forSale: true,
-      channel: 'pos',
-    });
+    const items = await model.getCollection('items');
+    const lookup = (name) =>
+      drafts.matchItem(model, items, name, {
+        allowMissing: true,
+        forSale: true,
+        channel: 'pos',
+      });
+    // Keep full names such as “7 Up” intact before reading a leading count.
+    let item = await lookup(change[1]);
+    let quantity = line?.qty;
+    if (!item && !pricing) {
+      const counted = countedItem(change[1]);
+      if (
+        !counted ||
+        !validQuantity(counted.quantity) ||
+        /@item:|[,;+]|\b(?:and|or|except|instead|unless|if|then|at|from|to|for|pay|sell)\b/i.test(
+          counted.name
+        )
+      )
+        return;
+      item = await lookup(counted.name);
+      quantity = counted.quantity;
+    }
     if (item) {
-      const quantity = line?.qty;
       if (pricing)
         return { kind: 'price', lines: quantity + ' x @item:' + item._id, switched: true };
       return validQuantity(quantity)
@@ -1055,6 +1087,22 @@ async function followUp(req, text, subject, local, fragment) {
       requireLastMessage: true,
     }));
   const branchId = String(req.tenantContext.branchId);
+  if (
+    canReply &&
+    prior?.intent === 'price_estimate_help' &&
+    prior.awaiting_stock_quantity === true &&
+    prior.scope?.branch_id === branchId &&
+    prior.basket_context?.length === 1 &&
+    /^[a-f0-9]{24}$/i.test(prior.basket_context[0]?.id || '')
+  ) {
+    const quantity = quantityReply ?? quoteCount;
+    if (validQuantity(quantity))
+      return {
+        kind: 'availability',
+        quantity,
+        lines: quantity + ' x @item:' + prior.basket_context[0].id,
+      };
+  }
   const pendingCash =
     prior?.intent === 'price_estimate_help' &&
     prior.awaiting_cash_quantity === true &&
@@ -2596,16 +2644,16 @@ async function fromChat(req, question, prefs, selected) {
       ),
       { statusCode: 403 }
     );
-  if (follow?.cashItem) {
+  if (follow?.cashItem || follow?.stockItem) {
     const conversation_id = await platform.saveMessage(req, req.body.conversation_id, 'user', {
       question,
     });
     const data = { intent: 'price_estimate_help', answer: follow.clarify, conversation_id };
     await platform.saveMessage(req, conversation_id, 'assistant', {
       ...data,
-      awaiting_cash_quantity: true,
+      ...(follow.stockItem ? { awaiting_stock_quantity: true } : { awaiting_cash_quantity: true }),
       scope: { branch_id: String(req.tenantContext.branchId) },
-      basket_context: [{ id: follow.cashItem }],
+      basket_context: [{ id: follow.stockItem || follow.cashItem }],
     });
     return data;
   }

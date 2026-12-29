@@ -86082,6 +86082,58 @@ test('Outlet availability answers local stock and sale feasibility without a sal
  await items.updateOne({_id:tea},{$unset:{reorder_point:1}});
  assert.match((await ask('Is Tea available here?')).answer,/7 on hand.*\nLow stock · Alert level 9/);
 });
+test('Stock target follow-ups refresh balances and allow independent item and quantity changes',async()=>{
+ await setMode('ask');
+ const tea=await item('SW-TEA',{name:'Tea',available_quantity:4,track_inventory:true});
+ await item('SW-PEPSI',{name:'Pepsi',available_quantity:15,track_inventory:true});
+ await item('SW-7',{name:'7 Up',available_quantity:3,track_inventory:true});
+ await item('SW-UP',{name:'Up',available_quantity:9,track_inventory:true});
+ const snapshot=()=>Promise.all(['sales','stocklogs','transaction','assist_cash_reviews'].map(name=>db.collection(name).countDocuments({})));
+ const before=await snapshot();
+ const {conversation_id}=await ask('Can I sell 5 Tea?');
+ const check=async(question,name,qty,stock,status)=>{
+  const r=await post('ask',{question,conversation_id});
+  assert.equal(r.intent,'item_availability',question+' '+r.answer);
+  assert.deepEqual(r.presentation.rows,[[name,qty,stock,status]],question);
+  assert(!r.action&&!r.cash_review&&!r.proposal);
+ };
+ await check('And 6 instead?','Tea',6,4,'Short by 2');
+ await db.collection('items').updateOne({_id:tea},{$set:{available_quantity:5}});
+ await check('How many are we short?','Tea',6,5,'Short by 1');
+ await check('What about five Pepsi?','Pepsi',5,15,'Available');
+ await check('Do we have enough?','Pepsi',5,15,'Available');
+ await check('What about 7 Up?','7 Up',5,3,'Short by 2');
+ await check('And two units instead?','7 Up',2,3,'Available');
+ assert.deepEqual(await snapshot(),before);
+});
+test('Stock target requests ask for missing counts and never turn a reply into a checkout',async()=>{
+ await setMode('ask');
+ await item('ST-A',{name:'Tea',available_quantity:4,track_inventory:true});
+ await item('ST-B',{name:'Pepsi',available_quantity:8,track_inventory:true});
+ const {conversation_id}=await ask('Is Tea available here?');
+ const follow=question=>post('ask',{question,conversation_id});
+ const clarify=await follow('Do we have enough?');
+ assert.match(clarify.answer,/How many units/);
+ const answer=await follow('six units');
+ assert.equal(answer.intent,'item_availability',answer.answer);
+ assert.deepEqual(answer.presentation.rows,[['Tea',6,4,'Short by 2']]);
+ assert(!answer.action&&!answer.proposal&&!answer.cash_review);
+ const multi=await ask('Do we have 2 Tea and 3 Pepsi?');
+ assert.equal(multi.presentation.rows.length,2);
+ const ambiguous=await post('ask',{question:'How many are we short?',conversation_id:multi.conversation_id});
+ assert.match(ambiguous.answer,/Which product and quantity/);
+ assert(!ambiguous.presentation);
+ const staff=question=>post('ask',{question},{bearer:staffToken});
+ const pending=await staff('Is Tea available here?');
+ const missing=await post('ask',{question:'Do we have enough?',conversation_id:pending.conversation_id},{bearer:staffToken});
+ assert.match(missing.answer,/How many units/);
+ const counted=await staff('Can I sell 5 Tea?');
+ await db.collection('users').updateOne({_id:cashier},{$set:{'access.item.read':false}});
+ for(const [question,thread] of [['6',pending],['How many are we short?',counted],['What about five Pepsi?',counted]])
+  await post('ask',{question,conversation_id:thread.conversation_id},{bearer:staffToken,status:403});
+ assert.equal(await db.collection('assist_cash_reviews').countDocuments({}),0);
+ assert.equal(await db.collection('sales').countDocuments({}),0);
+});
 test('Basket questions prepare a cash review only on explicit request and cancel without payment',async()=>{
  await setMode('ask');
  const customer=new ObjectId();
