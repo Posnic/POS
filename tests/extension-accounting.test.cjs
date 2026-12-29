@@ -857,6 +857,30 @@ async function browserFlow(t, linked) {
         await action('Verify package').press('Enter');
         await page.getByText(/Not reviewed by Posnic. Only continue/).waitFor();
         await page.getByText(/Send reviewed demo event IDs/).waitFor();
+        const permissions = page.locator('#px-upload fieldset');
+        assert.equal(await permissions.evaluate((el) => el === document.activeElement), true);
+        const apply = action('Apply on next restart');
+        const description = await permissions.getAttribute('aria-description');
+        assert.ok(description.includes(id + ' ' + version));
+        assert.match(description, /Not reviewed by Posnic\. Only continue/);
+        assert.equal(await apply.getAttribute('aria-description'), description);
+        await permissions.press('Tab');
+        assert.equal(await apply.evaluate((el) => el === document.activeElement), true);
+        if (!process.env.POSNIC_TEST_EXTENSION_ELECTRON) {
+          const session = await page.context().newCDPSession(page);
+          try {
+            const { nodes } = await session.send('Accessibility.getFullAXTree');
+            for (const [role, name] of [
+              ['group', 'Access for this shop'],
+              ['button', 'Apply on next restart'],
+            ]) {
+              const node = nodes.find((n) => n.role?.value === role && n.name?.value === name);
+              assert.equal(node?.description?.value, description);
+            }
+          } finally {
+            await session.detach();
+          }
+        }
         assert.equal(queue.read(root), null);
         assert.equal(
           await db.collection('extension_installations').countDocuments({ extensionId: id }),

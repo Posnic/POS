@@ -221,6 +221,10 @@ test('private releases show warnings, scope changes stop staging and disconnect 
     await button('Verify and review access').click();
     await button('Apply on next restart').waitFor();
     assert.equal(await page.locator('fieldset:focus').count(), 1);
+    const pilotDescription = await page.locator('fieldset:focus').getAttribute('aria-description');
+    assert.match(pilotDescription, /Approved by Posnic · example.orders 1\.0\.0-rc\.2/);
+    assert.match(pilotDescription, /Private prerelease/);
+    assert.equal(await button('Apply on next restart').getAttribute('aria-description'), pilotDescription);
     await button('Disconnect').click();
     assert.equal(await button('Apply on next restart').count(), 0);
     assert.equal(await page.getByText(/Verified: example.orders/).count(), 0);

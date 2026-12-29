@@ -1242,6 +1242,8 @@
           var stage = document.createElement("button");
           stage.textContent = "Verify and review access";
           stage.className = "btn btn-primary";
+          var releaseDescription = badge.textContent + (warning ? ". " + warning.textContent : "");
+          stage.setAttribute("aria-description", releaseDescription);
           card.append(stage);
           stage.onclick = async function () {
             if (connect.disabled) return;
@@ -1253,7 +1255,7 @@
               var reviewStatus = document.createElement("p");
               reviewStatus.setAttribute("role", "status");
               card.insertBefore(reviewStatus, stage);
-              var permissions = reviewAccess(staged, card, stage, reviewStatus);
+              var permissions = reviewAccess(staged, card, stage, reviewStatus, releaseDescription);
               if (staged.lockfile) {
                 card.append(lockButton("Save version lock", staged.lockfile));
                 recordPin(asset, staged.lockfile);
@@ -1412,7 +1414,7 @@
           "The shop changed. Reopen Extensions before installing.",
         );
     }
-    function reviewAccess(staged, panel, apply, reviewNote) {
+    function reviewAccess(staged, panel, apply, reviewNote, releaseDescription) {
       reviewNote = reviewNote || note;
       if (!staged.accessReview || !Array.isArray(staged.accessReview.permissions))
         throw new Error("This package needs an access declaration. Ask its publisher for an updated package.");
@@ -1430,16 +1432,17 @@
           (staged.archiveReview.status === "unreviewed" ? "Not reviewed by Posnic. " : "Posnic approval unavailable. ") +
           "Only continue if you trust the publisher and understand the requested access.";
         permissionPanel.append(decision);
+        releaseDescription = staged.id + " " + staged.version + ". " + decision.textContent;
       }
       if (staged.rollbackUnavailable && !staged.recovery) {
-        var warning = document.createElement("p");
-        warning.className = "alert alert-warning mb-3";
-        warning.setAttribute("role", "alert");
-        warning.textContent =
+        var rollbackWarning = document.createElement("p");
+        rollbackWarning.className = "alert alert-warning mb-3";
+        rollbackWarning.setAttribute("role", "alert");
+        rollbackWarning.textContent =
           "You won’t be able to restore the current version after this update. " +
           "If the update fails, disable the extension in Recovery to keep your records. " +
           "You’ll need a corrected package to resume.";
-        permissionPanel.append(warning);
+        permissionPanel.append(rollbackWarning);
       }
       var changes = staged.accessReview.changes;
       if (changes) {
@@ -1585,6 +1588,12 @@
         }
         if (staged.shared.approved) offerWithdrawal(staged.accessRevision);
       }
+      if (releaseDescription) {
+        if (staged.shared) releaseDescription += " Approving only " + staged.shared.branch + ".";
+        if (rollbackWarning) releaseDescription += " " + rollbackWarning.textContent;
+        permissionPanel.setAttribute("aria-description", releaseDescription);
+        apply.setAttribute("aria-description", releaseDescription);
+      }
       apply.disabled = false;
       apply.onclick = async function () {
         try {
@@ -1654,12 +1663,16 @@
           );
         });
         current();
-        reviewAccess(staged, manual, review);
+        var permissions = reviewAccess(staged, manual, review);
+        permissions.tabIndex = -1;
+        if (document.activeElement === document.body || document.activeElement === review)
+          permissions.focus();
       } catch (error) {
         note.textContent = error.message;
         review.textContent = "Verify package";
         review.disabled = !validSelection();
         file.disabled = false;
+        if (document.activeElement === document.body) file.focus();
       }
     };
   }
