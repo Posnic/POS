@@ -39,6 +39,8 @@ async function signReviews({ document, loadArchive, privateKey, publicKey, now =
         typeof tag === 'string' &&
         tag.length <= 100 &&
         /^[a-zA-Z0-9._+/-]+$/.test(tag) &&
+        // Preserve withdrawals for historic tags that cannot be locked.
+        (status === 'blocked' || review.validReleaseTag(tag)) &&
         typeof asset === 'string' &&
         /^[-a-z0-9_.]{1,140}\.zip$/i.test(asset) &&
         Number.isSafeInteger(assetId) &&

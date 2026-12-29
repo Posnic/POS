@@ -1150,6 +1150,15 @@ test('offline approval issuer binds ZIP, package, GitHub asset and expiry withou
       loadArchive: () => bytes,
       ...opts,
     });
+  const tagged = { ...entry, tag: 'releases/pos+v1.0.1' };
+  assert.equal(review.verifyReview(await issue([tagged]), publicKey, 1)[0].tag, tagged.tag);
+  for (const tag of ['.', '..', 'v1/../v2', 'v1//v2', 'v1/']) {
+    await assert.rejects(issue([{ ...entry, tag }]));
+    const prior = { ...entry, tag };
+    assert.equal(review.verdict([prior], prior).status, 'blocked');
+    const revoked = await issue([{ ...prior, status: 'blocked' }]);
+    assert.equal(review.verifyReview(revoked, publicKey, 1)[0].status, 'blocked');
+  }
   const signed = await issue([{ ...entry, extra: 'not included' }]);
   const [record] = review.verifyReview(signed, publicKey, 1);
   assert.match(record.packageDigest, /^[a-f0-9]{64}$/);

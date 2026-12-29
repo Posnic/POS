@@ -1,6 +1,6 @@
 'use strict';
 const semver = require('semver');
-const { repository } = require('./extension-release-review');
+const { repository, validReleaseTag } = require('./extension-release-review');
 function invalid() {
   throw Object.assign(new Error('Check the extension manifest, repository and locked version.'), {
     code: 'extension_manifest_invalid',
@@ -50,10 +50,7 @@ function parse(document) {
     if (
       locked &&
       (!semver.valid(item.version) ||
-        typeof item.tag !== 'string' ||
-        item.tag === '.' ||
-        item.tag === '..' ||
-        !/^[-a-z0-9_.]{1,100}$/i.test(item.tag) ||
+        !validReleaseTag(item.tag) ||
         !Number.isSafeInteger(item.assetId) ||
         item.assetId <= 0 ||
         ![item.sha256, item.packageDigest].every(

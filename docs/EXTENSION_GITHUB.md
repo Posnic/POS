@@ -69,6 +69,8 @@ For an unlocked manifest, Posnic also shows warnings for recent ZIPs with the re
 
 Before downloading and again before staging, Posnic rechecks approval and branch rollback history for the resolved packages in the selected repository. If one loses approval or matches a known rollback, refresh the list and choose a reviewed replacement for that dependency. Other repositories are checked separately. Each package still needs its own permission review.
 
+For a stable package such as 1.2.0, Posnic accepts release tags such as `releases/pos+v1.2.0`. Use the original spelling and case in approval records and lockfiles. The tag can contain up to 100 letters, digits, periods, underscores, plus signs, hyphens and forward slashes. Empty segments and segments consisting of a single or double period are rejected. Do not URL-encode the tag yourself. The host encodes it when looking up the exact release. A valid tag alone does not grant approval.
+
 Paste an optional manifest into the repository form. Exact versions, caret and tilde ranges for stable releases are supported. Only entries for the selected repository are resolved. For each it selects the highest matching approved version available among up to 50 ZIPs in the 20 most recent releases. Drafts and prereleases are ignored. No code is executed from a repository checkout.
 
 ```json
