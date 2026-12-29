@@ -41681,6 +41681,94 @@ test('customer invoice lookup lists receipts for the named customer and period',
     JSON.stringify({result,today,ambiguous,selected},null,2));
 });
 
+test('invoice guidance keeps short follow-ups local without claiming access to customer data',async()=>{
+ const previousState=subscriptionState;
+ try{
+  cloud=false;
+  for(const state of ['community','unknown']){
+   subscriptionState=state;
+   const start=await ask("Find yesterday's invoice for customer Kumar.");
+   assert.match(start.answer,/Sales History.*customer and date/);
+   for(const [question,match] of [['show only cash bills',/payment method/],['the ones with Tea',/items sold/],
+       ['same for Priya',/customer and date/],['how much altogether?',/currency/],['only unpaid',/remaining balance/]]){
+     const reply=await post('ask',{conversation_id:start.conversation_id,question});
+     assert.match(reply.answer,match);
+     assert.equal(reply.answer.split('\n').length,2);
+     assert(!reply.customer_id&&!reply.recent_sales&&!reply.proposal&&!reply.action);
+   }
+   const other=await post('ask',{conversation_id:start.conversation_id,question:'How to find low stock?'});
+   assert(!other.invoice_guide);
+   const later=await post('ask',{conversation_id:start.conversation_id,question:'same for Priya'});
+   assert(!later.invoice_guide&&!later.recent_sales);
+  }
+ }finally{cloud=true;subscriptionState=previousState;}
+});
+
+test('customer invoice refinements keep date, filters and access, and total only the listed records',async t=>{
+ await useReportTestZone(t,'Asia/Kolkata');
+ const yesterday=require('moment-timezone').tz('Asia/Kolkata').subtract(1,'day').hour(12).toDate();
+ const customer=new ObjectId(),other=new ObjectId(),duplicate=new ObjectId();
+ const customers=db.collection('customers'),sales=db.collection('sales');
+ t.after(()=>customers.deleteMany({_id:{$in:[customer,other,duplicate]}}));
+ await customers.insertMany([{...scope,_id:customer,name:'Kumar Terrace',phone:'55578293'},{...scope,_id:other,name:'Priya Terrace',phone:'55574634'}]);
+ const base={...scope,customer_id:customer,customer_name:'Kumar Terrace',sale_process:'Add',items_total:90,sales_total:90,
+   payment_mode:'Cash',payment_status:'Paid',date:yesterday,items:[{item_name:'Oats',item_price:90,item_quantity:1}]};
+ await sales.insertMany([{...base,sales_id:'KR-1'},{...base,sales_id:'KR-2',payment_mode:'Card',items:[{item_name:'Tea',item_price:90,item_quantity:1}]},
+   {...base,sales_id:'KR-TODAY',date:new Date()},{...base,sales_id:'PR-1',customer_name:'Priya Terrace',customer_id:other},
+   {...base,sales_id:'PR-TODAY',customer_name:'Priya Terrace',customer_id:other,date:new Date()},{...base,sales_id:'WRONG-OUTLET',branch_id:otherBranch}]);
+ const query="Find yesterday's invoice for customer Kumar Terrace.";
+ const next=(r,question)=>post('ask',{conversation_id:r.conversation_id,question});
+ const check=(r,ids)=>{
+   assert.deepEqual(r.recent_sales?.entries.map(row=>row.receipt).sort(),ids,r.answer);
+   assert(!r.proposal&&!r.action&&!r.receipt_print);
+ };
+ const before=await sales.find().sort({_id:1}).toArray();
+ const fromList=async question=>next(await ask(query),question);
+ const named=await fromList('same for Priya Terrace');
+ check(named,['PR-1']);
+ check(await next(named,'what about today?'),['PR-TODAY']);
+ check(await fromList('and for Priya Terrace today?'),['PR-TODAY']);
+ check(await fromList("show Kumar Terrace's cash ones"),['KR-1']);
+ check(await fromList('show only cash bills'),['KR-1']);
+ check(await fromList('the ones with Tea'),['KR-2']);
+ check(await next(await fromList('only card'),'Priya Terrace instead'),[]);
+ check(await fromList('open KR-1'),['KR-1']);
+ const total=await fromList('how much altogether?');
+ assert.match(total.answer,/Total for 2 listed invoices .*INR 180\.00/);
+ assert.match(total.recent_sales.heading,/INR 180\.00/);
+ check(total,['KR-1','KR-2']);
+ assert.deepEqual(await sales.find().sort({_id:1}).toArray(),before);
+ const stale=await ask(query);
+ await sales.updateOne({sales_id:'KR-1'},{$set:{sales_total:100,items_total:100}});
+ assert.match((await next(stale,'total for these invoices?')).answer,/list changed/i);
+ await sales.insertOne({...base,sales_id:'KR-KWD',currency_code:'KWD',currency_digits:3,items_total:1.125,sales_total:1.125});
+ const currencies=await fromList('total for these invoices?');
+ assert.match(currencies.answer,/INR 190\.00/);
+ assert.match(currencies.answer,/KWD 1\.125/);
+ await sales.insertOne({...base,sales_id:'KR-DUE',sale_process:'PartialReturn',payment_status:'Partial',payment_mode:'Credit',
+    sales_total:100,items_total:60,partial_balance:20,items_return_total:40});
+ check(await fromList('just the paid ones'),['KR-1','KR-2','KR-KWD']);
+ const debt=await fromList('only unpaid');
+ check(debt,['KR-DUE']);
+ assert.match((await next(debt,'total for these invoices?')).answer,/Balance due for 1 listed invoice .*40\.00/);
+ await customers.insertOne({...scope,_id:duplicate,name:'Priya Terrace',phone:'55574991'});
+ const ambiguous=await fromList('what about Priya Terrace?');
+ assert(!ambiguous.recent_sales);
+ const pick=ambiguous.suggestions.find(s=>s.includes('4634'));
+ assert.ok(pick&&!pick.includes('55574634'));
+ check(await next(ambiguous,pick),['PR-1']);
+ const reassigned=await ask(query);
+ await sales.updateOne({sales_id:'KR-1'},{$set:{customer_id:other}});
+ const closed=await next(reassigned,'Open KR-1');
+ assert(!closed.recent_sales&&!closed.receipt_context);
+ const interrupted=await ask(query);
+ await next(interrupted,'How to find low stock?');
+ assert(!(await next(interrupted,'same for Priya Terrace')).recent_sales);
+ const restricted=await ask(query);
+ await db.collection('users').updateOne({_id:owner},{$set:{'access.sales.read':false}});
+ await post('ask',{conversation_id:restricted.conversation_id,question:'total for these invoices?'},{status:403});
+});
+
 test('invoice name corrections keep the original date and filters, then open only the displayed row',async()=>{
  const yesterday=require('moment-timezone').tz('Asia/Kolkata').subtract(1,'day').hour(12).toDate();
  const customer=new ObjectId(),other=new ObjectId();

@@ -313,6 +313,39 @@ function tenderNames(question) {
   ];
 }
 
+// Sum only the visible list after rerunning its scoped query and checking the
+// identities and amounts against the previous server-side response.
+function invoiceListTotal(previous, entries, rows, unpaid) {
+  const same =
+    previous.length === entries.length &&
+    entries.every((entry, i) =>
+      ['id', 'currency', 'currencyDigits', 'amount', 'balance'].every(
+        (key) => entry[key] === previous[i][key]
+      )
+    );
+  if (!same) return 'The invoice list changed. Check the refreshed list before asking for a total.';
+  if (!entries.length) return '';
+  const groups = new Map();
+  for (const [i, entry] of entries.entries()) {
+    const { currency, currencyDigits } = entry;
+    const key = JSON.stringify([currency, currencyDigits]);
+    const group = groups.get(key) || { currency, currencyDigits, units: 0 };
+    group.units += toMinor(unpaid ? rows[i].balance : rows[i].amount, group);
+    if (!Number.isSafeInteger(group.units)) throw receiptError();
+    groups.set(key, group);
+  }
+  const values = Array.from(groups.values(), (g) =>
+    [g.currency, fromMinor(g.units, g).toFixed(g.currencyDigits)].filter(Boolean).join(' ')
+  );
+  return (
+    (unpaid ? 'Balance due' : 'Total') +
+    ' for ' +
+    entries.length +
+    (entries.length === 1 ? ' listed invoice' : ' listed invoices') +
+    ' · ' +
+    values.join(' · ')
+  );
+}
 function receiptTender(question) {
   const names = tenderNames(question);
   if (!names.length) return null;
@@ -821,8 +854,11 @@ async function read(
       : periodLabel;
   // Count posted bills by sale date. A tender name alone does not prove settlement.
   const paidOnly =
-    intent === 'recorded_total' &&
-    (measure === 'paid_count' || measure === 'paid_amount' || receiptCountRequest(question, true));
+    (recent?.customerInvoices && invoiceSelector?.field === 'paid') ||
+    (intent === 'recorded_total' &&
+      (measure === 'paid_count' ||
+        measure === 'paid_amount' ||
+        receiptCountRequest(question, true)));
   const match = model.getContextMatch({
     ...(paidOnly && { payment_status: /^paid$/i }),
     date: { ...(start ? { $gte: start } : {}), $lte: end },
@@ -1060,7 +1096,7 @@ async function read(
               label: range.label,
               period: range.period,
               tender,
-              ...(customerProduct || invoiceSelector?.field === 'unpaid'
+              ...(customerProduct || ['paid', 'unpaid'].includes(invoiceSelector?.field)
                 ? { selector: { field: invoiceSelector.field, value: invoiceSelector.value } }
                 : {}),
             },
@@ -1413,6 +1449,7 @@ async function read(
       };
     });
 
+    const total = list.totalOf && invoiceListTotal(list.totalOf, entries, rows, unpaid);
     const printNote =
       list.printed && entries.length
         ? moment(rows[0].confirmedPrint).tz(timezone).format('YYYY-MM-DD HH:mm z') +
@@ -1448,7 +1485,11 @@ async function read(
                   : 'No invoices') +
               ' for ' +
               customerName +
-              (customerProduct ? ' containing ' + invoiceSelector.value : '') +
+              (customerProduct
+                ? ' containing ' + invoiceSelector.value
+                : paidOnly
+                  ? ' (paid)'
+                  : '') +
               ' · ' +
               when +
               (more ? ' (latest ' + count + ')' : '')
@@ -1483,14 +1524,14 @@ async function read(
         from: start?.toISOString() ?? null,
         to: end.toISOString(),
         timezone,
-        ...(unpaid || customerProduct || (invoiceSelector && !customerList)
+        ...(unpaid || paidOnly || customerProduct || (invoiceSelector && !customerList)
           ? { invoice_selector: { field: invoiceSelector.field, value: invoiceSelector.value } }
           : {}),
         ...(tender ? { tender } : {}),
       },
       ...(customerList ? { customer_name: customerName, customer_id: resolvedCustomerId } : {}),
       recent_sales: {
-        heading,
+        heading: total ? total + ' · ' + heading : heading,
         entries,
         ...(unpaid ? { outstanding: true } : {}),
         periodList: !!list.periodList,
@@ -1523,6 +1564,7 @@ async function read(
         ? { sales_export: { tender, empty: !entries.length } }
         : {}),
       answer: [
+        ...(total ? [total] : []),
         heading,
         ...(printNote ? [printNote] : []),
         ...entries.map((row) =>
