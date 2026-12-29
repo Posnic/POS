@@ -76,7 +76,7 @@ for (const [field, tab] of [['printing_address', 2], ['currency_setting', 1], ['
     assert.ok($('label.error[for="' + field + '"]').text());
     assert.equal($('#setting_add-section-' + tab)[0].hidden, false);
     assert.equal($('.record-form-panel').filter((i, node) => !node.hidden).length, 1);
-    if (field === 'printing_address') assert.equal($('#printing_address').closest('details')[0].open, true);
+    if (field === 'printing_address') assert.equal($('#printing_address').closest('details, [hidden]').length, 0);
     dom.window.close();
   });
 }

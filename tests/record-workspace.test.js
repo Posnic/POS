@@ -237,3 +237,24 @@ test('adding a second register before the first save installs validation and sup
     dom.window.close();
   }
 });
+
+test('branch setup leads with registers and exposes the required printing address before payment settings', () => {
+  const { w, d, dom } = fixture();
+  try {
+    w.eval(read('frontend/static/script/js/core/record-workspace.js'));
+    w.PosnicPro.recordWorkspace.init();
+    const form = d.querySelector('#setting_add');
+    form.querySelectorAll('[role="tab"]')[2].click();
+    const setup = form.querySelector('[role="tabpanel"]:not([hidden])');
+    assert.ok(setup.firstElementChild.contains(d.querySelector('#be_register_rows')));
+    assert.ok(setup.querySelector('legend .lang_registers_title'));
+    assert.ok(setup.querySelector('.lang_shopinfo').closest('[hidden]'));
+    const address = setup.querySelector('#printing_address');
+    assert.ok(address.required);
+    assert.equal(address.closest('details, [hidden]'), null);
+    assert.ok(address.compareDocumentPosition(setup.querySelector('#branch_upi_id')) & w.Node.DOCUMENT_POSITION_FOLLOWING);
+    assert.ok(setup.querySelector('#branch_upi_id').closest('.india-only'));
+  } finally {
+    dom.window.close();
+  }
+});
