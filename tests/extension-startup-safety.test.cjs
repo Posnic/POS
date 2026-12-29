@@ -735,6 +735,27 @@ test(
     });
     await assert.rejects(queue.apply(config), /approval_required/);
     await installations.deleteOne({ _id: fourth.insertedId });
+    // A late move of another approving branch must stop the host-wide switch.
+    const queued = queue.read(root);
+    const participant = shops.find((shop) => String(shop.branchId) !== queued.branchId);
+    const moved = new ObjectId();
+    const branchRows = db.collection('branches');
+    const lateMove = t.mock.method(shared, 'verify', async (...args) => {
+      await verify(...args);
+      await branchRows.updateOne({ _id: participant.branchId }, { $set: { license: moved } });
+    });
+    try {
+      await assert.rejects(queue.apply(config), { code: 'extension_assignment_changed' });
+      assert.deepEqual(queue.read(root), queued);
+      assert.equal(fs.existsSync(path.join(root, id, 'activation.pending.json')), false);
+      assert.equal(fs.readFileSync(current, 'utf8'), '1.0.0');
+    } finally {
+      lateMove.mock.restore();
+      await branchRows.updateOne(
+        { _id: participant.branchId, license: moved },
+        { $set: { license: participant.license } }
+      );
+    }
     const scope = { license: String(shops[0].license), branchId: String(shops[0].branchId) };
     await assert.rejects(
       require('../api/src/services/extension-activation').activateStagedVersion({

@@ -953,6 +953,29 @@ async function runJourney(t, paired = false) {
         assert.equal(outbound, 0);
       }
       await approve(assigned, otherId);
+      // The local replica can move a branch while the till is checking the
+      // signed source. The response was valid when requested, but is stale now.
+      if (offline || partial) {
+        const original = policy.verifyStartup;
+        const branches = db.collection('branches');
+        const moved = new ObjectId();
+        const check = t.mock.method(policy, 'verifyStartup', async (...args) => {
+          await original(...args);
+          const result = await branches.updateOne({ _id: branchId, license }, { $set: { license: moved } });
+          assert.equal(result.modifiedCount, 1);
+        });
+        try {
+          await boot([id], 'extension_assignment_changed');
+          assert.equal(check.mock.callCount(), 1);
+          assert.equal(runtime.get(otherId), null);
+          assert.equal(fs.existsSync(path.join(root, otherId, 'activation.pending.json')), false);
+          assert.equal(fs.existsSync(path.join(root, otherId, 'current')), false);
+          assert.equal(await queue.reviewPending(db, root, queue.read(root)), 'review-required');
+        } finally {
+          check.mock.restore();
+          await branches.updateOne({ _id: branchId, license: moved }, { $set: { license } });
+        }
+      }
       if (!partial) {
         // Lose the source after approval but before the activation restart.
         const savedKit = process.env.POSNIC_EXTENSION_KIT_DIR;
