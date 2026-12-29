@@ -25,6 +25,9 @@ module.exports=async function laterShift(page,db,register,bill,capture,onShift,p
     onShift?.(next);
     assert.notEqual(next,String(prior._id));
     await page.evaluate(id=>localStorage.setItem('cash_register_id',id),next);
+    const locale=process.argv.find(arg=>/^--balance-language=[a-z]{2}(-[A-Z]{2})?$/.test(arg))?.split('=')[1];
+    const pack=locale?require('../../../languages/'+locale+'.json'):null;
+    if(locale)await page.evaluate(code=>localStorage.setItem('language_code',code),locale);
     await page.reload({waitUntil:'domcontentloaded'});
     await page.waitForSelector('.layout-choice',{visible:true,timeout:30000});
     if(!await page.$('.keyboard-sale'))await page.select('.layout-choice','keyboard');
@@ -167,6 +170,10 @@ module.exports=async function laterShift(page,db,register,bill,capture,onShift,p
     if(!pointer)await page.focus('#take-payment');
     await activate('#take-payment');
     await page.waitForSelector('#bill-number:focus',{timeout:5000});
+    if(pack){
+        assert.equal(await page.$eval('#receipt-hint',el=>el.textContent),pack.lang_modern_unpaid_only);
+        assert.equal(await page.$eval('label[for="bill-number"]',el=>el.textContent),pack.lang_rd_receipt_number);
+    }
     await page.keyboard.type(bill.sales_id);
     await activate('#balance-action');
     await page.waitForSelector('#balance h3:focus',{timeout:5000});
@@ -292,6 +299,20 @@ module.exports=async function laterShift(page,db,register,bill,capture,onShift,p
     async function checkInterruptedPayment(){
         await page.waitForSelector('#balance [role=alert]:not(:empty)',{timeout:6000});
         await capture('collect-recovery');
+        if(pack){
+            assert.equal(await page.$eval('#balance [role=alert]',el=>el.textContent),pack.lang_modern_balance_unknown);
+            assert.equal(await page.$eval('#balance-action',el=>el.textContent),pack.lang_modern_check_payment);
+            assert.ok(await page.$eval('#balance',dialog=>{
+                const action=dialog.querySelector('#balance-action');
+                const warning=dialog.querySelector('[role=alert]');
+                const visible=el=>{
+                    const r=el.getBoundingClientRect();
+                    return r.height>0 && el.scrollWidth<=el.clientWidth+1 &&
+                        [r.top+2,r.bottom-2].every(y=>el.contains(document.elementFromPoint(r.left+r.width/2,y)));
+                };
+                return action===document.activeElement && visible(action) && visible(warning);
+            }),'Recovery instructions and focused payment check must both be visible');
+        }
         assert.equal(await page.evaluate(()=>window.cashWrites),1);
         // Probe the authenticated recovery endpoint before allowing a retry.
         const paid=await db.collection('sales').findOne({_id:bill._id});

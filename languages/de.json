@@ -6494,6 +6494,8 @@
   "lang_modern_bill_total": "Rechnungsbetrag",
   "lang_already_paid": "Bereits bezahlt",
   "lang_modern_find_receipt": "Beleg suchen",
+  "lang_modern_balance_changed": "Zahlung bereits gespeichert. Bon erneut öffnen und den aktuellen Restbetrag prüfen.",
+  "lang_modern_balance_review": "Kontobuch und Kasse prüfen. Nicht erneut kassieren.",
   "lang_modern_balance_paid": "Restbetrag bezahlt",
   "lang_modern_balance_unknown": "Zahlung unbestätigt. Kein weiteres Bargeld annehmen. Zahlung prüfen oder Kasse erneut öffnen.",
   "lang_modern_check_payment": "Zahlung prüfen",

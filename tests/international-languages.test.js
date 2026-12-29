@@ -335,3 +335,22 @@ test('regional checkout keeps branch wording separate from shipped labels and ot
   }));
   assert.equal(missing('lang_close', 'Close'), 'Close');
 });
+
+test('every shipped checkout language can explain an interrupted cash collection', async () => {
+  const { checkoutText } = await import('../frontend/modern/language.mjs');
+  const source = fs.readFileSync(path.join(root, 'frontend/modern/balance.mjs'), 'utf8');
+  const keys = new Set(source.match(/lang_[a-z0-9_]+/g));
+  assert.ok(keys.has('lang_modern_balance_unknown') && keys.has('lang_modern_check_payment'));
+  for (const { code } of config.LANGUAGES) {
+    if (code === 'en') continue;
+    const pack = require('../languages/' + code + '.json');
+    const translate = await checkoutText(code, new Map(), 'local', async file => ({
+      ok: true,
+      json: async () => file === 'languages/index.json' ? config.LANGUAGES : require('../' + file)
+    }));
+    for (const key of keys) {
+      assert.ok(pack[key]?.trim(), code + ' missing ' + key);
+      assert.equal(translate(key, 'fallback'), pack[key], code + ' lookup ' + key);
+    }
+  }
+});
