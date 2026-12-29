@@ -137,9 +137,21 @@ async function handover(req) {
   const actor = String(req.user._id || req.user.id);
   const replay = handoverReplay(sale, body, actor);
   if (replay) return replay;
+  const current = String(sale.assigned_staff?.id || sale.client?.staff_id || '');
+  // Older clients omit reviewed. New pickers bind the choice to the displayed
+  // assignment and table. A matching retry above still returns the saved result.
+  const reviewed = body.reviewed;
+  const revision = new Date(sale.updated_date || sale.created_date || 0).getTime();
+  if (
+    sale.floor_closed_at !== undefined ||
+    (reviewed !== undefined &&
+      (reviewed?.staffId !== current ||
+        reviewed.revision !== revision ||
+        reviewed.table !== String(sale.table_number ?? '')))
+  )
+    fail('Order changed. Please refresh.', 409);
   const selected = (await staff(req)).find((user) => user.id === String(body.staffId));
   if (!selected) fail('Choose an active staff member in this branch.', 403);
-  const current = String(sale.assigned_staff?.id || sale.client?.staff_id || '');
   const manager = accountAuthority.legacyStoreManagerType(
     String(req.user.usertype || req.user.role).toLowerCase()
   );
@@ -149,11 +161,17 @@ async function handover(req) {
   const result = await collection.updateOne(
     {
       ...c.filter,
+      floor_closed_at: { $exists: false },
+      ...(reviewed && {
+        updated_date: sale.updated_date === undefined ? { $exists: false } : sale.updated_date,
+      }),
+      table_number: sale.table_number === undefined ? { $exists: false } : sale.table_number,
+      'client.staff_id': sale.client?.staff_id === undefined ? { $exists: false } : sale.client.staff_id,
       assigned_staff: sale.assigned_staff === undefined ? { $exists: false } : sale.assigned_staff,
       'captain_audit.request_id': { $ne: body.requestId },
     },
     {
-      $set: { assigned_staff },
+      $set: { assigned_staff, updated_date: assigned_staff.at },
       $push: {
         captain_audit: {
           action: 'handover',
@@ -172,6 +190,10 @@ async function handover(req) {
     if (completed) return completed;
     fail('Order changed. Please refresh.', 409);
   }
+  await require('../sync/outbox').enqueue(
+    { collection: 'sales', documentId: sale._id, reason: 'sale' },
+    req.db
+  );
   return { staff: assigned_staff };
 }
 // Customer identity changes do not rewrite the agreed prices or payment history.

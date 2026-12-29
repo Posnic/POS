@@ -557,12 +557,7 @@
             throw new Error(text('Please retry'));
         const d = dialog('Transfer items', sale);
         d.classList.add('kot-transfer-dialog');
-        // A table can have more than one open bill.
-        if (sale.sales_id) {
-            const code = document.createElement('bdi');
-            code.textContent = sale.sales_id;
-            d.querySelector('.kot-action-context').append(' · ', P.i18n.t('lang_order', 'Order'), ' ', code);
-        }
+        showTicket(d, sale);
         let picker;
         function releasePicker() {
             if (picker?.data('select2')) picker.off('.destination').select2('destroy');
@@ -694,9 +689,29 @@
             }
         };
     }
+    function showTicket(d, sale) {
+        // A table can have more than one open bill.
+        if (sale.sales_id) {
+            const code = document.createElement('bdi');
+            code.textContent = sale.sales_id;
+            d.querySelector('.kot-action-context').append(' · ', P.i18n.t('lang_order', 'Order'), ' ', code);
+        }
+    }
     async function handover(saleId) {
+        const outlet = branch(), actor = P.local.get('userid'), route = location.hash;
+        const current = () => outlet === branch() && actor === P.local.get('userid') && route === location.hash;
         const [staff, sale] = await Promise.all([request('get', 'sales/handoverStaff', { branchId: branch() }), request('get', 'sales/' + saleId)]);
+        if (!current()) return;
+        if (String(sale._id) !== String(saleId)) throw new Error(text('Please retry'));
+        const reviewed = {
+            staffId: String(sale.assigned_staff?.id || sale.client?.staff_id || ''),
+            revision: new Date(sale.order_revision || 0).getTime(),
+            table: String(sale.table_number ?? '')
+        };
         const d = dialog('Hand over order', sale);
+        showTicket(d, sale);
+        d.querySelector('h3').id = 'kot-handover-title';
+        d.setAttribute('aria-labelledby','kot-handover-title');
         d.classList.add('kot-handover-dialog');
         const submit = d.querySelector('[type=submit]');
         submit.textContent = text('Hand over order');
@@ -704,36 +719,69 @@
         d.querySelector('footer [data-close]').textContent = text('Close');
         d.querySelector('section').innerHTML = '<label>' + esc(text('Find staff')) + '<input type="search" data-staff-search autocomplete="off" placeholder="' + esc(text('Search by name or email')) + '"></label><p class="kot-staff-help">' + esc(text('Choose who will take over this order.')) + '</p><div class="kot-staff-list" role="group" aria-label="' + esc(text('Staff')) + '"></div><p data-staff-empty role="status" hidden></p>';
         const search = d.querySelector('[data-staff-search]');
+        search.dir = 'auto';
         const list = d.querySelector('.kot-staff-list');
         list.innerHTML = staff.map(s => '<label class="kot-staff-choice"><input type="radio" name="staff" required value="' + esc(s.id) + '"><span><strong>' + esc(s.name || s.username) + '</strong>' + (s.username && s.username !== s.name ? '<small>' + esc(s.username) + '</small>' : '') + '</span></label>').join('');
         const rows = [...list.children];
+        const summary = document.createElement('div');
+        summary.className = 'kot-handover-summary';
+        summary.setAttribute('role','status');
+        d.querySelector('footer').before(summary);
+        const owner = sale.assigned_staff?.name || staff.find(s => s.id === reviewed.staffId)?.name;
+        const showRecipient = () => {
+            const selected = list.querySelector('input:checked');
+            const recipient = selected && staff.find(s => String(s.id) === selected.value);
+            submit.disabled = !recipient;
+            summary.replaceChildren();
+            for (const [label, value] of [[text('From'), owner], [text('To'), recipient?.username || recipient?.name]]) {
+                if (!value) continue;
+                const row = document.createElement('span'), name = document.createElement('bdi');
+                name.textContent = value;
+                row.append(label + ' ', name);
+                summary.append(row);
+            }
+        };
         search.oninput = () => {
             const query = search.value.trim().toLocaleLowerCase();
             rows.forEach((row, index) => {
                 row.hidden = ![staff[index].name, staff[index].username].filter(Boolean).join(' ').toLocaleLowerCase().includes(query);
                 if (row.hidden) row.querySelector('input').checked = false;
             });
-            submit.disabled = !list.querySelector('input:checked');
+            showRecipient();
+            list.scrollTop = 0;
             const empty = d.querySelector('[data-staff-empty]');
             empty.hidden = rows.some(row => !row.hidden);
             empty.textContent = text(staff.length ? PosnicPro.i18n.t('lang_kot_staff_no_match', 'No matching staff. Try another search.') : PosnicPro.i18n.t('lang_kot_staff_empty', 'No staff available for handover.'));
         };
-        list.onchange = () => { submit.disabled = !list.querySelector('input:checked'); };
+        list.onchange = showRecipient;
         search.onkeydown = event => {
-            if (event.key === 'ArrowDown' || event.key === 'Enter') {
+            if (event.isComposing || event.repeat) return;
+            if (['ArrowUp','ArrowDown','Enter'].includes(event.key)) {
                 event.preventDefault();
                 const visible = rows.filter(row => !row.hidden);
-                if (visible.length) visible[0].querySelector('input').focus();
+                if (visible.length) visible[event.key === 'ArrowUp' ? visible.length - 1 : 0].querySelector('input').focus();
                 if (event.key === 'Enter' && visible.length === 1) {
                     visible[0].querySelector('input').checked = true;
-                    submit.disabled = false;
+                    showRecipient();
                 }
             }
         };
         search.oninput();
         search.focus();
         const id = requestId();
-        d.save(async form => { await request('post', 'sales/handoverOrder', { branchId: branch(), saleId, staffId: form.get('staff'), requestId: id }); refresh(); });
+        d.save(async form => {
+            if (!current()) throw new Error(text('Please retry'));
+            const staffId = form.get('staff');
+            const section = d.querySelector('section');
+            section.inert = true;
+            try {
+                const result = await request('post', 'sales/handoverOrder', {
+                    branchId: outlet, saleId, staffId, requestId: id, reviewed
+                });
+                if (result?.staff?.id !== staffId) throw new Error(text('Please retry'));
+                if (current()) refresh();
+            } finally { section.inert = false; }
+        });
     }
 
     async function split(table) {

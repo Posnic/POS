@@ -60,7 +60,7 @@ module.exports = async function diningEntry(page,{db,origin,preparePage}) {
     }
     assert.equal(await page.$eval('a:focus',a=>a.getAttribute('href')),'dashboard.html#/kot_v2');
     assert.equal(await page.$('#kb-save,#find-return,a[href*="sales/new"]'),null);
-    if(process.argv.includes('--merge-review') || process.argv.includes('--move-review') || process.argv.includes('--charge-review') || process.argv.includes('--note-review')){
+    if(process.argv.includes('--handover-review') || process.argv.includes('--merge-review') || process.argv.includes('--move-review') || process.argv.includes('--charge-review') || process.argv.includes('--note-review')){
         await reviewCharges(page,{db,origin,snap,outlet:await branches.findOne(branch)});
         return;
     }
@@ -3280,12 +3280,22 @@ async function reviewCharges(page,{db,origin,snap,outlet}){
             destination=async()=>sales.find({...scope,table_number:'Patio 113'}).toArray();
         }
     }
+    let team;
+    if(process.argv.includes('--handover-review')){
+        team=Array.from({length:16},(_,i)=>({...scope,_id:new outlet._id.constructor(),
+            activate:true,name:i===13 || i===14?'نور أحمد':'Crew '+(i+1),
+            username:'crew'+(i+1)+'@example.invalid',access:{sales:{write:true}}}));
+        await db.collection('users').insertMany(team);
+        bill.assigned_staff={id:String(team[0]._id),name:team[0].name,at:now};
+        await sales.insertOne({...bill,sales_id:'K-832'});
+    }
     const ticket=await sales.insertOne(bill);
     const read=()=>sales.findOne({...scope,_id:ticket.insertedId});
     await page.evaluate(()=>localStorage.setItem('language_code','ar'));
     await page.setViewport({width:1366,height:768});
     await page.goto(origin+'/public/dashboard.html#/kot_v2/'+ticket.insertedId,{waitUntil:'domcontentloaded'});
     await page.waitForSelector('.kv2-order [data-action=pay]',{visible:true,timeout:90000});
+    if(team)return reviewHandover(page,{snap,read,team,sales,scope});
     if(merge || process.argv.includes('--move-review'))return reviewTableMove(page,{snap,read,destination});
     if(process.argv.includes('--note-review'))return reviewKitchenNotes(page,{snap,read});
     await page.evaluate(()=>{
@@ -3681,4 +3691,56 @@ async function reviewTableMove(page,{snap,read,destination}){
         assert.deepEqual(bill.orderIds.sort(),pair.map(o=>String(o._id)).sort());
     }
     await snap('move-saved');
+}
+
+
+async function reviewHandover(page,{snap,read,team,sales,scope}){
+    const dialog='.kot-handover-dialog[open]',search=dialog+' [data-staff-search]',submit=dialog+' [type=submit]';
+    const before=await read(),other=await sales.findOne({...scope,sales_id:'K-832'});
+    const key=k=>page.keyboard.press(k),writes=[];
+    page.on('request',r=>{if(r.url().endsWith('/sales/handoverOrder'))writes.push(JSON.parse(r.postData()));});
+    await page.focus('.kv2-order [data-action=actions]');
+    await key('Enter');
+    await page.waitForSelector('#kv2-actions-menu button:focus',{timeout:5000});
+    const steps=await page.$$eval('#kv2-actions-menu button',bs=>bs.findIndex(b=>b.dataset.action==='handover'));
+    assert.ok(steps>=0);
+    for(let i=0;i<steps;i++)await key('ArrowDown');
+    await key('Enter');
+    await page.waitForSelector(search+':focus',{timeout:7000});
+    assert.ok(await page.$$eval(dialog+' .kot-staff-choice',rs=>rs.length>=16));
+    await snap('handover-list');
+    await page.setViewport({width:360,height:720});
+    await page.keyboard.type('نور');
+    await snap('handover-pair');
+    await key('Enter');
+    assert.ok(await page.$(submit+':disabled'));
+    await page.focus(search);
+    await page.keyboard.down('Control');
+    try{await key('a');}finally{await page.keyboard.up('Control');}
+    await page.keyboard.type('EW15@');
+    await key('Enter');
+    await snap('handover-confirm');
+    assert.equal(await page.$eval(dialog+' .kot-handover-summary span:first-child bdi',e=>e.textContent),team[0].name);
+    assert.equal(await page.$eval(dialog+' .kot-handover-summary span:last-child bdi',e=>e.textContent),team[14].username);
+    assert.ok(await page.$eval(dialog,d=>d.scrollWidth<=d.clientWidth && d.querySelector('footer').getBoundingClientRect().bottom<=innerHeight));
+    assert.ok(await page.$(submit+':enabled'));
+    assert.equal(writes.length,0);
+    assert.deepEqual(await read(),before);
+    assert.match(await page.$eval(dialog+' h3',e=>e.innerText),/K-831/);
+    const sent=page.waitForResponse(r=>r.url().endsWith('/sales/handoverOrder'),{timeout:8000});
+    await page.focus(submit);
+    await key('Enter');
+    const response=await sent;
+    assert.equal(writes[0].reviewed.revision,before.updated_date.getTime());
+    assert.equal(response.status(),200);
+    await page.waitForSelector(dialog,{hidden:true,timeout:8000});
+    const after=await read();
+    assert.equal(writes.length,1);
+    assert.equal(after.assigned_staff.id,String(team[14]._id));
+    assert.equal(after.captain_audit.length,1);
+    assert.equal(after.captain_audit[0].from,before.assigned_staff.id);
+    assert.equal(after.sales_total,before.sales_total);
+    assert.deepEqual(after.items,before.items);
+    assert.deepEqual(await sales.findOne({_id:other._id}),other);
+    console.log('STATE shift handover one ticket, one assignment, other unchanged');
 }

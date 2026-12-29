@@ -403,6 +403,56 @@ test('handover opens a searchable staff list, requires a choice and submits only
   dom.window.close();
 });
 
+test('handover is bound to the outlet, operator and ticket that opened the picker',async t=>{
+ const staff=Array.from({length:17},(_,i)=>({id:String(i),name:'Crew '+i,username:'crew'+i+'@example.invalid'}));
+ const active={userid:'one',branch_id_set:'outlet'};
+ const {dom,w,app,calls}=setup({
+   local:{get:k=>active[k]},
+   get:(o,done)=>done({type:'success',data:o.url==='sales/handoverStaff'?staff:
+     {_id:'sale',table_number:'45',sales_id:'K-457',assigned_staff:{id:'3',name:'Crew 3'}}})
+ });
+ t.after(()=>dom.window.close());
+ const q=s=>w.document.querySelector(s);
+ await app.handover('sale');
+ const search=q('[data-staff-search]');
+ search.dispatchEvent(new w.KeyboardEvent('keydown',{key:'ArrowUp',cancelable:true}));
+ assert.equal(w.document.activeElement.value,'16');
+ w.document.activeElement.click();
+ assert.match(q('.kot-handover-summary').textContent,/Crew 3.*crew16@/);
+ assert.equal(q('h3 bdi').textContent,'K-457');
+ for(const k of Object.keys(active)){
+   const old=active[k];
+   active[k]='changed';
+   q('[type=submit]').click();await flush();
+   assert.equal(calls.length,0);
+   assert.match(q('[role=alert]').textContent,/retry/i);
+   active[k]=old;
+ }
+ w.location.hash='another-order';
+ q('[type=submit]').click();await flush();
+ assert.equal(calls.length,0);
+});
+test('handover retry after an uncertain response keeps its request and requires the assigned recipient',async t=>{
+ const staff=[{id:'next',name:'Eve'}],writes=[];
+ const {dom,w,app}=setup({
+   get:(o,done)=>done({type:'success',data:o.url==='sales/handoverStaff'?staff:
+     {_id:'sale',table_number:'45',client:{staff_id:'origin'}}}),
+   post:(o,done)=>{writes.push(JSON.parse(o.data));done({staff:{id:writes.length===1?'wrong':'next'}});}
+ });
+ t.after(()=>dom.window.close());
+ await app.handover('sale');
+ const q=s=>w.document.querySelector(s);
+ q('[name=staff]').click();
+ q('[type=submit]').click();await flush();
+ assert.ok(q('dialog').open);
+ assert.match(q('[role=alert]').textContent,/retry/i);
+ q('[type=submit]').click();await flush();
+ assert.deepEqual(writes[0].reviewed,{staffId:'origin',revision:0,table:'45'});
+ assert.equal(writes.length,2);
+ assert.deepEqual(writes[1],writes[0]);
+ assert.equal(q('dialog'),null);
+});
+
 test('handover with no eligible staff explains the empty list and cannot submit',async()=>{
   const {dom,w,app}=setup({get:(o,done)=>done({type:'success',data:o.url==='sales/handoverStaff'?[]:{_id:'sale'}})});
   await app.handover('sale');assert.equal(w.document.querySelector('[type=submit]').disabled,true);

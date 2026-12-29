@@ -121,6 +121,47 @@ test('a request cannot fire another branch or an unknown line', async () => {
     service.fire(req({ items: ['c99i0'], requestId: require('crypto').randomUUID() }))
   ).rejects.toMatchObject({ status: 409 });
 });
+test.each([
+  { assigned_staff: { id: 'changed', at: new Date() } },
+  { table_number: 'Patio 21' },
+  { updated_date: new Date() },
+  { floor_closed_at: new Date() },
+])('a stale handover cannot replace the reviewed assignment or table %p', async (patch) => {
+  const input = req({
+    staffId: String(other),
+    requestId: require('crypto').randomUUID(),
+    reviewed: { staffId: String(actor), revision: 0, table: '' },
+  });
+  input.user.role = 'manager';
+  await db.collection('sales').updateOne({ _id: sale._id }, { $set: patch });
+  await expect(service.handover(input)).rejects.toMatchObject({ status: 409 });
+  expect(await db.collection('sales').findOne({ _id: sale._id })).toEqual({ ...sale, ...patch });
+});
+
+test('handover replay before stale review check changes the sale and queues sync only once', async () => {
+  const input = req({
+    staffId: String(other),
+    requestId: require('crypto').randomUUID(),
+    reviewed: { staffId: String(actor), revision: 0, table: '' },
+  });
+  const previous = process.env.SYNC_OUTBOX_ENABLED;
+  process.env.SYNC_OUTBOX_ENABLED = 'true';
+  try {
+    const first = await service.handover(input);
+    expect(await service.handover(input)).toEqual(first);
+  } finally {
+    if (previous === undefined) delete process.env.SYNC_OUTBOX_ENABLED;
+    else process.env.SYNC_OUTBOX_ENABLED = previous;
+  }
+  const saved = await db.collection('sales').findOne({ _id: sale._id });
+  expect(saved.assigned_staff.id).toBe(String(other));
+  expect(saved.captain_audit).toHaveLength(1);
+  expect(saved.updated_date).toBeInstanceOf(Date);
+  expect(await db.collection('sync_outbox').countDocuments({
+    collection: 'sales', documentId: sale._id,
+  })).toBe(1);
+});
+
 test('handover validates branch and permission and retains original author', async () => {
   const input = req({ staffId: String(other), requestId: require('crypto').randomUUID() });
   await service.handover(input);
