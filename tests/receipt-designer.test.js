@@ -2039,3 +2039,23 @@ test('amount styles persist independently per roll, override block bold, and res
         assert.throws(() => contract.normalize(saved), /weight/);
     } finally { dom.window.close(); }
 });
+
+test('narrow translated headings give quantity room and preserve explicit item labels',()=>{
+    const {dom,w,engine,sale,$}=setup();
+    try{
+        w.PosnicPro.receiptDesignLabel=value=>({'Qty':'அளவு','Item name':'பொருளின் பெயர்','Item':'பொருள்'})[value] || value;
+        for(const format of ['58','80']){
+            const item=sale.receipt_designs.layouts[format].blocks.find(b=>b.type==='items');
+            Object.assign(item,{itemLayout:'columns',showRowNumbers:false,showUnit:false});
+            delete item.heading;
+            const output=$('<div>').html(engine.render(sale,format,false));
+            const widths=output.find('.rd-fixed-columns col').get().map(el=>parseFloat(el.style.width));
+            assert.equal(widths.reduce((sum,n)=>sum+n,0),100);
+            assert.equal(widths[2],format==='58'?21:18);
+            assert.equal(output.find('th.rd-quantity').text(),'அளவு');
+            assert.equal(output.find('th').first().text(),format==='58'?'பொருள்':'பொருளின் பெயர்');
+            item.heading='SKU';
+            assert.equal($('<div>').html(engine.render(sale,format,false)).find('th').first().text(),'SKU');
+        }
+    }finally{dom.window.close();}
+});

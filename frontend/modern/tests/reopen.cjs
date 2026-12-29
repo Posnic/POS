@@ -189,6 +189,7 @@ module.exports=async function reopen(page,db,open){
         assert.equal(calls.length,1);
         assert.equal(calls[0].saleId,String(sale._id));
         assert.equal(calls[0].receiptCopy,true);
+        if(process.argv.includes('--recovered-papers') && process.env.BOARD)await recoveredPapers(page,sale);
         if(process.argv.includes('--print-recovered')){
             assert.equal(new URL(page.url()).hostname,'127.0.0.1');
             await page.evaluate(()=>{
@@ -262,3 +263,43 @@ module.exports=async function reopen(page,db,open){
     console.log('Next item accepted after recovery in',layout);
     console.log('Offline reopen, localized handoff, one intentional retry and one sale and stock entry passed');
 };
+
+async function recoveredPapers(page,sale){
+    const {fitDocument}=require('../../../src/receipt-page-layout.js');
+    await page.evaluate(()=>{
+        window.proofCopies=[];
+        window.PosnicPro.receiptDesigner.print=async (html,format,options)=>{
+            window.proofCopies.push({html,format,id:options.receiptLog.saleId});
+            return {saved:true};
+        };
+    });
+    const selector='#saved-receipt label select';
+    const copies=[];
+    for(const format of ['58','80','112']){
+        await page.select(selector,format);
+        console.log('STATE selected paper',format);
+        await page.waitForSelector('#saved-receipt .receipt-output button:enabled',{visible:true,timeout:8000});
+        await page.click('#saved-receipt .receipt-output button');
+        await page.waitForFunction(f=>window.proofCopies.at(-1)?.format===f,{timeout:10000},format);
+        const {html,id}=await page.evaluate(()=>window.proofCopies.at(-1));
+        assert.equal(id,sale.sales_id);
+        assert.ok(html.includes(id));
+        copies.push({html,format});
+    }
+    assert.equal(await page.evaluate(()=>window.proofCopies.length),copies.length);
+    const proof=await page.browser().newPage();
+    try{
+        await proof.setRequestInterception(true);
+        proof.on('request',req=>/^(data:|blob:|about:)/.test(req.url())?req.continue():req.abort());
+        for(const {html,format} of copies){
+            await proof.setViewport({width:Math.ceil(+format*96/25.4),height:640});
+            await proof.setContent(html);
+            await proof.evaluate(async()=>{await document.fonts.ready;});
+            const paper=await proof.evaluate('('+fitDocument.toString()+')(document,{savePdf:true,roll:"'+format+'"})');
+            console.log('STATE paper',format,paper);
+            await proof.pdf({path:path.join(process.env.BOARD,'recovered-'+format+'.pdf'),width:paper.width/25400+'in',
+                height:paper.height/25400+'in',preferCSSPageSize:false,printBackground:true});
+            assert.equal(paper.width,({'58':58000,'80':72000,'112':112000})[format]);
+        }
+    }finally{await proof.close();}
+}

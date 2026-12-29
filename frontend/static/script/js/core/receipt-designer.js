@@ -213,6 +213,7 @@
                 '.rd-total-row{margin:1px 0;flex-wrap:wrap;gap:0 6px;}.rd-total-row>span:last-child{margin-left:auto;text-align:right;font-variant-numeric:tabular-nums;}' +
                 '.rd-grand-total{font-size:1em;font-weight:inherit;padding-top:4px;margin-top:4px;}' +
                 '.rd-document .rd-fixed-columns th.rd-number{white-space:normal;font-size:.92em;}' +
+                '.rd-total-quantity td:first-child{text-wrap:balance;}' +
                 '.rd-transaction{padding-bottom:4px;}.rd-divider{margin:4px 0;}' +
                 '.rd-block-logo,.rd-block-image,.rd-block-qr,.rd-block-barcode{line-height:0;}.rd-document img{vertical-align:top;}') +
             '@media print{.rd-document{max-width:none!important;}body{width:auto!important;min-width:0!important;}}';
@@ -352,10 +353,20 @@
                     itemWidth -= 4;
                     widths[1] += 4;
                 }
+                // Let longer quantity labels use some name space without
+                // borrowing from prices or optional serial and unit columns.
+                if (columns && (format === '58' || format === '80') && label('Qty').length > 3) {
+                    var spare = Math.max(0, itemWidth - 24);
+                    var extra = Math.min(spare, (format === '58' ? 21 : 18) - widths[1]);
+                    itemWidth -= extra;
+                    widths[1] += extra;
+                }
                 if (b.showUnit) widths.splice(sheet ? 1 : widths.length - 1, 0, unitWidth);
                 var unitHeading = b.showUnit ? '<th class="rd-unit">' + esc(label('Unit')) + '</th>' : '';
                 // Let wide rolls measure the actual header and body text together.
                 var fitColumns = columns && format === '112';
+                var itemHeading = columns ? label('Item name') : label('Item');
+                if (columns && format === '58' && itemHeading.length > 10) itemHeading = label('Item');
                 var colgroup = (b.showRowNumbers ? [serialWidth] : []).concat(itemWidth, widths).map(function (width) {
                     return fitColumns ? '<col>' : '<col style="width:' + width + '%">';
                 }).join('');
@@ -371,7 +382,7 @@
                         '<th class="rd-number">' + esc(text('lang_price_title', 'Price')) + '</th>' +
                         (extended ? '<th class="rd-number">' + esc(label('Amount')) + '</th>' : '') + '</tr></thead><tbody>';
                 } else {
-                    content = '<table' + (columns ? ' class="rd-fixed-columns' + (fitColumns ? ' rd-fit-columns' : '') + '"' : '') + '><colgroup>' + colgroup + '</colgroup><thead><tr>' + (b.showRowNumbers ? '<th class="rd-row-number">' + esc(b.rowNumberLabel == null ? label('S.No') : b.rowNumberLabel) + '</th>' : '') + '<th>' + esc((b.heading || (columns ? label('Item name') : label('Item'))) + (compact ? ' × ' + label('Qty') : '')) + '</th>' + (hsnColumn ? '<th class="rd-number">' + esc(text('lang_hsn_2', 'HSN')) + '</th>' : '') + (sheet ? '<th class="rd-number rd-quantity">' + esc(label('Qty')) + '</th>' + unitHeading + '<th class="rd-number">' + esc(label('Unit price')) + '</th>' : (columns ? '<th class="rd-number">' + esc(label('Rate')) + '</th><th class="rd-number rd-quantity">' + esc(label('Qty')) + '</th>' : '') + unitHeading) + '<th class="rd-number rd-amount">' + esc(label('Amount')) + '</th></tr></thead><tbody>';
+                    content = '<table' + (columns ? ' class="rd-fixed-columns' + (fitColumns ? ' rd-fit-columns' : '') + '"' : '') + '><colgroup>' + colgroup + '</colgroup><thead><tr>' + (b.showRowNumbers ? '<th class="rd-row-number">' + esc(b.rowNumberLabel == null ? label('S.No') : b.rowNumberLabel) + '</th>' : '') + '<th>' + esc((b.heading || itemHeading) + (compact ? ' × ' + label('Qty') : '')) + '</th>' + (hsnColumn ? '<th class="rd-number">' + esc(text('lang_hsn_2', 'HSN')) + '</th>' : '') + (sheet ? '<th class="rd-number rd-quantity">' + esc(label('Qty')) + '</th>' + unitHeading + '<th class="rd-number">' + esc(label('Unit price')) + '</th>' : (columns ? '<th class="rd-number">' + esc(label('Rate')) + '</th><th class="rd-number rd-quantity">' + esc(label('Qty')) + '</th>' : '') + unitHeading) + '<th class="rd-number rd-amount">' + esc(label('Amount')) + '</th></tr></thead><tbody>';
                 }
                 receiptItems.forEach(function (item, index) {
                     var qty = Number(item.item_quantity || 0);

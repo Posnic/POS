@@ -87,14 +87,23 @@
     // adding blank paper above the receipt and room for browser headers.
     // Use the selected paper in browser dialogs; only Electron also sends
     // the measured dimensions to the driver and can fit the physical page.
-    var pageSize = options && options.usePrinterPaper ? 'auto' : width + 'mm ' + heightMm + 'mm';
+    // These designed rolls use the entire head, without internal gutters.
+    // Restore the paper edges in files only, without rewrapping the items.
+    var fileEdges = receipt !== doc.body && options && options.savePdf === true &&
+      !options.usePrinterPaper && (format === '58' || format === '112');
+    var pageWidth = fileEdges ? Number(format) : width;
+    var pageSize = options && options.usePrinterPaper ? 'auto' : pageWidth + 'mm ' + heightMm + 'mm';
     style.textContent = '@page{size:' + pageSize + ';margin:0;}' +
       (receipt === doc.body ? '' :
         '@media print{html,body{width:' + width + 'mm!important;height:auto!important;min-height:0!important;margin:0!important;padding:0!important;}.rd-document{margin:0!important;}}');
+    if (fileEdges) {
+      style.textContent += '@media print{html{width:' + pageWidth +
+        'mm!important}body{margin-inline:auto!important}}';
+    }
     // Rendered receipts carry their base style in the body. Keep the fitted
     // dimensions last so that the base @page size:auto cannot override them.
     (doc.body || doc.head).appendChild(style);
-    return { width: width * 1000, height: Math.round(heightMm * 1000) };
+    return { width: pageWidth * 1000, height: Math.round(heightMm * 1000) };
   }
   // Serialized into the hidden Electron window. A completed HTTP load can
   // still be an empty 404 response, so readiness must include actual content.

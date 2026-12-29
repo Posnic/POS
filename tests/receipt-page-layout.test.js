@@ -229,3 +229,21 @@ test('80 mm PDF saves balance the reserved sides without changing printer insets
     assert.doesNotMatch(css(), /padding-inline/);
     dom.window.close();
 });
+
+test('designed roll files restore paper edges without shrinking the head or changing reprints',()=>{
+    for(const [format,head] of [['58',48],['112',104]]){
+        const dom=new JSDOM('<article class="rd-document" data-receipt-design="'+format+'"></article>');
+        const doc=dom.window.document;
+        doc.querySelector('article').getBoundingClientRect=()=>({height:200});
+        const printer=fitDocument(doc,{roll:format});
+        assert.equal(printer.width,head*1000);
+        const file=fitDocument(doc,{roll:format,savePdf:true});
+        assert.equal(file.height,printer.height);
+        assert.equal(file.width,Number(format)*1000);
+        const css=()=>doc.getElementById('rd-fitted-paper').textContent;
+        assert.ok(css().includes('margin-inline:auto!important'));
+        assert.deepEqual(fitDocument(doc,{roll:format}),printer);
+        assert.ok(!css().includes('margin-inline:auto!important'));
+        dom.window.close();
+    }
+});
