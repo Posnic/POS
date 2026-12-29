@@ -38098,6 +38098,64 @@ async function competingBasket(){
   return {...base,plum,prompt:'Check availability for 2 Pear Fizz and 5 Plum Fizz and 1 Bread'};
 }
 
+test('Substitute questions use the original quantity and live outlet stock without changing a bill',async()=>{
+ await setMode('ask');
+ const family={variant_group_id:new ObjectId(),track_inventory:true,selling_price:90};
+ await item('T-1',{...family,name:'Tea',available_quantity:4});
+ const green=await item('T-2',{...family,name:'Green Tea',available_quantity:9});
+ await item('T-3',{...family,name:'White Tea',available_quantity:1});
+ await item('T-4',{...family,name:'Expired Tea',available_quantity:20,items_expiry_date:'2011-11-01'});
+ await item('T-5',{...family,name:'Tea concentrate',unit:'litre',available_quantity:8});
+ const items=db.collection('items');
+ await items.insertOne({...await items.findOne({_id:green}),_id:new ObjectId(),branch_id:otherBranch,name:'Remote Tea'});
+ const snapshot=()=>Promise.all(['sales','stocklogs','transaction','assist_cash_reviews','items'].map(name=>db.collection(name).find({}).sort({_id:1}).toArray()));
+ const before=await snapshot();
+ const {conversation_id}=await ask('Can I sell 5 Tea?');
+ const follow=question=>post('ask',{conversation_id,question});
+ for(const q of ['Any alternatives?','What else can I sell?','What can I offer instead?','Is there a substitute?','Do we have anything similar?','Show alternatives','Any replacements in stock?','Can we substitute it?']){
+  const r=await follow(q);
+  assert.equal(r.intent,'item_availability',q+' '+r.answer);
+  assert.match(r.answer,/Try Green Tea for Tea\.\n5 × .*90\.00 at catalog price\./);
+  assert.deepEqual(r.presentation.rows,[['Tea',5,4,'Short by 1']]);
+  assert.deepEqual(r.presentations[1].rows.map(row=>row.slice(0,3)),[['Tea','Green Tea',9]]);
+  assert(!r.action&&!r.cash_review&&!r.proposal);
+ }
+ assert.deepEqual(await snapshot(),before);
+ await items.updateOne({_id:green},{$set:{available_quantity:4}});
+ const none=await follow('Any substitutes?');
+ assert.match(none.answer,/No eligible variant/);
+ assert(!none.presentations);
+ await items.updateOne({_id:green},{$set:{available_quantity:5,selling_price:95}});
+ const fresh=await follow('Any alternatives?');
+ assert.match(fresh.answer,/5 × .*95\.00/);
+ assert.equal(fresh.presentations[1].rows[0][2],5);
+ await follow('List duplicate products');
+ const other=await follow('Any alternatives?');
+ assert.doesNotMatch(other.answer,/Green Tea/);
+ const staff=await post('ask',{question:'Can I sell 5 Tea?'},{bearer:staffToken});
+ await db.collection('users').updateOne({_id:cashier},{$set:{'access.item.read':false}});
+ await post('ask',{question:'Any alternatives?',conversation_id:staff.conversation_id},{bearer:staffToken,status:403});
+});
+test('Substitute questions for a basket only consider shortages after refreshing the original lines',async()=>{
+ await setMode('read');
+ const {a,d,prompt,balances}=await replacementBasket();
+ await db.collection('items').updateOne({_id:d},{$set:{variant_parent_name:'Bakery'}});
+ await item('LOAF',{variant_parent_name:'Bakery',name:'White Bread',available_quantity:3,selling_price:9});
+ const {conversation_id}=await ask(prompt);
+ const follow=question=>post('ask',{question,conversation_id});
+ const choices=await follow('Any substitutes in stock?');
+ assert.deepEqual(choices.presentations[1].rows.map(row=>row.slice(0,2)),[['Pear Fizz','Apple Fizz'],['Pear Fizz','Lime Fizz']]);
+ await db.collection('items').updateOne({_id:a},{$set:{available_quantity:2}});
+ await db.collection('items').updateOne({_id:d},{$set:{available_quantity:0}});
+ const changed=await follow('What could I offer instead?');
+ assert.match(changed.answer,/Try White Bread for Bread/);
+ assert.deepEqual(changed.presentations[1].rows.map(row=>row.slice(0,2)),[['Bread','White Bread']]);
+ await db.collection('items').updateOne({_id:d},{$set:{available_quantity:1}});
+ const full=await follow('Any alternatives?');
+ assert.match(full.answer,/requested quantities are in stock/);
+ assert(!full.presentations&&!full.action&&!full.cash_review&&!full.proposal);
+ assert.deepEqual(await balances(),[2,6,4,1]);
+});
 test('named basket alternatives resolve a displayed pair and recheck live quantities without a sale',async()=>{
   await setMode('read');
   const {b,c,prompt,balances}=await competingBasket();

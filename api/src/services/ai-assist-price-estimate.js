@@ -435,6 +435,36 @@ function validQuantity(qty) {
   );
 }
 
+// A short substitution question refers to the requested product, not to
+// any candidate in a second table. Never carry it across a change of topic.
+async function substituteContext(req, text) {
+  if (!req.assistAccess.cloud || !req.body.conversation_id || req.body.checkout_draft) return false;
+  const input = text
+    .toLowerCase()
+    .replace(/\s+/g, ' ')
+    .replace(/^(?:please |can you |could you )+/, '');
+  if (!(
+    /^(?:(?:show|find|list|recommend|suggest)(?: me)? |is there |are there |do (?:we|you|i) have )?(?:any |an? |some )?(?:in-stock )?(?:alternatives?|substitutes?|replacements?|something similar|anything similar)(?: (?:for (?:it|this|that|them)|in stock|available))?$/.test(
+      input
+    ) ||
+    (/^what (?:else )?(?:can|could|should) (?:we|i) (?:offer|sell|suggest|recommend)(?: instead)?$/.test(
+      input
+    ) &&
+      /\b(?:else|instead)\b/.test(input)) ||
+    /^(?:can|could) (?:we|i) (?:replace|substitute|swap) (?:it|this|that|them)$/.test(input)
+  ))
+    return false;
+  const prior = await platform.previousAnswer(req, req.body.conversation_id, {
+    requireLastMessage: true,
+  });
+  return (
+    prior?.intent === 'item_availability' &&
+    !prior.checkout_draft_active &&
+    (prior.basket_context?.length > 0 || prior.catalogTargetId) &&
+    prior
+  );
+}
+
 // Resolve only an explicit reference to the immediately preceding result.
 // Saved references carry product identity and requested quantity, never a
 // reusable quote, available balance, approval or payment instruction.
@@ -978,7 +1008,7 @@ function cashCount(input) {
   if (qty && validQuantity(qty)) return { qty, pieces: Boolean(match[2]) };
 }
 
-async function followUp(req, text, subject, local, fragment) {
+async function followUp(req, text, subject, local, fragment, substitute) {
   if (req.body.cart_review) return null;
   const input = text
     .toLowerCase()
@@ -1082,6 +1112,7 @@ async function followUp(req, text, subject, local, fragment) {
         : null;
   if (!req.body.conversation_id) return missingItem;
   const prior =
+    substitute ||
     checkout?.prior ||
     (await platform.previousAnswer(req, req.body.conversation_id, {
       requireLastMessage: true,
@@ -1167,9 +1198,12 @@ async function followUp(req, text, subject, local, fragment) {
   // A conditional request refers to shortages in the requested basket.
   // The alternatives table only lists possible swaps. Re-read stock before
   // deciding which original lines still need a replacement.
-  const shortagesOnly = subject === 'alternatives' && /\b(?:when|if)\b/.test(input);
+  const shortagesOnly =
+    subject === 'alternatives' &&
+    (/\b(?:when|if)\b/.test(input) || (substitute && prior.basket_context?.length > 1));
   if (
     prior.presentations?.length > 1 &&
+    !substitute &&
     !shortagesOnly &&
     !(subject && /\brequested (?:items|products)\b/.test(input))
   )
@@ -2395,7 +2429,10 @@ async function fromChat(req, question, prefs, selected) {
     (thresholdRead(text) ||
       stockQuestion(text) ||
       (why && { kind: 'stock', threshold: true, listed: why[1] }));
-  const subject = !selected && !req.body.cart_review && basketSubject(text);
+  const substitute = !selected && !req.body.cart_review && (await substituteContext(req, text));
+  const subject = substitute
+    ? 'alternatives'
+    : !selected && !req.body.cart_review && basketSubject(text);
   if (!check && !subject && !selected && !req.body.cart_review) {
     const inquiry = productQuestion(text, question);
     if (inquiry && (inquiry.catalog || !req.assistAccess.cloud))
@@ -2550,7 +2587,7 @@ async function fromChat(req, question, prefs, selected) {
         ? check.name
           ? { ...check, lines: '1 x ' + check.name }
           : await stockReference(req, prefs, check)
-        : (await followUp(req, text, subject, local, fragment)) ||
+        : (await followUp(req, text, subject, local, fragment, substitute)) ||
           (await switchProduct(req, prefs, text)));
   comparison ||= follow?.comparison;
   if (local?.position !== undefined && (!follow || follow.clarify)) {
