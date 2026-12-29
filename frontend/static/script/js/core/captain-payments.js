@@ -548,7 +548,7 @@
         new CustomEvent("captain:payment-recorded", {
           cancelable: true,
           detail: {
-            table, remaining: plan.dueMinor, method: receipt.method,
+            table, displayTable: plan.table, remaining: plan.dueMinor, method: receipt.method,
             ...settledShares(plan),
             amountText: money(receipt.amountMinor),
             changeText: receipt.changeMinor > 0 ? money(receipt.changeMinor) : "",

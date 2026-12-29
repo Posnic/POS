@@ -3876,7 +3876,7 @@ async function reviewShares(page,{snap,read}){
         await page.waitForSelector('.cp-review h3:focus',{timeout:5000});
         const record='#captain-payments footer [data-action=record]';
         const next=()=>page.waitForResponse(r=>r.url().endsWith('/tablePayments/record'),{timeout:12000});
-        await page.evaluate(()=>{
+        const loseReply=()=>page.evaluate(()=>{
             const api=window.PosnicPro,post=api.post;
             api.post=function(options,success,failure,...rest){
                 if(!options.url?.endsWith('/tablePayments/record'))
@@ -3885,6 +3885,7 @@ async function reviewShares(page,{snap,read}){
                 return post.call(this,options,()=>failure({status:0}),failure,...rest);
             };
         });
+        await loseReply();
         const first=next();
         await page.focus(record);await key('Enter');
         const posted=await first;
@@ -3927,9 +3928,30 @@ async function reviewShares(page,{snap,read}){
         await key('Enter');
         await page.waitForSelector('.cp-review h3:focus',{timeout:5000});
         await snap('shares-final-review');
+        const recoverFinal=process.argv.includes('--share-restart');
+        if(recoverFinal)await loseReply();
         const settle=next();
         await page.focus(record);await key('Enter');
-        const final=await (await settle).json();
+        const committed=await settle;
+        const final=await committed.json();
+        if(recoverFinal){
+            await page.waitForSelector('.cp-pending h3:focus',{timeout:5000});
+            await snap('shares-last-pending');
+            await page.reload({waitUntil:'domcontentloaded'});
+            const resume='[data-action=resumePayment]';
+            await page.waitForSelector(resume,{visible:true,timeout:60000});
+            await snap('shares-last-resume');
+            await page.focus(resume);await key('Enter');
+            await page.waitForSelector('.cp-pending h3:focus',{timeout:7000});
+            const resend=next();
+            await page.focus(record);await key('Enter');
+            const recovered=await resend;
+            assert.equal(recovered.request().postData(),committed.request().postData());
+            const replay=await recovered.json();
+            assert.equal(replay.confirmed,final.confirmed);
+            assert.deepEqual(replay.payments,final.payments);
+            console.log('STATE shift final acknowledgement recovered after reload');
+        }
         assert.equal(final.paidMinor,7101);
         assert.equal(final.dueMinor,0);
         assert.deepEqual(final.payments.map(p=>p.amountMinor),[6000,1101]);
@@ -3943,6 +3965,8 @@ async function reviewShares(page,{snap,read}){
         await snap('shares-final');
         await page.setViewport({width:360,height:720});
         await snap('shares-final-narrow');
+        assert.match(await page.$eval('.kv2-paid h2',el=>el.innerText),/815/);
+        assert.equal(await page.$('[data-action=resumePayment]'),null);
         const receipt=await page.$eval('#kv2-receipt',el=>el.innerText);
         assert.equal(receipt.split('8.99').length,2);
         assert.equal(receipt.split('11.01').length,2);

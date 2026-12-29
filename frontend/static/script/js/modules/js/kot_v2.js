@@ -3083,6 +3083,19 @@ default: return text; } };
             root().querySelector('.kv2-order [data-action=pay]')?.focus();
         });
     });
+    function settledPlace(sale, detail) {
+        // After a restart the settled order may already be off the floor.
+        // The payment service supplies its display label separately from the routing key.
+        if (sale && isTakeaway(sale)) {
+            return (P.i18n.t('lang_takeaway', 'Takeaway') + ' ' + (sale.takeaway_number || sale.token_id || '')).trim();
+        }
+        if (!sale && String(detail?.table || '').startsWith('takeaway:')) {
+            const label = String(detail.displayTable || '').trim();
+            return label && !label.startsWith('takeaway:') ? label : P.i18n.t('lang_takeaway', 'Takeaway');
+        }
+        const number = sale?.table_number ?? detail?.displayTable ?? detail?.table;
+        return number == null || number === '' ? '' : P.i18n.t('lang_table', 'Table') + ' ' + number;
+    }
     window.addEventListener('captain:payment-recorded', (event) => {
         if (root()?.offsetParent) {
             paintRecovery();
@@ -3092,11 +3105,7 @@ default: return text; } };
             // A split bill still needs the payment dialog's Continue action.
             if (event.detail?.remaining > 0) return;
             event.preventDefault();
-            const paidTable = state.sale
-                ? isTakeaway(state.sale)
-                    ? P.i18n.t('lang_takeaway', 'Takeaway') + ' ' + (state.sale.takeaway_number || state.sale.token_id || '')
-                    : P.i18n.t('lang_table', 'Table') + ' ' + state.sale.table_number
-                : '';
+            const paidTable = settledPlace(state.sale, event.detail);
             const summary = event.detail?.amountText ? {
                 bill: event.detail.billText, prior: event.detail.priorText,
                 place: paidTable, amount: event.detail.amountText, change: event.detail.changeText,

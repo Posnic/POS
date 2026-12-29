@@ -588,6 +588,26 @@ test('partial collection keeps Continue, final collection shows change once and 
  } finally {h.close();}
 });
 
+test('a recovered payment identifies the settled table even after it disappears from open orders',async t=>{
+ const h=setup();
+ t.after(h.close);
+ h.app.showDataTablePage();await flush();
+ const doc=h.w.document;
+ Object.defineProperty(doc.querySelector('#kot_v2'),'offsetParent',{get:()=>doc.body});
+ assert.equal(h.app.state.sale,null);
+ const notify=(table,displayTable)=>h.w.dispatchEvent(new h.w.CustomEvent('captain:payment-recorded',{
+  cancelable:true,detail:{table,displayTable,remaining:0,method:'Cash',amountText:'₹11.01',message:'Payment recorded'}
+ }));
+ assert.equal(notify('Patio <B>', 'Patio <B>'),false);await flush();
+ const heading=()=>doc.querySelector('.kv2-paid h2');
+ assert.match(heading().textContent,/Table Patio <B> · Payment recorded/);
+ assert.equal(heading().querySelector('b'),null);
+ assert.equal(notify('takeaway:private-id','Take Away T-42'),false);await flush();
+ assert.match(heading().textContent,/Take Away T-42 · Payment recorded/);
+ assert.equal(notify('takeaway:private-id'),false);await flush();
+ assert.doesNotMatch(heading().textContent,/private-id/);
+});
+
 test('confirmed payment leaves a persistent success state until the cashier chooses a table',async()=>{
  const h=setup();h.app.showDataTablePage();await flush();await h.click('table');
  Object.defineProperty(h.w.document.querySelector('#kot_v2'),'offsetParent',{get:()=>h.w.document.body});
