@@ -700,7 +700,8 @@ async function runJourney(t, paired = false) {
         t.after(fixture.restore);
         connected = !scheduled;
       }
-      watcher = policy.watch(db, {
+      const watch = (database, options) => policy.watch(database, {
+        ...options,
         ...(managed && {
           schedule(fn, delay) {
             assert.ok(!nextCheck && delay > 0 && (delay <= 60000 || (scheduled && delay === 900000)));
@@ -709,13 +710,38 @@ async function runJourney(t, paired = false) {
             return {};
           },
         }),
-        manual: true,
         interval: scheduled ? 15 : 0,
         warn: () => {},
         run: (database, scope) =>
           policy.syncAssignments(database, source, config, gateway, undefined, scope),
       });
-      t.after(() => watcher.stop());
+      if (scheduled) {
+        // A cloud setup with existing users navigates straight to login.
+        // Start the real watcher through the download check, without
+        // injecting the separate local shop's load-page event.
+        const host = require('./helpers/extension-setup-delivery.cjs')({
+          root, db,
+          env: { POSNIC_EXTENSION_POLICY_SYNC: '1', POSNIC_EXTENSION_CLOUD_CONFIG: 'fixture' },
+          watch(database, options) {
+            assert.equal(database, db);
+            assert.equal(options.manual, true);
+            assert.equal(options.active(), true);
+            assert.equal(watcher, undefined);
+            watcher = watch(database, options);
+            return watcher;
+          },
+        });
+        assert.equal((await host.check()).users, 0);
+        assert.equal(watcher, undefined);
+        await db.collection('users').insertOne({ _id: actor, license });
+        assert.equal((await host.check()).users, 1);
+        assert.ok(watcher);
+        assert.deepEqual(host.calls, ['connectors']);
+        t.after(() => host.events.get('will-quit')());
+      } else {
+        watcher = watch(db, { manual: true });
+        t.after(() => watcher.stop());
+      }
       await watcher.ready;
       if (managed) {
         assert.equal(gatewayCalls, 0);
