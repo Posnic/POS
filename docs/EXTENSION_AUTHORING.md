@@ -206,6 +206,12 @@ Each write checks the previous record version. Before a refresh leaves the super
 
 Run `node --test tests/extension-quickbooks-vault.test.cjs` with the local MongoDB binary configured. The test uses random keys, synthetic grants and isolated data. Deployment still requires protected key provisioning and live recovery checks.
 
+#### Recovering a sandbox export after authorization changes
+
+If the supervisor detects expired authorization or lost access before sending a sale or refund, it releases only its own unsent reservation. The approved event stays queued on the till. Restore access and retry that same event. Existing receipts and earlier refund claims remain intact.
+
+Once the supervisor attempts a POST, a timeout or lost response leaves the claim in place. Reconcile using the original document number. An empty lookup does not permit another POST. A later matching receipt can confirm the original export from either till.
+
 #### Recording a verified receipt on the till
 
 Pilot version `1.0.0-pilot.2` changes the package digest. Review the new package and grant access before testing it. The supervisor creates `sandboxTill({ db, journalDb, descriptor, binding, currentActor })` from `examples/extensions/quickbooks-sandbox-till.cjs`. Use a separate synthetic `quickbooks_till_*` database per till and the shared `quickbooks_sandbox` journal. Supply a verified descriptor and resolve the bound staff member’s current permissions from trusted POS records on every check. Include `till.assertAccess(owner, operation)` in the supervisor’s approval check. Keep the central release approval check in place.

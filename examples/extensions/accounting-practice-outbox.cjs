@@ -291,6 +291,10 @@ function practiceOutbox(db, shop, company, readEvent, sandbox) {
       });
       if (!claim.modifiedCount) continue;
       if (simulation.stopBeforeWrite) return 'uncertain';
+      const releaseUnsent = () => journal.updateOne(
+        { ...scope, jobs: { $elemMatch: reservation } },
+        { $pull: { jobs: reservation }, $inc: { revision: 1 } }
+      );
       try {
         // Evidence and consent may change while the shared reservation is made.
         // A reconnect with the same mapping is a new authorization decision.
@@ -313,10 +317,7 @@ function practiceOutbox(db, shop, company, readEvent, sandbox) {
       } catch (error) {
         // Only this writer knows it has not attempted a send. Never release
         // an earlier uncertain claim or a claim after entering provider I/O.
-        await journal.updateOne(
-          { ...scope, jobs: { $elemMatch: reservation } },
-          { $pull: { jobs: reservation }, $inc: { revision: 1 } }
-        );
+        await releaseUnsent();
         throw error;
       }
       if (sandbox) {
@@ -329,7 +330,11 @@ function practiceOutbox(db, shop, company, readEvent, sandbox) {
             { $set: { 'jobs.$.receiptId': receiptId }, $inc: { revision: 1 } }
           );
           if (!pinned.modifiedCount) return 'uncertain';
-        } catch {
+        } catch (error) {
+          if (sandbox.notSent && error === sandbox.notSent) {
+            await releaseUnsent();
+            throw Error('Sandbox authorization required');
+          }
           return 'uncertain';
         }
         continue;
