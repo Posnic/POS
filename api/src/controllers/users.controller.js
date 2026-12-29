@@ -735,7 +735,7 @@ class UsersController extends BaseController {
       } else if (req.supportId) {
         const db = await BaseModel.getDb();
         await db.collection('shadow_login_tokens').updateOne(
-          { jti: req.supportId, actor: 'support', targetUserId: String(req.user._id) },
+          { jti: req.supportId, actor: 'support', targetUserId: String(req.user._id), endedAt: { $exists: false } },
           { $set: { endedAt: new Date() } }
         );
       } else if (req.sessionID && req.user?._id && !req.session?.shadow) {

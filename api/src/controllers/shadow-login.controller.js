@@ -205,6 +205,23 @@ async function shadowLogin(req, res) {
   if (req.session?.regenerate) {
     await promisify(req.session.regenerate).call(req.session);
   }
+  // Only an accepted reseller sign-in belongs in the customer's access log.
+  // Do not publish notes from older consoles without the disclosure prompt.
+  if (support && String(claims.by).startsWith('reseller:') &&
+      [claims.supportPartner, claims.supportCustomer].every(id => typeof id === 'string' && /^[a-f0-9]{24}$/.test(id))) {
+    const started = await spent.updateOne(
+      { jti: claims.jti, actor: 'support', endedAt: { $exists: false } },
+      { $set: {
+        supportPartner: claims.supportPartner,
+        supportCustomer: claims.supportCustomer,
+        supportStartedAt: new Date(),
+        supportOutlet: String(outlet.branch_name || '').slice(0, 160),
+        supportUser: String(user.username || user.name || '').slice(0, 120),
+        ...(claims.shareReason === true ? { publicReason: String(claims.reason || '').replace(/^Reseller support: /, '').slice(0, 500) } : {}),
+      } }
+    );
+    if (!started.matchedCount) return res.status(401).send('Support access ended.');
+  }
   res.cookie(
     'jwt',
     authToken,
