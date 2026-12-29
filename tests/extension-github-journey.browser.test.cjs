@@ -1176,6 +1176,17 @@ async function runJourney(t, paired = false) {
   await button('Recovery').click();
   await button('Disable and retain data').click();
   await button('Check for repair').waitFor();
+  // An approved repository pin cannot override a withdrawal of the same
+  // signed package carried by another archive.
+  publish([...releases, { ...releases[0], status: 'blocked', packageDigest: current,
+    assetId: 99, sha256: 'f'.repeat(64) }]);
+  await button('Review previous version').click();
+  await page.getByText(/This release was withdrawn/).waitFor();
+  assert.equal(await button('Restore on next restart').count(), 0);
+  assert.equal(queue.read(root), null);
+  assert.equal((await states.findOne(key)).lifecycle.enabled, false);
+  assert.deepEqual((await states.findOne(key)).data, data);
+  publish(releases);
   await button('Review previous version').click();
   await button('Restore on next restart').click();
   await page.getByText(/is ready to install/).waitFor();

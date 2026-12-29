@@ -107,7 +107,8 @@ async function recover(db, scope, userId, input, emergency = false) {
     return namespace.setEnabled(db, scope, current, { userId, permissions: ['manage'] }, false);
   }
   if (input.action !== 'previous') fail('Unknown recovery action.');
-  const previous = read(queue.configuration(), id, 'previous');
+  const config = queue.configuration();
+  const previous = read(config, id, 'previous');
   if (
     previous.packageDigest === row.packageDigest ||
     row.quarantinedDigests?.includes(previous.packageDigest) ||
@@ -117,6 +118,13 @@ async function recover(db, scope, userId, input, emergency = false) {
     )
   )
     fail('No previously approved version with a signed access policy is available for this shop.');
+  // Direct ZIP installs may have no repository pin. Check the signed decisions
+  // against the saved package and its archive receipts before offering consent.
+  require('./extension-release-review').assertAllowed({
+    root: config.root,
+    id,
+    packageDigest: previous.packageDigest,
+  });
   await queue.checkSource(db, scope, id, previous.packageDigest);
   return {
     id,

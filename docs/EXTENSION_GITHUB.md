@@ -117,6 +117,8 @@ Use a lowercase repository identifier. Approval is tied to the exact reviewed ar
 
 In **Your extensions**, managers see a warning when the signed list withdraws an installed package. A running version stays available until stopped. Open **Recovery** and choose **Disable and retain data** to stop it. A withdrawn version cannot be enabled again while blocked. Install an approved replacement. If the host cannot verify its configured review list, restore the signed list before enabling a disabled version. Hosts without a configured review list keep their existing offline behavior.
 
+When you choose **Review previous version**, Posnic checks the saved package and its ZIP receipts against the current signed withdrawal list before asking for permissions. This includes packages uploaded directly without a GitHub connection. If the backup was withdrawn, leave the extension disabled and choose an approved repair. Your records stay in place. Posnic checks again when scheduling and applying a restore.
+
 ### Issue an approval or withdrawal
 
 Use a controlled publisher machine with the POS and API dependencies installed. A central reviewer must first inspect the exact archive, access request, license, audience and release identity. The signing tool checks the supplied decision and bytes. It cannot decide whether a release deserves approval.
