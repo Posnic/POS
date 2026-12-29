@@ -144,6 +144,20 @@ module.exports=async(page,db,session)=>{
     await press('Enter');
     await page.keyboard.type('75.50');
     await press('Enter');
+    let stockPosts=0;
+    page.on('request',request=>{
+        if(request.method()==='POST' && request.url().includes('/inventory-counts/quick-stock'))stockPosts++;
+    });
+    await page.keyboard.type('1000000');
+    await press('Enter');
+    await press('Enter');
+    await wait('#stock-opening[aria-invalid=true]:focus');
+    assert.match(await page.$eval('#stock-entry [role=alert]',el=>el.textContent),/1–999999/);
+    assert.equal(stockPosts,0);
+    await shot('opening-limit');
+    await page.keyboard.down('Control');
+    await press('a');
+    await page.keyboard.up('Control');
     await page.keyboard.type('6');
     await press('Tab');
     await page.keyboard.type('28.25');
@@ -181,12 +195,29 @@ module.exports=async(page,db,session)=>{
     assert.equal(await items.countDocuments(),before+1);
     assert.equal(await sales.countDocuments(),0);
     await shot('basket');
+    await page.keyboard.type(barcode);
+    await press('Enter');
+    await page.waitForFunction(()=>document.querySelector('#kb-save:enabled') &&
+        document.querySelector('#sale-cart .total output').textContent.includes('191.00'),{timeout:6500});
+    assert.equal(await page.$$eval('.lines>div',rows=>rows.length),2);
+    assert.equal(await page.$('.missed-scans:not([hidden])'),null);
+    assert.equal((await items.findOne({_id:row._id})).available_quantity,6);
+    await shot('rescan');
     await shift('F9');
     await page.waitForFunction(()=>!document.querySelector('.lines').childElementCount,{timeout:8000});
     const bill=await sales.findOne();
-    assert.equal(bill.sales_total,115.5);
+    assert.equal(stockPosts,2); // One duplicate rejection, one corrected submission.
+    assert.equal(bill.sales_total,191);
     assert.equal(bill.items.length,2);
-    assert.equal((await items.findOne({_id:row._id})).available_quantity,5);
+    assert.equal((await items.findOne({_id:row._id})).available_quantity,4);
     assert.equal(await sales.countDocuments(),1);
-    console.log('Product duplicate, keyboard category, one item, one sale and stock passed');
+    await wait('#product-query:focus');
+    await page.keyboard.type(barcode);
+    await press('Enter');
+    await page.waitForFunction(()=>document.querySelector('#kb-save:enabled') &&
+        document.querySelector('#sale-cart .total output').textContent.includes('75.50'),{timeout:6500});
+    assert.equal(await page.$$eval('.lines>div',rows=>rows.length),1);
+    assert.equal(await items.countDocuments(),before+1);
+    assert.equal(await sales.countDocuments(),1);
+    console.log('Duplicate, create, rescan, one committed sale, correct stock and next basket passed');
 };

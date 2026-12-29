@@ -51,6 +51,8 @@ export function mountStockEntry(root,{client,actions,on,t,amounts,currency,searc
     const close=get('footer button'),save=get('.primary');
     const name=get('#stock-name'),code=get('#stock-code'),price=get('#stock-price'),opening=get('#stock-opening');
     const inclusive=get('#stock-inclusive input'),cost=get('#stock-cost');
+    // Quick Stock accepts at most 999999999 thousandths. This form sells whole units.
+    const maxOpening=999999;
     const label=t('lang_save_title','Save')+' · '+t('lang_add_to_sale','Add to sale');
     const unavailable=t('lang_unavailable','Unavailable');
     const retry=t('lang_retry','Retry');
@@ -183,8 +185,8 @@ export function mountStockEntry(root,{client,actions,on,t,amounts,currency,searc
             if(isSellerBadge(code.value))return message(t('lang_salesperson','Salesperson')+' · '+t('lang_barcode_title','Barcode'),code);
             if(!name.value.trim())return message(t('lang_an_item_needs_a_name','An item needs a name.'),name);
             if(!minor || minor>99999999999)return message(t('lang_enter_a_valid_amount','Enter a valid amount.'),price);
-            if(!Number.isSafeInteger(units) || units<1 || units>999999999)
-                return message(t('lang_enter_opening_stock','Enter opening stock'),opening);
+            if(!Number.isSafeInteger(units) || units<1 || units>maxOpening)
+                return message(t('lang_enter_opening_stock','Enter opening stock')+' (1–'+maxOpening+')',opening);
             if(unitCost===null || unitCost>99999999999)
                 return message(t('lang_enter_a_valid_amount','Enter a valid amount.'),cost);
             const taxRate=info.options.taxes.find(x=>x.id===tax.value)?.rate??0;
