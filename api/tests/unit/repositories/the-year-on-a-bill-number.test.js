@@ -369,3 +369,69 @@ describe('the number a shop hands over', () => {
     expect(number).toMatch(/\d\d-\d+$/);
   });
 });
+
+test('concurrent retries catch up only the shared fallback series in this licence and period', async () => {
+  const sibling = new mongoose.Types.ObjectId();
+  const foreign = new mongoose.Types.ObjectId();
+  await db.collection('device_meta').deleteMany({});
+  await db.collection('device_meta').insertOne({ _id: 'device_tag', tag: 'QA01' });
+  jest.spyOn(repo, '_billPeriod').mockReturnValue({ key: '2027', label: '27' });
+  const numberingContext = { db, license: LICENSE };
+  const options = { numberingContext, fallbackPrefix: 'Q.' };
+  await db.collection('sales').insertMany([
+    { branch_id: sibling, license: LICENSE, sales_id: 'Q.-QA01-27-0042' },
+    { branch_id: sibling, license: LICENSE, sales_id: 'Q.-QA01-26-8000' },
+    { branch_id: sibling, license: LICENSE, sales_id: 'Q.-QA02-27-8001' },
+    { branch_id: sibling, license: LICENSE, sales_id: 'QX-QA01-27-8002' },
+    { branch_id: sibling, license: LICENSE, sales_id: 'Q.-QA01-27-8bad' },
+    { branch_id: sibling, license: LICENSE, sales_id: 'Q.-QA01-27-80001' },
+    { branch_id: sibling, license: foreign, sales_id: 'Q.-QA01-27-8003' },
+  ]);
+  expect(await repo.generateSalesIdForBranch(BRANCH, options)).toBe('Q.-QA01-27-0001');
+  const numbers = await Promise.all(
+    Array.from({ length: 8 }, () =>
+      repo.generateSalesIdForBranch(BRANCH, { ...options, reseed: true })
+    )
+  );
+  expect(numbers.sort()).toEqual(
+    Array.from({ length: 8 }, (_, index) => 'Q.-QA01-27-00' + (index + 43))
+  );
+  expect(await repo.generateSalesIdForBranch(BRANCH, options)).toBe('Q.-QA01-27-0051');
+});
+
+test.each([
+  ['Q.', '27', 10000],
+  ['S', '', 1000000],
+])('a shared series recovers when %s outgrows its padding', async (prefix, label, first) => {
+  await db.collection('device_meta').deleteMany({});
+  await db.collection('device_meta').insertOne({ _id: 'device_tag', tag: 'QA01' });
+  await db.collection('branches').updateOne({ _id: BRANCH }, { $set: { sales_prefix: prefix } });
+  const period = { key: label ? '2027' : '', label };
+  jest.spyOn(repo, '_billPeriod').mockReturnValue(period);
+  const sibling = new mongoose.Types.ObjectId();
+  const sales = db.collection('sales');
+  const format = (n) => repo.buildSalesId(prefix, n, { period: label });
+  const issued = await Promise.all(Array.from({ length: 8 }, (_, i) => format(first + i)));
+  await sales.insertMany(
+    issued.map((sales_id) => ({ license: LICENSE, branch_id: sibling, sales_id }))
+  );
+  await db.collection('counters').insertOne({
+    kind: 'sales_id',
+    branch_key: String(BRANCH),
+    license_key: String(LICENSE),
+    seq: first - 1,
+    period_key: period.key,
+  });
+  const candidate = await repo.generateSalesIdForBranch(BRANCH);
+  expect(candidate).toBe(issued[0]);
+  const document = {
+    _id: new mongoose.Types.ObjectId(),
+    branch_id: BRANCH,
+    license: LICENSE,
+    sales_id: candidate,
+  };
+  await repo.insertSaleWithFreshNumber(sales, document, BRANCH);
+  expect(document.sales_id).toBe(await format(first + 8));
+  expect(await sales.countDocuments({ branch_id: BRANCH })).toBe(1);
+  expect(await repo.generateSalesIdForBranch(BRANCH)).toBe(await format(first + 9));
+});

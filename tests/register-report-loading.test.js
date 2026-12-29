@@ -171,3 +171,31 @@ test('HTTP errors expose escaped server detail and retry submits a new request',
   loaded(s);
   s.dom.window.close();
 });
+
+test('cash submission ignores double clicks and retains its ID until the till confirms', t => {
+  const { $, dom, writes, registers } = screen(true);
+  t.after(() => dom.window.close());
+  const alerts = [];
+  dom.window.PosnicPro.alert = (type, message) => alerts.push({ type, message });
+  $('#reg_upd_id').val('drawer-one');
+  $('#cash_button_amount').val('5.25');
+  const button = $('#cash_button_Incheck');
+  assert.match(button.attr('onclick'), /registerInOutSubmit/);
+  const submit = () => registers.registerInOutSubmit();
+  const key = n => JSON.parse(writes[n][0].data).movement_id;
+  submit();
+  submit();
+  assert.equal(writes.length, 1);
+  assert.equal(button.prop('disabled'), true);
+  assert.match(key(0), /^[a-f0-9]{32}$/);
+  writes[0][2]({ responseText: '' });
+  assert.equal(alerts[0].type, 'error');
+  assert.equal(button.prop('disabled'), false);
+  submit();
+  assert.equal(key(1), key(0));
+  writes[1][1]({ type: 'success', message: 'Saved' });
+  assert.equal($('#cash_button_amount').val(), '');
+  $('#cash_button_amount').val('5.25');
+  submit();
+  assert.notEqual(key(2), key(1));
+});

@@ -1,4 +1,6 @@
 {
+  "lang_verify_cash_entry": "Tekrar denemeden önce nakit hareketlerini kontrol edin.",
+  "lang_read_only": "Yalnızca okunur",
   "lang_invoice_caption": "Alışverişiniz için teşekkürler! İşte faturanız.",
   "lang_invoice_attachment": "PDF eki",
   "lang_invoice_pdf_link": "PDF indirme bağlantısı",

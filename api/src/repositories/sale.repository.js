@@ -14263,11 +14263,13 @@ class SalesRepository {
 
     /* The branch's own licence first: see nextSalesNumberForBranch. The
        ambient one is a fallback for a branch this process cannot read. */
-    const n = await this.nextSalesNumberForBranch(
-      branchId,
-      (branchDoc && branchDoc.license) || BaseModel.license,
-      { reseed, period, numberingContext }
-    );
+    const license = branchDoc?.license || numberingContext?.license || BaseModel.license;
+    const n = await this.nextSalesNumberForBranch(branchId, license, {
+      reseed,
+      period,
+      numberingContext,
+      seriesPrefix: prefix,
+    });
     return this.buildDocNumber('S', branchId, n, {
       fallbackPrefix: prefix,
       period: period.label,
@@ -14336,7 +14338,7 @@ class SalesRepository {
   async nextSalesNumberForBranch(
     branchIdRaw,
     licenseRaw,
-    { reseed = false, period = null, numberingContext } = {}
+    { reseed = false, period = null, numberingContext, seriesPrefix } = {}
   ) {
     const db = numberingContext?.db || (await BaseModel.getDb());
     const counters = db.collection('counters');
@@ -14443,10 +14445,32 @@ class SalesRepository {
      * ever raises, so a number allocated concurrently cannot be undone by it.
      */
     if (reseed) {
-      const behind = await this.maxIssuedSalesNumber(branchIdRaw, license, {
-        periodLabel: (period && period.label) || '',
-        numberingContext,
-      });
+      // The unique index covers the shop, even when a sibling branch uses
+      // the same till tag. Match the current counter's format: the sequence
+      // can outgrow its padding or force a shorter prefix at a digit boundary.
+      let seriesFloor = 0;
+      if (license && seriesPrefix !== undefined) {
+        const sequence =
+          (existing?.period_key ?? '') === wantedPeriod &&
+          Number.isSafeInteger(existing?.seq) &&
+          existing.seq > 0
+            ? existing.seq
+            : 1;
+        const sample = await this.buildDocNumber('S', branchIdRaw, sequence, {
+          fallbackPrefix: seriesPrefix,
+          period: period?.label || '',
+          numberingContext,
+        });
+        seriesFloor = await this.lastIssuedInSeries(db, license, sample, sequence);
+      }
+      // A known series needs only the indexed lookup above. Retain the
+      // branch recovery path for older or differently formatted numbers.
+      const behind =
+        seriesFloor ||
+        (await this.maxIssuedSalesNumber(branchIdRaw, license, {
+          periodLabel: (period && period.label) || '',
+          numberingContext,
+        }));
       if (behind > 0) {
         /*
          * The period is stamped here too, so catching up cannot leave the row
@@ -14793,8 +14817,10 @@ class SalesRepository {
 
   isDuplicateSalesIdError(err) {
     if (!err || (err.code !== 11000 && err.code !== 11001)) return false;
-    const where = `${err.message || ''} ${JSON.stringify(err.keyPattern || err.keyValue || {})}`;
-    return /sales_id/i.test(where);
+    // Values can contain the text "sales_id" even on a different index.
+    const keys = err.keyPattern || err.keyValue;
+    if (keys && Object.keys(keys).length) return Object.hasOwn(keys, 'sales_id');
+    return /sales_id/i.test(err.message || '');
   }
 
   /*
@@ -14803,7 +14829,10 @@ class SalesRepository {
    * freshly allocated bill number. Only a bill-number clash is retried; every
    * other error is thrown straight through, unchanged.
    */
-  async createSaleUnique(data, nextId, { attempts = 6 } = {}) {
+  async createSaleUnique(data, nextId, { attempts = 6, beforeInsert } = {}) {
+    // Acquire once, even if a duplicate bill number requires another attempt.
+    if (beforeInsert && !(await beforeInsert().catch(() => false)))
+      throw Object.assign(new Error('Checkout interrupted.'), { reservationInterrupted: true });
     for (let i = 0; ; i++) {
       try {
         return await this.create(data);
@@ -14860,6 +14889,32 @@ class SalesRepository {
         if (document.sale_no) document.sale_no = fresh;
       }
     }
+  }
+
+  async lastIssuedInSeries(db, license, sample, sequence) {
+    // The formatter pads to six digits, or four for a long head. Untagged
+    // legacy prefixes can end in digits, so strip only the known padding.
+    const suffix = [6, 4]
+      .map((padding) => String(sequence).padStart(padding, '0'))
+      .find((digits) => sample.endsWith(digits));
+    if (!suffix) return 0;
+    const width = suffix.length;
+    const head = sample.slice(0, -width);
+    // Range bounds are literal strings. Read the licence/number index backwards
+    // and ignore malformed legacy numbers between the two endpoints.
+    const rows = db.collection('sales').find(
+      {
+        license: { $eq: license },
+        sales_id: { $gte: head + '0'.repeat(width), $lte: head + '9'.repeat(width) },
+      },
+      { projection: { _id: 0, sales_id: 1 }, sort: { sales_id: -1 }, batchSize: 8 }
+    );
+    for await (const { sales_id: number } of rows) {
+      if (typeof number !== 'string' || !number.startsWith(head)) continue;
+      const tail = number.slice(head.length);
+      if (tail.length === width && /^[0-9]+$/.test(tail)) return Number(tail);
+    }
+    return 0;
   }
 
   async maxIssuedSalesNumber(branchIdRaw, licenseRaw, { periodLabel = '', numberingContext } = {}) {

@@ -1,4 +1,6 @@
 {
+  "lang_verify_cash_entry": "Controleer de kasmutaties voordat je het opnieuw probeert.",
+  "lang_read_only": "Alleen lezen",
   "lang_invoice_caption": "Bedankt voor uw aankoop! Hier is uw factuur.",
   "lang_invoice_attachment": "PDF-bijlage",
   "lang_invoice_pdf_link": "Downloadlink voor PDF",

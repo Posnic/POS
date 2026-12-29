@@ -36,7 +36,11 @@ PosnicPro.registers = {
             for (var i = 0; i < rows.length; i++) {
                 var r = rows[i];
                 var status, action = '';
-                if (r.in_use && r.in_use_by_me) {
+                if (r.read_only) {
+                    status = '<span class="badge badge-light"><i class="feather icon-lock" aria-hidden="true"></i> ' +
+                        $('<span>').text(PosnicPro.i18n.t('lang_read_only', 'Read only')).html() + '</span> ' +
+                        $('<bdi>').text(r.in_use_by || '').prop('outerHTML');
+                } else if (r.in_use && r.in_use_by_me) {
                     status = '<span class="badge badge-success"><lang class="lang_open_your_session">Open, your session</lang></span>';
                     // Resume covers the browser that lost its local session
                     // record; when the session is already live here the
@@ -72,7 +76,7 @@ PosnicPro.registers = {
     /* Row's Open/Resume button -> ask for the float -> open. */
     promptOpen: function (idx) {
         var r = (PosnicPro.registers._overviewRows || [])[idx];
-        if (!r) return;
+        if (!r || r.read_only || (r.in_use && (!r.in_use_by_me || !r.resume_session_id))) return;
         PosnicPro.registers._openTarget = r;
         $('#register_open_name').text(r.register_name);
         $('#register_open_float').val('0.00');
@@ -87,6 +91,7 @@ PosnicPro.registers = {
             data: JSON.stringify({
                 register_name: r.register_name,
                 register_Id: r.register_id,
+                resume_session_id: r.in_use ? r.resume_session_id : undefined,
                 opening_float: $('#register_open_float').val()
             })
         };
@@ -779,7 +784,7 @@ PosnicPro.registers = {
             $('#cash_button_amount').val('');
             $('#cash_button_note').val('');
         });
-        if (outAmount > parseInt($('#expected_cash_amount').html())) {
+        if (outAmount > parseFloat($('#expected_cash_amount').html())) {
             PosnicPro.alert('error', PosnicPro.i18n.t('lang_the_cash_till_does_not_have_enough_funds', 'The cash till does not have enough funds.'));
             return false;
         } else {
@@ -790,6 +795,22 @@ PosnicPro.registers = {
                 out_description: outAmountDescription,
                 cash_register_id: $('#reg_upd_id').val()
             };
+            const register = PosnicPro.registers;
+            if (register.movementPending) return false;
+            const signature = JSON.stringify(inOutAmountType);
+            if (register.movementSignature !== signature) {
+                register.movementKey = Array.from(crypto.getRandomValues(new Uint8Array(16)),
+                    byte => byte.toString(16).padStart(2, '0')).join('');
+                register.movementSignature = signature;
+            }
+            inOutAmountType.movement_id = register.movementKey;
+            register.movementPending = true;
+            const buttons = $('#cash_button_Incheck,#cash_button_Outcheck');
+            buttons.prop('disabled', true);
+            const release = () => {
+                register.movementPending = false;
+                buttons.prop('disabled', false);
+            };
             var method = 'POST';
             var url = 'registers/registerInDetail';
             var params = {
@@ -798,7 +819,10 @@ PosnicPro.registers = {
                 data: JSON.stringify(Object.assign(inOutAmountType))
             };
             PosnicPro.request(params, function (response) {
+                release();
                 if (response.type === 'success') {
+                    register.movementSignature = null;
+                    register.movementKey = null;
                     var savedInAmount = parseFloat(inAmount) || 0;
                     var savedOutAmount = parseFloat(outAmount) || 0;
                     var currency = PosnicPro.local.get('currencySign');
@@ -866,8 +890,9 @@ PosnicPro.registers = {
                     }
                 }
             }, function (xhr) {
-                var response = jQuery.parseJSON(xhr.responseText);
-                PosnicPro.alert(response.type, response.message);
+                release();
+                PosnicPro.alert('error', xhr?.responseJSON?.message ||
+                    PosnicPro.i18n.t('lang_verify_cash_entry', 'Check cash movements before trying again.'));
             });
             return false;
         }
