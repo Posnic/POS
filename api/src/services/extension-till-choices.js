@@ -27,21 +27,47 @@ async function inventory(db, scope) {
     .toArray();
   if (rows.length > 500) fail('Too many linked tills to review together.');
   return rows
-    .filter((r) => /^[a-f0-9]{64}$/.test(r._id))
+    .filter((r) => typeof r._id === 'string' && /^[a-f0-9]{64}$/.test(r._id))
     .map((r) => ({ id: r._id, name: r.name, seenAt: r.seenAt }));
 }
+// Treat persisted diagnostics as untrusted, including legacy values. A
+// registration can remain active long after its last assignment report.
+const deliveryStates = new Set([
+  'installed', 'queued', 'needs-approval', 'unavailable', 'quarantined',
+  'disabled', 'recommended', 'optional', 'conflict',
+]);
+const connectorStates = new Set([
+  'running', 'restarting', 'stopped', 'failed', 'disabled',
+  'setup-required', 'version-mismatch', 'unknown',
+]);
 async function list(db, scope) {
   if (!enabled()) return;
-  const rows = await collection(db).find(scopeKey(scope)).limit(501).toArray();
+  const rows = await collection(db)
+    .find(scopeKey(scope), {
+      projection: { _id: 0, extensionId: 1, revision: 1, assigned: 1, version: 1, releaseId: 1, targets: 1 },
+    })
+    .limit(501)
+    .toArray();
   if (rows.length > 500) fail('Too many assignments to review together.');
   const tills = await inventory(db, scope);
+  const { license, branchId } = scopeKey(scope);
+  const now = new Date();
+  const cutoff = new Date(now.getTime() - 30 * 86400000);
+  const linked = new Set(tills.map((t) => t.id));
   const reports = await db
     .collection('extension_till_status')
-    .find({
-      ...scopeKey(scope),
-      till: { $in: tills.map((t) => t.id) },
-      extensionId: { $in: rows.filter((r) => r.assigned).map((r) => r.extensionId) },
-    })
+    .find(
+      {
+        license, branchId,
+        till: { $in: [...linked] },
+        extensionId: { $in: rows.filter((r) => r.assigned).map((r) => r.extensionId) },
+        reportedAt: { $gt: cutoff, $lte: now },
+      },
+      { projection: {
+        _id: 0, license: 1, branchId: 1, till: 1, extensionId: 1,
+        ownerRevision: 1, state: 1, connector: 1, reportedAt: 1,
+      } }
+    )
     .sort({ reportedAt: -1 })
     .limit(1000)
     .toArray();
@@ -60,6 +86,12 @@ async function list(db, scope) {
       reports: reports
         .filter(
           (r) =>
+            assigned === true &&
+            r.license === license && r.branchId === branchId &&
+            linked.has(r.till) &&
+            r.reportedAt instanceof Date && r.reportedAt > cutoff && r.reportedAt <= now &&
+            deliveryStates.has(r.state) &&
+            (r.connector == null || (r.state === 'installed' && connectorStates.has(r.connector))) &&
             r.extensionId === id &&
             r.ownerRevision === revision &&
             (!targets || targets.includes(r.till))

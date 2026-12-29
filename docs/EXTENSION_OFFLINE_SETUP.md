@@ -90,6 +90,12 @@ Changing the marketplace search or category keeps your unfinished access review 
 
 The list shows registrations that checked in during the last 30 days. Open **Till status** for the last report on this assignment. A report older than 24 hours is marked **Last reported**. Awaiting report means there is no matching report to show. These states describe delivery. They do not certify that an external account or connector is working.
 
+### What a paired till reports
+
+When paired policy sync is enabled, the till sends its license and branch identifiers, extension ID, policy revision, applicable shop assignment revision, delivery state and, when available, an installed connector's process state to the configured Posnic gateway. The connection uses device authentication. The report body excludes the authentication token, business records, package contents and provider error text. These checks support delivery and recovery. They do not provide remote control of the till.
+
+Shop managers see the latest matching report for a currently linked till and current assignment. The dashboard excludes reports aged 30 days or more, future timestamps, unsupported states and reports for other branches or licenses. A missing or invalid report leaves the status at **Awaiting report**. Verify the till clock and assignment before trying again. The display limit does not delete stored records. Confirm storage retention and deletion on the gateway separately before deployment.
+
 A selected-till assignment is only delivered through paired policy checks. Branch-wide offline kits cannot identify a particular machine and exclude these optional ZIPs. Use a branch-wide assignment for a standalone kit only when every eligible till may receive that package.
 
 Choose **Stop future delivery** to withdraw an optional assignment. This keeps installed copies and saved records. Cancel already queued work separately on the till. To change versions, stop the old assignment and select the new release. A disconnected till needs a fresh kit to learn about the change. A release must be entitled and explicitly cleared for offline distribution before it can be included.
