@@ -69,23 +69,43 @@ test('only an explicit allowed switch moves a registered Web POS till', async (t
         this.body = body;
       },
     };
+    req.session.selectedRegisterId = 'north-register';
+    req.session.register_id = 'north-register';
     let allowed = false;
-    await protect(req, res, () => {
-      allowed = true;
-    });
-    assert.equal(allowed, true, res.body?.message);
-    assert.equal(String(req.tenantContext.branchId), String(south));
-    assert.equal((await rows.findOne(filter)).branch, String(north));
+    for (const sessionBranches of [true, false]) {
+      if (sessionBranches) process.env.POSNIC_SESSION_BRANCH_LICENSE = String(license);
+      else delete process.env.POSNIC_SESSION_BRANCH_LICENSE;
+      req.query = { branch_id: String(south) };
+      allowed = false;
+      await protect(req, res, () => {
+        allowed = true;
+      });
+      assert.equal(allowed, true, res.body?.message);
+      assert.equal(String(req.tenantContext.branchId), String(south));
+      assert.equal((await rows.findOne(filter)).branch, String(north));
+      assert.equal(req.session.selectedBranchId, String(north));
+      req.query = {};
+      allowed = false;
+      await protect(req, res, () => {
+        allowed = true;
+      });
+      assert.equal(allowed, true);
+      assert.equal(String(req.tenantContext.branchId), String(north));
+    }
+    assert.equal(req.session.selectedRegisterId, 'north-register');
     req.query = {};
     req.body = { branch_no: String(new ObjectId()) };
     await controller.changeBranch(req, res);
     assert.equal(res.code, 403);
     assert.equal((await rows.findOne(filter)).branch, String(north));
+    assert.equal(req.session.register_id, 'north-register');
     req.body = { branch_no: String(home) };
     await controller.changeBranch(req, res);
     assert.equal(res.code, 200, res.body?.message);
     assert.equal((await rows.findOne(filter)).branch, String(home));
     assert.equal(req.session.selectedBranchId, String(home));
+    assert.equal(req.session.register_id, undefined);
+    assert.equal(req.session.selectedRegisterId, undefined);
     const stale = {
       ...req,
       session: { ...req.session, selectedBranchId: String(north) },
