@@ -243,7 +243,7 @@ async function checkoutPackages(t, id = 'example.inventory') {
   return { f, id, stage, restart, root, queue, runtime, releases, scope, actorId };
 }
 
-async function cashRecoveryClient(t, scope) {
+async function paymentRecoveryClient(t, scope, endpoint = 'cash-recovery') {
   const express = require('express');
   const app = express();
   const manager = new ObjectId();
@@ -272,7 +272,7 @@ async function cashRecoveryClient(t, scope) {
   const server = app.listen(0, '127.0.0.1');
   await require('node:events').once(server, 'listening');
   t.after(() => new Promise(resolve => server.close(resolve)));
-  const url = 'http://127.0.0.1:' + server.address().port + '/installation/cash-recovery';
+  const url = 'http://127.0.0.1:' + server.address().port + '/installation/' + endpoint;
   async function request(input, role = 'manager', status = 200) {
     const get = typeof input === 'string';
     const res = await fetch(url + (get ? '?id=' + encodeURIComponent(input) : ''), {
@@ -288,11 +288,12 @@ async function cashRecoveryClient(t, scope) {
   return { manager, request, url };
 }
 
-test('manager screen settles one branch cash sale through real recovery routes', {
+for (const method of ['cash', 'card', 'split']) test('manager screen settles one branch ' + method + ' sale through real recovery routes', {
   skip: !process.env.PLAYWRIGHT_MODULE,
 }, async t => {
   const { renderer } = require('../../tests/helpers/extension-renderer.cjs');
-  const f = await fixture(false, 'example.cash');
+  const interrupted = method === 'cash' ? null : await interruptedTerminal(false, method);
+  const f = interrupted?.f || await fixture(false, 'example.cash');
   const { scope, extensionId: id } = f.context;
   const filter = { license: scope.license, branch_id: scope.branchId, extensionId: id };
   await db.collection('extension_installations').insertOne({
@@ -301,9 +302,9 @@ test('manager screen settles one branch cash sale through real recovery routes',
   await db.collection('extension_namespaces').insertOne({
     ...filter, lifecycle: { enabled: false, generation: 2 },
   });
-  const prepared = await preparePayment(f.context, f.input);
-  const { manager, url } = await cashRecoveryClient(t, scope);
-  const page = await renderer(t, { width: 920, height: 840 });
+  const prepared = interrupted ? null : await preparePayment(f.context, f.input);
+  const { manager, url } = await paymentRecoveryClient(t, scope);
+  const page = await renderer(t, { width: method === 'split' ? 320 : 920, height: 840 });
   page.setDefaultTimeout(5000);
   await page.goto(new URL('/installation/recovery', url).href);
   const root = require('node:path').resolve(__dirname, '../../frontend');
@@ -333,6 +334,31 @@ test('manager screen settles one branch cash sale through real recovery routes',
   await page.addScriptTag({ path: root + '/static/script/js/modules/js/extensions.js' });
   await page.evaluate(() => PosnicPro.extensions.showDataTablePage('recovery'));
   const click = name => page.getByRole('button', { name, exact: true }).click();
+  if (method !== 'cash') {
+    await click('Review terminal sales');
+    await click('Review terminal sale');
+    await page.getByText('Sample shop', { exact: true }).waitFor();
+    assert.equal(await page.getByRole('textbox').count(), 0);
+    assert.ok(await page.getByRole('button', { name: 'Finish interrupted sale' }).isDisabled());
+    assert.equal(await page.getByText('Cash payment').count(), method === 'split' ? 1 : 0);
+    assert.equal(await page.getByText('Card payment').count(), 1);
+    assert.equal(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth), true);
+    await page.getByRole('checkbox').check();
+    if (process.env.PRINT_EVIDENCE_DIR)
+      await page.screenshot({ path: require('node:path').join(process.env.PRINT_EVIDENCE_DIR,
+        'terminal-' + method + '.png'), fullPage: true });
+    await click('Finish interrupted sale');
+    await page.getByText('Terminal sale recorded', { exact: true }).waitFor();
+    const row = await db.collection('extension_payments').findOne({ _id: interrupted.input.paymentId });
+    assert.equal(row.status, 'paid');
+    assert.equal(row.terminalRecoveryResumes[0].manager, String(manager));
+    assert.equal(await db.collection('sales').countDocuments({ license: scope.license }), 1);
+    assert.equal(await f.stock(), 2);
+    await click('Back to Recovery');
+    await click('Review terminal sales');
+    await page.getByText(/No authorized external terminal sales/).waitFor();
+    return;
+  }
   await click('Review cash sales');
   await click('Review cash sale');
   await page.getByText('Sample shop', { exact: true }).waitFor();
@@ -365,7 +391,7 @@ test('cash recovery only resumes the authorized branch sale with its frozen tend
   });
   const states = db.collection('extension_namespaces');
   await states.insertOne({ ...filter, lifecycle: { enabled: true, generation: 1 } });
-  const { manager, request } = await cashRecoveryClient(t, scope);
+  const { manager, request } = await paymentRecoveryClient(t, scope);
   await request(id, 'manager', 409);
   await states.updateOne(filter, { $set: { 'lifecycle.enabled': false, pending: { phase: 'planned' } } });
   await request(id, 'manager', 409);
@@ -448,7 +474,7 @@ test('synthetic basket survives emergency disable and signed rollback during a c
   assert.equal(await f.stock(), 2);
   assert.equal(await db.collection('sales').countDocuments({ license: scope.license }), 0);
   assert.equal(await queue.reviewPending(db, root, queue.read(root)), 'waiting-checkout');
-  const { manager, request } = await cashRecoveryClient(t, scope);
+  const { manager, request } = await paymentRecoveryClient(t, scope);
   for (const role of ['key', 'staff', 'no-sales']) await request(id, role, 403);
   const { items } = await request(id);
   assert.equal(items.length, 1);
@@ -1216,6 +1242,101 @@ test('cancelling an unpaid split preparation returns reserved stock', async () =
     0
   );
 });
+
+async function interruptedTerminal(afterInsert, method = 'split') {
+  const f = await fixture(false, 'example.' + method);
+  const { paymentId } = await preparePayment(f.context, { ...f.input, method });
+  const input = { paymentId, cashMinor: 30, cardMinor: 70, tenderMinor: 50,
+    terminalConfirmed: true, reference: 'synthetic-terminal' };
+  const submit = method === 'split' ? confirmSplit : confirmExternalCard;
+  await assert.rejects(submit(f.context, input, {
+    saveSale: async (payload, id, mode, ctx, options) => {
+      const result = await require('../src/services/sale.service').processSale(payload, id, mode, ctx, {
+        ...options,
+        beforeStockCommit: async (...args) => {
+          const frozen = await options.beforeStockCommit(...args);
+          if (!afterInsert) throw Error('Synthetic failure before sale insert');
+          return frozen;
+        },
+      });
+      if (afterInsert && result.status) throw Error('Synthetic lost acknowledgement');
+      return result;
+    },
+  }), afterInsert ? /Synthetic lost acknowledgement/ : { code: 'extension_payment_sale_unresolved' });
+  const payments = db.collection('extension_payments');
+  const row = await payments.findOne({ _id: paymentId });
+  assert.equal(row.attempt.authorized, true);
+  const sale = { _id: row.saleId };
+  return { f, input, row, payments, sale, sales: db.collection('sales') };
+}
+
+for (const method of ['card', 'split']) {
+  test('disabled worker terminal recovery only replays an authorized ' + method + ' sale', async t => {
+    const { f, input, row, payments, sales, sale } = await interruptedTerminal(false, method);
+    const { scope, extensionId: id } = f.context;
+    const filter = { license: scope.license, branch_id: scope.branchId, extensionId: id };
+    await db.collection('extension_installations').insertOne({
+      ...filter, enabled: true, version: '1.1.0', packageDigest: 'd'.repeat(64),
+    });
+    await db.collection('extension_namespaces').insertOne({
+      ...filter, lifecycle: { enabled: false, generation: 3 },
+    });
+    const { request, manager } = await paymentRecoveryClient(t, scope, 'terminal-recovery');
+    for (const role of ['key', 'staff', 'no-sales']) await request(id, role, 403);
+    for (const [i, patch] of [
+      { license: new ObjectId() }, { branch_id: new ObjectId() }, { status: 'pending' },
+      { provider: { name: 'dojo' } }, { providerCommitDocument: {} },
+      { attempt: { ...row.attempt, authorized: false } },
+    ].entries()) await payments.insertOne({ ...row, ...patch, _id: new ObjectId().toHexString() + String(i).repeat(40) });
+    const listing = await request(id);
+    assert.deepEqual(listing.items.map(item => item.paymentId), [input.paymentId]);
+    assert.ok(!JSON.stringify(listing).includes('synthetic-terminal'));
+    const [item] = listing.items;
+    assert.equal(item.cardMinor, method === 'split' ? 70 : 100);
+    assert.equal(item.cashMinor, method === 'split' ? 30 : undefined);
+    const recover = { id, paymentId: item.paymentId, confirmation: item.confirmation, receiptVerified: true };
+    for (const patch of [{ receiptVerified: false }, { cashMinor: 50 }, { reference: 'new' },
+      { operationId: 'another' }, { confirmation: 'stale' }])
+      await request({ ...recover, ...patch }, 'manager', 409);
+    await request(recover, 'other', 409);
+    await request(recover, 'revoked', 403);
+    await payments.updateOne({ _id: row._id }, { $set: { 'confirmation.reference': 'changed' } });
+    assert.equal((await request(id)).needsReview, true);
+    await request(recover, 'manager', 409);
+    await payments.updateOne({ _id: row._id }, { $set: { confirmation: row.confirmation } });
+    assert.equal(await sales.countDocuments(sale), 0);
+    assert.deepEqual(await request(recover), { status: 'paid', saleId: item.saleId });
+    await request(recover, 'manager', 409);
+    const saved = await payments.findOne({ _id: row._id });
+    assert.equal(saved.terminalRecoveryResumes[0].manager, String(manager));
+    assert.equal(saved.attempt.id, row.attempt.id);
+    assert.equal(saved.status, 'paid');
+    assert.equal(await sales.countDocuments(sale), 1);
+    assert.deepEqual((await sales.findOne(sale)).multi_payment,
+      method === 'split' ? { Cash: 0.3, Card: 0.7 } : { Card: 1 });
+    assert.equal(await f.stock(), 2);
+  });
+}
+
+for (const afterInsert of [false, true]) {
+  test('same total with a different split stays unresolved ' + (afterInsert ? 'after' : 'before') + ' insert', async () => {
+    const { f, input, row, payments, sales, sale } = await interruptedTerminal(afterInsert);
+    const target = afterInsert ? sales : payments;
+    const key = afterInsert ? sale : { _id: row._id };
+    const path = afterInsert ? 'multi_payment' : 'commitDocument.multi_payment';
+    for (const wrong of [{ Cash: 0.4, Card: 0.6 }, { Cash: 0.3, Card: 0.7, Credit: 1 }]) {
+      await target.updateOne(key, { $set: { [path]: wrong } });
+      await assert.rejects(confirmSplit(f.context, input), { code: 'extension_payment_sale_mismatch' });
+      assert.equal((await payments.findOne({ _id: row._id })).status, 'submitting');
+      assert.equal(await sales.countDocuments(sale), Number(afterInsert));
+      assert.equal(await f.stock(), 2);
+    }
+    await target.updateOne(key, { $set: { [path]: { Cash: 0.3, Card: 0.7 } } });
+    assert.equal((await confirmSplit(f.context, input)).status, 'paid');
+    assert.equal(await sales.countDocuments(sale), 1);
+    assert.equal(await f.stock(), 2);
+  });
+}
 
 test('an interrupted split commit replays the same cash/card ledger exactly once', async () => {
   const f = await fixture();

@@ -176,8 +176,11 @@
   function status(value) {
     document.getElementById("extensions_status").textContent = value;
   }
-  function cashRecovery(body, item, current) {
+  function paymentRecovery(body, item, current, terminal) {
     const t = (key, fallback) => PosnicPro.i18n?.t?.("lang_extension_cash_" + key, fallback) || fallback;
+    const endpoint = terminal ? "/installation/terminal-recovery" : "/installation/cash-recovery";
+    const openLabel = terminal ? t("terminal_open", "Review terminal sales") : t("open", "Review cash sales");
+    const reviewLabel = terminal ? t("terminal_title", "Review terminal sale") : t("title", "Review cash sale");
     const el = (tag, text, css) => {
       const node = document.createElement(tag);
       if (css) node.className = css;
@@ -209,7 +212,7 @@
       alert.setAttribute("role", "alert");
       body.append(alert, action(t("back", "Back to Recovery"), back));
     };
-    const uncertain = () => stop(t("unknown", "Payment status is uncertain. Check the sale and till records before continuing. Do not collect cash again."));
+    const uncertain = () => stop(terminal ? t("terminal_unknown", "Check the sales journal and terminal receipt. Do not take another payment.") : t("unknown", "Payment status is uncertain. Check the sale and till records before continuing. Do not collect cash again."));
     const locale = document.documentElement.lang || undefined;
     function amount(entry, value) {
       const digits = entry.currencyDigits;
@@ -221,7 +224,7 @@
     }
     function detail(entry, tender) {
       try { current(); } catch { return back(); }
-      screen(t("title", "Review cash sale"));
+      screen(reviewLabel);
       const summary = el("dl", "");
       function field(label, value) {
         const dd = el("dd", "");
@@ -235,7 +238,7 @@
       field(t("due", "Sale total"), amount(entry, entry.valueMinor));
       body.append(summary);
       const received = t("received", "Cash received");
-      if (tender === undefined && !entry.resume) {
+      if (!terminal && tender === undefined && !entry.resume) {
         const label = el("label", received + " (" + entry.currencyCode + ")", "d-block");
         const input = el("input", "", "form-control mt-1");
         input.type = "text";
@@ -271,14 +274,25 @@
         input.focus();
         return;
       }
-      if (entry.resume) tender = entry.tenderMinor;
-      field(received, amount(entry, tender));
-      field(t("change", "Change due"), amount(entry, tender - entry.valueMinor));
+      if (terminal) {
+        const split = entry.method === "split";
+        if ((!split && entry.method !== "card") || !Number.isSafeInteger(entry.cardMinor) ||
+            entry.cardMinor <= 0 || (split && (!Number.isSafeInteger(entry.cashMinor) || entry.cashMinor <= 0 ||
+              !Number.isSafeInteger(entry.tenderMinor) || entry.tenderMinor < entry.cashMinor)) ||
+            entry.cardMinor + (split ? entry.cashMinor : 0) !== entry.valueMinor) return uncertain();
+        field(t("terminal_card", "Card payment"), amount(entry, entry.cardMinor));
+        if (split) field(t("terminal_cash", "Cash payment"), amount(entry, entry.cashMinor));
+      }
+      if (entry.resume || terminal) tender = entry.tenderMinor;
+      if (!terminal || entry.method === "split") {
+        field(received, amount(entry, tender));
+        field(t("change", "Change due"), amount(entry, tender - (terminal ? entry.cashMinor : entry.valueMinor)));
+      }
       const label = el("label", "", "px-attest mb-3");
       const check = document.createElement("input");
       check.type = "checkbox";
-      label.append(check, " " + t("verified", "I verified the sale and cash received. No new payment is needed."));
-      const submit = action(entry.resume ? t("resume", "Finish interrupted sale") : t("record", "Record cash sale"), async () => {
+      label.append(check, " " + (terminal ? t("terminal_verified", "I checked the approved terminal receipt and any cash received. Do not charge again.") : t("verified", "I verified the sale and cash received. No new payment is needed.")));
+      const submit = action(terminal || entry.resume ? t("resume", "Finish interrupted sale") : t("record", "Record cash sale"), async () => {
         if (!check.checked || check.disabled || submit.disabled) return;
         try { current(); } catch { return back(); }
         submit.disabled = check.disabled = cancel.disabled = true;
@@ -286,14 +300,14 @@
         note.setAttribute("role", "status");
         body.append(note);
         try {
-          const result = await request("/installation/cash-recovery", {
+          const result = await request(endpoint, {
             id: item.id, paymentId: entry.paymentId, confirmation: entry.confirmation,
-            cashReceived: true, tenderMinor: tender,
+            ...(terminal ? { receiptVerified: true } : { cashReceived: true, tenderMinor: tender }),
           });
           current();
           if (result.status !== "paid" || result.saleId !== entry.saleId ||
-              result.changeMinor !== tender - entry.valueMinor) return uncertain();
-          screen(t("saved", "Cash sale recorded"));
+              (!terminal && result.changeMinor !== tender - entry.valueMinor)) return uncertain();
+          screen(terminal ? t("terminal_saved", "Terminal sale recorded") : t("saved", "Cash sale recorded"));
           body.append(summary, el("p", t("reconcile", "Match the saved sale to the original basket before re-enabling the extension. Do not check out this basket again.")),
             action(t("back", "Back to Recovery"), back));
         } catch { if (body.isConnected) uncertain(); }
@@ -303,27 +317,27 @@
       check.onchange = () => { submit.disabled = check.disabled || !check.checked; };
       body.append(label, submit, cancel);
     }
-    return action(t("open", "Review cash sales"), async () => {
+    return action(openLabel, async () => {
       try {
         current();
-        screen(t("loading", "Checking cash sales…"));
-        const data = await request("/installation/cash-recovery?id=" + encodeURIComponent(item.id));
+        screen(terminal ? t("saving", "Checking the sale…") : t("loading", "Checking cash sales…"));
+        const data = await request(endpoint + "?id=" + encodeURIComponent(item.id));
         current();
         branchName = data.branch;
-        screen(t("open", "Review cash sales"));
-        if (!data.items.length) body.append(el("p", t("empty", "No eligible cash sales found. Check the original sale before assuming it was paid.")));
+        screen(openLabel);
+        if (!data.items.length) body.append(el("p", terminal ? t("terminal_empty", "No authorized external terminal sales to finish. Check any uncertain payment with the provider.") : t("empty", "No eligible cash sales found. Check the original sale before assuming it was paid.")));
         if (data.needsReview) body.append(el("p", t("more", "Some records need separate review. Check the till journal."), "alert alert-warning"));
         for (const entry of data.items) {
           const row = el("div", "", "border-top pt-3 pb-2");
           row.append(el("strong", amount(entry, entry.valueMinor), "d-block"),
             el("span", new Date(entry.createdAt).toLocaleString(locale), "d-block"),
             el("bdi", entry.saleId, "d-block mb-2"),
-            action(t("title", "Review cash sale"), () => detail(entry)));
+            action(reviewLabel, () => detail(entry)));
           body.append(row);
         }
         body.append(action(t("back", "Back to Recovery"), back));
       } catch {
-        if (body.isConnected) stop(t("unavailable", "Cash recovery is unavailable. Check your branch and sales permissions."));
+        if (body.isConnected) stop(terminal ? t("terminal_unavailable", "Terminal recovery is unavailable. Check your branch and sales permissions.") : t("unavailable", "Cash recovery is unavailable. Check your branch and sales permissions."));
       }
     });
   }
@@ -548,7 +562,10 @@
           };
           panel.append(refresh);
         } else {
-          if (!item.enabled && inventory.canRecoverCash === true) panel.append(cashRecovery(body, item, current));
+          if (!item.enabled && inventory.canRecoverCash === true)
+            panel.append(paymentRecovery(body, item, current, false));
+          if (!item.enabled && inventory.canRecoverTerminal === true)
+            panel.append(paymentRecovery(body, item, current, true));
           if (item.enabled) recoveryAction("Disable and retain data","disable");
           else if (!stopOnly && !state.safeMode) recoveryAction("Check for repair","repair");
           if (!stopOnly) recoveryAction("Review previous version","previous");

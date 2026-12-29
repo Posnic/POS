@@ -365,6 +365,32 @@ On a connection failure, retry or use an authorized local ZIP. Existing installa
    Do not check out the same basket again. Card and split payments need separate
    reconciliation. An empty list does not prove the sale was paid.
 
+### Finish an interrupted external terminal sale
+
+Use **Extensions → Recovery → Review terminal sales** for an installed,
+disabled extension when the cashier already confirmed a successful external
+terminal payment and Posnic saved the authorization before the interruption.
+This action requires extension management and sales write permissions.
+
+1. Match the branch, sale reference, time and card amount to the approved
+   terminal receipt. If any detail is uncertain, stop and reconcile with the
+   provider. An empty list is never evidence of success or failure.
+2. For split payments, verify the original cash portion, cash received and any
+   change already returned. Never collect another payment or give change twice.
+3. Confirm the receipt check and choose **Finish interrupted sale** once.
+   Posnic reuses the original sale, cashier, authorization and stock allocation.
+   The manager cannot change the amounts or start a terminal request here.
+4. Verify the saved sale and original basket before enabling the extension.
+   After an uncertain response check the sales journal first. If the breakdown
+   differs from the authorization, keep the extension disabled and escalate.
+   Never edit the journal or change the amounts to make the total match.
+
+The host endpoint `/extensions/v1/installation/terminal-recovery` excludes
+provider-managed payments, unconfirmed payments and pending extension commands.
+GET uses the extension id and returns a branch-scoped review. POST accepts
+only id, paymentId, confirmation and receiptVerified. The approval and audit
+belong to the manager. Terminal references remain on the host.
+
 ### Host recovery for cash payments (development)
 
 The authenticated POS API exposes `GET /extensions/v1/installation/cash-recovery?id=…`
@@ -386,5 +412,5 @@ The payment journal records the recovering manager separately from the original
 sale owner. The host reuses the existing sale and stock reservation. A confirmed
 sale does not clear a private extension's basket automatically. Before re-enabling
 the extension, reconcile that basket against the saved sale to prevent a second
-checkout. Provider, card, split and unresolved command records require separate
-reconciliation. This API does not cancel a payment or issue a refund.
+checkout. Provider payments and unresolved commands require separate reconciliation.
+For authorized external terminal sales, use the terminal review above. This API does not cancel a payment or issue a refund.

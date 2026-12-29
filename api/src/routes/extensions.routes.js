@@ -239,38 +239,42 @@ function createRouter({ authenticate = protect, registry = runtime, executor = e
       });
     }
   });
-  installer.route('/cash-recovery')
-    .all(async (req, res, next) => {
-      res.set('Cache-Control', 'no-store');
-      try {
-        if (!activeManager(req.user) || !access.allowed(req.user, 'sales', 'write'))
-          access.fail('Sales and extension management access required.', 403);
-        req.cashGuard = managerGuard(req, req.installScope, true);
-        await req.cashGuard();
-        next();
-      } catch (error) {
-        respondError(res, error);
-      }
-    })
-    .get(async (req, res) => {
-      try {
-        res.json(await require('../services/extension-cash-recovery').list(
-          req.db, req.installScope, String(req.user._id || req.user.id), req.query.id
-        ));
-      } catch (error) {
-        respondError(res, error);
-      }
-    })
-    .post(async (req, res) => {
-      try {
-        if (!req.is('application/json')) access.fail('JSON required.', 415);
-        res.json(await require('../services/extension-cash-recovery').settle(
-          req.db, req.installScope, String(req.user._id || req.user.id), req.body, req.cashGuard
-        ));
-      } catch (error) {
-        respondError(res, error);
-      }
-    });
+  function recoveryRoute(path, service) {
+    installer.route(path)
+      .all(async (req, res, next) => {
+        res.set('Cache-Control', 'no-store');
+        try {
+          if (!activeManager(req.user) || !access.allowed(req.user, 'sales', 'write'))
+            access.fail('Sales and extension management access required.', 403);
+          req.paymentGuard = managerGuard(req, req.installScope, true);
+          await req.paymentGuard();
+          next();
+        } catch (error) {
+          respondError(res, error);
+        }
+      })
+      .get(async (req, res) => {
+        try {
+          res.json(await service().list(
+            req.db, req.installScope, String(req.user._id || req.user.id), req.query.id
+          ));
+        } catch (error) {
+          respondError(res, error);
+        }
+      })
+      .post(async (req, res) => {
+        try {
+          if (!req.is('application/json')) access.fail('JSON required.', 415);
+          res.json(await service().settle(
+            req.db, req.installScope, String(req.user._id || req.user.id), req.body, req.paymentGuard
+          ));
+        } catch (error) {
+          respondError(res, error);
+        }
+      });
+  }
+  recoveryRoute('/cash-recovery', () => require('../services/extension-cash-recovery'));
+  recoveryRoute('/terminal-recovery', () => require('../services/extension-terminal-recovery'));
   installer.get('/emergency', async (req, res) => {
     try {
       const actor = String(req.user._id || req.user.id);
@@ -307,7 +311,7 @@ function createRouter({ authenticate = protect, registry = runtime, executor = e
     try {
       const items = await require('../services/extension-recovery').list(req.db, req.installScope);
       const canRecoverCash = activeManager(req.user) && access.allowed(req.user, 'sales', 'write');
-      res.set('Cache-Control', 'no-store').json({ items, canRecoverCash });
+      res.set('Cache-Control', 'no-store').json({ items, canRecoverCash, canRecoverTerminal: canRecoverCash });
     } catch (error) {
       respondError(res, error);
     }

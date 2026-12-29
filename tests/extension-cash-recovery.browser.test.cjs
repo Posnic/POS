@@ -98,7 +98,8 @@ test('manager reviews a disabled cash sale without repeating an uncertain submis
   for (const lang of ['de', 'zh-TW', 'ar']) {
     const strings = Object.fromEntries(Object.entries(JSON.parse(fs.readFileSync('languages/' + lang + '.json')))
       .filter(([key]) => key.startsWith('lang_extension_cash_')));
-    assert.equal(Object.keys(strings).length, 24);
+    const english = JSON.parse(fs.readFileSync('languages/_english.json'));
+    assert.deepEqual(Object.keys(strings).sort(), Object.keys(english).filter(key => key.startsWith('lang_extension_cash_')).sort());
     await page.evaluate(({ lang, strings }) => {
       window.restricted = false;
       window.entry.resume = false;

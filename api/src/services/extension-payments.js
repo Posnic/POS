@@ -320,7 +320,9 @@ async function confirmRecordedPayment(context, input, method, options = {}) {
   }
   if (!['pending', 'submitting'].includes(row.status))
     fail(`extension_${method}_payment_unavailable`);
-  await collection.updateOne(
+  if (options.resumeOnly && (row.status !== 'submitting' || !row.attempt?.authorized || !row.commitDocument))
+    fail('extension_payment_sale_unresolved');
+  if (!options.resumeOnly) await collection.updateOne(
     {
       _id: row._id,
       status: 'pending',
@@ -353,7 +355,8 @@ async function confirmRecordedPayment(context, input, method, options = {}) {
       },
     }
   );
-  row = await collection.findOne({ _id: row._id });
+  row = await collection.findOne({ _id: row._id, ...scope });
+  if (!row) fail('extension_payment_submission_conflict');
   if (row.attempt?.id === attemptId && row.attempt.digest === confirmationDigest) {
     if (row.status === 'paid') return paidResult(row);
     if (row.attempt.status === 'rejected')
@@ -361,10 +364,12 @@ async function confirmRecordedPayment(context, input, method, options = {}) {
   }
   if (
     row.status !== 'submitting' ||
-    row.attempt.id !== attemptId ||
+    row.attempt?.id !== attemptId ||
     row.attempt.digest !== confirmationDigest
   )
     fail('extension_payment_submission_conflict');
+  if (options.resumeOnly && (!row.attempt.authorized || !row.commitDocument))
+    fail('extension_payment_sale_unresolved');
   const saleFilter = {
     _id: row.saleId,
     license: scope.license,
@@ -463,6 +468,7 @@ async function confirmRecordedPayment(context, input, method, options = {}) {
         // Every concurrent writer receives the first authorized document, with
         // the same price, timestamp and sale identity. No fresh repricing on
         // recovery after authorisation, even if the catalogue has since changed.
+        require('./extension-sale-commit').assertPaymentLedger(authorized, authorized.commitDocument);
         return authorized.commitDocument;
       };
       let result;
@@ -484,6 +490,10 @@ async function confirmRecordedPayment(context, input, method, options = {}) {
       }
     }
   }
+  row = await collection.findOne({ _id: row._id, ...scope, 'attempt.id': attemptId,
+    'attempt.digest': confirmationDigest, 'attempt.authorized': true });
+  if (!row) fail('extension_payment_sale_mismatch');
+  require('./extension-sale-commit').assertPaymentLedger(row, sale);
   if (
     sale.payment_status !== 'Paid' ||
     sale.payment_mode !== (method === 'cash' ? 'Cash' : method === 'split' ? 'Multiple' : 'Card') ||
@@ -491,10 +501,11 @@ async function confirmRecordedPayment(context, input, method, options = {}) {
   )
     fail('extension_payment_sale_mismatch');
   await collection.updateOne(
-    { _id: row._id, status: 'submitting' },
+    { _id: row._id, ...scope, status: 'submitting', attempt: row.attempt, confirmation: row.confirmation },
     { $set: { status: 'paid', paidAt: sale.date || new Date() } }
   );
-  row = await collection.findOne({ _id: row._id });
+  row = await collection.findOne({ _id: row._id, ...scope, status: 'paid', 'attempt.digest': confirmationDigest });
+  if (!row) fail('extension_payment_sale_mismatch');
   return paidResult(row);
 }
 const confirmSplit = (context, input, options) =>

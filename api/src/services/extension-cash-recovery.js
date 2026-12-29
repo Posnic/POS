@@ -100,9 +100,9 @@ async function settle(db, scope, manager, input, revalidate) {
   const result = await confirmCash({
     db, scope, extensionId: input.id, actorId: row.actorId, operationId,
   }, { paymentId: row._id, tenderMinor: input.tenderMinor },
-  current.resume ? {} : { cashRecovery: { expected, audit } });
+  current.resume ? { resumeOnly: true } : { cashRecovery: { expected, audit } });
   if (result.status !== 'paid') unavailable();
   return { status: 'paid', saleId: current.saleId, changeMinor: result.changeMinor };
 }
 
-module.exports = { list, settle };
+module.exports = { list, settle, disabledBranch };
