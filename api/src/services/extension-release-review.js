@@ -21,7 +21,7 @@ function validReleaseTag(tag) {
     tag.split('/').every((part) => part !== '.' && part !== '..' && /^[-a-zA-Z0-9._+]+$/.test(part))
   );
 }
-function verifyReview(envelope, key, now) {
+function verifyReview(envelope, key, now, history) {
   if (
     typeof envelope?.payload !== 'string' ||
     typeof envelope.signature !== 'string' ||
@@ -36,16 +36,29 @@ function verifyReview(envelope, key, now) {
   const record = JSON.parse(envelope.payload);
   if (
     !['posnic-extension-reviews-v1', 'posnic-extension-reviews-v2'].includes(record.kind) ||
-    !(Date.parse(record.expiresAt) > now) ||
+    !Number.isSafeInteger(now) || now < 0 ||
     !Array.isArray(record.releases)
   )
     throw Error('Approval list unavailable');
+  const expires = Date.parse(record.expiresAt);
+  const legacy = record.kind === 'posnic-extension-reviews-v1';
+  const issued = legacy ? undefined : Date.parse(record.issuedAt);
+  if (!Number.isFinite(expires) || (!legacy && (
+    !Number.isSafeInteger(issued) || issued < 0 || issued > now ||
+    new Date(issued).toISOString() !== record.issuedAt ||
+    new Date(expires).toISOString() !== record.expiresAt ||
+    expires <= issued || expires - issued > 30 * 86400000
+  ))) throw Error('Approval time invalid');
+  if (history) require('./extension-review-history').observeReview({
+    root: history.root, readOnly: history.readOnly, payload: envelope.payload, issued, expires, now,
+  });
+  if (expires <= now) throw Error('Approval list unavailable');
   // Legacy decisions retain their distribution and withdrawal meaning only.
   if (record.kind === 'posnic-extension-reviews-v1')
     return record.releases.map(({ execution, ...release }) => release);
   return record.releases;
 }
-function approvals() {
+function approvals({ readOnly = false } = {}) {
   const file = process.env.POSNIC_EXTENSION_REVIEWS_FILE;
   if (!file || !path.isAbsolute(file)) return null;
   try {
@@ -55,7 +68,9 @@ function approvals() {
         : path.resolve(__dirname, '../../../src/extension-signing-key.pub'),
       8192
     );
-    return verifyReview(JSON.parse(readExtensionFile(file, 512000)), key, Date.now());
+    return verifyReview(JSON.parse(readExtensionFile(file, 512000)), key, Date.now(), {
+      root: process.env.POSNIC_EXTENSIONS_ROOT, readOnly,
+    });
   } catch {
     return null;
   }
@@ -102,8 +117,8 @@ function hasReceipt(root, id, packageDigest, sha256) {
     return false;
   }
 }
-function assertApprovedPackage(root, { id, version, packageDigest }) {
-  const entries = module.exports.approvals();
+function assertApprovedPackage(root, { id, version, packageDigest }, options) {
+  const entries = module.exports.approvals(options);
   checkWithdrawal(entries, { root, id, packageDigest });
   const approved = entries?.filter((entry) =>
     entry?.status === 'approved' && entry.id === id && entry.version === version &&

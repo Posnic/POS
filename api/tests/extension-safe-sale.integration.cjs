@@ -196,6 +196,70 @@ test('a cashier can retry an ordinary cash sale during interrupted extension rec
     await keyboardRetry(t, { origin, headers, branch, user, db, scope, item });
     assert.equal(fs.readFileSync(pending, 'utf8'), fragment);
   }
+  // Restart without safe mode on an offline host with an expired review list.
+  // Keep the earlier recovery profile untouched, including its broken queue.
+  const offline = path.join(profile, 'offline');
+  const { id, version, publicKey, privateKey, zip } =
+    require('../../tests/helpers/extension-github-fixture.cjs');
+  const bytes = await zip();
+  const config = { root: offline, publicKey };
+  const { stageExtensionArchive } = require('../src/services/extension-installation');
+  const review = require('../src/services/extension-release-review');
+  delete process.env.POSNIC_EXTENSION_REVIEWS_FILE;
+  process.env.POSNIC_EXTENSIONS_ROOT = offline;
+  process.env.DEMO_MODE = 'false';
+  const staged = await stageExtensionArchive(bytes, config);
+  fs.writeFileSync(path.join(offline, id, 'current'), version);
+  const signed = await require('../../scripts/sign-extension-reviews.cjs').signReviews({
+    now: 500, publicKey, privateKey, loadArchive: () => bytes,
+    document: { kind: 'posnic-extension-reviews-v2', expiresAt: new Date(1000).toISOString(),
+      releases: [{ id, version, sha256: staged.sha256, source: 'archive', status: 'approved',
+        execution: 'trusted-node-v1' }] },
+  });
+  process.env.POSNIC_EXTENSION_REVIEWS_FILE = path.join(offline, 'signed.json');
+  fs.writeFileSync(process.env.POSNIC_EXTENSION_REVIEWS_FILE, JSON.stringify(signed));
+  let now = 900;
+  t.mock.method(review, 'approvals', () => {
+    try {
+      const file = JSON.parse(fs.readFileSync(process.env.POSNIC_EXTENSION_REVIEWS_FILE));
+      return review.verifyReview(file, publicKey, now, { root: offline });
+    } catch { return null; }
+  });
+  app.locals.extensionSafeMode = false;
+  app.locals.extensionSafeReason = null;
+  const healthy = await loader.initializeInstalledExtensions(config);
+  try {
+    assert.deepEqual(healthy.loaded, [id]);
+    now = 1000;
+    const cached = require('../src/services/extension-runtime').get(id);
+    await assert.rejects(cached.plan({}), { code: 'extension_review_unavailable' });
+  } finally {
+    await healthy.release();
+  }
+  const before = await db.collection('items').findOne({ _id: item });
+  const priorLogs = await db.collection('stocklogs').countDocuments();
+  const retry = JSON.stringify({ ...JSON.parse(body), billing_transaction_id: 'expired-review-sale' });
+  for (now of [1001, 950]) {
+    const restarted = await loader.initializeInstalledExtensions(config);
+    try {
+      assert.deepEqual(restarted.loaded, []);
+      assert.deepEqual(restarted.failures, [{ id, code: 'extension_review_unavailable' }]);
+      const response = await localFetch(origin + '/api/sales', {
+        method: 'POST', headers, body: retry, redirect: 'error',
+      });
+      assert.equal(response.status, 200, (await response.json()).message);
+      const sales = await db.collection('sales').find({ ...scope, billing_transaction_id: 'expired-review-sale' }).toArray();
+      assert.equal(sales.length, 1);
+      assert.equal(sales[0].payment_status, 'Paid');
+      assert.equal(sales[0].sales_total, 90);
+      assert.equal((await db.collection('items').findOne({ _id: item })).available_quantity,
+        before.available_quantity - 2);
+      assert.equal(await db.collection('stocklogs').countDocuments(), priorLogs + 1);
+    } finally {
+      await restarted.release();
+    }
+  }
+  assert.equal(fs.readFileSync(pending, 'utf8'), fragment);
   assert.deepEqual(outbound, []);
 });
 

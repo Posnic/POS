@@ -36,7 +36,7 @@ function preflight({ root, publicKey }) {
         if (!fs.lstatSync(versions).isDirectory()) throw Error('Invalid version directory');
         const { descriptor, packageDigest } = loadVerifiedDirectory(path.join(versions, version), publicKey);
         if (descriptor.id !== name || descriptor.version !== version) throw Error('Identity changed');
-        assertApprovedPackage(root, { id: name, version, packageDigest });
+        assertApprovedPackage(root, { id: name, version, packageDigest }, { readOnly: true });
         checks.push({ ...check, status: 'approved' });
       } catch (error) {
         const status = ['extension_review_required', 'extension_release_withdrawn',

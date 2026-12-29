@@ -138,12 +138,12 @@ The export command works offline with the host trust key. It never uploads files
 
 ## Publisher review
 
-A GitHub grant only authorizes reading releases. Posnic approval uses a separate signed statement. The signed envelope has a UTF-8 JSON string in `payload` and its base64 Ed25519 signature in `signature`. The statement below illustrates the payload. Replace placeholders in an authorized review environment. The signing key remains with the publisher.
+A GitHub grant only authorizes reading releases. Posnic approval uses a separate signed statement. The signed envelope has a UTF-8 JSON string in `payload` and its base64 Ed25519 signature in `signature`. The example below illustrates the issuer input. Replace the sample expiry with a UTC time within 30 days of signing. Replace placeholders in an authorized review environment. The signing key remains with the publisher.
 
 ```json
 {
   "kind": "posnic-extension-reviews-v2",
-  "expiresAt": "2030-01-01T00:00:00Z",
+  "expiresAt": "<UTC expiry within 30 days>",
   "releases": [
     {
       "repository": "example/orders",
@@ -202,6 +202,44 @@ Preserve independent shop consent and license checks in both cases.
    packages disabled. Verify an offline restart and an ordinary sale.
 5. Retain the previous installation and evidence for recovery. Never downgrade
    review enforcement to re-enable a refused package.
+
+### Keep offline decisions current
+
+The issuer sets `issuedAt` in UTC when signing. Use one synchronized signing
+clock per audience. Each replacement must have a later issuance time. Two
+different payloads with the same issuance time conflict. The host rejects
+future-dated lists, validity periods over 30 days and a list at or beyond its
+expiry. Reissue earlier v2 files lacking an issuance time before rollout.
+The 30-day cap is a Posnic policy choice. Set a shorter period when the
+deployment can reliably refresh more frequently.
+
+Store the current signed list locally and deliver a complete refresh before
+expiry. Include all withdrawals. When offline, the host cannot learn about a
+new withdrawal until the replacement arrives. After expiry, keep extensions
+stopped and continue ordinary billing. Never adjust the clock to restore a
+package. Correct the system time from an authorized source and refresh the list.
+
+After a normal host check, the service-owned installation root retains
+`.review-history/current.json` independently of the replaceable review file.
+It contains the issuance time, last recorded observation and signed payload
+digest. Only the service should be able to write it. The host rejects older
+lists, a downgrade to v1 and clocks earlier than the recorded observation.
+It records a new decision or observed expiry immediately and refreshes the
+time checkpoint at most once per minute otherwise. Read-only preflight does
+not advance the checkpoint. These checks cannot detect every small clock
+change or protect against a privileged rollback of the entire machine.
+A new till needs a trusted clock and an independently current initial list.
+
+If the history is damaged or a write is interrupted, retain the directory
+and any `pending.json` file. Keep extension safe mode on and resolve storage
+or permission issues. Do not delete history to clear a warning. Escalate to
+central support for controlled recovery with the latest verified decision and
+withdrawals. Reconcile pending transactions before enabling workers.
+Test recovery on an isolated copy before changing the affected host.
+
+The design uses expiration and rollback checks described by
+[The Update Framework specification](https://theupdateframework.github.io/specification/latest/).
+It does not implement the full framework.
 
 ### Approve packages that have no GitHub release
 

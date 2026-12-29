@@ -93,6 +93,7 @@ async function runJourney(t, paired = false) {
   function publish(entries) {
     const payload = JSON.stringify({
       kind: 'posnic-extension-reviews-v2',
+      issuedAt: new Date().toISOString(),
       expiresAt: new Date(Date.now() + 60000).toISOString(),
       releases: entries,
     });

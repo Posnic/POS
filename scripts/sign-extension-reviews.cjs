@@ -94,7 +94,10 @@ async function signReviews({ document, loadArchive, privateKey, publicKey, now =
     releases.push({ ...source, sha256, id, version, status, packageDigest, execution });
   }
   for (const digest of approved) check(!blocked.has(digest));
-  const payload = JSON.stringify({ kind: 'posnic-extension-reviews-v2', expiresAt: document.expiresAt, releases });
+  const payload = JSON.stringify({
+    kind: 'posnic-extension-reviews-v2', issuedAt: new Date(now).toISOString(),
+    expiresAt: new Date(document.expiresAt).toISOString(), releases,
+  });
   const envelope = {
     payload,
     signature: crypto.sign(null, Buffer.from(payload), privateKey).toString('base64'),
