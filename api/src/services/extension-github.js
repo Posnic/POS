@@ -125,6 +125,7 @@ async function installedSources(db, scope, { includePin = false } = {}) {
 }
 function createSource({
   clientId = process.env.POSNIC_EXTENSIONS_GITHUB_CLIENT_ID,
+  appSlug = process.env.POSNIC_EXTENSIONS_GITHUB_APP_SLUG,
   fetcher = fetch,
   now = Date.now,
   reviews = review.approvals,
@@ -509,6 +510,10 @@ function createSource({
   }
   return {
     configured,
+    appSlug:
+      configured && typeof appSlug === 'string' && /^[a-z0-9][a-z0-9-]{0,99}$/.test(appSlug)
+        ? appSlug
+        : undefined,
     run: async (key, input, ...args) => {
       const opening = input?.action === 'start';
       if (opening) {

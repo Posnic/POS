@@ -2,6 +2,12 @@
 
 This optional manager workflow is off until the host sets a GitHub App client ID. It never requires a GitHub CLI login. The existing local package and update channels remain available independently.
 
+## First connection and repository selection
+
+Set `POSNIC_EXTENSIONS_GITHUB_CLIENT_ID` to the public client ID. To show **Set up repository access on GitHub**, also set `POSNIC_EXTENSIONS_GITHUB_APP_SLUG` to the same app’s public slug from its GitHub URL. Use only the slug, such as `posnic-example`, without a URL, owner or credentials. Restart the host. The link is optional. Leaving the slug unset keeps the existing device flow available. Verify that the app shown at both steps matches the one registered by your organization.
+
+Under **Extensions → Install or update → Connect a GitHub repository**, follow the setup link if access is missing. On GitHub choose **Only select repositories**, select the intended repositories and verify read-only Contents and required metadata. Request the organization owner’s approval if needed. Follow [GitHub’s installation guide](https://docs.github.com/en/apps/using-github-apps/installing-a-github-app-from-a-third-party) for account and organization options. Return to Posnic, enter the repository URL and choose **Connect with GitHub**. Installation grants the app access to selected repositories. Device authorization connects the current user. Posnic checks the specific release independently before offering installation.
+
 ## Check an installed GitHub extension
 
 Open **Extensions → Install or update → Connect a GitHub repository**. A manager can choose **Check updates for** beside an installed extension. Posnic fills the repository URL from this branch’s release record. Selecting the shortcut makes no request to GitHub. Choose **Connect with GitHub** and authorize again. Editing the URL switches back to manual installation. Any manifest or lock still limits the releases you see.

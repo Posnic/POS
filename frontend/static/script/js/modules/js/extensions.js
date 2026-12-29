@@ -1115,7 +1115,22 @@
       };
       var promptPanel = document.createElement("div");
       promptPanel.setAttribute("role", "status");
-      sourcePanel.append(summary, instructions, saved, repo, manifest, promptPanel, connect, disconnect, message, results);
+      sourcePanel.append(summary, instructions);
+      // Only the host chooses the app. Never send the shop, repository or
+      // device code to GitHub as part of an installation link.
+      if (typeof state.githubAppSlug === "string" && /^[a-z0-9][a-z0-9-]{0,99}$/.test(state.githubAppSlug)) {
+        var appAccess = document.createElement("p");
+        appAccess.className = "small mb-2";
+        appAccess.style.overflowWrap = "anywhere";
+        var installApp = document.createElement("a");
+        installApp.href = "https://github.com/apps/" + state.githubAppSlug + "/installations/new";
+        installApp.target = "_blank";
+        installApp.rel = "noopener noreferrer";
+        installApp.textContent = "Set up repository access on GitHub";
+        appAccess.append("First connection? ", installApp, " (" + state.githubAppSlug + "). Choose “Only select repositories” and check for read-only access. If GitHub requires an owner’s approval, wait for it before connecting here.");
+        sourcePanel.append(appAccess);
+      }
+      sourcePanel.append(saved, repo, manifest, promptPanel, connect, disconnect, message, results);
       body.append(sourcePanel);
       var connection, devicePrompt, githubGeneration = 0;
       function showDevicePrompt(wait) {
