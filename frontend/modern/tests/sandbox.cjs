@@ -135,7 +135,16 @@ async function run(){
             if(new URL(response.url()).pathname==='/sales-team/lookup' && response.ok())rosterReady=response;
         });
         const tileRequests=[];
-        if(process.argv.includes('--checkout-entry')){
+        const checkoutEntry=process.argv.includes('--checkout-entry');
+        const restrictedBasket=process.argv.includes('--basket-fields') && process.argv.includes('--basket-no-access');
+        // A forbidden or aborted request can disappear when navigating from
+        // the dashboard to the till. Count attempts as well as responses.
+        let tileAttempts=0;
+        if(checkoutEntry || restrictedBasket)page.on('request',request=>{
+            const url=new URL(request.url());
+            if(url.pathname==='/categories' && url.searchParams.get('limit')==='200')tileAttempts++;
+        });
+        if(checkoutEntry){
             const bakery=await fixture.db.collection('branches').findOne({branch_name:'Test Bakery'});
             const category=await fixture.db.collection('categories').updateOne(
                 {name:'Food',license:bakery.license},{$set:{branch_id:bakery._id,tile_color:'#215846'}});
@@ -179,6 +188,7 @@ async function run(){
             await page.waitForFunction(()=>location.hash==='#/dashboard');
             await require('./checkout-entry.cjs')(page,fixture.db,name=>page.screenshot({path:process.env.BOARD+'/'+name+'.png'}));
             const denied=process.argv.includes('--no-customers');
+            assert.equal(tileAttempts,denied?0:1);
             assert.deepEqual(tileRequests,denied?[]:[200]);
             const inherited=await page.evaluate(()=>Object.values(PosnicPro.sales._catTiles).some(tile=>tile.color==='#215846'));
             assert.equal(inherited,!denied);
@@ -511,6 +521,10 @@ async function run(){
         }
         if(process.argv.includes('--basket-fields')){
             await require('./basket-fields.cjs')(page,fixture,session);
+            if(restrictedBasket){
+                assert.equal(tileAttempts,0,'restricted dashboard requested category styling before till entry');
+                console.log('STATE no category styling request during restricted till entry');
+            }
             assert.deepEqual(errors,[]);
             return;
         }
