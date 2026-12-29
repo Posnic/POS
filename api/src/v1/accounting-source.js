@@ -11,7 +11,7 @@ const scalar = value => {
 };
 function identity(value) {
   if (value?._bsontype === 'ObjectId') return { kind: 'objectId', value: scalar(value) };
-  if (typeof value === 'string' && value.length > 0 && value.length <= 256 && !/[\x00-\x1f\x7f]/.test(value)) return { kind: 'string', value };
+  if (typeof value === 'string' && value.length > 0 && value.length <= 256 && /^[\x20-\x7e\u0080-\uffff]+$/.test(value)) return { kind: 'string', value };
   return fail();
 }
 // Preserve an unsupported-reference signal without exporting embedded contact data.
@@ -54,10 +54,21 @@ function exportSale(sale, license) {
   for (const [key, select] of Object.entries({ items: line, charges: row => pick(row, ['amount', 'tax_amount', 'taxed', 'tax_rate']), payments: payment, captain_payments: payment, payment_corrections: payment, return_refund_transactions: payment })) {
     if (Object.hasOwn(sale, key)) values[key] = rows(sale[key], select);
   }
+  if (Object.hasOwn(sale, 'books_checkout_collection')) {
+    const original = sale.books_checkout_collection;
+    const event = pick(original, ['version', 'id', 'at', 'branch', 'currency', 'method', 'amountMinor']);
+    const split = sale.multi_payment;
+    // Never include other tender names, transaction IDs or payment metadata.
+    event.matches = sale.payment_mode === 'Cash' && !!split && !Array.isArray(split) &&
+      Object.keys(split).length === 1 && Object.hasOwn(split, 'Cash') &&
+      ['number', 'string'].includes(typeof split.Cash) && /^(0|[1-9][0-9]*)([.][0-9]{1,2})?$/.test(String(split.Cash)) &&
+      Number(split.Cash) === event.amountMinor / 100;
+    values.checkout_collection = event;
+  }
   const customerReferences = { version: 1, customerId: customerIdentity(sale.customer_id), legacyCustomer: customerIdentity(sale.customer) };
   const sourceJson = JSON.stringify({ schema: 'posnic.sale-source.v1', sourceId, customerReferences, values });
   if (Buffer.byteLength(sourceJson) > 256 * 1024) return fail();
   return { sourceId, revision: createHash('sha256').update(sourceJson).digest('hex'), sourceJson };
 }
-const projection = Object.fromEntries([...HEADER, 'customer_id', 'customer', 'items', 'charges', 'payments', 'captain_payments', 'payment_corrections', 'return_refund_transactions'].map(key => [key, 1]));
+const projection = Object.fromEntries([...HEADER, 'books_checkout_collection', 'multi_payment', 'payment_mode', 'customer_id', 'customer', 'items', 'charges', 'payments', 'captain_payments', 'payment_corrections', 'return_refund_transactions'].map(key => [key, 1]));
 module.exports = { exportSale, identity, projection };

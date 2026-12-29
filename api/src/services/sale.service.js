@@ -1684,6 +1684,10 @@ const processSale = async (
             );
           }
         }
+        if (decisionContext.booksCheckout === true && !beforeStockCommit) {
+          const collection = require('./books-checkout-collection').capture(finalSaleData, data);
+          if (collection) finalSaleData.books_checkout_collection = collection;
+        }
         // If the unique bill-number index catches a one-in-a-million clash,
         // take the next number and retry rather than fail the sale.
         result = await salesRepository.createSaleUnique(finalSaleData, async () => {

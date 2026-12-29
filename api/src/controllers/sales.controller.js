@@ -842,6 +842,11 @@ class SalesController extends BaseController {
         }
       }
 
+      // Only a desktop host with the connector attached can request evidence.
+      // Never take an event identifier or a timestamp from the request.
+      if (require('../services/books-pairing-runtime').attached(req.app)) {
+        context.booksCheckout = true;
+      }
       let decisionOptions;
       if (payload.business_decision_id) {
         const decisions =

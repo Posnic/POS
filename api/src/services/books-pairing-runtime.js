@@ -53,4 +53,4 @@ async function invoke(req,action,input,refresh){
  }
  return host[action](scope,input);
 }
-module.exports={attach,invoke};
+module.exports={attach,invoke,attached:app=>capabilities.has(app)};

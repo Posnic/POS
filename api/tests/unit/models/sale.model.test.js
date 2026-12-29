@@ -1150,3 +1150,40 @@ test('charge snapshots can be cleared without inserting empty arrays on historic
   doc.set({ charges: [] });
   expect(doc.toObject().charges).toEqual([]);
 });
+
+test('checkout evidence persists once and exports only the server event', () => {
+  const { capture } = require('../../../src/services/books-checkout-collection');
+  const { exportSale, projection } = require('../../../src/v1/accounting-source');
+  const license = new mongoose.Types.ObjectId();
+  const sale = {
+    _id: new mongoose.Types.ObjectId(), license, branch_id: new mongoose.Types.ObjectId(),
+    sale_process: 'Add', payment_status: 'Paid', payment_pending: 0, payment_mode: 'Cash',
+    sales_total: 12.25, partial_balance: 12.25, wallet_amount: 0, tip_amount: 0,
+    billing_transaction_id: 'private-request-id', multi_payment: { Cash: '12.25' },
+    items: [{ pricing: { version: 1, currency: { currencyCode: 'AED', currencyDigits: 2 } } }],
+  };
+  const event = capture(sale, { books_checkout_collection: { id: 'forged' } });
+  expect(event.id).not.toBe('forged');
+  expect(event.amountMinor).toBe(1225);
+  const saved = new Sale({ ...sale, books_checkout_collection: event }).toObject();
+  const hydrated = Sale.hydrate(saved);
+  hydrated.books_checkout_collection = { ...event, id: 'replacement' };
+  expect(hydrated.toObject().books_checkout_collection).toEqual(event);
+  const read = (changes) => exportSale({ ...sale, ...changes }, String(license));
+  const record = read({ books_checkout_collection: saved.books_checkout_collection });
+  expect(projection.books_checkout_collection).toBe(1);
+  expect(JSON.parse(record.sourceJson).values.checkout_collection).toEqual({ ...event, matches: true });
+  expect(record.sourceJson).not.toContain('private-request-id');
+  expect(JSON.parse(read({}).sourceJson).values.checkout_collection).toBeUndefined();
+  const edited = read({ books_checkout_collection: event, multi_payment: { Card: 12.25 } });
+  expect(JSON.parse(edited.sourceJson).values.checkout_collection.matches).toBe(false);
+  expect(edited.sourceJson).not.toContain('Card');
+  for (const patch of [
+    { multi_payment: undefined }, { multi_payment: { Cash: 12.24 } },
+    { multi_payment: { Cash: 12, Card: 0.25 } }, { multi_payment: { Cash: '12.250' } },
+    { payment_status: 'Unpaid' }, { payment_pending: 1 }, { partial_check: true },
+    { tip_amount: 1 }, { wallet_amount: 1 }, { billing_transaction_id: undefined },
+    { sale_process: 'Hold' }, { items: [] }, { items: [{ pricing: { version: 1 } }] },
+  ]) expect(capture({ ...sale, ...patch }, {})).toBeNull();
+  expect(capture(sale, { wallet_check: true })).toBeNull();
+});

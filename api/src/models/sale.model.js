@@ -290,6 +290,22 @@ const saleSchema = new mongoose.Schema(
       trim: true,
       index: true,
     },
+    books_checkout_collection: {
+      type: new mongoose.Schema(
+        {
+          version: Number,
+          id: String,
+          at: String,
+          branch: String,
+          currency: String,
+          method: String,
+          amountMinor: Number,
+        },
+        { _id: false, strict: 'throw' }
+      ),
+      immutable: true,
+      default: undefined,
+    },
     billing_transaction_id: {
       type: String,
       trim: true,
