@@ -40,7 +40,7 @@ exports.start = async function ({restricted=false}={}) {
             ...(process.argv.includes('--quick-sale') && {quick_sale_enable:true,quick_sale_name:'Service',
                 sales_save_quick_items:process.argv.includes('--save-named')}),
             ...(walletRemoval?{allow_sale_hard_delete:true,module_recyclebin_enable:true,time_zone:'UTC'}:{}),
-            enable_multi_payment:process.argv.includes('--checkout'),module_demo_data_enable:true,cash_register_enable:false,theme_settings:{preset:'github'},first_run_decided:true,currency:'₹',stock_management:true});
+            enable_multi_payment:process.argv.includes('--checkout') || process.argv.includes('--large-split'),module_demo_data_enable:true,cash_register_enable:false,theme_settings:{preset:'github'},first_run_decided:true,currency:'₹',stock_management:true});
         await db.collection('users').insertOne({_id:user,license,branch_id:branch,username:'bakery',activate:true,
             usertype:restricted||writeOnly||noReprint||process.argv.includes('--quick-sale-denied')||process.argv.includes('--basket-no-access')||process.argv.includes('--no-customers')?'cashier':walletRemoval?'super_admin':'owner',password:await api('bcryptjs').hash(password,10),
             branch_access:[{branch_id:branch,branch_name:'Test Bakery'}],access:{sales:{write:!restricted,read:!writeOnly,...(walletRemoval&&!restricted&&!writeOnly?{delete:true}:{})},
@@ -50,7 +50,7 @@ exports.start = async function ({restricted=false}={}) {
                     ? {item:{read:true,write:true}} : {}),...(process.argv.includes('--catalog-display')?{plan:{read:!restricted}}:{})},authVersion:1});
         await db.collection('payment_method').insertOne({license,branch_id:branch,payment_field:'Cash',enabled:true});
         await db.collection('payment_method').insertOne({license,branch_id:branch,payment_field:'Card',enabled:true});
-        if(process.argv.includes('--upi')){
+        if(process.argv.includes('--upi') || process.argv.includes('--large-split')){
             await db.collection('branches').updateOne({_id:branch},{$set:{country:'IN'}});
             await db.collection('payment_method').insertOne({license,branch_id:branch,payment_field:'UPI',enabled:true});
         }
