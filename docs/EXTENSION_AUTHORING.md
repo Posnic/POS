@@ -71,6 +71,7 @@ The test creates the databases, runs the worker and checks these outcomes.
 
 | Situation | Expected outcome |
 |---|---|
+| A company reconnects while another till is matching a sale or competing to claim a refund. | Stop the old attempt even when the mapping is identical. Keep the sale queued locally and leave the new refund unclaimed. Start a fresh replay to match the existing receipt or claim the refund. |
 | A company disconnects, reconnects with the same mapping, or a till disconnects after reservation. | Recheck the connection before sending. Release only this unsent reservation. Leave earlier uncertain exports intact. |
 | A refund or its original sale is no longer settled at the final check. | Stop before sending. Reconcile the changed source before trying again. |
 | Two tills approve the same $25 sale. One loses its reply. | One provider receipt. Both tills can reconcile it after reconnecting to the original company and mapping. |

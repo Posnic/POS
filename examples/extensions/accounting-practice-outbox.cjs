@@ -133,15 +133,21 @@ function practiceOutbox(db, shop, company, readEvent) {
       'Invalid document or mapping'
     );
     if (simulation.offline) return 'offline';
-    const source = await readEvent(eventId);
-
+    // Another till may advance the journal while this attempt is waiting.
+    // A new connection is a different consent decision, even for the same mapping.
+    let connectionRevision;
     for (let attempt = 0; attempt < 12; attempt++) {
       const current = await journal.findOne({ _id: key });
+      if (attempt === 0) connectionRevision = current?.connectionRevision;
       requireDemo(
-        current?.connected && current.item === item && current.account === account,
+        current?.connected &&
+          current.item === item &&
+          current.account === account &&
+          current.connectionRevision === connectionRevision,
         'Company disconnected or mapping changed'
       );
-      const expected = { _id: key, revision: current.revision, connected: true };
+      const source = await readEvent(eventId);
+      const expected = { _id: key, revision: current.revision, connectionRevision, connected: true };
       const prior = current.jobs.find((j) => j.jobId === jobId);
       if (prior) {
         requireDemo(same(prior.document, document), 'Event conflict');

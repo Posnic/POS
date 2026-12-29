@@ -387,6 +387,13 @@ test('independent till databases replay only one sale and enforce a shared refun
   const pending = (await c.read()).state.jobs.find((job) => job.jobId === raceKey.jobId);
   assert.equal(pending.status, 'queued');
   await two.connect(mapping);
+  const reconnect = async () => {
+    await two.disconnect();
+    await two.connect(mapping);
+  };
+  await assert.rejects(afterSnapshot(reconnect).replay(c, concurrent), /disconnected/);
+  assert.equal((await c.read()).state.jobs.find((j) => j.jobId === raceKey.jobId).status, 'queued');
+  assert.equal(await receipts.countDocuments(raceKey), 1);
   assert.equal(await one.replay(c, concurrent), 'posted');
   assert.equal(await receipts.countDocuments(raceKey), 1);
 
@@ -399,6 +406,10 @@ test('independent till databases replay only one sale and enforce a shared refun
   });
   await a.preview(beforeSend, 100, concurrent);
   await a.approve(beforeSend);
+  // Losing the claim race to a reconnect cannot silently reuse the new consent.
+  await assert.rejects(afterSnapshot(reconnect).replay(a, beforeSend), /disconnected/);
+  assert.equal(await receipts.countDocuments(beforeKey), 0);
+  assert.equal(await journal.countDocuments({ 'jobs.jobId': beforeKey.jobId }), 0);
   const afterClaim = (pause) => coordinator({
     collection(name) {
       if (name !== 'practice_export_journal') return shared.collection(name);
