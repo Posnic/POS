@@ -1271,7 +1271,10 @@ function respondError(res, error) {
   res.status(status || 500).json({
     error: {
       code: status ? error.code || 'extension_access_denied' : 'extension_operation_unresolved',
-      message: status
+      ...(error.outcomeUnknown === true ? { outcomeUnknown: true } : {}),
+      message: error.outcomeUnknown === true
+        ? 'The provider may have accepted this action. Check its status before trying again.'
+        : status
         ? accessMessages[error.code] || error.message
         : 'The operation needs recovery. Do not submit another payment.',
     },

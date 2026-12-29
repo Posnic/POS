@@ -30,6 +30,69 @@ test('external event input rejects arbitrary fields, tax assumptions, invalid to
     { ...event(), lines: [{ ...event().lines[0], quantity: Number.MAX_SAFE_INTEGER }] }])
     assert.throws(() => validate(data), /external_sale/);
 });
+test('marketplace event and product identities must be strings, even on replay', () => {
+  const input = event();
+  for (const changed of [
+    { eventId: [input.eventId] }, { currency: ['HKD'] },
+    { lines: [{ ...input.lines[0], productId: [productId] }] },
+  ]) assert.throws(() => validate({ ...input, ...changed }), /external_sale/);
+});
+
+test('synthetic HKD order replay and stock conflict preserve one receipt and one stock operation', async t => {
+  const server = await MongoMemoryServer.create();
+  let client;
+  t.after(async () => { await client?.close(); await server.stop(); });
+  client = await MongoClient.connect(server.getUri());
+  const db = client.db('synthetic_orders');
+  const sales = db.collection('sales');
+  const items = db.collection('items');
+  const scope = { license, branchId, actorId: new ObjectId(userId) };
+  await db.collection('branches').insertOne({ _id: branchId, license, currency: 'HKD' });
+  await items.insertOne({ _id: new ObjectId(productId), license, branch_id: branchId,
+    track_inventory: true, available_quantity: 10, item_status: 'regular',
+    name: 'Practice item', unit: 'unit', company_price: 4 });
+  const input = { ...event(), sourceOrder: { reference: 'SYNTHETIC-ORDER-1', orderedAt: '2020-01-01T20:00:00.000Z' } };
+  const notifications = [];
+  const args = { db, scope, descriptor, actor: { userId }, approval, input,
+    notify: async saved => { notifications.push(saved); throw Error('Synthetic notification timeout'); } };
+  // Force every competing importer past its initial lookup before any insert.
+  const readers = 12;
+  let count = 0, release;
+  const barrier = new Promise(resolve => { release = resolve; });
+  const collection = db.collection.bind(db);
+  const read = sales.findOne.bind(sales);
+  t.mock.method(db, 'collection', (name, ...args) => name === 'sales' ? sales : collection(name, ...args));
+  t.mock.method(sales, 'findOne', async (...args) => {
+    const row = await read(...args);
+    if (++count === readers) release();
+    if (count <= readers) await barrier;
+    return row;
+  });
+  const receipts = await Promise.all(Array.from({ length: readers }, () => postExternalSale(args)));
+  assert.ok(receipts.every(receipt => receipt.saleId === receipts[0].saleId));
+  assert.equal(await sales.countDocuments(), 1);
+  assert.equal(notifications.length, 1);
+  assert.deepEqual(notifications[0], await read({}));
+  const stock = async () => (await items.findOne({ _id: new ObjectId(productId) })).available_quantity;
+  assert.equal(await stock(), 10);
+  const { runStockBatch } = require('../api/src/services/extension-stock-journal');
+  const command = { extensionId: descriptor.id, operationId: input.eventId,
+    lines: [{ itemId: productId, quantityMilli: 2000 }] };
+  const debit = () => runStockBatch(db, scope, command);
+  assert.equal((await debit()).status, 'committed');
+  await assert.rejects(runStockBatch(db, scope, { ...command,
+    lines: [{ itemId: productId, quantityMilli: 3000 }] }), { code: 'stock_batch_conflict' });
+  await assert.rejects(postExternalSale({ ...args, input: { ...input, sourceReference: 'CHANGED' } }),
+    { code: 'external_sale_conflict', status: 409 });
+  await assert.rejects(postExternalSale({ ...args, input: { ...input, eventId: [input.eventId] } }),
+    { code: 'external_sale_payload_invalid', status: 422 });
+  assert.equal((await debit()).status, 'committed');
+  assert.deepEqual(await postExternalSale(args), receipts[0]);
+  assert.equal(await stock(), 8);
+  assert.equal(await sales.countDocuments(), 1);
+  assert.equal(notifications.length, 1);
+});
+
 test('real database posting is atomic and scoped; retries preserve cost and never change stock or till cash', async () => {
   let server, client, http;
   try {
@@ -109,6 +172,16 @@ for (const direct of [false,true]) test('marketplace credit survives retries ' +
     assert.equal(sale.payment_mode,'Credit');assert.equal(sale.payment_pending,19);assert.equal(sale.paid_amount,0);assert.deepEqual(sale.multi_payment,{});
     assert.equal(String(sale.customer_id),String(customerId));assert.equal(sale.date.toISOString(),input.sourceOrder.orderedAt);
     assert.equal(await db.collection('transaction').countDocuments(),1);
+    const ledger = db.collection('transaction');
+    const original = await ledger.findOne({ sale_id: sale._id });
+    for (const patch of [{ license: new ObjectId() }, { branch_id: new ObjectId() },
+      { customer_id: new ObjectId() }, { sale_id: new ObjectId() }, { type: 'in' }, { sale_total: 18 }]) {
+      const damaged = { ...original, ...patch };
+      await ledger.replaceOne({ _id: original._id }, damaged);
+      await assert.rejects(postExternalSale(args), { code: 'external_sale_credit_conflict', status: 409 });
+      assert.deepEqual(await ledger.findOne({ _id: original._id }), damaged);
+    }
+    await ledger.replaceOne({ _id: original._id }, original);
     const Base = api('./src/models/base.model');
     const credit = new (api('./src/services/credit.service'))();
     const sync = api('./src/services/invoice-sync');

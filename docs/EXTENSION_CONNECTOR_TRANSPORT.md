@@ -125,6 +125,37 @@ Local checks: `tests/extension-external-sales.test.cjs`, the Gateway's
 posting, concurrency, cost snapshots, revocation, till reconnect and provisional
 profit. Deployment and provider workflow acceptance remain separate checks.
 
+### Delivery timeouts and order replay
+
+A failed response to a dispatched write or management operation carries
+`error.outcomeUnknown: true` alongside the transport error code. The message
+asks staff to check the outcome first. A timeout, an uncorrelated response or
+an unreadable acknowledgement can all follow a successful booking.
+
+1. Before sending a booking, the connector should save a durable operation ID
+   for that provider, order and branch. Keep it across reconnects. The per-call
+   transport request ID changes on each request.
+2. On an unknown outcome, stop booking attempts. Look up the original booking
+   through a read operation. If the provider confirms the booking, record the
+   existing reference and reconcile the original operation.
+3. If the lookup is inconclusive, leave the delivery unresolved for review.
+   Do not dispatch another driver based on a missing reply.
+
+The shared host performs no automatic retry. Its synthetic test covers an
+accepted request followed by the actual 15-second timeout and a separate
+readback. Durable booking deduplication across connector restarts and staff
+retries must also be verified in the private connector.
+
+External sales require string event IDs, product IDs and currency codes.
+Keep the same event ID on every retry. A reused event ID with changed order
+details returns a conflict. Only the successful inserter requests immediate
+sales synchronization. A missed notification relies on periodic sync.
+Stock operations have a separate journal. Never infer a second deduction
+from an external sale receipt. If the customer credit entry belongs to a
+different sale, shop, branch or customer, or its type or original total
+differs, the importer returns `external_sale_credit_conflict`. Stop and
+reconcile the ledger without overwriting repayments or issuing a new event ID.
+
 ## Desktop credentials
 
 The Desktop host validates the installed package and the separately signed native bundle. The paired gateway supplies the device credential after branch and background-access checks. Electron safeStorage encrypts the installation settings before the local API writes extension_desktop_grants. This collection stays on the issuing device. The process registers a temporary loopback endpoint and reconstructs the child configuration in memory only. Unavailable OS protection or missing consent leaves setup inactive. Restart the desktop after installation or a consent change.

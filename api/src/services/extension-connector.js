@@ -5,8 +5,9 @@ const crypto = require('node:crypto');
 
 const MAX_REQUEST = 768 * 1024;
 const MAX_RESPONSE = 4 * 1024 * 1024;
+class ConnectorError extends Error {}
 const fail = (code, status = 403) => {
-  throw Object.assign(new Error(code), { code, status });
+  throw Object.assign(new ConnectorError(code), { code, status });
 };
 
 // Operations are declared by the signed package. Transport destinations and
@@ -199,8 +200,14 @@ async function requestConnector({
       fail('extension_connector_invalid_response', 502);
     return result.result;
   } catch (error) {
-    if (error.code?.startsWith('extension_connector_')) throw error;
-    fail('extension_connector_unavailable', 503);
+    // Once dispatched, even a malformed or missing acknowledgement may
+    // follow a successful provider write. Preserve existing transport codes.
+    const failure = error instanceof ConnectorError ? error : Object.assign(
+      new ConnectorError('extension_connector_unavailable'),
+      { code: 'extension_connector_unavailable', status: 503 }
+    );
+    if (permissions.includes('write') || permissions.includes('manage')) failure.outcomeUnknown = true;
+    throw failure;
   } finally {
     clearTimeout(timer);
   }

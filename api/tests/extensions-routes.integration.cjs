@@ -89,6 +89,25 @@ const request = (path, { token = 'owner', body, key = 'request-operation-001' } 
     },
     ...(body ? { body: JSON.stringify(body) } : {}),
   });
+test('connector route warns of an uncertain delivery without returning private diagnostics', async t => {
+  const service = require('../src/services/extension-connector');
+  let writes = 0;
+  t.mock.method(service, 'requestConnector', async () => {
+    writes++;
+    throw Object.assign(Error('Synthetic private connector diagnostic'), {
+      code: 'extension_connector_unavailable', status: 503, outcomeUnknown: true,
+    });
+  });
+  const result = await request('/connector', { body: { operation: 'delivery.book', payload: {} } });
+  const data = await result.json();
+  assert.equal(result.status, 503, JSON.stringify(data));
+  assert.equal(data.error.code, 'extension_connector_unavailable');
+  assert.equal(data.error.outcomeUnknown, true);
+  assert.match(data.error.message, /check its status/i);
+  assert.doesNotMatch(JSON.stringify(data), /private connector diagnostic/i);
+  assert.equal(writes, 1);
+});
+
 test('damaged queue is distinct from missing setup and does not prevent a branch emergency stop', async (t) => {
   const fs = require('node:fs');
   const path = require('node:path');

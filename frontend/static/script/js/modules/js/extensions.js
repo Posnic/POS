@@ -147,11 +147,19 @@
         },
         resolve,
         function (xhr) {
-          var detail = xhr.responseJSON && xhr.responseJSON.error;
+          var detail = xhr?.responseJSON?.error;
+          if (path.endsWith("/connector") && !detail?.code) {
+            detail = {
+              code: "EXTENSION_CONNECTION_FAILED",
+              outcomeUnknown: true,
+              message: "The connector response was lost. Check the original action before trying again.",
+            };
+          }
           var error = new Error(
             (detail && detail.message) ||
               "Unable to reach Posnic. Check the connection and retry.",
           );
+          if (detail?.outcomeUnknown === true) error.outcomeUnknown = true;
           error.code = (detail && detail.code) || "EXTENSION_CONNECTION_FAILED";
           if (error.message === "extension_install_not_configured" || error.code === "extension_install_not_configured")
             error.message = "Extension installation is not configured on this host. Ask your administrator to finish setup.";

@@ -80,6 +80,7 @@
           id: message.id,
           ok: false,
           error: {
+            ...(message.method === 'connector' && error.outcomeUnknown === true ? { outcomeUnknown: true } : {}),
             code:
               typeof error.code === "string"
                 ? error.code

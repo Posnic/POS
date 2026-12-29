@@ -78,7 +78,13 @@ async function upload(t, page, scope, db, descriptor, { filename, permission, ti
   page.on('response', onResponse);
   page.on('requestfailed', onFailure);
   try {
-    await verify.press('Enter');
+    // Traverse the real file-to-button tab order before submitting. Never
+    // retry a key press on timeout, as the first upload may already be in flight.
+    const picker = page.locator('#px-upload input[type=file]');
+    await picker.focus();
+    await page.keyboard.press('Tab');
+    assert.equal(await verify.evaluate(el => document.activeElement === el), true);
+    await page.keyboard.press('Enter');
     await page.getByText(/Approved by Posnic for this ZIP/).waitFor();
     assert.equal(stage.requests, 1, 'one confirmation should stage exactly one ZIP');
     assert.equal(stage.responses.length, 1);
