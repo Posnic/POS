@@ -872,15 +872,16 @@ async function followUp(req, text, subject, local, fragment) {
       );
   const implicit = !checkout && !req.body.checkout_draft && cashCount(input);
   if (implicit) sale = [input, implicit.qty + ' of them'];
-  const quantityReply =
-    !sale && req.body.conversation_id && !req.body.checkout_draft && !req.body.cart_review
-      ? standaloneQuantity(input)
-      : undefined;
+  const canReply =
+    !sale && req.body.conversation_id && !req.body.checkout_draft && !req.body.cart_review;
+  let quantityReply = canReply ? standaloneQuantity(input) : undefined;
+  const withUnits = canReply && /^(.+?) (?:pieces?|units?|pcs?)$/.exec(input);
+  const quoteCount = withUnits ? standaloneQuantity(withUnits[1]) : undefined;
   const stock = remaining || local?.position !== undefined || local?.again;
   const available = /^(?:are|is) (.+?) (?:available|in stock)$/.exec(input);
   const revision = /^(?:(?:what|how) about|and for) (.+)$/.exec(input);
   const ref = subject ? 'them' : stock ? undefined : price || (sale || available || revision)?.[1];
-  if (!ref && !stock && !unit && !quantityReply) return null;
+  if (!ref && !stock && !unit && !quantityReply && !validQuantity(quoteCount)) return null;
   // Bare numeric price lookups may be barcodes. A revision or a spoken
   // number can change the count without naming the product again.
   const quantityOnly =
@@ -917,7 +918,19 @@ async function followUp(req, text, subject, local, fragment) {
     prior.basket_context?.length === 1 &&
     !req.body.cart_review &&
     !req.body.checkout_draft;
-  if (quantityReply && !pendingCash) return null;
+  // A correction to a price inquiry must never resume a cash checkout.
+  const pendingQuote =
+    prior?.intent === 'price_estimate_help' &&
+    prior.awaiting_quote_quantity === true &&
+    !sale &&
+    !pendingCash &&
+    !req.body.cart_review &&
+    !req.body.checkout_draft &&
+    prior.basket_context?.length === 1 &&
+    (validQuantity(quantityReply) || validQuantity(quoteCount) || validQuantity(fragment?.qty));
+  if (pendingQuote && validQuantity(quoteCount)) quantityReply = quoteCount;
+  if (!pendingQuote && !ref && !stock && !unit && !quantityReply) return null;
+  if (quantityReply && !pendingCash && !pendingQuote) return null;
   // A catalog result identifies the item only. Never infer a quantity or
   // displace a checkout. Cash reviews reload the item by ID in this outlet.
   if (
@@ -953,7 +966,9 @@ async function followUp(req, text, subject, local, fragment) {
         clarify: 'Which item do you mean? Give the item name or SKU.',
       };
   } else if (
-    (!pendingCash && !['price_estimate', 'item_availability'].includes(prior?.intent)) ||
+    (!pendingCash &&
+      !pendingQuote &&
+      !['price_estimate', 'item_availability'].includes(prior?.intent)) ||
     prior.scope?.branch_id !== branchId
   )
     return missingItem;
@@ -978,18 +993,19 @@ async function followUp(req, text, subject, local, fragment) {
     selected.some((row) => !row || !/^[a-f0-9]{24}$/.test(row.id))
   )
     return missingItem;
-  const kind = quantityReply
-    ? 'sale'
-    : local?.quantity !== undefined
-      ? 'availability'
-      : subject ||
-        (sale
-          ? 'sale'
-          : stock
-            ? 'stock'
-            : available || (revision && prior.intent === 'item_availability')
-              ? 'availability'
-              : 'price');
+  const kind =
+    quantityReply && pendingCash
+      ? 'sale'
+      : local?.quantity !== undefined
+        ? 'availability'
+        : subject ||
+          (sale
+            ? 'sale'
+            : stock
+              ? 'stock'
+              : available || (revision && prior.intent === 'item_availability')
+                ? 'availability'
+                : 'price');
   if (local?.position !== undefined) {
     const position = local.position === 'last' ? selected.length : local.position;
     if (prior.presentation?.rows?.length !== selected.length || !selected[position - 1])
@@ -1646,7 +1662,17 @@ function shortProductRead(text) {
       phrase
     );
   if (amount) {
-    const n = standaloneQuantity(amount[1]);
+    const raw = amount[1].replace(/ (?:pieces?|units?|pcs?)$/, '');
+    const n = standaloneQuantity(raw);
+    if (
+      !validQuantity(n) &&
+      (raw === 'zero' ||
+        n !== undefined ||
+        /^[-+]?\d+(?:\.\d+)?$/.test(raw) ||
+        (raw.split(' or ').length === 2 &&
+          raw.split(' or ').every((x) => standaloneQuantity(x) !== undefined)))
+    )
+      return { askQuoteQuantity: true };
     if (n && validQuantity(n))
       return { query: 'How much for ' + n + ' of them including tax', qty: n, keepDiscount: true };
   }
@@ -1911,7 +1937,41 @@ async function fromChat(req, question, prefs, selected) {
   const taxQuestion = readPrice && taxPriceQuestion(text);
   if (taxQuestion) text = taxQuestion;
   const fragment = readPrice && req.body.conversation_id && shortProductRead(text);
-  if (fragment) text = fragment.query;
+  if (
+    fragment?.askQuoteQuantity &&
+    (req.assistAccess.cloud || ['community', 'unknown'].includes(req.assistAccess.state))
+  ) {
+    const data = {
+      intent: 'price_estimate_help',
+      answer: 'What quantity should I price? Enter one positive quantity, for example 3.',
+    };
+    let context;
+    if (req.assistAccess.cloud) {
+      requireItems(req, prefs);
+      requireQuoteRead(req);
+      const last = await platform.previousAnswer(req, req.body.conversation_id, {
+        requireLastMessage: true,
+      });
+      const id = require('./ai-assist-product-context').productForRead(req, last);
+      if (/^[a-f0-9]{24}$/i.test(id || '') && !last.quote_basis) {
+        context = {
+          scope: { branch_id: String(req.tenantContext.branchId) },
+          awaiting_quote_quantity: true,
+          basket_context: [{ id }],
+        };
+      } else
+        data.answer =
+          'Which product and quantity should I price? Include the name or SKU and one positive quantity.';
+    } else
+      data.answer =
+        'In an empty New Sale, enter one positive quantity and check the total with tax.\nRemove the item when you finish checking.';
+    const conversation_id = await platform.saveMessage(req, req.body.conversation_id, 'user', {
+      question,
+    });
+    await platform.saveMessage(req, conversation_id, 'assistant', { ...data, ...context });
+    return { ...data, conversation_id };
+  }
+  if (fragment?.query) text = fragment.query;
   const quoteProfit = require('./ai-assist-quote-profit');
   if (quoteProfit.requested(text)) return quoteProfit.answer(req, question, prefs);
   const coverage = readPrice && orderCoverage(text);
