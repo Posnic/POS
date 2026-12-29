@@ -1316,6 +1316,13 @@ async function followUp(req, text, subject, local, fragment, conversation) {
     selected.some((row) => !row || !/^[a-f0-9]{24}$/.test(row.id))
   )
     return missingItem;
+  // A product lookup names the item but never authorizes using the entire
+  // outlet balance as the customer's requested quantity.
+  if (fragment?.whole && selected.some((row) => !validQuantity(row.qty))) {
+    return selected.length === 1 && !prior.checkout_draft_active
+      ? { kind: 'price', quoteItem: selected[0].id, clarify: 'How many units should I price?' }
+      : { kind: 'price', clarify: 'Which items and quantities should I price?' };
+  }
   if (conversation?.subject === 'price') {
     if (selected.some((row) => !validQuantity(row.qty)))
       return {
@@ -2015,6 +2022,12 @@ function shortProductRead(text) {
     .replace(/\s+/g, ' ')
     .replace(/^(?:and|so) /, '')
     .replace(/ (?:right now|now|please|pls)$/, '');
+  if (
+    /^(?:how much|(?:what(?:'s| is) )?(?:the )?total) for all (?:of )?(?:them|these|those)$/.test(
+      priceSubject(phrase)
+    )
+  )
+    return { query: 'How much for them including tax', whole: true, keepDiscount: true };
   // Verification uses the saved unit price. A number supplied in a question
   // must never become a new rate, price, or quantity.
   if (
@@ -2898,16 +2911,20 @@ async function fromChat(req, question, prefs, selected) {
     await platform.saveMessage(req, conversation_id, 'assistant', result);
     return result;
   }
-  if (follow?.cashItem || follow?.stockItem) {
+  if (follow?.cashItem || follow?.stockItem || follow?.quoteItem) {
     const conversation_id = await platform.saveMessage(req, req.body.conversation_id, 'user', {
       question,
     });
     const data = { intent: 'price_estimate_help', answer: follow.clarify, conversation_id };
     await platform.saveMessage(req, conversation_id, 'assistant', {
       ...data,
-      ...(follow.stockItem ? { awaiting_stock_quantity: true } : { awaiting_cash_quantity: true }),
+      ...(follow.stockItem
+        ? { awaiting_stock_quantity: true }
+        : follow.quoteItem
+          ? { awaiting_quote_quantity: true }
+          : { awaiting_cash_quantity: true }),
       scope: { branch_id: String(req.tenantContext.branchId) },
-      basket_context: [{ id: follow.stockItem || follow.cashItem }],
+      basket_context: [{ id: follow.stockItem || follow.cashItem || follow.quoteItem }],
     });
     return data;
   }

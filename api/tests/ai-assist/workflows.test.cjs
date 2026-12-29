@@ -85840,6 +85840,32 @@ test('Returns after checkout require an unambiguous line, receipt and payment re
  const invalid=await other.next('Return one Coke');
  assert(!invalid.refund_request&&!invalid.receipt_context);
 });
+test('Whole quantity quotes distinguish on-hand stock from requested units',async()=>{
+ const {id,items}=await discountedQuoteFixture();
+ const start=await ask('Is Coke in stock and how much is it?');
+ const next=question=>post('ask',{question,conversation_id:start.conversation_id});
+ const all='How much for all of them?';
+ const prompt=await next(all);
+ assert.equal(prompt.intent,'price_estimate_help');
+ assert.match(prompt.answer,/quantity|how many/i);
+ assert.doesNotMatch(prompt.answer,/472\.00|matches/i);
+ const quote=await next('three');
+ assert.equal(quote.intent,'price_estimate',quote.answer);
+ assert.match(quote.answer,/141\.60/);
+ await items.updateOne({_id:id},{$set:{selling_price:50}});
+ for(const q of [all,'How much for all of those including tax?','What is the total for all of these?']){
+  const updated=await next(q);
+  assert.equal(updated.intent,'price_estimate',updated.answer);
+  assert.match(updated.answer,/177\.00/);
+  assert.ok(!updated.action&&!updated.proposal&&!updated.cash_review);
+ }
+ await next('Can I sell two?');
+ assert.match((await next(all)).answer,/118\.00/);
+ await next('how to find low stock ?');
+ assert.doesNotMatch((await next(all)).answer,/118\.00|177\.00|472\.00/);
+ assert.equal((await items.findOne({_id:id})).available_quantity,10);
+ assert.equal(await db.collection('sales').countDocuments(scope),0);
+});
 test('Quantity and total questions check the same stock and quote before cash confirmation',async()=>{
  const {id,items}=await discountedQuoteFixture();
  const sales=db.collection('sales'),reviews=db.collection('assist_cash_reviews');
