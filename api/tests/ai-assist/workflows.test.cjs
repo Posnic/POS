@@ -54115,7 +54115,7 @@ test('weekday and weekend comparisons use local calendar days and reconcile each
 for(const state of ['community','unknown'])test('weekday and weekend comparison directions in '+state,async()=>{
  cloud=false;subscriptionState=state;
  const report=await ask('Compare sales on weekdays and weekends.');
- assert.match(report.answer,/Sales History.*\n.*Monday–Friday.*Saturday–Sunday/);
+ assert.match(report.answer,/Sales History.*\n.*Monday to Friday.*Saturday and Sunday/);
  assert.ok(!report.presentation&&!report.metrics?.length);
 });
 test('weekday revenue and busy checkout hours distinguish recurring peaks from individual dates and receipt size',async t=>{

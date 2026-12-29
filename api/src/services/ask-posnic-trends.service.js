@@ -244,7 +244,7 @@ function groupedWeekdays(rows, start, end) {
   });
   report.presentation.calendarDates = [start.format('YYYY-MM-DD'), end.format('YYYY-MM-DD')];
   report.presentation.note =
-    'Monday–Friday vs Saturday–Sunday. Daily averages count every selected calendar date, including days without sales. Fully returned sales are excluded.';
+    'Monday to Friday vs Saturday and Sunday. Daily averages count every selected calendar date, including days without sales. Fully returned sales are excluded.';
   return report;
 }
 

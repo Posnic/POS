@@ -4302,7 +4302,7 @@ class AskPosnicController {
           if (available) {
             data.link = '#/sales';
             data.answer = require('../services/ask-posnic-trends.service').dayGroups(question)
-              ? 'Open Sales History and choose dates.\nCompare Monday–Friday and Saturday–Sunday daily averages.'
+              ? 'Open Sales History and choose dates.\nCompare daily averages for Monday to Friday vs Saturday and Sunday.'
               : 'Open Sales History and choose the date range.\nAdd up sales for each weekday and compare the totals.';
           } else
             data.answer = 'Ask your manager for access to Sales History and financial reports.';
