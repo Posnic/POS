@@ -121,7 +121,7 @@ test('intro handles an existing pack quietly on current and legacy servers only'
   const post = (params, done, fail) => {
     assert.deepStrictEqual(Array.from(params.quietStatuses), [400]);
     assert.strictEqual(params.url, 'items/demo');
-    assert.strictEqual(params.data, '{}');
+    assert.deepStrictEqual(JSON.parse(params.data), { keepExisting: true });
     success = done;
     failure = fail;
   };

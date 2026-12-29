@@ -8505,7 +8505,7 @@ PosnicPro.settings.installIntroSamples = function (options) {
     PosnicPro.settings.demoProgress.open(options.title, options);
     // Older servers return 400 for an existing pack. Let this callback handle
     // validation errors once, before the shared request handler shows a toast.
-    PosnicPro.post({ url: 'items/demo', data: JSON.stringify({}), quietStatuses: [400] }, function (response) {
+    PosnicPro.post({ url: 'items/demo', data: JSON.stringify({keepExisting: true}), quietStatuses: [400] }, function (response) {
         PosnicPro.settings.demoProgress.close(response.message, response.type === 'success');
     }, function (xhr) {
         var resp = xhr.responseJSON;
