@@ -85328,6 +85328,51 @@ async function useDailyReportClock(t){
     {$set:{time_zone:previous.time_zone}}:{$unset:{time_zone:''}}));
 }
 
+test('dated earnings use outlet days, resolve a weekday clarification and exclude unrelated bills',async t=>{
+  await setMode('ask');
+  await useDailyReportClock(t);
+  const local=require('moment-timezone').tz('Asia/Kolkata').startOf('day');
+  const monday=local.clone().subtract((local.day()+6)%7||7,'days');
+  const bill={...scope,date:monday.toDate(),sale_process:'Add',payment_mode:'Cash',payment_status:'Paid',sales_total:220,items_total:220,tax:10,total_companyprice:40};
+  const outlets=db.collection('branches');
+  const old=await outlets.findOneAndUpdate({_id:branch},{$set:{client_dateformat:'mm/dd/yyyy'}});
+  t.after(()=>outlets.updateOne({_id:branch},Object.hasOwn(old,'client_dateformat')?
+    {$set:{client_dateformat:old.client_dateformat}}:{$unset:{client_dateformat:''}}));
+  const sales=db.collection('sales');
+  await sales.insertMany([bill,{...bill,training:true},{...bill,branch_id:otherBranch},
+    {...bill,license:new ObjectId()},{...bill,date:local.toDate()},{...bill,date:local.clone().subtract(14,'days').toDate()}]);
+  await db.collection('expenses').insertOne({...scope,date:monday.toDate(),amount:15});
+  const before=await sales.find({}).toArray();
+  for(const q of ['How much did I earn in the last 14 days?','Show our earnings over the past two weeks']){
+    const result=await ask(q);
+    assert.match(result.answer,/Recorded sales INR 440\.00\nNet profit INR 325\.00/);
+    assert.equal(result.scope.from,local.clone().subtract(13,'days').toISOString());
+    assert.equal(result.period,'custom');
+  }
+  for(const question of ['last Monday',monday.format('YYYY-MM-DD'),monday.format('MM/DD/YYYY')]){
+    const first=await ask('How much did I earn on Monday?');
+    assert.match(first.answer,/Which Monday/);
+    const r=await post('ask',{question,conversation_id:first.conversation_id});
+    assert.match(r.answer,/Recorded sales INR 220\.00\nNet profit INR 155\.00/);
+    assert.equal(r.scope.from,monday.toISOString());
+    assert.equal(r.scope.to,monday.clone().endOf('day').toISOString());
+  }
+  for(const question of ['How much did I earn last Monday?','How much did I earn over the past two weeks?']){
+    const denied=await post('ask',{question},{bearer:staffToken});
+    assert.match(denied.answer,/permission|access/i);
+    assert.ok(!denied.metrics?.length&&!denied.presentation);
+  }
+  const stale=await ask('How much did I earn on Monday?');
+  const follow=question=>post('ask',{conversation_id:stale.conversation_id,question});
+  await follow('How to find low stock?');
+  assert.ok(!(await follow('last Monday')).paired_sales);
+  const {datedEarnings}=require('../../src/services/ask-posnic-conversation');
+  for(const q of ['How much did I earn on Tea last Monday?','How much did I earn in cash last 14 days?','Show our earnings last 7 days for Lee'])
+    assert.ok(!datedEarnings(q));
+  assert.ok(!datedEarnings('last Monday',{intent:'clarification',pending_earnings_day:String(otherBranch)},String(branch)));
+  assert.deepEqual(await sales.find({}).toArray(),before);
+});
+
 test('paired earnings choices use one receipt basis, preserve the profit type and re-read each period', async (t) => {
   await setMode('ask');
   await useDailyReportClock(t);

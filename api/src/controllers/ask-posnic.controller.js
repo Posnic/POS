@@ -2384,7 +2384,11 @@ class AskPosnicController {
         question
       );
       const weekdayReports = require('../services/ai-assist-weekday');
-      const weekdayReply = weekdayReports.needsContext(question);
+      const weekdayReply =
+        weekdayReports.needsContext(question) ||
+        (req.body.conversation_id &&
+          preferences.store_conversations &&
+          require('../services/ai-assist-largest-bill').calendarOnly.test(question));
       const balanceFollowup =
         ageReply &&
         (req.assistAccess.cloud
@@ -2463,7 +2467,17 @@ class AskPosnicController {
         return res
           .status(categoryReply.status)
           .json({ type: 'error', message: categoryReply.message });
+      const datedIncome =
+        req.assistAccess.cloud &&
+        !req.body.cart_review &&
+        !req.body.checkout_draft &&
+        conversation.datedEarnings(
+          question,
+          preferences.store_conversations && priorAnswer,
+          String(req.tenantContext.branchId)
+        );
       const followup =
+        datedIncome ||
         spending.switchReport(expenseChange, priorAnswer, req.tenantContext.branchId) ||
         customerTrends.followUp(segment, priorAnswer, req.tenantContext.branchId) ||
         productReports.followup(productReply, priorAnswer) ||
@@ -2959,6 +2973,7 @@ class AskPosnicController {
       );
       if (defaultTax) return res.json({ type: 'success', data: defaultTax });
       const estimate =
+        !datedIncome &&
         !coverProduct &&
         !(
           (budgetMeasure || budgetRevision || quantityEdit || explanationChoice) &&
@@ -4687,6 +4702,9 @@ class AskPosnicController {
           : conversation.fallback(question);
         const data = await reportChoices(req, preferences, {
           ...response,
+          ...(followup.earningsDay && preferences.store_conversations
+            ? { pending_earnings_day: String(req.tenantContext.branchId) }
+            : {}),
           ...(followup.pendingReceiptCount
             ? {
                 pending_receipts: {
@@ -5494,6 +5512,30 @@ class AskPosnicController {
           )
         : null;
       let measureRange, measureContext;
+      if (intent === 'profit' && followup.earningsWindow) {
+        const branch = await req.db
+          .collection('branches')
+          .findOne(
+            { _id: req.tenantContext.branchId, license: req.tenantContext.licenseId },
+            { projection: { client_dateformat: 1 } }
+          );
+        if (!branch)
+          return res.status(409).json({ type: 'error', message: 'Review the current outlet.' });
+        const calendar = require('../services/ai-assist-largest-bill');
+        measureRange = calendar.reportWindow(
+          followup.earningsWindow,
+          'today',
+          model.timeZone,
+          branch
+        );
+        if (measureRange.period !== 'custom' || +measureRange.start_date > Date.now())
+          return res
+            .status(400)
+            .json({
+              type: 'error',
+              message: 'Choose a valid earnings period ending today or earlier.',
+            });
+      }
       if (
         ['recorded_total', 'receipt_average', 'gross_profit'].includes(intent) &&
         dashboardController.canSeeFinancials(req.user)
@@ -7015,11 +7057,14 @@ class AskPosnicController {
       };
       let answer;
       if (earnings.intents.includes(intent)) {
-        const label = weekdayRange
-          ? weekdayRange.label
-          : measureRange
-            ? stockWindow.label(filtered, model.timeZone, measureRange.partial)
-            : period;
+        const label =
+          followup.earningsWindow && measureRange
+            ? measureRange.label
+            : weekdayRange
+              ? weekdayRange.label
+              : measureRange
+                ? stockWindow.label(filtered, model.timeZone, measureRange.partial)
+                : period;
         answer = await earnings.read(
           req,
           model,

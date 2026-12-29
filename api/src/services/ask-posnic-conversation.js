@@ -83,10 +83,55 @@ const downloadOnly =
 const earningsMeasure =
   /^(?:i (?:mean|meant)\s+)?(?:the\s+)?(sales|revenue|turnover|total sales|profit|net profit)[.!?]*$/i;
 
+const incomeSubject =
+  /^(how much (?:did|have) (?:i|we|the (?:shop|business)) (?:earn(?:ed)?|ma[dk]e)|(?:what (?:are|were) |show (?:me )?)?(?:my|our|shop|business) earnings)\b/i;
 function earningsQuestion(question) {
-  return /^(?:how much (?:did|have) (?:i|we|the (?:shop|business)) (?:earn(?:ed)?|ma[dk]e)|(?:what (?:are|were) |show (?:me )?)?(?:my|our|shop|business) earnings)(?:\s+(?:so far|today|yesterday|(?:(?:this|last|previous) (?:week|month|year))))*[?.!]*$/i.test(
-    question.trim()
+  const text = question.trim();
+  const subject = incomeSubject.exec(text);
+  return (
+    !!subject &&
+    /^(?:\s+(?:so far|today|yesterday|(?:(?:this|last|previous) (?:week|month|year))))*[?.!]*$/i.test(
+      text.slice(subject[0].length)
+    )
   );
+}
+
+// Consume the entire time expression. A product, customer or tender
+// qualifier must never silently turn into an outlet-wide earnings report.
+function datedEarnings(question, previous, branch) {
+  const text = question
+    .trim()
+    .replace(/[?.!]+$/, '')
+    .replace(/\s+/g, ' ');
+  const subject = incomeSubject.exec(text);
+  if (
+    !subject &&
+    !(previous?.intent === 'clarification' && previous.pending_earnings_day === branch && branch)
+  )
+    return;
+  const when = text
+    .slice(subject?.[0].length || 0)
+    .trim()
+    .replace(/^(?:(?:in|over|for|during|on) )?(?:the )?/i, '')
+    .replace(/^past (day|week)$/i, 'past one $1');
+  if (!when) return;
+  const day = require('./ai-assist-weekday').request('profit on ' + when);
+  if (day?.intent === 'profit' && Number.isInteger(day.weekday))
+    return { ...day, includeSales: 'en' };
+  if (day?.clarification && day.suggestions?.length === 1 && /^[a-z]+$/i.test(when)) {
+    return {
+      clarification: day.clarification,
+      earningsDay: true,
+      suggestions: [(subject?.[0] || 'How much did I earn') + ' last ' + when],
+    };
+  }
+  const calendar = require('./ai-assist-largest-bill');
+  const rolling = calendar.rollingWindows(when);
+  if (
+    (rolling.length === 1 && rolling[0][0] === when) ||
+    calendar.calendarOnly.test(when.replace(/^from /i, ''))
+  )
+    return { intent: 'profit', includeSales: 'en', earningsWindow: when };
 }
 
 const visitWindow =
@@ -1428,6 +1473,7 @@ module.exports = {
   fallbackReport: (label) => fallbackReports.get(label),
   operationChoice,
   earningsQuestion,
+  datedEarnings,
   explicitReportPeriod,
   taxGuide,
   needsContext,
