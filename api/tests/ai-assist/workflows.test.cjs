@@ -85618,6 +85618,67 @@ test('discounted quote follows quantity revisions, honors opt-out and never char
  assert.equal(await db.collection('sales').countDocuments(scope),0);
  assert.equal((await items.findOne({_id:id})).available_quantity,10);
 });
+test('Replacement checkout rejects stale quotes and charges the freshly quoted variant only once',async()=>{
+ const {items}=await discountedQuoteFixture();
+ const family={variant_group_id:new ObjectId(),track_inventory:true,tax:18,tax_type:'exclusive'};
+ const tea=await item('SRC',{...family,name:'Tea',selling_price:80,available_quantity:2});
+ const green=await item('ALT',{...family,name:'Green Tea',selling_price:90,available_quantity:9});
+ const sales=db.collection('sales'),logs=db.collection('stocklogs');
+ const balances=async()=>Promise.all([tea,green].map(async _id=>(await items.findOne({_id})).available_quantity));
+ const reviewCount=()=>db.collection('assist_cash_reviews').countDocuments({});
+ const before=await reviewCount();
+ const start=async expected=>{
+  const {conversation_id}=await ask('Can I sell 5 Tea?');
+  const next=(question,options)=>post('ask',{question,conversation_id},options);
+  const replacement=await next('Use alternative 1');
+  assert.deepEqual(replacement.presentation.rows,[['Green Tea',5,9,'Available']]);
+  const quote=await next('What is the new total?');
+  assert.deepEqual(quote.presentation.rows,[['Green Tea',5,...expected]]);
+  assert.match((await next('Bill them')).answer,/How will the customer pay/);
+  return next;
+ };
+ const stale=await start(['INR 81.00','INR 531.00']);
+ await items.updateOne({_id:green},{$set:{selling_price:95}});
+ await stale('cash',{status:409});
+ assert.equal(await reviewCount(),before);
+ assert.deepEqual(await balances(),[2,9]);
+ const fresh=await start(['INR 85.50','INR 560.50']);
+ const review=await fresh('cash');
+ assert.equal(review.receipt_summary.total,560.5);
+ assert.deepEqual(review.receipt_summary.lines.map(line=>[line.item_id,line.qty]),[[String(green),5]]);
+ assert.equal(await sales.countDocuments(scope),0);
+ assert.deepEqual(await balances(),[2,9]);
+ const pay=()=>post('cash-sales/'+review.cash_review+'/confirm',{revision:0,cash_received:'600'});
+ const paid=await pay(),again=await pay();
+ assert.ok(again.duplicate&&paid.sales_id===again.sales_id);
+ const bills=await sales.find(scope).toArray();
+ assert.equal(bills.length,1);
+ const bill=bills[0];
+ assert.deepEqual([bill.payment_status,bill.payment_mode,bill.sales_sub_total,bill.tax,bill.sales_total,bill.cash_received,bill.change_due],['Paid','Cash',475,85.5,560.5,600,39.5]);
+ assert.deepEqual(await balances(),[2,4]);
+ const moves=await logs.find({view_item_id:{$in:[tea,green]}}).toArray();
+ assert.deepEqual(moves.map(m=>[String(m.view_item_id),m.opening_balance,m.closing_balance]),[[String(green),9,4]]);
+});
+test('Plain quotes recheck saved terms before opening a payment review',async()=>{
+ const {id,items,start}=await discountedQuoteFixture();
+ const branches=db.collection('branches');
+ const reviews=db.collection('assist_cash_reviews');
+ const before=await reviews.countDocuments({});
+ for(const [collection,filter,change,method] of [
+  [items,{_id:id},{selling_price:55},'Sell them for cash'],
+  [items,{_id:id},{tax:12},'card'],
+  [items,{_id:id},{tax_type:'inclusive'},'Sell both for cash'],
+  [branches,{_id:branch},{roundOff:true},'cash']
+ ]){
+  const next=await start('How much for 2 Coke including tax?');
+  if(!method.includes(' '))assert.match((await next('Bill them')).answer,/How will the customer pay/);
+  await collection.updateOne(filter,{$set:change});
+  await next(method,{status:409});
+  assert.equal(await reviews.countDocuments({}),before);
+ }
+ assert.equal(await db.collection('sales').countDocuments(scope),0);
+ assert.equal((await items.findOne({_id:id})).available_quantity,10);
+});
 test('discounted quote is refused after a price, tax, rounding or manager limit change',async()=>{
  const {start,id,items}=await discountedQuoteFixture();
  const branches=db.collection('branches');

@@ -1376,6 +1376,16 @@ async function followUp(req, text, subject, local, fragment, conversation) {
     ...(checkout?.basket
       ? { discountQuote: { basis: prior.quote_basis.lines, rate: checkout.rate } }
       : {}),
+    // A plain single-item quote has no discount object. Carry its pricing
+    // terms too, while still allowing an explicit change in unit count.
+    ...(sale &&
+    !catalog &&
+    !quoted &&
+    prior.intent === 'price_estimate' &&
+    prior.basket_context?.length === 1 &&
+    prior.quote_basis?.item
+      ? { discountQuote: { basis: prior.quote_basis, rate: 0 } }
+      : {}),
     ...(discount && !catalog && sale ? { discountQuote: discount } : {}),
     ...(quoted &&
     (revision || (discount && fragment?.keepDiscount)) &&
