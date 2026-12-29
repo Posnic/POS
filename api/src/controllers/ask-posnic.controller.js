@@ -1876,6 +1876,15 @@ class AskPosnicController {
         !transferReply?.cancel &&
         purchasing.quantityChoice(question, previousTurn);
       const quantityEdit = explicitEdit || productChoice;
+      const explanationChoice =
+        req.assistAccess.cloud &&
+        !req.body.checkout_draft &&
+        !req.body.cart_review &&
+        !purchase &&
+        !quantityEdit &&
+        !budgetRevision &&
+        purchasing.explanationChoice(question, previousTurn);
+      const planChoice = productChoice || explanationChoice;
       if (transferReply && previousTurn?.transfer_input) {
         const resumed = await transfers.resume(req, question, previousTurn, transferReply);
         if (resumed) return res.json({ type: 'success', data: resumed });
@@ -2394,7 +2403,7 @@ class AskPosnicController {
       const customerReceipts = req.assistAccess.cloud && routing.customerReceiptReply(question);
       const contextNeeded =
         !!refinedInvoices ||
-        !!productChoice ||
+        !!planChoice ||
         customerReceipts ||
         weekdayReply ||
         productReply ||
@@ -2413,7 +2422,7 @@ class AskPosnicController {
       const priorAnswer = refinedInvoices
         ? previousTurn
         : contextNeeded
-          ? (productChoice && previousTurn) ||
+          ? (planChoice && previousTurn) ||
             priorReport ||
             (await platform.previousAnswer(req, req.body?.conversation_id, {
               requireLastMessage:
@@ -2439,7 +2448,7 @@ class AskPosnicController {
           .json({ type: 'error', message: categoryReply.message });
       const followup =
         productReports.followup(productReply, priorAnswer) ||
-        (productChoice && { intent: 'purchase_budget', planning: previousTurn.scope }) ||
+        (planChoice && { intent: 'purchase_budget', planning: previousTurn.scope }) ||
         (creditSales && { intent: 'recent_sales', period: creditChoice.period }) ||
         selectedReport ||
         categoryReply ||
@@ -2933,7 +2942,7 @@ class AskPosnicController {
       const estimate =
         !coverProduct &&
         !(
-          (budgetMeasure || budgetRevision || quantityEdit) &&
+          (budgetMeasure || budgetRevision || quantityEdit || explanationChoice) &&
           followup.intent === 'purchase_budget'
         ) &&
         (await require('../services/ai-assist-price-estimate').fromChat(

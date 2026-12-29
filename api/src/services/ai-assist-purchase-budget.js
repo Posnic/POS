@@ -189,17 +189,57 @@ function budgetMeasure(text) {
   if (match) return { breakdown: true, product: match[1] || match[2] };
 }
 
-function explainAllocation(product, lines, amount, left) {
-  const matches = product
-    ? lines.filter(({ r }) => [r.item_name, r.barcode_id].some((v) => productKey(v) === product))
-    : lines;
+// A bare name or barcode answers only the immediately preceding clarification.
+// A named switch is scoped to the last explained plan, never to the whole catalog.
+function explanationChoice(question, previous) {
+  const context = previous?.budget_selection?.explanation;
+  if (previous?.intent !== 'purchase_budget' || !previous.scope?.budget || !context) return;
+  const text = productKey(sentence(question));
+  const change = /^(?:what|how) about (.+)$/.exec(text);
+  if (!change && !context.pending) return;
+  const key = (change?.[1] || text).replace(/^barcode\s*:?\s+/, '');
+  if (!key || /^(?:cancel|stop|yes|no|confirm|approve|ok|thanks|order these|order them)$/.test(key))
+    return;
+  const ids = context.options.filter((o) => o.keys.includes(key)).map((o) => o.id);
+  if (ids.length) return { breakdown: true, ids, product: key };
+}
+
+function allocationContext(measure, lines, previous) {
+  const focus = previous?.budget_selection?.explanation?.focus;
+  const ids = measure.ids || (!measure.product && focus ? [focus] : null);
+  const options = lines.map(({ r }) => ({
+    id: String(r.item_id),
+    keys: [r.item_name, r.barcode_id].map(productKey).filter(Boolean),
+  }));
+  const matches = lines.filter(
+    (_, i) =>
+      (!ids || ids.includes(options[i].id)) &&
+      (!measure.product || options[i].keys.includes(measure.product))
+  );
+  const context =
+    matches.length === 1
+      ? { focus: String(matches[0].r.item_id), options }
+      : { pending: true, options };
+  return { matches, context };
+}
+
+function explainAllocation(matches, amount, left) {
   if (!matches.length)
     return 'That product is outside the current restock plan. Check the item name or barcode.';
-  if (matches.length !== 1)
-    return 'Which product in the plan? Ask “Why buy” followed by its barcode.';
+  if (matches.length !== 1) {
+    const codes = matches
+      .slice(0, 3)
+      .map(({ r }) => r.barcode_id)
+      .filter(Boolean);
+    return (
+      'Which product in the plan? Reply with its barcode.' +
+      (codes.length ? '\n' + codes.join(' · ') + (matches.length > 3 ? ' …' : '') : '')
+    );
+  }
   const [{ r, need, buy, unit }] = matches;
   const stock =
     r.item_name +
+    (r.barcode_id && r.barcode_id !== r.item_name ? ' (' + r.barcode_id + ')' : '') +
     ' · Target ' +
     r.target +
     ' · ' +
@@ -238,7 +278,7 @@ function fundingAnswer(measure, lines, limit, left, code, money, excluded) {
     .filter(Boolean)
     .join(' ');
   if (!lines.length) return 'No eligible items to restock.' + (note ? ' ' + note : '');
-  if (measure.breakdown) return explainAllocation(measure.product, lines, amount, left);
+  if (measure.breakdown) return explainAllocation(measure.matches, amount, left);
   if (measure === 'left')
     return (
       amount(left) +
@@ -819,12 +859,12 @@ async function plan(req, model, settings, question, prior, saved) {
   const currency = policy(branch),
     code = currency.currencyCode;
   const previous = prior?.budget || prior?.pendingBudget;
-  const change = previous && revision(question);
-  const edit = prior?.budget && (quantityEdit(question) || quantityChoice(question, saved));
-  const rules = lotScope(
-    change || edit || (prior?.budget && budgetMeasure(question)?.breakdown) ? '' : question,
-    previous
-  );
+  const choice = prior?.budget && explanationChoice(question, saved);
+  const measure = prior?.budget && (choice || budgetMeasure(question));
+  const change = previous && !choice && revision(question);
+  const edit =
+    prior?.budget && !choice && (quantityEdit(question) || quantityChoice(question, saved));
+  const rules = lotScope(change || edit || measure?.breakdown ? '' : question, previous);
   if (!rules)
     return {
       intent: 'clarification',
@@ -896,14 +936,13 @@ async function plan(req, model, settings, question, prior, saved) {
   const { lines, left: available } = allocate(eligible(scoped, fast), limit, currency, lot);
   let left = available,
     adjustment;
-  const gaps = !!prior?.budget && shortfallRequest(question);
+  const gaps = !!prior?.budget && (!!measure || shortfallRequest(question));
   const current = lines.length
     ? snapshot(model, lines, limit, code, fast, result.plan, supplier, lot)
     : null;
   const basis =
     current && require('node:crypto').createHash('sha256').update(current).digest('hex');
-  const restore =
-    prior?.edited && (!question || budgetMeasure(question) || shortfallRequest(question));
+  const restore = prior?.edited && (!question || gaps);
   if (!question && saved?.budget_selection?.pending)
     return clarify(
       'Choose the product and quantity before reviewing orders. No order was created.'
@@ -958,13 +997,14 @@ async function plan(req, model, settings, question, prior, saved) {
   const missing = lines.filter((l) => !l.unit).length;
   const unassigned = lines.filter((l) => l.buy && !l.r.supplier_name).length;
   const partial = lines.filter((l) => l.buy && l.buy < l.qty).length;
-  const measure = prior?.budget && budgetMeasure(question);
+  const explanation = measure?.breakdown && allocationContext(measure, lines, saved);
   // Save quantities in allocation order before the read-only shortage view sorts its rows.
   const edited = !!(restore || edit);
   const selection =
     edited || gaps
       ? {
           basis,
+          ...(explanation && { explanation: explanation.context }),
           quantities: lines.map((l) => l.buy),
           ...(adjustment?.pending && { pending: adjustment.pending }),
         }
@@ -1029,7 +1069,15 @@ async function plan(req, model, settings, question, prior, saved) {
           money(left) +
           ' left.\nNo order was created.'
       : measure
-        ? fundingAnswer(measure, lines, limit, left, code, money, result.excluded)
+        ? fundingAnswer(
+            explanation ? { ...measure, matches: explanation.matches } : measure,
+            lines,
+            limit,
+            left,
+            code,
+            money,
+            result.excluded
+          )
         : gaps
           ? outstanding.length
             ? (gapSummary.length > 95
@@ -1144,6 +1192,7 @@ module.exports = {
   revisionGuide,
   quantityEdit,
   quantityChoice,
+  explanationChoice,
   quantityGuide,
   budgetQuestion,
   shortfallRequest,
