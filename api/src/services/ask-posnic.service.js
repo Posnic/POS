@@ -49,10 +49,23 @@ function productComparison(question) {
     .replace(/\s+/g, ' ');
   const after = /^(.*) for (.+)$/i.exec(text);
   const before =
-    /^(?:please )?compare (?:sales|revenue) for (.+?) ((?:this|last|previous) .+|today .+|yesterday .+)$/i.exec(
+    /^(?:please )?compare (?:sales|revenue) (?:for|of|from) (.+?) ((?:this|last|previous) .+|today .+|yesterday .+)$/i.exec(
       text
     );
-  for (const match of [after, before]) {
+  const named =
+    /^(?:please )?compare (.+?) (?:sales|revenue) (?:for )?((?:this|last|previous) .+|today .+|yesterday .+)$/i.exec(
+      text
+    );
+  for (const match of [after, before, named]) {
+    // Keep unfiltered totals and other report dimensions with their normal routes.
+    if (
+      match &&
+      match === named &&
+      /^(?:(?:my|our|the|all|overall|total|gross|net|shop|business|outlet|store|branch|daily|weekly|monthly|annual|cash|card|online|credit|staff|customer|employee|product|item|category|team|cashier)(?: |$))+$/i.test(
+        match[1]
+      )
+    )
+      continue;
     if (!match) continue;
     const name = match === after ? match[2] : match[1];
     const base = match === after ? match[1] : 'Compare ' + match[2];

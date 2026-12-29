@@ -49852,6 +49852,17 @@ test('product comparison isolates receipt lines, carries the item and refuses am
   assert.equal(reply.period,'month');
   assert.deepEqual(reply.presentation.rows,[['Previous period',40],['Current period',60]]);
   assert.match(reply.answer,/Tea.*before tax/i);
+  for(const question of ['Compare Tea sales this month with last month','Compare sales of Tea this month vs last month',
+    'Compare revenue from Tea last month against this month','Compare Tea revenue for this month versus last month']){
+    const report=await ask(question);
+    assert.equal(report.scope?.product_id,String(tea),question+' '+report.answer);
+    assert.deepEqual(report.presentation.rows,reply.presentation.rows);
+    assert.equal(report.period,'month');
+  }
+  const classifier=require('../../src/services/ask-posnic.service');
+  for(const q of ['Compare my sales today with yesterday','Compare total sales this month to last month',
+    'Compare gross profit this month to last month','Compare sales this week with last week'])
+    assert.equal(classifier.productComparison(q),undefined,q);
   const next=await post('ask',{question:'What about this week?',conversation_id:reply.conversation_id});
   assert.equal(next.scope.product_id,String(tea));
   await item('TEA-43',{name:'Tea'});
