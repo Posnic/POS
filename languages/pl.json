@@ -6437,5 +6437,7 @@
   "lang_refund_currency_check": "Sprawdź walutę i liczbę miejsc po przecinku na paragonie w historii sprzedaży.",
   "lang_sl_label_position": "Etykieta {current} z {total}",
   "lang_sl_pending": "Zadanie drukowania oczekuje. Przed ponownym wydrukiem sprawdź drukarkę i kolejkę.",
-  "lang_po_converted_copy": "Pliki PDF do 20 stron. Zapisywana jest tylko kopia po konwersji. Zachowaj oryginał."
+  "lang_po_converted_copy": "Pliki PDF do 20 stron. Zapisywana jest tylko kopia po konwersji. Zachowaj oryginał.",
+  "lang_purchase_stock_hint": "Odznacz, jeśli te pozycje zostały już dodane w Quick Stock lub w magazynie.",
+  "lang_purchase_stock_separate": "Stan magazynowy zapisano osobno"
 }

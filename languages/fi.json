@@ -6437,5 +6437,7 @@
   "lang_refund_currency_check": "Tarkista kuitin valuutta ja desimaalien määrä myyntihistoriasta.",
   "lang_sl_label_position": "Tarra {current}/{total}",
   "lang_sl_pending": "Tulostustyö odottaa. Tarkista tulostin ja tulostusjono ennen uutta tulostusta.",
-  "lang_po_converted_copy": "Enintään 20-sivuiset PDF-tiedostot. Vain muunnettu kopio tallennetaan. Säilytä alkuperäinen."
+  "lang_po_converted_copy": "Enintään 20-sivuiset PDF-tiedostot. Vain muunnettu kopio tallennetaan. Säilytä alkuperäinen.",
+  "lang_purchase_stock_hint": "Poista valinta, jos lisäsit nämä nimikkeet jo Quick Stockissa tai varastossa.",
+  "lang_purchase_stock_separate": "Varastosaldo kirjattu erikseen"
 }

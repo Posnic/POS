@@ -6440,5 +6440,7 @@
   "lang_refund_currency_check": "Satış geçmişinde fişin para birimini ve ondalık basamak sayısını kontrol edin.",
   "lang_sl_label_position": "Etiket {current}/{total}",
   "lang_sl_pending": "Yazdırma işi bekliyor. Yeniden yazdırmadan önce yazıcıyı ve kuyruğu kontrol edin.",
-  "lang_po_converted_copy": "En fazla 20 sayfalık PDF dosyaları. Yalnızca dönüştürülmüş kopya kaydedilir. Orijinali saklayın."
+  "lang_po_converted_copy": "En fazla 20 sayfalık PDF dosyaları. Yalnızca dönüştürülmüş kopya kaydedilir. Orijinali saklayın.",
+  "lang_purchase_stock_hint": "Bu kalemleri Quick Stock veya Envanter üzerinden zaten eklediyseniz işareti kaldırın.",
+  "lang_purchase_stock_separate": "Stok ayrı kaydedildi"
 }
