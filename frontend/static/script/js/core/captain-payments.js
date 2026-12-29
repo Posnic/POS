@@ -343,6 +343,21 @@
       all + rows.join("") + '<p hidden role="status">' + esc(t("No matches.")) + '</p></div>';
   }
   const collectorNotice = 'Ask the original cashier to confirm this payment at the original branch. Do not collect the money again.';
+  // Storage events are delivered to other windows on the same origin. A
+  // competing claim or acknowledgement invalidates the displayed amount,
+  // even when the other window has already removed its recovery request.
+  function paymentStorageChanged(event) {
+    if (!dialog?.open || receipt || changedJournal || (busy && pending) ||
+        dialog.querySelector('.cp-recoveries') || (event.key !== null && event.key !== key)) return;
+    try {
+      if (event.storageArea !== localStorage || (pending && ownsAttempt())) return;
+    } catch {
+      // An unreadable journal cannot establish that this review is still safe.
+    }
+    changedJournal = true;
+    reviewing = false;
+    render();
+  }
   function recoveryBlock() {
     if (changedJournal) return 'Refresh the table payment details.';
     if (!pending) {
@@ -380,7 +395,10 @@
     if (blocked) {
       const title = t("Payment details");
       dialog.setAttribute("aria-label", title);
-      dialog.innerHTML = `<header><h2>${esc(title)}</h2></header>
+      const label = changedJournal && openedBy === operator() && branchId === branch() &&
+        (!pending?.operator || pending.operator === openedBy) && plan?.table;
+      const reference = label ? ' <small><bdi translate="no">' + esc(label) + '</bdi></small>' : '';
+      dialog.innerHTML = `<header><h2>${esc(title)}${reference}</h2></header>
         <div class="cp-body"><section class="cp-review cp-pending">
           <h3 role="status">${esc(t(blocked))}</h3>
         </section></div>
@@ -660,6 +678,11 @@
     }
     reviewing = false;
     dialog.close();
+    if (changedJournal) {
+      if (!mobile() && openedBy === operator() && branchId === branch())
+        window.dispatchEvent(new CustomEvent('captain:payment-review-changed', { detail:{ branchId, table } }));
+      return;
+    }
     if (!pending && recoveryBlock()) return;
     if (pending && !mobile()) window.dispatchEvent(new Event('captain:payment-unconfirmed'));
     if (!pending && !busy && plan?.paidMinor > 0 && plan.dueMinor > 0) {
@@ -735,6 +758,9 @@
     document.head.append(style);
     dialog = document.createElement("dialog");
     dialog.id = "captain-payments";
+    dialog.addEventListener('close', () => {
+      if (!dialog.open) window.removeEventListener('storage', paymentStorageChanged);
+    });
     document.body.append(dialog);
     dialog.addEventListener('keydown', e => {
       const filtering = e.target.id === 'cp-filter';
@@ -917,6 +943,7 @@
         pending?.base !== base() || pending?.body?.branchId !== branch())) return false;
     render();
     if (!dialog.open) dialog.showModal();
+    window.addEventListener('storage', paymentStorageChanged);
     if (pending || recoveryBlock()) focusPayment();
     else await load();
     return true;

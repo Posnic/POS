@@ -61,7 +61,7 @@ module.exports = async function diningEntry(page,{db,origin,preparePage}) {
     assert.equal(await page.$eval('a:focus',a=>a.getAttribute('href')),'dashboard.html#/kot_v2');
     assert.equal(await page.$('#kb-save,#find-return,a[href*="sales/new"]'),null);
     if(process.argv.includes('--share-review') || process.argv.includes('--guests-review') || process.argv.includes('--handover-review') || process.argv.includes('--merge-review') || process.argv.includes('--move-review') || process.argv.includes('--charge-review') || process.argv.includes('--note-review')){
-        await reviewCharges(page,{db,origin,snap,outlet:await branches.findOne(branch)});
+        await reviewCharges(page,{db,origin,snap,preparePage,outlet:await branches.findOne(branch)});
         return;
     }
     if(process.argv.includes('--ticket-review')){
@@ -3311,7 +3311,87 @@ async function dropNextPaymentReply(page){
     });
 }
 
-async function reviewCharges(page,{db,origin,snap,outlet}){
+async function reviewTwoWindows(page,{preparePage,snap,origin,ticket,read,sales,scope,bill,outlet,db}){
+    const original=await read();
+    const other=await sales.insertOne({...bill,_id:new outlet._id.constructor(),sales_id:'K-832'});
+    const branch={_id:outlet._id,license:outlet.license};
+    await db.collection('branches').updateOne(branch,{$set:{printall:true}});
+    let peer;
+    const requests=[];
+    const record='#captain-payments footer [data-action=record]';
+    const enter=async(tab,selector)=>{
+        await tab.waitForSelector(selector,{visible:true,timeout:20000});
+        await tab.focus(selector);
+        await tab.keyboard.press('Enter');
+    };
+    async function review(tab){
+        tab.on('request',req=>{
+            if(req.url().endsWith('/tablePayments/record'))requests.push('record');
+            if(req.url().endsWith('/tablePayments/release'))requests.push('release');
+        });
+        await tab.waitForSelector('.kv2-order [data-action=pay]',{visible:true,timeout:90000});
+        await tab.evaluate(()=>{
+            window.receiptCount=0;
+            window.PosnicPro.receiptDesigner={...window.PosnicPro.receiptDesigner,
+                printSale:async()=>{window.receiptCount++;}};
+        });
+        await enter(tab,'#kot_v2 [data-action=ticketHistory]');
+        await enter(tab,'#view_kothistory [data-ticket-tools] button[aria-label$="K-832"]');
+        await enter(tab,'#kot-ticket-actions [data-ticket-action=lang_settlement]');
+        await tab.waitForSelector('#cp-received:focus',{timeout:15000});
+        await tab.keyboard.type('100');
+        await tab.keyboard.press('Enter');
+        await tab.waitForSelector('.cp-review h3:focus',{timeout:8000});
+        assert.match(await tab.$eval('#captain-payments header',el=>el.innerText),/K-832/);
+        assert.match(await tab.$eval('.cp-review',el=>el.innerText),/29[.,]00/);
+        await tab.focus(record);
+    }
+    try{
+        await review(page);
+        peer=await page.browserContext().newPage();
+        await preparePage?.(peer);
+        await peer.setViewport({width:1024,height:768});
+        await peer.goto(origin+'/public/dashboard.html#/kot_v2/'+ticket.insertedId,{waitUntil:'domcontentloaded'});
+        await review(peer);
+        const loaded=tab=>tab.evaluate(()=>[window.CaptainPayments.open,PosnicPro.kothistory.proceed,
+            PosnicPro.kot_v2.openFromHistory].map(fn=>fn.toString()).join(''));
+        assert.ok(await loaded(page)===await loaded(peer),'Both tabs must use the same payment and history modules');
+        assert.equal(requests.length,0);
+        await peer.keyboard.press('Enter');
+        await peer.waitForSelector('.kv2-paid h2',{visible:true,timeout:15000});
+        await peer.waitForFunction(()=>window.receiptCount===1,{timeout:5000});
+        await page.bringToFront();
+        await page.waitForFunction(()=>!document.querySelector('#captain-payments [data-action=record]'),{timeout:5000});
+        await page.waitForSelector('#captain-payments .cp-pending h3:focus',{timeout:5000});
+        assert.match(await page.$eval('#captain-payments header',el=>el.innerText),/K-832/);
+        assert.equal(await page.$('#captain-payments input'),null);
+        await snap('peer-protected');
+        await page.keyboard.press('Enter');
+        await page.keyboard.press('Escape');
+        await page.waitForSelector('#captain-payments[open]',{hidden:true});
+        await page.waitForFunction(()=>!PosnicPro.kot_v2.state.busy && !PosnicPro.kot_v2.state.sale &&
+            !document.querySelector('.kv2-order [data-action=pay]'),{timeout:10000});
+        await snap('peer-refreshed');
+        assert.deepEqual(requests,['record']);
+        assert.equal(await page.evaluate(()=>window.receiptCount),0);
+        assert.equal(await peer.evaluate(()=>window.receiptCount),1);
+        const paid=await sales.findOne({...scope,_id:other.insertedId});
+        assert.equal(paid.payment_status,'Paid');
+        assert.equal(paid.captain_payments.length,1);
+        assert.deepEqual(await read(),original);
+        console.log('STATE shift two reviews, one payment request, one browser receipt invocation, no release');
+    }catch(error){
+        if(peer && process.env.BOARD)await peer.screenshot({path:process.env.BOARD+'/peer-second.png'});
+        await page.bringToFront();
+        await snap('peer-failure');throw error;
+    }
+    finally{
+        await peer?.close();
+        await db.collection('branches').updateOne(branch,outlet.printall===undefined?{$unset:{printall:''}}:{$set:{printall:outlet.printall}});
+    }
+}
+
+async function reviewCharges(page,{db,origin,snap,preparePage,outlet}){
     const scope={branch_id:outlet._id,license:outlet.license};
     const taxes=db.collection('grouptax'),sales=db.collection('sales');
     await taxes.insertMany(Array.from({length:52},(_,i)=>({...scope,name:'A fixture '+i,rate:2})));
@@ -3377,6 +3457,8 @@ async function reviewCharges(page,{db,origin,snap,outlet}){
     await page.setViewport({width:1366,height:768});
     await page.goto(origin+'/public/dashboard.html#/kot_v2/'+ticket.insertedId,{waitUntil:'domcontentloaded'});
     await page.waitForSelector('.kv2-order [data-action=pay]',{visible:true,timeout:90000});
+    if(process.argv.includes('--history-windows'))
+        return reviewTwoWindows(page,{preparePage,snap,origin,ticket,read,sales,scope,bill,outlet,db});
     if(process.argv.includes('--history-collect')){
         const interrupt=process.argv.includes('--ticket-recovery');
         if(interrupt)await page.setViewport({width:390,height:768});

@@ -508,3 +508,50 @@ for(const timing of ['before record','late success','late timeout','late conflic
     else assert.equal(w.localStorage.getItem(key),replacement);
  });
 }
+
+test('a competing payment closes the stale review without recording or releasing the other window’s plan',async t=>{
+ const dom=new JSDOM('<body></body>',{url:'https://shop.invalid',runScripts:'outside-only'});
+ const w=dom.window,doc=w.document;
+ t.after(()=>w.close());
+ w.HTMLDialogElement.prototype.showModal=function(){this.open=true;};
+ w.HTMLDialogElement.prototype.close=function(){this.open=false;this.dispatchEvent(new w.Event('close'));};
+ const plan={id:'plan',table:'815 · K-832',currency:'₹',totalMinor:7100,dueMinor:7100,
+   paidMinor:0,enabled:true,version:0,methods:['Cash'],guests:[{name:'Bill',totalMinor:7100,paid:false}]};
+ const calls=[],refresh=[];
+ const account={username:'operator',branch_id_set:'east'};
+ w.addEventListener('captain:payment-review-changed',e=>refresh.push(e.detail.table));
+ w.PosnicPro={local:{get:k=>account[k]},post:(o,ok)=>{
+   calls.push(o.url);ok(plan);
+ }};
+ for(const f of ['captain-money.js','captain-payments.js'])
+    w.eval(fs.readFileSync(path.join(__dirname,'../frontend/static/script/js/core',f),'utf8'));
+ const ticket='\u001fticket:'+'a'.repeat(24);
+ const key='posnic.payment:https://shop.invalid:east:'+ticket;
+ const record=()=>doc.querySelector('#captain-payments [data-action=record]');
+ const event=(name,area=w.localStorage)=>w.dispatchEvent(new w.StorageEvent('storage',{
+   key:name,newValue:'{}',storageArea:area
+ }));
+ await w.CaptainPayments.open(ticket,'east');
+ record().click();
+ const stale=record();
+ stale.focus();
+ event(key+'2');event(key,w.sessionStorage);
+ assert.equal(doc.activeElement,stale);
+ event(key);
+ assert.equal(record(),null);
+ assert.equal(doc.activeElement,doc.querySelector('.cp-pending h3'));
+ assert.equal(doc.querySelector('#captain-payments input'),null);
+ assert.match(doc.querySelector('#captain-payments').textContent,/K-832/);
+ doc.querySelector('#captain-payments [data-action=close]').click();
+ assert.equal(calls.length,1);
+ assert.deepEqual(refresh,[ticket]);
+ await w.CaptainPayments.open(ticket,'east');
+ assert.ok(record());
+ account.username='next-operator';
+ event(null);
+ assert.equal(record(),null);
+ assert.doesNotMatch(doc.querySelector('#captain-payments').textContent,/K-832/);
+ doc.querySelector('#captain-payments [data-action=close]').click();
+ assert.deepEqual(refresh,[ticket]);
+ assert.equal(calls.length,2);
+});

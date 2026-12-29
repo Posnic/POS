@@ -3210,17 +3210,21 @@ default: return text; } };
         if (!event.key || event.key.startsWith('posnic.payment:')) paintRecovery();
         if (!event.key || event.key === activeScope) paintRoundConflict();
     });
-    window.addEventListener('captain:payment-paused', event => {
+    function refreshPaymentTicket(event) {
         const sale = state.sale, scope = scopeKey(), route = location.hash;
         if (!sale || !root()?.offsetParent || activeScope !== scope || state.draft ||
             String(event.detail?.branchId) !== String(branch()) || !matchesPayment(sale,event.detail?.table)) return;
         run(refresh).then(() => {
-            if (state.sale?._id !== sale._id || state.draft || !root()?.offsetParent ||
-                activeScope !== scope || scopeKey() !== scope || location.hash !== route ||
-                document.querySelector('dialog[open],.modal.show') || document.activeElement !== document.body) return;
-            root().querySelector('.kv2-order [data-action=pay]')?.focus();
+            if (state.draft || !root()?.offsetParent || activeScope !== scope || scopeKey() !== scope ||
+                location.hash !== route || document.querySelector('dialog[open],.modal.show') ||
+                document.activeElement !== document.body) return;
+            if (state.sale?._id === sale._id) root().querySelector('.kv2-order [data-action=pay]')?.focus();
+            else if (!state.sale && event.type === 'captain:payment-review-changed')
+                root().querySelector('[data-action=ticketHistory]')?.focus();
         });
-    });
+    }
+    window.addEventListener('captain:payment-paused', refreshPaymentTicket);
+    window.addEventListener('captain:payment-review-changed', refreshPaymentTicket);
     function settledPlace(sale, detail) {
         // After a restart the settled order may already be off the floor.
         // The payment service supplies its display label separately from the routing key.
