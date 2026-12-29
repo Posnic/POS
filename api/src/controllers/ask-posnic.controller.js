@@ -3532,7 +3532,7 @@ class AskPosnicController {
         const manualCash =
           state === 'community' &&
           questionIntent === 'sale_checkout_action' &&
-          /^(?:sell|ring up) (?:it|this|that) (?:for |in )?cash[.!?]?$/i.test(question.trim());
+          require('../services/ai-assist-price-estimate').communityCashRequest(question);
         await platform.saveMessage(
           req,
           conversation_id,

@@ -723,6 +723,10 @@ function checkoutPrompt(text) {
   );
 }
 
+function communityCashRequest(question) {
+  return /^(?:sell|ring up) (?:it|this|that) (?:for |in )?cash[.!?]?$/i.test(question.trim());
+}
+
 function checkoutSale(text) {
   const sale =
     /^(?:sell|bill|ring up) (.+?) (cash|card|upi)(?: (with (?:that|this|the) discount|without (?:that |the |a )?discount|at (?:the )?catalog price))?$/.exec(
@@ -2262,6 +2266,8 @@ async function fromChat(req, question, prefs, selected) {
       text
     );
   if (!req.assistAccess.cloud) {
+    // Let the controller keep the branch context for a follow-up like "just two".
+    if (req.assistAccess.state === 'community' && communityCashRequest(question)) return;
     const wording = checkoutWording(text);
     const manualCash = readPrice && cashCount(text.toLowerCase().replace(/\s+/g, ' '));
     if (
@@ -3022,4 +3028,12 @@ async function fromChat(req, question, prefs, selected) {
   };
 }
 
-module.exports = { currentCostQuestion, thresholdRead, fromChat, basket, search, selection };
+module.exports = {
+  communityCashRequest,
+  currentCostQuestion,
+  thresholdRead,
+  fromChat,
+  basket,
+  search,
+  selection,
+};
