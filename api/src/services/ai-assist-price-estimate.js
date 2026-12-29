@@ -271,6 +271,57 @@ function onHandItem(text) {
   return name;
 }
 
+function availabilityRow({ item, qty }, today) {
+  const tracked = String(item.track_inventory) === 'true';
+  const raw = catalogNumber(item.available_quantity);
+  const known = tracked && Number.isFinite(raw);
+  const stock = known ? raw : null;
+  const status = !tracked
+    ? 'Quantity not tracked'
+    : !known
+      ? 'Quantity unknown'
+      : stock >= qty
+        ? 'Available'
+        : stock <= 0
+          ? 'Out of stock'
+          : qty - stock < 0.0005
+            ? 'Short by less than 0.001'
+            : 'Short by ' + Number((qty - stock).toFixed(3));
+  return [item.name, qty, stock ?? '—', expiryIssue(item.items_expiry_date, today) || status];
+}
+
+// Price and check a single requested quantity. A repeated number must agree
+// with the first one. Never turn a question about availability into a sale.
+function availabilityQuote(text) {
+  if (text.length > 240) return;
+  const clauses = priceSubject(text.toLowerCase()).split(/\s+and\s+/);
+  if (clauses.length !== 2) return;
+  const first = /^(?:can (?:i|we) (?:get|sell|buy)|do (?:we|you) have(?: enough for)?) (.+)$/.exec(
+    clauses[0]
+  );
+  if (!first) return;
+  const request = first[1].replace(/ (?:of (?:them|those|these|it)|in stock)$/, '');
+  const named = countedItem(request);
+  const qty = named?.quantity ?? standaloneQuantity(request);
+  if (!validQuantity(qty)) return;
+  const repeated = /^how much for (?:all )?(\S+)$/.exec(clauses[1]);
+  if (
+    repeated
+      ? standaloneQuantity(repeated[1]) !== qty
+      : !totalReference(clauses[1]) && !/^how much (?:is that|for (?:those|them))$/.test(clauses[1])
+  )
+    return;
+  if (
+    named &&
+    (named.name.length > 100 ||
+      /[,;@+?!\n]|\b(?:sell|buy|sales|today|yesterday|checkout|paid|cash|or|instead|change|update|add|discount|products|items|branches)\b/.test(
+        named.name
+      ))
+  )
+    return;
+  return { qty, name: named?.name };
+}
+
 function stockRow(item, today) {
   const tracked = String(item.track_inventory) === 'true';
   const value = catalogNumber(item.available_quantity);
@@ -2496,6 +2547,14 @@ async function fromChat(req, question, prefs, selected) {
     req.assistAccess.cloud &&
     req.body.conversation_id &&
     (await listedStockRow(req, prefs, text));
+  const combinedQuote = !rowRead && readPrice && availabilityQuote(text);
+  if (combinedQuote)
+    text =
+      'How much for ' +
+      combinedQuote.qty +
+      ' ' +
+      (combinedQuote.name || 'of them') +
+      ' including tax';
   const requestedDetail =
     !rowRead && readPrice && (detailRequest(text) || conversationalDetails(text));
   if (
@@ -2544,7 +2603,9 @@ async function fromChat(req, question, prefs, selected) {
   const quoteProfit = require('./ai-assist-quote-profit');
   if (quoteProfit.requested(text)) return quoteProfit.answer(req, question, prefs);
   const coverage = readPrice && orderCoverage(text);
-  const estimate = readPrice && estimateOnly(text);
+  const estimate = combinedQuote?.name
+    ? combinedQuote.qty + ' ' + combinedQuote.name
+    : readPrice && estimateOnly(text);
   const target = coverage || (readPrice && stockTarget(text));
   if (target) text = 'Check availability for ' + target.qty + ' ' + target.name;
   if (readPrice && hiddenMenuList(text)) return hiddenMenuItems(req, question, prefs);
@@ -2700,6 +2761,11 @@ async function fromChat(req, question, prefs, selected) {
         ' requested.';
     }
     if (guide) data.answer = guide;
+    if (combinedQuote)
+      data.answer =
+        'Check the item quantity in Inventory → Items.\nIn New Sale, enter ' +
+        combinedQuote.qty +
+        ' to check the total with tax before payment.';
     const manualPriceGuide = Boolean(
       manualPrice && !stock && !estimate && !coverage && !simulation
     );
@@ -2717,16 +2783,17 @@ async function fromChat(req, question, prefs, selected) {
     ((availability &&
       inventoryLanguage.requestedLine(countedItem(availability[1].toLowerCase()))) ||
       inventoryLanguage.parse(text));
-  const follow = selected
-    ? null
-    : rowRead ||
-      simulation?.resume ||
-      (check
-        ? check.name
-          ? { ...check, lines: '1 x ' + check.name }
-          : await stockReference(req, prefs, check)
-        : (await followUp(req, text, subject, local, fragment, conversation)) ||
-          (await switchProduct(req, prefs, text)));
+  const follow =
+    selected || combinedQuote?.name
+      ? null
+      : rowRead ||
+        simulation?.resume ||
+        (check
+          ? check.name
+            ? { ...check, lines: '1 x ' + check.name }
+            : await stockReference(req, prefs, check)
+          : (await followUp(req, text, subject, local, fragment, conversation)) ||
+            (await switchProduct(req, prefs, text)));
   comparison ||= follow?.comparison;
   if (local?.position !== undefined && (!follow || follow.clarify)) {
     requireItems(req, prefs);
@@ -2794,7 +2861,7 @@ async function fromChat(req, question, prefs, selected) {
         (availability || alternatives)?.[1].replace(/\s+in stock$/i, '') ||
         estimate ||
         basket(detail || taxQuestion || question);
-  if (!query && !follow) return null;
+  if (!query && !follow && !combinedQuote) return null;
   const explicitBasket =
     /^(?:check|show) (?:stock )?availability (?:of|for) \d+(?:\.\d+)?\s+/i.test(text);
   if (
@@ -2819,6 +2886,18 @@ async function fromChat(req, question, prefs, selected) {
       ),
       { statusCode: 403 }
     );
+  if (combinedQuote && !combinedQuote.name && !follow) {
+    const conversation_id = await platform.saveMessage(req, req.body.conversation_id, 'user', {
+      question,
+    });
+    const result = {
+      intent: 'price_estimate_help',
+      answer: 'Which item should I check? Enter the product name or SKU with the quantity.',
+      conversation_id,
+    };
+    await platform.saveMessage(req, conversation_id, 'assistant', result);
+    return result;
+  }
   if (follow?.cashItem || follow?.stockItem) {
     const conversation_id = await platform.saveMessage(req, req.body.conversation_id, 'user', {
       question,
@@ -2963,24 +3042,7 @@ async function fromChat(req, question, prefs, selected) {
       const items = await drafts.resolveItems(model, lines, 'pos', true);
       context = items.map(({ item, qty }) => ({ id: String(item._id), qty }));
       const today = outletDay(branch);
-      const rows = items.map(({ item, qty }) => {
-        const tracked = String(item.track_inventory) === 'true';
-        const raw = catalogNumber(item.available_quantity);
-        const known = tracked && Number.isFinite(raw);
-        const stock = known ? raw : null;
-        const status = !tracked
-          ? 'Quantity not tracked'
-          : !known
-            ? 'Quantity unknown'
-            : stock >= qty
-              ? 'Available'
-              : stock <= 0
-                ? 'Out of stock'
-                : qty - stock < 0.0005
-                  ? 'Short by less than 0.001'
-                  : 'Short by ' + Number((qty - stock).toFixed(3));
-        return [item.name, qty, stock ?? '—', expiryIssue(item.items_expiry_date, today) || status];
-      });
+      const rows = items.map((line) => availabilityRow(line, today));
       const usable = rows.filter((row) => !['Expired', 'Check expiry date'].includes(row[3]));
       const held = rows.length - usable.length;
       const unknown = usable.filter((row) => row[2] === '—').length;
@@ -3101,8 +3163,17 @@ async function fromChat(req, question, prefs, selected) {
         response.answer = response.summary = 'No eligible variant found for this quantity.';
       }
     } else {
+      let availabilityRows;
       const quoteLines = (lines_text) =>
-        drafts.prepare(model, { lines_text }, true, 'pos', { requireStock: false });
+        drafts.prepare(model, { lines_text }, true, 'pos', {
+          requireStock: false,
+          onResolved: combinedQuote
+            ? (items) => {
+                const today = outletDay(branch);
+                availabilityRows = items.map((line) => availabilityRow(line, today));
+              }
+            : undefined,
+        });
       let draft;
       try {
         draft = await quoteLines(lines);
@@ -3168,7 +3239,7 @@ async function fromChat(req, question, prefs, selected) {
         }
         response.scope = { outlet: branch.branch_name, branch_id: String(branch._id) };
       } else {
-        const answer =
+        let answer =
           (detail ||
             selected?.taxDetail ||
             follow?.switched ||
@@ -3178,6 +3249,19 @@ async function fromChat(req, question, prefs, selected) {
             ? productPrice.explain(draft.lines[0], format, tax, total) +
               (follow?.pendingTax ? '\nThe tax change is awaiting confirmation.' : '')
             : 'The total including tax is ' + total + '.';
+        if (availabilityRows?.length === 1) {
+          const [name, qty, stock, status] = availabilityRows[0];
+          answer =
+            name +
+            ' · ' +
+            (stock === '—' ? '' : stock + ' on hand · ') +
+            qty +
+            ' requested · ' +
+            status +
+            '.\nEstimated total including tax ' +
+            total +
+            '.';
+        }
         response = {
           intent: 'price_estimate',
           answer,

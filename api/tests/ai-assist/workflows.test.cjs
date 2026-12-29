@@ -6050,7 +6050,7 @@ test('combined product details check every requested field before reading or rep
     assert.match(await history(),/22\.00/);
     assert.doesNotMatch(JSON.stringify((await call(assistant+'history/'+found.conversation_id,auth)).messages.slice(2)),/product_fields|catalogTargetId/);
     await users.updateOne({_id:cashier},{$set:{'access.sales.read':false,'access.dashboard.financials':false,'access.supplier.read':false}});
-    for(const question of ['stock and price for Coke','Is Coke in stock and how much is it?', 'MRP and purchase cost for CK19','supplier and SKU for CK19'])
+    for(const question of ['stock and price for Coke','Is Coke in stock and how much is it?', 'Do we have 3 Coke and how much for all 3?', 'MRP and purchase cost for CK19','supplier and SKU for CK19'])
       await chat(question,{status:403});
     assert.doesNotMatch(await history(),/22\.00|47\.20/);
     assert.match((await chat('What is the stock and SKU of Coke?')).answer,/9 on hand.*CK19/);
@@ -85839,6 +85839,59 @@ test('Returns after checkout require an unambiguous line, receipt and payment re
  await db.collection('sales').updateOne({_id:new ObjectId(other.receipt.sales_id)},{$set:{refund_reconciliation_pending:true}});
  const invalid=await other.next('Return one Coke');
  assert(!invalid.refund_request&&!invalid.receipt_context);
+});
+test('Quantity and total questions check the same stock and quote before cash confirmation',async()=>{
+ const {id,items}=await discountedQuoteFixture();
+ const sales=db.collection('sales'),reviews=db.collection('assist_cash_reviews');
+ await items.updateOne({_id:id},{$set:{negative_stock:false}});
+ const first=await ask('Is Coke in stock and how much is it?');
+ const next=(question,opts)=>post('ask',{question,conversation_id:first.conversation_id},opts);
+ const count=await reviews.countDocuments({});
+ const before=await items.findOne({_id:id});
+ for(const q of ['Can I get 3 and how much will that be?', 'Do we have enough for three and what is the total?', 'Do we have 3 Coke and how much for all 3?']){
+  const r=await next(q);
+  assert.equal(r.intent,'price_estimate',r.answer);
+  assert.match(r.answer,/10 on hand · 3 requested · Available\.\n.*141\.60/);
+  assert.deepEqual(r.presentation.rows[0].slice(2),['INR 21.60','INR 141.60']);
+  assert.ok(!r.action&&!r.cash_review&&!r.proposal);
+ }
+ assert.deepEqual(await items.findOne({_id:id}),before);
+ assert.equal(await reviews.countDocuments({}),count);
+ await items.updateOne({_id:id},{$set:{available_quantity:2}});
+ await next('Sell them for cash',{status:400});
+ assert.equal(await reviews.countDocuments({}),count);
+ const q='Do we have 3 Coke and how much for all 3?';
+ assert.match((await next(q)).answer,/Short by 1\.\n.*141\.60/);
+ await items.updateOne({_id:id},{$set:{available_quantity:5,selling_price:50}});
+ await next('Sell them for cash',{status:409});
+ assert.equal(await reviews.countDocuments({}),count);
+ assert.match((await next(q)).answer,/5 on hand.*Available\.\n.*177\.00/);
+ const review=await next('Sell them for cash');
+ assert.equal(review.receipt_summary.total,177);
+ assert.equal(await sales.countDocuments(scope),0);
+ const confirm=()=>post('cash-sales/'+review.cash_review+'/confirm',{revision:0,cash_received:'200'});
+ const paid=await confirm();
+ assert.equal((await confirm()).sales_id,paid.sales_id);
+ const bills=await sales.find(scope).toArray();
+ assert.deepEqual(bills.map(b=>[b.sales_total,b.tax,b.change_due]),[[177,27,23]]);
+ assert.equal((await items.findOne({_id:id})).available_quantity,2);
+});
+test('Quantity and total questions keep missing, conflicting and untracked quantities separate',async()=>{
+ const {id,items}=await discountedQuoteFixture();
+ const missing=await ask('Do we have enough for three and what is the total?');
+ assert.match(missing.answer,/which item/i);
+ const conflict=await ask('Do we have 3 Coke and how much for all 4?');
+ assert.doesNotMatch(conflict.answer,/141\.60|188\.80/);
+ await items.updateOne({_id:id},{$set:{track_inventory:false}});
+ const q='Do we have 3 Coke and how much for all 3?';
+ const quote=await ask(q);
+ assert.match(quote.answer,/Quantity not tracked\.\n.*141\.60/);
+ assert.doesNotMatch(quote.answer,/Available|on hand/);
+ cloud=false;subscriptionState='community';
+ const guide=await ask(q);
+ assert.match(guide.answer,/Inventory.*\n.*New Sale/);
+ assert.doesNotMatch(guide.answer,/141\.60|on hand/);
+ assert.equal(await db.collection('sales').countDocuments(scope),0);
 });
 test('Plain quotes recheck saved terms before opening a payment review',async()=>{
  const {id,items,start}=await discountedQuoteFixture();

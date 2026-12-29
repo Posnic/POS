@@ -520,9 +520,10 @@ async function prepare(
   input,
   checkout = false,
   channel,
-  { requireStock = true, customerPricing, branch = customerPricing?.branch } = {}
+  { requireStock = true, customerPricing, branch = customerPricing?.branch, onResolved } = {}
 ) {
   const selected = await resolveItems(model, input.lines_text, channel, checkout);
+  onResolved?.(selected);
   const today = checkout && requireStock ? outletDay(branch) : null;
   const lines = [];
   for (const { item, qty } of selected) {
