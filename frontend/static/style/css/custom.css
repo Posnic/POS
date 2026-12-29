@@ -8992,6 +8992,24 @@ dialog.lf-options-panel header button[aria-label="Close"] {
     #sales_new:not(:has(#sales-text-change .lang_return_sale)) .sale-actionbar-sep { display:none; }
 }
 
+/* Keep row actions in view when the till shares its width with the catalogue.
+   Leave control sizes and vertical spacing alone. Wider baskets keep their gutters. */
+#sales_new:not(:has(#sales-text-change .lang_return_sale)) #sales_table {
+    container: sale-basket / inline-size;
+}
+@container sale-basket (max-width: 680px) {
+    #sales_table > .table-responsive > table > thead > .sales_new_class > th,
+    #sales_table #sales_new_items_tbody > tr.touch-sales-hover-effect > td {
+        padding-inline: 4px;
+    }
+    #sales_table .sales_new_class > th {
+        white-space: normal;
+    }
+    #sales_table .sales_new_class > th:last-child {
+        overflow-wrap: anywhere;
+    }
+}
+
 /* An empty sale has no columns. Keep the summary reachable on short tills. */
 #sales_new:not(:has(#sales-text-change .lang_return_sale)) #viewtest table:has(> #sales_new_items_tbody > tr:only-child .lang_sale_empty) {
     width: 100%;
