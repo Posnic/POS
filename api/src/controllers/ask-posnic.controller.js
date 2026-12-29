@@ -2352,6 +2352,8 @@ class AskPosnicController {
             : selection && daily.resolveTotalChoice(selection, choiceContext, choiceBranch)));
       const coverProduct = reorder.coverProduct(question);
       let requestedProduct = coverProduct || reorder.productRequest(question);
+      const productReports = require('../services/ai-assist-product-comparison');
+      const productReply = req.body.conversation_id && productReports.substitution(question);
       const changeProduct = req.body.conversation_id && reorder.productChange(question);
       const coverSwitch = req.body.conversation_id && reorder.coverSwitch(question);
       const categoryFollowup = require('../services/ai-assist-category-followup');
@@ -2389,6 +2391,7 @@ class AskPosnicController {
         !!productChoice ||
         customerReceipts ||
         weekdayReply ||
+        productReply ||
         compareFollowup ||
         categoryRequest ||
         changeProduct ||
@@ -2413,6 +2416,7 @@ class AskPosnicController {
                 !!budgetMeasure ||
                 customerReceipts ||
                 weekdayReply ||
+                !!productReply ||
                 compareFollowup ||
                 !!categoryRequest ||
                 !!totalPrompt ||
@@ -2428,6 +2432,7 @@ class AskPosnicController {
           .status(categoryReply.status)
           .json({ type: 'error', message: categoryReply.message });
       const followup =
+        productReports.followup(productReply, priorAnswer) ||
         (productChoice && { intent: 'purchase_budget', planning: previousTurn.scope }) ||
         (creditSales && { intent: 'recent_sales', period: creditChoice.period }) ||
         selectedReport ||
@@ -4294,7 +4299,9 @@ class AskPosnicController {
           !/\b(?:costs?|profits?|margins?|expenses?)\b/i.test(question)
         ) {
           data.answer =
-            assistant.productComparison(question) || followup.product_id
+            assistant.productComparison(question) ||
+            followup.product_id ||
+            followup.product_selection
               ? 'In Sales History, check the item lines in each period.\nCompare amounts before tax after returns and discounts.'
               : assistant.salesComparisonGuide();
         }
@@ -5969,7 +5976,9 @@ class AskPosnicController {
           .json({ type: 'error', message: 'Reopen the comparison in the original outlet.' });
       const dayWindow =
         intent === 'comparison'
-          ? followup.sales_window || assistant.comparisonDays(question)
+          ? followup.product_period?.sales_window ||
+            followup.sales_window ||
+            assistant.comparisonDays(question)
           : null;
       if (
         dayWindow &&
@@ -6126,6 +6135,17 @@ class AskPosnicController {
             .status(403)
             .json({ type: 'error', message: 'Run the report again in the original outlet.' });
         range = { start_date: new Date(from), end_date: new Date(to) };
+      }
+      if (intent === 'comparison' && followup.product_period) {
+        const saved = followup.product_period;
+        if (saved.timezone !== model.timeZone)
+          return res
+            .status(409)
+            .json({
+              type: 'error',
+              message: 'The outlet timezone changed. Start a new comparison.',
+            });
+        range = { start_date: new Date(saved.from), end_date: new Date(saved.to) };
       }
       let filtered = range;
       let session;
@@ -6728,17 +6748,30 @@ class AskPosnicController {
         let comparison;
         const product = followup.product_id
           ? { id: followup.product_id }
-          : assistant.productComparison(question);
+          : followup.product_selection || assistant.productComparison(question);
         if (product) {
-          comparison = await require('../services/ai-assist-product-comparison').compareProduct(
+          comparison = await productReports.compareProduct(
             req,
             model,
             product,
             { start_date: previousStart, end_date: previousEnd },
-            { start_date: currentStart, end_date: currentEnd }
+            { start_date: currentStart, end_date: currentEnd },
+            explainSalesChange
           );
           if (comparison.intent === 'clarification') {
-            const data = { ...comparison, conversation_id: conversationId };
+            const data = {
+              ...comparison,
+              conversation_id: conversationId,
+              period,
+              product_choice: true,
+              scope: {
+                branch_id: String(model.branchId),
+                from: currentStart.toISOString(),
+                to: currentEnd.toISOString(),
+                timezone: model.timeZone,
+                ...(dayWindow ? { sales_window: dayWindow } : {}),
+              },
+            };
             await platform.saveMessage(req, conversationId, 'assistant', data);
             return res.json({ type: 'success', message: 'Answer', data });
           }

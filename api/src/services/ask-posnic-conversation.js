@@ -808,6 +808,7 @@ function resolve(question, previous, { community = false } = {}) {
             sales_until: previous.scope?.to,
           }
         : {}),
+      ...(previous.scope?.product_id ? { product_period: previous.scope } : {}),
       explain_sales_change: true,
       period: previous.period,
     };

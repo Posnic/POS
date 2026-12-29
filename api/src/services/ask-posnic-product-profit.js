@@ -251,6 +251,13 @@ async function productProfit(
       ...(revenueOnly ? [] : [{ $set: { gross: { $subtract: ['$revenue', '$cost'] } } }]),
       {
         $set: {
+          ...(productId
+            ? {
+                average: {
+                  $cond: [{ $gt: ['$units', 0] }, { $divide: ['$revenue', '$units'] }, null],
+                },
+              }
+            : {}),
           metric: revenueOnly
             ? '$revenue'
             : margin

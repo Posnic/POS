@@ -49835,6 +49835,54 @@ test('calendar comparison groups both rupee labels without hiding currency preci
   assert.deepEqual(await sales.find(scope).sort({_id:1}).toArray(),before);
 });
 
+test('product comparison switches the item without losing dates or accepting a stale choice',async t=>{
+  await useReportTestZone(t,'Asia/Kolkata');
+  const start=require('moment-timezone').tz('Asia/Kolkata').startOf('month');
+  const tea=await item('TEA-01',{name:'Tea'}),coffee=await item('CAF-42',{name:'Coffee'});
+  const line=(item_id,item_name,total_amount)=>({item_id,item_name,total_amount,tax_amount:0,item_quantity:1});
+  const sales=db.collection('sales');
+  await sales.insertMany([0,1].map(n=>({...scope,date:start.clone().subtract(n,'month').toDate(),
+    sale_process:'Add',payment_status:'Paid',currencyCode:'INR',currencyDigits:2,items_total:120+n,sales_total:120+n,
+    items:[line(tea,'Tea',20+2*n),line(coffee,'Coffee',100-n)]})));
+  const snapshot=await sales.find(scope).sort({_id:1}).toArray();
+  const first=await ask('Compare Tea sales this month with last month');
+  const turn=question=>post('ask',{question,conversation_id:first.conversation_id});
+  const next=await turn('What about Coffee?');
+  assert.equal(next.scope?.product_id,String(coffee),next.answer);
+  assert.deepEqual(next.presentation.rows,[['Previous period',99],['Current period',100]]);
+  for(const key of ['from','to','previous_from','previous_to','branch_id','timezone'])
+    assert.equal(next.scope[key],first.scope[key],key);
+  const why=await turn('Why?');
+  assert.equal(why.scope?.product_id,String(coffee),why.answer);
+  assert.equal(why.scope.to,first.scope.to);
+  assert.match(why.answer,/Units 1 → 1.*Average revenue per unit .INR. 99.00 → 100.00/);
+  await item('TEA-02',{name:'Tea'});
+  const ambiguous=await turn('And Tea?');
+  assert.equal(ambiguous.intent,'clarification',ambiguous.answer);
+  assert.ok(!ambiguous.presentation&&!ambiguous.action);
+  const resolved=await turn('SKU TEA-01');
+  assert.equal(resolved.scope?.product_id,String(tea),resolved.answer);
+  assert.deepEqual(resolved.presentation.rows,[['Previous period',22],['Current period',20]]);
+  assert.equal(resolved.scope.to,first.scope.to);
+  const again=await turn('And Tea?');
+  assert.equal(again.intent,'clarification');
+  const unrelated=await turn('How to find low stock?');
+  assert.notEqual(unrelated.intent,'comparison');
+  const stale=await turn('SKU TEA-01');
+  assert.notEqual(stale.intent,'comparison');
+  assert.ok(!stale.scope?.product_id&&!stale.action);
+  const fresh=await ask('Compare this month with last month for Tea');
+  assert.equal(fresh.intent,'clarification');
+  const fromChoice=await post('ask',{question:'SKU TEA-01',conversation_id:fresh.conversation_id});
+  assert.equal(fromChoice.scope?.product_id,String(tea),fromChoice.answer);
+  assert.deepEqual(await sales.find(scope).sort({_id:1}).toArray(),snapshot);
+  await sales.updateOne({...scope,date:start.toDate()},{$set:{'items.1.item_quantity':2,
+    'items.1.total_amount':2.01,items_total:22.01,sales_total:22.01}});
+  const revised=await ask('Compare Coffee sales this month with last month');
+  const average=await post('ask',{conversation_id:revised.conversation_id,question:'Why?'});
+  assert.match(average.answer,/Units 1 → 2.*99\.00 → 1\.01/);
+});
+
 test('product comparison isolates receipt lines, carries the item and refuses ambiguous names',async t=>{
   await useReportTestZone(t,'Asia/Kolkata');
   const start=require('moment-timezone').tz('Asia/Kolkata').startOf('month');

@@ -7,7 +7,75 @@ const { policy } = require('../utils/currency');
 const { checkedAmount } = require('./ai-assist-recorded-sales');
 const { productProfit } = require('./ask-posnic-product-profit');
 
-async function compareProduct(req, model, selection, previous, current) {
+// Only a short substitution may inherit the immediately preceding report.
+// Let the existing date, metric and window handlers resolve those requests.
+function substitution(text) {
+  const match =
+    /^(?:(?:what|how) about |and |instead (?:use )?|for |(sku[: ]+))(.{1,120}?)\s*[?!]*$/i.exec(
+      text.trim()
+    );
+  if (!match) return;
+  const name = match[2].trim();
+  if (!name) return;
+  if (match[1]) return { sku: name };
+  if (/^(?:sku[: ]+)/i.test(name)) return { sku: name.replace(/^sku[: ]+/i, '') };
+  if (
+    /\b(?:today|yesterday|tomorrow|weeks?|months?|days?|years?|branches|outlets|sales|revenue|profit|margin|cashiers?|inventory|stock|tax|payments?|discounts?|refunds?|customers?|expenses?|suppliers?|cash|all time)\b/i.test(
+      name
+    )
+  )
+    return;
+  return { name };
+}
+
+function followup(selection, previous) {
+  if (!selection || !previous) return;
+  const scope = previous.scope;
+  if (!scope?.branch_id || !scope.from || !scope.to) return;
+  if (
+    !(
+      previous.intent === 'comparison' &&
+      scope.product_id &&
+      previous.comparison_metric === 'sales'
+    ) &&
+    !(previous.intent === 'clarification' && previous.product_choice)
+  )
+    return;
+  return {
+    intent: 'comparison',
+    comparison_metric: 'sales',
+    period: previous.period,
+    sales_branch: scope.branch_id,
+    product_selection: selection,
+    product_period: scope,
+  };
+}
+
+function movement(group, code) {
+  const {
+    units: [a, b],
+    average: [before, after],
+    digits,
+  } = group;
+  if (!a || !b)
+    return !a ? 'No units sold in the earlier period.' : 'No units sold in the current period.';
+  if (group.mixedUnits) return 'The recorded units differ, so quantities cannot be compared.';
+  return (
+    'Units ' +
+    a +
+    ' → ' +
+    b +
+    ' · Average revenue per unit (' +
+    code +
+    ') ' +
+    before.toFixed(digits) +
+    ' → ' +
+    after.toFixed(digits) +
+    '.'
+  );
+}
+
+async function compareProduct(req, model, selection, previous, current, explain) {
   if (
     !moduleAccessAllowed(req.user, 'item', 'read') ||
     !moduleAccessAllowed(req.user, 'sales', 'read')
@@ -17,7 +85,9 @@ async function compareProduct(req, model, selection, previous, current) {
   const items = await model.getCollection('items');
   const key = selection.id
     ? { _id: new ObjectId(selection.id) }
-    : { $or: [{ name: selection.name }, { itemid: selection.name }] };
+    : selection.sku
+      ? { itemid: selection.sku }
+      : { $or: [{ name: selection.name }, { itemid: selection.name }] };
   const found = await items
     .find(
       {
@@ -36,7 +106,7 @@ async function compareProduct(req, model, selection, previous, current) {
     return {
       intent: 'clarification',
       answer: found.length
-        ? 'More than one item matches. Repeat the comparison with its unique SKU.'
+        ? 'More than one item matches. Reply with SKU followed by its code.'
         : 'I couldn’t find that item at this outlet. Check the name or SKU and repeat the comparison.',
     };
   const id = String(found[0]._id),
@@ -51,9 +121,17 @@ async function compareProduct(req, model, selection, previous, current) {
         currencyDigits:
           row.digits ?? (code === outlet.currencyCode ? outlet.currencyDigits : undefined),
       }).currencyDigits;
-      const group = currencies.get(code) || { digits, values: [0, 0] };
+      const group = currencies.get(code) || {
+        digits,
+        values: [0, 0],
+        units: [0, 0],
+        average: [0, 0],
+        unit: row.firstUnit,
+      };
       if (
         !row.complete ||
+        !Number.isFinite(Number(row.units)) ||
+        Number(row.units) <= 0 ||
         group.digits !== digits ||
         typeof code !== 'string' ||
         !/^([A-Z]{3}|\p{Sc})$/u.test(code)
@@ -62,6 +140,9 @@ async function compareProduct(req, model, selection, previous, current) {
           new Error('Check product amounts, returns and currency precision before comparing.'),
           { statusCode: 409 }
         );
+      group.units[index] = Number(row.units);
+      if (explain) group.average[index] = checkedAmount(row.average, digits);
+      group.mixedUnits = group.unit !== row.firstUnit;
       group.values[index] = checkedAmount(row.revenue, digits);
       currencies.set(code, group);
     }
@@ -77,6 +158,7 @@ async function compareProduct(req, model, selection, previous, current) {
   ] of currencies) {
     const title = name + ' · Revenue before tax';
     answers.push(title + ' (' + code + ') ' + a.toFixed(digits) + ' → ' + b.toFixed(digits) + '.');
+    if (explain) answers.push(movement(currencies.get(code), code));
     views.push({
       version: 1,
       title,
@@ -101,4 +183,4 @@ async function compareProduct(req, model, selection, previous, current) {
         : {}),
   };
 }
-module.exports = { compareProduct };
+module.exports = { compareProduct, substitution, followup };
