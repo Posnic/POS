@@ -1076,6 +1076,23 @@ exports.exercise = async (
         assert.match(await page.$eval('#ie_preview', el => el.innerText), /188[.]00/);
         assert.equal((await cart()).length, 0);
         console.log('STATE invoice editor 188 and no sale, payment or stock change');
+        if (process.argv.includes('--classic-issue-draft')) {
+          const issue = () => page.evaluate(id => new Promise(resolve => {
+            window.PosnicPro.post({ url: 'invoices/' + id + '/issue', data: '{}' },
+              r => resolve([r.type, r.message]), xhr => resolve([xhr.status, xhr.responseJSON?.message]));
+          }), result.id);
+          const issued = await issue();
+          console.log('STATE issue result', issued);
+          assert.equal(issued[0], 'success');
+          await issue();
+          const posted = await sales.find({ ...scope, source_invoice_id: draft._id }).toArray();
+          assert.equal(posted.length, 1);
+          const bill = posted[0];
+          const amounts = [bill.sales_total, bill.round_off, bill.sale_extra_discount, bill.tax];
+          console.log('STATE booked total rounding discount tax', amounts);
+          assert.equal((await items.findOne({ ...scope, _id: product._id })).available_quantity, beforeStock - 1);
+          assert.deepEqual(amounts, [188, -0.2, 5, 9]);
+        }
         return;
       }
       if (!discounted) await page.evaluate(() => {

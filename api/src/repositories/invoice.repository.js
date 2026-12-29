@@ -101,6 +101,7 @@ class InvoiceRepository extends BaseModel {
             currencyCode: 1,
             currencyDigits: 1,
             currency_code: 1,
+            roundOff: 1,
             currency_text: 1,
             currency_type: 1,
             currency_digits: 1,
@@ -464,6 +465,19 @@ class InvoiceRepository extends BaseModel {
         }
         /* An edit keeps the balance honest: nothing is owed on a draft, so
            the balance IS the total until a sale says otherwise. */
+        // A text-only edit must not turn verified rounding into a discount.
+        // Never infer a system adjustment from the name of a manual fee.
+        const last = doc.charges.at(-1);
+        if (last?.type === 'amount') {
+          const original = await collection.findOne(
+            { ...wall, _id: new ObjectId(String(id)), classic_revision: { $exists: true } },
+            { projection: { charges: 1, total: 1 } }
+          );
+          const prior = original?.charges?.at(-1);
+          if (prior?.source === 'rounding' && prior.name === last.name &&
+              prior.sign === last.sign && prior.computed === last.computed &&
+              original.total === doc.total) last.source = 'rounding';
+        }
         doc.balance = money.total;
         doc.paid_amount = 0;
         const result = await collection.updateOne(
@@ -499,6 +513,18 @@ class InvoiceRepository extends BaseModel {
         if (!moneyPolicy.currencyCode) return { status: false, data: null, code: 'INVOICE_CURRENCY_UNAVAILABLE',
           message: 'Recheck currency' };
         doc._id = requestId;
+        if (data.basket_rounding !== undefined) {
+          const last = doc.charges.at(-1);
+          const delta = data.basket_rounding;
+          const check = require('../services/sale-header').roundSaleTotal(
+            doc.total - delta, defaults.roundOff, moneyPolicy.currencyDigits
+          );
+          if (!Number.isFinite(delta) || !delta || last?.type !== 'amount' ||
+              last.sign * last.computed !== delta || check.roundOff !== delta || check.total !== doc.total)
+            return { status: false, data: null, code: 'INVOICE_BASKET_MISMATCH',
+              message: 'Review invoice rounding.' };
+          last.source = 'rounding';
+        }
         doc.classic_revision = revision;
       }
       if (conversionId &&

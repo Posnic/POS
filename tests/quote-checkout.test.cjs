@@ -97,6 +97,23 @@ test('a quote has one checkout owner on the issuing ledger', async (t) => {
     assert.equal(await records.countDocuments({ branch_id: outlet.branchId }), 1);
     assert.notEqual((await create(data, { ...outlet, userId: new ObjectId() })).data.id, id);
     assert.notEqual((await repo.upsertQuote(data, '', outlet)).data.id, id);
+    const adjustment = { name: 'Rounding', type: 'amount', sign: -1, value: 0.2 };
+    const rounded = { ...data, idempotencyKey: 'f'.repeat(32), basket_rounding: -0.2,
+      charges: [{ ...data.charges[0], value: 4.2 }, adjustment] };
+    assert.equal((await create(rounded)).code, 'INVOICE_BASKET_MISMATCH');
+    await db.collection('branches').updateOne({ _id: outlet.branchId }, { $set: { roundOff: true } });
+    for (const delta of [0, -0.3, 0.2, '-0.2']) {
+      assert.equal((await create({ ...rounded, basket_rounding: delta })).code, 'INVOICE_BASKET_MISMATCH');
+    }
+    const generated = (await create(rounded)).data.id;
+    const source = async key => (await records.findOne({ _id: new ObjectId(key) })).charges.at(-1).source;
+    assert.equal(await source(generated), 'rounding');
+    assert.ok((await invoices.upsertInvoice({ ...rounded, notes: 'Updated' }, generated, outlet)).status);
+    assert.equal(await source(generated), 'rounding');
+    const manual = { ...rounded, idempotencyKey: 'b'.repeat(32) };
+    delete manual.basket_rounding;
+    adjustment.source = 'rounding';
+    assert.equal(await source((await create(manual)).data.id), undefined);
     assert.ok((await invoices.deleteInvoice(id, outlet)).status);
     assert.equal((await create()).code, 'INVOICE_REQUEST_CONFLICT');
     assert.equal((await records.findOne({ _id: saved._id })).items, undefined);

@@ -1118,7 +1118,7 @@ PosnicPro.invoices = {
     saveFromSale: function () {
         var invoices = PosnicPro.invoices, basket = PosnicPro.saleDocument;
         if (invoices._basketFlight || PosnicPro.quotes?._creating || !basket.supportsBasket(true)) return false;
-        var payload = basket.snapshot();
+        var payload = basket.snapshot(true);
         if (!payload.items.length) {
             PosnicPro.alert('warning', PosnicPro.i18n.t('lang_add_at_least_one_item_then_save_the_invoic',
                 'Add at least one item, then save the invoice.'));
@@ -1174,7 +1174,7 @@ PosnicPro.invoices = {
                             if (invoices._basketFlight || invoices._basketAttempt !== attempt ||
                                 receipt.slot !== basket.receipt(false, true).slot || flight.route !== window.location.hash ||
                                 generation !== PosnicPro.sales._quoteBasketGeneration ||
-                                snapshot !== JSON.stringify(basket.snapshot())) return;
+                                snapshot !== JSON.stringify(basket.snapshot(true))) return;
                             confirmed();
                             invoices.saveFromSale();
                         });
@@ -1190,7 +1190,7 @@ PosnicPro.invoices = {
                 PosnicPro.alert('success', PosnicPro.i18n.t('lang_invoice_draft_saved', 'Draft invoice saved') +
                     ' · ' + r.data.invoice_id);
                 if ((attempt.restored && r.data.recovered) || attempt.generation !== PosnicPro.sales._quoteBasketGeneration ||
-                    snapshot !== JSON.stringify(basket.snapshot())) return;
+                    snapshot !== JSON.stringify(basket.snapshot(true))) return;
                 // A draft does not book a sale. Clear only the unchanged originating basket.
                 PosnicPro.sales.clear.cartItems(false);
                 hasher.setHash('invoices/' + r.data.id + '/edit');

@@ -350,7 +350,8 @@ async function issueInvoice(invoiceId, context = {}, { payment, checkOnly, revie
     saleContext.invoiceUnits = new Map(invoice.counter_units.map(entry => [entry.item_id, entry.unit]));
   }
   const last = invoice.charges?.at(-1);
-  if (invoice.counter_revision && (last?.source === 'rounding' || review?.rounding)) {
+  if ((invoice.counter_revision && (last?.source === 'rounding' || review?.rounding)) ||
+      (invoice.classic_revision && last?.source === 'rounding')) {
     const rounding = last?.sign * last?.computed;
     if (
       !saleContext.roundOff ||

@@ -10300,7 +10300,7 @@ PosnicPro.saleDocument = {
             }
         };
     },
-    snapshot: function () {
+    snapshot: function (invoice) {
         var sales = PosnicPro.sales;
         var totals = [];
         function amount(value) {
@@ -10346,6 +10346,7 @@ PosnicPro.saleDocument = {
         var discount = amount($('#extraDisc').text());
         return {
             items: lines, charges: charges, basket_line_totals: totals,
+            ...(invoice && rounding ? { basket_rounding: rounding } : {}),
             tax_total: amount($('#tax').text()),
             discount: discount > 0 ? { type: $('#percentIcon').hasClass('d-none') ? 'amount' : 'percent',
                 value: discount } : undefined,
