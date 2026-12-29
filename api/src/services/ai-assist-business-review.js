@@ -12,6 +12,15 @@ function allowed(user) {
     !user.access?.sales?.session_filter
   );
 }
+// A reference to last month in "how are we doing compared to last month?"
+// sets the baseline. It is not a request to report the last completed month.
+function performancePeriod(text) {
+  const match =
+    /^how (?:did (?:we|i|the shop|the store|the business) (?:do|perform)|(?:are we|am i|is (?:the|my|our) (?:shop|store|business)) (?:doing|performing))(?: (?:so far|financially))? (?:compared (?:to|with)|versus|vs\.?|against) (?:the )?(?:last|previous) (week|month|year)[?.!]*$/i.exec(
+      text.trim().replace(/\s+/g, ' ')
+    );
+  return match?.[1].toLowerCase();
+}
 function topic(text) {
   return (
     (/\b(?:business|shop|store|outlet|trading|company)\b/i.test(text) &&
@@ -38,6 +47,7 @@ function requestsAdvice(text) {
   );
 }
 function matches(text) {
+  if (performancePeriod(text)) return true;
   return (
     topic(text) &&
     supported(text) &&
@@ -50,6 +60,8 @@ function matches(text) {
   );
 }
 function periodFor(text, requested) {
+  const reference = performancePeriod(text);
+  if (reference) return reference;
   if (/\b(?:annual\w*|yearly)\b/i.test(text) && !/\b(?:this|last|previous) year\b/i.test(text))
     return 'last_year';
   if (
