@@ -2259,7 +2259,23 @@ function stockTarget(text) {
 
 // Keep only the purpose of the last manual check. A guide is never a saved
 // product, a live quote or an instruction to edit a checkout.
-function manualQuantityGuide(qty) {
+async function manualQuantityGuide(qty, units, req, text) {
+  if (units) {
+    if (/^(?:(?:and|so) )?(?:for|what about|how about) /i.test(text)) {
+      const prior = await platform.previousAnswer(req, req.body.conversation_id, {
+        requireLastMessage: true,
+      });
+      if (!prior?.manualPriceGuide || prior.intent !== 'help')
+        return { clarify: 'Which product do you mean? Check its selling unit in Items.' };
+    }
+    return (
+      'Confirm the selling unit is “' +
+      units[0] +
+      '”.\nIn an empty New Sale, enter ' +
+      qty +
+      '.\nCheck total with tax, then remove it.'
+    );
+  }
   return (
     'In an empty New Sale, set the item quantity to ' +
     qty +
@@ -3109,7 +3125,9 @@ async function fromChat(req, question, prefs, selected, previousTurn) {
     const guide =
       readPrice &&
       !simulation &&
-      (fragment?.qty ? manualQuantityGuide(fragment.qty) : await manualPriceFollowUp(req, text));
+      (fragment?.qty
+        ? await manualQuantityGuide(fragment.qty, fragment.requestedUnits, req, originalText)
+        : await manualPriceFollowUp(req, text));
     const manualPrice =
       guide ||
       (readPrice && comparison?.mode === 'discount') ||
@@ -3194,14 +3212,14 @@ async function fromChat(req, question, prefs, selected, previousTurn) {
         check.quantity +
         ' requested.';
     }
-    if (guide) data.answer = guide;
+    if (guide) data.answer = guide.clarify || guide;
     if (combinedQuote)
       data.answer =
         'Check the item quantity in Inventory → Items.\nIn New Sale, enter ' +
         combinedQuote.qty +
         ' to check the total with tax before payment.';
     const manualPriceGuide = Boolean(
-      manualPrice && !stock && !estimate && !coverage && !simulation
+      manualPrice && !guide?.clarify && !stock && !estimate && !coverage && !simulation
     );
     await platform.saveMessage(
       req,

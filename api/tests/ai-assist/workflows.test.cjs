@@ -7326,6 +7326,30 @@ test('product tax questions respect item and sales access, local prices and sele
 });
 
 for(const state of ['community','unknown'])
+test('manual package quotes check the selling unit without assuming a conversion in '+state,async()=>{
+ cloud=false;
+ subscriptionState=state;
+ const {conversation_id}=await ask('How much is Soda including tax?');
+ const chat=question=>post('ask',{conversation_id,question});
+ for(const [q,unit,qty] of [['and for 2 bottles?','bottle',2],['what about three cartons?','carton',3],['total for 4 packs?','pack',4],['what if I sell two kg?','kg',2]]){
+  const reply=await chat(q);
+  assert.equal(reply.intent,'help',q+' '+reply.answer);
+  assert.ok(reply.answer.includes('selling unit')&&reply.answer.includes(unit),reply.answer);
+  assert.ok(reply.answer.includes('empty New Sale, enter '+qty)&&reply.answer.includes('total with tax'),reply.answer);
+  assert.ok(reply.answer.split('\n').length<=3);
+  assert.doesNotMatch(reply.answer,/INR|USD|already exists|was saved/);
+  assert.ok(!reply.action&&!reply.proposal&&!reply.presentation&&!reply.cash_review);
+ }
+ await chat('how to find low stock?');
+ for(const q of ['and for 2 bottles?','and for 3 cartons?']){
+   const next=await chat(q);
+   assert.match(next.answer,/Which product/);
+   assert.doesNotMatch(next.answer,/quantity to|enter [23]/);
+ }
+ assert.equal(await db.collection('sales').countDocuments(scope),0);
+});
+
+for(const state of ['community','unknown'])
 test('manual price follow-ups stay read-only and stop after a topic change in '+state,async()=>{
   cloud=false;
   subscriptionState=state;
