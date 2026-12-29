@@ -2,6 +2,7 @@
 
 const { createHash } = require('node:crypto');
 const { ObjectId } = require('mongodb');
+const stockTime = require('./extension-stock-time');
 
 const fail = (code, status = 409) => {
   const error = new Error(code);
@@ -102,7 +103,7 @@ async function applyStockEffectInternal(db, scope, effect) {
     [
       {
         $set: {
-          updated_date: { $cond: [canApply, '$$NOW', '$updated_date'] },
+          updated_date: stockTime(canApply),
           available_quantity: {
             $cond: [
               canApply,

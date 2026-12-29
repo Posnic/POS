@@ -1,6 +1,7 @@
 'use strict';
 const { createHash } = require('node:crypto');
 const { ObjectId } = require('mongodb');
+const stockTime = require('./extension-stock-time');
 const hash = (value) => createHash('sha256').update(value).digest('hex');
 const fail = (code) => {
   const error = new Error(code);
@@ -143,9 +144,7 @@ async function applyFencedStockEffect(db, scope, effect) {
     [
       {
         $set: {
-          updated_date: {
-            $cond: [{ $and: [permitted, { $not: [nonStock] }] }, '$$NOW', '$updated_date'],
-          },
+          updated_date: stockTime({ $and: [permitted, { $not: [nonStock] }] }),
           available_quantity: {
             $cond: [
               { $and: [permitted, { $not: [nonStock] }] },

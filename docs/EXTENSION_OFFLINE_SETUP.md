@@ -223,6 +223,20 @@ Extension stock writes and command decisions request MongoDB journal acknowledge
 
 For the local sync helper, retain the marker snapshot from before reading and sending stock. After confirmed delivery, pass that snapshot to outbox.resolve. Bare IDs still acknowledge immutable events such as sales. Inventory requires the matching marker ID and revision. A stale acknowledgement leaves the current quantity queued for a fresh read and delivery. Do not reread a revision merely to acknowledge an older send. The separate sync agent and Gateway require their own end-to-end verification.
 
+### Delayed inventory updates
+
+When the till clock trails a previously synchronized item, an extension stock
+change advances the item timestamp by at least one millisecond beyond that
+item’s last version. This keeps an accepted change visible to the regular sync
+scan and other tills. Replaying the same operation preserves its original time.
+
+For a two-till rehearsal, compare the saved item quantity on each till and the
+Gateway after a debit, delayed acknowledgement, reversal and replay. Check the
+actual item values even when the priority queue is empty. Keep execution receipts
+local. This scenario covers sequential changes with delayed delivery. Two
+independent offline changes to the same starting balance require separate
+movement reconciliation.
+
 ### Interrupted extension payments
 
 If the terminal accepted a request but the till lost its reply, keep the original payment open for reconciliation. Check the original terminal transaction and the shop’s sale history. Never initiate another charge, switch tenders or cancel the reservation to clear an uncertain state. An unresolved intent or terminal session does not prove that money moved or that the transaction failed. Escalate unmatched records for reconciliation.
