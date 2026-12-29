@@ -58,7 +58,7 @@ function stage({ profile, dependency, archive, manifest, publicKey }) {
   // The supervisor independently verifies every archive member before running it.
   atomicWrite(path.join(target, 'bundle.zip'), archive);
   atomicWrite(path.join(target, 'manifest.json'), JSON.stringify(manifest));
-  return { name: dep.name, version: dep.version };
+  return { name: dep.name, version: dep.version, digest: AssetUpdater.hash(AssetUpdater.signedPayload(manifest)) };
 }
 
 async function provision({ cloud, identity, extensionId, packageDigest, branchId, fetcher = fetch }) {
@@ -261,7 +261,7 @@ async function prepare({ profile, db, descriptors, publicKey, storage, register,
         });
       });
       if (!Number.isInteger(port) || port < 1024 || port > 65535) fail('extension_desktop_setup_invalid');
-      stage({
+      const staged = stage({
         profile,
         dependency: dep,
         archive: fs.readFileSync(path.join(descriptor.packageDirectory, dep.archive)),
@@ -284,7 +284,7 @@ async function prepare({ profile, db, descriptors, publicKey, storage, register,
       });
       try {
         await retireLegacy({ profile, name, binding, db, storage });
-        register(name, { ...grant, connectorVersion: dep.version });
+        register(name, { ...grant, connectorVersion: dep.version, connectorDigest: staged.digest });
       } catch (error) {
         grant.revoke();
         throw error;

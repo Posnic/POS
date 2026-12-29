@@ -95,6 +95,57 @@ function enable(root, name, extra = {}) {
   );
 }
 
+test('desktop restarts preserve failed attempts, isolate the failed build and accept a correction', async t => {
+  const {root} = setup(t);
+  const name = 'shipping';
+  const version = '1.2.3';
+  const launches = [];
+  const files = { 'src/index.js': 'first release' };
+  async function boot(contents, allowExtract) {
+    const sup = new ConnectorSupervisor({
+      root, publicKey: PUBLIC_KEY, apiPort: () => 8080,
+      spawnImpl: () => { launches.push(version); return fakeChild(); },
+    });
+    t.after(() => sup.stopAll());
+    const manifest = signedManifest(name, version, contents);
+    const extract = download(root, name, version, contents, manifest);
+    let extractions = 0;
+    sup.registerDesktop(name, {
+      connectorVersion: version,
+      connectorDigest: AssetUpdater.hash(AssetUpdater.signedPayload(manifest)),
+      revoke() {},
+      config: () => ({enabled: true, token: 'synthetic'}),
+    });
+    await sup.startAll({extract: async (...args) => { extractions++; await extract(...args); }, loadTree});
+    assert.equal(extractions, allowExtract ? 1 : 0);
+    return sup;
+  }
+  for (const first of [true, false]) {
+    const sup = await boot(files, first);
+    assert.equal(sup.desktopState(name, version), 'running');
+    sup.connectors.get(name).child.emit('exit', 1);
+    sup.stopAll();
+  }
+  const failed = await boot(files, false);
+  assert.equal(failed._engine(name).activeVersion(), null);
+  assert.equal(failed.desktopState(name, version), 'failed');
+  failed.stopAll();
+  const replay = await boot(files, false);
+  assert.equal(replay.desktopState(name, version), 'failed');
+  assert.equal(replay.restart(name), false);
+  assert.equal(launches.length, 2);
+  replay.stopAll();
+  const repaired = await boot({'src/index.js': 'corrected release'}, true);
+  assert.equal(repaired.desktopState(name, version), 'running');
+  assert.equal(launches.length, 3);
+  repaired.stopAll();
+  // A delayed delivery of the old signed build must not replace the correction.
+  const delayed = await boot(files, false);
+  assert.equal(delayed.desktopState(name, version), 'failed');
+  assert.equal(fs.readFileSync(path.join(delayed._engine(name).activeDir(), 'src/index.js'), 'utf8'), 'corrected release');
+  assert.equal(launches.length, 3);
+});
+
 test('a failed adoption cannot give an old connector the new desktop grant or stop other tools', async t => {
   const {root, sup, spawned} = setup(t);
   t.after(() => sup.stopAll());
@@ -107,6 +158,7 @@ test('a failed adoption cannot give an old connector the new desktop grant or st
   let reads = 0;
   sup.registerDesktop('example', {
     connectorVersion: '2.0.0',
+    connectorDigest: AssetUpdater.hash(AssetUpdater.signedPayload(signedManifest('example', '2.0.0', files))),
     revoke() {},
     config() { reads++; return {enabled: true, token: 'synthetic'}; },
   });
@@ -127,7 +179,9 @@ test('a failed adoption cannot give an old connector the new desktop grant or st
   }
   assert.equal(spawned.length, 3);
   assert.equal(sup._engine('example').activeVersion(), '1.0.0');
-  assert.equal(sup.desktopState('example', '2.0.0'), 'version-mismatch');
+  assert.equal(sup.desktopState('example', '2.0.0'), 'failed');
+  assert.equal(sup.restart('example'), false);
+  assert.equal(spawned.length, 3);
 });
 
 test('desktop process report follows the launched version, grant and restart state', async t => {

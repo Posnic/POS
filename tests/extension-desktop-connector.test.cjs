@@ -80,6 +80,7 @@ test('approved setup binds the registered grant to the signed connector version'
   t.after(() => grant?.revoke());
   assert.deepEqual(outcomes, [{id: input.extensionId, state: 'ready'}]);
   assert.equal(grant.connectorVersion, dependency.version);
+  assert.equal(grant.connectorDigest, AssetUpdater.hash(AssetUpdater.signedPayload(manifest)));
   assert.equal(grant.config().settings.binding.branchId, input.branchId);
   grant.revoke();
   assert.equal(grant.config(), null);
