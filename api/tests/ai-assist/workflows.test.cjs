@@ -38156,6 +38156,64 @@ test('Substitute questions for a basket only consider shortages after refreshing
  assert(!full.presentations&&!full.action&&!full.cash_review&&!full.proposal);
  assert.deepEqual(await balances(),[2,6,4,1]);
 });
+test('Stock totals follow the selected replacement and reprice it without opening a sale',async()=>{
+ await setMode('ask');
+ const family={variant_group_id:new ObjectId(),track_inventory:true};
+ await item('TT-A',{...family,name:'Tea',available_quantity:1,selling_price:20});
+ const green=await item('TT-B',{...family,name:'Green Tea',available_quantity:8,selling_price:90,tax:18,tax_type:'exclusive'});
+ const snapshot=()=>Promise.all(['sales','transaction','stocklogs','assist_cash_reviews','items'].map(name=>db.collection(name).find({}).sort({_id:1}).toArray()));
+ const before=await snapshot();
+ const start=async()=>{
+  const {conversation_id}=await ask('Can I sell 5 Tea?');
+  const follow=question=>post('ask',{question,conversation_id});
+  const chosen=await follow('Use alternative 1');
+  assert.deepEqual(chosen.presentation.rows,[['Green Tea',5,8,'Available']]);
+  return follow;
+ };
+ for(const question of ['What is the new total?','How much will that be?','Total including tax?','How much for all five?','What is the total now?','How much with tax?','How much for them?','What will it cost altogether?']){
+  const follow=await start();
+  const r=await follow(question);
+  assert.equal(r.intent,'price_estimate',question+' '+r.answer);
+  assert.match(r.answer,/INR 531\.00/);
+  assert(r.answer.split('\n').length<=2);
+  if(question==='What is the new total?')assert.match(r.answer,/5 × Green Tea.*18%.*\nTax INR 81\.00 · Total INR 531\.00/);
+  assert.deepEqual(r.presentation.rows,[['Green Tea',5,'INR 81.00','INR 531.00']]);
+  assert(!r.action&&!r.proposal&&!r.cash_review);
+ }
+ const initial=await ask('Can I sell 5 Tea?');
+ const unsure=await post('ask',{question:'What is the total now?',conversation_id:initial.conversation_id});
+ assert.match(unsure.answer,/requested product or an alternative/);
+ assert(!unsure.presentation);
+ const follow=await start();
+ const mismatch=await follow('How much for all six?');
+ assert.match(mismatch.answer,/count differs/);
+ assert(!mismatch.presentation);
+ assert.deepEqual(await snapshot(),before);
+ const latest=await start();
+ await db.collection('items').updateOne({_id:green},{$set:{selling_price:84,tax:5}});
+ const fresh=await latest('What is the updated total with GST?');
+ assert.deepEqual(fresh.presentation.rows,[['Green Tea',5,'INR 21.00','INR 441.00']]);
+ assert(!fresh.action&&!fresh.cash_review&&!fresh.proposal);
+});
+test('Stock totals keep all lines, respect sales permissions and expire on a change of topic',async()=>{
+ await setMode('ask');
+ await item('TS-A',{name:'Tea',selling_price:40,tax:10,tax_type:'exclusive',available_quantity:5,track_inventory:true});
+ await item('TS-B',{name:'Coffee',selling_price:50,tax:0,available_quantity:5,track_inventory:true});
+ const question='Do we have 2 Tea and 3 Coffee?';
+ const {conversation_id}=await ask(question);
+ const estimate=await post('ask',{question:'How much for all five?',conversation_id});
+ assert.deepEqual(estimate.presentation.rows,[['Tea',2,'INR 8.00','INR 88.00'],['Coffee',3,'INR 0.00','INR 150.00']]);
+ assert.match(estimate.answer,/INR 238\.00/);
+ const staff=await post('ask',{question},{bearer:staffToken});
+ await db.collection('users').updateOne({_id:cashier},{$set:{'access.sales.read':false}});
+ await post('ask',{question:'Total including tax?',conversation_id:staff.conversation_id},{bearer:staffToken,status:403});
+ const other=await ask(question);
+ await post('ask',{question:'List duplicate products',conversation_id:other.conversation_id});
+ const reply=await post('ask',{question:'What is the new total?',conversation_id:other.conversation_id});
+ assert.doesNotMatch(reply.answer,/238\.00/);
+ assert.equal(await db.collection('sales').countDocuments({}),0);
+ assert.equal(await db.collection('assist_cash_reviews').countDocuments({}),0);
+});
 test('named basket alternatives resolve a displayed pair and recheck live quantities without a sale',async()=>{
   await setMode('read');
   const {b,c,prompt,balances}=await competingBasket();

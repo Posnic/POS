@@ -435,15 +435,38 @@ function validQuantity(qty) {
   );
 }
 
+// An abbreviated total refers to the most recent stock check. The stored
+// lines identify the basket, never the price, tax or available quantity.
+function totalReference(input) {
+  const text = priceSubject(input);
+  const all = /^(?:how much|(?:what(?:'s| is) )?(?:the )?total) for all (.+)$/.exec(text);
+  if (all && all[1] !== 'of them') {
+    const count = standaloneQuantity(all[1].replace(/ (?:units?|pieces?)$/, ''));
+    return count === undefined ? null : { count };
+  }
+  if (
+    /^(?:(?:what(?:['’]s| is| would be| will be)|show(?: me)?|calculate|give me) )?(?:the )?(?:(?:new|updated|revised|grand|final) )?total(?: now| altogether| for (?:that|these|those|them|everything|all of them))?$/.test(
+      text
+    ) ||
+    /^how much (?:would|will) (?:that|it|this|they|these|those) (?:be|cost|come to)(?: now| altogether| in total)?$/.test(
+      text
+    ) ||
+    /^what (?:will|would|does) (?:it|that|this) cost(?: now| altogether| in total)?$/.test(text) ||
+    /^how much (?:altogether|in total)$/.test(text)
+  )
+    return {};
+}
+
 // A short substitution question refers to the requested product, not to
 // any candidate in a second table. Never carry it across a change of topic.
-async function substituteContext(req, text) {
+async function stockConversation(req, text) {
   if (!req.assistAccess.cloud || !req.body.conversation_id || req.body.checkout_draft) return false;
   const input = text
     .toLowerCase()
     .replace(/\s+/g, ' ')
     .replace(/^(?:please |can you |could you )+/, '');
-  if (!(
+  const total = totalReference(input);
+  const substitute =
     /^(?:(?:show|find|list|recommend|suggest)(?: me)? |is there |are there |do (?:we|you|i) have )?(?:any |an? |some )?(?:in-stock )?(?:alternatives?|substitutes?|replacements?|something similar|anything similar)(?: (?:for (?:it|this|that|them)|in stock|available))?$/.test(
       input
     ) ||
@@ -451,18 +474,20 @@ async function substituteContext(req, text) {
       input
     ) &&
       /\b(?:else|instead)\b/.test(input)) ||
-    /^(?:can|could) (?:we|i) (?:replace|substitute|swap) (?:it|this|that|them)$/.test(input)
-  ))
-    return false;
+    /^(?:can|could) (?:we|i) (?:replace|substitute|swap) (?:it|this|that|them)$/.test(input);
+  if (!total && !substitute) return;
   const prior = await platform.previousAnswer(req, req.body.conversation_id, {
     requireLastMessage: true,
   });
-  return (
-    prior?.intent === 'item_availability' &&
-    !prior.checkout_draft_active &&
-    (prior.basket_context?.length > 0 || prior.catalogTargetId) &&
-    prior
-  );
+  if (prior?.intent !== 'item_availability' || prior.checkout_draft_active) return;
+  if (
+    total &&
+    prior.scope?.branch_id === String(req.tenantContext.branchId) &&
+    Array.isArray(prior.basket_context)
+  )
+    return { prior, subject: 'price', ...total };
+  if (substitute && (prior.basket_context?.length || prior.catalogTargetId))
+    return { prior, subject: 'alternatives' };
 }
 
 // Resolve only an explicit reference to the immediately preceding result.
@@ -1008,7 +1033,7 @@ function cashCount(input) {
   if (qty && validQuantity(qty)) return { qty, pieces: Boolean(match[2]) };
 }
 
-async function followUp(req, text, subject, local, fragment, substitute) {
+async function followUp(req, text, subject, local, fragment, conversation) {
   if (req.body.cart_review) return null;
   const input = text
     .toLowerCase()
@@ -1112,7 +1137,7 @@ async function followUp(req, text, subject, local, fragment, substitute) {
         : null;
   if (!req.body.conversation_id) return missingItem;
   const prior =
-    substitute ||
+    conversation?.prior ||
     checkout?.prior ||
     (await platform.previousAnswer(req, req.body.conversation_id, {
       requireLastMessage: true,
@@ -1198,6 +1223,7 @@ async function followUp(req, text, subject, local, fragment, substitute) {
   // A conditional request refers to shortages in the requested basket.
   // The alternatives table only lists possible swaps. Re-read stock before
   // deciding which original lines still need a replacement.
+  const substitute = conversation?.subject === 'alternatives';
   const shortagesOnly =
     subject === 'alternatives' &&
     (/\b(?:when|if)\b/.test(input) || (substitute && prior.basket_context?.length > 1));
@@ -1208,6 +1234,7 @@ async function followUp(req, text, subject, local, fragment, substitute) {
     !(subject && /\brequested (?:items|products)\b/.test(input))
   )
     return {
+      ...(subject === 'price' ? { kind: 'price' } : {}),
       clarify: 'Do you mean the requested product or an alternative? Give the item name or code.',
     };
   let selected = fromCatalog ? [{ id: catalogId }] : prior.basket_context;
@@ -1218,6 +1245,24 @@ async function followUp(req, text, subject, local, fragment, substitute) {
     selected.some((row) => !row || !/^[a-f0-9]{24}$/.test(row.id))
   )
     return missingItem;
+  if (conversation?.subject === 'price') {
+    if (selected.some((row) => !validQuantity(row.qty)))
+      return {
+        kind: 'price',
+        clarify: 'How many units should I price? Include the item name and quantity.',
+      };
+    if (
+      conversation.count !== undefined &&
+      (!validQuantity(conversation.count) ||
+        selected.reduce((sum, row) => sum + Math.round(row.qty * 1000), 0) !==
+          Math.round(conversation.count * 1000))
+    )
+      return {
+        kind: 'price',
+        clarify:
+          'That count differs from the stock check. Which items and quantities should I price?',
+      };
+  }
   const kind =
     quantityReply && pendingCash
       ? 'sale'
@@ -2352,6 +2397,7 @@ async function fromChat(req, question, prefs, selected) {
     .trim()
     .replace(/[?.!]+$/, '')
     .trim();
+  const originalText = text;
   const readPrice = !selected && !req.body.cart_review && !req.body.checkout_draft;
   const rowRead =
     readPrice &&
@@ -2429,10 +2475,9 @@ async function fromChat(req, question, prefs, selected) {
     (thresholdRead(text) ||
       stockQuestion(text) ||
       (why && { kind: 'stock', threshold: true, listed: why[1] }));
-  const substitute = !selected && !req.body.cart_review && (await substituteContext(req, text));
-  const subject = substitute
-    ? 'alternatives'
-    : !selected && !req.body.cart_review && basketSubject(text);
+  const conversation = readPrice && (await stockConversation(req, originalText));
+  const subject =
+    conversation?.subject || (!selected && !req.body.cart_review && basketSubject(text));
   if (!check && !subject && !selected && !req.body.cart_review) {
     const inquiry = productQuestion(text, question);
     if (inquiry && (inquiry.catalog || !req.assistAccess.cloud))
@@ -2587,7 +2632,7 @@ async function fromChat(req, question, prefs, selected) {
         ? check.name
           ? { ...check, lines: '1 x ' + check.name }
           : await stockReference(req, prefs, check)
-        : (await followUp(req, text, subject, local, fragment, substitute)) ||
+        : (await followUp(req, text, subject, local, fragment, conversation)) ||
           (await switchProduct(req, prefs, text)));
   comparison ||= follow?.comparison;
   if (local?.position !== undefined && (!follow || follow.clarify)) {
@@ -3031,7 +3076,11 @@ async function fromChat(req, question, prefs, selected) {
         response.scope = { outlet: branch.branch_name, branch_id: String(branch._id) };
       } else {
         const answer =
-          (detail || selected?.taxDetail || follow?.switched) && draft.lines.length === 1
+          (detail ||
+            selected?.taxDetail ||
+            follow?.switched ||
+            conversation?.subject === 'price') &&
+          draft.lines.length === 1
             ? productPrice.explain(draft.lines[0], format, tax, total) +
               (follow?.pendingTax ? '\nThe tax change is awaiting confirmation.' : '')
             : 'The total including tax is ' + total + '.';
