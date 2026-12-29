@@ -31,7 +31,7 @@ function fixture() {
     packageDigest: 'a'.repeat(64),
   };
   const settings = { deviceSecret: crypto.randomBytes(32).toString('hex') };
-  return { records, db, storage, binding, settings, port: 48001 };
+  return { records, db, storage, binding, settings, port: 48001, assertRelease() {} };
 }
 test('session uses only the encrypted local record, and rotation invalidates prior handles', async () => {
   const f = fixture(),
@@ -144,4 +144,50 @@ test('upgrade retires only verified legacy credentials and resumes after interru
   await retireLegacy(input);
   await retireLegacy(input);
   assert.ok(!fs.readFileSync(config, 'utf8').includes(settings.deviceSecret));
+});
+
+test('idle expiry stops only the affected grant and a renewed file cannot revive it', async t => {
+  t.mock.timers.enable({ apis: ['setInterval'] });
+  const first = fixture(), second = fixture();
+  second.binding.branchId = '3'.repeat(24);
+  let valid = true, stopped = 0, checks = 0;
+  first.assertRelease = () => {
+    checks++;
+    if (!valid) throw Error('expired');
+  };
+  const grant = await grants.enroll(first);
+  const sibling = await grants.enroll(second);
+  t.after(() => { grant.revoke(); sibling.revoke(); });
+  grant.onRevoke(() => stopped++);
+  valid = false;
+  t.mock.timers.tick(14999);
+  assert.equal(stopped, 0);
+  t.mock.timers.tick(1);
+  assert.equal(stopped, 1);
+  assert.ok(sibling.config());
+  valid = true;
+  const prior = checks;
+  t.mock.timers.tick(30000);
+  assert.equal(checks, prior);
+  assert.equal(grant.config(), null);
+  assert.equal(stopped, 1);
+});
+
+test('release approval is required before persistence and after a pending credential read', async t => {
+  const f = fixture();
+  await assert.rejects(grants.enroll({ ...f, assertRelease: undefined }), /release review required/);
+  let valid = false;
+  f.assertRelease = () => { if (!valid) throw Error('withdrawn'); };
+  await assert.rejects(grants.enroll(f), /withdrawn/);
+  assert.equal(f.records.size, 0);
+  valid = true;
+  const grant = await grants.enroll(f);
+  t.after(() => grant.revoke());
+  let stops = 0;
+  grant.onRevoke(() => stops++);
+  const read = grants.resolve(f.db, f.binding);
+  valid = false;
+  await assert.rejects(read, /Desktop grant expired/);
+  assert.equal(stops, 1);
+  assert.equal(grant.config(), null);
 });

@@ -32,6 +32,7 @@ function accept({ root, license, branchId, envelope, bundles, expiresAt }) {
   fs.mkdirSync(root, { recursive: true });
   check(fs.lstatSync(root).isDirectory());
   store({ root, key, license, branchId, envelope, bundles });
+  require('./extension-desktop-grants').recheck();
 }
 
 function acceptPaired({ root, pairing, envelope, inventory }) {
@@ -60,6 +61,7 @@ function acceptPaired({ root, pairing, envelope, inventory }) {
   fs.mkdirSync(root, { recursive: true });
   check(fs.lstatSync(root).isDirectory());
   store({ root, key, pairing, envelope, bundles });
+  require('./extension-desktop-grants').recheck();
 }
 
 function store({ root, key, license, branchId, pairing, envelope, bundles, expected }) {

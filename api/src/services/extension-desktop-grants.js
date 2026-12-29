@@ -1,6 +1,29 @@
 'use strict';
 const crypto = require('node:crypto');
 const sessions = new Map();
+let reviewTimer;
+// Desktop connectors can run for hours without a foreground request.
+// Check signed decisions on delivery and poll for offline expiry or an
+// operator-managed file change. The timer never contacts the Gateway.
+function current(session) {
+  if (!session || sessions.get(session.id) !== session) return false;
+  try {
+    session.assertRelease();
+    return true;
+  } catch {
+    session.revoke();
+    return false;
+  }
+}
+function recheck() {
+  for (const session of [...sessions.values()]) {
+    try { current(session); } catch {
+      // Revoke removes the handle before calling the supervisor. A failed
+      // stop callback must not prevent the remaining grants being checked.
+      console.warn('[Extensions] Check desktop connector shutdown.');
+    }
+  }
+}
 function identity({ extensionId, license, branchId, packageDigest }) {
   return crypto
     .createHash('sha256')
@@ -11,7 +34,9 @@ function storageReady(storage) {
   if (!storage?.isEncryptionAvailable() || storage.getSelectedStorageBackend?.() === 'basic_text')
     throw Error('Secure storage unavailable');
 }
-async function enroll({ db, storage, binding, settings, port }) {
+async function enroll({ db, storage, binding, settings, port, assertRelease }) {
+  if (typeof assertRelease !== 'function') throw Error('Desktop release review required');
+  assertRelease();
   storageReady(storage);
   if (
     !Number.isInteger(port) ||
@@ -36,22 +61,31 @@ async function enroll({ db, storage, binding, settings, port }) {
   }
   const row = await collection.findOne({ _id });
   if (unlock(row).deviceSecret !== settings.deviceSecret) throw Error('Desktop grant write failed');
-  const session = { port, revision, unlock, db, binding: { ...binding } };
+  assertRelease();
+  const session = { id: _id, port, revision, unlock, db, binding: { ...binding }, assertRelease };
   function revoke() {
     if (sessions.get(_id) !== session) return;
     sessions.delete(_id);
+    if (!sessions.size) {
+      clearInterval(reviewTimer);
+      reviewTimer = undefined;
+    }
     session.onRevoke?.();
   }
   session.revoke = revoke;
   sessions.get(_id)?.revoke();
   sessions.set(_id, session);
+  if (!reviewTimer) {
+    reviewTimer = setInterval(recheck, 15000);
+    reviewTimer.unref();
+  }
   return {
     onRevoke(stop) {
-      if (sessions.get(_id) !== session) throw Error('Desktop grant expired');
+      if (!current(session)) throw Error('Desktop grant expired');
       session.onRevoke = stop;
     },
     config() {
-      if (sessions.get(_id) !== session) return null;
+      if (!current(session)) return null;
       const value = unlock(row);
       return {
         enabled: true,
@@ -65,9 +99,9 @@ async function enroll({ db, storage, binding, settings, port }) {
 async function resolve(db, binding) {
   const _id = identity(binding),
     session = sessions.get(_id);
-  if (!session) throw Error('Desktop setup required');
+  if (!current(session)) throw Error('Desktop setup required');
   const row = await db.collection('extension_desktop_grants').findOne({ _id });
-  if (sessions.get(_id) !== session) throw Error('Desktop grant expired');
+  if (!current(session)) throw Error('Desktop grant expired');
   const settings = session.unlock(row);
   return {
     secret: Buffer.from(settings.deviceSecret, 'hex'),
@@ -88,4 +122,4 @@ function revokeForScope(db, scope, extensionId) {
       session.revoke();
   }
 }
-module.exports = { enroll, resolve, revokeForScope, active: (binding) => sessions.has(identity(binding)) };
+module.exports = { enroll, resolve, revokeForScope, recheck, active: (binding) => current(sessions.get(identity(binding))) };

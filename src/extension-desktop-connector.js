@@ -253,6 +253,7 @@ async function prepare({ profile, db, descriptors, publicKey, storage, register,
       // Lifecycle disable retains the installation and its data. Never use
       // that retained record alone as permission to provision a background job.
       await checkInstallation();
+      if (typeof descriptor.assertRelease !== 'function') fail('extension_execution_review_required');
       const dep = descriptor.desktopConnector;
       if (prior?.enabled === false) {
         outcomes.push({ id: descriptor.id, state: 'disabled' });
@@ -329,6 +330,7 @@ async function prepare({ profile, db, descriptors, publicKey, storage, register,
         db,
         storage,
         binding,
+        assertRelease: descriptor.assertRelease,
         settings,
         port,
       });

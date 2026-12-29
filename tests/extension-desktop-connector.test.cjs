@@ -59,7 +59,7 @@ test('approved setup binds the registered grant to the signed connector version'
   const options = {
     profile, publicKey,
     descriptors: [{id: input.extensionId, packageDigest: input.packageDigest,
-      accessPolicy, desktopConnector: dependency, packageDirectory: profile}],
+      assertRelease() {}, accessPolicy, desktopConnector: dependency, packageDirectory: profile}],
     db: {collection: (name) => ({
       find: () => ({toArray: async () => [installation]}),
       replaceOne: async (_, value) => { record = value; },
