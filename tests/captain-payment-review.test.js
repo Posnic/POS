@@ -148,6 +148,7 @@ for (const field of ['username','branch_id_set','server']) test('direct table re
  identity[field]=original;
  await w.CaptainPayments.open('815','east');
  retry().click();
+ await new Promise(resolve=>setImmediate(resolve));
  assert.equal(posts.length,1);
  assert.deepEqual(JSON.parse(posts[0].data),pending.body);
 });
@@ -440,3 +441,70 @@ test('room reference print choice survives reopening by branch and method withou
   await w.CaptainPayments.open('6A','other-branch');assert.equal(checkbox().checked,false);
   dom.window.close();
 });
+
+for(const timing of ['before record','late success','late timeout','late conflict','already resolved','storage failure','handover while waiting','null marker']){
+ test('a shared ticket payment keeps the correct recovery request on '+timing,async t=>{
+    const dom=new JSDOM('<body></body>',{url:'https://shop.invalid',runScripts:'outside-only'});
+    const w=dom.window,doc=w.document;
+    t.after(()=>w.close());
+    w.HTMLDialogElement.prototype.showModal=function(){this.open=true;};
+    w.HTMLDialogElement.prototype.close=function(){this.open=false;};
+    const plan={id:'plan',table:'815 · K-832',currency:'₹',totalMinor:7100,paidMinor:0,dueMinor:7100,
+      enabled:true,version:0,methods:['Cash'],guests:[{name:'Bill',totalMinor:7100,paid:false}]};
+    const calls=[],prints=[],recorded=[];
+    const local={username:'cashier',branch_id_set:'east'};
+    w.PosnicPro={local:{get:k=>local[k]},alert(){},receiptDesigner:{printSale:()=>prints.push(true)},
+      post:(o,ok,fail)=>{
+        if(o.url.endsWith('/record'))calls.push({body:JSON.parse(o.data),ok,fail});
+        else ok(plan);
+      }};
+    for(const f of ['captain-money.js','captain-payments.js'])
+      w.eval(fs.readFileSync(path.join(__dirname,'../frontend/static/script/js/core',f),'utf8'));
+    w.addEventListener('captain:payment-recorded',e=>{recorded.push(e.detail);e.preventDefault();});
+    const target='\u001fticket:'+'a'.repeat(24),key='posnic.payment:https://shop.invalid:east:'+target;
+    const replacement=JSON.stringify({plan,pending:{operator:'cashier',base:'https://shop.invalid',
+      body:{request_id:'next-request',branchId:'east',planId:'plan',amountMinor:7100,receivedMinor:7100,method:'Cash'}}});
+    const click=async()=>{
+      doc.querySelector('[data-action=record]').click();
+      await new Promise(resolve=>setImmediate(resolve));
+    };
+    await w.CaptainPayments.open(target,'east');
+    await click();
+    if(timing==='before record')w.localStorage.setItem(key,replacement);
+    if(timing==='null marker')w.localStorage.setItem(key,'null');
+    if(timing==='handover while waiting'){
+      let run;
+      Object.defineProperty(w.navigator,'locks',{value:{request:(name,task)=>new Promise(resolve=>{
+        run=()=>resolve(task());
+      })}});
+      await click();
+      local.username='next-cashier';
+      run();
+      await new Promise(resolve=>setImmediate(resolve));
+      assert.equal(calls.length,0);
+      assert.equal(w.localStorage.getItem(key),null);
+      return;
+    }
+    await click();
+    if(timing==='before record'){
+      assert.equal(calls.length,0);
+      assert.equal(w.localStorage.getItem(key),replacement);
+      assert.ok(doc.querySelector('.cp-pending'));
+      return;
+    }
+    assert.equal(calls.length,1);
+    assert.ok(w.localStorage.getItem(key));
+    if(timing==='storage failure')w.Storage.prototype.removeItem=()=>{throw Error('busy');};
+    else if(timing==='already resolved')w.localStorage.removeItem(key);
+    else w.localStorage.setItem(key,replacement);
+    const {body,ok,fail}=calls[0];
+    const failed=timing==='late timeout'||timing==='late conflict';
+    if(failed)fail({status:timing==='late timeout'?0:409});
+    else ok({...plan,dueMinor:0,confirmed:body.request_id,payments:[{...body,id:body.request_id}],browserReceipt:{}});
+    await new Promise(resolve=>setImmediate(resolve));
+    assert.equal(recorded.length,failed?0:1);
+    assert.equal(prints.length,timing==='storage failure'?1:0);
+    if(timing==='storage failure'||timing==='already resolved')assert.equal(w.CaptainPayments.recovery(),null);
+    else assert.equal(w.localStorage.getItem(key),replacement);
+ });
+}

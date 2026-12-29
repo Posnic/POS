@@ -3299,6 +3299,18 @@ async function reviewLongTicket(page,{db,origin,snap,outlet}){
 }
 
 
+async function dropNextPaymentReply(page){
+    await page.evaluate(()=>{
+        const api=window.PosnicPro,post=api.post;
+        api.post=function(options,success,failure,...rest){
+            if(!options.url?.endsWith('/tablePayments/record'))
+                return post.call(this,options,success,failure,...rest);
+            api.post=post;
+            return post.call(this,options,()=>failure({status:0}),failure,...rest);
+        };
+    });
+}
+
 async function reviewCharges(page,{db,origin,snap,outlet}){
     const scope={branch_id:outlet._id,license:outlet.license};
     const taxes=db.collection('grouptax'),sales=db.collection('sales');
@@ -3366,6 +3378,8 @@ async function reviewCharges(page,{db,origin,snap,outlet}){
     await page.goto(origin+'/public/dashboard.html#/kot_v2/'+ticket.insertedId,{waitUntil:'domcontentloaded'});
     await page.waitForSelector('.kv2-order [data-action=pay]',{visible:true,timeout:90000});
     if(process.argv.includes('--history-collect')){
+        const interrupt=process.argv.includes('--ticket-recovery');
+        if(interrupt)await page.setViewport({width:390,height:768});
         const before=await read();
         const other=await sales.insertOne({...bill,_id:new outlet._id.constructor(),sales_id:'K-832'});
         const key=k=>page.keyboard.press(k);
@@ -3392,6 +3406,7 @@ async function reviewCharges(page,{db,origin,snap,outlet}){
             assert.match(await page.$eval('.cp-review',el=>el.innerText),/29[.,]00/);
             await snap('ticket-confirm');
             assert.equal(records,0);
+            if(interrupt)await dropNextPaymentReply(page);
             const confirmation=page.waitForResponse(r=>r.url().endsWith('/tablePayments/record'),{timeout:12000});
             await trigger(record);
             const result=await confirmation;
@@ -3400,15 +3415,47 @@ async function reviewCharges(page,{db,origin,snap,outlet}){
             assert.equal(response.payments.length,1);
             assert.equal(response.payments[0].changeMinor,2900);
             assert.equal(response.dueMinor,0);
-            await wait('.kv2-paid h2');
+            if(interrupt){
+                await wait('.cp-pending h3:focus');
+                await snap('ticket-pending');
+                await page.reload({waitUntil:'domcontentloaded'});
+                const resume='#kot_v2 [data-action=resumePayment]';
+                await page.waitForSelector(resume,{visible:true,timeout:70000});
+                assert.match(await page.$eval(resume,b=>b.innerText),/K-832/);
+                await page.waitForFunction(selector=>{
+                    const button=document.querySelector(selector);
+                    if(!button || document.getElementById('posnic_boot_help'))return false;
+                    const r=button.getBoundingClientRect();
+                    return r.right<=innerWidth+1 && r.left>=-1 &&
+                        button.contains(document.elementFromPoint(r.left+r.width/2,r.top+r.height/2));
+                },{timeout:10000},resume);
+                await snap('ticket-reopen');
+                await trigger(resume);
+                await wait('.cp-pending h3:focus');
+                assert.equal(records,1);
+                assert.equal(await page.$eval('#captain-payments',d=>d.getAttribute('aria-label')),'تفاصيل الدفع');
+                assert.equal(await page.$('#captain-payments input'),null);
+                await snap('ticket-retry');
+                const resend=page.waitForResponse(r=>r.url().endsWith('/tablePayments/record'),{timeout:12000});
+                await trigger(record);
+                const retried=await resend;
+                assert.ok(retried.request().postData()===result.request().postData());
+                const replay=await retried.json();
+                assert.equal(replay.confirmed,response.confirmed);
+                assert.deepEqual(replay.payments,response.payments);
+                console.log('STATE shift single bill confirmed after reload with identical request');
+            }
+            await wait('.kv2-paid h2:focus');
+            assert.equal(await page.$('[data-action=resumePayment]'),null);
             assert.match(await page.$eval('.kv2-paid',el=>el.innerText),/K-832/);
             await page.waitForFunction(()=>!document.querySelector('#captain-payments[open]'),{timeout:10000});
             const paid=await sales.findOne({...scope,_id:other.insertedId});
             assert.equal(paid.payment_status,'Paid');
             assert.equal(paid.captain_payments.length,1);
             assert.equal(Number(paid.sales_total),71);
-            assert.equal(records,1);
+            assert.equal(records,interrupt?2:1);
             assert.deepEqual(await read(),before);
+            assert.equal(await page.$('#posnic_boot_help'),null);
             await snap('ticket-collected');
         }catch(error){await snap('ticket-failure');throw error;}
         return;
@@ -4127,16 +4174,7 @@ async function reviewShares(page,{snap,read}){
         await page.waitForSelector('.cp-review h3:focus',{timeout:5000});
         const record='#captain-payments footer [data-action=record]';
         const next=()=>page.waitForResponse(r=>r.url().endsWith('/tablePayments/record'),{timeout:12000});
-        const loseReply=()=>page.evaluate(()=>{
-            const api=window.PosnicPro,post=api.post;
-            api.post=function(options,success,failure,...rest){
-                if(!options.url?.endsWith('/tablePayments/record'))
-                    return post.call(this,options,success,failure,...rest);
-                api.post=post;
-                return post.call(this,options,()=>failure({status:0}),failure,...rest);
-            };
-        });
-        await loseReply();
+        await dropNextPaymentReply(page);
         const first=next();
         await page.focus(record);await key('Enter');
         const posted=await first;
@@ -4180,7 +4218,7 @@ async function reviewShares(page,{snap,read}){
         await page.waitForSelector('.cp-review h3:focus',{timeout:5000});
         await snap('shares-final-review');
         const recoverFinal=process.argv.includes('--share-restart');
-        if(recoverFinal)await loseReply();
+        if(recoverFinal)await dropNextPaymentReply(page);
         const settle=next();
         await page.focus(record);await key('Enter');
         const committed=await settle;

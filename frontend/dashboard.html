@@ -628,12 +628,25 @@
                         }
                     }
                     var sale = document.querySelector('#sales_new #changed-hold[open], #sales_new #sales_new_items_tbody > tr');
-                    workspacePainted = !!(sale && sale.offsetHeight > 0);
+                    var floor = document.querySelector('#kot_v2 .kv2-heading');
+                    var payment = document.querySelector('#captain-payments[open] .cp-body');
+                    workspacePainted = !!((sale && sale.offsetHeight > 0) || (floor && floor.offsetHeight > 0) ||
+                        (payment && payment.offsetHeight > 0));
                     return workspacePainted;
                 }
 
                 function resetData() {
-                    try { localStorage.clear(); } catch (e) { }
+                    // A pending request may already have reached the server. Keep
+                    // its original ID and the operator's unsent round in place.
+                    try {
+                        var discard = [];
+                        for (var i = 0; i < localStorage.length; i++) {
+                            var name = localStorage.key(i);
+                            if (name && name.indexOf('posnic.payment:') !== 0 &&
+                                name.indexOf('posnic.kot-v2.draft:') !== 0) discard.push(name);
+                        }
+                        discard.forEach(function (key) { localStorage.removeItem(key); });
+                    } catch (e) { }
                     try { sessionStorage.clear(); } catch (e) { }
                     try {
                         if (indexedDB && indexedDB.databases) {
@@ -726,6 +739,8 @@
                 var bootedPoll = setInterval(function () {
                     if (booted()) {
                         clearInterval(bootedPoll);
+                        var staleHelp = document.getElementById('posnic_boot_help');
+                        if (staleHelp) staleHelp.remove();
                         try { window.__flight && __flight.stamp('booted-ok'); } catch (e) { }
                     }
                 }, 1000);

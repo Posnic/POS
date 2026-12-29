@@ -249,16 +249,41 @@
     dialog.querySelector('#cp-filter').focus();
     return true;
   }
-  const save = () => {
+  // A second window may be reviewing this bill or have confirmed it already.
+  // Hold a browser lock only while claiming or finishing the local request.
+  let changedJournal = false;
+  function ownsAttempt() {
+    const saved = JSON.parse(localStorage.getItem(key) || 'null')?.pending;
+    return !!saved && !!pending && saved.base === pending.base && saved.operator === pending.operator &&
+      JSON.stringify(saved.body) === JSON.stringify(pending.body);
+  }
+  function claimAttempt(first) {
+    // An operator or branch switch can occur while waiting for another window.
+    if (recoveryBlock()) return false;
+    if (first) {
+      const existing = localStorage.getItem(key);
+      // A null marker is used only if removal failed after confirmation.
+      if (existing === null || existing === 'null')
+        localStorage.setItem(key, JSON.stringify({ pending, plan }));
+    }
+    return ownsAttempt();
+  }
+  function finishAttempt() {
+    if (!ownsAttempt()) return false;
+    try { localStorage.removeItem(key); }
+    catch { localStorage.setItem(key, 'null'); }
+    return true;
+  }
+  async function withJournal(change) {
     try {
-      localStorage.setItem(key, JSON.stringify({ pending, plan }));
-      return true;
+      return navigator.locks?.request
+        ? await navigator.locks.request(key, change)
+        : change();
     } catch {
-      error =
-        "This phone could not save the payment request. Do not collect payment yet.";
+      // Storage failure cannot turn a server confirmation into a fresh tender.
       return false;
     }
-  };
+  }
   function mixedTenders() {
     return plan.methods.filter(m => tenderInputs[m]?.amount !== undefined && tenderInputs[m].amount !== '').map(m => {
       const v = tenderInputs[m], amountMinor = entryMinor(v.amount);
@@ -319,6 +344,7 @@
   }
   const collectorNotice = 'Ask the original cashier to confirm this payment at the original branch. Do not collect the money again.';
   function recoveryBlock() {
+    if (changedJournal) return 'Refresh the table payment details.';
     if (!pending) {
       if (openedBy !== operator() || branchId !== branch())
         return 'Refresh the table payment details.';
@@ -498,7 +524,8 @@
       await load();
       return;
     }
-    if (!pending) {
+    const first = !pending;
+    if (first) {
       let tenders;
       if (method === 'Mixed') {
         try { tenders = mixedTenders(); } catch { tenders = []; }
@@ -548,16 +575,17 @@
             ? { receiptDelivery: "browser" } : {}),
         },
       };
-      if (!save()) {
-        pending = null;
-        render();
-        return;
-      }
     }
     busy = true;
     error = "";
     render();
     try {
+      if (!await withJournal(() => claimAttempt(first))) {
+        changedJournal = true;
+        pending = null;
+        return;
+      }
+      if (recoveryBlock()) return;
       const result = await request("post", root() + "/record", pending.body);
       if (result.confirmed !== pending.body.request_id)
         throw new Error("Unconfirmed");
@@ -567,9 +595,9 @@
       if (result.dueMinor > 0 && Number.isInteger(pending.body.guest)) {
         receipt = { ...receipt, guestName: result.guests?.[pending.body.guest]?.name };
       }
+      const deliverReceipt = await withJournal(finishAttempt);
       plan = result;
       pending = null;
-      localStorage.removeItem(key);
       selected = "";
       tenderInputs = {};
       received = receivedDefault();
@@ -592,7 +620,7 @@
       );
       if (!showReceipt) dialog.close();
       // Payment is already confirmed. A print failure must never retry the collection.
-      if (!mobile() && result.browserReceipt) {
+      if (!mobile() && result.browserReceipt && deliverReceipt) {
         Promise.resolve().then(() => {
           if (!PosnicPro.receiptDesigner?.printSale) throw new Error(t("Print failed"));
           return PosnicPro.receiptDesigner.printSale(result.browserReceipt, undefined, false,
@@ -605,8 +633,9 @@
         // Leave the original journal intact for that cashier.
         error = collectorNotice;
       } else if ([400, 403, 409, 422].includes(e.status)) {
+        changedJournal = !await withJournal(finishAttempt);
         pending = null;
-        localStorage.removeItem(key);
+        if (changedJournal) return;
         if (!mobile()) window.dispatchEvent(new Event('captain:payment-unconfirmed'));
         busy = false;
         await load();
@@ -617,7 +646,7 @@
       } else {
         error =
           "Payment status is not confirmed. Retry this request; do not collect the money again.";
-        save();
+        // The original attempt was saved before sending. Never replace a newer one.
       }
     } finally {
       busy = false;
@@ -849,6 +878,7 @@
     receipt = null;
     prepareNumbers();
     splitDraft = draft || null;
+    changedJournal = false;
     table = String(value);
     openedBy = operator();
     branchId = String(branchValue || branch());

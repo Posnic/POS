@@ -91,7 +91,8 @@ test('the card announces itself and never fakes a dead page', () => {
 });
 
 test('the recovery card offers the fix the owner performed by hand', () => {
-  assert.match(script, /localStorage\.clear\(\)/);
+  assert.doesNotMatch(script, /localStorage\.clear\(\)/);
+  assert.match(script, /localStorage\.removeItem\(key\)/);
   assert.match(script, /sessionStorage\.clear\(\)/);
   assert.match(script, /indexedDB/);
   assert.match(script, /location\.reload\(\)/);
@@ -185,4 +186,38 @@ test('a new dashboard build resets local probes without sending a crash report',
   load();
   assert.equal(state.get('posnic_boot_flight_cdeaths'), '2');
   assert.deepEqual(reports, []);
+});
+
+test('a delayed table workspace dismisses startup help on narrow tills without a sidebar',()=>{
+  const begin=script.indexOf('var workspacePainted');
+  const end=script.indexOf('function resetData',begin);
+  const heading={offsetHeight:0};
+  const ready=require('node:vm').runInNewContext(script.slice(begin,end)+';booted',{
+    document:{querySelectorAll:()=>[],querySelector:q=>q.includes('#kot_v2 .kv2-heading')?heading:null}
+  });
+  assert.equal(ready(),false);
+  heading.offsetHeight=48;
+  assert.equal(ready(),true);
+  heading.offsetHeight=0;
+  assert.equal(ready(),true);
+  let tick,removed=false;
+  require('node:vm').runInNewContext(script.slice(script.indexOf('var bootedPoll'),script.lastIndexOf('}());')),{
+    booted:ready,setInterval:fn=>{tick=fn;},clearInterval(){},
+    document:{getElementById:id=>id==='posnic_boot_help'?{remove(){removed=true;}}:null}
+  });
+  tick();
+  assert.equal(removed,true);
+});
+
+test('browser cache reset retains original pending payments and kitchen drafts without copying them',()=>{
+  const names=['login','posnic.payment:shop:east:815','cache','posnic.kot-v2.draft:shop:east:owner','language'];
+  const store=new Map(names.map(key=>[key,key+'-fixture']));
+  const localStorage={get length(){return store.size;},key:i=>[...store.keys()][i],removeItem:key=>store.delete(key)};
+  const reset=script.slice(script.indexOf('function resetData'),script.indexOf('function show()',script.indexOf('function resetData')));
+  let signedOut=false,reloaded=false;
+  require('node:vm').runInNewContext(reset+';resetData()',{
+    localStorage,sessionStorage:{clear(){signedOut=true;}},indexedDB:null,location:{reload(){reloaded=true;}}
+  });
+  assert.deepEqual([...store.keys()],[names[1],names[3]]);
+  assert.ok(signedOut && reloaded);
 });
