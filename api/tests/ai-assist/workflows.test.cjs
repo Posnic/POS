@@ -1172,7 +1172,9 @@ test('capability discovery follows the authenticated shop, role and approval mod
   for(const [name,axis] of [['dailyTrend','day'],['hourly','hour'],['weekdaySales','weekday']]){
     const report=extendedCatalog.reports.find(r=>r.name===name);
     assert.ok(report.components.includes('Table') && report.components.includes('Chart'));
-    assert.equal(report.outputSchema.properties.presentation.properties.timeAxis.const,axis);
+    const schema=report.outputSchema.properties.presentation;
+    if(axis==='weekday')assert.deepEqual(schema.oneOf.map(v=>v.properties.timeAxis.const),['weekday','dayGroups']);
+    else assert.equal(schema.properties.timeAxis.const,axis);
   }
   assert.equal(extendedCatalog.actions.find(a=>a.id==='action.cash_sale').risk,'high');
   assert.equal(extendedCatalog.reports.find(a=>a.id==='report.total').access,'read');
@@ -19989,7 +19991,8 @@ test('sales series refuse inconsistent totals before saving the answer, includin
   }
 });
 
-test('daily sales presentation agrees with recorded outlet sales and excludes other branches',async()=>{
+test('daily sales presentation agrees with recorded outlet sales and excludes other branches',async(t)=>{
+  await useReportTestZone(t,'Asia/Kolkata');
   const month=require('moment-timezone').tz('Asia/Kolkata').subtract(1,'month').startOf('month');
   const sale={...scope,sale_process:'Add',payment_mode:'Cash',payment_status:'Paid',date:month.clone().add(2,'days').toDate()};
   await db.collection('sales').insertMany([{...sale,items_total:85},{...sale,date:month.clone().add(4,'days').toDate(),items_total:40},{...sale,branch_id:otherBranch,items_total:999}]);
@@ -21699,7 +21702,8 @@ test('sales calendar preserves leap day, long periods, currency groups and scope
   if(process.env.CALENDAR_PROOF)fs.writeFileSync(process.env.CALENDAR_PROOF,JSON.stringify({scope,question,receipts,reply},null,2));
 });
 
-test('daily sales chart preserves zero bills, partial returns and outlet-local date boundaries', async () => {
+test('daily sales chart preserves zero bills, partial returns and outlet-local date boundaries', async (t) => {
+  await useReportTestZone(t,'Asia/Kolkata');
   const bill = { ...scope, sale_process: 'Add', payment_status: 'Paid', payment_mode: 'Cash' };
   const entries = [
     ['2026-11-14T18:29:59.999Z', 400],
@@ -21875,7 +21879,8 @@ test('direct averages and total sales cards round the same receipt and calendar 
   assert.match(replies[2].answer,/2 calendar days/);
 });
 
-test('bill averages reconcile half units across daily sales and weekly comparisons', async () => {
+test('bill averages reconcile half units across daily sales and weekly comparisons', async (t) => {
+  await useReportTestZone(t,'Asia/Kolkata');
   const start = require('moment-timezone').tz('Asia/Kolkata').startOf('week');
   const prior = start.clone().subtract(1, 'week');
   const receipts = [];
@@ -21964,7 +21969,8 @@ test('sales comparisons withhold both periods and branch totals until partial re
     JSON.stringify({question,outlets,failures,zero,corrected,branchReport,before,mixed,recovered},null,2));
 });
 
-test('weekly comparison starts on the same local weekday and excludes the unused part of last week', async () => {
+test('weekly comparison starts on the same local weekday and excludes the unused part of last week', async (t) => {
+  await useReportTestZone(t,'Asia/Kolkata');
   const now = require('moment-timezone').tz('Asia/Kolkata');
   const start = now.clone().startOf('week'), previous = start.clone().subtract(1, 'week');
   const bill = { ...scope, sale_process: 'Add', payment_status: 'Paid', payment_mode: 'Cash' };
@@ -54069,6 +54075,49 @@ test('weekday sales manual steps explain the calculation without claiming a winn
   }
 });
 
+test('weekday and weekend comparisons use local calendar days and reconcile each currency',async t=>{
+  await useReportTestZone(t,'Asia/Kolkata');
+  const sales=db.collection('sales');
+  const receipts=[
+    ['2026-11-01T18:29Z',8],['2026-11-01T18:30Z',50],['2026-11-09T03:00Z',80,'PartialReturn',30],
+    ['2026-11-10T03:10Z',75],['2026-11-11T18:40Z',80],['2026-11-13T11:00Z',500,'FullReturn'],
+    ['2026-11-13T11:00Z',500,'KOT'],['2026-11-13T11:00Z',500,'Add',null,'Cancelled'],
+  ].map(([date,sales_total,sale_process='Add',items_total,payment_status='Pending'])=>({
+    ...scope,date:new Date(date),sales_total,sale_process,items_total,payment_status,currencyCode:'INR',currencyDigits:2
+  }));
+  await sales.insertMany([...receipts,{...receipts[0],branch_id:new ObjectId()},{...receipts[1],license:new ObjectId()}]);
+
+  const check=require('../../src/services/ai-assist-series-contract').validSeries;
+  const question='Compare sales on weekdays and weekends from 2026-11-01 to 2026-11-30';
+  const report=await ask(question);
+  assert.equal(report.intent,'weekday_sales');
+  assert.deepEqual(report.presentation.rows,[['Weekdays',235,4,21,11.19],['Weekends',8,1,9,0.89]]);
+  assert.match(report.answer,/Weekdays.*235\.00.*11\.19.*\nWeekends.*8\.00.*0\.89/);
+  for(const tamper of [v=>v.rows[1][4]=8,v=>v.rows[0][3]=20,v=>v.rows[0][1]=243,
+     v=>v.rows.reverse(),v=>v.rows.pop(),v=>v.calendarDates[0]='2026-11-02']){
+    const view=structuredClone(report.presentation);
+    tamper(view);
+    assert.equal(check(view,'weekday'),false);
+  }
+  const follow=await post('ask',{conversation_id:report.conversation_id,question:'last week'});
+  assert.equal(follow.day_groups,true);
+  assert.equal(follow.period,'last_week');
+  const day=await ask('Compare average daily sales on weekdays and weekends from 2026-11-02 to 2026-11-02');
+  assert.deepEqual(day.presentation.rows,[['Weekdays',50,1,1,50]]);
+  assert.match(day.answer,/Weekends.*outside/);
+  await sales.insertOne({...receipts[0],_id:new ObjectId(),currencyCode:'KWD',currencyDigits:3,sales_total:10.123});
+  const mixed=await ask(question);
+  assert.equal(mixed.presentations.length,2);
+  assert.deepEqual(mixed.presentations[1].rows,[['Weekdays',0,0,21,0],['Weekends',10.123,1,9,1.125]]);
+  assert.ok(mixed.presentations.every(v=>check(v,'weekday')));
+  await post('ask',{question},{bearer:staffToken,status:403});
+});
+for(const state of ['community','unknown'])test('weekday and weekend comparison directions in '+state,async()=>{
+ cloud=false;subscriptionState=state;
+ const report=await ask('Compare sales on weekdays and weekends.');
+ assert.match(report.answer,/Sales History.*\n.*Monday to Friday.*Saturday and Sunday/);
+ assert.ok(!report.presentation&&!report.metrics?.length);
+});
 test('weekday revenue and busy checkout hours distinguish recurring peaks from individual dates and receipt size',async t=>{
   await useReportTestZone(t,'Asia/Kolkata');
   const sales=db.collection('sales');

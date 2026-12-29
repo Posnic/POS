@@ -808,7 +808,7 @@ const reportCapabilities = {
     combine: /^(?:weekday (?:sales|revenue)|(?:sales|revenue) by weekday)$/,
     intent: 'weekday_sales',
     description:
-      'Sum sales by recurring weekday, Monday through Sunday. Identify highest revenue days of the week.',
+      'Sum sales by recurring weekday, identify peak days or compare weekday and weekend totals and daily averages.',
   },
   hourly: {
     seriesAxis: 'hour',

@@ -2669,7 +2669,7 @@ $(function () {
             if (view.columns.length===2 && view.columns[0]==='Measure' && ['Amount','Value'].includes(view.columns[1]))
                 table.addClass('assist-measure-table');
             if (intent==='schedule_management' && view.columns.length===5) table.addClass('assist-run-history');
-            const ledger=intent==='stock_movements' && !adjustmentReview;
+            const ledger=(intent==='stock_movements' && !adjustmentReview) || (intent==='weekday_sales' && view.timeAxis==='dayGroups');
             if (ledger) table.addClass('assist-ledger');
             if (adjustmentReview && view.columns.length>=9)
                 table.addClass('assist-adjustment-table');
@@ -3158,6 +3158,15 @@ $(function () {
                 return details.length;
             },'Download weekday CSV');
         }
+        if(intent==='weekday_sales' && view.timeAxis==='dayGroups' && scope?.branch_id && view.rows.length){
+            const actions=$('<div class="assist-record-actions assist-calendar-export">').appendTo(card);
+            downloadButton(actions,scope.branch_id,async current=>{
+                if(!current())return 0;
+                const lines=view.rows.map(row=>csvRow(row));
+                await current.saveCsv(['\uFEFF',csvRow(view.columns),...lines],view.title+'-'+view.calendarDates.join('-'));
+                return lines.length;
+            },'Download comparison CSV');
+        }
         if(calendar && intent==='daily_sales' && scope?.branch_id){
             const actions=$('<div class="assist-record-actions assist-calendar-export">').appendTo(card);
             downloadButton(actions,scope.branch_id,async current=>{
@@ -3622,24 +3631,41 @@ $(function () {
         const days = ['Monday','Tuesday','Wednesday','Thursday','Friday','Saturday','Sunday'];
         return views.every(view => {
             const {rows,stats,columns,currencyDigits:digits} = view || {};
-            if (view?.timeAxis !== axis || view.currencyColumn !== 1 || view.chartColumn !== 1 ||
+            const grouped = axis === 'weekday' && view?.timeAxis === 'dayGroups';
+            const size = grouped ? 5 : 3;
+            const dates = [0,0];
+            if (grouped) {
+                if (!Array.isArray(view.calendarDates) || view.calendarDates.length !== 2 ||
+                    !view.calendarDates.every(d=>typeof d==='string' && /^\d{4}-\d{2}-\d{2}$/.test(d) &&
+                        Number.isFinite(Date.parse(d)) && new Date(d).toISOString().slice(0,10)===d)) return false;
+                const [from,to] = view.calendarDates.map(d=>Date.parse(d));
+                if (from>to || to-from>367*86400000) return false;
+                for(let d=from;d<=to;d+=86400000) dates[Number([0,6].includes(new Date(d).getUTCDay()))]++;
+                if (columns?.[0]!=='Day group' || columns[2]!=='Transactions' || columns[3]!=='Days' ||
+                    columns[4]!=='Sales/day' || rows?.length!==dates.filter(Boolean).length) return false;
+            }
+            if ((!grouped && view?.timeAxis !== axis) || view.currencyColumn !== 1 || view.chartColumn !== 1 ||
                 !Number.isInteger(digits) || digits < 0 || digits > 4 ||
-                !Array.isArray(columns) || columns.length !== 3 || typeof columns[1] !== 'string' ||
+                !Array.isArray(columns) || columns.length !== size || typeof columns[1] !== 'string' ||
                 !Array.isArray(rows) || rows.length > 367 || !Array.isArray(stats) ||
-                !rows.every(row => Array.isArray(row) && row.length === 3) || seen.has(columns[1])) return false;
+                !rows.every(row => Array.isArray(row) && row.length === size) || seen.has(columns[1])) return false;
             seen.add(columns[1]);
             if (axis !== 'weekday' && rows.length && !trendTicks(view,true)) return false;
             let total = 0n, count = 0, lastDay = -1;
-            for (const [label,value,bills] of rows) {
+            for (const [label,value,bills,span,average] of rows) {
                 if (axis === 'weekday') {
-                    const day = days.indexOf(label);
+                    const day = (grouped ? ['Weekdays','Weekends'] : days).indexOf(label);
                     if (day <= lastDay) return false;
                     lastDay = day;
                 }
-                if (!Number.isFinite(value) || value < 0 || !Number.isSafeInteger(bills) || bills <= 0) return false;
+                if (!Number.isFinite(value) || value < 0 || !Number.isSafeInteger(bills) || (grouped ? bills < 0 || (!bills && value!==0) : bills <= 0)) return false;
                 const fixed = value.toFixed(digits);
                 if (Number(fixed) !== value || value >= 1e21) return false;
-                total += BigInt(fixed.replace('.',''));
+                const units = BigInt(fixed.replace('.',''));
+                if (grouped && (span!==dates[lastDay] || !span || !Number.isFinite(average) ||
+                    average<0 || average>=1e21 || Number(average.toFixed(digits))!==average ||
+                    BigInt(average.toFixed(digits).replace('.',''))!==(units+BigInt(Math.floor(span/2)))/BigInt(span))) return false;
+                total += units;
                 count += bills;
             }
             if (!Number.isSafeInteger(count) || total > BigInt(Number.MAX_SAFE_INTEGER)) return false;
@@ -3652,7 +3678,7 @@ $(function () {
             if (!count) return stats.length === 2;
             const n = BigInt(count);
             if (stats[2]?.[0] !== 'Average bill' || stats[2]?.[1] !== money((total+n/2n)/n)) return false;
-            if (axis !== 'weekday') return stats.length === 3;
+            if (grouped || axis !== 'weekday') return stats.length === 3;
             const peak = Math.max(...rows.map(row=>row[1]));
             return stats.length === 4 && stats[3]?.[0] === 'Highest sales' &&
                 stats[3]?.[1] === rows.filter(row=>row[1]===peak).map(row=>row[0]).join(', ');

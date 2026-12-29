@@ -736,7 +736,9 @@ function intentFrom(question) {
   if ((byWeekday && /\b(?:revenue|sales|takings|grossing)\b/i.test(question)) || byTraffic) {
     if (
       /\b(?:cash|upi|credit|card|employee|cashier|items?|products?|category|profit|customers?|average|forecast|excluding|except|across|all time|lifetime)\b/i.test(
-        question
+        byWeekday && !byTraffic && require('./ask-posnic-trends.service').dayGroups(question)
+          ? question.replace(/\baverage (?:daily )?(?=sales|revenue|takings)/i, '')
+          : question
       )
     )
       return 'unknown';
