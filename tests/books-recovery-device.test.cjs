@@ -53,6 +53,28 @@ test('replacement keeps a protected held identity and exact claim after lost sub
  const restored={directory:path.join(root,'staged-backup'),safeStorage,origin:options.origin,scopes:[other,scope]};
  backup.stage(archive,password,restored);
  assert.equal(backup.inspectStaged(archive,password,restored).shops.length,2);
+
+ const profiles=require('../src/books-recovery-profile').profiles({directory,safeStorage,origin:options.origin});
+ fs.mkdirSync(path.join(directory,'books-recoveries'));
+ const original=backup.open(archive,password);
+ const publish={expected:pairingDirectory,activation:{...activation,requestHash:'d'.repeat(64)},slots:slots(),proposals,original,isQuiescent:()=>true};
+ assert.throws(()=>profiles.publish({...publish,original:null}));
+ assert.throws(()=>profiles.publish({...publish,isQuiescent:()=>false}));
+ assert.equal(profiles.selected().directory,pairingDirectory);
+ const switched=profiles.publish(publish);
+ assert.notEqual(switched.directory,pairingDirectory);
+ assert.throws(()=>profiles.publish(publish));
+ assert.throws(()=>host.inspect(scope),/Restart POS/);
+ assert.deepEqual(backup.snapshot({directory:pairingDirectory,safeStorage,isQuiescent:()=>true}),original);
+ const reopened=require('../src/books-pairing-host').create({directory,safeStorage,origin:options.origin});
+ for(const [index,branch] of [other,scope].entries()){
+  assert.equal(reopened.inspect(branch).identity.publicKeyHash,claims[index].device.publicKeyHash);
+  assert.equal(reopened.sourceConsent(branch).enabled,false);
+  assert.equal(reopened.captureConsent(branch).enabled,false);
+ }
+ const link=path.join(directory,'books-recoveries','next-original.json');
+ const record=fs.readFileSync(link);fs.writeFileSync(link,'partial');assert.throws(()=>reopened.inspect(scope));
+ fs.writeFileSync(link,record);
  const pairing=path.join(options.directory,'books-pairing'),hold=path.join(pairing,'restore-hold.json');assert.ok(fs.existsSync(hold));const identity=path.join(pairing,'books-pairing-identity.json'),bytes=fs.readFileSync(identity);fs.unlinkSync(identity);assert.throws(()=>make().prepare(input));assert.equal(fs.existsSync(identity),false);fs.writeFileSync(identity,bytes);
  fs.writeFileSync(hold,'partial');assert.throws(()=>make().inspect());assert.throws(()=>selection());assert.throws(()=>make().prepare(input));assert.equal(fs.readFileSync(hold,'utf8'),'partial');
 });

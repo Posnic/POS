@@ -52,40 +52,44 @@
   panel.dataset.role='recovery-activation';
   panel.append(node('h3',t('Activate branches in Books','تفعيل الفروع في بوكس')));
   const state=activation?.saved===saved?activation.state:'check';
-  const submit=state==='missing';
+  const submit=state==='missing',install=state==='activated',confirm=submit||install;
   const messages={
    check:t('Check for a saved activation first. Transfers stay paused.','تحقق من وجود تفعيل محفوظ أولاً. تبقى التحويلات متوقفة.'),
    missing:t('No activation found. Books will verify all approved branches together.','لا يوجد تفعيل محفوظ. سيتحقق بوكس من جميع الفروع المعتمدة معًا.'),
-   activated:t('Activated in Books. This POS profile is unchanged. Transfers stay paused.','تم التفعيل في بوكس. لم يتغير ملف نقطة البيع. تبقى التحويلات متوقفة.'),
+   activated:t('Activated in Books. Stop collection and sending first. POS will keep your previous connector profile and check it against the backup.','تم التفعيل في بوكس. أوقف الجمع والإرسال أولاً. ستحتفظ نقطة البيع بملف الاتصال السابق وتطابقه مع النسخة الاحتياطية.'),
+   restart_required:t('Selection saved. Restart POS, then open Books transfers. Collection and sending each need your permission.','حُفظ الاختيار. أعد تشغيل نقطة البيع ثم افتح التحويلات إلى بوكس. يتطلب كل من الجمع والإرسال إذنك.'),
+   selected:t('This POS is using the recovered connections. Review collection and sending separately for each branch.','تستخدم نقطة البيع الاتصالات المستعادة. راجع إعدادات الجمع والإرسال لكل فرع على حدة.'),
+   uncertain:t('Profile switch unconfirmed. Check the saved result. If the original profile changed, keep it and review the latest backup.','لم يتأكد تبديل الملف. تحقق من النتيجة المحفوظة. إذا تغير الملف الأصلي فاحتفظ به وراجع أحدث نسخة احتياطية.'),
    unknown:t('Activation is unconfirmed. Check the backup password, owner sign-in and each branch approval. Check the saved result before trying again.','لم يتأكد التفعيل. راجع كلمة مرور النسخة وتسجيل دخول المالك وموافقة كل فرع. تحقق من النتيجة المحفوظة قبل إعادة المحاولة.')
   };
   const status=node('p',messages[state]);status.setAttribute('role','status');status.tabIndex=-1;panel.append(status);
+  if(['selected','restart_required'].includes(state))return panel;
   const form=node('form',''),label=node('label',t('Backup password','كلمة مرور النسخة الاحتياطية')),password=node('input','');
   label.className='d-block';password.type='password';password.name='password';password.autocomplete='off';password.className='form-control';
   password.minLength=12;password.maxLength=256;password.required=true;password.disabled=busy;label.append(password);form.append(label);
-  const confirmed=node('input',''),action=node('button',submit?t('Activate in Books','تفعيل في بوكس'):t('Check activation','التحقق من التفعيل'));
-  if(submit){
+  const confirmed=node('input',''),action=node('button',install?t('Use on this POS','استخدام على نقطة البيع هذه'):submit?t('Activate in Books','تفعيل في بوكس'):t('Check activation','التحقق من التفعيل'));
+  if(confirm){
    const consent=node('label','');consent.className='d-flex my-3';consent.style.gap='8px';
    confirmed.type='checkbox';confirmed.name='confirmed';confirmed.disabled=busy;confirmed.required=true;
-   consent.append(confirmed,doc.createTextNode(t('Activate all listed branches without starting transfers.','تفعيل جميع الفروع المدرجة دون بدء التحويلات.')));
+   consent.append(confirmed,doc.createTextNode(install?t('Switch all listed branches after restarting POS. Leave collection and sending off.','بدّل اتصالات جميع الفروع المدرجة بعد إعادة تشغيل نقطة البيع. اترك الجمع والإرسال متوقفين.'):t('Activate all listed branches without starting transfers.','تفعيل جميع الفروع المدرجة دون بدء التحويلات.')));
    form.append(consent);confirmed.onchange=()=>action.disabled=busy||!confirmed.checked;
   }
-  action.type='submit';action.className='btn btn-primary';action.disabled=busy||submit;form.append(action);panel.append(form);
+  action.type='submit';action.className='btn btn-primary';action.disabled=busy||confirm;form.append(action);panel.append(form);
   form.onsubmit=async event=>{
    event.preventDefault();
-   if(!form.isConnected||!current()||busy||!canBackup()||coverageSaved!==saved||password.value.length<12||submit&&!confirmed.checked)return;
-   const body={operation:submit?'submit':'check',bundleHash:saved.sourceBundleHash,coverageHash:saved.reviewHash,passphrase:password.value,confirmed:true};
+   if(!form.isConnected||!current()||busy||!canBackup()||coverageSaved!==saved||password.value.length<12||confirm&&!confirmed.checked)return;
+   const body={operation:install?'install':submit?'submit':'check',bundleHash:saved.sourceBundleHash,coverageHash:saved.reviewHash,passphrase:password.value,confirmed:true};
    password.value='';confirmed.checked=false;activation=null;
    await work(async()=>{
-    let next='unknown';
+    let next=install?'uncertain':'unknown';
     try{
      const response=await request('POST','books-pairing/connector-recovery/activation',body),value=response?.data;
      if(response?.type!=='success'||value?.commandId!==saved.commandId||!/^[a-f0-9]{64}$/.test(value.requestHash))throw Error();
-     if(!submit&&value.state==='missing')next='missing';
+     if(!confirm&&value.state==='missing')next='missing';
      else if(value.version==='posnic.books-recovery-activation/1'&&value.state==='activated'&&Array.isArray(value.connectionIds)&&
        value.connectionIds.length===saved.branchCount&&new Set(value.connectionIds).size===saved.branchCount&&
        value.connectionIds.every(id=>typeof id==='string'&&/^[a-f0-9]{64}$/.test(id))&&
-       replacementReview.branches.every(row=>row.workspaceId===value.workspaceId))next='activated';
+       replacementReview.branches.every(row=>row.workspaceId===value.workspaceId))next=['restart_required','selected'].includes(value.profile)?value.profile:'activated';
     }catch{ /* Leave only the check action available on uncertain outcomes. */ }
     if(current()&&coverageSaved===saved)activation={saved,state:next};
    });

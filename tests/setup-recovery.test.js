@@ -18,10 +18,14 @@ function fixture(t) {
   fs.writeFileSync(path.join(userData, 'uploads', 'product.jpg'), 'product image');
   fs.mkdirSync(path.join(userData, 'books-pairing', 'shops'), {recursive:true});
   fs.writeFileSync(path.join(userData, 'books-pairing', 'shops', 'original'), 'protected original and consent');
+  fs.mkdirSync(path.join(userData, 'books-recoveries'));
+  fs.writeFileSync(path.join(userData, 'books-recoveries', 'next-original.json'), 'protected selection');
   return { userData, recoveryRoot };
 }
 test('fresh setup archives every selected byte before removing the old shop; hardware stays by default', t => {
   const options = fixture(t), archive = resetSavedData(options);
+  assert.equal(fs.readFileSync(path.join(archive, 'books-recoveries/next-original.json'), 'utf8'), 'protected selection');
+  assert.equal(fs.existsSync(path.join(options.userData, 'books-recoveries')), false);
   assert.equal(fs.readFileSync(path.join(archive, 'mongodb/data/collection.wt'), 'utf8'), 'unsynced sale');
   assert.equal(fs.existsSync(path.join(options.userData, 'mongodb')), false);
   assert.equal(fs.readFileSync(path.join(archive, 'uploads/product.jpg'), 'utf8'), 'product image');

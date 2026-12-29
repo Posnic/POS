@@ -12,7 +12,7 @@ function createRouter({protect}){
    }else if(action==='activationConnectorRecovery'){
     const body=req.body,hex=v=>typeof v==='string'&&/^[a-f0-9]{64}$/.test(v);
     if(!body||Object.keys(body).sort().join(',')!=='bundleHash,confirmed,coverageHash,operation,passphrase'||
-       !['check','submit'].includes(body.operation)||!hex(body.bundleHash)||!hex(body.coverageHash)||body.confirmed!==true||
+       !['check','submit','install'].includes(body.operation)||!hex(body.bundleHash)||!hex(body.coverageHash)||body.confirmed!==true||
        typeof body.passphrase!=='string'||body.passphrase.length<12||Buffer.byteLength(body.passphrase)>1024)
      return res.status(400).json({type:'error',code:'confirmation_required'});
     input={...body};if(input.operation==='check')delete input.confirmed;

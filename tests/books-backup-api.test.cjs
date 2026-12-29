@@ -57,7 +57,7 @@ test('backup HTTP action refreshes owner authority and refuses renderer paths an
   for(const extra of [{confirmed:false},{operation:'activate'},{path:'C:/active'},{offlineWorkReviewed:false},{commandId:'bad'},{reviewHash:'../bad'},{token:'untrusted'}])assert.equal((await post({...coverageSave,...extra},'recovery/coverage')).status,400);
   for(const denied of ['foreign','token','revoke']){mode=denied;assert.equal((await post(coverageSave,'recovery/coverage')).status,403);user.usertype='admin';}mode='owner';
   const activation={...coverage,operation:'submit',coverageHash:'d'.repeat(64)};
-  for(const operation of ['check','submit'])assert.equal((await post({...activation,operation},'recovery/activation')).status,200);
+  for(const operation of ['check','submit','install'])assert.equal((await post({...activation,operation},'recovery/activation')).status,200);
   for(const extra of [{confirmed:false},{operation:'save'},{path:'C:/active'},{branches:[]},{commandId:'bad'},{coverageHash:'../bad'},{token:'untrusted'}])assert.equal((await post({...activation,...extra},'recovery/activation')).status,400);
   for(const denied of ['foreign','token','revoke']){mode=denied;assert.equal((await post(activation,'recovery/activation')).status,403);user.usertype='admin';}mode='owner';
   const called=recoveryCalls;

@@ -118,10 +118,10 @@ function create({directory,safeStorage,origin,chooseFile}){
   }finally{busy=false;}
  }
  // Server activation only. This never removes the local hold or starts collection.
- async function activation(input,{authorize,readSource,owner}){
-  const submit=input?.operation==='submit',keys=submit?'bundleHash,confirmed,coverageHash,operation,passphrase':'bundleHash,coverageHash,operation,passphrase';
-  if(busy||!input||!['submit','check'].includes(input.operation)||Object.keys(input).sort().join(',')!==keys||
-     submit&&input.confirmed!==true||owner?.origin!==origin||typeof authorize!=='function'||typeof readSource!=='function')fail();
+ async function activation(input,{authorize,readSource,owner,publish}){
+  const submit=input?.operation==='submit',install=input?.operation==='install',keys=submit||install?'bundleHash,confirmed,coverageHash,operation,passphrase':'bundleHash,coverageHash,operation,passphrase';
+  if(busy||!input||!['submit','check','install'].includes(input.operation)||Object.keys(input).sort().join(',')!==keys||
+     (submit||install)&&input.confirmed!==true||owner?.origin!==origin||typeof authorize!=='function'||typeof readSource!=='function')fail();
   busy=true;
   try{
    const {bundleHash,passphrase}=input;
@@ -143,6 +143,12 @@ function create({directory,safeStorage,origin,chooseFile}){
    const before=await reconstruct();
    const result=await owner[submit?'activateRecovery':'checkRecoveryActivation'](before.coverageResult,before.proposals);
    if(JSON.stringify(before)!==JSON.stringify(await reconstruct()))fail();
+   if(install){
+    if(result.state!=='activated'||typeof publish!=='function')fail();
+    const saved=context(bundleHash,passphrase);
+    await authorize(saved.details.scopes);
+    publish({activation:result,slots:branchSlots(saved),proposals:before.proposals,original:backup.open(saved.bytes,passphrase)});
+   }
    return result;
   }finally{busy=false;}
  }

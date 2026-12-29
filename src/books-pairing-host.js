@@ -2,17 +2,24 @@
 const fs=require('node:fs'),path=require('node:path'),{createHash}=require('node:crypto');
 function create({directory,safeStorage,origin,fetch,readSourcePage,chooseEvidenceFile,chooseSavedEvidenceFile,chooseConnectorBackupFile,chooseSavedConnectorBackupFile,createRecoveryOwner}){
  const url=new URL(origin);if(url.protocol!=='https:'||url.origin!==origin)throw Error('Exact pairing origin required');
- function recoveryHeld(){try{fs.lstatSync(path.join(directory,'books-pairing','restore-hold.json'));return true;}catch(e){if(e.code==='ENOENT')return false;throw e;}}
+ const profiles=require('./books-recovery-profile').profiles({directory,safeStorage,origin});
+ let pinned;
+ function activeRoot(){
+  const selected=profiles.selected();
+  if(pinned&&selected.directory!==pinned)throw Error('Restart POS to use the selected connector');
+  pinned=selected.directory;return pinned;
+ }
+ function recoveryHeld(){try{fs.lstatSync(path.join(activeRoot(),'restore-hold.json'));return true;}catch(e){if(e.code==='ENOENT')return false;throw e;}}
  function requireActive(){if(recoveryHeld())throw Object.assign(new Error('Connector recovery needs validation'),{code:'books_connector_restore_held'});}
  const identities=new Map();
  function identityFor(scope){
   const shop=path.basename(shopDirectory(scope));
-  if(!identities.has(shop))identities.set(shop,require('./books-pairing-identity').create({directory:path.join(directory,'books-pairing'),safeStorage,shop}));
+  if(!identities.has(shop))identities.set(shop,require('./books-pairing-identity').create({directory:activeRoot(),safeStorage,shop}));
   return identities.get(shop);
  }
  function shopDirectory(scope){
   const shop=createHash('sha256').update(JSON.stringify([scope.databaseName,scope.licenseId,scope.branchId])).digest('hex');
-  return path.join(directory,'books-pairing','shops',shop);
+  return path.join(activeRoot(),'shops',shop);
  }
  function sender(scope){requireActive();
   return require('./books-pairing-sender').create({directory:shopDirectory(scope),safeStorage,identity:identityFor(scope),origin,licenseId:scope.licenseId,branchId:scope.branchId,fetch});
@@ -40,7 +47,7 @@ function create({directory,safeStorage,origin,fetch,readSourcePage,chooseEvidenc
   async startSourceDispatchers(){const sending=await host.startSavedWorkers('transfer',supervisor);const collection=typeof readSourcePage==='function'?await host.startSavedWorkers('capture',captures):null;return {...sending,collection};},
   async startSavedWorkers(purpose,selectedSupervisor){
    if(recoveryHeld())return {held:["restore_validation_required"],results:[]};
-   const root=path.join(directory,'books-pairing','shops');let entries;
+   const root=path.join(activeRoot(),'shops');let entries;
    try{const stat=fs.lstatSync(root);if(stat.isSymbolicLink()||!stat.isDirectory())throw Error('Invalid shops directory');entries=fs.readdirSync(root,{withFileTypes:true});}catch(error){if(error.code==='ENOENT')return {held:[],results:await selectedSupervisor.start([])};throw error;}
    if(entries.length>1000)throw Error('Too many pairing shops');
    const scopes=[],held=[];
@@ -98,7 +105,7 @@ function create({directory,safeStorage,origin,fetch,readSourcePage,chooseEvidenc
    return {state:'confirmed'};
   },
   backupScopes(){
-   requireActive();const root=path.join(directory,'books-pairing','shops'),stat=fs.lstatSync(root);if(!stat.isDirectory()||stat.isSymbolicLink())throw Error('Invalid connector shops');
+   requireActive();const root=path.join(activeRoot(),'shops'),stat=fs.lstatSync(root);if(!stat.isDirectory()||stat.isSymbolicLink())throw Error('Invalid connector shops');
    const names=fs.readdirSync(root,{withFileTypes:true});if(!names.length||names.length>1000)throw Error('Installation scopes required');
    return names.map(entry=>{if(!entry.isDirectory()||entry.isSymbolicLink()||!/^[a-f0-9]{64}$/.test(entry.name))throw Error('Invalid connector shop');
     const scope=require('./books-shop-scope').create({directory:path.join(root,entry.name),safeStorage}).read();if(!scope)throw Error('Reconfirm this shop before backing up');
@@ -132,8 +139,19 @@ function create({directory,safeStorage,origin,fetch,readSourcePage,chooseEvidenc
    try{return await recovery.coverage(input,{authorize,readSource:(binding,envelope)=>recoveryOwner.readSource(binding,envelope)});}finally{exporting=false;}
   },
   async activationConnectorRecovery(input,{authorize}){
-   if(exporting||!recovery||!recoveryOwner||recoveryOwner.closed)throw Error('Books owner sign-in required');exporting=true;
-   try{return await recovery.activation(input,{authorize,readSource:(binding,envelope)=>recoveryOwner.readSource(binding,envelope),owner:recoveryOwner});}finally{exporting=false;}
+   if(exporting||!recovery||!recoveryOwner||recoveryOwner.closed)throw Error('Books owner sign-in required');
+   const install=input?.operation==='install';
+   const quiet=()=>mutations.size===0&&![...supervisor.status().workers,...captures.status().workers].some(w=>w.running||w.inFlight);
+   exporting=true;backupLocked=install;
+   try{
+    if(install){await Promise.allSettled([...mutations]);if(!quiet())throw Error('Stop transfers before switching');}
+    const result=await recovery.activation(input,{authorize,readSource:(binding,envelope)=>recoveryOwner.readSource(binding,envelope),owner:recoveryOwner,
+     publish:options=>profiles.publish({...options,expected:activeRoot(),isQuiescent:quiet})});
+    if(result.state!=='activated')return result;
+    const selection=profiles.selected();
+    if(selection.requestHash!==result.requestHash)return result;
+    return {...result,profile:pinned&&selection.directory!==pinned?'restart_required':'selected'};
+   }finally{exporting=false;backupLocked=false;}
   },
   async approvalConnectorRecovery(input,{authorize}){
    if(exporting||!recovery||!recoveryOwner||recoveryOwner.closed)throw Error('Books owner sign-in required');exporting=true;
@@ -176,7 +194,7 @@ function create({directory,safeStorage,origin,fetch,readSourcePage,chooseEvidenc
     const current=await scopesNow();if(JSON.stringify(scopes)!==JSON.stringify(current))throw Error('Installation shops changed');
     await authorize(current);stopped(current);if(!quiet())throw Error('Connector activity changed');
     // Every on-disk shop must be covered; do not silently skip an unknown scope.
-    const root=path.join(directory,'books-pairing'),shops=fs.readdirSync(path.join(root,'shops')).sort();
+    const root=activeRoot(),shops=fs.readdirSync(path.join(root,'shops')).sort();
     const expected=current.map(scope=>path.basename(shopDirectory(scope))).sort();if(JSON.stringify(shops)!==JSON.stringify(expected))throw Error('Backup scope coverage changed');
     return {state:'verified',...require('./books-connector-backup').save({directory:root,safeStorage,isQuiescent:quiet},file,input.passphrase)};
    }finally{backupLocked=false;exporting=false;}
