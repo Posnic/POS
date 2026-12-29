@@ -6437,5 +6437,7 @@
   "lang_refund_currency_check": "Athugaðu gjaldmiðil og fjölda aukastafa á kvittuninni í sölusögunni.",
   "lang_sl_label_position": "Miði {current} af {total}",
   "lang_sl_pending": "Prentverk bíður. Athugaðu prentarann og prentröðina áður en þú prentar aftur.",
-  "lang_po_converted_copy": "PDF-skrár með allt að 20 síðum. Aðeins umbreytt afrit er vistað. Geymdu frumritið."
+  "lang_po_converted_copy": "PDF-skrár með allt að 20 síðum. Aðeins umbreytt afrit er vistað. Geymdu frumritið.",
+  "lang_purchase_stock_hint": "Taktu hakið af ef þú hefur þegar bætt þessum vörum við í Quick Stock eða birgðum.",
+  "lang_purchase_stock_separate": "Birgðir skráðar sérstaklega"
 }

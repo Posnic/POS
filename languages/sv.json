@@ -6437,5 +6437,7 @@
   "lang_refund_currency_check": "Kontrollera kvittots valuta och antal decimaler i försäljningshistoriken.",
   "lang_sl_label_position": "Etikett {current} av {total}",
   "lang_sl_pending": "Utskriftsjobbet väntar. Kontrollera skrivaren och kön innan du skriver ut igen.",
-  "lang_po_converted_copy": "PDF-filer på upp till 20 sidor. Endast en konverterad kopia sparas. Behåll originalet."
+  "lang_po_converted_copy": "PDF-filer på upp till 20 sidor. Endast en konverterad kopia sparas. Behåll originalet.",
+  "lang_purchase_stock_hint": "Avmarkera om du redan har lagt till dessa artiklar i Quick Stock eller i lagret.",
+  "lang_purchase_stock_separate": "Lagersaldot registrerades separat"
 }
