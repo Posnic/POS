@@ -293,22 +293,51 @@ function canSettle(sale, invoice, currency, amount) {
   });
 }
 
-async function prepare(req, question) {
-  const text = collectionText(question);
-  const match =
-    /^(?:please\s+)?(?:record|collect|receive|apply)\s+(?:(?:a\s+)?(?:customer\s+)?payment\s*(?:of\s+)?)?(.*?)\s*(?:against|on|for|towards?|to)\s+(?:(?:a|an|the|this)\s+)?(?:(?:outstanding|unpaid|overdue|open)\s+)?invoice(?:\s+#?([\w./-]{1,100}))?$/i.exec(
+// Put explicit invoice and payment slots in the same order for the existing
+// amount parser. Never infer a payment from a bare invoice number or tender.
+function collectionRequest(text) {
+  const leading =
+    /^for (?:the )?invoice #?([\w./-]{1,100}),? ((?:record|collect|receive|apply) .+)$/i.exec(text);
+  if (leading) text = leading[2] + ' for invoice ' + leading[1];
+  const trailing =
+    /^((?:record|collect|receive|apply) .+?) ((?:against|on|for|towards?|to) (?:the )?invoice #?[\w./-]{1,100})(?:(?: of | for |: *)(.+)| ((?:by|via|using|in) .+))$/i.exec(
       text
     );
+  if (trailing) {
+    const [, command, invoice, amount, method] = trailing;
+    if (
+      amount &&
+      /^(?:record|collect|receive|apply) (?:a )?(?:customer )?payment$/i.test(command)
+    ) {
+      text = command + ' of ' + amount + ' ' + invoice;
+    } else if (method && tenderSuffix.exec(method)?.index === 0) {
+      text = command + ' ' + method + ' ' + invoice;
+    }
+  }
+  return /^(?:please\s+)?(?:record|collect|receive|apply)\s+(?:(?:a\s+)?(?:customer\s+)?payment\s*(?:of\s+)?)?(.*?)\s*(?:against|on|for|towards?|to)\s+(?:(?:a|an|the|this)\s+)?(?:(?:outstanding|unpaid|overdue|open)\s+)?invoice(?:\s+#?([\w./-]{1,100}))?$/i.exec(
+    text
+  );
+}
+
+async function prepare(req, question) {
+  const text = collectionText(question);
+  const match = collectionRequest(text);
   let draft;
   const customerPayment =
     /^(?:record|collect|receive|apply|take) (?:a |the )?(?:customer payment|payment from (?:a |the )?customer)(?: of (.+))?$/i.exec(
       text
     );
-  if (req.assistAccess?.state === 'community' && (match || customerPayment))
+  if (
+    !req.assistAccess?.cloud &&
+    ['community', 'unknown'].includes(req.assistAccess?.state) &&
+    (match || customerPayment)
+  )
     return {
       intent: 'help',
       answer:
-        'Open Invoices and choose the unpaid invoice.\nSelect Record payment and enter only what you received. Nothing was recorded.',
+        req.assistAccess.state === 'unknown'
+          ? 'Cloud access is unverified. Nothing was recorded.\nOpen Invoices, choose the unpaid invoice and select Record payment.'
+          : 'Open Invoices and choose the unpaid invoice.\nSelect Record payment and enter only what you received. Nothing was recorded.',
     };
   if (customerPayment) {
     const parsed = terms(customerPayment[1]);
