@@ -6309,6 +6309,7 @@
   "lang_assist_report_changed": "報告書 · 最近更新されました",
   "lang_branch_admin_access": "ブランチ · 管理者 · アクセス",
   "lang_branch_default": "ブランチ · デフォルト",
+  "lang_branch_finish_sale": "店舗を切り替える前に、販売を完了するか保留にしてください。",
   "lang_campaign_draft": "キャンペーン · ドラフト",
   "lang_campaign_draft_saved": "キャンペーン · ドラフト ✓ 保存しました",
   "lang_campaign_min_points": "ポイント ≥ {points}",

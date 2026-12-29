@@ -645,6 +645,7 @@
   "lang_branch_changed": "Branch changed",
   "lang_branch_changed_please_select_a_register_be": "Branch changed - Please select a register before creating sales",
   "lang_branch_default": "Branch default",
+  "lang_branch_finish_sale": "Finish or hold the sale before switching branches.",
   "lang_branch_name": "Branch name",
   "lang_branch_payments": "Branch payments",
   "lang_branch_performance": "Branch performance",

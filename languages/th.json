@@ -6387,6 +6387,7 @@
   "lang_assist_report_changed": "รายงาน · อัปเดตล่าสุด",
   "lang_branch_admin_access": "สาขา · ผู้ดูแลระบบ · สิทธิ์เข้าถึง",
   "lang_branch_default": "สาขา · ค่าเริ่มต้น",
+  "lang_branch_finish_sale": "ปิดการขายหรือพักการขายก่อนเปลี่ยนสาขา",
   "lang_campaign_draft": "แคมเปญ · ร่างกาย",
   "lang_campaign_draft_saved": "แคมเปญ · ร่างกาย ✓ บันทึกไว้",
   "lang_campaign_min_points": "แต้ม ≥ {points}",

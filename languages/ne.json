@@ -6208,6 +6208,7 @@
   "lang_allow_this_branch_s_sales_summary": "यस शाखाको बिक्री सारांश हेर्न अनुमति दिनुहोस्",
   "lang_branch_admin_access": "शाखा प्रशासकको पहुँच",
   "lang_branch_default": "शाखाको पूर्वनिर्धारित विकल्प",
+  "lang_branch_finish_sale": "शाखा परिवर्तन गर्नुअघि बिक्री पूरा गर्नुहोस् वा होल्डमा राख्नुहोस्।",
   "lang_choose_an_invoice_file_of_up_to_2_mb": "२ एमबीसम्मको बीजक फाइल छान्नुहोस्।",
   "lang_confirm_owner_password": "मालिकको पासवर्ड पुष्टि गर्नुहोस्",
   "lang_could_not_read_the_invoice_file": "बीजक फाइल पढ्न सकिएन।",

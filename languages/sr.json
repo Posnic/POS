@@ -6306,6 +6306,7 @@
   "lang_assist_report_changed": "Izveštaj · Nedavno ažurirano",
   "lang_branch_admin_access": "Filijala · Admin · Pristup",
   "lang_branch_default": "Filijala · podrazumevano",
+  "lang_branch_finish_sale": "Завршите продају или је ставите на чекање пре промене пословнице.",
   "lang_campaign_draft": "Kampanja · Nacrt",
   "lang_campaign_draft_saved": "Kampanja · Nacrt ✓ Sačuvano",
   "lang_campaign_min_points": "Poeni ≥ {points}",

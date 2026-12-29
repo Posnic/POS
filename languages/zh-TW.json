@@ -6309,6 +6309,7 @@
   "lang_assist_report_changed": "報告 · 最近更新",
   "lang_branch_admin_access": "分支機構 · 管理員 · 存取",
   "lang_branch_default": "分支機構 · 預設值",
+  "lang_branch_finish_sale": "切換分店前，請先完成銷售或掛單。",
   "lang_campaign_draft": "宣傳活動 · 草稿",
   "lang_campaign_draft_saved": "宣傳活動 · 草稿 ✓ 已儲存",
   "lang_campaign_min_points": "積分 ≥ {points}",

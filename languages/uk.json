@@ -6306,6 +6306,7 @@
   "lang_assist_report_changed": "Звіт · Нещодавно оновлено",
   "lang_branch_admin_access": "Відділення · Адміністратор · Доступ",
   "lang_branch_default": "Відділення · за замовчуванням",
+  "lang_branch_finish_sale": "Завершіть або відкладіть продаж перед зміною філії.",
   "lang_campaign_draft": "Кампанія · Проект",
   "lang_campaign_draft_saved": "Кампанія · Проект ✓ Збережено",
   "lang_campaign_min_points": "Пункти ≥ {points}",

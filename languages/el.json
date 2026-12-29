@@ -6306,6 +6306,7 @@
   "lang_assist_report_changed": "Αναφορά · Πρόσφατα ενημερωμένο",
   "lang_branch_admin_access": "Υποκατάστημα · Διαχειριστής · Πρόσβαση",
   "lang_branch_default": "Υποκατάστημα · προεπιλεγμένο",
+  "lang_branch_finish_sale": "Ολοκληρώστε ή θέστε σε αναμονή την πώληση πριν αλλάξετε υποκατάστημα.",
   "lang_campaign_draft": "Εκστρατεία · Σχέδιο",
   "lang_campaign_draft_saved": "Εκστρατεία · Σχέδιο ✓ Αποθηκεύτηκε",
   "lang_campaign_min_points": "Σημεία ≥ {points}",

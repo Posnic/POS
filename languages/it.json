@@ -6387,6 +6387,7 @@
   "lang_assist_report_changed": "Report · Aggiornati di recente",
   "lang_branch_admin_access": "Filiale · Amministratore · Accesso",
   "lang_branch_default": "Filiale · predefinito",
+  "lang_branch_finish_sale": "Completa o sospendi la vendita prima di cambiare filiale.",
   "lang_campaign_draft": "Campagna · Bozza",
   "lang_campaign_draft_saved": "Campagna · Bozza ✓ Salvato",
   "lang_campaign_min_points": "Punti ≥ {points}",

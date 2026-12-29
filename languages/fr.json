@@ -6391,6 +6391,7 @@
   "lang_assist_report_changed": "Rapport · Mis à jour récemment",
   "lang_branch_admin_access": "Succursale · Administrateur · Accès",
   "lang_branch_default": "Succursale · par défaut",
+  "lang_branch_finish_sale": "Terminez la vente ou mettez-la en attente avant de changer de magasin.",
   "lang_campaign_draft": "Campagne · Brouillon",
   "lang_campaign_draft_saved": "Campagne · Brouillon ✓ Enregistré",
   "lang_campaign_min_points": "Points ≥ {points}",
