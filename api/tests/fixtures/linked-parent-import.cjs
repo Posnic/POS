@@ -83,7 +83,19 @@ test('generated SKUs survive save, parent edit, child price and stock changes an
   assert.equal(partial.pending, 1);
   assert.equal(partial.errors[0].row, 5);
   assert.equal((await preview(rows)).pending, 1);
+  const itemsForSync = db.collection('items');
+  const interruptedItem = await itemsForSync.findOne({ linked_pending_history: { $exists: true } });
+  const afterCheckpoint = (item) =>
+    itemsForSync.findOne({ _id: item._id, updated_date: { $gt: item.updated_date } });
+  await new Promise((resolve) => setTimeout(resolve, 10));
   assert.deepEqual(await call({ mode: 'repair' }), { repaired: 1, pending: 0 });
+  const repaired = await afterCheckpoint(interruptedItem);
+  assert.ok(repaired, 'History repair must be visible to the next sync scan');
+  assert.equal(repaired.linked_pending_history, undefined);
+  const event = interruptedItem.linked_pending_history;
+  const recoveredLog = await db.collection('stocklogs').findOne({ _id: event.id });
+  assert.deepEqual(recoveredLog.created_date, event.stock.date);
+  assert.ok(recoveredLog.updated_date > interruptedItem.updated_date);
   assert.deepEqual(await call({ mode: 'repair' }), { repaired: 0, pending: 0 });
   await assert.rejects(call({ mode: 'apply', rows, token: p.token }), /Preview again/);
   const retry = await call({ mode: 'preview', rows, allocationSeed: p.allocationSeed });
@@ -111,6 +123,9 @@ test('generated SKUs survive save, parent edit, child price and stock changes an
   const stale = await preview(staleChild);
   assert.ok(stale.token);
   await save(parent, await preview(parent));
+  const edited = await afterCheckpoint(repaired);
+  assert.ok(edited, 'Parent edit must be visible to the next sync scan');
+  assert.equal(edited.variant_catalog_parent.name, 'New parent');
   await assert.rejects(
     call({ mode: 'apply', rows: staleChild, token: stale.token }),
     /Preview again/
@@ -119,9 +134,14 @@ test('generated SKUs survive save, parent edit, child price and stock changes an
   const renamed = await exported();
   for (const r of first) {
     const now = renamed.find((x) => x.item_id === r.item_id);
+    const expected = { ...r };
+    if (r.item_id === String(edited._id)) {
+      assert.notEqual(now.version, r.version);
+      expected.version = now.version;
+    }
     assert.deepEqual(
       now,
-      r.item_sku === 'P1' ? { ...r, parent_name: 'New parent', item_barcode: '009984' } : r
+      r.item_sku === 'P1' ? { ...expected, parent_name: 'New parent', item_barcode: '009984' } : r
     );
   }
   const child = [
