@@ -1440,6 +1440,8 @@ const restockQuestions = [
   /^(?:இன்று |இப்போது )?எந்த (?:பொருட்களின்|தயாரிப்புகளின்) இருப்பை (?:மீண்டும் )?நிரப்ப வேண்டும்$/,
 ];
 function inventoryIntent(question) {
+  if (require('./ask-posnic-commerce-insights.service').unsoldHistory(question))
+    return 'no_sale_items';
   const current = question
     .normalize('NFC')
     .toLowerCase()

@@ -46753,6 +46753,20 @@ test('Portuguese zero movement excludes slow sellers and unavailable stock',asyn
     assert.equal(inventoryIntent(question),undefined);
 });
 
+test('unsold history uses the same report access prompt across Community phrasings',async()=>{
+  cloud=false;
+  subscriptionState='community';
+  await item('PRIVATE');
+  for(const question of ["Which items haven't sold since we opened?",'What products have we never sold?',
+    "Show me items that haven't sold even once",'Which items have we never sold at this branch?']){
+    const reply=await ask(question);
+    assert.equal(reply.cloud_offer,'signup',question+' '+reply.answer);
+    assert.match(reply.answer,/live shop reports/);
+    assert.doesNotMatch(reply.answer,/PRIVATE/);
+    assert.ok(!reply.presentation&&!reply.ranking_export&&!reply.proposal);
+  }
+});
+
 test('unsold inventory distinguishes opening history from a recent period in ordinary speech',async()=>{
   const {unsoldHistory}=require('../../src/services/ask-posnic-commerce-insights.service');
   for(const q of ['Which products have never sold this week?', 'Items with no sales since Monday',
