@@ -3451,12 +3451,110 @@ async function reviewCharges(page,{db,origin,snap,preparePage,outlet}){
         bill.assigned_staff={id:String(team[0]._id),name:team[0].name,at:now};
         await sales.insertOne({...bill,sales_id:'K-832'});
     }
+    const sharedRounds=process.argv.includes('--shared-round-review');
+    if(sharedRounds)bill.changes=[-60000,0].map(offset=>({
+        timestamp:new Date(now.getTime()+offset),
+        items:[{...line,item_quantity:1,item_subtotal:30,total_amount:30,process:'add'}]
+    }));
     const ticket=await sales.insertOne(bill);
     const read=()=>sales.findOne({...scope,_id:ticket.insertedId});
     await page.evaluate(()=>localStorage.setItem('language_code','ar'));
     await page.setViewport({width:1366,height:768});
     await page.goto(origin+'/public/dashboard.html#/kot_v2/'+ticket.insertedId,{waitUntil:'domcontentloaded'});
     await page.waitForSelector('.kv2-order [data-action=pay]',{visible:true,timeout:90000});
+    if(sharedRounds){
+        const before=await read();
+        const key=k=>page.keyboard.press(k);
+        const wait=s=>page.waitForSelector(s,{visible:true,timeout:5000});
+        const editor='.kv2-dialog[open]';
+        const qty=editor+' [name=qty]';
+        const edit='.kv2-order [data-line=c0i0][data-action=editLine]';
+        const cancel='.kv2-order [data-line=c1i0][data-action=cancelLine]';
+        await wait(cancel);
+        await snap('two-rounds');
+        await page.focus(edit);
+        await key('Enter');
+        await wait(qty+':focus');
+        await key('ArrowDown');
+        await snap('earlier-round');
+        console.log('STATE shift earlier',JSON.stringify(await page.$eval(editor,d=>({
+            valid:d.querySelector('[name=qty]').validity.valid,reason:d.querySelector('[name=reason]').required,
+            cancel:document.querySelectorAll('.kv2-order [data-action=cancelLine]').length
+        }))));
+        assert.ok(await page.$eval(qty,q=>!q.validity.valid));
+        assert.ok(await page.$(editor+' [name=reason]:not(:required)'));
+        assert.match(await page.$eval(editor+' [data-dish-error]',el=>el.textContent),/KOT 2/);
+        assert.equal(await page.$eval(editor+' .kv2-action-context bdi',el=>el.textContent),'KOT 1');
+        assert.match(await page.$eval(editor+' [name=note]',el=>el.parentElement.textContent),/KOT 1 . KOT 2/);
+        await key('Escape');
+        await wait(edit+':focus');
+        assert.equal((await page.$$('.kv2-order [data-action=cancelLine]')).length,1);
+        for(const width of [1366,320,390]){
+            await page.setViewport({width,height:768});
+            await page.focus(edit);
+            await key('Tab');
+            await wait('.kv2-order [data-action=reviewRound]:focus');
+            await key('Enter');
+            const target='.kv2-order [data-line=c1i0][data-action=editLine]';
+            await wait(target+':focus');
+            await snap('review-round-'+width);
+            assert.ok(!await page.$(editor));
+            assert.ok(await page.$eval(target,el=>{
+                const r=el.getBoundingClientRect();
+                return [r.top+2,r.bottom-2].every(y=>el.contains(document.elementFromPoint(r.left+r.width/2,y)));
+            }));
+            await key('Tab');
+            await wait(cancel+':focus');
+            await key('Enter');
+            await wait(qty+':focus');
+            assert.ok(await page.$eval(qty,q=>q.validity.valid));
+            assert.equal(await page.$eval(editor+' .kv2-action-context bdi',el=>el.textContent),'KOT 2');
+            if(width===320)await snap('latest-round-cancel');
+            assert.ok(await page.$(editor+' [name=reason]:required'));
+            assert.ok(await page.$(editor+' [data-last-dish][hidden]'));
+            await key('Escape');
+            await wait(cancel+':focus');
+        }
+        assert.deepEqual(await read(),before);
+        const item=await db.collection('items').findOne({name:'Croissant'});
+        assert.ok(item);
+        await db.collection('items').insertOne({...item,...scope,_id:item_id,name:'Tea',selling_price:30,
+            barcodes:[],barcode:'ROUND815',item_code:'ROUND815'});
+        await page.evaluate(()=>{
+            window.roundPrints=[];
+            PosnicPro.kotPrint.afterSave=id=>window.roundPrints.push(String(id));
+        });
+        await key('Enter');
+        await wait(qty+':focus');
+        await page.type(editor+' [name=reason]','One fewer tea');
+        const reduction=page.waitForResponse(r=>new URL(r.url()).pathname.endsWith('/sales/updateOrder') &&
+            r.request().method()==='POST',{timeout:12000});
+        await page.focus(editor+' [type=submit]');
+        await key('Enter');
+        const reply=await (await reduction).json();
+        assert.equal(reply.type,'success',reply.message);
+        await page.waitForSelector(cancel,{hidden:true,timeout:8000});
+        await wait(edit);
+        await wait('.kv2-order .kv2-round:focus');
+        assert.match(await page.$eval('.kv2-round:focus',el=>el.textContent),/KOT 1/);
+        await snap('remaining-round');
+        assert.ok(await page.$eval('.kv2-round:focus',el=>{
+            const style=getComputedStyle(el),r=el.getBoundingClientRect();
+            return style.outlineStyle==='solid' && parseFloat(style.outlineWidth)>=2 &&
+                el.contains(document.elementFromPoint(r.left+r.width/2,r.top+2));
+        }));
+        const saved=await read();
+        console.log('STATE shift reduced',saved.sales_total,saved.items[0].item_quantity,
+            await page.evaluate(()=>document.activeElement.dataset.action));
+        assert.equal(saved.sale_process,'KOT');
+        assert.equal(saved.items[0].item_quantity,1);
+        assert.equal(saved.sales_total,41);
+        assert.equal(saved.captain_audit.length,1);
+        assert.equal(saved.captain_audit[0].reason,'One fewer tea');
+        assert.deepEqual(await page.evaluate(()=>window.roundPrints),[String(ticket.insertedId)]);
+        await wait('.kv2-order [data-line=c0i0][data-action=cancelLine]');
+        return;
+    }
     if(process.argv.includes('--history-windows'))
         return reviewTwoWindows(page,{preparePage,snap,origin,ticket,read,sales,scope,bill,outlet,db});
     if(process.argv.includes('--history-collect')){

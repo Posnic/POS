@@ -892,15 +892,37 @@
             (allergies.length ? '<div class="kv2-allergy"><strong>' +
                 esc(P.i18n.t('lang_kot_workspace_allergy','Allergy note')) + '</strong> · ' + list(allergies) + '</div>' : '');
     }
+    // Older tickets aggregate several kitchen additions on one bill line.
+    // kitchen-rounds deducts newest first, including when Pending hides a served row.
+    function latestAdditions(rounds) {
+        const latest = new Map();
+        rounds.forEach((round,index) => {
+            for (const line of round.items)
+                if (line.quantity > 0 && line.line_key)
+                    latest.set(line.line_key,{line,number:index+1});
+        });
+        return latest;
+    }
+    function reductionAction(line, latest) {
+        if (!(line.remaining > 0)) return '';
+        const target = latest.get(line.line_key);
+        if (!target || target.line === line)
+            return button(PosnicPro.i18n.t('lang_cancel_item_action','Cancel item'), 'cancelLine', `data-line="${esc(line.id)}"`);
+        const label = 'KOT ' + target.number;
+        const review = (target.line.remaining > 0 ? PosnicPro.i18n.t('lang_review_this_round','Review this round') :
+            PosnicPro.i18n.t('lang_kot_workspace_served','Served')) + ' · ' + label;
+        return button(label,'reviewRound',`data-line="${esc(target.line.id)}" title="${esc(review)}" aria-label="${esc(review)}" ${target.line.remaining > 0 ? '' : 'disabled'}`);
+    }
     function roundHTML(sale) {
         const fixed = sale.payment_status === 'Paid' || recordedShare(sale);
         const rounds = sale.restaurant_details?.rounds || [];
+        const latest = latestAdditions(rounds);
         return (
             rounds
                 .map((r, i) => {
                     const lines = r.items.filter((l) => !state.pending || l.remaining > 0);
                     if (!lines.length) return '';
-                    return `<div class="kv2-round"><strong>${i ? PosnicPro.i18n.t('lang_additional_order', 'Additional order') : PosnicPro.i18n.t('lang_first_order', 'First order')} · KOT ${i + 1}</strong><small>${esc(time(r.ordered_at || r.fired_at, sale.restaurant_details?.time_zone))}</small></div>${lines.map((l) => `<div class="kv2-line${fixed ? ' kv2-service-line' : ''}" data-round-key="${esc(l.line_key)}"><b>${esc(floorLocale().numbers.format(l.quantity))}</b><div><strong>${esc(l.name)}</strong>${dishInstructions(l)}</div>${fixed ? '' : button(PosnicPro.i18n.t('lang_increase_quantity', 'Increase quantity'), 'again', `data-line="${esc(l.id)}"`)}<span>${esc(lineAmount(sale, l))}</span>${serveButton(l, recordedShare(sale))}${fixed ? '' : button(PosnicPro.i18n.t('lang_edit_dish', 'Edit dish'), 'editLine', `data-line="${esc(l.id)}"`) + (l.remaining > 0 ? button(PosnicPro.i18n.t('lang_cancel_item_action', 'Cancel item'), 'cancelLine', `data-line="${esc(l.id)}"`) : '')}</div>`).join('')}`;
+                    return `<div class="kv2-round"><strong>${i ? PosnicPro.i18n.t('lang_additional_order', 'Additional order') : PosnicPro.i18n.t('lang_first_order', 'First order')} · KOT ${i + 1}</strong><small>${esc(time(r.ordered_at || r.fired_at, sale.restaurant_details?.time_zone))}</small></div>${lines.map((l) => `<div class="kv2-line${fixed ? ' kv2-service-line' : ''}" data-round-key="${esc(l.line_key)}"><b>${esc(floorLocale().numbers.format(l.quantity))}</b><div><strong>${esc(l.name)}</strong>${dishInstructions(l)}</div>${fixed ? '' : button(PosnicPro.i18n.t('lang_increase_quantity', 'Increase quantity'), 'again', `data-line="${esc(l.id)}"`)}<span>${esc(lineAmount(sale, l))}</span>${serveButton(l, recordedShare(sale))}${fixed ? '' : button(PosnicPro.i18n.t('lang_edit_dish', 'Edit dish'), 'editLine', `data-line="${esc(l.id)}"`) + reductionAction(l,latest)}</div>`).join('')}`;
                 })
                 .join('') ||
             '<p class="kv2-empty"><lang class="lang_no_pending_portions">No pending portions.</lang></p>'
@@ -1983,6 +2005,11 @@
         if (scope === scopeKey() && route === location.hash && !state.draft && sentId &&
             String(state.sale?._id) === String(sentId)) revealSentRound(d);
     }
+    function roundHeader(row) {
+        let header = row?.previousElementSibling;
+        while (header && !header.classList.contains('kv2-round')) header = header.previousElementSibling;
+        return header;
+    }
     function revealSentRound(draft) {
         const pane = root()?.querySelector('.kv2-lines');
         const keys = new Set(draft.items.map(item => item.line_id).filter(Boolean).map(String));
@@ -1990,8 +2017,7 @@
         // identify our own round by saved line IDs, never by its list position.
         const row = pane && [...pane.querySelectorAll('[data-round-key]')].reverse()
             .find(item => keys.has(item.dataset.roundKey));
-        let header = row?.previousElementSibling;
-        while (header && !header.classList.contains('kv2-round')) header = header.previousElementSibling;
+        const header = roundHeader(row);
         if (header) {
             const slot = document.createElement('span');
             slot.className = 'kv2-round-feedback';
@@ -2328,7 +2354,13 @@ default: return text; } };
         const t = (key,fallback)=>P.i18n.t(key,fallback);
         const save = t('lang_save_changes','Save changes');
         const format = P.kot.tableFormat(sale);
-        const validQuantity = qty => Number.isFinite(qty) && qty >= line.served && (!cancelling || qty < line.quantity);
+        const rounds = sale.restaurant_details.rounds;
+        const latest = latestAdditions(rounds).get(line.line_key);
+        const earlier = latest && latest.line !== line;
+        const minimum = earlier ? line.quantity : line.served;
+        const validQuantity = qty => Number.isFinite(qty) && qty >= minimum && (!cancelling || qty < line.quantity);
+        const shared = rounds.flatMap((round,i) => round.items.some(item =>
+            item.line_key === line.line_key && item.quantity > 0) ? ['KOT ' + (i+1)] : []);
         const invalidQuantity = t('lang_enter_a_valid_quantity','Enter a valid quantity.');
         const modal = dialog(
             (cancelling ? t('lang_cancel_item','Cancel item:') : t('lang_edit_title','Edit')) + ' ' + line.name,
@@ -2338,6 +2370,7 @@ default: return text; } };
             '<div data-dish-error aria-live="polite" hidden></div>' +
             '<strong role="status" data-last-dish hidden></strong>' +
             (cancelling ? '' : '<label>' + esc(t('lang_kot_workspace_note','Kitchen note')) +
+                (shared.length>1 ? ' · <bdi>' + shared.join(' + ') + '</bdi>' : '') +
                 '<textarea name="note" maxlength="500">' + esc(line.note) + '</textarea></label>' +
                 noteTemplates(['No onion', 'Less spicy', 'Less oil'])) +
             '<details class="kv2-note-templates" data-reason-panel><summary>' +
@@ -2360,15 +2393,6 @@ default: return text; } };
                 }
                 if (qty < line.quantity && !String(f.get('reason')).trim())
                     throw new Error(t('lang_a_reason_is_required','A reason is required'));
-                // Older clients share one bill line across multiple kitchen rounds.
-                // Their reduction contract removes the newest outstanding portion first.
-                const shared = sale.restaurant_details.rounds
-                    .flatMap((r) => r.items)
-                    .filter((l) => l.line_key === line.line_key && l.quantity > 0);
-                if (qty < line.quantity && shared.length > 1 && shared[shared.length - 1].id !== line.id)
-                    throw new Error(
-                        'This dish was ordered in several rounds. Reduce its latest round first.',
-                    );
                 const items = sale.items
                     .map((i) => {
                         const edit = P.kot.editLine(i);
@@ -2417,10 +2441,29 @@ default: return text; } };
                 if (!restore || document.activeElement !== document.body || String(state.sale?._id) !== String(sale._id)) return;
                 const retry = Array.from(root().querySelectorAll('.kv2-order [data-action="editLine"]'))
                     .find(button=>button.dataset.line === lineId);
+                if (!retry && saved && qty === 0 && shared.length > 1) {
+                    // After a full reduction the old action no longer exists. Return to
+                    // the surviving round for this bill line, never another Cancel button.
+                    const remaining = latestAdditions(state.sale.restaurant_details?.rounds || []).get(line.line_key);
+                    const row = remaining && Array.from(root().querySelectorAll('.kv2-order [data-action=editLine]'))
+                        .find(node=>node.dataset.line===remaining.line.id)?.closest('.kv2-line');
+                    const header = roundHeader(row);
+                    if (header) {
+                        header.tabIndex = -1;
+                        header.focus({preventScroll:true});
+                        header.scrollIntoView?.({block:'center',inline:'nearest'});
+                        return;
+                    }
+                }
                 (retry || root().querySelector('.kv2-order [data-action="actions"]'))?.focus();
             },
             save,
         );
+        if (shared.length > 1) {
+            const current = document.createElement('bdi');
+            current.textContent = 'KOT ' + (rounds.findIndex(round => round.items.includes(line)) + 1);
+            modal.querySelector('.kv2-action-context').append(' · ',current);
+        }
         const quantity = modal.querySelector('[name=qty]');
         const warning = modal.querySelector('[data-last-dish]');
         const error = modal.querySelector('[data-dish-error]');
@@ -2445,9 +2488,12 @@ default: return text; } };
                     term.textContent = value;
                     return term;
                 };
-                range.append(operand(format.quantity(line.served)), ' ≤ ', operand(t('lang_quantity','Quantity')),
+                range.append(operand(format.quantity(minimum)), ' ≤ ', operand(t('lang_quantity','Quantity')),
                     cancelling ? ' < ' : ' ≤ ', operand(format.quantity(cancelling ? line.quantity : 100000)));
                 error.append(' ',range);
+                if (earlier && next < line.quantity)
+                    error.append(' ',latest.line.remaining > 0 ? t('lang_cancel_item_action','Cancel item') :
+                        t('lang_kot_workspace_served','Served'),' · KOT ' + latest.number);
             }
             const reducing = cancelling || (valid && next < line.quantity);
             modal.querySelector('[data-quantity-change]').textContent =
@@ -3153,6 +3199,11 @@ default: return text; } };
                         });
                     });
                 }
+            } else if (a === 'reviewRound') {
+                // Navigation only. A second, deliberate action opens the editor.
+                const target = Array.from(root().querySelectorAll('.kv2-order [data-action=editLine]'))
+                    .find(node=>node.dataset.line===b.dataset.line);
+                target?.focus();
             } else if (a === 'cancelLine') editLine(b, true);
             else if (a === 'editLine') editLine(b);
             else if (a === 'customer') customer();

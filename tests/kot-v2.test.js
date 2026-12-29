@@ -1172,6 +1172,38 @@ test('required guests cannot be omitted in the dine-in picker and takeaway stays
  }finally{setup.guestsRequired=false;h.close();}
 });
 
+test('legacy shared rows follow newest-first deductions without conflating separate orders of the same product',async t=>{
+ const h=setup();
+ t.after(()=>h.close());
+ const doc=h.w.document,rounds=h.sale.restaurant_details.rounds,first=rounds[0].items[0];
+ first.quantity=first.remaining=1;
+ const latest={...first,id:'c1i0'};
+ const separate={...first,id:'c2i0',line_key:'another'};
+ rounds.push({id:'c1',items:[latest]},{id:'c2',items:[separate]});
+ h.sale.items.push({...h.sale.items[0],line_id:'another',item_quantity:1});
+ h.app.showDataTablePage();await flush();await h.click('table');
+ const cancelIds=()=>Array.from(doc.querySelectorAll('[data-action=cancelLine]'),b=>b.dataset.line);
+ assert.deepEqual(cancelIds(),['c1i0','c2i0']);
+ await h.click('reviewRound');
+ assert.equal(doc.activeElement.dataset.action,'editLine');
+ assert.equal(doc.activeElement.dataset.line,'c1i0');
+ assert.equal(doc.querySelector('dialog'),null);
+ await h.click('editLine');
+ const modal=doc.querySelector('dialog'),qty=modal.querySelector('[name=qty]');
+ qty.value='0';qty.dispatchEvent(new h.w.Event('input'));
+ assert.equal(qty.validity.valid,false);
+ assert.match(modal.querySelector('[data-dish-error]').textContent,/KOT 2/);
+ assert.equal(modal.querySelector('[name=reason]').required,false);
+ assert.doesNotMatch(modal.querySelector('[name=note]').parentElement.textContent,/KOT 3/);
+ modal.querySelector('[data-close]').click();await flush();
+ latest.served=1;latest.remaining=0;
+ await h.app.refresh();
+ await h.click('pending');
+ assert.deepEqual(cancelIds(),['c2i0']);
+ assert.ok(doc.querySelector('[data-action=reviewRound]').disabled);
+ assert.equal(h.calls.filter(c=>c.method==='post').length,0);
+});
+
 test('cancellation keeps served portions and requires a smaller remaining quantity before submission',async t=>{
  const h=setup();
  t.after(()=>h.close());
