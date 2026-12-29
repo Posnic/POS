@@ -1175,6 +1175,22 @@ test('checkout evidence persists once and exports only the server event', () => 
   expect(JSON.parse(record.sourceJson).values.checkout_collection).toEqual({ ...event, matches: true });
   expect(record.sourceJson).not.toContain('private-request-id');
   expect(JSON.parse(read({}).sourceJson).values.checkout_collection).toBeUndefined();
+  for (const [mode, split, cardMinor] of [
+    ['Card', { Card: 12.25 }, 1225],
+    ['Cash, Card', { Card: '0.25', Cash: 12 }, 25],
+    ['Card, Cash', { Card: 12.24, Cash: '0.01' }, 1224],
+  ]) {
+    const input = { ...sale, payment_mode: mode, multi_payment: split };
+    const allocation = capture(input, {});
+    expect(allocation).toMatchObject({ version: 2, amountMinor: 1225, cardMinor });
+    const stored = new Sale({ ...input, books_checkout_collection: allocation }).toObject();
+    const project = patch => JSON.parse(read({ ...input, books_checkout_collection: stored.books_checkout_collection, ...patch }).sourceJson).values.checkout_collection;
+    expect(project({})).toEqual({ ...allocation, matches: true });
+    expect(project({ payment_mode: 'Cash, Card', multi_payment: { Cash: 1, Card: 11.25 } }).matches).toBe(false);
+    expect(project({ multi_payment: { 'private-label': 12.25 } }).matches).toBe(false);
+  }
+  for (const split of [{ Cash: 0, Card: 12.25 }, { Card: 12.26, Cash: -0.01 }, { Card: 12.24, Cash: '0.010' }])
+    expect(capture({ ...sale, payment_mode: 'Cash, Card', multi_payment: split }, {})).toBeNull();
   const edited = read({ books_checkout_collection: event, multi_payment: { Card: 12.25 } });
   expect(JSON.parse(edited.sourceJson).values.checkout_collection.matches).toBe(false);
   expect(edited.sourceJson).not.toContain('Card');

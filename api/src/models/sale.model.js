@@ -299,6 +299,7 @@ const saleSchema = new mongoose.Schema(
           branch: String,
           currency: String,
           method: String,
+          cardMinor: Number,
           amountMinor: Number,
         },
         { _id: false, strict: 'throw' }

@@ -57,12 +57,12 @@ function exportSale(sale, license) {
   if (Object.hasOwn(sale, 'books_checkout_collection')) {
     const original = sale.books_checkout_collection;
     const event = pick(original, ['version', 'id', 'at', 'branch', 'currency', 'method', 'amountMinor']);
-    const split = sale.multi_payment;
-    // Never include other tender names, transaction IDs or payment metadata.
-    event.matches = sale.payment_mode === 'Cash' && !!split && !Array.isArray(split) &&
-      Object.keys(split).length === 1 && Object.hasOwn(split, 'Cash') &&
-      ['number', 'string'].includes(typeof split.Cash) && /^(0|[1-9][0-9]*)([.][0-9]{1,2})?$/.test(String(split.Cash)) &&
-      Number(split.Cash) === event.amountMinor / 100;
+    const allocation = require('../services/books-checkout-collection').allocationFor(sale);
+    if (event.version === 2) event.cardMinor = scalar(original.cardMinor);
+    event.matches = !!allocation && allocation.method === event.method &&
+      allocation.amountMinor === event.amountMinor &&
+      (event.version === 1 ? allocation.cardMinor === 0 :
+        event.version === 2 && allocation.cardMinor > 0 && event.cardMinor === allocation.cardMinor);
     values.checkout_collection = event;
   }
   const customerReferences = { version: 1, customerId: customerIdentity(sale.customer_id), legacyCustomer: customerIdentity(sale.customer) };
