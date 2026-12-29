@@ -120,9 +120,44 @@ async function shadowLogin(req, res) {
   }
 
   const User = require('../models/user.model');
-  const user = await User.findById(claims.uid).select('+active');
+  const user = await User.findById(claims.uid).select('+active +license');
   if (!user || user.active === false) {
     return res.status(404).send('That user no longer exists in this shop.');
+  }
+
+  // The neutral portal selects an active outlet via Gateway. Recheck the
+  // current assignment before issuing credentials, even for a fresh link.
+  let outlet;
+  if (claims.ownerBranch !== undefined) {
+    const { toObjectId } = require('../utils/tenant-context');
+    const id = typeof claims.ownerBranch === 'string' && toObjectId(claims.ownerBranch);
+    const active = {
+      disabled: { $ne: true },
+      activate: { $ne: false },
+      isActive: { $ne: false },
+      is_active: { $ne: false },
+      active: { $ne: false },
+    };
+    if (id && shadowActor === 'owner' && user.license) {
+      const assigned = await db.collection('users').findOne(
+        {
+          ...active,
+          _id: user._id,
+          license: user.license,
+          usertype: 'super_admin',
+          activate: true,
+          'branch_access.branch_id': id,
+        },
+        { projection: { _id: 1 } }
+      );
+      if (assigned) {
+        outlet = await db.collection('branches').findOne(
+          { ...active, _id: id, license: user.license },
+          { projection: { branch_name: 1 } }
+        );
+      }
+    }
+    if (!outlet) return res.status(403).send('This outlet is no longer available.');
   }
 
   /*
@@ -133,7 +168,13 @@ async function shadowLogin(req, res) {
    * shopkeeper made.
    */
   const authToken = jwt.sign(
-    { id: user._id, authVersion: authVersion.version(user), shadow: true, by: claims.by || null },
+    {
+      id: user._id,
+      authVersion: authVersion.version(user),
+      shadow: true,
+      by: claims.by || null,
+      ...(outlet ? { branch_id: String(outlet._id) } : {}),
+    },
     currentSecret('JWT_SECRET'),
     { expiresIn: '2h' }
   );
@@ -148,6 +189,11 @@ async function shadowLogin(req, res) {
 
   if (req.session) {
     authVersion.stampSession(req, user);
+    if (outlet) {
+      req.session.selectedBranchId = String(outlet._id);
+      req.session.branch_id = String(outlet._id);
+      req.session.branch_name = outlet.branch_name || '';
+    }
     req.session.shadow = { by: claims.by || null, at: new Date(), user: user.email };
   }
 
@@ -217,8 +263,9 @@ async function shadowLogin(req, res) {
   const nextRoute = /^[a-zA-Z0-9/_-]{1,80}$/.test(nextRaw) ? nextRaw : '';
   const firstBranch =
     Array.isArray(user.branch_access) && user.branch_access[0] ? user.branch_access[0] : {};
+  const branchId = outlet ? outlet._id : user.branch_id || firstBranch.branch_id;
+  const branchName = (outlet ? outlet.branch_name : firstBranch.branch_name) || '';
   if (shadowActor === 'owner') {
-    const branchId = user.branch_id || firstBranch.branch_id;
     const licenseId = user.license || user.license_id;
     if (branchId && licenseId) {
       const activity = await BaseModel.changeUserLog(
@@ -226,7 +273,7 @@ async function shadowLogin(req, res) {
         user.username || user.name || user.email,
         new Date(),
         branchId,
-        firstBranch.branch_name || '',
+        branchName,
         licenseId,
         {
           userAgent: req.headers['user-agent'] || '',
@@ -256,12 +303,8 @@ async function shadowLogin(req, res) {
     user: user.email,
     username: user.username || user.name || user.email,
     usertype: user.usertype || '',
-    branch_id: user.branch_id
-      ? String(user.branch_id)
-      : firstBranch.branch_id
-        ? String(firstBranch.branch_id)
-        : '',
-    branch_name: firstBranch.branch_name || '',
+    branch_id: branchId ? String(branchId) : '',
+    branch_name: branchName,
   }).replace(/</g, '\\u003c');
   res.set('content-type', 'text/html; charset=utf-8');
   /* Never cached, never indexed. For the next two hours this page body is a
