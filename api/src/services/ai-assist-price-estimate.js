@@ -247,7 +247,7 @@ function onHandItem(text) {
       input
     ) ||
     /^how much stock (?:is left|do we have|is available) (?:of|for) (.+)$/i.exec(input) ||
-    /^how (?:many|much) (.+?) (?:do (?:we|you|i) have(?: left| in stock| on hand)?|(?:is|are) (?:in stock|left|on hand|remaining))$/i.exec(
+    /^how (?:many|much) (.+?) (?:do (?:we|you|i) have(?: left)?(?: in stock| on hand)?|(?:is|are) (?:in stock|left|on hand|remaining))$/i.exec(
       input
     ) ||
     /^how (?:many|much) (.+?) left$/i.exec(input) ||
@@ -649,7 +649,11 @@ function thresholdRead(question) {
     /^(?:what(?:'s| is)|check|show(?: me)?|find|how (?:to|do i) (?:find|check)) (?:the )?(?:low[- ]stock(?: (?:alert(?: level)?|level|threshold))?|stock alert(?: level)?|reorder (?:level|point)) (?:of|for) (.+)$/i.exec(
       text
     ) ||
-    /^is (.+?) (?:running low(?: on stock)?|low (?:on |in )?stock|(?:at or )?below (?:the |its )?(?:reorder (?:point|level)|(?:low[- ]stock )?alert level))(?: right now)?$/i.exec(
+    /^(?:are (?:we|you)|am i) short of (.+?)$/i.exec(text) ||
+    /^how (?:to|(?:do|can) (?:i|we)) (?:check|see|tell) (?:if|whether) (.+?) (?:is|are) running (?:low(?: on stock)?|out(?: of stock)?)$/i.exec(
+      text
+    ) ||
+    /^(?:is|are) (.+?) (?:running (?:low(?: on stock)?|out(?: of stock)?)|low (?:on |in )?stock|(?:at or )?below (?:the |its )?(?:reorder (?:point|level)|(?:low[- ]stock )?alert level))(?: right now)?$/i.exec(
       text
     ) ||
     /^what(?:'s| is) (.+?)['’]s (?:low[- ]stock alert(?: level)?|stock alert(?: level)?|reorder (?:point|level))$/i.exec(
@@ -1835,7 +1839,7 @@ function listingSubject(input, question) {
         text
       )) ||
     /^does (?:this|our|the) (?:store|shop|outlet) (?:sell|carry|stock) (.+)$/i.exec(text) ||
-    /^(?:is )?(.+?) (?:already there|there already|(?:is )?there or not)$/i.exec(text) ||
+    /^(?:is )?(.+?) (?:is )?(?:already there|there already|there or not)$/i.exec(text) ||
     ((checked || /\?\s*$/.test(question)) &&
       /^(?:already have|(?:we )?got) (.+?)(?: or not| already)?$/i.exec(text)) ||
     (checked && /^(.+?) (?:already )?exists?$/i.exec(text)) ||
@@ -1871,10 +1875,10 @@ function productQuestion(text, question) {
   const got = /^have (?:we|you) got (.+)$/i.exec(input);
   const catalog =
     namedItem ||
-    listingSubject(request, question) ||
-    /^(?:do (?:we|you|i) (?:already )?have|have (?:we|you|i) got) (.+?) in (?:my|our|the) (?:shop|store|catalog(?:ue)?|items|item list)$/i.exec(
+    /^(?:do (?:we|you|i) (?:already )?have|have (?:we|you|i) (?:already )?got) (.+?) in (?:my|our|the) (?:shop|store|catalog(?:ue)?|items|products|(?:item|product) list|inventory)$/i.exec(
       input
     ) ||
+    listingSubject(request, question) ||
     (/\?\s*$/.test(question) && /^(.+?) is (?:already )?there$/i.exec(input)) ||
     /^(?:(?:do )?(?:we|you) (?:already have (.+)|have (.+?) already)|have (?:we|you) (?:already got (.+)|got (.+) already)|do (?:we|you) (?:already )?(?:sell|carry|stock) (.+))$/i.exec(
       input

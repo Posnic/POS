@@ -6020,6 +6020,31 @@ test('Conversational product tax checks separate a quoted price from the request
  assert.equal(await db.collection('sales').countDocuments(scope),0);
 });
 
+test('conversational inventory questions separate listing, alert level and remaining quantity',async()=>{
+ const id=await item('CR-1',{name:'Cream Soda',available_quantity:4,reorder_point:10});
+ const items=db.collection('items'),before=await items.findOne({_id:id});
+ for(const q of ['Is Cream Soda running out?','Are we short of Cream Soda?','How do I check if Cream Soda is running low?','How can we see whether Cream Soda is running out of stock?']){
+  const r=await ask(q);
+  assert.equal(r.intent,'item_availability',q+' '+r.answer);
+  assert.match(r.answer,/Cream Soda · 4 on hand · Low stock\.\n6 below the alert level of 10\./);
+  assert.ok(!r.action&&!r.proposal&&!r.cash_review);
+ }
+ for(const q of ['How much Cream Soda do I have left in stock?','How many Cream Soda do we have left on hand?']){
+  const r=await ask(q);assert.match(r.answer,/Cream Soda · 4 on hand/,q+' '+r.answer);
+ }
+ const low=await ask('What is low in my shop?');
+ assert.equal(low.intent,'low_stock',low.answer);
+ assert.match(low.answer,/Cream Soda/);
+ assert.deepEqual(await items.findOne({_id:id}),before);
+ await items.updateOne({_id:id},{$set:{available_quantity:0}});
+ for(const q of ['Cream Soda is already there?','Do I have Cream Soda in my item list?','Do we already have Cream Soda in our catalog?','Have we got Cream Soda in our product list?']){
+  const r=await ask(q);
+  assert.match(r.answer,/Cream Soda .*already exists/,q+' '+r.answer);
+  assert.ok(!r.action&&!r.proposal&&!r.cash_review);
+ }
+ assert.equal(await items.countDocuments(scope),1);
+ assert.equal(await db.collection('sales').countDocuments(scope),0);
+});
 test('Conversational product questions combine stock and price only for the same current item',async()=>{
  const {read,items}=await taxCorrectionFixture();
  const start=await ask('what is the sales today ?');

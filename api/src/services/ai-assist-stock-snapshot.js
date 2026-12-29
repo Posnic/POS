@@ -651,6 +651,9 @@ function snapshot(question) {
     if (resolved) return resolved;
   }
   if (
+    /^what(?:'s| is) (?:running )?low in (?:my|our|this|the) (?:shop|store|outlet)$/.test(
+      subject
+    ) ||
     /^(?:what|which) (?:products|items|goods|skus) are (?:running low|running out of stock)$/.test(
       subject
     )
