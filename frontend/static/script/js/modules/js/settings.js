@@ -2912,11 +2912,12 @@ if ($("#sale_quick_edit").is(":checked")) {
             swal({
                 title: PosnicPro.i18n.t('lang_switch_branch', 'Switch branch'),
                 text: PosnicPro.i18n.t('lang_connection_interrupted_refresh_to_check_th', 'Connection interrupted. Refresh to check the operation before retrying.'),
-                buttons: [PosnicPro.i18n.t('lang_logout_title', 'Logout'), PosnicPro.i18n.t('lang_refresh', 'Refresh')],
-                closeOnClickOutside: false, closeOnEsc: false
-            }).then(function (refresh) {
-                if (refresh) checkSession();
-                else PosnicPro.users.logoutCheck();
+                showCancelButton: true,
+                confirmButtonText: PosnicPro.i18n.t('lang_refresh', 'Refresh'),
+                cancelButtonText: PosnicPro.i18n.t('lang_logout_title', 'Logout'),
+                allowOutsideClick: false, allowEscapeKey: false
+            }).then(checkSession, function (reason) {
+                if (reason === 'cancel') PosnicPro.users.logoutCheck();
             });
         }
         function checkSession() {

@@ -277,7 +277,14 @@ test('lost branch reply pauses checkout until a read confirms the selected branc
     const block = source.slice(source.indexOf('    postBranchChange: function'), source.indexOf('    canLeaveSale: function'));
     let writes = 0, reads = 0, refresh;
     const applied = [];
-    const swal = () => new Promise(resolve => { refresh = resolve; });
+    const swal = options => {
+        assert.equal(options.showCancelButton, true);
+        assert.equal(options.confirmButtonText, 'Refresh');
+        assert.equal(options.cancelButtonText, 'Logout');
+        assert.equal(options.allowOutsideClick, false);
+        assert.equal(options.allowEscapeKey, false);
+        return new Promise(resolve => { refresh = resolve; });
+    };
     Object.assign(PosnicPro.settings, vm.runInNewContext('({' + block + '})', { PosnicPro, $, swal }));
     PosnicPro.post = (params, success, failure) => { writes++; failure({ status: 502 }); };
     PosnicPro.get = (params, success, failure) => {
