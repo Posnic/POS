@@ -826,9 +826,17 @@ export function mountHolds(root,{notes,unfinishedSearch,showPaymentStatus,offerC
             leave.focus();
         }catch(error){
             if(request===sequence){
-                alert.textContent=info.cashRevision?t('lang_hold_reopen','Reopen the parked sale and check its details.'):error.message;
-                form.querySelector('input').focus();
-                form.querySelector('input').select();
+                const issue=error.response?.data;
+                const field=info.cashRevision && error.status===409 && issue?.issue==='stock' &&
+                    Number.isInteger(issue.index) && form.querySelector('#held-qty-'+issue.index);
+                if(field){
+                    field.setAttribute('aria-invalid','true');
+                    alert.textContent=[t('lang_stock','Stock'),t('lang_insufficient','Insufficient'),
+                        t('lang_decrease_quantity','Decrease quantity')].join(' · ');
+                }else alert.textContent=info.cashRevision?t('lang_hold_reopen','Reopen the parked sale and check its details.'):error.message;
+                const target=field || form.querySelector('input');
+                target.focus();
+                target.select();
             }
         }finally{
             if(request===sequence){
@@ -1218,6 +1226,23 @@ export function mountHolds(root,{notes,unfinishedSearch,showPaymentStatus,offerC
             saved(message.join(' · '),!!info.pricing,result,info.cashRevision?info:null);
         }catch(cause){
             if(info.cashRevision){
+                const refusal=cause.response?.data;
+                const shortage=cause.status===409 && refusal?.issue==='stock' && refusal.stillParked &&
+                    refusal.submission_outcome==='not_saved' && info.quantities;
+                const stockHelp=t('lang_retail_short','Not enough stock. Reduce the quantity and check any cash received.');
+                if(shortage && refusal.refresh===false && Number.isInteger(refusal.index) &&
+                    info.quantities[refusal.index]>original.items[refusal.index]?.item_quantity){
+                    saving=false;
+                    changeQuantities();
+                    chosen={info:original,key:crypto.randomUUID()};
+                    get('#resume-help').textContent=previousTotal()+' · '+t('lang_hold_check_qty','Review the corrected quantity.');
+                    alert.textContent=stockHelp;
+                    const field=form.querySelector('#held-qty-'+refusal.index);
+                    field.setAttribute('aria-invalid','true');
+                    field.focus();
+                    field.select();
+                    return;
+                }
                 adjust.hidden=compare.hidden=tender.hidden=collect.hidden=edit.hidden=true;
                 get('#resume-help').textContent='';
                 if(cause.status===409 || cause.status===403){
@@ -1227,7 +1252,7 @@ export function mountHolds(root,{notes,unfinishedSearch,showPaymentStatus,offerC
                     if(sellerIssue)edit.hidden=!!(inspectOnly || activeBasket);
                     chosen.refreshList=true;
                     leave.textContent=t('lang_refresh','Refresh');
-                    alert.textContent=measurementIssue?measurementHelp():sellerIssue?sellerHelp:cause.status===409?t('lang_product_ticket_changed','The sale or shop changed. Reopen the ticket.'):
+                    alert.textContent=shortage?stockHelp:measurementIssue?measurementHelp():sellerIssue?sellerHelp:cause.status===409?t('lang_product_ticket_changed','The sale or shop changed. Reopen the ticket.'):
                         t('lang_about_unavailable','Unavailable');
                 }else{
                     pendingCash.set(info.id,info);

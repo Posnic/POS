@@ -2115,16 +2115,26 @@ class RegisterRepository {
     );
     if (!claimed.modifiedCount)
       throw new Error('Check the open register and payment status before resuming this sale.');
+    let refused;
     if (
       stock?.lines.length &&
       !(await require('../services/parked-sale-stock').reserve(
         await BaseModel.getDb(),
         { license: licenseId, branch_id: branchId },
-        stock
+        stock,
+        line => { refused = line; }
       ))
     ) {
+      // Only report a definite shortage after rollback and lock release.
+      // A changed tracking rule or an uncertain write must not invite a retry.
       await this.finishParkedCheckout(scope, lock, false);
-      throw new Error('Not enough stock for this change. The original sale is still on hold.');
+      const error = new Error('Not enough stock for this change. The original sale is still on hold.');
+      if (refused && await (await BaseModel.getDb()).collection('items').findOne({
+        _id: refused.id, license: licenseId, branch_id: branchId,
+        track_inventory: { $in: [true, 'true'] }, negative_stock: { $ne: true },
+        available_quantity: { $type: 'number', $lt: -refused.milli / 1000 },
+      }, { projection: { _id: 1 } })) error.parkedShortItem = String(refused.id);
+      throw error;
     }
     return {
       attempt,

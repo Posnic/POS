@@ -4,7 +4,7 @@ const StockLogs = require('../repositories/stock-log.repository');
 const outbox = require('../sync/outbox');
 
 // One net delta per SKU in stock units, even if the sale uses several packs.
-async function plan(db, scope, changes, audit) {
+function netChanges(changes) {
   const quantities = new Map();
   for (const change of changes) {
     const key = String(change.item_id);
@@ -20,6 +20,37 @@ async function plan(db, scope, changes, audit) {
       (quantities.get(key) || 0) + (change.process === 'add' ? -1 : 1) * Math.round(scaled)
     );
   }
+  return quantities;
+}
+
+// Review is advisory. Only the conditional stock movement can authorize payment.
+async function shortageIndex(db, scope, items, counts) {
+  const changes = [];
+  const increased = new Map();
+  for (const [index, line] of items.entries()) {
+    const delta = counts[index] - line.item_quantity;
+    if (!delta) continue;
+    const id = String(line.item_id);
+    changes.push({
+      item_id: id, process: delta > 0 ? 'add' : 'cancel',
+      stock_quantity: require('../helpers/selling-units').stockQuantity(line, Math.abs(delta)),
+    });
+    if (delta > 0 && !increased.has(id)) increased.set(id, index);
+  }
+  const net = netChanges(changes);
+  const ids = [...net].filter(([, milli]) => milli < 0).map(([id]) => new ObjectId(id));
+  if (!ids.length) return -1;
+  const tracked = await db.collection('items').find({
+    ...scope, _id: { $in: ids }, track_inventory: { $in: [true, 'true'] }, negative_stock: { $ne: true },
+  }, { projection: { available_quantity: 1 } }).toArray();
+  const short = new Set(tracked.filter(item =>
+    item.available_quantity < -net.get(String(item._id)) / 1000).map(item => String(item._id)));
+  for (const [id, index] of increased) if (short.has(id)) return index;
+  return -1;
+}
+
+async function plan(db, scope, changes, audit) {
+  const quantities = netChanges(changes);
   const lines = [];
   for (const [id, milli] of quantities) {
     if (!milli) continue;
@@ -134,9 +165,12 @@ async function move(db, scope, line, audit, reverse = false) {
   return true;
 }
 
-async function reserve(db, scope, stock) {
+async function reserve(db, scope, stock, onRefusal) {
   for (const line of stock.lines) {
-    if (line.milli < 0 && !(await move(db, scope, line, stock.audit))) return false;
+    if (line.milli < 0 && !(await move(db, scope, line, stock.audit))) {
+      onRefusal?.(line);
+      return false;
+    }
   }
   return true;
 }
@@ -162,4 +196,4 @@ async function retire(db, scope, stock) {
   await db.collection('items').bulkWrite(requests, { ordered: false });
 }
 
-module.exports = { plan, reserve, finish, retire };
+module.exports = { shortageIndex, plan, reserve, finish, retire };

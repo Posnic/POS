@@ -132,6 +132,61 @@ exports.exercise=async(page,db,session)=>{
             assert.match(labels[1],/Croissant · Box/);
             await press('ArrowDown');
             await wait('#held-qty-1:focus');
+            if(process.argv.includes('--pack-short')){
+                await press('+');
+                await press('Enter');
+                await wait('#held-qty-1[aria-invalid=true]:focus');
+                assert.doesNotMatch(await page.$eval('#held-alert',el=>el.innerText),/cash|payment/i);
+                await capture('review-short');
+                assert.equal(await stock(),1);
+                // Another till restocks before review and sells the box before confirmation.
+                await items.updateOne({name:'Croissant'},{$set:{available_quantity:7}});
+                await press('Enter');
+                await wait('#held-given:focus');
+                await items.updateOne({name:'Croissant'},{$set:{available_quantity:1}});
+                await page.keyboard.type('500');
+                await press('Enter');
+                await wait('#collect-held:focus');
+                const refused=page.waitForResponse(r=>r.url().includes('/sales/keyboard-held-cash/'));
+                await press('Enter');
+                const response=await refused;
+                console.log('STATE insufficient stock',response.status(),(await response.json()).data?.code);
+                await page.waitForFunction(()=>document.querySelector('#held-alert').innerText.trim().length>0,{timeout:6000});
+                await capture('shortage');
+                const original=await db.collection('sales').findOne();
+                assert.equal(original.sale_process,'Hold');
+                assert.equal(original.sales_total,250);
+                assert.equal(await stock(),1);
+                assert.equal(await db.collection('stocklogs').countDocuments(),2);
+                assert.equal(response.status(),409);
+                assert.match(await page.$eval('#held-alert',el=>el.innerText),/Not enough stock/);
+                if(session.registerId){
+                    const before=await db.collection('cashregister').findOne({register_status:'Opened'});
+                    assert.equal(before.parked_checkout_locks?.length||0,0);
+                    assert.equal(require('../../../api/src/helpers/register-tally').tally(before,{currencyDigits:session.digits}).get('cash'),10000);
+                    await wait('#held-qty-1:focus');
+                    assert.equal(await page.$eval('#held-qty-1',el=>el.value),'2');
+                    await press('-');
+                    console.log('STATE stock refusal preserved hold, stock and drawer, corrected box');
+                }else{
+                    assert.equal(original.parked_checkout_locks?.length||0,0);
+                    await wait('#leave-hold:focus');
+                    await press('Enter');
+                    const row='#parked-list .parked-entry > button:first-child';
+                    await wait(row);
+                    await page.focus(row);
+                    await press('Enter');
+                    await wait('#resume-hold[open]');
+                    await wait('#adjust-held:enabled');
+                    await capture('refreshed');
+                    await page.focus('#adjust-held');
+                    await press('Enter');
+                    await wait('#held-qty-0:focus');
+                    await press('ArrowDown');
+                    await wait('#held-qty-1:focus');
+                    console.log('STATE registerless hold reopened with stock intact');
+                }
+            }
             await press('ArrowUp');
             await wait('#held-qty-0:focus');
             await press('+');
@@ -164,6 +219,10 @@ exports.exercise=async(page,db,session)=>{
         assert.equal(await stock(),0);
         assert.equal(sales[0].change_due,10);
         assert.equal(await db.collection('stocklogs').countDocuments(),3);
+        if(!session.registerId){
+            console.log('STATE confirmed without register, stock zero, change 10');
+            return;
+        }
         const register=await db.collection('cashregister').findOne({register_status:'Opened'});
         assert.equal(require('../../../api/src/helpers/register-tally').tally(register,{currencyDigits:session.digits}).get('cash'),39000);
         console.log('STATE held piece changed to two, box unchanged, stock zero, change 10 drawer 390');

@@ -236,6 +236,7 @@ const processSaleWithWalletAccess = async (
   let finishCaptainEdit;
   let finishCapacityEdit;
   let savedRegisterBill;
+  let heldLines;
   let quoteClaim;
   let preserveQuote = false;
   try {
@@ -3003,6 +3004,7 @@ const processSaleWithWalletAccess = async (
       if (resumingParked && (data.register_id || changes_items.length)) {
         if ((!deferredPayment && paymentStatus !== 'Paid') || !updateData.payment_mode)
           return { status: false, message: 'Collect full payment to complete this parked sale.' };
+        if (context.exactParkedCash && context.parkedCounts) heldLines = existingSale.items;
         settlement = await registerRepository.beginParkedCheckout({
           registerId: data.register_id,
           branchId,
@@ -3448,6 +3450,16 @@ const processSaleWithWalletAccess = async (
     }
     return answer;
   } catch (error) {
+    if (!savedRegisterBill && heldLines && error.parkedShortItem) {
+      const index = heldLines.findIndex((line, i) => String(line.item_id) === error.parkedShortItem &&
+        context.parkedCounts[i] > line.item_quantity);
+      return {
+        status: false,
+        message: error.message,
+        data: { code: 'hold_changed', issue: 'stock', index, refresh: !data.register_id,
+          stillParked: true, submission_outcome: 'not_saved' },
+      };
+    }
     console.error('processSale Error:', error);
     if (savedRegisterBill) {
       const { pending, number } = savedRegisterBill;

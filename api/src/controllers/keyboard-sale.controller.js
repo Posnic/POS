@@ -717,6 +717,10 @@ async function keyboardSale(req, res, next, operation) {
       if (operation === 'heldCounts') {
         if (!revised || held.sales_total !== total) return res.sendStatus(409);
         res.set('Cache-Control', 'no-store');
+        const index = await require('../services/parked-sale-stock').shortageIndex(
+          db, { license, branch_id: branchId }, held.items, counts
+        );
+        if (index >= 0) return res.status(409).json({ data: { issue: 'stock', index } });
         return res.json({ type: 'success', data: { id, revision, ...revised } });
       }
       if (counts !== undefined && (!revised || req.body.received === undefined)) return res.sendStatus(409);
