@@ -248,6 +248,48 @@ function singleLineRefundTarget(lines, history, returned, incoming, paid, curren
   return Money.fromMinor(Number(target), money);
 }
 
+// Keep the ratio exact until the final currency rounding. For example,
+// 18.00 paid on 18.24 of goods gives 4.875 for a line worth 4.94.
+function mixedRefundTarget(weights, paid, currencyDigits) {
+  let gross = 0n;
+  let returned = 0n;
+  let denominator = 1n;
+  let scale = 0;
+  for (const { value, quantity, cumulative } of weights) {
+    // Discard only a single floating-point step left by price multiplication.
+    const trimmed = Number(value.toPrecision(15));
+    const amount = Math.abs(value - trimmed) <= Number.EPSILON * value ? trimmed : value;
+    const [base, exponent = '0'] = String(amount).split('e');
+    const [whole, fraction = ''] = base.split('.');
+    const places = fraction.length - Number(exponent);
+    if (places > scale) {
+      const factor = 10n ** BigInt(places - scale);
+      returned *= factor;
+      gross *= factor;
+      scale = places;
+    }
+    const units = BigInt(whole + fraction) * 10n ** BigInt(scale - places);
+    gross += units;
+    if (!cumulative || !units) continue;
+    if (cumulative === quantity) {
+      returned += units * denominator;
+      continue;
+    }
+    const count = BigInt(Math.round(quantity * 1000));
+    const back = BigInt(Math.round(cumulative * 1000));
+    // Share the denominator across lines with the same pack or weight.
+    let a = denominator;
+    let b = count;
+    while (b) [a, b] = [b, a % b];
+    denominator *= count / a;
+    returned = returned * (count / a) + units * back * (denominator / count);
+  }
+  const money = { currencyDigits };
+  const minor = BigInt(Money.toMinor(paid, money));
+  const divisor = gross * denominator;
+  return Money.fromMinor(Number((minor * returned + divisor / 2n) / divisor), money);
+}
+
 // Preserve the original weights of a mixed rounded receipt. Both the returned
 // and the remaining line amounts are rounded for display after each visit.
 function mixedRefundAllocation(lines, history, remaining, returned, incoming) {
@@ -262,7 +304,7 @@ function mixedRefundAllocation(lines, history, remaining, returned, incoming) {
   const keys = new Set([...remaining.keys(), ...returned.keys()]);
   if (keys.size !== basis.length) return null;
   let gross = 0;
-  let returnedGross = 0;
+  const weights = [];
   for (const row of basis) {
     if (!row || !keys.delete(row.key)) return null;
     const prior = returned.get(row.key) || 0;
@@ -270,6 +312,7 @@ function mixedRefundAllocation(lines, history, remaining, returned, incoming) {
     const cumulative = roundQty(prior + (incoming.get(row.key) || 0));
     if (
       quantity <= 0 ||
+      !Number.isSafeInteger(Math.round(quantity * 1000)) ||
       quantity !== row.quantity ||
       cumulative < 0 ||
       cumulative > quantity ||
@@ -278,11 +321,9 @@ function mixedRefundAllocation(lines, history, remaining, returned, incoming) {
     )
       return null;
     gross += row.gross;
-    returnedGross += row.gross * (cumulative / quantity);
+    weights.push({ value: row.gross, quantity, cumulative });
   }
-  return gross > 0 && Number.isFinite(gross)
-    ? { basis, gross, share: Math.min(1, returnedGross / gross) }
-    : null;
+  return gross > 0 && Number.isFinite(gross) ? { basis, gross, weights } : null;
 }
 
 const buildReturnSignature = (saleObjectId, returnItems = [], payload = {}) => {
@@ -5823,19 +5864,19 @@ class SalesRepository {
           reconciledCash ? recordedTotal : Math.min(netMerchandise, recordedTotal)
         );
         const share =
-          allocation?.share ??
-          (originalGross > 0 ? Math.min(1, (priorGross + itemsTotalAmount) / originalGross) : 0);
-        const target =
-          (roundedReceipt && receiptRounding !== 0 && originalGross > 0
-            ? singleLineRefundTarget(
-                originalSaleItems,
-                history,
-                previouslyReturnedQtyByItem,
-                incomingReturnQtyByItem,
-                paid,
-                currencyDigits
-              )
-            : null) ?? round(paid * share, currencyDigits);
+          originalGross > 0 ? Math.min(1, (priorGross + itemsTotalAmount) / originalGross) : 0;
+        const target = allocation
+          ? mixedRefundTarget(allocation.weights, paid, currencyDigits)
+          : ((roundedReceipt && receiptRounding !== 0 && originalGross > 0
+              ? singleLineRefundTarget(
+                  originalSaleItems,
+                  history,
+                  previouslyReturnedQtyByItem,
+                  incomingReturnQtyByItem,
+                  paid,
+                  currencyDigits
+                )
+              : null) ?? round(paid * share, currencyDigits));
         returnItemsTotalAmount = Math.max(0, round(target - priorPaid, currencyDigits));
         remainingPaidTotal = Math.max(
           0,
