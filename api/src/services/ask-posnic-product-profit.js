@@ -46,7 +46,7 @@ async function productProfit(
   period,
   intent = 'product_profit',
   exportGroups,
-  productId
+  productIds
 ) {
   const zeroTax = intent === 'zero_tax_sales';
   const revenueOnly = zeroTax || intent === 'product_revenue';
@@ -83,7 +83,7 @@ async function productProfit(
   const outlet = policy(branch || {});
   const sales = await model.getCollection('sales');
   const match = model.getContextMatch({
-    ...(productId
+    ...(productIds
       ? require('../helpers/reportable-sales').postedSales()
       : {
           ...reportableSales(),
@@ -182,7 +182,7 @@ async function productProfit(
                 ? []
                 : [{ $gt: ['$cost', 0] }, { $lte: ['$cost', Number.MAX_VALUE] }]),
               '$allocated',
-              ...(productId
+              ...(productIds
                 ? [{ $not: [require('./ai-assist-recorded-sales').pendingRefund()] }]
                 : []),
               {
@@ -198,8 +198,8 @@ async function productProfit(
           },
         },
       },
-      ...(productId
-        ? [{ $match: { $expr: { $eq: [{ $toString: '$product' }, productId] } } }]
+      ...(productIds
+        ? [{ $match: { $expr: { $in: [{ $toString: '$product' }, productIds] } } }]
         : []),
       // Filter before grouping. The same product can occur on both taxed
       // and untaxed lines. Keep unknown amounts separate for coverage.
@@ -209,7 +209,7 @@ async function productProfit(
       {
         $group: {
           _id: {
-            code: productId
+            code: productIds
               ? require('./ai-assist-recorded-sales').salesCurrencyGroup('$code')
               : '$code',
             id: { $toString: '$product' },
@@ -251,7 +251,7 @@ async function productProfit(
       ...(revenueOnly ? [] : [{ $set: { gross: { $subtract: ['$revenue', '$cost'] } } }]),
       {
         $set: {
-          ...(productId
+          ...(productIds
             ? {
                 average: {
                   $cond: [{ $gt: ['$units', 0] }, { $divide: ['$revenue', '$units'] }, null],
@@ -284,7 +284,7 @@ async function productProfit(
     ],
     { maxTimeMS: 15000, allowDiskUse: true }
   );
-  if (productId) return { groups, outlet };
+  if (productIds) return { groups, outlet };
   if (opportunities)
     return require('./ai-assist-profit-opportunities').rank(groups, outlet, period);
   const currencies = new Map();

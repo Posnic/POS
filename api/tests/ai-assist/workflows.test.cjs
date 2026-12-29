@@ -49835,6 +49835,62 @@ test('calendar comparison groups both rupee labels without hiding currency preci
   assert.deepEqual(await sales.find(scope).sort({_id:1}).toArray(),before);
 });
 
+test('product comparison separates two items, preserves both through follow-ups and refuses partial matches',async t=>{
+  await useReportTestZone(t,'Asia/Kolkata');
+  const start=require('moment-timezone').tz('Asia/Kolkata').startOf('month');
+  const tea=await item('LEAF-1',{name:'Tea'}),coffee=await item('CAF-1',{name:'Coffee'}),cup=await item('CUP-1',{name:'Cup'});
+  const line=(item_id,item_name,total_amount)=>({item_id,item_name,total_amount,tax_amount:0,item_quantity:1});
+  const sales=db.collection('sales');
+  await sales.insertMany([0,1].map(n=>({...scope,date:start.clone().subtract(n,'month').toDate(),
+    sale_process:'Add',payment_status:'Paid',currencyCode:'INR',currencyDigits:2,items_total:620+n,sales_total:620+n,
+    items:[line(tea,'Tea',20+2*n),line(coffee,'Coffee',100-n),line(cup,'Cup',500)]})));
+  const snapshot=await sales.find(scope).sort({_id:1}).toArray();
+  const expected=[['Tea',22,20],['Coffee',99,100]];
+  for(const q of ['Compare Tea and Coffee sales this month','Compare sales for Tea vs Coffee this month',
+    'Compare this month with last month for LEAF-1 and CAF-1']){
+    const r=await ask(q);
+    assert.deepEqual(r.scope?.product_ids,[String(tea),String(coffee)],q+' '+r.answer);
+    assert.deepEqual(r.presentation.rows,expected);
+    assert.ok(!r.answer.includes('620'));
+    const next=question=>post('ask',{question,conversation_id:r.conversation_id});
+    const why=await next('Why?');
+    assert.deepEqual(why.presentation.rows,expected);
+    assert.match(why.answer,/Tea .*Same units, less per unit.*Coffee .*Same units, more per unit/s);
+    assert.match(why.presentation.note,/Tea .*22\.00 → 20\.00.*Coffee .*99\.00 → 100\.00/);
+    assert.equal(why.scope.to,r.scope.to);
+    const last=await next('What about last month?');
+    assert.deepEqual(last.presentation.rows,[['Tea',0,22],['Coffee',0,99]]);
+  }
+  for(const q of ['Compare Tea and missing sales this month','Compare Tea and LEAF-1 sales this month']){
+    const r=await ask(q);
+    assert.equal(r.intent,'clarification',r.answer);
+    assert.ok(!r.presentation&&!r.presentations&&!r.metrics);
+  }
+  const combo=await item('COMBO-1',{name:'Tea and Coffee'});
+  const literal=await ask('Compare Tea and Coffee sales this month');
+  assert.equal(literal.scope.product_id,String(combo));
+  await item('LEAF-2',{name:'Tea'});
+  const ambiguous=await ask('Compare Tea vs Coffee sales this month');
+  assert.equal(ambiguous.intent,'clarification',ambiguous.answer);
+  assert.ok(!ambiguous.presentation);
+  const picked=await post('ask',{question:'SKU LEAF-1 and CAF-1',conversation_id:ambiguous.conversation_id});
+  assert.deepEqual(picked.presentation?.rows,expected,picked.answer);
+  const users=db.collection('users');
+  await users.updateOne({_id:cashier},{$set:{'access.sales.read':true,'access.report.read':true,
+    'access.dashboard.financials':true,'access.item.read':true}});
+  const question='Compare LEAF-1 and CAF-1 sales this month';
+  const allowed=await post('ask',{question},{bearer:staffToken});
+  assert.deepEqual(allowed.presentation.rows,expected);
+  const saved=async()=> (await call(assistant+'history/'+allowed.conversation_id,{bearer:staffToken})).messages.findLast(m=>m.role==='assistant').payload;
+  assert.deepEqual((await saved()).presentation.rows,expected);
+  await users.updateOne({_id:cashier},{$set:{'access.item.read':false}});
+  await post('ask',{question:'What about last month?',conversation_id:allowed.conversation_id},{bearer:staffToken,status:403});
+  const hidden=await saved();
+  assert.equal(hidden.intent,'restricted');
+  assert.ok(!JSON.stringify(hidden).includes(String(coffee)));
+  assert.deepEqual(await sales.find(scope).sort({_id:1}).toArray(),snapshot);
+});
+
 test('product comparison retains the product with a default period or a single calendar window',async t=>{
   await useReportTestZone(t,'Asia/Kolkata');
   const tea=await item('LEAF-6',{name:'Green Tea'}),cup=await item('CUP-9',{name:'Cup'});

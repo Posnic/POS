@@ -35,7 +35,7 @@ function followup(selection, previous) {
   if (
     !(
       previous.intent === 'comparison' &&
-      scope.product_id &&
+      (scope.product_id || scope.product_ids) &&
       previous.comparison_metric === 'sales'
     ) &&
     !(previous.intent === 'clarification' && previous.product_choice)
@@ -83,37 +83,81 @@ async function compareProduct(req, model, selection, previous, current, explain)
     throw Object.assign(new Error('Item and sales access are required.'), { statusCode: 403 });
   const filter = await purchaseProductScope(req.tenantContext);
   const items = await model.getCollection('items');
-  const key = selection.id
-    ? { _id: new ObjectId(selection.id) }
-    : selection.sku
-      ? { itemid: selection.sku }
-      : { $or: [{ name: selection.name }, { itemid: selection.name }] };
-  const found = await items
-    .find(
-      {
-        $and: [filter, key],
-        deleted: { $ne: true },
-        is_deleted: { $ne: true },
-        training: { $ne: true },
-        is_training: { $ne: true },
-      },
-      { projection: { name: 1, itemid: 1 } }
-    )
-    .collation({ locale: 'en', strength: 2 })
-    .limit(2)
-    .toArray();
-  if (found.length !== 1)
+  const lookup = async (key) =>
+    items
+      .find(
+        {
+          $and: [filter, key],
+          deleted: { $ne: true },
+          is_deleted: { $ne: true },
+          training: { $ne: true },
+          is_training: { $ne: true },
+        },
+        { projection: { name: 1, itemid: 1 } }
+      )
+      .collation({ locale: 'en', strength: 2 })
+      .limit(2)
+      .toArray();
+  const search = (name) => lookup({ $or: [{ name }, { itemid: name }] });
+  const pairError = {
+    intent: 'clarification',
+    answer: 'Reply with SKU followed by two different codes separated by “and”.',
+  };
+  // Try the entire catalog label before splitting "Bread and Butter".
+  // Re-resolve every saved ID against the current outlet and item visibility.
+  const exact = selection.ids
+    ? []
+    : selection.id
+      ? await lookup({ _id: new ObjectId(selection.id) })
+      : selection.sku
+        ? await lookup({ itemid: selection.sku })
+        : await search(selection.name);
+  if (exact.length > 1)
     return {
       intent: 'clarification',
-      answer: found.length
-        ? 'More than one item matches. Reply with SKU followed by its code.'
-        : 'I couldn’t find that item at this outlet. Check the name or SKU and repeat the comparison.',
+      answer: 'More than one item matches. Reply with SKU followed by its code.',
     };
-  const id = String(found[0]._id),
-    name = found[0].name || found[0].itemid;
+  let found = exact;
+  if (!found.length) {
+    const parts =
+      selection.ids ||
+      selection.sku?.split(/\s+and\s+/i) ||
+      selection.name?.split(/\s+(?:and|vs\.?|versus|against|&)\s+/i);
+    if (!parts || parts.length === 1)
+      return {
+        intent: 'clarification',
+        answer:
+          'I couldn’t find that item at this outlet. Check the name or SKU and repeat the comparison.',
+      };
+    if (parts.length !== 2) return pairError;
+    const matches = await Promise.all(
+      parts.map((value) =>
+        selection.ids
+          ? lookup({ _id: new ObjectId(value) })
+          : selection.sku
+            ? lookup({ itemid: value })
+            : search(value)
+      )
+    );
+    if (matches.some((rows) => rows.length !== 1)) return pairError;
+    found = matches.flat();
+  }
+  const ids = found.map((row) => String(row._id));
+  if (new Set(ids).size !== ids.length) return pairError;
+  const names = found.map((row) => row.name || row.itemid);
+  if (names.length === 2 && names[0] === names[1])
+    for (let i = 0; i < 2; i++) names[i] += ' (' + found[i].itemid + ')';
+  const name = names.join(' and ');
   const currencies = new Map();
   for (const [index, range] of [previous, current].entries()) {
-    const { groups, outlet } = await productProfit(model, range, null, 'product_revenue', null, id);
+    const { groups, outlet } = await productProfit(
+      model,
+      range,
+      null,
+      'product_revenue',
+      null,
+      ids
+    );
     for await (const row of groups) {
       const code = row._id.code;
       const digits = policy({
@@ -121,7 +165,8 @@ async function compareProduct(req, model, selection, previous, current, explain)
         currencyDigits:
           row.digits ?? (code === outlet.currencyCode ? outlet.currencyDigits : undefined),
       }).currencyDigits;
-      const group = currencies.get(code) || {
+      const groupsForCode = currencies.get(code) || new Map();
+      const group = groupsForCode.get(row._id.id) || {
         digits,
         values: [0, 0],
         units: [0, 0],
@@ -132,6 +177,7 @@ async function compareProduct(req, model, selection, previous, current, explain)
         !row.complete ||
         !Number.isFinite(Number(row.units)) ||
         Number(row.units) <= 0 ||
+        (groupsForCode.size && groupsForCode.values().next().value.digits !== digits) ||
         group.digits !== digits ||
         typeof code !== 'string' ||
         !/^([A-Z]{3}|\p{Sc})$/u.test(code)
@@ -144,23 +190,60 @@ async function compareProduct(req, model, selection, previous, current, explain)
       if (explain) group.average[index] = checkedAmount(row.average, digits);
       group.mixedUnits = group.unit !== row.firstUnit;
       group.values[index] = checkedAmount(row.revenue, digits);
-      currencies.set(code, group);
+      groupsForCode.set(row._id.id, group);
+      currencies.set(code, groupsForCode);
     }
   }
   const views = [],
     answers = [];
-  for (const [
-    code,
-    {
+  for (const [code, byId] of currencies) {
+    const first = byId.values().next().value;
+    const {
       digits,
       values: [a, b],
-    },
-  ] of currencies) {
+    } = first;
+    if (ids.length === 2) {
+      const rows = ids.map((id, i) => [names[i], ...(byId.get(id)?.values || [0, 0])]);
+      const explanations = [];
+      for (const [i, [label, old, now]] of rows.entries()) {
+        const group = byId.get(ids[i]);
+        if (explain) {
+          const detail = group ? movement(group, code) : 'No units sold.';
+          const sameQuantity = group && !group.mixedUnits && group.units[0] === group.units[1];
+          if (sameQuantity && group.average[0] !== group.average[1]) {
+            const direction = group.average[0] < group.average[1] ? 'more' : 'less';
+            answers.push(label + ' · Same units, ' + direction + ' per unit.');
+          } else answers.push(label + ' · ' + detail);
+          explanations.push(label + ' · ' + detail);
+        } else
+          answers.push(
+            label +
+              ' before tax · ' +
+              code +
+              ' ' +
+              old.toFixed(digits) +
+              ' → ' +
+              now.toFixed(digits) +
+              '.'
+          );
+      }
+      views.push({
+        version: 1,
+        title: 'Revenue before tax · ' + code,
+        columns: ['Item', 'Previous', 'Current'],
+        rows,
+        chartColumn: 2,
+        currencyColumns: [1, 2],
+        currencyDigits: digits,
+        ...(explain ? { note: explanations.join(' ') } : {}),
+      });
+      continue;
+    }
     const title = name + ' · Revenue before tax';
     answers.push(
       name + ' before tax · ' + code + ' ' + a.toFixed(digits) + ' → ' + b.toFixed(digits) + '.'
     );
-    if (explain) answers.push(movement(currencies.get(code), code));
+    if (explain) answers.push(movement(first, code));
     views.push({
       version: 1,
       title,
@@ -175,7 +258,7 @@ async function compareProduct(req, model, selection, previous, current, explain)
     });
   }
   return {
-    productId: id,
+    ...(ids.length === 1 ? { productId: ids[0] } : { productIds: ids }),
     source: 'Product revenue before tax',
     answer: answers.join('\n') || 'No recorded sales for ' + name + ' in either period.',
     ...(views.length === 1

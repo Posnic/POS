@@ -4301,6 +4301,7 @@ class AskPosnicController {
           data.answer =
             assistant.productComparison(question) ||
             followup.product_id ||
+            followup.product_ids ||
             followup.product_selection
               ? 'In Sales History, check the item lines in each period.\nCompare amounts before tax after returns and discounts.'
               : assistant.salesComparisonGuide();
@@ -5976,9 +5977,11 @@ class AskPosnicController {
           .json({ type: 'error', message: 'Reopen the comparison in the original outlet.' });
       const comparisonProduct =
         intent === 'comparison'
-          ? followup.product_id
-            ? { id: followup.product_id }
-            : followup.product_selection || assistant.productComparison(question)
+          ? followup.product_ids
+            ? { ids: followup.product_ids }
+            : followup.product_id
+              ? { id: followup.product_id }
+              : followup.product_selection || assistant.productComparison(question)
           : null;
       const dayWindow =
         intent === 'comparison'
@@ -6870,6 +6873,7 @@ class AskPosnicController {
             to: currentEnd.toISOString(),
             ...(dayWindow ? { sales_window: dayWindow } : {}),
             ...(comparison.productId ? { product_id: comparison.productId } : {}),
+            ...(comparison.productIds ? { product_ids: comparison.productIds } : {}),
             previous_from: previousStart.toISOString(),
             previous_to: previousEnd.toISOString(),
             timezone: model.timeZone,
@@ -7353,7 +7357,7 @@ class AskPosnicController {
           (!liveOrder ||
             require('../services/ai-assist-workflows').canReadOrderCounts(req, preferences)) &&
           (intent !== 'comparison' ||
-            !message.payload.scope?.product_id ||
+            (!message.payload.scope?.product_id && !message.payload.scope?.product_ids) ||
             (req.assistAccess.cloud &&
               message.payload.scope.branch_id === String(req.tenantContext.branchId) &&
               require('../utils/access-resolver').moduleAccessAllowed(req.user, 'item', 'read'))) &&

@@ -91,7 +91,7 @@ function productComparison(question) {
         /^(?:today|yesterday|(?:this|previous|last|past|the last|the past) .+|(?:all|my|our|the) (?:branches|stores|outlets)|(?:cash|card|upi|credit)(?: only)?)$/i.test(
           name
         ) ||
-        /\b(?:days?|months?|weeks?|years?|against|vs|versus|branches|outlets|cashiers?|employees?|customers?|profit|margin|category)\b/i.test(
+        /\b(?:days?|months?|weeks?|years?|branches|outlets|cashiers?|employees?|customers?|profit|margin|category)\b/i.test(
           name
         )
       )
