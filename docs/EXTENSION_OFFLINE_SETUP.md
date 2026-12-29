@@ -138,6 +138,8 @@ The local browser and isolated database test exercised a synthetic kit from a se
 
 ## Reading a till report
 
+On the Windows till, open **Extensions → Your extensions** as a manager to check a local connector. Reopen the tab to refresh the reading, even when the till is offline. A package can be installed and enabled while the connector is stopped. **Open recovery** is available for a stopped process, a failure or a version mismatch. For setup required, check the signed dependency, branch assignment and desktop authorization. Never launch a second importer to clear a warning. A running process alone does not confirm that orders were imported or printed.
+
 For a linked Windows till with policy sync enabled, an installed extension with a declared desktop connector can report its process state separately. Check **Marketplace → Till status** for assigned shop tills or **Extension policies** for a central policy revision. A report describes the most recent observation. After 24 hours the screens mark it as historical. With no polling interval, the first report can remain unchanged until the next startup.
 
 - **Running** means the supervisor observed a child process for the requested version with the current desktop grant. Confirm the actual import, posting and printing separately.

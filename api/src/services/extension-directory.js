@@ -57,6 +57,19 @@ async function visibleExtensions(req, registry = runtime, { includeBackground = 
       const reason = warning(item.id, enabled.get(item.id));
       if (reason) item.releaseWarning = reason;
     }
+    const observe = includeBackground && registry === runtime && runtime.desktopObserver(req.db);
+    if (observe) {
+      // Keep local diagnostics out of menus, hosted shops and staff responses.
+      for (const item of extensions) {
+        if (!item.enabled || !item.installed || !runtime.get(item.id)?.desktopConnector) continue;
+        item.connectorState = await require('./extension-device-policy').connectorState(
+          req.db,
+          { license: String(scope.license), branchId: String(scope.branchId), extensionId: item.id },
+          'installed',
+          observe
+        );
+      }
+    }
     let assignments;
     try {
       assignments = await req.db

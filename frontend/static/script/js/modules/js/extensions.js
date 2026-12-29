@@ -1922,7 +1922,28 @@
                   progress.classList.add("alert", "alert-warning", "py-2", "px-2");
                 body.append(policy, progress);
               }
-              if (item.releaseWarning || required || (assignment && assignment.policy === "unknown") || item.enabled === false) {
+              var connectorIssue = false;
+              if (item.connectorState && item.enabled !== false && item.installed !== false) {
+                var connector = document.createElement("p");
+                var connectorMessages = {
+                  running: "Connector process running on this till.",
+                  restarting: "Connector restarting. Reopen Your extensions to check again.",
+                  stopped: "Connector stopped. Check its setup before restarting Posnic.",
+                  failed: "Connector failed. Open recovery to pause the extension.",
+                  disabled: "Connector disabled on this till.",
+                  "setup-required": "Connector setup required on this till.",
+                  "version-mismatch": "Connector version mismatch. Check the approved package before restarting Posnic.",
+                  unknown: "Connector status unavailable. Reopen Your extensions to check again."
+                };
+                connectorIssue = ["stopped", "failed", "version-mismatch"].includes(item.connectorState);
+                connector.className = "small mt-2 mb-1";
+                if (connectorIssue || item.connectorState === "setup-required")
+                  connector.classList.add("alert", "alert-warning", "py-2", "px-2");
+                connector.textContent = Object.prototype.hasOwnProperty.call(connectorMessages, item.connectorState)
+                  ? connectorMessages[item.connectorState] : connectorMessages.unknown;
+                body.append(connector);
+              }
+              if (connectorIssue || item.releaseWarning || required || (assignment && assignment.policy === "unknown") || item.enabled === false) {
                 var recover = document.createElement("button");
                 recover.type = "button";
                 recover.className = "btn btn-outline-primary mt-3 mr-2";

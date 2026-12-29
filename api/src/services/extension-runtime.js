@@ -2,6 +2,14 @@
 // Process-local registry is populated only by the verified package loader at
 // API startup. HTTP requests cannot register code or choose module paths.
 const installed = new Map();
+// Only a local desktop supervisor can observe this database's processes.
+let desktopObservers = new WeakMap();
+function bindDesktopObserver(db, observe) {
+  desktopObservers.set(db, observe);
+}
+function desktopObserver(db) {
+  return desktopObservers.get(db);
+}
 const capabilities = Object.freeze([
   'desktop.connectors.v1',
   'namespace.commands.v1',
@@ -45,5 +53,6 @@ function list() {
 }
 function clear() {
   installed.clear();
+  desktopObservers = new WeakMap();
 }
-module.exports = { get, list, registerVerified, capabilities, clear };
+module.exports = { get, list, registerVerified, capabilities, clear, bindDesktopObserver, desktopObserver };
