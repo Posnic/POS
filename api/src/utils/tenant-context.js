@@ -80,6 +80,13 @@ const setActiveTenantContext = (req, { branchId, branchName, licenseId }) => {
     req.user.license = normalizedLicenseId;
   }
   if (req.session) {
+    if (
+      req.session.webPosRegistration &&
+      idString(req.session.selectedBranchId) !== normalizedBranchId.toString()
+    ) {
+      delete req.session.selectedRegisterId;
+      delete req.session.register_id;
+    }
     req.session.selectedBranchId = normalizedBranchId.toString();
     req.session.branch_id = normalizedBranchId.toString();
     req.session.branch_name = context.branchName;
@@ -198,7 +205,7 @@ async function attachTenantContext(req, user) {
   user.branch_id = branchId;
   user.branch_name = branchName;
   user.license = licenseId;
-  if (req.session) {
+  if (req.session && !req.session.webPosRegistration) {
     req.session.selectedBranchId = branchId.toString();
     req.session.branch_id = branchId.toString();
     req.session.branch_name = branchName;
