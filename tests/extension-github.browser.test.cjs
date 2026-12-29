@@ -254,7 +254,10 @@ test('private releases show warnings, scope changes stop staging and disconnect 
     assert.match(pilotDescription, /Approved by Posnic · example.orders 1\.0\.0-rc\.2/);
     assert.match(pilotDescription, /Private prerelease/);
     assert.equal(await button('Apply on next restart').getAttribute('aria-description'), pilotDescription);
+    const trust = page.locator('#px-repository .px-trust');
+    assert.match(await trust.innerText(), /Connected to GitHub · Read-only access/);
     await button('Disconnect').click();
+    assert.match(await trust.innerText(), /Sign in on GitHub/);
     assert.equal(await button('Apply on next restart').count(), 0);
     assert.equal(await page.getByText(/Verified: example.orders/).count(), 0);
     await button('Marketplace').click();
