@@ -251,6 +251,15 @@ function guidance(question, community) {
   return 'In Purchases, open each supplier’s order and check Unit cost for the same item.\nCompare matching units, currency and tax treatment.';
 }
 
+function costFollowup(text) {
+  if (/^(?:which supplier is|who is) (?:the )?next cheapest$/.test(text)) return { next: true };
+  const match =
+    /^(?:how much for|how much (?:would|will)|what(?:'s| is) (?:the )?total for|what if (?:i|we) buy|how much (?:would|will|could) (?:i|we) save on) ([1-9]\d{0,4})(?: units?| pieces?)?(?: cost)?(?: from (?:them|that supplier|the cheapest supplier))?$/.exec(
+      text
+    );
+  if (match) return { qty: Number(match[1]), saving: text.includes(' save on ') };
+}
+
 async function chatQuery(req, question) {
   const { stem, period, direct, contextualCheapest, suffix } = parseComparison(question);
   if (!stem) return direct;
@@ -258,7 +267,8 @@ async function chatQuery(req, question) {
   const sku = /^(?:sku[: ]+)(.{1,150})$/.exec(stem);
   const other = /^(?:what about|how about|just|only) (.{1,150})$/.exec(stem);
   const changePeriod = suffix && /^(?:what about|how about|and)$/.test(stem);
-  if (!contextualCheapest && !other && !changePeriod && !sku) return;
+  const cost = !suffix && !req.body.cart_review && !req.body.checkout_draft && costFollowup(stem);
+  if (!contextualCheapest && !other && !changePeriod && !sku && !cost) return;
   const previous = await platform.previousAnswer(req, req.body.conversation_id, {
     requireLastMessage: true,
   });
@@ -275,6 +285,27 @@ async function chatQuery(req, question) {
   )
     return direct;
   const prior = previous.scope.product;
+  if (cost) {
+    if (
+      !['cheapest_supplier', 'supplier_prices'].includes(previous.intent) ||
+      !prior ||
+      !previous.scope.product_id
+    )
+      return;
+    const runnerUp = previous.scope.nextSupplier && !stem.endsWith('from the cheapest supplier');
+    const intent = cost.next || runnerUp ? 'supplier_prices' : 'cheapest_supplier';
+    return {
+      intent,
+      period: previous.period || null,
+      product: prior,
+      expectedId: previous.scope.product_id,
+      cost: {
+        ...cost,
+        runnerUp,
+        signature: intent === previous.intent ? previous.scope.signature : undefined,
+      },
+    };
+  }
   if (
     other &&
     /\b(?:sales|stock|customers?|payments?|profit|returns?|outlets?|invoices?)\b/.test(other[1])
@@ -447,6 +478,7 @@ async function read(req, prefs, intent, period, watch, product, expectedId) {
   );
   const selected = product && resolveProduct(cursor, product, expectedId);
   const offers = [];
+  let comparison;
   if (selected?.unresolved) return selected;
   const groups = new Map();
   // A new receipt can invalidate a comparison even if the conflicting group
@@ -570,6 +602,17 @@ async function read(req, prefs, intent, period, watch, product, expectedId) {
       .filter(([latest]) => valid(latest) && (!suppliers || suppliers.has(latest.supplierId)))
       .sort(([a], [b]) => a.price - b.price);
     excluded += vendors.size - candidates.length;
+    if (selected && groups.size === 1 && candidates.length) {
+      const [best, second, third] = candidates.slice(0, 3).map((history) => history[0]);
+      const policy = require('../utils/currency').policy(branch);
+      comparison = {
+        best,
+        second,
+        third,
+        digits: policy.currencyDigits,
+        currency: policy.currencyCode,
+      };
+    }
     if (intent === terms) {
       const count = compareTerms(rows, candidates, suppliers, tradeoffs);
       excluded += candidates.length - count;
@@ -671,6 +714,7 @@ async function read(req, prefs, intent, period, watch, product, expectedId) {
     monthly,
     tradeoffs,
     productId: selected?.id,
+    comparison,
     offer: offers.length === 1 ? offers[0] : undefined,
   };
 }
@@ -805,8 +849,84 @@ async function recheckOrder(req, prefs, payload) {
     throw Error('The order no longer matches the comparison. Review supplier prices again.');
 }
 
-async function fromChat(req, question, prefs, { intent, period, product, expectedId }) {
+// Use one price per supplier from the same product, unit, tax basis and
+// currency group. Compare in minor units and never assume tax or freight.
+function purchaseEstimate(comparison, cost) {
+  if (!comparison)
+    return 'Choose one product with matching units, currency and tax treatment before comparing costs.';
+  const { best, second, third, digits, currency } = comparison;
+  if (best.price === second?.price)
+    return 'Several suppliers share the lowest price. Choose one before estimating an order.';
+  if (!currency || currency !== best.currency || !/^qty · (?:exclusive|inclusive)$/.test(best.unit))
+    return 'Check the purchase unit, tax and outlet currency before estimating this cost.';
+  const { units } = require('./ai-assist-daily-ledger');
+  const amount = units(best.price, digits);
+  const other = second && units(second.price, digits);
+  const format = (value) =>
+    currency + ' ' + require('./ai-assist-stock-value').format(value, digits);
+  const tax = best.unit.endsWith('exclusive') ? 'before tax' : 'including tax';
+  if (amount === null || other === null)
+    return 'Check the recorded unit price precision before comparing costs.';
+  if (cost.next || cost.runnerUp) {
+    if (!second) return 'There is no second comparable supplier for this item.';
+    if (third?.price === second.price)
+      return 'Several suppliers share the next lowest price. Check the comparison below.';
+    if (cost.runnerUp && !cost.next) {
+      const qty = BigInt(cost.qty);
+      return (
+        second.vendor +
+        ' · ' +
+        cost.qty +
+        ' × ' +
+        format(other) +
+        ' = ' +
+        format(qty * other) +
+        ' ' +
+        tax +
+        '.\n' +
+        format((other - amount) * qty) +
+        ' more than ' +
+        best.vendor +
+        '. Extra charges excluded.'
+      );
+    }
+    return (
+      second.vendor +
+      ' · ' +
+      format(other) +
+      ' per unit ' +
+      tax +
+      '.\nLast received ' +
+      second.day +
+      '.'
+    );
+  }
+  const qty = BigInt(cost.qty);
+  const summary =
+    best.vendor +
+    ' · ' +
+    cost.qty +
+    ' × ' +
+    format(amount) +
+    ' = ' +
+    format(qty * amount) +
+    ' ' +
+    tax +
+    '.';
+  if (cost.saving && !second) return summary + '\nNo second supplier to compare.';
+  return (
+    summary +
+    '\n' +
+    (second ? 'Save ' + format((other - amount) * qty) + ' vs ' + second.vendor + '. ' : '') +
+    'Based on receipts. Extra charges excluded.'
+  );
+}
+
+async function fromChat(req, question, prefs, { intent, period, product, expectedId, cost }) {
   const result = await read(req, prefs, intent, period, undefined, product, expectedId);
+  if (cost?.signature && result.signature !== cost.signature)
+    result.unresolved =
+      'The supplier comparison changed. Compare prices again before estimating an order.';
   if (result.unresolved) {
     const conversation_id = await platform.saveMessage(req, req.body.conversation_id, 'user', {
       question,
@@ -841,8 +961,9 @@ async function fromChat(req, question, prefs, { intent, period, product, expecte
   ]
     .filter(Boolean)
     .join(' ');
-  const overview =
-    productId && intent === 'cheapest_supplier' && rows.length === 1
+  const overview = cost
+    ? purchaseEstimate(result.comparison, cost)
+    : productId && intent === 'cheapest_supplier' && rows.length === 1
       ? rows[0][0] +
         ' · ' +
         rows[0][1] +
@@ -871,6 +992,7 @@ async function fromChat(req, question, prefs, { intent, period, product, expecte
       timezone,
       signature,
       ...(productId && { product, product_id: productId }),
+      ...((cost?.next || cost?.runnerUp) && { nextSupplier: true }),
     },
     answer: overview,
     summary: overview,
