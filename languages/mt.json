@@ -6438,5 +6438,8 @@
   "lang_quantity_whole_unit": "Daħħal numru sħiħ għal din l-unità.",
   "lang_till_measurement_changed": "L-unità tal-bejgħ inbidlet. Neħħi l-oġġett mill-basket u skennjah mill-ġdid.",
   "lang_hold_unit_changed": "L-unità tal-bejgħ inbidlet.",
-  "lang_hold_verify_cash": "Iċċekkja l-flus kontanti li diġà rċevejt."
+  "lang_hold_verify_cash": "Iċċekkja l-flus kontanti li diġà rċevejt.",
+  "lang_modern_no_collection": "L-istat tal-bejgħ mhux magħruf. Taċċetta l-ebda ħlas.",
+  "lang_modern_retry_sale": "Erġa’ pprova l-istess bejgħ",
+  "lang_modern_sale_unknown": "L-istat tal-bejgħ mhux magħruf. Tiġborx il-ħlas mill-ġdid. Erġa’ pprova l-istess bejgħ."
 }

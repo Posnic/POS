@@ -6519,5 +6519,8 @@
   "lang_quantity_whole_unit": "กรุณาใส่จำนวนเต็มสำหรับหน่วยนี้",
   "lang_till_measurement_changed": "หน่วยขายเปลี่ยนไป โปรดนำสินค้าออกจากตะกร้าแล้วสแกนอีกครั้ง",
   "lang_hold_unit_changed": "หน่วยขายเปลี่ยนไป",
-  "lang_hold_verify_cash": "ตรวจสอบเงินสดที่ได้รับแล้ว"
+  "lang_hold_verify_cash": "ตรวจสอบเงินสดที่ได้รับแล้ว",
+  "lang_modern_no_collection": "ไม่ทราบสถานะการขาย อย่ารับชำระเงิน",
+  "lang_modern_retry_sale": "ลองทำรายการขายเดิมอีกครั้ง",
+  "lang_modern_sale_unknown": "ไม่ทราบสถานะการขาย อย่ารับชำระเงินซ้ำ ให้ลองทำรายการขายเดิมอีกครั้ง"
 }

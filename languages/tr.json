@@ -6441,5 +6441,8 @@
   "lang_quantity_whole_unit": "Bu birim için tam sayı girin.",
   "lang_till_measurement_changed": "Satış birimi değişti. Ürünü sepetten çıkarıp yeniden tarayın.",
   "lang_hold_unit_changed": "Satış birimi değişti.",
-  "lang_hold_verify_cash": "Daha önce aldığınız nakit tutarını kontrol edin."
+  "lang_hold_verify_cash": "Daha önce aldığınız nakit tutarını kontrol edin.",
+  "lang_modern_no_collection": "Satış durumu bilinmiyor. Ödeme almayın.",
+  "lang_modern_retry_sale": "Aynı satışı yeniden dene",
+  "lang_modern_sale_unknown": "Satış durumu bilinmiyor. Tekrar ödeme almayın. Aynı satışı yeniden deneyin."
 }

@@ -6438,5 +6438,8 @@
   "lang_quantity_whole_unit": "Za ovu jedinicu unesite cijeli broj.",
   "lang_till_measurement_changed": "Jedinica prodaje je promijenjena. Uklonite artikal iz korpe i ponovo ga skenirajte.",
   "lang_hold_unit_changed": "Jedinica prodaje je promijenjena.",
-  "lang_hold_verify_cash": "Provjerite već primljenu gotovinu."
+  "lang_hold_verify_cash": "Provjerite već primljenu gotovinu.",
+  "lang_modern_no_collection": "Status prodaje nije poznat. Ne primajte uplatu.",
+  "lang_modern_retry_sale": "Pokušaj ponovo s istom prodajom",
+  "lang_modern_sale_unknown": "Status prodaje nije poznat. Nemojte ponovo naplatiti. Pokušajte ponovo s istom prodajom."
 }

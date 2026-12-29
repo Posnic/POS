@@ -6438,5 +6438,8 @@
   "lang_quantity_whole_unit": "Anna tälle yksikölle kokonaisluku.",
   "lang_till_measurement_changed": "Myyntiyksikkö on muuttunut. Poista tuote ostoskorista ja skannaa se uudelleen.",
   "lang_hold_unit_changed": "Myyntiyksikkö on muuttunut.",
-  "lang_hold_verify_cash": "Tarkista jo vastaanottamasi käteinen."
+  "lang_hold_verify_cash": "Tarkista jo vastaanottamasi käteinen.",
+  "lang_modern_no_collection": "Myynnin tila ei ole tiedossa. Älä ota vastaan maksua.",
+  "lang_modern_retry_sale": "Yritä samaa myyntiä uudelleen",
+  "lang_modern_sale_unknown": "Myynnin tila ei ole tiedossa. Älä veloita uudelleen. Yritä samaa myyntiä uudelleen."
 }

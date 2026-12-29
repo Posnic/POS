@@ -6,6 +6,7 @@ const path = require('node:path');
 const run = require('./language-page.cjs');
 
 run(async (page, packs, errors) => {
+  const retry=process.argv.includes('--retry');
   const small=process.argv.includes('--small');
   await page.setViewport(small ? {width:320,height:568} : {width:390,height:740});
   await page.evaluate(() => { location.hash='layout=keyboard'; });
@@ -13,7 +14,7 @@ run(async (page, packs, errors) => {
   const press = key => page.keyboard.press(key);
   const wait = selector => page.waitForSelector(selector,{visible:true,timeout:5000});
   for (const locale of packs) {
-    await page.evaluate(async locale => {
+    await page.evaluate(async (locale,retry) => {
       const {checkoutText,direction} = await import('./language.mjs');
       const {mountSale} = await import('./new-sale.mjs');
       document.documentElement.dir=direction(locale);
@@ -21,6 +22,7 @@ run(async (page, packs, errors) => {
       const product={id:'b'.repeat(24),sku:'P0',price:200,name:'Coffee beans',stock:100};
       const local={get:()=>null};
       window.posts=[];
+      window.requests=[];
       window.unmountSale=mountSale(document.querySelector('main'),{
         t:await checkoutText(locale,local,''),locale,currency:'INR',digits:2,
         shop:'Willow Café',registerName:'Till 01',catalog:[product],classic(){},
@@ -32,6 +34,8 @@ run(async (page, packs, errors) => {
           ...(draft.review_wallet?{wallet:{available:250,amount:200,remaining:0,currency:'INR',digits:2}}:{}),
         }),
         pay:async (draft,total,key,items,approval,merchandise,wallet,credit,allocation)=>{
+          window.requests.push(JSON.stringify({key,draft,total,allocation}));
+          if(retry && window.requests.length===1)throw Object.assign(Error('Missing reply'),{uncertain:true});
           window.posts.push({total,cash:'cash_received' in draft,wallet:!!wallet,allocation:allocation||null});
           return {_id:'e'.repeat(24),sales_id:'T-101'};
         },
@@ -40,7 +44,7 @@ run(async (page, packs, errors) => {
       customer.selectedIndex=1;
       customer.dispatchEvent(new Event('change'));
       document.querySelector('.shelf button').click();
-    },locale);
+    },locale,retry);
     await page.waitForSelector('#review:enabled',{timeout:5000});
     await press('F9');
     await wait('#use-wallet:enabled:not([aria-busy])');
@@ -127,7 +131,37 @@ run(async (page, packs, errors) => {
     await press('Enter');
     await wait('#confirm:focus');
     await press('Enter');
+    if(retry){
+      await wait('#cash[data-retrying] #confirm:focus');
+      assert.equal(await page.$eval('#cash-alert',el=>el.innerText),words.lang_modern_sale_unknown,locale);
+      assert.equal(await page.$eval('#confirm',el=>el.innerText),words.lang_modern_retry_sale,locale);
+      assert.ok(words.lang_modern_no_collection && words.lang_modern_no_collection!==words.lang_modern_sale_unknown,locale);
+      const missed=await page.evaluate(async ()=>{
+        await new Promise(resolve=>requestAnimationFrame(()=>requestAnimationFrame(resolve)));
+        const dialog=document.querySelector('#cash');
+        const issues=['#cash-alert','#confirm','dl dd:last-of-type','dl dt:last-of-type'].filter(selector=>{
+          const el=dialog.querySelector(selector),r=el.getBoundingClientRect();
+          return !el.contains(document.elementFromPoint(r.left+r.width/2,r.top+r.height/2));
+        });
+        if(dialog.querySelector('#excluded-cash').offsetHeight)issues.push('unsubmitted cash');
+        if(dialog.querySelector('.tender-methods').offsetHeight)issues.push('payment controls');
+        if(dialog.querySelector('#confirm').getAttribute('aria-describedby')!=='cash-alert')issues.push('description');
+        return issues;
+      });
+      if(missed.length)errors.push({locale,missed});
+      if(process.env.BOARD && (missed.length || ['ar','de','ta'].includes(locale)))
+        await page.screenshot({path:path.join(process.env.BOARD,locale+'-retry.png')});
+      await press('Escape');
+      await wait('#cash[data-retrying] #confirm:focus');
+      await press('Enter');
+    }
     await wait('#product-query:focus');
+    if(retry){
+      const requests=await page.evaluate(()=>window.requests);
+      assert.equal(requests.length,2);
+      assert.ok(JSON.parse(requests[0]).key);
+      assert.equal(requests[1],requests[0],locale);
+    }
     assert.deepEqual(await page.evaluate(()=>window.posts),[{total:200,cash:false,wallet:false,allocation:{Card:200}}],locale);
     assert.ok(await page.evaluate(()=>window.unmountSale()),locale);
   }

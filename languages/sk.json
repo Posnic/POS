@@ -6438,5 +6438,8 @@
   "lang_quantity_whole_unit": "Pre túto jednotku zadajte celé číslo.",
   "lang_till_measurement_changed": "Predajná jednotka sa zmenila. Odstráňte položku z košíka a znova ju naskenujte.",
   "lang_hold_unit_changed": "Predajná jednotka sa zmenila.",
-  "lang_hold_verify_cash": "Skontrolujte už prijatú hotovosť."
+  "lang_hold_verify_cash": "Skontrolujte už prijatú hotovosť.",
+  "lang_modern_no_collection": "Stav predaja nie je známy. Neprijímajte žiadnu platbu.",
+  "lang_modern_retry_sale": "Skúsiť znova ten istý predaj",
+  "lang_modern_sale_unknown": "Stav predaja nie je známy. Neprijímajte platbu znova. Skúste znova ten istý predaj."
 }

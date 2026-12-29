@@ -6438,5 +6438,8 @@
   "lang_quantity_whole_unit": "Introduceți un număr întreg pentru această unitate.",
   "lang_till_measurement_changed": "Unitatea de vânzare s-a schimbat. Scoateți produsul din coș și scanați-l din nou.",
   "lang_hold_unit_changed": "Unitatea de vânzare s-a schimbat.",
-  "lang_hold_verify_cash": "Verificați numerarul deja primit."
+  "lang_hold_verify_cash": "Verificați numerarul deja primit.",
+  "lang_modern_no_collection": "Starea vânzării este necunoscută. Nu acceptați nicio plată.",
+  "lang_modern_retry_sale": "Reîncearcă aceeași vânzare",
+  "lang_modern_sale_unknown": "Starea vânzării este necunoscută. Nu încasați din nou. Reîncercați aceeași vânzare."
 }

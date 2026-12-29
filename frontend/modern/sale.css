@@ -882,7 +882,7 @@
     overflow-wrap:anywhere;
 }
 @media (max-width:680px), (max-height:560px) {
-    .modern-sale #cash[open]:has(#excluded-cash:not([hidden])) {
+    .modern-sale #cash[open]:not([data-retrying]):has(#excluded-cash:not([hidden])) {
         padding:10px 12px;
         & .cash-heading { display:grid; grid-template-columns:minmax(0,1fr) fit-content(50%); }
         & #cash-title { font-size:1.125em; }
@@ -894,7 +894,7 @@
     }
 }
 @media (max-width:480px) and (max-height:700px) {
-    .modern-sale #cash[open]:has(#split-excluded:not([hidden])):has(#split-panel[hidden]):not(:has(#cash-count[open])) {
+    .modern-sale #cash[open]:not([data-retrying]):has(#split-excluded:not([hidden])):has(#split-panel[hidden]):not(:has(#cash-count[open])) {
         max-height:calc(100dvh - 8px);
         padding-block:6px;
         & .tender-methods {
@@ -3293,7 +3293,7 @@
     gap:8px;
     max-height:calc(100dvh - 20px);
     padding:16px;
-    & :is(#payment-note,#cash-count,#cancel) { display:none; }
+    & :is(#payment-note,#cash-count,#cancel,.excluded-tender) { display:none; }
     & > p:first-of-type, & #change-panel, & dl { margin:0; }
     & .tender-body { display:block; min-height:64px; overflow:auto; flex:0 1 auto; margin:0; padding:0; }
     & dl { max-height:none; overflow:visible; row-gap:4px; }

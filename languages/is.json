@@ -6438,5 +6438,8 @@
   "lang_quantity_whole_unit": "Sláðu inn heiltölu fyrir þessa einingu.",
   "lang_till_measurement_changed": "Sölueiningin hefur breyst. Fjarlægðu vöruna úr körfunni og skannaðu hana aftur.",
   "lang_hold_unit_changed": "Sölueiningin hefur breyst.",
-  "lang_hold_verify_cash": "Athugaðu reiðufé sem þú hefur þegar tekið við."
+  "lang_hold_verify_cash": "Athugaðu reiðufé sem þú hefur þegar tekið við.",
+  "lang_modern_no_collection": "Staða sölu er óþekkt. Ekki taka við greiðslu.",
+  "lang_modern_retry_sale": "Reyna aftur með sömu sölu",
+  "lang_modern_sale_unknown": "Staða sölu er óþekkt. Ekki taka við greiðslu aftur. Reyndu aftur með sömu sölu."
 }

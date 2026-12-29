@@ -6438,5 +6438,8 @@
   "lang_quantity_whole_unit": "Angiv et helt tal for denne enhed.",
   "lang_till_measurement_changed": "Salgsenheden er ændret. Fjern varen fra kurven, og scan den igen.",
   "lang_hold_unit_changed": "Salgsenheden er ændret.",
-  "lang_hold_verify_cash": "Kontrollér de kontanter, du allerede har modtaget."
+  "lang_hold_verify_cash": "Kontrollér de kontanter, du allerede har modtaget.",
+  "lang_modern_no_collection": "Salgets status er ukendt. Modtag ingen betaling.",
+  "lang_modern_retry_sale": "Prøv samme salg igen",
+  "lang_modern_sale_unknown": "Salgets status er ukendt. Modtag ikke betaling igen. Prøv samme salg igen."
 }

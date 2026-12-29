@@ -6652,5 +6652,8 @@
   "lang_quantity_whole_unit": "Voer voor deze eenheid een geheel getal in.",
   "lang_till_measurement_changed": "De verkoopeenheid is gewijzigd. Verwijder het artikel uit de winkelwagen en scan het opnieuw.",
   "lang_hold_unit_changed": "De verkoopeenheid is gewijzigd.",
-  "lang_hold_verify_cash": "Controleer het al ontvangen contante geld."
+  "lang_hold_verify_cash": "Controleer het al ontvangen contante geld.",
+  "lang_modern_no_collection": "Status van de verkoop onbekend. Neem geen betaling aan.",
+  "lang_modern_retry_sale": "Dezelfde verkoop opnieuw proberen",
+  "lang_modern_sale_unknown": "Status van de verkoop onbekend. Laat de klant niet opnieuw betalen. Probeer dezelfde verkoop opnieuw."
 }

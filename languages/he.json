@@ -6438,5 +6438,8 @@
   "lang_quantity_whole_unit": "יש להזין מספר שלם עבור יחידה זו.",
   "lang_till_measurement_changed": "יחידת המכירה השתנתה. יש להסיר את הפריט מהסל ולסרוק אותו שוב.",
   "lang_hold_unit_changed": "יחידת המכירה השתנתה.",
-  "lang_hold_verify_cash": "יש לבדוק את המזומן שכבר התקבל."
+  "lang_hold_verify_cash": "יש לבדוק את המזומן שכבר התקבל.",
+  "lang_modern_no_collection": "מצב המכירה אינו ידוע. אין לקבל תשלום כלשהו.",
+  "lang_modern_retry_sale": "ניסיון חוזר של אותה המכירה",
+  "lang_modern_sale_unknown": "מצב המכירה אינו ידוע. אין לגבות תשלום שוב. נסו שוב את אותה המכירה."
 }

@@ -6519,5 +6519,8 @@
   "lang_quantity_whole_unit": "Weka nambari kamili kwa kipimo hiki.",
   "lang_till_measurement_changed": "Kipimo cha mauzo kimebadilika. Ondoa bidhaa kwenye kikapu na uichanganue tena.",
   "lang_hold_unit_changed": "Kipimo cha mauzo kimebadilika.",
-  "lang_hold_verify_cash": "Kagua pesa taslimu ulizopokea tayari."
+  "lang_hold_verify_cash": "Kagua pesa taslimu ulizopokea tayari.",
+  "lang_modern_no_collection": "Hali ya mauzo haijulikani. Usipokee malipo yoyote.",
+  "lang_modern_retry_sale": "Jaribu tena mauzo haya haya",
+  "lang_modern_sale_unknown": "Hali ya mauzo haijulikani. Usipokee malipo tena. Jaribu tena mauzo haya haya."
 }

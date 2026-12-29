@@ -6438,5 +6438,8 @@
   "lang_quantity_whole_unit": "Për këtë njësi vendosni një numër të plotë.",
   "lang_till_measurement_changed": "Njësia e shitjes ka ndryshuar. Hiqeni artikullin nga shporta dhe skanojeni përsëri.",
   "lang_hold_unit_changed": "Njësia e shitjes ka ndryshuar.",
-  "lang_hold_verify_cash": "Kontrolloni paratë në dorë që keni marrë tashmë."
+  "lang_hold_verify_cash": "Kontrolloni paratë në dorë që keni marrë tashmë.",
+  "lang_modern_no_collection": "Gjendja e shitjes nuk dihet. Mos pranoni asnjë pagesë.",
+  "lang_modern_retry_sale": "Riprovo të njëjtën shitje",
+  "lang_modern_sale_unknown": "Gjendja e shitjes nuk dihet. Mos e merrni pagesën përsëri. Riprovoni të njëjtën shitje."
 }

@@ -6441,5 +6441,8 @@
   "lang_quantity_whole_unit": "此单位需输入整数。",
   "lang_till_measurement_changed": "销售单位已更改。请从购物车中移除该商品并重新扫描。",
   "lang_hold_unit_changed": "销售单位已更改。",
-  "lang_hold_verify_cash": "请核对已收的现金。"
+  "lang_hold_verify_cash": "请核对已收的现金。",
+  "lang_modern_no_collection": "销售状态未知。请勿收款。",
+  "lang_modern_retry_sale": "重试同一笔销售",
+  "lang_modern_sale_unknown": "销售状态未知。请勿重复收款。请重试同一笔销售。"
 }

@@ -6438,5 +6438,8 @@
   "lang_quantity_whole_unit": "Maglagay ng buong bilang para sa yunit na ito.",
   "lang_till_measurement_changed": "Nagbago ang yunit ng pagbebenta. Alisin ang produkto sa cart at i-scan itong muli.",
   "lang_hold_unit_changed": "Nagbago ang yunit ng pagbebenta.",
-  "lang_hold_verify_cash": "Suriin ang perang natanggap na."
+  "lang_hold_verify_cash": "Suriin ang perang natanggap na.",
+  "lang_modern_no_collection": "Hindi matiyak ang katayuan ng benta. Huwag tumanggap ng anumang bayad.",
+  "lang_modern_retry_sale": "Subukan ulit ang parehong benta",
+  "lang_modern_sale_unknown": "Hindi matiyak ang katayuan ng benta. Huwag maningil muli. Subukan ulit ang parehong benta."
 }

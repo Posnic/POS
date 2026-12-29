@@ -534,7 +534,8 @@ module.exports=async function checkout(page,db,session){
         await holdEnter();
         assert.ok(await page.$('#confirm:focus'));
         assert.equal(await db.collection('sales').countDocuments(),2);
-        await press('Enter');
+        if(process.argv.includes('--lost-reply'))await recoverSplit(page,db,shot,3);
+        else await press('Enter');
         await wait('#product-query:focus');
         assert.equal(await db.collection('sales').countDocuments(),3);
         const record=await db.collection('sales').findOne({_id:{$nin:sales.map(s=>s._id)}});
@@ -572,7 +573,8 @@ module.exports=async function checkout(page,db,session){
         await holdEnter();
         assert.ok(await page.$('#confirm:focus'));
         assert.equal(await db.collection('sales').countDocuments(),3);
-        await press('Enter');
+        if(process.argv.includes('--lost-reply'))await recoverSplit(page,db,shot,4);
+        else await press('Enter');
         await wait('#product-query:focus');
         const all=await db.collection('sales').find().sort({_id:1}).toArray();
         assert.equal(all.length,4);
@@ -966,7 +968,7 @@ async function editPayment(page,shot,launcher='#correct-payment'){
 }
 
 // Lose only the first response, after the real server has committed the order.
-async function recoverSplit(page,db,shot,expected=2){
+async function recoverSplit(page,db,shot,expected=2,zeroPack=null){
     const session=await page.createCDPSession();
     const attempts=[];
     await session.send('Fetch.enable',{patterns:[{urlPattern:'*/sales',requestStage:'Response'}]});
@@ -980,14 +982,19 @@ async function recoverSplit(page,db,shot,expected=2){
     try{
         await page.keyboard.press('Enter');
         await page.waitForSelector('#cash[data-retrying]',{timeout:12000});
-        await shot('lost-response');
-        assert.equal(await page.$eval('#cash',dialog=>{
+        const prefix=expected>2?'sale-'+expected+'-':'';
+        await shot(prefix+'lost-response');
+        if(zeroPack){
+            assert.equal(await page.$eval('#cash-alert',el=>el.innerText),zeroPack.lang_modern_no_collection);
+            assert.equal(await page.$eval('#confirm',el=>el.innerText),zeroPack.lang_modern_retry_sale);
+            assert.ok(await page.$('#change-panel[hidden]'));
+        }else assert.equal(await page.$eval('#cash',dialog=>{
             const selector=dialog.querySelector('#split-due').hidden?'dl dt:last-of-type':'#split-due span';
             return dialog.querySelector(selector).textContent;
         }),'Cash');
         const size=page.viewport();
         try{
-            for(const [width,height] of [[1366,768],[960,480],[760,480],[390,740]]){
+            for(const [width,height] of [[1366,768],[960,480],[760,480],[390,740],[320,568]]){
                 await page.setViewport({width,height});
                 await page.evaluate(()=>new Promise(done=>requestAnimationFrame(()=>requestAnimationFrame(done))));
                 const view=await page.evaluate(()=>{
@@ -997,17 +1004,20 @@ async function recoverSplit(page,db,shot,expected=2){
                         return r.left>=0 && r.right<=innerWidth && r.top>=0 && r.bottom<=innerHeight &&
                             el.contains(document.elementFromPoint(r.x+r.width/2,r.y+r.height/2));
                     };
-                    const targets=['[role=alert]','#confirm','#cash-given','#change-result','dl dd:last-child'];
+                    const targets=['[role=alert]','#confirm','dl dd:last-child'];
+                    if(!dialog.querySelector('#change-panel').hidden)targets.push('#cash-given','#change-result');
                     if(!dialog.querySelector('#split-panel').hidden)targets.push('#split-due');
                     return {clipped:targets.filter(s=>!visible(dialog.querySelector(s))),
                         count:visible(dialog.querySelector('#cash-count summary')),
+                        unused:[...dialog.querySelectorAll('.excluded-tender,.tender-methods')].some(el=>el.offsetHeight>0),
                         focus:document.activeElement.id,overflow:dialog.scrollWidth-dialog.clientWidth};
                 });
                 console.log('STATE unknown',width,height,JSON.stringify(view));
-                await shot('retry-'+width);
+                await shot(prefix+'retry-'+width);
                 assert.deepEqual(view.clipped,[],width+'x'+height);
                 assert.equal(view.focus,'confirm');
                 assert.equal(view.count,false);
+                assert.equal(view.unused,false);
                 assert.ok(view.overflow<=1);
                 assert.equal(await page.$eval('#confirm',el=>el.getAttribute('aria-describedby')),'cash-alert');
             }
@@ -1015,8 +1025,8 @@ async function recoverSplit(page,db,shot,expected=2){
         assert.equal(await db.collection('sales').countDocuments(),expected);
         assert.equal(await db.collection('stocklogs').countDocuments(),expected);
         assert.equal(await page.evaluate(()=>document.activeElement.id),'confirm');
-        assert.ok(await page.evaluate(()=>['#payment-note','#cancel','#cash-given','#split-toggle','#split-panel input']
-            .every(s=>document.querySelector(s).disabled)));
+        assert.ok(await page.evaluate(()=>[...document.querySelectorAll('#payment-note,#cancel,#cash-given,#split-toggle,#split-panel input')]
+            .every(el=>el.disabled)));
         await page.keyboard.press('Escape');
         assert.equal(await page.$eval('#cash',e=>e.open),true);
         await page.keyboard.press('Enter');
@@ -1030,3 +1040,5 @@ async function recoverSplit(page,db,shot,expected=2){
         console.log('Identical retry after lost response, no automatic preview');
     }finally{await session.detach();}
 }
+
+module.exports.recoverSplit=recoverSplit;

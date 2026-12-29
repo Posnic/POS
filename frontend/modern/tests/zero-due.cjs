@@ -86,18 +86,23 @@ module.exports=async function zeroDue(page,{db}){
     else if(keyboard)await press('F9');else await activate(save);
     await wait(confirmation);
     assert.equal(await caption('#confirm'),preview?await caption('#kb-print'):pack.lang_finish);
-    const reply=page.waitForResponse(r=>new URL(r.url()).pathname==='/sales' && r.request().method()==='POST');
-    if(preview){
-        // Keep Enter down as focus moves from Confirm to the receipt.
-        await page.evaluate(()=>{
-            window.testPrints=0;
-            window.print=()=>{window.testPrints++;};
-        });
-        await page.keyboard.down('Enter');
-    }else if(keyboard)await press('Enter');else await activate('#confirm');
-    const result=await (await reply).json();
-    assert.equal(result.type,'success');
-    assert.equal(result.data.drawerSale,undefined);
+    if(process.argv.includes('--zero-lost-reply')){
+        assert.ok(keyboard && !preview);
+        await require('./checkout.cjs').recoverSplit(page,db,shot,1,pack);
+    }else{
+        const reply=page.waitForResponse(r=>new URL(r.url()).pathname==='/sales' && r.request().method()==='POST');
+        if(preview){
+            // Keep Enter down as focus moves from Confirm to the receipt.
+            await page.evaluate(()=>{
+                window.testPrints=0;
+                window.print=()=>{window.testPrints++;};
+            });
+            await page.keyboard.down('Enter');
+        }else if(keyboard)await press('Enter');else await activate('#confirm');
+        const result=await (await reply).json();
+        assert.equal(result.type,'success');
+        assert.equal(result.data.drawerSale,undefined);
+    }
     if(preview){
         await wait('.sandbox-receipt[open]');
         await wait('.sandbox-receipt footer .primary:focus');

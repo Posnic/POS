@@ -6441,5 +6441,8 @@
   "lang_quantity_whole_unit": "이 단위에는 정수를 입력하세요.",
   "lang_till_measurement_changed": "판매 단위가 변경되었습니다. 장바구니에서 상품을 삭제한 후 다시 스캔하세요.",
   "lang_hold_unit_changed": "판매 단위가 변경되었습니다.",
-  "lang_hold_verify_cash": "이미 받은 현금을 확인하세요."
+  "lang_hold_verify_cash": "이미 받은 현금을 확인하세요.",
+  "lang_modern_no_collection": "판매 상태를 확인할 수 없습니다. 결제를 받지 마세요.",
+  "lang_modern_retry_sale": "같은 판매 건 다시 시도",
+  "lang_modern_sale_unknown": "판매 상태를 확인할 수 없습니다. 다시 결제받지 마세요. 같은 판매 건을 다시 시도하세요."
 }

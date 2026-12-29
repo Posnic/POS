@@ -6441,5 +6441,8 @@
   "lang_quantity_whole_unit": "Nhập số nguyên cho đơn vị này.",
   "lang_till_measurement_changed": "Đơn vị bán đã thay đổi. Xóa mặt hàng khỏi giỏ rồi quét lại.",
   "lang_hold_unit_changed": "Đơn vị bán đã thay đổi.",
-  "lang_hold_verify_cash": "Kiểm tra số tiền mặt đã nhận."
+  "lang_hold_verify_cash": "Kiểm tra số tiền mặt đã nhận.",
+  "lang_modern_no_collection": "Chưa rõ trạng thái bán hàng. Không nhận thanh toán.",
+  "lang_modern_retry_sale": "Thử lại cùng giao dịch bán hàng",
+  "lang_modern_sale_unknown": "Chưa rõ trạng thái bán hàng. Không thu tiền lần nữa. Hãy thử lại cùng giao dịch bán hàng này."
 }

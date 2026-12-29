@@ -6519,5 +6519,8 @@
   "lang_quantity_whole_unit": "Questa unità richiede un numero intero.",
   "lang_till_measurement_changed": "L’unità di vendita è cambiata. Rimuovi l’articolo dal carrello e scansionalo di nuovo.",
   "lang_hold_unit_changed": "L’unità di vendita è cambiata.",
-  "lang_hold_verify_cash": "Verifica i contanti già ricevuti."
+  "lang_hold_verify_cash": "Verifica i contanti già ricevuti.",
+  "lang_modern_no_collection": "Stato della vendita sconosciuto. Non accettare alcun pagamento.",
+  "lang_modern_retry_sale": "Riprova la stessa vendita",
+  "lang_modern_sale_unknown": "Stato della vendita sconosciuto. Non incassare di nuovo. Riprova la stessa vendita."
 }

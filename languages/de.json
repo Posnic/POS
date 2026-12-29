@@ -6563,5 +6563,8 @@
   "lang_quantity_whole_unit": "Geben Sie für diese Einheit eine ganze Zahl ein.",
   "lang_till_measurement_changed": "Die Verkaufseinheit hat sich geändert. Entfernen Sie den Artikel aus dem Warenkorb und scannen Sie ihn erneut.",
   "lang_hold_unit_changed": "Die Verkaufseinheit hat sich geändert.",
-  "lang_hold_verify_cash": "Prüfen Sie das bereits erhaltene Bargeld."
+  "lang_hold_verify_cash": "Prüfen Sie das bereits erhaltene Bargeld.",
+  "lang_modern_no_collection": "Verkaufsstatus unbekannt. Keine Zahlung annehmen.",
+  "lang_modern_retry_sale": "Denselben Verkauf erneut versuchen",
+  "lang_modern_sale_unknown": "Verkaufsstatus unbekannt. Keine weitere Zahlung annehmen. Denselben Verkauf erneut versuchen."
 }

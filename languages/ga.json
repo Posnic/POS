@@ -6438,5 +6438,8 @@
   "lang_quantity_whole_unit": "Teastaíonn slánuimhir don aonad seo.",
   "lang_till_measurement_changed": "Tá an t-aonad díola athraithe. Bain an t-earra den chiseán agus scan arís é.",
   "lang_hold_unit_changed": "Tá an t-aonad díola athraithe.",
-  "lang_hold_verify_cash": "Seiceáil aon airgead tirim atá faighte agat cheana féin."
+  "lang_hold_verify_cash": "Seiceáil aon airgead tirim atá faighte agat cheana féin.",
+  "lang_modern_no_collection": "Ní fios stádas an díolacháin. Ná glac le haon íocaíocht.",
+  "lang_modern_retry_sale": "Bain triail eile as an díolachán céanna",
+  "lang_modern_sale_unknown": "Ní fios stádas an díolacháin. Ná glac le híocaíocht arís. Bain triail eile as an díolachán céanna."
 }

@@ -6438,5 +6438,8 @@
   "lang_quantity_whole_unit": "Ehhez az egységhez egész számot adjon meg.",
   "lang_till_measurement_changed": "Megváltozott az értékesítési egység. Távolítsa el a terméket a kosárból, majd olvassa be újra.",
   "lang_hold_unit_changed": "Megváltozott az értékesítési egység.",
-  "lang_hold_verify_cash": "Ellenőrizze a már átvett készpénzt."
+  "lang_hold_verify_cash": "Ellenőrizze a már átvett készpénzt.",
+  "lang_modern_no_collection": "Az eladás állapota ismeretlen. Ne fogadjon el fizetést.",
+  "lang_modern_retry_sale": "Ugyanazon eladás újrapróbálása",
+  "lang_modern_sale_unknown": "Az eladás állapota ismeretlen. Ne kérjen újabb fizetést. Próbálja újra ugyanezt az eladást."
 }

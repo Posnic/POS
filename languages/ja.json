@@ -6441,5 +6441,8 @@
   "lang_quantity_whole_unit": "この単位では整数を入力してください。",
   "lang_till_measurement_changed": "販売単位が変更されました。商品をカートから削除し、もう一度スキャンしてください。",
   "lang_hold_unit_changed": "販売単位が変更されました。",
-  "lang_hold_verify_cash": "すでに受け取った現金を確認してください。"
+  "lang_hold_verify_cash": "すでに受け取った現金を確認してください。",
+  "lang_modern_no_collection": "販売状況を確認できません。代金を受け取らないでください。",
+  "lang_modern_retry_sale": "同じ販売処理を再試行",
+  "lang_modern_sale_unknown": "販売状況を確認できません。代金を再度受け取らないでください。同じ販売処理を再試行してください。"
 }

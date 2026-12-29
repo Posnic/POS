@@ -6438,5 +6438,8 @@
   "lang_quantity_whole_unit": "Dla tej jednostki wpisz liczbę całkowitą.",
   "lang_till_measurement_changed": "Jednostka sprzedaży uległa zmianie. Usuń produkt z koszyka i zeskanuj go ponownie.",
   "lang_hold_unit_changed": "Jednostka sprzedaży uległa zmianie.",
-  "lang_hold_verify_cash": "Sprawdź już przyjętą gotówkę."
+  "lang_hold_verify_cash": "Sprawdź już przyjętą gotówkę.",
+  "lang_modern_no_collection": "Status sprzedaży jest nieznany. Nie przyjmuj żadnej płatności.",
+  "lang_modern_retry_sale": "Ponów tę samą sprzedaż",
+  "lang_modern_sale_unknown": "Status sprzedaży jest nieznany. Nie pobieraj płatności ponownie. Ponów tę samą sprzedaż."
 }

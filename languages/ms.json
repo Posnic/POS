@@ -6441,5 +6441,8 @@
   "lang_quantity_whole_unit": "Masukkan nombor bulat untuk unit ini.",
   "lang_till_measurement_changed": "Unit jualan berubah. Keluarkan barang daripada troli dan imbas semula.",
   "lang_hold_unit_changed": "Unit jualan berubah.",
-  "lang_hold_verify_cash": "Semak wang tunai yang telah diterima."
+  "lang_hold_verify_cash": "Semak wang tunai yang telah diterima.",
+  "lang_modern_no_collection": "Status jualan tidak diketahui. Jangan terima sebarang bayaran.",
+  "lang_modern_retry_sale": "Cuba semula jualan yang sama",
+  "lang_modern_sale_unknown": "Status jualan tidak diketahui. Jangan terima bayaran sekali lagi. Cuba semula jualan yang sama."
 }
