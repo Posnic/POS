@@ -148,6 +148,7 @@ export function mountSale(root, { loadBasketFields, displayCheck, branchCountry,
         </div>
         </div><dl aria-live="polite"></dl></div>
         <div id="split-due" role="status" hidden><span>Cash due</span><bdi></bdi></div>
+        <div id="excluded-cash" role="status" aria-atomic="true" hidden></div>
         <div id="change-panel" hidden>
           <label>Cash received<input id="cash-given" inputmode="decimal" autocomplete="off" aria-describedby="change-result"></label>
           <div id="change-result" dir="auto" role="status" aria-atomic="true"></div>
@@ -1790,6 +1791,12 @@ export function mountSale(root, { loadBasketFields, displayCheck, branchCountry,
         walletButton.textContent=wallet ? (selected?t('lang_remove','Remove')+' · '+label:label+' · '+money(wallet.available))
             : t('lang_wallet_check_again','Check wallet again');
     }
+    const excludedCash=get('#excluded-cash');
+    function describePayment(){
+        if(uncertain)confirm.setAttribute('aria-describedby','cash-alert');
+        else if(!excludedCash.hidden)confirm.setAttribute('aria-describedby',excludedCash.id);
+        else confirm.removeAttribute('aria-describedby');
+    }
     function showTender(selected) {
         const wallet=quote.total>0 && quote.pricing.wallet;
         quote.wallet=selected ? wallet : undefined;
@@ -1815,6 +1822,15 @@ export function mountSale(root, { loadBasketFields, displayCheck, branchCountry,
         if(manual) due=manual.cash ?? 0;
         quote.cashDue=due;
         changePanel.hidden=partial || due<=0;
+        // A completed non-cash allocation can temporarily displace money already
+        // entered. Keep the figure available for corrections, never post it.
+        const excluded=cashEdited && due===0 && (manual?.allocation || selected)
+            ? amounts.parse(given.value) : null;
+        excludedCash.hidden=!(excluded>0);
+        excludedCash.textContent=excludedCash.hidden?'':[
+            t('lang_cash','Cash'),money(excluded/scaleMoney),t('lang_not_applied','Not applied')
+        ].map(part=>'\u2068'+part+'\u2069').join(' · ');
+        describePayment();
         later.setAttribute('aria-expanded',String(partial));
         later.textContent=partial?t('lang_modern_pay_full', 'Pay in full'):t('lang_modern_pay_later', 'Pay later');
         quote.credit=undefined;
@@ -2461,11 +2477,10 @@ export function mountSale(root, { loadBasketFields, displayCheck, branchCountry,
                     const label=get('#cash dl dt[data-tender]:last-of-type');
                     if(label)label.textContent=cash;
                 }
-                confirm.setAttribute('aria-describedby','cash-alert');
             }else{
                 get('#split-due span').textContent=cashText.due;
-                confirm.removeAttribute('aria-describedby');
             }
+            describePayment();
             if (uncertain && dialog.open) {
                 // Keep the original tender breakdown in view even for a long basket.
                 const details=get('#cash dl'), body=get('#cash .tender-body');

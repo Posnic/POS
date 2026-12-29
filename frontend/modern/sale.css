@@ -873,6 +873,26 @@
     border:0;
     font:inherit;
 }
+.modern-sale #excluded-cash:not([hidden]) {
+    flex:none;
+    border-inline-start:3px solid var(--accent);
+    padding:4px 10px;
+    margin-block:4px 10px;
+    font-weight:600;
+    overflow-wrap:anywhere;
+}
+@media (max-width:680px), (max-height:560px) {
+    .modern-sale #cash[open]:has(#excluded-cash:not([hidden])) {
+        padding:10px 12px;
+        & .cash-heading { display:grid; grid-template-columns:minmax(0,1fr) fit-content(50%); }
+        & #cash-title { font-size:1.125em; }
+        & > p:first-of-type { margin-block:2px 6px; }
+        & .tender-body { flex:0 1 auto; overflow:auto; margin-block-end:2px; }
+        & #excluded-cash { margin-block:2px 6px; }
+        & #split-due { padding-block:3px; }
+        & :is(#payment-note,footer button) { padding:6px 8px; min-height:46px; }
+    }
+}
 .modern-sale #split-due:not([hidden]) {
     display:flex;
     justify-content:space-between;
@@ -904,7 +924,7 @@
     .modern-sale #cash #split-note { margin-block:2px; }
     /* Give paired methods equal space without losing a row of the count. */
     .modern-sale #split-panel > div:has(label:nth-child(2)) {
-        grid-template-columns:repeat(auto-fit,minmax(min(100%,136px),1fr));
+        grid-template-columns:repeat(auto-fit,minmax(min(100%,122px),1fr));
     }
     .modern-sale #split-panel > div:has(label:nth-child(2)) label {
         grid-template-columns:minmax(0,1fr);

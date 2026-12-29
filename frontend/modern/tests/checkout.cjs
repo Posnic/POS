@@ -422,6 +422,20 @@ module.exports=async function checkout(page,db,session){
     await press('Enter');
     assert.ok(await card());
     await replace('40');
+    assert.match(await page.$eval('#excluded-cash',el=>el.innerText),/Cash.*500.00.*Not applied/);
+    assert.equal(await page.$eval('#confirm',el=>el.getAttribute('aria-describedby')),'excluded-cash');
+    for(const [width,height] of [[1366,768],[800,480],[390,740],[320,568]]){
+        await page.setViewport({width,height});
+        await page.evaluate(()=>new Promise(resolve=>requestAnimationFrame(()=>requestAnimationFrame(resolve))));
+        await shot('card-after-count-'+width);
+        const hidden=await page.evaluate(()=>['#excluded-cash','#split-panel input','#cash dl dd:last-child','#split-due','#confirm'].filter(selector=>{
+            const el=document.querySelector(selector), r=el.getBoundingClientRect();
+            return !el.contains(document.elementFromPoint(r.left+r.width/2,r.top+r.height/2));
+        }));
+        console.log('STATE card after count',width,hidden);
+        assert.deepEqual(hidden,[]);
+    }
+    await page.setViewport({width:1366,height:768});
     assert.equal(await page.$eval('#change-panel',e=>e.hidden),true);
     assert.equal(await page.$eval('#confirm',e=>e.disabled),false);
     await holdEnter();
@@ -429,6 +443,8 @@ module.exports=async function checkout(page,db,session){
     assert.equal(await page.$eval('#cash',el=>el.open),true);
     await tabTo('#split-panel input');
     await replace('15');
+    assert.ok(await page.$('#excluded-cash[hidden]'));
+    assert.equal(await page.$eval('#confirm',el=>el.hasAttribute('aria-describedby')),false);
     await page.keyboard.down('Shift');await press('Enter');await page.keyboard.up('Shift');
     assert.ok(await card());
     await holdEnter();
@@ -498,6 +514,42 @@ module.exports=async function checkout(page,db,session){
     if(upi)assert.equal(Number(sales[1].multi_payment.Upi),10);
     assert.deepEqual([sales[1].cash_received,sales[1].change_due],[100,upi?85:75]);
     assert.equal(sales[1].cash_received-sales[1].change_due,Number(sales[1].multi_payment.Cash));
+    if(process.argv.includes('--exclude-cash')){
+        assert.ok(upi,'Use --upi to check a full Card and UPI payment');
+        await scan();
+        await press('F9');
+        await wait('#cash-given:focus');
+        assert.ok(await page.$('#excluded-cash[hidden]'));
+        await press('ArrowDown');
+        await wait('#cash-count input:focus');
+        await press('1');
+        assert.equal(await page.$eval('#cash-given',el=>el.value),'500.00');
+        await tabTo('#split-toggle');
+        await press('Enter');
+        await type('15');
+        await press('Tab');
+        await type('25');
+        await wait('#excluded-cash');
+        await shot('no-cash');
+        await holdEnter();
+        assert.ok(await page.$('#confirm:focus'));
+        assert.equal(await db.collection('sales').countDocuments(),2);
+        await press('Enter');
+        await wait('#product-query:focus');
+        assert.equal(await db.collection('sales').countDocuments(),3);
+        const record=await db.collection('sales').findOne({_id:{$nin:sales.map(s=>s._id)}});
+        const parts=record.multi_payment;
+        assert.deepEqual([record.sales_total,Number(parts.Card),Number(parts.Upi)],[40,15,25]);
+        for(const value of [parts.Cash,record.cash_received,record.change_due])assert.ok(value==null || Number(value)===0);
+        await tabTo('.sandbox-preview');await press('Enter');
+        await wait('.sandbox-receipt');
+        const breakdown=await page.$$eval('.sandbox-receipt dl:last-of-type dt',labels=>
+            labels.map(el=>[el.textContent.trim(),Number(el.nextElementSibling.textContent.replace(/[^0-9.]/g,''))]));
+        await shot('no-cash-receipt');
+        assert.deepEqual(breakdown,[['Card',15],['UPI',25]]);
+        console.log('STATE single saved INR 40 bill after count, Card 15 UPI 25, no cash or change on record and receipt');
+        return;
+    }
     if(process.argv.includes('--review-split')){
         let reads=0;
         const track=req=>{if(new URL(req.url()).pathname==='/sales/keyboard-receipt')reads++;};

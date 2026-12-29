@@ -1,0 +1,94 @@
+// Simulated previews and writes. Exercise the real payment dialog and keyboard handlers.
+'use strict';
+const assert = require('node:assert/strict');
+const fs = require('node:fs');
+const path = require('node:path');
+const run = require('./language-page.cjs');
+
+run(async (page, packs, errors) => {
+  const small=process.argv.includes('--small');
+  await page.setViewport(small ? {width:320,height:568} : {width:390,height:740});
+  await page.evaluate(() => { location.hash='layout=keyboard'; });
+  await page.addScriptTag({content: fs.readFileSync('frontend/modern/till-keys.js','utf8')});
+  const press = key => page.keyboard.press(key);
+  const wait = selector => page.waitForSelector(selector,{visible:true,timeout:5000});
+  for (const locale of packs) {
+    await page.evaluate(async locale => {
+      const {checkoutText,direction} = await import('./language.mjs');
+      const {mountSale} = await import('./new-sale.mjs');
+      document.documentElement.dir=direction(locale);
+      document.documentElement.lang=locale;
+      const product={id:'b'.repeat(24),sku:'P0',price:200,name:'Coffee beans',stock:100};
+      const local={get:()=>null};
+      window.posts=[];
+      window.unmountSale=mountSale(document.querySelector('main'),{
+        t:await checkoutText(locale,local,''),locale,currency:'INR',digits:2,
+        shop:'Willow Café',registerName:'Till 01',catalog:[product],classic(){},
+        customers:[{id:'a'.repeat(24),name:'Lea'}],
+        bindings:window.createTillKeys(['F2','F3','F4','Alt+C','Alt+Y','Alt+5','Alt+8','F6','F9'],local),
+        preview:async draft=>({
+          items:[{name:product.name,unitPrice:200,quantity:1,total:200}],
+          header:{salesTotalForDoc:200},manualMethods:['Card','UPI'],walletReview:!!draft.customer_id,
+          ...(draft.review_wallet?{wallet:{available:250,amount:200,remaining:0,currency:'INR',digits:2}}:{}),
+        }),
+        pay:async (draft,total,key,items,approval,merchandise,wallet,credit,allocation)=>{
+          window.posts.push({total,cash:'cash_received' in draft,wallet:!!wallet,allocation:allocation||null});
+          return {_id:'e'.repeat(24),sales_id:'T-101'};
+        },
+      });
+      const customer=document.querySelector('main select:not(.layout-choice)');
+      customer.selectedIndex=1;
+      customer.dispatchEvent(new Event('change'));
+      document.querySelector('.shelf button').click();
+    },locale);
+    await page.waitForSelector('#review:enabled',{timeout:5000});
+    await press('F9');
+    await wait('#use-wallet:enabled:not([aria-busy])');
+    const check=async method=>{
+      await wait('#excluded-cash');
+      const result=await page.evaluate(async ()=>{
+        await new Promise(resolve=>requestAnimationFrame(()=>requestAnimationFrame(resolve)));
+        const dialog=document.querySelector('#cash');
+        const visible=['#excluded-cash','#confirm','#cancel',document.querySelector('#split-panel').hidden?'#use-wallet':'#split-panel input'].every(selector=>{
+          const el=dialog.querySelector(selector),r=el.getBoundingClientRect();
+          return el.contains(document.elementFromPoint(r.left+r.width/2,r.top+r.height/2));
+        });
+        return {
+          text:dialog.querySelector('#excluded-cash').innerText,
+          fits:visible && dialog.scrollWidth<=dialog.clientWidth+1,
+          described:dialog.querySelector('#confirm').getAttribute('aria-describedby')==='excluded-cash',
+        };
+      });
+      assert.ok(result.described && result.text.includes(require('../../../languages/'+locale+'.json').lang_not_applied),locale);
+      if(!result.fits) errors.push({method,locale});
+      if(process.env.BOARD && (!result.fits || ['ar','de','ta'].includes(locale)))
+        await page.screenshot({path:path.join(process.env.BOARD,locale+'-'+method+'.png')});
+    };
+    await page.focus('#use-wallet');
+    await press('Enter');
+    assert.ok(await page.$('#excluded-cash[hidden]'),locale);
+    await page.focus('#use-wallet');
+    await press('Enter');
+    await wait('#cash-given:focus');
+    await page.keyboard.type('500');
+    await page.focus('#use-wallet');
+    await press('Enter');
+    await check('wallet');
+    await page.focus('#use-wallet');
+    await press('Enter');
+    assert.ok(await page.$('#excluded-cash[hidden]'),locale);
+    assert.equal(await page.$eval('#cash-given',el=>el.value),'500');
+    await page.focus('#split-toggle');
+    await press('Enter');
+    await page.keyboard.type('200');
+    await check('card');
+    await press('Enter');
+    await wait('#confirm:focus');
+    await press('Enter');
+    await wait('#product-query:focus');
+    assert.deepEqual(await page.evaluate(()=>window.posts),[{total:200,cash:false,wallet:false,allocation:{Card:200}}],locale);
+    assert.ok(await page.evaluate(()=>window.unmountSale()),locale);
+  }
+  assert.deepEqual(errors,[]);
+  console.log('PASS',packs.length,'wallet corrections and fully non-cash sales after cash entry');
+}).catch(error=>{console.error(error);process.exitCode=1;});
