@@ -252,7 +252,7 @@ function onHandItem(text) {
     ) ||
     /^how (?:many|much) (.+?) left$/i.exec(input) ||
     /^(.+?) stock (?:please|pls)$/i.exec(input) ||
-    /^(.+?) stock on hand$/i.exec(input);
+    /^(.+?) stock (?:on hand|how (?:much|many)(?: left)?)$/i.exec(input);
   const name = match?.[1].trim().replace(/^units? of /i, '');
   if (
     /^(?:(?:our|the|current|all|total) )*(?:stock|items|products|goods|merchandise|money|staff|features|shops|locations)$/i.test(
@@ -1190,9 +1190,13 @@ function listingSubject(input, question) {
     /^(?:is|was|has) (.+?) (?:already )?(?:been )?(?:added|created|listed)(?: (?:to|in) (?:our |the |my )?(?:items|products|catalog(?:ue)?|item list|product list))?(?: already| yet)?$/i.exec(
       text
     ) ||
-    /^(?:is there|is|check for|look for|search for) (.+?) (?:already )?in (?:our |the |my )?(?:items|products|catalog(?:ue)?|item list|product list|system)$/i.exec(
+    /^(?:is there|is|check for|look for|search for) (.+?) (?:already )?(?:there )?in (?:our |the |my )?(?:items|products|catalog(?:ue)?|item list|product list|inventory|system)$/i.exec(
       text
     ) ||
+    ((checked || /\?\s*$/.test(question)) &&
+      /^(.+?) (?:is )?(?:already )?in (?:our |the |my )?(?:(?:item|product) list|items|products|catalog(?:ue)?|inventory|list)$/i.exec(
+        text
+      )) ||
     /^does (?:this|our|the) (?:store|shop|outlet) (?:sell|carry|stock) (.+)$/i.exec(text) ||
     /^(?:is )?(.+?) (?:already there|there already|(?:is )?there or not)$/i.exec(text) ||
     ((checked || /\?\s*$/.test(question)) &&
@@ -1216,7 +1220,8 @@ function productQuestion(text, question) {
   const request = text
     .replace(/\s+/g, ' ')
     .trim()
-    .replace(/^(?:please |(?:can|could) you )+/i, '');
+    .replace(/^(?:please |(?:can|could) you )+/i, '')
+    .replace(/^(?:can|could) (?:i|we) (?=check (?:if|whether) )/i, '');
   const input = request
     .replace(/^(?:check|confirm|tell me|find out) (?:if|whether) /i, '')
     .replace(/ (available|in stock) or not$/i, ' $1');
@@ -1841,7 +1846,7 @@ async function fromChat(req, question, prefs, selected) {
       req.body.cart_review ||
       (req.assistAccess.state !== 'community' &&
         !(
-          (manualPrice || coverage || estimate || fragment) &&
+          (manualPrice || coverage || estimate || fragment || onHandItem(text)) &&
           req.assistAccess.state === 'unknown'
         ))
     )
