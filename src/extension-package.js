@@ -57,6 +57,9 @@ function verifyExtensionPackage(manifest, contents, { publicKey, capabilities = 
     fail('extension_access_capability_required');
   require('./extension-access-policy').normalize(extension.accessPolicy, extension);
   if(extension.contributes?.entities!==undefined && !extension.requiredCapabilities.includes('ui.entity-contributions.v1'))fail('extension_entity_capability_required');
+  if (extension.contributes?.saleGuide !== undefined &&
+      !extension.requiredCapabilities.includes('sales.guide.v1'))
+    fail('extension_sale_guide_capability_required');
   if (extension.contributes?.basketDetails !== undefined &&
       !extension.requiredCapabilities.includes('sales.basket-details.v1'))
     fail('extension_basket_details_capability_required');

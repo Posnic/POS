@@ -14,6 +14,7 @@ module.exports=async function basketFields(page,{db},session){
         await page.waitForFunction(n=>document.querySelectorAll('.lines > div').length===n &&
             document.querySelector('#kb-save:enabled'),{timeout:8000},Math.min(i+1,2));
     }
+    if(process.argv.includes('--sale-guides'))await require('./sale-guides.cjs')(page,db,session);
     assert.deepEqual(requests,[]);
     const open=async()=>{
         await page.keyboard.down('Alt');await press('j');await page.keyboard.up('Alt');
@@ -72,6 +73,7 @@ module.exports=async function basketFields(page,{db},session){
     const pending=()=>page.waitForRequest(details,{timeout:6000});
     await page.setRequestInterception(true);
     page.on('request',r=>{
+        if(r.isInterceptResolutionHandled())return;
         if(!details(r))return r.continue();
     });
     const [delayed]=await Promise.all([pending(),open()]);

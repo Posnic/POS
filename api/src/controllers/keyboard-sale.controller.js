@@ -798,7 +798,7 @@ async function keyboardSale(req, res, next, operation) {
         canFind,
       });
     }
-    if (operation === 'sale' && req.method === 'GET' && req.query.kind === 'basket-details') {
+    if (operation === 'sale' && req.method === 'GET' && ['basket-details', 'sale-guides'].includes(req.query.kind)) {
       res.set('Cache-Control', 'no-store');
       if (
         req.query.expectedBranch !== String(branchId) ||
@@ -806,6 +806,13 @@ async function keyboardSale(req, res, next, operation) {
         String(req.tenantContext?.branchId) !== String(branchId) ||
         String(req.tenantContext?.licenseId) !== String(license)
       ) return res.sendStatus(409);
+      if (req.query.kind === 'sale-guides') {
+        const guides = await require('../services/extension-directory').saleGuidesFor(req);
+        return res.json({
+          branch: String(branchId), user: String(scope.userId),
+          ...(req.query.availability === 'true' ? { available: guides.length > 0 } : { guides }),
+        });
+      }
       const fields = await require('../services/extension-directory').basketFieldsFor(req);
       return res.json({ branch: String(branchId), user: String(scope.userId), fields });
     }
@@ -990,6 +997,9 @@ async function keyboardSale(req, res, next, operation) {
       const quotes = kind === 'tiles' && start === 0 ? quoteAccess() : undefined;
       return res.json({
         ...(firstPricing ? { firstPricing } : {}),
+        ...(kind === 'tiles' && start === 0 &&
+          require('../services/extension-directory').supportsSaleGuides(req)
+          ? { saleGuidesAvailable: true } : {}),
         ...(kind === 'tiles' && start === 0 &&
           require('../services/extension-directory').supportsBasketDetails(req)
           ? { basketDetailsAvailable: true } : {}),

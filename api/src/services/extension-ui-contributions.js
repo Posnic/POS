@@ -25,9 +25,36 @@ function uiContributions(contributes = {}, hasView = false) {
     ...(contributes?.basketDetails !== undefined
       ? { basketDetails: basketDetails(contributes.basketDetails, hasView) }
       : {}),
+    ...(contributes?.saleGuide !== undefined
+      ? { saleGuide: saleGuide(contributes.saleGuide, hasView) }
+      : {}),
     menu: hasView ? menu : null,
     page: Object.freeze({ header: page?.header || 'host' }),
   };
+}
+
+// A signed guide can explain a shop procedure. It cannot request data,
+// change the transaction, add links or supply an executable handler.
+function saleGuide(value, hasView) {
+  const fail = () => { throw new Error('extension_sale_guide_invalid'); };
+  const object = (v) => v && typeof v === 'object' && !Array.isArray(v);
+  const text = (v, limit) => typeof v === 'string' && v.trim() && v.length <= limit &&
+    !/[\u0000-\u001f\u007f\u202a-\u202e\u2066-\u2069]/u.test(v);
+  if (!hasView || !object(value) || value.version !== 1 ||
+      Object.keys(value).length !== 2 || !object(value.translations) ||
+      !Object.hasOwn(value.translations, 'en') || Object.keys(value.translations).length > 80) fail();
+  const translations = Object.create(null);
+  for (const [locale, copy] of Object.entries(value.translations)) {
+    if (!/^[a-z]{2,3}(-[A-Z]{2})?$/.test(locale) || !object(copy) ||
+        Object.keys(copy).length !== 2 || !text(copy.title, 80) ||
+        !Array.isArray(copy.steps) || !copy.steps.length || copy.steps.length > 12 ||
+        !copy.steps.every((step) => text(step, 240))) fail();
+    translations[locale] = Object.freeze({
+      title: copy.title.trim(),
+      steps: Object.freeze(copy.steps.map((step) => step.trim())),
+    });
+  }
+  return Object.freeze(translations);
 }
 
 // A field request only arranges values already rendered by the host. It

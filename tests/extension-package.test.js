@@ -73,3 +73,13 @@ test('basket details must opt into a supported capability in the signed package'
     fs.rmdirSync(dir);
   }
 });
+
+test('a guide cannot silently opt into an unsupported till capability', () => {
+  const contributes = { saleGuide: { version: 1, translations: { en: { title: 'Pick', steps: ['Count'] } } } };
+  const missing = bundle({ contributes });
+  assert.throws(() => verifyExtensionPackage(missing.manifest, missing.contents, options),
+    { code: 'extension_sale_guide_capability_required' });
+  const newer = bundle({ contributes, requiredCapabilities: ['sales.guide.v1'] });
+  assert.throws(() => verifyExtensionPackage(newer.manifest, newer.contents, options),
+    { code: 'extension_incompatible' });
+});

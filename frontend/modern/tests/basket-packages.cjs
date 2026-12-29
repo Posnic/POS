@@ -35,6 +35,16 @@ module.exports = function basketPackages() {
             ui: { html: 'view.html', css: 'view.css', script: 'view.js' },
             contributes: { basketDetails: { version: 1, fields } }
         };
+        if(process.argv.includes('--sale-guides')){
+            metadata.displayName=id==='example.pick'?'Order packing':'Gift service';
+            metadata.requiredCapabilities.push('sales.guide.v1');
+            metadata.contributes.saleGuide={version:1,translations:{
+                en:id==='example.pick'?
+                    {title:'Pack the order',steps:['Check the item count against the basket.', 'Place cold drinks in a separate bag.']}:
+                    {title:'Gift collection',steps:['Confirm the collection name.', 'Attach the gift tag before sealing the bag.']},
+                ar:{title:'تجهيز الطلب',steps:['تحقق من عدد المنتجات.']}
+            }};
+        }
         const contents = {
             'extension.json': JSON.stringify(metadata), 'state.json': '{}',
             'worker.js': 'throw Error("Unexpected command");',

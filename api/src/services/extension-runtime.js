@@ -15,6 +15,7 @@ const capabilities = Object.freeze([
   'documents.preview.v1',
   'sales.workspace-contributions.v1',
   'sales.basket-details.v1',
+  'sales.guide.v1',
   'stock.durable-debit.v1',
   'stock.lifecycle.v1',
   'sales.adjusted-quantity.v1',

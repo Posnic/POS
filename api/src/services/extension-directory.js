@@ -14,7 +14,20 @@ function supportsBasketDetails(req, registry = runtime) {
   );
 }
 
-async function visibleExtensions(req, registry = runtime) {
+function supportsSaleGuides(req, registry = runtime) {
+  return !req.isApiKey && registry.list().some((item) => item.saleGuide && readableView(req, item));
+}
+
+async function saleGuidesFor(req, registry = runtime) {
+  const locale = typeof req.query?.locale === 'string' ? req.query.locale : 'en';
+  const { extensions } = await visibleExtensions(req, registry, true);
+  return extensions.filter((item) => item.saleGuide).map(({ id, displayName, saleGuide }) => {
+    const language = [locale, locale.split('-')[0], 'en'].find((key) => Object.hasOwn(saleGuide, key));
+    return { id, displayName, language, ...saleGuide[language] };
+  }).sort((a, b) => a.id.localeCompare(b.id, 'en'));
+}
+
+async function visibleExtensions(req, registry = runtime, includeGuides = false) {
   if (req.isApiKey) access.fail('Extension staff session required.', 403);
   const scope = await access.context(req);
   const rows = await req.db
@@ -52,6 +65,7 @@ async function visibleExtensions(req, registry = runtime) {
       displayName: item.displayName || item.id,
       version: item.version,
       ...(['sales', 'inventory', 'manage'].includes(item.menu) ? { menu: item.menu } : {}),
+      ...(includeGuides && item.saleGuide && !disabled.has(item.id) && { saleGuide: item.saleGuide }),
       salesWorkspace: item.salesWorkspace || null,
       ...(item.basketDetails?.length && !disabled.has(item.id) && { basketDetails: item.basketDetails }),
       printProfiles: disabled.has(item.id) ? [] : item.printProfiles || [],
@@ -69,4 +83,4 @@ async function basketFieldsFor(req, registry = runtime) {
   return require('./extension-ui-contributions').basketFields.filter((field) => requested.has(field));
 }
 
-module.exports = { visibleExtensions, basketFieldsFor, supportsBasketDetails };
+module.exports = { supportsSaleGuides, saleGuidesFor, visibleExtensions, basketFieldsFor, supportsBasketDetails };

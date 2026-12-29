@@ -253,6 +253,22 @@
 .modern-sale #sale-cart .cart-heading { position: relative; }
 .modern-sale [id^="kb-ext-"] kbd:empty { display:none; }
 @media (min-width:761px) { .modern-sale #products .sale-action-error { display:none; } }
+#sale-extension-guides {
+    width:min(32rem,95vw); max-height:85dvh; padding:0 1rem 1rem;
+    background:var(--paper); color:var(--ink); overflow-wrap:anywhere;
+}
+#sale-extension-guides > div {
+    position:sticky; top:0; display:flex; flex-wrap:wrap; align-items:center;
+    justify-content:space-between; gap:.5rem; padding-block:.75rem; background:var(--paper);
+}
+#sale-extension-guides :is(h2,h3,ol) { margin:0; }
+#sale-extension-guides h2 { font-size:1.1em; flex:1 1 10em; }
+#sale-extension-guides button { min-height:44px; }
+#sale-extension-guides article { border-block-start:var(--edge); padding-block:.75rem; }
+#sale-extension-guides article bdi { font-size:.85em; }
+#sale-extension-guides h3 { margin-block:.4rem; }
+#sale-extension-guides ol { padding-inline-start:1.5em; }
+#sale-extension-guides li { line-height:1.5; margin-block-start:.4rem; }
 .modern-sale .sale-action-error:empty { display:none; }
 .modern-sale .sale-action-error { margin:0; overflow-wrap:anywhere; color:var(--ink); }
 .modern-sale .coupon-more [id^="kb-ext-"] kbd:not(:empty) { margin-inline-start:.5em; }

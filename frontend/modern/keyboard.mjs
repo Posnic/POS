@@ -149,7 +149,7 @@ export function mountKeyboard(root,{on,wide,bindings,t,search,customer,money,loc
         hints.set(id,key);
     }
     // Only host-resolved, authorized actions. Never interpret manifest code.
-    const sharedActions=new Set();
+    const sharedActions=new Map();
     // Keep optional failures separate from payment and stock notices. On a
     // compact till only one pane is visible. Never reopen More over a sale.
     let failure,feedback;
@@ -171,7 +171,6 @@ export function mountKeyboard(root,{on,wide,bindings,t,search,customer,money,loc
             typeof item.label!=='string' || !item.label.trim() || typeof item.invoke!=='function')continue;
         const id='page:keyboard-sale.ext-'+item.id;
         if(sharedActions.has(id))continue;
-        sharedActions.add(id);
         const label=item.label.trim();
         const button=action(menu,'ext-'+item.id,label,id,async()=>{
             if(signal.aborted || button.disabled)return;
@@ -194,6 +193,16 @@ export function mountKeyboard(root,{on,wide,bindings,t,search,customer,money,loc
             }
         });
         button.type='button';
+        sharedActions.set(id,button);
+        if(typeof item.watch==='function'){
+            button.hidden=true;
+            const update=visible=>{
+                if(signal.aborted || button.hidden===!visible)return;
+                button.hidden=!visible;
+                root.dispatchEvent(new Event('sale-actions-changed'));
+            };
+            Promise.resolve().then(()=>item.watch(update)).catch(()=>update(false));
+        }
         billActions?.register(button);
         defaults.set(id,null);
     }

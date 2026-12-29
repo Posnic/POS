@@ -121,3 +121,60 @@ the user's shortcut preference. Live package changes still need a host bridge.
 
 Run `node frontend/modern/tests/sale-actions.cjs` from the repository root
 to exercise the adapter in a synthetic browser session.
+
+## Signed cashier guides
+
+A shop can offer packing instructions without editing Sales. Add this
+declaration to an approved package with a signed view. Keep the package's
+other required capabilities. The host must support `sales.guide.v1` before
+the package can be activated.
+
+```json
+{
+  "displayName": "Packing",
+  "requiredCapabilities": ["sales.guide.v1"],
+  "contributes": {
+    "saleGuide": {
+      "version": 1,
+      "translations": {
+        "en": {
+          "title": "Pack the order",
+          "steps": ["Check the item count against the basket.", "Bag cold drinks separately."]
+        },
+        "de": {
+          "title": "Bestellung verpacken",
+          "steps": ["Artikelanzahl mit dem Warenkorb abgleichen.", "Kalte Getränke separat verpacken."]
+        }
+      }
+    }
+  }
+}
+```
+
+Open **More → Help · Extensions** in Keyboard, Touch or Modern. An operator
+can assign a key in Shortcuts. This contextual command opens one host dialog
+for all eligible guides in extension ID order. Escape returns to the till.
+The host treats titles and steps as plain text. Each article identifies its
+source. No extension script runs and no basket data goes to an extension.
+
+Use a language code such as `ta` or `pt-BR`. The host tries the operator's
+locale, language and then the required English copy. Supply up to 80 locales,
+an 80-character title and 1–12 steps of up to 240 characters each. Control
+characters, extra properties and unsupported versions fail validation.
+Only include public operating instructions suitable for authorized staff.
+Never include secrets or customer records.
+
+The till checks availability in the background at mount when the host has
+a readable candidate. Discovery returns only availability and session scope.
+Each opening rechecks branch installation, digest, staff access and enabled
+state. Removal of the last guide hides the action on the next successful
+lookup. Close a previously opened dialog to discard its snapshot. Reopen
+Sales after first installation, reactivation or failed discovery. A request
+failure leaves checkout available. There is no new route, payment command,
+database collection or synchronization lane. Signed packages and installation
+grants must already be available on each till. This does not change Classic's
+sales workspace or introduce a marketplace.
+
+Local fixture flags for `frontend/modern/tests/sandbox.cjs` are
+`--basket-fields --sale-guides` and optionally `--basket-no-access`.
+The fixtures generate temporary signed packages for a synthetic database.

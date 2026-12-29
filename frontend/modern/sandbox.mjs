@@ -657,6 +657,20 @@ async function start(client) {
                 return view;
             }
         }:{}),
+        ...(session.saleGuidesAvailable===true && {
+            async loadSaleGuides(availability=false){
+                check();
+                const result=await new Promise((resolve,reject)=>client.get({
+                    url:'sales/keyboard-preview',timeout:2500,quietStatuses:[403,404,409,500,502,503],
+                    data:{kind:'sale-guides',availability,locale,register_id,expectedUser:session.user,expectedBranch:session.branch}
+                },resolve,reject));
+                check();
+                if(result.branch!==session.branch || result.user!==session.user)throw Error();
+                if(availability)return result.available===true;
+                if(!Array.isArray(result.guides))throw Error();
+                return result.guides;
+            }
+        }),
         ...(session.basketDetailsAvailable===true && {
             async loadBasketFields(){
                 check();

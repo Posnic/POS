@@ -90,9 +90,10 @@ test('basket field requests require a signed view and only accept named host val
 });
 
 test('basket contributions require current staff permission and matching branch package', async () => {
-  const { basketFieldsFor, supportsBasketDetails } = require('../api/src/services/extension-directory');
+  const { saleGuidesFor, supportsSaleGuides, basketFieldsFor, supportsBasketDetails } = require('../api/src/services/extension-directory');
   const licenseId = 'ab'.repeat(12), branchId = 'cd'.repeat(12);
-  const registry = { list: () => [{ id: 'example.pick', view: {}, packageDigest: 'a', basketDetails: ['barcode'] }] };
+  const registry = { list: () => [{ id: 'example.pick', view: {}, packageDigest: 'a', basketDetails: ['barcode'],
+    saleGuide: { en: { title: 'Pack' }, ta: { title: 'Tamil' } } }] };
   const req = { tenantContext: { licenseId, branchId }, user: { usertype: 'cashier' },
     db: { collection: name => ({
       findOne: async q => String(q._id) === branchId && String(q.license) === licenseId ? {} : null,
@@ -103,13 +104,37 @@ test('basket contributions require current staff permission and matching branch 
           ? [{ extensionId: 'example.pick', packageDigest: 'a' }] : [] };
       }
     }) } };
+  assert.equal(supportsSaleGuides(req, registry), false);
+  assert.deepEqual(await saleGuidesFor(req, registry), []);
   assert.equal(supportsBasketDetails(req, registry), false);
   assert.deepEqual(await basketFieldsFor(req, registry), []);
   req.user.access = { extensions: { read: true } };
+  assert.equal(supportsSaleGuides(req, registry), true);
+  assert.equal(supportsSaleGuides({ ...req, isApiKey: true }, registry), false);
+  for (const [locale, language] of [['ta-IN', 'ta'], ['ta', 'ta'], ['de', 'en'], ['constructor', 'en']]) {
+    const guides = await saleGuidesFor({ ...req, query: { locale } }, registry);
+    assert.equal(guides[0].language, language);
+  }
+  assert.deepEqual(await saleGuidesFor(req, { list: () => [{ ...registry.list()[0], packageDigest: 'b' }] }), []);
   assert.equal(supportsBasketDetails(req, registry), true);
   assert.equal(supportsBasketDetails({ ...req, isApiKey: true }, registry), false);
   assert.equal(supportsBasketDetails(req, { list: () => [{ ...registry.list()[0], view: null }] }), false);
   assert.deepEqual(await basketFieldsFor(req, registry), ['barcode']);
   assert.deepEqual(await basketFieldsFor(req, { list: () => [{ ...registry.list()[0], packageDigest: 'b' }] }), []);
   await assert.rejects(basketFieldsFor({ ...req, isApiKey: true }, registry), { status: 403 });
+});
+
+test('signed guides accept bounded text and no additional behavior', () => {
+  const en = { title: 'Packing', steps: ['Count the items'] };
+  const guide = { version: 1, translations: { en } };
+  const read = (saleGuide, view = true) => uiContributions({ saleGuide }, view).saleGuide;
+  assert.ok(Object.isFrozen(read(guide).en.steps));
+  assert.throws(() => read(guide, false), /extension_sale_guide_invalid/);
+  for (const invalid of [null, { ...guide, version: 2 }, { ...guide, action: 'finish' },
+    { version: 1, translations: { fr: en } }, { version: 1, translations: { en, invalid: en } },
+    ...[{ steps: [] }, { steps: [' '] }, { title: 'a'.repeat(81) }, { url: 'remote' },
+      { steps: ['a'.repeat(241)] }, { steps: Array(13).fill('step') }].map(change =>
+      ({ version: 1, translations: { en: { ...en, ...change } } }))]) {
+    assert.throws(() => read(invalid), /extension_sale_guide_invalid/);
+  }
 });

@@ -126,6 +126,7 @@ export function mountShortcuts(root, bindings, on, showCart, compact, t = (_,fal
         else if(keyboard)for(const id of keyboard.defaults.keys()){
             if(!keyboard.sharedActions?.has(id))map.delete(id);
         }
+        for(const [id,button] of keyboard?.sharedActions || [])if(button.hidden)map.delete(id);
         for(const [id,key] of optionalDefaults){
             if(id===moreId && !keyboard.active() && !get(moreSelector)){
                 map.delete(id);
@@ -218,6 +219,7 @@ export function mountShortcuts(root, bindings, on, showCart, compact, t = (_,fal
         const map=keys();
         select.set(actions.filter(([id])=>{
             if(id===moreId && !get(moreSelector))return false;
+            if(keyboard?.sharedActions?.get(id)?.hidden)return false;
             return map.has(id) || optionalDefaults.has(id) || keyboard?.sharedActions?.has(id) || (keyboard?.active() && keyboard.defaults.has(id));
         }));
         guide.showModal();
@@ -340,6 +342,7 @@ export function mountShortcuts(root, bindings, on, showCart, compact, t = (_,fal
         }
     });
     if(keyboard){
+        on(root,'sale-actions-changed',refresh);
         on(get('.layout-choice'),'change',refresh);
         on(window.matchMedia('(min-width:960px)'),'change',refresh);
     }

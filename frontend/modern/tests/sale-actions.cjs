@@ -14,9 +14,9 @@ run(async(page,packs,errors)=>{
             return new Promise((resolve,reject)=>{window.finish=resolve;window.fail=reject;});
         }};
         const blocked=()=>{throw Error('unexpected call');};
-        window.start=keyboardActions=>mountSale(document.querySelector('main'),{
+        window.start=(keyboardActions,loadSaleGuides)=>mountSale(document.querySelector('main'),{
             shop:'Willow',registerName:'01',currency:'INR',digits:2,locale:'en',bindings,
-            catalog:[],customers:[],keyboardActions,preview:blocked,pay:blocked
+            catalog:[],customers:[],keyboardActions,loadSaleGuides,preview:blocked,pay:blocked
         });
         window.removeSale=start([wrap,...Array.from({length:6},(_,i)=>({
             ...wrap,id:'extra-'+i,label:'Optional service '+(i+1)
@@ -97,6 +97,44 @@ run(async(page,packs,errors)=>{
     await key('w');
     assert.equal(await page.evaluate(()=>calls.length),8);
     assert.equal(await page.$('[id^=kb-ext-],.sale-action-error:not(:empty)'),null);
+    // A closed guide must not appear again after reconnection. Its text
+    // is inert even when a translated instruction resembles HTML.
+    await page.evaluate(()=>{
+        removeSale();
+        window.requests=[];
+        window.removeSale=start([],async (availability=false)=>{
+            requests.push(availability);
+            if(availability)return true;
+            return new Promise((resolve,reject)=>{window.loaded=resolve;window.offline=reject;});
+        });
+    });
+    const guide='#sale-extension-guides';
+    const help='#kb-ext-sale-guides';
+    const open=async()=>{
+        await key('a');
+        await page.waitForSelector(help+':enabled',{visible:true,timeout:1500});
+        await page.keyboard.press('Enter');
+        await page.waitForSelector(guide+' button:focus',{timeout:1500});
+    };
+    await open();
+    await page.keyboard.press('Escape');
+    await page.evaluate(()=>loaded([{title:'Old',steps:['Late']}]));
+    await page.waitForSelector(guide,{hidden:true,timeout:1500});
+    await open();
+    await page.evaluate(()=>offline(Error('private network details')));
+    await page.waitForFunction(()=>document.querySelector('#sale-extension-guides p')?.textContent.includes('Try again'));
+    await page.keyboard.press('Escape');
+    await open();
+    await page.evaluate(()=>loaded([{id:'example.test',language:'ar',title:'تجهيز الطلب',
+        steps:['تحقق من عدد المنتجات.', '<button>ABC-123</button>']}]));
+    await page.waitForSelector(guide+' li');
+    assert.equal(await page.$(guide+' li button'),null);
+    assert.deepEqual(await page.$$eval(guide+' li',items=>items.map(el=>getComputedStyle(el).direction)),['rtl','rtl']);
+    assert.deepEqual(await page.$$eval(guide+' li bdi',items=>items.map(el=>getComputedStyle(el).direction)),['rtl','ltr']);
+    assert.equal(await page.$eval(guide+' article',el=>el.lang),'ar');
+    assert.deepEqual(await page.evaluate(()=>requests),[true,false,false,false]);
+    if(process.env.BOARD)await page.screenshot({path:process.env.BOARD+'/guides-rtl.png'});
+    await page.keyboard.press('Escape');
     assert.deepEqual(errors,[]);
     console.log('Touch, Keyboard and Modern commands, remap, retry, focus and unmount passed');
 }).catch(error=>{console.error(error);process.exitCode=1;});
