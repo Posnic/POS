@@ -82,7 +82,12 @@ async function upload(t, page, scope, db, descriptor, { filename, permission, ti
     // retry a key press on timeout, as the first upload may already be in flight.
     const picker = page.locator('#px-upload input[type=file]');
     await picker.focus();
+    assert.equal(await picker.evaluate(el => document.activeElement === el), true);
     await page.keyboard.press('Tab');
+    // Offscreen Electron can acknowledge the key before the renderer moves
+    // focus. Wait for the same keyboard transition without sending another key.
+    await page.waitForFunction(el => document.activeElement === el, await verify.elementHandle(),
+      { polling: 40, timeout: 3000 });
     assert.equal(await verify.evaluate(el => document.activeElement === el), true);
     await page.keyboard.press('Enter');
     await page.getByText(/Approved by Posnic for this ZIP/).waitFor();

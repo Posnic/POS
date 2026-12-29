@@ -177,6 +177,10 @@ The example reads a separate synthetic event feed. It checks the company, shop, 
 
 ### Read-only company reconciliation
 
+The practice and QuickBooks sandbox supervisors request MongoDB majority acknowledgement with journaling for every company journal change. A sale or refund waits for the reservation acknowledgement before provider dispatch. If the acknowledgement is missing, inspect the same event in the journal and reconcile its original document number. Leave a claim with no visible receipt pending. Never delete a reservation or issue a replacement event to force a retry. A saved claim can survive even when the client never received its acknowledgement.
+
+With a cached MongoDB binary configured in MONGOMS_SYSTEM_BINARY, run `node --test --test-name-pattern="database restart before provider visibility|unacknowledged reservation" tests/extension-quickbooks.test.cjs`. The local test reopens the same isolated WiredTiger database after each simulated lost reply and checks the write concerns on captured database commands. Provider access remains synthetic. An orderly database restart cannot establish behavior under power loss or storage failure.
+
 Call `await outbox.reconcile()` on the connected practice companion to compare journal claims, settled events and simulated provider documents. The report covers one shop and company. Before returning it, the companion rereads the settled events it used, the provider receipts and the journal revision. If a comparison detects a change, run reconciliation again. A changed receipt can invalidate the balance for later refunds. A failed scan never authorizes another export. These comparisons detect changes between reads and do not lock the external provider. The practice scan stops above 200 provider records. It never writes a receipt, acknowledges a till or retries an export.
 
 | Status | What to do |

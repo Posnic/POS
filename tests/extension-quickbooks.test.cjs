@@ -724,7 +724,7 @@ async function exerciseTransport(t, pressure) {
 
 // Exercise actual reservation filters against a single synthetic document. The
 // in-memory adapter cannot establish MongoDB durability or process isolation.
-async function delayedTransport() {
+async function delayedTransport(database) {
   const { createRequire } = require('node:module');
   const api = createRequire(require.resolve('../api/package.json'));
   const sift = createRequire(api.resolve('mongoose'))('sift').default;
@@ -738,7 +738,7 @@ async function delayedTransport() {
     },
     async updateOne(filter, update, options) {
       if (!f.row && options?.upsert) f.row = { ...filter, ...update.$setOnInsert };
-      if (!sift(filter)(f.row)) return { modifiedCount: 0 };
+      if (!sift(filter)(f.row)) return { acknowledged: true, modifiedCount: 0 };
       const row = f.row;
       if (update.$push) row.jobs.push(structuredClone(update.$push.jobs));
       if (update.$pull) row.jobs = row.jobs.filter(j => !sift(update.$pull.jobs)(j));
@@ -750,7 +750,7 @@ async function delayedTransport() {
           row.jobs.find(j => j.jobId === id)[key.slice(7)] = value;
         }
       }
-      return { modifiedCount: 1 };
+      return { acknowledged: !f.loseJournalAck, modifiedCount: 1 };
     },
   };
   f.till = {
@@ -758,20 +758,20 @@ async function delayedTransport() {
     async acknowledge(id, event, revision, receipt, connectionRevision) {
       assert.equal(id, company);
       assert.equal(revision, f.revision++);
-      assert.equal(connectionRevision, f.row.connectionRevision);
+      assert.equal(connectionRevision, database ? (await database().collection('sandbox_export_journal').findOne()).connectionRevision : f.row.connectionRevision);
       state.jobs.find(j => j.jobId === company + ':' + event).status = 'posted';
       f.acknowledgements.push(receipt);
       return { posted: true };
     },
   };
   f.open = () => sandboxOutbox({
-    db: { databaseName: 'quickbooks_sandbox', collection: () => journal },
+    db: database ? database() : { databaseName: 'quickbooks_sandbox', collection: () => journal },
     shop, company, realmId: '5678',
     authorization: () => ({ environment: 'sandbox', realmId: '5678', shop, company,
       expiresAt: Date.now() + 60000, accessToken: 'synthetic-only' }),
     readEvent: async id => id === source.eventId ? { ...source, settled: !f.corrected } : credit,
     checkAccess: async () => {
-      if (f.row.jobs.length && f.pause) {
+      if (f.pause && f.row.jobs.length) {
         const pause = f.pause;
         delete f.pause;
         await pause();
@@ -789,7 +789,7 @@ async function delayedTransport() {
       }
       const query = new URL(url).searchParams.get('query');
       const [, entity, number] = /FROM (\w+) WHERE DocNumber = '([^']+)'/.exec(query);
-      if (f.row.jobs.length === 2 && f.beforeRefund) f.pause = f.beforeRefund;
+      if (f.beforeRefund && f.row.jobs.length === 2) f.pause = f.beforeRefund;
       const row = f.visible && f.receipts.get(number);
       return Response.json({ QueryResponse: row ? { [entity]: [row] } : {} });
     },
@@ -871,4 +871,57 @@ test('disconnect after acceptance preserves the uncertain claim across renewed c
   assert.equal(await replay(), 'posted');
   assert.deepEqual(f.writes, [request.requestId]);
   assert.deepEqual(f.acknowledgements, ['101']);
+});
+
+test('unacknowledged reservation prevents dispatch and stays uncertain on retry', async () => {
+  const f = await delayedTransport();
+  f.loseJournalAck = true;
+  await assert.rejects(f.open().replay(f.till, source.eventId), /journal acknowledgement required/);
+  f.loseJournalAck = false;
+  assert.equal(await f.open().replay(f.till, source.eventId), 'uncertain');
+  assert.deepEqual(f.writes, []);
+  assert.deepEqual(f.acknowledgements, []);
+});
+
+test('sale and refund claims survive database restart before provider visibility', sandboxTest, async t => {
+  const { MongoMemoryServer } = require('mongodb-memory-server');
+  const { MongoClient } = require('mongodb');
+  const mongo = await MongoMemoryServer.create({ instance: { storageEngine: 'wiredTiger' } });
+  const concerns = [];
+  let client;
+  t.after(async () => { await client?.close(); await mongo.stop(); });
+  async function connect() {
+    client = await MongoClient.connect(mongo.getUri(), { monitorCommands: true });
+    client.on('commandStarted', ({ command }) => {
+      if (command.update === 'sandbox_export_journal') concerns.push(command.writeConcern);
+    });
+  }
+  await connect();
+  const database = () => client.db('quickbooks_sandbox');
+  const f = await delayedTransport(database);
+  for (const [index, event] of [source, credit].entries()) {
+    const replay = () => f.open().replay(f.till, event.eventId);
+    assert.equal(await replay(), 'uncertain');
+    f.visible = false;
+    await client.close();
+    await mongo.stop({ doCleanup: false });
+    await mongo.start();
+    await connect();
+    const row = await database().collection('sandbox_export_journal').findOne();
+    assert.equal(row.jobs.length, index + 1);
+    assert.equal(row.jobs[index].posted, false);
+    assert.deepEqual(await Promise.all([replay(), replay()]), ['uncertain', 'uncertain']);
+    assert.equal(f.writes.length, index + 1);
+    assert.equal(f.acknowledgements.length, index);
+    f.visible = true;
+    assert.equal(await replay(), 'posted');
+    assert.equal(await replay(), 'posted');
+  }
+  assert.deepEqual(f.writes, [request.requestId, reversal.requestId]);
+  assert.deepEqual(f.acknowledgements, ['101', '102']);
+  assert.deepEqual(await f.open().reconcile(f.till),
+    [job, refund].map(j => ({ jobId: j.jobId, status: 'matched' })));
+  await f.open().disconnect();
+  assert.equal(concerns.length, 6);
+  for (const concern of concerns) assert.deepEqual(concern, { w: 'majority', j: true });
 });

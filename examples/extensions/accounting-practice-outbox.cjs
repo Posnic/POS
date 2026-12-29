@@ -16,9 +16,17 @@ function practiceOutbox(db, shop, company, readEvent, sandbox) {
   const receipts = db.collection('practice_provider_receipts');
   const key = JSON.stringify([shop, company]);
   const scope = sandbox ? { _id: key, realmId: sandbox.realmId } : { _id: key };
+  // Provider acceptance can outlive this process. Require durable consent,
+  // reservations and receipt transitions before advancing either side.
+  const writeConcern = { w: 'majority', j: true };
+  async function updateJournal(filter, change, options) {
+    const result = await journal.updateOne(filter, change, { ...options, writeConcern });
+    requireDemo(result.acknowledged === true, 'Accounting journal acknowledgement required');
+    return result;
+  }
   async function connect({ consent, item, account }) {
     requireDemo(consent === true && demo(item) && demo(account), 'Demo consent required');
-    await journal.updateOne(
+    await updateJournal(
       scope,
       {
         $set: { connected: true, item, account },
@@ -29,7 +37,7 @@ function practiceOutbox(db, shop, company, readEvent, sandbox) {
     );
   }
   async function disconnect() {
-    await journal.updateOne(
+    await updateJournal(
       scope,
       { $set: { connected: false }, $inc: { revision: 1, connectionRevision: 1 } }
     );
@@ -227,7 +235,7 @@ function practiceOutbox(db, shop, company, readEvent, sandbox) {
         if (!confirmed) return 'uncertain';
         requireDemo(confirmed === receiptId, 'Receipt conflict');
         if (!prior.posted) {
-          const result = await journal.updateOne(
+          const result = await updateJournal(
             { ...expected, 'jobs.jobId': jobId },
             {
               $set: { 'jobs.$.posted': true, 'jobs.$.receiptId': receiptId },
@@ -285,13 +293,13 @@ function practiceOutbox(db, shop, company, readEvent, sandbox) {
       }
       await checkBalance();
       const reservation = { jobId, claimRevision: current.revision + 1, posted: false };
-      const claim = await journal.updateOne(expected, {
+      const claim = await updateJournal(expected, {
         $push: { jobs: { ...reservation, document, request } },
         $inc: { revision: 1 },
       });
       if (!claim.modifiedCount) continue;
       if (simulation.stopBeforeWrite) return 'uncertain';
-      const releaseUnsent = () => journal.updateOne(
+      const releaseUnsent = () => updateJournal(
         { ...scope, jobs: { $elemMatch: reservation } },
         { $pull: { jobs: reservation }, $inc: { revision: 1 } }
       );
@@ -340,7 +348,7 @@ function practiceOutbox(db, shop, company, readEvent, sandbox) {
         // Later replay must use the deterministic document lookup above.
         try {
           const receiptId = await sandbox.create(request, confirmDispatch);
-          const pinned = await journal.updateOne(
+          const pinned = await updateJournal(
             { ...scope, jobs: { $elemMatch: reservation } },
             { $set: { 'jobs.$.receiptId': receiptId }, $inc: { revision: 1 } }
           );
@@ -356,11 +364,12 @@ function practiceOutbox(db, shop, company, readEvent, sandbox) {
       }
       // Only the winning claimant can reach this simulated provider. The
       // receipt collection deliberately has no event uniqueness constraint.
-      await receipts.insertOne({
+      const inserted = await receipts.insertOne({
         scope: key,
         jobId,
         provider: quickbooks.simulateReceipt(request),
-      });
+      }, { writeConcern });
+      requireDemo(inserted.acknowledged === true, 'Practice receipt acknowledgement required');
       if (simulation.loseReply) return 'uncertain';
     }
     return 'uncertain';
