@@ -335,7 +335,10 @@ async function prepare(req, question) {
     // An unparseable amount with a tender can be a correction. Never reuse
     // the previous amount or treat the tender as a payment breakdown query.
     const retry =
-      !parsed && !number && /^(?:[₹$€£]|[a-z]{2,3}\.? *)?[+-]?\d/iu.test(text) && tenderSuffix.test(text);
+      !parsed &&
+      !number &&
+      /^(?:[₹$€£]|[a-z]{2,3}\.? *)?[+-]?\d/iu.test(text) &&
+      tenderSuffix.test(text);
     if (!parsed && !number && !retry) return null;
     const previous = await platform.previousAnswer(req, req.body.conversation_id);
     if (!previous?.invoice_payment_draft) return null;
