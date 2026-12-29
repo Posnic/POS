@@ -6168,6 +6168,9 @@ PosnicPro.INFOBAR_LIST_ADDS = {
  */
 $(document).on('keydown.infobarEscape', function (e) {
     if (e.key !== 'Escape' && e.keyCode !== 27) return;
+    // Select2 closes its popup before the event reaches the document.
+    // Keep the underlying editor and its unsaved fields open.
+    if (e.isDefaultPrevented() || $(e.target).is('.select2-search__field')) return;
     var $open = $('.infobar-settings-sidebar.sidebarshow, .infobar-settings-sidebar.sidebarview');
     if (!$open.length) return;
     $open.last().find('.infobar-settings-close').first().trigger('click');
