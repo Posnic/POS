@@ -802,129 +802,15 @@ async function browserFlow(t, linked) {
     page.setDefaultTimeout(9000);
     page.on('pageerror', (e) => errors.push(e.message));
     if (linked) {
-      const origin = 'http://127.0.0.1:' + server.address().port;
-      await page.route('**/*', (route) =>
-        route
-          .request()
-          .url()
-          .startsWith(origin + '/')
-          ? route.continue({ headers: { ...route.request().headers(), authorization: auth } })
-          : route.abort()
-      );
-      await page.goto(origin);
-      await page.addStyleTag({ path: path.resolve('frontend/static/style/css/bootstrap.min.css') });
-      await page.evaluate((branch) => {
-        window.$ = (selector) => ({
-          hide() {
-            document.querySelectorAll(selector).forEach((n) => (n.style.display = 'none'));
-          },
-          show() {
-            document.querySelectorAll(selector).forEach((n) => (n.style.display = 'block'));
-          },
-        });
-        window.PosnicPro = {
-          HideSideBarModal() {},
-          local: { get: () => branch },
-          i18n: { t: (key, fallback) => fallback },
-          async request(p, done, fail) {
-            const res = await fetch('/' + p.url.replace('extensions/v1', 'extensions'), {
-              method: p.method,
-              body: p.data,
-              headers: {
-                'Content-Type': p.contentType || 'application/json',
-                'Idempotency-Key': p.idempotencyKey || 'demo-read',
-              },
-            });
-            const data = await res.json();
-            if (res.ok) done(data);
-            else fail({ responseJSON: data });
-          },
-        };
-      }, String(scope.branchId));
-      await page.addScriptTag({ path: 'frontend/static/script/js/core/extension-frame.js' });
-      await page.addScriptTag({ path: 'frontend/static/script/js/modules/js/extensions.js' });
+      const { dashboard, upload } = require('./helpers/extension-accounting-dashboard.cjs');
+      await dashboard(page, server, auth, scope);
       if (user === actor) {
-        const { root, publicKey, bytes, id, version } = descriptor;
-        const queue = require('../api/src/services/extension-install-queue');
-        const loader = require('../api/src/services/extension-package-loader');
-        const action = (name) => page.getByRole('button', { name, exact: true });
-        await page.evaluate(() => PosnicPro.extensions.showDataTablePage('upload'));
-        await page.locator('#px-upload[open] input[type=file]').setInputFiles({
-          name: 'accounting-practice.zip',
-          mimeType: 'application/zip',
-          buffer: bytes,
+        descriptor = await upload(t, page, scope, db, descriptor, {
+          filename: 'accounting-practice.zip',
+          permission: /Send reviewed demo event IDs/,
+          title: 'Accounting practice',
+          screenshot: 'QuickBooks-install.png',
         });
-        await action('Verify package').press('Enter');
-        await page.getByText(/Not reviewed by Posnic. Only continue/).waitFor();
-        await page.getByText(/Send reviewed demo event IDs/).waitFor();
-        const permissions = page.locator('#px-upload fieldset');
-        assert.equal(await permissions.evaluate((el) => el === document.activeElement), true);
-        const apply = action('Apply on next restart');
-        const description = await permissions.getAttribute('aria-description');
-        assert.ok(description.includes(id + ' ' + version));
-        assert.match(description, /Not reviewed by Posnic\. Only continue/);
-        assert.equal(await apply.getAttribute('aria-description'), description);
-        await permissions.press('Tab');
-        assert.equal(await apply.evaluate((el) => el === document.activeElement), true);
-        if (!process.env.POSNIC_TEST_EXTENSION_ELECTRON) {
-          const session = await page.context().newCDPSession(page);
-          try {
-            const { nodes } = await session.send('Accessibility.getFullAXTree');
-            for (const [role, name] of [
-              ['group', 'Access for this shop'],
-              ['button', 'Apply on next restart'],
-            ]) {
-              const node = nodes.find((n) => n.role?.value === role && n.name?.value === name);
-              assert.equal(node?.description?.value, description);
-            }
-          } finally {
-            await session.detach();
-          }
-        }
-        assert.equal(queue.read(root), null);
-        assert.equal(
-          await db.collection('extension_installations').countDocuments({ extensionId: id }),
-          0
-        );
-        const required = page.locator('input[type=checkbox]:checked:disabled');
-        assert.equal(await required.count(), 3);
-        if (process.env.PRINT_EVIDENCE_DIR)
-          await page.screenshot({
-            path: path.join(process.env.PRINT_EVIDENCE_DIR, 'QuickBooks-install.png'),
-            fullPage: true,
-          });
-        await action('Apply on next restart').press('Enter');
-        await action('Cancel queued installation').waitFor();
-        const pending = queue.read(root);
-        assert.equal(pending.id, id);
-        assert.ok(!registry.get(id));
-        const started = await loader.initializeInstalledExtensions({ root, publicKey, db });
-        if (started.release) t.after(() => started.release());
-        assert.deepEqual(started.failures, []);
-        assert.deepEqual(started.loaded, [id]);
-        descriptor = registry.get(id);
-        assert.equal(descriptor.packageDigest, pending.packageDigest);
-        const installed = await db.collection('extension_installations').findOne({
-          extensionId: id,
-          license: scope.license,
-          branch_id: scope.branchId,
-        });
-        assert.equal(installed.enabled, true);
-        assert.equal(installed.accessConsent.packageDigest, pending.packageDigest);
-        assert.deepEqual(installed.accessConsent.archiveReview, {
-          status: 'unreviewed',
-          sha256: AssetUpdater.hash(bytes),
-        });
-        assert.deepEqual(installed.accessConsent.permissions.slice().sort(), [
-          'reports.export',
-          'state.read',
-          'state.write',
-        ]);
-        await page.evaluate(() => PosnicPro.extensions.showDataTablePage('installed'));
-        await page
-          .getByRole('link', { name: 'Accounting practice · ' + version, exact: true })
-          .press('Enter');
-        await page.waitForURL('**/#/extensions/' + id);
       }
       await page.evaluate((id) => PosnicPro.extensions.showDetails(id), descriptor.id);
     } else {

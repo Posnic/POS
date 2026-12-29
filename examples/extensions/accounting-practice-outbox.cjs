@@ -10,15 +10,16 @@ function requireDemo(condition, reason) {
 
 // One small company journal lets the simulator reserve a refund and claim its
 // event in one compare-and-swap, even on a standalone MongoDB test server.
-function practiceOutbox(db, shop, company, readEvent) {
+function practiceOutbox(db, shop, company, readEvent, sandbox) {
   requireDemo(demo(shop) && demo(company), 'Invalid demo scope');
-  const journal = db.collection('practice_export_journal');
+  const journal = db.collection(sandbox ? 'sandbox_export_journal' : 'practice_export_journal');
   const receipts = db.collection('practice_provider_receipts');
   const key = JSON.stringify([shop, company]);
+  const scope = sandbox ? { _id: key, realmId: sandbox.realmId } : { _id: key };
   async function connect({ consent, item, account }) {
     requireDemo(consent === true && demo(item) && demo(account), 'Demo consent required');
     await journal.updateOne(
-      { _id: key },
+      scope,
       {
         $set: { connected: true, item, account },
         $inc: { revision: 1, connectionRevision: 1 },
@@ -29,18 +30,26 @@ function practiceOutbox(db, shop, company, readEvent) {
   }
   async function disconnect() {
     await journal.updateOne(
-      { _id: key },
+      scope,
       { $set: { connected: false }, $inc: { revision: 1, connectionRevision: 1 } }
     );
   }
   async function match(job) {
-    const rows = await receipts.find({ scope: key, jobId: job.jobId }).limit(2).toArray();
+    const rows = sandbox ? await sandbox.lookup(job) :
+      await receipts.find({ scope: key, jobId: job.jobId }).limit(2).toArray();
     if (!rows.length) return false;
     requireDemo(
       rows.length === 1 && job.request && (!job.posted || job.receiptId),
       'Receipt conflict'
     );
     const id = quickbooks.receiptId(job.request, rows[0].provider, job.receiptId);
+    if (sandbox) {
+      const other = await journal.findOne({ ...scope, jobs: { $elemMatch: {
+        jobId: { $ne: job.jobId }, 'request.entity': job.request.entity, receiptId: id,
+      } } });
+      requireDemo(!other, 'Receipt conflict');
+      return id;
+    }
     const other = await receipts.findOne({
       scope: key,
       _id: { $ne: rows[0]._id },
@@ -59,7 +68,7 @@ function practiceOutbox(db, shop, company, readEvent) {
     );
   }
   async function reconcile(till) {
-    const current = await journal.findOne({ _id: key });
+    const current = await journal.findOne(scope);
     requireDemo(current?.connected, 'Company disconnected');
     // Standalone journal audits have no till. A connector report must
     // belong to the same active till mapping throughout the scan.
@@ -77,7 +86,17 @@ function practiceOutbox(db, shop, company, readEvent) {
       return local.revision;
     }
     const revision = till && (await tillRevision());
-    const readReceipts = () => receipts.find({ scope: key }).sort({ _id: 1 }).limit(201).toArray();
+    async function readReceipts() {
+      if (!sandbox) return receipts.find({ scope: key }).sort({ _id: 1 }).limit(201).toArray();
+      // Query only document numbers reserved by this practice company.
+      const rows = [];
+      for (const job of current.jobs) {
+        requireDemo(await journal.findOne({ ...scope, connected: true, revision: current.revision },
+          { projection: { _id: 1 } }), 'Sandbox journal changed');
+        rows.push(...await sandbox.lookup(job));
+      }
+      return rows;
+    }
     const records = await readReceipts();
     const evidence = new Map();
     requireDemo(records.length <= 200, 'Check the practice receipt volume');
@@ -141,7 +160,7 @@ function practiceOutbox(db, shop, company, readEvent) {
     requireDemo(same(records, await readReceipts()), 'Practice receipts changed during reconciliation');
     if (till) requireDemo((await tillRevision()) === revision, 'Till changed during reconciliation');
     const unchanged = await journal.findOne(
-      { _id: key, connected: true, revision: current.revision },
+      { ...scope, connected: true, revision: current.revision },
       { projection: { _id: 1 } }
     );
     requireDemo(unchanged, 'Practice journal changed during reconciliation');
@@ -178,7 +197,7 @@ function practiceOutbox(db, shop, company, readEvent) {
     // A new connection is a different consent decision, even for the same mapping.
     let connectionRevision;
     for (let attempt = 0; attempt < 12; attempt++) {
-      const current = await journal.findOne({ _id: key });
+      const current = await journal.findOne(scope);
       if (attempt === 0) connectionRevision = current?.connectionRevision;
       requireDemo(
         current?.connected &&
@@ -188,7 +207,7 @@ function practiceOutbox(db, shop, company, readEvent) {
         'Company disconnected or mapping changed'
       );
       const source = await readEvent(eventId);
-      const expected = { _id: key, revision: current.revision, connectionRevision, connected: true };
+      const expected = { ...scope, revision: current.revision, connectionRevision, connected: true };
       const prior = current.jobs.find((j) => j.jobId === jobId);
       if (prior) {
         requireDemo(same(prior.document, document), 'Event conflict');
@@ -221,7 +240,9 @@ function practiceOutbox(db, shop, company, readEvent) {
           continue;
         }
         if (job.status !== 'posted') {
-          const result = await till.acknowledge(company, eventId, revision);
+          const result = sandbox
+            ? await till.acknowledge(company, eventId, revision, receiptId, connectionRevision)
+            : await till.acknowledge(company, eventId, revision);
           requireDemo(result.posted === true, 'Check the local receipt');
         }
         return 'posted';
@@ -234,7 +255,7 @@ function practiceOutbox(db, shop, company, readEvent) {
       if (await match({ ...job, request })) {
         // A second till can claim and post between the journal read and
         // receipt lookup. Reconcile its claim through the normal checks.
-        const latest = await journal.findOne({ _id: key });
+        const latest = await journal.findOne(scope);
         if (latest?.jobs.some((entry) => entry.jobId === jobId)) continue;
         throw Error('Receipt without a journal entry');
       }
@@ -281,7 +302,7 @@ function practiceOutbox(db, shop, company, readEvent) {
           'Till disconnected or changed'
         );
         const live = await journal.findOne({
-          _id: key,
+          ...scope,
           connected: true,
           connectionRevision: current.connectionRevision,
           item,
@@ -293,10 +314,25 @@ function practiceOutbox(db, shop, company, readEvent) {
         // Only this writer knows it has not attempted a send. Never release
         // an earlier uncertain claim or a claim after entering provider I/O.
         await journal.updateOne(
-          { _id: key, jobs: { $elemMatch: reservation } },
+          { ...scope, jobs: { $elemMatch: reservation } },
           { $pull: { jobs: reservation }, $inc: { revision: 1 } }
         );
         throw error;
+      }
+      if (sandbox) {
+        // No write retry after a timeout, malformed reply or lost authorization.
+        // Later replay must use the deterministic document lookup above.
+        try {
+          const receiptId = await sandbox.create(request);
+          const pinned = await journal.updateOne(
+            { ...scope, jobs: { $elemMatch: reservation } },
+            { $set: { 'jobs.$.receiptId': receiptId }, $inc: { revision: 1 } }
+          );
+          if (!pinned.modifiedCount) return 'uncertain';
+        } catch {
+          return 'uncertain';
+        }
+        continue;
       }
       // Only the winning claimant can reach this simulated provider. The
       // receipt collection deliberately has no event uniqueness constraint.
