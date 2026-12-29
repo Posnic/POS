@@ -166,7 +166,7 @@ test('an independently constructed refund response must match the reviewed reque
 });
 
 test('sandbox transport binds the company, reconciles lost replies and never posts twice', {
-  skip: !process.env.MONGOMS_SYSTEM_BINARY, timeout: 60000,
+  skip: !process.env.MONGOMS_SYSTEM_BINARY, timeout: 90000,
 }, async t => {
   const { MongoMemoryServer } = require('mongodb-memory-server');
   const { MongoClient } = require('mongodb');
@@ -176,8 +176,27 @@ test('sandbox transport binds the company, reconciles lost replies and never pos
   t.after(async () => { await client.close(); await mongo.stop(); });
   const db = client.db('quickbooks_sandbox');
   const grant = { shop, company, environment: 'sandbox', realmId: '123456',
-    accessToken: 'synthetic-only', expiresAt: Date.now() + 60000 };
-  const docs = new Map(), writes = [], calls = [], events = new Map([[source.eventId, source], [credit.eventId, credit]]);
+    accessToken: 'synthetic-only', expiresAt: Date.now() + 120000 };
+  const docs = new Map(), writes = [], calls = [];
+  const { ObjectId } = require('mongodb');
+  const scope = { license: '1'.repeat(24), branchId: '2'.repeat(24) };
+  const branch = { license:new ObjectId(scope.license), branchId:new ObjectId(scope.branchId) };
+  const ledger = client.db('practice'), saleId = new ObjectId(), returnId = new ObjectId();
+  const records = ledger.collection('practice_pos_receipts');
+  await ledger.collection('branches').insertOne({ _id:branch.branchId, license:branch.license,
+    currency:'USD', time_zone:'America/New_York' });
+  await records.insertOne({ _id:saleId, license:branch.license, branch_id:branch.branchId,
+    payment_status:'Paid', sale_process:'Add', currencyCode:'USD', currencyDigits:2,
+    sales_total:25, items_total:25, tax:0, date:new Date('2026-11-02T03:30:00Z') });
+  const readEvent = require('../examples/extensions/accounting-practice-settlement.cjs')
+    .settlementReader(ledger, branch, saleId, returnId);
+  const source = await readEvent('demo-sale-1');
+  assert.equal(source.amountMinor, 2500);
+  const job = { jobId:company + ':' + source.eventId, document:{
+    kind:'SalesReceipt', amountMinor:2500, currency:'USD', item:'demo-item', account:'demo-account',
+  } };
+  const request = prepare(shop, company, job, source);
+  let credit, reversal;
   let fault;
   async function fetcher(url, options) {
     calls.push({ url, method: options.method });
@@ -204,7 +223,7 @@ test('sandbox transport binds the company, reconciles lost replies and never pos
     return Response.json({ QueryResponse: row ? { [entity]: [row], startPosition: 1, maxResults: 1 } : {} });
   }
   const config = { db, shop, company, realmId: grant.realmId, authorization: () => grant,
-    readEvent: async id => events.get(id), fetcher };
+    readEvent, fetcher };
   const mapping = { id: company, account: source.account, item: source.item };
   assert.throws(() => sandboxOutbox({ ...config, db: client.db('practice') }), /configuration/);
   const first = sandboxOutbox(config), second = sandboxOutbox(config);
@@ -228,13 +247,12 @@ test('sandbox transport binds the company, reconciles lost replies and never pos
   ]);
   const staged = await stageExtensionArchive(bytes, { root: directory, publicKey });
   const loaded = loadVerifiedDirectory(staged.directory, publicKey);
-  const descriptor = { ...loaded.descriptor, packageDigest: loaded.packageDigest };
+  let descriptor = { ...loaded.descriptor, packageDigest: loaded.packageDigest };
   assert.equal(descriptor.id, 'example.quickbooks-sandbox');
   assert.equal(descriptor.commands.flush, undefined);
   assert.equal(descriptor.connectorOperations['practice.export'], undefined);
   assert.match(descriptor.accessPolicy.permissions.find(p => p.id === 'reports.export').purpose, /Intuit sandbox/);
   assert.match(await zip.file('index.html').async('string'), /Export sends approved receipts/);
-  const scope = { license: '1'.repeat(24), branchId: '2'.repeat(24) };
   const actor = { userId: '3'.repeat(24), permissions: ['read', 'write', 'manage'] };
   const binding = { ...scope, userId: actor.userId, shop, company, realmId: config.realmId,
     extensionId: descriptor.id, packageDigest: descriptor.packageDigest };
@@ -242,12 +260,60 @@ test('sandbox transport binds the company, reconciles lost replies and never pos
   const access = require('../api/src/services/extension-access');
   const { executeNamespace } = require('../api/src/services/extension-namespace');
   const key = access.key(scope, descriptor);
-  let manager = actor;
+  let manager = actor, page, frame;
+  const operations = [];
+  async function installPilot(local) {
+    const { dashboard, upload } = require('./helpers/extension-accounting-dashboard.cjs');
+    const root = path.join(directory, 'installed');
+    fs.mkdirSync(root);
+    const saved = process.env;
+    process.env = { ...saved, POSNIC_EXTENSIONS_ROOT: root,
+      POSNIC_EXTENSIONS_PUBLIC_KEY: publicKey.export({ format:'pem', type:'spki' }),
+      POSNIC_EXTENSION_CONNECTORS_FILE: path.join(directory, 'connector.json') };
+    t.after(() => { process.env = saved; });
+    delete process.env.POSNIC_EXTENSION_UPDATE_FEED;
+    delete process.env.POSNIC_EXTENSIONS_GITHUB_CLIENT_ID;
+    t.mock.method(require('../api/src/services/extension-release-review'), 'approvals', () => []);
+    const registry = require('../api/src/services/extension-runtime');
+    t.after(() => registry.clear());
+    const app = require('express')();
+    const auth = 'Bearer demo-' + actor.userId;
+    app.use(require('express').json());
+    app.get('/', (req, res) => res.sendFile(path.resolve('frontend/modules/extensions.html')));
+    app.use('/extensions', require('../api/src/routes/extensions.routes').createRouter({
+      registry,
+      authenticate(req, res, next) {
+        if (req.get('Authorization') !== auth) return res.sendStatus(401);
+        req.db = local;
+        req.tenantContext = { licenseId:key.license, branchId:key.branch_id };
+        req.user = { _id:new ObjectId(actor.userId), usertype:'owner' };
+        if (req.path.endsWith('/connector')) operations.push(req.body.operation);
+        next();
+      },
+    }));
+    const server = app.listen(0, '127.0.0.1');
+    await require('node:events').once(server, 'listening');
+    t.after(() => { server.closeAllConnections(); server.close(); });
+    page = await require('./helpers/extension-renderer.cjs').renderer(t, { width:1100, height:960 });
+    page.setDefaultTimeout(9000);
+    await dashboard(page, server, auth, scope);
+    descriptor = await upload(t, page, { license:key.license, branchId:key.branch_id }, local,
+      { root, publicKey, bytes, id:descriptor.id, version:descriptor.version }, {
+        filename:'quickbooks-sandbox.zip', permission:/Send approved synthetic sales and refunds/,
+        title:'QuickBooks Online sandbox', screenshot:'QuickBooks-sandbox-install.png',
+      });
+    assert.equal(descriptor.packageDigest, binding.packageDigest);
+  }
+  async function action(name, message) {
+    await frame.getByRole('button', { name, exact:true }).press('Enter');
+    await frame.getByText(message, { exact:true }).waitFor();
+  }
   async function newTill(name) {
     const local = client.db('quickbooks_till_' + name);
     await local.collection('branches').insertOne({ _id: key.branch_id, license: key.license });
     const installations = local.collection('extension_installations');
-    await installations.insertOne({ ...key, enabled: true, packageDigest: descriptor.packageDigest,
+    if (name === 'a' && process.env.PLAYWRIGHT_MODULE) await installPilot(local);
+    else await installations.insertOne({ ...key, enabled: true, packageDigest: descriptor.packageDigest,
       accessConsent: {
         packageDigest: descriptor.packageDigest,
         policyDigest: require('../src/extension-access-policy').digest(descriptor.accessPolicy),
@@ -267,8 +333,16 @@ test('sandbox transport binds the company, reconciles lost replies and never pos
         cents: event.amountMinor, kind: event.kind, ...(event === credit ? {saleId:source.eventId} : {}) });
       await run({ type: 'approve', eventId: event.eventId, confirmed: true });
     }
-    await run({ type: 'connect', consent: true, item: source.item, account: source.account });
-    await queue(source);
+    if (name === 'a' && page) {
+      await page.evaluate(id => PosnicPro.extensions.showDetails(id), descriptor.id);
+      frame = page.frameLocator('iframe');
+      await action('Use sandbox mapping', 'Sandbox mapping selected.');
+      await action('Preview paid sale · $25.00', 'Review the amount and mapping before approval.');
+      await action('Approve export', 'Approved. The receipt is queued.');
+    } else {
+      await run({ type: 'connect', consent: true, item: source.item, account: source.account });
+      await queue(source);
+    }
     return { ...till, run, queue, open, installations };
   }
   const a = await newTill('a'), b = await newTill('b');
@@ -369,40 +443,47 @@ test('sandbox transport binds the company, reconciles lost replies and never pos
   await assert.rejects(a.acknowledge(company, source.eventId, 3, '41', 1), /extension_access_revoked/);
   await a.installations.updateOne(key, { $set: { enabled: true } });
   assert.equal((await a.read()).state.jobs[0].status, 'queued');
-  let page;
-  if (process.env.PLAYWRIGHT_MODULE) {
-    page = await require('./helpers/extension-renderer.cjs').renderer(t, {width: 1000, height: 800});
-    page.setDefaultTimeout(7000);
-    await page.setContent(await zip.file('index.html').async('string'));
-    await page.addStyleTag({content: await zip.file('review.css').async('string')});
-    await page.addScriptTag({content: await zip.file('review.js').async('string')});
-    // Bridge the signed page to the isolated POS namespace. The request
-    // still passes through the POS client and signed loopback listener.
-    await page.exposeFunction('bridge', async ({method, input}) => {
-      if (method === 'bootstrap') return {
-        namespace: await a.read(), capabilities: { permissions: ['read','manage'] },
-      };
-      assert.equal(method, 'connector');
-      return send(null, {input});
-    });
-    await page.evaluate(() => {
-      const ports = new MessageChannel();
-      ports.port1.onmessage = async ({data}) => {
-        const result = await window.bridge(data);
-        ports.port1.postMessage({id:data.id, ok:true, result});
-      };
-      window.postMessage({type:'posnic-extension-connect'}, '*', [ports.port2]);
-    });
-    await page.getByText(/Export sends approved receipts/).waitFor();
-    await page.getByRole('button', {name:'Disconnect this till', exact:true}).waitFor();
-    await page.getByRole('button', {name:'Export to QuickBooks sandbox'}).last().press('Enter');
-    await page.getByText('Receipt verified in the connected Intuit sandbox company.').waitFor();
+  if (page) {
+    fs.writeFileSync(process.env.POSNIC_EXTENSION_CONNECTORS_FILE,
+      JSON.stringify([{ ...binding, secretFile, endpoint, enabled:true }]), { flag:'wx', mode:0o600 });
+    await frame.getByText(/Export sends approved receipts/).waitFor();
+    await frame.getByRole('button', {name:'Disconnect this till', exact:true}).waitFor();
+    await frame.getByRole('button', {name:'Export to QuickBooks sandbox'}).last().press('Enter');
+    await frame.getByText('Receipt verified in the connected Intuit sandbox company.').waitFor();
   }
   assert.equal(await first.replay(a, source.eventId), 'posted');
-  await Promise.all([a.queue(credit), b.queue(credit)]);
-  await Promise.all([send(credit.eventId), second.replay(b, credit.eventId)]);
+  const date = new Date('2026-11-03T16:00:00Z'), ref = 'RFS' + returnId.toHexString();
+  await records.updateOne({ _id:saleId }, { $set: {
+    sale_process:'PartialReturn', items_total:20, refund_reconciliation_pending:true,
+    items_return:[{ returnArray:{ returnId:ref, returnDate:date, itemsTotalAmount:5, returnObjId:returnId } }],
+    return_refund_transactions:[{ return_id:ref, return_obj_id:returnId, created_at:date, amount:5 }],
+  } });
+  assert.equal(await readEvent('demo-refund-2'), null);
+  await records.updateOne({ _id:saleId }, { $unset:{ refund_reconciliation_pending:'' } });
+  credit = await readEvent('demo-refund-2');
+  assert.equal(credit.amountMinor, 500);
+  reversal = prepare(shop, company, { jobId:company + ':' + credit.eventId,
+    document:{ ...job.document, kind:'RefundReceipt', saleId:job.jobId, amountMinor:500 } }, credit);
+  if (page) {
+    await action('Preview refund · $5.00', 'Review the refund against its original sale.');
+    await action('Approve export', 'Approved. The receipt is queued.');
+  } else await a.queue(credit);
+  await b.queue(credit);
+  const verified = 'Receipt verified in the connected Intuit sandbox company.';
+  const unconfirmed = 'Receipt unconfirmed. Reconcile receipts before retrying.';
+  await Promise.all([
+    page ? action('Export to QuickBooks sandbox', /Receipt verified in the connected|Receipt unconfirmed\./)
+      : send(credit.eventId),
+    second.replay(b, credit.eventId),
+  ]);
   assert.equal(await second.replay(b, credit.eventId), 'posted');
-  await send(credit.eventId);
+  let retried = false;
+  if (!page) await send(credit.eventId);
+  else if (await frame.getByText(unconfirmed, { exact:true }).isVisible()) {
+    await action('Reconcile receipts', /awaiting local confirmation/);
+    await action('Export to QuickBooks sandbox', verified);
+    retried = true;
+  }
   for (const till of [a,b]) {
     const saved = await till.open().read();
     assert.equal(saved.revision, 7);
@@ -411,11 +492,14 @@ test('sandbox transport binds the company, reconciles lost replies and never pos
   assert.deepEqual(writes, [request.requestId, reversal.requestId]);
   assert.deepEqual((await send()).map(r => r.status), ['matched','matched']);
   if (page) {
-    await page.getByRole('button', {name:'Refresh'}).click();
-    await page.getByText(/Refund · .* · Posted/).waitFor();
-    await page.getByRole('button', {name:'Reconcile receipts'}).click();
-    await page.getByText('2 sandbox receipts matched.').waitFor();
-    assert.equal(await page.getByText(/No connection to Intuit|Post to simulator/).count(), 0);
+    await frame.getByRole('button', {name:'Refresh'}).press('Enter');
+    await frame.locator('#message:empty').waitFor({ state:'attached' });
+    await frame.getByText(/Refund · .* · Posted/).waitFor();
+    await action('Reconcile receipts', '2 sandbox receipts matched.');
+    assert.equal(await frame.getByText(/No connection to Intuit|Post to simulator/).count(), 0);
+    await frame.getByText('Available to refund · $20.00').waitFor();
+    assert.deepEqual(operations, ['sandbox.export', 'sandbox.export',
+      ...(retried ? ['sandbox.reconcile', 'sandbox.export'] : []), 'sandbox.reconcile']);
     if (process.env.PRINT_EVIDENCE_DIR) await page.screenshot({
       path: path.join(process.env.PRINT_EVIDENCE_DIR, 'QuickBooks-sandbox.png'), fullPage:true,
     });
