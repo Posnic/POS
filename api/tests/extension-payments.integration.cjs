@@ -369,7 +369,24 @@ test('Dojo lost creation response retains payment and prevents manual cancellati
     },
   };
   const input = { paymentId: prepared.paymentId };
+  const { readReceipt } = require('../src/services/extension-receipts');
+  const { stockOperationId } = await db.collection('extension_payments').findOne({ _id: prepared.paymentId });
+  const packageDigest = 'd'.repeat(64);
+  await db.collection('extension_installations').insertOne({
+    license: f.context.scope.license, branch_id: f.context.scope.branchId,
+    extensionId: f.context.extensionId, packageDigest, enabled: true,
+  });
+  const slip = () => readReceipt({
+    db, scope: f.context.scope, actor: { permissions: ['read'] }, request: {},
+    descriptor: { id: f.context.extensionId, packageDigest, initialState: {}, readReceipt: async () => ({
+      kind: 'pending', stockOperationId, customer: '', reference: 'test-sale',
+      createdAt: '2026-10-01T10:15:00Z', valueMinor: 100,
+      lines: [{ productId: String(f.item._id), description: 'Candle', quantityMilli: 1000, priceMinor: 100 }],
+    }) },
+  });
+  assert.equal((await slip()).kind, 'pending');
   await assert.rejects(processDojoPayment(f.context, input, options), /response lost/);
+  await assert.rejects(slip(), { code: 'extension_receipt_quantity_unavailable' });
   await assert.rejects(processDojoPayment(f.context, input, options), /reconciliation_required/);
   await assert.rejects(cancelPayment(f.context, input), /provider_payment_in_progress/);
   assert.equal(creates, 1);
