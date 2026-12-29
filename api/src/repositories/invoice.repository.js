@@ -478,6 +478,7 @@ class InvoiceRepository extends BaseModel {
         }
         // Only the reviewed counter path can attach a verified roster identity.
         if (data.counter_seller) doc.counter_seller = data.counter_seller;
+        if (data.counter_units) doc.counter_units = data.counter_units;
       }
       // Keep the cashier reason separate from notes printed on the customer document.
       if ((context.counterInvoice || conversionId) && data.counter_discount_note)

@@ -72,6 +72,10 @@ function present(doc, options, today, detail, invoices) {
     if (row.balance > 0 && row.due === today) row.dueToday = true;
   }
   if (!detail) return row;
+  const units = invoices && Array.isArray(doc.counter_units)
+    ? new Map(doc.counter_units.filter(entry => typeof entry?.unit === 'string')
+        .map(entry => [entry.item_id, entry.unit]))
+    : null;
   return {
     ...row,
     ...(!invoices && require('../services/quote-review').available(doc, options)
@@ -98,6 +102,7 @@ function present(doc, options, today, detail, invoices) {
     })),
     items: doc.items.map((line) => ({
       name: line.item_name,
+      ...(units?.has(String(line.item_id)) ? { unit: units.get(String(line.item_id)) } : {}),
       qty: line.qty,
       price: line.unit_price,
       total: line.line_total,
@@ -221,7 +226,7 @@ function buyerSnapshot(buyer) {
 
 // A quote is a document, never a held sale. Use only the authorized price
 // decision, and decline a lossy conversion before clearing the operator's cart.
-function prepare(pricing, buyer, inputs, policy, draft, seller) {
+function prepare(pricing, buyer, inputs, policy, draft, seller, captureUnits = false) {
   if (policy?.needsApproval) return { issue: 'approval' };
   if (draft.create_customer_on_save) return { issue: 'customer' };
   if (draft.redeem_points !== undefined || draft.coupon_code || draft.tip_amount)
@@ -266,6 +271,9 @@ function prepare(pricing, buyer, inputs, policy, draft, seller) {
     customer_id: draft.customer_id,
     ...buyerSnapshot(buyer),
     ...(seller ? { counter_seller: seller } : {}),
+    ...(captureUnits ? {
+      counter_units: pricing.items.map(line => ({ item_id: String(line.itemId), unit: line.unit })),
+    } : {}),
   };
   return { data, lines, revision: fingerprint(data), total: money.total, rounding };
 }
@@ -376,8 +384,13 @@ async function issue({ db, scope, access, price, filter, input, res }) {
     ...(charges.length ? { charges } : {}),
   };
   const priced = await price(draft);
+  if (!priced.status && priced.data?.code === 'measurement_review') return refuse('INVOICE_UNIT');
   if (!priced.status || priced.data.discountPolicy?.needsApproval)
     return refuse('INVOICE_PERMISSION');
+  if (doc.counter_units !== undefined &&
+      (!Array.isArray(doc.counter_units) || doc.counter_units.length !== priced.data.items.length ||
+       priced.data.items.some((line, i) => doc.counter_units[i]?.item_id !== String(line.itemId) ||
+         doc.counter_units[i]?.unit !== line.unit))) return refuse('INVOICE_UNIT');
   const Customer = require('../repositories/customer.repository');
   const buyer = await new Customer().findById(draft.customer_id);
   if (!buyer) return refuse();
@@ -387,7 +400,8 @@ async function issue({ db, scope, access, price, filter, input, res }) {
     items,
     priced.data.discountPolicy,
     draft,
-    doc.counter_seller
+    doc.counter_seller,
+    doc.counter_units !== undefined
   );
   if (
     proposal.rounding !== rounding ||

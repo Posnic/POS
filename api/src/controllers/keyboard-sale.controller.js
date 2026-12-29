@@ -916,7 +916,7 @@ async function keyboardSale(req, res, next, operation) {
       // Preview the same catalogue-relative limits as save, without accepting
       // proofs here. Saving independently enforces approval on the final basket.
       let discountPolicy;
-      const context = { ...scope, checkMeasurement: !reviewedQuote };
+      const context = { ...scope, checkMeasurement: !reviewedQuote, reviewInvoiceUnits: invoice };
       if (!reviewedQuote && items.some(line => line.counter_quick !== undefined))
         context.quickSaleAllowed = require('../services/quick-sale').allowed(req.user);
       if (customer_id && operation === 'sale' && !reviewedQuote && !tip && !req.body.redeem_points &&
@@ -1349,7 +1349,8 @@ async function keyboardSale(req, res, next, operation) {
         items,
         result.data.discountPolicy,
         req.body,
-        seller
+        seller,
+        invoice
       );
       if (req.body.action === 'review') {
         const { revision, issue, total } = proposal;

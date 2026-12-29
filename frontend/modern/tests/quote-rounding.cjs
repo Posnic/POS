@@ -46,7 +46,11 @@ exports.exercise = async (
         name: 'Rounding QA ' + require('node:crypto').randomUUID().slice(0, 8),
         is_deleted: false,
         creditLimit: 500,
-        creditLimitUnit: { amount: 500, currencyCode: session.currency, currencyDigits: session.digits },
+        creditLimitUnit: {
+          amount: 500,
+          currencyCode: session.currency,
+          currencyDigits: session.digits,
+        },
         balance: 0,
         status: 'active',
       })
@@ -89,6 +93,22 @@ exports.exercise = async (
     };
     const preview = await post(draft);
     assert.equal(preview.total, total, JSON.stringify(preview));
+    if (invoice && process.argv.includes('--invoice-unit') && label === 'down') {
+      const key = { ...scope, _id: product._id };
+      await items.updateOne(key, { $set: { unit: 'Tray' } });
+      await assert.rejects(
+        post({
+          ...draft,
+          action: 'save',
+          key: require('node:crypto').randomUUID(),
+          revision: preview.revision,
+        }),
+        /quotation 409/
+      );
+      assert.equal(await ledger.countDocuments(scope), 0);
+      await items.updateOne(key, { $set: { unit: product.unit } });
+      console.log('STATE stale unit refused before draft save');
+    }
     const issued = await post({
       ...draft,
       action: 'save',
@@ -97,6 +117,80 @@ exports.exercise = async (
     });
     const doc = await ledger.findOne({ ...scope, [kind + '_id']: issued.number });
     assert.equal(doc.total, total);
+    if (invoice && process.argv.includes('--invoice-unit') && label === 'down') {
+      const issue = () =>
+        page.evaluate(
+          (data) =>
+            new Promise((resolve) =>
+              window.PosnicPro.post(
+                {
+                  url: 'sales/keyboard-invoice',
+                  data: JSON.stringify(data),
+                  quietStatuses: [409],
+                },
+                () => resolve(200),
+                (xhr) => resolve([xhr.status, xhr.responseJSON?.code])
+              )
+            ),
+          {
+            expectedUser: session.user,
+            expectedBranch: session.branch,
+            register_id: session.registerId,
+            currency: session.currency,
+            digits: session.digits,
+            action: 'issue',
+            id: String(doc._id),
+            confirm: true,
+            reviewedAt: doc.updated_date.toISOString(),
+            reviewedTotal: doc.total,
+          }
+        );
+      const key = { ...scope, _id: product._id };
+      assert.equal(product.unit, 'Pc');
+      assert.deepEqual(doc.counter_units, [{ item_id: String(product._id), unit: product.unit }]);
+      for (const [unit, measured] of [
+        ['kg', true],
+        ['Tray', false],
+      ]) {
+        await items.updateOne(key, { $set: { unit, item_weight_machine_based: measured } });
+        const status = await issue();
+        console.log('STATE invoice changed unit', unit, status);
+        assert.deepEqual(status, [409, 'INVOICE_UNIT']);
+        const current = await ledger.findOne({ ...scope, _id: doc._id });
+        assert.equal(current.status, 'draft');
+        assert.ok(!current.issue_attempts?.length);
+        assert.equal(await sales.countDocuments({ ...scope, source_invoice_id: doc._id }), 0);
+        assert.equal((await items.findOne(key)).available_quantity, stock);
+      }
+      await items.updateOne(key, {
+        $set: { unit: product.unit, item_weight_machine_based: false },
+      });
+      // Mutate only the isolated fixture after the real claim, before stock booking.
+      const repo = require('../../../api/src/repositories/invoice.repository').prototype;
+      const begin = repo.beginIssue;
+      let claimed = false;
+      try {
+        repo.beginIssue = async function (invoice, ...args) {
+          const attempt = await begin.call(this, invoice, ...args);
+          if (attempt && String(invoice._id) === String(doc._id)) {
+            claimed = true;
+            await items.updateOne(key, { $set: { unit: 'Tray' } });
+          }
+          return attempt;
+        };
+        assert.deepEqual(await issue(), [409, 'INVOICE_UNIT']);
+        assert.ok(claimed);
+        const current = await ledger.findOne({ ...scope, _id: doc._id });
+        assert.equal(current.status, 'draft');
+        assert.ok(!current.issue_attempts?.length);
+        assert.equal(await sales.countDocuments({ ...scope, source_invoice_id: doc._id }), 0);
+        assert.equal((await items.findOne(key)).available_quantity, stock);
+        console.log('STATE unit changed during issue, claim released, stock unchanged');
+      } finally {
+        repo.beginIssue = begin;
+        await items.updateOne(key, { $set: { unit: product.unit } });
+      }
+    }
     // Give the two synthetic drafts consecutive calendar labels in the issuing branch.
     if (invoice && !manual) {
       const today = new Intl.DateTimeFormat('sv-SE', {
@@ -143,6 +237,29 @@ exports.exercise = async (
 
       if (invoice) {
         await wait('#invoice-issue');
+        if (process.argv.includes('--invoice-unit'))
+          assert.match(
+            await page.$eval('#invoice-browser .qb-detail', (el) => el.innerText),
+            /Croissant · Pc/
+          );
+        if (process.argv.includes('--invoice-unit') && label === 'down') {
+          await items.updateOne({ ...scope, _id: product._id }, { $set: { unit: 'Tray' } });
+          await click('#invoice-issue');
+          await wait('#invoice-cancel-issue:focus');
+          await press('Tab');
+          await wait('#invoice-confirm-issue:focus');
+          await press('Enter');
+          await wait('#invoice-retry:focus');
+          assert.match(
+            await page.$eval('#invoice-browser [role=alert]', (el) => el.innerText),
+            /Selling unit changed/
+          );
+          await snap('invoice-unit-review');
+          assert.equal(await sales.countDocuments({ ...scope, source_invoice_id: doc._id }), 0);
+          await items.updateOne({ ...scope, _id: product._id }, { $set: { unit: product.unit } });
+          await press('Enter');
+          await wait('#invoice-issue');
+        }
         await click('#invoice-issue');
         await wait('#invoice-cancel-issue:focus');
         await snap('confirm-' + label);

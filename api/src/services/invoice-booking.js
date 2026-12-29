@@ -343,6 +343,12 @@ async function issueInvoice(invoiceId, context = {}, { payment, checkOnly, revie
     };
   }
   saleContext.invoiceBookingId = invoice._id;
+  if (invoice.counter_units !== undefined) {
+    if (!Array.isArray(invoice.counter_units) ||
+        invoice.counter_units.some(entry => !entry?.item_id || typeof entry.unit !== 'string' || !entry.unit))
+      return { status: false, code: 'INVOICE_UNIT', message: 'Review the invoice selling units.' };
+    saleContext.invoiceUnits = new Map(invoice.counter_units.map(entry => [entry.item_id, entry.unit]));
+  }
   const last = invoice.charges?.at(-1);
   if (invoice.counter_revision && (last?.source === 'rounding' || review?.rounding)) {
     const rounding = last?.sign * last?.computed;
@@ -472,7 +478,7 @@ async function issueInvoice(invoiceId, context = {}, { payment, checkOnly, revie
     if (!saved) await repo.releaseIssue(invoice, attempt, context);
     return {
       status: false,
-      ...(result?.code === 'INVOICE_TOTAL' ? { code: result.code } : {}),
+      ...(['INVOICE_TOTAL', 'INVOICE_UNIT'].includes(result?.code) ? { code: result.code } : {}),
       data: (result && result.data) || null,
       message: (result && result.message) || 'The sale could not be booked',
     };

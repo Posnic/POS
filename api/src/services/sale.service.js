@@ -833,6 +833,13 @@ const processSaleWithWalletAccess = async (
         };
       }
 
+      // Compare the actual product used to book stock, including a change
+      // after invoice review. Custom fees do not represent catalogue stock.
+      const invoiceUnit = context.invoiceUnits?.get(String(itemId));
+      if (invoiceUnit !== undefined &&
+          (weighed(document) || invoiceUnit !== String(document.unit || 'qty'))) {
+        return { status: false, code: 'INVOICE_UNIT', message: 'Review the invoice selling unit.' };
+      }
       // Reviewed quotations carry counted quantities without a weight snapshot.
       // Do not reinterpret a count as a weight, even if the price is unchanged.
       if (quoteCheckout && weighed(document)) {
@@ -1595,7 +1602,7 @@ const processSaleWithWalletAccess = async (
               itemId: String(item.item_id),
               name: item.item_name,
               // Bind a counted unit change between review and settlement to the decision.
-              ...(quoteCheckout ? { unit: item.item_unit } : {}),
+              ...(quoteCheckout || (preview && context.reviewInvoiceUnits) ? { unit: item.item_unit } : {}),
               quantity: item.item_quantity,
               unitPrice: item.item_price,
               discountAmount: item.item_discount,
