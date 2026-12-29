@@ -4,6 +4,11 @@ const fs=require('node:fs');
 const {JSDOM}=require('jsdom');
 const flush=()=>new Promise(resolve=>setImmediate(resolve));
 const source=fs.readFileSync('frontend/static/script/js/modules/js/kot_v2.js','utf8');
+// These fixtures construct a restored round directly instead of using
+// the order editor. Match the snapshot the editor writes before sending.
+function saveFixtureRound(h){
+    h.w.localStorage.setItem('posnic.kot-v2.draft:http://localhost:b:owner',JSON.stringify(h.app.state.draft));
+}
 function setup(){
  const dom=new JSDOM('<div id="v-pills-dashboard"></div><div id="kot" class="page_loader"></div>',{url:'http://localhost/#/kot_v2',runScripts:'outside-only'}),w=dom.window;
  w.$=require('jquery')(w);w.HTMLDialogElement.prototype.showModal=function(){this.open=true;};w.HTMLDialogElement.prototype.close=function(){this.open=false;this.dispatchEvent(new w.Event('close'));};
@@ -335,6 +340,7 @@ test('confirmed order conflict unlocks and reconciles the draft instead of trapp
 
 test('customer entry waits for pending-send recovery and opens automatically after rejection is reconciled',async()=>{
  const h=setup();h.w.$.fn.autocomplete=function(){return this;};h.app.showDataTablePage();await flush();await h.click('table');await h.click('add');h.search()({item_id:'new',selling_price:10,item_name:'Naan'},1,()=>{});h.app.state.draft.intent={url:'sales/updateOrder',body:{}};
+  saveFixtureRound(h);
  await h.click('customer');assert.equal(h.w.document.querySelector('[name=phone]'),null);assert.match(h.w.document.querySelector('dialog').textContent,/previous submission/);
  setup.failure=true;setup.failureResponse={message:'order_changed'};try{h.w.document.querySelector('dialog [type=submit]').click();await flush();assert.ok(h.w.document.querySelector('[name=phone]'));assert.equal(h.app.state.draft.items.length,1);assert.equal(h.app.state.draft.intent,undefined);}finally{setup.failure=false;setup.failureResponse=null;h.close();}
 });
@@ -345,6 +351,7 @@ test('occupied-table refusal unlocks both new and restored sends for confirmed d
   const h=setup();h.app.showDataTablePage();await flush();await h.click('table');await h.click('add');h.search()({item_id:'new',selling_price:10,item_name:'Naan'},1,()=>{});
   const d=h.app.state.draft;delete d.saleId;d.table='6';d.dineType='Dine-in';const key=d.key;
   if(restored)d.intent={url:'sales/qrOrder',body:{idempotencyKey:key}};
+  saveFixtureRound(h);
   setup.failure=true;setup.failureResponse={message:'Table 6 already has an open order. Add to it, or settle it first.'};
   try{await h.click('send');assert.equal(d.intent,undefined);assert.notEqual(d.key,key);assert.equal(d.items.length,1);assert.equal(h.effects.includes('sent'),false);const writes=h.calls.filter(c=>c.method==='post').length;await h.click('discard');
   assert.equal(h.app.state.draft,d);
@@ -358,6 +365,7 @@ test('occupied-table refusal unlocks both new and restored sends for confirmed d
 test('send recovery closes after an occupied-table rejection and allows confirmed discard',async()=>{
  const h=setup();h.app.showDataTablePage();await flush();await h.click('table');await h.click('add');h.search()({item_id:'new',selling_price:10,item_name:'Naan'},1,()=>{});
  const d=h.app.state.draft;delete d.saleId;d.table='6';d.intent={url:'sales/qrOrder',body:{idempotencyKey:d.key}};
+  saveFixtureRound(h);
  setup.failure=true;setup.failureResponse={message:'Table 6 already has an open order. Add to it, or settle it first.'};
  try{await h.click('discard');h.w.document.querySelector('dialog[open] [type=submit]').click();await flush();assert.equal(h.w.document.querySelector('dialog[open]'),null);assert.equal(d.intent,undefined);await h.click('discard');
   assert.equal(h.app.state.draft,d);
@@ -371,6 +379,7 @@ test('send recovery closes after an occupied-table rejection and allows confirme
 test('off-menu entry checks a saved send before collecting fields or creating a product',async()=>{
  const h=setup();h.app.showDataTablePage();await flush();await h.click('table');await h.click('add');h.search()({item_id:'new',selling_price:10,item_name:'Naan'},1,()=>{});
  h.app.state.draft.intent={url:'sales/updateOrder',body:{}};
+  saveFixtureRound(h);
  await h.click('offmenu');assert.equal(h.w.document.querySelector('dialog[open] [name=price]'),null);assert.match(h.w.document.querySelector('dialog[open]').textContent,/previous submission/);assert.equal(h.calls.some(c=>c.url==='items/instanceItemInsert'),false);
  setup.failure=true;setup.failureResponse={message:'order_changed'};
  try{h.w.document.querySelector('dialog[open] [type=submit]').click();await flush();assert.equal(h.app.state.draft.intent,undefined);setup.failure=false;await h.click('offmenu');h.w.document.querySelector('dialog[open] [name=name]').value='Soup';h.w.document.querySelector('dialog[open] [name=price]').value='25';h.w.document.querySelector('dialog[open] form').dispatchEvent(new h.w.Event('submit',{cancelable:true}));await flush();assert.equal(h.app.state.draft.items.length,2);assert.equal(h.calls.filter(c=>c.url==='items/instanceItemInsert').length,1);assert.equal(h.w.document.querySelector('dialog[open]'),null);}finally{setup.failure=false;setup.failureResponse=null;h.close();}
@@ -577,6 +586,7 @@ test('custom names cannot bypass occupied-table checks before choosing dishes',a
 test('a refused occupied table can be changed without losing draft items, notes or customer',async()=>{
  const h=setup();h.app.showDataTablePage();await flush();await h.click('table');await h.click('add');h.search()({item_id:'new',selling_price:10,item_name:'Naan'},1,()=>{});
  const d=h.app.state.draft;d.saleId=null;d.table='6';d.guests=3;d.dineType='Dine-in';d.items[0].item_description='No onion';d.customer={name:'Guest',phone:'123'};
+  saveFixtureRound(h);
  setup.failure=true;setup.failureResponse={message:'Table 6 already has an open order. Add to it, or settle it first.'};
  try{await h.click('send');assert.equal(d.intent,undefined);assert.ok(h.w.document.querySelector('[data-action=changeDraftTable]'));}finally{setup.failure=false;setup.failureResponse=null;}
  const priorKey=d.key;await h.click('changeDraftTable');const modal=h.w.document.querySelector('dialog');assert.equal(modal.querySelector('[name=guests]').value,'3');modal.querySelector('[value=t7]').checked=true;modal.querySelector('form').dispatchEvent(new h.w.Event('submit',{cancelable:true}));await flush();
@@ -807,6 +817,7 @@ test('unconfirmed new order offers only its original retry and keeps the saved n
   h.app.showDataTablePage();await flush();await h.click('table');await h.click('add');
   h.search()({item_id:'new',selling_price:10,item_name:'Naan'},1,()=>{});
   const d=h.app.state.draft;delete d.saleId;d.table='6';d.items[0].item_description='<em>Plain</em>';
+  saveFixtureRound(h);
   setup.failure=true;await h.click('send');
   const view=h.w.document.querySelector('.kv2-pending-round');
   assert.deepEqual([...view.querySelectorAll('button')].map(b=>b.dataset.action),['send']);
@@ -1884,3 +1895,79 @@ for(const filled of [false,true]){
         assert.ok(h.errors.length || w.document.querySelector('dialog [role=alert]')?.textContent);
     });
 }
+
+for(const point of ['add','send','read','accepted','refused','review','retry']){
+    test('a replaced restaurant round survives '+point,async t=>{
+        const h=setup();
+        t.after(()=>h.close());
+        const {app,w}=h;
+        app.showDataTablePage();
+        await flush();
+        app.state.selected=h.sale._id;
+        await app.refresh();
+        await h.click('add');
+        const add=()=>h.search()({item_id:'new',selling_price:10,item_name:'Naan'},1,()=>{});
+        add();
+        const key='posnic.kot-v2.draft:http://localhost:b:owner';
+        const draft=app.state.draft;
+        const newer=JSON.stringify({...draft,key:'later',items:[{name:'Tea',quantity:1}]});
+        const replace=()=>w.localStorage.setItem(key,newer);
+        const get=w.PosnicPro.get, post=w.PosnicPro.post;
+        let writes=0;
+        w.PosnicPro.get=(options,done,fail)=>get(options,value=>{
+            if(point==='read' && options.url==='sales/'+h.sale._id)replace();
+            done(value);
+        },fail);
+        w.PosnicPro.post=(options,done,fail)=>{
+            writes++;
+            if(point==='retry')return fail({responseJSON:{message:'Offline'}});
+            if(point==='accepted' || point==='refused' || point==='review')replace();
+            if(point==='refused')return fail({responseJSON:{message:'Check price',data:{state:'invalid_price'}}});
+            if(point==='review')return fail({responseJSON:{message:'order_changed'}});
+            return post(options,done,fail);
+        };
+        if(point==='retry')await h.click('send');
+        if(['add','send','retry'].includes(point))replace();
+        if(point==='add')add();
+        else await h.click('send');
+        assert.equal(w.localStorage.getItem(key),newer);
+        assert.equal(writes,['add','send','read'].includes(point)?0:1);
+        if(point==='add')assert.equal(draft.items.length,1);
+        if(point==='accepted')assert.equal(app.state.draft,null);
+    });
+}
+
+test('a changed round warns without taking focus and only the same saved round clears the warning',async t=>{
+    const h=setup();
+    t.after(()=>h.close());
+    const {w,app}=h;
+    app.showDataTablePage();
+    await flush();
+    app.state.selected=h.sale._id;
+    await app.refresh();
+    await h.click('add');
+    h.search()({item_id:'bread',selling_price:10,item_name:'Bread'},1,()=>{});
+    const key='posnic.kot-v2.draft:http://localhost:b:owner';
+    const original=w.localStorage.getItem(key);
+    const query=s=>w.document.querySelector(s);
+    const search=query('#kv2-search');
+    search.focus();
+    search.value='coff';
+    const update=(key,value)=>{
+        w.localStorage.setItem(key,value);
+        w.dispatchEvent(new w.StorageEvent('storage',{key,newValue:value}));
+    };
+    update(key+'-another','{}');
+    assert.equal(query('.kv2-round-conflict'),null);
+    update(key,'{"key":"elsewhere"}');
+    update(key,'{"key":"later"}');
+    assert.equal(w.document.querySelectorAll('.kv2-round-conflict').length,1);
+    assert.equal(query('.kv2-round-conflict button').textContent,'Reload');
+    assert.ok(query('.kv2-editor [data-action=send]').disabled);
+    assert.equal(w.document.activeElement,search);
+    assert.equal(search.value,'coff');
+    update(key,original);
+    assert.equal(query('.kv2-round-conflict'),null);
+    assert.equal(query('.kv2-editor [data-action=send]').disabled,false);
+    assert.equal(h.calls.some(call=>call.method!=='get'),false);
+});

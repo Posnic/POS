@@ -970,10 +970,53 @@
     function draftChanged() {
         return P.i18n.t('lang_review_this_round', 'Review this round') + ' · ' + P.i18n.t('lang_reload', 'Reload');
     }
+    // Recheck the exact round at every asynchronous handoff. A restored intent
+    // can be retried only while it is still the saved request for this outlet.
+    function ownsRound(draft) {
+        return state.draft === draft && activeScope === scopeKey() &&
+            localStorage.getItem(activeScope) === (draft ? JSON.stringify(draft) : null);
+    }
+    const conflictedRounds = new WeakSet();
+    function paintRoundConflict() {
+        const editor = root()?.querySelector('.kv2-editor');
+        if (!editor || !state.draft || activeScope !== scopeKey()) return;
+        const notice = editor.querySelector('.kv2-round-conflict');
+        const sendButton = editor.querySelector('[data-action=send]');
+        if (ownsRound(state.draft)) {
+            conflictedRounds.delete(state.draft);
+            if (notice) {
+                notice.remove();
+                if (sendButton) sendButton.disabled = sendingRound || !state.draft.items.length;
+            }
+            return;
+        }
+        conflictedRounds.add(state.draft);
+        if (sendButton) sendButton.disabled = true;
+        if (notice) return;
+        const warning = document.createElement('div');
+        warning.className = 'kv2-round-conflict';
+        const message = document.createElement('strong');
+        message.setAttribute('role','alert');
+        const reload = document.createElement('button');
+        reload.type = 'button';
+        reload.textContent = P.i18n.t('lang_reload','Reload');
+        reload.onclick = () => {
+            if (!state.busy && !sendingRound && editor.isConnected && activeScope === scopeKey() &&
+                !document.querySelector('dialog[open]')) location.reload();
+        };
+        warning.append(message,reload);
+        editor.prepend(warning);
+        message.textContent = P.i18n.t('lang_held_order_changed','This sale has changed');
+    }
+    function requireRound(draft) {
+        if (!ownsRound(draft)) {
+            paintRoundConflict();
+            throw new Error(draftChanged());
+        }
+    }
     function saveDraftItems(origin, items) {
         const draft = state.draft;
-        if (!draft || draft.intent || activeScope !== scopeKey() || !origin.isConnected ||
-            localStorage.getItem(scopeKey()) !== JSON.stringify(draft))
+        if (!draft || draft.intent || !origin.isConnected || !ownsRound(draft))
             throw new Error(draftChanged());
         localStorage.setItem(scopeKey(), JSON.stringify({ ...draft, items }));
         draft.items = items;
@@ -1077,6 +1120,7 @@
         }
         paintRefreshFeedback();
         paintRecovery(false);
+        if (state.draft && conflictedRounds.has(state.draft)) paintRoundConflict();
         if (desktopTools) {
             root()?.querySelector('.kv2-heading')?.append(desktopTools);
         }
@@ -1136,6 +1180,7 @@
     // and customer edits always need the existing explicit discard action.
     let emptyRound;
     function startDraft(meta, firstLine) {
+        requireRound(state.draft);
         state.paymentMessage = '';
         state.expanded = false;
         if (!state.draft)
@@ -1320,7 +1365,7 @@
         const d = state.draft;
         if (!d.saleId) { pendingSendReview(); return; }
         const latest = await api('get', 'sales/' + d.saleId);
-        if (state.draft !== d || activeScope !== scopeKey()) return;
+        requireRound(d);
         if (String(latest?._id) !== String(d.saleId) || !Array.isArray(latest.items)) {
             throw new Error(P.i18n.t('lang_order', 'Order') + ' · ' + P.i18n.t('lang_unavailable', 'Unavailable'));
         }
@@ -1387,6 +1432,7 @@
                     ? { name: selected.name || '', phone: selected.phone || '' }
                     : { name: String(f.get('name') || '').trim(), phone: String(f.get('phone') || '').trim() };
                 if (mode === 'new' && !value.name) throw new Error('Enter the new customer name.');
+                if (d) requireRound(d);
                 if (d && !d.saleId) {
                     if (d.intent) throw new Error('Confirm the saved send first.');
                     d.customer = { ...value, id: selected?.id };
@@ -1402,6 +1448,7 @@
                         ...value,
                     });
                     if (d) {
+                        requireRound(d);
                         d.customer = { ...value, id: selected?.id };
                         persist();
                     }
@@ -1503,16 +1550,18 @@
         } finally {
             sendingRound = false;
             if (control?.isConnected) {
-                control.disabled = !d.items.length;
+                control.disabled = !d.items.length || !ownsRound(d);
                 control.removeAttribute('aria-busy');
                 if (caption) caption.textContent = original;
             }
         }
     }
     async function submitRound(d) {
+        requireRound(d);
         if (!d.intent) {
             if (d.saleId) {
                 const sale = await api('get', 'sales/' + d.saleId);
+                requireRound(d);
                 // A current revision must still be the bill and destination the operator reviewed.
                 if (state.draft !== d || String(sale?._id) !== String(d.saleId) ||
                     String(sale.table_number || '') !== String(d.table || '') ||
@@ -1565,6 +1614,7 @@
         try {
             result = await api('post', d.intent.url, d.intent.body);
         } catch (error) {
+            requireRound(d);
             // Occupancy is rejected before any write. Do not lock a refused new order
             // as an uncertain send, including drafts restored from older clients.
             const occupiedTable = !d.saleId && (
@@ -1610,8 +1660,13 @@
             )
                 throw error;
         }
+        // A successful send is final. Never offer it again, and never delete
+        // a different round another tab saved while the request was in flight.
+        if (state.draft !== d || activeScope !== scopeKey()) return;
+        const replaced = !ownsRound(d);
+        if (!replaced) localStorage.removeItem(activeScope);
         state.draft = null;
-        persist();
+        if (replaced) notify(P.i18n.t('lang_sent_2','Sent') + ' · ' + draftChanged());
         state.selected = d.saleId || result?.sale_id || result?.order_id || result?.id || null;
         render();
         const sentId = state.selected, scope = scopeKey(), route = location.hash;
@@ -2627,6 +2682,7 @@ default: return text; } };
     window.addEventListener('captain:payment-unconfirmed', paintRecovery);
     window.addEventListener('storage', event => {
         if (!event.key || event.key.startsWith('posnic.payment:')) paintRecovery();
+        if (!event.key || event.key === activeScope) paintRoundConflict();
     });
     window.addEventListener('captain:payment-paused', event => {
         const sale = state.sale, scope = scopeKey(), route = location.hash;

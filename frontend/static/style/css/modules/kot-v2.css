@@ -754,3 +754,10 @@
     padding-inline-start:10px;
     margin-block:8px;
 }
+
+#kot_v2 .kv2-round-conflict {
+    display:flex;align-items:center;justify-content:space-between;gap:.75rem;
+    padding:.35rem 1rem;border-inline-start:4px solid var(--theme-primary-color);
+    background:var(--theme-table-header-bg);color:var(--theme-text-primary);overflow-wrap:anywhere;
+}
+#kot_v2 .kv2-round-conflict button {min-height:44px;flex-shrink:0}

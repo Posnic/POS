@@ -1,6 +1,6 @@
 const assert = require('node:assert/strict');
 
-module.exports = async function diningEntry(page,{db,origin}) {
+module.exports = async function diningEntry(page,{db,origin,preparePage}) {
     assert.ok(['127.0.0.1','localhost'].includes(new URL(origin).hostname));
     assert.equal(new URL(page.url()).origin,origin);
     const branch = {branch_name:'Test Bakery'};
@@ -1489,6 +1489,72 @@ module.exports = async function diningEntry(page,{db,origin}) {
             const draft=window.PosnicPro.kot_v2.state.draft;
             return draft.tableId===id && draft.guests===3 && !draft.items.length && !draft.intent;
         },String(seats[0]._id)));
+        if(process.argv.includes('--round-tabs')){
+            const add=async tab=>{
+                await tab.bringToFront();
+                await tab.waitForSelector('.kv2-product',{visible:true,timeout:60000});
+                await tab.click('.kv2-product');
+                await tab.waitForSelector('.kv2-product-dialog[open] [name=qty]:focus');
+                await tab.keyboard.press('Enter');
+            };
+            const posts=[];
+            const watch=req=>{if(req.method()==='POST' && /\/sales\/(qrOrder|updateOrder)$/.test(new URL(req.url()).pathname))posts.push(req.method());};
+            page.on('request',watch);
+            await add(page);
+            await page.waitForSelector('.kv2-draft-line');
+            const other=await page.browserContext().newPage();
+            try{
+                const read=tab=>tab.evaluate(()=>{
+                    const p=window.PosnicPro;
+                    return localStorage.getItem(['posnic.kot-v2.draft',location.origin,p.local.get('branch_id_set'),p.local.get('username')].join(':'));
+                });
+                const original=JSON.parse(await read(page));
+                assert.equal(original.items.length,1);
+                await preparePage?.(other);
+                other.on('request',watch);
+                await other.setViewport({width:1366,height:768});
+                await other.goto(origin+'/public/dashboard.html#/kot_v2',{waitUntil:'domcontentloaded',timeout:90000});
+                await other.waitForSelector('.kv2-draft-line',{visible:true,timeout:90000});
+                await other.waitForFunction(()=>!window.PosnicPro.kot_v2.state.busy);
+                await add(other);
+                await other.waitForFunction(()=>window.PosnicPro.kot_v2.state.draft.items.length===2);
+                const updated=await read(other);
+                assert.equal(JSON.parse(updated).items.length,2);
+                await page.bringToFront();
+                assert.equal(await read(page),updated);
+                await page.waitForSelector('.kv2-round-conflict button',{visible:true,timeout:8000});
+                assert.ok(await page.$('.kv2-editor [data-action=send]:disabled'));
+                await snap('round-changed');
+                await add(page);
+                await page.waitForFunction(()=>document.querySelector('.kv2-product-dialog [role=alert]')?.textContent.includes('Reload'),{timeout:5000});
+                await snap('stale-add');
+                await page.keyboard.press('Escape');
+                await page.focus('#kv2-search');
+                await page.keyboard.press('ArrowUp');
+                await page.waitForSelector('.kv2-stepper [data-action=draftQuantity]:focus');
+                await page.keyboard.press('ArrowRight');
+                assert.equal(await page.$eval('.kv2-draft-count',el=>el.textContent),'1');
+                await page.keyboard.down('Control');
+                try{await page.keyboard.press('Enter');}finally{await page.keyboard.up('Control');}
+                await page.waitForFunction(()=>!window.PosnicPro.kot_v2.state.busy && document.querySelector('.kv2-editor [data-action=send]:disabled'));
+                await snap('stale-send');
+                assert.equal(await read(page),updated);
+                assert.deepEqual(posts,[]);
+                assert.equal(await tickets.countDocuments(),count);
+                await page.focus('.kv2-round-conflict button');
+                await Promise.all([page.waitForNavigation({waitUntil:'domcontentloaded',timeout:90000}),page.keyboard.press('Enter')]);
+                await page.waitForFunction(()=>window.PosnicPro?.kot_v2?.state.draft?.items.length===2,{timeout:90000});
+                await page.waitForSelector('.kv2-draft-line',{visible:true});
+                await snap('reloaded-round');
+                assert.equal(await read(page),updated);
+                assert.deepEqual(posts,[]);
+                console.log('STATE shift two-tab stale add, quantity and send blocked, reload recovered both dishes');
+                return;
+            }finally{
+                page.off('request',watch);
+                await other.close();
+            }
+        }
         // Simulate another tab saving a newer round just before empty-draft discard.
         const snapshot=await page.evaluate(()=>{
             const client=window.PosnicPro;
