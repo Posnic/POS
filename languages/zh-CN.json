@@ -1,4 +1,6 @@
 {
+  "lang_currency_not_recorded": "未记录币种",
+  "lang_register_currency_conflict": "这些班次的币种不同或缺少币种信息。请分别查看各班次或选择更短的日期范围。",
   "lang_assist_return_funds": "登记退货不会转账。请单独核实退款情况。",
   "lang_counter_messages": "收银台消息",
   "lang_counter_acknowledge": "确认收到",
@@ -6309,6 +6311,7 @@
   "lang_assist_report_changed": "举报 · 最近更新",
   "lang_branch_admin_access": "分支 · 管理员 · 访问",
   "lang_branch_default": "分支 · 默认",
+  "lang_branch_finish_sale": "切换分店前，请先完成销售或挂单。",
   "lang_campaign_draft": "竞选活动 · 草稿",
   "lang_campaign_draft_saved": "竞选活动 · 草稿 ✓ 已保存",
   "lang_campaign_min_points": "积分 ≥ {points}",
@@ -6440,5 +6443,7 @@
   "lang_refund_currency_check": "请在销售历史记录中核对收据的币种和小数位数。",
   "lang_sl_label_position": "第 {current} 张标签，共 {total} 张",
   "lang_sl_pending": "打印任务正在等待。请先检查打印机和打印队列，再重新打印。",
-  "lang_po_converted_copy": "PDF 文件最多 20 页。系统仅保存转换后的副本。请保留原件。"
+  "lang_po_converted_copy": "PDF 文件最多 20 页。系统仅保存转换后的副本。请保留原件。",
+  "lang_purchase_stock_hint": "如果已通过 Quick Stock 或库存管理添加这些商品，请取消勾选。",
+  "lang_purchase_stock_separate": "库存已单独记录"
 }

@@ -1,4 +1,6 @@
 {
+  "lang_currency_not_recorded": "ไม่ได้บันทึกสกุลเงิน",
+  "lang_register_currency_conflict": "กะเหล่านี้ใช้สกุลเงินต่างกันหรือไม่มีข้อมูลสกุลเงิน ดูแต่ละกะแยกกันหรือเลือกช่วงวันที่สั้นลง",
   "lang_assist_return_funds": "การบันทึกการคืนสินค้าไม่ได้โอนเงิน โปรดตรวจสอบการคืนเงินแยกต่างหาก",
   "lang_counter_messages": "ข้อความสำหรับเคาน์เตอร์",
   "lang_counter_acknowledge": "ยืนยันการรับ",
@@ -6387,6 +6389,7 @@
   "lang_assist_report_changed": "รายงาน · อัปเดตล่าสุด",
   "lang_branch_admin_access": "สาขา · ผู้ดูแลระบบ · สิทธิ์เข้าถึง",
   "lang_branch_default": "สาขา · ค่าเริ่มต้น",
+  "lang_branch_finish_sale": "ปิดการขายหรือพักการขายก่อนเปลี่ยนสาขา",
   "lang_campaign_draft": "แคมเปญ · ร่างกาย",
   "lang_campaign_draft_saved": "แคมเปญ · ร่างกาย ✓ บันทึกไว้",
   "lang_campaign_min_points": "แต้ม ≥ {points}",
@@ -6518,5 +6521,7 @@
   "lang_refund_currency_check": "ตรวจสอบสกุลเงินและจำนวนตำแหน่งทศนิยมของใบเสร็จในประวัติการขาย",
   "lang_sl_label_position": "ป้ายที่ {current} จาก {total}",
   "lang_sl_pending": "งานพิมพ์รอดำเนินการ ตรวจสอบเครื่องพิมพ์และคิวก่อนพิมพ์อีกครั้ง",
-  "lang_po_converted_copy": "ไฟล์ PDF ไม่เกิน 20 หน้า ระบบจะเก็บเฉพาะสำเนาที่แปลงแล้ว โปรดเก็บไฟล์ต้นฉบับไว้"
+  "lang_po_converted_copy": "ไฟล์ PDF ไม่เกิน 20 หน้า ระบบจะเก็บเฉพาะสำเนาที่แปลงแล้ว โปรดเก็บไฟล์ต้นฉบับไว้",
+  "lang_purchase_stock_hint": "เอาเครื่องหมายถูกออกหากเพิ่มรายการเหล่านี้ใน Quick Stock หรือคลังสินค้าแล้ว",
+  "lang_purchase_stock_separate": "บันทึกสต็อกแยกแล้ว"
 }

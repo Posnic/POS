@@ -1819,6 +1819,9 @@
   "Item ID and new item name are required": [
     "src/repositories/stock-log.repository.js"
   ],
+  "Item access denied.": [
+    "src/routes/items.routes.js"
+  ],
   "Item and outlet financial access are required for pricing advice.": [
     "src/controllers/ask-posnic.controller.js"
   ],
@@ -2827,6 +2830,9 @@
   "Register figures changed. Run the report again before downloading.": [
     "src/services/ai-assist-registers.js"
   ],
+  "Registers have changed. Reload the branch before saving.": [
+    "src/utils/branch-register-edit.js"
+  ],
   "Remaining items cancelled - order closed": [
     "src/repositories/purchase-order.repository.js"
   ],
@@ -3606,6 +3612,9 @@
   "The outstanding balance changed. Review the payment again.": [
     "src/services/invoice-sync.js"
   ],
+  "The parked sale changed. Refresh sales.": [
+    "src/repositories/sale.repository.js"
+  ],
   "The pending payment needs reconciliation": [
     "src/services/invoice-sync.js"
   ],
@@ -3708,6 +3717,9 @@
   ],
   "These reports need one shared date range. Which period should I use?": [
     "src/services/ask-posnic-routing.js"
+  ],
+  "These shifts have different or missing currency details. View individual shifts or select a shorter date range.": [
+    "src/repositories/register.repository.js"
   ],
   "This API key has been deactivated.": [
     "src/middleware/api-key.js"
@@ -4148,6 +4160,9 @@
   ],
   "Use a current app or the web with item write permission for damaged goods.": [
     "src/services/ai-assist-receipts.js"
+  ],
+  "Use a different name for each register, with at least 3 characters.": [
+    "src/utils/branch-register-edit.js"
   ],
   "Use a paired handset and a current print request.": [
     "src/services/ai-assist-receipts.js"

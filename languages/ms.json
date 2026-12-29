@@ -1,4 +1,6 @@
 {
+  "lang_currency_not_recorded": "Mata wang tidak direkodkan",
+  "lang_register_currency_conflict": "Mata wang syif ini berbeza atau tidak direkodkan. Lihat setiap syif secara berasingan atau pilih tempoh yang lebih singkat.",
   "lang_assist_return_funds": "Merekodkan pemulangan barang tidak memindahkan wang. Semak bayaran balik secara berasingan.",
   "lang_counter_messages": "Mesej kaunter",
   "lang_counter_acknowledge": "Sahkan penerimaan",
@@ -6309,6 +6311,7 @@
   "lang_assist_report_changed": "Laporan · Kemas kini baru-baru ini",
   "lang_branch_admin_access": "Dahan · Pentadbir · Akses",
   "lang_branch_default": "Dahan · lalai",
+  "lang_branch_finish_sale": "Selesaikan atau tangguhkan jualan sebelum menukar cawangan.",
   "lang_campaign_draft": "Kempen · Draf",
   "lang_campaign_draft_saved": "Kempen · Draf ✓ Disimpan",
   "lang_campaign_min_points": "Titik ≥ {points}",
@@ -6440,5 +6443,7 @@
   "lang_refund_currency_check": "Semak mata wang dan bilangan tempat perpuluhan pada resit dalam sejarah jualan.",
   "lang_sl_label_position": "Label {current} daripada {total}",
   "lang_sl_pending": "Cetakan belum selesai. Semak pencetak dan baris gilir sebelum mencetak semula.",
-  "lang_po_converted_copy": "PDF sehingga 20 halaman. Hanya salinan yang telah ditukar format disimpan. Simpan fail asal."
+  "lang_po_converted_copy": "PDF sehingga 20 halaman. Hanya salinan yang telah ditukar format disimpan. Simpan fail asal.",
+  "lang_purchase_stock_hint": "Nyahtanda jika item ini sudah ditambahkan dalam Quick Stock atau Inventori.",
+  "lang_purchase_stock_separate": "Stok direkodkan secara berasingan"
 }

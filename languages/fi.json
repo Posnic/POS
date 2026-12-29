@@ -1,4 +1,6 @@
 {
+  "lang_currency_not_recorded": "Valuuttaa ei kirjattu",
+  "lang_register_currency_conflict": "Näiden vuorojen valuutat eroavat toisistaan tai puuttuvat. Tarkastele vuoroja yksitellen tai valitse lyhyempi aikaväli.",
   "lang_assist_return_funds": "Palautuksen kirjaaminen ei siirrä rahaa. Tarkista maksun palautus erikseen.",
   "lang_counter_messages": "Kassan viestit",
   "lang_counter_acknowledge": "Kuittaa",
@@ -6306,6 +6308,7 @@
   "lang_assist_report_changed": "Raportti · Äskettäin päivitetty",
   "lang_branch_admin_access": "haara · Ylläpitäjä · Pääsy",
   "lang_branch_default": "haara · oletusarvo",
+  "lang_branch_finish_sale": "Viimeistele myynti tai aseta se pitoon ennen toimipisteen vaihtamista.",
   "lang_campaign_draft": "Kampanja · Luonnos",
   "lang_campaign_draft_saved": "Kampanja · Luonnos ✓ Tallennettu",
   "lang_campaign_min_points": "Pisteet ≥ {points}",
@@ -6437,5 +6440,7 @@
   "lang_refund_currency_check": "Tarkista kuitin valuutta ja desimaalien määrä myyntihistoriasta.",
   "lang_sl_label_position": "Tarra {current}/{total}",
   "lang_sl_pending": "Tulostustyö odottaa. Tarkista tulostin ja tulostusjono ennen uutta tulostusta.",
-  "lang_po_converted_copy": "Enintään 20-sivuiset PDF-tiedostot. Vain muunnettu kopio tallennetaan. Säilytä alkuperäinen."
+  "lang_po_converted_copy": "Enintään 20-sivuiset PDF-tiedostot. Vain muunnettu kopio tallennetaan. Säilytä alkuperäinen.",
+  "lang_purchase_stock_hint": "Poista valinta, jos lisäsit nämä nimikkeet jo Quick Stockissa tai varastossa.",
+  "lang_purchase_stock_separate": "Varastosaldo kirjattu erikseen"
 }

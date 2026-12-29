@@ -1,4 +1,6 @@
 {
+  "lang_currency_not_recorded": "Nie zapisano waluty",
+  "lang_register_currency_conflict": "Waluty tych zmian różnią się lub nie zostały zapisane. Wyświetl każdą zmianę osobno lub wybierz krótszy okres.",
   "lang_assist_return_funds": "Zarejestrowanie zwrotu towaru nie powoduje przelewu środków. Sprawdź zwrot pieniędzy osobno.",
   "lang_counter_messages": "Wiadomości dla kasy",
   "lang_counter_acknowledge": "Potwierdź odbiór",
@@ -6306,6 +6308,7 @@
   "lang_assist_report_changed": "Zgłoś · Ostatnio zaktualizowany",
   "lang_branch_admin_access": "gałąź · Administrator · Dostęp",
   "lang_branch_default": "gałąź · domyślny",
+  "lang_branch_finish_sale": "Przed zmianą oddziału zakończ lub wstrzymaj sprzedaż.",
   "lang_campaign_draft": "Kampania · Szkic",
   "lang_campaign_draft_saved": "Kampania · Szkic ✓ Zapisane",
   "lang_campaign_min_points": "Punkty ≥ {points}",
@@ -6437,5 +6440,7 @@
   "lang_refund_currency_check": "Sprawdź walutę i liczbę miejsc po przecinku na paragonie w historii sprzedaży.",
   "lang_sl_label_position": "Etykieta {current} z {total}",
   "lang_sl_pending": "Zadanie drukowania oczekuje. Przed ponownym wydrukiem sprawdź drukarkę i kolejkę.",
-  "lang_po_converted_copy": "Pliki PDF do 20 stron. Zapisywana jest tylko kopia po konwersji. Zachowaj oryginał."
+  "lang_po_converted_copy": "Pliki PDF do 20 stron. Zapisywana jest tylko kopia po konwersji. Zachowaj oryginał.",
+  "lang_purchase_stock_hint": "Odznacz, jeśli te pozycje zostały już dodane w Quick Stock lub w magazynie.",
+  "lang_purchase_stock_separate": "Stan magazynowy zapisano osobno"
 }

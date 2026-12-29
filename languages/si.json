@@ -1,4 +1,6 @@
 {
+  "lang_currency_not_recorded": "මුදල් ඒකකය සටහන් කර නැත",
+  "lang_register_currency_conflict": "මෙම මුරවල මුදල් ඒකක වෙනස් හෝ ඒවායේ විස්තර නොමැත. එක් එක් මුරය වෙන වෙනම බලන්න හෝ කෙටි කාලයක් තෝරන්න.",
   "lang_assist_return_funds": "භාණ්ඩ ආපසු ලැබීම සටහන් කළ විට මුදල් මාරු නොවේ. මුදල් ආපසු ගෙවීම වෙනම පරීක්ෂා කරන්න.",
   "lang_counter_messages": "කවුන්ටරයේ පණිවිඩ",
   "lang_counter_acknowledge": "ලැබුණු බව තහවුරු කරන්න",
@@ -6387,6 +6389,7 @@
   "lang_assist_report_changed": "වාර්තාව · මෑතදී යාවත්කාලීන කළ",
   "lang_branch_admin_access": "ශාඛාව · පරිපාලක · ප්‍රවේශය",
   "lang_branch_default": "ශාඛාව · පෙරනිමි",
+  "lang_branch_finish_sale": "ශාඛාව වෙනස් කිරීමට පෙර විකිණීම අවසන් කරන්න හෝ තාවකාලිකව නවත්වන්න.",
   "lang_campaign_draft": "ප්‍රචාරණ ව්‍යාපාරය · කෙටුම්පත",
   "lang_campaign_draft_saved": "ප්‍රචාරණ ව්‍යාපාරය · කෙටුම්පත ✓ සුරකින",
   "lang_campaign_min_points": "ලකුණු ≥ {points}",
@@ -6518,5 +6521,7 @@
   "lang_refund_currency_check": "විකුණුම් ඉතිහාසයේ රිසිට්පතේ මුදල් ඒකකය සහ දශම ස්ථාන ගණන පරීක්ෂා කරන්න.",
   "lang_sl_label_position": "ලේබල {total} න් {current} වැනි ලේබලය",
   "lang_sl_pending": "මුද්‍රණය පොරොත්තුවේ ඇත. නැවත මුද්‍රණය කිරීමට පෙර මුද්‍රණ යන්ත්‍රය සහ පෝලිම පරීක්ෂා කරන්න.",
-  "lang_po_converted_copy": "PDF ගොනු සඳහා උපරිම පිටු 20 කි. සුරැකෙන්නේ පරිවර්තනය කළ පිටපතක් පමණි. මුල් ගොනුව තබා ගන්න."
+  "lang_po_converted_copy": "PDF ගොනු සඳහා උපරිම පිටු 20 කි. සුරැකෙන්නේ පරිවර්තනය කළ පිටපතක් පමණි. මුල් ගොනුව තබා ගන්න.",
+  "lang_purchase_stock_hint": "මෙම අයිතම දැනටමත් Quick Stock හෝ ඉන්වෙන්ටරියට එක් කර ඇත්නම් සලකුණ ඉවත් කරන්න.",
+  "lang_purchase_stock_separate": "තොගය වෙනම සටහන් කර ඇත"
 }

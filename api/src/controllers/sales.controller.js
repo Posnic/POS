@@ -9094,7 +9094,10 @@ class SalesController extends BaseController {
       }
 
       // Use the delete service which handles stock reversal and wallet updates
-      const result = await salesService.deleteSales([saleId], { SaleModel });
+      const result = await salesService.deleteSales([saleId], {
+        SaleModel,
+        ...(sale.sale_process === 'Hold' ? { expectedHold: true } : {}),
+      });
 
       if (result && result.status === true) {
         await writeSaleAudit(req, 'cancel', sale.sales_id || saleId, 'Sale cancelled', {
@@ -9121,7 +9124,11 @@ class SalesController extends BaseController {
         }
         return this.success(res, result.data, 'Sale cancelled');
       } else {
-        return this.error(res, result?.message || 'Failed to cancel sale', 500);
+        return this.error(
+          res,
+          result?.message || 'Failed to cancel sale',
+          result?.statusCode === 409 ? 409 : 500
+        );
       }
     } catch (error) {
       console.error('Error in cancel:', error);

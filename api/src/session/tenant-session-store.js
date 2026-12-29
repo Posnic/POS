@@ -114,7 +114,15 @@ class TenantAwareSessionStore extends session.Store {
   }
 
   touch(sid, sess, cb) {
-    this._storeFor().touch(sid, sess, cb);
+    this._storeFor().touch(sid, sess, (err) => {
+      // A read started before logout can finish after destroy. connect-mongo 6
+      // reports zero matched rows with this exact error and no error code.
+      // Leave the deleted session absent and propagate actual store failures.
+      if (err?.message === 'Unable to find the session to touch' && err.code == null) {
+        return cb(null);
+      }
+      return cb(err);
+    });
   }
 
   all(cb) {

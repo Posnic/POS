@@ -621,6 +621,42 @@ describe('userBranchSelection', () => {
     );
   });
 
+  test('lost switch reads the assigned session only, without replaying the change', async () => {
+    const req = mockReq({ query: { recoverSwitch: '1', branch_id: 'other' } });
+    req.session = { selectedBranchId: 'b1', userId: req.user._id };
+    const res = { ...mockRes(), set: jest.fn() };
+    mockUserModel.findById.mockReturnValue(branchChain({ branch_access: [{ branch_id: 'b1' }] }));
+    mockBranchModel.findOne.mockReturnValue(
+      branchChain({ _id: 'b1', branch_name: 'West', secret: 5 })
+    );
+    await ctrl.userBranchSelection(req, res);
+    expect(res.set).toHaveBeenCalledWith('Cache-Control', 'no-store');
+    expect(mockBranchModel.findOne).toHaveBeenCalledWith({ _id: 'b1', license: req.user.license });
+    const active = res.json.mock.calls[0][0].data.active_branch;
+    expect(active).toMatchObject({ branch_id: 'b1', branch_name: 'West' });
+    expect(active.secret).toBeUndefined();
+    expect(mockUsersService.changeBranch).not.toHaveBeenCalled();
+  });
+
+  test.each(['missing', 'mismatched', 'revoked', 'removed'])(
+    'lost switch denies a %s session or assignment',
+    async (reason) => {
+      const req = mockReq({ query: { recoverSwitch: '1' } });
+      req.session = { selectedBranchId: 'b1', userId: req.user._id };
+      if (reason === 'missing') delete req.session.selectedBranchId;
+      if (reason === 'mismatched') req.session.userId = 'someone-else';
+      const allowed = reason === 'revoked' ? 'b2' : 'b1';
+      mockUserModel.findById.mockReturnValue(
+        branchChain({ branch_access: [{ branch_id: allowed }] })
+      );
+      mockBranchModel.findOne.mockReturnValue(branchChain(null));
+      const res = { ...mockRes(), set: jest.fn() };
+      await ctrl.userBranchSelection(req, res);
+      expect(res.status).toHaveBeenCalledWith(403);
+      expect(res.json).toHaveBeenCalledWith({ type: 'error', data: null });
+    }
+  );
+
   test('200 with branch list populated', async () => {
     const user = {
       branch_access: [{ branch_id: 'b1', branch_name: 'Branch1', branch_image: 'img.png' }],
@@ -650,6 +686,21 @@ describe('userBranchSelection', () => {
 // getUserAccessDetails
 // ═══════════════════════════════════════════════════════════════════════════════
 describe('getUserAccessDetails', () => {
+  test.each([
+    [{ usertype: 'super_admin', access: {} }, true],
+    // An empty legacy matrix still permits reads. A configured cashier
+    // requires the category grant, even when item reads are allowed.
+    [{ usertype: 'cashier', access: {} }, true],
+    [{ usertype: 'cashier', access: { item: { read: true } } }, false],
+    [{ usertype: 'cashier', access: { category: { read: false } } }, false],
+    [{ usertype: 'cashier', access: { category: { read: true } } }, true],
+  ])('optional category tiles match the category read check for %j', async (user, expected) => {
+    mockUserModel.findById.mockReturnValue(lean(user));
+    const res = mockRes();
+    await ctrl.getUserAccessDetails(mockReq(), res);
+    expect(res.json.mock.calls[0][0].categoryTiles).toBe(expected);
+  });
+
   const lean = (v) => ({ lean: jest.fn().mockResolvedValue(v) });
 
   test.each([
@@ -1918,6 +1969,7 @@ describe('changeBranch', () => {
     const res = mockRes();
     await ctrl.changeBranch(req, res);
     expect(res.status).toHaveBeenCalledWith(200);
+    expect(req.session.explicitTillBranch).toBe(true);
     expect(req.session.selectedBranchId).toBe('b2');
     expect(req.session.branch_id).toBe('b2');
     expect(req.session.branch_name).toBe('Branch Two');

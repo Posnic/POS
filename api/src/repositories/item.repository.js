@@ -7628,32 +7628,33 @@ class ItemRepository extends BaseModel {
         }
       }
 
-      // Step 2: Validate CSV data (mirror PHP rules)
+      // Blank prices and discounts use the existing insert defaults. On
+      // re-import they must stay absent so a partial sheet cannot erase them.
       const validationErrors = [];
+      const optionalNumbers = [
+        'discount_amount',
+        'discount_percentage',
+        'mrp_price',
+        'company_price',
+      ];
       const requiredFields = [
         'name',
         'category_name',
-        'discount_amount',
-        'discount_percentage',
         'tax',
         'tax_type',
-        'mrp_price',
-        'company_price',
         'selling_price',
         'available_quantity',
         'unit',
         'sort_order',
       ];
       const numericFields = [
-        'discount_amount',
-        'discount_percentage',
         'tax',
-        'mrp_price',
-        'company_price',
         'selling_price',
         'available_quantity',
         'sort_order',
+        ...optionalNumbers,
       ];
+      const importFields = [...requiredFields, ...optionalNumbers];
 
       const toNumberFromCsv = require('../helpers/import-values').importNumber;
 
@@ -7665,20 +7666,21 @@ class ItemRepository extends BaseModel {
         if (!['inclusive', 'exclusive'].includes(item.tax_type))
           errorFields.push('tax_type: use inclusive or exclusive');
 
-        for (const field of requiredFields) {
+        for (const field of importFields) {
           const value = item[field];
-          const isEmpty = value === undefined || value === null || String(value).trim() === '';
-          if (isEmpty && value !== '0' && value !== 0) {
-            errorFields.push(field);
+          const isEmpty = value == null || (typeof value === 'string' && !value.trim());
+          if (isEmpty) {
+            if (optionalNumbers.includes(field)) delete item[field];
+            else errorFields.push(field);
+            continue;
           }
 
           if (numericFields.includes(field)) {
             const num = toNumberFromCsv(value);
             if (
-              !isEmpty &&
-              (!Number.isFinite(num) ||
-                (field !== 'available_quantity' && num < 0) ||
-                (['discount_percentage', 'tax'].includes(field) && num > 100))
+              !Number.isFinite(num) ||
+              (field !== 'available_quantity' && num < 0) ||
+              (['discount_percentage', 'tax'].includes(field) && num > 100)
             ) {
               errorFields.push(
                 `${field}: invalid, ambiguous or out-of-range number. Use 1234 for a whole number; 1234.56 or 1234,56 for decimals. For three decimal places, add a trailing zero (1.2340 or 1,2340).`
@@ -8448,8 +8450,6 @@ class ItemRepository extends BaseModel {
             ...(updateData.supplier_id ? { supplier_id: updateData.supplier_id } : {}),
             category_name: updateData.category_name,
             ...(updateData.category_id ? { category_id: updateData.category_id } : {}),
-            discount_amount: updateData.discount_amount,
-            discount_percentage: updateData.discount_percentage,
             hsncode: updateData.hsncode,
             hsndescription: updateData.hsndescription,
             tax_method: updateData.tax_method,
@@ -8458,8 +8458,6 @@ class ItemRepository extends BaseModel {
             tax: updateData.tax,
             tax_type: updateData.tax_type,
             tax_fields: updateData.tax_fields,
-            mrp_price: updateData.mrp_price,
-            company_price: updateData.company_price,
             selling_price: updateData.selling_price,
             available_quantity: updateData.available_quantity,
             sort_order: updateData.sort_order,
@@ -8471,6 +8469,9 @@ class ItemRepository extends BaseModel {
             updated_by: userName,
             updated_by_id: userId,
           };
+          for (const field of optionalNumbers) {
+            if (Object.hasOwn(items, field)) setFields[field] = updateData[field];
+          }
           // A checkout can change stock after preview validation, even while
           // the catalogue write lock is held. Compare at the actual write.
           const expected = context.expectedCatalog

@@ -1,4 +1,6 @@
 {
+  "lang_currency_not_recorded": "Měna není zaznamenána",
+  "lang_register_currency_conflict": "Měny těchto směn se liší nebo chybí. Zobrazte jednotlivé směny nebo vyberte kratší období.",
   "lang_assist_return_funds": "Zaevidování vratky nepřevádí peníze. Vrácení peněz ověřte zvlášť.",
   "lang_counter_messages": "Zprávy pro pokladnu",
   "lang_counter_acknowledge": "Potvrdit příjem",
@@ -6306,6 +6308,7 @@
   "lang_assist_report_changed": "Zpráva · Nedávno aktualizováno",
   "lang_branch_admin_access": "Větev · administrátor · Přístup",
   "lang_branch_default": "Větev · selhání",
+  "lang_branch_finish_sale": "Před změnou pobočky dokončete nebo odložte prodej.",
   "lang_campaign_draft": "Kampaň · Návrh",
   "lang_campaign_draft_saved": "Kampaň · Návrh ✓ Uloženo",
   "lang_campaign_min_points": "Body ≥ {points}",
@@ -6437,5 +6440,7 @@
   "lang_refund_currency_check": "V historii prodeje zkontrolujte měnu a počet desetinných míst na účtence.",
   "lang_sl_label_position": "Štítek {current} z {total}",
   "lang_sl_pending": "Tisková úloha čeká. Před dalším tiskem zkontrolujte tiskárnu a tiskovou frontu.",
-  "lang_po_converted_copy": "Soubory PDF do 20 stran. Ukládá se pouze převedená kopie. Originál si ponechte."
+  "lang_po_converted_copy": "Soubory PDF do 20 stran. Ukládá se pouze převedená kopie. Originál si ponechte.",
+  "lang_purchase_stock_hint": "Zrušte zaškrtnutí, pokud jste tyto položky již přidali přes Quick Stock nebo ve skladu.",
+  "lang_purchase_stock_separate": "Zásoby zaevidovány samostatně"
 }

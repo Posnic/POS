@@ -42,10 +42,25 @@ module.exports = async function cached(sync, req, bound, key, session, actor) {
       (action === 'close' && m.closedAt)
     )
       return null;
+    // Sync may refresh unchanged messages, or publish two updates in one
+    // millisecond. Compare the actual message and action at the write.
+    const writeTime = Date.now();
     const saved = await sync.updateOne(
       {
         ...scope,
-        fetchedAt: row.fetchedAt,
+        fetchedAt: {
+          $gte: new Date(writeTime - 86400000),
+          $lte: new Date(writeTime + 300000),
+        },
+        messages: {
+          $elemMatch: {
+            id,
+            text: m.text,
+            createdAt: m.createdAt,
+            acknowledgedAt: null,
+            ...(action === 'close' ? { closedAt: null } : {}),
+          },
+        },
         'responses.id': { $ne: id },
         'responses.99': { $exists: false },
       },

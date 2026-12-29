@@ -167,15 +167,14 @@ jobs:
       # exists to cause cannot happen. These boot the real server against a
       # real MongoDB and talk to it over HTTP.
       #
-      # The URI is a secret and never appears in this file. Without it the
-      # tests skip and say why, rather than passing quietly - a green tick
-      # that means nothing is worse than a job that is not there.
-      #
-      # On a release tag that is not good enough. A skip is invisible in the
-      # summary, so the one job that talks to a real database could quietly not
-      # run on the only build that reaches shops. Releases fail instead, and
-      # say what to do about it.
-      #
+      # Branch and PR checks use a fresh loopback mongod. Run the same
+      # write/read/drop preflight and REST tests even without secrets.
+      # Tags and manual builds retain their existing hosted checks.
+      - name: REST smoke tests on isolated MongoDB
+        if: github.event_name == 'pull_request' || (github.event_name == 'push' && startsWith(github.ref, 'refs/heads/'))
+        working-directory: api
+        run: node ../.github/scripts/test-local-rest.cjs
+
       # Checking the secret is non-empty is not enough either. A cluster whose
       # allowlist excludes the runner, a user scoped to one database, or a free
       # cluster that has auto-paused all pass that check and then fail as
@@ -190,6 +189,7 @@ jobs:
         run: node scripts/check-ci-database.js
 
       - name: REST smoke tests
+        if: github.event_name != 'pull_request' && (github.event_name != 'push' || !startsWith(github.ref, 'refs/heads/'))
         working-directory: api
         env:
           CI_MONGODB_URI: ${{ secrets.CI_MONGODB_URI }}

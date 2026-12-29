@@ -1,4 +1,6 @@
 {
+  "lang_currency_not_recorded": "মুদ্রা নথিভুক্ত হয়নি",
+  "lang_register_currency_conflict": "এই শিফটগুলোর মুদ্রা আলাদা অথবা মুদ্রার তথ্য নেই। প্রতিটি শিফট আলাদাভাবে দেখুন বা আরও কম সময় বেছে নিন।",
   "lang_assist_return_funds": "ফেরত নথিভুক্ত করলে টাকা পাঠানো হয় না। টাকা ফেরত দেওয়া হয়েছে কি না আলাদাভাবে যাচাই করুন।",
   "lang_counter_messages": "কাউন্টারের বার্তা",
   "lang_counter_acknowledge": "প্রাপ্তি নিশ্চিত করুন",
@@ -6309,6 +6311,7 @@
   "lang_assist_report_changed": "প্রতিবেদন · সম্প্রতি আপডেট",
   "lang_branch_admin_access": "শাখা · অ্যাডমিন · অ্যাক্সেস",
   "lang_branch_default": "শাখা · ডিফল্ট",
+  "lang_branch_finish_sale": "শাখা বদলানোর আগে বিক্রি সম্পন্ন করুন বা স্থগিত রাখুন।",
   "lang_campaign_draft": "প্রচারণা · খসড়া",
   "lang_campaign_draft_saved": "প্রচারণা · খসড়া ✓ সংরক্ষিত",
   "lang_campaign_min_points": "পয়েন্ট ≥ {points}",
@@ -6440,5 +6443,7 @@
   "lang_refund_currency_check": "বিক্রির ইতিহাসে রসিদের মুদ্রা ও দশমিকের পরের ঘরসংখ্যা যাচাই করুন।",
   "lang_sl_label_position": "{total}টির মধ্যে লেবেল {current}",
   "lang_sl_pending": "প্রিন্টের কাজ অপেক্ষমাণ। আবার প্রিন্ট করার আগে প্রিন্টার ও প্রিন্টের সারি পরীক্ষা করুন।",
-  "lang_po_converted_copy": "সর্বোচ্চ ২০ পৃষ্ঠার PDF। শুধু রূপান্তরিত কপি সংরক্ষণ করা হয়। মূল ফাইলটি রেখে দিন।"
+  "lang_po_converted_copy": "সর্বোচ্চ ২০ পৃষ্ঠার PDF। শুধু রূপান্তরিত কপি সংরক্ষণ করা হয়। মূল ফাইলটি রেখে দিন।",
+  "lang_purchase_stock_hint": "Quick Stock বা ইনভেন্টরিতে আগে থেকেই এই আইটেমগুলি যোগ করে থাকলে টিক সরান।",
+  "lang_purchase_stock_separate": "স্টক আলাদাভাবে নথিভুক্ত হয়েছে"
 }

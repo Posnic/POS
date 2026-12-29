@@ -2187,7 +2187,18 @@ test('receipts opt-in, tied dates, branch restrictions, details and returned sto
   );
   assert.equal(restrictedOrder.lines, null);
   assert.equal(restrictedOrder.order.online.fulfilment, 'delivery');
+  assert.equal(restrictedOrder.order.orderTotalMinor, open.order.orderTotalMinor);
+  const limited = await read({ receiptFacts: undefined }, String(large.insertedId));
+  assert.equal(limited.items, null);
+  assert.ok(limited.payments);
   await permissions({ 'access.item.read': true });
+  const restored = await read(
+    { receiptFacts: undefined, orders: 'only' },
+    String(placed.insertedIds[0])
+  );
+  assert.deepEqual(restored.lines, open.lines);
+  const restoredBill = await read({ receiptFacts: undefined }, String(large.insertedId));
+  assert.equal(restoredBill.items.length, 21);
   await get(orders + '&cursor=' + first.nextCursor, 400);
   await get('sales/' + placed.insertedIds[5] + range + '&orders=only', 404);
   await get('sales/' + rows[0]._id + range + '&orders=only', 404);

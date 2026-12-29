@@ -1,4 +1,6 @@
 {
+  "lang_currency_not_recorded": "Valuta nije zabilježena",
+  "lang_register_currency_conflict": "Valute ovih smjena se razlikuju ili nedostaju. Pregledajte smjene pojedinačno ili odaberite kraći period.",
   "lang_assist_return_funds": "Evidentiranjem povrata robe ne prenosi se novac. Zasebno provjerite povrat novca.",
   "lang_counter_messages": "Poruke za kasu",
   "lang_counter_acknowledge": "Potvrdi prijem",
@@ -6306,6 +6308,7 @@
   "lang_assist_report_changed": "Izvještaj · Nedavno ažurirano",
   "lang_branch_admin_access": "Filijala · Administrator · Pristup",
   "lang_branch_default": "Filijala · zadani",
+  "lang_branch_finish_sale": "Završite ili stavite prodaju na čekanje prije promjene poslovnice.",
   "lang_campaign_draft": "Kampanja · Nacrt",
   "lang_campaign_draft_saved": "Kampanja · Nacrt ✓ Sačuvano",
   "lang_campaign_min_points": "Bodovi ≥ {points}",
@@ -6437,5 +6440,7 @@
   "lang_refund_currency_check": "U historiji prodaje provjerite valutu i broj decimala na računu.",
   "lang_sl_label_position": "Etiketa {current} od {total}",
   "lang_sl_pending": "Štampanje je na čekanju. Provjerite štampač i red za štampanje prije ponovnog štampanja.",
-  "lang_po_converted_copy": "PDF datoteke do 20 stranica. Čuva se samo konvertovana kopija. Sačuvajte original."
+  "lang_po_converted_copy": "PDF datoteke do 20 stranica. Čuva se samo konvertovana kopija. Sačuvajte original.",
+  "lang_purchase_stock_hint": "Uklonite kvačicu ako ste ove artikle već dodali putem Quick Stock ili u zalihama.",
+  "lang_purchase_stock_separate": "Zalihe su evidentirane zasebno"
 }

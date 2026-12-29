@@ -1,4 +1,6 @@
 {
+  "lang_currency_not_recorded": "Valuta ni zabeležena",
+  "lang_register_currency_conflict": "Valute teh izmen se razlikujejo ali manjkajo. Oglejte si vsako izmeno posebej ali izberite krajše obdobje.",
   "lang_assist_return_funds": "Evidentiranje vračila blaga ne prenese denarja. Vračilo denarja preverite posebej.",
   "lang_counter_messages": "Sporočila za blagajno",
   "lang_counter_acknowledge": "Potrdi prejem",
@@ -6306,6 +6308,7 @@
   "lang_assist_report_changed": "Poročilo · Nedavno posodobljeno",
   "lang_branch_admin_access": "Podružnica · Administrator · Dostop",
   "lang_branch_default": "Podružnica · prednastavljeno",
+  "lang_branch_finish_sale": "Pred menjavo poslovalnice zaključite prodajo ali jo dajte na čakanje.",
   "lang_campaign_draft": "Kampanja · Osnutek",
   "lang_campaign_draft_saved": "Kampanja · Osnutek ✓ Shranjeno",
   "lang_campaign_min_points": "Točke ≥ {points}",
@@ -6437,5 +6440,7 @@
   "lang_refund_currency_check": "V zgodovini prodaje preverite valuto in število decimalnih mest na računu.",
   "lang_sl_label_position": "Nalepka {current} od {total}",
   "lang_sl_pending": "Tiskalno opravilo čaka. Pred ponovnim tiskanjem preverite tiskalnik in čakalno vrsto.",
-  "lang_po_converted_copy": "Datoteke PDF z največ 20 stranmi. Shrani se samo pretvorjena kopija. Obdržite izvirnik."
+  "lang_po_converted_copy": "Datoteke PDF z največ 20 stranmi. Shrani se samo pretvorjena kopija. Obdržite izvirnik.",
+  "lang_purchase_stock_hint": "Odstranite kljukico, če ste te artikle že dodali prek Quick Stock ali v zalogah.",
+  "lang_purchase_stock_separate": "Zaloga je zabeležena posebej"
 }

@@ -1,4 +1,6 @@
 {
+  "lang_currency_not_recorded": "Para birimi kaydedilmedi",
+  "lang_register_currency_conflict": "Bu vardiyaların para birimleri farklı veya eksik. Vardiyaları ayrı ayrı görüntüleyin ya da daha kısa bir tarih aralığı seçin.",
   "lang_assist_return_funds": "Ürün iadesini kaydetmek para transferi yapmaz. Para iadesini ayrıca doğrulayın.",
   "lang_counter_messages": "Kasa mesajları",
   "lang_counter_acknowledge": "Alındığını onayla",
@@ -6309,6 +6311,7 @@
   "lang_assist_report_changed": "Rapor · Son güncellenmiş",
   "lang_branch_admin_access": "Şube · Yönetici · Erişim",
   "lang_branch_default": "Şube · varsayılan",
+  "lang_branch_finish_sale": "Şube değiştirmeden önce satışı tamamlayın veya askıya alın.",
   "lang_campaign_draft": "Kampanya · Taslak",
   "lang_campaign_draft_saved": "Kampanya · Taslak ✓ Kaydedildi",
   "lang_campaign_min_points": "Puanlar ≥ {points}",
@@ -6440,5 +6443,7 @@
   "lang_refund_currency_check": "Satış geçmişinde fişin para birimini ve ondalık basamak sayısını kontrol edin.",
   "lang_sl_label_position": "Etiket {current}/{total}",
   "lang_sl_pending": "Yazdırma işi bekliyor. Yeniden yazdırmadan önce yazıcıyı ve kuyruğu kontrol edin.",
-  "lang_po_converted_copy": "En fazla 20 sayfalık PDF dosyaları. Yalnızca dönüştürülmüş kopya kaydedilir. Orijinali saklayın."
+  "lang_po_converted_copy": "En fazla 20 sayfalık PDF dosyaları. Yalnızca dönüştürülmüş kopya kaydedilir. Orijinali saklayın.",
+  "lang_purchase_stock_hint": "Bu kalemleri Quick Stock veya Envanter üzerinden zaten eklediyseniz işareti kaldırın.",
+  "lang_purchase_stock_separate": "Stok ayrı kaydedildi"
 }

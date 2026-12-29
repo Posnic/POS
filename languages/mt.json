@@ -1,4 +1,6 @@
 {
+  "lang_currency_not_recorded": "Il-munita mhix irreġistrata",
+  "lang_register_currency_conflict": "Il-muniti ta’ dawn ix-xiftijiet huma differenti jew mhumiex irreġistrati. Ara kull xift għalih jew agħżel perjodu iqsar.",
   "lang_assist_return_funds": "Ir-reġistrazzjoni ta’ ritorn ta’ oġġetti ma tittrasferixxix flus. Iċċekkja r-rifużjoni separatament.",
   "lang_counter_messages": "Messaġġi għall-kaxxier",
   "lang_counter_acknowledge": "Ikkonferma li rċevejt",
@@ -6306,6 +6308,7 @@
   "lang_assist_report_changed": "Rapport · Riċentement aġġornat",
   "lang_branch_admin_access": "Fergħa · Amministratur · Aċċess",
   "lang_branch_default": "Fergħa · awtomatikament",
+  "lang_branch_finish_sale": "Temm il-bejgħ jew poġġih fuq stennija qabel tibdel il-fergħa.",
   "lang_campaign_draft": "Kampanja · Abbozz",
   "lang_campaign_draft_saved": "Kampanja · Abbozz ✓ Salvat",
   "lang_campaign_min_points": "Punti ≥ {points}",
@@ -6437,5 +6440,7 @@
   "lang_refund_currency_check": "Iċċekkja l-munita u n-numru ta’ ċifri deċimali tal-irċevuta fl-istorja tal-bejgħ.",
   "lang_sl_label_position": "Tikketta {current} minn {total}",
   "lang_sl_pending": "L-istampar għadu pendenti. Iċċekkja l-istampatur u l-kju qabel terġa’ tipprintja.",
-  "lang_po_converted_copy": "Fajls PDF sa 20 paġna. Tinżamm biss kopja maqluba għal format ieħor. Żomm l-oriġinal."
+  "lang_po_converted_copy": "Fajls PDF sa 20 paġna. Tinżamm biss kopja maqluba għal format ieħor. Żomm l-oriġinal.",
+  "lang_purchase_stock_hint": "Neħħi l-marka jekk diġà żidt dawn l-oġġetti fi Quick Stock jew fl-Inventarju.",
+  "lang_purchase_stock_separate": "L-istokk ġie rreġistrat separatament"
 }

@@ -1,4 +1,6 @@
 {
+  "lang_currency_not_recorded": "Валюту не вказано",
+  "lang_register_currency_conflict": "У цих змінах указано різні валюти або валюту не вказано. Перегляньте зміни окремо або виберіть коротший період.",
   "lang_assist_return_funds": "Під час реєстрації повернення товару кошти не переказуються. Перевірте повернення коштів окремо.",
   "lang_counter_messages": "Повідомлення для каси",
   "lang_counter_acknowledge": "Підтвердити отримання",
@@ -6306,6 +6308,7 @@
   "lang_assist_report_changed": "Звіт · Нещодавно оновлено",
   "lang_branch_admin_access": "Відділення · Адміністратор · Доступ",
   "lang_branch_default": "Відділення · за замовчуванням",
+  "lang_branch_finish_sale": "Завершіть або відкладіть продаж перед зміною філії.",
   "lang_campaign_draft": "Кампанія · Проект",
   "lang_campaign_draft_saved": "Кампанія · Проект ✓ Збережено",
   "lang_campaign_min_points": "Пункти ≥ {points}",
@@ -6437,5 +6440,7 @@
   "lang_refund_currency_check": "Перевірте валюту й кількість знаків після коми в чеку в історії продажів.",
   "lang_sl_label_position": "Етикетка {current} з {total}",
   "lang_sl_pending": "Завдання друку очікує. Перед повторним друком перевірте принтер і чергу.",
-  "lang_po_converted_copy": "PDF-файли до 20 сторінок. Зберігається лише перетворена копія. Збережіть оригінал у себе."
+  "lang_po_converted_copy": "PDF-файли до 20 сторінок. Зберігається лише перетворена копія. Збережіть оригінал у себе.",
+  "lang_purchase_stock_hint": "Зніміть позначку, якщо вже додали ці позиції через Quick Stock або на складі.",
+  "lang_purchase_stock_separate": "Залишки обліковано окремо"
 }

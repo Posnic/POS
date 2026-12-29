@@ -476,6 +476,9 @@ class SettingController extends BaseController {
       settingsService.setModel(settingModel);
 
       const result = await settingsService.updateGeneralSetting(req.body);
+      if (!result.status && [400, 409].includes(result.code)) {
+        return res.status(result.code).json({ type: 'error', message: result.message });
+      }
       if (result.status) {
         return res
           .status(200)

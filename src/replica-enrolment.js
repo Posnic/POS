@@ -7,7 +7,7 @@ function conflict() {
 
 async function isEmpty(db, collections) {
   if (!Array.isArray(collections) || !['sales','branches','users','items'].every(name=>collections.includes(name))) return false;
-  for (const name of [...new Set([...collections,'purchases','_posnic_sync'])]) {
+  for (const name of [...new Set([...collections,'purchases','_posnic_sync','sync_outbox'])]) {
     if (await db.collection(name).findOne({}, {projection:{_id:1}})) return false;
   }
   return true;

@@ -1,4 +1,6 @@
 {
+  "lang_currency_not_recorded": "Valiuta neužregistruota",
+  "lang_register_currency_conflict": "Šių pamainų valiutos skiriasi arba nenurodytos. Peržiūrėkite pamainas atskirai arba pasirinkite trumpesnį laikotarpį.",
   "lang_assist_return_funds": "Užregistravus prekių grąžinimą pinigai nepervedami. Pinigų grąžinimą patikrinkite atskirai.",
   "lang_counter_messages": "Kasos pranešimai",
   "lang_counter_acknowledge": "Patvirtinti gavimą",
@@ -6306,6 +6308,7 @@
   "lang_assist_report_changed": "Ataskaita · Neseniai atnaujinta",
   "lang_branch_admin_access": "Filialas · Administratorius · Prieiga",
   "lang_branch_default": "Filialas · numatytas",
+  "lang_branch_finish_sale": "Prieš keisdami filialą užbaikite arba atidėkite pardavimą.",
   "lang_campaign_draft": "Kampanija · Juodraštis",
   "lang_campaign_draft_saved": "Kampanija · Juodraštis ✓ Išsaugotas",
   "lang_campaign_min_points": "Taškai ≥ {points}",
@@ -6437,5 +6440,7 @@
   "lang_refund_currency_check": "Pardavimo istorijoje patikrinkite kvito valiutą ir skaitmenų po kablelio skaičių.",
   "lang_sl_label_position": "Etiketė {current} iš {total}",
   "lang_sl_pending": "Spausdinimo užduotis laukia. Prieš spausdindami dar kartą patikrinkite spausdintuvą ir eilę.",
-  "lang_po_converted_copy": "PDF failai iki 20 puslapių. Išsaugoma tik konvertuota kopija. Pasilikite originalą."
+  "lang_po_converted_copy": "PDF failai iki 20 puslapių. Išsaugoma tik konvertuota kopija. Pasilikite originalą.",
+  "lang_purchase_stock_hint": "Atžymėkite, jei šias prekes jau pridėjote per Quick Stock arba sandėlyje.",
+  "lang_purchase_stock_separate": "Atsargos užregistruotos atskirai"
 }

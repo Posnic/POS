@@ -132,3 +132,89 @@ test('counter message reads recheck both the cashier and the live register direc
   records.users = null;
   expect(await check()).toBe(false);
 });
+
+describe('prepared branch and register policy', () => {
+  const [a, b, c, till, other] = ['1', '2', '3', '4', '5'].map((v) => v.repeat(24));
+  const base = {
+    version: 1,
+    revision: 3,
+    deviceType: 'connected_desktop',
+    mode: 'selected',
+    operating: [a, b],
+    offline: [a],
+    registers: [{ branchId: b, ids: [till] }],
+  };
+  const expanded = { ...base, revision: 4, offline: [a, b] };
+  const db = (policy, patch = {}) => ({
+    collection: () => ({
+      findOne: async () => ({
+        initialSyncComplete: true,
+        replicaReady: {
+          deviceId: 'till',
+          baseRevision: 3,
+          revision: policy.revision,
+          branches: policy.offline,
+          policy,
+          ...patch,
+        },
+      }),
+    }),
+  });
+  const bind = (devicePolicy) =>
+    jest.spyOn(fs, 'readFile').mockResolvedValue(
+      JSON.stringify({
+        managed: true,
+        deviceId: 'till',
+        devicePolicy,
+      })
+    );
+  afterEach(() => jest.restoreAllMocks());
+
+  test.each([
+    ['replacing an online register', { registers: [{ branchId: b, ids: [other] }] }],
+    [
+      'duplicating a register group',
+      { registers: [...base.registers, { branchId: b, ids: [other] }] },
+    ],
+    ['repeating a branch', { offline: [a, b, b], revision: 5 }],
+    ['changing a desktop into a server', { deviceType: 'business_server' }],
+    ['adding unrelated online access', { operating: [a, b, c] }],
+    [
+      'removing an existing operating branch',
+      { operating: [a, c], offline: [a, c], registers: [] },
+    ],
+    ['preparing without operating access', { operating: [a] }],
+    [
+      'adding a register outside the assignment',
+      { registers: [...base.registers, { branchId: c, ids: [other] }] },
+    ],
+  ])('rejects %s', async (_reason, changes) => {
+    bind(base);
+    const state = db({ ...expanded, ...changes });
+    expect(
+      await preparedEntries(state, [{ branch_id: a }, { branch_id: b }, { branch_id: c }])
+    ).toEqual([]);
+    expect(await permitted(state, b, other)).toBe(false);
+  });
+
+  test('a partial initial download cannot unlock any of the enrolled branches', async () => {
+    bind(expanded);
+    expect(await permitted(db(expanded, { branches: [a] }), a)).toBe(false);
+  });
+
+  test('a mixed assignment preserves registers, including first assignment at approval', async () => {
+    const spy = bind(base);
+    expect(await permitted(db(expanded), b, till)).toBe(true);
+    expect(await permitted(db(expanded), b, other)).toBe(false);
+    spy.mockRestore();
+    bind({ ...base, registers: [] });
+    expect(await permitted(db(expanded), b, till)).toBe(true);
+    expect(
+      await permitted(
+        db({ ...expanded, registers: [...base.registers, { branchId: a, ids: [other] }] }),
+        a,
+        other
+      )
+    ).toBe(false);
+  });
+});

@@ -1,4 +1,6 @@
 {
+  "lang_currency_not_recorded": "Valuta ikke registrert",
+  "lang_register_currency_conflict": "Disse vaktene har ulike eller manglende valutaopplysninger. Se på hver vakt for seg eller velg en kortere periode.",
   "lang_assist_return_funds": "Registrering av en retur overfører ikke penger. Kontroller tilbakebetalingen separat.",
   "lang_counter_messages": "Meldinger til kassen",
   "lang_counter_acknowledge": "Bekreft mottak",
@@ -6306,6 +6308,7 @@
   "lang_assist_report_changed": "Rapportere · Nylig oppdatert",
   "lang_branch_admin_access": "Grenen · Administrator · Tilgang",
   "lang_branch_default": "Grenen · standard",
+  "lang_branch_finish_sale": "Fullfør salget eller sett det på vent før du bytter avdeling.",
   "lang_campaign_draft": "Kampanje · Utkast",
   "lang_campaign_draft_saved": "Kampanje · Utkast ✓ Lagret",
   "lang_campaign_min_points": "Poeng ≥ {points}",
@@ -6437,5 +6440,7 @@
   "lang_refund_currency_check": "Sjekk valutaen og antall desimaler på kvitteringen i salgshistorikken.",
   "lang_sl_label_position": "Etikett {current} av {total}",
   "lang_sl_pending": "Utskriftsjobben venter. Kontroller skriveren og køen før du skriver ut på nytt.",
-  "lang_po_converted_copy": "PDF-filer på opptil 20 sider. Bare en konvertert kopi lagres. Behold originalen."
+  "lang_po_converted_copy": "PDF-filer på opptil 20 sider. Bare en konvertert kopi lagres. Behold originalen.",
+  "lang_purchase_stock_hint": "Fjern merket hvis du allerede har lagt til disse varene i Quick Stock eller på lageret.",
+  "lang_purchase_stock_separate": "Lagerbeholdning registrert separat"
 }
