@@ -295,16 +295,22 @@ function practiceOutbox(db, shop, company, readEvent, sandbox) {
         { ...scope, jobs: { $elemMatch: reservation } },
         { $pull: { jobs: reservation }, $inc: { revision: 1 } }
       );
-      try {
-        // Evidence and consent may change while the shared reservation is made.
-        // A reconnect with the same mapping is a new authorization decision.
-        await verifyOriginal({ jobId, document, request });
-        await checkBalance();
+      async function confirmDispatch() {
         const local = await till.read();
         requireDemo(
-          !local.busy && local.revision === revision && same(local.state.company, state.company),
+          !local.busy && local.revision === revision && same(local.state.company, state.company) &&
+            same(local.state.jobs.filter(entry => entry.jobId === jobId), [job]),
           'Till disconnected or changed'
         );
+        // Access and till reads can both wait. Verify the original settlement
+        // and earlier credits again before checking the exact live reservation.
+        if (saleId) {
+          for (const entry of current.jobs) {
+            if (entry.jobId === saleId || entry.document.saleId === saleId)
+              await verifyOriginal(entry);
+          }
+        }
+        await verifyOriginal({ jobId, document, request });
         const live = await journal.findOne({
           ...scope,
           connected: true,
@@ -314,6 +320,15 @@ function practiceOutbox(db, shop, company, readEvent, sandbox) {
           jobs: { $elemMatch: reservation },
         }, { projection: { _id: 1 } });
         requireDemo(live, 'Company disconnected or mapping changed');
+      }
+      try {
+        // Evidence and consent may change while the shared reservation is made.
+        // A reconnect with the same mapping is a new authorization decision.
+        await verifyOriginal({ jobId, document, request });
+        await checkBalance();
+        // Sandbox writes run this check inside the supervisor, after its
+        // asynchronous authorization step and before entering provider I/O.
+        if (!sandbox) await confirmDispatch();
       } catch (error) {
         // Only this writer knows it has not attempted a send. Never release
         // an earlier uncertain claim or a claim after entering provider I/O.
@@ -324,7 +339,7 @@ function practiceOutbox(db, shop, company, readEvent, sandbox) {
         // No write retry after a timeout, malformed reply or lost authorization.
         // Later replay must use the deterministic document lookup above.
         try {
-          const receiptId = await sandbox.create(request);
+          const receiptId = await sandbox.create(request, confirmDispatch);
           const pinned = await journal.updateOne(
             { ...scope, jobs: { $elemMatch: reservation } },
             { $set: { 'jobs.$.receiptId': receiptId }, $inc: { revision: 1 } }

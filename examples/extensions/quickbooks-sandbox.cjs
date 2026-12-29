@@ -21,7 +21,7 @@ function sandboxOutbox({ db, shop, company, realmId, readEvent, authorization, c
   // Only this supervisor can identify a denial before calling the transport.
   // Provider replies, errors and timeouts cannot supply this identity.
   const notSent = new Error('Sandbox authorization denied before dispatch');
-  async function exchange(request, write) {
+  async function exchange(request, write, confirmDispatch) {
     if (!['SalesReceipt', 'RefundReceipt'].includes(request.entity) ||
         request.company !== company || !/^PN-[a-f0-9]{18}$/.test(request.body.DocNumber) ||
         !/^posnic-[a-f0-9]{40}$/.test(request.requestId))
@@ -32,7 +32,9 @@ function sandboxOutbox({ db, shop, company, realmId, readEvent, authorization, c
       "SELECT * FROM " + request.entity + " WHERE DocNumber = '" + request.body.DocNumber + "' MAXRESULTS 2");
     let token;
     try {
-      if (checkAccess) await checkAccess();
+      if (checkAccess && (await checkAccess()) === false)
+        throw Error('Sandbox access unavailable');
+      if (write) await confirmDispatch();
       token = current();
     } catch (error) {
       if (write) throw notSent;
@@ -80,8 +82,8 @@ function sandboxOutbox({ db, shop, company, realmId, readEvent, authorization, c
       throw Error('Invalid sandbox receipt count');
     return rows.map(row => ({ jobId: job.jobId, provider: { company, response: { [request.entity]: row } } }));
   }
-  async function create(request) {
-    return receiptId(request, { company, response: await exchange(request, true) });
+  async function create(request, confirmDispatch) {
+    return receiptId(request, { company, response: await exchange(request, true, confirmDispatch) });
   }
   const outbox = practiceOutbox(db, shop, company, readEvent, { realmId, lookup, create, notSent });
   return {

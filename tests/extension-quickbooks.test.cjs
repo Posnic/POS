@@ -597,3 +597,153 @@ test('sandbox transport binds the company, reconciles lost replies and never pos
   assert.equal(calls.length, count);
   assert.equal(writes.length, 2);
 });
+
+// Exercise actual reservation filters against a single synthetic document. The
+// in-memory adapter cannot establish MongoDB durability or process isolation.
+async function delayedTransport() {
+  const { createRequire } = require('node:module');
+  const api = createRequire(require.resolve('../api/package.json'));
+  const sift = createRequire(api.resolve('mongoose'))('sift').default;
+  const { sandboxOutbox } = require('../examples/extensions/quickbooks-sandbox.cjs');
+  const mapping = { id: company, item: source.item, account: source.account };
+  const state = { company: mapping, jobs: [job, refund].map(j => ({ ...j, status: 'queued' })) };
+  const f = { revision: 1, writes: [], receipts: new Map(), acknowledgements: [], visible: true };
+  const journal = {
+    async findOne(filter) {
+      return f.row && sift(filter)(f.row) ? structuredClone(f.row) : null;
+    },
+    async updateOne(filter, update, options) {
+      if (!f.row && options?.upsert) f.row = { ...filter, ...update.$setOnInsert };
+      if (!sift(filter)(f.row)) return { modifiedCount: 0 };
+      const row = f.row;
+      if (update.$push) row.jobs.push(structuredClone(update.$push.jobs));
+      if (update.$pull) row.jobs = row.jobs.filter(j => !sift(update.$pull.jobs)(j));
+      for (const [key, value] of Object.entries(update.$inc || {})) row[key] = (row[key] || 0) + value;
+      for (const [key, value] of Object.entries(update.$set || {})) {
+        if (!key.startsWith('jobs.$.')) row[key] = value;
+        else {
+          const id = filter['jobs.jobId'] || filter.jobs.$elemMatch.jobId;
+          row.jobs.find(j => j.jobId === id)[key.slice(7)] = value;
+        }
+      }
+      return { modifiedCount: 1 };
+    },
+  };
+  f.till = {
+    async read() { return { revision: f.revision, state: structuredClone(state) }; },
+    async acknowledge(id, event, revision, receipt, connectionRevision) {
+      assert.equal(id, company);
+      assert.equal(revision, f.revision++);
+      assert.equal(connectionRevision, f.row.connectionRevision);
+      state.jobs.find(j => j.jobId === company + ':' + event).status = 'posted';
+      f.acknowledgements.push(receipt);
+      return { posted: true };
+    },
+  };
+  f.open = () => sandboxOutbox({
+    db: { databaseName: 'quickbooks_sandbox', collection: () => journal },
+    shop, company, realmId: '5678',
+    authorization: () => ({ environment: 'sandbox', realmId: '5678', shop, company,
+      expiresAt: Date.now() + 60000, accessToken: 'synthetic-only' }),
+    readEvent: async id => id === source.eventId ? { ...source, settled: !f.corrected } : credit,
+    checkAccess: async () => {
+      if (f.row.jobs.length && f.pause) {
+        const pause = f.pause;
+        delete f.pause;
+        await pause();
+      }
+    },
+    async fetcher(url, options) {
+      if (options.method === 'POST') {
+        const body = JSON.parse(options.body);
+        const row = { ...body, TotalAmt: body.Line[0].Amount, TxnTaxDetail: { TotalTax: 0 },
+          Id: String(101 + f.writes.length) };
+        f.writes.push(new URL(url).searchParams.get('requestid'));
+        f.receipts.set(body.DocNumber, row);
+        throw new DOMException('synthetic lost acknowledgement', 'TimeoutError');
+      }
+      const query = new URL(url).searchParams.get('query');
+      const [, entity, number] = /FROM (\w+) WHERE DocNumber = '([^']+)'/.exec(query);
+      if (f.row.jobs.length === 2 && f.beforeRefund) f.pause = f.beforeRefund;
+      const row = f.visible && f.receipts.get(number);
+      return Response.json({ QueryResponse: row ? { [entity]: [row] } : {} });
+    },
+  });
+  f.connect = () => f.open().connect({ ...mapping, consent: true });
+  await f.connect();
+  return f;
+}
+
+for (const change of ['disconnect', 'reconnect', 'till', 'settlement']) {
+  test('sandbox dispatch rechecks ' + change + ' after waiting for access', async () => {
+    const f = await delayedTransport();
+    f.pause = async () => {
+      if (change === 'till') f.revision++;
+      else if (change === 'settlement') f.corrected = true;
+      else {
+        await f.open().disconnect();
+        if (change === 'reconnect') await f.connect();
+      }
+    };
+    await assert.rejects(f.open().replay(f.till, source.eventId), /Sandbox authorization required/);
+    assert.deepEqual(f.writes, []);
+    assert.deepEqual(f.row.jobs, []);
+    assert.deepEqual(f.acknowledgements, []);
+  });
+}
+
+test('accepted sale and refund timeouts survive delayed visibility and outbox reopening', async () => {
+  const f = await delayedTransport();
+  for (const [index, event] of [source, credit].entries()) {
+    const replay = () => f.open().replay(f.till, event.eventId);
+    assert.equal(await replay(), 'uncertain');
+    f.visible = false;
+    assert.deepEqual(await Promise.all([replay(), replay()]), ['uncertain', 'uncertain']);
+    assert.equal(f.writes.length, index + 1);
+    assert.equal(f.acknowledgements.length, index);
+    assert.equal(f.row.jobs[index].posted, false);
+    f.visible = true;
+    assert.equal(await replay(), 'posted');
+    assert.equal(await replay(), 'posted');
+  }
+  assert.deepEqual(f.writes, [request.requestId, reversal.requestId]);
+  assert.deepEqual(f.acknowledgements, ['101', '102']);
+  assert.deepEqual(await f.open().reconcile(f.till), [job, refund].map(j => ({ jobId: j.jobId, status: 'matched' })));
+  assert.equal(JSON.stringify(f.row).includes('synthetic-only'), false);
+});
+
+test('correction to the original settlement during refund access check prevents the credit', async () => {
+  const f = await delayedTransport();
+  assert.equal(await f.open().replay(f.till, source.eventId), 'uncertain');
+  assert.equal(await f.open().replay(f.till, source.eventId), 'posted');
+  const sale = structuredClone(f.row.jobs[0]);
+  f.beforeRefund = () => { f.corrected = true; };
+  await assert.rejects(f.open().replay(f.till, credit.eventId), /Sandbox authorization required/);
+  assert.equal(f.corrected, true);
+  assert.deepEqual(f.writes, [request.requestId]);
+  assert.deepEqual(f.row.jobs, [sale]);
+  assert.deepEqual(f.acknowledgements, ['101']);
+  delete f.beforeRefund;
+  f.corrected = false;
+  assert.equal(await f.open().replay(f.till, credit.eventId), 'uncertain');
+  assert.equal(await f.open().replay(f.till, credit.eventId), 'posted');
+  assert.deepEqual(f.writes, [request.requestId, reversal.requestId]);
+});
+
+test('disconnect after acceptance preserves the uncertain claim across renewed consent', async () => {
+  const f = await delayedTransport();
+  const replay = () => f.open().replay(f.till, source.eventId);
+  assert.equal(await replay(), 'uncertain');
+  const claims = structuredClone(f.row.jobs);
+  f.visible = false;
+  await f.open().disconnect();
+  await assert.rejects(replay(), /disconnected/);
+  await f.connect();
+  assert.equal(await replay(), 'uncertain');
+  assert.deepEqual(f.row.jobs, claims);
+  assert.deepEqual(f.acknowledgements, []);
+  f.visible = true;
+  assert.equal(await replay(), 'posted');
+  assert.deepEqual(f.writes, [request.requestId]);
+  assert.deepEqual(f.acknowledgements, ['101']);
+});

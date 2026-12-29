@@ -220,6 +220,15 @@ The separate supervisor calls `listenSandbox({ db, binding, secret, till, readEv
 - **Disconnect this till** clears the local mapping. It preserves the queue and leaves Intuit consent unchanged. To disconnect the shared company, stop new claims, disconnect the shared journal and revoke the provider grant through the supervisor. Reconcile uncertain writes before resuming.
 - Run `node --test tests/extension-quickbooks.test.cjs` with the MongoDB setting above and `PLAYWRIGHT_MODULE` pointing to a local Playwright installation to include the rendered workflow. The test uploads the signed sandbox ZIP through the dashboard, checks the matching test release approval and permissions, processes the restart queue with the installed package loader and opens the signed frame. Use sandbox mapping, preview and approve the $25 sale, export it, then preview and approve the $5 refund. Reconcile receipts and confirm two matches, $20 net and zero pending. A second isolated till replays the same events. The dashboard shell, login, settlement records and provider responses are synthetic. The extension routes, signed frame messaging, loopback connector and namespace writes run locally. No live OAuth or permanent signing keys are needed.
 
+Before dispatch the sandbox supervisor checks the till revision, approved job,
+settlement evidence, shared connection and outstanding reservation again after
+waiting for access. A disconnect followed by a reconnect is a new decision.
+A confirmed pre-dispatch denial releases only that attempt's unsent reservation.
+If the provider might have received a write, keep the reservation. Reconcile
+by the original document number and verify the receipt before acknowledging
+the local event. A missing query result is inconclusive. Never clear the claim
+or submit a replacement sale or refund to resolve an uncertain result.
+
 #### Authorizing one sandbox company
 
 For a manager using the private supervisor in a browser, use the two HTTP handlers returned by `oauth.browserRoutes(resolveManager, '/settings')`. With a registered callback of `https://supervisor.example.test/quickbooks/callback`, mount them as follows on the authenticated supervisor only.
