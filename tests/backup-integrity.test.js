@@ -70,6 +70,39 @@ test('automatic retention leaves other shops, older imports and changed folders 
   assert.equal(fs.existsSync(foreign.path), false);
 });
 
+test('retention reads a bounded ownership receipt through the verified file handle', async t => {
+  const { manager, root } = setup(t);
+  manager._dumpDatabase = async () => ({
+    collections: [], totalDocs: 0, totalSize: 0, dataHash: 'retention'
+  });
+  const own = await manager.runBackup();
+  const receipt = manager._retentionReceipt(own.path);
+  const original = fs.readFileSync(receipt);
+  assert.equal(original.length, 64);
+  const receiptInode = fs.statSync(receipt, { bigint: true }).ino;
+  const read = fs.readFileSync;
+  let receiptsRead = 0;
+  // A pathname read would reopen the file after checking its identity.
+  t.mock.method(fs, 'readFileSync', function (source, ...args) {
+    assert.notEqual(source, receipt);
+    if (typeof source === 'number' && fs.fstatSync(source, { bigint: true }).ino === receiptInode) {
+      receiptsRead++;
+    }
+    return read(source, ...args);
+  });
+  assert.equal(manager._ownsRetentionCopy(root, own.path), true);
+  assert.equal(receiptsRead, 1);
+  const old = new Date(Date.now() - 10 * 86400000);
+  fs.utimesSync(own.path, old, old);
+  fs.appendFileSync(receipt, 'x');
+  manager._cleanupOldBackups(root, 2);
+  assert.equal(receiptsRead, 1, 'oversized receipt was not read');
+  assert.ok(fs.existsSync(own.path));
+  fs.unlinkSync(receipt);
+  manager._cleanupOldBackups(root, 2);
+  assert.ok(fs.existsSync(own.path));
+});
+
 test('same-timestamp dedup cannot remove the earlier successful backup', async t => {
   const { manager, root } = setup(t);
   manager._formatTimestamp = () => 'same-second';

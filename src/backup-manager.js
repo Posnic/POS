@@ -1140,9 +1140,16 @@ class BackupManager {
 
   _ownsRetentionCopy(root, folder) {
     const receipt = this._retentionReceipt(folder);
-    if (!fs.existsSync(receipt) || !fs.lstatSync(receipt).isFile()) return false;
+    // The local ownership receipt is a single SHA-256 hex digest. Read
+    // through the same verified descriptor, never reopen a checked path.
+    let recorded;
+    try {
+      recorded = this._readBackupFile(path.dirname(receipt), path.basename(receipt), this.userDataPath, 64);
+    } catch {
+      return false;
+    }
     const bytes = this._readBackupFile(folder, 'manifest.json', root);
-    if (fs.readFileSync(receipt, 'utf8') !== crypto.createHash('sha256').update(bytes).digest('hex')) return false;
+    if (recorded.toString('utf8') !== crypto.createHash('sha256').update(bytes).digest('hex')) return false;
     const files = new Set(['manifest.json']);
     for (const row of JSON.parse(bytes.toString('utf8')).collections) files.add(row.name + '.json.gz');
     const entries = fs.readdirSync(folder, { withFileTypes: true });
