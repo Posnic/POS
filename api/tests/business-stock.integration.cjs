@@ -664,3 +664,29 @@ test('supplier invoice reference preserves leading zeros and survives edits from
   assert.equal((await f.Receiving.receivingInsertUpdate(f.data, id)).status, true);
   assert.equal((await read()).supplier_invoice_number, '');
 });
+
+test('deleting a separately counted invoice leaves inventory and the stock log alone', async () => {
+  const f = await purchaseFixture();
+  const created = await f.Receiving.receivingInsertUpdate({ ...f.data, add_to_stock: false }, null);
+  assert.equal(created.status, true, created.message);
+  const result = await f.Receiving.deleteReceivingCollectionData([created.data.receiving_id]);
+  assert.equal(result.status, true, result.message);
+  assert.equal(result.data, 1);
+  assert.equal((await f.read()).availableMilli, 6000);
+  assert.equal(await db.collection('stocklogs').countDocuments({ license: f.row.license }), 0);
+});
+
+test('two tills cannot settle one purchase with opposite stock choices', async () => {
+  const f = await purchaseFixture();
+  const created = await f.Receiving.receivingInsertUpdate({ ...f.data, status: 'Open' }, null);
+  assert.equal(created.status, true, created.message);
+  const id = created.data.receiving_id;
+  const results = await Promise.all([false, true].map((flag) =>
+    f.Receiving.receivePartial(id, { all: true, add_to_stock: flag })
+  ));
+  assert.equal(results.filter((result) => result.status).length, 1);
+  const invoice = await db.collection('receivings').findOne({ _id: new ObjectId(id) });
+  assert.equal(invoice.add_to_stock, results[1].status);
+  assert.equal(invoice.stock_movement_pending, undefined);
+  assert.equal((await f.read()).availableMilli, invoice.add_to_stock ? 8125 : 6000);
+});

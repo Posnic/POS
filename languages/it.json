@@ -6518,5 +6518,7 @@
   "lang_refund_currency_check": "Controlla la valuta e il numero di decimali della ricevuta nella cronologia delle vendite.",
   "lang_sl_label_position": "Etichetta {current} di {total}",
   "lang_sl_pending": "Stampa in attesa. Controlla la stampante e la coda prima di stampare di nuovo.",
-  "lang_po_converted_copy": "PDF fino a 20 pagine. Viene salvata solo una copia convertita. Conservare l’originale."
+  "lang_po_converted_copy": "PDF fino a 20 pagine. Viene salvata solo una copia convertita. Conservare l’originale.",
+  "lang_purchase_stock_hint": "Deseleziona se hai già aggiunto questi articoli in Quick Stock o in Inventario.",
+  "lang_purchase_stock_separate": "Giacenze registrate separatamente"
 }
