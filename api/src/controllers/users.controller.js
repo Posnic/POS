@@ -57,6 +57,10 @@ const persistActiveTenant = async (req, data, fallbackLicense) => {
       req.session.save((error) => (error ? reject(error) : resolve()));
     });
   }
+  if (req.webPosRegistration !== undefined) {
+    const { active } = require('../utils/web-pos-registration');
+    if (!(await active(req.webPosRegistration, req.user, context.branchId))) return null;
+  }
   return context;
 };
 
@@ -1022,6 +1026,7 @@ class UsersController extends BaseController {
 
       if (result.status === true) {
         const activeTenant = await persistActiveTenant(req, result.data, licenseId);
+        if (!activeTenant) return this.error(res, 'Please sign in again.', 401);
 
         // Log staff activity (PHP: changeUserLog in setSettings)
         BaseModel.changeUserLog(
@@ -2032,6 +2037,7 @@ class UsersController extends BaseController {
         // browser receives this response. Preserve the explicit selection.
         if (req.session) req.session.explicitTillBranch = true;
         const activeTenant = await persistActiveTenant(req, result.data, licenseId);
+        if (!activeTenant) return this.error(res, 'Please sign in again.', 401);
 
         // Log staff activity (PHP: changeUserLog in setSettings)
         BaseModel.changeUserLog(

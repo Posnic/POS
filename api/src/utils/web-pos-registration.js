@@ -77,15 +77,17 @@ async function active(registration, user, branchId, logout = false) {
     return (
       (await rows.updateOne(match, { $set: { endedAt: now, reason: 'logout' } })).matchedCount === 1
     );
-  const branch = String(branchId);
-  if (!isId(branch)) return Boolean(await rows.findOne(match, { projection: { _id: 1 } }));
+  // Omitted for passive login checks, null for a heartbeat, ID for an explicit switch.
+  if (branchId === undefined) return Boolean(await rows.findOne(match, { projection: { _id: 1 } }));
+  const branch = branchId === null ? null : String(branchId);
+  if (branch !== null && !isId(branch)) return false;
   const row = await rows.findOne(match, { projection: { last: 1, branch: 1 } });
   if (!row) return false;
-  if (row.branch === branch && now - row.last < 60000) return true;
+  if ((branch === null || row.branch === branch) && now - row.last < 60000) return true;
   return (
     (
       await rows.updateOne(match, {
-        $set: { branch },
+        ...(branch === null ? {} : { $set: { branch } }),
         $max: { last: now, expiresAt: new Date(+now + 31 * 86400000) },
       })
     ).matchedCount === 1
