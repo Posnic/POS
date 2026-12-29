@@ -41,6 +41,11 @@ export function mountShortcuts(root, bindings, on, showCart, compact, t = (_,fal
     if(keyboard)actions.push(...keyboard.actions,['Alt+8',t('lang_saledescription_title','Sale note'),'#sale-note']);
     if (!get('#scan-camera').hidden) actions.splice(1,0,['Alt+B','Scan with camera','#scan-camera']);
     if (get('#new-customer')) actions.splice(2,0,['F3','Add customer to current sale','#new-customer']);
+    const quickItemId='page:keyboard-sale.quick-item';
+    if(get('#quick-item-launch')){
+        optionalDefaults.set(quickItemId,'Shift+F3');
+        actions.splice(-1,0,[quickItemId,get('#quick-item-launch').textContent,'#quick-item-launch']);
+    }
     if (get('#quick-sale-launch')) actions.splice(-1,0,['Alt+Q',t('lang_quick_sale','Quick sale'),'#quick-sale-launch']);
     if (get('#coupon')) actions.splice(-1,0,['Alt+7','Coupon code','#coupon']);
     if (get('#hold-sale')) actions.splice(-1,0,['F4','Hold sale','#hold-sale']);
@@ -343,7 +348,7 @@ export function mountShortcuts(root, bindings, on, showCart, compact, t = (_,fal
         if (keyboard?.paymentKey?.(id,key)) return;
         const target = keyboard?.previewTarget?.(id) || get(selector);
         if (!target || target.disabled) return;
-        if(id===basketId || id==='Alt+Q'){target.click();return;}
+        if(id===basketId || id===quickItemId || id==='Alt+Q'){target.click();return;}
         if(id===moreId){
             if(compact.matches)showCart(true);
             keyboard.openMore(target);

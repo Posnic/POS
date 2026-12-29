@@ -540,6 +540,12 @@
   "Chat history is off. Include the local opening time in your request, for example “Show unsold items since 08:00”.": [
     "src/services/ask-posnic-routing.js"
   ],
+  "Check Quick sale items.": [
+    "src/services/sale.service.js"
+  ],
+  "Check Quick sale permissions and settings before recording this sale.": [
+    "src/services/sale.service.js"
+  ],
   "Check Sales History and the register before retrying this payment.": [
     "src/services/sale.service.js"
   ],

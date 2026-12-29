@@ -178,7 +178,11 @@ export function mountQuotation(root,{actions,notes,unfinishedSearch,client,invoi
         const request=++reviewRequest;
         open();
         active=attempt;
-        const conflict=notes?.conflict();
+        // A receipt-only amount has no catalogue identity for a document draft.
+        const custom=attempt.draft?.items?.filter(line=>line.counter_quick);
+        const conflict=custom?.length
+            ? [t('lang_remove_item','Remove item'),...custom.map(line=>line.item_name)].join(' · ')
+            : notes?.conflict();
         if(conflict){
             alert.textContent=conflict;
             back.focus();

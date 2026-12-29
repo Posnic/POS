@@ -3749,9 +3749,10 @@ class ItemRepository extends BaseModel {
       }
 
       const now = new Date();
+      const lineIdentity = invoiceLineIdentity || context.counterLineIdentity;
       const sku =
         (data.items_sku || '').trim() ||
-        `INST-${invoiceLineIdentity ? invoiceLineIdentity.slice(0, 24) : Date.now()}`;
+        `INST-${lineIdentity ? lineIdentity.slice(0, 24) : Date.now()}`;
       const categoryId =
         data.items_category_id && ObjectId.isValid(data.items_category_id)
           ? new ObjectId(data.items_category_id)
@@ -3816,20 +3817,25 @@ class ItemRepository extends BaseModel {
       const collection = await this.getCollection(this.collectionName);
       document.createdAt = now;
       document.updatedAt = now;
-      if (invoiceLineIdentity) {
-        document._id = new ObjectId(invoiceLineIdentity.slice(0, 24));
-        document.invoice_line_identity = invoiceLineIdentity;
+      const identityField = invoiceLineIdentity ? 'invoice_line_identity' : 'counter_line_identity';
+      if (lineIdentity) {
+        document._id = new ObjectId(lineIdentity.slice(0, 24));
+        document[identityField] = lineIdentity;
       }
       let inserted;
       try {
         const result = await collection.insertOne(document);
         inserted = { ...document, _id: result.insertedId };
       } catch (error) {
-        if (!invoiceLineIdentity || error.code !== 11000) throw error;
+        if (!lineIdentity || error.code !== 11000) throw error;
         inserted = await collection.findOne({
           _id: document._id,
           license: licenseObjectId,
-          invoice_line_identity: invoiceLineIdentity,
+          [identityField]: lineIdentity,
+          ...(context.counterLineIdentity ? {
+            item_status: ITEM_STATUS.INSTANT, 'branch_access.branch_id': branchObjectId,
+            del_status: { $nin: [true, 1, '1'] },
+          } : {}),
         });
         if (!inserted) throw error;
       }

@@ -872,3 +872,52 @@ test('a new counter payment needs a successful outlet lookup even with a cached 
     assert.equal(await db.collection('sales').countDocuments(order), 0);
   }
 });
+
+test('mixed counter lines bind cashier, amount, VAT and catalogue policy before any posting', async () => {
+  const { randomUUID, createHash } = require('node:crypto');
+  const branch = await db.collection('branches').findOne({ _id: new ObjectId(context.branchId) });
+  const tax = { _id: new ObjectId(), branch_id: branch._id, license: branch.license, name: 'VAT', rate: 20 };
+  await db.collection('grouptax').insertOne(tax);
+  Object.assign(branch, { currencyCode: 'GBP', module_tax_enable: true, default_tax: tax._id,
+    quick_sale_enable: true, sales_save_quick_items: false, cash_register_enable: false });
+  const entry = { nonce: randomUUID(), name: 'Wrapping', amount: 12, currency: 'GBP', digits: 2,
+    tax: String(tax._id), rate: 20, saveNamed: false, named: true };
+  const id = createHash('sha256').update(JSON.stringify(['counter-line-v1', context.branchId, context.userId,
+    entry.nonce, entry.name, entry.amount, entry.currency, entry.digits, entry.tax, entry.rate, false, true
+  ])).digest('hex').slice(0,24);
+  const line = { item_id: id, item_name: entry.name, item_quantity: 1, counter_quick: entry };
+  const request = { idempotencyKey: randomUUID(), customer_name: 'Walk-in customer',
+    counter_money: { currency: 'GBP', digits: 2 }, sales_total: 12, payment_mode: 'Cash',
+    multi_payment: { Cash: 12 }, cash_received: 12, items: [line] };
+  const ctx = { ...context, counterCheckout: true, quickSaleAllowed: true, branchSettings: branch };
+  const submit = (changes = {}, policy = {}) => sales.processSale(structuredClone({ ...request, ...changes }),
+    '', 'Add', { ...ctx, ...policy });
+  const count = await db.collection('sales').countDocuments();
+  const before = await db.collection('items').countDocuments();
+  for (const changes of [
+    { userId: String(new ObjectId()) }, { quickSaleAllowed: false },
+    { branchSettings: { ...branch, sales_save_quick_items: true } },
+    { branchSettings: { ...branch, quick_sale_enable: false } },
+    { branchSettings: { ...branch, default_tax: null } },
+  ]) assert.equal((await submit({},changes)).status,false);
+  for (const changes of [
+    { item_id: String(new ObjectId()) }, { item_quantity: 1.5 }, { sale_inline_item_price: 2 },
+    { item_price_total: 1 }, { counter_quick: { ...entry, amount: 1 } },
+    { counter_quick: { ...entry, currency: 'USD' } }, { counter_quick: { ...entry, tax: '' } },
+  ]) assert.equal((await submit({ items: [{ ...line, ...changes }] })).status,false);
+  assert.equal((await submit({ items: [line,line] })).status,false);
+  assert.equal(await db.collection('items').countDocuments(),before);
+  assert.equal(await db.collection('sales').countDocuments(),count);
+  const saved = await submit();
+  assert.equal(saved.status,true,saved.message);
+  const replay = await submit();
+  assert.equal(replay.status,true,replay.message);
+  assert.equal(String(saved.data.sales_id),String(replay.data.sales_id));
+  assert.equal(await db.collection('sales').countDocuments(),count+1);
+  assert.equal(await db.collection('items').countDocuments(),before+1);
+  const sale = await db.collection('sales').findOne({ _id: new ObjectId(saved.data.sales_id) });
+  assert.equal(sale.items[0].tax,20);
+  assert.equal(sale.items[0].item_status,'instant');
+  assert.equal(sale.items[0].pricing.source,'quick_item');
+  assert.equal(sale.sales_total,12);
+});

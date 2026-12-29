@@ -12,11 +12,13 @@ module.exports=async(page,db,session)=>{
         assert.equal(session.quickSaleEnabled,false);
         await open();
         assert.equal(await page.$('#quick-sale-launch'),null);
+        assert.equal(await page.$('#quick-item-launch'),null);
         assert.equal(await sales.countDocuments(),0);
         console.log('Quick sale excluded for restricted cashier');
         return;
     }
     assert.equal(session.quickSaleEnabled,true);
+    if(process.argv.includes('--mixed-quick'))return require('./mixed-quick.cjs')(page,db);
     let count=0;
     for(const layout of ['keyboard','grid','modern']){
         await page.select('.layout-choice',layout);

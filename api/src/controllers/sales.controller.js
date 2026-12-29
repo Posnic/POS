@@ -1040,7 +1040,7 @@ class SalesController extends BaseController {
             .json({ type: 'error', message: 'Outlet currency changed. Review the sale again.' });
         context.cashReceivedMinor = req.cashReceivedMinor;
       }
-      if (payload.quick_sale)
+      if (payload.quick_sale || (Array.isArray(payload.items) && payload.items.some(line => line?.counter_quick !== undefined)))
         context.quickSaleAllowed = require('../services/quick-sale').allowed(user);
       context.allowCounterPriceOverride = this.canOverrideCounterPrice(req, payload);
 

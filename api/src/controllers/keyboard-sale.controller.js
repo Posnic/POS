@@ -852,10 +852,12 @@ async function keyboardSale(req, res, next, operation) {
             item_id,
             item_quantity,
             item_unit,
+            counter_quick,
             sale_inline_discount_value,
             sale_inline_discount_pervalue,
           }) => ({
             ...(item_unit !== undefined ? { item_unit } : {}),
+            ...(counter_quick !== undefined ? { counter_quick } : {}),
             item_id,
             item_quantity,
             sale_inline_discount_value,
@@ -867,6 +869,8 @@ async function keyboardSale(req, res, next, operation) {
       // proofs here. Saving independently enforces approval on the final basket.
       let discountPolicy;
       const context = { ...scope, checkMeasurement: !reviewedQuote };
+      if (!reviewedQuote && items.some(line => line.counter_quick !== undefined))
+        context.quickSaleAllowed = require('../services/quick-sale').allowed(req.user);
       if (customer_id && operation === 'sale' && !reviewedQuote && !tip && !req.body.redeem_points &&
           !req.body.sales_id && sales.canReviewCounterWallet(req.user, branch)) {
         context.counterWalletPreview = req.body.review_wallet === true ? 'review' : 'available';
@@ -1120,7 +1124,10 @@ async function keyboardSale(req, res, next, operation) {
     // previewSale resolves the customer with the same shop, sharing and
     // deletion rules as saving. A second home-branch check here would reject
     // customers explicitly shared with this till after the picker found them.
-    const ids = items.map((line) => new ObjectId(line.item_id));
+    // Receipt-only lines are checked against the branch and operator in processSale.
+    // Never relax the catalogue filter for an ordinary item or barcode search.
+    const catalogue = items.filter(line => line.counter_quick === undefined);
+    const ids = catalogue.map((line) => new ObjectId(line.item_id));
     // One scoped catalogue read. Only an actual weighed item may use a
     // fractional quantity, and only in its current base unit.
     const products = await db.collection('items').find(
@@ -1128,9 +1135,9 @@ async function keyboardSale(req, res, next, operation) {
       { projection: { item_weight_machine_based: 1, unit: 1 } }
     ).toArray();
     const byId = new Map(products.map((item) => [String(item._id), item]));
-    if (products.length !== ids.length || items.some((line) => !byId.has(line.item_id)))
+    if (products.length !== ids.length || catalogue.some((line) => !byId.has(line.item_id)))
       return res.status(422).json({ message: 'Check item availability.' });
-    const stale = items.find((line) => !matchesMeasurement(line, byId.get(line.item_id)));
+    const stale = catalogue.find((line) => !matchesMeasurement(line, byId.get(line.item_id)));
     if (stale) return res.status(422).json(measurementReview(stale.item_id));
     const { coupon_code } = req.body;
     // Only identify an adjustment already submitted by this cashier.

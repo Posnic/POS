@@ -461,7 +461,7 @@ async function start(client) {
         invoiceClient:documentClient(session.invoiceAccess,true),
         quotationClient:documentClient(session.quoteAccess,false),
         quickSale:session.quickSaleEnabled===true ? {
-            async load(){
+            async load(adding=false){
                 check();
                 const response=await new Promise((resolve,reject)=>client.get({
                     url:'setting/getPaymentAll',data:{quick_sale:1},timeout:10000,
@@ -471,8 +471,21 @@ async function start(client) {
                 const config=response?.data;
                 if(!config?.enabled || config.branch!==session.branch ||
                     config.money?.currencyCode!==session.currency || config.money.currencyDigits!==session.digits ||
-                    !Array.isArray(config.methods) || !config.methods.length || journal.pending(true).length)throw Error();
+                    !Array.isArray(config.methods) || (!adding && !config.methods.length) || journal.pending(true).length)throw Error();
                 return config;
+            },
+            async line({config,total,name,named}){
+                check();
+                const entry={nonce:crypto.randomUUID(),name,amount:total,currency:session.currency,digits:session.digits,
+                    tax:config.tax.id,rate:config.tax.value,saveNamed:config.saveNamed,named};
+                const bytes=new TextEncoder().encode(JSON.stringify([
+                    'counter-line-v1',session.branch,session.user,entry.nonce,name,total,
+                    entry.currency,entry.digits,entry.tax,entry.rate,entry.saveNamed,entry.named
+                ]));
+                const hash=new Uint8Array(await crypto.subtle.digest('SHA-256',bytes));
+                const id=Array.from(hash.slice(0,12),b=>b.toString(16).padStart(2,'0')).join('');
+                check();
+                return {id,name,price:total,counterQuick:entry};
             },
             record({config,total,name,method,sellerCode}){
                 check();
@@ -622,7 +635,7 @@ async function start(client) {
                     cashRevision:sale.items.length>0 && sale.cashReview?.currency===session.currency &&
                         sale.cashReview.digits===session.digits?sale.cashReview.revision:null,
                     currencyCode:sale.currencyCode,currencyDigits:sale.currencyDigits,
-                    items:sale.items,total:sale.total_amount,parkedAt:sale.parked_at,
+                    items:sale.items,total:sale.total_amount,orderDiscount:sale.order_discount,parkedAt:sale.parked_at,
                     note:typeof sale.sale_note==='string'?sale.sale_note.trim():''};
             },
             async parked(search='',before=''){

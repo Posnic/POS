@@ -549,6 +549,23 @@ const processSaleWithWalletAccess = async (
 
     // 3. Process Items & Calculations
     let items = data.items || [];
+    let quickLines;
+    if (Array.isArray(items) && items.some(line => line?.counter_quick !== undefined)) {
+      if (
+        (counter || counterHold) && context.quickSaleAllowed === true && !quickDocument &&
+        !extensionStock && !reviewedQuote && !context.invoiceBookingId &&
+        (preview || (missingItemOutcome && data.counter_money)) &&
+        String(counterBranch?._id) === String(branchId) && String(counterBranch.license) === String(licenseId)
+      ) {
+        quickLines = await require('./counter-quick-lines').prepare(
+          await BaseModel.getDb(), counterBranch, userId, items
+        );
+      }
+      if (!quickLines) return {
+        status: false, data: missingItemOutcome,
+        message: 'Check Quick sale permissions and settings before recording this sale.',
+      };
+    }
     // Product stock is shared, but edits and conversion snapshots belong to a line.
     const orderLine = require('../utils/order-line');
     const unitsByProduct = new Map();
@@ -784,7 +801,7 @@ const processSaleWithWalletAccess = async (
           itemId === require('./quick-sale').identity(licenseId)
       );
       const document =
-        quickDocument ||
+        quickDocument || quickLines?.get(itemId)?.doc ||
         (savedQuick
           ? require('./quick-sale').documentFor(pricingBranch, savedQuick, {
               name: savedQuick.tax_name,
@@ -1071,7 +1088,7 @@ const processSaleWithWalletAccess = async (
       // Calculate Changes (Old Item logic)
       let changeQty = 0;
       let changeProcess = '';
-      let finalStatus = item.item_status || '';
+      let finalStatus = quickLines?.has(itemId) ? 'instant' : item.item_status || '';
 
       if (id === '') {
         // Add Mode
@@ -2476,6 +2493,7 @@ const processSaleWithWalletAccess = async (
     if (id === '' && !extensionStock && !quickDocument) {
       const insufficientItems = [];
       for (const item of items) {
+        if (quickLines?.has(item.item_id)) continue;
         const doc = await itemRepository.findItemById(item.item_id);
         if (!doc)
           return {
@@ -2512,6 +2530,10 @@ const processSaleWithWalletAccess = async (
         };
       }
     }
+
+    if (quickLines && !(await require('./counter-quick-lines').persist(
+      itemRepository, { branchId, licenseId, userId, userName: context.userName }, quickLines
+    ))) return { status: false, data: missingItemOutcome, message: 'Check Quick sale items.' };
 
     // Reserve tracked stock atomically before creating the sale. A normal
     // read-then-update allows two counters to sell the same final quantity.
@@ -3054,7 +3076,7 @@ const processSaleWithWalletAccess = async (
       // ADD
 
       for (const item of items) {
-        if (quickDocument) continue;
+        if (quickDocument || quickLines?.has(item.item_id)) continue;
         const doc =
           stockReservations.get(String(item.item_id))?.movementItem ||
           (await itemRepository.findItemById(item.item_id));
@@ -4106,6 +4128,10 @@ const getLatestSales = async (
       ...(paged || preview ? require('../helpers/receipt-picker').customerLink(sale) : {}),
       ...(preview
         ? {
+            // Saved absolute reduction, including percent discounts. Never infer it from
+            // the line sum because rounding and tax can also change the total.
+            ...(Number.isFinite(sale.sale_extra_discount) && sale.sale_extra_discount > 0
+              ? { order_discount: sale.sale_extra_discount } : {}),
             ...(plainCashHold(sale) ? {
               cashReview: {
                 revision: sale.updated_date.toISOString(),

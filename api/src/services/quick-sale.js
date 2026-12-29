@@ -54,8 +54,7 @@ async function methods(db, branch) {
     );
 }
 
-async function configuration(db, branch) {
-  const choices = await methods(db, branch);
+async function itemSettings(db, branch) {
   const money = currency.counterPolicy(branch);
   const taxable =
     branch.indian_gst === 'gst_on' || (branch.module_tax_enable ?? branch.tax_checkbox ?? true);
@@ -75,15 +74,23 @@ async function configuration(db, branch) {
     enabled: branch.quick_sale_enable !== false,
     id: identity(branch.license),
     money,
-    methods: choices,
+    saveNamed: branch.sales_save_quick_items === true,
     name: branch.quick_sale_name || '',
-    method: branch.quick_sale_method || (choices.includes('Cash') ? 'Cash' : ''),
     tax: {
       id: String(tax?._id || ''),
       value: Number(tax?.rate || 0),
       name: tax?.name || '',
       fields: tax?.tax_fields || [],
     },
+  };
+}
+
+async function configuration(db, branch) {
+  const choices = await methods(db, branch);
+  return {
+    ...(await itemSettings(db, branch)),
+    methods: choices,
+    method: branch.quick_sale_method || (choices.includes('Cash') ? 'Cash' : ''),
   };
 }
 
@@ -152,4 +159,4 @@ function validate(config, data) {
     return 'Enter a valid Quick sale amount.';
 }
 
-module.exports = { allowed, methods, configuration, identity, documentFor, validate };
+module.exports = { allowed, methods, itemSettings, configuration, identity, documentFor, validate };

@@ -1244,6 +1244,12 @@ export function mountSale(root, { quickSale, loadSaleGuides, loadBasketFields, d
     }
     const quick=quickSale && mountQuickSale(root,{
         client:quickSale,actions:billActions,on,t,amounts,scaleMoney,money,currency,seller,
+        canAdd:()=>cart.size<100 && !quote?.fromQuotation && !correctingHistory && !search.value.trim() &&
+            !scanning && !cameraOpen && !pending && !uncertain && !receipt?.pending,
+        addLine(item){
+            change(item,1);
+            ready();
+        },
         available:()=>!cart.size && !customer.value && !discount.value && !deferred && !quote &&
             !search.value.trim() && !couponCode && !charges.length && !notes.conflict() &&
             !scanning && !cameraOpen && !pending && !uncertain && !receipt?.pending,
@@ -1432,6 +1438,7 @@ export function mountSale(root, { quickSale, loadSaleGuides, loadBasketFields, d
                 return {
                     ...lineFields(line===target ? replacement : line.adjustment),
                     ...(lineId ? {line_id:lineId,item_unit:item.selectedUnit} : {}),
+                    ...(item.counterQuick ? {counter_quick:item.counterQuick} : {}),
                     item_id: item.id, item_name: item.name, item_quantity: count
                 };
             }),

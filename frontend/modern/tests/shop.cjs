@@ -37,7 +37,8 @@ exports.start = async function ({restricted=false}={}) {
         const license=new ObjectId(), branch=new ObjectId(), user=new ObjectId();
         const password=randomBytes(10).toString('hex');
         await db.collection('branches').insertOne({_id:branch,license,branch_name:'Test Bakery',sales_prefix:'T',
-            ...(process.argv.includes('--quick-sale') && {quick_sale_enable:true,quick_sale_name:'Service'}),
+            ...(process.argv.includes('--quick-sale') && {quick_sale_enable:true,quick_sale_name:'Service',
+                sales_save_quick_items:process.argv.includes('--save-named')}),
             ...(walletRemoval?{allow_sale_hard_delete:true,module_recyclebin_enable:true,time_zone:'UTC'}:{}),
             enable_multi_payment:process.argv.includes('--checkout'),module_demo_data_enable:true,cash_register_enable:false,theme_settings:{preset:'github'},first_run_decided:true,currency:'₹',stock_management:true});
         await db.collection('users').insertOne({_id:user,license,branch_id:branch,username:'bakery',activate:true,

@@ -565,6 +565,10 @@ export function mountHolds(root,{notes,unfinishedSearch,showPaymentStatus,offerC
             const amount=document.createElement('bdi');
             amount.textContent=format(sale.total);
             heading.append(amount);
+            if(sale.orderDiscount>0){
+                append('strong',discountLabel.textContent);
+                append('bdi',format(-sale.orderDiscount));
+            }
             if(previous.customer!==info.customer){
                 append('strong',t('lang_customer','Customer'));
                 append('bdi',sale.customer||'—');
@@ -595,6 +599,10 @@ export function mountHolds(root,{notes,unfinishedSearch,showPaymentStatus,offerC
         root.append(dialog);
         dialog.showModal();
     });
+    const totalLabel=detail.querySelector('dt'), totalValue=detail.querySelector('dd');
+    const discountLabel=document.createElement('dt'), discountValue=document.createElement('dd');
+    discountLabel.textContent=t('lang_modern_order_discount',t('lang_discount_title','Order discount'));
+    discountValue.id='held-order-discount';
     function present(info){
         compare.hidden=true;
         finder.hide();
@@ -623,9 +631,15 @@ export function mountHolds(root,{notes,unfinishedSearch,showPaymentStatus,offerC
         get('#held-customer').textContent=[info.number,info.customer,sellerLabel?.(info.salesperson)].filter(Boolean).join(' · ');
         const formatAmount=parkedMoney(info);
         detail.querySelector('ul').replaceChildren(...info.items.map(line=>heldLine(line,formatAmount)));
-        detail.querySelector('dt').textContent=info.trackingChanged?
+        totalLabel.textContent=info.trackingChanged?
             t('lang_hold_parked_total','Parked total'):t('lang_hold_cash_due','Cash due');
-        detail.querySelector('dd').textContent=formatAmount(info.total);
+        discountLabel.remove();
+        discountValue.remove();
+        if(Number.isFinite(info.orderDiscount) && info.orderDiscount>0){
+            discountValue.textContent=formatAmount(-info.orderDiscount);
+            totalLabel.before(discountLabel,discountValue);
+        }
+        totalValue.textContent=formatAmount(info.total);
         leave.hidden=false;
         leave.textContent=info.pricing?t('lang_discard_edits','Discard edits'):back.textContent;
         edit.hidden=!!info.pricing || !!info.trackingChanged;
@@ -639,7 +653,7 @@ export function mountHolds(root,{notes,unfinishedSearch,showPaymentStatus,offerC
         if(info.cancelling){
             edit.hidden=collect.hidden=cancel.hidden=adjust.hidden=true;
             get('#resume-title').textContent=checkLabel;
-            detail.querySelector('dt').textContent=t('lang_hold_parked_total','Parked total');
+            totalLabel.textContent=t('lang_hold_parked_total','Parked total');
             get('#resume-help').textContent=pendingLabel;
             if(info.canCancel && cancelHold)showCancellation(true);
         }
@@ -649,7 +663,7 @@ export function mountHolds(root,{notes,unfinishedSearch,showPaymentStatus,offerC
         cancel.hidden=adjust.hidden=collect.parentElement.hidden=true;
         cancelActions.hidden=false;
         get('#resume-title').textContent=pending?checkLabel:t('lang_hold_release_title','Cancel this hold?');
-        detail.querySelector('dt').textContent=t('lang_hold_parked_total','Parked total');
+        totalLabel.textContent=t('lang_hold_parked_total','Parked total');
         get('#resume-help').textContent=pending?pendingLabel:t('lang_hold_release_help',
             'Return the listed items to stock and remove this sale from Parked. No payment or refund will be recorded.');
         keep.textContent=pending?back.textContent:t('lang_hold_keep','Keep hold');
@@ -885,7 +899,7 @@ export function mountHolds(root,{notes,unfinishedSearch,showPaymentStatus,offerC
         load();
     });
     function changedPreview(fresh,info){
-        return fresh.parkedAt!==info.parkedAt || fresh.total!==info.total || fresh.note!==info.note ||
+        return fresh.orderDiscount!==info.orderDiscount || fresh.parkedAt!==info.parkedAt || fresh.total!==info.total || fresh.note!==info.note ||
             fresh.customer!==info.customer || fresh.salesperson!==info.salesperson || fresh.currencyCode!==info.currencyCode ||
             fresh.currencyDigits!==info.currencyDigits || JSON.stringify(fresh.items)!==JSON.stringify(info.items);
     }
@@ -895,7 +909,7 @@ export function mountHolds(root,{notes,unfinishedSearch,showPaymentStatus,offerC
         detail.classList.add('parked-preview');
         detail.querySelector('ul').scrollTop=0;
         get('#resume-title').textContent=info.items.length?t('lang_item_details','Item Details'):t('lang_no_items','No items');
-        detail.querySelector('dt').textContent=t('lang_total','Total');
+        totalLabel.textContent=t('lang_total','Total');
         edit.textContent=t('lang_edit_sale','Edit sale')+' · '+t('lang_modern_keys_classic','Classic');
         const mismatch=info.currencyCode && (info.currencyCode!==currency || info.currencyDigits!==digits);
         edit.hidden=!!(inspectOnly || activeBasket || mismatch);
@@ -939,7 +953,7 @@ export function mountHolds(root,{notes,unfinishedSearch,showPaymentStatus,offerC
                 const prior=document.createElement('small'), amount=document.createElement('bdi');
                 amount.textContent=money(previous.total);
                 prior.append(t('lang_previous','Previous')+' ',amount);
-                detail.querySelector('dt').replaceChildren(t('lang_current','Current'),prior);
+                totalLabel.replaceChildren(t('lang_current','Current'),prior);
             }
         }
         if(!detail.open)detail.showModal();
@@ -1120,7 +1134,7 @@ export function mountHolds(root,{notes,unfinishedSearch,showPaymentStatus,offerC
                 // Keep the original payload and key. The cashier may
                 // already have collected the cash.
                 get('#resume-title').textContent=t('lang_payment_unknown','Payment unknown');
-                detail.querySelector('dt').textContent=t('lang_sale_total','Sale total');
+                totalLabel.textContent=t('lang_sale_total','Sale total');
                 get('#resume-help').textContent='';
                 leave.hidden=edit.hidden=adjust.hidden=true;
                 collect.textContent=t('lang_modern_retry_sale','Retry same sale');
