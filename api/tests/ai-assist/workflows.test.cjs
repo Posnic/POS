@@ -86016,6 +86016,56 @@ test('Refund amounts require a reconciled receipt, exact currency precision and 
  await post('ask',{question:q,conversation_id:staff.conversation_id},{bearer:staffToken,status:403});
  assert.deepEqual(await sales.findOne(filter),original);
 });
+test('Remaining refund follows the partial receipt and requires a second review even after a newer sale',async()=>{
+ const {id,items,start}=await discountedQuoteFixture();
+ await db.collection('ask_posnic_preferences').updateOne({license:String(license)},
+   {$addToSet:{allowed_actions:{$each:['sale_checkout','sale_draft','sale_refund']}}},{upsert:true});
+ const sales=db.collection('sales');
+ const checkout=async()=>{
+   const next=await start('How much for 3 Coke including tax?');
+   const review=await next('Sell them for cash');
+   const paid=await post('cash-sales/'+review.cash_review+'/confirm',{revision:0,cash_received:'200'});
+   return {next,sale:paid.sales_id};
+ };
+ const {next,sale}=await checkout();
+ const route='receipts/'+sale+'/refund-';
+ const preview=reply=>post(route+'preview',{...reply.refund_request,refund_turn:reply.refund_turn});
+ const confirm=review=>post(route+'confirm',{review_id:review.review_id});
+ const selected=await next('Return one of them');
+ const one=await preview(selected);
+ assert.equal(one.return_amount,47.2);
+ await confirm(one);
+ const later=await checkout();
+ const latest={_id:new ObjectId(later.sale)},original={_id:new ObjectId(sale)};
+ const newer=await sales.findOne(latest),partial=await sales.findOne(original);
+ assert.deepEqual([partial.items_total,partial.tax,partial.return_tax],[94.4,14.4,7.2]);
+ assert.match((await next('How much is left?')).answer,/94\.40/);
+ const more=await next('Return one more');
+ assert.deepEqual(more.refund_request.selection,[{key:String(id),quantity:1}]);
+ assert.equal(more.receipt_context,sale);
+ assert.match((await next('How much tax is left?')).answer,/14\.40/);
+ const rest=await next('Return the rest');
+ assert.equal(rest.receipt_context,sale);
+ assert.deepEqual(rest.refund_request.selection,[{key:String(id),quantity:2}]);
+ const review=await preview(rest);
+ assert.equal(review.return_amount,94.4);
+ assert.deepEqual(await sales.findOne(original),partial);
+ assert.equal((await items.findOne({_id:id})).available_quantity,5);
+ await confirm(review);await confirm(review);
+ const finished=await sales.findOne(original);
+ assert.equal(finished.sale_process,'FullReturn');
+ assert.deepEqual(finished.return_refund_transactions.map(x=>x.amount),[47.2,94.4]);
+ assert.equal((await items.findOne({_id:id})).available_quantity,7);
+ const again=await next('Refund the remaining items');
+ assert.match(again.answer,/no items remaining/);
+ assert.ok(!again.refund_request);
+ assert.deepEqual(await sales.findOne(latest),newer);
+ assert.deepEqual(await sales.findOne(original),finished);
+ await later.next('List duplicate products');
+ const unrelated=await later.next('Return the rest');
+ assert.ok(!unrelated.refund_request&&!unrelated.receipt_context);
+});
+
 test('A spoken return binds only to the posted checkout in the same conversation',async()=>{
  const {id,items,start}=await discountedQuoteFixture();
  const checkout=async()=>{

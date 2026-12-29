@@ -62,6 +62,34 @@ async function refundReceiptReply(req, question, parsed) {
     .trim()
     .replace(/[!?.,]$/, '')
     .trim();
+  // A remainder belongs to the last return conversation, never to the
+  // newest sale or a receipt that happens to be open on the device.
+  const remainder =
+    /^(?:please )?(?:return|refund|take back) (?:the )?(?:rest(?: of (?:them|it|the items))?|remaining (?:items|units|products)|(?:remaining )?balance)(?: please)?$/i.test(
+      text
+    );
+  const more =
+    /^(?:please )?(?:return|refund|take back) (.+?) more(?: of them)?(?: please)?$/i.exec(text);
+  const qty = more && require('./ai-assist-order-lines').standaloneQuantity(more[1].toLowerCase());
+  if ((remainder || qty > 0) && !req.body.checkout_draft && !req.body.cart_review) {
+    const prior = await platform.previousAnswer(req, req.body.conversation_id, {
+      requireLastMessage: true,
+    });
+    if (
+      ['sale_return', 'return_status'].includes(prior?.intent) &&
+      /^[a-f\d]{24}$/i.test(prior.receipt_context || '') &&
+      (!req.body.receipt_context || req.body.receipt_context === prior.receipt_context) &&
+      !prior.refund_request?.damage &&
+      (remainder || prior.intent === 'return_status')
+    ) {
+      return {
+        field: 'return',
+        id: prior.receipt_context,
+        afterReturn: true,
+        ...(remainder ? { selectAll: true } : { requested: qty + ' of them' }),
+      };
+    }
+  }
   const latest =
     /^(?:(?:return|refund)\s+)?(?:(the|my)\s+)?(?:latest|last|most recent)(?:\s+(?:one|sale|bill|receipt|invoice|transaction|checkout))?(?:,?\s+please)?$/i.exec(
       text
@@ -1664,6 +1692,9 @@ async function propose(req, question, ref, prefs) {
       } else if (returning && sale && (sale.sale_process === 'FullReturn' || !remaining.length)) {
         result.answer =
           'Bill ' + String(sale.sales_id || sale._id) + ' has no items remaining to return.';
+      } else if (returning && ref.afterReturn && sale && !(sale.items_return > 0)) {
+        result.answer =
+          'No partial return is recorded on this bill. Review the items in Sales History before starting another return.';
       } else if (
         returning &&
         sale &&
@@ -1716,7 +1747,10 @@ async function propose(req, question, ref, prefs) {
                   skus,
                   sale.items_return,
                   translations,
-                  { singleCheckout: Boolean(checkoutReceipt) && sale.items.length === 1 }
+                  {
+                    singleCheckout:
+                      Boolean(checkoutReceipt || ref.afterReturn) && sale.items.length === 1,
+                  }
                 );
             // A whole-receipt request with no resolvable line keys cannot be
             // preselected. Keep the standard bill preview for manual review.
