@@ -18,16 +18,19 @@ async function visibleExtensions(req, registry = runtime, { includeBackground = 
   const canManage = access.allowed(req.user, 'extensions', 'manage');
   const states = await req.db
     .collection('extension_namespaces')
-    .find({
-      license: scope.license,
-      branch_id: scope.branchId,
-      $or: [{ 'lifecycle.enabled': false }, { 'lifecycle.installed': false }],
-    }, { projection: { extensionId: 1, lifecycle: 1 } })
+    .find(
+      {
+        license: scope.license,
+        branch_id: scope.branchId,
+        $or: [{ 'lifecycle.enabled': false }, { 'lifecycle.installed': false }],
+      },
+      { projection: { extensionId: 1, lifecycle: 1 } }
+    )
     .toArray();
   const disabled = new Set(states.map((row) => row.extensionId));
   // Keep recovery available to managers without exposing inactive pages,
   // workspace actions or print profiles to other POS surfaces.
-  const installations = new Map(rows.map(row => [row.extensionId, row]));
+  const installations = new Map(rows.map((row) => [row.extensionId, row]));
   const descriptors = registry.list();
   for (const descriptor of descriptors) {
     if (enabled.get(descriptor.id) !== descriptor.packageDigest) continue;
@@ -57,7 +60,9 @@ async function visibleExtensions(req, registry = runtime, { includeBackground = 
       displayName: item.displayName || item.id,
       version: item.version,
       ...(!item.view && { backgroundOnly: true }),
-      ...(!disabled.has(item.id) && ['sales', 'inventory', 'manage'].includes(item.menu) ? { menu: item.menu } : {}),
+      ...(!disabled.has(item.id) && ['sales', 'inventory', 'manage'].includes(item.menu)
+        ? { menu: item.menu }
+        : {}),
       salesWorkspace: disabled.has(item.id) ? null : item.salesWorkspace || null,
       printProfiles: disabled.has(item.id) ? [] : item.printProfiles || [],
       ...(item.search?.length &&
@@ -83,10 +88,19 @@ async function visibleExtensions(req, registry = runtime, { includeBackground = 
     if (observe) {
       // Keep local diagnostics out of menus, hosted shops and staff responses.
       for (const item of extensions) {
-        if ((!item.enabled && !item.needsRecoveryStop) || !item.installed || !runtime.get(item.id)?.desktopConnector) continue;
+        if (
+          (!item.enabled && !item.needsRecoveryStop) ||
+          !item.installed ||
+          !runtime.get(item.id)?.desktopConnector
+        )
+          continue;
         item.connectorState = await require('./extension-device-policy').connectorState(
           req.db,
-          { license: String(scope.license), branchId: String(scope.branchId), extensionId: item.id },
+          {
+            license: String(scope.license),
+            branchId: String(scope.branchId),
+            extensionId: item.id,
+          },
           'installed',
           observe
         );
@@ -131,7 +145,8 @@ async function visibleExtensions(req, registry = runtime, { includeBackground = 
       )
         ? row.state
         : 'refresh';
-      if (matches && extensionAccess.quarantined(installations.get(item.id), row.packageDigest)) state = 'quarantined';
+      if (matches && extensionAccess.quarantined(installations.get(item.id), row.packageDigest))
+        state = 'quarantined';
       else if (!item.installed || !item.enabled) state = 'disabled';
       else if (matches && ['installed', 'queued'].includes(row.state)) state = 'current';
       else if (row.kitExpiresAt && row.kitExpiresAt <= Date.now()) state = 'expired';

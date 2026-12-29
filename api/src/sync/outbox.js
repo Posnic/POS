@@ -250,7 +250,9 @@ async function resolve(entries = []) {
     }
     if (!filters.length) return 0;
     const filter = filters.length === 1 ? filters[0] : { $or: filters };
-    const r = await database.collection(COLLECTION).deleteMany(filter, { writeConcern: { j: true } });
+    const r = await database
+      .collection(COLLECTION)
+      .deleteMany(filter, { writeConcern: { j: true } });
     return r.deletedCount || 0;
   } catch (e) {
     return 0;

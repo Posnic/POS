@@ -320,42 +320,46 @@ async function confirmRecordedPayment(context, input, method, options = {}) {
   }
   if (!['pending', 'submitting'].includes(row.status))
     fail(`extension_${method}_payment_unavailable`);
-  if (options.resumeOnly && (row.status !== 'submitting' || !row.attempt?.authorized || !row.commitDocument))
+  if (
+    options.resumeOnly &&
+    (row.status !== 'submitting' || !row.attempt?.authorized || !row.commitDocument)
+  )
     fail('extension_payment_sale_unresolved');
-  if (!options.resumeOnly) await collection.updateOne(
-    {
-      _id: row._id,
-      status: 'pending',
-      attempt: row.attempt || { $exists: false },
-      ...(options.cashRecovery?.expected || {}),
-      provider: options.authorization === dojoAuthorization ? row.provider : { $exists: false },
-      ...(options.captureMatch || {}),
-    },
-    {
-      $set: {
-        status: 'submitting',
-        ...(options.cashRecovery ? { cashRecovery: options.cashRecovery.audit } : {}),
-        ...(method === 'split'
-          ? {
-              'payload.multi_payment': {
-                Cash: Money.fromMinor(input.cashMinor, row.currency),
-                Card: Money.fromMinor(input.cardMinor, row.currency),
-              },
-            }
-          : {}),
-        confirmation,
-        attempt: {
-          id: attemptId,
-          digest: confirmationDigest,
-          status: 'submitting',
-          authorized: options.authorization === dojoAuthorization && !!row.providerCommitDocument,
-        },
-        ...(options.authorization === dojoAuthorization && row.providerCommitDocument
-          ? { commitDocument: row.providerCommitDocument }
-          : {}),
+  if (!options.resumeOnly)
+    await collection.updateOne(
+      {
+        _id: row._id,
+        status: 'pending',
+        attempt: row.attempt || { $exists: false },
+        ...(options.cashRecovery?.expected || {}),
+        provider: options.authorization === dojoAuthorization ? row.provider : { $exists: false },
+        ...(options.captureMatch || {}),
       },
-    }
-  );
+      {
+        $set: {
+          status: 'submitting',
+          ...(options.cashRecovery ? { cashRecovery: options.cashRecovery.audit } : {}),
+          ...(method === 'split'
+            ? {
+                'payload.multi_payment': {
+                  Cash: Money.fromMinor(input.cashMinor, row.currency),
+                  Card: Money.fromMinor(input.cardMinor, row.currency),
+                },
+              }
+            : {}),
+          confirmation,
+          attempt: {
+            id: attemptId,
+            digest: confirmationDigest,
+            status: 'submitting',
+            authorized: options.authorization === dojoAuthorization && !!row.providerCommitDocument,
+          },
+          ...(options.authorization === dojoAuthorization && row.providerCommitDocument
+            ? { commitDocument: row.providerCommitDocument }
+            : {}),
+        },
+      }
+    );
   row = await collection.findOne({ _id: row._id, ...scope });
   if (!row) fail('extension_payment_submission_conflict');
   if (row.attempt?.id === attemptId && row.attempt.digest === confirmationDigest) {
@@ -470,7 +474,10 @@ async function confirmRecordedPayment(context, input, method, options = {}) {
         // Every concurrent writer receives the first authorized document, with
         // the same price, timestamp and sale identity. No fresh repricing on
         // recovery after authorisation, even if the catalogue has since changed.
-        require('./extension-sale-commit').assertPaymentLedger(authorized, authorized.commitDocument);
+        require('./extension-sale-commit').assertPaymentLedger(
+          authorized,
+          authorized.commitDocument
+        );
         return authorized.commitDocument;
       };
       let result;
@@ -492,8 +499,13 @@ async function confirmRecordedPayment(context, input, method, options = {}) {
       }
     }
   }
-  row = await collection.findOne({ _id: row._id, ...scope, 'attempt.id': attemptId,
-    'attempt.digest': confirmationDigest, 'attempt.authorized': true });
+  row = await collection.findOne({
+    _id: row._id,
+    ...scope,
+    'attempt.id': attemptId,
+    'attempt.digest': confirmationDigest,
+    'attempt.authorized': true,
+  });
   if (!row) fail('extension_payment_sale_mismatch');
   require('./extension-sale-commit').assertPaymentLedger(row, sale);
   if (
@@ -503,10 +515,21 @@ async function confirmRecordedPayment(context, input, method, options = {}) {
   )
     fail('extension_payment_sale_mismatch');
   await collection.updateOne(
-    { _id: row._id, ...scope, status: 'submitting', attempt: row.attempt, confirmation: row.confirmation },
+    {
+      _id: row._id,
+      ...scope,
+      status: 'submitting',
+      attempt: row.attempt,
+      confirmation: row.confirmation,
+    },
     { $set: { status: 'paid', paidAt: sale.date || new Date() } }
   );
-  row = await collection.findOne({ _id: row._id, ...scope, status: 'paid', 'attempt.digest': confirmationDigest });
+  row = await collection.findOne({
+    _id: row._id,
+    ...scope,
+    status: 'paid',
+    'attempt.digest': confirmationDigest,
+  });
   if (!row) fail('extension_payment_sale_mismatch');
   return paidResult(row);
 }
@@ -646,19 +669,35 @@ async function capturedSale(db, scope, row) {
   const capture = await require('./dojo-payment-journal').confirmedCapture(db, scope, row);
   const operationId = 'dojo-confirm:' + row._id;
   const confirmation = { method: 'card', reference: capture.paymentIntentId, recording: 'dojo' };
-  const attempt = { id: operationId, authorized: true, status: 'submitting', digest: fingerprint(confirmation) };
+  const attempt = {
+    id: operationId,
+    authorized: true,
+    status: 'submitting',
+    digest: fingerprint(confirmation),
+  };
   const frozen = row.providerCommitDocument;
-  if (String(frozen._id) !== String(row.saleId) || String(frozen.license) !== String(row.license) ||
-      String(frozen.branch_id) !== String(row.branch_id) || frozen.extension_id !== row.extensionId ||
-      frozen.extension_stock_operation !== row.stockOperationId || frozen.payment_status !== 'Paid' ||
-      frozen.payment_mode !== 'Card' || Money.toMinor(frozen.sales_total, row.currency) !== row.valueMinor)
+  if (
+    String(frozen._id) !== String(row.saleId) ||
+    String(frozen.license) !== String(row.license) ||
+    String(frozen.branch_id) !== String(row.branch_id) ||
+    frozen.extension_id !== row.extensionId ||
+    frozen.extension_stock_operation !== row.stockOperationId ||
+    frozen.payment_status !== 'Paid' ||
+    frozen.payment_mode !== 'Card' ||
+    Money.toMinor(frozen.sales_total, row.currency) !== row.valueMinor
+  )
     fail('dojo_reconciliation_required');
   if (row.status === 'pending') {
     if (row.attempt || row.confirmation || row.commitDocument) fail('dojo_reconciliation_required');
-  } else if (row.attempt?.id !== operationId || row.attempt.authorized !== true ||
-      row.attempt.status !== 'submitting' || row.attempt.digest !== attempt.digest ||
-      fingerprint(row.confirmation) !== attempt.digest || !row.commitDocument ||
-      !BSON.serialize(row.commitDocument).equals(BSON.serialize(frozen))) {
+  } else if (
+    row.attempt?.id !== operationId ||
+    row.attempt.authorized !== true ||
+    row.attempt.status !== 'submitting' ||
+    row.attempt.digest !== attempt.digest ||
+    fingerprint(row.confirmation) !== attempt.digest ||
+    !row.commitDocument ||
+    !BSON.serialize(row.commitDocument).equals(BSON.serialize(frozen))
+  ) {
     fail('dojo_reconciliation_required');
   }
   const reviewed = { ...row, confirmation, attempt, commitDocument: frozen };
@@ -668,20 +707,35 @@ async function capturedSale(db, scope, row) {
 
 async function finishCapturedSale(context, paymentId, expectedDigest) {
   const row = await context.db.collection('extension_payments').findOne({
-    _id: paymentId, ...paymentScope(context),
+    _id: paymentId,
+    ...paymentScope(context),
   });
   const { reviewed, captureDigest } = await capturedSale(context.db, context.scope, row);
   if (captureDigest !== expectedDigest || context.operationId !== reviewed.attempt.id)
     fail('dojo_reconciliation_required');
-  return confirmRecordedPayment(context, {
-    paymentId, terminalConfirmed: true, reference: reviewed.confirmation.reference,
-  }, 'card', {
-    authorization: dojoAuthorization, captureMatch: {
-      ...paymentScope(context), method: 'card', saleId: row.saleId, valueMinor: row.valueMinor,
-      currency: row.currency, providerCommitDocument: row.providerCommitDocument,
-      provider: row.provider, stockOperationId: row.stockOperationId, digest: row.digest,
+  return confirmRecordedPayment(
+    context,
+    {
+      paymentId,
+      terminalConfirmed: true,
+      reference: reviewed.confirmation.reference,
     },
-  });
+    'card',
+    {
+      authorization: dojoAuthorization,
+      captureMatch: {
+        ...paymentScope(context),
+        method: 'card',
+        saleId: row.saleId,
+        valueMinor: row.valueMinor,
+        currency: row.currency,
+        providerCommitDocument: row.providerCommitDocument,
+        provider: row.provider,
+        stockOperationId: row.stockOperationId,
+        digest: row.digest,
+      },
+    }
+  );
 }
 
 async function cancelPayment(context, input) {

@@ -80,8 +80,10 @@ async function present(db, scope, rows) {
       ['needs-approval', 'queued', 'recommended'].includes(state)
     )
       item.state = 'expired';
-    if (['needs-approval', 'queued', 'recommended'].includes(item.state) &&
-        warning(id, row.packageDigest || row.stagingDigest, releaseId))
+    if (
+      ['needs-approval', 'queued', 'recommended'].includes(item.state) &&
+      warning(id, row.packageDigest || row.stagingDigest, releaseId)
+    )
       item.state = 'unavailable';
     if (isSuggestion(row) && digest.test(releaseId)) {
       item.suggestion = {
@@ -89,7 +91,8 @@ async function present(db, scope, rows) {
         revision,
         branchId: String(scope.branchId),
         dismissed: hidden.has(identity(scope, id, releaseId)),
-        canReview: item.state === 'recommended' && !!version && row.compatible === true && !row.kitExpiresAt,
+        canReview:
+          item.state === 'recommended' && !!version && row.compatible === true && !row.kitExpiresAt,
       };
     }
     return item;

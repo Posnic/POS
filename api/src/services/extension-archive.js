@@ -18,7 +18,8 @@ const failure = (code) => Object.assign(new Error(code), { code, status: 422 });
 async function readMembers(input, { connector = false, budget = MAX_BYTES } = {}) {
   if (!Buffer.isBuffer(input)) throw failure('extension_archive_size_invalid');
   const size = Buffer.byteLength(input);
-  if (size === 0 || size > (connector ? 2 * 1024 * 1024 : MAX_ARCHIVE_BYTES)) throw failure('extension_archive_size_invalid');
+  if (size === 0 || size > (connector ? 2 * 1024 * 1024 : MAX_ARCHIVE_BYTES))
+    throw failure('extension_archive_size_invalid');
   const archive = Buffer.from(input);
   const zip = await new Promise((resolve, reject) =>
     yauzl.fromBuffer(
@@ -38,7 +39,8 @@ async function readMembers(input, { connector = false, budget = MAX_BYTES } = {}
     throw failure('extension_archive_entry_limit');
   }
   return new Promise((resolve, reject) => {
-    const spellings = new Map(), names = new Map(),
+    const spellings = new Map(),
+      names = new Map(),
       files = new Map();
     let expanded = 0,
       readBytes = 0,
@@ -104,10 +106,16 @@ async function readMembers(input, { connector = false, budget = MAX_BYTES } = {}
           return;
         }
         if (connector && key === 'manifest.json') throw failure('extension_archive_path_invalid');
-        if (files.size >= MAX_FILES + (connector ? 0 : 1)) throw failure('extension_archive_entry_limit');
-        const limit = name === 'manifest.json' ? MAX_MANIFEST_BYTES :
-          name === 'desktop/connector.zip' ? 2 * 1024 * 1024 :
-          name === 'desktop/connector.json' ? MAX_MANIFEST_BYTES : budget;
+        if (files.size >= MAX_FILES + (connector ? 0 : 1))
+          throw failure('extension_archive_entry_limit');
+        const limit =
+          name === 'manifest.json'
+            ? MAX_MANIFEST_BYTES
+            : name === 'desktop/connector.zip'
+              ? 2 * 1024 * 1024
+              : name === 'desktop/connector.json'
+                ? MAX_MANIFEST_BYTES
+                : budget;
         const totalLimit = budget + (connector ? 0 : MAX_MANIFEST_BYTES);
         expanded += entry.uncompressedSize;
         if (entry.uncompressedSize > limit || expanded > totalLimit)
@@ -123,11 +131,7 @@ async function readMembers(input, { connector = false, budget = MAX_BYTES } = {}
         for await (const chunk of stream) {
           length += chunk.length;
           readBytes += chunk.length;
-          if (
-            length > entry.uncompressedSize ||
-            length > limit ||
-            readBytes > totalLimit
-          )
+          if (length > entry.uncompressedSize || length > limit || readBytes > totalLimit)
             throw failure('extension_archive_expansion_limit');
           chunks.push(chunk);
         }
@@ -149,25 +153,36 @@ async function readMembers(input, { connector = false, budget = MAX_BYTES } = {}
 }
 
 function nested(name, bytes) {
-  return /\.(zip|7z|rar|tar|gz|tgz|bz2|xz|jar|war|asar)$/i.test(name) ||
-    /^(504b0304|504b0506|504b0708|377abcaf271c|526172211a07|1f8b08|425a68|fd377a585a00)/
-      .test(bytes.subarray(0, 6).toString('hex')) ||
-    bytes.subarray(257, 262).toString('ascii') === 'ustar';
+  return (
+    /\.(zip|7z|rar|tar|gz|tgz|bz2|xz|jar|war|asar)$/i.test(name) ||
+    /^(504b0304|504b0506|504b0708|377abcaf271c|526172211a07|1f8b08|425a68|fd377a585a00)/.test(
+      bytes.subarray(0, 6).toString('hex')
+    ) ||
+    bytes.subarray(257, 262).toString('ascii') === 'ustar'
+  );
 }
 
 // The host verifies the connector signer independently before granting native
 // access. Inventory and hash checks apply even when only inspecting an upload.
 async function readConnectorArchive(input, manifest, budget = MAX_BYTES) {
-  if (!Array.isArray(manifest?.files) || !manifest.files.length ||
-      manifest.files.length > MAX_FILES || typeof manifest.signature !== 'string' ||
-      !manifest.signature) throw failure('extension_desktop_bundle_invalid');
+  if (
+    !Array.isArray(manifest?.files) ||
+    !manifest.files.length ||
+    manifest.files.length > MAX_FILES ||
+    typeof manifest.signature !== 'string' ||
+    !manifest.signature
+  )
+    throw failure('extension_desktop_bundle_invalid');
   const files = await readMembers(input, { connector: true, budget });
   if (files.size !== manifest.files.length) throw failure('extension_desktop_bundle_invalid');
   const seen = new Set();
   for (const item of manifest.files) {
     const bytes = files.get(item?.path);
-    if (!bytes || seen.has(item.path) ||
-        crypto.createHash('sha256').update(bytes).digest('hex') !== item.sha256)
+    if (
+      !bytes ||
+      seen.has(item.path) ||
+      crypto.createHash('sha256').update(bytes).digest('hex') !== item.sha256
+    )
       throw failure('extension_desktop_bundle_invalid');
     if (nested(item.path, bytes)) throw failure('extension_archive_nested');
     seen.add(item.path);
@@ -197,7 +212,10 @@ async function readArchive(input, options, verifyPackage) {
       await readConnectorArchive(files.get(dep.archive), inner, budget);
     }
     return {
-      manifest, manifestBytes: bytes, contents: files, metadata,
+      manifest,
+      manifestBytes: bytes,
+      contents: files,
+      metadata,
       packageDigest: crypto.createHash('sha256').update(bytes).digest('hex'),
     };
   } catch (error) {
@@ -208,4 +226,10 @@ const readExtensionArchive = (input, options) =>
   readArchive(input, options, verifyExtensionPackage);
 const readSourceArchive = (input, options) =>
   readArchive(input, options, require('./extension-source-package').verifySourcePackage);
-module.exports = { readExtensionArchive, readSourceArchive, readConnectorArchive, MAX_ARCHIVE_BYTES, MAX_MANIFEST_BYTES };
+module.exports = {
+  readExtensionArchive,
+  readSourceArchive,
+  readConnectorArchive,
+  MAX_ARCHIVE_BYTES,
+  MAX_MANIFEST_BYTES,
+};

@@ -457,8 +457,10 @@ async function changeLifecycle(db, scope, descriptor, actor, action) {
     }
   }
   if (row.pending) fail('extension_operation_in_progress');
-  if (actor.expectedGeneration !== undefined &&
-      actor.expectedGeneration !== (row.lifecycle?.generation || 0))
+  if (
+    actor.expectedGeneration !== undefined &&
+    actor.expectedGeneration !== (row.lifecycle?.generation || 0)
+  )
     fail('extension_lifecycle_conflict');
   if (!existing && (action === 'enabled' || action === 'restored')) {
     if (actor.beforeWrite) await actor.beforeWrite(descriptor, action);

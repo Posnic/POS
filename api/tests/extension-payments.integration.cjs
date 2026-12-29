@@ -438,6 +438,7 @@ for (const method of ['cash', 'card', 'split', 'dojo']) test('manager screen set
   await page.setContent(require('node:fs').readFileSync(root + '/modules/extensions.html', 'utf8'));
   await page.addStyleTag({ path: root + '/static/style/css/bootstrap.min.css' });
   await page.evaluate(() => {
+    const { window, document } = globalThis;
     window.$ = selector => ({
       hide() { document.querySelectorAll(selector).forEach(n => { n.style.display = 'none'; }); },
       show() { document.querySelectorAll(selector).forEach(n => { n.style.display = 'block'; }); },
@@ -459,7 +460,7 @@ for (const method of ['cash', 'card', 'split', 'dojo']) test('manager screen set
     };
   });
   await page.addScriptTag({ path: root + '/static/script/js/modules/js/extensions.js' });
-  await page.evaluate(() => PosnicPro.extensions.showDataTablePage('recovery'));
+  await page.evaluate(() => globalThis.PosnicPro.extensions.showDataTablePage('recovery'));
   const click = name => page.getByRole('button', { name, exact: true }).click();
   if (method !== 'cash') {
     await click('Review terminal sales');
@@ -470,7 +471,7 @@ for (const method of ['cash', 'card', 'split', 'dojo']) test('manager screen set
     assert.equal(await page.getByText('Cash payment').count(), method === 'split' ? 1 : 0);
     assert.equal(await page.getByText('Card payment').count(), 1);
     assert.equal(await page.getByText(/Dojo · Capture recorded locally/).count(), method === 'dojo' ? 1 : 0);
-    assert.equal(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth), true);
+    assert.equal(await page.evaluate(() => globalThis.document.documentElement.scrollWidth <= globalThis.innerWidth), true);
     await page.getByRole('checkbox').check();
     if (process.env.PRINT_EVIDENCE_DIR)
       await page.screenshot({ path: require('node:path').join(process.env.PRINT_EVIDENCE_DIR,

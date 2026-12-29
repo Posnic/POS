@@ -18,7 +18,8 @@ function assertNotQuarantined(row, digest) {
 }
 // Only a current, approved installation can become a recovery candidate.
 function approvedDigest(row) {
-  return row.enabled && !quarantined(row, row.packageDigest) &&
+  return row.enabled &&
+    !quarantined(row, row.packageDigest) &&
     row.accessConsent?.packageDigest === row.packageDigest &&
     !row.accessConsent?.revoked
     ? row.packageDigest || null
@@ -34,8 +35,8 @@ function valid(descriptor, grant) {
     Array.isArray(grant.permissions) &&
     grant.permissions.length <= descriptor.accessPolicy.permissions.length &&
     new Set(grant.permissions).size === grant.permissions.length &&
-    grant.permissions.every(id =>
-      typeof id === 'string' && descriptor.accessPolicy.permissions.some(p => p.id === id)
+    grant.permissions.every(
+      (id) => typeof id === 'string' && descriptor.accessPolicy.permissions.some((p) => p.id === id)
     ) &&
     descriptor.accessPolicy.permissions.every(
       (p) => !p.required || grant.permissions.includes(p.id)
@@ -46,8 +47,15 @@ function valid(descriptor, grant) {
 // current access must not let the older decision restore removed privileges.
 function pendingGrant(descriptor, row) {
   const grant = row?.pendingAccessConsent;
-  if (!grant || quarantined(row, descriptor.packageDigest) || !Number.isSafeInteger(row.accessRevision) || row.accessRevision <= 0 ||
-      grant.revision !== row.accessRevision || !valid(descriptor, grant)) return;
+  if (
+    !grant ||
+    quarantined(row, descriptor.packageDigest) ||
+    !Number.isSafeInteger(row.accessRevision) ||
+    row.accessRevision <= 0 ||
+    grant.revision !== row.accessRevision ||
+    !valid(descriptor, grant)
+  )
+    return;
   return grant;
 }
 function authorize(descriptor, installation, required = []) {
@@ -55,12 +63,13 @@ function authorize(descriptor, installation, required = []) {
   // A signed withdrawal can arrive after startup or while a command is waiting.
   // Keep the management and recovery routes outside this execution check.
   if (descriptor.assertRelease) descriptor.assertRelease();
-  else require('./extension-release-review').assertAllowed({
-    root: process.env.POSNIC_EXTENSIONS_ROOT,
-    id: descriptor.id,
-    packageDigest: descriptor.packageDigest,
-    sha256: installation?.accessConsent?.archiveReview?.sha256,
-  });
+  else
+    require('./extension-release-review').assertAllowed({
+      root: process.env.POSNIC_EXTENSIONS_ROOT,
+      id: descriptor.id,
+      packageDigest: descriptor.packageDigest,
+      sha256: installation?.accessConsent?.archiveReview?.sha256,
+    });
   if (!descriptor.accessPolicy) {
     if (installation?.accessConsent) policy.fail('extension_access_downgrade_denied', 403);
     return; // Deliberate compatibility for existing provisioned legacy installations only.
@@ -165,9 +174,10 @@ async function save(
     $push: {
       accessHistory: {
         ...grant,
-        ...(!pending && before?.pendingAccessConsent && {
-          supersededPendingApproval: true,
-        }),
+        ...(!pending &&
+          before?.pendingAccessConsent && {
+            supersededPendingApproval: true,
+          }),
         event: input.revoke
           ? 'access-revoked'
           : pending
@@ -176,7 +186,8 @@ async function save(
       },
     },
   };
-  if (!pending && (input.revoke || before?.pendingAccessConsent)) change.$unset = { pendingAccessConsent: '' };
+  if (!pending && (input.revoke || before?.pendingAccessConsent))
+    change.$unset = { pendingAccessConsent: '' };
   // Recheck the operator after the last asynchronous installation read.
   if (beforeWrite) await beforeWrite();
   let result;

@@ -172,7 +172,10 @@ async function reviewPending(db, root, request) {
     await checkSource(db, request, id, packageDigest, request.reviewedSource);
     if (sharedPlan) {
       const impact = await require('./extension-shared-update').inspect(
-        db, request, request, request.rollbackFrom
+        db,
+        request,
+        request,
+        request.rollbackFrom
       );
       if (impact?.plan !== sharedPlan || impact.waiting) return 'review-required';
     }
@@ -201,19 +204,38 @@ async function reviewPending(db, root, request) {
     if (!rows.length && request.requiresConsent) {
       const current = await db.collection('extension_installations').findOne(
         { ...require('./extension-access').key(request, request), enabled: true, packageDigest },
-        { projection: { quarantinedDigests: 1, 'accessConsent.packageDigest': 1, 'accessConsent.revoked': 1 } }
+        {
+          projection: {
+            quarantinedDigests: 1,
+            'accessConsent.packageDigest': 1,
+            'accessConsent.revoked': 1,
+          },
+        }
       );
-      if (current?.quarantinedDigests?.includes(packageDigest) ||
-          current?.accessConsent?.packageDigest !== packageDigest || current.accessConsent.revoked)
+      if (
+        current?.quarantinedDigests?.includes(packageDigest) ||
+        current?.accessConsent?.packageDigest !== packageDigest ||
+        current.accessConsent.revoked
+      )
         return 'review-required';
     }
     for (const row of rows) {
-      if (row.quarantinedDigests?.includes(packageDigest) ||
-          !Number.isSafeInteger(row.accessRevision) || row.accessRevision <= 0 ||
-          row.pendingAccessConsent?.revision !== row.accessRevision || row.pendingAccessConsent.revoked)
+      if (
+        row.quarantinedDigests?.includes(packageDigest) ||
+        !Number.isSafeInteger(row.accessRevision) ||
+        row.accessRevision <= 0 ||
+        row.pendingAccessConsent?.revision !== row.accessRevision ||
+        row.pendingAccessConsent.revoked
+      )
         return 'review-required';
       if (sharedPlan && row.pendingAccessConsent?.reviewedSource)
-        await checkSource(db, { license: row.license, branchId: row.branch_id }, id, packageDigest, true);
+        await checkSource(
+          db,
+          { license: row.license, branchId: row.branch_id },
+          id,
+          packageDigest,
+          true
+        );
       if (row.pendingAccessConsent?.assignment)
         await require('./extension-device-policy').assertAssignment(
           db,

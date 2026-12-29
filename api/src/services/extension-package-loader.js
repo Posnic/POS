@@ -156,10 +156,12 @@ async function awaitingFirstApproval(db, directory, extensionId) {
   // Older paired assignments predate the on-disk first-stage record.
   const row = staged
     ? JSON.parse(readExtensionFile(marker, 1024).toString('utf8'))
-    : await db.collection('extension_device_assignments').findOne(
-        { extensionId, state: 'needs-approval' },
-        { projection: { version: 1, packageDigest: 1, releaseId: 1 } }
-      );
+    : await db
+        .collection('extension_device_assignments')
+        .findOne(
+          { extensionId, state: 'needs-approval' },
+          { projection: { version: 1, packageDigest: 1, releaseId: 1 } }
+        );
   if (
     !row ||
     typeof row.packageDigest !== 'string' ||
@@ -172,7 +174,9 @@ async function awaitingFirstApproval(db, directory, extensionId) {
     return false;
   if (
     !fs.lstatSync(path.join(directory, 'versions'), { throwIfNoEntry: false })?.isDirectory() ||
-    !fs.lstatSync(path.join(directory, 'versions', row.version), { throwIfNoEntry: false })?.isDirectory() ||
+    !fs
+      .lstatSync(path.join(directory, 'versions', row.version), { throwIfNoEntry: false })
+      ?.isDirectory() ||
     !fs
       .lstatSync(path.join(directory, '.archive-receipts', row.packageDigest, row.releaseId), {
         throwIfNoEntry: false,
@@ -284,8 +288,12 @@ async function scanInstalled({ root, publicKey, db, queueFailures, startup }) {
         if (typeof descriptor[method] !== 'function') continue;
         descriptor[method] = async (...args) => {
           assertRelease();
-          const current = loadVerifiedDirectory(path.join(directory, 'versions', version), publicKey);
-          if (current.packageDigest !== packageDigest) throw Error('extension_install_digest_changed');
+          const current = loadVerifiedDirectory(
+            path.join(directory, 'versions', version),
+            publicKey
+          );
+          if (current.packageDigest !== packageDigest)
+            throw Error('extension_install_digest_changed');
           const reply = await current.descriptor[method](...args);
           // A release can be withdrawn or the runtime stopped during the call.
           assertRelease();

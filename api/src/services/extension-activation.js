@@ -67,7 +67,8 @@ function pointer(directory, name) {
 function assertStateCompatibility(namespaces, descriptor) {
   if (
     namespaces.some(
-      (row) => row.data?.version !== undefined && row.data.version !== descriptor.initialState.version
+      (row) =>
+        row.data?.version !== undefined && row.data.version !== descriptor.initialState.version
     )
   )
     fail('extension_state_version_incompatible');
@@ -75,10 +76,13 @@ function assertStateCompatibility(namespaces, descriptor) {
 // The worker pointer is shared by all branches. A completed namespace
 // command can still leave a payment waiting for a terminal or sale commit.
 async function checkoutPending(db, extensionId) {
-  const payments = await db.collection('extension_payments').find(
-    { extensionId, status: { $nin: ['paid', 'cancelled', 'rejected'] } },
-    { projection: { _id: 1 }, limit: 1 }
-  ).toArray();
+  const payments = await db
+    .collection('extension_payments')
+    .find(
+      { extensionId, status: { $nin: ['paid', 'cancelled', 'rejected'] } },
+      { projection: { _id: 1 }, limit: 1 }
+    )
+    .toArray();
   return payments.length !== 0;
 }
 /** Offline activation only. The API holds the same runtime lock for its whole
@@ -158,9 +162,10 @@ async function activateStagedVersion({
         if (row.accessConsent) fail('extension_access_downgrade_denied');
         continue;
       }
-      const grant = row.pendingAccessConsent?.packageDigest === verified.packageDigest
-        ? consentService.pendingGrant(targetDescriptor, row)
-        : row.accessConsent;
+      const grant =
+        row.pendingAccessConsent?.packageDigest === verified.packageDigest
+          ? consentService.pendingGrant(targetDescriptor, row)
+          : row.accessConsent;
       if (!consentService.valid(targetDescriptor, grant))
         fail('extension_access_approval_required');
       consentRows.push({ row, grant });
@@ -208,7 +213,7 @@ async function activateStagedVersion({
         fail('extension_activation_recovery_required');
     } else {
       const previous = pointer(directory, 'current');
-      if (previous && previous !== version && await checkoutPending(db, id))
+      if (previous && previous !== version && (await checkoutPending(db, id)))
         fail('extension_activation_checkout_pending');
       let previousDigest = null;
       // A shop request may not move a shared pointer for another branch.
@@ -344,21 +349,26 @@ async function activateStagedVersion({
       // reads before evaluating release decisions and committing the journal.
       // A partial commit may already have promoted some grants. Those grants
       // still need their exact source and receipt checked during recovery.
-      const pending = resuming ? consentRows :
-        consentRows.filter(({ row, grant }) => grant === row.pendingAccessConsent);
+      const pending = resuming
+        ? consentRows
+        : consentRows.filter(({ row, grant }) => grant === row.pendingAccessConsent);
       const sources = sharedPlan
-        ? pending.filter(({ grant }) => grant.reviewedSource)
+        ? pending
+            .filter(({ grant }) => grant.reviewedSource)
             .map(({ row }) => ({ license: row.license, branchId: row.branch_id }))
-        : reviewedSource ? normalized : [];
+        : reviewedSource
+          ? normalized
+          : [];
       const review = require('./extension-release-review');
       const queue = require('./extension-install-queue');
-      const pins = await Promise.all(sources.map((scope) =>
-        queue.readSource(db, scope, id, verified.packageDigest, true)
-      ));
+      const pins = await Promise.all(
+        sources.map((scope) => queue.readSource(db, scope, id, verified.packageDigest, true))
+      );
       // A replica refresh during policy or source verification can move a
       // branch. Check all new grants together before writing the journal.
       const grants = pending.map(({ row }) => ({ license: row.license, branchId: row.branch_id }));
-      if (!(await scopesCurrent(db, normalized.concat(grants)))) fail('extension_assignment_changed');
+      if (!(await scopesCurrent(db, normalized.concat(grants))))
+        fail('extension_assignment_changed');
       if (pins.length) {
         const decisions = review.approvals();
         for (const source of pins) queue.assertSource(id, source, decisions);

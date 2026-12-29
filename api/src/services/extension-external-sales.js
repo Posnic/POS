@@ -48,14 +48,16 @@ function validate(input) {
   if (
     !input ||
     Object.keys(input).some((k) => !keys.includes(k)) ||
-    typeof input.eventId !== 'string' || !/^[a-f0-9]{64}$/.test(input.eventId) ||
+    typeof input.eventId !== 'string' ||
+    !/^[a-f0-9]{64}$/.test(input.eventId) ||
     typeof input.sourceReference !== 'string' ||
     !input.sourceReference.trim() ||
     input.sourceReference.length > 200 ||
     typeof input.provider !== 'string' ||
     !input.provider.trim() ||
     input.provider.length > 80 ||
-    typeof input.currency !== 'string' || !/^[A-Z]{3}$/.test(input.currency) ||
+    typeof input.currency !== 'string' ||
+    !/^[A-Z]{3}$/.test(input.currency) ||
     typeof input.recognizedAt !== 'string' ||
     !/^\d{4}-\d\d-\d\dT\d\d:\d\d:\d\d\.\d{3}Z$/.test(input.recognizedAt) ||
     !Number.isFinite(Date.parse(input.recognizedAt)) ||
@@ -99,7 +101,8 @@ function validate(input) {
             'totalMinor',
           ].includes(k)
       ) ||
-      typeof line.productId !== 'string' || !/^[a-f0-9]{24}$/.test(line.productId) ||
+      typeof line.productId !== 'string' ||
+      !/^[a-f0-9]{24}$/.test(line.productId) ||
       !Number.isSafeInteger(line.quantity) ||
       line.quantity < 1 ||
       line.quantity > 100000
@@ -403,10 +406,18 @@ async function ensureCreditTransaction(db, sale) {
   );
   // Never accept an unrelated ledger entry as proof of this receivable.
   // Mutable settlement fields (pending, paid amount) deliberately stay out.
-  const linked = await ledger.findOne({
-    _id: id, license: sale.license, branch_id: sale.branch_id, customer_id: sale.customer_id,
-    sale_id: sale._id, type: 'out', sale_total: sale.total,
-  }, { projection: { _id: 1 } });
+  const linked = await ledger.findOne(
+    {
+      _id: id,
+      license: sale.license,
+      branch_id: sale.branch_id,
+      customer_id: sale.customer_id,
+      sale_id: sale._id,
+      type: 'out',
+      sale_total: sale.total,
+    },
+    { projection: { _id: 1 } }
+  );
   if (!linked) fail('external_sale_credit_conflict', 409);
 }
 module.exports = { writerAllowed, validate, postExternalSale };

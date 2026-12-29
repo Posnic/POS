@@ -61,7 +61,8 @@ function beginStartup() {
     check() {
       if (owner !== generation)
         throw Object.assign(new Error('Extension runtime stopped.'), {
-          code: 'extension_runtime_stopped', status: 409,
+          code: 'extension_runtime_stopped',
+          status: 409,
         });
     },
     stop() {
@@ -74,4 +75,13 @@ function clear() {
   installed.clear();
   desktopObservers = new WeakMap();
 }
-module.exports = { beginStartup, get, list, registerVerified, capabilities, clear, bindDesktopObserver, desktopObserver };
+module.exports = {
+  beginStartup,
+  get,
+  list,
+  registerVerified,
+  capabilities,
+  clear,
+  bindDesktopObserver,
+  desktopObserver,
+};

@@ -12,15 +12,16 @@ function fail(message) {
 // An installed sibling counts toward the repository lock only while its
 // branch, source pin and loaded package still identify the same release.
 function installedMatch(rows, asset, digest) {
-  return rows.find(row =>
-    row.id === asset.id &&
-    row.repository === asset.repository &&
-    row.version === asset.version &&
-    (!digest || row.packageDigest === digest) &&
-    row.pin?.assetId === asset.assetId &&
-    row.pin.sha256 === asset.sha256 &&
-    row.pin.asset === asset.asset &&
-    row.pin.tag === asset.tag
+  return rows.find(
+    (row) =>
+      row.id === asset.id &&
+      row.repository === asset.repository &&
+      row.version === asset.version &&
+      (!digest || row.packageDigest === digest) &&
+      row.pin?.assetId === asset.assetId &&
+      row.pin.sha256 === asset.sha256 &&
+      row.pin.asset === asset.asset &&
+      row.pin.tag === asset.tag
   );
 }
 function reconnect(message) {
@@ -35,14 +36,16 @@ async function bounded(response, max, session, now) {
   if (
     response.status === 429 ||
     (response.status === 403 &&
-      (response.headers.has('retry-after') || response.headers.get('x-ratelimit-remaining') === '0'))
+      (response.headers.has('retry-after') ||
+        response.headers.get('x-ratelimit-remaining') === '0'))
   ) {
     const time = now();
     const retry = response.headers.get('retry-after');
     const relative = /^\d+$/.test(retry) ? time + Number(retry) * 1000 : Date.parse(retry);
-    const reset = response.headers.get('x-ratelimit-remaining') === '0'
-      ? Number(response.headers.get('x-ratelimit-reset')) * 1000
-      : 0;
+    const reset =
+      response.headers.get('x-ratelimit-remaining') === '0'
+        ? Number(response.headers.get('x-ratelimit-reset')) * 1000
+        : 0;
     const deadline = Math.max(relative || 0, reset || 0);
     const until = Number.isSafeInteger(deadline) && deadline > time ? deadline : time + 60000;
     if (session) session.limitedUntil = until;
@@ -133,7 +136,13 @@ async function installedSources(db, scope, { includePin = false } = {}) {
     } catch {
       continue;
     }
-    sources.push({ id, version: row.version, repository, packageDigest, ...(includePin && { pin: source }) });
+    sources.push({
+      id,
+      version: row.version,
+      repository,
+      packageDigest,
+      ...(includePin && { pin: source }),
+    });
   }
   return sources.sort((a, b) => a.id.localeCompare(b.id));
 }
@@ -147,9 +156,10 @@ function createSource({
   const sessions = new Map();
   const starting = new Set();
   const configured = typeof clientId === 'string' && /^Iv[0-9A-Za-z]{12,40}$/.test(clientId);
-  const slug = configured && typeof appSlug === 'string' && /^[a-z0-9][a-z0-9-]{0,99}$/.test(appSlug)
-    ? appSlug
-    : undefined;
+  const slug =
+    configured && typeof appSlug === 'string' && /^[a-z0-9][a-z0-9-]{0,99}$/.test(appSlug)
+      ? appSlug
+      : undefined;
   function deadline(session, ms) {
     const timeout = AbortSignal.timeout(ms);
     return session ? AbortSignal.any([session.controller.signal, timeout]) : timeout;
@@ -163,11 +173,15 @@ function createSource({
     return JSON.parse(await bounded(response, 2000000, session, now));
   }
   function oauth(endpoint, body, session) {
-    return json('https://github.com/login/' + endpoint, {
-      method: 'POST',
-      headers: { Accept: 'application/json' },
-      body: new URLSearchParams({ client_id: clientId, ...body }),
-    }, session);
+    return json(
+      'https://github.com/login/' + endpoint,
+      {
+        method: 'POST',
+        headers: { Accept: 'application/json' },
+        body: new URLSearchParams({ client_id: clientId, ...body }),
+      },
+      session
+    );
   }
   function forget(key) {
     const session = sessions.get(key);
@@ -190,36 +204,57 @@ function createSource({
   // Never return installation details or unrelated accounts to the shop.
   async function verifyInstallation(key, s) {
     if (!appSlug) return; // Existing client-ID-only hosts have no configured app identity.
-    const reject = () => reconnect(
-      'Check the configured GitHub App. Select only the required repositories and grant read-only Contents and metadata, then reconnect.'
-    );
+    const reject = () =>
+      reconnect(
+        'Check the configured GitHub App. Select only the required repositories and grant read-only Contents and metadata, then reconnect.'
+      );
     if (!slug) reject();
     const options = {
       headers: { Accept: 'application/vnd.github+json', Authorization: 'Bearer ' + s.token },
     };
     const repo = await json('https://api.github.com/repos/' + s.repo, options, s);
     check(key, s);
-    if (repo?.full_name?.toLowerCase() !== s.repo || typeof repo.private !== 'boolean' ||
-        !Number.isSafeInteger(repo.id) || repo.id <= 0) reject();
+    if (
+      repo?.full_name?.toLowerCase() !== s.repo ||
+      typeof repo.private !== 'boolean' ||
+      !Number.isSafeInteger(repo.id) ||
+      repo.id <= 0
+    )
+      reject();
     // Repository replacement or visibility changes require fresh consent.
-    if (s.identity && (s.identity.repoId !== repo.id ||
-        (s.identity.installationId !== null) !== repo.private)) reject();
+    if (
+      s.identity &&
+      (s.identity.repoId !== repo.id || (s.identity.installationId !== null) !== repo.private)
+    )
+      reject();
     let installationId = null;
     if (repo.private) {
       const owner = repo.owner?.id;
       if (!Number.isSafeInteger(owner) || owner <= 0) reject();
       for (let page = 1; page <= 10; page++) {
-        const batch = await json('https://api.github.com/user/installations?per_page=100&page=' + page, options, s);
+        const batch = await json(
+          'https://api.github.com/user/installations?per_page=100&page=' + page,
+          options,
+          s
+        );
         check(key, s);
         if (!Array.isArray(batch?.installations) || batch.installations.length > 100) reject();
-        const found = batch.installations.filter(item => item?.account?.id === owner);
+        const found = batch.installations.filter((item) => item?.account?.id === owner);
         if (found.length) {
           const [item] = found;
           const permissions = item.permissions;
-          if (found.length !== 1 || item.app_slug !== slug || item.suspended_at !== null ||
-              item.repository_selection !== 'selected' || !Number.isSafeInteger(item.id) || item.id <= 0 ||
-              permissions?.contents !== 'read' || permissions.metadata !== 'read' ||
-              Object.keys(permissions).some(name => !['contents', 'metadata'].includes(name))) reject();
+          if (
+            found.length !== 1 ||
+            item.app_slug !== slug ||
+            item.suspended_at !== null ||
+            item.repository_selection !== 'selected' ||
+            !Number.isSafeInteger(item.id) ||
+            item.id <= 0 ||
+            permissions?.contents !== 'read' ||
+            permissions.metadata !== 'read' ||
+            Object.keys(permissions).some((name) => !['contents', 'metadata'].includes(name))
+          )
+            reject();
           installationId = item.id;
           break;
         }
@@ -231,15 +266,24 @@ function createSource({
       let selected = false;
       for (let page = 1; page <= 10; page++) {
         const batch = await json(
-          'https://api.github.com/user/installations/' + installationId +
-            '/repositories?per_page=100&page=' + page, options, s
+          'https://api.github.com/user/installations/' +
+            installationId +
+            '/repositories?per_page=100&page=' +
+            page,
+          options,
+          s
         );
         check(key, s);
         if (!Array.isArray(batch?.repositories) || batch.repositories.length > 100) reject();
-        const item = batch.repositories.find(entry => entry?.id === repo.id);
+        const item = batch.repositories.find((entry) => entry?.id === repo.id);
         if (item) {
-          if (item.private !== true || item.owner?.id !== owner ||
-              typeof item.full_name !== 'string' || item.full_name.toLowerCase() !== s.repo) reject();
+          if (
+            item.private !== true ||
+            item.owner?.id !== owner ||
+            typeof item.full_name !== 'string' ||
+            item.full_name.toLowerCase() !== s.repo
+          )
+            reject();
           selected = true;
           break;
         }
@@ -254,21 +298,35 @@ function createSource({
     const options = {
       headers: { Accept: 'application/vnd.github+json', Authorization: 'Bearer ' + s.token },
     };
-    const pins = s.manifest ? dependencies.parse(s.manifest).filter((dep) =>
-      dep.repository === s.repo && dep.tag === tag && ids.has(dep.assetId) && review.isPilot(dep.version)
-    ) : [];
+    const pins = s.manifest
+      ? dependencies
+          .parse(s.manifest)
+          .filter(
+            (dep) =>
+              dep.repository === s.repo &&
+              dep.tag === tag &&
+              ids.has(dep.assetId) &&
+              review.isPilot(dep.version)
+          )
+      : [];
     const pilot = pins.length > 0;
     if (pilot) {
       const repo = await json('https://api.github.com/repos/' + s.repo, options, s);
       check(key, s);
-      if (repo?.private !== true || repo.full_name?.toLowerCase() !== s.repo ||
-          new Set(pins.map((dep) => dep.assetId)).size !== ids.size)
+      if (
+        repo?.private !== true ||
+        repo.full_name?.toLowerCase() !== s.repo ||
+        new Set(pins.map((dep) => dep.assetId)).size !== ids.size
+      )
         fail('Pilot releases require a private repository and exact locks.');
     }
     const release = await json(base + '/tags/' + encodeURIComponent(tag), options, s);
     check(key, s);
-    if (release?.tag_name !== tag || release.draft ||
-        (pilot ? release.prerelease !== true || release.draft !== false : release.prerelease))
+    if (
+      release?.tag_name !== tag ||
+      release.draft ||
+      (pilot ? release.prerelease !== true || release.draft !== false : release.prerelease)
+    )
       fail('The selected GitHub release is no longer available.');
     const assets = release.assets.filter((file) => ids.has(file.id));
     if (assets.length !== ids.size || new Set(assets.map((file) => file.id)).size !== ids.size)
@@ -304,8 +362,11 @@ function createSource({
       if (recent.length) return { assets: recent };
       // Describe only the visible feed. Never expose draft names or assets.
       const published = releases.filter((release) => !release.draft);
-      const emptyReason = !published.length ? 'unpublished'
-        : published.every((release) => release.prerelease) ? 'prerelease' : 'no-zip';
+      const emptyReason = !published.length
+        ? 'unpublished'
+        : published.every((release) => release.prerelease)
+          ? 'prerelease'
+          : 'no-zip';
       return { assets: recent, emptyReason };
     }
     // A filename is enough to warn, never enough to infer identity or version.
@@ -340,7 +401,14 @@ function createSource({
     if (session) check(key, session);
   }
 
-  async function run(key, input, config, installed = async () => [], history = async () => [], revalidate) {
+  async function run(
+    key,
+    input,
+    config,
+    installed = async () => [],
+    history = async () => [],
+    revalidate
+  ) {
     async function current(update, repo) {
       if (!update) return;
       const row = (await installed()).find(
@@ -413,10 +481,14 @@ function createSource({
           if (now() < s.next) return { retry: s.next - now() };
           // Preserve the poll interval even when the transport fails before a reply.
           s.next = now() + s.interval;
-          const result = await oauth('oauth/access_token', {
-            device_code: s.device,
-            grant_type: 'urn:ietf:params:oauth:grant-type:device_code',
-          }, s);
+          const result = await oauth(
+            'oauth/access_token',
+            {
+              device_code: s.device,
+              grant_type: 'urn:ietf:params:oauth:grant-type:device_code',
+            },
+            s
+          );
           check(key, s);
           if (['authorization_pending', 'slow_down'].includes(result.error)) {
             if (result.error === 'slow_down') s.interval += 5000;
@@ -499,12 +571,14 @@ function createSource({
         fail('Choose a newer approved release. Use Recovery to restore a previous version.');
       await current(s.update, s.repo);
       const selection = s.selection || [asset];
-      const reused = selection.filter(item => item.installedLock);
+      const reused = selection.filter((item) => item.installedLock);
       function selectionChanged() {
         s.assets = [];
         s.selection = undefined;
         throw Object.assign(
-          new Error('An installed package or its approval changed. Refresh releases to review the current selection.'),
+          new Error(
+            'An installed package or its approval changed. Refresh releases to review the current selection.'
+          ),
           { status: 409, code: 'extension_github_selection_changed' }
         );
       }
@@ -519,7 +593,9 @@ function createSource({
             try {
               loaded.assertRelease();
               continue;
-            } catch { /* require a fresh selection without exposing internal details */ }
+            } catch {
+              /* require a fresh selection without exposing internal details */
+            }
           }
           selectionChanged();
         }
@@ -528,9 +604,12 @@ function createSource({
         const rows = await history(selection.map((item) => item.id));
         for (const item of selection) {
           const packageDigest =
-            item.id === asset.id && verifiedDigest ? verifiedDigest :
-              item.lockedDigest || item.installedLock?.extensions[item.id].packageDigest;
-          if (rows.some((row) => review.quarantined(config?.root, row, { ...item, packageDigest }))) {
+            item.id === asset.id && verifiedDigest
+              ? verifiedDigest
+              : item.lockedDigest || item.installedLock?.extensions[item.id].packageDigest;
+          if (
+            rows.some((row) => review.quarantined(config?.root, row, { ...item, packageDigest }))
+          ) {
             if (item.installedLock) selectionChanged();
             fail('A selected release was rolled back in this branch. Choose a different release.');
           }
@@ -681,7 +760,11 @@ function createSource({
       try {
         return await run(key, input, ...args);
       } catch (e) {
-        if (e.code === 'extension_github_reconnect' || e.code === 'extension_github_selection_changed') throw e;
+        if (
+          e.code === 'extension_github_reconnect' ||
+          e.code === 'extension_github_selection_changed'
+        )
+          throw e;
         const known = e.code === 'extension_github_error';
         const message = known
           ? e.message
@@ -691,7 +774,10 @@ function createSource({
         const session = sessions.get(key);
         if (input?.action === 'list' && session?.token && session.ref === input.ref) {
           check(key, session);
-          throw Object.assign(new Error(message), { status: 409, code: 'extension_github_list_retry' });
+          throw Object.assign(new Error(message), {
+            status: 409,
+            code: 'extension_github_list_retry',
+          });
         }
         fail(message);
       } finally {

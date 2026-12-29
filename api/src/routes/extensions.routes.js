@@ -14,25 +14,44 @@ const sharedUpdate = require('../services/extension-shared-update');
 const accessPolicy = require('../../../src/extension-access-policy');
 
 function activeManager(user) {
-  return !!user && user.activate !== false && user.isActive !== false &&
-    access.allowed(user, 'extensions', 'manage');
+  return (
+    !!user &&
+    user.activate !== false &&
+    user.isActive !== false &&
+    access.allowed(user, 'extensions', 'manage')
+  );
 }
 
 function githubLoginKey(req, scope, user, operator) {
   const actor = String(user?._id || user?.id);
   const login = operator.operatorLogin(req);
-  const credential = typeof login?.digest === 'string' && /^[a-f0-9]{64}$/.test(login.digest)
-    ? ['login', login.digest]
-    : typeof login?.sessionID === 'string' && login.sessionID
-      ? ['session', login.sessionID] : null;
+  const credential =
+    typeof login?.digest === 'string' && /^[a-f0-9]{64}$/.test(login.digest)
+      ? ['login', login.digest]
+      : typeof login?.sessionID === 'string' && login.sessionID
+        ? ['session', login.sessionID]
+        : null;
   if (!credential || !/^[a-f0-9]{24}$/i.test(actor) || !activeManager(user))
     access.fail('Sign in as an extension manager to connect GitHub.', 403);
-  return createHash('sha256').update(JSON.stringify([
-    req.db.databaseName, String(scope.license), String(scope.branchId), actor, credential,
-  ])).digest('hex');
+  return createHash('sha256')
+    .update(
+      JSON.stringify([
+        req.db.databaseName,
+        String(scope.license),
+        String(scope.branchId),
+        actor,
+        credential,
+      ])
+    )
+    .digest('hex');
 }
 
-function createRouter({ authenticate = protect, registry = runtime, executor = effects, operator = auth } = {}) {
+function createRouter({
+  authenticate = protect,
+  registry = runtime,
+  executor = effects,
+  operator = auth,
+} = {}) {
   function managerGuard(req, scope, requireSales = false) {
     const actor = String(req.user._id || req.user.id);
     return async () => {
@@ -42,8 +61,10 @@ function createRouter({ authenticate = protect, registry = runtime, executor = e
           String(fresh._id || fresh.id) === actor &&
           String(req.tenantContext?.licenseId) === String(scope.license) &&
           String(req.tenantContext?.branchId) === String(scope.branchId) &&
-          activeManager(fresh) && (!requireSales || access.allowed(fresh, 'sales', 'write'))
-        ) return;
+          activeManager(fresh) &&
+          (!requireSales || access.allowed(fresh, 'sales', 'write'))
+        )
+          return;
       } catch {
         // Session store errors must never reach the manager or grant access.
       }
@@ -64,8 +85,15 @@ function createRouter({ authenticate = protect, registry = runtime, executor = e
         if (!approved) access.fail('Extension is not approved for this shop.', 403);
         if (action === 'enabled' || action === 'restored')
           extensionAccess.assertNotQuarantined(approved, descriptor.packageDigest);
-        if (!recovery && (action === 'removed' || action === 'disabled') &&
-            await require('../services/extension-device-policy').required(req.db, scope, descriptor.id))
+        if (
+          !recovery &&
+          (action === 'removed' || action === 'disabled') &&
+          (await require('../services/extension-device-policy').required(
+            req.db,
+            scope,
+            descriptor.id
+          ))
+        )
           access.fail('This extension is required by Posnic. Use Recovery in an emergency.', 409);
         await revalidate();
       },
@@ -89,14 +117,15 @@ function createRouter({ authenticate = protect, registry = runtime, executor = e
       respondError(res, error);
     }
   });
-  installer.get('/github-sources', async (req,res)=>{
-    res.set('Cache-Control','no-store');
+  installer.get('/github-sources', async (req, res) => {
+    res.set('Cache-Control', 'no-store');
     try {
-      const sources=github.configured ?
-        await require('../services/extension-github').installedSources(req.db,req.installScope) : [];
-      res.json({sources});
-    } catch(error) {
-      updateError(res,error);
+      const sources = github.configured
+        ? await require('../services/extension-github').installedSources(req.db, req.installScope)
+        : [];
+      res.json({ sources });
+    } catch (error) {
+      updateError(res, error);
     }
   });
   installer.post(
@@ -120,11 +149,18 @@ function createRouter({ authenticate = protect, registry = runtime, executor = e
           key,
           req.body,
           require('../services/extension-install-queue').configuration(),
-          () => require('../services/extension-github').installedSources(req.db, scope, { includePin: true }),
-          (ids) => req.db.collection('extension_installations').find(
-            { license: scope.license, branch_id: scope.branchId, extensionId: { $in: ids } },
-            { projection: { extensionId: 1, quarantinedDigests: 1 } }
-          ).toArray(),
+          () =>
+            require('../services/extension-github').installedSources(req.db, scope, {
+              includePin: true,
+            }),
+          (ids) =>
+            req.db
+              .collection('extension_installations')
+              .find(
+                { license: scope.license, branch_id: scope.branchId, extensionId: { $in: ids } },
+                { projection: { extensionId: 1, quarantinedDigests: 1 } }
+              )
+              .toArray(),
           revalidate
         );
         if (result.source) {
@@ -184,7 +220,8 @@ function createRouter({ authenticate = protect, registry = runtime, executor = e
       });
     }
   });
-  installer.post('/refresh-assignments',
+  installer.post(
+    '/refresh-assignments',
     rateLimit({ windowMs: 60000, limit: 6, standardHeaders: 'draft-8', legacyHeaders: false }),
     async (req, res) => {
       res.set('Cache-Control', 'no-store');
@@ -240,7 +277,8 @@ function createRouter({ authenticate = protect, registry = runtime, executor = e
     }
   });
   function recoveryRoute(path, service) {
-    installer.route(path)
+    installer
+      .route(path)
       .all(async (req, res, next) => {
         res.set('Cache-Control', 'no-store');
         try {
@@ -255,9 +293,14 @@ function createRouter({ authenticate = protect, registry = runtime, executor = e
       })
       .get(async (req, res) => {
         try {
-          res.json(await service().list(
-            req.db, req.installScope, String(req.user._id || req.user.id), req.query.id
-          ));
+          res.json(
+            await service().list(
+              req.db,
+              req.installScope,
+              String(req.user._id || req.user.id),
+              req.query.id
+            )
+          );
         } catch (error) {
           respondError(res, error);
         }
@@ -265,9 +308,15 @@ function createRouter({ authenticate = protect, registry = runtime, executor = e
       .post(async (req, res) => {
         try {
           if (!req.is('application/json')) access.fail('JSON required.', 415);
-          res.json(await service().settle(
-            req.db, req.installScope, String(req.user._id || req.user.id), req.body, req.paymentGuard
-          ));
+          res.json(
+            await service().settle(
+              req.db,
+              req.installScope,
+              String(req.user._id || req.user.id),
+              req.body,
+              req.paymentGuard
+            )
+          );
         } catch (error) {
           respondError(res, error);
         }
@@ -311,7 +360,9 @@ function createRouter({ authenticate = protect, registry = runtime, executor = e
     try {
       const items = await require('../services/extension-recovery').list(req.db, req.installScope);
       const canRecoverCash = activeManager(req.user) && access.allowed(req.user, 'sales', 'write');
-      res.set('Cache-Control', 'no-store').json({ items, canRecoverCash, canRecoverTerminal: canRecoverCash });
+      res
+        .set('Cache-Control', 'no-store')
+        .json({ items, canRecoverCash, canRecoverTerminal: canRecoverCash });
     } catch (error) {
       respondError(res, error);
     }
@@ -357,11 +408,14 @@ function createRouter({ authenticate = protect, registry = runtime, executor = e
     try {
       const rows = await req.db
         .collection('extension_installations')
-        .find({
-          license: req.installScope.license,
-          branch_id: req.installScope.branchId,
-          $or: [{ enabled: true }, { 'quarantinedDigests.0': { $exists: true } }],
-        }, { projection: { extensionId: 1, enabled: 1, version: 1, quarantinedDigests: 1 } })
+        .find(
+          {
+            license: req.installScope.license,
+            branch_id: req.installScope.branchId,
+            $or: [{ enabled: true }, { 'quarantinedDigests.0': { $exists: true } }],
+          },
+          { projection: { extensionId: 1, enabled: 1, version: 1, quarantinedDigests: 1 } }
+        )
         .toArray();
       const installed = new Set(rows.filter((row) => row.enabled).map((row) => row.extensionId));
       const listings = await require('../services/extension-marketplace').browse(installed, rows);
@@ -386,7 +440,11 @@ function createRouter({ authenticate = protect, registry = runtime, executor = e
       const download = input.action === 'download';
       if (!download && installation?.enabled)
         access.fail('Use the installed extension update workflow.', 409);
-      const result = await require('../services/extension-marketplace').acquire(input, download, installation);
+      const result = await require('../services/extension-marketplace').acquire(
+        input,
+        download,
+        installation
+      );
       if (!download) await sharedUpdate.attach(req, result, registry);
       if (!download) result.accessRevision = installation?.accessRevision || 0;
       res.set('Cache-Control', 'no-store').json(result);
@@ -473,20 +531,26 @@ function createRouter({ authenticate = protect, registry = runtime, executor = e
       try {
         const queue = require('../services/extension-install-queue');
         const state = await queue.checkPausedAssignment(
-          req.db, queue.configuration().root, req.installScope, req.body
+          req.db,
+          queue.configuration().root,
+          req.installScope,
+          req.body
         );
         res.json({ state });
       } catch {
-        res.status(409).json({ error: { message: 'Cannot check the assignment. Reopen Extensions.' } });
+        res
+          .status(409)
+          .json({ error: { message: 'Cannot check the assignment. Reopen Extensions.' } });
       }
     }
   );
   installer.get('/status', async (req, res) => {
     res.set('Cache-Control', 'no-store');
-    let unavailableReason = process.env.POSNIC_EXTENSIONS_ROOT &&
+    let unavailableReason =
+      process.env.POSNIC_EXTENSIONS_ROOT &&
       (process.env.POSNIC_EXTENSIONS_PUBLIC_KEY || process.env.POSNIC_EXTENSIONS_PUBLIC_KEY_FILE)
-      ? 'configuration'
-      : undefined;
+        ? 'configuration'
+        : undefined;
     try {
       const queue = require('../services/extension-install-queue'),
         config = queue.configuration();
@@ -513,12 +577,14 @@ function createRouter({ authenticate = protect, registry = runtime, executor = e
       }
       res.json({
         withdrawal,
-        queueStatus: owned || withdrawal ? await queue.reviewPending(req.db, config.root, pending) : undefined,
+        queueStatus:
+          owned || withdrawal ? await queue.reviewPending(req.db, config.root, pending) : undefined,
         available: true,
         safeMode: !!req.app?.locals?.extensionSafeMode,
         github: github.configured,
         githubAppSlug: github.appSlug,
-        canRefreshAssignments: !req.app?.locals?.extensionSafeMode &&
+        canRefreshAssignments:
+          !req.app?.locals?.extensionSafeMode &&
           require('../services/extension-device-policy').canRefresh(req.db),
         assignments:
           process.env.POSNIC_EXTENSION_POLICY_SYNC === '1' ||
@@ -555,7 +621,10 @@ function createRouter({ authenticate = protect, registry = runtime, executor = e
           .collection('extension_installations')
           .findOne(extensionAccess.key(req.installScope, { id: staged.id }));
         if (installation?.quarantinedDigests?.includes(staged.packageDigest))
-          access.fail('This release was rolled back in this branch. Choose a different release.', 409);
+          access.fail(
+            'This release was rolled back in this branch. Choose a different release.',
+            409
+          );
         await sharedUpdate.attach(req, staged, registry);
         res.json({
           shared: staged.shared,
@@ -637,12 +706,16 @@ function createRouter({ authenticate = protect, registry = runtime, executor = e
                   descriptor,
                   req.body.assignment
                 );
-          if (assignment && (assignment.releaseId !== req.body.archiveReview?.sha256 || rollbackFrom))
+          if (
+            assignment &&
+            (assignment.releaseId !== req.body.archiveReview?.sha256 || rollbackFrom)
+          )
             access.fail('Review this assigned ZIP again before installing.', 409);
           const review = require('../services/extension-release-review');
-          const archiveReview = req.body.archiveReview === undefined && (reviewedSource || rollbackFrom)
-            ? undefined
-            : review.checkReceipt(options.root, descriptor, req.body.archiveReview);
+          const archiveReview =
+            req.body.archiveReview === undefined && (reviewedSource || rollbackFrom)
+              ? undefined
+              : review.checkReceipt(options.root, descriptor, req.body.archiveReview);
           review.assertApprovedPackage(options.root, descriptor);
           await extensionAccess.save(
             req.db,
@@ -828,17 +901,15 @@ function createRouter({ authenticate = protect, registry = runtime, executor = e
         canManage &&
         !!process.env.POSNIC_EXTENSION_KIT_DIR &&
         process.env.POSNIC_EXTENSION_POLICY_SYNC !== '1';
-      res
-        .set('Cache-Control', 'no-store')
-        .json({
-          extensions,
-          canManage,
-          ...(backgroundExtensions.length && { backgroundExtensions }),
-          ...(offlineKit ? { offlineKit: true } : {}),
-          ...(req.app?.locals?.extensionSafeReason
-            ? { safeReason: req.app.locals.extensionSafeReason }
-            : {}),
-        });
+      res.set('Cache-Control', 'no-store').json({
+        extensions,
+        canManage,
+        ...(backgroundExtensions.length && { backgroundExtensions }),
+        ...(offlineKit ? { offlineKit: true } : {}),
+        ...(req.app?.locals?.extensionSafeReason
+          ? { safeReason: req.app.locals.extensionSafeReason }
+          : {}),
+      });
     } catch (error) {
       respondError(res, error);
     }
@@ -1245,7 +1316,8 @@ function updateError(res, error) {
 function respondError(res, error) {
   const status = error.status || error.statusCode;
   const accessMessages = {
-    extension_version_quarantined: 'This release is quarantined for this branch. Choose a different release.',
+    extension_version_quarantined:
+      'This release is quarantined for this branch. Choose a different release.',
     extension_state_version_incompatible:
       'No compatible verified copy is available. Leave the extension disabled and install a signed repair.',
     extension_incompatible:
@@ -1272,11 +1344,12 @@ function respondError(res, error) {
     error: {
       code: status ? error.code || 'extension_access_denied' : 'extension_operation_unresolved',
       ...(error.outcomeUnknown === true ? { outcomeUnknown: true } : {}),
-      message: error.outcomeUnknown === true
-        ? 'The provider may have accepted this action. Check its status before trying again.'
-        : status
-        ? accessMessages[error.code] || error.message
-        : 'The operation needs recovery. Do not submit another payment.',
+      message:
+        error.outcomeUnknown === true
+          ? 'The provider may have accepted this action. Check its status before trying again.'
+          : status
+            ? accessMessages[error.code] || error.message
+            : 'The operation needs recovery. Do not submit another payment.',
     },
   });
 }

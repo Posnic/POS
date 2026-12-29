@@ -87,7 +87,12 @@ async function recover(db, scope, userId, input, emergency = false, beforeWrite)
       db,
       scope,
       { id, version: row.version, packageDigest: row.packageDigest },
-      { userId, permissions: ['manage'], beforeWrite, expectedGeneration: state?.lifecycle?.generation || 0 },
+      {
+        userId,
+        permissions: ['manage'],
+        beforeWrite,
+        expectedGeneration: state?.lifecycle?.generation || 0,
+      },
       false
     );
   }
@@ -104,7 +109,13 @@ async function recover(db, scope, userId, input, emergency = false, beforeWrite)
     }
     if (current.packageDigest !== row.packageDigest)
       fail('The installation changed. Reopen Recovery.');
-    return namespace.setEnabled(db, scope, current, { userId, permissions: ['manage'], beforeWrite }, false);
+    return namespace.setEnabled(
+      db,
+      scope,
+      current,
+      { userId, permissions: ['manage'], beforeWrite },
+      false
+    );
   }
   if (input.action !== 'previous') fail('Unknown recovery action.');
   const config = queue.configuration();
@@ -124,7 +135,8 @@ async function recover(db, scope, userId, input, emergency = false, beforeWrite)
   await queue.checkSource(db, scope, id, previous.packageDigest);
   // Check before asking for consent, without returning other shops' details.
   // Activation repeats the check under the runtime lock after restart.
-  const formats = await db.collection('extension_namespaces')
+  const formats = await db
+    .collection('extension_namespaces')
     .find({ extensionId: id }, { projection: { _id: 0, 'data.version': 1 } })
     .toArray();
   assertStateCompatibility(formats, previous);

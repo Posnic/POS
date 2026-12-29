@@ -89,25 +89,34 @@ async function readReceipt({ db, scope, descriptor, actor, request }) {
       provider: { $exists: false },
       providerCommitDocument: { $exists: false },
     };
-    const included = saleIds.length ? await payments.find(
-      { ...unpaid, saleId: { $in: saleIds } },
-      { projection: { saleId: 1 } }
-    ).limit(saleIds.length + 1).toArray() : [];
-    const unique = new Set(included.map(row => String(row.saleId)));
+    const included = saleIds.length
+      ? await payments
+          .find({ ...unpaid, saleId: { $in: saleIds } }, { projection: { saleId: 1 } })
+          .limit(saleIds.length + 1)
+          .toArray()
+      : [];
+    const unique = new Set(included.map((row) => String(row.saleId)));
     if (unique.size !== included.length) fail('extension_receipt_changed');
     for (const id of unique)
       for (const line of movement.allocations[id].lines)
         available[line.itemId] = (available[line.itemId] || 0) + line.quantityMilli;
     checkAllocation = async () => {
-      const latest = await movements.findOne({
-        ...movementKey,
-        allocationRevision: movement.allocationRevision ?? { $exists: false },
-      }, { projection: { lifecycle: 1 } });
+      const latest = await movements.findOne(
+        {
+          ...movementKey,
+          allocationRevision: movement.allocationRevision ?? { $exists: false },
+        },
+        { projection: { lifecycle: 1 } }
+      );
       if (!latest || latest.lifecycle) fail('extension_receipt_changed');
-      if (included.length && await payments.countDocuments({
-        ...unpaid,
-        $or: included.map(({ _id, saleId }) => ({ _id, saleId })),
-      }) !== included.length) fail('extension_receipt_changed');
+      if (
+        included.length &&
+        (await payments.countDocuments({
+          ...unpaid,
+          $or: included.map(({ _id, saleId }) => ({ _id, saleId })),
+        })) !== included.length
+      )
+        fail('extension_receipt_changed');
     };
   }
   const lineMinor = (line) => {

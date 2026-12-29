@@ -21,9 +21,9 @@ test('a cashier can retry an ordinary cash sale during interrupted extension rec
   const fragment = '{"version":"1.1.0",';
   fs.writeFileSync(pending, fragment);
   const mongo = await MongoMemoryServer.create();
-  let server;
+  const server = require('node:http').createServer();
   t.after(async () => {
-    if (server) await new Promise((resolve) => {
+    if (server.listening) await new Promise((resolve) => {
       // The offscreen renderer closes in a later hook. Its speculative HTTP
       // connection must not block shutdown of this isolated test server.
       server.close(resolve);
@@ -114,7 +114,8 @@ test('a cashier can retry an ordinary cash sale during interrupted extension rec
       res.sendFile(path.join(frontend, 'modern/keyboard-sale.html')),
     );
   }
-  server = app.listen(0, '127.0.0.1');
+  server.on('request', app);
+  server.listen(0, '127.0.0.1');
   await once(server, 'listening');
   const origin = 'http://127.0.0.1:' + server.address().port;
   const headers = {
@@ -274,8 +275,8 @@ async function keyboardRetry(t, { origin, headers, branch, user, db, scope, item
     requests = [];
   const pendingIds = () =>
     page.evaluate(() =>
-      window.PosnicOrderJournal.create(localStorage, () => ({
-        server: location.origin + '/',
+      globalThis.PosnicOrderJournal.create(localStorage, () => ({
+        server: globalThis.location.origin + '/',
         branch: localStorage.getItem('branch_id_set'),
         user: localStorage.getItem('userid'),
       }))
@@ -339,7 +340,7 @@ async function keyboardRetry(t, { origin, headers, branch, user, db, scope, item
       });
     assert.equal(await db.collection('sales').countDocuments(scope), 2);
     assert.equal((await db.collection('items').findOne({ _id: item })).available_quantity, 7);
-    assert.equal(await page.evaluate(() => document.activeElement.id), 'confirm');
+    assert.equal(await page.evaluate(() => globalThis.document.activeElement.id), 'confirm');
     await page.keyboard.press('Enter');
     await page.locator('#cash[open]').waitFor({ state: 'hidden' });
     assert.equal(attempts.length, 2);

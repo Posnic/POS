@@ -202,11 +202,15 @@ async function requestConnector({
   } catch (error) {
     // Once dispatched, even a malformed or missing acknowledgement may
     // follow a successful provider write. Preserve existing transport codes.
-    const failure = error instanceof ConnectorError ? error : Object.assign(
-      new ConnectorError('extension_connector_unavailable'),
-      { code: 'extension_connector_unavailable', status: 503 }
-    );
-    if (permissions.includes('write') || permissions.includes('manage')) failure.outcomeUnknown = true;
+    const failure =
+      error instanceof ConnectorError
+        ? error
+        : Object.assign(new ConnectorError('extension_connector_unavailable'), {
+            code: 'extension_connector_unavailable',
+            status: 503,
+          });
+    if (permissions.includes('write') || permissions.includes('manage'))
+      failure.outcomeUnknown = true;
     throw failure;
   } finally {
     clearTimeout(timer);

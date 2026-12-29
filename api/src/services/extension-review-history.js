@@ -4,15 +4,27 @@ const path = require('node:path');
 const crypto = require('node:crypto');
 const { readExtensionFile } = require('../../../src/extension-file');
 
-const reject = () => { throw Error('Approval history unavailable'); };
-const stat = name => fs.lstatSync(name, { throwIfNoEntry: false });
+const reject = () => {
+  throw Error('Approval history unavailable');
+};
+const stat = (name) => fs.lstatSync(name, { throwIfNoEntry: false });
 
 function parseCheckpoint(bytes) {
   let row;
-  try { row = JSON.parse(bytes); } catch { return null; }
-  if (!Number.isSafeInteger(row?.issued) || row.issued < 0 ||
-      !Number.isSafeInteger(row.observed) || row.observed < row.issued ||
-      typeof row.digest !== 'string' || !/^[0-9a-f]{64}$/.test(row.digest)) return null;
+  try {
+    row = JSON.parse(bytes);
+  } catch {
+    return null;
+  }
+  if (
+    !Number.isSafeInteger(row?.issued) ||
+    row.issued < 0 ||
+    !Number.isSafeInteger(row.observed) ||
+    row.observed < row.issued ||
+    typeof row.digest !== 'string' ||
+    !/^[0-9a-f]{64}$/.test(row.digest)
+  )
+    return null;
   return row;
 }
 
@@ -34,12 +46,20 @@ function observeReview({ root, payload, issued, expires, now, readOnly, recovery
   const next = () => {
     if (!prior) return true;
     const saved = parseCheckpoint(readExtensionFile(current, 512));
-    if (!saved || saved.issued > issued || saved.observed > now ||
-        (recovery && saved.digest !== digest) ||
-        (issued === saved.issued && saved.digest !== digest)) reject();
+    if (
+      !saved ||
+      saved.issued > issued ||
+      saved.observed > now ||
+      (recovery && saved.digest !== digest) ||
+      (issued === saved.issued && saved.digest !== digest)
+    )
+      reject();
     // Persist expiry immediately, otherwise limit writes to one per minute.
-    return issued > saved.issued || Math.min(now, expires) - saved.observed >= 60000 ||
-      (now >= expires && saved.observed < expires);
+    return (
+      issued > saved.issued ||
+      Math.min(now, expires) - saved.observed >= 60000 ||
+      (now >= expires && saved.observed < expires)
+    );
   };
   if (stat(pending)) reject();
   if (!next() || readOnly) return;

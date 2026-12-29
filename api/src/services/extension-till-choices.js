@@ -33,18 +33,39 @@ async function inventory(db, scope) {
 // Treat persisted diagnostics as untrusted, including legacy values. A
 // registration can remain active long after its last assignment report.
 const deliveryStates = new Set([
-  'installed', 'queued', 'needs-approval', 'unavailable', 'quarantined',
-  'disabled', 'recommended', 'optional', 'conflict',
+  'installed',
+  'queued',
+  'needs-approval',
+  'unavailable',
+  'quarantined',
+  'disabled',
+  'recommended',
+  'optional',
+  'conflict',
 ]);
 const connectorStates = new Set([
-  'running', 'restarting', 'stopped', 'failed', 'disabled',
-  'setup-required', 'version-mismatch', 'unknown',
+  'running',
+  'restarting',
+  'stopped',
+  'failed',
+  'disabled',
+  'setup-required',
+  'version-mismatch',
+  'unknown',
 ]);
 async function list(db, scope) {
   if (!enabled()) return;
   const rows = await collection(db)
     .find(scopeKey(scope), {
-      projection: { _id: 0, extensionId: 1, revision: 1, assigned: 1, version: 1, releaseId: 1, targets: 1 },
+      projection: {
+        _id: 0,
+        extensionId: 1,
+        revision: 1,
+        assigned: 1,
+        version: 1,
+        releaseId: 1,
+        targets: 1,
+      },
     })
     .limit(501)
     .toArray();
@@ -58,15 +79,25 @@ async function list(db, scope) {
     .collection('extension_till_status')
     .find(
       {
-        license, branchId,
+        license,
+        branchId,
         till: { $in: [...linked] },
         extensionId: { $in: rows.filter((r) => r.assigned).map((r) => r.extensionId) },
         reportedAt: { $gt: cutoff, $lte: now },
       },
-      { projection: {
-        _id: 0, license: 1, branchId: 1, till: 1, extensionId: 1,
-        ownerRevision: 1, state: 1, connector: 1, reportedAt: 1,
-      } }
+      {
+        projection: {
+          _id: 0,
+          license: 1,
+          branchId: 1,
+          till: 1,
+          extensionId: 1,
+          ownerRevision: 1,
+          state: 1,
+          connector: 1,
+          reportedAt: 1,
+        },
+      }
     )
     .sort({ reportedAt: -1 })
     .limit(1000)
@@ -87,11 +118,15 @@ async function list(db, scope) {
         .filter(
           (r) =>
             assigned === true &&
-            r.license === license && r.branchId === branchId &&
+            r.license === license &&
+            r.branchId === branchId &&
             linked.has(r.till) &&
-            r.reportedAt instanceof Date && r.reportedAt > cutoff && r.reportedAt <= now &&
+            r.reportedAt instanceof Date &&
+            r.reportedAt > cutoff &&
+            r.reportedAt <= now &&
             deliveryStates.has(r.state) &&
-            (r.connector == null || (r.state === 'installed' && connectorStates.has(r.connector))) &&
+            (r.connector == null ||
+              (r.state === 'installed' && connectorStates.has(r.connector))) &&
             r.extensionId === id &&
             r.ownerRevision === revision &&
             (!targets || targets.includes(r.till))
@@ -144,10 +179,11 @@ async function choose(db, scope, actor, input) {
   }
   let version = prior?.version;
   if (assigned) {
-    const installation = await db.collection('extension_installations').findOne(
-      require('./extension-access').key(scope, { id }),
-      { projection: { extensionId: 1, quarantinedDigests: 1 } }
-    );
+    const installation = await db
+      .collection('extension_installations')
+      .findOne(require('./extension-access').key(scope, { id }), {
+        projection: { extensionId: 1, quarantinedDigests: 1 },
+      });
     const history = installation ? [installation] : [];
     const entry = (await marketplace.browse(new Set(), history)).find(
       (item) => item.id === id && item.sha256 === releaseId

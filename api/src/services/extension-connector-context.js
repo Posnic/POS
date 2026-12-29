@@ -26,7 +26,9 @@ async function readContext({ db, scope, descriptor, actor, query }) {
       (query.resource !== 'authorization' ||
         typeof query.operation !== 'string' ||
         !Object.hasOwn(descriptor?.connectorOperations || {}, query.operation))) ||
-    Object.keys(query).some((k) => !['resource', 'ids', 'userId', 'permission', 'operation'].includes(k))
+    Object.keys(query).some(
+      (k) => !['resource', 'ids', 'userId', 'permission', 'operation'].includes(k)
+    )
   )
     access.fail('Invalid connector context request.', 422);
   if (query.resource === 'state') {
@@ -56,7 +58,9 @@ async function readContext({ db, scope, descriptor, actor, query }) {
       access.fail('Extension staff access revoked.', 403);
     if (query.operation !== undefined) {
       const required = descriptor.connectorOperations[query.operation];
-      if (!required.every((p) => access.allowed(user, descriptor.permissionModule || 'extensions', p)))
+      if (
+        !required.every((p) => access.allowed(user, descriptor.permissionModule || 'extensions', p))
+      )
         access.fail('Extension staff access revoked.', 403);
       if (descriptor.accessPolicy) {
         const permissions = descriptor.accessPolicy.connectorOperations[query.operation];

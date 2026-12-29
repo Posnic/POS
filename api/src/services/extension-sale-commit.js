@@ -14,14 +14,21 @@ function assertPaymentLedger(row, sale) {
   const split = row.method === 'split';
   const cash = split ? row.confirmation?.cashMinor : row.method === 'cash' ? row.valueMinor : 0;
   const card = split ? row.confirmation?.cardMinor : row.method === 'card' ? row.valueMinor : 0;
-  if (row.attempt?.authorized !== true || !row.confirmation ||
-      require('../utils/order-request-fingerprint')(row.confirmation) !== row.attempt.digest ||
-      !ledger || typeof ledger !== 'object' || Array.isArray(ledger) ||
-      Object.keys(ledger).length !== (split ? 2 : 1) ||
-      !Number.isSafeInteger(cash) || !Number.isSafeInteger(card) ||
-      (split && (cash <= 0 || card <= 0)) || cash + card !== row.valueMinor ||
-      (cash && ledger.Cash !== Money.fromMinor(cash, row.currency)) ||
-      (card && ledger.Card !== Money.fromMinor(card, row.currency))) {
+  if (
+    row.attempt?.authorized !== true ||
+    !row.confirmation ||
+    require('../utils/order-request-fingerprint')(row.confirmation) !== row.attempt.digest ||
+    !ledger ||
+    typeof ledger !== 'object' ||
+    Array.isArray(ledger) ||
+    Object.keys(ledger).length !== (split ? 2 : 1) ||
+    !Number.isSafeInteger(cash) ||
+    !Number.isSafeInteger(card) ||
+    (split && (cash <= 0 || card <= 0)) ||
+    cash + card !== row.valueMinor ||
+    (cash && ledger.Cash !== Money.fromMinor(cash, row.currency)) ||
+    (card && ledger.Card !== Money.fromMinor(card, row.currency))
+  ) {
     const error = new Error('extension_payment_sale_mismatch');
     throw Object.assign(error, { code: error.message, status: 409 });
   }

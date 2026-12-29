@@ -36,26 +36,43 @@ function verifyReview(envelope, key, now, history) {
   const record = JSON.parse(envelope.payload);
   if (
     !['posnic-extension-reviews-v1', 'posnic-extension-reviews-v2'].includes(record.kind) ||
-    !Number.isSafeInteger(now) || now < 0 ||
+    !Number.isSafeInteger(now) ||
+    now < 0 ||
     !Array.isArray(record.releases)
   )
     throw Error('Approval list unavailable');
   const expires = Date.parse(record.expiresAt);
   const legacy = record.kind === 'posnic-extension-reviews-v1';
   const issued = legacy ? undefined : Date.parse(record.issuedAt);
-  if (!Number.isFinite(expires) || (!legacy && (
-    !Number.isSafeInteger(issued) || issued < 0 || issued > now ||
-    new Date(issued).toISOString() !== record.issuedAt ||
-    new Date(expires).toISOString() !== record.expiresAt ||
-    expires <= issued || expires - issued > 30 * 86400000
-  ))) throw Error('Approval time invalid');
-  if (record.historyRecovery !== undefined && (legacy ||
-      typeof record.historyRecovery !== 'string' || !/^[a-f0-9]{64}$/.test(record.historyRecovery)))
+  if (
+    !Number.isFinite(expires) ||
+    (!legacy &&
+      (!Number.isSafeInteger(issued) ||
+        issued < 0 ||
+        issued > now ||
+        new Date(issued).toISOString() !== record.issuedAt ||
+        new Date(expires).toISOString() !== record.expiresAt ||
+        expires <= issued ||
+        expires - issued > 30 * 86400000))
+  )
+    throw Error('Approval time invalid');
+  if (
+    record.historyRecovery !== undefined &&
+    (legacy ||
+      typeof record.historyRecovery !== 'string' ||
+      !/^[a-f0-9]{64}$/.test(record.historyRecovery))
+  )
     throw Error('Invalid approval recovery');
-  if (history) require('./extension-review-history').observeReview({
-    recovery: record.historyRecovery !== undefined,
-    root: history.root, readOnly: history.readOnly, payload: envelope.payload, issued, expires, now,
-  });
+  if (history)
+    require('./extension-review-history').observeReview({
+      recovery: record.historyRecovery !== undefined,
+      root: history.root,
+      readOnly: history.readOnly,
+      payload: envelope.payload,
+      issued,
+      expires,
+      now,
+    });
   if (expires <= now) throw Error('Approval list unavailable');
   // Legacy decisions retain their distribution and withdrawal meaning only.
   if (record.kind === 'posnic-extension-reviews-v1')
@@ -88,7 +105,8 @@ function approvals({ readOnly = false } = {}) {
   try {
     const { envelope, key } = configuredReview();
     return verifyReview(envelope, key, Date.now(), {
-      root: process.env.POSNIC_EXTENSIONS_ROOT, readOnly,
+      root: process.env.POSNIC_EXTENSIONS_ROOT,
+      readOnly,
     });
   } catch {
     return null;
@@ -139,23 +157,31 @@ function hasReceipt(root, id, packageDigest, sha256) {
 function assertApprovedPackage(root, { id, version, packageDigest }, options) {
   const entries = module.exports.approvals(options);
   checkWithdrawal(entries, { root, id, packageDigest });
-  const approved = entries?.filter((entry) =>
-    entry?.status === 'approved' && entry.id === id && entry.version === version &&
-    (entry.packageDigest === undefined
-      ? hasReceipt(root, id, packageDigest, entry.sha256)
-      : entry.packageDigest === packageDigest)
+  const approved = entries?.filter(
+    (entry) =>
+      entry?.status === 'approved' &&
+      entry.id === id &&
+      entry.version === version &&
+      (entry.packageDigest === undefined
+        ? hasReceipt(root, id, packageDigest, entry.sha256)
+        : entry.packageDigest === packageDigest)
   );
   if (!approved?.length)
     throw Object.assign(Error('Refresh the signed approval list for this extension version.'), {
-      status: 409, code: 'extension_review_required',
+      status: 409,
+      code: 'extension_review_required',
     });
   // Native Node workers require a separate central decision for this exact
   // package. Never derive it from the manifest, a branch grant or a source pin.
-  if (!/^[a-f0-9]{64}$/.test(packageDigest) ||
-      !approved.every(entry => entry.execution === 'trusted-node-v1' &&
-        entry.packageDigest === packageDigest))
+  if (
+    !/^[a-f0-9]{64}$/.test(packageDigest) ||
+    !approved.every(
+      (entry) => entry.execution === 'trusted-node-v1' && entry.packageDigest === packageDigest
+    )
+  )
     throw Object.assign(Error('Posnic has not authorized this version to run a Node worker.'), {
-      status: 409, code: 'extension_execution_review_required',
+      status: 409,
+      code: 'extension_execution_review_required',
     });
 }
 // A directory lookup shares a single signed snapshot. Enabling always reads a fresh one.
@@ -173,8 +199,15 @@ function installedWarnings() {
 function archiveStatus(entries, { id, version, sha256, packageDigest }) {
   if (!entries) return 'unknown';
   const matches = entries.filter((entry) => entry.sha256 === sha256);
-  if (matches.some((entry) => entry.status === 'blocked' ||
-    (packageDigest && entry.packageDigest !== undefined && entry.packageDigest !== packageDigest)))
+  if (
+    matches.some(
+      (entry) =>
+        entry.status === 'blocked' ||
+        (packageDigest &&
+          entry.packageDigest !== undefined &&
+          entry.packageDigest !== packageDigest)
+    )
+  )
     return 'blocked';
   return matches.some(
     (entry) => entry.status === 'approved' && entry.id === id && entry.version === version
@@ -213,10 +246,13 @@ function checkReceipt(root, descriptor, decision) {
     });
   const current = checkArchive({ id, version, sha256, packageDigest }, decision.status);
   if (current.status !== 'approved')
-    throw Object.assign(Error('Posnic approval is required for this ZIP. Choose an approved release.'), {
-      status: 409,
-      code: 'extension_review_required',
-    });
+    throw Object.assign(
+      Error('Posnic approval is required for this ZIP. Choose an approved release.'),
+      {
+        status: 409,
+        code: 'extension_review_required',
+      }
+    );
   return current;
 }
 function verdict(entries, asset) {
@@ -245,13 +281,22 @@ function verdict(entries, asset) {
   return { status: 'approved', id: entry.id, version: entry.version };
 }
 function isPilot(version) {
-  return typeof version === 'string' && version.length <= 64 &&
-    /^\d+\.\d+\.\d+-(?:rc|pilot)\.\d+$/.test(version) && semver.valid(version) === version;
+  return (
+    typeof version === 'string' &&
+    version.length <= 64 &&
+    /^\d+\.\d+\.\d+-(?:rc|pilot)\.\d+$/.test(version) &&
+    semver.valid(version) === version
+  );
 }
 function releases(repo, items, records, { locked = false } = {}) {
   const assets = [];
   for (const release of items) {
-    if (release.draft || (release.prerelease && !locked) || !release.tag_name || release.tag_name.length > 100)
+    if (
+      release.draft ||
+      (release.prerelease && !locked) ||
+      !release.tag_name ||
+      release.tag_name.length > 100
+    )
       continue;
     for (const file of release.assets) {
       if (
@@ -271,7 +316,10 @@ function releases(repo, items, records, { locked = false } = {}) {
       };
       const decision = verdict(records, asset);
       // Never promote a pilot into stable browsing if the publisher toggles the release flag.
-      if (decision.status === 'approved' && Boolean(semver.prerelease(decision.version)) !== Boolean(release.prerelease))
+      if (
+        decision.status === 'approved' &&
+        Boolean(semver.prerelease(decision.version)) !== Boolean(release.prerelease)
+      )
         continue;
       assets.push({ ...asset, ...decision });
       if (assets.length === 50) return assets;

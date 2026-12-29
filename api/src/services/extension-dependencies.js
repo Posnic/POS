@@ -76,8 +76,12 @@ function parse(document) {
       // Reject contradictory pins before starting repository authorization.
       const assetId = repo + ':' + item.assetId;
       const path = repo + ':' + item.tag + ':' + item.asset;
-      if (assetIds.has(assetId) || paths.has(path) || archives.has(item.sha256) ||
-          packages.has(item.packageDigest))
+      if (
+        assetIds.has(assetId) ||
+        paths.has(path) ||
+        archives.has(item.sha256) ||
+        packages.has(item.packageDigest)
+      )
         invalid('Conflicting release locks. Save a separate verified package for each extension.');
       assetIds.add(assetId);
       paths.add(path);

@@ -17,7 +17,9 @@ function current(session) {
 }
 function recheck() {
   for (const session of [...sessions.values()]) {
-    try { current(session); } catch {
+    try {
+      current(session);
+    } catch {
       // Revoke removes the handle before calling the supervisor. A failed
       // stop callback must not prevent the remaining grants being checked.
       console.warn('[Extensions] Check desktop connector shutdown.');
@@ -41,11 +43,17 @@ async function checkLocalAccess(session) {
         deadline.unref();
       }),
     ]);
-    if (row?._id !== session.id || row.revision !== session.revision || row.payload !== session.payload)
+    if (
+      row?._id !== session.id ||
+      row.revision !== session.revision ||
+      row.payload !== session.payload
+    )
       throw Error('Desktop grant changed');
     return current(session) ? row : null;
   } catch {
-    try { session.revoke(); } catch {
+    try {
+      session.revoke();
+    } catch {
       console.warn('[Extensions] Check desktop connector shutdown.');
     }
     return false;
@@ -96,7 +104,17 @@ async function enroll({ db, storage, binding, settings, port, assertRelease, che
   const row = await collection.findOne({ _id });
   if (unlock(row).deviceSecret !== settings.deviceSecret) throw Error('Desktop grant write failed');
   assertRelease();
-  const session = { id: _id, port, revision, payload, unlock, db, binding: { ...binding }, assertRelease, checkInstallation };
+  const session = {
+    id: _id,
+    port,
+    revision,
+    payload,
+    unlock,
+    db,
+    binding: { ...binding },
+    assertRelease,
+    checkInstallation,
+  };
   function revoke() {
     if (sessions.get(_id) !== session) return;
     sessions.delete(_id);
@@ -157,4 +175,10 @@ function revokeForScope(db, scope, extensionId) {
       session.revoke();
   }
 }
-module.exports = { enroll, resolve, revokeForScope, recheck, active: (binding) => current(sessions.get(identity(binding))) };
+module.exports = {
+  enroll,
+  resolve,
+  revokeForScope,
+  recheck,
+  active: (binding) => current(sessions.get(identity(binding))),
+};

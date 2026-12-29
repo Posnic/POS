@@ -19,7 +19,8 @@ function assertAvailable(row) {
   if (!row) return;
   if (row.state === 'quarantined')
     throw Object.assign(Error('This release is quarantined for this branch.'), {
-      code: 'extension_version_quarantined', status: 409,
+      code: 'extension_version_quarantined',
+      status: 409,
     });
   require('./extension-release-review').assertAllowed({
     root: process.env.POSNIC_EXTENSIONS_ROOT,
@@ -251,24 +252,28 @@ async function reconcile(db, row, source, config) {
     return save('unavailable');
   const { version } = entry;
   if (
-    (source.offlineBytes
+    source.offlineBytes
       ? entry.allowOfflineKit !== true
       : !source.authorization ||
         entry.url !==
           new URL(
             '/v1/extension-releases/' + id + '/' + releaseId + '/bundle',
             source.authorization.url
-          ).href)
+          ).href
   )
     return save('unavailable', { version });
   // A cached delivery may have been withdrawn by signed package identity,
   // including through another ZIP. Keep only a cache hint until verified again.
-  const cachedDigest = previous?.releaseId === releaseId && previous.version === version
-    ? previous.packageDigest || previous.stagingDigest
-    : undefined;
+  const cachedDigest =
+    previous?.releaseId === releaseId && previous.version === version
+      ? previous.packageDigest || previous.stagingDigest
+      : undefined;
   try {
     require('./extension-release-review').assertAllowed({
-      root: config.root, id, packageDigest: cachedDigest, sha256: releaseId,
+      root: config.root,
+      id,
+      packageDigest: cachedDigest,
+      sha256: releaseId,
     });
   } catch (error) {
     if (!['extension_release_withdrawn', 'extension_review_unavailable'].includes(error.code))
@@ -285,7 +290,8 @@ async function reconcile(db, row, source, config) {
   // A branch stop takes priority in the delivery report. Keep the digest
   // only as a cache hint so a later refresh still enforces quarantine.
   if (await disabled()) {
-    const digest = previous?.releaseId === releaseId && (previous.packageDigest || previous.stagingDigest);
+    const digest =
+      previous?.releaseId === releaseId && (previous.packageDigest || previous.stagingDigest);
     return save('disabled', { version, ...(digest && { stagingDigest: digest }) });
   }
   // The exact quarantined package stays blocked across policy changes,
@@ -363,7 +369,11 @@ async function reconcile(db, row, source, config) {
   installed = await db.collection('extension_installations').findOne(key);
   if (installed?.quarantinedDigests?.includes(packageDigest))
     return save('quarantined', { version, packageDigest });
-  if (installed?.version && semver.valid(installed.version) && semver.gt(installed.version, version))
+  if (
+    installed?.version &&
+    semver.valid(installed.version) &&
+    semver.gt(installed.version, version)
+  )
     return save('conflict', { version });
   const grant = access.pendingGrant(descriptor, installed);
   const staleAssignment =
@@ -379,7 +389,8 @@ async function reconcile(db, row, source, config) {
     descriptor.accessPolicy
   );
   if (
-    !grant && (installed?.pendingAccessConsent?.packageDigest === packageDigest ||
+    !grant &&
+    (installed?.pendingAccessConsent?.packageDigest === packageDigest ||
       !access.valid(descriptor, installed?.accessConsent))
   )
     return save('needs-approval', { version, packageDigest, accessReview });
@@ -493,33 +504,52 @@ function gatewayRequest(source, fetcher, timeout) {
 // a complete, current device inventory can replace the signed local snapshot.
 async function receiveReview(db, source, assignments, envelope) {
   if (process.env.POSNIC_EXTENSION_REVIEWS_FILE) return;
-  const inventory = new Map(), licenses = new Set(), seen = new Set(), branches = new Set();
+  const inventory = new Map(),
+    licenses = new Set(),
+    seen = new Set(),
+    branches = new Set();
   const origin = new URL(source.authorization.url).origin;
   // A withdrawal must still work after its catalogue expires or is removed.
   const review = require('./extension-release-review');
   const decisions = review.verifyReview(envelope, review.issuerKey(), Date.now(), {
-    root: process.env.POSNIC_EXTENSIONS_ROOT, readOnly: true,
+    root: process.env.POSNIC_EXTENSIONS_ROOT,
+    readOnly: true,
   });
   if (!Array.isArray(decisions) || decisions.length > 500) throw Error('invalid_assignment');
-  const blocked = new Set(decisions.filter(d => d.status === 'blocked').map(d => d.sha256));
+  const blocked = new Set(decisions.filter((d) => d.status === 'blocked').map((d) => d.sha256));
   for (const row of assignments) {
     const { license, branchId, extensionId: id, releaseId, mode } = row;
     const _id = JSON.stringify([license, branchId, id]);
-    if (!validScope(license) || !validScope(branchId) || !validId(id) ||
-        !['required', 'recommended', 'optional'].includes(mode) || seen.has(_id) ||
-        !validRevision(row, await collection(db).findOne({ _id }))) throw Error('invalid_assignment');
+    if (
+      !validScope(license) ||
+      !validScope(branchId) ||
+      !validId(id) ||
+      !['required', 'recommended', 'optional'].includes(mode) ||
+      seen.has(_id) ||
+      !validRevision(row, await collection(db).findOne({ _id }))
+    )
+      throw Error('invalid_assignment');
     seen.add(_id);
     if (mode !== 'required' && !row.ownerAssigned) continue;
-    if (typeof releaseId !== 'string' || !/^[a-f0-9]{64}$/.test(releaseId) ||
-        !await db.collection('branches').findOne({ _id: new ObjectId(branchId), license: new ObjectId(license) }))
+    if (
+      typeof releaseId !== 'string' ||
+      !/^[a-f0-9]{64}$/.test(releaseId) ||
+      !(await db
+        .collection('branches')
+        .findOne({ _id: new ObjectId(branchId), license: new ObjectId(license) }))
+    )
       throw Error('branch_not_linked');
     branches.add(branchId);
     licenses.add(license);
     let version;
     if (row.catalogue && !blocked.has(releaseId)) {
-      const entry = feed.verify(row.catalogue, source.publicKey).extensions.find(
-        item => item.id === id && item.sha256 === releaseId);
-      if (!entry || entry.url !== origin + '/v1/extension-releases/' + id + '/' + releaseId + '/bundle')
+      const entry = feed
+        .verify(row.catalogue, source.publicKey)
+        .extensions.find((item) => item.id === id && item.sha256 === releaseId);
+      if (
+        !entry ||
+        entry.url !== origin + '/v1/extension-releases/' + id + '/' + releaseId + '/bundle'
+      )
         throw Error('invalid_assignment');
       version = entry.version;
     }
@@ -528,21 +558,32 @@ async function receiveReview(db, source, assignments, envelope) {
     inventory.set(releaseId, { id, version });
   }
   await assertDeviceBranches(db, [...branches]);
-  const pairing = crypto.createHash('sha256').update(JSON.stringify([origin, [...licenses].sort()])).digest('hex');
+  const pairing = crypto
+    .createHash('sha256')
+    .update(JSON.stringify([origin, [...licenses].sort()]))
+    .digest('hex');
   require('./extension-kit-review').acceptPaired({
-    root: process.env.POSNIC_EXTENSIONS_ROOT, pairing, envelope, inventory,
+    root: process.env.POSNIC_EXTENSIONS_ROOT,
+    pairing,
+    envelope,
+    inventory,
   });
   if (!blocked.size) return;
   const receipt = crypto.createHash('sha256').update(envelope.payload).digest('hex');
   // An unavailable download alone is never a withdrawal acknowledgement.
   // Recheck persisted trust after reconciliation and before reporting.
-  return row => {
-    if (!blocked.has(row.releaseId) || (!row.ownerAssigned && row.mode !== 'required') ||
-        process.env.POSNIC_EXTENSION_REVIEWS_FILE) return;
+  return (row) => {
+    if (
+      !blocked.has(row.releaseId) ||
+      (!row.ownerAssigned && row.mode !== 'required') ||
+      process.env.POSNIC_EXTENSION_REVIEWS_FILE
+    )
+      return;
     const current = review.configuredReview();
     if (current.envelope.payload !== envelope.payload) return;
     review.verifyReview(current.envelope, current.key, Date.now(), {
-      root: process.env.POSNIC_EXTENSIONS_ROOT, readOnly: true,
+      root: process.env.POSNIC_EXTENSIONS_ROOT,
+      readOnly: true,
     });
     return receipt;
   };
@@ -559,7 +600,8 @@ async function readAssignments(request, db, source) {
   }
   const { assignments, review } = JSON.parse(Buffer.concat(chunks));
   if (!Array.isArray(assignments) || assignments.length > 500) throw Error('policy_limit');
-  const blockReceipt = review === undefined ? undefined : await receiveReview(db, source, assignments, review);
+  const blockReceipt =
+    review === undefined ? undefined : await receiveReview(db, source, assignments, review);
   return { assignments, blockReceipt };
 }
 

@@ -36,9 +36,15 @@ async function readPolicy(db, scope) {
         Buffer.from(envelope.signature, 'base64')
       )
   );
-  const { kind, license, branchId, issuedAt, expiresAt, assignments, review: approval } = JSON.parse(
-    envelope.payload
-  );
+  const {
+    kind,
+    license,
+    branchId,
+    issuedAt,
+    expiresAt,
+    assignments,
+    review: approval,
+  } = JSON.parse(envelope.payload);
   const now = Date.now();
   check(
     kind === 'posnic.extension-kit.v1' &&
@@ -58,10 +64,8 @@ async function readPolicy(db, scope) {
   return { assignments, config, directory, target, license, branchId, expiresAt, approval };
 }
 async function provision(db, scope) {
-  const { assignments, config, directory, target, license, branchId, expiresAt, approval } = await readPolicy(
-    db,
-    scope
-  );
+  const { assignments, config, directory, target, license, branchId, expiresAt, approval } =
+    await readPolicy(db, scope);
   const seen = new Set(),
     bundles = new Map();
   let total = 0;
@@ -109,7 +113,12 @@ async function provision(db, scope) {
         verified.metadata.version === entry.version &&
         verified.metadata.accessPolicy
     );
-    bundles.set(id, { bytes, version: entry.version, packageDigest: verified.packageDigest, sha256: releaseId });
+    bundles.set(id, {
+      bytes,
+      version: entry.version,
+      packageDigest: verified.packageDigest,
+      sha256: releaseId,
+    });
   }
   // Compression can change the ZIP digest without changing the signed
   // package. Check every verified identity before saving any assignment.
@@ -118,7 +127,12 @@ async function provision(db, scope) {
   check(expiresAt > Date.now());
   if (approval !== undefined) {
     require('./extension-kit-review').accept({
-      root: config.root, license, branchId, envelope: approval, bundles, expiresAt,
+      root: config.root,
+      license,
+      branchId,
+      envelope: approval,
+      bundles,
+      expiresAt,
     });
   }
   const results = [];
