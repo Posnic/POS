@@ -57,7 +57,7 @@ Rollback does not cancel previously saved delivery instructions. To stop an exis
 3. Use Extensions → Install or update → Connect a GitHub repository. Enter the repository URL. Confirm the app identity, permissions and code at GitHub's device authorization page. Check authorization and refresh releases as needed.
 4. Check the tag, ZIP and Posnic verdict. Only approved matches offer verification. Review permissions and explicitly apply on restart. Check the resulting installed version. If multiple branches use a shared pointer, coordinate the upgrade with the host operator.
 
-After downloading a ZIP, Posnic checks every selected release in this repository before staging. It makes one authenticated GitHub request per distinct tag, checking the downloaded ZIP’s tag last. Each release must still be published and stable. Each selected file must still be uploaded with the same asset ID, name and SHA-256 and a valid size. The downloaded ZIP must also match the reported byte count. If a dependency changes, refresh the release list and review the whole selection again. This check reads metadata for the other packages without downloading or activating them. A missing release or lost repository access requires reconnecting. The previous installation and its data stay in place. This check applies to new GitHub downloads, including lockfile replay. Already installed extensions can still run offline.
+After downloading a ZIP, Posnic checks every selected release in this repository before staging. It makes one authenticated GitHub request per distinct tag, checking the downloaded ZIP’s tag last. Each release must remain published with the expected stable or pilot status. Each selected file must still be uploaded with the same asset ID, name and SHA-256 and a valid size. The downloaded ZIP must also match the reported byte count. If a dependency changes, refresh the release list and review the whole selection again. This check reads metadata for the other packages without downloading or activating them. A missing release or lost repository access requires reconnecting. The previous installation and its data stay in place. This check applies to new GitHub downloads, including lockfile replay. Already installed extensions can still run offline.
 
 **Disconnect** stays available while checking authorization, listing releases and downloading a package. When the host receives the request, it cancels pending GitHub transfers and clears the local connection. Late replies cannot reopen a review. Files already verified may remain staged. Disconnect does not undo an installation or cancel a restart you already approved. Use **Install or update** to cancel a queued change and GitHub settings to revoke repository access.
 
@@ -102,6 +102,22 @@ An exact lock uses [GitHub’s published release lookup by tag](https://docs.git
 
 A missing tag, changed asset, expired approval or failed lookup stops selection. Posnic never substitutes the latest version. Check repository access and the publisher’s approved release, then refresh. If the release was withdrawn, keep the working installation and wait for a reviewed replacement. The lock contains no ZIP or login credentials. For a new till without a connection, use a signed offline kit.
 
+### Private release candidates and pilots
+
+Normal browsing and version ranges exclude prereleases. A private pilot can use an exact version ending in `-rc.N` or `-pilot.N`, where N is a nonnegative integer. Each pilot requires its own full lock, including the publisher-verified package digest. Never rename a pilot as a stable release to make it appear in the catalogue.
+
+1. For an authorized private pilot, review the exact signed ZIP against the already published private GitHub prerelease. Reject drafts. Keep client code and the private release details out of public repositories. The normal offline review command validates the ZIP and records its package digest.
+2. On the trusted review host, export one lock from the signed approval list. Replace the placeholders with the approved extension ID and the complete lowercase ZIP digest. Use a new, private output path.
+
+   ```sh
+   node scripts/export-extension-pilot-lock.cjs signed-reviews.json <extension-id> <zip-sha256> posnic-extensions.lock.json
+   ```
+
+3. Give the authorized manager only the matching private lock through the restricted operator channel. The manager enters the repository URL, supplies the full lock in the manifest field and connects through GitHub. Confirm the **Private prerelease** notice, exact version, Posnic approval and requested access before applying. Keep the existing release in place if any check fails.
+4. A newer pilot needs a newly reviewed lock. The host checks the exact repository name and private visibility when listing the pilot, before downloading it and again before staging. It rejects a changed release flag, a withdrawn approval and a mismatched file. The lock grants no GitHub or shop permissions. A private repository becoming public requires separate investigation of any exposure.
+
+The export command works offline with the host trust key. It never uploads files, creates a release, changes visibility or installs a package.
+
 ## Publisher review
 
 A GitHub grant only authorizes reading releases. Posnic approval uses a separate signed statement. The signed envelope has a UTF-8 JSON string in `payload` and its base64 Ed25519 signature in `signature`. The statement below illustrates the payload. Replace placeholders in an authorized review environment. The signing key remains with the publisher.
@@ -137,7 +153,7 @@ Use a controlled publisher machine with the POS and API dependencies installed. 
 
 1. Prepare a complete audience-specific JSON document as above. Include the numeric GitHub asset ID and the exact ZIP hash. Include outstanding withdrawals when refreshing the list. For an approved entry put the signed archive in a private folder named by the lowercase SHA-256 followed by .zip. Use one file per approval.
 2. Supply the absolute path to the protected signing key through POSNIC_EXTENSION_REVIEW_SIGNING_KEY_FILE on the publisher machine only. It must match the existing Posnic extension trust key. Do not use a GitHub App key, access token or device-policy key.
-3. Run `node scripts/sign-extension-reviews.cjs decisions.json private-archives signed-reviews.json` with a new output filename. The tool checks the archive hash, signature, immutable product ID, stable version and declared access. It adds the verified manifest digest to each approval. A duplicate or conflicting decision fails. The command does not upload anything.
+3. Run `node scripts/sign-extension-reviews.cjs decisions.json private-archives signed-reviews.json` with a new output filename. The tool checks the archive hash, signature, immutable product ID, eligible version and declared access. It adds the verified manifest digest to each approval. A duplicate or conflicting decision fails. The command does not upload anything.
 4. For a withdrawal retain the original identifiers, archive hash and packageDigest from the previous signed entry. Change status to blocked. No archive is required for withdrawal. Distribute the complete signed list through the existing restricted operator channel. Verify its audience and replace the configured file atomically. Disconnected tills learn of changes only after receiving that file.
 5. A host configured with an expired or invalid review file refuses new staging and activation until a valid list is restored. Already loaded versions remain usable. Cancel the pending queue if a withdrawal prevents restart activation. Approval of a GitHub release also requires the original source pin. Removing the app configuration does not remove the pin.
 

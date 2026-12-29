@@ -13,16 +13,15 @@ const {
   publicKey,
   privateKey,
   id,
-  version,
   repository,
   clientId,
   zip,
 } = require('./helpers/extension-github-fixture.cjs');
 
-async function fixture(t) {
+async function fixture(t, version = '1.0.1') {
   const root = fs.mkdtempSync(path.join(os.tmpdir(), 'github-lock-'));
   t.after(() => fs.rmSync(root, { recursive: true, force: true }));
-  const bytes = await zip();
+  const bytes = await zip(version);
   const { packageDigest } = await readExtensionArchive(bytes, { publicKey, capabilities });
   const sha256 = AssetUpdater.hash(bytes);
   const approval = {
@@ -67,9 +66,14 @@ async function fixture(t) {
       });
     if (url.endsWith('/access_token')) return Response.json({ access_token: 'synthetic' });
     assert.equal(options.headers.Authorization, 'Bearer synthetic');
+    if (url === 'https://api.github.com/repos/example/orders')
+      return Response.json({private: f.privateRepo, full_name: 'example/orders'});
     assert.ok(url.startsWith(base));
     f.calls.push(url.slice(base.length));
-    if (url === base + '/assets/12') return new Response(bytes);
+    if (url === base + '/assets/12') {
+      f.onDownload?.();
+      return new Response(bytes);
+    }
     assert.equal(options.redirect, 'error');
     if (url === base + '?per_page=20') return Response.json(f.recent);
     if (f.extraTag && url === base + '/tags/' + encodeURIComponent(f.extraTag.tag_name))
@@ -97,6 +101,60 @@ async function fixture(t) {
   f.disconnect = () => run('disconnect');
   return f;
 }
+
+test('private release candidates and pilots need a complete lock and a signed exact approval', async t => {
+  for (const version of ['0.1.1-rc.42', '0.4.3-pilot.3']) {
+    const f = await fixture(t, version);
+    const { parse } = require('../api/src/services/extension-dependencies');
+    const review = require('../api/src/services/extension-release-review');
+    const pin = f.manifest.extensions[id];
+    for (const v of [version, '^' + version, '~' + version]) {
+      assert.throws(() => parse({schemaVersion: 1, extensions: {
+        [id]: {repository, asset: pin.asset, version: v},
+      }}), /manifest/);
+    }
+    const signed = await require('../scripts/sign-extension-reviews.cjs').signReviews({
+      document: {kind: 'posnic-extension-reviews-v1', expiresAt: new Date(60000).toISOString(),
+        releases: [f.approval]},
+      now: 0, publicKey, privateKey, loadArchive: () => f.bytes,
+    });
+    f.reviews = review.verifyReview(signed, publicKey, 1);
+    assert.equal(f.reviews[0].packageDigest, pin.packageDigest);
+    const { pilotLock } = require('../scripts/export-extension-pilot-lock.cjs');
+    assert.deepEqual(pilotLock(signed, publicKey, id, pin.sha256, 1), f.manifest);
+    assert.throws(() => pilotLock(signed, publicKey, id, pin.sha256, 60001));
+    assert.throws(() => pilotLock(signed, publicKey, id, '0'.repeat(64), 1));
+    assert.throws(() => pilotLock({...signed, payload: signed.payload + ' '}, publicKey, id, pin.sha256, 1));
+    assert.deepEqual(review.releases('example/orders', [f.release], f.reviews), []);
+    f.release.prerelease = true;
+    assert.deepEqual(review.releases('example/orders', [f.release], f.reviews), []);
+    await f.start();
+    f.privateRepo = false;
+    await assert.rejects(f.list(), /private repository/);
+    f.privateRepo = true;
+    f.release.draft = true;
+    await assert.rejects(f.list(), /no longer available/);
+    f.release.draft = false;
+    const result = await f.list();
+    assert.equal(result.assets[0].version, version);
+    f.release.prerelease = false;
+    await assert.rejects(f.stage(), /no longer available/);
+    f.release.prerelease = true;
+    f.privateRepo = false;
+    await assert.rejects(f.stage(), /private repository/);
+    assert.equal(f.calls.includes('/assets/12'), false);
+    f.privateRepo = true;
+    f.onDownload = () => { f.privateRepo = false; };
+    await assert.rejects(f.stage(), /private repository/);
+    f.onDownload = undefined;
+    assert.deepEqual(fs.readdirSync(f.root), []);
+    f.privateRepo = true;
+    const staged = await f.stage();
+    assert.deepEqual(staged.lockfile, f.manifest);
+    assert.equal(fs.existsSync(path.join(f.root, id, 'current')), false);
+    await f.disconnect();
+  }
+});
 
 test('manifest warnings never stage and a missing match clears prior choices', async (t) => {
   const f = await fixture(t);

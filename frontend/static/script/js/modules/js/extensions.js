@@ -1213,6 +1213,12 @@
             asset.status === "unreviewed" ? "Not reviewed by Posnic. Installation is unavailable." :
             "Approval unavailable. Check with your administrator before installing.";
           card.append(name, badge);
+          if (approved && /-(rc|pilot)\.\d+$/.test(asset.version)) {
+            var warning = document.createElement("p");
+            warning.className = "alert alert-warning";
+            warning.textContent = "Private prerelease. Use only on a till approved for this pilot.";
+            card.append(warning);
+          }
           results.append(card);
           if (!approved) return;
           if (asset.installedLock) {
