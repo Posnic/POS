@@ -6213,6 +6213,9 @@ test('catalog tax dialogue keeps manual prices readable with and without currenc
   const before=await db.collection('items').countDocuments(scope);
   for(const [question,amount] of [
     ['Create Lime Soda at 55 including GST.',/55 in shop currency with inclusive tax/],
+    ['Add Orange for 55 with default tax',/55 in shop currency and check the outlet default tax/],
+    ['Add Soda for 40 plus 12% GST',/40 in shop currency with exclusive tax at 12%/],
+    ['add apple juice 75 plus default tax',/selling price separately from the pack size/],
     ['add coke to the items price 40rs plus tax',/INR 40 with exclusive tax/]
   ]){
     const r=await ask(question);
@@ -6222,6 +6225,42 @@ test('catalog tax dialogue keeps manual prices readable with and without currenc
   }
   assert.equal(await db.collection('items').countDocuments(scope),before);
 });
+test('catalog tax dialogue accepts local prices with default qualifiers and respects explicit rates',async()=>{
+ const {items,standard,reduced}=await taxCorrectionFixture();
+ await db.collection('branches').updateOne({_id:branch},{$set:{tax_type:'exclusive'}});
+ for(const [question,name,price,tax,type] of [
+  ['Add Fanta at 60 before tax','Fanta',60,18,'exclusive'],
+  ['add tonic for 25 plus tax, use default','tonic',25,18,'exclusive'],
+  ['add mint soda for 40 plus 5% GST','mint soda',40,5,'exclusive'],
+  ['add orange juice for 55 with default tax','orange juice',55,18,'exclusive'],
+  ['Create Berry Tea for 45 including the default GST','Berry Tea',45,18,'inclusive'],
+  ['Add Apple Soda for 42 plus default tax','Apple Soda',42,18,'exclusive']
+ ]){
+  const preview=await ask(question);
+  if(tax===5){
+    assert.equal(preview.intent,'catalog_review');
+    assert.match(preview.answer,/Reduced GST.*5%/);
+    assert.equal(await items.countDocuments({...scope,name}),0);
+  }
+  const saved=tax===5?await post('reviews/'+preview.proposal+'/confirm'):preview;
+  assert.equal(saved.intent,tax===5?'catalog_saved':'catalog_created',saved.answer);
+  assert.match(saved.answer,tax===18?/18% default tax/:/5% tax/);
+  const row=await items.findOne({...scope,name});
+  assert.deepEqual([row.selling_price,row.tax,row.tax_type,String(row.tax_id)],[price,tax,type,String(tax===18?standard:reduced)]);
+ }
+ const count=await items.countDocuments(scope);
+ for(const question of ['Add Coffee for 40 plus 5% tax, use default','Create Lemonade at 22 plus default GST 5%','Add Cola for 25 plus tax 5% and 18%','Add tea to my cart for 50 plus tax','Add 2 chips for 30 plus tax']){
+  const reply=await ask(question);
+  assert.notEqual(reply.intent,'catalog_created',question);
+ }
+ const unclear=await ask('add apple juice 75 plus default tax');
+ assert.match(unclear.answer,/selling price/i);
+ assert.ok(!unclear.proposal);
+ const unknown=await ask('add Cherry Soda for 40 plus 12% GST');
+ assert.match(unknown.answer,/Which configured tax/i);
+ assert.equal(await items.countDocuments(scope),count);
+});
+
 test('catalog tax dialogue binds an explicit local price to the outlet without guessing a pack size',async t=>{
   const {items}=await taxCorrectionFixture();
   const outlets=db.collection('branches'),original=await outlets.findOne({_id:branch});
