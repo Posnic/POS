@@ -123,7 +123,9 @@ export function mountShortcuts(root, bindings, on, showCart, compact, t = (_,fal
         if(keyboard?.active())for(const [id,key] of keyboard.defaults){
             if(key && !map.has(id) && ![...map.values()].includes(key))map.set(id,key);
         }
-        else if(keyboard)for(const id of keyboard.defaults.keys())map.delete(id);
+        else if(keyboard)for(const id of keyboard.defaults.keys()){
+            if(!keyboard.sharedActions?.has(id))map.delete(id);
+        }
         for(const [id,key] of optionalDefaults){
             if(id===moreId && !keyboard.active() && !get(moreSelector)){
                 map.delete(id);
@@ -216,7 +218,7 @@ export function mountShortcuts(root, bindings, on, showCart, compact, t = (_,fal
         const map=keys();
         select.set(actions.filter(([id])=>{
             if(id===moreId && !get(moreSelector))return false;
-            return map.has(id) || optionalDefaults.has(id) || (keyboard?.active() && keyboard.defaults.has(id));
+            return map.has(id) || optionalDefaults.has(id) || keyboard?.sharedActions?.has(id) || (keyboard?.active() && keyboard.defaults.has(id));
         }));
         guide.showModal();
     }

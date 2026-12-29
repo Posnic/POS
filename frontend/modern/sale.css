@@ -251,6 +251,11 @@
 /* More can wrap to either edge on landscape tills. Keep the entire
    popover inside the cart, independent of the trigger position. */
 .modern-sale #sale-cart .cart-heading { position: relative; }
+.modern-sale [id^="kb-ext-"] kbd:empty { display:none; }
+@media (min-width:761px) { .modern-sale #products .sale-action-error { display:none; } }
+.modern-sale .sale-action-error:empty { display:none; }
+.modern-sale .sale-action-error { margin:0; overflow-wrap:anywhere; color:var(--ink); }
+.modern-sale .coupon-more [id^="kb-ext-"] kbd:not(:empty) { margin-inline-start:.5em; }
 .modern-sale .coupon-more { position: static; }
 .modern-sale .coupon-more summary { background: var(--soft); border-radius: 10px; cursor: pointer; padding: 12px; min-height: 44px; }
 .modern-sale .coupon-more:not(:has(button:not([hidden]))) { display: none; }

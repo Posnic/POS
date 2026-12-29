@@ -100,7 +100,7 @@ export function mountBillActions(root,{on,signal,t,bindings,groupDisplay=true}) 
             touchMore.open=false;
             if(workspace)workspace.more.open=false;
         });
-        on(dialog,'close',()=>{
+        if(dialog)on(dialog,'close',()=>{
             if(signal.aborted || root.querySelector('dialog[open]'))return;
             if(document.activeElement===document.body || document.activeElement===launch || dialog.contains(document.activeElement)){
                 const target=entry.applied?launch:workspace?.more.querySelector('summary') || summary;

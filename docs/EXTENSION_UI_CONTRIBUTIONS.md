@@ -90,3 +90,34 @@ package digests, staff read permissions and enabled state. Changes take
 effect on reopening the finder. A failed or late request leaves ordinary
 basket search and checkout available. No new setting, record, sync lane or
 navigation destination is introduced.
+
+## Sale actions supplied by the till host
+
+The internal `mountSale` option `keyboardActions` accepts trusted host adapters.
+Keyboard, Touch and Modern share one More menu entry and one personal shortcut
+per action. An example of a host adapter follows.
+
+```js
+const keyboardActions = [{
+    target: 'sale.actions.v1',
+    id: 'wrap',
+    label: localizedWrappingLabel,
+    invoke: ({ signal }) => openWrappingOptions({ signal })
+}];
+```
+
+This example assumes the host supplies a translated label and an authorized
+picker. Never load a function from extension JSON. The host must resolve
+eligibility before mount and recheck permissions and availability on invocation.
+This adapter does not register an installed package or grant access to a sale.
+
+Use stable unique IDs matching `^[a-z][a-z0-9-]{0,48}$`. The first valid
+entry wins. The existing `page:keyboard-sale.ext-wrap` shortcut stays scoped
+to the user and branch. There is no default assignment. A pending action
+blocks only its own button. Respect the checkout abort signal and release
+resources on unmount. A rejected action shows a generic retry message.
+Reopening the till without an action removes the command while preserving
+the user's shortcut preference. Live package changes still need a host bridge.
+
+Run `node frontend/modern/tests/sale-actions.cjs` from the repository root
+to exercise the adapter in a synthetic browser session.

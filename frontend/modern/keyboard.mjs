@@ -149,19 +149,52 @@ export function mountKeyboard(root,{on,wide,bindings,t,search,customer,money,loc
         hints.set(id,key);
     }
     // Only host-resolved, authorized actions. Never interpret manifest code.
-    const ids=new Set();
-    for(const item of contributions){
+    const sharedActions=new Set();
+    // Keep optional failures separate from payment and stock notices. On a
+    // compact till only one pane is visible. Never reopen More over a sale.
+    let failure,feedback;
+    function reportFailure(id,message){
+        if(!message && failure!==id)return;
+        if(!feedback){
+            feedback=[status,get('#scan-notice')].map(anchor=>{
+                const el=make('p','sale-action-error');
+                el.setAttribute('aria-live','polite');
+                anchor.after(el);
+                return el;
+            });
+        }
+        failure=message?id:null;
+        for(const el of feedback)el.textContent=message;
+    }
+    for(const item of Array.isArray(contributions)?contributions:[]){
         if(item?.target!=='sale.actions.v1' || typeof item.id!=='string' || !/^[a-z][a-z0-9-]{0,48}$/.test(item.id) ||
-            ids.has(item.id) || !item.label || typeof item.invoke!=='function')continue;
-        ids.add(item.id);
+            typeof item.label!=='string' || !item.label.trim() || typeof item.invoke!=='function')continue;
         const id='page:keyboard-sale.ext-'+item.id;
-        const button=action(menu,'ext-'+item.id,item.label,id,async()=>{
+        if(sharedActions.has(id))continue;
+        sharedActions.add(id);
+        const label=item.label.trim();
+        const button=action(menu,'ext-'+item.id,label,id,async()=>{
+            if(signal.aborted || button.disabled)return;
+            const owner=button.closest('details');
+            if(owner?.open){
+                if(owner.contains(document.activeElement))owner.querySelector('summary').focus({preventScroll:true});
+                owner.open=false;
+            }
             button.disabled=true;
-            notice.textContent='';
+            button.setAttribute('aria-busy','true');
+            reportFailure(id,'');
             try { await item.invoke({signal}); }
-            catch { more.open=true; notice.textContent=t('lang_action_failed','Action unavailable. Try again.'); }
-            finally { button.disabled=false; }
+            catch {
+                if(!signal.aborted)reportFailure(id,label+' · '+t('lang_action_failed','Action unavailable. Try again.'));
+            } finally {
+                if(!signal.aborted){
+                    button.disabled=false;
+                    button.removeAttribute('aria-busy');
+                }
+            }
         });
+        button.type='button';
+        billActions?.register(button);
         defaults.set(id,null);
     }
     cart.append(tools,foot);
@@ -517,7 +550,7 @@ export function mountKeyboard(root,{on,wide,bindings,t,search,customer,money,loc
     });
     layout();
     return {
-        active,actions,defaults,quantity,sync,syncPreview,previewTarget,paymentKey,unfinishedSearch,
+        active,actions,defaults,sharedActions,quantity,sync,syncPreview,previewTarget,paymentKey,unfinishedSearch,
         markChangedLine(row){
             if(active())selectRow(row);
             for(const amount of lines.querySelectorAll('.kb-amount'))amount.textContent='—';
