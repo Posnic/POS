@@ -1165,6 +1165,12 @@ class AskPosnicController {
           preferences,
           question
         );
+      const accessReply = await require('../services/ai-assist-access').statusReply(
+        req,
+        question,
+        preferences
+      );
+      if (accessReply) return res.json({ type: 'success', data: accessReply });
       const directoryQuery = require('../services/ai-assist-directory-query').request(question);
       if (directoryQuery && req.assistAccess.cloud) {
         const chat = await platform.saveMessage(req, req.body.conversation_id, 'user', {
