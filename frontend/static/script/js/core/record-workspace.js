@@ -270,6 +270,13 @@
         var page = form.closest('#branchedit_new');
         if (!page) return;
         page.classList.add('record-branch-page');
+        // Start with the edit form in keyboard and narrow-screen order. Keep
+        // branding and administrator controls on the left in the desktop grid.
+        var editor = form.parentElement;
+        if (editor.matches('.col-lg-8') && editor.parentElement.matches('.row')) {
+            editor.classList.add('order-lg-last');
+            editor.parentElement.prepend(editor);
+        }
         var basics = section(form, 'lang_shopinfo', 'Branch / Outlet Info');
         moveFields(form, basics, ['store_name', 'store_email', 'store_telephone', 'store_alternativephone', 'store_address', 'setting_country', 'setting_state', 'city', 'pincode']);
         var regional = section(form, 'lang_record_regional', 'Regional & tax');
