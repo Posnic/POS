@@ -278,6 +278,8 @@
 .kv2-customer-modes button{display:inline-flex;align-items:center;justify-content:center;gap:6px;flex:1;white-space:nowrap;font-size:13px}
 .kv2-customer-modes svg,.kv2-customer-search svg{width:18px;height:18px;fill:none;stroke:currentColor;stroke-width:1.6;flex-shrink:0}
 .kv2-customer-modes [aria-pressed=true]{background:color-mix(in srgb, var(--theme-primary-color, #0867ee) 12%, var(--theme-card-bg, white));border-color:var(--theme-primary-color, #0867ee);color:var(--theme-primary-color, #0867ee)}
+.kv2-customer-pages{display:flex;align-items:center;justify-content:space-between;gap:6px;flex-wrap:wrap;margin-block-end:8px;font-size:13px}
+.kv2-dialog .kv2-customer-pages button{padding-inline:8px;font-size:inherit;white-space:normal}
 .kv2-customer-search{position:relative}
 .kv2-customer-search>svg{position:absolute;inset-inline-start:14px;pointer-events:none;top:15px;color:var(--theme-text-muted, #75879c)}
 .kv2-customer-dialog .kv2-customer-search input{padding-inline-start:42px}

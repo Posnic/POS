@@ -10225,6 +10225,7 @@ class SalesRepository {
         if (!ObjectId.isValid(String(data.customer_id))) throw new Error('Choose a customer.');
         const person = await db.collection('customers').findOne({
           _id: new ObjectId(String(data.customer_id)),
+          is_deleted: { $ne: true },
           branch_id: branchObjectId,
           license: branchDoc.license,
         });

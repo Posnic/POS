@@ -188,9 +188,12 @@ async function customer(req) {
     fail('Order changed. Refresh before choosing the customer.', 409);
   let details;
   if (body.customerId) {
+    if (!require('../utils/access-resolver').canChooseOrderCustomer(req.user))
+      fail('Customer read permission is required.', 403);
     if (!ObjectId.isValid(String(body.customerId))) fail('Choose a customer.');
     const person = await req.db.collection('customers').findOne({
       _id: new ObjectId(String(body.customerId)),
+      is_deleted: { $ne: true },
       branch_id: c.branchId,
       license: c.license,
     });

@@ -89,7 +89,7 @@ module.exports = async function diningEntry(page,{db,origin,preparePage}) {
                 await page.focus(button);
                 await key('Enter');
                 await page.waitForSelector(find+':focus');
-                await page.waitForFunction(sel=>document.querySelectorAll(sel).length===10,{},result);
+                await page.waitForFunction(sel=>document.querySelectorAll(sel).length===12,{},result);
             };
             await open();
             const first=await page.$$eval(result,rows=>rows.map(r=>r.textContent).join(' '));
@@ -97,6 +97,13 @@ module.exports = async function diningEntry(page,{db,origin,preparePage}) {
             assert.ok(index>=0);
             await snap('customer-browse');
             await page.setViewport({width:390,height:844});
+            await key('PageDown');
+            await page.waitForFunction((sel,phone)=>Array.from(document.querySelectorAll(sel)).some(el=>el.textContent.includes(phone)),{},result,records[index].phone);
+            assert.ok(await page.$(find+':focus'));
+            await snap('customer-next');
+            await page.click(picker+' [data-page="-1"]');
+            await page.waitForFunction(sel=>document.querySelectorAll(sel).length===12,{},result);
+            assert.ok(await page.$(find+':focus'));
             await page.keyboard.type(records[index].name.slice(2,8));
             await page.waitForFunction((sel,phone)=>document.querySelectorAll(sel).length===1 && document.querySelector(sel).textContent.includes(phone),{},result,records[index].phone);
             await key('ArrowDown');
@@ -145,6 +152,36 @@ module.exports = async function diningEntry(page,{db,origin,preparePage}) {
             assert.deepEqual(final.customer,{name:'',phone:''});
             assert.equal(await customers.countDocuments(scope),count);
             console.log('STATE shift Arabic customer browse, partial search, selection, draft, cancel and walk-in verified');
+            // Move from our disposable draft to an existing, unpaid table ticket.
+            await page.evaluate(key=>localStorage.removeItem(key),saved.key);
+            await page.goto('about:blank');
+            const sales=db.collection('sales'),now=new Date();
+            const bill={...scope,sale_process:'KOT',payment_status:'Unpaid',dine_type:'Dine-in',
+                table_number:'Patio 14',sales_id:'K-214',person_count:3,date:now,created_date:now,
+                updated_date:now,sales_total:60,items:[{item_name:'Tea',item_quantity:2,item_price:30,line_id:'first'}]};
+            const ticket=await sales.insertOne(bill);
+            await page.setViewport({width:1366,height:768});
+            await page.goto(origin+'/public/dashboard.html#/kot_v2/'+ticket.insertedId,{waitUntil:'domcontentloaded'});
+            await page.waitForSelector(button,{visible:true,timeout:90000});
+            await open();
+            await key('PageDown');
+            await page.waitForFunction((sel,phone)=>document.querySelector(sel)?.textContent.includes(phone),{},result,records[index].phone);
+            await key('ArrowDown');
+            await key('Enter');
+            await page.waitForSelector(picker+' [type=submit]:focus');
+            const posted=page.waitForResponse(res=>res.request().method()==='POST' && new URL(res.url()).pathname==='/sales/orderCustomer');
+            await key('Enter');
+            assert.equal((await posted).status(),200);
+            await page.waitForSelector(picker,{hidden:true});
+            const updated=await sales.findOne({...scope,_id:ticket.insertedId});
+            assert.equal(String(updated.customer_id),String(inserted.insertedIds[index]));
+            assert.equal(updated.customer_name,records[index].name);
+            assert.deepEqual(updated.items,bill.items);
+            assert.equal(updated.sales_total,bill.sales_total);
+            assert.equal(updated.payment_status,'Unpaid');
+            assert.equal(await customers.countDocuments(scope),count);
+            await snap('customer-saved');
+            console.log('STATE shift second-page customer saved on unpaid ticket with amounts and items intact');
             return;
         }
         await page.focus('#kv2-search');

@@ -72,6 +72,26 @@ describe('the door every handset uses', () => {
 
   afterEach(() => spy.mockRestore());
 
+  test('a saved customer requires customer read and the signed-in branch before placing a kitchen order', async () => {
+    const user = { role: 'staff', access: { sales: { write: true }, customer: { read: false } } };
+    const req = aRequest({ branch: 'A', customer_id: 'a'.repeat(24) }, { user });
+    req.tenantContext = { branchId: 'A' };
+    const denied = aResponse();
+    await controller.qrOrder(req, denied);
+    expect(denied.sent.code).toBe(403);
+    expect(spy).not.toHaveBeenCalled();
+    user.access.customer.read = true;
+    req.body.branch = 'B';
+    const other = aResponse();
+    await controller.qrOrder(req, other);
+    expect(other.sent.code).toBe(403);
+    expect(spy).not.toHaveBeenCalled();
+    req.body.branch = 'A';
+    await controller.qrOrder(req, aResponse());
+    expect(seen.data.customer_id).toBe(req.body.customer_id);
+    expect(spy).toHaveBeenCalledTimes(1);
+  });
+
   const place = async (body, options) => {
     await controller.qrOrder(aRequest(body, options), aResponse());
     return seen;

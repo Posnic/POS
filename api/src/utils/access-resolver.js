@@ -113,6 +113,11 @@ function moduleAccessAllowed(user, module, verb) {
   return isShopAdmin(user) || values.includes(true);
 }
 
+function canChooseOrderCustomer(user) {
+  return moduleAccessAllowed(user, 'customer', 'read') &&
+    resolveAccess(user).customers?.read !== false;
+}
+
 function canSeeFinancials(user) {
   if (!user) return false;
   const ownsShop = ['admin', 'super_admin'].includes(effectiveType(user));
@@ -226,6 +231,7 @@ module.exports = {
   reportPermissionError,
   canConfigureCheckoutFields,
   moduleAccessAllowed,
+  canChooseOrderCustomer,
   resolveAccess,
   mergeAccess,
   sanitizePosInput,

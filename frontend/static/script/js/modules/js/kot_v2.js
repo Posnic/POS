@@ -1420,15 +1420,21 @@
         const d = state.draft,
             s = state.sale,
             c = d?.customer || { id: s?.customer_id, name: s?.customer_name || '', phone: s?.customer_phone || '' };
-        let selected = c.id ? { ...c } : null;
+        const canBrowse = P.userACL?.customer?.read !== false && P.userACL?.customers?.read !== false;
+        let selected = canBrowse && c.id ? { ...c } : null;
         const walkIn = !c.id && (!c.name || /^walk[ -]in customer$/i.test(c.name));
-        let mode = !c.id && !walkIn ? 'new' : 'find';
-        const details = mode === 'new' ? c : {};
+        let mode = !canBrowse || (!c.id && !walkIn) ? 'new' : 'find';
+        const details = !c.id && !walkIn ? c : {};
         const label = (key, fallback) => esc(P.i18n.t(key, fallback));
         const outlet = branch();
+        const pages = `<div class="kv2-customer-pages" data-customer-pages hidden>
+            <button type="button" data-page="-1" aria-keyshortcuts="PageUp">${label('lang_previous_page','Previous page')}</button>
+            <span aria-live="polite"></span>
+            <button type="button" data-page="1" aria-keyshortcuts="PageDown">${label('lang_next_page','Next page')}</button>
+        </div>`;
         const modal = dialog(
             P.i18n.t('lang_choose_customer_2','Choose customer'),
-            `<div class="kv2-customer-modes" role="group" aria-label="Customer options" data-t-aria-label="lang_customer_options"><button type="button" data-customer-mode="find">${icon('search')}${label('lang_search', 'Search')}</button><button type="button" data-customer-mode="new">${icon('guests')}${label('lang_new_customer', 'New customer')}</button><button type="button" data-customer-mode="walkin"><lang class="lang_walk_in_customer">Walk-in customer</lang></button></div><div data-customer-panel="find"><label for="kv2-customer-search"><lang class="lang_find_an_existing_customer">Find an existing customer</lang></label><div class="kv2-customer-search">${icon('search')}<input type="search" id="kv2-customer-search" placeholder="Name or mobile number" data-t-placeholder="lang_name_or_mobile_number" autocomplete="off"></div><p class="kv2-customer-help" data-search-status role="status"><lang class="lang_search_by_name_or_mobile_then_select_a_res">Search by name or mobile, then select a result.</lang></p><div class="kv2-customer-results" data-customer-results></div><div class="kv2-customer-selected" data-selected-customer></div></div><div data-customer-panel="new"><h4><lang class="lang_new_customer_details">New customer details</lang></h4><p class="kv2-customer-help"><lang class="lang_add_customer_details_for_this_order">Add customer details for this order.</lang></p><label>${label('lang_name_title', 'Name')}<input name="name" dir="auto" maxlength="80" value="${esc(details.name || '')}" autocomplete="name"></label><label>${label('lang_mobile', 'Mobile number')} <small>${label('lang_optional', '(optional)')}</small><input name="phone" type="tel" dir="ltr" maxlength="40" value="${esc(details.phone || '')}" autocomplete="tel"></label></div><div data-customer-panel="walkin"><h4><lang class="lang_walk_in_customer">Walk-in customer</lang></h4><p><lang class="lang_no_customer_details_needed_for_this_order">No customer details needed for this order.</lang></p></div>`,
+            `<div class="kv2-customer-modes" role="group" aria-label="Customer options" data-t-aria-label="lang_customer_options"><button type="button" data-customer-mode="find">${icon('search')}${label('lang_search', 'Search')}</button><button type="button" data-customer-mode="new">${icon('guests')}${label('lang_new_customer', 'New customer')}</button><button type="button" data-customer-mode="walkin"><lang class="lang_walk_in_customer">Walk-in customer</lang></button></div><div data-customer-panel="find"><label for="kv2-customer-search"><lang class="lang_find_an_existing_customer">Find an existing customer</lang></label><div class="kv2-customer-search">${icon('search')}<input type="search" id="kv2-customer-search" placeholder="Name or mobile number" data-t-placeholder="lang_name_or_mobile_number" autocomplete="off"></div><p class="kv2-customer-help" data-search-status role="status"><lang class="lang_search_by_name_or_mobile_then_select_a_res">Search by name or mobile, then select a result.</lang></p>${pages}<div class="kv2-customer-results" data-customer-results></div><div class="kv2-customer-selected" data-selected-customer></div></div><div data-customer-panel="new"><h4><lang class="lang_new_customer_details">New customer details</lang></h4><p class="kv2-customer-help"><lang class="lang_add_customer_details_for_this_order">Add customer details for this order.</lang></p><label>${label('lang_name_title', 'Name')}<input name="name" dir="auto" maxlength="80" value="${esc(details.name || '')}" autocomplete="name"></label><label>${label('lang_mobile', 'Mobile number')} <small>${label('lang_optional', '(optional)')}</small><input name="phone" type="tel" dir="ltr" maxlength="40" value="${esc(details.phone || '')}" autocomplete="tel"></label></div><div data-customer-panel="walkin"><h4><lang class="lang_walk_in_customer">Walk-in customer</lang></h4><p><lang class="lang_no_customer_details_needed_for_this_order">No customer details needed for this order.</lang></p></div>`,
             async (f) => {
                 if (branch() !== outlet) throw new Error(P.i18n.t('lang_branch_changed','Branch changed.'));
                 if (mode === 'find' && !selected?.id) throw new Error(P.i18n.t('lang_select_a_customer_below','Select a customer below.'));
@@ -1466,7 +1472,33 @@
         const search = modal.querySelector('#kv2-customer-search');
         const submit = modal.querySelector('[type=submit]');
         const summary = modal.querySelector('[data-selected-customer]');
-        let customerQuery = 0;
+        const pager = modal.querySelector('[data-customer-pages]');
+        modal.querySelector('[data-customer-mode=find]').hidden = !canBrowse;
+        let customerQuery = 0, page = 1, term = '', more = false;
+        function resetPages() {
+            page = 1;
+            more = false;
+            pager.hidden = true;
+        }
+        function changePage(delta) {
+            if (pager.hidden || (delta > 0 ? !more : page === 1)) return;
+            customerQuery++;
+            page += delta;
+            pager.hidden = true;
+            $(search).autocomplete('hide');
+            search.value = term;
+            search.focus();
+            $(search).autocomplete('onValueChange');
+        }
+        pager.querySelectorAll('button').forEach(button => {
+            button.onclick = () => changePage(Number(button.dataset.page));
+        });
+        search.addEventListener('keydown', event => {
+            if (event.isComposing || pager.hidden || !['PageDown','PageUp'].includes(event.key)) return;
+            event.preventDefault();
+            event.stopImmediatePropagation();
+            changePage(event.key === 'PageDown' ? 1 : -1);
+        });
         const paintMode = () => {
             modal.querySelectorAll('[data-customer-panel]').forEach(panel => { panel.hidden = panel.dataset.customerPanel !== mode; });
             modal.querySelectorAll('[data-customer-mode]').forEach(control => control.setAttribute('aria-pressed', String(control.dataset.customerMode === mode)));
@@ -1488,8 +1520,10 @@
         };
         const focusMode = () => (mode === 'find' ? search : mode === 'new' ? modal.querySelector('[name=name]') : submit).focus();
         modal.querySelectorAll('[data-customer-mode]').forEach(control => control.onclick = () => {
+            if (!canBrowse && control.dataset.customerMode === 'find') return;
             if (mode === control.dataset.customerMode) return focusMode();
             customerQuery++;
+            resetPages();
             mode = control.dataset.customerMode;
             selected = null;
             $(search).autocomplete('clear');
@@ -1510,13 +1544,20 @@
                     (data.phone ? ` · <bdi dir="ltr">${esc(data.phone)}</bdi>` : ''),
                 deferRequestBy: 180,
                 lookup: (query, done) => {
-                    if (!modal.open || mode !== 'find') return;
+                    if (!canBrowse || !modal.open || mode !== 'find') return;
+                    term = query;
+                    modal.querySelector('[data-search-status]').textContent = P.i18n.t('lang_loading_customers','Loading customers…');
                     const version = ++customerQuery;
                     const current = () => modal.open && mode === 'find' && version === customerQuery && branch() === outlet;
-                    api('get', 'customers/getCustomersAjaxList', { query: query.trim(), page: 1, picker: '1', expectedBranch: outlet, limit: 12 })
+                    api('get', 'customers/getCustomersAjaxList', { query: query.trim(), page, picker: '1', expectedBranch: outlet, limit: 12 })
                         .then((r) => {
                             if (!current()) return;
-                            const suggestions = (r.suggestions || []).slice(0, 10);
+                            const suggestions = (r.suggestions || []).slice(0, 12);
+                            more = r.more === true;
+                            pager.hidden = !more && page === 1;
+                            pager.querySelector('[data-page="-1"]').disabled = page === 1;
+                            pager.querySelector('[data-page="1"]').disabled = !more;
+                            pager.querySelector('span').textContent = P.i18n.t('lang_page','Page') + ' ' + page;
                             modal.querySelector('[data-search-status]').textContent = suggestions.length ? PosnicPro.i18n.t('lang_select_a_customer_below', 'Select a customer below.') : PosnicPro.i18n.t('lang_no_customers_found_choose_add_new_customer', 'No customers found. Choose Add new customer.');
                             done({
                                 suggestions: suggestions.map((c) => ({
@@ -1534,6 +1575,7 @@
                 onSelect: (choice) => {
                     if (!modal.open || mode !== 'find' || !choice.data?.id || choice.version !== customerQuery) return;
                     customerQuery++;
+                    resetPages();
                     selected = choice.data;
                     paintMode();
                     submit.focus();
@@ -1543,6 +1585,7 @@
             });
         search.addEventListener('input', () => {
             customerQuery++;
+            resetPages();
             $(search).autocomplete('hide');
             selected = null;
             paintMode();

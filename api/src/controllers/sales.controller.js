@@ -7950,6 +7950,13 @@ class SalesController extends BaseController {
    */
   async qrOrder(req, res) {
     try {
+      if (req.user && req.body?.customer_id) {
+        const { canChooseOrderCustomer } = require('../utils/access-resolver');
+        if (!canChooseOrderCustomer(req.user))
+          return this.error(res, 'Customer read permission is required.', 403);
+        if (!req.tenantContext?.branchId || String(req.body.branch) !== String(req.tenantContext.branchId))
+          return this.error(res, 'Choose your current branch.', 403);
+      }
       const SaleModel = this.model || Sale;
       /*
        * A SIGNED-IN USER HERE IS A CAPTAIN HANDSET, not a customer.

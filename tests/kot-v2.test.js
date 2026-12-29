@@ -698,7 +698,26 @@ test('reopening an unsaved guest focuses their name and isolates mixed-script se
  assert.equal(result.querySelector('bdi[dir=ltr]').textContent,'+123 <em>');
 });
 
-test('customer suggestions start with ten customers inside the form and ignore stale searches',async()=>{
+test('staff without customer read start with order-only details and cannot browse',async t=>{
+ const h=setup();t.after(()=>h.close());
+ h.w.PosnicPro.userACL={customer:{read:false}};
+ let browsed=false;
+ h.w.$.fn.autocomplete=function(action){if(action==='onValueChange')browsed=true;return this;};
+ h.app.showDataTablePage();await flush();await h.click('table');
+ Object.assign(h.app.state.sale,{customer_id:'saved',customer_name:'Existing',customer_phone:'123'});
+ await h.click('customer');
+ const modal=h.w.document.querySelector('dialog'),find=modal.querySelector('[data-customer-mode=find]');
+ assert.equal(find.hidden,true);
+ assert.equal(modal.querySelector('[name=name]').value,'');
+ assert.equal(modal.querySelector('[name=phone]').value,'');
+ find.click();
+ assert.equal(browsed,false);
+ assert.equal(modal.querySelector('[data-customer-panel=find]').hidden,true);
+ modal.querySelector('[data-customer-mode=walkin]').click();
+ assert.equal(modal.querySelector('[type=submit]').disabled,false);
+});
+
+test('customer suggestions expose the full twelve-row page inside the form and ignore stale searches',async()=>{
  const h=setup();let config,initial=false;
  try {
  h.w.$.fn.autocomplete=function(value){if(typeof value==='object')config=value;if(value==='onValueChange')initial=true;return this;};
@@ -706,7 +725,7 @@ test('customer suggestions start with ten customers inside the form and ignore s
  const modal=h.w.document.querySelector('dialog');assert.equal(initial,true);assert.equal(config.minChars,0);assert.equal(config.appendTo,modal.querySelector('[data-customer-results]'));assert.ok(config.appendTo.closest('section'));
  const requests=[];h.w.PosnicPro.get=(o,done)=>requests.push({o,done});let defaults;
  config.lookup('',r=>defaults=r);assert.equal(requests[0].o.url,'customers/getCustomersAjaxList');assert.equal(requests[0].o.data.picker,'1');assert.equal(requests[0].o.data.limit,12);
- requests[0].done({type:'success',data:{suggestions:Array.from({length:12},(_,i)=>({id:'id'+i,name:'Customer '+i,phone:'123'}))}});await flush();assert.equal(defaults.suggestions.length,10);assert.equal(defaults.suggestions[0].data.id,'id0');
+ requests[0].done({type:'success',data:{suggestions:Array.from({length:12},(_,i)=>({id:'id'+i,name:'Customer '+i,phone:'123'}))}});await flush();assert.equal(defaults.suggestions.length,12);assert.equal(defaults.suggestions[0].data.id,'id0');
  let old=false,latest=false;config.lookup('a',()=>old=true);config.lookup('ab',()=>latest=true);
  requests[2].done({suggestions:[{id:'new',name:'Ab'}]});await flush();requests[1].done({suggestions:[{id:'old',name:'A'}]});await flush();assert.equal(latest,true);assert.equal(old,false);
  } finally {h.close();}
