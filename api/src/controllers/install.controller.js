@@ -50,7 +50,20 @@ class InstallController extends BaseController {
         .collection('branches')
         .findOne({ ...scope, _id: receipt.branchId }, { projection: { _id: 1 } });
       if (!owner || !branch) return res.sendStatus(409);
-      return res.json({ confirmed: true });
+      // A pending installation can predate routing IDs. Only assign one
+      // after the original owner, branch and license have been verified.
+      let routeId = receipt.routeId;
+      if (routeId === undefined) {
+        const receipts = req.db.collection('installation_receipts');
+        const filter = { _id: attempt, ...scope, userId: receipt.userId, branchId: receipt.branchId };
+        await receipts.updateOne(
+          { ...filter, routeId: { $exists: false } },
+          { $set: { routeId: require('node:crypto').randomUUID() } }
+        );
+        routeId = (await receipts.findOne(filter, { projection: { routeId: 1 } }))?.routeId;
+      }
+      if (typeof routeId !== 'string' || !/^[a-f0-9-]{36}$/.test(routeId)) return res.sendStatus(409);
+      return res.json({ confirmed: true, routeId });
     } catch {
       return res.sendStatus(503);
     }

@@ -47,7 +47,24 @@ router.get('/', (req, res) => {
  * So the public answer is whether it is up. The detail is still there for
  * anyone who has logged in, which is who was ever meant to read it.
  */
-router.get('/health', optionalProtect, (req, res) => {
+router.get('/health', optionalProtect, async (req, res) => {
+  // Only the explicit routing probe needs a database read. The opaque value
+  // identifies this installation, never the process token, license or owner.
+  if (req.get?.('x-shop-route') === '1') {
+    res.set('Cache-Control', 'no-store');
+    try {
+      const receipt = await req.db.collection('installation_receipts').findOne(
+        {},
+        { sort: { completedAt: -1 }, projection: { _id: 0, routeId: 1 } }
+      );
+      if (typeof receipt?.routeId !== 'string' || !/^[a-f0-9-]{36}$/.test(receipt.routeId)) {
+        return res.sendStatus(404);
+      }
+      return res.json({ status: 'UP', routeId: receipt.routeId });
+    } catch {
+      return res.sendStatus(503);
+    }
+  }
   const health = {
     status: 'UP',
     timestamp: new Date().toISOString(),

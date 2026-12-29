@@ -325,6 +325,7 @@ class InstallService {
         const receipts = await this.repository.getCollection('installation_receipts');
         await receipts.insertOne({
           _id: attempt,
+          routeId: require('node:crypto').randomUUID(),
           license: licenseId,
           userId,
           branchId,

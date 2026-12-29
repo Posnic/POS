@@ -47,6 +47,24 @@ describe('base routes', () => {
   /* stack[0] is optionalProtect; the handler is the one after it. */
   const healthHandler = () => findRoute('get', '/health').route.stack[1].handle;
 
+  test('checks the current shop without disclosing installation or account details', async () => {
+    const routeId = require('node:crypto').randomUUID();
+    const findOne = jest.fn()
+      .mockResolvedValueOnce({ routeId, license: 'private', _id: 'private' })
+      .mockResolvedValueOnce(null)
+      .mockRejectedValueOnce(new Error('unavailable'));
+    const req = { get: () => '1', db: { collection: () => ({ findOne }) } };
+    const res = { set: jest.fn(), json: jest.fn(), sendStatus: jest.fn() };
+    await healthHandler()(req, res);
+    expect(res.set).toHaveBeenCalledWith('Cache-Control', 'no-store');
+    expect(res.json).toHaveBeenCalledWith({ status: 'UP', routeId });
+    await healthHandler()(req, res);
+    expect(res.sendStatus).toHaveBeenCalledWith(404);
+    await healthHandler()(req, res);
+    expect(res.sendStatus).toHaveBeenCalledWith(503);
+    expect(res.json).toHaveBeenCalledTimes(1);
+  });
+
   test('tells a stranger that it is up, and nothing else', () => {
     const res = { status: jest.fn().mockReturnThis(), json: jest.fn() };
 
