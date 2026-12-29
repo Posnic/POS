@@ -408,6 +408,37 @@ test('independent till databases replay only one sale and enforce a shared refun
   await assert.rejects(afterSnapshot(reconnect).replay(c, concurrent), /disconnected/);
   assert.equal((await c.read()).state.jobs.find((j) => j.jobId === raceKey.jobId).status, 'queued');
   assert.equal(await receipts.countDocuments(raceKey), 1);
+  // Change the evidence after the first provider read but before the
+  // duplicate-ID lookup returns. A queued till must not accept stale data.
+  const duringMatch = (pause) =>
+    coordinator({
+      collection(name) {
+        if (name !== 'practice_provider_receipts') return shared.collection(name);
+        let first = true;
+        return {
+          find: receipts.find.bind(receipts),
+          async findOne(...args) {
+            const result = await receipts.findOne(...args);
+            if (first) {
+              first = false;
+              await pause();
+            }
+            return result;
+          },
+        };
+      },
+    });
+  const unsettled = duringMatch(() => {
+    events.get(concurrent).settled = false;
+  });
+  await assert.rejects(unsettled.replay(c, concurrent), /settled demo event/);
+  events.get(concurrent).settled = true;
+  const amountPath = 'provider.response.SalesReceipt.TotalAmt';
+  const changed = duringMatch(() => receipts.updateOne(raceKey, { $set: { [amountPath]: 24 } }));
+  await assert.rejects(changed.replay(c, concurrent), /Receipt conflict/);
+  assert.equal((await c.read()).state.jobs.find((j) => j.jobId === raceKey.jobId).status, 'queued');
+  assert.equal(await receipts.countDocuments(raceKey), 1);
+  await receipts.updateOne(raceKey, { $set: { [amountPath]: 25 } });
   assert.equal(await one.replay(c, concurrent), 'posted');
   assert.equal(await receipts.countDocuments(raceKey), 1);
 
@@ -473,6 +504,21 @@ test('independent till databases replay only one sale and enforce a shared refun
     await a.run({ type: 'connect', ...mapping });
   }
   assert.equal(await one.replay(a, beforeSend, { loseReply: true }), 'uncertain');
+  // With a lost response there is no journal receipt ID yet. A second
+  // matching amount cannot silently replace the first observed receipt.
+  const refundPath = 'provider.response.RefundReceipt.Id';
+  const refundId = (await receipts.findOne(beforeKey)).provider.response.RefundReceipt.Id;
+  const replaced = duringMatch(() =>
+    receipts.updateOne(beforeKey, { $set: { [refundPath]: 'demo-replacement' } })
+  );
+  await assert.rejects(replaced.replay(a, beforeSend), /Receipt conflict/);
+  const claim = (await journal.findOne({ 'jobs.jobId': beforeKey.jobId })).jobs.find(
+    (entry) => entry.jobId === beforeKey.jobId
+  );
+  assert.equal(claim.posted, false);
+  assert.equal(claim.receiptId, undefined);
+  assert.equal((await a.read()).state.jobs.find((j) => j.jobId === beforeKey.jobId).status, 'queued');
+  await receipts.updateOne(beforeKey, { $set: { [refundPath]: refundId } });
   assert.equal(await two.replay(a, beforeSend), 'posted');
   assert.equal(await receipts.countDocuments(beforeKey), 1);
 

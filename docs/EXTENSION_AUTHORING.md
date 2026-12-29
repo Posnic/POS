@@ -79,6 +79,7 @@ The test creates the databases, runs the worker and checks these outcomes.
 | Two separate $15 refunds compete for the remaining $20. | Only one succeeds. Total refunds are $20 and the sale has $5 remaining. |
 | A second till posts the same sale after the first till reads the journal. | Read the journal again and reconcile the existing claim. If the receipt still has no claim, stop for review. |
 | The shared company disconnects while a till looks up a posted receipt. | Keep the local export queued. Reconnect to the original company and reconcile the same receipt. |
+| Settlement changes, a provider amount changes or a refund gets a different receipt ID during readback. | Keep the till queued. Compare the original event with the provider record before acknowledging it. Never send a replacement. |
 | The original sale is no longer settled or an earlier refund’s account mapping changes. | Stop before reserving another refund. Check the original sale and every earlier credit against their saved requests and provider receipts. |
 | A writer stops after claiming an event and no receipt is visible. | Keep the event uncertain. An empty lookup never authorizes a second write. |
 | A till disconnects before it records a successful provider response. | Reject the stale local revision. Reconnect and acknowledge the original receipt. |

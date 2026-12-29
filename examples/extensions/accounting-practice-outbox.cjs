@@ -183,6 +183,13 @@ function practiceOutbox(db, shop, company, readEvent) {
         const receiptId = await match(prior);
         if (!receiptId) return 'uncertain';
         await checkBalance();
+        // Reading the receipt and checking earlier credits can span a
+        // settlement correction. Compare both sources again before either
+        // acknowledgement, including the first ID seen after a lost reply.
+        await verifyOriginal(prior);
+        const confirmed = await match(prior);
+        if (!confirmed) return 'uncertain';
+        requireDemo(confirmed === receiptId, 'Receipt conflict');
         if (!prior.posted) {
           const result = await journal.updateOne(
             { ...expected, 'jobs.jobId': jobId },
