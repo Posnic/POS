@@ -1831,12 +1831,13 @@ export function mountSale(root, { stockEntry, quickSale, loadSaleGuides, loadBas
     on(given,'focus',()=>given.select());
     const cashKeys=given.getAttribute('aria-keyshortcuts') || '';
     given.setAttribute('aria-keyshortcuts',(cashKeys+' PageUp PageDown').trim());
-    on(given,'keydown',event=>{
+    received.setAttribute('aria-keyshortcuts','PageUp PageDown');
+    for(const input of [given,received])on(input,'keydown',event=>{
         if(event.defaultPrevented || event.isComposing || event.altKey || event.ctrlKey ||
             event.metaKey || event.shiftKey || !['PageUp','PageDown'].includes(event.key))return;
         const list=get('#cash dl');
         const total=list.lastElementChild;
-        if(!total || list.scrollHeight<=list.clientHeight || getComputedStyle(total).position!=='sticky')return;
+        if(!total || list.scrollHeight<=list.clientHeight || (input===given && getComputedStyle(total).position!=='sticky'))return;
         // Keep one line of context and leave the amount and caret untouched.
         const step=Math.max(1,list.clientHeight-total.offsetHeight-parseFloat(getComputedStyle(list).fontSize)*1.5);
         event.preventDefault();
@@ -1994,6 +1995,7 @@ export function mountSale(root, { stockEntry, quickSale, loadSaleGuides, loadBas
                 tender(t('lang_cash_received', 'Cash received'),credit.cash);
                 tender(t('lang_balance_due_2', 'Balance due'),credit.due);
                 confirm.textContent=paid?t('lang_modern_partial', 'Confirm partial payment'):t('lang_modern_record_unpaid', 'Record unpaid sale');
+                revealCreditBalance();
             }
             return;
         }
@@ -2287,6 +2289,11 @@ export function mountSale(root, { stockEntry, quickSale, loadSaleGuides, loadBas
     }
     // Translated change amounts can wrap after typing. Avoid scrolling while
     // the cashier is inspecting the order or counting denominations.
+    const paymentLines=get('#cash dl');
+    function revealCreditBalance(){
+        if(dialog.open && !creditPanel.hidden && quote?.credit && !uncertain)
+            paymentLines.scrollTop=paymentLines.scrollHeight;
+    }
     function revealCashActions(){
         if(!dialog.open || document.activeElement!==given)return;
         const bottom=confirm.getBoundingClientRect().bottom;
@@ -2295,7 +2302,13 @@ export function mountSale(root, { stockEntry, quickSale, loadSaleGuides, loadBas
             if(overflow>0)dialog.scrollTop+=Math.ceil(overflow);
         }
     }
-    const changeSize=new ResizeObserver(revealCashActions);
+    const changeSize=new ResizeObserver(entries=>{
+        for(const entry of entries){
+            if(entry.target===paymentLines)revealCreditBalance();
+            else revealCashActions();
+        }
+    });
+    changeSize.observe(paymentLines);
     changeSize.observe(feedback);
     on(life.signal,'abort',()=>changeSize.disconnect());
     on(dialog,'close',()=>{

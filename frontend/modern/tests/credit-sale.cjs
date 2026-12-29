@@ -241,14 +241,23 @@ module.exports=async function creditSale(page,db,{product='Cro',name='Willow Boo
         await press('F2');
     }
     await customers.updateOne({name},{$set:{creditLimit:45,creditLimitUnit:{amount:45,currencyCode,currencyDigits}}});
-    const nextSale=async()=>{
+    const nextSale=async(layout)=>{
         await scan();
         await page.keyboard.down('Alt');
         try{await press('c');}finally{await page.keyboard.up('Alt');}
         await wait('#customer-picker input');await type(name);
         await wait('#customer-picker div button');await press('Enter');
         await page.waitForFunction(()=>!document.querySelector('#customer-picker').open);
-        await wait('#kb-save:enabled');await review();await later();
+        await wait('#kb-save:enabled');
+        if(!layout){await review();await later();return;}
+        await page.select('.layout-choice',layout);
+        await page.setViewport(layout==='grid'?{width:360,height:640}:{width:1024,height:768});
+        if(await page.$eval('#open-cart',el=>el.offsetWidth>0))await page.tap('#open-cart');
+        if(layout==='grid')await page.tap('#review');
+        else await press('F9');
+        await wait('#cash[open] #pay-later');
+        await page.tap('#pay-later');
+        await wait('#credit-cash:focus');
     };
     await nextSale();await type('0');
     await press('Enter');await wait('#confirm:focus');await capture('unpaid');
@@ -302,7 +311,18 @@ module.exports=async function creditSale(page,db,{product='Cro',name='Willow Boo
         const selection=process.argv.find(arg=>arg.startsWith('--credit-packs='));
         const codes=selection?selection.slice('--credit-packs='.length).split(','):languages;
         assert.ok(codes.length && codes.every(code=>languages.includes(code)));
+        const compact=process.argv.includes('--credit-compact');
+        const longItem=compact && process.argv.includes('--credit-long-item');
+        if(longItem){
+            const title='Croissant au beurre · Almond and pistachio gift box · '+
+                'வெண்ணெய் குரோசான் · فطيرة اللوز والفستق · Family pack · 12 × 80 g · '+
+                'Assorted dark chocolate, vanilla and hazelnut fillings · 包装礼盒 · صندوق هدايا مشكل · BAK-401';
+            const updated=await db.collection('items').updateOne({name:'Croissant'},{$set:{name:title}});
+            assert.equal(updated.modifiedCount,1);
+        }
+        const failures=[];
         for(const [index,code] of codes.entries()){
+            if(compact)await page.setViewport({width:1366,height:768});
             const pack=require('../../../languages/'+(code==='en'?'_english':code)+'.json');
             await page.evaluate(locale=>localStorage.setItem('language_code',locale),code);
             // Only discard the unsaved fixture basket after checking cancellation.
@@ -318,7 +338,8 @@ module.exports=async function creditSale(page,db,{product='Cro',name='Willow Boo
             await page.waitForSelector('.layout-choice',{visible:true,timeout:20000});
             if(!await page.$('.keyboard-sale'))await page.select('.layout-choice','keyboard');
             await wait('#product-query');
-            await nextSale();
+            const layout=compact?(index%2?'modern':'grid'):undefined;
+            await nextSale(layout);
             await page.waitForSelector('#credit-help bdi',{visible:true,timeout:6000});
             const state=()=>page.evaluate(locale=>{
                 const text=selector=>document.querySelector(selector).textContent.trim();
@@ -350,11 +371,79 @@ module.exports=async function creditSale(page,db,{product='Cro',name='Willow Boo
             assert.ok(await page.$('#credit-cash:focus'),code);
             assert.equal((await state()).action,pack.lang_modern_partial,code);
             assert.ok((await state()).fits,code);
-            await press('Escape');
-            await wait('#product-query:focus');
+            if(compact){
+                for(const [width,height] of [[1024,768],[360,640],[320,568],[640,360]]){
+                    await page.setViewport({width,height});
+                    await page.evaluate(()=>new Promise(resolve=>requestAnimationFrame(()=>requestAnimationFrame(resolve))));
+                    assert.equal(await page.$eval('#credit-cash:focus',el=>el.value),'30');
+                    const clipped=await page.evaluate(()=>{
+                        const cash=document.querySelector('#cash');
+                        const problems=[];
+                        const fields=['#credit-cash','#credit-help','#confirm','#cancel'];
+                        const totals=cash.querySelectorAll('[data-tender]');
+                        if(totals.length!==6)problems.push('missing totals');
+                        for(const selector of [...fields,...totals]){
+                            const el=typeof selector==='string'?cash.querySelector(selector):selector;
+                            const rect=el.getBoundingClientRect();
+                            const area=el.closest('dl, .tender-methods')?.getBoundingClientRect();
+                            if((area && (rect.top<area.top-1 || rect.bottom>area.bottom+1)) ||
+                                rect.left<0 || rect.right>innerWidth || rect.top<0 || rect.bottom>innerHeight ||
+                                !el.contains(document.elementFromPoint(rect.x+rect.width/2,rect.y+rect.height/2)) ||
+                                el.scrollWidth>el.clientWidth+1)problems.push(typeof selector==='string'?selector:el.textContent);
+                        }
+                        if(cash.scrollWidth>cash.clientWidth+1)problems.push('dialog');
+                        return problems;
+                    });
+                    await capture('credit-'+code+'-'+width);
+                    if(clipped.length)failures.push([code,layout,width,...clipped]);
+                    console.log('STATE compact',code,layout,width,clipped.join(',')||'visible');
+                }
+                await page.setViewport({width:320,height:568});
+                await page.evaluate(()=>new Promise(resolve=>requestAnimationFrame(()=>requestAnimationFrame(resolve))));
+                const pos=()=>page.$eval('#cash dl',el=>el.scrollTop);
+                const atEnd=await pos();
+                if(longItem)assert.ok(atEnd>1,'The long bill must actually scroll at 320px');
+                if(atEnd>1){
+                    await press('PageUp');
+                    assert.ok((await pos())<atEnd);
+                    for(let i=0;i<10 && (await pos())>0;i++)await press('PageUp');
+                    assert.equal(await pos(),0);
+                    if(longItem)await capture('bill-up-'+code);
+                    for(let i=0;i<10 && (await pos())<atEnd;i++)await press('PageDown');
+                    assert.equal(await pos(),atEnd);
+                    assert.equal(await page.$eval('#credit-cash:focus',el=>el.value),'30');
+                    console.log('STATE credit keyboard scrolling',code);
+                }
+                if(index===codes.length-1 && process.argv.includes('--credit-tap-save')){
+                    assert.deepEqual(failures,[]);
+                    await page.tap('#confirm');
+                    await page.waitForFunction(()=>!document.querySelector('#cash').open,{timeout:10000});
+                    assert.equal(await sales.countDocuments(),initial+3);
+                    const saved=await sales.findOne({customer_id:customer._id,
+                        _id:{$nin:[first._id,second._id]}});
+                    assert.equal(saved.payment_status,'Partialy Paid');
+                    assert.equal(saved.partial_balance,30);
+                    assert.equal(saved.payment_pending,10);
+                    const debt=await ledgerRows.findOne({customer_id:customer._id,sale_id:{$in:[saved._id,String(saved._id)]}});
+                    assert.equal(debt.pending,10);
+                    const drawer=await db.collection('cashregister').findOne({register_status:'Opened'});
+                    assert.equal(drawer.register_sales.length,3);
+                    assert.equal(drawer.register_sales[2].register_amount,30);
+                    assert.equal(drawer.register_sales[2].register_paymentmode,'Cash');
+                    await capture('saved-'+code);
+                    console.log('STATE compact saved',code,layout,'one receipt 30 cash and 10 due');
+                    return;
+                }
+                await page.tap('#cancel');
+                await page.waitForFunction(()=>!document.querySelector('#cash').open,{timeout:3000});
+            }else{
+                await press('Escape');
+                await wait('#product-query:focus');
+            }
             assert.equal(await sales.countDocuments(),initial+2);
             console.log('STATE credit locale',code,'verified minimum, refusal, correction and cancel');
         }
+        assert.deepEqual(failures,[]);
         return;
     }
     await nextSale();

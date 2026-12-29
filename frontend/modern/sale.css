@@ -1086,6 +1086,52 @@
         & footer { gap: 8px; }
     }
 }
+/* Keep credit entry and the remaining balance together. Scroll the bill
+   independently when the basket is longer than the available space. */
+.modern-sale #cash[open]:not([data-retrying]):has(#credit-review:not([hidden])) {
+    & #credit-help { display:block; overflow-wrap:anywhere; }
+    & .tender-body { display:flex; flex-direction:column; min-height:0; }
+    & .tender-methods { flex:none; }
+    & dl { overflow:auto; min-height:6em; grid-template-columns:minmax(0,1fr) minmax(0,auto); }
+    @media (max-width:480px) {
+        & .cash-heading { display:grid; grid-template-columns:minmax(0,1fr) minmax(0,auto); }
+        & #payment-note { max-width:9em; }
+        & footer button {
+            flex:1 1 min-content;
+            min-width:min(100%,5em);
+            max-width:100%;
+            font-size:1rem;
+            overflow-wrap:break-word;
+        }
+        & #confirm { flex-grow:2; }
+        & dl :is(dt,dd):nth-last-child(-n+2) { font-size:1em; }
+    }
+    @media (max-width:359px) and (max-height:600px) {
+        padding:8px;
+        max-height:calc(100dvh - 12px);
+        & footer { gap:5px; }
+        & button { padding:4px; }
+        & #pay-later { margin-block-end:2px; }
+        & #credit-review { margin-block:0 4px; }
+        & dl { row-gap:4px; }
+    }
+    @media (min-width:540px) and (max-height:520px) {
+        width:min(820px,96vw);
+        max-height:calc(100dvh - 12px);
+        padding:8px 12px;
+        & .tender-body {
+            display:grid;
+            grid-template-columns:repeat(2,minmax(0,1fr));
+            gap:16px;
+            grid-template-rows:minmax(0,1fr);
+        }
+        & .tender-methods { overflow:auto; padding:5px; margin:-5px; }
+        & dl { min-height:0; align-content:start; }
+        & #credit-review { margin-block:0; }
+        & #pay-later { margin-block-end:4px; }
+    }
+}
+
 .modern-sale #cash dd { font-variant-numeric: tabular-nums; overflow-wrap: anywhere; }
 
 .modern-sale .checkout-actions { display: flex; flex-wrap: wrap; gap: 8px; }
