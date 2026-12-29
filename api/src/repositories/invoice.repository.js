@@ -464,6 +464,9 @@ class InvoiceRepository extends BaseModel {
       const moneyPolicy = context.counterInvoice
         ? require('../utils/currency').counterPolicy(context.branchSettings)
         : require('../utils/currency').policy(defaults);
+      if (conversionId && context.sourceQuoteMoney &&
+          !require('../services/quote-review').matchesCurrency(context.sourceQuoteMoney, moneyPolicy))
+        return { status: false, data: null, message: 'The quotation currency does not match this outlet.' };
       if (context.counterInvoice) {
         doc._id = context.counterInvoice.id;
         doc.counter_revision = context.counterInvoice.revision;
@@ -632,7 +635,10 @@ class InvoiceRepository extends BaseModel {
       .createHash('sha256')
       .update('posnic:invoice-from-quote:' + quote._id)
       .digest('hex');
-    return this.upsertInvoice(payload, '', context, new ObjectId(hash.slice(0, 24)));
+    return this.upsertInvoice(payload, '', {
+      ...context,
+      sourceQuoteMoney: { currencyCode: quote.currencyCode, currencyDigits: quote.currencyDigits },
+    }, new ObjectId(hash.slice(0, 24)));
   }
 
   async listInvoices(params = {}, context = {}) {

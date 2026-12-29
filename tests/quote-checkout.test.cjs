@@ -32,6 +32,17 @@ test('a quote has one checkout owner on the issuing ledger', async (t) => {
       .insertedId;
   const reserve = (id) => checkout.reserve(db, scope, id);
   const read = (id) => quotes.findOne({ _id: id });
+  await t.test('a currency switch cannot reserve a quotation at unchanged prices', async () => {
+    const id = await seed({ currencyCode: 'KWD', currencyDigits: 3 });
+    const lock = (currencyCode, currencyDigits) => checkout.reserve(db, scope, id, null, null,
+      { currencyCode, currencyDigits });
+    assert.equal(await lock('USD', 3), null);
+    assert.equal(await lock('KWD', 2), null);
+    assert.ok(!(await read(id)).sale_pending);
+    const claim = await lock('KWD', 3);
+    assert.ok(claim);
+    await claim.release();
+  });
   await t.test(
     'one winner, no conflicting invoice, share, close, conversion or delete',
     async () => {

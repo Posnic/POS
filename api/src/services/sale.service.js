@@ -2610,7 +2610,8 @@ const processSaleWithWalletAccess = async (
         { branch_id: branchId, license: licenseId },
         finalSaleData.source_quote_id,
         sourceReview && { revision: data.source_quote_revision, zone: context.quoteAccess.zone },
-        classicQuoteUnits
+        classicQuoteUnits,
+        currencyPolicy
       );
       if (!quoteClaim)
         return {

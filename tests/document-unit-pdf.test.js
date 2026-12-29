@@ -51,7 +51,7 @@ for (const paper of ['a5', 'a4', 'letter']) {
         { item_name: 'Delivery', qty: 1, unit_price: 10, line_total: 10 },
       ];
       const data = {
-        quote_id: 'Q-012',
+        quote_id: 'Q-012', currencySymbol: 'Rs',
         status: 'converted',
         valid_until: '2027-01-29',
         customer_name: 'Willow Café',
@@ -179,3 +179,13 @@ for (const paper of ['a5', 'a4', 'letter']) {
     assert.ok(labels.includes(charge), labels);
   });
 }
+
+test('an unlabelled saved quotation never borrows the active outlet sign', () => {
+  const quote = { quote_id: 'Q-old', total: 25, subtotal: 25, items: [] };
+  const doc = PosnicPro.quotes._buildPdf(jsPDF, quote, { name: 'Bakery' }, null, {});
+  const pdf = Buffer.from(doc.output('arraybuffer')).toString('latin1');
+  assert.ok(pdf.includes('No currency was recorded'));
+  assert.ok(pdf.includes('(25.00*)'));
+  assert.ok(!pdf.includes('(Rs '));
+  assert.equal(PosnicPro.quotes._money(25, { currencyCode: 'KWD', currencyDigits: 3 }), 'KWD&nbsp;25.000');
+});

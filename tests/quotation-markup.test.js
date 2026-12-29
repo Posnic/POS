@@ -74,9 +74,9 @@ test('editing a stored markup quote restores the base and does not compound the 
     assert.equal(q.edRecalc(), 90);
 });
 
-test('PDF renders markup with the shop currency, or final price only when hidden', () => {
+test('PDF renders markup with the saved currency after an outlet change, or final price only when hidden', () => {
     const { q, PosnicPro } = editor();
-    PosnicPro.local.get = (key) => key === 'currencySign' ? '$' : '';
+    PosnicPro.local.get = (key) => key === 'currencySign' ? 'EUR' : '';
     const { jsPDF } = require('../frontend/static/script/js/jspdf.umd.min.js');
     let printed;
     function Pdf(options) {
@@ -86,13 +86,13 @@ test('PDF renders markup with the shop currency, or final price only when hidden
         doc.text = (value, ...args) => { printed.push(Array.isArray(value) ? value.join(' ') : String(value)); return original(value, ...args); };
         return doc;
     }
-    const doc = { quote_id: 'QUO-001', pricing_mode: 'markup', show_markup: true, items: [
+    const doc = { quote_id: 'QUO-001', currencySymbol: '$', pricing_mode: 'markup', show_markup: true, items: [
         { item_name: 'Installation', qty: 2, base_unit_price: 100, unit_price: 120,
           markup: { type: 'percent', value: 20, computed: 40 }, line_total: 240 }
     ], total: 240, subtotal: 240 };
     q._buildPdf(Pdf, doc, { name: 'Lira', taxLabel: 'Tax ID' }, null);
     assert.match(printed.join(' '), /Base \$ 100\.00.*20% markup.*\$ 40\.00/);
-    assert.doesNotMatch(printed.join(' '), /Rs |Discount|\boff\b/);
+    assert.doesNotMatch(printed.join(' '), /EUR |Rs |Discount|\boff\b/);
     doc.show_markup = false;
     q._buildPdf(Pdf, doc, { name: 'Lira', taxLabel: 'Tax ID' }, null);
     assert.doesNotMatch(printed.join(' '), /markup|100\.00/);

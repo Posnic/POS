@@ -166,6 +166,8 @@ exports.exercise = async (
         assert.deepEqual(fresh.body.items, body.items);
         assert.equal(fresh.body.items[0].unit, 'Pc');
         assert.equal(fresh.body.total, 40);
+        assert.equal(fresh.body.currencyCode, session.currency);
+        assert.equal(fresh.body.currencyDigits, session.digits);
         for (const field of ['customer_phone', 'customer_email', 'customer_address', 'payments',
           'paper', 'saleRevision', 'issueReview', 'receipts', 'counter_revision', 'discountNote'])
           assert.ok(!Object.hasOwn(fresh.body, field), field);
@@ -175,6 +177,31 @@ exports.exercise = async (
       assert.equal((await preview('quotes', ref.id, 'invalid')).status, 400);
       assert.equal((await preview('quotes', undefined, quoteVersion)).status, 400);
       assert.equal((await preview('quotes', ref.id, quoteVersion, { expectedUser: 'changed' })).status, 409);
+      // Only the isolated Test Bakery fixture changes currency. Restore the
+      // exact branch fields before exercising the normal issue/retry flow.
+      const branches = db.collection('branches');
+      const filter = { _id: branch._id, branch_name: 'Test Bakery' };
+      const previous = await branches.findOne(filter);
+      const other = session.currency === 'USD' ? 'EUR' : 'USD';
+      try {
+        await branches.updateOne(filter, { $set: { currencyCode: other, currencyDigits: 2 } });
+        const refused = await endpoint('invoices/from-quote/' + ref.id);
+        assert.equal(refused.status, 400);
+        assert.match(refused.message, /currency/);
+        assert.equal(await db.collection('invoices').countDocuments(scope), 0);
+        const original = await ledger.findOne({ ...scope, quote_id: ref.number });
+        assert.equal(original.currencyCode, session.currency);
+        assert.equal(original.currencyDigits, session.digits);
+        assert.ok(!original.invoice_id && !original.sale_pending);
+        console.log('STATE currency change refused before invoice creation, original quote intact');
+      } finally {
+        const restore = {};
+        for (const field of ['currencyCode', 'currencyDigits']) {
+          const op = Object.hasOwn(previous, field) ? '$set' : '$unset';
+          (restore[op] ||= {})[field] = op === '$set' ? previous[field] : '';
+        }
+        await branches.updateOne(filter, restore);
+      }
       const converted = await endpoint('invoices/from-quote/' + ref.id);
       assert.equal(converted.status, 200, JSON.stringify(converted));
       const saved = await db
@@ -902,6 +929,10 @@ exports.exercise = async (
             null,
             options
           );
+          if (kind === 'quotes') {
+            const expected = document.currencyCode + ' ' + Number(document.total).toFixed(document.currencyDigits);
+            if (!document.currencyCode || !pdf.output().includes(expected)) throw Error('Quotation currency missing');
+          }
           if (kind === 'invoices' && document.currencyCode) {
             const text = pdf.output();
             for (const value of [document.total, document.balance, document.paid_amount]) {

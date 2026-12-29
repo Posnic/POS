@@ -149,7 +149,7 @@ export function mountDocumentBrowser(root,{actions,invoices=false,branchCountry,
     const validity=new Intl.DateTimeFormat(locale,{dateStyle:'medium',timeZone:'UTC'});
     const when=(value,formatter=date)=>value && Number.isFinite(Date.parse(value)) ? formatter.format(new Date(value)):'—';
     const amount=n=>Number.isFinite(n)?money(n):'—';
-    const formatFor=q=>localInvoices ? n=>Number.isFinite(n)?receiptAmount(locale,q,n):'—' : amount;
+    const formatFor=q=>localInvoices || !invoices ? n=>Number.isFinite(n)?receiptAmount(locale,q,n):'—' : amount;
     function node(tag,text){
         const el=document.createElement(tag);
         el.textContent=text;
@@ -623,7 +623,7 @@ export function mountDocumentBrowser(root,{actions,invoices=false,branchCountry,
                 seller.append(name);
                 dates.before(seller);
             }
-            if(localInvoices && !q.currencyCode && !q.currencySymbol)
+            if((localInvoices || !invoices) && !q.currencyCode && !q.currencySymbol)
                 dates.after(node('small',t('lang_receipt_unspecified_currency',
                     '* No currency was recorded for this amount.')));
             if(q.tax)detail.append(node('p',t('lang_tax_amount','Tax Amount')+' '+amount(q.tax)));

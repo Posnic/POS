@@ -28,7 +28,7 @@ async function recover(db, scope, quoteId, saleId) {
   if (saved) await finish(db, key, saleId);
 }
 
-async function reserve(db, scope, quoteId, review, classicUnits) {
+async function reserve(db, scope, quoteId, review, classicUnits, currencyPolicy) {
   const quotes = db.collection('quotes');
   const key = { ...scope, _id: quoteId };
   const eligible = {
@@ -43,7 +43,7 @@ async function reserve(db, scope, quoteId, review, classicUnits) {
     review
       ? {}
       : {
-          projection: { updated_date: 1, sale_pending: 1, status: 1, counter_units: 1 },
+          projection: { updated_date: 1, sale_pending: 1, status: 1, counter_units: 1, currencyCode: 1, currencyDigits: 1 },
         }
   );
   if (!quote) return null;
@@ -52,6 +52,7 @@ async function reserve(db, scope, quoteId, review, classicUnits) {
     return null;
   }
 
+  if (!require('./quote-review').matchesCurrency(quote, currencyPolicy)) return null;
   if (review && require('./quote-review').revision(quote, review.zone) !== review.revision)
     return null;
   if (!review && quote.counter_units !== undefined) {

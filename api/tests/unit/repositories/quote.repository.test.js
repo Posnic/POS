@@ -99,6 +99,14 @@ describe('counter document preview', () => {
     expect(await read({ previewRevision: [previewRevision] })).toBe(400);
   });
 
+  test('quote preview pins the original currency even when totals stay the same', async () => {
+    Object.assign(doc, { currencyCode: 'KWD', currencyDigits: 3 });
+    const { previewRevision } = await read();
+    expect(await read({ previewRevision })).toMatchObject({ currencyCode: 'KWD', currencyDigits: 3 });
+    doc.currencyCode = 'USD';
+    expect(await read({ previewRevision })).toBe(409);
+  });
+
   test('refuses a different branch, date or product even with unchanged totals', async () => {
     const { previewRevision } = await read();
     const check = () => read({ previewRevision });
@@ -261,6 +269,18 @@ describe('QuoteRepository', () => {
     );
     expect(r.status).toBe(false);
     expect(mockCollection.insertOne).not.toHaveBeenCalled();
+  });
+
+  test.each([false, true])('new quote captures the outlet currency, counter=%s', async (counter) => {
+    const branchSettings = { currencyCode: 'KWD', currencyDigits: 3 };
+    if (!counter) mockCollection.findOne.mockResolvedValueOnce(branchSettings);
+    mockCollection.insertOne.mockResolvedValue({ insertedId: new ObjectId(QUOTE_ID) });
+    const result = await repo.upsertQuote({
+      currencyCode: 'USD', currencyDigits: 2, terms: 'Terms', payment_method: 'Cash', bank_details: 'None',
+      items: [{ item_id: ITEM, item_name: 'Rice', qty: 2, unit_price: 50 }],
+    }, '', counter ? { ...ctx, branchSettings, counterQuote: { id: new ObjectId(QUOTE_ID), revision: 'request' } } : ctx);
+    expect(result.status).toBe(true);
+    expect(mockCollection.insertOne.mock.calls[0][0]).toMatchObject(branchSettings);
   });
 
   test('create reserves its number and writes a quote numbered QUO-000001', async () => {

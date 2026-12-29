@@ -555,6 +555,18 @@ describe('InvoiceRepository', () => {
     expect(missing).toEqual([]);
   });
 
+  test('different currency or precision cannot turn a quoted price into invoice debt', async () => {
+    const quote = { _id: new ObjectId(QUOTE), currencyCode: 'KWD', currencyDigits: 3,
+      items: [{ item_id: ITEM, item_name: 'Rice', qty: 2, unit_price: 50 }] };
+    for (const [currencyCode, currencyDigits] of [['USD', 3], ['KWD', 2]]) {
+      mockCollection.findOne.mockResolvedValue({ currencyCode, currencyDigits });
+      const result = await repo.createFromQuote(quote, ctx);
+      expect(result.status).toBe(false);
+      expect(result.message).toMatch(/currency/);
+      expect(writes()).toBe(0);
+    }
+  });
+
   test('a quote with no lines cannot become an invoice', async () => {
     const r = await repo.createFromQuote({ _id: new ObjectId(QUOTE), items: [] }, ctx);
     expect(r.status).toBe(false);

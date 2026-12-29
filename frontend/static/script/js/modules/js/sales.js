@@ -10275,7 +10275,15 @@ PosnicPro.quotes = {
     _rows: [],
     _status: '',
     _esc: function (v) { return $('<i>').text(v == null ? '' : v).html(); },
-    _money: function (n) { return (PosnicPro.local.get('currencySign') || '') + '&nbsp;' + Number(n || 0).toFixed(2); },
+    _money: function (n, quote) {
+        if (!quote) return (PosnicPro.local.get('currencySign') || '') + '&nbsp;' + Number(n || 0).toFixed(2);
+        var code = /^[A-Z]{3}$/.test(quote.currencyCode || '') ? quote.currencyCode : '';
+        var digits = quote.currencyDigits;
+        var amount = Number(n || 0).toFixed(Number.isInteger(digits) && digits >= 0 && digits <= 4 ? digits : 2);
+        return code ? code + '&nbsp;' + amount : '<span title="' +
+            PosnicPro.quotes._esc(PosnicPro.i18n.t('lang_receipt_unspecified_currency', '* No currency was recorded for this amount.')) +
+            '">' + amount + '*</span>';
+    },
     showDataTablePage: function () {
         PosnicPro.HideSideBarModal();
         $('.nav-link-active,.tab-pane-active,.dropdown-item').removeClass('active');
@@ -10374,6 +10382,8 @@ PosnicPro.quotes = {
             ed.show_markup = q.show_markup === true;
             ed.id = String(q._id);
             ed.quote_id = q.quote_id || '';
+            ed.currencyCode = q.currencyCode;
+            ed.currencyDigits = q.currencyDigits;
             ed.customer_id = q.customer_id ? String(q.customer_id) : '';
             ed.lines = (q.items || []).map(function (l) {
                 return {
@@ -10616,7 +10626,7 @@ PosnicPro.quotes = {
         var ed = PosnicPro.quotes._ed;
         if (!ed) { return; }
         var esc = PosnicPro.quotes._esc;
-        var money = PosnicPro.quotes._money;
+        var money = function (n) { return PosnicPro.quotes._money(n, ed.id ? ed : null); };
         var taxLabel = window.PosnicReceiptDesign?.countryCode?.({}, PosnicPro.local.get('country_setting')) === 'KE' ? 'KRA PIN' : (PosnicPro.local.get('gst_action') === 'enable' ? PosnicPro.i18n.t('lang_gstin', 'GSTIN') : PosnicPro.i18n.t('lang_tax_id', 'Tax ID'));
         var logo = PosnicPro.local.get('branchimage');
         var custName = $.trim($('#qe_cust_name').val());
@@ -10896,7 +10906,7 @@ PosnicPro.quotes = {
                 + '<td class="q-col-date">' + d(q.created_date) + '</td>'
                 + '<td class="q-col-valid">' + (expired ? '<span class="text-danger">' + d(q.valid_until) + '</span>' : d(q.valid_until)) + '</td>'
                 + '<td class="text-right q-col-qty">' + qty + '</td>'
-                + '<td class="text-right">' + PosnicPro.quotes._money(q.total) + '</td>'
+                + '<td class="text-right">' + PosnicPro.quotes._money(q.total, q) + '</td>'
                 + '<td class="text-center">' + pill + '</td>'
                 + '</tr>';
         });
@@ -11001,7 +11011,7 @@ PosnicPro.quotes = {
             $('#quotes_list_rows tr.quotes-row').removeClass('is-active')
                 .filter('[data-id="' + String(q._id) + '"]').addClass('is-active');
             var esc = PosnicPro.quotes._esc;
-            var money = PosnicPro.quotes._money;
+            var money = function (n) { return PosnicPro.quotes._money(n, q); };
             var open = ['open', 'draft', 'sent'].indexOf(q.status) !== -1;
             var taxLabel = window.PosnicReceiptDesign?.countryCode?.({}, PosnicPro.local.get('country_setting')) === 'KE' ? 'KRA PIN' : (PosnicPro.local.get('gst_action') === 'enable' ? PosnicPro.i18n.t('lang_gstin', 'GSTIN') : PosnicPro.i18n.t('lang_tax_id', 'Tax ID'));
             var d = function (v) { return v ? new Date(v).toLocaleDateString('en-IN') : ''; };
@@ -11019,6 +11029,8 @@ PosnicPro.quotes = {
              */
             var logo = PosnicPro.local.get('branchimage');
             var body = '<div class="q-sheet">'
+                + (!q.currencyCode ? '<p>' + esc(PosnicPro.i18n.t('lang_receipt_unspecified_currency',
+                    '* No currency was recorded for this amount.')) + '</p>' : '')
                 + '<div class="q-head">'
                 + '<div class="q-seller">'
                 + (logo && logo !== 'store.png' ? '<img loading="lazy" decoding="async" class="q-logo" src="' + esc(logo) + '" alt="">' : '')
@@ -11379,7 +11391,7 @@ PosnicPro.quotes = {
         return globalThis.PosnicDocumentSheet(C, q, seller, logo, opts, {
             markupNote: PosnicPro.quotes._markupNote,
             taxBreakup: PosnicPro.quotes._taxBreakup,
-            currencySign: PosnicPro.local.get('currencySign'),
+            currencySign: q.quote_id ? '' : PosnicPro.local.get('currencySign'),
             t: function (key, fallback) { return PosnicPro.i18n.t(key, fallback); }
         });
     },

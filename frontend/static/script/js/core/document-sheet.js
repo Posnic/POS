@@ -108,7 +108,7 @@ globalThis.PosnicDocumentSheet = function (C, q, seller, logo, opts, helpers) {
             .resolvedOptions().maximumFractionDigits : 2;
         }
         var money = function (n) {
-          return (label + ' ' + Number(n || 0).toFixed(digits)).trim();
+          return (label + ' ' + Number(n || 0).toFixed(digits)).trim() + (label ? '' : '*');
         };
         var dmy = function (v) {
           if (!v) { return ''; }
@@ -184,6 +184,14 @@ globalThis.PosnicDocumentSheet = function (C, q, seller, logo, opts, helpers) {
         doc.line(M, y, R, y);
         y += 7;
 
+        if (!label) {
+          doc.setFont('helvetica', 'normal'); doc.setFontSize(8); doc.setTextColor(70, 78, 92);
+          var note = helpers.t('lang_receipt_unspecified_currency', '* No currency was recorded for this amount.');
+          writer.splitTextToSize(note, R - M).forEach(function (line) {
+            writer.text(line, M, y); y += 4.5;
+          });
+          y += 2;
+        }
         /* bill to */
         doc.setFont('helvetica', 'bold'); doc.setFontSize(7.5); doc.setTextColor(138, 148, 166);
         writer.text('BILL TO', M, y);

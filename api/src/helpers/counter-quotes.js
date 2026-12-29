@@ -11,7 +11,8 @@ const math = require('../services/document-math');
 // Never forward a raw document, contact details, markup costs or edit capabilities.
 function access(branch, buyers) {
   const zone = branch.time_zone || process.env.DEFAULT_TIMEZONE;
-  return { buyers, zone: zone && moment.tz.zone(zone) ? zone : 'UTC' };
+  const { currencyCode, currencyDigits } = require('../utils/currency').counterPolicy(branch);
+  return { buyers, currencyCode, digits: currencyDigits, zone: zone && moment.tz.zone(zone) ? zone : 'UTC' };
 }
 
 function boundary(value, zone, end) {
@@ -56,9 +57,8 @@ function present(doc, options, today, detail, invoices) {
     number: invoices ? doc.invoice_id : doc.quote_id,
     status: invoices && doc.issue_pending ? 'pending' : doc.status,
     created: doc.created_date,
-    ...(!invoices
-      ? { valid, elapsed: !!valid && valid < today }
-      : require('./receipt-currency')(doc)),
+    ...(!invoices ? { valid, elapsed: !!valid && valid < today } : {}),
+    ...require('./receipt-currency')(doc),
     total: doc.total,
     ...(options.buyers ? { buyer: doc.customer_name || null } : {}),
   };

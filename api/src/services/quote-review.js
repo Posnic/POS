@@ -20,9 +20,18 @@ function revision(doc, zone, now = new Date()) {
   });
 }
 
+// Older offers have no currency metadata. Keep the legacy review path for
+// those documents without backfilling an assumed currency.
+function matchesCurrency(doc, policy) {
+  if (doc.currencyCode == null && doc.currencyDigits == null) return true;
+  return Boolean(doc.currencyCode) && doc.currencyCode === policy?.currencyCode &&
+    Number.isInteger(doc.currencyDigits) && doc.currencyDigits === policy.currencyDigits;
+}
+
 function available(doc, access) {
   return (
     access?.convert &&
+    matchesCurrency(doc, { currencyCode: access.currencyCode, currencyDigits: access.digits }) &&
     access.buyers &&
     !doc.sale_pending &&
     !doc.invoice_id &&
@@ -172,4 +181,4 @@ function matches({ doc, draft, rounding = 0 }, pricing) {
   });
 }
 
-module.exports = { revision, available, prepare, decision, matches, matchesUnits };
+module.exports = { revision, matchesCurrency, available, prepare, decision, matches, matchesUnits };

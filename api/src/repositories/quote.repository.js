@@ -217,13 +217,16 @@ class QuoteRepository extends BaseModel {
          wherever the sale screen sent nothing - each stays editable on the
          quote's preview. A defaults lookup that fails is only a nicety
          missed, never a failed save. */
-      if (!doc.payment_method || !doc.bank_details || !doc.terms) {
+      let branchMoney = context.counterQuote ? context.branchSettings : null;
+      if (!branchMoney || !doc.payment_method || !doc.bank_details || !doc.terms) {
         try {
           const branches = await this.getCollection('branches');
           const b = await branches.findOne(
-            { _id: wall.branch_id },
+            { _id: wall.branch_id, ...(wall.license ? { license: wall.license } : {}) },
             {
               projection: {
+                currency: 1, currencyCode: 1, currencyDigits: 1,
+                currency_code: 1, currency_digits: 1, currency_text: 1, currency_type: 1,
                 quote_default_payment_method: 1,
                 quote_default_bank_details: 1,
                 quote_default_terms: 1,
@@ -231,6 +234,7 @@ class QuoteRepository extends BaseModel {
             }
           );
           if (b) {
+            branchMoney ||= b;
             if (!doc.payment_method)
               doc.payment_method = String(b.quote_default_payment_method || '')
                 .trim()
@@ -249,6 +253,13 @@ class QuoteRepository extends BaseModel {
         }
       }
 
+      // Snapshot the issuing outlet once. Editing or printing a historical
+      // offer must never stamp it with the current outlet's currency.
+      const policy = require('../utils/currency').counterPolicy(branchMoney || {});
+      if (policy.currencyCode) {
+        doc.currencyCode = policy.currencyCode;
+        doc.currencyDigits = policy.currencyDigits;
+      }
       if (context.counterQuote) {
         doc._id = context.counterQuote.id;
         doc.counter_revision = context.counterQuote.revision;
