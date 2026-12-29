@@ -6512,5 +6512,17 @@
   "lang_modern_keys_edit": "ショートカットキー · 編集",
   "lang_modern_quote_range": "開始日と同じかそれ以降の終了日を選択します。",
   "lang_quote_print_notes": "メモ (見積書に印刷)",
-  "lang_receipt_back": "領収書に戻る"
+  "lang_receipt_back": "領収書に戻る",
+  "lang_modern_pay_later": "後払い",
+  "lang_modern_pay_full": "全額支払い",
+  "lang_modern_cash_today": "本日の現金受取額",
+  "lang_modern_minimum": "本日必要な最低現金額",
+  "lang_modern_no_credit": "掛売りは利用できません。「全額支払い」を選び、{amount}をお支払いください。",
+  "lang_modern_below": "{amount}未満の金額を小数点以下{digits}桁以内で入力してください。",
+  "lang_modern_exceeded": "与信限度額を超えています。",
+  "lang_modern_zero_cash": "全額を未払いにするには0を入力してください。",
+  "lang_modern_record_due": "未払い残高を記録",
+  "lang_modern_partial": "一部入金を確定",
+  "lang_modern_record_unpaid": "未払いの売上を記録",
+  "lang_modern_credit_changed": "顧客の与信状況が変わりました。支払い内容を再確認してください。"
 }

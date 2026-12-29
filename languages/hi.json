@@ -6591,5 +6591,17 @@
   "lang_modern_keys_edit": "शॉर्टकट कुंजियां · संपादित करें",
   "lang_modern_quote_range": "प्रारंभ तिथि पर या उसके बाद अंतिम तिथि चुनें।",
   "lang_quote_print_notes": "टिप्पणियां (कोटेशन पर छपती हैं)",
-  "lang_receipt_back": "रसीद पर वापस जाएं"
+  "lang_receipt_back": "रसीद पर वापस जाएं",
+  "lang_modern_pay_later": "बाद में भुगतान",
+  "lang_modern_pay_full": "पूरा भुगतान",
+  "lang_modern_cash_today": "आज मिली नकद राशि",
+  "lang_modern_minimum": "आज न्यूनतम नकद राशि",
+  "lang_modern_no_credit": "उधार उपलब्ध नहीं है। {amount} चुकाने के लिए “पूरा भुगतान” चुनें।",
+  "lang_modern_below": "{amount} से कम राशि दर्ज करें। दशमलव के बाद अधिकतम {digits} अंक रखें।",
+  "lang_modern_exceeded": "उधार की सीमा पार हो गई है।",
+  "lang_modern_zero_cash": "पूरी राशि बकाया रखने के लिए 0 दर्ज करें।",
+  "lang_modern_record_due": "बकाया राशि दर्ज करें",
+  "lang_modern_partial": "आंशिक भुगतान की पुष्टि करें",
+  "lang_modern_record_unpaid": "बिना भुगतान की बिक्री दर्ज करें",
+  "lang_modern_credit_changed": "ग्राहक का उधार बदल गया है। भुगतान दोबारा जाँचें।"
 }

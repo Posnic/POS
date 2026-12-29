@@ -296,6 +296,58 @@ module.exports=async function creditSale(page,db,{product='Cro',name='Willow Boo
             return require('./later-shift.cjs')(page,db,register,second,capture,onShift,product,restart);
         }
     }
+    if(process.argv.includes('--credit-locales')){
+        await customers.updateOne({_id:customer._id},{$set:{creditLimit:55,'creditLimitUnit.amount':55}});
+        for(const code of ['fr','es','hi','ja','zh-CN','zh-TW']){
+            const pack=require('../../../languages/'+code+'.json');
+            await page.evaluate(locale=>localStorage.setItem('language_code',locale),code);
+            // Only discard the unsaved fixture basket after checking cancellation.
+            let prompt;
+            const discard=dialog=>{
+                prompt=dialog.type();
+                return prompt==='beforeunload'?dialog.accept():dialog.dismiss();
+            };
+            page.on('dialog',discard);
+            try{await page.reload({waitUntil:'domcontentloaded',timeout:20000});}
+            finally{page.off('dialog',discard);}
+            if(code!=='fr')assert.equal(prompt,'beforeunload',code);
+            await page.waitForSelector('.layout-choice',{visible:true,timeout:20000});
+            if(!await page.$('.keyboard-sale'))await page.select('.layout-choice','keyboard');
+            await wait('#product-query');
+            await nextSale();
+            await page.waitForSelector('#credit-help bdi',{visible:true,timeout:6000});
+            const state=()=>page.evaluate(locale=>{
+                const text=selector=>document.querySelector(selector).textContent.trim();
+                const amount=new Intl.NumberFormat(locale,{style:'currency',currency:'INR'}).format(30);
+                const fits=['#cash','#pay-later','#confirm','#credit-help'].every(selector=>{
+                    const el=document.querySelector(selector);
+                    return el.scrollWidth<=el.clientWidth+1;
+                });
+                return {amount,full:text('#pay-later'),label:text('#credit-review label'),
+                    hint:text('#credit-help'),action:text('#confirm'),fits};
+            },code);
+            const info=await state();
+            assert.equal(info.label,pack.lang_modern_cash_today,code);
+            assert.equal(info.full,pack.lang_modern_pay_full,code);
+            assert.equal(info.hint,pack.lang_modern_minimum+' · '+info.amount,code);
+            assert.equal(info.action,pack.lang_modern_record_due,code);
+            assert.ok(info.fits,code);
+            await type('2');
+            assert.equal((await state()).hint,pack.lang_modern_exceeded+' '+info.hint,code);
+            assert.ok(await page.$('#confirm:disabled'));
+            await capture('minimum-'+code);
+            await type('9');
+            assert.ok(await page.$('#confirm:disabled'));
+            await press('Backspace');await press('Backspace');await type('30');
+            assert.equal((await state()).action,pack.lang_modern_partial,code);
+            assert.ok((await state()).fits,code);
+            await press('Escape');
+            await wait('#product-query:focus');
+            assert.equal(await sales.countDocuments(),initial+2);
+            console.log('STATE credit locale',code,'verified minimum, refusal, correction and cancel');
+        }
+        return;
+    }
     await nextSale();
     const help=text=>page.waitForFunction(value=>document.querySelector('#credit-help').textContent.includes(value),
         {timeout:5000},text);

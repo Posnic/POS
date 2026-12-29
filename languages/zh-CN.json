@@ -6530,5 +6530,17 @@
   "lang_modern_keys_restored": "已恢复默认设置",
   "lang_modern_keys_saved": "已保存快捷键",
   "lang_modern_keys_scope": "更改仅适用于你在此设备上当前门店的个人设置。",
-  "lang_modern_keys_used": "此快捷键已分配。请尝试其他组合。"
+  "lang_modern_keys_used": "此快捷键已分配。请尝试其他组合。",
+  "lang_modern_pay_later": "稍后付款",
+  "lang_modern_pay_full": "全额付款",
+  "lang_modern_cash_today": "今日实收现金",
+  "lang_modern_minimum": "今日最低现金收款额",
+  "lang_modern_no_credit": "无可用信用额度。请选择“全额付款”并收取 {amount}。",
+  "lang_modern_below": "请输入小于 {amount} 的金额，最多保留 {digits} 位小数。",
+  "lang_modern_exceeded": "已超出信用额度。",
+  "lang_modern_zero_cash": "输入 0 可将全额记为欠款。",
+  "lang_modern_record_due": "记录欠款余额",
+  "lang_modern_partial": "确认部分付款",
+  "lang_modern_record_unpaid": "记录未付款销售",
+  "lang_modern_credit_changed": "客户信用额度已变更。请重新核对付款信息。"
 }
