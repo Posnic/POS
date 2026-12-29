@@ -191,10 +191,20 @@ The supervisor can create one `sandboxOAuth({ binding, clientId, clientSecret, r
 
 1. Authenticate the manager and resolve the current shop, branch, package digest, company and staff account on the server. The supplied access check must require both current release approval and till permissions. Bind one supervisor instance to that identity. Keep the session identifier private.
 2. Redirect the manager to the URL returned by `await oauth.begin(sessionId)`. Pass an opaque, high-entropy server session identifier. Only the accounting permission is requested. On the registered callback, use the trusted configured origin and the original request path and query. Call `await oauth.complete(sessionId, callbackUrl)` in the same session. Exclude callback queries and credentials from logs, remove the query by redirecting immediately and set a no-referrer policy. The state expires after five minutes. Each validated callback is consumed once.
-3. Supply `sandbox: { authorization: oauth.authorization, assertAccess: oauth.assertAccess }` to the listener. The supervisor checks access before refresh, shares one rotation among concurrent requests and keeps the newest refresh token private. The credential lives in memory. Restarting requires a new authorization. Never run multiple independent refreshers for the same grant.
+3. Supply `sandbox: { authorization: oauth.authorization, assertAccess: oauth.assertAccess }` to the listener. The supervisor checks access before refresh, shares one rotation among concurrent requests and keeps the newest refresh token private. The default in-memory version requires a new authorization after restart. For persistent consent use the encrypted store below. Never run multiple independent refreshers for the same grant.
 4. On an authenticated company disconnect, stop new exports, disconnect the shared journal and call `await oauth.disconnect()`. Local access closes immediately. If remote revocation fails, retry disconnect and verify revocation with Intuit before reconnecting. A till disconnect only clears the local mapping.
 
-Use `node --test tests/extension-quickbooks-oauth.test.cjs` for offline authorization cases. Tests inject synthetic Intuit responses. Deploying the authenticated callback, protecting persistent grants and verifying live authorization remain separate release gates.
+Use `node --test tests/extension-quickbooks-oauth.test.cjs` for offline authorization cases. Tests inject synthetic Intuit responses. Deploying the authenticated callback, provisioning the supervisor key and verifying live authorization remain separate release gates.
+
+#### Retaining sandbox consent across supervisor restarts
+
+For the persistent pilot call `await openSandboxOAuth(options, { db, key })` from the same supervisor module. Use the same options as the memory-only version. Supply a dedicated 32-byte random key as a Buffer from protected supervisor storage, separate from MongoDB, transport keys and the ZIP. Use the isolated `quickbooks_sandbox` database with journaled writes. Never put the key in an extension setting, browser, log, test screenshot or shared journal.
+
+The encrypted record in `sandbox_oauth_grants` binds one client and realm to the exact callback, shop, branch, staff account, company, extension and digest. After opening, call the live access check before reading a token. The listener does this for every operation. If the key, binding or callback changes, disconnect using the previous configuration before provisioning the replacement. If the original key is lost, revoke the app in Intuit and verify revocation before resetting the supervisor. Keep a single supervisor for the realm.
+
+Each write checks the previous record version. Before a refresh leaves the supervisor, the stored grant moves to a state that permits only revocation. An interrupted refresh requires a disconnect and a new authorization. A failed disconnect can be retried after restart. If the provider accepted a rotation and its response was lost, verify revocation with Intuit because the last known token may already be obsolete. An interrupted initial exchange reserves the record for five minutes. Browser consent sessions never survive restart.
+
+Run `node --test tests/extension-quickbooks-vault.test.cjs` with the local MongoDB binary configured. The test uses random keys, synthetic grants and isolated data. Deployment still requires protected key provisioning and live recovery checks.
 
 #### Recording a verified receipt on the till
 

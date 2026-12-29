@@ -1,6 +1,6 @@
 'use strict';
 // One confidential supervisor per sandbox binding. Nothing in this module goes
-// into the extension archive. Losing the process requires a new authorization.
+// into the extension archive. Persistence is opt-in via openSandboxOAuth.
 const { randomBytes } = require('node:crypto');
 const authorizeUrl = 'https://appcenter.intuit.com/connect/oauth2';
 const tokenUrl = 'https://oauth.platform.intuit.com/oauth2/v1/tokens/bearer';
@@ -10,9 +10,24 @@ const denied = () => Error('Reconnect the approved sandbox company');
 const token = s => typeof s === 'string' && /^[A-Za-z0-9._~+/=-]{1,8192}$/.test(s);
 const fields = ['extensionId', 'packageDigest', 'license', 'branchId', 'userId', 'shop', 'company', 'realmId'];
 
-function sandboxOAuth({ binding, clientId, clientSecret, redirectUri, assertAccess,
-  fetcher = fetch, now = Date.now }) {
-  const owner = Object.freeze(Object.fromEntries(fields.map(k => [k, binding?.[k]])));
+const ownerFor = binding => Object.freeze(Object.fromEntries(fields.map(k => [k, binding?.[k]])));
+
+function sandboxOAuth(options) {
+  return create(options);
+}
+
+async function openSandboxOAuth(options, storage) {
+  const owner = ownerFor(options.binding);
+  const config = { ...options, binding:owner };
+  const vault = await require('./quickbooks-sandbox-vault.cjs').openVault(
+    storage, owner, config.clientId, config.redirectUri
+  );
+  return create(config, vault);
+}
+
+function create({ binding, clientId, clientSecret, redirectUri, assertAccess,
+  fetcher = fetch, now = Date.now }, vault) {
+  const owner = ownerFor(binding);
   if (owner.extensionId !== 'example.quickbooks-sandbox' ||
       !fields.every(k => typeof owner[k] === 'string' && owner[k]) ||
       !/^[a-f0-9]{64}$/.test(owner.packageDigest) ||
@@ -24,10 +39,19 @@ function sandboxOAuth({ binding, clientId, clientSecret, redirectUri, assertAcce
     throw Error('Invalid sandbox OAuth configuration');
 
   let pending, grant, flight, closing, revokeToken;
-  let generation = 0;
+  let generation = 0, reservedUntil = 0;
+  let checked = false;
+  if (vault?.initial) {
+    const saved = vault.initial;
+    delete vault.initial;
+    if (saved.status === 'active') grant = saved.grant;
+    else if (saved.status === 'revoking') revokeToken = saved.refreshToken;
+    else if (saved.status === 'authorizing') reservedUntil = saved.until;
+    else throw denied();
+  }
   async function check(operation) {
     const epoch = generation;
-    if (closing || revokeToken || await assertAccess(owner, operation) !== true ||
+    if (closing || revokeToken || reservedUntil > now() || await assertAccess(owner, operation) !== true ||
         epoch !== generation || closing || revokeToken)
       throw denied();
   }
@@ -64,8 +88,18 @@ function sandboxOAuth({ binding, clientId, clientSecret, redirectUri, assertAcce
   function exchange(body, operation) {
     const started = now();
     flight = (async () => {
-      let rotated;
+      let rotated, reserved = false;
       try {
+        // Reserve the only refresh attempt before sending it. A crash at
+        // this point must never replay a possibly consumed refresh token.
+        if (vault) {
+          if (grant) await vault.save({ status:'revoking', refreshToken:grant.refreshToken });
+          else {
+            await vault.save({ status:'authorizing', until:started + 300000 });
+            reserved = true;
+          }
+          if (closing) throw denied();
+        }
         const result = await post(tokenUrl, body);
         if (!token(result?.access_token) || !token(result.refresh_token) ||
             result.token_type?.toLowerCase() !== 'bearer' || result.error ||
@@ -81,11 +115,19 @@ function sandboxOAuth({ binding, clientId, clientSecret, redirectUri, assertAcce
         rotated = next.refreshToken;
         if (closing || await assertAccess(owner, operation) !== true || closing ||
             next.expiresAt <= now() + 60000 || next.refreshUntil <= now()) throw denied();
+        if (vault) {
+          await vault.save({ status:'active', grant:next });
+          if (closing) throw denied();
+        }
         grant = next;
+        checked = true;
         revokeToken = undefined;
       } catch {
         revokeToken = rotated ?? revokeToken ?? grant?.refreshToken;
         grant = undefined;
+        checked = false;
+        if (vault && rotated) await vault.save({ status:'revoking', refreshToken:rotated });
+        else if (reserved) await vault.clear();
         throw denied();
       } finally {
         flight = undefined;
@@ -97,6 +139,7 @@ function sandboxOAuth({ binding, clientId, clientSecret, redirectUri, assertAcce
   async function begin(session) {
     const epoch = generation;
     await check('sandbox.export');
+    if (vault) await vault.current();
     if (epoch !== generation || !token(session) || session.length < 16 || flight || grant || pending?.until > now()) throw denied();
     const state = randomBytes(32).toString('hex');
     pending = { state, session, until:now() + 300000 };
@@ -124,23 +167,34 @@ function sandboxOAuth({ binding, clientId, clientSecret, redirectUri, assertAcce
   }
 
   async function ensure(bound, operation) {
+    try { return await verify(bound, operation); }
+    catch (error) { checked = false; throw error; }
+  }
+
+  async function verify(bound, operation) {
     if (!fields.every(k => bound?.[k] === owner[k]) ||
         !['sandbox.export','sandbox.reconcile'].includes(operation)) throw denied();
     const epoch = generation;
     if (flight) await flight;
     await check(operation);
+    if (vault) {
+      if (flight) await flight;
+      await vault.current();
+      if (flight) await flight;
+    }
     if (epoch !== generation) throw denied();
     if (!grant || grant.refreshUntil <= now()) throw denied();
     if (grant.expiresAt <= now() + 60000) {
       await (flight || exchange({ grant_type:'refresh_token', refresh_token:grant.refreshToken }, operation));
       await check(operation);
     }
-    if (epoch !== generation || !grant) throw denied();
+    if (epoch !== generation || !grant || closing) throw denied();
+    checked = true;
     return true;
   }
 
   function authorization() {
-    if (closing || revokeToken || !grant || grant.expiresAt <= now() || grant.refreshUntil <= now())
+    if (!checked || closing || revokeToken || !grant || grant.expiresAt <= now() || grant.refreshUntil <= now())
       throw denied();
     return Object.freeze({ ...owner, environment:'sandbox', accessToken:grant.accessToken,
       expiresAt:grant.expiresAt });
@@ -149,13 +203,16 @@ function sandboxOAuth({ binding, clientId, clientSecret, redirectUri, assertAcce
   function disconnect() {
     if (closing) return closing;
     generation++;
+    checked = false;
     pending = undefined;
     revokeToken ??= grant?.refreshToken;
     grant = undefined;
     closing = (async () => {
       await flight?.catch(() => {});
       if (revokeToken) {
+        if (vault) await vault.save({ status:'revoking', refreshToken:revokeToken });
         await post(revokeUrl, { token:revokeToken });
+        if (vault) await vault.clear();
         revokeToken = undefined;
       }
     })().finally(() => { closing = undefined; });
@@ -164,4 +221,4 @@ function sandboxOAuth({ binding, clientId, clientSecret, redirectUri, assertAcce
 
   return { begin, complete, disconnect, authorization, assertAccess:ensure };
 }
-module.exports = { sandboxOAuth };
+module.exports = { sandboxOAuth, openSandboxOAuth };

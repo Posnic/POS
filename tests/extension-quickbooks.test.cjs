@@ -373,7 +373,9 @@ test('sandbox transport binds the company, reconciles lost replies and never pos
   const oauthCalls = [];
   const session = 'synthetic-manager-session';
   const redirectUri = 'https://sandbox.example.test/callback';
-  const oauth = require('../examples/extensions/quickbooks-sandbox-oauth.cjs').sandboxOAuth({
+  const { openSandboxOAuth } = require('../examples/extensions/quickbooks-sandbox-oauth.cjs');
+  const storage = { db, key:require('node:crypto').randomBytes(32) };
+  const openGrant = () => openSandboxOAuth({
     binding, clientId:'fixture', clientSecret:'fake-client-secret', redirectUri,
     assertAccess: async (owner, operation) => approved && a.assertAccess(owner, operation),
     fetcher:async (url, input) => {
@@ -385,12 +387,13 @@ test('sandbox transport binds the company, reconciles lost replies and never pos
       return Response.json({ access_token:'synthetic-only', refresh_token:'fake-refresh-token',
         token_type:'bearer', expires_in:3600, x_refresh_token_expires_in:8640000 });
     },
-  });
+  }, storage);
+  let oauth = await openGrant();
   const options = {
     db, binding, secret, till: a, readEvent: config.readEvent,
     sandbox: {
       authorization: () => ({...oauth.authorization(), branchId:grant.branchId}), fetcher,
-      assertAccess: oauth.assertAccess,
+      assertAccess: (...args) => oauth.assertAccess(...args),
     },
   };
   await assert.rejects(listenSandbox({ ...options, binding: { ...binding, extensionId: 'example.accounting' } }));
@@ -409,6 +412,10 @@ test('sandbox transport binds the company, reconciles lost replies and never pos
   await oauth.complete(session, redirectUri + '?code=synthetic&realmId=' + binding.realmId +
     '&state=' + consent.searchParams.get('state'));
   assert.equal(oauthCalls.length, 1);
+  oauth = await openGrant();
+  assert.throws(oauth.authorization);
+  assert.doesNotMatch(JSON.stringify(await db.collection('sandbox_oauth_grants').findOne()),
+    /fake-refresh-token|fake-client-secret|synthetic-only/);
   await assert.rejects(send(source.eventId, {actor: {...actor, permissions:['read']}}),
     { code: 'extension_connector_permission_denied' });
   await assert.rejects(send(source.eventId, {actor: {...actor, userId: '4'.repeat(24)}}), denied);
@@ -526,6 +533,8 @@ test('sandbox transport binds the company, reconciles lost replies and never pos
   }
   const beforeDisconnect = calls.length;
   await oauth.disconnect();
+  assert.equal(await db.collection('sandbox_oauth_grants').countDocuments(), 0);
+  oauth = await openGrant();
   await assert.rejects(send(source.eventId), denied);
   assert.equal(calls.length, beforeDisconnect);
   assert.equal(oauthCalls.length, 2);
