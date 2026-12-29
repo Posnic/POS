@@ -883,6 +883,32 @@ label{
     font-size: 9px;
 }
 
+/* Keep the complete import result visible on desktop, including Status. */
+@media (min-width: 992px) and (hover: hover) and (pointer: fine) {
+    #import_modal .modal-dialog {
+        max-width: 880px;
+    }
+
+    #import_modal .hide-import-table {
+        max-height: 40vh !important;
+        overflow: auto !important;
+    }
+
+    #import_modal .import-table > tbody > tr > td,
+    #import_modal .import-table > thead > tr > th {
+        font-size: 14px;
+        line-height: 1.4;
+        padding: 8px;
+        white-space: normal;
+        overflow-wrap: anywhere;
+    }
+
+    #import_modal #importNumberHelp,
+    #import_modal #errorMessages:not(:empty) {
+        margin: 0 16px 12px;
+    }
+}
+
 input[type="checkbox"], .checkbox input[type="checkbox"], .checkbox-inline input[type="checkbox"] {
     position: relative;
     -webkit-appearance: none;
