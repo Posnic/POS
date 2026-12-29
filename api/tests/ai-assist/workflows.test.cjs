@@ -39415,7 +39415,7 @@ test('tax estimate to stock and conditional alternatives refresh only shortages 
   const selected=await turn('Use three of the first alternative');
   assert.deepEqual(selected.presentation.rows,[['Lime juice',3,5,'Available'],['Black tea',1,6,'Available']]);
   const estimate=await turn(total);
-  assert.deepEqual(estimate.presentation.stats,[['Tax included','INR 50.00'],['Estimated total','INR 450.00']]);
+  assert.deepEqual(estimate.presentation.stats,[['Tax amount','INR 50.00'],['Estimated total','INR 450.00']]);
   assert.deepEqual(await db.collection('items').find(scope).sort({_id:1}).toArray(),before);
   await turn('Check availability for 2 Pear juice and 1 Black tea');
   await db.collection('items').updateOne({_id:juice},{$set:{available_quantity:4}});
@@ -39439,7 +39439,7 @@ test('read-only estimates reconcile inclusive and exclusive catalog taxes with c
   assert.equal(reply.intent,'price_estimate',JSON.stringify(reply));
   assert.match(reply.answer,/318.00/);
   assert.deepEqual(reply.presentation.rows,[['Estimate Soda',2,'INR 18.00','INR 198.00'],['Estimate Tea',1,'INR 20.00','INR 120.00']]);
-  assert.deepEqual(reply.presentation.stats,[['Tax included','INR 38.00'],['Estimated total','INR 318.00']]);
+  assert.deepEqual(reply.presentation.stats,[['Tax amount','INR 38.00'],['Estimated total','INR 318.00']]);
   assert.deepEqual([await sales.countDocuments(scope),await reviews.countDocuments({})],before);
   assert.equal((await db.collection('items').findOne({_id:second})).available_quantity,0);
   await setMode('ask');

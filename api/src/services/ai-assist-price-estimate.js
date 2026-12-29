@@ -3556,7 +3556,7 @@ async function fromChat(req, question, prefs, selected) {
             columns: ['Item', 'Qty', 'Tax', 'Line total'],
             rows: rows.map((row) => [row.name, row.quantity, format(row.tax), format(row.total)]),
             stats: [
-              ['Tax included', format(tax)],
+              ['Tax amount', format(tax)],
               ['Estimated total', total],
             ],
             ...(header.roundOffForDoc
