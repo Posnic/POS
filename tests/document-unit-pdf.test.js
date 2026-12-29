@@ -98,3 +98,32 @@ for (const paper of ['a5', 'a4', 'letter']) {
     });
   }
 }
+
+const invoices = fs.readFileSync(path.join(__dirname, '../frontend/static/script/js/modules/js/invoices.js'), 'utf8');
+const invoiceStart = invoices.indexOf('PosnicPro.invoices = {');
+vm.runInNewContext(invoices.slice(invoiceStart, invoices.indexOf('\n};', invoiceStart) + 3), { PosnicPro });
+
+for (const [currencyCode, currencyDigits, amount, paid, due] of [
+  ['JPY', 0, '120', '100', '20'],
+  ['USD', 2, '120.50', '100.00', '20.50'],
+  ['KWD', 3, '120.505', '100.000', '20.505'],
+]) {
+  test('invoice PDF uses saved ' + currencyCode + ' for prices, paid and balance', () => {
+    const inv = {
+      currencyCode, currencyDigits, invoice_id: 'INV-77', status: 'partial',
+      sale_id: 'sale', created_date: '2026-12-29', paid_amount: Number(paid),
+      balance: Number(due), total: Number(amount), subtotal: Number(amount),
+      items: [{ item_name: 'Coffee', qty: 1, unit_price: Number(amount), line_total: Number(amount) }],
+    };
+    const opts = PosnicPro.invoices._pdfOpts(inv);
+    opts.paperSize = 'a5';
+    const doc = PosnicPro.quotes._buildPdf(jsPDF, inv, { name: 'Bakery' }, null, opts);
+    const bytes = Buffer.from(doc.output('arraybuffer'));
+    const pdf = bytes.toString('latin1');
+    if (process.env.POSNIC_PDF_EVIDENCE)
+      fs.writeFileSync(path.join(process.env.POSNIC_PDF_EVIDENCE, currencyCode + '.pdf'), bytes);
+    assert.ok(pdf.split('(' + currencyCode + ' ' + amount + ')').length >= 5, 'unit, line, subtotal, total');
+    for (const value of [paid, due]) assert.ok(pdf.includes('(' + currencyCode + ' ' + value + ')'), value);
+    assert.ok(!pdf.includes('(Rs '));
+  });
+}

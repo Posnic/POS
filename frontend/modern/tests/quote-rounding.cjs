@@ -775,6 +775,13 @@ exports.exercise = async (
             null,
             options
           );
+          if (kind === 'invoices' && document.currencyCode) {
+            const text = pdf.output();
+            for (const value of [document.total, document.balance, document.paid_amount]) {
+              const expected = document.currencyCode + ' ' + Number(value || 0).toFixed(document.currencyDigits);
+              if (!text.includes('(' + expected + ')')) throw Error('Missing saved invoice amount ' + expected);
+            }
+          }
           return pdf.output('datauristring').split(',')[1];
         },
         kind,

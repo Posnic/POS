@@ -859,9 +859,6 @@ PosnicPro.invoices = {
     },
 
     /* --------------------------------------------------------------- PDF -- */
-    _pdfMoney: function (n) {
-        return 'Rs ' + Number(n || 0).toLocaleString('en-IN', { minimumFractionDigits: 2, maximumFractionDigits: 2 });
-    },
     _dmy: function (v) {
         if (!v) { return ''; }
         var dt = new Date(v);
@@ -888,8 +885,8 @@ PosnicPro.invoices = {
             ].filter(Boolean),
             stamp: PosnicPro.invoices._stamp(inv),
             afterTotal: booked ? [
-                { label: PosnicPro.i18n.t('lang_paid', 'Paid'), value: PosnicPro.invoices._pdfMoney(inv.paid_amount) },
-                { label: PosnicPro.i18n.t('lang_balance_due_2', 'BALANCE DUE'), value: PosnicPro.invoices._pdfMoney(inv.balance), bold: true }
+                { label: PosnicPro.i18n.t('lang_paid', 'Paid'), value: Number(inv.paid_amount || 0) },
+                { label: PosnicPro.i18n.t('lang_balance_due_2', 'BALANCE DUE'), value: Number(inv.balance || 0), bold: true }
             ] : []
         };
     },

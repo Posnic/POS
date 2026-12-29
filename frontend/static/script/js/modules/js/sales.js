@@ -11390,8 +11390,17 @@ PosnicPro.quotes = {
             .replace(/\u20b9\s?/g, 'Rs ').replace(/\u20ac\s?/g, 'EUR ').replace(/\u00a3\s?/g, 'GBP ')
             .replace(/\s+/g, ' ').trim();
         };
+        // An outlet can change currency after issue. Use one document policy
+        // for every price, including amounts paid and still due.
+        var code = /^[A-Z]{3}$/.test(q.currencyCode || '') ? q.currencyCode : '';
+        var label = code || txt(q.currencySymbol || PosnicPro.local.get('currencySign') || '');
+        var digits = q.currencyDigits;
+        if (!Number.isInteger(digits) || digits < 0 || digits > 4) {
+          digits = code ? new Intl.NumberFormat('en', { style: 'currency', currency: code })
+            .resolvedOptions().maximumFractionDigits : 2;
+        }
         var money = function (n) {
-          return (txt(PosnicPro.local.get('currencySign') || '') + ' ' + Number(n || 0).toFixed(2)).trim();
+          return (label + ' ' + Number(n || 0).toFixed(digits)).trim();
         };
         var dmy = function (v) {
           if (!v) { return ''; }
@@ -11633,7 +11642,7 @@ PosnicPro.quotes = {
             ensure(8);
             doc.setFont('helvetica', row.bold ? 'bold' : 'normal'); doc.setFontSize(9.5); doc.setTextColor(row.bold ? 26 : 70, row.bold ? 32 : 78, row.bold ? 44 : 92);
             doc.text(txt(row.label), totX, y + 2);
-            doc.text(txt(row.value), R, y + 2, { align: 'right' });
+            doc.text(typeof row.value === 'number' ? money(row.value) : txt(row.value), R, y + 2, { align: 'right' });
             y += 6;
           });
           y += 2;
