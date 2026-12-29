@@ -113,7 +113,7 @@ async function shadowLogin(req, res) {
       ...(shadowActor === 'owner'
         ? { targetUserId: String(claims.uid), ownerExpiresAt: new Date(Date.now() + 7200000) }
         : {}),
-      ...(claims.supportBranch ? { targetUserId: claims.uid, branchId: claims.supportBranch, supportExpiresAt: new Date(Date.now() + 7200000) } : {}),
+      ...(claims.supportBranch ? { supportRevision: claims.supportRevision ?? 0, targetUserId: claims.uid, branchId: claims.supportBranch, supportExpiresAt: new Date(Date.now() + 7200000) } : {}),
       from: claims.from || null,
     });
   } catch (e) {
@@ -121,6 +121,17 @@ async function shadowLogin(req, res) {
       return res.status(401).send('This link has already been used. Ask for a new one.');
     }
     throw e;
+  }
+
+  // Check after inserting the grant. A concurrent pause either closes this
+  // record or has already advanced the minimum accepted revision.
+  if (claims.supportBranch && String(claims.by).startsWith('reseller:')) {
+    const floor = await spent.findOne({ jti: 'reseller-support-floor' });
+    const revision = claims.supportRevision ?? 0;
+    if (!Number.isSafeInteger(revision) || revision !== (floor?.revision ?? 0)) {
+      await spent.updateOne({ jti: claims.jti }, { $set: { endedAt: new Date(), endReason: 'reseller_pause' } });
+      return res.status(401).send('This support link has expired. Ask for a new one.');
+    }
   }
 
   const User = require('../models/user.model');

@@ -83,3 +83,24 @@ describe('neutral portal outlet selection', () => {
     expect(res.send.mock.calls[0][0]).toContain('"branch_name":"East"');
   });
 });
+
+test.each([undefined, 1, 3])('requires a fresh reseller link after a shop pause (revision %s)', async supportRevision => {
+  const grants = {
+    createIndex: async () => {},
+    insertOne: jest.fn(),
+    findOne: jest.fn().mockResolvedValue({ revision: 2 }),
+    updateOne: jest.fn(),
+  };
+  currentDb.mockReturnValue({ collection: () => grants });
+  const claims = {
+    purpose: 'shadow', uid: '507f1f77bcf86cd799439011', jti: 'pending-link',
+    by: 'reseller:owner@example.test', actor: 'support',
+    supportBranch: '507f1f77bcf86cd799439012', supportRevision,
+  };
+  const token = jwt.sign(claims, 'test-shadow-secret', { expiresIn: '60s' });
+  const res = { cookie: jest.fn(), send: jest.fn(), status: jest.fn().mockReturnThis() };
+  await shadowLogin({ headers: {}, query: { token }, session: {} }, res);
+  expect(grants.findOne).toHaveBeenCalledWith({ jti: 'reseller-support-floor' });
+  expect(res.status).toHaveBeenCalledWith(401);
+  expect(res.cookie).not.toHaveBeenCalled();
+});
