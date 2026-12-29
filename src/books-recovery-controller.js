@@ -168,6 +168,9 @@ function create({directory,safeStorage,origin,chooseFile}){
    const {bundleHash,operation:ignored,passphrase,...confirmation}=input;return await store.save(confirmation);
   }finally{busy=false;}
  }
- return Object.freeze({review,prepare,compare,checkPending,reconcile,replacement,approval,coverage,activation});
+ const actions={review,prepare,compare,checkPending,reconcile,replacement,approval,coverage,activation};
+ return Object.freeze(Object.fromEntries(Object.entries(actions).map(([name,action])=>[
+  name,(...args)=>backup.withinRecovery(()=>action(...args))
+ ])));
 }
 module.exports={create};

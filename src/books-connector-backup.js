@@ -40,8 +40,32 @@ function seal(options,passphrase){
  const salt=crypto.randomBytes(16),iv=crypto.randomBytes(12),key=derive(passphrase,salt);let plain;
  try{plain=Buffer.from(JSON.stringify(snapshot(options)));if(plain.length>limit)fail();const cipher=crypto.createCipheriv('aes-256-gcm',key,iv);cipher.setAAD(magic);const body=Buffer.concat([cipher.update(plain),cipher.final()]);return Buffer.concat([magic,salt,iv,cipher.getAuthTag(),body]);}finally{key.fill(0);plain?.fill(0);}
 }
+// Keep at most one derived key for the lifetime of one native recovery action.
+// Each read still authenticates and validates the complete archive and returns
+// a new manifest. Never share the key with another action or a later timer.
+const recoveryAction=new (require('node:async_hooks').AsyncLocalStorage)();
+async function withinRecovery(work){
+ const state={closed:false};
+ return recoveryAction.run(state,async()=>{
+  try{return await work();}
+  finally{
+   state.closed=true;
+   state.key?.fill(0);
+   state.key=state.passphrase=state.salt=null;
+  }
+ });
+}
+function archiveKey(passphrase,salt){
+ const state=recoveryAction.getStore();
+ if(!state||state.closed)return derive(passphrase,salt);
+ if(state.key&&state.passphrase===passphrase&&state.salt.equals(salt))return Buffer.from(state.key);
+ const key=derive(passphrase,salt);
+ state.key?.fill(0);
+ state.key=Buffer.from(key);state.salt=Buffer.from(salt);state.passphrase=passphrase;
+ return key;
+}
 function open(bytes,passphrase){
- if(!Buffer.isBuffer(bytes)||bytes.length<magic.length+45||bytes.length>limit+magic.length+44||!bytes.subarray(0,magic.length).equals(magic))fail();const start=magic.length,key=derive(passphrase,bytes.subarray(start,start+16));let plain;
+ if(!Buffer.isBuffer(bytes)||bytes.length<magic.length+45||bytes.length>limit+magic.length+44||!bytes.subarray(0,magic.length).equals(magic))fail();const start=magic.length,key=archiveKey(passphrase,bytes.subarray(start,start+16));let plain;
  try{const cipher=crypto.createDecipheriv('aes-256-gcm',key,bytes.subarray(start+16,start+28));cipher.setAAD(magic);cipher.setAuthTag(bytes.subarray(start+28,start+44));plain=Buffer.concat([cipher.update(bytes.subarray(start+44)),cipher.final()]);return validate(JSON.parse(plain.toString('utf8')));}catch{fail();}finally{key.fill(0);plain?.fill(0);}
 }
 function stage(bytes,passphrase,options){return stageManifest(open(bytes,passphrase),hash(bytes),options);}
@@ -142,4 +166,4 @@ function stageFile(file,passphrase,{expectedHash,...options}){
  const bytes=readFile(file);if(hash(bytes)!==expectedHash)fail();
  return stage(bytes,passphrase,options);
 }
-module.exports={snapshot,seal,open,validate,stage,inspectStaged,save,checkFile,stageFile,reviewFile,stageManifest,inspectManifest,readEncryptedFile:readFile};
+module.exports={withinRecovery,snapshot,seal,open,validate,stage,inspectStaged,save,checkFile,stageFile,reviewFile,stageManifest,inspectManifest,readEncryptedFile:readFile};

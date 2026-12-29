@@ -50,6 +50,35 @@ test('replacement keeps a protected held identity and exact claim after lost sub
  }
  const backup=require('../src/books-connector-backup'),password=crypto.randomBytes(20).toString('hex');
  const archive=backup.seal({directory:pairingDirectory,safeStorage,isQuiescent:()=>true},password);
+ // Measure KDF calls independently of CPU speed. Mutations, password
+ // changes and work outside the current action must still be checked.
+ const originalKdf=crypto.scryptSync,derived=[];
+ crypto.scryptSync=(...args)=>{const key=originalKdf(...args);derived.push(key);return key;};
+ try{
+  const start=performance.now();
+  for(let i=0;i<5;i++)backup.open(archive,password);
+  const baseline=performance.now()-start;
+  assert.equal(derived.length,5);
+  const timed=performance.now();
+  await backup.withinRecovery(async()=>{
+   for(let i=0;i<5;i++){
+    await Promise.resolve();
+    const manifest=backup.open(Buffer.from(archive),password);
+    assert.ok(manifest.files.length>0);manifest.files.length=0;
+   }
+   assert.equal(derived.length,6);
+   console.log('Five archive reads (ms)',Math.round(baseline),Math.round(performance.now()-timed));
+   const altered=Buffer.from(archive);altered[altered.length-1]^=1;
+   assert.throws(()=>backup.open(altered,password));
+   assert.throws(()=>backup.open(archive,password+'wrong'));
+   await backup.withinRecovery(async()=>backup.open(archive,password));
+   assert.equal(derived.length,8);
+  });
+  await assert.rejects(backup.withinRecovery(async()=>{backup.open(archive,password);throw Error('abort');}),/abort/);
+  backup.open(archive,password);
+  assert.equal(derived.length,10);
+  assert.ok(derived.every(key=>key.every(byte=>byte===0)));
+ }finally{crypto.scryptSync=originalKdf;}
  const restored={directory:path.join(root,'staged-backup'),safeStorage,origin:options.origin,scopes:[other,scope]};
  backup.stage(archive,password,restored);
  assert.equal(backup.inspectStaged(archive,password,restored).shops.length,2);
