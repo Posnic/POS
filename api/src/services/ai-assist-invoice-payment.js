@@ -52,7 +52,7 @@ function terms(text) {
   )
     return { payoff: true, ...method };
   const numeric =
-    /^(?:(INR|₹) *)?((?:\d+|\d{1,3}(?:,\d{3})+|\d{1,2}(?:,\d{2})+,\d{3})(?:\.\d{1,2})?)(?: (rupees?|रुपये|रुपया|ரூபாய்))?$/iu.exec(
+    /^(?:(INR|₹|Rs\.?) *)?((?:\d+|\d{1,3}(?:,\d{3})+|\d{1,2}(?:,\d{2})+,\d{3})(?:\.\d{1,2})?)(?: *(Rs\.?|INR|₹|rupees?|रुपये|रुपया|ரூபாய்))?$/iu.exec(
       value
     );
   if (numeric)
@@ -331,13 +331,27 @@ async function prepare(req, question) {
   } else {
     const parsed = terms(text);
     const number = /^(?:invoice\s+#?|#)([\w./-]{1,100})$/i.exec(text);
-    if ((!parsed && !number) || !req.body.conversation_id) return null;
+    if (!req.body.conversation_id) return null;
+    // An unparseable amount with a tender can be a correction. Never reuse
+    // the previous amount or treat the tender as a payment breakdown query.
+    const retry =
+      !parsed &&
+      !number &&
+      /^(?:[₹$€£]|[a-z]{2,3}\.? *)?[+-]?\d/iu.test(text) &&
+      tenderSuffix.test(text);
+    if (!parsed && !number && !retry) return null;
     const previous = await platform.previousAnswer(req, req.body.conversation_id);
     if (!previous?.invoice_payment_draft) return null;
     draft = {
       ...previous.invoice_payment_draft,
       ...(number ? { number: number[1], id: undefined } : parsed),
     };
+    if (retry) {
+      delete draft.amount;
+      delete draft.payoff;
+      delete draft.method;
+      delete draft.currency;
+    }
     // A fixed receipt and a payoff are alternative instructions. Before the
     // invoice is chosen, keep only the latest explicit amount instruction.
     if (parsed?.amount != null) delete draft.payoff;
