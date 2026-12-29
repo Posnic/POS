@@ -1919,7 +1919,8 @@ class AskPosnicController {
           : inventoryChat.expiryFilter(question));
       // Treat a report reference as a purchase request, including when a prior
       // supplier prompt was pending. Use the same permission gate for every source.
-      if (reorderRequest) purchase = question;
+      const cheapestOrder = req.body.conversation_id && supplierPrices.explicitPriceOrder(question);
+      if (reorderRequest || cheapestOrder) purchase = question;
       if (purchase || namedOrder || pendingPurchase || expiry) {
         let data, mobileGroups;
         if (reorderRequest && req.assistAccess.state === 'community' && !req.assistAccess.cloud) {
@@ -2032,6 +2033,9 @@ class AskPosnicController {
             ) {
               data.answer =
                 'Which product should I order? Ask for the reorder quantity by name or SKU first.';
+            } else if (cheapestOrder && !comparisonOrder) {
+              data.answer =
+                'Compare supplier prices for one product at this outlet before ordering.';
             } else if (comparisonOrder && !reorderRequest?.forecast) {
               if (selection != null || pickerSupplier != null)
                 throw Error('Start again from the supplier comparison.');

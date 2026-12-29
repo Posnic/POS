@@ -701,6 +701,11 @@ async function read(req, prefs, intent, period, watch, product, expectedId) {
         monthly,
         excluded,
         sources?.digest('hex'),
+        // A supplier can be renamed or share a name with another account.
+        // Bind ranked choices to the receipt identities as well as visible prices.
+        ...(intent === 'supplier_prices' && comparison
+          ? [comparison.best.supplierId, comparison.second?.supplierId]
+          : []),
         ...(selected ? [product, selected.id, offers.map((x) => x.supplierId)] : []),
       ])
     )
@@ -748,6 +753,10 @@ async function guideFollowup(req, question) {
     : 'In Purchases, compare Unit cost on each supplier’s latest order for this item.\nCheck that units, currency and tax match before choosing the lowest price.';
 }
 
+function explicitPriceOrder(question) {
+  return /\bfrom\s+the\s+cheapest\s+supplier\b/i.test(question) && !!orderQuantity(question);
+}
+
 async function orderRequest(req, question) {
   if (!req.assistAccess.cloud || !req.body.conversation_id) return;
   const qty = orderQuantity(question);
@@ -755,11 +764,21 @@ async function orderRequest(req, question) {
   const previous = await platform.previousAnswer(req, req.body.conversation_id, {
     requireLastMessage: true,
   });
-  if (previous?.intent !== 'cheapest_supplier') return;
+  const cheapest = explicitPriceOrder(question);
+  const ranked =
+    previous?.intent === 'supplier_prices' && (previous.scope?.nextSupplier || cheapest);
+  if (!ranked && previous?.intent !== 'cheapest_supplier') return;
   const { branch_id, signature, product, product_id } = previous.scope || {};
   return {
     qty,
-    source: { branch_id, signature, product, product_id, period: previous.period },
+    source: {
+      branch_id,
+      signature,
+      product,
+      product_id,
+      period: previous.period,
+      ...(ranked && { rank: cheapest ? 1 : 2 }),
+    },
   };
 }
 
@@ -777,7 +796,7 @@ async function checkedOffer(req, prefs, source, currency) {
   const current = await read(
     req,
     prefs,
-    'cheapest_supplier',
+    source.rank ? 'supplier_prices' : 'cheapest_supplier',
     period,
     undefined,
     product,
@@ -785,7 +804,14 @@ async function checkedOffer(req, prefs, source, currency) {
   );
   if (current.signature !== signature)
     throw Error('The supplier comparison changed. Check the latest prices before ordering.');
-  const offer = current.offer;
+  let offer = current.offer;
+  if (source.rank) {
+    const { best, second, third } = current.comparison || {};
+    if (best && best.price !== second?.price) {
+      if (source.rank === 1) offer = best;
+      if (source.rank === 2 && second && second.price !== third?.price) offer = second;
+    }
+  }
   if (!offer) throw Error('Choose one supplier and unit cost before ordering.');
   if (
     !currency ||
@@ -1102,6 +1128,7 @@ module.exports = {
   canRead,
   query,
   chatQuery,
+  explicitPriceOrder,
   orderRequest,
   guideFollowup,
   prepareOrder,

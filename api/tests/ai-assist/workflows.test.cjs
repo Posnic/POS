@@ -52977,7 +52977,7 @@ test('a recurring report requires approval, retries preparation and suspends aft
   },null,2));
 });
 
-test('supplier price comparison orders require a current unambiguous offer and explicit approval',async t=>{
+async function comparisonOrderFixture(t){
  const prefs=db.collection('ask_posnic_preferences'),key={license:String(license)};
  const previous=await prefs.findOneAndUpdate(key,{$addToSet:{allowed_actions:'purchase_order'}},{upsert:true});
  t.after(()=>previous?prefs.replaceOne(key,previous):prefs.deleteOne(key));
@@ -52998,6 +52998,49 @@ test('supplier price comparison orders require a current unambiguous offer and e
  const cheapest=()=>ask('Who is the cheapest supplier for Coffee?');
  const order=async(question,report)=>post('ask',{question,conversation_id:report.conversation_id});
  const confirm=(review,status=200)=>post('actions/confirm',{token:review.purchase_review},{status});
+ return {prefs,key,tea,coffee,receipts,bill,atlas,brook,orders,count,before,stock,initial,cheapest,order,confirm};
+}
+test('supplier price ranks keep the selected supplier and revalidate before saving a draft',async t=>{
+ const {coffee,receipts,bill,atlas,brook,orders,count,before,stock,cheapest,order,confirm}=await comparisonOrderFixture(t);
+ const runner=async()=>order('Which supplier is next cheapest?',await cheapest());
+ const request='Order 4 from them',lowest='Order 4 from the cheapest supplier';
+ const mismatch=await order(request,await runner());
+ assert.match(mismatch.answer,/assignment/);
+ assert.ok(!mismatch.purchase_review);
+ const chosen=await order(lowest,await runner());
+ assert.deepEqual(chosen.presentation.rows,[['Coffee',4,15]]);
+ await post('actions/'+chosen.purchase_action_id+'/cancel',{token:chosen.purchase_review});
+ await db.collection('items').updateOne({_id:coffee},{$set:{supplier_id:brook.supplier_id,supplier_name:'Brook'}});
+ const initial=await stock();
+ const wrong=await order(lowest,await runner());
+ assert.ok(!wrong.purchase_review);
+ assert.match(wrong.answer,/assignment/);
+ const stale=await order(request,await runner());
+ assert.match(stale.answer,/Brook/);
+ await receipts.updateOne({_id:brook._id},{$set:{'items.0.item_price':19}});
+ await confirm(stale,400);
+ assert.equal(await count(),before);
+ const third=bill('Creek',19,8);
+ await receipts.insertOne(third);
+ const tied=await order(request,await runner());
+ assert.ok(!tied.purchase_review);
+ assert.match(tied.answer,/choose one supplier/i);
+ await receipts.updateOne({_id:third._id},{$set:{'items.0.item_price':22}});
+ const estimate=await order('How much for 4 from them?',await runner());
+ assert.match(estimate.answer,/Brook .*76\.00/);
+ const review=await order(request,estimate);
+ assert.deepEqual(review.presentation.rows,[['Coffee',4,19]]);
+ assert.equal(await count(),before);
+ const saved=await confirm(review);
+ await confirm(review,400);
+ const po=await orders.findOne({_id:new ObjectId(saved.output.purchase_orders[0].id)});
+ assert.deepEqual([String(po.supplier_id),po.grand_total,po.status],[String(brook.supplier_id),76,'draft']);
+ assert.equal(await count(),before+1);
+ assert.deepEqual(await stock(),initial);
+ assert.notEqual(String(po.supplier_id),String(atlas.supplier_id));
+});
+test('supplier price comparison orders require a current unambiguous offer and explicit approval',async t=>{
+ const {prefs,key,coffee,receipts,atlas,brook,orders,count,before,stock,initial,cheapest,order,confirm}=await comparisonOrderFixture(t);
  const denied=await cheapest();
  await prefs.updateOne(key,{$pull:{allowed_actions:'purchase_order'}});
  await post('ask',{question:'Order 4 from them',conversation_id:denied.conversation_id},{status:403});
