@@ -68,3 +68,28 @@ test('refund quantities use the purchased conversion and selected quantity', () 
   expect(units.returnUnit({ ...line, unit_conversion: { ...unit_conversion, factor: 0 } }))
     .toEqual({ unit: 'ft' });
 });
+
+test('held pack validation agrees for previews and hydrated lines and checks the current factor', () => {
+  const { validParkedLines, matchesParkedMeasurement } = require('../../../src/helpers/counter-measurement');
+  const piece = {
+    item_id: 'product', line_id: 'pack_a', item_quantity: 1, item_unit: 'Pc',
+    unit_conversion: { unit: 'Pc', base_unit: 'Pc', factor: 1, whole_units: true },
+  };
+  const box = {
+    ...piece, line_id: 'pack_b', item_unit: 'Box',
+    unit_conversion: { ...piece.unit_conversion, unit: 'Box', factor: 6 },
+  };
+  const product = { unit: 'Pc', selling_units: [{ unit: 'Box', price: 210, factor: 6 }] };
+  for (const line of [box, Object.create(box)]) {
+    expect(validParkedLines([piece, line])).toBe(true);
+    expect(matchesParkedMeasurement(line, product)).toBe(true);
+    expect(matchesParkedMeasurement(line, { ...product, selling_units: [] })).toBe(false);
+    expect(matchesParkedMeasurement(line, { ...product, item_weight_machine_based: true })).toBe(false);
+  }
+  product.selling_units[0].factor = 5;
+  expect(matchesParkedMeasurement(box, product)).toBe(false);
+  expect(validParkedLines([piece, { ...box, line_id: piece.line_id }])).toBe(false);
+  expect(validParkedLines([piece, { ...piece, line_id: box.line_id }])).toBe(false);
+  expect(validParkedLines([{ ...box, item_quantity: 0.5 }])).toBe(false);
+  expect(validParkedLines([{ ...box, line_id: undefined }])).toBe(false);
+});

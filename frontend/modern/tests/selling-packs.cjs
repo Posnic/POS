@@ -86,10 +86,54 @@ exports.exercise=async(page,db,session)=>{
     await press('Enter');
     await page.waitForFunction(()=>document.querySelectorAll('.lines>div').length===2 &&
         !document.querySelector('#kb-save').disabled,{timeout:6000});
-    await save();
+    let held;
+    if(process.argv.includes('--pack-park')){
+        await press('F4');
+        await wait('#park-confirm:focus');
+        await press('Enter');
+        await wait('#product-query:focus');
+        held=await db.collection('sales').findOne();
+        assert.equal(held.sale_process,'Hold');
+        assert.equal(await stock(),1);
+        const openHeld=async()=>{
+            await wait('#parked:enabled');
+            await page.focus('#parked');
+            await press('Enter');
+            const row='#parked-list .parked-entry > button:first-child';
+            await wait(row);
+            await page.focus(row);
+            await press('Enter');
+            await wait('#resume-hold[open]');
+            await capture('held-pack');
+            await wait('#collect-held:enabled');
+            const lines=await page.$$eval('#resume-hold li',els=>els.map(el=>el.innerText));
+            assert.match(lines[0],/1 Pc/);
+            assert.match(lines[1],/1 Box/);
+            await page.focus('#collect-held');
+        };
+        await openHeld();
+        await items.updateOne({name:'Croissant'},{$set:{selling_units:packs(5)}});
+        await press('Enter');
+        await wait('#leave-hold:focus');
+        assert.match(await page.$eval('#held-alert',el=>el.innerText),/Selling unit changed/);
+        assert.equal((await db.collection('sales').findOne()).sale_process,'Hold');
+        assert.equal(await db.collection('stocklogs').countDocuments(),2);
+        assert.equal(await stock(),1);
+        await items.updateOne({name:'Croissant'},{$set:{selling_units:packs(6)}});
+        await page.reload({waitUntil:'domcontentloaded'});
+        await openHeld();
+        await press('Enter');
+        await page.waitForSelector('#resume-hold[open]',{hidden:true,timeout:7000});
+    }else await save();
     await page.waitForFunction(()=>!document.querySelector('.lines>div') && document.activeElement.id==='product-query',{timeout:8500});
     const sales=await db.collection('sales').find({}).toArray();
     assert.equal(sales.length,1);
+    if(held){
+        assert.equal(String(sales[0]._id),String(held._id));
+        assert.equal(sales[0].payment_status,'Paid');
+        assert.deepEqual(sales[0].items.map(i=>i.line_id),held.items.map(i=>i.line_id));
+        console.log('STATE changed pack refused then held sale paid with original line references');
+    }
     assert.equal(Number(sales[0].sales_total),250);
     assert.deepEqual(sales[0].items.map(i=>[i.item_unit,i.item_quantity,i.unit_conversion.factor]),[['Pc',1,1],['Box',1,6]]);
     assert.ok(sales[0].items.every(i=>i.line_id?.startsWith('pack_')));

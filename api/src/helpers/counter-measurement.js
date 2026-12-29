@@ -67,7 +67,33 @@ function parkedQuantity(line) {
     Number.isSafeInteger(line.item_quantity) && line.item_quantity > 0;
 }
 
+// Only counter-created pack lines can share a product across the hold,
+// settlement and verified receipt. Other lines still require base units.
+function parkedPack(line) {
+  const c = line?.unit_conversion;
+  if (!line?.line_id?.startsWith?.('pack_') || c?.whole_units !== true ||
+      c.measured === true || c.unit !== line.item_unit || !c.base_unit ||
+      (c.unit === c.base_unit && c.factor !== 1)) return null;
+  // Saved lines may be hydrated subdocuments with prototype accessors.
+  const { item_id, item_unit, item_quantity, line_id } = line;
+  const pack = { item_id, item_unit, item_quantity, line_id,
+    counter_pack: { base: c.base_unit, factor: c.factor } };
+  return validQuantity(pack) ? pack : null;
+}
+
+function validParkedLines(items) {
+  const lines = [];
+  for (const line of items) {
+    const pack = parkedPack(line);
+    if (!pack && (!line || line.counter_pack !== undefined || !parkedQuantity(line))) return false;
+    lines.push(pack || line);
+  }
+  return validPackLines(lines);
+}
+
 function matchesParkedMeasurement(line, product) {
+  const pack = parkedPack(line);
+  if (pack) return matchesMeasurement(pack, product);
   return parkedQuantity(line) && line.item_unit === String(product.unit || 'qty') &&
     (line.unit_conversion.measured === true) === weighed(product);
 }
@@ -81,4 +107,4 @@ function measurementReview(itemId, outcome, line) {
   };
 }
 
-module.exports = { validPackLines, parkedQuantity, matchesParkedMeasurement, weighed, measured, validQuantity, matchesMeasurement, measurementReview };
+module.exports = { validParkedLines, validPackLines, parkedQuantity, matchesParkedMeasurement, weighed, measured, validQuantity, matchesMeasurement, measurementReview };

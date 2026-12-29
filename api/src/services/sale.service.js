@@ -1,4 +1,4 @@
-const { parkedQuantity, matchesParkedMeasurement, weighed, matchesMeasurement, measurementReview } = require('../helpers/counter-measurement');
+const { validParkedLines, matchesParkedMeasurement, weighed, matchesMeasurement, measurementReview } = require('../helpers/counter-measurement');
 const { stockBalance } = require('../helpers/selling-units');
 const { parkedDenomination, parkedCurrencyConflict } = require('../helpers/parked-currency');
 const { saleFinancialStages, lineFinancialExpressions } = require('../helpers/report-profit');
@@ -1851,7 +1851,9 @@ const processSaleWithWalletAccess = async (
         const expected = revised?.lines[index];
         return ['item_id', 'item_name', 'item_unit', 'item_quantity', 'unit_price',
           'total_amount', 'tax', 'track_inventory'].some(field => line[field] !== (expected?.[field] ?? saved[field])) ||
-          line.unit_conversion?.factor !== 1;
+          line.line_id !== saved.line_id ||
+          line.unit_conversion?.factor !== saved.unit_conversion.factor ||
+          line.unit_conversion.base_unit !== saved.unit_conversion.base_unit;
       })
     )) return { status: false, message: 'Review the parked sale in Classic.',
       data: { code: 'hold_changed', stillParked: true } };
@@ -4006,11 +4008,10 @@ function plainCashBasket(sale) {
     !sale.coupon_code && !sale.loyalty_redeem_points && !sale.discount && !sale.extra_discount &&
     !sale.tax && !sale.sales_round_off && !sale.items_return?.length &&
     Array.isArray(sale.items) && sale.items.length > 0 &&
-    new Set(sale.items.map(line => line?.item_id)).size === sale.items.length &&
+    validParkedLines(sale.items) &&
     sale.items.every(line => line?.pricing?.source === 'catalogue' &&
       !line.pricing.modifier_delta && !line.item_description && !line.item_status &&
       !line.return && !line.tax && !line.sale_inline_discount_value && !line.item_discount &&
-      parkedQuantity(line) &&
       line.unit_price > 0 && line.item_price === line.unit_price &&
       line.sale_inline_item_price === line.unit_price && Number.isFinite(line.total_amount));
 }

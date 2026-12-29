@@ -743,8 +743,8 @@ async function keyboardSale(req, res, next, operation) {
         dine_type: held.dine_type || '',
         sales_description: held.sales_description, customer_name: held.customer_name,
         salesperson_code: held.salesperson_credit?.code || '',
-        items: held.items.map(({ item_id, item_name, item_quantity, item_unit, sale_inline_item_price }, i) =>
-          ({ item_id, item_name, item_quantity: revised ? counts[i] : item_quantity, item_unit, sale_inline_item_price })),
+        items: held.items.map(({ item_id, item_name, item_quantity, item_unit, sale_inline_item_price, line_id }, i) =>
+          ({ item_id, item_name, ...(line_id ? { line_id } : {}), item_quantity: revised ? counts[i] : item_quantity, item_unit, sale_inline_item_price })),
       };
       return next();
     }
