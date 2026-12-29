@@ -856,7 +856,7 @@ async function switchProduct(req, prefs, text) {
   }
 }
 
-function stockLevel(item, branch, snapshot, replenish) {
+async function stockLevel(item, branch, snapshot, replenish, req, prefs, model) {
   const count = catalogNumber(item.available_quantity);
   if (String(item.track_inventory) !== 'true' || !Number.isFinite(count)) return snapshot;
   const limit = stockAlertLevel(item, branch);
@@ -871,17 +871,32 @@ function stockLevel(item, branch, snapshot, replenish) {
     difference >= 0 &&
     difference < Number.MAX_SAFE_INTEGER
   ) {
+    const permitted = require('./ai-assist-order-check').canRead(req, prefs);
+    const incoming = permitted
+      ? await require('./ai-assist-order-quantities').incomingForItem(model, item._id)
+      : undefined;
+    const gap = Number((difference - (incoming ?? 0)).toFixed(9));
+    const units = Math.floor(gap) + 1;
+    const recommendation =
+      incoming === null
+        ? 'Check the outstanding purchase quantities before ordering.'
+        : units <= 0
+          ? 'Incoming orders would put stock above the alert. No additional order needed.'
+          : units +
+            (units === 1 ? ' whole unit' : ' whole units') +
+            ' would put stock above the alert.' +
+            (permitted ? '' : ' Check incoming orders first.');
     const answer =
       item.name +
       ' · ' +
       row[1] +
-      ' on hand · Alert level ' +
+      ' on hand' +
+      (incoming != null ? ' · ' + incoming + ' on order' : '') +
+      ' · Alert level ' +
       limit +
       '.\n' +
-      (Math.floor(difference) + 1) +
-      (difference < 1 ? ' whole unit' : ' whole units') +
-      ' would put stock above the alert. Check incoming orders first.';
-    return { ...snapshot, answer, summary: answer };
+      recommendation;
+    return { ...snapshot, answer, summary: answer, ...(permitted && { incoming_checked: true }) };
   }
   const answer =
     item.name + ' · ' + row[1] + ' on hand · ' + status + '.\n' + stockPosition(count, limit);
@@ -3226,7 +3241,15 @@ async function fromChat(req, question, prefs, selected) {
       response = {
         ...inventoryLanguage.localize(
           threshold && snapshotItems.length === 1
-            ? stockLevel(snapshotItems[0].item, branch, snapshot, follow?.replenish)
+            ? await stockLevel(
+                snapshotItems[0].item,
+                branch,
+                snapshot,
+                follow?.replenish,
+                req,
+                prefs,
+                model
+              )
             : snapshot,
           req,
           prefs,

@@ -86959,6 +86959,37 @@ test('Basket questions price and check quantities without preparing or posting a
  }
  assert.deepEqual(await snapshot(),before);
 });
+test('Stock replenishment follows remaining order quantities without placing orders or exposing restricted purchases',async()=>{
+ await setMode('ask');
+ const id=await item('T-01',{name:'Tea',track_inventory:true,available_quantity:4,reorder_point:10});
+ const orders=db.collection('purchase_orders');
+ const po=status=>({...scope,status,items:[{item_id:String(id),qty_ordered:6,qty_received:2},{item_id:new ObjectId(),qty_ordered:80}]});
+ const {insertedId}=await orders.insertOne(po('partial'));
+ await orders.insertMany([po('draft'),po('cancelled'),{...po('ordered'),branch_id:otherBranch},{...po('ordered'),license:new ObjectId()}]);
+ const access=async read=>db.collection('users').updateOne({_id:owner},{$set:{'access.dashboard.financials':true,'access.receiving.read':read,'access.receiving.write':read}});
+ await access(true);
+ const {conversation_id}=await ask('Is Tea running low?');
+ const follow=()=>post('ask',{conversation_id,question:'How many should I order?'});
+ const before=await orders.find({}).toArray();
+ const reply=await follow();
+ assert.match(reply.answer,/4 on hand · 4 on order · Alert level 10\.\n3 whole units would put stock above the alert/);
+ assert.ok(!reply.action&&!reply.proposal&&!reply.purchase_review);
+ assert.deepEqual(await orders.find({}).toArray(),before);
+ await orders.updateOne({_id:insertedId},{$set:{'items.0.qty_received':0}});
+ assert.match((await follow()).answer,/6 on order.*\n1 whole unit would/);
+ await orders.insertOne({...po('ordered'),items:[{item_id:id,qty_ordered:1}]});
+ assert.match((await follow()).answer,/7 on order.*\n.*No additional order needed/);
+ await orders.updateOne({_id:insertedId},{$set:{'items.0.qty_received':7}});
+ assert.match((await follow()).answer,/Check the outstanding purchase quantities/);
+ await access(false);
+ const history=await call(assistant+'history/'+conversation_id);
+ assert.ok(!history.messages.some(m=>m.payload?.incoming_checked||/4 on order/.test(m.payload?.answer)));
+ const hidden=await follow();
+ assert.match(hidden.answer,/7 whole units.*Check incoming orders first/);
+ assert.doesNotMatch(hidden.answer,/on order/);
+ assert.equal(await orders.countDocuments({}),before.length+1);
+});
+
 test('Stock alert wording distinguishes fractional gaps, equality and unavailable stock on both reads',async()=>{
  const id=await item('TEA-F',{name:'Tea',track_inventory:true,unit:'kg',available_quantity:1.25,reorder_point:2});
  for(const [available_quantity,expected] of [

@@ -7498,6 +7498,8 @@ class AskPosnicController {
               (!message.payload.product_fields?.includes('cost') || financials) &&
               (!message.payload.product_fields?.some((key) => key === 'price' || key === 'tax') ||
                 require('../services/ai-assist-operator').allowed(req.user, 'sales', 'read')))) &&
+          (!message.payload.incoming_checked ||
+            require('../services/ai-assist-order-check').canRead(req, preferences)) &&
           (!message.payload.quote_profit ||
             require('../services/ai-assist-quote-profit').permitted(req, preferences)) &&
           (!['item_availability', 'price_estimate', 'price_estimate_help'].includes(intent) ||
