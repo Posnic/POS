@@ -16,7 +16,7 @@ function check(value) {
 }
 async function signReviews({ document, loadArchive, privateKey, publicKey, now = Date.now() }) {
   check(
-    document.kind === 'posnic-extension-reviews-v1' &&
+    ['posnic-extension-reviews-v1', 'posnic-extension-reviews-v2'].includes(document.kind) &&
       Array.isArray(document.releases) &&
       document.releases.length > 0 &&
       document.releases.length <= 500 &&
@@ -27,12 +27,17 @@ async function signReviews({ document, loadArchive, privateKey, publicKey, now =
     privateKey.asymmetricKeyType === 'ed25519' &&
       crypto.createPublicKey(privateKey).equals(publicKey)
   );
+  const executionByDigest = new Map();
   const releases = [],
     seen = new Set(),
     approved = new Set(),
     blocked = new Set();
   for (const item of document.releases) {
     const { repository, tag, asset, assetId, sha256, id, version, status } = item;
+    const { execution } = item;
+    check(execution === undefined ||
+      (document.kind === 'posnic-extension-reviews-v2' && status === 'approved' &&
+        execution === 'trusted-node-v1'));
     const archiveOnly = item.source === 'archive';
     if (archiveOnly) {
       check([repository, tag, asset, assetId].every(value => value === undefined));
@@ -74,6 +79,8 @@ async function signReviews({ document, loadArchive, privateKey, publicKey, now =
       );
       check(packageDigest === undefined || packageDigest === verified.packageDigest);
       packageDigest = verified.packageDigest;
+      check(!executionByDigest.has(packageDigest) || executionByDigest.get(packageDigest) === execution);
+      executionByDigest.set(packageDigest, execution);
       approved.add(sha256);
       approved.add(packageDigest);
     } else {
@@ -84,10 +91,10 @@ async function signReviews({ document, loadArchive, privateKey, publicKey, now =
       }
     }
     const source = archiveOnly ? { source: 'archive' } : { repository, tag, asset, assetId };
-    releases.push({ ...source, sha256, id, version, status, packageDigest });
+    releases.push({ ...source, sha256, id, version, status, packageDigest, execution });
   }
   for (const digest of approved) check(!blocked.has(digest));
-  const payload = JSON.stringify({ kind: document.kind, expiresAt: document.expiresAt, releases });
+  const payload = JSON.stringify({ kind: 'posnic-extension-reviews-v2', expiresAt: document.expiresAt, releases });
   const envelope = {
     payload,
     signature: crypto.sign(null, Buffer.from(payload), privateKey).toString('base64'),

@@ -35,11 +35,14 @@ function verifyReview(envelope, key, now) {
     throw Error('Approval signature invalid');
   const record = JSON.parse(envelope.payload);
   if (
-    record.kind !== 'posnic-extension-reviews-v1' ||
+    !['posnic-extension-reviews-v1', 'posnic-extension-reviews-v2'].includes(record.kind) ||
     !(Date.parse(record.expiresAt) > now) ||
     !Array.isArray(record.releases)
   )
     throw Error('Approval list unavailable');
+  // Legacy decisions retain their distribution and withdrawal meaning only.
+  if (record.kind === 'posnic-extension-reviews-v1')
+    return record.releases.map(({ execution, ...release }) => release);
   return record.releases;
 }
 function approvals() {
@@ -88,8 +91,8 @@ function checkWithdrawal(entries, { root, id, packageDigest, sha256 }) {
     );
 }
 // Maintenance, rollback and interrupted switches cannot rely on shop consent
-// alone. Older signed lists identify the ZIP only. Accept those only with the
-// matching host-created receipt under the verified manifest digest.
+// alone. A receipt can identify a legacy distribution decision for preflight.
+// Only the signed manifest digest can authorize the worker.
 function hasReceipt(root, id, packageDigest, sha256) {
   if (!/^[a-f0-9]{64}$/.test(sha256) || !/^[a-f0-9]{64}$/.test(packageDigest)) return false;
   try {
@@ -102,15 +105,23 @@ function hasReceipt(root, id, packageDigest, sha256) {
 function assertApprovedPackage(root, { id, version, packageDigest }) {
   const entries = module.exports.approvals();
   checkWithdrawal(entries, { root, id, packageDigest });
-  const approved = entries?.some((entry) =>
+  const approved = entries?.filter((entry) =>
     entry?.status === 'approved' && entry.id === id && entry.version === version &&
     (entry.packageDigest === undefined
       ? hasReceipt(root, id, packageDigest, entry.sha256)
       : entry.packageDigest === packageDigest)
   );
-  if (!approved)
+  if (!approved?.length)
     throw Object.assign(Error('Refresh the signed approval list for this extension version.'), {
       status: 409, code: 'extension_review_required',
+    });
+  // Native Node workers require a separate central decision for this exact
+  // package. Never derive it from the manifest, a branch grant or a source pin.
+  if (!/^[a-f0-9]{64}$/.test(packageDigest) ||
+      !approved.every(entry => entry.execution === 'trusted-node-v1' &&
+        entry.packageDigest === packageDigest))
+    throw Object.assign(Error('Posnic has not authorized this version to run a Node worker.'), {
+      status: 409, code: 'extension_execution_review_required',
     });
 }
 // A directory lookup shares a single signed snapshot. Enabling always reads a fresh one.

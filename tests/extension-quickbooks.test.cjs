@@ -276,7 +276,7 @@ test('sandbox transport binds the company, reconciles lost replies and never pos
     delete process.env.POSNIC_EXTENSION_UPDATE_FEED;
     delete process.env.POSNIC_EXTENSIONS_GITHUB_CLIENT_ID;
     t.mock.method(require('../api/src/services/extension-release-review'), 'approvals', () => [
-      { id: descriptor.id, version: descriptor.version, sha256: staged.sha256, status: 'approved' },
+      { id: descriptor.id, version: descriptor.version, sha256: staged.sha256, packageDigest: staged.packageDigest, execution: 'trusted-node-v1', status: 'approved' },
     ]);
     const registry = require('../api/src/services/extension-runtime');
     t.after(() => registry.clear());

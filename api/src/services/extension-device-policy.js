@@ -425,6 +425,7 @@ async function reconcile(db, row, source, config) {
       if (candidate.packageDigest !== packageDigest) throw Error('assignment_changed');
       const reviewedSource = await queue.checkSource(db, scope, id, packageDigest);
       await assertDeviceBranches(db, [branchId]);
+      require('./extension-release-review').assertApprovedPackage(config.root, candidate);
       return { reviewedSource };
     },
   });

@@ -49,7 +49,8 @@ async function sample(t, connector = false, archiveOnly = false) {
   zip.append(JSON.stringify(manifest), { name: 'manifest.json' });
   await zip.finalize();
   await done;
-  if (archiveOnly) return { id, version, root, publicKey, bytes: Buffer.concat(chunks) };
+  if (archiveOnly) return { id, version, root, publicKey,
+    packageDigest: AssetUpdater.hash(Buffer.from(JSON.stringify(manifest))), bytes: Buffer.concat(chunks) };
   const staged = await stageExtensionArchive(Buffer.concat(chunks), { root, publicKey });
   const { descriptor, packageDigest } = loadVerifiedDirectory(staged.directory, publicKey);
   return { ...descriptor, packageDigest };
@@ -691,7 +692,7 @@ async function browserFlow(t, linked) {
     delete process.env.POSNIC_EXTENSION_UPDATE_FEED;
     delete process.env.POSNIC_EXTENSIONS_GITHUB_CLIENT_ID;
     const approval = { id: descriptor.id, version: descriptor.version,
-      sha256: AssetUpdater.hash(descriptor.bytes), status: 'approved' };
+      packageDigest: descriptor.packageDigest, sha256: AssetUpdater.hash(descriptor.bytes), execution: 'trusted-node-v1', status: 'approved' };
     t.mock.method(require('../api/src/services/extension-release-review'), 'approvals', () => [approval]);
   }
   const { MongoMemoryServer } = require('mongodb-memory-server');

@@ -53,7 +53,8 @@ test(
     await zip.finalize();
     await done;
     const bytes = Buffer.concat(chunks);
-    const approval = { id, version, sha256: AssetUpdater.hash(bytes), status: 'approved' };
+    const approval = { id, version, packageDigest: AssetUpdater.hash(Buffer.from(JSON.stringify(manifest))),
+      sha256: AssetUpdater.hash(bytes), execution: 'trusted-node-v1', status: 'approved' };
     let reviews = null;
     t.mock.method(local('api/src/services/extension-release-review'), 'approvals', () => reviews);
     const payload = JSON.stringify({

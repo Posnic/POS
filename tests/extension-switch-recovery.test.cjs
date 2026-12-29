@@ -26,7 +26,7 @@ test('100 interrupted signed version switches recover without rewriting shop sta
   t.mock.method(review, 'approvals', () => releases);
   for (const version of ['1.0.0', '1.0.1']) {
     const staged = await stageExtensionArchive(await zip(version), { root, publicKey });
-    releases.push({ id, version, sha256: staged.sha256, packageDigest: staged.packageDigest, status: 'approved' });
+    releases.push({ id, version, sha256: staged.sha256, packageDigest: staged.packageDigest, execution: 'trusted-node-v1', status: 'approved' });
   }
   const activate = version => activateStagedVersion({ root, publicKey, db, id, version, enableScopes: [] });
   await activate(releases[0].version);
@@ -108,13 +108,21 @@ test('maintenance, restart and active worker dispatch require current release ev
   t.mock.method(review, 'approvals', () => entries);
   const staged = await stageExtensionArchive(await zip(version), { root, publicKey });
   const { sha256, packageDigest } = staged;
-  const approved = { id, version, status: 'approved', sha256, packageDigest };
+  const approved = { id, version, execution: 'trusted-node-v1', status: 'approved', sha256, packageDigest };
   const activate = () => activateStagedVersion({ root, publicKey, db, id, version, enableScopes: [] });
   const directory = path.join(root, id);
   for (const decision of [null, [], [{ ...approved, version: '1.0.2' }],
     [{ ...approved, packageDigest: '0'.repeat(64) }], [{ ...approved, id: 'example.other' }]]) {
     entries = decision;
     await assert.rejects(activate(), { code: 'extension_review_required' });
+    assert.equal(pointer(directory, 'current'), null);
+    assert.equal(fs.existsSync(path.join(directory, 'activation.pending.json')), false);
+  }
+  const passive = { ...approved, execution: undefined };
+  for (const decision of [[passive], [{ ...approved, execution: true }], [approved, passive]]) {
+    entries = decision;
+    assert.equal(review.archiveStatus(entries, approved), 'approved');
+    await assert.rejects(activate(), { code: 'extension_execution_review_required' });
     assert.equal(pointer(directory, 'current'), null);
     assert.equal(fs.existsSync(path.join(directory, 'activation.pending.json')), false);
   }
@@ -129,12 +137,25 @@ test('maintenance, restart and active worker dispatch require current release ev
   } finally {
     await refused.release();
   }
-  const legacy = { id, version, sha256, status: 'approved' };
+  entries = [passive];
+  const held = await loader.initializeInstalledExtensions({ root, publicKey });
+  try {
+    assert.deepEqual(held.failures, [{ id, code: 'extension_execution_review_required' }]);
+    assert.equal(runtime.get(id), null);
+  } finally {
+    await held.release();
+  }
+  const legacy = { id, version, sha256, execution: 'trusted-node-v1', status: 'approved' };
   entries = [legacy];
+  assert.throws(() => review.assertApprovedPackage(root, approved),
+    { code: 'extension_execution_review_required' });
+  entries = [approved];
   const started = await loader.initializeInstalledExtensions({ root, publicKey });
   try {
     assert.deepEqual(started.loaded, [id]);
     const worker = runtime.get(id);
+    entries = [passive];
+    await assert.rejects(worker.plan({}), { code: 'extension_execution_review_required' });
     entries = [];
     await assert.rejects(worker.plan({}), { code: 'extension_review_required' });
     entries = [approved, { packageDigest, status: 'blocked' }];
@@ -161,11 +182,14 @@ test('preflight checks both saved versions without running code or exposing queu
   const directory = path.join(root, id);
   for (const [version, slot] of [['1.0.0', 'previous'], ['1.0.1', 'current']]) {
     const staged = await stageExtensionArchive(await zip(version), config);
-    releases.push({ id, version, packageDigest: staged.packageDigest, status: 'approved' });
+    releases.push({ id, version, packageDigest: staged.packageDigest, execution: 'trusted-node-v1', status: 'approved' });
     fs.writeFileSync(path.join(directory, slot), version);
   }
   const scan = () => preflight(config);
   assert.equal(scan().ready, true);
+  delete releases[0].execution;
+  assert.equal(scan().ready, false);
+  assert.equal(scan().checks[1].status, 'extension_execution_review_required');
   releases[0].status = 'blocked';
   assert.deepEqual(scan().checks.map(row => row.status), ['approved', 'extension_release_withdrawn']);
   releases.pop();

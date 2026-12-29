@@ -184,7 +184,7 @@ test('safe mode, shutdown and failed starts invalidate retained workers even aft
   const packageDigest = signed(root, version);
   fs.writeFileSync(path.join(root, id, 'current'), version);
   t.mock.method(require('../api/src/services/extension-release-review'), 'approvals',
-    () => [{ id, version, packageDigest, status: 'approved' }]);
+    () => [{ id, version, packageDigest, execution: 'trusted-node-v1', status: 'approved' }]);
   const stopped = { code: 'extension_runtime_stopped' };
   for (const mode of ['safe', 'shutdown', 'missing-key']) {
     const boot = await loader.initializeInstalledExtensions({ root, publicKey });
@@ -225,7 +225,7 @@ test('in-flight replies lose authority when stopped or withdrawn', async t => {
   fs.writeFileSync(path.join(root, id, 'current'), version);
   let status = 'approved';
   t.mock.method(require('../api/src/services/extension-release-review'), 'approvals',
-    () => [{ id, version, packageDigest, status }]);
+    () => [{ id, version, packageDigest, execution: 'trusted-node-v1', status }]);
   let finish;
   t.mock.method(require('../src/extension-worker'), 'callWorker',
     () => new Promise(resolve => { finish = resolve; }));
@@ -279,8 +279,8 @@ test('safe launch skips the queue and shared activation cannot switch a second b
   const next = signed(root, '1.1.0');
   t.mock.method(require('../api/src/services/extension-release-review'), 'approvals',
     () => [
-      { id, version: '1.0.0', packageDigest: old, status: 'approved' },
-      { id, version: '1.1.0', packageDigest: next, status: 'approved' },
+      { id, version: '1.0.0', packageDigest: old, execution: 'trusted-node-v1', status: 'approved' },
+      { id, version: '1.1.0', packageDigest: next, execution: 'trusted-node-v1', status: 'approved' },
     ]);
   fs.writeFileSync(current, '1.0.0');
   const other = {
@@ -378,8 +378,8 @@ for (const damage of ['none', 'before-first-use', 'with-data'])
       const original = signed(root, '1.0.0', true),
         bad = signed(root, '1.1.0', true);
       const approved = [
-        { id, version: '1.0.0', packageDigest: original, status: 'approved' },
-        { id, version: '1.1.0', packageDigest: bad, status: 'approved' },
+        { id, version: '1.0.0', packageDigest: original, execution: 'trusted-node-v1', status: 'approved' },
+        { id, version: '1.1.0', packageDigest: bad, execution: 'trusted-node-v1', status: 'approved' },
       ];
       let releases = approved;
       t.mock.method(require('../api/src/services/extension-release-review'), 'approvals', () => releases);
@@ -467,7 +467,7 @@ test('two interrupted desktop launches pause before activation until an explicit
   const root = path.join(profile, 'extensions');
   const original = signed(root, '1.0.0');
   t.mock.method(require('../api/src/services/extension-release-review'), 'approvals',
-    () => [{ id, version: '1.0.0', packageDigest: original, status: 'approved' }]);
+    () => [{ id, version: '1.0.0', packageDigest: original, execution: 'trusted-node-v1', status: 'approved' }]);
   signed(root, '1.1.0');
   const pointer = path.join(root, id, 'current');
   fs.writeFileSync(pointer, '1.0.0');
@@ -693,7 +693,7 @@ test(
     await installations.updateOne(owner, { $set: { accessConsent } });
     assert.equal(queue.read(root), null);
     const zipDigest = crypto.createHash('sha256').update(Buffer.concat(chunks)).digest('hex');
-    let decisions = [{ id, version, sha256: zipDigest, status: 'approved' }];
+    let decisions = [{ id, version, packageDigest, sha256: zipDigest, execution: 'trusted-node-v1', status: 'approved' }];
     t.mock.method(
       require('../api/src/services/extension-release-review'),
       'approvals',
@@ -769,6 +769,13 @@ test(
         status
       );
     await approve(0, 0, null, 409);
+    const authorized = decisions;
+    decisions = decisions.map(({ execution, ...passive }) => passive);
+    await approve(0, 0, sharedPlan, 409);
+    assert.equal(queue.read(root), null);
+    assert.equal(await installations.countDocuments({ pendingAccessConsent: { $exists: true } }), 0);
+    assert.deepEqual(await inventory(), [north, south]);
+    decisions = authorized;
     assert.equal((await approve(0, 0)).waiting, 2);
     assert.deepEqual(await inventory(), [{ ...north, approved: true }, south]);
     await users.updateOne(account, { $set: { branch_access: [assignments[0]] } });
@@ -781,7 +788,7 @@ test(
       extensionId: id, packageDigest, source };
     await pins.insertOne(remotePin);
     const archiveOnly = decisions;
-    const githubOnly = [{ ...source, status: 'approved' }];
+    const githubOnly = [{ ...source, packageDigest, execution: 'trusted-node-v1', status: 'approved' }];
     decisions = [...archiveOnly, ...githubOnly];
     assert.equal((await approve(1, 0)).waiting, 1);
     assert.equal((await approve(2, 0)).restartRequired, true);
@@ -896,7 +903,7 @@ test(
       assert.equal(row.pendingAccessConsent, undefined);
       assert.equal(row.previousApprovedDigest, old);
     }
-    decisions = [...approvedDecisions, { id, version: '1.0.0', packageDigest: old, status: 'approved' }];
+    decisions = [...approvedDecisions, { id, version: '1.0.0', packageDigest: old, execution: 'trusted-node-v1', status: 'approved' }];
     const review = { id, action: 'previous' };
     await post(0, 'recovery', review, 409);
     const states = db.collection('extension_namespaces');

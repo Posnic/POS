@@ -198,6 +198,7 @@ async function reviewPending(db, root, request) {
       const decision = row.pendingAccessConsent?.archiveReview;
       if (decision) review.checkReceipt(root, request, decision);
     }
+    review.assertApprovedPackage(root, request);
     return startupHolds.get(root);
   } catch {
     return 'review-required';

@@ -767,7 +767,7 @@ test('paired assignment pins a signed package, preserves emergency disable and n
   assert.equal(await policy.required(db, scope, id), true);
   approvals.mock.restore();
   t.mock.method(require('../api/src/services/extension-release-review'), 'approvals',
-    () => [{ id, version, sha256: releaseId, status: 'approved' }]);
+    () => [{ id, version, packageDigest: review.packageDigest, sha256: releaseId, execution: 'trusted-node-v1', status: 'approved' }]);
   assert.equal(await reconcile(), 'needs-approval');
   assert.equal(assignmentDownloads, 1);
   const receipt = path.join(root, id, '.archive-receipts', review.packageDigest, releaseId);
@@ -1195,7 +1195,7 @@ test('withdrawal after ZIP queue leaves the previous verified worker active, rev
   const candidate = await stageExtensionArchive(bytes, options);
   const request = { ...options, id, version, scope };
   queue.queue(request);
-  entries = [{ id, version: old.version, sha256: old.sha256, status: 'approved' },
+  entries = [{ id, version: old.version, packageDigest: old.packageDigest, sha256: old.sha256, execution: 'trusted-node-v1', status: 'approved' },
     { status: 'blocked', sha256 }];
   const started = await loader.initializeInstalledExtensions(options);
   try {
@@ -1293,9 +1293,26 @@ test('offline approval issuer binds ZIP, package, GitHub asset and expiry withou
       ...opts,
     });
   const archive = { source: 'archive', id, version, sha256, status: 'approved' };
+  const trusted = { ...archive, execution: 'trusted-node-v1' };
+  const v2 = releases => issue(releases, { document: {
+    kind: 'posnic-extension-reviews-v2', expiresAt: new Date(60000).toISOString(), releases,
+  } });
+  await assert.rejects(issue([trusted]));
+  await assert.rejects(v2([{ ...trusted, status: 'blocked' }]));
+  await assert.rejects(v2([{ ...trusted, execution: 'node' }]));
+  await assert.rejects(v2([trusted, entry]));
+  const envelope = await v2([trusted]);
+  const [authorized] = review.verifyReview(envelope, publicKey, 1);
+  assert.equal(authorized.execution, 'trusted-node-v1');
+  assert.match(authorized.packageDigest, /^[a-f0-9]{64}$/);
+  const legacy = envelope.payload.replace('reviews-v2', 'reviews-v1');
+  assert.equal(review.verifyReview({ payload: legacy,
+    signature: crypto.sign(null, Buffer.from(legacy), privateKey).toString('base64'),
+  }, publicKey, 1)[0].execution, undefined);
   const records = review.verifyReview(await issue([archive]), publicKey, 1);
   assert.match(records[0].packageDigest, /^[a-f0-9]{64}$/);
   assert.equal(records[0].source, 'archive');
+  assert.equal(records[0].execution, undefined);
   assert.equal(records[0].repository, undefined);
   assert.equal(review.archiveStatus(records, archive), 'approved');
   assert.equal(review.verdict(records, entry).status, 'unreviewed');
@@ -1490,7 +1507,9 @@ test('recommendation choices survive reconnect and only a manager can opt in to 
   assert.equal((await send({ action: 'review' })).status(), 409);
   assert.equal(downloads, 0);
   blockedSuggestion.mock.restore();
-  t.mock.method(review, 'approvals', () => [{ id, version, sha256: releaseId, status: 'approved' }]);
+  const { packageDigest } = await require('../api/src/services/extension-archive')
+    .readExtensionArchive(bytes, { publicKey, capabilities: require('../api/src/services/extension-runtime').capabilities });
+  t.mock.method(review, 'approvals', () => [{ id, version, packageDigest, sha256: releaseId, execution: 'trusted-node-v1', status: 'approved' }]);
   await open();
   await button('Dismiss this version').click();
   await page.getByText('Dismissed recommendations (1)').waitFor();

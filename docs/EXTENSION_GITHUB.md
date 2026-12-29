@@ -142,7 +142,7 @@ A GitHub grant only authorizes reading releases. Posnic approval uses a separate
 
 ```json
 {
-  "kind": "posnic-extension-reviews-v1",
+  "kind": "posnic-extension-reviews-v2",
   "expiresAt": "2030-01-01T00:00:00Z",
   "releases": [
     {
@@ -161,9 +161,47 @@ A GitHub grant only authorizes reading releases. Posnic approval uses a separate
 
 Use a lowercase repository identifier. Approval is tied to the exact reviewed archive. Set status to `blocked` for a withdrawal. Missing, expired or invalid review data cannot authorize an import. Never reuse an approved version for different bytes. The manager sees explicit unreviewed, unavailable or blocked warnings. The API verifies the downloaded digest and package against host trust before staging. The signed access policy and current shop revision remain required. The local pin is checked again at approval and queued startup. Existing offline installations do not need a live GitHub connection.
 
-In **Your extensions**, managers see a warning when the signed list withdraws an installed package. A running version stays available until stopped. Open **Recovery** and choose **Disable and retain data** to stop it. A withdrawn version cannot be enabled again while blocked. Install an approved replacement. If the host cannot verify its configured review list, restore the signed list before enabling a disabled version. Hosts without a configured review list keep their existing offline behavior.
+In **Your extensions**, managers see a warning when the signed list withdraws an installed package. A loaded worker loses permission to handle protected calls as soon as the host reads the withdrawal. Open **Recovery** and choose **Disable and retain data** to stop it. A withdrawn version cannot be enabled again while blocked. Install an approved replacement. If the host cannot verify its configured review list, restore the signed list before enabling a disabled version. A missing list prevents worker startup on updated hosts.
 
 When you choose **Review previous version**, Posnic checks the saved package and its ZIP receipts against the current signed withdrawal list before asking for permissions. This includes packages uploaded directly without a GitHub connection. If the backup was withdrawn, leave the extension disabled and choose an approved repair. Your records stay in place. Posnic checks again when scheduling and applying a restore.
+
+### Authorize execution separately
+
+The example above approves distribution only. Keep the execution field absent
+for packages awaiting a runtime decision. A branch manager can inspect a
+staged ZIP, but cannot turn that decision into execution permission.
+
+Only the central reviewer may add `"execution": "trusted-node-v1"` to an
+approved v2 entry after independently reviewing the exact code, dependencies,
+data permissions, destinations, failure handling and intended audience.
+Treat this decision as trusting code to run on the host. Node permission
+controls have limited scope. Untrusted third-party workers must remain
+unauthorized until isolation is demonstrated. Record the reviewer and evidence
+outside the package. A declaration in the ZIP, a GitHub grant, a mandatory
+assignment or a shop approval cannot supply this decision.
+
+Use the same execution decision for every delivery of a package. To revoke
+execution alone, remove the field from all copies and issue a new signed
+list. To stop distribution too, block the release as described below.
+Preserve independent shop consent and license checks in both cases.
+
+### Upgrade review lists before rollout
+
+1. Inventory current, previous and queued versions on each host. Keep existing
+   withdrawals. Do not automatically translate older approvals into trust.
+2. Prepare v2 decisions for each eligible version on a controlled machine.
+   The issuer always writes a v2 envelope. Older inputs cannot authorize
+   execution. The updated host reads legacy v1 withdrawals and distribution
+   decisions but ignores any execution field in v1.
+3. Test the host update and its complete signed list together in isolation.
+   Older hosts cannot verify v2 lists. Avoid replacing a shared v1 file under
+   a mixed fleet. Use separate restricted delivery per compatible host cohort.
+4. Run `node api/scripts/extensions.cjs preflight` with the candidate host and
+   list against a stable inventory. Resolve `extension_execution_review_required`
+   for both active and recovery versions before rollout. Keep untrusted
+   packages disabled. Verify an offline restart and an ordinary sale.
+5. Retain the previous installation and evidence for recovery. Never downgrade
+   review enforcement to re-enable a refused package.
 
 ### Approve packages that have no GitHub release
 
@@ -176,7 +214,7 @@ Use a controlled publisher machine with the POS and API dependencies installed. 
 1. Prepare a complete audience-specific JSON document as above. Include the numeric GitHub asset ID and the exact ZIP hash. Include outstanding withdrawals when refreshing the list. For an approved entry put the signed archive in a private folder named by the lowercase SHA-256 followed by .zip. Use one file per approval.
 2. Supply the absolute path to the protected signing key through POSNIC_EXTENSION_REVIEW_SIGNING_KEY_FILE on the publisher machine only. It must match the existing Posnic extension trust key. Do not use a GitHub App key, access token or device-policy key.
 3. Run `node scripts/sign-extension-reviews.cjs decisions.json private-archives signed-reviews.json` with a new output filename. The tool checks the archive hash, signature, immutable product ID, eligible version and declared access. It adds the verified manifest digest to each approval. A duplicate or conflicting decision fails. The command does not upload anything.
-4. For a withdrawal retain the original identifiers, archive hash and packageDigest from the previous signed entry. Change status to blocked. No archive is required for withdrawal. Distribute the complete signed list through the existing restricted operator channel. Verify its audience and replace the configured file atomically. Disconnected tills learn of changes only after receiving that file.
+4. For a withdrawal retain the original identifiers, archive hash and packageDigest from the previous signed entry. Remove the execution field and change status to blocked. No archive is required for withdrawal. Distribute the complete signed list through the existing restricted operator channel. Verify its audience and replace the configured file atomically. Disconnected tills learn of changes only after receiving that file.
 5. A host configured with an expired or invalid review file refuses new staging and activation until a valid list is restored. On restart, only versions with a current matching decision load. Protected API calls and worker dispatch also recheck approval. Keep the complete approval list available locally for offline use. Cancel the pending queue if a withdrawal prevents restart activation. Approval of a GitHub release also requires the original source pin. Removing the app configuration does not remove the pin.
 
 Newly staged ZIPs record their archive hash against the verified manifest digest under the local extension directory. A blocked archive is checked again when queued and on restart. For older packages without a local receipt or for repackaged ZIPs, include packageDigest to block that signed package across channels. Previously installed software is not remotely disabled by this mechanism.

@@ -65,6 +65,9 @@ async function runJourney(t, paired = false) {
     actor = new ObjectId();
   await db.collection('branches').insertOne({ _id: branchId, license, branch_name: 'Test outlet' });
   const config = { root, publicKey };
+  const verifiedDigest = async bytes =>
+    (await require('../api/src/services/extension-archive')
+      .readExtensionArchive(bytes, { publicKey, capabilities: runtime.capabilities })).packageDigest;
   const releases = [];
   const files = new Map();
   for (const [assetId, v] of [
@@ -80,8 +83,8 @@ async function runJourney(t, paired = false) {
       repository: 'example/orders',
       asset: 'orders.zip',
       tag: 'v' + v,
-      sha256: AssetUpdater.hash(bytes),
-      status: 'approved',
+      sha256: AssetUpdater.hash(bytes), packageDigest: await verifiedDigest(bytes),
+      execution: 'trusted-node-v1', status: 'approved',
     });
   }
   let records,
@@ -89,7 +92,7 @@ async function runJourney(t, paired = false) {
     downloads = 0;
   function publish(entries) {
     const payload = JSON.stringify({
-      kind: 'posnic-extension-reviews-v1',
+      kind: 'posnic-extension-reviews-v2',
       expiresAt: new Date(Date.now() + 60000).toISOString(),
       releases: entries,
     });
@@ -332,7 +335,7 @@ async function runJourney(t, paired = false) {
     const approve = async (entries) => {
       records = await signReviews({
         document: {
-          kind: 'posnic-extension-reviews-v1',
+          kind: 'posnic-extension-reviews-v2',
           expiresAt: new Date(Date.now() + 120000).toISOString(),
           releases: entries,
         },
@@ -461,7 +464,7 @@ async function runJourney(t, paired = false) {
     assert.equal(await page.getByText(/unrelated-private/).count(), 0);
     selectedRepository = true;
     await queuePilot(1);
-    await approve([releases[0], {...releases[1], status: 'blocked'}]);
+    await approve([releases[0], {...releases[1], execution: undefined, status: 'blocked'}]);
     await boot();
     assert.ok(started.failures.length);
     assert.equal(runtime.get(id).packageDigest, first.packageDigest);
@@ -519,7 +522,7 @@ async function runJourney(t, paired = false) {
     files.set(14, bytes);
     releases.push({
       ...releases[1], id: secondId, tag: 'stock-1', assetId: 14, asset: 'stock.zip',
-      sha256: AssetUpdater.hash(bytes),
+      sha256: AssetUpdater.hash(bytes), packageDigest: await verifiedDigest(bytes),
     });
     publish(releases);
     const connect = async (input, matched = 0) => {
@@ -755,7 +758,7 @@ async function runJourney(t, paired = false) {
       mixed
         ? [
             ...releases,
-            { ...releases[1], id: otherId, sha256: otherRelease, repository: 'example/deliveries' },
+            { ...releases[1], id: otherId, packageDigest: await verifiedDigest(otherBytes), sha256: otherRelease, repository: 'example/deliveries' },
           ]
         : releases
     );
@@ -1207,7 +1210,7 @@ async function runJourney(t, paired = false) {
         const active = runtime.get(otherId).packageDigest;
         // Keep the unaffected package on the signed list while withdrawing its sibling.
         publish([...releases, { ...releases[1], id: otherId, repository: 'example/deliveries',
-          status: 'blocked', sha256: otherRelease }]);
+          status: 'blocked', packageDigest: active, sha256: otherRelease }]);
         assert.throws(() => runtime.get(otherId).assertRelease(), { code: 'extension_release_withdrawn' });
         runtime.get(id).assertRelease();
         await retry.click();

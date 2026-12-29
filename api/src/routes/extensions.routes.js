@@ -535,6 +535,11 @@ function createRouter({ authenticate = protect, registry = runtime, executor = e
                 );
           if (assignment && (assignment.releaseId !== req.body.archiveReview?.sha256 || rollbackFrom))
             access.fail('Review this assigned ZIP again before installing.', 409);
+          const review = require('../services/extension-release-review');
+          const archiveReview = req.body.archiveReview === undefined && (reviewedSource || rollbackFrom)
+            ? undefined
+            : review.checkReceipt(options.root, descriptor, req.body.archiveReview);
+          review.assertApprovedPackage(options.root, descriptor);
           await extensionAccess.save(
             req.db,
             req.installScope,
@@ -546,14 +551,7 @@ function createRouter({ authenticate = protect, registry = runtime, executor = e
               sharedPlan: impact?.plan,
               reviewedSource,
               assignment,
-              archiveReview:
-                req.body.archiveReview === undefined && (reviewedSource || rollbackFrom)
-                  ? undefined
-                  : require('../services/extension-release-review').checkReceipt(
-                      options.root,
-                      descriptor,
-                      req.body.archiveReview
-                    ),
+              archiveReview,
             }
           );
           if (impact) {

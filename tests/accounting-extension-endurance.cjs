@@ -55,8 +55,8 @@ async function fixture(root, t) {
   const sha256 = AssetUpdater.hash(bytes);
   const signed = await require('../scripts/sign-extension-reviews.cjs').signReviews({
     document: {
-      kind: 'posnic-extension-reviews-v1', expiresAt: new Date(Date.now() + 9 * 3600000).toISOString(),
-      releases: [{ id, version, source: 'archive', status: 'approved', sha256 }],
+      kind: 'posnic-extension-reviews-v2', expiresAt: new Date(Date.now() + 9 * 3600000).toISOString(),
+      releases: [{ id, version, source: 'archive', execution: 'trusted-node-v1', status: 'approved', sha256 }],
     },
     privateKey, publicKey, loadArchive: () => bytes,
   });

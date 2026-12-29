@@ -130,8 +130,9 @@ and review a signed repair or an eligible previously approved version.
 ## Respond to an unsafe release
 
 **Release restriction.** Limit executable JavaScript packages to trusted,
-individually reviewed code. The current approval list authorizes execution
-of a matching installed release. A package signature, clean scan or private
+individually reviewed code. Each running package requires an explicit
+[signed execution decision](EXTENSION_GITHUB.md#authorize-execution-separately)
+for that version in addition to distribution approval. A package signature, clean scan or private
 repository does not prove a worker is safe. The
 [Node permission model](https://nodejs.org/api/permissions.html)
 provides limited controls. Hostile-code isolation and outbound network
@@ -144,7 +145,7 @@ containment remain unverified. Do not approve untrusted workers.
    package digest. Include all delivery channels and any repackaged copies.
    Never send private archives or shop data to a public scanner.
 2. Issue a replacement signed review list with the affected release blocked.
-   Include the verified package digest as well as the ZIP hash. Remove
+   Remove the execution field. Include the verified package digest as well as the ZIP hash. Remove
    conflicting approvals and preserve other withdrawals, unaffected releases
    and safe recovery versions. Keep a second person’s review of the affected
    versions and distribution scope in the incident record.

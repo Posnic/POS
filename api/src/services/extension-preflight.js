@@ -40,7 +40,7 @@ function preflight({ root, publicKey }) {
         checks.push({ ...check, status: 'approved' });
       } catch (error) {
         const status = ['extension_review_required', 'extension_release_withdrawn',
-          'extension_review_unavailable'].includes(error.code) ? error.code : 'invalid-package';
+          'extension_execution_review_required', 'extension_review_unavailable'].includes(error.code) ? error.code : 'invalid-package';
         checks.push({ ...check, status });
       }
     }
