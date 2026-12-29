@@ -367,6 +367,41 @@ PosnicPro.kothistory = {
         return this.view(id, origin, valid, {refresh, options});
     },
 
+    ticketDate: function (date) {
+        const P = PosnicPro;
+        if (typeof date !== 'string') return P.convertDate(date);
+        // sale.repository sends MM/DD/YYYY hh:mm am/pm already in outlet time.
+        // Keep that wall clock fixed, even when the till is in another zone.
+        const wall = date.match(/^(\d{2})\/(\d{2})\/(\d{4}) (0[1-9]|1[012]):([0-5]\d) (am|pm)$/i);
+        if (!wall && !/T.*(?:Z|[+-]\d{2}:?\d{2})$/i.test(date)) return P.convertDate(date);
+        try {
+            const locale = (P.i18n.code?.() || document.documentElement.lang || 'en').replace(/_/g,'-');
+            const instant = wall ? new Date(Date.UTC(+wall[3],+wall[1]-1,+wall[2],
+                +wall[4]%12 + (wall[6].toLowerCase()==='pm' ? 12 : 0),+wall[5])) : new Date(date);
+            if (wall && (instant.getUTCDate()!==+wall[2] || instant.getUTCMonth()+1!==+wall[1]))
+                return P.convertDate(date);
+            const base = {timeZone:wall?'UTC':P.timeZone(),calendar:'gregory'};
+            const pattern = P.local.get('dateformatset');
+            const named = ['MM dd yyyy','d MM yy'].includes(pattern);
+            const parts = new Intl.DateTimeFormat(locale,{...base,weekday:'short',
+                day:'2-digit',month:named ? 'long' : '2-digit',year:pattern==='d MM yy'?'2-digit':'numeric'})
+                .formatToParts(instant);
+            const {day,month,year,weekday} = Object.fromEntries(parts.map(p=>[p.type,p.value]));
+            const formats = {
+                'yyyy/mm/dd':[year,month,day].join('/'),
+                'mm/dd/yyyy':[month,day,year].join('/'),
+                'dd/mm/yyyy':[day,month,year].join('/'),
+                'D mm/dd':weekday+' '+month+'/'+day,
+                'MM dd yyyy':[month,day,year].join(' '),
+                'd MM yy':[day,month,year].join(' ')
+            };
+            const stamp = Object.hasOwn(formats,pattern) ? formats[pattern] :
+                new Intl.DateTimeFormat(locale,{...base,dateStyle:'medium'}).format(instant);
+            return P.local.get('timeformat')==='enable' ?
+                stamp+' '+new Intl.DateTimeFormat(locale,{...base,timeStyle:'short'}).format(instant) : stamp;
+        } catch (_) { return P.convertDate(date); }
+    },
+
     // History is a read-only ticket. The live floor has a separate editor.
     showHistoryTicket: function (data, origin, valid, cancelling = false) {
         const t = (key,fallback) => PosnicPro.i18n.t(key,fallback);
@@ -376,6 +411,12 @@ PosnicPro.kothistory = {
         $('<small>').text(cancelling ? t('lang_cancel_whole_order','Cancel the whole order') :
             t('lang_kotview_title','KOT Details')).appendTo(title);
         $('<h2 id="kot-history-title" dir="auto">').text(data.sales_id || data._id).appendTo(title);
+        const format = PosnicPro.kot?.tableFormat?.(data);
+        if (format && data.sales_total != null && String(data.sales_total).trim() &&
+            Number.isFinite(Number(data.sales_total))) {
+            const total = $('<div data-ticket-total>').text(t('lang_total_title','Total')+' ').appendTo(title);
+            $('<bdi translate="no">').text(format.money(data.sales_total)).appendTo(total);
+        }
         const close = () => {
             window.removeEventListener('hashchange',close);
             if (ticket[0].open) ticket[0].close();
@@ -395,7 +436,7 @@ PosnicPro.kothistory = {
         fact(t('lang_table_title','Table'),data.table_number);
         fact(t('lang_kot_workspace_covers','Number of guests'),data.person_count);
         fact(t('lang_ordertype_title','Order Type'),PosnicPro.kothistory.orderTypeLabel(data.dine_type));
-        if (data.date) fact(t('lang_date_title','Date'),PosnicPro.convertDate(data.date));
+        if (data.date) fact(t('lang_date_title','Date'),this.ticketDate(data.date));
         const cancelled = line => line.cancelled || ['cancelled','canceled'].includes(String(line.status || '').toLowerCase());
         const removed = t('lang_cancelled','Cancelled');
         const state = data.order_state === 'rejected' ? t('lang_declined','Declined') :
@@ -424,7 +465,8 @@ PosnicPro.kothistory = {
                     $('<bdi>').text(value).appendTo(alert);
                 });
             }
-            $('<bdi>').text('× '+(item.item_quantity ?? item.quantity ?? item.sale_inline_item_qty ?? 0)).appendTo(row);
+            const qty = item.item_quantity ?? item.quantity ?? item.sale_inline_item_qty ?? 0;
+            $('<bdi>').text('× '+(format && Number.isFinite(Number(qty)) ? format.quantity(qty) : qty)).appendTo(row);
         }
         if (!list.children().length) list.replaceWith($('<p>').text(t('lang_no_items','No items')));
         const actions = $(origin).closest('tr').find('[data-ticket-tools] button');

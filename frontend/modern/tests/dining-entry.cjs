@@ -3632,6 +3632,11 @@ async function reviewCharges(page,{db,origin,snap,preparePage,outlet}){
             await activate('#kot-ticket-actions[open] [data-ticket-action=lang_cancel_order]');
             await wait(dialog+' header button:focus');
             assert.equal(await page.$eval(dialog+' h2',el=>el.textContent),'K-832');
+            const date=await page.$eval(dialog+' dl div:last-child dd',el=>el.textContent);
+            assert.doesNotMatch(date,/[A-Za-z]/);
+            assert.match(date,/[\u0600-\u06ff0-9]/);
+            assert.equal(await page.$eval(dialog+' [data-ticket-total] bdi',el=>el.textContent),
+                await page.evaluate(()=>PosnicPro.kot.tableFormat(PosnicPro.kot_v2.state.sale).money(101)));
         };
         await review();
         await key('Escape');

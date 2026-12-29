@@ -228,6 +228,30 @@ test('a poll keeps the same ticket available until interaction ends and coalesce
     assert.equal($('#view_kothistory tbody tr').length,50);
 });
 
+test('ticket date respects the outlet midnight, operator language and configured date order',t=>{
+    const {w,history}=setup(t);
+    let pattern='dd/mm/yyyy',time='enable';
+    const P=w.PosnicPro;
+    P.timeZone=()=>'Asia/Tokyo';
+    P.local={get:key=>key==='timeformat'?time:pattern};
+    w.document.documentElement.lang='de-DE';
+    const instant='2026-12-31T16:15:00Z';
+    assert.equal(history.ticketDate(instant),'01/01/2027 01:15');
+    pattern='d MM yy';
+    time='disable';
+    assert.equal(history.ticketDate(instant),'01 Januar 27');
+    pattern='yyyy/mm/dd';
+    w.document.documentElement.lang='ar-EG';
+    assert.equal(history.ticketDate(instant),'٢٠٢٧/٠١/٠١');
+    assert.equal(history.ticketDate('2026-12-31'),'2026-12-31');
+    time='enable';
+    P.i18n.code=()=>'de-DE';
+    assert.equal(history.ticketDate('12/31/2026 04:15 pm'),'2026/12/31 16:15');
+    assert.equal(history.ticketDate('12/31/2026 12:15 am'),'2026/12/31 00:15');
+    assert.equal(history.ticketDate('12/31/2026 12:15 pm'),'2026/12/31 12:15');
+    assert.equal(history.ticketDate('02/31/2026 12:15 pm'),'02/31/2026 12:15 pm');
+});
+
 test('inspection labels removed dishes, isolates kitchen notes and does not open a live editor',t=>{
     const {$,history,reply}=setup(t);
     const win=$('#view_kothistory')[0].ownerDocument.defaultView;
@@ -237,7 +261,11 @@ test('inspection labels removed dishes, isolates kitchen notes and does not open
     reply();
     const view=$('[data-ticket-view]').first()[0];
     const show=data=>history.showHistoryTicket(data,view,()=>true);
-    show({sales_id:'K-21',items:[
+    win.PosnicPro.kot={tableFormat:ticket=>({
+        money:amount=>ticket.currency_code+' '+Number(amount).toFixed(3),
+        quantity:value=>String(value).replace('.',',')
+    })};
+    show({sales_id:'K-21',currency_code:'KWD',sales_total:10.025,items:[
         {item_name:'<em>Tea</em>',quantity:2,item_note:'Light ice',item_description:'Unrelated',allergies:['<em>nuts</em>'],allergy_note:'No milk'},
         {item_name:'Extra',item_quantity:0,item_description:'Stock label',allergies:['milk']},
         {item_name:'Removed',status:'CANCELED'},
@@ -245,6 +273,7 @@ test('inspection labels removed dishes, isolates kitchen notes and does not open
     ]});
     const ticket=$('#kot-history-detail');
     assert.equal(ticket.find('em,input').length,0);
+    assert.equal(ticket.find('[data-ticket-total] bdi').text(),'KWD 10.025');
     assert.match(ticket.text(),/<em>Tea<\/em>/);
     assert.match(ticket.text(),/Light ice/);
     assert.deepEqual(Array.from(ticket.find('.kot-history-allergy bdi'),el=>el.textContent),['<em>nuts</em>','No milk','milk']);
@@ -260,6 +289,7 @@ test('inspection labels removed dishes, isolates kitchen notes and does not open
     $('#kot-history-detail').trigger('cancel');
     show({sales_id:'K-23',items:[]});
     assert.match($('#kot-history-detail').text(),/No items/);
+    assert.equal($('#kot-history-detail [data-ticket-total]').length,0);
     assert.doesNotMatch($('#kot-history-detail').text(),/No milk/);
     $('#kot-history-detail').trigger('cancel');
 });
