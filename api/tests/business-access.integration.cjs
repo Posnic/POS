@@ -1799,10 +1799,13 @@ test('customer sales isolate branch, audience, pages, walk-ins and refund dates'
   const discover = 'discovery?insights=1&customers=1';
   const report = 'insights?branchId=' + branchId + '&from=2026-10-05&to=2026-10-05';
   const url = report + '&customers=1';
+  assert.equal((await get(discover + '&customerItems=1')).customerItemPaging, undefined);
   assert.equal((await get(discover)).customerReporting, undefined);
   await get(url, 404);
   process.env.POSNIC_BUSINESS_CUSTOMER_SALES = '1';
   assert.equal((await get(discover)).customerReporting, 'customer-sales-v1');
+  assert.equal((await get(discover)).customerItemPaging, undefined);
+  assert.equal((await get(discover + '&customerItems=1')).customerItemPaging, 'customer-items-v1');
   for (const path of ['discovery?insights=1', 'discovery?customers=1'])
     assert.equal((await get(path)).customerReporting, undefined);
   assert.doesNotMatch(JSON.stringify(await get('context')), /customerRead|defaultCustomerId/);
@@ -1838,7 +1841,8 @@ test('customer sales isolate branch, audience, pages, walk-ins and refund dates'
   const sales = people.map((c) => ({ ...sale, customer_id: c._id }));
   sales[0]._id = new ObjectId();
   sales[0].business_item_origin = require('../src/services/business-item-origin').originalItemFacts(
-    sales[0], sale.date
+    sales[0],
+    sale.date
   );
   sales[0].items_return_total = 500;
   sales[0].items_return = [
@@ -1905,6 +1909,21 @@ test('customer sales isolate branch, audience, pages, walk-ins and refund dates'
   assert.equal(large.itemCount, 21);
   assert.equal(large.items.length, 20);
   assert.equal(large.billedSalesMinor, 1050000);
+  const moreUrl = url.replaceAll('10-05', '10-07') + '&customerItemOffset=20';
+  const more = (await get(moreUrl)).customers;
+  assert.equal(more.itemOffset, 20);
+  const last = more.rows[0];
+  assert.equal(last.items.length, 1);
+  assert.deepEqual({ ...last, items: [] }, { ...large, items: [] });
+  assert.deepEqual(
+    [...large.items, ...last.items].map((i) => i.itemId),
+    many.map((i) => i.item_id).sort()
+  );
+  assert.equal(page.itemOffset, undefined);
+  const tail = (await get(url + '&customerOffset=20&customerItemOffset=20')).customers;
+  assert.equal(tail.rows.length, 1);
+  assert.equal(tail.rows[0].items.length, 0);
+  assert.equal(tail.walkIn.items.length, 0);
   await db.collection('sales').deleteOne({ _id: extra.insertedId });
   await db.collection('sales').updateOne(
     { _id: sales[0]._id },
@@ -1929,6 +1948,15 @@ test('customer sales isolate branch, audience, pages, walk-ins and refund dates'
 });
 
 test('receipts opt-in, tied dates, branch restrictions, details and returned stock', async (t) => {
+  const flags = ['POSNIC_BUSINESS_RECEIPT_FACTS', 'POSNIC_BUSINESS_CUSTOMER_SALES'];
+  for (const key of flags) {
+    const old = process.env[key];
+    delete process.env[key];
+    t.after(() => {
+      if (old === undefined) delete process.env[key];
+      else process.env[key] = old;
+    });
+  }
   const prior = process.env.POSNIC_BUSINESS_RECEIPTS;
   t.after(() => {
     if (prior === undefined) delete process.env.POSNIC_BUSINESS_RECEIPTS;
@@ -2005,6 +2033,75 @@ test('receipts opt-in, tied dates, branch restrictions, details and returned sto
   const detail = await get('sales/' + rows[0]._id + range);
   assert.equal(detail.items[0].name, 'Tea');
   assert.equal(detail.payments.receivedMinor, 50000);
+  assert.equal(detail.facts, undefined);
+  // Exercise additional variants through the same service and context builder.
+  // This suite shares one HTTP client budget across all authenticated tests.
+  const { readReceipts, receiptContext } = require('../src/services/business-receipts');
+  const read = async (params = {}, id = String(rows[0]._id)) => {
+    const user = await db.collection('users').findOne({ _id: f.user._id });
+    const query = { branchId, from: '2026-10-05', to: '2026-10-05', receiptFacts: '1', ...params };
+    return readReceipts(db, await receiptContext(f.access, user, query, id), query, id);
+  };
+  await assert.rejects(read(), { status: 404 });
+  process.env.POSNIC_BUSINESS_RECEIPT_FACTS = '1';
+  assert.equal((await get(discovery)).receiptFacts, undefined);
+  assert.equal((await get(discovery + '&receiptFacts=1')).receiptFacts, 'receipt-facts-v1');
+  await assert.rejects(read({}, null), { status: 400 });
+  await assert.rejects(read({ orders: 'only' }), { status: 400 });
+  await assert.rejects(read({}, String(foreign)), { status: 404 });
+  const customer_id = new ObjectId();
+  await db
+    .collection('customers')
+    .insertOne({
+      _id: customer_id,
+      license: f.license,
+      branch_id: f.branch._id,
+      name: 'Sample buyer',
+      email: 'DO-NOT-SEND',
+    });
+  const change = (fields) =>
+    db.collection('sales').updateOne({ _id: rows[0]._id }, { $set: fields });
+  await change({
+    customer_id,
+    user_name: 'Sample staff',
+    'items.0.item_price': 450,
+    'items.0.tax_amount': 50,
+  });
+  assert.equal((await read()).facts.customer, null);
+  process.env.POSNIC_BUSINESS_CUSTOMER_SALES = '1';
+  const enriched = await read();
+  assert.deepEqual(enriched.facts, {
+    customer: 'Sample buyer',
+    staff: 'Sample staff',
+    lines: [{ name: 'Tea', unit: 'plate', quantity: '1', unitPriceMinor: 45000, taxMinor: 5000 }],
+  });
+  assert.doesNotMatch(JSON.stringify(enriched), /DO-NOT-SEND/);
+  const permissions = (fields) =>
+    db.collection('users').updateOne({ _id: f.user._id }, { $set: fields });
+  await permissions({ 'access.customer.read': false });
+  assert.equal((await read()).facts.customer, null);
+  await permissions({ 'access.customer.read': true, 'access.item.read': false });
+  const denied = (await read()).facts;
+  assert.equal((await read({ receiptFacts: undefined })).items, null);
+  assert.equal(denied.customer, null);
+  assert.equal(denied.lines, null);
+  await permissions({ 'access.item.read': true });
+  assert.equal((await read({ receiptFacts: undefined })).facts, undefined);
+  await change({
+    'items.0.unit_price': 499,
+    'items.0.tax_amount': null,
+    user_name: 'private@example.invalid',
+  });
+  const ambiguous = (await read()).facts;
+  assert.equal(ambiguous.lines[0].unitPriceMinor, null);
+  assert.equal(ambiguous.lines[0].taxMinor, null);
+  assert.equal(ambiguous.staff, null);
+  await db
+    .collection('customers')
+    .updateOne({ _id: customer_id }, { $set: { branch_id: new ObjectId() } });
+  assert.equal((await read()).facts.customer, null);
+  await change({ customer_id: null });
+  assert.equal((await read()).facts.customer, 'Walk-in');
   const original = require('../src/services/business-item-origin').originalItemFacts(
     rows[0],
     sale.date
@@ -2032,6 +2129,7 @@ test('receipts opt-in, tied dates, branch restrictions, details and returned sto
     );
   const returned = await get('sales/' + rows[0]._id + range);
   assert.equal(returned.receipt.refundsMinor, 50000);
+  assert.equal((await read()).facts.lines, null);
   assert.equal(returned.salesAfterReturnsMinor, 0);
   assert.equal(returned.items[0].quantities[0].returnedMilli, 1000);
   const large = await db
@@ -2082,28 +2180,25 @@ test('receipts opt-in, tied dates, branch restrictions, details and returned sto
   assert.equal(open.order.online.fulfilment, 'delivery');
   assert.deepEqual(open.lines, [{ name: 'Tea', unit: 'plate', quantity: 1 }]);
   assert.doesNotMatch(JSON.stringify([list, open]), /DO-NOT-SEND/);
-  // Keep the existing HTTP checks and their shared request budget. Re-read
-  // the cashier's current permissions for each additional service scenario.
-  const { readReceipts, receiptContext } = require('../src/services/business-receipts');
-  const read = async (id, params = {}) => {
-    const user = await db.collection('users').findOne({ _id: f.user._id });
-    const query = { branchId, from: '2026-10-05', to: '2026-10-05', ...params };
-    return readReceipts(db, await receiptContext(f.access, user), query, String(id));
-  };
-  const setItemRead = (allowed) =>
-    db
-      .collection('users')
-      .updateOne({ _id: f.user._id }, { $set: { 'access.item.read': allowed } });
-  await setItemRead(false);
-  const hidden = await read(placed.insertedIds[0], { orders: 'only' });
-  assert.equal(hidden.lines, null);
-  assert.equal(hidden.order.orderTotalMinor, open.order.orderTotalMinor);
-  const limited = await read(large.insertedId);
+  await permissions({ 'access.item.read': false });
+  const restrictedOrder = await read(
+    { receiptFacts: undefined, orders: 'only' },
+    String(placed.insertedIds[0])
+  );
+  assert.equal(restrictedOrder.lines, null);
+  assert.equal(restrictedOrder.order.online.fulfilment, 'delivery');
+  assert.equal(restrictedOrder.order.orderTotalMinor, open.order.orderTotalMinor);
+  const limited = await read({ receiptFacts: undefined }, String(large.insertedId));
   assert.equal(limited.items, null);
   assert.ok(limited.payments);
-  await setItemRead(true);
-  assert.deepEqual((await read(placed.insertedIds[0], { orders: 'only' })).lines, open.lines);
-  assert.equal((await read(large.insertedId)).items.length, 21);
+  await permissions({ 'access.item.read': true });
+  const restored = await read(
+    { receiptFacts: undefined, orders: 'only' },
+    String(placed.insertedIds[0])
+  );
+  assert.deepEqual(restored.lines, open.lines);
+  const restoredBill = await read({ receiptFacts: undefined }, String(large.insertedId));
+  assert.equal(restoredBill.items.length, 21);
   await get(orders + '&cursor=' + first.nextCursor, 400);
   await get('sales/' + placed.insertedIds[5] + range + '&orders=only', 404);
   await get('sales/' + rows[0]._id + range + '&orders=only', 404);
@@ -2148,6 +2243,24 @@ test('disabled owner pilot hides discovery and rejects even authenticated reads 
     'content-type': 'application/json',
   };
   const root = base + '/api/business/v1';
+  const oldRank = process.env.POSNIC_BUSINESS_RANKED_ITEMS;
+  const rankUrl = root + '/discovery?insights=1&rankedItems=1';
+  try {
+    delete process.env.POSNIC_BUSINESS_RANKED_ITEMS;
+    assert.equal((await (await fetch(rankUrl, { headers })).json()).rankedItemPaging, undefined);
+    process.env.POSNIC_BUSINESS_RANKED_ITEMS = '1';
+    assert.equal(
+      (await (await fetch(rankUrl, { headers })).json()).rankedItemPaging,
+      'ranked-items-v1'
+    );
+    assert.equal(
+      (await (await fetch(root + '/discovery?insights=1', { headers })).json()).rankedItemPaging,
+      undefined
+    );
+  } finally {
+    if (oldRank === undefined) delete process.env.POSNIC_BUSINESS_RANKED_ITEMS;
+    else process.env.POSNIC_BUSINESS_RANKED_ITEMS = oldRank;
+  }
   const discovery = await fetch(root + '/discovery?owner=1&insights=1', { headers });
   assert.equal(discovery.status, 200);
   const info = await discovery.json();

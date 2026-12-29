@@ -77,13 +77,24 @@ router.get('/discovery', (_req, res) =>
     process.env.POSNIC_BUSINESS_RECEIPTS === '1'
       ? {
           salesReporting: 'receipt-history-v1',
+          ...(_req.query.receiptFacts === '1' && process.env.POSNIC_BUSINESS_RECEIPT_FACTS === '1'
+            ? { receiptFacts: 'receipt-facts-v1' }
+            : {}),
           ...(_req.query.orders === '1' ? { onlineOrders: 'online-orders-v1' } : {}),
         }
       : {}),
     ...(_req.query.insights === '1' &&
     _req.query.customers === '1' &&
     process.env.POSNIC_BUSINESS_CUSTOMER_SALES === '1'
-      ? { customerReporting: 'customer-sales-v1' }
+      ? {
+          customerReporting: 'customer-sales-v1',
+          ...(_req.query.customerItems === '1' ? { customerItemPaging: 'customer-items-v1' } : {}),
+        }
+      : {}),
+    ...(_req.query.insights === '1' &&
+    _req.query.rankedItems === '1' &&
+    process.env.POSNIC_BUSINESS_RANKED_ITEMS === '1'
+      ? { rankedItemPaging: 'ranked-items-v1' }
       : {}),
     ...(_req.query.insights === '1' ? { insightReporting: 'bounded-insights-v1' } : {}),
     ...(_req.query.items === '1' ? { itemReporting: 'bounded-items-v1' } : {}),
@@ -498,7 +509,9 @@ const listBusinessReceipts = wrap(async (req, res) =>
       req.db,
       await require('../services/business-receipts').receiptContext(
         req.businessAccess,
-        req.businessIdentity.user
+        req.businessIdentity.user,
+        req.query,
+        req.params.id
       ),
       req.query,
       req.params.id

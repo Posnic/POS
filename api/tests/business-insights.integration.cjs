@@ -217,3 +217,67 @@ test('indexed range reads include old-bill returns once, exclude other tenants, 
   assert.equal(all.from, '2026-09-01');
   assert.equal(all.salesAfterReturnsMinor, 145000);
 });
+
+test('rankings paginate net sales and quantities separately within each unit', async () => {
+  const prior = process.env.POSNIC_BUSINESS_RANKED_ITEMS;
+  const license = new ObjectId(),
+    branch = new ObjectId();
+  const context = {
+    businessId: String(license),
+    branches: [
+      { id: String(branch), currency: 'THB', currencyDigits: 2, timezone: 'Asia/Bangkok' },
+    ],
+    capabilities: ['overview.read', 'items.read'],
+  };
+  const sales = Array.from({ length: 22 }, (_, n) => ({
+    license,
+    branch_id: branch,
+    sale_process: 'Add',
+    payment_status: 'Paid',
+    date: new Date('2026-10-05T06:00:00Z'),
+    sales_total: n + 1,
+    items: [
+      {
+        item_id: String(new ObjectId()),
+        item_name: 'Product ' + n,
+        item_unit: n === 21 ? 'bag' : 'box',
+        item_quantity: 22 - n,
+        total_amount: n + 1,
+      },
+    ],
+  }));
+  await db
+    .collection('sales')
+    .insertMany([...sales, { ...sales[0], branch_id: new ObjectId(), _id: new ObjectId() }]);
+  const query = { branchId: String(branch), from: '2026-10-05', to: '2026-10-05' };
+  const read = (patch) =>
+    readBusinessInsights(
+      db,
+      context,
+      { ...query, ...patch },
+      { now: () => Date.parse('2026-10-06T06:00:00Z') }
+    );
+  try {
+    process.env.POSNIC_BUSINESS_RANKED_ITEMS = '1';
+    const legacy = await read({});
+    assert.equal(legacy.items.itemCount, undefined);
+    const a = await read({ rankingOffset: '0' }),
+      b = await read({ rankingOffset: '20' });
+    assert.equal(a.items.itemCount, 22);
+    assert.deepEqual(a.items.bySales, legacy.items.bySales);
+    assert.equal(b.items.rankingOffset, 20);
+    assert.deepEqual(
+      b.items.bySales.map((i) => i.name),
+      ['Product 1', 'Product 0']
+    );
+    assert.equal(b.items.byQuantity.find((g) => g.unit === 'bag').items.length, 0);
+    const boxes = b.items.byQuantity.find((g) => g.unit === 'box');
+    assert.equal(boxes.itemCount, 21);
+    assert.equal(boxes.items[0].name, 'Product 20');
+    assert.equal(b.salesAfterReturnsMinor, 25300);
+    await assert.rejects(read({ rankingOffset: '40' }), (e) => e.status === 503);
+  } finally {
+    if (prior === undefined) delete process.env.POSNIC_BUSINESS_RANKED_ITEMS;
+    else process.env.POSNIC_BUSINESS_RANKED_ITEMS = prior;
+  }
+});
