@@ -44069,6 +44069,39 @@ async function compoundBasket() {
     balances:()=>Promise.all(ids.map(async _id=>(await db.collection('items').findOne({_id})).available_quantity))};
 }
 
+test('visible cart replacements distinguish quantities from catalog names and selling units',async()=>{
+  const {prompt,balances}=await compoundBasket();
+  const up=await item('UP-1',{name:'7 Up',selling_price:30,unit:'bottle'});
+  const tea=await item('FL-1',{name:'Tea with milk',selling_price:25,unit:'cup'});
+  const chips=await item('CH-P',{name:'Chips',selling_price:12,unit:'packet'});
+  await item('CH-K',{name:'Chips',selling_price:90,unit:'kg'});
+  const first=await ask(prompt);
+  const edit=(question,revision,status=200)=>post('ask',{conversation_id:first.conversation_id,question,cart_review:first.cash_review+':'+revision},{status});
+  const draft=()=>db.collection('assist_cash_reviews').findOne({_id:new ObjectId(first.cash_review)});
+  const check=async(q,revision,id,qty,total)=>{
+    const result=await edit(q,revision);
+    assert.equal(result.receipt_summary?.total,total,result.answer);
+    assert.equal((await draft()).bill.lines.find(l=>l.item_id===String(id))?.qty,qty);
+  };
+  await check('Replace Tea with 7 Up',0,up,2,70);
+  await check('Swap 7 Up for Tea with milk',1,tea,2,60);
+  const before=await draft();
+  await edit('Replace FL-1 with Chips',2,400);
+  assert.deepEqual(await draft(),before);
+  await check('Replace Tea with milk with 3 packets of Chips',2,chips,3,46);
+  await check('Replace CH-P with one 7 Up',3,up,1,40);
+  await item('ALT-1',{name:'milk with Bread',selling_price:99});
+  const pair=await ask('Sell 1 Tea and 2 FL-1 for cash');
+  assert.equal(pair.receipt_summary?.total,70,pair.answer);
+  const filter={_id:new ObjectId(pair.cash_review)};
+  const reviews=db.collection('assist_cash_reviews');
+  const prior=await reviews.findOne(filter);
+  await post('ask',{conversation_id:pair.conversation_id,question:'Replace Tea with milk with Bread',cart_review:pair.cash_review+':0'},{status:400});
+  assert.deepEqual(await reviews.findOne(filter),prior);
+  assert.deepEqual(await balances(),[10,10,10]);
+  assert.equal(await db.collection('sales').countDocuments(scope),0);
+});
+
 test('visible cart replacements carry quantities and preserve the original review on errors',async()=>{
   const {prompt,balances}=await compoundBasket();
   const first=await ask(prompt);

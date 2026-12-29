@@ -1775,24 +1775,21 @@ async function editCartLines(req, bill, change, allowEmpty = false) {
     return lines.length ? encodeLines(lines) + '\n' + extra : extra;
   }
   const keys = await cartKeys(req, lines);
-  if (change.replacement) {
-    const source = change.text.toLowerCase();
-    const matches = lines.filter((_, index) => keys[index].includes(source));
+  if (change.replacements) {
+    // Names can include the separator itself. Only accept a unique source on the bill.
+    const matches = change.replacements.flatMap(({ source, target }) =>
+      lines.filter((_, i) => keys[i].includes(source)).map((line) => ({ line, target }))
+    );
     if (matches.length !== 1) fail('Choose one item on this bill by its exact name or code.');
-    const replacement = await chatLines(req, change.replacement, {
+    const { line, target } = matches[0];
+    const replacement = await chatLines(req, target, {
       deferChoices: true,
       forSale: true,
       channel: 'pos',
+      defaultQty: line.qty,
     });
-    const rows = drafts.parse(replacement);
-    if (rows.length !== 1) fail('Choose one replacement product at a time.');
-    const qty =
-      startsWithQuantity(change.replacement) || hasTrailingSpokenQuantity(change.replacement)
-        ? rows[0].qty
-        : matches[0].qty;
-    return lines
-      .map((line) => (line === matches[0] ? qty + ' x ' + rows[0].query : encodeLines([line])))
-      .join('\n');
+    if (drafts.parse(replacement).length !== 1) fail('Choose one replacement product at a time.');
+    return lines.map((row) => (row === line ? replacement : encodeLines([row]))).join('\n');
   }
   if (Object.hasOwn(change, 'count')) {
     if (!(change.count > 0 && change.count <= 100000))
@@ -1864,12 +1861,16 @@ function billDiscount(question) {
 }
 
 function replacementStep(text) {
-  const match =
-    /^(?:(?:please|could you|can you)\s+)?(?:replace\s+(.+?)\s+with|swap\s+(.+?)\s+for)\s+(.+?)[?!.]?$/i.exec(
-      text.trim()
-    );
+  const match = /^(?:(?:please|could you|can you)\s+)?(replace|swap)\s+(.+?)[?!.]?$/i.exec(
+    text.trim()
+  );
   if (!match) return null;
-  return { text: (match[1] || match[2]).trim(), replacement: match[3].trim() };
+  const separator = match[1].toLowerCase() === 'replace' ? /\s+with\s+/gi : /\s+for\s+/gi;
+  const replacements = Array.from(match[2].matchAll(separator), (hit) => ({
+    source: match[2].slice(0, hit.index).toLowerCase(),
+    target: match[2].slice(hit.index + hit[0].length),
+  }));
+  return replacements.length ? { replacements } : null;
 }
 
 // A series of edits has one approval boundary. Resolve intermediate products

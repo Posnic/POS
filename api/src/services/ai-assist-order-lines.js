@@ -127,7 +127,14 @@ function spokenNumber(value) {
 async function chatLines(
   req,
   text,
-  { deferChoices = false, forSale = false, channel, lookupItem, shortPlurals = false } = {}
+  {
+    deferChoices = false,
+    forSale = false,
+    channel,
+    lookupItem,
+    shortPlurals = false,
+    defaultQty = 1,
+  } = {}
 ) {
   const dashboard = require('../controllers/dashboard.controller');
   const drafts = require('./ask-posnic-sale-draft.service');
@@ -343,7 +350,7 @@ async function chatLines(
           : normalizedNumber(match[1])
         : suffix
           ? normalizedNumber(suffix[2])
-          : 1;
+          : defaultQty;
       const matched = await countedProduct(query, qty);
       lines.push(qty + ' x ' + (matched ? String(matched._id) : query));
     }
