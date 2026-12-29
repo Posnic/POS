@@ -2723,9 +2723,18 @@ body.customer-editor-open > :is(#ai-assist-launch, #posnic-desktop-fab) {
         text-overflow: ellipsis;
         white-space: nowrap;
     }
-    .topbar-mobile .mobile-togglebar { float: none; margin: 0; }
+    .topbar-mobile { padding: 13px clamp(12px, 4vw, 25px); }
+    .topbar-mobile .mobile-togglebar { float: none; margin: 0; flex: none; }
+    .topbar-mobile .mobile-togglebar :is(#posnic-mobile-search, .menu-hamburger, .topbar-toggle-hamburger) {
+        min-width: 44px;
+        min-height: 44px;
+    }
+    .topbar-mobile .mobile-togglebar :is(button, a):focus-visible {
+        outline: 2px solid var(--theme-text-primary, #212529);
+        outline-offset: 2px;
+    }
     .topbar-mobile .mobile-togglebar > ul { display: flex; align-items: center; margin: 0; gap: 6px; }
-    .topbar-mobile .mobile-togglebar li.list-inline-item { margin: 0; }
+    .topbar-mobile .mobile-togglebar li.list-inline-item { margin: 0 !important; }
     .topbar-mobile .mobile-togglebar .menu-hamburger {
         display: inline-flex;
         align-items: center;

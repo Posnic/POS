@@ -212,6 +212,76 @@ module.exports = async function verifyShift(page, { origin, db }) {
     assert.equal(Number(shift.opening_float), 100);
     assert.equal(String(shift._id), sessionId);
     console.log('STATE opened float 100');
+    if (process.argv.includes('--register-header')) {
+        await page.setViewport({ width: 390, height: 768 });
+        await page.goto(origin + '/public/dashboard.html#/registers');
+        await page.waitForSelector('#counted_cash_amount', { visible: true, timeout: 60000 });
+        const issues = [];
+        async function inspect(label) {
+            const result = await page.evaluate(() => {
+                const rect = el => {
+                    const r = el.getBoundingClientRect();
+                    return [r.left, r.top, r.width, r.height].map(Math.round);
+                };
+                const bar = document.querySelector('.topbar-mobile');
+                const controls = [...bar.querySelectorAll('button, a.menu-hamburger, a.topbar-toggle-hamburger')];
+                return { width: innerWidth, bar: rect(bar), controls: controls.map(rect),
+                    margin: getComputedStyle(document.querySelector('.rightbar')).marginLeft };
+            });
+            console.log('HEADER', label, JSON.stringify(result));
+            if (result.bar[0] !== 0 || result.bar[2] !== result.width || result.controls.length !== 3 ||
+                result.controls.some(([x,y,w,h]) => x < 0 || x + w > result.width || y < 0 || w < 44 || h < 44)) {
+                issues.push(label);
+            }
+        }
+        await inspect('fresh');
+        await capture('header-fresh');
+        for (const dir of ['ltr', 'rtl']) {
+            await page.evaluate(d => document.documentElement.dir = d, dir);
+            for (const width of [390, 320, 767]) {
+                await page.setViewport({ width: 1024, height: 768 });
+                await new Promise(resolve => setTimeout(resolve, 500));
+                await page.setViewport({ width, height: 768 });
+                await page.evaluate(() => new Promise(resolve => requestAnimationFrame(() => requestAnimationFrame(resolve))));
+                const label = dir + '-' + width;
+                await inspect(label);
+                if (width === 390) await capture('header-' + label);
+                await new Promise(resolve => setTimeout(resolve, 500));
+                await inspect(label + '-settled');
+                if (width !== 390) continue;
+                const stamp = await page.$eval('#open_date', el => ({
+                    text: el.textContent, direction: getComputedStyle(el).direction, isolated: getComputedStyle(el).unicodeBidi
+                }));
+                assert.ok(stamp.text && stamp.text !== '—');
+                assert.equal(stamp.isolated, 'isolate');
+                if (/am|pm/i.test(stamp.text)) assert.equal(stamp.direction, 'ltr');
+                const searchButton = '#posnic-mobile-search';
+                await page.focus(searchButton);
+                await press('Enter');
+                await page.waitForSelector('#cmdk-input:focus', { visible: true, timeout: 5000 });
+                await press('Escape');
+                await page.waitForSelector(searchButton + ':focus', { timeout: 5000 });
+                await press('Tab');
+                await page.waitForSelector('.topbar-mobile .topbar-toggle-hamburger:focus', { timeout: 5000 });
+                await press('Enter');
+                await page.waitForSelector('body.topbar-toggle-menu .topbar', { visible: true, timeout: 5000 });
+                await capture('options-' + dir);
+                await press('Enter');
+                await page.waitForSelector('body:not(.topbar-toggle-menu)', { timeout: 5000 });
+                await press('Tab');
+                await page.waitForSelector('.topbar-mobile .menu-hamburger:focus', { timeout: 5000 });
+                await press('Enter');
+                await page.waitForSelector('body.toggle-menu .leftbar', { visible: true, timeout: 5000 });
+                await press('Enter');
+                await page.waitForSelector('body:not(.toggle-menu)', { timeout: 5000 });
+                console.log('STATE shift header keyboard passed', dir);
+            }
+        }
+        assert.deepEqual(issues, []);
+        assert.deepEqual(await registers.findOne(), shift);
+        assert.equal(await sales.countDocuments(), 0);
+        return;
+    }
     if(process.argv.includes('--shift-header')){
         await require('./shift-header.cjs')(page,origin,db,capture);
         assert.deepEqual(await registers.findOne(),shift);

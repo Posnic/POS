@@ -557,6 +557,21 @@ test('custom tender labels keep independent editors, counts and text on reload',
   } finally { s.dom.window.close(); }
 });
 
+test('register identity and opening timestamp remain isolated text in RTL', () => {
+  const s = screen();
+  try {
+    s.dom.window.document.documentElement.dir = 'rtl';
+    s.registers.cashReportRegister('till');
+    respond(s, data({ register_name: 'فرع <B> 4', register_opendate: '12/29/2026 09:25 am' }));
+    loaded(s);
+    assert.equal(s.$('#register_name').text(), 'فرع <B> 4');
+    assert.equal(s.$('#register_name').children().length, 0);
+    assert.equal(s.$('#register_name').attr('dir'), 'auto');
+    assert.equal(s.$('#open_date').attr('dir'), 'auto');
+    assert.equal(s.$('#open_date').text(), '12/29/2026 09:25 am');
+  } finally { s.dom.window.close(); }
+});
+
 test('a stale close offers a focused report refresh without resubmitting the close', () => {
   const s = screen();
   try {

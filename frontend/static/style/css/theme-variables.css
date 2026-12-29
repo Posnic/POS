@@ -3182,6 +3182,11 @@ html:not([data-theme]) .topbar .infobar { background-color: #ffffff !important; 
    only (never height). Loaded last, so this wins over the source rules. */
 .leftbar { transition: width .3s ease, left .3s ease, transform .3s ease !important; }
 .rightbar { transition: margin-left .3s ease !important; }
+@media (max-width: 767px) {
+    /* The desktop margin must not carry the compact header off screen during resize. */
+    .vertical-layout .rightbar { transition: none !important; }
+    .vertical-layout .topbar-mobile { inset-inline: 0; top: 0; }
+}
 
 /* Keep second-menu items on one line so the "open in new window" icons on
    Customer Display / Catalog Display never wrap to the next row. */

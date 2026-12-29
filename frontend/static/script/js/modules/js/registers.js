@@ -296,7 +296,6 @@ PosnicPro.registers = {
                     failLoad(response && typeof response.message === 'string' ? response.message : PosnicPro.i18n.t('lang_the_register_response_was_incomplete', 'The register response was incomplete.'));
                     return;
                 }
-                $('#open_date').html($('#registeropen_date').html());
                 // Normalize a copy before rendering any editable financial details.
                 var data = JSON.parse(JSON.stringify(response.data));
                 if (!data._id || !data.paymentTally || typeof data.paymentTally !== 'object' ||
@@ -372,9 +371,11 @@ PosnicPro.registers = {
                 triggers.closest('.buttoncashed').prop('hidden', !allowMovement);
                 $('.cash_Intable').empty();
                 $('.cash_Outtable').empty();
-                $('#register_name').html(data.register_name).css('textTransform', 'capitalize');
+                $('#register_name').attr('dir', 'auto').text(data.register_name || '—');
                 $('#register_opening_amount').number(data.opening_float, digits);
-                $('#open_date').html(data.register_opendate);
+                // Isolate the formatted timestamp so an RTL page preserves the
+                // order of a numeric date followed by the time and AM/PM.
+                $('#open_date').attr('dir', 'auto').text(data.register_opendate || $('#registeropen_date').text() || '—');
                 $('#register_user,.register_user_fields,.currentUser').text(data.current_user);
                 if ($('#register_close_reason').attr('data-session') !== String(data._id)) {
                     $('#register_close_reason').attr('data-session', data._id).val('');
