@@ -5,6 +5,9 @@
 module.exports = function progress(allowed, deltaMilli) {
   if (process.env.POSNIC_EXTENSION_STOCK_V1 !== '1') return {};
   const stock = '$_syncMeta.stock';
+  // Backup restores can reuse both a sequence and its quantity. Persist
+  // an independent movement ID only when the write actually changes stock.
+  const movement = require('node:crypto').randomUUID();
   return {
     '_syncMeta.stock': {
       $cond: [
@@ -14,6 +17,9 @@ module.exports = function progress(allowed, deltaMilli) {
             stock,
             {
               pending: true,
+              trail: {
+                $slice: [{ $concatArrays: [{ $ifNull: [stock + '.trail', []] }, [movement]] }, -64],
+              },
               sequence: { $add: [stock + '.sequence', 1] },
               total: { $add: [stock + '.total', deltaMilli] },
             },

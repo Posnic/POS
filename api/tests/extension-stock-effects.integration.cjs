@@ -103,7 +103,20 @@ test('stock progress advances once per accepted effect and never for a refusal',
     assert.equal((await applyStockEffect(db, f.scope, refused)).applied, false);
     const row = await f.read();
     assert.equal(row.available_quantity, 0);
-    assert.deepEqual(row._syncMeta.stock, { ...stock, total: -750, sequence: 5, pending: true });
+    const { trail, ...progress } = row._syncMeta.stock;
+    assert.deepEqual(progress, { ...stock, total: -750, sequence: 5, pending: true });
+    assert.equal(trail.length, 1);
+    assert.match(trail[0], /^[0-9a-f-]{36}$/);
+    const restock = { ...f.effect, deltaMilli: 1 };
+    for (let i = 0; i < 70; i++) {
+      await applyStockEffect(db, f.scope, { ...restock, operationId: 'synthetic-restock-' + i });
+    }
+    const latest = (await f.read())._syncMeta.stock;
+    assert.equal(latest.sequence, 75);
+    assert.equal(latest.total, -680);
+    assert.equal(latest.trail.length, 64);
+    assert.equal(new Set(latest.trail).size, 64);
+    assert.equal(latest.trail.includes(trail[0]), false);
   } finally {
     if (prior === undefined) delete process.env.POSNIC_EXTENSION_STOCK_V1;
     else process.env.POSNIC_EXTENSION_STOCK_V1 = prior;
