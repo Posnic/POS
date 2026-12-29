@@ -296,7 +296,7 @@ test(
     delete process.env.POSNIC_EXTENSION_REVIEWS_FILE;
     reviews = [];
     await button('Verify package').click();
-    const warning = p.getByText(/Not reviewed by Posnic. Only continue/);
+    const warning = p.getByText(/Not reviewed by Posnic. Installation requires/);
     await warning.waitFor();
     const contrast = await warning.evaluate((element) => {
       const luminance = (color) => color.match(/[0-9.]+/g).slice(0, 3).reduce((sum, value, i) => {
@@ -315,7 +315,23 @@ test(
         path: path.join(process.env.PRINT_EVIDENCE_DIR, 'Local-archive-review.png'),
         fullPage: true,
       });
-    await button('Apply on next restart').waitFor();
+    assert.equal(await button('Apply on next restart').count(), 0);
+    assert.equal(queue.read(root), null);
+    // A suppressed UI action must also be rejected by the authenticated API.
+    const beforeRejected = await installations.find({}).toArray();
+    for (const status of [undefined, 'unreviewed', 'approved']) {
+      const result = await p.request.post(new URL('/api/extensions/v1/installation/activate', p.url()).href, {
+        data: { id, version, archiveReview: status && { status, sha256: approval.sha256 } },
+      });
+      assert.equal(result.status(), 409);
+      assert.match((await result.json()).error.message, /Posnic approval|verified ZIP changed/);
+      assert.equal(queue.read(root), null);
+      assert.deepEqual(await installations.find({}).toArray(), beforeRejected);
+    }
+    await button('Back to installation').click();
+    reviews = [approval];
+    await file.setInputFiles({ name: 'sample.zip', mimeType: 'application/zip', buffer: archive });
+    await button('Verify package').click();
     await button('Apply on next restart').click();
     await button('Cancel queued installation').waitFor();
     assert.equal(queue.read(root).id, id);
@@ -332,7 +348,7 @@ test(
     assert.equal(installed.packageDigest, digest);
     assert.equal(installed.accessConsent.packageDigest, digest);
     assert.deepEqual(installed.accessConsent.archiveReview, {
-      status: 'unreviewed',
+      status: 'approved',
       sha256: approval.sha256,
     });
     assert.deepEqual(installed.accessConsent.permissions.slice().sort(), [

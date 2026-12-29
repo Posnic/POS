@@ -690,7 +690,9 @@ async function browserFlow(t, linked) {
     });
     delete process.env.POSNIC_EXTENSION_UPDATE_FEED;
     delete process.env.POSNIC_EXTENSIONS_GITHUB_CLIENT_ID;
-    t.mock.method(require('../api/src/services/extension-release-review'), 'approvals', () => []);
+    const approval = { id: descriptor.id, version: descriptor.version,
+      sha256: AssetUpdater.hash(descriptor.bytes), status: 'approved' };
+    t.mock.method(require('../api/src/services/extension-release-review'), 'approvals', () => [approval]);
   }
   const { MongoMemoryServer } = require('mongodb-memory-server');
   const { MongoClient, ObjectId } = require('mongodb');

@@ -1612,7 +1612,7 @@
         decision.className = approved ? "text-success" : "alert alert-warning";
         decision.textContent = approved ? "Approved by Posnic for this ZIP." :
           (staged.archiveReview.status === "unreviewed" ? "Not reviewed by Posnic. " : "Posnic approval unavailable. ") +
-          "Only continue if you trust the publisher and understand the requested access.";
+          "Installation requires Posnic approval for this ZIP.";
         permissionPanel.append(decision);
         releaseDescription = staged.id + " " + staged.version + ". " + decision.textContent;
       }
@@ -1775,6 +1775,15 @@
         if (rollbackWarning) releaseDescription += " " + rollbackWarning.textContent;
         permissionPanel.setAttribute("aria-description", releaseDescription);
         apply.setAttribute("aria-description", releaseDescription);
+      }
+      if (staged.archiveReview && !approved) {
+        reviewNote.textContent = "Package signature verified for " + staged.id + " · " + staged.version +
+          ". Installation is unavailable.";
+        permissionPanel.disabled = true;
+        apply.textContent = "Back to installation";
+        apply.disabled = false;
+        apply.onclick = function () { PosnicPro.extensions.showDataTablePage(panel === manual ? "upload" : "installation"); };
+        return permissionPanel;
       }
       apply.disabled = false;
       apply.onclick = async function () {

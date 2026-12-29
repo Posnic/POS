@@ -254,6 +254,12 @@ async function initializeInstalledExtensions({
       const verified = loadVerifiedDirectory(path.join(directory, 'versions', version), publicKey);
       if (verified.descriptor.id !== entry.name || verified.descriptor.version !== version)
         throw new Error('extension_identity_mismatch');
+      // A previously active pointer is not evidence that a release is still allowed.
+      require('./extension-release-review').assertAllowed({
+        root,
+        id: entry.name,
+        packageDigest: verified.packageDigest,
+      });
       runtime.registerVerified(verified.descriptor, verified.packageDigest);
       loaded.push(entry.name);
     } catch (error) {

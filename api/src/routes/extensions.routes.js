@@ -547,7 +547,7 @@ function createRouter({ authenticate = protect, registry = runtime, executor = e
               reviewedSource,
               assignment,
               archiveReview:
-                req.body.archiveReview === undefined
+                req.body.archiveReview === undefined && (reviewedSource || rollbackFrom)
                   ? undefined
                   : require('../services/extension-release-review').checkReceipt(
                       options.root,

@@ -32,6 +32,14 @@ function valid(descriptor, grant) {
   );
 }
 function authorize(descriptor, installation, required = []) {
+  // A signed withdrawal can arrive after startup or while a command is waiting.
+  // Keep the management and recovery routes outside this execution check.
+  require('./extension-release-review').assertAllowed({
+    root: process.env.POSNIC_EXTENSIONS_ROOT,
+    id: descriptor.id,
+    packageDigest: descriptor.packageDigest,
+    sha256: installation?.accessConsent?.archiveReview?.sha256,
+  });
   if (!descriptor.accessPolicy) {
     if (installation?.accessConsent) policy.fail('extension_access_downgrade_denied', 403);
     return; // Deliberate compatibility for existing provisioned legacy installations only.

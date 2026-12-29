@@ -67,14 +67,14 @@ async function upload(t, page, scope, db, descriptor, { filename, permission, ti
   const verify = action('Verify package');
   assert.ok(await verify.isEnabled());
   await verify.press('Enter');
-  await page.getByText(/Not reviewed by Posnic. Only continue/).waitFor();
+  await page.getByText(/Approved by Posnic for this ZIP/).waitFor();
   await page.getByText(permission).waitFor();
   const permissions = page.locator('#px-upload fieldset');
   assert.equal(await permissions.evaluate((el) => el === document.activeElement), true);
   const apply = action('Apply on next restart');
   const description = await permissions.getAttribute('aria-description');
   assert.ok(description.includes(id + ' ' + version));
-  assert.match(description, /Not reviewed by Posnic\. Only continue/);
+  assert.match(description, /Approved by Posnic for this ZIP/);
   assert.equal(await apply.getAttribute('aria-description'), description);
   await permissions.press('Tab');
   assert.equal(await apply.evaluate((el) => el === document.activeElement), true);
@@ -124,7 +124,7 @@ async function upload(t, page, scope, db, descriptor, { filename, permission, ti
   assert.equal(installed.enabled, true);
   assert.equal(installed.accessConsent.packageDigest, pending.packageDigest);
   assert.deepEqual(installed.accessConsent.archiveReview, {
-    status: 'unreviewed',
+    status: 'approved',
     sha256: AssetUpdater.hash(bytes),
   });
   assert.deepEqual(installed.accessConsent.permissions.slice().sort(), [

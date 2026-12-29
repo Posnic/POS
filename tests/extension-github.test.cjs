@@ -111,6 +111,18 @@ test('empty shops see only opt-in listings and a reviewed ZIP stages without aut
     () => review.checkReceipt(root, result, { ...result.archiveReview, status: 'approved' }),
     { code: 'extension_review_changed' }
   );
+  assert.throws(() => review.checkReceipt(root, result, result.archiveReview),
+    { code: 'extension_review_required' });
+  decisions.push({ id, version, sha256: item.sha256, status: 'approved' });
+  const receipt = { ...result.archiveReview, status: 'approved' };
+  decisions[0].packageDigest = 'b'.repeat(64);
+  assert.throws(() => review.checkReceipt(root, result, receipt),
+    { code: 'extension_review_changed' });
+  decisions[0].packageDigest = result.packageDigest;
+  assert.deepEqual(review.checkReceipt(root, result, receipt), receipt);
+  decisions.length = 0;
+  assert.throws(() => review.checkReceipt(root, result, receipt),
+    { code: 'extension_review_changed' });
   assert.equal(result.accessReview.permissions[0].id, 'orders.read');
   assert.equal(queue.read(root), null);
 });
@@ -754,6 +766,8 @@ test('paired assignment pins a signed package, preserves emergency disable and n
   assert.equal(queue.read(root), null);
   assert.equal(await policy.required(db, scope, id), true);
   approvals.mock.restore();
+  t.mock.method(require('../api/src/services/extension-release-review'), 'approvals',
+    () => [{ id, version, sha256: releaseId, status: 'approved' }]);
   assert.equal(await reconcile(), 'needs-approval');
   assert.equal(assignmentDownloads, 1);
   const receipt = path.join(root, id, '.archive-receipts', review.packageDigest, releaseId);
@@ -1200,6 +1214,19 @@ test('withdrawal after ZIP queue leaves the previous verified worker active, rev
   assert.throws(() => queue.queue(request), { code: 'extension_release_withdrawn' });
   entries = [{ status: 'blocked', packageDigest: candidate.packageDigest }];
   assert.throws(() => queue.queue(request), { code: 'extension_release_withdrawn' });
+  for (const withdrawn of [{ sha256: old.sha256 }, { packageDigest: old.packageDigest }]) {
+    entries = [{ status: 'blocked', ...withdrawn }];
+    const restart = await loader.initializeInstalledExtensions(options);
+    try {
+      assert.deepEqual(restart.loaded, []);
+      assert.deepEqual(restart.failures, [{ id, code: 'extension_release_withdrawn' }]);
+      assert.ok(!runtime.get(id));
+      assert.equal(fs.readFileSync(pointer, 'utf8'), '1.0.0');
+    } finally {
+      await restart.release();
+      runtime.clear();
+    }
+  }
   entries = [{ status: 'blocked', sha256: 'a'.repeat(64) }];
   queue.queue(request);
   queue.cancel({ root, scope });
@@ -1446,6 +1473,7 @@ test('recommendation choices survive reconnect and only a manager can opt in to 
   assert.equal((await send({ action: 'review' })).status(), 409);
   assert.equal(downloads, 0);
   blockedSuggestion.mock.restore();
+  t.mock.method(review, 'approvals', () => [{ id, version, sha256: releaseId, status: 'approved' }]);
   await open();
   await button('Dismiss this version').click();
   await page.getByText('Dismissed recommendations (1)').waitFor();

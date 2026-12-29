@@ -99,10 +99,12 @@ function installedWarnings() {
     }
   };
 }
-function archiveStatus(entries, { id, version, sha256 }) {
+function archiveStatus(entries, { id, version, sha256, packageDigest }) {
   if (!entries) return 'unknown';
   const matches = entries.filter((entry) => entry.sha256 === sha256);
-  if (matches.some((entry) => entry.status === 'blocked')) return 'blocked';
+  if (matches.some((entry) => entry.status === 'blocked' ||
+    (packageDigest && entry.packageDigest !== undefined && entry.packageDigest !== packageDigest)))
+    return 'blocked';
   return matches.some(
     (entry) => entry.status === 'approved' && entry.id === id && entry.version === version
   )
@@ -138,7 +140,13 @@ function checkReceipt(root, descriptor, decision) {
       status: 409,
       code: 'extension_review_changed',
     });
-  return checkArchive({ id, version, sha256 }, decision.status);
+  const current = checkArchive({ id, version, sha256, packageDigest }, decision.status);
+  if (current.status !== 'approved')
+    throw Object.assign(Error('Posnic approval is required for this ZIP. Choose an approved release.'), {
+      status: 409,
+      code: 'extension_review_required',
+    });
+  return current;
 }
 function verdict(entries, asset) {
   if (!entries) return { status: 'unknown' };

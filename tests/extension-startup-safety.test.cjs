@@ -647,7 +647,7 @@ test(
           id,
           version,
           sharedPlan: plan,
-          archiveReview: index === 1 ? { sha256: zipDigest, status: 'approved' } : undefined,
+          archiveReview: index !== 2 ? { sha256: zipDigest, status: 'approved' } : undefined,
           approval: {
             packageDigest,
             policyDigest: target.accessReview.digest,
