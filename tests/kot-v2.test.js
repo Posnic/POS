@@ -780,6 +780,19 @@ test('bill breakdown shows saved tax labels, charges and the full discount',asyn
  const h=setup();h.sale.items[0].tax_name='GST';h.sale.items[0].tax_rate=5;h.sale.items[0].tax_amount=3;h.sale.tax=3;h.sale.charges=[{name:'Parcel',amount:10}];h.sale.discount=2;h.sale.sale_extra_discount=4;
  h.app.showDataTablePage();await flush();await h.click('table');const bill=h.w.document.querySelector('.kv2-breakdown');assert.match(bill.textContent,/GST \(5%\)/);assert.match(bill.textContent,/Parcel/);assert.match(bill.textContent,/₹10.00/);assert.match(bill.textContent,/Discount ₹6.00/);assert.ok(bill.querySelector('[data-action=charges]'));h.close();
 });
+test('unnamed saved tax uses one local label and isolates amounts from mixed-script charge names',async t=>{
+ const h=setup();t.after(()=>h.close());
+ h.w.PosnicPro.i18n.t=(key,fallback)=>key==='lang_module_tax'?'الضريبة':fallback;
+ Object.assign(h.sale.items[0],{tax_name:'',tax_rate:5,tax_amount:3});
+ Object.assign(h.sale,{tax:3,charges:[{name:'تغليف <Pack>',amount:12}]});
+ h.app.showDataTablePage();await flush();await h.click('table');
+ const bill=h.w.document.querySelector('.kv2-bill-summary');
+ assert.equal(bill.textContent.split('الضريبة').length,2);
+ assert.match(bill.textContent,/الضريبة \(5%\)/);
+ assert.equal(bill.querySelector('pack'),null);
+ assert.ok([...bill.querySelectorAll('span bdi')].some(el=>el.textContent==='تغليف <Pack>'));
+ assert.equal(bill.querySelectorAll('b bdi[translate=no]').length,bill.querySelectorAll('p').length);
+});
 test('additional charges save named values with revision',async()=>{
  const h=setup();const localGet=h.w.PosnicPro.local.get;h.w.PosnicPro.local.get=k=>k==='general_settings'?'{"custom_charges_enable":true}':localGet(k);h.app.showDataTablePage();await flush();await h.click('table');await h.click('charges');const d=h.w.document.querySelector('dialog');assert.ok(d);d.querySelector('[name=charge-name]').value='Parcel';d.querySelector('[name=charge-amount]').value='10';d.querySelector('form').dispatchEvent(new h.w.Event('submit',{cancelable:true}));await flush();const request=h.calls.find(c=>c.url==='sales/updateOrder');assert.equal(request.body.charges[0].amount,10);assert.equal(request.body.charges[0].name,'Parcel');assert.equal(request.body.seen_at,h.sale.updated_date);h.close();
 });

@@ -865,7 +865,7 @@
         const note = t('lang_kot_workspace_note','Kitchen note');
         const breakdown = t('lang_summary','Bill breakdown') + ' · ' + note;
         const locked = recordedShare(s);
-        return `<section class="kv2-order${locked ? ' kv2-collecting' : ''}"><header><div><h2>${esc(s.dine_type === 'Take away' ? t('lang_takeaway','Takeaway') + ' ' + (s.takeaway_number || s.token_id || '') : s.dine_type === 'Room' ? s.venue?.label || s.table_number : P.i18n.t('lang_table', 'Table') + ' ' + s.table_number)}${orderReference(s)}</h2>${takeawayStatus(s)}<small>${[Number(s.person_count) > 0 ? floorCount(Number(s.person_count), true) : '', esc(details.taken_by), esc(time(s.created_date))].filter(Boolean).join(' · ')}</small></div><div>${locked ? '' : iconButton('move',t('lang_kot_workspace_move','Move table')) + iconButton('merge',t('lang_kot_workspace_merge','Merge tables')) + (s.payment_status === 'Paid' ? '' : iconButton('split',t('lang_split_payment','Split payment')))}${button(t('lang_action_title','Actions'), 'actions', 'aria-haspopup="true" aria-expanded="false" aria-controls="kv2-actions-menu"')}</div></header><div class="kv2-customer"><lang class="lang_customer">Customer</lang> <strong><bdi>${esc(s.customer_name || P.i18n.t('lang_walk_in_customer','Walk-in customer'))}</bdi></strong> <bdi dir="ltr">${esc(s.customer_phone || '')}</bdi>${locked ? '' : button(P.i18n.t('lang_choose_customer_2','Choose customer'), 'customer')}</div><nav>${button(t('lang_items_title','Order'), 'tab', `data-value="order" class="kv2-tab ${state.tab === 'order' ? 'active' : ''}"`)}${button(t('lang_activity','Activity'), 'tab', `data-value="activity" class="kv2-tab ${state.tab === 'activity' ? 'active' : ''}"`)}${serviceControls(s)}${locked || s.payment_status === 'Paid' ? '' : button('＋ ' + t('lang_add_items','Add items'), 'add', 'class="primary" aria-keyshortcuts="F2" title="F2"')}</nav><div class="kv2-lines">${state.tab === 'activity' ? (details.events || []).map((e) => `<article><strong>${esc(e.kind)}</strong> · ${esc(time(e.at))} · ${esc(e.actor)}<p>${esc((e.items || []).map((l) => l.quantity + ' × ' + l.name).join(', '))}</p></article>`).join('') : roundHTML(s)}</div><details class="kv2-breakdown"><summary>${esc(breakdown)}</summary><div class="kv2-bill-content"><div class="kv2-bill-summary">${billSummary(s)}</div><div class="kv2-bill-notes"><p>${esc(note)} · <bdi>${esc(details.preparation_note || t('lang_none','None'))}</bdi></p><div class="kv2-bill-actions">${locked || s.payment_status === 'Paid' ? '' : button(t('lang_additional_charges','Additional charges'), 'charges') + button(t('lang_edit_title','Edit details'), 'notes')}</div></div></div></details><footer><div>${orderTotal(s)}</div>${locked || s.payment_status === 'Paid' ? '' : button(t('lang_discount_title','Discount'), 'discount')}${locked ? '' : printActions()}${s.payment_status === 'Paid' ? '<strong>' + esc(P.i18n.t('lang_paid', 'Paid')) + '</strong>' : button(t('lang_captain_collect_payment','Take payment'), 'pay', 'class="primary"')}</footer></section>`;
+        return `<section class="kv2-order${locked ? ' kv2-collecting' : ''}"><header><div><h2>${esc(s.dine_type === 'Take away' ? t('lang_takeaway','Takeaway') + ' ' + (s.takeaway_number || s.token_id || '') : s.dine_type === 'Room' ? s.venue?.label || s.table_number : P.i18n.t('lang_table', 'Table') + ' ' + s.table_number)}${orderReference(s)}</h2>${takeawayStatus(s)}<small>${[Number(s.person_count) > 0 ? floorCount(Number(s.person_count), true) : '', esc(details.taken_by), esc(time(s.created_date))].filter(Boolean).join(' · ')}</small></div><div>${locked ? '' : iconButton('move',t('lang_kot_workspace_move','Move table')) + iconButton('merge',t('lang_kot_workspace_merge','Merge tables')) + (s.payment_status === 'Paid' ? '' : iconButton('split',t('lang_split_payment','Split payment')))}${button(t('lang_action_title','Actions'), 'actions', 'aria-haspopup="true" aria-expanded="false" aria-controls="kv2-actions-menu"')}</div></header><div class="kv2-customer"><lang class="lang_customer">Customer</lang> <strong><bdi>${esc(s.customer_name || P.i18n.t('lang_walk_in_customer','Walk-in customer'))}</bdi></strong> <bdi dir="ltr">${esc(s.customer_phone || '')}</bdi>${locked ? '' : button(P.i18n.t('lang_choose_customer_2','Choose customer'), 'customer')}</div><nav>${button(t('lang_items_title','Order'), 'tab', `data-value="order" class="kv2-tab ${state.tab === 'order' ? 'active' : ''}"`)}${button(t('lang_activity','Activity'), 'tab', `data-value="activity" class="kv2-tab ${state.tab === 'activity' ? 'active' : ''}"`)}${serviceControls(s)}${locked || s.payment_status === 'Paid' ? '' : button('＋ ' + t('lang_add_items','Add items'), 'add', 'class="primary" aria-keyshortcuts="F2" title="F2"')}</nav><div class="kv2-lines">${state.tab === 'activity' ? (details.events || []).map((e) => `<article><strong>${esc(e.kind)}</strong> · ${esc(time(e.at))} · ${esc(e.actor)}<p>${esc((e.items || []).map((l) => l.quantity + ' × ' + l.name).join(', '))}</p></article>`).join('') : roundHTML(s)}</div><details class="kv2-breakdown"><summary>${esc(breakdown)}</summary><div class="kv2-bill-content"><div class="kv2-bill-summary">${billSummary(s)}</div><div class="kv2-bill-notes"><p>${esc(note)}<bdi>${esc(details.preparation_note || t('lang_none','None'))}</bdi></p><div class="kv2-bill-actions">${locked || s.payment_status === 'Paid' ? '' : button(t('lang_additional_charges','Additional charges'), 'charges') + button(t('lang_edit_title','Edit details'), 'notes')}</div></div></div></details><footer><div>${orderTotal(s)}</div>${locked || s.payment_status === 'Paid' ? '' : button(t('lang_discount_title','Discount'), 'discount')}${locked ? '' : printActions()}${s.payment_status === 'Paid' ? '<strong>' + esc(P.i18n.t('lang_paid', 'Paid')) + '</strong>' : button(t('lang_captain_collect_payment','Take payment'), 'pay', 'class="primary"')}</footer></section>`;
     }
     function catalogueHTML() {
         return state.catalogue.map((item, i) => {
@@ -1174,7 +1174,17 @@
         const available = bottom - bounds.top - (state.sale && !state.draft ? window.scrollY || 0 : 0) - 12;
         editor.style.setProperty('--kv2-bottom-inset', Math.max(0, window.innerHeight - bottom) + 'px');
         editor.style.setProperty('--kv2-editor-height', Math.max(300, available) + 'px');
-        editor.classList.toggle('kv2-compact-bill', !!state.sale && !state.draft && bounds.width < 620);
+        const ticket = state.sale && !state.draft;
+        editor.classList.toggle('kv2-compact-bill', !!ticket && bounds.width < 620);
+        if (ticket && bounds.width >= 620) {
+            // A wider amount or translation can still push payment to a second
+            // row. Only move printing into Actions when it would actually wrap.
+            const footer = editor.querySelector(':scope > footer');
+            const pay = footer?.querySelector('[data-action=pay]');
+            if (pay && footer.querySelector('[data-action=printBill]') &&
+                pay.getBoundingClientRect().top >= footer.firstElementChild.getBoundingClientRect().bottom)
+                editor.classList.add('kv2-compact-bill');
+        }
         // Reflowing labels can consume the entire list. Allow page scrolling
         // only once the ticket can no longer fit one complete dish.
         const fixed = !state.sale || state.draft ? 0 : [...editor.querySelectorAll(':scope > header,:scope > nav,:scope > .kv2-customer,:scope > footer,:scope > .kv2-breakdown > summary')]
@@ -2260,8 +2270,8 @@ default: return text; } };
             '</small><strong><bdi translate="no">' + esc(money(sale.payment_pending)) + '</bdi></strong>';
     }
     function billSummary(sale) {
-        const row = (label, amount) => '<p><span>' + esc(label) + '</span> <b>' +
-            esc(money(amount,sale)) + '</b></p>';
+        const row = (label, amount) => '<p><span><bdi>' + esc(label) + '</bdi></span> <b><bdi translate="no">' +
+            esc(money(amount,sale)) + '</bdi></b></p>';
         const discount = Number(sale.discount || 0) + Number(sale.sale_extra_discount || 0);
         const rounding = Number(sale.round_off ?? sale.sales_round_off ?? 0);
         return row(P.i18n.t('lang_subtotal','Subtotal'),sale.sales_sub_total ?? sale.subtotal ?? 0) +
@@ -2276,6 +2286,7 @@ default: return text; } };
     }
     function taxBreakdown(sale,row) {
         const groups = new Map();
+        const tax = P.i18n.t('lang_module_tax','Tax');
         for (const line of sale.items || []) {
             const amount = Number(line.tax_amount ?? line.item_tax ?? 0);
             if (!Number.isFinite(amount) || !amount) continue;
@@ -2292,25 +2303,24 @@ default: return text; } };
                 });
                 continue;
             }
-            const name = String(line.tax_name || 'Tax') + (Number.isFinite(rate) && rate > 0 ? ' (' + rate + '%)' : '');
+            const name = String(line.tax_name || tax) + (Number.isFinite(rate) && rate > 0 ? ' (' + rate + '%)' : '');
             groups.set(name, (groups.get(name) || 0) + amount);
         }
         for (const charge of sale.charges || []) {
             if (Number(charge.tax_amount) > 0) {
-                const name = String(charge.tax_name || 'Tax') + ' · ' + charge.name;
+                const name = String(charge.tax_name || tax) + ' · ' + charge.name;
                 groups.set(name, (groups.get(name) || 0) + Number(charge.tax_amount));
             }
         }
-        const tax = P.i18n.t('lang_module_tax','Tax');
         const total = Number(sale.tax || 0);
         const parts = [...groups];
         // One rate already explains the whole tax. Avoid showing the same amount twice.
         if (parts.length === 1 && Math.abs(parts[0][1] - total) < 1e-8) {
             const [name] = parts[0];
-            return row(name === tax ? tax : tax + ' · ' + name,total);
+            return row(name === tax || name.startsWith(tax + ' (') || name.startsWith(tax + ' · ') ? name : tax + ' · ' + name,total);
         }
         return row(tax,total) + parts.map(([name, amount]) =>
-            `<p class="kv2-tax-detail"><span>${esc(name)}</span><b>${esc(money(amount,sale))}</b></p>`).join('');
+            `<p class="kv2-tax-detail"><span><bdi>${esc(name)}</bdi></span><b><bdi translate="no">${esc(money(amount,sale))}</bdi></b></p>`).join('');
     }
     async function charges() {
         const sale = state.sale;
@@ -2872,6 +2882,14 @@ default: return text; } };
         }
         if (state.busy) return;
         if (!e.ctrlKey && e.key === 'Escape') {
+            const breakdown = e.target.closest?.('#kot_v2 .kv2-breakdown[open]');
+            if (breakdown) {
+                e.preventDefault();
+                breakdown.open = false;
+                breakdown.scrollTop = 0;
+                breakdown.querySelector('summary').focus();
+                return;
+            }
             if (e.target.id === 'kv2-search' && !e.target.value && emptyRound &&
                 state.draft && !state.draft.items.length && JSON.stringify(state.draft) === emptyRound) {
                 e.preventDefault();

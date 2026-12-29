@@ -321,7 +321,7 @@
 #kot_v2 .kv2-breakdown{font-size:14px;color:var(--theme-text-primary,#183047)}
 #kot_v2 .kv2-breakdown>div{max-width:440px;margin-left:auto;padding:8px 0}
 #kot_v2 .kv2-breakdown p{gap:24px;align-items:baseline;margin:10px 0;line-height:1.5}
-#kot_v2 .kv2-breakdown p>b{margin-left:auto;min-width:100px;text-align:right;font-size:16px;font-variant-numeric:tabular-nums;white-space:nowrap}
+#kot_v2 .kv2-breakdown p>b{margin-inline-start:auto;text-align:end;font-size:16px;font-variant-numeric:tabular-nums;white-space:nowrap}
 #kot_v2 .kv2-order>footer strong{font-size:26px;font-variant-numeric:tabular-nums;line-height:1.4}
 #kot_v2 .kv2-line{grid-template-columns:minmax(38px,max-content) minmax(100px,1fr) 85px minmax(90px,max-content) 95px 48px}
 @media(max-width:1150px){#kot_v2 .kv2-line{grid-template-columns:minmax(36px,max-content) minmax(75px,1fr) 72px minmax(85px,max-content) 78px 48px}}
@@ -351,7 +351,7 @@
 
 #kot_v2 .kv2-breakdown{font-size:16px}
 #kot_v2 .kv2-breakdown p>b{font-size:18px}
-#kot_v2 .kv2-tax-detail{padding-left:14px;border-left:2px solid var(--theme-border-color,#e0e7ef);font-size:14px}
+#kot_v2 .kv2-tax-detail{padding-inline-start:14px;border-inline-start:2px solid var(--theme-border-color,#e0e7ef);font-size:14px}
 #kot_v2 .kv2-tax-detail>b{font-size:16px}
 .kv2-bill-actions{display:flex;flex-wrap:wrap;gap:8px;margin-top:12px}
 .kv2-charge-row{display:grid;grid-template-columns:minmax(100px,1fr) 110px 140px auto;align-items:end;gap:10px;border-bottom:1px solid var(--theme-border-color,#e0e7ef);padding:12px 0}
@@ -369,10 +369,25 @@
     #kot_v2 .kv2-order>.kv2-breakdown[open] { flex:1 1 0; min-height:0; max-height:none; }
 }
 #kot_v2 .kv2-bill-summary span { min-width:0; overflow-wrap:anywhere; }
+#kot_v2 .kv2-bill-summary p {display:grid;grid-template-columns:minmax(0,1fr) auto;column-gap:12px}
+#kot_v2 .kv2-bill-notes p {display:block;overflow-wrap:anywhere}
+#kot_v2 .kv2-bill-notes bdi {display:block;margin-block:4px;font-weight:600}
+#kot_v2 .kv2-breakdown {container:bill-detail / inline-size;scroll-padding-block-start:54px}
+#kot_v2 .kv2-breakdown>summary:focus-visible {outline:2px solid currentColor!important;outline-offset:-3px!important;border-radius:5px}
+#kot_v2 .kv2-breakdown[open]>summary {position:sticky;top:-9px;z-index:1;background:var(--theme-card-bg,white);border-block-end:1px solid var(--theme-border-color,#e0e7ef)}
+#kot_v2 .kv2-order:not(.kv2-editor)>footer {container:bill-total / inline-size}
+@container bill-total (min-width:540px) and (max-width:710px) {
+    #kot_v2 .kv2-order:not(.kv2-editor)>footer button {padding-inline:8px}
+}
 #kot_v2 .kv2-breakdown p{margin:6px 0;line-height:1.35}
 #kot_v2 .kv2-breakdown>.kv2-bill-content{max-width:none;display:grid;grid-template-columns:minmax(150px,1fr) minmax(240px,360px);gap:24px;margin:0}
 .kv2-bill-summary{grid-column:2;grid-row:1}.kv2-bill-notes{grid-column:1;grid-row:1}
-@media(max-width:850px){#kot_v2 .kv2-breakdown>.kv2-bill-content{grid-template-columns:1fr;gap:8px}.kv2-bill-summary,.kv2-bill-notes{grid-column:1;grid-row:auto}}
+@container bill-detail (max-width:530px) {
+    #kot_v2 .kv2-breakdown>.kv2-bill-content{grid-template-columns:minmax(0,1fr);gap:8px}
+    .kv2-bill-summary,.kv2-bill-notes{grid-column:1;grid-row:auto}
+    .kv2-bill-notes{border-block-start:1px solid var(--theme-border-color,#e0e7ef);padding-block-start:6px}
+    #kot_v2 .kv2-bill-actions button{max-width:100%;white-space:normal;overflow-wrap:anywhere}
+}
 
 /* Minimum hit areas apply even when a touchscreen till also has a mouse.
    Keep compact/short-window rules from shrinking interactive controls. */
@@ -386,6 +401,7 @@
 #kot_v2 .kv2-draft-line>.kv2-stepper{flex-wrap:wrap;gap:8px}
 #kot_v2 .kv2-breakdown>summary{min-height:44px;display:flex;align-items:center;gap:8px}
 #kot_v2 .kv2-breakdown>summary::before{content:'▸'}
+#kot_v2 .kv2-breakdown:dir(rtl):not([open])>summary::before{content:'◂'}
 #kot_v2 .kv2-breakdown[open]>summary::before{content:'▾'}
 .kv2-dialog button:active:not(:disabled),.kv2-actions-menu button:active:not(:disabled){filter:brightness(.94)}
 @media(any-pointer:coarse){

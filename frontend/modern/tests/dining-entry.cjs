@@ -60,6 +60,10 @@ module.exports = async function diningEntry(page,{db,origin,preparePage}) {
     }
     assert.equal(await page.$eval('a:focus',a=>a.getAttribute('href')),'dashboard.html#/kot_v2');
     assert.equal(await page.$('#kb-save,#find-return,a[href*="sales/new"]'),null);
+    if(process.argv.includes('--ticket-review')){
+        await reviewLongTicket(page,{db,origin,snap,outlet:await branches.findOne(branch)});
+        return;
+    }
     const customerReview=process.argv.includes('--round-customer');
     if(customerReview || process.argv.includes('--round-language')){
         const saved=await page.evaluate(()=>{
@@ -3055,8 +3059,10 @@ async function checkArabicTicket(page,snap){
         await page.evaluate(()=>window.scrollTo(0,0));
         await page.setViewport({width,height:width<=390?844:768});
         await page.evaluate(()=>window.scrollTo(0,0));
-        await page.waitForFunction(()=>document.querySelector('.kv2-order').classList.contains('kv2-compact-bill')===
-            (document.querySelector('.kv2-order').getBoundingClientRect().width<620));
+        await page.waitForFunction(()=>{
+            const order=document.querySelector('.kv2-order');
+            return order.getBoundingClientRect().width>=620 || order.classList.contains('kv2-compact-bill');
+        });
         await page.evaluate(()=>new Promise(resolve=>requestAnimationFrame(()=>requestAnimationFrame(()=>resolve()))));
         const layout=await page.evaluate(()=>{
             const el=sel=>document.querySelector(sel),box=sel=>el(sel).getBoundingClientRect();
@@ -3065,7 +3071,7 @@ async function checkArabicTicket(page,snap){
             const actions=[...document.querySelectorAll('.kv2-order>footer button,.kv2-order>nav button')].filter(b=>b.offsetWidth);
             return {width:innerWidth,overlap:rail.width?Math.max(box('.rightbar').right,box('.topbar').right)-rail.left:0,
                 printed:!!box('.kv2-order [data-action=printBill]').width,
-                compact:ticket.width<620,lines:lines.height,payBottom:pay.bottom,
+                compact:el('.kv2-order').classList.contains('kv2-compact-bill'),lines:lines.height,payBottom:pay.bottom,
                 visible:el('.kv2-order [data-action=pay]').contains(document.elementFromPoint(pay.x+pay.width/2,pay.y+pay.height/2)),
                 payment:el('.kv2-order [data-action=pay]').textContent,
                 clipped:footer.bottom>ticket.bottom+1 || pay.bottom>footer.bottom || actions.some(b=>b.getBoundingClientRect().left<ticket.left ||
@@ -3102,4 +3108,81 @@ async function checkArabicTicket(page,snap){
             return button.contains(document.elementFromPoint(r.x+r.width/2,r.y+r.height/2));
         }));
     }
+}
+
+async function reviewLongTicket(page,{db,origin,snap,outlet}){
+    const sales=db.collection('sales'),now=new Date();
+    const bill={branch_id:outlet._id,license:outlet.license,sale_process:'KOT',payment_status:'Unpaid',
+        dine_type:'Dine-in',table_number:'Patio 14',sales_id:'K-815',person_count:8,date:now,created_date:now,updated_date:now,
+        sales_sub_total:720,discount:25,sales_total:725,charges:[{name:'خدمة التغليف · Packing',amount:30}],
+        items:Array.from({length:24},(_,i)=>({item_name:['شاي بالنعناع','காபி','Café au lait','抹茶ラテ'][i%4]+' · SKU-'+(101+i),
+            item_quantity:1,item_price:30,line_id:'line'+i}))};
+    const ticket=await sales.insertOne(bill);
+    await page.evaluate(()=>localStorage.setItem('language_code','ar'));
+    await page.goto(origin+'/public/dashboard.html#/kot_v2/'+ticket.insertedId,{waitUntil:'domcontentloaded'});
+    await page.waitForSelector('.kv2-order [data-action=pay]',{visible:true,timeout:90000});
+    const frame=()=>page.evaluate(()=>new Promise(resolve=>requestAnimationFrame(()=>requestAnimationFrame(()=>resolve()))));
+    const status=()=>page.evaluate(()=>{
+        const current=document.activeElement,rect=current.getBoundingClientRect(),list=document.querySelector('.kv2-lines'),
+            bill=document.querySelector('.kv2-breakdown');
+        return {action:current.dataset.action || current.tagName,visible:current.contains(document.elementFromPoint(rect.x+rect.width/2,rect.y+rect.height/2)),
+            offset:list.scrollTop,over:bill.scrollWidth-bill.clientWidth,body:bill.clientHeight,scroll:bill.scrollTop};
+    });
+    assert.equal(await page.$$eval('.kv2-lines .kv2-line',lines=>lines.length),24);
+    for(const width of [1366,1024,768,390,320]){
+        await page.setViewport({width,height:width<400?844:768});
+        await frame();
+        await page.focus('.kv2-lines .kv2-line:last-child [data-action=editLine]');
+        await page.keyboard.press('Tab');
+        await frame();
+        const last=await status();
+        await page.keyboard.press('Tab');
+        await frame();
+        const start=await status();
+        await page.keyboard.press('Enter');
+        await frame();
+        const opened=await status();
+        assert.ok(await page.evaluate(()=>{
+            const style=getComputedStyle(document.activeElement);
+            return style.outlineStyle!=='none' && parseFloat(style.outlineWidth)>=2;
+        }));
+        await snap('breakdown-'+width);
+        const geometry=await page.evaluate(()=>{
+            const bill=document.querySelector('.kv2-breakdown');
+            const amounts=Array.from(bill.querySelectorAll('.kv2-bill-summary b'),el=>el.getBoundingClientRect().left);
+            const total=document.querySelector('.kv2-order>footer>div').getBoundingClientRect();
+            const pay=document.querySelector('.kv2-order>footer [data-action=pay]').getBoundingClientRect();
+            return {spread:Math.max(...amounts)-Math.min(...amounts),rows:amounts.length,oneRow:pay.top<total.bottom,
+                values:bill.querySelector('.kv2-bill-summary').innerText.replace(/\s/g,'')};
+        });
+        await page.keyboard.press('Tab');
+        await frame();
+        const action=await status();
+        await page.keyboard.press('Escape');
+        await frame();
+        assert.ok(await page.$('.kv2-breakdown:not([open]) summary:focus'));
+        await page.keyboard.press('Enter');
+        await frame();
+        assert.equal((await status()).scroll,0);
+        await page.keyboard.press('Enter');
+        await frame();
+        const closed=await status();
+        await page.keyboard.down('Shift');
+        try{await page.keyboard.press('Tab');}finally{await page.keyboard.up('Shift');}
+        await frame();
+        const back=await status();
+        console.log('STATE shift ledger',width,JSON.stringify({geometry,action,offsets:[last.offset,back.offset],
+            focus:[last,start,opened,closed,back].map(x=>x.visible),overflow:opened.over}));
+        await snap('last-'+width);
+        assert.ok(geometry.spread<1 && geometry.rows>=4 && geometry.oneRow);
+        for(const value of ['720.00','25.00','30.00'])assert.ok(geometry.values.includes(value));
+        assert.equal(opened.over,0);
+        assert.equal(action.action,'charges');
+        assert.ok([last,start,opened,action,closed,back].every(x=>x.visible));
+        assert.equal(start.action,'SUMMARY');
+        assert.equal(closed.action,'SUMMARY');
+        assert.equal(back.action,'cancelLine');
+        assert.ok(last.offset>0 && Math.abs(back.offset-last.offset)<2);
+    }
+    assert.deepEqual(await sales.findOne({_id:ticket.insertedId}),bill);
 }
