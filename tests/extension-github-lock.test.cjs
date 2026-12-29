@@ -56,7 +56,9 @@ async function fixture(t, version = '1.0.1') {
   };
   let clock = 0;
   const base = 'https://api.github.com/repos/example/orders/releases';
+  f.requests = 0;
   const fetcher = async (url, options) => {
+    f.requests++;
     if (url.endsWith('/device/code'))
       return Response.json({
         device_code: 'synthetic',
@@ -101,6 +103,52 @@ async function fixture(t, version = '1.0.1') {
   f.disconnect = () => run('disconnect');
   return f;
 }
+
+test('invalid dependency sets leave the installed version intact without requesting GitHub access', async t => {
+  const f = await fixture(t);
+  const { stageExtensionArchive } = require('../api/src/services/extension-installation');
+  const { loadVerifiedDirectory } = require('../api/src/services/extension-package-loader');
+  const prior = await stageExtensionArchive(await zip('1.0.0'), { root: f.root, publicKey });
+  const pointer = path.join(f.root, id, 'current');
+  fs.writeFileSync(pointer, prior.version);
+  const inventory = fs.readdirSync(f.root, { recursive: true }).sort();
+  const original = f.manifest.extensions[id];
+  const other = {
+    ...original,
+    repository: original.repository.toUpperCase() + '/',
+    asset: 'stock.zip',
+    assetId: 14,
+    sha256: 'a'.repeat(64),
+    packageDigest: 'b'.repeat(64),
+  };
+  const sibling = 'example.stock';
+  for (const patch of [
+    { assetId: original.assetId },
+    { asset: original.asset },
+    { sha256: original.sha256 },
+    { packageDigest: original.packageDigest },
+  ]) {
+    f.manifest.extensions[sibling] = { ...other, ...patch };
+    await assert.rejects(f.start(), /Conflicting release locks/);
+  }
+  f.manifest.extensions[id] = { ...original, dependencies: [sibling] };
+  f.manifest.extensions[sibling] = { ...other, dependencies: [id] };
+  await assert.rejects(f.start(), /Nested dependencies are unsupported/);
+  f.manifest.extensions[id] = original;
+  for (const field of ['assetId', 'tag', 'sha256', 'packageDigest']) {
+    f.manifest.extensions[sibling] = { ...other };
+    delete f.manifest.extensions[sibling][field];
+    await assert.rejects(f.start(), /Check the extension manifest/);
+  }
+  assert.equal(f.requests, 0);
+  assert.deepEqual(fs.readdirSync(f.root, { recursive: true }).sort(), inventory);
+  assert.equal(fs.readFileSync(pointer, 'utf8'), prior.version);
+  assert.equal(loadVerifiedDirectory(prior.directory, publicKey).packageDigest, prior.packageDigest);
+  f.manifest.extensions[sibling] = other;
+  await f.start();
+  assert.equal(f.requests, 1);
+  await f.disconnect();
+});
 
 test('private release candidates and pilots need a complete lock and a signed exact approval', async t => {
   for (const version of ['0.1.1-rc.42', '0.4.3-pilot.3']) {

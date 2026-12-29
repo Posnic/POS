@@ -104,6 +104,8 @@ Paste an optional manifest into the repository form. Exact versions, caret and t
 }
 ```
 
+List each extension once at the top level. Nested and circular dependency declarations are unsupported. A stable version range can request discovery, but a saved lock must include every pin. Posnic rejects incomplete pins and conflicting locks before requesting a GitHub code. Two extension IDs cannot share a repository asset ID, a file at the same repository tag, an archive hash or a signed manifest digest. If a lock conflicts, verify each extension separately and save a fresh repository lock. Keep the installed versions in place during review.
+
 After verification use **Save version lock**. Each file pins one release including version, tag, asset ID, ZIP SHA-256 and verified package digest. Paste its JSON to repeat selection. A missing, changed or ambiguous release fails without substituting a new one. A lock is private metadata. It grants neither download rights nor activation approval. Keep it out of public source control. There are no automatic repository updates or install scripts.
 
 For multiple packages, open **Connect a GitHub repository** directly and paste the manifest. Select **Verify and review access** for each package in that repository. Once every package has been verified, **Save repository lock** downloads one `posnic-extensions.lock.json` containing all those exact releases. Other repositories require separate authorization and separate locks. A refresh or disconnect clears the selection. Save before applying the first package. The download grants no permissions and queues no installation. Each extension still needs its own review and restart. The update shortcut for an installed extension only covers that extension.

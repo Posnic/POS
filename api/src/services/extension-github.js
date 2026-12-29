@@ -332,11 +332,18 @@ function createSource({
     if (action === 'start') {
       const repo = review.repository(input.repository);
       const update = await current(input.update, repo);
-      if (
-        input.manifest !== undefined &&
-        !dependencies.parse(input.manifest).some((dep) => dep.repository === repo)
-      )
-        fail('The manifest does not include this repository.');
+      if (input.manifest !== undefined) {
+        let entries;
+        try {
+          entries = dependencies.parse(input.manifest);
+        } catch (error) {
+          // Only surface fixed local validation messages, never provider errors.
+          if (error.code === 'extension_manifest_invalid') fail(error.message);
+          throw error;
+        }
+        if (!entries.some((dep) => dep.repository === repo))
+          fail('The manifest does not include this repository.');
+      }
       const codes = await oauth('device/code', {});
       if (
         !codes.device_code ||

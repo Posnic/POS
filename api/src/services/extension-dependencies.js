@@ -1,8 +1,8 @@
 'use strict';
 const semver = require('semver');
 const { repository, validReleaseTag, isPilot } = require('./extension-release-review');
-function invalid() {
-  throw Object.assign(new Error('Check the extension manifest, repository and locked version.'), {
+function invalid(message = 'Check the extension manifest, repository and locked version.') {
+  throw Object.assign(new Error(message), {
     code: 'extension_manifest_invalid',
     status: 422,
   });
@@ -29,8 +29,14 @@ function parse(document) {
     Object.keys(entries).length > 50
   )
     invalid();
+  const assetIds = new Set();
+  const paths = new Set();
+  const archives = new Set();
+  const packages = new Set();
   return Object.entries(entries).map(([id, item]) => {
     if (!/^[a-z][a-z0-9.-]{2,99}$/.test(id)) invalid();
+    if (Object.hasOwn(item || {}, 'dependencies') || Object.hasOwn(item || {}, 'extensions'))
+      invalid('List each extension once at the top level. Nested dependencies are unsupported.');
     const locked = Object.hasOwn(item || {}, 'sha256');
     exact(
       item,
@@ -64,6 +70,19 @@ function parse(document) {
       repo = repository(item.repository);
     } catch {
       invalid();
+    }
+    if (locked) {
+      // A signed ZIP and its signed manifest each identify only one extension.
+      // Reject contradictory pins before starting repository authorization.
+      const assetId = repo + ':' + item.assetId;
+      const path = repo + ':' + item.tag + ':' + item.asset;
+      if (assetIds.has(assetId) || paths.has(path) || archives.has(item.sha256) ||
+          packages.has(item.packageDigest))
+        invalid('Conflicting release locks. Save a separate verified package for each extension.');
+      assetIds.add(assetId);
+      paths.add(path);
+      archives.add(item.sha256);
+      packages.add(item.packageDigest);
     }
     return { ...item, repository: repo, id };
   });
