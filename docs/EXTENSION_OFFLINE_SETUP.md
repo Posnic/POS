@@ -1,5 +1,7 @@
 # Offline setup for Windows tills
 
+When a branch changes license, review its assignments again and request a new kit. Shop and central dashboards show health only for the current license. After an upgrade, older reports without a license stay hidden until the till checks in again. Keep existing installations and data in place while waiting.
+
 Use a kit for a standalone Windows till whose local database already has the intended license and branch. Central Posnic administrators alone set required policy. The operator supplies a kit through a controlled channel. A shop manager can check that kit and review requested access. A shop cannot issue a mandate or choose a signing key in the dashboard.
 
 ## Install a signed ZIP when the catalogue is unavailable
@@ -53,6 +55,8 @@ An offline till cannot learn about a remote change until it receives a new polic
 ## Restart with a queued assignment
 
 A new desktop activation for an assigned package checks the current assignment before beginning a version switch. This happens before the background sync starts. The till checks the branch, policy and shop revisions, ZIP, catalogue signature and host compatibility. It uses one assignment request even when several branches share the queue.
+
+After checking the source, Posnic rechecks the local license of each branch approving the switch. A mismatch pauses the queue before the activation journal is created. The working version stays in place. For a shared upgrade, a change at any approving branch pauses the switch for everyone. Check branch ownership before retrying. A shop cannot cancel another shop’s private queue.
 
 - **Paired till**. Allow up to three seconds for the Gateway assignment request. If pairing or connectivity is unavailable, keep using the currently installed version. Reconnect and restart Posnic to retry. A routine offline launch with nothing queued needs no activation request.
 - **Standalone till**. Keep the signed setup kit in place through restart. The till rechecks its signed policy, expiry, target and catalogue locally. If the kit is unavailable, restore it and restart. An updated assignment requires a new review.

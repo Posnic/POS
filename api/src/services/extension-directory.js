@@ -2,7 +2,7 @@
 const access = require('../utils/branch-access');
 const runtime = require('./extension-runtime');
 
-async function visibleExtensions(req, registry = runtime) {
+async function visibleExtensions(req, registry = runtime, { includeBackground = false } = {}) {
   if (req.isApiKey) access.fail('Extension staff session required.', 403);
   const scope = await access.context(req);
   const rows = await req.db
@@ -31,7 +31,7 @@ async function visibleExtensions(req, registry = runtime) {
     .list()
     .filter(
       (item) =>
-        item.view &&
+        (item.view || (includeBackground && canManage)) &&
         enabled.get(item.id) === item.packageDigest &&
         (canManage || !disabled.has(item.id)) &&
         access.allowed(req.user, item.permissionModule || 'extensions', 'read')
@@ -40,6 +40,7 @@ async function visibleExtensions(req, registry = runtime) {
       id: item.id,
       displayName: item.displayName || item.id,
       version: item.version,
+      ...(!item.view && { backgroundOnly: true }),
       ...(['sales', 'inventory', 'manage'].includes(item.menu) ? { menu: item.menu } : {}),
       salesWorkspace: item.salesWorkspace || null,
       printProfiles: disabled.has(item.id) ? [] : item.printProfiles || [],

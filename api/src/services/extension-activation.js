@@ -10,6 +10,18 @@ const { readExtensionFile } = require('../../../src/extension-file');
 const fail = (code) => {
   throw Object.assign(new Error(code), { code, status: 409 });
 };
+async function scopesCurrent(db, scopes) {
+  if (!scopes.length) return true;
+  const unique = new Map();
+  for (const { license, branchId } of scopes) {
+    const pair = { _id: new ObjectId(String(branchId)), license: new ObjectId(String(license)) };
+    unique.set(String(pair.license) + ':' + pair._id, pair);
+  }
+  const branches = db.collection('branches');
+  const pairs = [...unique.values()];
+  if (pairs.length === 1) return !!(await branches.findOne(pairs[0], { projection: { _id: 1 } }));
+  return (await branches.countDocuments({ $or: pairs })) === pairs.length;
+}
 function atomicWrite(filename, value) {
   if (
     fs.existsSync(filename) &&
@@ -96,13 +108,7 @@ async function activateStagedVersion({
         return { license: scope.license.toLowerCase(), branchId: scope.branchId.toLowerCase() };
       })
       .sort((a, b) => `${a.license}:${a.branchId}`.localeCompare(`${b.license}:${b.branchId}`));
-    for (const scope of normalized)
-      if (
-        !(await db
-          .collection('branches')
-          .findOne({ _id: new ObjectId(scope.branchId), license: new ObjectId(scope.license) }))
-      )
-        fail('extension_activation_scope_invalid');
+    if (!(await scopesCurrent(db, normalized))) fail('extension_activation_scope_invalid');
     const installations = await db
       .collection('extension_installations')
       .find({ extensionId: id })
@@ -312,11 +318,15 @@ async function activateStagedVersion({
             .map(({ row }) => ({ license: row.license, branchId: row.branch_id }))
         : reviewedSource ? normalized : [];
       const review = require('./extension-release-review');
-      if (sources.length) {
-        const queue = require('./extension-install-queue');
-        const pins = await Promise.all(sources.map((scope) =>
-          queue.readSource(db, scope, id, verified.packageDigest, true)
-        ));
+      const queue = require('./extension-install-queue');
+      const pins = await Promise.all(sources.map((scope) =>
+        queue.readSource(db, scope, id, verified.packageDigest, true)
+      ));
+      // A replica refresh during policy or source verification can move a
+      // branch. Check all new grants together before writing the journal.
+      const grants = pending.map(({ row }) => ({ license: row.license, branchId: row.branch_id }));
+      if (!(await scopesCurrent(db, normalized.concat(grants)))) fail('extension_assignment_changed');
+      if (pins.length) {
         const decisions = review.approvals();
         for (const source of pins) queue.assertSource(id, source, decisions);
       }

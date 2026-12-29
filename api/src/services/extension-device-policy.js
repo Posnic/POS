@@ -602,6 +602,7 @@ async function syncAssignments(db, source, config, fetcher, observe, scope) {
       const report = await request('reports', {
         method: 'POST',
         body: JSON.stringify({
+          license: row.license,
           branchId: row.branchId,
           extensionId: row.extensionId,
           revision: row.revision,
