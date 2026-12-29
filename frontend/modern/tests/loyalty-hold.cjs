@@ -79,14 +79,29 @@ module.exports=async function reviewPoints(page,{db,origin},settle=false,repair=
     assert.equal(lookups.filter(row=>row.discover_points===true).length,1);
     assert.ok(lookups.every(row=>row.review_points===undefined && row.redeem_points===undefined));
     console.log('STATE one discovery across customer selection, second item and quantity change');
-    await page.focus('.kb-extra summary');
-    await press('ArrowDown');
-    await wait('#points:focus');
+    // Receipts and other optional actions can precede Points.
+    const focusPoints=async()=>{
+        await page.focus('.kb-extra summary');
+        const count=await page.$$eval('.kb-menu button',buttons=>buttons.length);
+        for(let i=0;i<count;i++){
+            await press('ArrowDown');
+            if(await page.$('#points:focus'))return;
+        }
+        assert.fail('Points unreachable from More');
+    };
+    await focusPoints();
     await press('Enter');
     await wait('#sale-points input:focus');
     await page.keyboard.sendCharacter('10');
-    await press('Enter');
-    await wait('#sale-points button.primary:enabled:focus');
+    await page.keyboard.down('Enter');
+    try {
+        await wait('#sale-points button.primary:enabled:focus');
+        await page.keyboard.down('Enter');
+        assert.ok(await page.$('#sale-points[open] button.primary:focus'),'held Enter applied points');
+    } finally {
+        await page.keyboard.up('Enter');
+    }
+    console.log('STATE held Enter stopped at loyalty review');
     await press('Enter');
     await due('35.00');
     await press('F4');
@@ -132,9 +147,7 @@ module.exports=async function reviewPoints(page,{db,origin},settle=false,repair=
         await wait('#clear-points:focus');
         await press('Enter');
         await due('40.00');
-        await page.focus('.kb-extra summary');
-        await press('ArrowDown');
-        await wait('#points:focus');
+        await focusPoints();
         assert.match(await page.$eval('#points',el=>el.textContent),/Points · 3$/);
         await press('Enter');
         await wait('#sale-points input:focus');

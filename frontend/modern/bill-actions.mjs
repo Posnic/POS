@@ -93,7 +93,14 @@ export function mountBillActions(root,{on,signal,t,claimsKey,groupDisplay=true})
             }
         }
     }
+    // Checking a price can move focus to Apply before the operator releases
+    // Enter. Keep native form activation for the next distinct press only.
+    function preventRepeat(event){
+        if(event.key==='Enter' && event.repeat && !event.isComposing &&
+            event.target.matches('input,button'))event.preventDefault();
+    }
     function register(launch,dialog){
+        if(dialog)on(dialog,'keydown',preventRepeat);
         const entry={launch,applied:false};
         entries.push(entry);
         on(launch,'click',()=>{

@@ -48,6 +48,20 @@ module.exports=async function couponFlow(page,{db,origin}){
     await page.keyboard.sendCharacter('Croissant');
     await press('Enter');
     await wait('#kb-save:enabled');
+    const checkWithoutApplying=async layout=>{
+        // Holding Check through the response must not approve the new total.
+        await page.keyboard.down('Enter');
+        try {
+            await wait('#sale-coupon [type=submit]:focus:enabled');
+            await page.keyboard.down('Enter');
+            assert.ok(await page.$('#sale-coupon[open] [type=submit]:focus'), 'held Enter applied the coupon');
+            assert.equal(await page.$('#coupon .coupon-saving'),null);
+            assert.equal(await db.collection('coupon_redemptions').countDocuments(),0);
+        } finally {
+            await page.keyboard.up('Enter');
+        }
+        console.log('STATE held Enter stopped at coupon review',layout);
+    };
     const closed=async()=>assert.ok(await page.$eval('#coupon',el=>!el.checkVisibility() && !!el.closest('details:not([open])')));
     await closed();
     const facts=()=>page.$eval('.kb-facts',el=>el.textContent);
@@ -228,6 +242,18 @@ module.exports=async function couponFlow(page,{db,origin}){
     await page.click('#remove-coupon');
     await wait('#kb-save:enabled');
     await closed();
+    await page.select('.layout-choice','modern');
+    await closed();
+    await page.click('.kb-extra summary');
+    await wait('.kb-menu #coupon');
+    await page.click('#coupon');
+    await wait('#coupon-code:focus');
+    await page.keyboard.sendCharacter('BAKE10');
+    await checkWithoutApplying('modern');
+    await press('Escape');
+    await wait('.kb-extra summary:focus');
+    await closed();
+    assert.match(await page.$eval('.total output',el=>el.innerText),/40[.]00/);
     await page.select('.layout-choice','grid');
     await page.click('.coupon-more summary');
     await wait('.coupon-more #coupon');
@@ -243,8 +269,7 @@ module.exports=async function couponFlow(page,{db,origin}){
     await page.click('#coupon');
     await wait('#coupon-code:focus');
     await page.keyboard.sendCharacter('BAKE10');
-    await press('Enter');
-    await wait('#sale-coupon [type=submit]:focus:enabled');
+    await checkWithoutApplying('touch');
     await press('Enter');
     await wait('#coupon .coupon-saving');
     await page.select('.layout-choice','keyboard');
@@ -322,8 +347,7 @@ module.exports=async function couponFlow(page,{db,origin}){
     await chord('Alt','Digit7');
     await wait('#coupon-code:focus');
     await page.keyboard.sendCharacter('BAKE10');
-    await press('Enter');
-    await wait('#sale-coupon [type=submit]:focus:enabled');
+    await checkWithoutApplying('keyboard');
     await press('Enter');
     await wait('#kb-save:enabled');
     await page.waitForFunction(()=>document.querySelector('.total output')?.textContent.includes('36.00'));

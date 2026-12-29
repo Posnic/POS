@@ -76,6 +76,22 @@ test('a custom charge uses More until applied and follows the basket across layo
     const launch=get('#charges');
     const dialog=get('#sale-charges');
     dialog.close=()=>dialog.removeAttribute('open');
+    // A held key can cross the async boundary from a price check to Apply.
+    const send=(node,options={})=>node.dispatchEvent(new dom.window.KeyboardEvent('keydown',{
+        bubbles:true,cancelable:true,key:'Enter',repeat:true,...options
+    }));
+    for(const field of [get('#charge-name'),dialog.querySelector('button')]){
+        assert.equal(send(field),false);
+        assert.equal(send(field,{code:'NumpadEnter'}),false);
+        assert.ok(send(field,{repeat:false}));
+        assert.ok(send(field,{isComposing:true}));
+        assert.ok(send(field,{key:'ArrowDown'}));
+    }
+    const notes=document.createElement('textarea');
+    dialog.append(notes);
+    assert.ok(send(notes));
+    notes.remove();
+    assert.ok(send(launch));
     const fee=[{name:'Delivery',amount:5}];
     render([],true);
     assert.ok(launch.hidden);
