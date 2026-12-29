@@ -40,15 +40,20 @@ function rank(rows, terms, names) {
 function directionQuestion(question) {
   // Strip courtesy phrases only around a question. "Show me low stock" still
   // asks for live data, and a branch or product name remains part of the query.
-  return words(question)
-    .replace(/^please /, '')
-    .replace(/^(?:(?:can|could|would) you (?:please )?)?(?:tell|show) me (?=where |how )/, '')
-    .replace(/^where s /, 'where is ')
-    .replace(/^what (?:s|is) the way to (?:see|find|check) /, 'how to see ')
-    .replace(/^where (?:do (?:i|we) go )?to /, 'where can i ')
-    .replace(/ please$/, '')
-    .replace(/ (?:in|on) posnic$/, '')
-    .replace(/^(?:can (?:i|we) see )?where (.+) (is|are)$/, 'where $2 $1');
+  return (
+    words(question)
+      .replace(/^please /, '')
+      .replace(/^(?:(?:can|could|would) you (?:please )?)?(?:tell|show) me (?=where |how )/, '')
+      // At the counter people often name the page before asking how to open it.
+      // Only invert an explicit navigation question, never a plain data request.
+      .replace(/^(.+?) (where to|how to) (find|check|see|view|open|access)$/, '$2 $3 $1')
+      .replace(/^where s /, 'where is ')
+      .replace(/^what (?:s|is) the way to (?:see|find|check) /, 'how to see ')
+      .replace(/^where (?:do (?:i|we) go )?to /, 'where can i ')
+      .replace(/ please$/, '')
+      .replace(/ (?:in|on) posnic$/, '')
+      .replace(/^(?:can (?:i|we) see )?where (.+) (is|are)$/, 'where $2 $1')
+  );
 }
 const pageAccess = new Map(inventory.pageAccess);
 const pageLabels = new Map(inventory.pages);
@@ -371,6 +376,18 @@ function directionDestination(question) {
   if (!condition) return null;
   const subject = condition
     .replace(/^lowstock\b/, 'low stock')
+    // Limit typo correction to the stock page, never product names or SKUs.
+    .replace(
+      /^low ([a-z]{5})(?= (?:list|report|alerts?|option|items|products)$|$)/,
+      (original, word) => {
+        for (let i = 1; i < word.length; i++) {
+          if (word.slice(0, i - 1) + word[i] + word[i - 1] + word.slice(i + 1) === 'stock')
+            return 'low stock';
+        }
+        return original;
+      }
+    )
+    .replace(/^low stock (?:option|menu|button|tab)$/, 'low stock')
     .replace(/ (?:in (?:my|our) (?:shop|store|branch|outlet)|on mobile|in (?:the )?pos)$/, '')
     .replace(/ (?:page|screen)$/, '');
   // Strip the list prefix only for stock navigation. The whole condition
@@ -381,7 +398,11 @@ function directionDestination(question) {
   if (stock?.below) return 'items below minimum stock';
   if (stock?.exact) return 'items at minimum stock';
   if (
-    (destination && /^stock alerts?$/.test(subject)) ||
+    (destination &&
+      /^(?:stock alerts?|(?:all (?:the )?)?low stock (?:products|items|skus))$/.test(subject)) ||
+    /^(?:what to (?:refill|replenish|restock)|(?:less|low) stock (?:items|products)|(?:what )?stock (?:is )?(?:getting over|running out))$/.test(
+      subject
+    ) ||
     /^(?:low stocks?|(?:if |whether )?stock is low)$/.test(subject) ||
     /^(?:what(?: ?s| is)|(?:items|products)(?: (?:are|that are))?) (?:running low(?: on stock)?|low (?:in|on) stock)$/.test(
       subject
@@ -621,6 +642,30 @@ async function attendanceDirections(req, control) {
   );
 }
 
+// The audit records selected events, not successive versions of a saved sale.
+// Leave live queries, identifiers and requests to change a bill to their tools.
+function saleHistoryGuide(question, req, insights) {
+  const topic = directionQuestion(question);
+  const start =
+    /^(?:(?:how|where) (?:(?:can|do|could) (?:i|we)|to)|(?:can|could) (?:i|we)) (?:see|view|check|track|review|find(?: out)?) |^does (?:posnic|pos) (?:track|keep|record) /;
+  if (!start.test(topic)) return;
+  const request = topic.replace(start, '');
+  const period = request.match(/ (today|yesterday|(?:this|last) (?:week|month))$/);
+  const subject = period ? request.slice(0, period.index) : request;
+  const history =
+    /^(?:(?:all |every |the )?(?:edits?|changes?) (?:made )?to|(?:a |the )?(?:complete |full )?(?:edit history|change history|audit trail|history of (?:changes|edits)) (?:of|for|to)|who (?:edited|changed|updated)) (?:a |the |my )?(?:sales?|bills?|receipts?)$/;
+  if (!history.test(subject)) return;
+  const scope = 'Posnic records events like refunds and price overrides, but not every sale edit.';
+  if (!req.assistAccess.cloud || !insights || !require('../ai-assist-staff-activity').allowed(req))
+    return scope + '\nAsk your shop admin to check the recorded events for that sale.';
+  return (
+    scope +
+    '\nAsk “Show the operational audit for ' +
+    (period?.[1] || 'today') +
+    '” to review outlet activity.'
+  );
+}
+
 // A register session, not the active till, identifies where an older sale was made.
 function saleRegisterGuide(question) {
   const topic = directionQuestion(question);
@@ -819,6 +864,7 @@ function needsDirections(question) {
   );
 }
 module.exports = {
+  saleHistoryGuide,
   approvalGuide,
   purchaseDirections,
   expiryDirections,

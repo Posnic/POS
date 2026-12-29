@@ -600,6 +600,9 @@
   "Check the credit sale and customer.": [
     "src/services/invoice-sync.js"
   ],
+  "Check the current tax before changing the tax type.": [
+    "src/repositories/item.repository.js"
+  ],
   "Check the customer assigned to this sale.": [
     "src/services/invoice-sync.js"
   ],
@@ -651,6 +654,9 @@
   "Check the stock log before retrying this transfer.": [
     "src/services/ai-assist-transfer.js"
   ],
+  "Check the supplier and purchase cost for ": [
+    "src/services/ai-assist-purchase-budget.js"
+  ],
   "Check your account permissions at the original outlet.": [
     "src/services/ai-assist-open-accounts.js"
   ],
@@ -662,6 +668,9 @@
   ],
   "Checkout could not be verified. Check inventory and Sales History before retrying.": [
     "src/services/sale.service.js"
+  ],
+  "Choose a Buy quantity from 0 to ": [
+    "src/services/ai-assist-purchase-budget.js"
   ],
   "Choose a PNG, JPEG or WebP signature under 400 KB.": [
     "src/models/setting.model.js",
@@ -1964,6 +1973,12 @@
   "More than 5,000 products match. No partial CSV was saved.": [
     "src/controllers/ask-posnic.controller.js"
   ],
+  "More than one item matches. Give the exact SKU to check the reorder quantity.": [
+    "src/services/ask-posnic-reorder.service.js"
+  ],
+  "More than one item matches. Which SKU should I check?": [
+    "src/services/ask-posnic-reorder.service.js"
+  ],
   "More than one item matches. Which SKU should I check?\\nReply with SKU followed by the code.": [
     "src/services/ai-assist-stock-received.js"
   ],
@@ -2788,11 +2803,11 @@
   "Refund is already processing or already completed for this sale": [
     "src/repositories/sale.repository.js"
   ],
-  "Refund posted. Refresh the register and review the count before closing.": [
-    "src/repositories/register.repository.js"
-  ],
   "Refund recorded. Do not refund again. Check the receipt and review the register before closing.": [
     "src/repositories/sale.repository.js"
+  ],
+  "Refund status updated. Refresh the register and review the count before closing.": [
+    "src/repositories/register.repository.js"
   ],
   "Register and financial report access at the original outlet is required.": [
     "src/services/ai-assist-registers.js"
@@ -4136,6 +4151,9 @@
   ],
   "Use an item owned only by this branch.": [
     "src/services/linked-variants.js"
+  ],
+  "Use multiples of ": [
+    "src/services/ai-assist-purchase-budget.js"
   ],
   "Use the latest return request in this chat.": [
     "src/services/ai-assist-receipts.js"

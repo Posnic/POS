@@ -231,6 +231,8 @@ function needsContext(question) {
   if (require('./ai-assist-staff-sales').follow.test(question.trim())) return true;
   const purchasing = require('./ai-assist-purchase-budget');
   if (
+    purchasing.revision(question) ||
+    purchasing.quantityEdit(question) ||
     purchasing.stockList.test(question.trim()) ||
     purchasing.spendingReply(question) ||
     purchasing.shortfallRequest(question) ||
@@ -694,7 +696,9 @@ function resolve(question, previous, { community = false } = {}) {
     community &&
     previous?.intent === 'help' &&
     previous.report_guide === 'purchase_budget' &&
-    (purchasing.spendingReply(question) ||
+    (purchasing.revision(question) ||
+      purchasing.quantityEdit(question) ||
+      purchasing.spendingReply(question) ||
       purchasing.followAmount(question) ||
       purchasing.shortfallRequest(question))
   )
@@ -708,13 +712,17 @@ function resolve(question, previous, { community = false } = {}) {
   if (
     previous?.intent === 'clarification' &&
     previous.scope?.pendingBudget &&
-    (purchasing.followAmount(question) || purchasing.spendingReply(question))
+    (purchasing.revision(question) ||
+      purchasing.followAmount(question) ||
+      purchasing.spendingReply(question))
   )
     return { intent: 'purchase_budget', planning: previous.scope };
   if (
     previous?.intent === 'purchase_budget' &&
     previous.scope?.budget &&
-    (purchasing.followAmount(question) ||
+    (purchasing.revision(question) ||
+      purchasing.quantityEdit(question) ||
+      purchasing.followAmount(question) ||
       purchasing.spendingReply(question) ||
       purchasing.shortfallRequest(question) ||
       purchasing.supplierFollow.test(question.trim()) ||

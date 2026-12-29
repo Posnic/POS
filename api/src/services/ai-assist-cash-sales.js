@@ -72,6 +72,40 @@ function allocationClause(text) {
   );
 }
 
+// Only the immediately preceding split prompt can supply missing payment
+// context. Keep amount validation and allocation in the normal tender path.
+function spokenParts(question) {
+  const text = question.trim().replace(/[.!]$/, '');
+
+  const part =
+    /(?:(?:(?:₹|inr|rs\.?)\s*)?\d+(?:,\d+)*(?:\.\d{1,4})?|(?:the\s+)?(?:rest|remainder|balance|remaining(?:\s+amount)?))\s+(?:(?:by|in|via|on|with|using)\s+)?(?:cash|upi|(?:debit |credit )?card)|(?:cash|upi|(?:debit |credit )?card)\s+(?:(?:₹|inr|rs\.?)\s*)?\d+(?:,\d+)*(?:\.\d{1,4})?/iy;
+  const separator = /(?:,\s*(?:and\s+)?|\s+(?:and\s+)?)/iy;
+  const parts = [];
+  let pos = 0;
+  while (pos < text.length) {
+    part.lastIndex = pos;
+    const match = part.exec(text);
+    if (!match) return;
+    parts.push(match[0]);
+    if (part.lastIndex === text.length) break;
+    separator.lastIndex = part.lastIndex;
+    if (!separator.test(text) || separator.lastIndex === text.length) return;
+    pos = separator.lastIndex;
+  }
+  if (parts.length < 2) return;
+  return parts.join(' and ');
+}
+
+function spokenSplit(normalized, methods) {
+  if (/^(?:equally|evenly)[.!]?$/i.test(normalized))
+    return 'evenly between ' + methods.join(' and ');
+  const tender = splitTender(normalized);
+  const actual = tender?.split.map((p) => require('./payment-methods').canonical(p.method));
+  if (!actual || actual.length !== methods.length || !methods.every((m) => actual.includes(m)))
+    fail('Choose at least two different enabled payment methods and enter one amount for each.');
+  return normalized;
+}
+
 function splitTender(text) {
   const raw = text.trim().replace(/[.!?]$/, '');
   const equal =
@@ -992,7 +1026,7 @@ async function prepareReview(
   discountPercent = 0,
   tender,
   edit = req.body,
-  { offer, calculateOnly = false, selectedCustomer, discountOnly, discountQuote } = {}
+  { offer, calculateOnly = false, selectedCustomer, discountOnly, discountQuote, pieces } = {}
 ) {
   if (reviewId !== undefined && (typeof reviewId !== 'string' || !/^[a-f0-9]{24}$/i.test(reviewId)))
     fail('Invalid cash-sale review.');
@@ -1097,6 +1131,18 @@ async function prepareReview(
     throw error;
   });
   if (calculateOnly || quotedRupees !== undefined || discountQuote) await verifyPricing();
+  if (
+    pieces &&
+    (bill.lines.length !== 1 ||
+      (bill.lines[0].unit &&
+        !/^qty$/i.test(bill.lines[0].unit) &&
+        drafts.sellingUnit(bill.lines[0].unit)?.[0] !== 'piece'))
+  ) {
+    await verifyPricing();
+    fail(
+      'Check the selling unit. Enter the quantity in the item’s own unit before reviewing the sale.'
+    );
+  }
   // Freeze actual amounts for approval and subsequent cart edits. Never
   // redistribute an existing split when the basket or a catalogue price changes.
   if (tender?.even || tender?.split?.some((part) => part.remainder)) {
@@ -1442,7 +1488,7 @@ async function propose(
 }
 
 // Resolved references must never be reparsed as product names or bundle offers.
-async function reviewSelection(req, question, linesText, discountQuote, method) {
+async function reviewSelection(req, question, linesText, discountQuote, method, pieces) {
   const tender = method && method !== 'Cash' ? { method } : undefined;
   const preferences = await authorize(req);
   const review = await prepareReview(
@@ -1454,7 +1500,7 @@ async function reviewSelection(req, question, linesText, discountQuote, method) 
     discountQuote?.rate,
     tender,
     req.body,
-    { discountQuote }
+    { discountQuote, pieces }
   );
   return saveReview(req, question, review, tender);
 }
@@ -2002,12 +2048,15 @@ async function reviseFromChat(req, question) {
     methodParts.every((part) =>
       ['Cash', 'Card', 'Upi'].includes(require('./payment-methods').canonical(part))
     );
+  const compact = spokenParts(question);
   const splitReply =
+    compact ||
     /^(?:equally|evenly)[.!]?$/i.test(question.trim()) ||
     (/^(?:[₹0-9]|rs\.?\s|inr\s|cash\s|(?:debit |credit )?card\s|upi\s)/i.test(question.trim()) &&
       /\d/.test(question) &&
       splitParts(question).length >= 2 &&
       /\b(?:cash|card|upi)\b/i.test(question));
+  let last;
   if (
     !req.body.cart_review &&
     !req.body.checkout_draft &&
@@ -2019,9 +2068,9 @@ async function reviseFromChat(req, question) {
           question
         )))
   ) {
-    const previous = await platform.previousAnswer(req, req.body.conversation_id, {
+    const previous = (last = await platform.previousAnswer(req, req.body.conversation_id, {
       requireLastMessage: true,
-    });
+    }));
     const pending = previous?.pending_basket;
     const choosingMethods = previous?.pending_split?.branch === String(req.tenantContext.branchId);
     if (
@@ -2040,13 +2089,16 @@ async function reviseFromChat(req, question) {
         return { ...response, conversation_id };
       }
       if (choosingMethods) {
-        if (methodList || splitReply) return saveSetup(await splitSetup(req, question.trim()));
+        if (methodList || splitReply)
+          return saveSetup(await splitSetup(req, compact || question.trim()));
         return null;
       }
       if (methodList)
-        return pending.methods ? saveSetup(await splitSetup(req, question.trim())) : null;
+        return pending.methods
+          ? saveSetup(await splitSetup(req, compact || question.trim()))
+          : null;
       if (pending.methods && splitReply)
-        return saveSetup(await splitSetup(req, question.trim(), pending.methods));
+        return saveSetup(await splitSetup(req, compact || question.trim(), pending.methods));
       if (splitReply && !startsWithQuantity(question)) return null;
       if (pending.methods && !pending.tender)
         return saveSetup(await splitSetup(req, pending.methods.join(' and '), pending.methods));
@@ -2079,7 +2131,7 @@ async function reviseFromChat(req, question) {
       ? { adding: true, text: priced.product, quote: priced.quote }
       : !discount && !itemDeal && !priced && cartEdit(question);
   const pay = !plan && /^(?:please\s+)?pay(?:ing)?\s+(.+)$/iu.exec(question);
-  const split = plan
+  let split = plan
     ? null
     : /^(?:please\s+)?split(?:\s+(?:the\s+)?(?:bill|payment))?(?:\s+(?:between|across|among))?\s+(.+)$/iu.exec(
         question
@@ -2099,10 +2151,25 @@ async function reviseFromChat(req, question) {
     visible &&
     req.body.conversation_id &&
     /^(?:[\p{L}\p{M} .’'-]{1,100}|\+?\d{7,15})$/u.test(question.trim());
-  if (!edit && !candidate) return null;
-  const previous = await platform.previousAnswer(req, req.body.conversation_id, {
-    requireLastMessage: !!candidate,
-  });
+  const reply =
+    !req.body.checkout_draft &&
+    req.body.conversation_id &&
+    (compact || (/^(?:equally|evenly)[.!]?$/i.test(question.trim()) && question.trim()));
+  if (!edit && !candidate && !reply) return null;
+  const previous =
+    last ||
+    (await platform.previousAnswer(req, req.body.conversation_id, {
+      requireLastMessage: !!candidate || !!reply,
+    }));
+  const prompt =
+    previous?.intent === 'split_payment_amounts' &&
+    previous.pendingTender?.branch === String(req.tenantContext.branchId) &&
+    previous.pendingTender;
+  if (reply && prompt) {
+    if (req.body.cart_review && req.body.cart_review !== prompt.id + ':' + prompt.revision)
+      fail('This receipt changed or closed. Review the current bill.', 409);
+    split = [question, spokenSplit(reply, prompt.methods)];
+  }
   const pending =
     candidate &&
     previous?.intent === 'receipt_help' &&
@@ -2111,7 +2178,7 @@ async function reviseFromChat(req, question) {
       ? previous.customer_pricing?.cart === req.body.cart_review
       : previous.checkout_draft_active === true) &&
     previous.customer_pricing;
-  if (!edit && !pending) return null;
+  if (!edit && !pending && !split) return null;
   const displayed = /^([a-f\d]{24}):(\d+)$/i.exec(req.body.cart_review || '');
   const prior =
     previous?.intent === 'cash_sale_action' &&
@@ -2122,8 +2189,8 @@ async function reviseFromChat(req, question) {
   const preferences = await authorize(req, true);
   // A checkout basket has no payment review yet. Reprice the displayed IDs
   // in this outlet only for a recognised edit. Never revive it from chat text.
-  let id = displayed?.[1] || prior?.[1];
-  let revision = displayed ? Number(displayed[2]) : previous?.revision || 0;
+  let id = displayed?.[1] || prior?.[1] || prompt?.id;
+  let revision = displayed ? Number(displayed[2]) : (prompt?.revision ?? previous?.revision ?? 0);
   const draftLines =
     !displayed && req.body.checkout_draft ? checkoutLines(req, previous) : undefined;
   if (draftLines && (customerPrice || pending))
@@ -2178,11 +2245,26 @@ async function reviseFromChat(req, question) {
         fail(
           'Choose at least two different enabled payment methods and enter one amount for each.'
         );
+      const answer = 'How much was received by each payment method?';
+      const conversation_id = await platform.saveMessage(req, req.body.conversation_id, 'user', {
+        question,
+      });
+      if (conversation_id)
+        await platform.saveMessage(req, conversation_id, 'assistant', {
+          intent: 'split_payment_amounts',
+          answer,
+          pendingTender: {
+            id,
+            revision,
+            methods: names,
+            branch: String(req.tenantContext.branchId),
+          },
+        });
       return {
         intent: 'split_payment_amounts',
-        conversation_id: req.body.conversation_id,
+        conversation_id,
         ...(!review.offer ? { split_choices: splitOptions(enabled) } : {}),
-        answer: 'How much was received by each payment method?',
+        answer,
         split_amounts: {
           methods: names,
           review: id + ':' + revision,
@@ -2764,6 +2846,7 @@ async function search(req, res) {
 module.exports = {
   cartPresence,
   requestsSplit,
+  spokenParts,
   customerPriceRequest,
   billDiscount,
   basketSummary,

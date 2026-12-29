@@ -956,6 +956,7 @@ async function checkoutHistory(req, rows, detail) {
     answers = new Map();
   for (const row of rows)
     for (const { payload } of row.messages || []) {
+      if (payload?.pendingTender) delete payload.pendingTender;
       const key = payload?.checkoutKey;
       if (key === undefined) continue;
       delete payload.checkoutKey;
