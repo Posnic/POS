@@ -1191,6 +1191,42 @@ async function selectReportReceipt(req, prefs, result, id) {
   return { id };
 }
 
+// A pending review is not a receipt. Match the last checkout against the
+// posted sale just as history does, without guessing by date or item name.
+async function completedCheckout(req, db, filter, previous) {
+  if (
+    previous.checkout_status === 'cancelled' ||
+    !/^assist-cash-[a-f\d]{24}$/.test(previous.checkoutKey || '')
+  )
+    return;
+  const last = await platform.previousAnswer(req, req.body.conversation_id, {
+    requireLastMessage: true,
+  });
+  if (
+    last?.intent !== 'cash_sale_action' ||
+    last.checkoutKey !== previous.checkoutKey ||
+    last.checkout_status === 'cancelled' ||
+    !last.receipt_summary
+  )
+    return;
+  const record = require('./ai-assist-checkout-record');
+  const sales = await db
+    .collection('sales')
+    .find(
+      { ...filter, billing_transaction_id: last.checkoutKey },
+      { projection: record.projection }
+    )
+    .limit(2)
+    .toArray();
+  if (
+    sales.length !== 1 ||
+    !sales[0].sales_id ||
+    !record.matches(sales[0], last.receipt_summary, platform.scope(req).user_id)
+  )
+    return;
+  return String(sales[0]._id);
+}
+
 // A pronoun can only refer to a single verified result. Do not use an older
 // device selection when an intervening report no longer identifies a bill.
 async function priorReport(req, prefs, previous, filter) {
@@ -1451,6 +1487,14 @@ async function propose(req, question, ref, prefs) {
             filter
           )
         : null;
+      const checkout =
+        returning && previous?.intent === 'cash_sale_action' && ref.requested && !ref.change;
+      const postedId = checkout ? await completedCheckout(req, db, filter, previous) : undefined;
+      const checkoutReceipt =
+        postedId && (!req.body.receipt_context || req.body.receipt_context === postedId)
+          ? postedId
+          : undefined;
+      if (checkoutReceipt) filter.billing_transaction_id = previous.checkoutKey;
       const ids = ref.implicitRecord ? reportReceipts(previous) : undefined;
       const single =
         ids?.length === 1 && ids[0] === previous.receipt_context && !previous.pending_dated_return;
@@ -1460,11 +1504,13 @@ async function propose(req, question, ref, prefs) {
           : undefined
         : ref.position !== undefined
           ? rankedId
-          : ref.current
-            ? previous
-              ? previous.receipt_context
-              : req.body.receipt_context
-            : ref.id;
+          : checkout
+            ? checkoutReceipt
+            : ref.current
+              ? previous
+                ? previous.receipt_context
+                : req.body.receipt_context
+              : ref.id;
       if ((ref.current || ref.position !== undefined) && !/^[a-f\d]{24}$/i.test(currentId || '')) {
         const conversation_id = await platform.saveMessage(req, req.body.conversation_id, 'user', {
           question,
@@ -1669,7 +1715,8 @@ async function propose(req, question, ref, prefs) {
                   remaining,
                   skus,
                   sale.items_return,
-                  translations
+                  translations,
+                  { singleCheckout: Boolean(checkoutReceipt) && sale.items.length === 1 }
                 );
             // A whole-receipt request with no resolvable line keys cannot be
             // preselected. Keep the standard bill preview for manual review.

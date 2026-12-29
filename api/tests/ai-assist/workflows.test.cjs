@@ -85663,6 +85663,73 @@ test('Replacement checkout rejects stale quotes and charges the freshly quoted v
  assert.deepEqual(await balances(),[2,4]);
  const moves=await logs.find({view_item_id:{$in:[tea,green]}}).toArray();
  assert.deepEqual(moves.map(m=>[String(m.view_item_id),m.opening_balance,m.closing_balance]),[[String(green),9,4]]);
+ await db.collection('ask_posnic_preferences').updateOne({license:String(license)},
+  {$addToSet:{allowed_actions:{$each:['sale_checkout','sale_draft','sale_refund']}}},{upsert:true});
+ const reply=await stale('Return two of them');
+ assert.ok(reply.refund_request&&reply.refund_turn,reply.intent+' '+reply.answer);
+ const route='receipts/'+bill._id+'/refund-';
+ const preview=await post(route+'preview',{...reply.refund_request,refund_turn:reply.refund_turn});
+ assert.equal(preview.return_amount,224.2);
+ assert.deepEqual(await balances(),[2,4]);
+ const refund=()=>post(route+'confirm',{review_id:preview.review_id});
+ await refund();await refund();
+ const remaining=await sales.findOne({_id:bill._id});
+ assert.deepEqual(remaining.return_refund_transactions.map(row=>row.amount),[224.2]);
+ assert.deepEqual([remaining.items_subtotal,remaining.tax,remaining.items_total,remaining.return_tax],[285,51.3,336.3,34.2]);
+ assert.deepEqual(await balances(),[2,6]);
+ assert.equal(await logs.countDocuments({view_item_id:green}),2);
+ assert.equal(await logs.countDocuments({view_item_id:tea}),0);
+});
+test('A spoken return binds only to the posted checkout in the same conversation',async()=>{
+ const {id,items,start}=await discountedQuoteFixture();
+ const checkout=async()=>{
+  const follow=await start('How much for 3 Coke including tax?');
+  const review=await follow('Sell them for cash');
+  const pay=()=>post('cash-sales/'+review.cash_review+'/confirm',{revision:0,cash_received:'150'});
+  return {follow,pay};
+ };
+ const first=await checkout(),paid=await first.pay();
+ const second=await checkout(),later=await second.pay();
+ assert.notEqual(paid.sales_id,later.sales_id);
+ const one=await first.follow('Return two of them');
+ assert.equal(one.receipt_context,paid.sales_id);
+ assert.deepEqual(one.refund_request.selection,[{key:String(id),quantity:2}]);
+ assert(!one.action&&!one.cash_review);
+ const tooMany=await second.follow('Refund four of those');
+ assert.deepEqual(tooMany.refund_request.selection,[]);
+ const pending=await checkout();
+ const unconfirmed=await pending.follow('Return one of them');
+ assert(!unconfirmed.refund_request&&!unconfirmed.receipt_context);
+ const other=await checkout();await other.pay();
+ await other.follow('List duplicate products');
+ const unclear=await other.follow('Return one of them');
+ assert(!unclear.refund_request&&!unclear.receipt_context);
+ assert.equal((await items.findOne({_id:id})).available_quantity,1);
+ assert.equal(await db.collection('sales').countDocuments(scope),3);
+});
+test('Returns after checkout require an unambiguous line, receipt and payment record',async()=>{
+ const {quote,id,second}=await mixedProfitFixture();
+ const chat=await quote();
+ await chat('Bill them');
+ const review=await chat('cash');
+ const paid=await post('cash-sales/'+review.cash_review+'/confirm',{revision:0,cash_received:'200'});
+ const reply=await chat('Return two of them');
+ assert.equal(reply.receipt_context,paid.sales_id);
+ assert.deepEqual(reply.refund_request.selection,[]);
+ const items=db.collection('items');
+ assert.equal((await items.findOne({_id:id})).available_quantity,8);
+ assert.equal((await items.findOne({_id:second})).available_quantity,5);
+ const checkout=async()=>{
+  const next=await quote();
+  await next('Bill them');
+  const draft=await next('cash');
+  const receipt=await post('cash-sales/'+draft.cash_review+'/confirm',{revision:0,cash_received:'200'});
+  return {next,receipt};
+ };
+ const other=await checkout();
+ await db.collection('sales').updateOne({_id:new ObjectId(other.receipt.sales_id)},{$set:{refund_reconciliation_pending:true}});
+ const invalid=await other.next('Return one Coke');
+ assert(!invalid.refund_request&&!invalid.receipt_context);
 });
 test('Plain quotes recheck saved terms before opening a payment review',async()=>{
  const {id,items,start}=await discountedQuoteFixture();

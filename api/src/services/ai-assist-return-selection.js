@@ -217,7 +217,7 @@ function receiptIndex(lines, skus, translations) {
   return { rows, match };
 }
 
-function resolve(requested, lines, skus, count, translations) {
+function resolve(requested, lines, skus, count, translations, { singleCheckout = false } = {}) {
   const manual = { expected_return_count: count, selection: [] };
   if (!requested) return manual;
   const { rows, match } = receiptIndex(lines, skus, translations);
@@ -294,6 +294,13 @@ function resolve(requested, lines, skus, count, translations) {
     const counted = countedItem(part);
     if (!counted) return { matches: [] };
     let matches = match(counted.name);
+    if (
+      singleCheckout &&
+      !matches.length &&
+      rows.length === 1 &&
+      /^(?:of )?(?:them|those|these)$/.test(counted.name)
+    )
+      matches = rows;
     if (!matches.length && /^of the /.test(counted.name)) matches = match(counted.name.slice(7));
     if (!matches.length && /^of (?:the )?/.test(counted.name)) {
       const total = countedItem(counted.name.replace(/^of (?:the )?/, ''));
