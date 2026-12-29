@@ -2841,16 +2841,100 @@ body.customer-editor-open > :is(#ai-assist-launch, #posnic-desktop-fab) {
     font-weight: 600;
 }
 .counter-inbox:not([hidden]) + #bell_feed_list .bellfeed-empty { display: none; }
-.counter-inbox button { min-height: 40px; max-width: 100%; white-space: normal; overflow-wrap: anywhere; }
-.counter-inbox .btn-outline-secondary {
-    color: var(--theme-text-primary, #23334a);
-    border-color: currentColor;
-    background-color: transparent;
+.counter-inbox header {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    justify-content: space-between;
+    gap: 4px 12px;
+    padding-block: 4px 10px;
+    font-size: 14px;
 }
-.counter-inbox .btn-outline-secondary:hover, .counter-inbox .btn-outline-secondary:focus {
-    color: var(--theme-text-primary, #23334a);
-    background-color: rgba(127, 127, 127, 0.14);
+.counter-inbox header span, .counter-note > time {
+    font-size: 12px;
+    font-variant-numeric: tabular-nums;
+    color: var(--theme-text-muted, #526477);
 }
+.counter-note {
+    display: grid;
+    grid-template-columns: minmax(0, 1fr) fit-content(40%);
+    align-items: baseline;
+    column-gap: 10px;
+    padding: 11px 0 4px;
+    border-top: 1px solid rgba(125, 144, 164, .24);
+}
+.counter-note[hidden] { display: none; }
+.counter-inbox .counter-note p {
+    margin: 0;
+    font-size: 14px;
+    line-height: 1.45;
+    white-space: pre-wrap;
+    overflow-wrap: anywhere;
+    text-align: start;
+    color: var(--theme-text-primary, #23334a);
+}
+.counter-note.is-new p { font-weight: 600; }
+.counter-note.is-new p::before {
+    content: "";
+    display: inline-block;
+    width: 7px;
+    height: 7px;
+    margin-inline-end: 8px;
+    border-radius: 50%;
+    vertical-align: .12em;
+    background: #0d9488;
+}
+.counter-note small:not(.sr-only) {
+    grid-column: 1 / -1;
+    margin-block: 4px 6px;
+    font-size: 13px;
+    overflow-wrap: anywhere;
+}
+.counter-inbox button {
+    min-height: 42px;
+    min-width: 44px;
+    max-width: 100%;
+    padding: 6px 8px;
+    border: 0;
+    border-radius: 6px;
+    background: transparent;
+    color: var(--theme-text-muted, #475b70);
+    font: inherit;
+    font-size: 13px;
+    line-height: 1.35;
+    white-space: normal;
+    overflow-wrap: anywhere;
+    cursor: pointer;
+}
+.counter-inbox .counter-acknowledge {
+    justify-self: start;
+    color: #087368;
+    color: color-mix(in srgb, var(--theme-text-primary, #16203a) 36%, #009589);
+    font-weight: 600;
+}
+.counter-acknowledge::before {
+    content: "";
+    display: inline-block;
+    width: 11px;
+    height: 6px;
+    margin-inline-end: 7px;
+    border-left: 2px solid currentColor;
+    border-bottom: 2px solid currentColor;
+    transform: translateY(-3px) rotate(-45deg);
+}
+.counter-inbox .counter-close { justify-self: end; }
+.counter-inbox .counter-more {
+    width: 100%;
+    background: rgba(90, 131, 180, .08);
+    color: var(--theme-text-primary, #23334a);
+    font-weight: 600;
+}
+.counter-inbox button:hover { background: rgba(95, 135, 170, .14); }
+.counter-inbox button:focus-visible, .counter-note:focus-visible {
+    outline: 2px solid var(--theme-primary-color, #2c65b4);
+    outline-offset: -2px;
+}
+.counter-inbox button:disabled { cursor: wait; opacity: .65; }
 #bell_feed_list {
     max-height: 40vh;
     overflow-y: auto;
