@@ -18,6 +18,9 @@ function sandboxOutbox({ db, shop, company, realmId, readEvent, authorization, c
       throw Error('Reconnect the approved sandbox company');
     return grant.accessToken;
   }
+  // Only this supervisor can identify a denial before calling the transport.
+  // Provider replies, errors and timeouts cannot supply this identity.
+  const notSent = new Error('Sandbox authorization denied before dispatch');
   async function exchange(request, write) {
     if (!['SalesReceipt', 'RefundReceipt'].includes(request.entity) ||
         request.company !== company || !/^PN-[a-f0-9]{18}$/.test(request.body.DocNumber) ||
@@ -27,8 +30,14 @@ function sandboxOutbox({ db, shop, company, realmId, readEvent, authorization, c
     if (write) url.searchParams.set('requestid', request.requestId);
     else url.searchParams.set('query',
       "SELECT * FROM " + request.entity + " WHERE DocNumber = '" + request.body.DocNumber + "' MAXRESULTS 2");
-    if (checkAccess) await checkAccess();
-    const token = current();
+    let token;
+    try {
+      if (checkAccess) await checkAccess();
+      token = current();
+    } catch (error) {
+      if (write) throw notSent;
+      throw error;
+    }
     try {
       const response = await fetcher(url.href, {
         method: write ? 'POST' : 'GET',
@@ -74,7 +83,7 @@ function sandboxOutbox({ db, shop, company, realmId, readEvent, authorization, c
   async function create(request) {
     return receiptId(request, { company, response: await exchange(request, true) });
   }
-  const outbox = practiceOutbox(db, shop, company, readEvent, { realmId, lookup, create });
+  const outbox = practiceOutbox(db, shop, company, readEvent, { realmId, lookup, create, notSent });
   return {
     ...outbox,
     async connect(mapping) {

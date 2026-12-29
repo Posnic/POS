@@ -213,7 +213,9 @@ test('sandbox transport binds the company, reconciles lost replies and never pos
       const row = { ...expected.body, Id: String(40 + writes.length),
         TotalAmt: expected.body.Line[0].Amount, TxnTaxDetail: { TotalTax: 0 } };
       docs.set(row.DocNumber, row);
-      if (writes.length === 1) throw Error('lost response synthetic-only');
+      // A provider error with the same wording as a local preflight denial
+      // still follows an attempted POST and must keep the claim.
+      if (writes.length === 1) throw Error('Sandbox authorization denied before dispatch');
       return Response.json({ [expected.entity]: row });
     }
     assert.equal(target.pathname, '/v3/company/123456/query');
@@ -439,6 +441,26 @@ test('sandbox transport binds the company, reconciles lost replies and never pos
     await assert.rejects(first.replay(a, source.eventId), /Sandbox query unavailable|Invalid sandbox/);
   }
   fault = undefined;
+  // After a clean lookup, access can expire between the claim and the POST.
+  // A later attempt must still be possible if no write left the supervisor.
+  const journal = db.collection('sandbox_export_journal');
+  for (const reason of ['access', 'expiry']) {
+    let checkedClaim = false;
+    const interrupted = sandboxOutbox({ ...config, async checkAccess() {
+      if (!(await journal.findOne({ 'jobs.jobId': job.jobId }))) return;
+      checkedClaim = true;
+      if (reason === 'access') throw Error('synthetic access change');
+      grant.expiresAt = Date.now() - 1;
+    } });
+    try {
+      await assert.rejects(interrupted.replay(a, source.eventId), /Sandbox authorization required/);
+    } finally {
+      grant.expiresAt = expiry;
+    }
+    assert.equal(checkedClaim, true);
+    assert.deepEqual(writes, []);
+    assert.deepEqual((await journal.findOne()).jobs, []);
+  }
   let captured;
   const outcome = await send(source.eventId, {fetcher: async (url, input) => {
     captured = {method: input.method, headers: input.headers, body: input.body};
@@ -496,6 +518,25 @@ test('sandbox transport binds the company, reconciles lost replies and never pos
     await action('Approve export', 'Approved. The receipt is queued.');
   } else await a.queue(credit);
   await b.queue(credit);
+  const saleClaims = (await journal.findOne()).jobs;
+  assert.equal(saleClaims.length, 1);
+  assert.equal(saleClaims[0].receiptId, '41');
+  let originalRechecked = false;
+  const deniedRefund = sandboxOutbox({ ...config,
+    async fetcher(url, options) {
+      const result = await fetcher(url, options);
+      if (options.method === 'GET' && (await journal.findOne()).jobs.length === 2)
+        originalRechecked = true;
+      return result;
+    },
+    async checkAccess() {
+      if (originalRechecked) throw Error('synthetic refund access change');
+    },
+  });
+  await assert.rejects(deniedRefund.replay(a, credit.eventId), /Sandbox authorization required/);
+  assert.equal(originalRechecked, true);
+  assert.deepEqual((await journal.findOne()).jobs, saleClaims);
+  assert.deepEqual(writes, [request.requestId]);
   const verified = 'Receipt verified in the connected Intuit sandbox company.';
   const unconfirmed = 'Receipt unconfirmed. Reconcile receipts before retrying.';
   await Promise.all([
