@@ -85552,13 +85552,22 @@ test('quoted profit requires financial access on every read and when reopening h
  const {conversation_id}=await post('ask',{question:'How much for 3 Coke with 10% discount?'},auth);
  const question='how much would I make on that?';
  assert.match((await post('ask',{question,conversation_id},auth)).answer,/30\.84/);
- const history=async()=>JSON.stringify((await call(assistant+'history/'+conversation_id,auth)).messages);
- assert.match(await history(),/30\.84/);
+ // ISO seconds can contain a price such as 25.00. Check every field except verified timestamps.
+ const history=async()=>{
+   const {messages}=await call(assistant+'history/'+conversation_id,auth);
+   return messages.map(({at,...message})=>{
+     assert.equal(new Date(at).toISOString(),at);
+     return message;
+   });
+ };
+ assert.match(JSON.stringify(await history()),/30\.84/);
  assert.match((await post('ask',{question:'profit per unit?',conversation_id},auth)).answer,/10\.28/);
  await users.updateOne({_id:cashier},{$set:{'access.dashboard.financials':false}});
  await post('ask',{question,conversation_id},{...auth,status:403});
  await post('ask',{question:'profit per unit?',conversation_id},{...auth,status:403});
- assert.doesNotMatch(await history(),/10\.28|25\.00|30\.84|75\.00|quote_basis|basket_context|quoted_price/);
+ const restricted=await history();
+ assert.deepEqual(restricted.filter(m=>m.role==='assistant').map(m=>m.payload.intent),['restricted','restricted','restricted']);
+ assert.doesNotMatch(JSON.stringify(restricted),/10\.28|25\.00|30\.84|75\.00|quote_basis|basket_context|quoted_price/);
 });
 test('a quoted sale asks for a method, requires review, and reconciles partial returns on retry',async()=>{
  const {id,items,start}=await discountedQuoteFixture();
@@ -85601,6 +85610,53 @@ test('a quoted sale asks for a method, requires review, and reconciles partial r
  assert.deepEqual(await stock(),[8,8]);
  assert.equal(await db.collection('stocklogs').countDocuments(scope),2);
  assert.match((await ask('Gross profit today')).answer,/30\.56/);
+});
+
+test('Cash change is a fresh quote, never an implicit payment or refund',async()=>{
+ const {start,id,items}=await discountedQuoteFixture();
+ const sales=db.collection('sales'),logs=db.collection('stocklogs');
+ const chat=await start('How much for 3 Coke including tax?');
+ const before=await items.findOne({_id:id});
+ for(const [q,expected] of [
+   ['How much change from 200?',/Change INR 58\.40/],
+   ['Customer gives ₹140 how much to return?',/Still due INR 1\.60/],
+   ['If they pay 141.60 cash, how much change?',/Exact cash/],
+   ['What is the change for USD 200?',/outlet currency/],
+   ['How much change from 200.001?',/2 decimal places/]
+ ]){
+   const response=await chat(q);
+   assert.equal(response.intent,'price_estimate',q+' '+response.answer);
+   assert.match(response.answer,expected);
+   assert.ok(!response.action&&!response.cash_review&&!response.proposal&&!response.refund_request);
+ }
+ assert.deepEqual(await items.findOne({_id:id}),before);
+ await items.updateOne({_id:id},{$set:{selling_price:50}});
+ assert.match((await chat('How much change from 200 rupees?')).answer,/Change INR 23\.00/);
+ const review=await chat('cash bill please');
+ assert.equal(review.receipt_summary.total,177);
+ assert.equal(await sales.countDocuments(scope),0);
+ assert.equal(await logs.countDocuments({view_item_id:id}),0);
+ const pay=()=>post('cash-sales/'+review.cash_review+'/confirm',{revision:0,cash_received:'180'});
+ const receipt=await pay(),retry=await pay();
+ assert.ok(retry.duplicate&&retry.sales_id===receipt.sales_id);
+ assert.equal(await sales.countDocuments(scope),1);
+ const bill=await sales.findOne(scope);
+ assert.deepEqual([bill.sales_sub_total,bill.tax,bill.sales_total,bill.cash_received,bill.change_due],[150,27,177,180,3]);
+ assert.equal((await items.findOne({_id:id})).available_quantity,7);
+ assert.equal(await logs.countDocuments({view_item_id:id}),1);
+});
+
+test('Cash change preserves the active discount and cannot infer a bill from unrelated help',async()=>{
+ const {start}=await discountedQuoteFixture();
+ const next=await start('How much for 3 Coke with 10% discount?');
+ const change=await next('What is the change for INR 200?');
+ assert.match(change.answer,/Change INR 72\.56/);
+ assert.match(change.answer,/Total INR 127\.44/);
+ assert.equal((await next('Sell them for cash')).receipt_summary.total,127.44);
+ await next('how to find low stock ?');
+ const unrelated=await next('How much change from 200?');
+ assert.doesNotMatch(unrelated.answer,/72\.56|127\.44/);
+ assert.equal(await db.collection('sales').countDocuments(scope),0);
 });
 
 test('checkout language keeps the quoted pair and records only one payment and stock movement',async()=>{

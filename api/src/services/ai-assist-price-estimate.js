@@ -915,6 +915,7 @@ function checkoutWording(input) {
     .replace(/\s+/g, ' ')
     .replace(/^(?:please|can you|could you|go ahead and|yes|ok|okay)[, ]+/, '')
     .replace(/,? please$/, '')
+    .replace(/^(cash|card|upi) bill$/, 'bill them for $1')
     .replace(/^ring (it|them|these|those) up /, 'ring up $1 ')
     .replace(
       /^(?:check ?out|proceed to checkout)(?: (?:these|those|the) items)?(?= (?:with|by|in|for) (?:cash|card|upi)$|$)/,
@@ -2089,6 +2090,62 @@ async function manualPriceFollowUp(req, text) {
     : 'In an empty New Sale, search for the other item and check its total with tax.\nRemove it when you finish checking.';
 }
 
+// Tender is hypothetical. Only the refreshed quote survives this read.
+function changeQuestion(phrase) {
+  const match =
+    /^(?:how much change(?: (?:is due|do i give|should i give))?|what(?:'s| is) (?:the )?change) (?:from|for|on|out of) (.+)$/.exec(
+      phrase
+    ) ||
+    /^(?:if )?(?:(?:the )?customer|they|i) (?:gives?|pays?|paid|hands? over) (.+?),? (?:how much (?:change|to return|do i give back)|what(?:'s| is) (?:the )?change)$/.exec(
+      phrase
+    );
+  if (!match) return;
+  const amount =
+    /^(?:(₹|rs\.?|inr|usd|eur|gbp)\s*)?(\d{1,12}(?:\.\d{1,6})?)(?:\s*(rs\.?|rupees?|inr|usd|eur|gbp))?(?: (?:in )?cash)?$/.exec(
+      match[1]
+    );
+  if (!amount || (amount[1] && amount[3])) return;
+  const code = amount[1] || amount[3];
+  return {
+    value: amount[2],
+    code: code && (/^(?:₹|rs|rupee)/.test(code) ? 'INR' : code.toUpperCase()),
+  };
+}
+
+function changeEstimate(tender, total, currency, format) {
+  const money = require('../utils/currency');
+  const due = money.toMinor(total, currency);
+  if (tender.code && tender.code !== currency.currencyCode)
+    return 'Total ' + format(total) + '. Enter the cash amount in the outlet currency.';
+  if (
+    (tender.value.split('.')[1] || '').length > currency.currencyDigits ||
+    Number(tender.value) * 10 ** currency.currencyDigits > Number.MAX_SAFE_INTEGER
+  )
+    return (
+      'Total ' +
+      format(total) +
+      '. Check the cash amount and use up to ' +
+      currency.currencyDigits +
+      ' decimal places.'
+    );
+  const cash = money.toMinor(tender.value, currency);
+  const difference = cash - due;
+  const result =
+    difference === 0
+      ? 'Exact cash. No change.'
+      : (difference < 0 ? 'Still due ' : 'Change ') +
+        format(money.fromMinor(Math.abs(difference), currency)) +
+        '.';
+  return (
+    result +
+    '\nTotal ' +
+    format(total) +
+    ' · If paid ' +
+    format(money.fromMinor(cash, currency)) +
+    ' in cash.'
+  );
+}
+
 // Resolve conversational fragments through the same scoped reads as a full
 // question. Never strip a product name, date, outlet, or additional instruction.
 function shortProductRead(text) {
@@ -2099,6 +2156,9 @@ function shortProductRead(text) {
     .replace(/\s+/g, ' ')
     .replace(/^(?:and|so) /, '')
     .replace(/ (?:right now|now|please|pls)$/, '');
+  const tender = changeQuestion(phrase);
+  if (tender)
+    return { query: 'How much for them including tax', whole: true, keepDiscount: true, tender };
   if (
     /^(?:how much|(?:what(?:'s| is) )?(?:the )?total) for all (?:of )?(?:them|these|those)$/.test(
       priceSubject(phrase)
@@ -2920,6 +2980,12 @@ async function fromChat(req, question, prefs, selected) {
             : await stockReference(req, prefs, check)
           : (await followUp(req, text, subject, local, fragment, conversation)) ||
             (await switchProduct(req, prefs, text)));
+  if (fragment?.tender && !follow?.refreshed)
+    return {
+      intent: 'price_estimate_help',
+      answer: 'Check the price of the items first, then ask for the change.',
+      conversation_id: req.body.conversation_id,
+    };
   comparison ||= follow?.comparison;
   if (local?.position !== undefined && (!follow || follow.clarify)) {
     requireItems(req, prefs);
@@ -3413,6 +3479,18 @@ async function fromChat(req, question, prefs, selected) {
               : {}),
           },
         };
+      }
+      if (fragment?.tender && response.intent === 'price_estimate') {
+        const payable =
+          comparison?.mode === 'discount'
+            ? priceBasket(branch, draft.lines, comparison.rate).header.salesTotalForDoc
+            : header.salesTotalForDoc;
+        response.answer = response.summary = changeEstimate(
+          fragment.tender,
+          payable,
+          currency,
+          format
+        );
       }
     }
   } catch (error) {
