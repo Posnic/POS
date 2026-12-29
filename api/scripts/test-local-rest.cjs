@@ -1,6 +1,6 @@
 'use strict';
 
-// Use a real per-run mongod for develop, including PRs without repository secrets.
+// Use a real per-run mongod for branch checks, including PRs without repository secrets.
 // No fallback to a shared database if local startup or the preflight fails.
 const { spawn } = require('node:child_process');
 const { once } = require('node:events');
