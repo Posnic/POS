@@ -25,6 +25,7 @@ test('no misleading distinction for shared endings or short numbers', async () =
   const { customerPhoneCue } = await picker;
   const other = { id: 'b', name: person.name, phone: '5550189' };
   assert.equal(customerPhoneCue(person, [other]), '');
+  assert.equal(customerPhoneCue(person, [{ ...other, phone: '٥٥٥٠١٨٩' }]), '');
   for (const phone of [null, '', '1234', 'call']) {
     assert.equal(customerPhoneCue({ ...person, phone }, [other]), '');
   }

@@ -77,6 +77,37 @@ module.exports=async function customerFields(page,db,session){
             await page.keyboard.type('Cro');
             await press('Enter');
             await page.waitForSelector('#kb-save:enabled');
+            const formatted='+١ (٢٠٢) ٥٥٥‑٠١٣٦';
+            const canonical='+12025550136';
+            const lookup=async query=>{
+                await page.keyboard.down('Alt');
+                try{await press('c');}finally{await page.keyboard.up('Alt');}
+                await page.waitForSelector('#customer-picker input:focus',{timeout:5000});
+                const result=page.waitForResponse(r=>{
+                    const url=new URL(r.url());
+                    return url.pathname==='/customers/getCustomersAjaxList' && url.searchParams.get('query')===query;
+                },{timeout:5000});
+                await page.keyboard.sendCharacter(query);
+                return (await (await result).json()).suggestions;
+            };
+            const peopleBefore=await people.countDocuments();
+            const existing=await people.insertOne({name:'Known Buyer',phone:canonical,license:branch.license,branch_id:branch._id});
+            assert.deepEqual((await lookup('+1 (202) 555-0136')).map(row=>row.id),[String(existing.insertedId)]);
+            await press('Escape');
+            assert.deepEqual((await lookup(formatted)).map(row=>row.id),[String(existing.insertedId)]);
+            await people.updateOne({_id:existing.insertedId},{$set:{phone:'+1 (202) 555-0136'}});
+            await press('F3');
+            await page.waitForSelector('#new-name:focus',{timeout:4000});
+            assert.equal(await page.$eval('#new-phone',el=>el.value),formatted);
+            assert.equal(await page.$eval('#new-name',el=>el.value),'');
+            await page.keyboard.type('Another Buyer');
+            const create=page.waitForRequest(r=>r.method()==='POST' && new URL(r.url()).pathname==='/customers',{timeout:5000});
+            await press('Enter');
+            assert.equal(JSON.parse((await create).postData()).phone,canonical);
+            await page.waitForSelector('#new-phone:focus[aria-invalid=true]',{timeout:5000});
+            assert.equal(await people.countDocuments(),peopleBefore+1);
+            await back(formatted);
+            console.log('STATE formatted and Arabic phone found, duplicate refused');
             const count=await people.countDocuments();
             const basket=()=>page.$eval('.lines',el=>el.innerText);
             const before=await basket();
@@ -96,6 +127,7 @@ module.exports=async function customerFields(page,db,session){
             await press('Tab');
             await page.keyboard.type('2');
             await press('Backspace');
+            await page.keyboard.sendCharacter('０２０２ ５５５ ０１３７');
             assert.ok(await page.$('#new-name[aria-invalid=true]'));
             await page.keyboard.down('Shift');
             try{await press('Tab');}finally{await page.keyboard.up('Shift');}
@@ -107,7 +139,7 @@ module.exports=async function customerFields(page,db,session){
             await press('Enter');
             await page.waitForSelector('#product-query:focus',{timeout:6000});
             await page.waitForSelector('#kb-save:enabled');
-            assert.equal(await people.countDocuments({name:'Example Buyer',email}),1);
+            assert.equal(await people.countDocuments({name:'Example Buyer',email,phone:'02025550137'}),1);
             assert.equal(await people.countDocuments(),count+1);
             assert.equal(await basket(),before);
             assert.equal(await db.collection('sales').countDocuments(),sales);

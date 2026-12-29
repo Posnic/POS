@@ -7,6 +7,27 @@ const { ObjectId } = require('mongodb');
 const { withBranchScope } = require('../services/branch-scope');
 const dataSharing = require('../services/data-sharing');
 
+// Keep literal name/email search intact. Phone-only input can also match
+// numbers entered on other keyboards or stored with display punctuation.
+// Only these fixed characters reach the pattern, never a raw search term.
+const phoneDigits = ['0123456789', '٠١٢٣٤٥٦٧٨٩', '۰۱۲۳۴۵۶۷۸۹', '０１２３４５６７８９', '०१२३४५६७८९', '০১২৩৪৫৬৭৮৯', '௦௧௨௩௪௫௬௭௮௯'];
+const phoneClasses = new Map();
+for (let i = 0; i < 10; i++) {
+  const equivalents = phoneDigits.map(row => row[i]).join('');
+  for (const digit of equivalents) phoneClasses.set(digit, '[' + equivalents + ']');
+}
+function phonePattern(value, exact = false) {
+  if (typeof value !== 'string' || value.length > 40) return null;
+  const separator = '[ ().\t\r\n\u00a0\u2009\u202f\u2010\u2011-]';
+  const compact = value.replace(new RegExp(separator, 'g'), '');
+  const plus = compact.startsWith('+') || compact.startsWith('＋');
+  const digits = Array.from(plus ? compact.slice(1) : compact);
+  if (digits.length < (exact ? 10 : 3) || digits.length > 15 || !digits.every(d => phoneClasses.has(d))) return null;
+  const gap = separator + '*';
+  const pattern = (plus ? '[+＋]' + gap : '') + digits.map(d => phoneClasses.get(d)).join(gap);
+  return new RegExp(exact ? '^' + gap + pattern + gap + '$' : pattern);
+}
+
 // The transaction controller derives this from the ledger. Contact edits and
 // imports must not replace it with a stale copy or individual dotted fields.
 function contactData(input) {
@@ -97,12 +118,17 @@ class CustomerRepository extends BaseModel {
    */
   async findByPhone(phone, excludeId) {
     const collection = await this.getCollection(this.collectionName);
-    return await collection.findOne({
-      phone,
+    const scope = {
       ...(excludeId ? { _id: { $ne: new ObjectId(excludeId) } } : {}),
       license: BaseModel.license,
       is_deleted: { $ne: true },
-    });
+    };
+    // Prefer the exact, indexable value. Check historical display formatting
+    // only on a miss during create/edit. Never infer or strip a country code.
+    const existing = await collection.findOne({ ...scope, phone });
+    if (existing) return existing;
+    const formatted = phonePattern(phone, true);
+    return formatted ? collection.findOne({ ...scope, phone: formatted }) : null;
   }
 
   /**
@@ -133,6 +159,8 @@ class CustomerRepository extends BaseModel {
     if (searchTerm || !options.picker) {
       const term = options.picker ? searchTerm.replace(/[.*+?^${}()|[\]\\]/g, '\\$&') : searchTerm;
       query.$or = ['name', 'email', 'phone'].map(field => ({ [field]: new RegExp(term, 'i') }));
+      const formatted = options.picker && phonePattern(searchTerm);
+      if (formatted) query.$or.push({ phone: formatted });
     }
 
     /* withBranchScope, not `query.branch_id = ...`: this query already owns a
@@ -163,7 +191,8 @@ class CustomerRepository extends BaseModel {
         .toArray();
       const visible = rows.slice(before, before + limit);
       const name = row => String(row.name || '').trim().replace(/\s+/gu, ' ').normalize().toLowerCase();
-      const tail = row => Array.from(String(row.phone || '').replace(/[^\p{Decimal_Number}]/gu, '')).slice(-4).join('');
+      const tail = row => Array.from(String(row.phone || '').replace(/[^\p{Decimal_Number}]/gu, '')).slice(-4)
+        .map(d => phoneClasses.get(d) || d).join('');
       const neighbours = [before && rows[0], rows[before + limit]].filter(Boolean);
       const data = visible.map(row => {
         const peers = neighbours.filter(other => name(row) && name(other) === name(row));

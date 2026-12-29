@@ -9,9 +9,10 @@ export function customerMatch(person, matches = []) {
     const name = nameKey(person);
     const peers = matches.filter(row => row.id !== person.id && nameKey(row) === name);
     if (!peers.length && !person.nameMatch) return '';
+    const tail = row => digits(row).slice(-4).map(c => phoneNumerals.get(c) ?? c).join('');
     const phone = digits(person);
     if (person.nameMatch === 'check' || phone.length <= 4 ||
-        peers.some(row => digits(row).slice(-4).join('') === phone.slice(-4).join(''))) return 'check';
+        peers.some(row => tail(row) === tail(person))) return 'check';
     return 'phone';
 }
 
@@ -19,6 +20,17 @@ export function customerPhoneCue(person, matches = []) {
     const phone = digits(person);
     if (phone.length <= 4 || (nameKey(person) && customerMatch(person, matches) !== 'phone')) return '';
     return '\u2066•••• ' + phone.slice(-4).join('') + '\u2069';
+}
+
+// Keep the operator's formatting while editing. Only the submitted phone
+// uses the customer API's ASCII digit format. Never add a country prefix.
+const phoneNumerals=new Map();
+for(const row of ['٠١٢٣٤٥٦٧٨٩','۰۱۲۳۴۵۶۷۸۹','０１２３４５６７８９','०१२३४५६७८९','০১২৩৪৫৬৭৮৯','௦௧௨௩௪௫௬௭௮௯']){
+    Array.from(row).forEach((digit,i)=>phoneNumerals.set(digit,String(i)));
+}
+function phoneForCheckout(value){
+    return Array.from(value,c=>phoneNumerals.get(c)??c).join('')
+        .replace(/[\s().\u2010\u2011-]/gu,'').replace(/^＋/u,'+');
 }
 
 const optionalFields = ['phone','email','date_of_birth','address','city'];
@@ -165,7 +177,7 @@ export function mountCustomer(root,{fields,allowDeferred=true,create,on,picker,s
             // Infer only the destination, never permission to store a contact.
             // Keep the original lookup intact behind this form on cancellation.
             const key=/^[^@\s]+@[^@\s]+$/u.test(query)?'email':
-                /^\+?[0-9]{6,}$/.test(query.replace(/[ ()-]/g,''))?'phone':'name';
+                /^\+?[0-9]{6,}$/.test(phoneForCheckout(query))?'phone':'name';
             const target=inputs.get(key);
             if(target)target.value=query;
         }
@@ -221,7 +233,7 @@ export function mountCustomer(root,{fields,allowDeferred=true,create,on,picker,s
             if (!input.validity.valid) return invalid(input,input.validationMessage);
             if (!text) continue;
             if (key==='phone') {
-                text=text.replace(/[ ()-]/g,'');
+                text=phoneForCheckout(text);
                 if (!/^\+?[0-9]{10,15}$/.test(text))
                     return invalid(input,'Enter 10 to 15 digits, including the country code if needed.');
             }

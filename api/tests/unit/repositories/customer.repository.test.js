@@ -342,6 +342,21 @@ describe('CustomerRepository (class, extends BaseModel)', () => {
       );
     });
 
+    test('checks formatted history only after an exact miss and keeps the edit exclusion', async () => {
+      mockCollection.findOne.mockResolvedValueOnce(null).mockResolvedValueOnce(FAKE_CUSTOMER);
+      const id = '507f1f77bcf86cd799439011';
+      expect(await repository.findByPhone('+12025550136', id)).toBe(FAKE_CUSTOMER);
+      const [exact, fallback] = mockCollection.findOne.mock.calls.map(args => args[0]);
+      expect(fallback).toEqual({ ...exact, phone: expect.any(RegExp) });
+      expect(exact.phone).toBe('+12025550136');
+      for (const text of ['+1 (202) 555-0136', '+١ ٢٠٢ ٥٥٥ ٠١٣٦', '＋１２０２５５５０１３６']) {
+        expect(fallback.phone.test(text)).toBe(true);
+      }
+      for (const other of ['12025550136', '+120255501360', '+12025550137', '+1 202 555 0136 ext 2']) {
+        expect(fallback.phone.test(other)).toBe(false);
+      }
+    });
+
     test('returns the customer document', async () => {
       mockCollection.findOne.mockResolvedValueOnce(FAKE_CUSTOMER);
       const r = await repository.findByPhone('9876543210');
@@ -390,7 +405,7 @@ describe('CustomerRepository (class, extends BaseModel)', () => {
     test('signals a page boundary match without returning the adjacent customer', async () => {
       const rows = [
         { name: 'Lee', phone: '11110189' },
-        { name: 'Lee', phone: '22220189' },
+        { name: 'Lee', phone: '٢٢٢٢٠١٨٩' },
         { name: 'Sam', phone: '33330148' },
         { name: 'Sam', phone: '44440189' },
       ];
@@ -439,6 +454,15 @@ describe('CustomerRepository (class, extends BaseModel)', () => {
       const term = mockCollection.find.mock.calls[1][0].$or[0].name;
       expect(term.test('One A.B+ Two')).toBe(true);
       expect(term.test('One AABB Two')).toBe(false);
+      expect(mockCollection.find.mock.calls[1][0].$or).toHaveLength(3);
+      mockCollection.find.mockReturnValueOnce(cursor);
+      await repository.search('০১৩৬', { picker: true });
+      const phone = mockCollection.find.mock.calls[2][0].$or[3].phone;
+      expect(phone.test('+1 (202) 555-0136')).toBe(true);
+      expect(phone.test('०१ ३६')).toBe(true);
+      expect(phone.test('۰۱۳۶')).toBe(true);
+      expect(phone.test('௦௧௩௬')).toBe(true);
+      expect(phone.test('0X136')).toBe(false);
     });
 
     test('calls collection.find with $or regex on name, email, phone', async () => {
