@@ -103,6 +103,9 @@ function selection(question) {
       ? { op: 'eq', value: Number(condition) }
       : null);
   if (!query || (request && condition === body)) return;
+  // Established zero, negative and depleted reports own their named filters,
+  // including numeric wording such as "stock less than 0".
+  if (request && require('./ai-assist-stock-snapshot').quantityReport(question)) return;
   return { query, request };
 }
 function explicit(question) {
