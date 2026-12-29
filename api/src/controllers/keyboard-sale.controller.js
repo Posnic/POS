@@ -465,11 +465,14 @@ async function keyboardSale(req, res, next, operation) {
         res,
         scope,
         invoiceAccess(),
-        true
+        true,
+        canPreview
       );
     }
     if (operation === 'sale' && req.method === 'GET' && req.query.kind === 'quotes') {
-      return await require('../helpers/counter-quotes').read(req.query, res, scope, quoteAccess());
+      return await require('../helpers/counter-quotes').read(
+        req.query, res, scope, quoteAccess(), false, canPreview
+      );
     }
     const listPoints = operation === 'pendingPoints';
     const receipt = operation === 'receipt';

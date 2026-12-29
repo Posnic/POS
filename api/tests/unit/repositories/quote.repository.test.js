@@ -57,6 +57,63 @@ const mkFindChain = (rows, calls = {}) => ({
   toArray: async () => rows,
 });
 
+describe('counter document preview', () => {
+  const quotes = require('../../../src/helpers/counter-quotes');
+  const userId = 'cashier';
+  const read = (params = {}, buyers = true, preview = true, scope = ctx) => {
+    const res = { set: jest.fn(), json: (x) => x, sendStatus: (code) => code };
+    return quotes.read(
+      { expectedBranch: scope.branchId, expectedUser: userId, id: QUOTE_ID, ...params },
+      res,
+      { ...scope, userId },
+      { buyers, zone: 'UTC' },
+      false,
+      preview
+    );
+  };
+  let doc;
+  beforeEach(() => {
+    doc = {
+      _id: QUOTE_ID, quote_id: 'Q-1', status: 'open', customer_name: 'Willow',
+      customer_email: 'private@example.invalid', created_date: new Date('2026-12-29'),
+      items: [{ item_name: 'Tea', qty: 1, line_total: 20, cost: 10 }],
+      counter_discount_note: 'internal', total: 20,
+    };
+    jest.spyOn(QuoteRepository.prototype, 'listQuotes').mockResolvedValue({ status: true, data: [doc] });
+  });
+  afterEach(() => jest.restoreAllMocks());
+
+  test('rechecks buyer and reprint access and limits the preview to visible fields', async () => {
+    const { previewRevision } = await read();
+    expect(previewRevision).toMatch(/^[a-f0-9]{64}$/);
+    const snapshot = await read({ previewRevision });
+    expect(snapshot.buyer).toBe('Willow');
+    expect(snapshot.items[0]).not.toHaveProperty('cost');
+    expect(snapshot).not.toHaveProperty('customer_email');
+    expect(snapshot).not.toHaveProperty('discountNote');
+    for (const [buyer, print] of [[false, true], [true, false]]) {
+      expect(await read({}, buyer, print)).not.toHaveProperty('previewRevision');
+      expect(await read({ previewRevision }, buyer, print)).toBe(403);
+    }
+    expect(await read({ id: undefined })).not.toHaveProperty('previewRevision');
+    expect(await read({ previewRevision: [previewRevision] })).toBe(400);
+  });
+
+  test('refuses a different branch, date or product even with unchanged totals', async () => {
+    const { previewRevision } = await read();
+    const check = () => read({ previewRevision });
+    expect(await read({ previewRevision }, true, true, { ...ctx, branchId: SALE })).toBe(409);
+    doc.created_date = new Date('2026-12-30');
+    expect(await check()).toBe(409);
+    doc.created_date = new Date('2026-12-29');
+    doc.items[0].item_name = 'Coffee';
+    expect(await check()).toBe(409);
+    doc.issue_pending = true;
+    expect(await read()).not.toHaveProperty('previewRevision');
+    expect(await check()).toBe(409);
+  });
+});
+
 describe('counter quotation review', () => {
   const quotes = require('../../../src/helpers/counter-quotes');
   const inputs = [{ item_id: ITEM }];

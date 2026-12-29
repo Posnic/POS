@@ -113,7 +113,30 @@ function present(doc, options, today, detail, invoices) {
   };
 }
 
-async function read(query, res, scope, options, invoices = false) {
+// Only return fields already visible on the till. A preview is not a share
+// link, a payment proposal or an authorization to change a document.
+function previewOf(detail, doc, scope, invoices) {
+  const snapshot = {};
+  for (const key of [
+    'id', 'number', 'status', 'created', 'valid', 'due', 'buyer', 'subtotal',
+    'discount', 'charges', 'tax', 'total', 'paid', 'balance', 'items',
+    'currencyCode', 'currencyDigits', 'currencySymbol',
+  ]) {
+    if (detail[key] != null) snapshot[key] = detail[key];
+  }
+  snapshot.previewRevision = fingerprint({
+    branch: String(scope.branchId),
+    user: String(scope.userId),
+    shop: String(scope.licenseId),
+    invoices,
+    // Serialize dates before canonicalization, which handles plain objects.
+    snapshot: JSON.parse(JSON.stringify(snapshot)),
+    updated: doc.updated_date && String(new Date(doc.updated_date).getTime()),
+  });
+  return snapshot;
+}
+
+async function read(query, res, scope, options, invoices = false, canPreview = false) {
   res.set('Cache-Control', 'no-store');
   if (!options) return res.sendStatus(403);
   const {
@@ -127,6 +150,11 @@ async function read(query, res, scope, options, invoices = false) {
   } = query;
   if (expectedBranch !== String(scope.branchId) || expectedUser !== String(scope.userId))
     return res.sendStatus(409);
+  const requested = Object.hasOwn(query, 'previewRevision');
+  const eligible = canPreview === true && options.buyers === true;
+  if (requested && !eligible) return res.sendStatus(403);
+  if (requested && (!id || typeof query.previewRevision !== 'string' ||
+    !/^[a-f0-9]{64}$/.test(query.previewRevision))) return res.sendStatus(400);
   const InvoiceRepository = invoices && require('../repositories/invoice.repository');
   const statuses = invoices
     ? ['', ...InvoiceRepository.STATUSES, 'owed', 'due_today', 'overdue']
@@ -172,6 +200,14 @@ async function read(query, res, scope, options, invoices = false) {
     if (!result.data.length) return res.sendStatus(404);
     const doc = result.data[0];
     const detail = present(doc, options, today, true, invoices);
+    if (eligible && !doc.issue_pending) {
+      const snapshot = previewOf(detail, doc, scope, invoices);
+      if (requested) {
+        if (query.previewRevision !== snapshot.previewRevision) return res.sendStatus(409);
+        return res.json(snapshot);
+      }
+      detail.previewRevision = snapshot.previewRevision;
+    } else if (requested) return res.sendStatus(409);
     if (invoices)
       Object.assign(
         detail,

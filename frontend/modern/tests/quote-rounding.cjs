@@ -132,6 +132,42 @@ exports.exercise = async (
             ),
           url
         );
+      const preview = (kind, id, previewRevision, extra = {}) =>
+        page.evaluate(
+          (data) =>
+            new Promise((resolve) =>
+              window.PosnicPro.get(
+                { url: 'sales/keyboard-preview', data, quietStatuses: [400, 403, 409] },
+                (body) => resolve({ status: 200, body }),
+                (xhr) => resolve({ status: xhr.status })
+              )
+            ),
+          {
+            register_id: session.registerId, paged: 'true', kind, id,
+            expectedBranch: session.branch, expectedUser: session.user,
+            ...(previewRevision !== undefined ? { previewRevision } : {}),
+            ...extra,
+          }
+        );
+      const reviewPreview = async (kind, id) => {
+        const { body, status } = await preview(kind, id);
+        assert.equal(status, 200);
+        assert.match(body.previewRevision, /^[a-f0-9]{64}$/);
+        assert.equal(body.paperRevision, undefined);
+        const fresh = await preview(kind, id, body.previewRevision);
+        assert.equal(fresh.status, 200);
+        assert.deepEqual(fresh.body.items, body.items);
+        assert.equal(fresh.body.items[0].unit, 'Pc');
+        assert.equal(fresh.body.total, 40);
+        for (const field of ['customer_phone', 'customer_email', 'customer_address', 'payments',
+          'paper', 'saleRevision', 'issueReview', 'receipts', 'counter_revision', 'discountNote'])
+          assert.ok(!Object.hasOwn(fresh.body, field), field);
+        return body.previewRevision;
+      };
+      const quoteVersion = await reviewPreview('quotes', ref.id);
+      assert.equal((await preview('quotes', ref.id, 'invalid')).status, 400);
+      assert.equal((await preview('quotes', undefined, quoteVersion)).status, 400);
+      assert.equal((await preview('quotes', ref.id, quoteVersion, { expectedUser: 'changed' })).status, 409);
       const converted = await endpoint('invoices/from-quote/' + ref.id);
       assert.equal(converted.status, 200, JSON.stringify(converted));
       const saved = await db
@@ -145,6 +181,9 @@ exports.exercise = async (
           ['quotes', ref.id],
           ['invoices', converted.id],
         ];
+      assert.equal((await preview('quotes', ref.id, quoteVersion)).status, 409);
+      const draftVersion = await reviewPreview('invoices', converted.id);
+      assert.equal((await preview('invoices', converted.id, quoteVersion)).status, 409);
       const issue = 'invoices/' + converted.id + '/issue';
       await items.updateOne(key, { $set: { unit: 'Tray' } });
       const changed = await endpoint(issue);
@@ -157,6 +196,10 @@ exports.exercise = async (
         const result = await endpoint(issue);
         assert.equal(result.status, 200, JSON.stringify(result));
       }
+      assert.equal((await preview('invoices', converted.id, draftVersion)).status, 409);
+      const issuedVersion = await reviewPreview('invoices', converted.id);
+      assert.notEqual(issuedVersion, draftVersion);
+      console.log('STATE fresh preview accepted, converted quotation and issued draft revisions refused');
       assert.equal(await sales.countDocuments({ ...scope, source_invoice_id: saved._id }), 1);
       assert.equal((await items.findOne(key)).available_quantity, --stock);
       console.log(
