@@ -95,6 +95,41 @@ function enable(root, name, extra = {}) {
   );
 }
 
+test('a failed adoption cannot give an old connector the new desktop grant or stop other tools', async t => {
+  const {root, sup, spawned} = setup(t);
+  t.after(() => sup.stopAll());
+  const files = {'src/index.js': 'demo'};
+  for (const name of ['example', 'other']) {
+    const extract = download(root, name, '1.0.0', files, signedManifest(name, '1.0.0', files));
+    await sup.applyIncoming({extract, loadTree});
+  }
+  enable(root, 'other');
+  let reads = 0;
+  sup.registerDesktop('example', {
+    connectorVersion: '2.0.0',
+    revoke() {},
+    config() { reads++; return {enabled: true, token: 'synthetic'}; },
+  });
+  download(root, 'example', '2.0.0', files, signedManifest('example', '2.0.0', files));
+  await sup.startAll({extract: async () => { throw Error('interrupted'); }, loadTree});
+  assert.equal(reads, 0);
+  assert.equal(spawned.length, 1);
+  assert.equal(sup.desktopState('example', '2.0.0'), 'version-mismatch');
+  const extract = download(root, 'example', '2.0.0', files, signedManifest('example', '2.0.0', files));
+  await sup.startAll({extract, loadTree});
+  assert.equal(spawned.length, 2);
+  assert.equal(sup.desktopState('example', '2.0.0'), 'running');
+  // Two failed starts cause the next attempt to restore the earlier version.
+  for (let i = 0; i < 2; i++) {
+    spawned.at(-1).child.emit('exit', 1);
+    clearTimeout(sup.connectors.get('example').restartTimer);
+    assert.equal(sup.start('example'), i === 0);
+  }
+  assert.equal(spawned.length, 3);
+  assert.equal(sup._engine('example').activeVersion(), '1.0.0');
+  assert.equal(sup.desktopState('example', '2.0.0'), 'version-mismatch');
+});
+
 test('desktop process report follows the launched version, grant and restart state', async t => {
   const {root,sup,spawned}=setup(t);
   t.after(()=>sup.stopAll());

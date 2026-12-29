@@ -284,7 +284,7 @@ async function prepare({ profile, db, descriptors, publicKey, storage, register,
       });
       try {
         await retireLegacy({ profile, name, binding, db, storage });
-        register(name, grant);
+        register(name, { ...grant, connectorVersion: dep.version });
       } catch (error) {
         grant.revoke();
         throw error;
@@ -300,7 +300,13 @@ async function prepare({ profile, db, descriptors, publicKey, storage, register,
       });
     }
   }
-  atomicWrite(path.join(profile, 'extension-desktop-status.json'), JSON.stringify(outcomes));
+  // This diagnostic file is never a source of authorization. Keep independent
+  // connectors running and return the actual outcomes if the file is locked.
+  try {
+    atomicWrite(path.join(profile, 'extension-desktop-status.json'), JSON.stringify(outcomes));
+  } catch {
+    console.warn('[extension desktop] Could not save connector setup status.');
+  }
   return outcomes;
 }
 module.exports = {

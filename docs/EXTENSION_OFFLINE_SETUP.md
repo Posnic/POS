@@ -132,7 +132,7 @@ For a linked Windows till with policy sync enabled, an installed extension with 
 
 - **Running** means the supervisor observed a child process for the requested version with the current desktop grant. Confirm the actual import, posting and printing separately.
 - **Restarting**, **failed** or **stopped** describe the process lifecycle. Check local diagnostics before retrying. Avoid starting a second importer.
-- **Version mismatch** means the launched process differs from the expected connector version. Review the signed package and any rollback.
+- **Version mismatch** means the running or locally available connector differs from the version requested by the extension. Windows blocks a new start if an interrupted update or automatic rollback leaves a different version on disk. Other connectors can still start. Check the signed package, repair the affected extension or restore a matching approved version through Recovery. Restart Posnic and confirm the connector reports **Running** before resuming its workflow.
 - **Setup required**, **disabled** or **unknown** indicate missing setup, a disabled connector or an unavailable observation. Verify branch selection, access and provisioning. Reporting cannot enable a connector or change permissions.
 
 The added field carries a fixed state label. No credentials, endpoints, connector settings or process logs are attached. Earlier clients and packages without a desktop connector continue to show only installation status.

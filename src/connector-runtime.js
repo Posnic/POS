@@ -134,6 +134,7 @@ class ConnectorSupervisor {
       if (!entry.child || grant !== entry.launchGrant) return 'setup-required';
       return entry.launchVersion === version ? 'running' : 'version-mismatch';
     }
+    if (entry.state === 'version-mismatch') return 'version-mismatch';
     if (entry.state === 'crashloop' || entry.state === 'broken') return 'failed';
     if (entry.state === 'restarting' || entry.state === 'disabled') return entry.state;
     return 'stopped';
@@ -260,6 +261,13 @@ class ConnectorSupervisor {
       entry.state = 'not-installed';
       return false;
     }
+    // Failed adoption can leave the previous engine active. Do not unlock
+    // settings for a different version of this extension's connector.
+    const required = this.desktopGrants?.get(name)?.connectorVersion;
+    if (required && engine.activeVersion() !== required) {
+      entry.state = 'version-mismatch';
+      return false;
+    }
     const cfg = this._loadConfig(name);
     if (!cfg) {
       entry.state = 'disabled';
@@ -303,6 +311,11 @@ class ConnectorSupervisor {
     } catch (e) { /* health accounting must never stop the connector */ }
 
     const dir = engine.activeDir();
+    // beginBoot may have restored an earlier version. Check the launch path.
+    if (required && dir !== path.join(engine.versionsDir, required)) {
+      entry.state = 'version-mismatch';
+      return false;
+    }
     const mainFile = path.join(dir, 'src', 'index.js');
     if (!fs.existsSync(mainFile)) {
       entry.state = 'broken';
