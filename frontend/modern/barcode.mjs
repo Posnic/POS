@@ -5,7 +5,23 @@ import { canSell } from './units.mjs';
 // Never send badge identifiers to product search or show them in errors.
 export const isSellerBadge = value => /^PNSELL1-/i.test(value.trim());
 
-export function mountBarcode(root, { stockForm, seller, t = (_, english) => english, lookup, saving = () => false, search, shelf, add, remaining, money, on, busy, signal, ready }) {
+// Search and shared labels must describe the same product. Explicit empty
+// preferences are meaningful. Unconfigured unique name hits stay compact.
+export function productDetails(item,t,number,duplicate=false){
+    const fields=Array.isArray(item.fields)?item.fields:null;
+    const parts=[];
+    if((fields?fields.includes('sku'):duplicate) && item.sku)
+        parts.push(t('lang_sku_title','SKU')+' '+item.sku);
+    if(!fields)return parts;
+    if(fields.includes('barcode') && item.barcode)parts.push(t('lang_barcode_title','Barcode')+' '+item.barcode);
+    if(fields.includes('category') && item.category)parts.push(t('lang_category','Category')+' '+item.category);
+    if(fields.includes('supplier') && item.supplier)parts.push(t('lang_supplier','Supplier')+' '+item.supplier);
+    if(fields.includes('location') && item.locations?.length)parts.push(t('lang_stock_locations','Stock locations')+' '+item.locations.join(' · '));
+    if(fields.includes('stock') && Number.isFinite(item.stockSnapshot))parts.push(t('lang_stock','Stock')+' '+number(item.stockSnapshot));
+    return parts;
+}
+
+export function mountBarcode(root, { stockForm, seller, number=String, t = (_, english) => english, lookup, saving = () => false, search, shelf, add, remaining, money, on, busy, signal, ready }) {
     const find = selector => root.querySelector(selector);
     const mode = find('#barcode-mode'), notice = find('#scan-notice');
     const dialog = find('#barcode-picker'), list = find('#barcode-options');
@@ -137,15 +153,11 @@ export function mountBarcode(root, { stockForm, seller, t = (_, english) => engl
                 const show = field => !item.fields || item.fields.includes(field);
                 const parts = [];
                 if (show('price')) parts.push(money(item.price));
-                if (show('sku') && item.sku) parts.push(t('lang_sku_title','SKU') + ' ' + item.sku);
-                if (show('barcode') && item.barcode) parts.push(item.barcode);
-                if (show('category') && item.category) parts.push(item.category);
-                if (show('supplier') && item.supplier) parts.push(item.supplier);
-                if (show('location') && item.locations?.length) parts.push(item.locations.join(' · '));
+                parts.push(...productDetails(item,t,number,true));
                 if (!canSell(item, available)) {
                     option.disabled = true;
                     parts.push(t('lang_unavailable','Unavailable'));
-                } else if (show('stock') && Number.isFinite(available)) parts.push(available + ' ' + t('lang_available','available'));
+                } else if (show('stock') && !Number.isFinite(item.stockSnapshot) && Number.isFinite(available)) parts.push(available + ' ' + t('lang_available','available'));
                 for(const part of parts){
                     if(detail.childNodes.length)detail.append(' · ');
                     const value=document.createElement('bdi');

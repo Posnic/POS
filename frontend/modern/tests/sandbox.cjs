@@ -768,6 +768,87 @@ async function run(){
             console.log('Sandbox dismissal restored scanner focus and F3. Keyboard reopen and dismissal passed');
             return;
         }
+        if(process.argv.includes('--search-details')){
+            const items=fixture.db.collection('items'), branches=fixture.db.collection('branches');
+            const press=k=>page.keyboard.press(k);
+            await page.setViewport({width:1024,height:768});
+            for(const [i,name] of ['Croissant','Cinnamon Roll'].entries()){
+                assert.equal((await items.updateOne({name},{$set:{
+                    name:'Coffee قهوة',item_name:'Coffee قهوة',selling_price:40,itemid:'ROAST-0'+i,
+                    barcode_id:'810000000001'+i,barcodes:['9100000000000'],category_name:'Beans',
+                    supplier_name:'Roastery',stock_locations:['Rack · '+i],available_quantity:26+i
+                }})).matchedCount,1);
+            }
+            const search=async()=>{
+                await page.focus('#product-query');
+                await page.keyboard.sendCharacter('Coffee');
+                await page.waitForFunction(()=>document.querySelectorAll('.shelf button').length===2 &&
+                    document.querySelector('#product-feedback').dataset.state==='results',{timeout:5000});
+                return page.$$eval('.shelf button',buttons=>buttons.map(b=>({
+                    text:b.innerText, label:b.getAttribute('aria-label'),
+                    fits:b.scrollWidth<=b.clientWidth+1 && b.scrollHeight<=b.clientHeight+1
+                })));
+            };
+            const capture=async name=>{
+                if(process.env.BOARD)await page.screenshot({path:process.env.BOARD+'/'+name+'.png'});
+            };
+            const configure=async sales_search_display_fields=>{
+                assert.equal((await branches.updateOne({branch_name:'Test Bakery'},{$set:{sales_search_display_fields}})).matchedCount,1);
+            };
+            const defaults=await search();
+            await capture('duplicates');
+            const order=defaults.map(row=>row.text.match(/ROAST-0([01])/)?.[1]);
+            assert.deepEqual([...order].sort(),['0','1']);
+            for(const [index,row] of defaults.entries()){
+                const i=order[index];
+                assert.match(row.text,new RegExp('ROAST-0'+i));
+                assert.ok(row.label.includes('ROAST-0'+i));
+                assert.doesNotMatch(row.text,/Roastery|Rack/);
+            }
+            await press('Escape');
+            await configure(['barcode','supplier','category','location','stock']);
+            for(const layout of ['keyboard','modern','grid']){
+                await page.select('.layout-choice',layout);
+                const matches=await search();
+                await capture(layout);
+                for(const [index,row] of matches.entries()){
+                    const i=Number(order[index]);
+                    assert.ok(row.fits);
+                    for(const value of ['810000000001'+i,'Roastery','Beans','Rack · '+i,String(26+i)]){
+                        assert.ok(row.text.includes(value),row.text);
+                        assert.ok(row.label.includes(value),row.label);
+                    }
+                    assert.doesNotMatch(row.text+row.label,/ROAST|₹/);
+                }
+                await page.focus('#product-query');
+                await page.keyboard.down('Control');
+                await press('a');
+                await page.keyboard.up('Control');
+                await press('Backspace');
+            }
+            await page.select('.layout-choice','keyboard');
+            await page.focus('#product-query');
+            await page.keyboard.sendCharacter('9100000000000');
+            await press('Enter');
+            await page.waitForSelector('#barcode-picker[open]',{timeout:5000});
+            await capture('shared');
+            const options=await page.$eval('#barcode-options',e=>e.innerText);
+            assert.match(options,/Rack · 1/);
+            assert.doesNotMatch(options,/ROAST|₹/);
+            await press('Escape');
+            await page.waitForSelector('#product-query:focus');
+            await configure(['sku','price']);
+            await search();
+            await press('ArrowDown');
+            await press('ArrowDown');
+            await press('Enter');
+            await page.waitForSelector('#kb-save:enabled',{timeout:6000});
+            assert.match(await page.$eval('.lines',e=>e.textContent),new RegExp('ROAST-0'+order[1]));
+            assert.equal(await fixture.db.collection('sales').countDocuments(),0);
+            assert.deepEqual(errors,[]);
+            console.log('STATE duplicate names, branch details and keyboard choice passed');
+            return;
+        }
         if(process.argv.includes('--spelling')){
             const items=fixture.db.collection('items');
             await items.updateOne({name:'Croissant'},{$set:{name:'Espresso',item_name:'Espresso'}});

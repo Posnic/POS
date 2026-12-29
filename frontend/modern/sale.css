@@ -188,6 +188,23 @@
 }
 .modern-sale img { display: block; width: calc(100% + 24px); margin-inline: -12px; height: 132px; object-fit: cover; }
 .modern-sale .shelf b { font-size: 1.15em; }
+.modern-sale .shelf .result-description { min-width:0; overflow-wrap:anywhere; text-align:start; }
+.modern-sale .result-description small {
+    display:flex; flex-wrap:wrap; gap:2px 16px; font-weight:400; font-size:.9em;
+    line-height:1.35; margin-block-start:3px; font-variant-numeric:tabular-nums;
+}
+.modern-sale .result-description small bdi { min-width:0; }
+.keyboard-sale .result-description.one-detail {
+    display:flex; flex-wrap:wrap; align-items:baseline; gap:2px 16px;
+}
+.keyboard-sale .result-description.one-detail small { margin:0; }
+.modern-sale .shelf .result-description + b { font-variant-numeric:tabular-nums; }
+.modern-sale:not(.keyboard-sale) .shelf:not(.price-list) button:has(.result-description):not(:has(img)) {
+    grid-template-columns:minmax(0,1fr);
+}
+.modern-sale:not(.keyboard-sale) .shelf:not(.price-list) button:has(.result-description):not(:has(img)) b {
+    grid-column:1;
+}
 .modern-sale #seller-selection .seller-trigger {
     width: 100%;
     height: auto;

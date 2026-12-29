@@ -961,7 +961,15 @@ async function keyboardSale(req, res, next, operation) {
         return res.status(422).json({ message: 'Check the product search.' });
       const start = paged ? Number(offset) : 0;
       const size = !paged ? 500 : kind === 'tiles' ? 24 : 48;
-      let spelling;
+      let spelling, displayFields;
+      const searchPreferences = async () => {
+        const preferences = await new SettingsRepository().resolveGroup('preferences', scope);
+        if (!preferences.status) throw new Error('Could not load sales search preferences');
+        const values = preferences.data.values;
+        if (Array.isArray(values.sales_search_display_fields))
+          displayFields = values.sales_search_display_fields;
+        return values;
+      };
       if (kind === 'created') {
         // Only return a sellable row from this shop and branch after a confirmed creation.
         if (!validId(query) || !require('../services/quick-stock').canCreateAtTill(req.user, branch))
@@ -970,10 +978,7 @@ async function keyboardSale(req, res, next, operation) {
       } else if (kind === 'barcode') {
         filter.$or = exactNumericCodes(query.trim(), ['sku', 'barcode']);
       } else if (kind === 'search') {
-        const preferences = await new SettingsRepository().resolveGroup('preferences', scope);
-        if (!preferences.status) throw new Error('Could not load sales search preferences');
-        const { sales_search_fields: fields, sales_exact_numeric_codes: exact } =
-          preferences.data.values;
+        const { sales_search_fields: fields, sales_exact_numeric_codes: exact } = await searchPreferences();
         const term = query.trim();
         const pattern = new RegExp(searchPattern(term), 'i');
         const numeric = exact === true && /^\d+$/.test(term);
@@ -1006,6 +1011,11 @@ async function keyboardSale(req, res, next, operation) {
             item_weight_machine_based: 1,
             unit: 1,
             itemid: 1,
+            item_code: 1,
+            ...(kind === 'search' || kind === 'barcode' ? {
+              category_name: 1, supplier_name: 1, stock_locations: 1,
+              track_inventory: 1, item_kind: 1, available_quantity: 1,
+            } : {}),
             barcode_id: 1,
             barcodes: 1,
           },
@@ -1025,6 +1035,22 @@ async function keyboardSale(req, res, next, operation) {
         return res.status(409).json({ message: 'Too many matching products. Search by name.' });
       if (!paged && rows.length > size)
         return res.status(409).json({ message: 'Use Classic for a large catalogue.' });
+      // A unique scan has no chooser. Avoid a settings read on that hot path.
+      if (kind === 'barcode' && rows.length > 1) await searchPreferences();
+      function details(item) {
+        if (!displayFields) return {};
+        const show = field => displayFields.includes(field);
+        return {
+          fields: displayFields,
+          ...(show('barcode') ? { barcode: codes(item)[0] } : {}),
+          ...(show('category') ? { category: item.category_name } : {}),
+          ...(show('supplier') ? { supplier: item.supplier_name } : {}),
+          ...(show('location') ? { locations: require('../helpers/stock-locations').read(item) } : {}),
+          // Display only. Never use this search snapshot to approve or deny a sale.
+          ...(show('stock') && item.item_kind !== 'service' && item.track_inventory !== false &&
+            Number.isFinite(item.available_quantity) ? { stockSnapshot: item.available_quantity } : {}),
+        };
+      }
       let canCreate = canFind && sales.checkPermission('customer', 'write', req.user);
       let customerFields;
       // Only the opening catalogue needs the branch's checkout form. An empty
@@ -1120,7 +1146,8 @@ async function keyboardSale(req, res, next, operation) {
             ? { weighed: true, baseUnit: String(item.unit || ''), whole: false }
             : { whole: true }),
           price: Number(item.selling_price),
-          sku: String(item.itemid || codes(item)[0] || ''),
+          ...details(item),
+          sku: String(item.itemid || item.item_code || codes(item)[0] || ''),
           barcodes: codes(item),
         })),
       });

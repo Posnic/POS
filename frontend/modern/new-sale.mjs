@@ -30,7 +30,7 @@ import { mountPaymentCorrection } from './payment-correction.mjs';
 import { mountReceipt } from './receipt.mjs';
 import { mountSaleTime } from './sale-time.mjs';
 import { mountCamera } from './camera.mjs';
-import { isSellerBadge, mountBarcode } from './barcode.mjs';
+import { isSellerBadge, mountBarcode, productDetails } from './barcode.mjs';
 import { registerRecovery, shiftSummary } from './register.mjs';
 import { mountShortcuts } from './shortcuts.mjs';
 // The host provides the authorized catalog page, checkout service and configured keys.
@@ -1001,7 +1001,15 @@ export function mountSale(root, { stockEntry, quickSale, loadSaleGuides, loadBas
     function renderShelf(matches,truncated=false,suggested=false) {
         visibleCatalogue=search.value.trim()?undefined:matches;
         const fragment=document.createDocumentFragment();
-        for (const group of search.value.trim() ? matches.map(item=>[item]) : families(matches)) {
+        const searching=!!search.value.trim();
+        const duplicates=new Set(), names=new Set();
+        const key=item=>item.name.trim().normalize().toLocaleLowerCase(locale);
+        if(searching)for(const item of matches){
+            const name=key(item);
+            if(names.has(name))duplicates.add(name);
+            names.add(name);
+        }
+        for (const group of searching ? matches.map(item=>[item]) : families(matches)) {
             const product=group[0];
             const family=group.length>1;
             const label=family ? product.parent || product.name.split(' / ')[0] : product.name;
@@ -1009,18 +1017,36 @@ export function mountSale(root, { stockEntry, quickSale, loadSaleGuides, loadBas
             const range=family && Math.min(...prices)!==Math.max(...prices);
             const display=range ? money(Math.min(...prices))+' – '+money(Math.max(...prices)) : money(product.price);
             const count=family ? t('lang_options','Options')+' '+number(group.length) : '';
-            const b=button([label,display,count].filter(Boolean).join(' '),label,()=>selectProduct(product));
+            const fields=searching && Array.isArray(product.fields)?product.fields:null;
+            const details=searching?productDetails(product,t,number,duplicates.has(key(product))):[];
+            const showPrice=!fields || fields.includes('price');
+            const b=button([label,...details,showPrice && display,count].filter(Boolean).join(' '),label,()=>selectProduct(product));
+            if(details.length){
+                const copy=document.createElement('div'), name=document.createElement('bdi');
+                name.textContent=label;
+                copy.className='result-description';
+                if(details.length===1)copy.classList.add('one-detail');
+                copy.append(name);
+                const meta=document.createElement('small');
+                for(const part of details){
+                    const value=document.createElement('bdi');
+                    value.textContent=part;
+                    meta.append(value);
+                }
+                copy.append(meta);
+                b.replaceChildren(copy);
+            }
             tileProducts.set(b,product.id);
             if (family) variants.bind(b,group,label);
             const price = document.createElement('b');
             price.textContent = display;
-            if (product.image) {
+            if (product.image && (!fields || fields.includes('image'))) {
                 const image=document.createElement('img');
                 image.alt='';
                 image.src=product.image;
                 b.prepend(image);
             }
-            b.append(price);
+            if(showPrice)b.append(price);
             if (family) {
                 const badge=document.createElement('span');
                 badge.textContent=count;
@@ -1723,7 +1749,7 @@ export function mountSale(root, { stockEntry, quickSale, loadSaleGuides, loadBas
     // scan. Never reuse it for a rescan, picker choice or later quantity edit.
     const firstPrices = new WeakMap();
     const barcode = lookup && mountBarcode(root, {
-        stockForm,
+        stockForm, number,
         // A scanner can straddle a responsive layout change and the next bill.
         // Protect the entire scan even when Touch is showing.
         saving:()=>pending && dialog.open,
