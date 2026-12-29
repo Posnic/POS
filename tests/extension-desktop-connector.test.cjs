@@ -32,6 +32,75 @@ test('missing consent prevents setup and network access',async()=>{
  }finally{fs.rmSync(profile,{recursive:true,force:true});}
 });
 
+test('approved setup binds the registered grant to the signed connector version', async t => {
+  const profile = fs.mkdtempSync(path.join(os.tmpdir(), 'connector-approval-'));
+  t.after(() => fs.rmSync(profile, {recursive: true, force: true}));
+  const {privateKey, publicKey} = crypto.generateKeyPairSync('ed25519');
+  const {AssetUpdater} = require('../src/asset-updater');
+  const manifest = {
+    kind: 'connector:' + dependency.name, version: dependency.version,
+    files: [{path: 'src/index.js', sha256: 'a'.repeat(64)}],
+  };
+  manifest.signature = crypto.sign(null, Buffer.from(AssetUpdater.signedPayload(manifest)), privateKey).toString('base64');
+  fs.mkdirSync(path.join(profile, 'desktop'));
+  fs.writeFileSync(path.join(profile, dependency.manifest), JSON.stringify(manifest));
+  fs.writeFileSync(path.join(profile, dependency.archive), Buffer.from('504b03040000', 'hex'));
+  fs.writeFileSync(path.join(profile, 'posnic-cloud.json'), JSON.stringify(input.cloud));
+  fs.writeFileSync(path.join(profile, 'cloud-shop-identity.json'), JSON.stringify(input.identity));
+  const accessPolicy = {permissions: [{id: 'background.run', required: true}]};
+  const installation = {
+    license: '1'.repeat(24), branch_id: input.branchId, enabled: true,
+    accessConsent: {
+      packageDigest: input.packageDigest, permissions: ['background.run'],
+      policyDigest: require('../src/extension-access-policy').digest(accessPolicy),
+    },
+  };
+  let record, secret, grant;
+  const outcomes = await prepare({
+    profile, publicKey,
+    descriptors: [{id: input.extensionId, packageDigest: input.packageDigest,
+      accessPolicy, desktopConnector: dependency, packageDirectory: profile}],
+    db: {collection: () => ({
+      find: () => ({toArray: async () => [installation]}),
+      replaceOne: async (_, value) => { record = value; },
+      findOne: async () => record,
+    })},
+    storage: {
+      isEncryptionAvailable: () => true,
+      encryptString: value => { secret = value; return Buffer.from('fixture'); },
+      decryptString: () => secret,
+    },
+    fetcher: async () => Response.json({...result, connector: dependency.name, settings: {
+      deviceId: crypto.randomUUID(), deviceSecret: 'a'.repeat(64), storeCode: 'sample',
+      relayEndpoint: 'https://gateway.test/v1/desktop-provider',
+      requestEndpoint: 'https://gateway.test/v1/desktop-requests',
+    }}),
+    register(name, value) { assert.equal(name, dependency.name); grant = value; },
+  });
+  t.after(() => grant?.revoke());
+  assert.deepEqual(outcomes, [{id: input.extensionId, state: 'ready'}]);
+  assert.equal(grant.connectorVersion, dependency.version);
+  assert.equal(grant.connectorDigest, AssetUpdater.hash(AssetUpdater.signedPayload(manifest)));
+  assert.equal(grant.config().settings.binding.branchId, input.branchId);
+  grant.revoke();
+  assert.equal(grant.config(), null);
+});
+
+test('an unavailable desktop status file does not abort connector startup', async t => {
+  const profile = fs.mkdtempSync(path.join(os.tmpdir(), 'connector-status-'));
+  t.after(() => fs.rmSync(profile, {recursive: true, force: true}));
+  fs.mkdirSync(path.join(profile, 'extension-desktop-status.json'));
+  const outcomes = await prepare({
+    profile,
+    descriptors: [{id: input.extensionId, desktopConnector: dependency}],
+    db: {collection: () => ({find: () => ({toArray: async () => [{}, {}]})})},
+  });
+  assert.deepEqual(outcomes, [{
+    id: input.extensionId, state: 'setup-required', code: 'extension_desktop_branch_selection_required',
+  }]);
+  assert.deepEqual(fs.readdirSync(profile), ['extension-desktop-status.json']);
+});
+
 test('malformed device credentials cannot reach the gateway', async () => {
   let calls = 0;
   await assert.rejects(provision({

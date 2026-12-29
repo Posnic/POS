@@ -447,6 +447,7 @@
           var action = document.createElement("button");
           action.className = "btn btn-outline-primary mb-2";
           action.textContent = assigned ? "Stop future delivery" : "Assign to branch tills";
+          describeListing(action, item);
           function confirmChoice(targeted) {
             var original = info.textContent;
             action.disabled = true;
@@ -458,6 +459,7 @@
             var confirm = document.createElement("button");
             confirm.className = "btn btn-primary mr-2 mb-2";
             confirm.textContent = assigned ? "Confirm stop" : "Confirm assignment";
+            describeListing(confirm, item);
             var cancel = document.createElement("button");
             cancel.className = "btn btn-light mb-2";
             cancel.textContent = "Cancel";
@@ -617,6 +619,16 @@
           return item.review === "approved" ? "Approved by Posnic" :
             item.review === "unreviewed" ? "Not reviewed by Posnic" : "Posnic approval unavailable";
         }
+        // Keep repeated controls identifiable when a screen reader moves directly
+        // between buttons, including after the listing is filtered and restored.
+        function describeListing(node, item, staged) {
+          var status = staged && staged.archiveReview ? staged.archiveReview.status : item.review;
+          var release = staged || item;
+          var description = item.displayName + " (" + release.id + "), version " + release.version + ". " +
+            reviewLabel(staged ? {review:status} : item) + ".";
+          if (staged && staged.shared) description += " Approving only " + staged.shared.branch + ".";
+          node.setAttribute("aria-description", description);
+        }
         var pendingPackages = 0;
         var listingActions = new Map();
         var featuredPrimary;
@@ -634,6 +646,7 @@
         function details(item) {
           var panel = element("dialog", "px-details");
           panel.setAttribute("aria-label", item.displayName);
+          describeListing(panel, item);
           var close = command("Close", function () {panel.close();});
           panel.append(element("h4", "", item.displayName), element("p", "", item.description || item.id),
             element("strong", item.review === "approved" ? "text-success" : "px-warning", reviewLabel(item)));
@@ -668,6 +681,7 @@
           offer("Download ZIP", controls.download);
           offer("Manage", controls.manage, true);
           offer(controls.review ? "Return to access review" : "Verify and review access", controls.install, true);
+          Array.from(buttons.children).forEach(function (control) { describeListing(control, item); });
           panel.append(rows, buttons);
           panel.onclose = function () {panel.remove();};
           section.append(panel);
@@ -690,9 +704,12 @@
               if (controls) openListingAction(controls, controls.manage || controls.install);
             }, "btn btn-primary mr-2");
             if (listingActions.get(spot)?.review) featuredPrimary.textContent = "Continue access review";
+            describeListing(featuredPrimary, spot);
+            var viewDetails = command("View details", function () { details(spot); }, "btn btn-link");
+            describeListing(viewDetails, spot);
             copy.append(element("small", "", "FEATURED INTEGRATION"), element("h3", "", spot.displayName),
               element("p", "", spot.description), featuredPrimary,
-              command("View details", function () { details(spot); }, "btn btn-link"));
+              viewDetails);
             var art = element("div", "px-art");
             art.setAttribute("aria-hidden", "true");
             art.innerHTML = '<svg viewBox="0 0 260 124" fill="none" stroke="currentColor" stroke-width="3" stroke-linejoin="round" stroke-linecap="round"><circle cx="194" cy="61" r="60" fill="#c6ebe1" stroke="none"/><rect x="12" y="26" width="82" height="56" rx="7" fill="white"/><path d="M46 82v12h-18v5h52v-5h-18V82M29 65l14-12 11 5 24-20M68 38h10v10M112 50h37l-8-8m8 31h-37l8 8"/><rect x="166" y="19" width="68" height="86" fill="white" rx="8"/><path d="M180 36h39M180 47h21M183 87V75m16 12V65m16 22V57" /></svg>';
@@ -738,6 +755,7 @@
               });
               footer.append(controls.manage);
             }
+            Array.from(footer.children).forEach(function (control) { describeListing(control, item); });
             card.append(top, element("p", "my-2", item.description || item.id), trust, footer);
             grid.append(card);
             if (choices) {
@@ -754,6 +772,7 @@
               var button = document.createElement("button");
               button.className = download ? "btn btn-light mb-2" : "btn btn-primary mr-2 mb-2";
               button.textContent = download ? "Download ZIP" : "Install";
+              describeListing(button, item);
               button.onclick = async function () {
                 pendingPackages++;
                 try {
@@ -778,6 +797,8 @@
                     button.disabled = false;
                   } else {
                     controls.review = reviewAccess(result,footer,button,condition);
+                    describeListing(button, item, result);
+                    describeListing(controls.review, item, result);
                     if (item === spot && featuredPrimary) featuredPrimary.textContent = "Continue access review";
                     controls.review.tabIndex = -1;
                     if (document.activeElement === condition) controls.review.focus();

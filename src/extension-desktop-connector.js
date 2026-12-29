@@ -58,7 +58,7 @@ function stage({ profile, dependency, archive, manifest, publicKey }) {
   // The supervisor independently verifies every archive member before running it.
   atomicWrite(path.join(target, 'bundle.zip'), archive);
   atomicWrite(path.join(target, 'manifest.json'), JSON.stringify(manifest));
-  return { name: dep.name, version: dep.version };
+  return { name: dep.name, version: dep.version, digest: AssetUpdater.hash(AssetUpdater.signedPayload(manifest)) };
 }
 
 async function provision({ cloud, identity, extensionId, packageDigest, branchId, fetcher = fetch }) {
@@ -261,7 +261,7 @@ async function prepare({ profile, db, descriptors, publicKey, storage, register,
         });
       });
       if (!Number.isInteger(port) || port < 1024 || port > 65535) fail('extension_desktop_setup_invalid');
-      stage({
+      const staged = stage({
         profile,
         dependency: dep,
         archive: fs.readFileSync(path.join(descriptor.packageDirectory, dep.archive)),
@@ -284,7 +284,7 @@ async function prepare({ profile, db, descriptors, publicKey, storage, register,
       });
       try {
         await retireLegacy({ profile, name, binding, db, storage });
-        register(name, grant);
+        register(name, { ...grant, connectorVersion: dep.version, connectorDigest: staged.digest });
       } catch (error) {
         grant.revoke();
         throw error;
@@ -300,7 +300,13 @@ async function prepare({ profile, db, descriptors, publicKey, storage, register,
       });
     }
   }
-  atomicWrite(path.join(profile, 'extension-desktop-status.json'), JSON.stringify(outcomes));
+  // This diagnostic file is never a source of authorization. Keep independent
+  // connectors running and return the actual outcomes if the file is locked.
+  try {
+    atomicWrite(path.join(profile, 'extension-desktop-status.json'), JSON.stringify(outcomes));
+  } catch {
+    console.warn('[extension desktop] Could not save connector setup status.');
+  }
   return outcomes;
 }
 module.exports = {

@@ -72,6 +72,8 @@ async function fixture(t) {
     if (url === base + '/assets/12') return new Response(bytes);
     assert.equal(options.redirect, 'error');
     if (url === base + '?per_page=20') return Response.json(f.recent);
+    if (f.extraTag && url === base + '/tags/' + encodeURIComponent(f.extraTag.tag_name))
+      return Response.json(f.extraTag);
     assert.equal(url, base + '/tags/' + encodeURIComponent(approval.tag));
     if (f.onLookup) await f.onLookup();
     return f.release ? Response.json(f.release) : new Response(null, { status: 404 });
@@ -251,7 +253,16 @@ test('manifest staging rechecks every local dependency before and after download
   f.onLookup = undefined;
   f.reviews.push(stock);
   await f.list();
+  const sibling = f.release.assets.pop();
+  await assert.rejects(f.stage(), /release files changed/);
+  assert.equal(fs.existsSync(path.join(f.root, id)), false);
+  f.release.assets.push({ ...sibling, digest: 'sha256:' + 'd'.repeat(64) });
+  await assert.rejects(f.stage(), /Release changed/);
+  assert.equal(fs.existsSync(path.join(f.root, id)), false);
+  f.release.assets[1] = sibling;
+  f.calls.length = 0;
   await f.stage();
+  assert.deepEqual(f.calls, ['/assets/12', '/tags/v1.0.1']);
   assert.equal(fs.existsSync(path.join(f.root, id)), true);
   await f.disconnect();
 });
@@ -302,6 +313,13 @@ test('mixed manifests resolve a shared tag once and use recent releases for rang
     [12, 14, 15]
   );
   assert.deepEqual(f.calls, ['/tags/v1.0.1', '?per_page=20']);
+  f.extraTag = { ...f.recent[0], draft: true };
+  await assert.rejects(f.stage(), /no longer available/);
+  assert.equal(fs.existsSync(path.join(f.root, id)), false);
+  f.extraTag.draft = false;
+  f.calls.length = 0;
+  await f.stage();
+  assert.deepEqual(f.calls, ['/assets/12', '/tags/v2.1.0', '/tags/v1.0.1']);
   f.recent = [];
   await assert.rejects(f.list(), /No unique approved match/);
   await assert.rejects(f.stage(), /reviewed/);

@@ -28,7 +28,38 @@
 const fs = require('fs');
 const path = require('path');
 const { spawn } = require('child_process');
-const { AssetUpdater } = require('./asset-updater');
+const { AssetUpdater, MAX_BOOT_ATTEMPTS } = require('./asset-updater');
+
+// Kept outside versions so pruning or reinstalling a package cannot erase a rollback.
+function rollbackFile(engine, digest) {
+  return path.join(engine.root, 'failed-desktop-builds', digest);
+}
+
+function sameDesktopBuild(engine, digest) {
+  try {
+    const dir = engine.activeDir();
+    const manifest = JSON.parse(fs.readFileSync(path.join(dir, 'manifest.json'), 'utf8'));
+    if (!engine.verifyManifest(manifest).ok ||
+        AssetUpdater.hash(AssetUpdater.signedPayload(manifest)) !== digest) return false;
+    const buffer = Buffer.alloc(64 * 1024);
+    return manifest.files.every(file => {
+      const filename = path.join(dir, file.path);
+      if (!fs.lstatSync(filename).isFile()) return false;
+      const hash = require('crypto').createHash('sha256');
+      const fd = fs.openSync(filename, 'r');
+      try {
+        let count;
+        while ((count = fs.readSync(fd, buffer, 0, buffer.length, null)) > 0)
+          hash.update(buffer.subarray(0, count));
+        return hash.digest('hex') === file.sha256;
+      } finally {
+        fs.closeSync(fd);
+      }
+    });
+  } catch {
+    return false;
+  }
+}
 
 const RESTART_DELAY_MS = 15_000;
 /* A connector that stays up this long has proven this version boots. */
@@ -129,11 +160,15 @@ class ConnectorSupervisor {
     const entry = this.connectors.get(name);
     const grant = this.desktopGrants?.get(name);
     if (!grant) return 'setup-required';
-    if (!entry || this.stopped) return 'stopped';
+    if (this.stopped) return 'stopped';
+    if (grant.connectorDigest && fs.existsSync(rollbackFile(this._engine(name), grant.connectorDigest)))
+      return 'failed';
+    if (!entry) return 'stopped';
     if (entry.state === 'running') {
       if (!entry.child || grant !== entry.launchGrant) return 'setup-required';
       return entry.launchVersion === version ? 'running' : 'version-mismatch';
     }
+    if (entry.state === 'version-mismatch') return 'version-mismatch';
     if (entry.state === 'crashloop' || entry.state === 'broken') return 'failed';
     if (entry.state === 'restarting' || entry.state === 'disabled') return entry.state;
     return 'stopped';
@@ -220,9 +255,24 @@ class ConnectorSupervisor {
             this.log(`[connector:${name}] refusing ${version}: ${verdict.reason}`);
             continue;
           }
+          const digest = AssetUpdater.hash(AssetUpdater.signedPayload(manifest));
+          // A registered name with no grant is disabled or awaiting setup.
+          // Unregistered names retain the independent connector update flow.
+          const grant = this.desktopGrants?.get(name);
+          if (this.desktopGrants?.has(name) && !grant) continue;
+          const pin = grant?.connectorDigest;
+          if (fs.existsSync(rollbackFile(engine, digest)) || (pin && digest !== pin)) {
+            this.log(`[connector:${name}] skipping blocked or unassigned build ${version}`);
+            continue;
+          }
+          // Replaying the same dependency must not reset the boot counter.
+          if (pin && engine.activeVersion() === version && sameDesktopBuild(engine, pin)) continue;
           const treeDir = path.join(dir, 'tree');
           fs.mkdirSync(treeDir, { recursive: true });
           await extract(zipFile, treeDir);
+          // Disabling or reassigning a connector while the extractor runs
+          // invalidates this delivery, even when the versions are identical.
+          if (this.stopped || this.desktopGrants?.get(name) !== grant) continue;
           const staged = engine.stage(manifest, loadTree(treeDir));
           if (!staged.ok) {
             this.log(`[connector:${name}] stage refused ${version}: ${staged.reason}`);
@@ -256,8 +306,24 @@ class ConnectorSupervisor {
     if (entry.child) return true;
 
     const engine = this._engine(name);
+    const pin = this.desktopGrants?.get(name)?.connectorDigest;
+    if (pin && fs.existsSync(rollbackFile(engine, pin))) {
+      entry.state = 'broken';
+      return false;
+    }
     if (!engine.activeVersion()) {
       entry.state = 'not-installed';
+      return false;
+    }
+    // Failed adoption can leave the previous engine active. Do not unlock
+    // settings for a different version of this extension's connector.
+    const required = this.desktopGrants?.get(name)?.connectorVersion;
+    if (required && engine.activeVersion() !== required) {
+      entry.state = 'version-mismatch';
+      return false;
+    }
+    if (pin && !sameDesktopBuild(engine, pin)) {
+      entry.state = 'broken';
       return false;
     }
     const cfg = this._loadConfig(name);
@@ -291,18 +357,39 @@ class ConnectorSupervisor {
         && bootState.version === engine.activeVersion()
         && bootState.healthyAt;
       if (!proven) {
+        if (pin && bootState.version === required && bootState.attempts >= MAX_BOOT_ATTEMPTS) {
+          // Persist the block before the updater replaces the active pointer.
+          const marker = rollbackFile(engine, pin);
+          fs.mkdirSync(path.dirname(marker), { recursive: true });
+          fs.writeFileSync(marker, required, { flag: 'wx' });
+        }
         const boot = engine.beginBoot();
         if (boot && boot.reverted) {
           this.log(`[connector:${name}] update kept dying - reverted`);
+          if (pin) {
+            entry.state = 'broken';
+            return false;
+          }
           if (!engine.activeVersion()) {
             entry.state = 'not-installed';
             return false;
           }
         }
       }
-    } catch (e) { /* health accounting must never stop the connector */ }
+    } catch (e) {
+      if (pin) {
+        entry.state = 'broken';
+        return false;
+      }
+      // Legacy connectors retain their previous best-effort health accounting.
+    }
 
     const dir = engine.activeDir();
+    // beginBoot may have restored an earlier version. Check the launch path.
+    if (required && dir !== path.join(engine.versionsDir, required)) {
+      entry.state = 'version-mismatch';
+      return false;
+    }
     const mainFile = path.join(dir, 'src', 'index.js');
     if (!fs.existsSync(mainFile)) {
       entry.state = 'broken';

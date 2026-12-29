@@ -23,7 +23,12 @@ test('a cashier can retry an ordinary cash sale during interrupted extension rec
   const mongo = await MongoMemoryServer.create();
   let server;
   t.after(async () => {
-    if (server) await new Promise((resolve) => server.close(resolve));
+    if (server) await new Promise((resolve) => {
+      // The offscreen renderer closes in a later hook. Its speculative HTTP
+      // connection must not block shutdown of this isolated test server.
+      server.close(resolve);
+      server.closeAllConnections();
+    });
     await mongoose.disconnect();
     await mongo.stop();
     fs.rmSync(profile, { recursive: true, force: true });

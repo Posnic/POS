@@ -95,6 +95,134 @@ function enable(root, name, extra = {}) {
   );
 }
 
+test('desktop restarts preserve failed attempts, isolate the failed build and accept a correction', async t => {
+  const {root} = setup(t);
+  const name = 'shipping';
+  const version = '1.2.3';
+  const launches = [];
+  const files = { 'src/index.js': 'first release' };
+  async function boot(contents, allowExtract) {
+    const sup = new ConnectorSupervisor({
+      root, publicKey: PUBLIC_KEY, apiPort: () => 8080,
+      spawnImpl: () => { launches.push(version); return fakeChild(); },
+    });
+    t.after(() => sup.stopAll());
+    const manifest = signedManifest(name, version, contents);
+    const extract = download(root, name, version, contents, manifest);
+    let extractions = 0;
+    sup.registerDesktop(name, {
+      connectorVersion: version,
+      connectorDigest: AssetUpdater.hash(AssetUpdater.signedPayload(manifest)),
+      revoke() {},
+      config: () => ({enabled: true, token: 'synthetic'}),
+    });
+    await sup.startAll({extract: async (...args) => { extractions++; await extract(...args); }, loadTree});
+    assert.equal(extractions, allowExtract ? 1 : 0);
+    return sup;
+  }
+  for (const first of [true, false]) {
+    const sup = await boot(files, first);
+    assert.equal(sup.desktopState(name, version), 'running');
+    sup.connectors.get(name).child.emit('exit', 1);
+    sup.stopAll();
+  }
+  // A pending ZIP from an interrupted setup can still be on disk when the
+  // next launch cannot renew the desktop grant. Preserve both attempts.
+  const offline = new ConnectorSupervisor({root, publicKey: PUBLIC_KEY, apiPort: () => 8080});
+  t.after(() => offline.stopAll());
+  offline.registerDesktop(name, null);
+  const pending = download(root, name, version, files, signedManifest(name, version, files));
+  const previous = offline._engine(name)._readBootState();
+  assert.equal(previous.attempts, 2);
+  assert.deepEqual(await offline.applyIncoming({extract: pending, loadTree}), {applied: []});
+  assert.deepEqual(offline._engine(name)._readBootState(), previous);
+  assert.equal(offline.start(name), false);
+  offline.stopAll();
+  const failed = await boot(files, false);
+  assert.equal(failed._engine(name).activeVersion(), null);
+  assert.equal(failed.desktopState(name, version), 'failed');
+  failed.stopAll();
+  const replay = await boot(files, false);
+  assert.equal(replay.desktopState(name, version), 'failed');
+  assert.equal(replay.restart(name), false);
+  assert.equal(launches.length, 2);
+  replay.stopAll();
+  const repaired = await boot({'src/index.js': 'corrected release'}, true);
+  assert.equal(repaired.desktopState(name, version), 'running');
+  assert.equal(launches.length, 3);
+  repaired.stopAll();
+  // A delayed delivery of the old signed build must not replace the correction.
+  const delayed = await boot(files, false);
+  assert.equal(delayed.desktopState(name, version), 'failed');
+  assert.equal(fs.readFileSync(path.join(delayed._engine(name).activeDir(), 'src/index.js'), 'utf8'), 'corrected release');
+  assert.equal(launches.length, 3);
+});
+
+test('disabling a desktop connector during extraction leaves the current release intact', async t => {
+  const {root, sup, spawned} = setup(t);
+  t.after(() => sup.stopAll());
+  const name = 'shipping';
+  const files = {'src/index.js': 'good'};
+  const initial = download(root, name, '1.0.0', files, signedManifest(name, '1.0.0', files));
+  await sup.applyIncoming({extract: initial, loadTree});
+  const next = signedManifest(name, '2.0.0', files);
+  const extract = download(root, name, '2.0.0', files, next);
+  let revoked = false;
+  sup.registerDesktop(name, {
+    connectorVersion: next.version,
+    connectorDigest: AssetUpdater.hash(AssetUpdater.signedPayload(next)),
+    revoke() { revoked = true; },
+    config: () => ({enabled: true, token: 'synthetic'}),
+  });
+  await sup.startAll({extract: async (...args) => {
+    await extract(...args);
+    sup.registerDesktop(name, null);
+    sup.stop(name);
+  }, loadTree});
+  assert.equal(revoked, true);
+  assert.equal(sup._engine(name).activeVersion(), '1.0.0');
+  assert.equal(fs.existsSync(path.join(sup._engine(name).versionsDir, next.version)), false);
+  assert.equal(spawned.length, 0);
+});
+
+test('a failed adoption cannot give an old connector the new desktop grant or stop other tools', async t => {
+  const {root, sup, spawned} = setup(t);
+  t.after(() => sup.stopAll());
+  const files = {'src/index.js': 'demo'};
+  for (const name of ['example', 'other']) {
+    const extract = download(root, name, '1.0.0', files, signedManifest(name, '1.0.0', files));
+    await sup.applyIncoming({extract, loadTree});
+  }
+  enable(root, 'other');
+  let reads = 0;
+  sup.registerDesktop('example', {
+    connectorVersion: '2.0.0',
+    connectorDigest: AssetUpdater.hash(AssetUpdater.signedPayload(signedManifest('example', '2.0.0', files))),
+    revoke() {},
+    config() { reads++; return {enabled: true, token: 'synthetic'}; },
+  });
+  download(root, 'example', '2.0.0', files, signedManifest('example', '2.0.0', files));
+  await sup.startAll({extract: async () => { throw Error('interrupted'); }, loadTree});
+  assert.equal(reads, 0);
+  assert.equal(spawned.length, 1);
+  assert.equal(sup.desktopState('example', '2.0.0'), 'version-mismatch');
+  const extract = download(root, 'example', '2.0.0', files, signedManifest('example', '2.0.0', files));
+  await sup.startAll({extract, loadTree});
+  assert.equal(spawned.length, 2);
+  assert.equal(sup.desktopState('example', '2.0.0'), 'running');
+  // Two failed starts cause the next attempt to restore the earlier version.
+  for (let i = 0; i < 2; i++) {
+    spawned.at(-1).child.emit('exit', 1);
+    clearTimeout(sup.connectors.get('example').restartTimer);
+    assert.equal(sup.start('example'), i === 0);
+  }
+  assert.equal(spawned.length, 3);
+  assert.equal(sup._engine('example').activeVersion(), '1.0.0');
+  assert.equal(sup.desktopState('example', '2.0.0'), 'failed');
+  assert.equal(sup.restart('example'), false);
+  assert.equal(spawned.length, 3);
+});
+
 test('desktop process report follows the launched version, grant and restart state', async t => {
   const {root,sup,spawned}=setup(t);
   t.after(()=>sup.stopAll());
