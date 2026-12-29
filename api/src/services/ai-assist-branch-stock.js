@@ -121,6 +121,23 @@ async function read(req, intent, zone) {
   const at = new Date(),
     groups = new Map(),
     entries = [];
+  const report = {
+    intent,
+    mode: 'direct',
+    period: 'current',
+    source: 'Assigned outlet inventory',
+    scope: {
+      branch_id: scope.branch_id,
+      outlets: branches.map((b) => ({ branch_id: String(b._id) })),
+      as_of: at.toISOString(),
+    },
+  };
+  if (advice && branches.length < 2) {
+    return {
+      ...report,
+      answer: 'Transfer recommendations need access to at least two outlets. No stock was moved.',
+    };
+  }
   const visible = new Map(branches.map((b) => [String(b._id), b]));
   const ids = branches.flatMap((b) => [b._id, String(b._id)]);
   // A demo tag is visible only in the outlet whose preference allows it.
@@ -255,24 +272,18 @@ async function read(req, intent, zone) {
     ? 'Reserves the higher of 30 days of recorded demand and the reorder level. Open purchase orders reduce shortages. Check lots and transit time before moving stock.'
     : 'Current tracked balances by SKU and unit. Shared balances appear for each assigned branch and must be counted only once.';
   return {
-    intent,
-    mode: 'direct',
-    period: 'current',
-    source: 'Assigned outlet inventory',
-    scope: {
-      branch_id: scope.branch_id,
-      outlets: branches.map((b) => ({ branch_id: String(b._id) })),
-      as_of: at.toISOString(),
-    },
+    ...report,
     answer:
       (advice
         ? (rows.length
             ? rows.length + ' suggested stock transfer' + (rows.length === 1 ? '' : 's') + '.'
             : 'No safe transfer matched the recorded shortages.') + ' No stock was moved.'
-        : entries.length +
-          (entries.length === 1 ? ' listed balance across ' : ' listed balances across ') +
-          branches.length +
-          (branches.length === 1 ? ' assigned outlet.' : ' assigned outlets.')) +
+        : branches.length < 2
+          ? 'You have access to only one outlet. I can show its stock, but cannot compare outlets.'
+          : entries.length +
+            (entries.length === 1 ? ' listed balance across ' : ' listed balances across ') +
+            branches.length +
+            ' assigned outlets.') +
       (held ? ' ' + held + (held === 1 ? ' record needs review.' : ' records need review.') : ''),
     presentation: {
       version: 1,

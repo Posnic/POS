@@ -60469,6 +60469,50 @@ test('weekly branch review compares assigned outlets by currency and refuses sta
     scope,question,draft,saved,outlets,assigned,records,after,captures,results,next,blocked,expanded,amended,late,recovered,activity:finalSchedule.activity},null,2));
 });
 
+test('branch stock guidance explains how to compare or plan without claiming live access',async()=>{
+  cloud=false;
+  for(const state of ['community','unknown']){
+    subscriptionState=state;
+    for(const [q,pattern] of [
+      ['Compare stock levels across branches.',/Inventory.*same SKU and unit/],
+      ['Compare inventory by branch',/Inventory.*same SKU and unit/],
+      ['Recommend transferring excess stock between branches.',/Low Stock.*incoming orders.*No stock was moved/],
+      ['Suggest stock transfers between stores',/Low Stock.*incoming orders.*No stock was moved/],
+    ]){
+      const response=await ask(q);
+      assert.equal(response.intent,'help');
+      assert.match(response.answer,pattern);
+      assert.match(response.answer,/\nLive reports in chat require Posnic Cloud/);
+      assert.ok(!response.presentation&&!response.proposal&&!response.transfer_review&&!response.action);
+    }
+  }
+});
+
+test('branch stock limits comparisons and transfer advice to usable assigned outlets',async()=>{
+  const users=db.collection('users'),items=db.collection('items');
+  const privateOutlet=new ObjectId();
+  await db.collection('branches').insertOne({_id:privateOutlet,branch_name:'Private warehouse',license});
+  await users.updateOne({_id:owner},{$set:{branch_access:[{branch_id:branch}],'access.report.read':true,'access.sales.read':true,'access.receiving.read':true,'access.item.read':true}});
+  await item('LOCAL',{name:'Tea',available_quantity:4,reorder_point:10,unit:'pieces'});
+  await item('LOCAL',{name:'Private item',branch_id:privateOutlet,available_quantity:500,unit:'pieces'});
+  const snapshot=()=>items.find({license}).sort({_id:1}).toArray(),before=await snapshot();
+  const compare=await ask('Compare stock levels across branches.');
+  assert.match(compare.answer,/only one outlet.*compare/i);
+  assert.deepEqual(compare.presentation.rows,[['Tea · LOCAL','Test outlet','4 pieces','Tracked']]);
+  const question='Recommend transferring excess stock between branches.';
+  const advice=await ask(question);
+  assert.equal(advice.intent,'transfer_advice');
+  assert.match(advice.answer,/access to at least two outlets.*No stock was moved/is);
+  assert.doesNotMatch(advice.answer,/matched|shortages/i);
+  assert.ok(!advice.action&&!advice.transfer_review&&!advice.proposal&&!advice.presentation);
+  assert.doesNotMatch(JSON.stringify([advice,compare]),/Private warehouse|Private item/);
+  assert.deepEqual(await snapshot(),before);
+  await users.updateOne({_id:owner},{$set:{'access.receiving.read':false}});
+  await post('ask',{question},{status:403});
+  const history=await call(assistant+'history/'+advice.conversation_id);
+  assert.equal(history.messages.at(-1).payload.intent,'restricted');
+});
+
 test('branch stock and transfer recommendations preserve reserve, incoming supply and assigned inventory',async()=>{
   const users=db.collection('users'),items=db.collection('items');
   const second=new ObjectId(),third=new ObjectId(),outside=new ObjectId();
