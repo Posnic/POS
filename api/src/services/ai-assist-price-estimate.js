@@ -1638,7 +1638,10 @@ function shortProductRead(text) {
   // Let the existing unit-price path reset a previous multi-unit quote.
   if (priceReference(phrase).unit) return;
   const amount =
-    /^(?:total for|how much if (?:i|we) (?:take|buy|sell)) (.+)$/.exec(phrase) ||
+    /^(?:what|how) about (.+?) (?:pieces?|units?|pcs?)$/.exec(phrase) ||
+    /^(?:total for|what (?:will|would|does) (?:the )?customer pay for|how much if (?:i|we) (?:take|buy|sell)) (.+)$/.exec(
+      phrase
+    ) ||
     /^if (?:i|we) sell (.+?)(?: of (?:these|them))?[,]? (?:how much (?:is it|would it be|will it be)|what(?:'s| is) the total)$/.exec(
       phrase
     );
@@ -1662,7 +1665,9 @@ function shortProductRead(text) {
     /^do (?:we|i) (?:still )?have any(?: of (?:these|those|them|it))? (?:left|in stock|on hand)$/.test(
       phrase
     ) ||
-    /^(?:what|how) about (?:its|the) (?:stock|quantity on hand)$/.test(phrase)
+    /^how many (?:bottles|packs|boxes|cans) of (?:it|them) do (?:we|i) have$/.test(phrase) ||
+    /^(?:what|how) about (?:(?:its|the) )?(?:stock|quantity on hand)$/.test(phrase) ||
+    /^what(?:'s| is) (?:its|the) (?:current )?stock$/.test(phrase)
   )
     return { query: 'How much stock is left' };
   if (
@@ -1684,6 +1689,15 @@ function shortProductRead(text) {
 
 // Share one outlet-scoped lookup, but project only the requested field.
 const productDetails = [
+  {
+    key: 'supplier',
+    label: 'Supplier',
+    terms:
+      /^(?:assigned supplier|its supplier|which supplier do (?:we|i) buy it from|who supplies (?:it|this item))$/i,
+    projection: { supplier_id: 1 },
+    guide:
+      'Open Inventory → Items and select the product.\nCheck the assigned supplier in its details.',
+  },
   {
     key: 'mrp',
     label: 'MRP',
@@ -1718,6 +1732,7 @@ const productDetails = [
 ];
 
 function detailRequest(text) {
+  if (/^(?:what|who)(?:'s| is) its supplier$/i.test(text)) text = 'assigned supplier';
   const parts =
     /^(?:(?:what(?:['’]?s| is| are)|show(?: me)?|check|tell me) )?(?:(?:the|its|this item's|that item's) )?(.+?)(?: (?:of|for) (.{1,100}))?$/i.exec(
       text
@@ -1782,10 +1797,36 @@ function describeDetail(item, field, branch) {
   return prefix + money.format(amount, branch) + '.';
 }
 
+async function assignedSupplier(req, item) {
+  // The denormalized supplier_name can outlive a supplier or its outlet assignment.
+  const id = String(item.supplier_id || '');
+  const { licenseId: license, branchId: branch_id } = req.tenantContext;
+  const supplier =
+    /^[a-f0-9]{24}$/i.test(id) &&
+    (await req.db.collection('suppliers').findOne(
+      {
+        ...(await require('./demo-data').filter(req.tenantContext)),
+        _id: new (require('mongodb').ObjectId)(id),
+        license,
+        branch_id,
+        is_deleted: { $ne: true },
+        is_active: { $ne: false },
+        status: { $nin: ['inactive', 'deleted', 'disabled'] },
+      },
+      { projection: { name: 1 } }
+    ));
+  const title = require('../utils/item-barcodes').label(item);
+  return supplier?.name
+    ? title + ' · Assigned supplier: ' + supplier.name
+    : 'No active supplier is linked to ' + title + ' in this outlet.';
+}
+
 async function productDetail(req, prefs, question, { field, subject }) {
   const data = { intent: 'help', answer: field.guide };
   if (req.assistAccess.cloud) {
     requireItems(req, prefs);
+    if (field.key === 'supplier' && !allowed(req.user, 'supplier', 'read'))
+      throw Object.assign(new Error('Supplier read access is required.'), { statusCode: 403 });
     if (field.key === 'cost' && !dashboard.canSeeFinancials(req.user))
       throw Object.assign(new Error('Financial access is required to view purchase cost.'), {
         statusCode: 403,
@@ -1829,7 +1870,10 @@ async function productDetail(req, prefs, question, { field, subject }) {
       data.intent = 'item_availability';
       data.catalogItemName = item.name;
       data.scope = { branch_id: String(branch_id) };
-      data.answer = describeDetail(item, field, branch);
+      data.answer =
+        field.key === 'supplier'
+          ? await assignedSupplier(req, item)
+          : describeDetail(item, field, branch);
       data.catalogTargetId = String(item._id);
       data.catalog_branch = String(branch_id);
     } else {
@@ -1844,6 +1888,8 @@ async function productDetail(req, prefs, question, { field, subject }) {
   });
   await platform.saveMessage(req, conversation_id, 'assistant', {
     ...data,
+    // Don't persist a supplier name that could later become inaccessible.
+    ...(field.key === 'supplier' && data.catalogTargetId ? { answer: field.guide } : {}),
     ...(data.catalogTargetId ? { product_field: field.key } : {}),
   });
   const { catalogTargetId, catalog_branch, ...response } = data;
