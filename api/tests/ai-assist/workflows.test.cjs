@@ -5989,6 +5989,51 @@ test('price quote corrections keep the product, reload tax and never start check
   assert.equal(await db.collection('sales').countDocuments(scope),0);
 });
 
+test('combined product details check every requested field before reading or replaying it', async () => {
+  const {read,items} = await taxCorrectionFixture();
+  await ask('add coke to the items price 40rs plus tax');
+  const key={_id:(await read())._id};
+  await items.updateOne(key,{$set:{itemid:'CK19',track_inventory:true,available_quantity:9,company_price:22,mrp_price:55,barcode_id:'1234567890123'}});
+  const before=await read();
+  const auth={bearer:staffToken};
+  const found=await post('ask',{question:'we have coke already ?'},auth);
+  const chat=(question,opts)=>post('ask',{question,conversation_id:found.conversation_id},{...auth,...opts});
+  const history=async()=>JSON.stringify(await call(assistant+'history/'+found.conversation_id,auth));
+  const users=db.collection('users');
+  const {access}=await users.findOne({_id:cashier});
+  try {
+    await users.updateOne({_id:cashier},{$set:{'access.dashboard.financials':true}});
+    for(const [question,expected] of [
+      ['What is its price and stock?',/47\.20.*9 on hand/],
+      ['Show stock and price for CK19',/9 on hand.*47\.20/],
+      ['What is its barcode, SKU and MRP?',/1234567890123.*CK19.*55\.00/],
+      ['What is its tax and selling price?',/18% exclusive.*47\.20/],
+      ['What is the MRP and purchase cost of Coke?',/55\.00.*22\.00/],
+    ]){
+      const result=await chat(question);
+      assert.match(result.answer,expected);
+      assert.ok(!result.action&&!result.proposal);
+    }
+    assert.match(await history(),/22\.00/);
+    assert.doesNotMatch(JSON.stringify((await call(assistant+'history/'+found.conversation_id,auth)).messages.slice(2)),/product_fields|catalogTargetId/);
+    await users.updateOne({_id:cashier},{$set:{'access.sales.read':false,'access.dashboard.financials':false,'access.supplier.read':false}});
+    for(const question of ['stock and price for Coke','MRP and purchase cost for CK19','supplier and SKU for CK19'])
+      await chat(question,{status:403});
+    assert.doesNotMatch(await history(),/22\.00|47\.20/);
+    assert.match((await chat('What is the stock and SKU of Coke?')).answer,/9 on hand.*CK19/);
+    await users.updateOne({_id:cashier},{$set:{'access.item.read':false}});
+    await chat('stock and SKU for CK19',{status:403});
+    assert.doesNotMatch(await history(),/9 on hand/);
+  } finally {
+    await users.updateOne({_id:cashier},{$set:{access}});
+  }
+  assert.deepEqual(await read(),before);
+  await item('CK20',{name:'Coke',selling_price:88});
+  assert.match((await ask('Coke stock and price')).answer,/More than one/);
+  assert.match((await ask('stock and price for CK20')).answer,/88\.00/);
+  assert.equal(await db.collection('sales').countDocuments(scope),0);
+});
+
 test('single product follow-ups keep the quantity and reload the new product price and tax',async()=>{
   const {read,items}=await taxCorrectionFixture();
   await ask('add coke to the items price 40rs plus tax');
