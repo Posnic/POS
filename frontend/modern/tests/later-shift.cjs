@@ -182,15 +182,30 @@ module.exports=async function laterShift(page,db,register,bill,capture,onShift,p
         assert.equal(await page.$eval('label[for="bill-number"]',el=>el.textContent),pack.lang_rd_receipt_number);
     }
     await page.keyboard.type(bill.sales_id);
-    await activate('#balance-action');
-    await page.waitForSelector('#balance h3:focus',{timeout:5000});
+    if(pointer)await activate('#balance-action');
+    else await page.keyboard.down('Enter');
+    await page.waitForSelector('#balance h3',{visible:true,timeout:5000});
     assert.equal((await db.collection('sales').findOne({_id:bill._id})).payment_status,'Unpaid');
     assert.ok(await page.$eval('#balance h3',(el,name)=>el.textContent.includes(name),bill.customer_name));
-    if(pointer)await activate('#balance-received');
-    else await page.keyboard.press('Tab');
+    if(pointer){
+        assert.ok(await page.$('#balance h3:focus'));
+        await activate('#balance-received');
+    }else{
+        await page.keyboard.down('Enter'); // auto-repeat after the lookup completed
+        await page.keyboard.up('Enter');
+        await capture('cash-after-lookup');
+        const context=await page.$eval('#balance-received',el=>el.getAttribute('aria-describedby')
+            .split(/\s+/).map(id=>document.getElementById(id).textContent).join(' '));
+        for(const value of [bill.customer_name,bill.sales_id,cash[40]])assert.ok(context.includes(value));
+        const selected=await page.$eval('#balance-received',el=>document.activeElement===el &&
+            el.selectionStart===0 && el.selectionEnd===el.value.length && el.value.length>0);
+        console.log('STATE receipt lookup selected amount',selected);
+        assert.ok(selected,'Receipt Enter should select the exact amount without Tab');
+    }
     await page.waitForSelector('#balance-received:focus',{timeout:4000});
     assert.ok(await page.$('#balance-action:enabled'));
     await page.keyboard.type('39');
+    assert.equal(await page.$eval('#balance-received',el=>el.value),'39');
     assert.ok(await page.$('#balance-action:disabled'));
     await page.keyboard.press('Enter');
     assert.ok(await page.$('#balance-received:focus'));
@@ -233,8 +248,12 @@ module.exports=async function laterShift(page,db,register,bill,capture,onShift,p
         };
     },direct);
     if(!pointer){
-        await page.keyboard.press('Enter');
+        await page.keyboard.down('Enter');
         await page.waitForSelector('#balance-action:focus',{timeout:5000});
+        await page.keyboard.down('Enter');
+        await page.keyboard.up('Enter');
+        assert.equal(await page.evaluate(()=>window.cashWrites),0);
+        assert.equal((await db.collection('sales').findOne({_id:bill._id})).payment_status,'Unpaid');
     }
     await activate('#balance-action');
     if(direct){

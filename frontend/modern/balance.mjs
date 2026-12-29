@@ -19,12 +19,12 @@ export function mountBalance(root,{on,reviewBalance,settleBalance,cashCount,load
             <small id="receipt-hint"></small>
         </form>
         <div hidden>
-            <h3 tabindex="-1"></h3>
+            <h3 id="balance-identity" tabindex="-1"></h3>
             <ul aria-label="Items"></ul>
-            <dl><dt>Bill total</dt><dd></dd><dt>Already paid</dt><dd></dd><dt>Cash due</dt><dd></dd></dl>
+            <dl><dt>Bill total</dt><dd></dd><dt>Already paid</dt><dd></dd><dt id="balance-due-label">Cash due</dt><dd id="balance-due"></dd></dl>
             <div id="balance-amount" hidden>
                 <label for="balance-received"></label>
-                <input id="balance-received" inputmode="decimal" autocomplete="off" aria-describedby="balance-left">
+                <input id="balance-received" inputmode="decimal" autocomplete="off" aria-describedby="balance-identity balance-due-label balance-due balance-left">
                 <small role="status" id="balance-left"></small>
             </div>
             <button id="balance-split-toggle" hidden aria-expanded="false" aria-controls="balance-split-panel"></button>
@@ -190,7 +190,7 @@ export function mountBalance(root,{on,reviewBalance,settleBalance,cashCount,load
         if(attempt && !source && !inspect)lookup();
         else dialog.close();
     });
-    function review(info) {
+    function review(info,enterCash) {
         const isolate=(value,dir='auto')=>{
             const part=document.createElement('bdi');
             part.dir=dir;
@@ -238,9 +238,12 @@ export function mountBalance(root,{on,reviewBalance,settleBalance,cashCount,load
         split.reset(info.manualRevision ? info.manualMethods : []);
         refresh();
         summary.scrollTop=0;
-        title.focus();
+        if(!enterCash || !info.cashTender)title.focus();
     }
-    async function submit() {
+    async function submit(fromKeyboard=false) {
+        // A lookup can prepare entry only. Receipt history, pointer and read-only
+        // reviews start at the identity without opening a touch keyboard.
+        const enterCash=fromKeyboard && !source && !attempt && !inspect;
         if(loading || action.disabled || (!attempt && !form.reportValidity()))return;
         received.disabled=true;
         split.lock(true);
@@ -253,7 +256,7 @@ export function mountBalance(root,{on,reviewBalance,settleBalance,cashCount,load
                 const info=await reviewBalance(source ? source.sale.sale_number : input.value.trim().replace(/^#/,'').trim());
                 if(source && (info.id!==source.sale._id || info.number!==source.sale.sale_number))
                     throw Error(t('lang_modern_return_load','Could not check this receipt. Open Sales history to review it.'));
-                review(info);
+                review(info,enterCash);
                 return;
             }
             if(inspect || (!unknown && hasDraft())){
@@ -299,7 +302,10 @@ export function mountBalance(root,{on,reviewBalance,settleBalance,cashCount,load
             split.lock(unknown);
             back.disabled=unknown;
             input.disabled=action.disabled=false;
-            if(dialog.open && attempt && !unknown)refresh();
+            if(dialog.open && attempt && !unknown){
+                refresh();
+                if(enterCash && !inspect && attempt.info.cashTender)received.focus();
+            }
             if(dialog.open && !attempt)(source?back:input).focus();
             if(unknown){
                 action.focus();
@@ -307,10 +313,10 @@ export function mountBalance(root,{on,reviewBalance,settleBalance,cashCount,load
             }
         }
     }
-    on(form,'submit',event=>{event.preventDefault();if(!attempt)submit();});
+    on(form,'submit',event=>{event.preventDefault();if(!attempt)submit(true);});
     on(dialog,'keydown',event=>{
         if(event.repeat && (event.key==='Enter' || event.key===' '))event.preventDefault();
     });
-    on(action,'click',submit);
+    on(action,'click',event=>submit(event.detail===0));
     return {button,dialog,open,sync,remember(number){recent=number;}};
 }
