@@ -47,7 +47,8 @@ async function productProfit(
   intent = 'product_profit',
   exportGroups,
   productIds,
-  selectedName
+  selectedName,
+  unitsOnly = false
 ) {
   const zeroTax = intent === 'zero_tax_sales';
   const revenueOnly = zeroTax || intent === 'product_revenue';
@@ -368,21 +369,43 @@ async function productProfit(
     const rows = ranked.slice(0, 500);
     const label = currency || 'Outlet currency';
     if (selectedName) {
-      summaries.push(
-        rows.length && !group.incomplete
-          ? selectedName +
-              ' · Gross profit ' +
-              period.replace(/_/g, ' ') +
-              ': ' +
-              label +
-              ' ' +
-              rows[0][4].toFixed(group.digits) +
-              '.'
-          : selectedName +
-              ' · Gross profit unavailable for ' +
-              label +
-              '. Check recorded costs, discounts and refunds.'
-      );
+      const metricName = unitsOnly
+        ? 'Units sold'
+        : margin
+          ? 'Gross margin'
+          : revenueOnly
+            ? 'Revenue before tax'
+            : 'Gross profit';
+      const when = period.replace(/_/g, ' ');
+      const row = rows[0];
+      if (!row || group.incomplete) {
+        summaries.push(
+          selectedName +
+            ' · ' +
+            metricName +
+            ' unavailable for ' +
+            label +
+            '. ' +
+            (group.zeroRevenue ? 'Revenue before tax was zero.' : 'Check receipt data and refunds.')
+        );
+      } else {
+        const value = unitsOnly
+          ? String(row[1])
+          : margin
+            ? row[4].toFixed(2) + '%'
+            : label + ' ' + row[revenueOnly ? 2 : 4].toFixed(group.digits);
+        summaries.push(
+          selectedName +
+            ' · ' +
+            metricName +
+            ' ' +
+            when +
+            ': ' +
+            value +
+            (unitsOnly && currencies.size > 1 ? ' (' + label + ')' : '') +
+            '.'
+        );
+      }
       continue;
     }
     const coverage =

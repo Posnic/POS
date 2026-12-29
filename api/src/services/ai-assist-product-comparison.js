@@ -8,8 +8,26 @@ const { checkedAmount } = require('./ai-assist-recorded-sales');
 const { productProfit } = require('./ask-posnic-product-profit');
 
 // Only a short substitution may inherit the immediately preceding report.
-// Let the existing date, metric and window handlers resolve those requests.
+// Resolve a measure before treating a short reply as a new item name.
+const namedMeasures = ['product_profit', 'product_margin', 'product_revenue'];
 function substitution(text) {
+  const metric =
+    /^(?:(?:what about|how about|and|show me|show|what is|what was) )?(?:the |its )?(gross (?:profit )?margin|profit margin|margin|(?:gross )?profit|(?:sales )?revenue|sales|units sold|quantity sold|how many (?:did we sell|were sold))(?: (?:for )?(today|yesterday|(?:this|last) (?:week|month|year)))?[?!.]*$/i.exec(
+      text.trim()
+    );
+  if (metric) {
+    const units = /units|quantity|how many/i.test(metric[1]);
+    const intent = /margin/i.test(metric[1])
+      ? 'product_margin'
+      : /profit/i.test(metric[1])
+        ? 'product_profit'
+        : 'product_revenue';
+    return {
+      measure: intent,
+      units,
+      period: metric[2]?.toLowerCase().replace('this ', '').replace(' ', '_'),
+    };
+  }
   const match =
     /^(?:(?:what|how) about |and |instead (?:use )?|for |(sku[: ]+))(.{1,120}?)\s*[?!]*$/i.exec(
       text.trim()
@@ -32,17 +50,37 @@ function followup(selection, previous) {
   if (!selection || !previous) return;
   const scope = previous.scope;
   if (!scope?.branch_id || !scope.from || !scope.to) return;
-  if (
-    (previous.intent === 'product_profit' && previous.profit_item_id) ||
-    (previous.intent === 'clarification' && previous.profit_choice)
-  ) {
+  const named = namedMeasures.includes(previous.intent) && previous.profit_item_id;
+  if (selection.measure) {
+    const receipt = previous.intent === 'top_items' && previous.ranking_product;
+    if (!named && !receipt) return;
+    if (receipt && !previous.receipt_item_id)
+      return {
+        clarification:
+          'I need one matching receipt item. Ask for the product by its unique item code.',
+      };
+    return {
+      intent: selection.measure,
+      period: selection.period || previous.period,
+      sales_branch: scope.branch_id,
+      profit_selection: {
+        id: previous.profit_item_id || previous.receipt_item_id,
+        units: selection.units,
+      },
+      ...(!selection.period && { product_period: scope }),
+    };
+  }
+  if (named || (previous.intent === 'clarification' && previous.profit_choice)) {
     const product = selection.sku || selection.name;
     if (!require('./ai-assist-report-language').validReceiptProduct(product)) return;
     return {
-      intent: 'product_profit',
+      intent: named ? previous.intent : previous.profit_measure || 'product_profit',
       period: previous.period,
       sales_branch: scope.branch_id,
-      profit_selection: selection.sku ? selection : { product },
+      profit_selection: {
+        ...(selection.sku ? selection : { product }),
+        units: previous.units_only,
+      },
       product_period: scope,
     };
   }
@@ -114,7 +152,7 @@ async function catalogLookup(req, model) {
       .toArray();
   return lookup;
 }
-async function namedProfit(req, model, selection, range, period) {
+async function namedReport(req, model, selection, range, period, intent) {
   const lookup = await catalogLookup(req, model);
   const product = selection.product;
   const matches = selection.id
@@ -129,18 +167,25 @@ async function namedProfit(req, model, selection, range, period) {
         : 'I couldn’t find that item at this outlet. Check the name or item code.',
       intent: 'clarification',
       profit_choice: true,
+      profit_measure: intent,
+      units_only: !!selection.units,
     };
   const item = matches[0];
   const report = await productProfit(
     model,
     range,
     period,
-    'product_profit',
+    intent,
     null,
     [String(item._id)],
-    item.name || item.itemid || product
+    item.name || item.itemid || product,
+    selection.units
   );
-  return { ...report, profit_item_id: String(item._id) };
+  return {
+    ...report,
+    profit_item_id: String(item._id),
+    ...(selection.units && { units_only: true }),
+  };
 }
 async function compareProduct(req, model, selection, previous, current, explain) {
   const lookup = await catalogLookup(req, model);
@@ -332,4 +377,4 @@ function shortDates(start, end, from, to) {
     (to.isSame(to.clone().endOf('day')) ? '' : ' · ' + to.format('HH:mm'))
   );
 }
-module.exports = { namedProfit, compareProduct, substitution, followup, shortDates };
+module.exports = { namedMeasures, namedReport, compareProduct, substitution, followup, shortDates };

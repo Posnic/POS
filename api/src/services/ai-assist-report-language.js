@@ -1164,6 +1164,24 @@ function revenueRanking(question) {
 }
 // Use the same date vocabulary as the quantity ranking. A named product
 // is a receipt filter, never a request for the entire outlet's turnover.
+function namedMeasure(question) {
+  const profit = namedProfit(question);
+  if (profit) return { ...profit, intent: 'product_profit' };
+  const text = question
+    .trim()
+    .replace(/\s+/gu, ' ')
+    .replace(/[?!.]+$/u, '')
+    .replace(/^please /i, '');
+  const dated = /^(.+?) (?:for )?(today|yesterday|(?:this|last) (?:week|month|year))$/i.exec(text);
+  // "Revenue for Alice" can identify a customer. Require an item qualifier for revenue.
+  const match =
+    /^(?:show (?:me )?|what (?:was|is) (?:the )?)?(?:(?:gross (?:profit )?|profit )?margin (?:on|for) (?:(?:item|product) )?(.+)|(?:sales|revenue) (?:for|from) (?:item|product) (.+))$/i.exec(
+      dated?.[1] || text
+    );
+  if (!match) return;
+  const subject = receiptSubject(match[1] || match[2], dated);
+  if (subject) return { ...subject, intent: match[1] ? 'product_margin' : 'product_revenue' };
+}
 function namedProfit(question) {
   const text = question
     .trim()
@@ -1569,6 +1587,7 @@ module.exports = {
   validRankingCategory,
   receiptProduct,
   namedProfit,
+  namedMeasure,
   validReceiptProduct,
   salesActivity,
   unresolvedQuantity,

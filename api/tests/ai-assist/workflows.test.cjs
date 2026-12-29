@@ -86016,6 +86016,46 @@ test('Refund amounts require a reconciled receipt, exact currency precision and 
  await post('ask',{question:q,conversation_id:staff.conversation_id},{bearer:staffToken,status:403});
  assert.deepEqual(await sales.findOne(filter),original);
 });
+test('Named measures keep receipt identity across units, revenue, profit and margin',async()=>{
+ const tea=await item('TEA-01',{name:'Tea'}),cup=await item('CUP-42',{name:'Cup'});
+ const line=(item_id,item_name,item_quantity,total_amount,company_price_total,tax_amount=0)=>({item_id,item_name,item_quantity,total_amount,company_price_total,tax_amount});
+ const bill={...scope,date:new Date(),sale_process:'Add',payment_status:'Paid',currencyCode:'INR',currencyDigits:2,
+   sales_total:618,items_total:618,items:[line(tea,'Tea',2,118,40,18),line(cup,'Cup',1,500,100)]};
+ const sales=db.collection('sales');
+ await sales.insertOne(bill);
+ const first=await ask('How many Tea did we sell today?');
+ const turn=question=>post('ask',{question,conversation_id:first.conversation_id});
+ assert.equal(first.receipt_item_id,String(tea),first.answer);
+ for(const [q,expected] of [
+   ['What about profit?',/Tea.*Gross profit.*INR 60\.00/],
+   ['And the margin?',/Tea.*Gross margin.*60\.00%/],
+   ['What about revenue?',/Tea.*Revenue before tax.*INR 100\.00/],
+   ['How many did we sell?',/Tea.*Units sold.*: 2\./],
+   ['And Cup?',/Cup.*Units sold.*: 1\./],
+   ['And the margin?',/Cup.*Gross margin.*80\.00%/]
+ ]){
+   const a=await turn(q);
+   assert.match(a.answer,expected,q+' '+a.answer);
+   assert.deepEqual(a.scope,first.scope);
+   assert.ok(!a.ranking_export&&!a.action);
+ }
+ assert.match((await turn('And yesterday?')).answer,/No qualifying sales of Cup for yesterday/);
+ assert.match((await turn('What about revenue today?')).answer,/Cup.*INR 500\.00/);
+ assert.match((await ask('Gross margin for Tea today')).answer,/Tea.*60\.00%/);
+ assert.match((await ask('Show revenue for item Tea today')).answer,/Tea.*INR 100\.00/);
+ assert.equal((await ask('Show revenue for customer Alice today')).intent,'customer_revenue');
+ await post('ask',{question:'Gross margin for Tea today'},{bearer:staffToken,status:403});
+ await sales.updateOne(scope,{$unset:{'items.0.company_price_total':''}});
+ assert.match((await ask('Gross margin for Tea today')).answer,/unavailable/i);
+ assert.match((await ask('Show revenue for item Tea today')).answer,/Tea.*INR 100\.00/);
+ const other=await item('TEA-02',{name:'Tea'});
+ await sales.insertOne({...bill,_id:new ObjectId(),items:[line(other,'Tea',1,618,50)]});
+ const ambiguous=await ask('How many Tea did we sell today?');
+ const reply=await post('ask',{question:'What about profit?',conversation_id:ambiguous.conversation_id});
+ assert.equal(reply.intent,'clarification',reply.answer);
+ assert.doesNotMatch(reply.answer,/INR/);
+});
+
 test('Named profit follows dates and item changes without switching to outlet rankings',async()=>{
  const tea=await item('TEA-01',{name:'Tea'}),cup=await item('CUP-42',{name:'Cup'});
  const line=(item_id,item_name,total_amount)=>({item_id,item_name,item_quantity:1,total_amount,company_price_total:10,tax_amount:0});

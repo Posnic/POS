@@ -647,7 +647,8 @@ function intentFrom(question) {
     return 'reorder_suggestions';
   const daily = require('./ai-assist-daily-measure').dailyMeasure(question);
   if (daily && activityPeriod(question, null)) return daily;
-  if (reportLanguage.namedProfit(question)) return 'product_profit';
+  const measure = reportLanguage.namedMeasure(question);
+  if (measure) return measure.intent;
   if (reportLanguage.receiptProduct(question)) return 'top_items';
   if (reportLanguage.salesActivity(question)) return 'sales';
   // Only a single outlet day can offer a Day-End PDF.

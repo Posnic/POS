@@ -3720,7 +3720,11 @@ class AskPosnicController {
         lookup?.customer ||
         lifetimeCustomer ||
         invoiceCustomer ||
-        (!byWeekday && !categoryReply && !requestedViews && routing.namedRevenue(question)) ||
+        (!byWeekday &&
+          !categoryReply &&
+          !requestedViews &&
+          !require('../services/ai-assist-report-language').namedMeasure(question) &&
+          routing.namedRevenue(question)) ||
         (followup.intent === 'customer_revenue' && previous?.customer_name
           ? { name: previous.customer_name, id: previous.customer_id }
           : null);
@@ -3760,13 +3764,16 @@ class AskPosnicController {
                           : followup.intent || questionIntent;
       const language = require('../services/ai-assist-report-language');
       const rankingHours = intent === 'top_items' && language.rankingHours(question);
-      const namedProfit =
-        intent === 'product_profit' &&
-        (language.namedProfit(question) ||
+      const namedMeasure =
+        productReports.namedMeasures.includes(intent) &&
+        (language.namedMeasure(question) ||
           followup.profit_selection ||
-          (followup.intent === 'product_profit' &&
-            previous?.intent === 'product_profit' &&
-            previous.profit_item_id && { id: previous.profit_item_id }));
+          (followup.intent === intent &&
+            previous?.intent === intent &&
+            previous.profit_item_id && {
+              id: previous.profit_item_id,
+              units: previous.units_only,
+            }));
       const rankingScope =
         intent === 'top_items' &&
         ((followup.categorySelection && {
@@ -3794,7 +3801,7 @@ class AskPosnicController {
       const stockHours = requestedHours && !requestedHours.clarify && requestedHours;
       let period =
         stockHours?.period ||
-        namedProfit?.period ||
+        namedMeasure?.period ||
         rankingScope?.period ||
         employee?.period ||
         followup.period ||
@@ -5997,19 +6004,17 @@ class AskPosnicController {
           range = { start_date: from ? new Date(from) : null, end_date: new Date(to) };
       }
       if (
-        (intent === 'comparison' || namedProfit) &&
-        (namedProfit?.id
+        (intent === 'comparison' || namedMeasure) &&
+        (namedMeasure?.id
           ? previous.scope?.branch_id !== String(model.branchId)
           : followup.sales_branch && followup.sales_branch !== String(model.branchId))
       )
-        return res
-          .status(403)
-          .json({
-            type: 'error',
-            message: namedProfit
-              ? 'Ask for the item profit again in this outlet.'
-              : 'Reopen the comparison in the original outlet.',
-          });
+        return res.status(403).json({
+          type: 'error',
+          message: namedMeasure
+            ? 'Ask for the item report again in this outlet.'
+            : 'Reopen the comparison in the original outlet.',
+        });
       const comparisonProduct =
         intent === 'comparison'
           ? followup.product_ids
@@ -6186,8 +6191,8 @@ class AskPosnicController {
         if (saved.timezone !== model.timeZone)
           return res.status(409).json({
             type: 'error',
-            message: namedProfit
-              ? 'The outlet timezone changed. Ask for item profit again.'
+            message: namedMeasure
+              ? 'The outlet timezone changed. Ask for the item report again.'
               : 'The outlet timezone changed. Start a new comparison.',
           });
         range = { start_date: new Date(saved.from), end_date: new Date(saved.to) };
@@ -6244,14 +6249,15 @@ class AskPosnicController {
         const selectedPeriod = stockHours
           ? stockWindow.label(filtered, model.timeZone, range.partial)
           : period;
-        const { answer } = namedProfit
+        const { answer } = namedMeasure
           ? {
-              answer: await productReports.namedProfit(
+              answer: await productReports.namedReport(
                 req,
                 model,
-                namedProfit,
+                namedMeasure,
                 filtered,
-                selectedPeriod
+                selectedPeriod,
+                intent
               ),
             }
           : await ranking.read(
@@ -6263,7 +6269,7 @@ class AskPosnicController {
               Boolean(stockHours),
               product
             );
-        if (!namedProfit && !category && !product && !stockHours && !sessionWindow)
+        if (!namedMeasure && !category && !product && !stockHours && !sessionWindow)
           daily.summarizeProducts(answer, question, intent, period, preferences.response_language);
         const data = {
           intent,
