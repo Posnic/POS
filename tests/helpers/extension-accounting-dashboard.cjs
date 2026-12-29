@@ -66,8 +66,40 @@ async function upload(t, page, scope, db, descriptor, { filename, permission, ti
   await page.getByText('Package selected. Ready to verify.', { exact: true }).waitFor();
   const verify = action('Verify package');
   assert.ok(await verify.isEnabled());
-  await verify.press('Enter');
-  await page.getByText(/Approved by Posnic for this ZIP/).waitFor();
+  // Record only lifecycle signals. Never log headers, file names, package
+  // contents, server messages or tenant identifiers when a renderer stalls.
+  const stage = { requests: 0, responses: [], failed: 0 };
+  const isStage = (req) => req.method() === 'POST' &&
+    new URL(req.url()).pathname === '/extensions/installation/stage';
+  const onRequest = (req) => { if (isStage(req)) stage.requests++; };
+  const onResponse = (res) => { if (isStage(res.request())) stage.responses.push(res.status()); };
+  const onFailure = (req) => { if (isStage(req)) stage.failed++; };
+  page.on('request', onRequest);
+  page.on('response', onResponse);
+  page.on('requestfailed', onFailure);
+  try {
+    await verify.press('Enter');
+    await page.getByText(/Approved by Posnic for this ZIP/).waitFor();
+    assert.equal(stage.requests, 1, 'one confirmation should stage exactly one ZIP');
+    assert.equal(stage.responses.length, 1);
+    assert.ok(stage.responses[0] >= 200 && stage.responses[0] < 300);
+  } catch (error) {
+    const state = await page.evaluate(() => {
+      const status = document.querySelector('#px-upload-status')?.textContent;
+      const known = ['Package selected. Ready to verify.', 'Verifying package…'];
+      return {
+        phase: known.includes(status) ? status : 'other',
+        permissions: !!document.querySelector('#px-upload fieldset'),
+        focus: document.activeElement?.tagName,
+      };
+    }).catch(() => null);
+    t.diagnostic('ZIP verification ' + JSON.stringify({ stage, state }));
+    throw error;
+  } finally {
+    page.off('request', onRequest);
+    page.off('response', onResponse);
+    page.off('requestfailed', onFailure);
+  }
   await page.getByText(permission).waitFor();
   const permissions = page.locator('#px-upload fieldset');
   assert.equal(await permissions.evaluate((el) => el === document.activeElement), true);
