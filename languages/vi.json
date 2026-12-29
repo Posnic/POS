@@ -5804,6 +5804,7 @@
   "lang_chat_screenshot_failed": "Không thể lưu ảnh chụp màn hình trò chuyện.",
   "lang_check_a_replacement": "Kiểm tra sự thay thế",
   "lang_check_payment_status": "Kiểm tra trạng thái thanh toán",
+  "lang_extension_checkout_pending": "Xử lý các khoản thanh toán đang chờ trước khi khởi động lại Posnic. Không thu tiền lần nữa.",
   "lang_check_posting": "Kiểm tra bài đăng",
   "lang_check_printers": "Kiểm tra máy in",
   "lang_check_quantities_and_discounts": "Kiểm tra số lượng và giảm giá.",

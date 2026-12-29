@@ -5801,6 +5801,7 @@
   "lang_chat_screenshot_failed": "Nelze uložit snímek obrazovky chatu.",
   "lang_check_a_replacement": "Zkontrolujte náhradu",
   "lang_check_payment_status": "Zkontrolujte stav platby",
+  "lang_extension_checkout_pending": "Před restartováním aplikace Posnic vyřešte čekající platby. Neúčtujte částku znovu.",
   "lang_check_posting": "Zkontrolujte zveřejňování",
   "lang_check_printers": "Zkontrolujte tiskárny",
   "lang_check_quantities_and_discounts": "Zkontrolujte množství a slevy.",

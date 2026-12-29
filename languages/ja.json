@@ -5804,6 +5804,7 @@
   "lang_chat_screenshot_failed": "チャットのスクリーンショットを保存できませんでした。",
   "lang_check_a_replacement": "代替品をチェックしてください。",
   "lang_check_payment_status": "支払い状況を確認。",
+  "lang_extension_checkout_pending": "Posnic を再起動する前に保留中の支払いを確認し、処理を完了してください。再度請求しないでください。",
   "lang_check_posting": "投稿を確認",
   "lang_check_printers": "プリンタをチェック",
   "lang_check_quantities_and_discounts": "数量と割引を確認。",

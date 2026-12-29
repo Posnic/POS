@@ -4,7 +4,7 @@ const path = require('node:path');
 const crypto = require('node:crypto');
 const { readExtensionFile } = require('../../../src/extension-file');
 const { loadVerifiedDirectory } = require('./extension-package-loader');
-const { activateStagedVersion } = require('./extension-activation');
+const { activateStagedVersion, checkoutPending } = require('./extension-activation');
 function configuration() {
   const root = process.env.POSNIC_EXTENSIONS_ROOT;
   const publicKey =
@@ -225,7 +225,9 @@ async function reviewPending(db, root, request) {
       if (decision) review.checkReceipt(root, request, decision);
     }
     review.assertApprovedPackage(root, request);
-    return startupHolds.get(root);
+    const hold = startupHolds.get(root);
+    if (hold === 'waiting-checkout' && !(await checkoutPending(db, id))) return;
+    return hold;
   } catch {
     return 'review-required';
   }
@@ -302,6 +304,7 @@ async function apply({ root, publicKey, db, desktopPolicy }) {
     enableScopes: [{ license: request.license, branchId: request.branchId }],
   }).catch((error) => {
     const hold = {
+      extension_activation_checkout_pending: 'waiting-checkout',
       extension_assignment_changed: 'review-required',
       extension_assignment_offline: 'waiting-network',
       extension_assignment_kit_unavailable: 'waiting-kit',

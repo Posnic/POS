@@ -5887,6 +5887,7 @@
   "lang_chat_screenshot_failed": "تعذّر حفظ لقطة شاشة الدردشة.",
   "lang_check_a_replacement": "تحقق من الاستبدال",
   "lang_check_payment_status": "تحقق من حالة الدفع",
+  "lang_extension_checkout_pending": "سوِّ المدفوعات المعلّقة قبل إعادة تشغيل Posnic. لا تخصم المبلغ مرة أخرى.",
   "lang_check_posting": "تحقق من النشر",
   "lang_check_printers": "تحقق من الطابعات",
   "lang_check_quantities_and_discounts": "تحقق من الكميات والخصومات.",

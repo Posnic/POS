@@ -5882,6 +5882,7 @@
   "lang_chat_screenshot_failed": "Der Chat-Screenshot konnte nicht gespeichert werden.",
   "lang_check_a_replacement": "Suchen Sie nach einem Ersatz",
   "lang_check_payment_status": "Überprüfen Sie den Zahlungsstatus",
+  "lang_extension_checkout_pending": "Klären Sie ausstehende Zahlungen, bevor Sie Posnic neu starten. Buchen Sie den Betrag nicht erneut ab.",
   "lang_check_posting": "Überprüfen Sie das Posting",
   "lang_check_printers": "Überprüfen Sie die Drucker",
   "lang_check_quantities_and_discounts": "Prüfen Sie Mengen und Rabatte.",

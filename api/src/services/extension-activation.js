@@ -72,6 +72,15 @@ function assertStateCompatibility(namespaces, descriptor) {
   )
     fail('extension_state_version_incompatible');
 }
+// The worker pointer is shared by all branches. A completed namespace
+// command can still leave a payment waiting for a terminal or sale commit.
+async function checkoutPending(db, extensionId) {
+  const payments = await db.collection('extension_payments').find(
+    { extensionId, status: { $nin: ['paid', 'cancelled', 'rejected'] } },
+    { projection: { _id: 1 }, limit: 1 }
+  ).toArray();
+  return payments.length !== 0;
+}
 /** Offline activation only. The API holds the same runtime lock for its whole
  * lifetime, so new commands cannot race the pending-operation inspection.
  * Journaled pointer/enablement writes resume after interruption. No namespace
@@ -199,6 +208,8 @@ async function activateStagedVersion({
         fail('extension_activation_recovery_required');
     } else {
       const previous = pointer(directory, 'current');
+      if (previous && previous !== version && await checkoutPending(db, id))
+        fail('extension_activation_checkout_pending');
       let previousDigest = null;
       // A shop request may not move a shared pointer for another branch.
       // An existing journal still needs to finish under the original rules.
@@ -434,4 +445,4 @@ async function activateStagedVersion({
     await lock.release();
   }
 }
-module.exports = { activateStagedVersion, pointer, assertStateCompatibility };
+module.exports = { activateStagedVersion, pointer, assertStateCompatibility, checkoutPending };

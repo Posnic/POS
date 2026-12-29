@@ -5804,6 +5804,7 @@
   "lang_chat_screenshot_failed": "Tidak dapat menyimpan tangkapan skrin sembang.",
   "lang_check_a_replacement": "Semak penggantian",
   "lang_check_payment_status": "Semak status pembayaran",
+  "lang_extension_checkout_pending": "Selesaikan pembayaran tertunda sebelum memulakan semula Posnic. Jangan kenakan caj lagi.",
   "lang_check_posting": "Semak pengeposan",
   "lang_check_printers": "Semak pencetak",
   "lang_check_quantities_and_discounts": "Semak kuantiti dan diskaun.",

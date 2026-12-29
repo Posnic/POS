@@ -5804,6 +5804,7 @@
   "lang_chat_screenshot_failed": "无法保存聊天屏幕截图。",
   "lang_check_a_replacement": "检查替代品",
   "lang_check_payment_status": "查看付款状态",
+  "lang_extension_checkout_pending": "请先处理待确认的付款，再重启 Posnic。请勿重复收款。",
   "lang_check_posting": "查看帖子",
   "lang_check_printers": "检查打印机",
   "lang_check_quantities_and_discounts": "查看数量和折扣。",

@@ -15,6 +15,12 @@ capabilities, then queues activation on the next normal restart. No ZIP selectio
 or separate installer is needed. Finish open transactions before closing POSNIC.
 Interrupted/invalid downloads leave the current version and shop data unchanged.
 
+If a card or cash payment is still open at restart, Posnic holds the queued
+version for that extension across the host. The previous version must still
+pass verification to load. Check the original payment on the till and with
+the provider, then reconcile it before restarting. Never repeat a charge to
+clear a hold. A queued release still needs valid approval at the next start.
+
 POSNIC's existing Updates screen downloads application releases only after the
 owner chooses Download. New/unset install-on-close preferences default off;
 explicitly saved install-on-close settings remain honored after a manual download.

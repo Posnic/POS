@@ -5801,6 +5801,7 @@
   "lang_chat_screenshot_failed": "Det gick inte att spara skärmdumpen för chatten.",
   "lang_check_a_replacement": "Kontrollera en ersättare",
   "lang_check_payment_status": "Kontrollera betalningsstatus",
+  "lang_extension_checkout_pending": "Red ut väntande betalningar innan du startar om Posnic. Debitera inte kunden igen.",
   "lang_check_posting": "Kontrollera inlägg",
   "lang_check_printers": "Kontrollera skrivare",
   "lang_check_quantities_and_discounts": "Kontrollera kvantiteter och rabatter.",

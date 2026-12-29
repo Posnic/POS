@@ -5801,6 +5801,7 @@
   "lang_chat_screenshot_failed": "Posnetka zaslona klepeta ni mogoče shraniti.",
   "lang_check_a_replacement": "Preverite zamenjavo",
   "lang_check_payment_status": "Preverite stanje plačila",
+  "lang_extension_checkout_pending": "Pred ponovnim zagonom aplikacije Posnic razrešite čakajoča plačila. Zneska ne zaračunajte znova.",
   "lang_check_posting": "Preverite objavo",
   "lang_check_printers": "Preverite tiskalnike",
   "lang_check_quantities_and_discounts": "Preverite količine in popuste.",

@@ -5801,6 +5801,7 @@
   "lang_chat_screenshot_failed": "Nem sikerült menteni a csevegési képernyőképet.",
   "lang_check_a_replacement": "Ellenőrizze a cserét",
   "lang_check_payment_status": "Fizetési állapot ellenőrzése",
+  "lang_extension_checkout_pending": "A Posnic újraindítása előtt rendezze a függőben lévő fizetéseket. Ne terhelje meg újra a vásárló számláját.",
   "lang_check_posting": "Ellenőrizze a fel",
   "lang_check_printers": "Nyomtatók ellenőrzése",
   "lang_check_quantities_and_discounts": "Ellenőrizze a mennyiségeket és kedvezményeket.",

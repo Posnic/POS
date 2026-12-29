@@ -5882,6 +5882,7 @@
   "lang_chat_screenshot_failed": "Tidak dapat menyimpan tangkapan layar obrolan.",
   "lang_check_a_replacement": "Periksa pengganti",
   "lang_check_payment_status": "Periksa status pembayaran",
+  "lang_extension_checkout_pending": "Selesaikan pembayaran tertunda sebelum memulai ulang Posnic. Jangan menagih lagi.",
   "lang_check_posting": "Periksa posting",
   "lang_check_printers": "Periksa printer",
   "lang_check_quantities_and_discounts": "Periksa jumlah dan diskon.",

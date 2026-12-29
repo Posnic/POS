@@ -5801,6 +5801,7 @@
   "lang_chat_screenshot_failed": "Δεν ήταν δυνατή η αποθήκευση του στιγμιότυπου οθόνης συνομιλίας.",
   "lang_check_a_replacement": "Ελέγξτε μια αντικατάσταση",
   "lang_check_payment_status": "Ελέγξτε την κατάσταση πληρωμής",
+  "lang_extension_checkout_pending": "Τακτοποιήστε τις εκκρεμείς πληρωμές πριν επανεκκινήσετε το Posnic. Μην κάνετε δεύτερη χρέωση.",
   "lang_check_posting": "Έλεγχος δημοσίευσης",
   "lang_check_printers": "Έλεγχος εκτυπωτών",
   "lang_check_quantities_and_discounts": "Ελέγξτε τις ποσότητες και τις εκπτώσεις.",

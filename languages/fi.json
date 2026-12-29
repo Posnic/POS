@@ -5801,6 +5801,7 @@
   "lang_chat_screenshot_failed": "Chat-kuvakaappausta ei voitu tallentaa.",
   "lang_check_a_replacement": "Tarkista korvaava",
   "lang_check_payment_status": "Tarkista maksun tila",
+  "lang_extension_checkout_pending": "Selvitä odottavat maksut ennen kuin käynnistät Posnicin uudelleen. Älä veloita uudestaan.",
   "lang_check_posting": "Tarkista lähettäminen",
   "lang_check_printers": "Tarkista tulostimet",
   "lang_check_quantities_and_discounts": "Tarkista määrät ja alennukset.",

@@ -5801,6 +5801,7 @@
   "lang_chat_screenshot_failed": "Vestluse ekraanipilti ei õnnestunud salvestada.",
   "lang_check_a_replacement": "Kontrollige asendust",
   "lang_check_payment_status": "Kontrollige makse olekut",
+  "lang_extension_checkout_pending": "Lahendage ootel maksed enne Posnicu taaskäivitamist. Ärge võtke tasu uuesti.",
   "lang_check_posting": "Kontrollige postitust",
   "lang_check_printers": "Kontrollige printereid",
   "lang_check_quantities_and_discounts": "Kontrollige koguseid ja allahindlusi.",

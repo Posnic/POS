@@ -233,8 +233,12 @@
         note.textContent = "The offline setup kit could not be verified. Restore a valid signed kit and restart Posnic.";
       if (state.queueStatus === "waiting-setup")
         note.textContent = "Finish setting up this till and its extension source, then restart Posnic to confirm the assignment.";
+      if (state.queueStatus === "waiting-checkout") {
+        var guidance = "Resolve pending payments before restarting Posnic. Do not charge again.";
+        note.textContent = PosnicPro.i18n?.t?.("lang_extension_checkout_pending", guidance) || guidance;
+      }
       var waiting = state.queueStatus === "waiting-network" || state.queueStatus === "waiting-kit";
-      if (waiting || state.queueStatus === "waiting-setup" || state.queueStatus === "review-required") {
+      if (waiting || state.queueStatus === "waiting-checkout" || state.queueStatus === "waiting-setup" || state.queueStatus === "review-required") {
         var explanation = note.textContent;
         note.replaceChildren();
         var queued = state.pending || state.withdrawal;
@@ -256,6 +260,11 @@
         }
         if (state.queueStatus !== "review-required") {
           var result = document.createElement("span");
+          if (state.queueStatus === "waiting-checkout") {
+            result.className = "d-block";
+            result.dir = "auto";
+            result.style.textAlign = "start";
+          }
           result.textContent = explanation;
           note.append(result);
         }

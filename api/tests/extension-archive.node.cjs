@@ -449,7 +449,10 @@ test('a host downgrade keeps the previous release active and refuses queued or i
   const recoveryDb = { collection(name) {
     if (name === 'extension_installations') return { findOne: async () => row };
     if (name === 'extension_namespaces')
-      return { findOne: async () => ({ lifecycle: { enabled: false, installed: true } }) };
+      return {
+        findOne: async () => ({ lifecycle: { enabled: false, installed: true } }),
+        find: () => ({ toArray: async () => [] }),
+      };
     if (name === 'extension_release_pins') return { findOne: async () => null };
     throw Error('Unexpected recovery access');
   } };

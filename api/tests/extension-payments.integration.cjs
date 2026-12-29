@@ -137,7 +137,7 @@ for (const adjusted of [false, true])
       await assert.rejects(load(), /unavailable/);
     }
   );
-async function fixture(adjusted = false) {
+async function fixture(adjusted = false, extensionId = 'posnic.example') {
   const scope = { license: new ObjectId(), branchId: new ObjectId() },
     actorId = new ObjectId();
   BaseModel.license = scope.license;
@@ -173,7 +173,7 @@ async function fixture(adjusted = false) {
     db,
     scope,
     actorId: String(actorId),
-    extensionId: 'posnic.example',
+    extensionId,
     operationId: 'payment-prepare-operation-001',
     sequence: 2,
   };
@@ -198,6 +198,112 @@ async function fixture(adjusted = false) {
     stock: async () => (await db.collection('items').findOne({ _id: item._id })).available_quantity,
   };
 }
+test('queued update during offline card capture waits for reconciliation across restart', async (t) => {
+  const fs = require('node:fs');
+  const path = require('node:path');
+  const root = fs.mkdtempSync(path.join(require('node:os').tmpdir(), 'extension-checkout-'));
+  const { signed, publicKey, id } = require('../../tests/helpers/signed-inventory.cjs');
+  const queue = require('../src/services/extension-install-queue');
+  const runtime = require('../src/services/extension-runtime');
+  const loader = require('../src/services/extension-package-loader');
+  const access = require('../src/services/extension-access');
+  const policy = require('../../src/extension-access-policy');
+  const f = await fixture(false, id);
+  const { scope, actorId } = f.context;
+  const options = { root, db, publicKey };
+  const releases = ['1.0.0', '1.1.0'].map(version => ({
+    id, version, packageDigest: signed(root, version, true),
+    status: 'approved', execution: 'trusted-node-v1',
+  }));
+  t.mock.method(require('../src/services/extension-release-review'), 'approvals', () => releases);
+  let boot;
+  t.after(async () => {
+    await boot?.release();
+    fs.rmSync(root, { recursive: true, force: true });
+  });
+  async function stage(index) {
+    await queue.queue({ ...options, scope, id, version: releases[index].version,
+      async beforeQueue(descriptor) {
+        await access.save(db, scope, descriptor, { userId: actorId, permissions: ['manage'] }, {
+          packageDigest: descriptor.packageDigest, policyDigest: policy.digest(descriptor.accessPolicy),
+          expectedRevision: index, permissions: ['orders.read'],
+        }, { pending: true });
+      },
+    });
+  }
+  async function restart() {
+    await boot?.release();
+    boot = await loader.initializeInstalledExtensions(options);
+    assert.deepEqual(boot.loaded, [id]);
+  }
+  await stage(0);
+  await restart();
+  assert.equal(runtime.get(id).packageDigest, releases[0].packageDigest);
+  const payment = await preparePayment(f.context, { ...f.input, method: 'card' });
+  let online = true, captured = false, charges = 0, intent;
+  const session = () => ({
+    id: 'ts_checkout', terminalId: 'tm_checkout', status: captured ? 'Captured' : 'Initiated',
+    details: { sessionType: 'Sale', sale: { paymentIntentId: 'pi_checkout' } },
+  });
+  const provider = {
+    environment: 'sandbox',
+    async createIntent(quote) {
+      charges++;
+      const amount = { value: quote.valueMinor, currencyCode: 'GBP' };
+      intent = { id: 'pi_checkout', reference: quote.reference, captureMode: 'Auto',
+        status: 'Created', amount, totalAmount: amount };
+      return intent;
+    },
+    createSession: async () => session(),
+    async getSession() {
+      if (!online) throw Error('Synthetic network outage');
+      return session();
+    },
+    async getIntent() {
+      if (!online) throw Error('Synthetic network outage');
+      return { ...intent, status: captured ? 'Captured' : 'Created' };
+    },
+  };
+  const poll = () => processDojoPayment(f.context, { paymentId: payment.paymentId },
+    { provider, configurationId: 'merchant-checkout', terminalId: 'tm_checkout' });
+  assert.equal((await poll()).status, 'pending');
+  await stage(1);
+  online = false;
+  captured = true;
+  await restart();
+  assert.equal(runtime.get(id).packageDigest, releases[0].packageDigest);
+  assert.equal(queue.read(root).version, '1.1.0');
+  assert.equal(boot.failures[0].code, 'extension_activation_checkout_pending');
+  assert.equal(await queue.reviewPending(db, root, queue.read(root)), 'waiting-checkout');
+  assert.equal(fs.existsSync(path.join(root, id, 'activation.pending.json')), false);
+  await assert.rejects(poll(), /Synthetic network outage/);
+  assert.equal(await db.collection('sales').countDocuments({ license: scope.license }), 0);
+  await restart();
+  assert.equal(runtime.get(id).version, '1.0.0');
+  online = true;
+  assert.equal((await poll()).status, 'paid');
+  const payments = db.collection('extension_payments');
+  const sibling = { license: new ObjectId(), branch_id: new ObjectId(), extensionId: id };
+  const { insertedId } = await payments.insertOne({ ...sibling, status: 'submitting' });
+  await restart();
+  assert.equal(runtime.get(id).version, '1.0.0');
+  assert.equal(await queue.reviewPending(db, root, queue.read(root)), 'waiting-checkout');
+  await payments.updateOne({ _id: insertedId }, { $set: { status: 'rejected' } });
+  await payments.insertOne({ ...sibling, extensionId: 'example.other', status: 'pending' });
+  assert.equal(await queue.reviewPending(db, root, queue.read(root)), undefined);
+  await restart();
+  assert.equal(runtime.get(id).packageDigest, releases[1].packageDigest);
+  assert.deepEqual(boot.failures, []);
+  assert.equal(queue.read(root), null);
+  assert.equal((await poll()).status, 'paid');
+  assert.equal(charges, 1);
+  const sales = await db.collection('sales').find({ license: scope.license }).toArray();
+  assert.equal(sales.length, 1);
+  assert.equal(sales[0].payment_mode, 'Card');
+  assert.equal(Number(sales[0].sales_total), 1);
+  assert.equal(await f.stock(), 2);
+});
+
 test('Dojo capture commits one normal Card sale and adjusted stock is never deducted again', async () => {
   const f = await fixture(true);
   const prepared = await preparePayment(f.context, { ...f.input, method: 'card' });

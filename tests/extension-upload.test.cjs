@@ -21,6 +21,7 @@ test('queued installation explains a real restart instead of closing to tray', a
       ['waiting-network',/Waiting for assignment confirmation/],
       ['waiting-kit',/Restore a valid signed kit/],
       ['waiting-setup',/Finish setting up this till/],
+      ['waiting-checkout',/Resolve pending payments before restarting/],
     ]) {
       queueStatus=hold;
       await w.PosnicPro.extensions.showDataTablePage('installation');
@@ -28,6 +29,10 @@ test('queued installation explains a real restart instead of closing to tray', a
       assert.match(message,expected);
       assert.doesNotMatch(message,/ready to install/);
     }
+    w.PosnicPro.i18n = { t: (key, fallback) => key === 'lang_extension_checkout_pending' ? 'تحقق من الدفع' : fallback };
+    w.document.documentElement.dir = 'rtl';
+    await w.PosnicPro.extensions.showDataTablePage('installation');
+    assert.match(w.document.getElementById('extensions_content').textContent, /تحقق من الدفع/);
     assert.ok([...w.document.querySelectorAll('button')].some(b=>b.textContent==='Cancel queued installation' && !b.disabled));
   } finally {w.close();}
 });

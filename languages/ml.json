@@ -5885,6 +5885,7 @@
   "lang_chat_screenshot_failed": "ചാറ്റ് സ്ക്രീൻഷോട്ട് സംരക്ഷിക്കാൻ കഴിഞ്ഞില്ല.",
   "lang_check_a_replacement": "ഒരു മാറ്റിസ്ഥാപിക്കൽ പരിശോധിക്കുക",
   "lang_check_payment_status": "പേയ്മെന്റ് നില പരിശോധിക്കുക",
+  "lang_extension_checkout_pending": "Posnic പുനരാരംഭിക്കുന്നതിന് മുമ്പ് തീർപ്പാകാത്ത പേയ്‌മെന്റുകൾ പരിശോധിച്ച് തീർപ്പാക്കുക. വീണ്ടും പണം ഈടാക്കരുത്.",
   "lang_check_posting": "പോസ്റ്റിംഗ് പരിശോധിക്കുക",
   "lang_check_printers": "പ്രിന്ററുകൾ പരിശോധിക്കുക",
   "lang_check_quantities_and_discounts": "അളവുകളും കിഴിവുകളും പരിശോധിക്കുക.",

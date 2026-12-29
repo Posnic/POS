@@ -5804,6 +5804,7 @@
   "lang_chat_screenshot_failed": "Sohbet ekran görüntüsü kaydedilemedi.",
   "lang_check_a_replacement": "Değiştirmeyi kontrol edin",
   "lang_check_payment_status": "Ödeme durumunu kontrol edin",
+  "lang_extension_checkout_pending": "Posnic’i yeniden başlatmadan önce bekleyen ödemeleri sonuçlandırın. Tekrar tahsilat yapmayın.",
   "lang_check_posting": "Gönderiyi kontrol et",
   "lang_check_printers": "Yazıcıları kontrol edin",
   "lang_check_quantities_and_discounts": "Miktarları ve indirimleri kontrol edin.",

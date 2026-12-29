@@ -5801,6 +5801,7 @@
   "lang_chat_screenshot_failed": "Kunne ikke lagre skjermbildet for chatten.",
   "lang_check_a_replacement": "Sjekk en erstatning",
   "lang_check_payment_status": "Sjekk betalingsstatus",
+  "lang_extension_checkout_pending": "Avklar ventende betalinger før du starter Posnic på nytt. Ikke belast kunden på nytt.",
   "lang_check_posting": "Sjekk innlegg",
   "lang_check_printers": "Sjekk skrivere",
   "lang_check_quantities_and_discounts": "Sjekk mengder og rabatter.",

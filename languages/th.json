@@ -5882,6 +5882,7 @@
   "lang_chat_screenshot_failed": "ไม่สามารถบันทึกภาพหน้าจอแชทได้",
   "lang_check_a_replacement": "ตรวจสอบการทดแทน",
   "lang_check_payment_status": "ตรวจสอบสถานะการชำระเงิน",
+  "lang_extension_checkout_pending": "ตรวจสอบและจัดการการชำระเงินที่ค้างอยู่ก่อนเริ่ม Posnic ใหม่ อย่าเรียกเก็บเงินซ้ำ",
   "lang_check_posting": "ตรวจสอบการโพสต์",
   "lang_check_printers": "ตรวจสอบเครื่องพิมพ์",
   "lang_check_quantities_and_discounts": "ตรวจสอบปริมาณและส่วนลด",

@@ -5801,6 +5801,7 @@
   "lang_chat_screenshot_failed": "לא ניתן לשמור את צילום המסך של הצ'אט.",
   "lang_check_a_replacement": "בדוק תחליף",
   "lang_check_payment_status": "בדוק את מצב התשלום",
+  "lang_extension_checkout_pending": "יש להסדיר תשלומים ממתינים לפני הפעלה מחדש של Posnic. אין לחייב שוב.",
   "lang_check_posting": "בדוק פרסום",
   "lang_check_printers": "בדוק מדפסות",
   "lang_check_quantities_and_discounts": "בדוק כמויות והנחות.",

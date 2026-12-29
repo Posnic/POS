@@ -5804,6 +5804,7 @@
   "lang_chat_screenshot_failed": "Не удалось сохранить скриншот чата.",
   "lang_check_a_replacement": "Проверьте замену",
   "lang_check_payment_status": "Проверьте статус платежа",
+  "lang_extension_checkout_pending": "Перед перезапуском Posnic разберитесь с незавершёнными платежами. Не списывайте деньги повторно.",
   "lang_check_posting": "Проверьте отправку",
   "lang_check_printers": "Проверьте принтеры",
   "lang_check_quantities_and_discounts": "Проверьте количество и скидки.",

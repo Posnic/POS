@@ -5801,6 +5801,7 @@
   "lang_chat_screenshot_failed": "Nevarēja saglabāt tērzēšanas ekrānuzņēmumu.",
   "lang_check_a_replacement": "Pārbaudiet nomaiņu",
   "lang_check_payment_status": "Pārbaudiet maksājuma statusu",
+  "lang_extension_checkout_pending": "Pirms Posnic restartēšanas nokārtojiet gaidošos maksājumus. Neiekasējiet maksu atkārtoti.",
   "lang_check_posting": "Pārbaudiet ievietošanu",
   "lang_check_printers": "Pārbaudiet printerus",
   "lang_check_quantities_and_discounts": "Pārbaudiet daudzumus un atlaides.",

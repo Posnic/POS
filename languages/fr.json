@@ -5889,6 +5889,7 @@
   "lang_chat_screenshot_failed": "Impossible d'enregistrer la capture d'écran du chat.",
   "lang_check_a_replacement": "Vérifiez un produit de remplacement",
   "lang_check_payment_status": "Vérifier l'état du paiement",
+  "lang_extension_checkout_pending": "Vérifiez et régularisez les paiements en attente avant de redémarrer Posnic. Ne débitez pas le client une seconde fois.",
   "lang_check_posting": "Publier un chèque",
   "lang_check_printers": "Vérifiez les imprimantes",
   "lang_check_quantities_and_discounts": "Vérifiez les quantités et les remises.",

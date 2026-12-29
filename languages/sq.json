@@ -5801,6 +5801,7 @@
   "lang_chat_screenshot_failed": "Nuk mund të ruhet pamja e ekranit të bisedës.",
   "lang_check_a_replacement": "Kontrolloni një zëvendësim",
   "lang_check_payment_status": "Kontrolloni statusin e pagesës",
+  "lang_extension_checkout_pending": "Zgjidhni pagesat në pritje para se të rinisni Posnic. Mos e tarifoni klientin përsëri.",
   "lang_check_posting": "Kontrolloni postimin",
   "lang_check_printers": "Kontrolloni printerët",
   "lang_check_quantities_and_discounts": "Kontrolloni sasitë dhe zbritjet.",

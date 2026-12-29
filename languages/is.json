@@ -5801,6 +5801,7 @@
   "lang_chat_screenshot_failed": "Gat ekki vistað skjámyndina á spjallinu.",
   "lang_check_a_replacement": "Athugaðu skipti",
   "lang_check_payment_status": "Athugaðu greiðslustöðu",
+  "lang_extension_checkout_pending": "Gakktu frá greiðslum í bið áður en þú endurræsir Posnic. Ekki rukka aftur.",
   "lang_check_posting": "Athugaðu póst",
   "lang_check_printers": "Athugaðu prentara",
   "lang_check_quantities_and_discounts": "Athugaðu magn og afslætti.",

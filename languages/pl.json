@@ -5801,6 +5801,7 @@
   "lang_chat_screenshot_failed": "Nie można zapisać zrzutu ekranu czatu.",
   "lang_check_a_replacement": "Sprawdź zamiennik",
   "lang_check_payment_status": "Sprawdź status płatności",
+  "lang_extension_checkout_pending": "Przed ponownym uruchomieniem Posnic wyjaśnij oczekujące płatności. Nie pobieraj opłaty ponownie.",
   "lang_check_posting": "Sprawdź publikację",
   "lang_check_printers": "Sprawdź drukarki",
   "lang_check_quantities_and_discounts": "Sprawdź ilości i rabaty.",

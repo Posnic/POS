@@ -5801,6 +5801,7 @@
   "lang_chat_screenshot_failed": "Kunne ikke gemme chatskærmbilledet.",
   "lang_check_a_replacement": "Tjek en udskiftning",
   "lang_check_payment_status": "Tjek betalingsstatus",
+  "lang_extension_checkout_pending": "Afklar afventende betalinger, før du genstarter Posnic. Opkræv ikke beløbet igen.",
   "lang_check_posting": "Tjek bogføring",
   "lang_check_printers": "Kontroller printere",
   "lang_check_quantities_and_discounts": "Tjek mængder og rabatter.",

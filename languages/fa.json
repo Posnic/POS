@@ -5801,6 +5801,7 @@
   "lang_chat_screenshot_failed": "نتوانست تصویر چت را ذخیره کند.",
   "lang_check_a_replacement": "یک جایگزینی را بررسی کنید",
   "lang_check_payment_status": "وضعیت پرداخت را بررسی کنید",
+  "lang_extension_checkout_pending": "پیش از راه‌اندازی مجدد Posnic، وضعیت پرداخت‌های معلق را مشخص کنید. مبلغ را دوباره دریافت نکنید.",
   "lang_check_posting": "ارسال را بررسی کنید",
   "lang_check_printers": "چاپگرها را بررسی کنید",
   "lang_check_quantities_and_discounts": "مقادیر و تخفیف ها را بررسی کنید.",

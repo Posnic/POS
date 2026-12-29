@@ -5882,6 +5882,7 @@
   "lang_chat_screenshot_failed": "Não foi possível salvar a captura de tela do bate-papo.",
   "lang_check_a_replacement": "Verifique um substituto",
   "lang_check_payment_status": "Verifique o status do pagamento",
+  "lang_extension_checkout_pending": "Resolva os pagamentos pendentes antes de reiniciar o Posnic. Não cobre novamente.",
   "lang_check_posting": "Verifique a postagem",
   "lang_check_printers": "Verifique as impressoras",
   "lang_check_quantities_and_discounts": "Verifique quantidades e descontos.",

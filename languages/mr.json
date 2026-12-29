@@ -5804,6 +5804,7 @@
   "lang_chat_screenshot_failed": "चॅट स्क्रीनशॉट जतन करू शकले",
   "lang_check_a_replacement": "बदल तपासा",
   "lang_check_payment_status": "देय स्थिती तपासा",
+  "lang_extension_checkout_pending": "Posnic पुन्हा सुरू करण्यापूर्वी प्रलंबित पेमेंटचा निपटारा करा. पुन्हा पैसे घेऊ नका.",
   "lang_check_posting": "पोस्टिंग चेक",
   "lang_check_printers": "प्रिंटर तपासा",
   "lang_check_quantities_and_discounts": "प्रमाण आणि सवलत तपासा.",

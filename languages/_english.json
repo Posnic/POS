@@ -908,6 +908,7 @@
   "lang_check_email_delivery": "Check email delivery",
   "lang_check_feasibility": "Check feasibility",
   "lang_check_payment_status": "Check payment status",
+  "lang_extension_checkout_pending": "Resolve pending payments before restarting Posnic. Do not charge again.",
   "lang_check_posting": "Check posting",
   "lang_check_printers": "Check printers",
   "lang_check_quantities_and_discounts": "Check quantities and discounts.",

@@ -5804,6 +5804,7 @@
   "lang_chat_screenshot_failed": "চ্যাট স্ক্রিনশট সংরক্ষণ করা যায়নি।",
   "lang_check_a_replacement": "একটি প্রতিস্থাপন পরীক্ষা করুন",
   "lang_check_payment_status": "পেমেন্ট স্ট্যাটাস চেক",
+  "lang_extension_checkout_pending": "Posnic পুনরায় চালু করার আগে অপেক্ষমাণ পেমেন্টগুলোর নিষ্পত্তি করুন। আবার টাকা নেবেন না।",
   "lang_check_posting": "পোস্টিং চেক করুন",
   "lang_check_printers": "প্রিন্টারগুলি পরীক্ষা করুন",
   "lang_check_quantities_and_discounts": "পরিমাণ এবং ছাড় পরীক্ষা করুন।",

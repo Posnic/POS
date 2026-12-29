@@ -5801,6 +5801,7 @@
   "lang_chat_screenshot_failed": "Nisam mogao da sačuvam snimak ekrana ćaskanja.",
   "lang_check_a_replacement": "Proverite zamenu",
   "lang_check_payment_status": "Proverite status plaćanja",
+  "lang_extension_checkout_pending": "Решите плаћања на чекању пре поновног покретања апликације Posnic. Немојте поново наплатити.",
   "lang_check_posting": "Proverite objavljivanje",
   "lang_check_printers": "Proverite štampače",
   "lang_check_quantities_and_discounts": "Proverite količine i popuste.",
