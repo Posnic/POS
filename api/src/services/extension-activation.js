@@ -31,12 +31,23 @@ function atomicWrite(filename, value) {
   const temporary = filename + '.' + crypto.randomUUID() + '.tmp';
   const fd = fs.openSync(temporary, 'wx', 0o600);
   try {
-    fs.writeFileSync(fd, value);
-    fs.fsyncSync(fd);
-  } finally {
-    fs.closeSync(fd);
+    try {
+      fs.writeFileSync(fd, value);
+      fs.fsyncSync(fd);
+    } finally {
+      fs.closeSync(fd);
+    }
+    fs.renameSync(temporary, filename);
+  } catch (error) {
+    // Only this call's exclusively created temporary file is disposable.
+    // Preserve the original storage error even if cleanup is also denied.
+    try {
+      fs.unlinkSync(temporary);
+    } catch (cleanup) {
+      if (cleanup.code !== 'ENOENT') error.cleanupCode = cleanup.code;
+    }
+    throw error;
   }
-  fs.renameSync(temporary, filename);
 }
 function pointer(directory, name) {
   const filename = path.join(directory, name);
