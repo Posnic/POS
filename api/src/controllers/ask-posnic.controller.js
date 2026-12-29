@@ -1165,6 +1165,12 @@ class AskPosnicController {
           preferences,
           question
         );
+      const accessReply = await require('../services/ai-assist-access').statusReply(
+        req,
+        question,
+        preferences
+      );
+      if (accessReply) return res.json({ type: 'success', data: accessReply });
       const directoryQuery = require('../services/ai-assist-directory-query').request(question);
       if (directoryQuery && req.assistAccess.cloud) {
         const chat = await platform.saveMessage(req, req.body.conversation_id, 'user', {
@@ -3526,7 +3532,7 @@ class AskPosnicController {
         const manualCash =
           state === 'community' &&
           questionIntent === 'sale_checkout_action' &&
-          /^(?:sell|ring up) (?:it|this|that) (?:for |in )?cash[.!?]?$/i.test(question.trim());
+          require('../services/ai-assist-price-estimate').communityCashRequest(question);
         await platform.saveMessage(
           req,
           conversation_id,
@@ -7204,7 +7210,10 @@ class AskPosnicController {
               ranking.canRead(req.user, intent, message.payload.components))) &&
           (!message.payload.product_field ||
             (platform.capabilityAllowed(preferences, 'insights', req.user) &&
-              (message.payload.product_field !== 'cost' || financials))) &&
+              (message.payload.product_field !== 'cost' || financials) &&
+              (!message.payload.product_fields?.includes('cost') || financials) &&
+              (!message.payload.product_fields?.some((key) => key === 'price' || key === 'tax') ||
+                require('../services/ai-assist-operator').allowed(req.user, 'sales', 'read')))) &&
           (!message.payload.quote_profit ||
             require('../services/ai-assist-quote-profit').permitted(req, preferences)) &&
           (!['item_availability', 'price_estimate', 'price_estimate_help'].includes(intent) ||
@@ -7565,6 +7574,7 @@ class AskPosnicController {
           delete payload.quote_basis;
           if (payload.product_field) {
             delete payload.product_field;
+            delete payload.product_fields;
             delete payload.catalogTargetId;
             delete payload.catalog_branch;
           }

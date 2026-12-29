@@ -5909,6 +5909,187 @@ async function taxCorrectionFixture(){
  const read=()=>items.findOne({...scope,name:/^coke$/i});
  return {standard,reduced,taxes,items,fields,read};
 }
+test('catalog follow-ups distinguish current stock, assigned supplier and checkout quantities', async () => {
+  const {read,items} = await taxCorrectionFixture();
+  const made = await ask('add coke to the items price 40rs plus tax');
+  assert.match(made.answer,/18% default tax/);
+  const found = await ask('we have coke already ?');
+  const chat = (question,opts) => post('ask',{question,conversation_id:found.conversation_id},opts);
+  const suppliers = db.collection('suppliers');
+  const {insertedId: supplier_id} = await suppliers.insertOne({...scope,name:'Current Bottler'});
+  const key = {_id:(await read())._id};
+  const users = db.collection('users');
+  const {access} = await users.findOne({_id:owner});
+  try {
+    await users.updateOne({_id:owner},{$set:{'access.supplier.read':true}});
+    assert.match((await chat('What is its stock now?')).answer,/not tracked/i);
+    await items.updateOne(key,{$set:{supplier_id,supplier_name:'Obsolete Bottler',track_inventory:true,available_quantity:17}});
+    for (const [question,expected] of [
+      ['What about stock?',/coke.*17/i],
+      ['How many bottles of it do we have?',/coke.*17/i],
+      ['Which supplier do we buy it from?',/Assigned supplier: Current Bottler/],
+      ['What will the customer pay for 2?',/94\.40/],
+      ['what about 3 pieces?',/141\.60/],
+    ]) {
+      const reply = await chat(question);
+      assert.match(reply.answer,expected,question+' '+reply.answer);
+      assert.ok(!reply.proposal && !reply.action);
+    }
+    await items.updateOne(key,{$set:{selling_price:50}});
+    assert.match((await chat('What will the customer pay for two?')).answer,/118\.00/);
+    await suppliers.updateOne({_id:supplier_id},{$set:{branch_id:new ObjectId()}});
+    assert.match((await chat('Who supplies it?')).answer,/No active supplier is linked to coke/i);
+    await users.updateOne({_id:owner},{$set:{'access.supplier.read':false}});
+    await chat('Which supplier do we buy it from?',{status:403});
+    assert.equal((await read()).available_quantity,17);
+    assert.equal(await db.collection('sales').countDocuments(scope),0);
+  } finally {
+    await users.updateOne({_id:owner},{$set:{access}});
+  }
+});
+
+test('price quote corrections keep the product, reload tax and never start checkout', async () => {
+  const {read,items} = await taxCorrectionFixture();
+  await ask('add coke to the items price 40rs plus tax');
+  const before = await read();
+  for (const [question,correction] of [
+    ['What about 0 pieces?', '3'],
+    ['What about -1 pieces?', 'three'],
+    ['What about 3 or 4 pieces?', 'What about 3 pieces?'],
+    ['What will the customer pay for zero?', '3'],
+    ['What will the customer pay for 3 or 4?', '3 pieces'],
+    ['What about 100001 pieces?', '3'],
+    ['What about three or four pieces?', '3'],
+  ]) {
+    const {conversation_id} = await ask('we have coke already ?');
+    const chat = question => post('ask',{question,conversation_id});
+    const prompt = await chat(question);
+    assert.match(prompt.answer,/one positive quantity/);
+    const reply = await chat(correction);
+    assert.equal(reply.intent,'price_estimate');
+    assert.match(reply.answer,/141\.60/);
+    assert.ok(!reply.proposal && !reply.action && !reply.cash_review);
+    assert.deepEqual(await read(),before);
+  }
+  const {conversation_id} = await ask('we have coke already ?');
+  const chat = (question,opts) => post('ask',{question,conversation_id},opts);
+  await chat('what about 3 or 4 pieces?');
+  await items.updateOne({_id:before._id},{$set:{selling_price:50}});
+  assert.match((await chat('2')).answer,/118\.00/);
+  await chat('we have coke already ?');
+  await chat('what about 0 pieces?');
+  const users = db.collection('users');
+  const {access} = await users.findOne({_id:owner});
+  try {
+    await users.updateOne({_id:owner},{$set:{'access.sales.read':false}});
+    await chat('3',{status:403});
+  } finally {
+    await users.updateOne({_id:owner},{$set:{access}});
+  }
+  assert.equal(await db.collection('sales').countDocuments(scope),0);
+});
+
+test('combined product details check every requested field before reading or replaying it', async () => {
+  const {read,items} = await taxCorrectionFixture();
+  await ask('add coke to the items price 40rs plus tax');
+  const key={_id:(await read())._id};
+  await items.updateOne(key,{$set:{itemid:'CK19',track_inventory:true,available_quantity:9,company_price:22,mrp_price:55,barcode_id:'1234567890123'}});
+  const before=await read();
+  const auth={bearer:staffToken};
+  const found=await post('ask',{question:'we have coke already ?'},auth);
+  const chat=(question,opts)=>post('ask',{question,conversation_id:found.conversation_id},{...auth,...opts});
+  const history=async()=>JSON.stringify(await call(assistant+'history/'+found.conversation_id,auth));
+  const users=db.collection('users');
+  const {access}=await users.findOne({_id:cashier});
+  try {
+    await users.updateOne({_id:cashier},{$set:{'access.dashboard.financials':true}});
+    for(const [question,expected] of [
+      ['What is its price and stock?',/47\.20.*9 on hand/],
+      ['Show stock and price for CK19',/9 on hand.*47\.20/],
+      ['What is its barcode, SKU and MRP?',/1234567890123.*CK19.*55\.00/],
+      ['What is its tax and selling price?',/18% exclusive.*47\.20/],
+      ['What is the MRP and purchase cost of Coke?',/55\.00.*22\.00/],
+    ]){
+      const result=await chat(question);
+      assert.match(result.answer,expected);
+      assert.ok(!result.action&&!result.proposal);
+    }
+    assert.match(await history(),/22\.00/);
+    assert.doesNotMatch(JSON.stringify((await call(assistant+'history/'+found.conversation_id,auth)).messages.slice(2)),/product_fields|catalogTargetId/);
+    await users.updateOne({_id:cashier},{$set:{'access.sales.read':false,'access.dashboard.financials':false,'access.supplier.read':false}});
+    for(const question of ['stock and price for Coke','MRP and purchase cost for CK19','supplier and SKU for CK19'])
+      await chat(question,{status:403});
+    assert.doesNotMatch(await history(),/22\.00|47\.20/);
+    assert.match((await chat('What is the stock and SKU of Coke?')).answer,/9 on hand.*CK19/);
+    await users.updateOne({_id:cashier},{$set:{'access.item.read':false}});
+    await chat('stock and SKU for CK19',{status:403});
+    assert.doesNotMatch(await history(),/9 on hand/);
+  } finally {
+    await users.updateOne({_id:cashier},{$set:{access}});
+  }
+  assert.deepEqual(await read(),before);
+  await item('CK20',{name:'Coke',selling_price:88});
+  assert.match((await ask('Coke stock and price')).answer,/More than one/);
+  assert.match((await ask('stock and price for CK20')).answer,/88\.00/);
+  assert.equal(await db.collection('sales').countDocuments(scope),0);
+});
+
+test('Cloud status distinguishes unavailable, unconfirmed and expired access without exposing service diagnostics',async t=>{
+  const {runWithTenant}=require('../../src/db/tenant-context');
+  const beta=require('../../src/services/ai-assist-beta');
+  const original=process.env.ASK_POSNIC_BILLING_TOKEN;
+  try {
+    delete process.env.ASK_POSNIC_BILLING_TOKEN;
+    let reason;
+    const unavailable=await runWithTenant({db,tenantDb:'synthetic'},()=>beta.access(issue=>{reason=issue;}));
+    assert.deepEqual(unavailable,{cloud:false,voice:false,state:'unknown'});
+    assert.equal(reason,'configuration');
+  } finally {
+    process.env.ASK_POSNIC_BILLING_TOKEN=original;
+  }
+  const current=global.fetch;
+  let response;
+  const question='Why is Cloud access unverified?';
+  const run=async(opts={})=>post('ask',{question},opts);
+  t.mock.method(global,'fetch',async(target,options)=>{
+    if(new URL(target).pathname.endsWith('/ai-assist/access'))return response();
+    return current(target,options);
+  });
+  const cases=[
+    [()=>new Response('private service detail',{status:401}),/rejected this connection/],
+    [()=>Response.json({error:'private service detail'},{status:403}),/rejected this connection/],
+    [()=>Response.json({error:'private service detail'},{status:500}),/check failed/],
+    [()=>{throw new DOMException('private service detail','TimeoutError')},/timed out/],
+    [()=>Response.json({state:'unknown',reason:'private service detail'}),/did not confirm a plan/],
+    [()=>Response.json({state:'expired'}),/has expired/],
+    [()=>Response.json({state:'community'}),/Community Edition/],
+    [()=>Response.json({cloud:true}),/Cloud is active/],
+  ];
+  for(const [make,pattern] of cases){
+    response=make;
+    const answer=await run();
+    assert.match(answer.answer,pattern);
+    assert.ok(answer.answer.split('\n').length<=2);
+    assert.ok(!answer.proposal&&!answer.action&&!answer.cloud_offer);
+    assert.doesNotMatch(JSON.stringify(answer),/private service detail/);
+    const history=await call(assistant+'history/'+answer.conversation_id);
+    assert.doesNotMatch(JSON.stringify(history),/private service detail|rejected this connection|check failed|did not confirm a plan/);
+    const check=await call(assistant+'access');
+    assert.doesNotMatch(JSON.stringify(check),/private service detail|assistAccessIssue/);
+    if(check.state==='unknown'){
+      assert.equal(check.cloud,false);
+      assert.equal(check.mode,'read');
+      const staff=await run({bearer:staffToken});
+      assert.match(staff.answer,/shop owner/);
+      assert.doesNotMatch(staff.answer,pattern);
+    }
+  }
+  const denied={bearer:staffToken};
+  await db.collection('users').updateOne({_id:cashier},{$set:{'access.item.read':false}});
+  assert.match((await post('ask',{question:'Why can’t Assist check my stock?'},denied)).answer,/Item read access/);
+  assert.equal(await db.collection('sales').countDocuments(scope),0);
+});
+
 test('single product follow-ups keep the quantity and reload the new product price and tax',async()=>{
   const {read,items}=await taxCorrectionFixture();
   await ask('add coke to the items price 40rs plus tax');
@@ -84658,6 +84839,78 @@ test('a quoted sale asks for a method, requires review, and reconciles partial r
  assert.deepEqual(await stock(),[8,8]);
  assert.equal(await db.collection('stocklogs').countDocuments(scope),2);
  assert.match((await ask('Gross profit today')).answer,/30\.56/);
+});
+
+test('checkout language keeps the quoted pair and records only one payment and stock movement',async()=>{
+const {items,read}=await taxCorrectionFixture();
+const customer=new ObjectId();
+await db.collection('customers').insertOne({...scope,_id:customer,name:'Walk-in'});
+await db.collection('branches').updateOne({_id:branch},{$set:{default_customer:customer,currency:'INR',roundOff:false,register:[],stock_management:true}});
+const first=await ask('add coke to the items price 40rs plus tax');
+assert.match(first.answer,/18% default tax/i);
+await items.updateOne({_id:(await read())._id},{$set:{track_inventory:true,available_quantity:9}});
+const before=await read();
+
+const found=await ask('we have coke already ?');
+const next=question=>post('ask',{question,conversation_id:found.conversation_id});
+const quote=await next('What will the customer pay for 2?');
+assert.match(quote.answer,/94\.40/);
+const review=await next('Sell both for cash');
+assert.ok(review.cash_review);
+assert.equal(review.receipt_summary.total,94.4);
+assert.equal(review.receipt_summary.lines[0].item_id,first.itemId);
+assert.equal(await db.collection('sales').countDocuments(scope),0);
+assert.deepEqual(await read(),before);
+const pay=()=>post('cash-sales/'+review.cash_review+'/confirm',{revision:0,cash_received:'100'});
+const receipt=await pay(),retry=await pay();
+assert.equal(retry.duplicate,true);
+assert.equal(receipt.sales_id,retry.sales_id);
+const sales=await db.collection('sales').find(scope).toArray();
+assert.equal(sales.length,1);
+const bill=sales[0];
+assert.deepEqual([bill.sales_sub_total,bill.tax,bill.sales_total],[80,14.4,94.4]);
+assert.deepEqual([bill.payment_status,bill.cash_received,bill.change_due],['Paid',100,5.6]);
+const after=await read();
+assert.deepEqual([after.tax,after.selling_price,after.available_quantity],[18,40,7]);
+const moves=await db.collection('stocklogs').find({view_item_id:before._id}).toArray();
+assert.deepEqual(moves.map(m=>[m.opening_balance,m.closing_balance]),[[9,7]]);
+const cash=await ask('Show total cash sales today'),tax=await ask('How much tax did we collect today?');
+assert.match(cash.answer,/94\.40/);
+assert.match(tax.answer,/14\.40/);
+});
+test('payment inquiries after a quote check outlet settings without authorizing a sale',async t=>{
+ const {start,items,id}=await discountedQuoteFixture();
+ const begin=()=>start('How much for 2 Coke including tax?');
+ for(const wording of ['Make the bill','Go ahead and bill those','Proceed to checkout','Checkout these items']){
+   const next=await begin();
+   assert.match((await next(wording)).answer,/How will the customer pay/);
+   const review=await next('cash');
+   assert.equal(review.receipt_summary.total,94.4);
+   await post('cash-sales/'+review.cash_review+'/cancel',{revision:0});
+ }
+ const next=await begin();
+ const inquiry=await next('Can I pay by card?');
+ assert.match(inquiry.answer,/Card is enabled/);
+ assert.ok(!inquiry.action&&!inquiry.cash_review);
+ const methods=db.collection('payment_method');
+ const {insertedId}=await methods.insertOne({...scope,payment_field:'Card',enabled:false});
+ t.after(()=>methods.deleteOne({_id:insertedId}));
+ const disabled=await next('Can I pay by card?');
+ assert.match(disabled.answer,/Card is unavailable/);
+ assert.ok(!disabled.action&&!disabled.cash_review);
+ const review=await next('Bill these, cash please');
+ assert.equal(review.receipt_summary.total,94.4);
+ await post('cash-sales/'+review.cash_review+'/cancel',{revision:0});
+ const bare=await begin();
+ await bare('What if they pay cash?');
+ assert.ok(!(await bare('cash')).cash_review);
+ for(const q of ['Sell all three for cash','Sell both for cash']){
+   const wrong=await (await start('How much for 4 Coke including tax?'))(q);
+   assert.match(wrong.answer,/quote is for 4/);
+   assert.ok(!wrong.cash_review);
+ }
+ assert.equal(await db.collection('sales').countDocuments(scope),0);
+ assert.equal((await items.findOne({_id:id})).available_quantity,10);
 });
 
 test('quoted payment wording retains explicit counts and never confirms on a chat reply',async()=>{
