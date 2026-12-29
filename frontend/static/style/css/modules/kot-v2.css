@@ -1008,3 +1008,22 @@
 .kot-guests-dialog [role=alert]:not(:empty) {padding:4px 16px 12px;overflow-wrap:anywhere}
 .kot-workspace-dialog.kot-guests-dialog footer {flex-wrap:wrap}
 .kot-workspace-dialog.kot-guests-dialog button {min-height:44px;white-space:normal}
+
+.kot-share-dialog .kot-share-summary {
+    grid-column:1/-1;display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,160px),1fr));
+    gap:8px 22px;border-block-start:1px solid var(--theme-border-color,#dce3ed);
+    padding-block-start:12px;overflow-wrap:anywhere
+}
+.kot-share-summary:empty {display:none}
+@media(min-width:600px) {
+    .kot-share-dialog .kot-share-summary>div {flex-direction:column;align-items:start;gap:3px}
+}
+.kot-share-summary>div {display:flex;align-items:baseline;justify-content:space-between;flex-wrap:wrap;gap:4px 10px}
+.kot-share-summary strong {font-variant-numeric:tabular-nums;font-size:17px}
+.kot-workspace-dialog.kot-share-dialog button {min-height:44px;white-space:normal}
+.kot-workspace-dialog.kot-share-dialog footer {flex-wrap:wrap}
+.kot-share-dialog .kot-action-context {overflow-wrap:anywhere}
+.kot-share-dialog [role=alert]:not(:empty) {padding:6px 16px;overflow-wrap:anywhere}
+@media(max-width:520px),(max-height:680px) {
+    .kot-workspace-dialog.kot-share-dialog :is(header,footer,section) {padding:10px 14px}
+}

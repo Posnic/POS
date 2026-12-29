@@ -299,6 +299,57 @@ test('transfer with no free destination explains the empty state and cannot subm
  await app.transfer('sale');assert.match(w.document.querySelector('dialog').textContent,/No available tables/);assert.equal(w.document.querySelector('[type=submit]').disabled,true);dom.window.close();
 });
 
+test('the offline dashboard previews exact shares using the same bill math as the API',async t=>{
+ const scripts=require('../frontend/pages_css_js_map.json').dashboard.js;
+ const asset='../api/src/utils/guest-bill-split.js';
+ assert.ok(scripts.includes(asset));
+ assert.ok(scripts.indexOf(asset)<scripts.indexOf('static/script/js/modules/js/kot-workspace.js'));
+ const snapshot={guests:2,revision:'original',totalMinor:7101,currencyCode:'INR',currencyDigits:2,currencySymbol:'₹',
+   lines:[{id:'a',quantity:2,name:'Tea',amountMinor:6000,components:[{key:'base',minor:6200},{key:'discount',minor:-200}]},
+     {id:'b',quantity:1,name:'Coffee',amountMinor:1101,components:[{key:'base',minor:1000},{key:'tax',minor:101}]}]};
+ const {w,app}=setup({get:(_,done)=>done(snapshot)});
+ t.after(()=>w.close());
+ for(const file of ['static/script/js/core/captain-money.js',asset])w.eval(fs.readFileSync('frontend/'+file,'utf8'));
+ const opened=[];
+ w.CaptainPayments={open:async(...args)=>opened.push(args)};
+ await app.split('6');
+ const q=s=>w.document.querySelector(s);
+ const amounts=()=>[...w.document.querySelectorAll('[data-share-minor]')].map(e=>Number(e.dataset.shareMinor));
+ assert.deepEqual(amounts(),[3551,3550]);
+ const input=q('[name=guests]');
+ input.value='20';input.dispatchEvent(new w.Event('input'));
+ assert.equal(amounts().length,20);
+ assert.equal(amounts().reduce((a,b)=>a+b,0),7101);
+ input.value='';input.dispatchEvent(new w.Event('input'));assert.deepEqual(amounts(),[]);
+ input.value='2';input.dispatchEvent(new w.Event('input'));
+ const mode=q('[name=mode]');mode.value='items';mode.dispatchEvent(new w.Event('change'));
+ const assign=(line,guest)=>{
+   q('[data-dish="'+line+'"]').click();
+   q('.kot-share-picker [role=group] button:nth-child('+(guest+1)+')').click();
+ };
+ assign(0,1);assign(1,1);
+ assert.deepEqual(amounts(),[]);
+ q('[type=submit]').click();await flush();
+ assert.equal(opened.length,0);
+ assert.match(q('[role=alert]').textContent,/Guest 2/);
+ assign(1,2);
+ assert.deepEqual(amounts(),[6000,1101]);
+ q('[type=submit]').click();await flush();
+ assert.equal(opened.length,1);
+ const plan=opened[0][2].plan;
+ assert.deepEqual(require('../api/src/utils/guest-bill-split').split(snapshot,JSON.parse(JSON.stringify(plan))).map(g=>g.totalMinor),[6000,1101]);
+});
+test('a route change while reading the split snapshot never opens an old bill',async t=>{
+ let reply;
+ const {w,app}=setup({get:(_,done)=>{reply=done;}});
+ t.after(()=>w.close());
+ const opening=app.split('6');
+ w.location.hash='new-ticket';
+ reply({guests:2,lines:[]});
+ await opening;
+ assert.equal(w.document.querySelector('dialog'),null);
+});
+
 test('item shares cannot be sent to another branch and equal shares ignore earlier item choices',async t=>{
  let current='branch';
  const snapshot={guests:2,revision:'original',lines:[{id:'a',name:'Coffee',quantity:1}]};

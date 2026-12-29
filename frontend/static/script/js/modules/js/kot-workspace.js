@@ -876,11 +876,15 @@
     }
 
     async function split(table) {
-        const scope = branch();
+        const scope = branch(), actor = P.local.get('userid'), route = location.hash;
+        const current = () => branch() === scope && P.local.get('userid') === actor && location.hash === route;
         const snapshot = await request('get', 'sales/guestBills/table', { branchId: scope, ...(table.startsWith('takeaway:') ? {saleId:table.slice(9)} : {table_number:table}) });
-        if (branch() !== scope) return;
+        if (!current()) return;
         const d = dialog('Split payment', table.startsWith('takeaway:') ? { dine_type: 'Take away' } : { table_number: table });
         d.classList.add('kot-share-dialog');
+        d.querySelector('h3').id = 'kot-share-title';
+        d.setAttribute('aria-labelledby','kot-share-title');
+        d.querySelector('footer [data-close]').textContent = text('Close');
         d.querySelector('[type=submit]').textContent = text('Review payment');
         d.querySelector('section').innerHTML = field('Guests', 'guests', snapshot.guests, 'type="number" min="2" max="20" step="1" required') +
             '<label>' + esc(text('Split by')) + '<select name="mode"><option value="equal">' + esc(text('Equal shares')) + '</option><option value="items">' + esc(text('Items')) + '</option></select></label><div data-allocations></div>';
@@ -898,6 +902,48 @@
         try { [locale] = Intl.getCanonicalLocales((document.documentElement.lang || navigator.language || 'en').replace(/_/g,'-')); }
         catch { locale = 'en'; }
         const qty = new Intl.NumberFormat(locale,{maximumFractionDigits:12});
+        const money = amount => CaptainMoney.format(CaptainMoney.fromMinor(amount,snapshot),snapshot,locale);
+        const summary = document.createElement('div');
+        summary.className = 'kot-share-summary';
+        summary.setAttribute('role','status');
+        list.after(summary);
+        if (window.CaptainMoney && Number.isSafeInteger(snapshot.totalMinor)) {
+            const total = document.createElement('bdi');
+            total.translate = false;
+            total.textContent = money(snapshot.totalMinor);
+            d.querySelector('.kot-action-context').append(' · ', P.i18n.t('lang_total_title','Total'), ' ', total);
+        }
+        function draft() {
+            const plan = { mode: mode.value, guests: Array.from({length:guests.valueAsNumber},(_,i)=>guestName(i)), allocations:{} };
+            if (plan.mode === 'items') for (const line of snapshot.lines) {
+                const value = assigned(line);
+                plan.allocations[line.id] = plan.guests.map((_,g)=>value === 'all' || value === g ? 1 : 0);
+            }
+            return plan;
+        }
+        function preview(plan) {
+            summary.replaceChildren();
+            if (!validCount()) return;
+            if (plan.mode === 'items') {
+                if (snapshot.lines.some(missing)) return selectGuest;
+                const empty = plan.guests.filter((_,g)=>!snapshot.lines.some(line=>plan.allocations[line.id][g]));
+                if (empty.length) return text('Assign') + ' · ' + text('Items') + ' · ' + empty.join(', ');
+            }
+            // Old cached shells can still request the authoritative payment review.
+            if (!window.GuestBillMath || !window.CaptainMoney) return;
+            try {
+                const shares = window.GuestBillMath.split(snapshot,plan);
+                summary.innerHTML = shares.map(share=>'<div><bdi>' + esc(share.name) +
+                    '</bdi><strong translate="no" data-share-minor="' + esc(share.totalMinor) +
+                    '"><bdi>' + esc(money(share.totalMinor)) + '</bdi></strong></div>').join('');
+            } catch { return text('Please retry'); }
+        }
+        function updateSummary() {
+            d.querySelector('[role=alert]').textContent = '';
+            if (!validCount()) { summary.replaceChildren(); return; }
+            const issue = preview(draft());
+            if (issue) summary.textContent = issue;
+        }
         const picker = document.createElement('div');
         picker.className = 'kot-share-picker';
         picker.id = 'kot-share-picker';
@@ -917,6 +963,7 @@
         function allocations() {
             dismiss();
             list.replaceChildren();
+            updateSummary();
             if (mode.value !== 'items' || !validCount()) return;
             snapshot.lines.forEach((line,i) => {
                 const row = document.createElement('div');
@@ -953,6 +1000,7 @@
                     button.textContent = optionLabel(value);
                     button.setAttribute('aria-invalid','false');
                     dismiss(true);
+                    updateSummary();
                 };
                 options.append(choice);
             }
@@ -988,24 +1036,19 @@
                 visible[(next + visible.length) % visible.length]?.focus();
             }
         };
-        guests.onchange = mode.onchange = allocations;
+        guests.oninput = guests.onchange = mode.onchange = allocations;
+        updateSummary();
         guests.focus();
         guests.select();
         d.save(async () => {
-            const count = guests.valueAsNumber;
-            const plan = { mode: mode.value, guests: Array.from({length:count},(_,i)=>guestName(i)), allocations:{} };
-            if (plan.mode === 'items') {
+            if (!current()) throw new Error(text('Permission is required'));
+            const plan = draft();
+            const issue = preview(plan);
+            if (issue) {
                 const invalid = snapshot.lines.findIndex(missing);
-                if (invalid >= 0) {
-                    list.querySelector('[data-dish="' + invalid + '"]')?.focus();
-                    throw new Error(selectGuest);
-                }
-                for (const line of snapshot.lines) {
-                    const value = assigned(line);
-                    plan.allocations[line.id] = plan.guests.map((_,g)=>value === 'all' || value === g ? 1 : 0);
-                }
+                list.querySelector('[data-dish="' + Math.max(0,invalid) + '"]')?.focus();
+                throw new Error(issue);
             }
-            if (branch() !== scope) throw new Error(text('Permission is required'));
             await CaptainPayments.open(table, scope, { revision: snapshot.revision, plan });
         });
     }

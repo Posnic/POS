@@ -60,7 +60,7 @@ module.exports = async function diningEntry(page,{db,origin,preparePage}) {
     }
     assert.equal(await page.$eval('a:focus',a=>a.getAttribute('href')),'dashboard.html#/kot_v2');
     assert.equal(await page.$('#kb-save,#find-return,a[href*="sales/new"]'),null);
-    if(process.argv.includes('--guests-review') || process.argv.includes('--handover-review') || process.argv.includes('--merge-review') || process.argv.includes('--move-review') || process.argv.includes('--charge-review') || process.argv.includes('--note-review')){
+    if(process.argv.includes('--share-review') || process.argv.includes('--guests-review') || process.argv.includes('--handover-review') || process.argv.includes('--merge-review') || process.argv.includes('--move-review') || process.argv.includes('--charge-review') || process.argv.includes('--note-review')){
         await reviewCharges(page,{db,origin,snap,outlet:await branches.findOne(branch)});
         return;
     }
@@ -3280,6 +3280,13 @@ async function reviewCharges(page,{db,origin,snap,outlet}){
             destination=async()=>sales.find({...scope,table_number:'Patio 113'}).toArray();
         }
     }
+    if(process.argv.includes('--share-review')){
+        const id=new outlet._id.constructor();
+        bill.items.push({...line,item_id:id,item_name:'قهوة عربية · Coffee',line_id:'second',item_quantity:1,
+            item_price:11.01,item_subtotal:11.01,total_amount:11.01,
+            pricing:{...line.pricing,item_id:String(id),selling_price:11.01,catalogue_price:11.01}});
+        Object.assign(bill,{sales_sub_total:71.01,sales_total:71.01,tax:0,charges:[]});
+    }
     if(process.argv.includes('--guests-review')){
         const table=await db.collection('tableorder').insertOne({...scope,tableorder_value:'815',
             capacity:4,max_capacity:4,area:'Garden'});
@@ -3301,6 +3308,7 @@ async function reviewCharges(page,{db,origin,snap,outlet}){
     await page.setViewport({width:1366,height:768});
     await page.goto(origin+'/public/dashboard.html#/kot_v2/'+ticket.insertedId,{waitUntil:'domcontentloaded'});
     await page.waitForSelector('.kv2-order [data-action=pay]',{visible:true,timeout:90000});
+    if(process.argv.includes('--share-review'))return reviewShares(page,{snap,read});
     if(process.argv.includes('--guests-review'))return reviewGuests(page,{snap,read,sales,scope});
     if(team)return reviewHandover(page,{snap,read,team,sales,scope});
     if(merge || process.argv.includes('--move-review'))return reviewTableMove(page,{snap,read,destination});
@@ -3799,4 +3807,117 @@ async function reviewGuests(page,{snap,read,sales,scope}){
     assert.deepEqual(after.items,before.items);
     assert.deepEqual(await sales.findOne({_id:other._id}),{...other,seating_capacity_revision:writes[1].request_id});
     console.log('STATE shift guests 3 plus 1, only seating revision advanced on second bill');
+}
+
+
+async function reviewShares(page,{snap,read}){
+    const before=await read(),key=k=>page.keyboard.press(k);
+    const dialog='.kot-share-dialog[open]',input=dialog+' [name=guests]',submit=dialog+' [type=submit]';
+    const payments=[];
+    page.on('request',req=>{
+        const path=new URL(req.url()).pathname;
+        if(req.method()==='POST' && /\/(?:payments|tablePayments)\//.test(path))payments.push(path.split('/').pop());
+    });
+    await page.focus('.kv2-order [data-action=split]');
+    await key('Enter');
+    await page.waitForSelector(input+':focus',{timeout:8000});
+    await snap('shares-equal');
+    const amounts=()=>page.$$eval(dialog+' [data-share-minor]',els=>els.map(e=>Number(e.dataset.shareMinor)));
+    assert.deepEqual(await amounts(),[3551,3550]);
+    await page.keyboard.type('3');
+    assert.deepEqual(await amounts(),[2367,2367,2367]);
+    await page.setViewport({width:360,height:720});
+    await key('Tab');
+    await key('ArrowDown');
+    const dish=i=>dialog+' [data-dish="'+i+'"]';
+    await page.waitForSelector(dish(0),{timeout:5000});
+    const assign=async(i,n)=>{
+        await page.focus(dish(i));await key('Enter');
+        await page.waitForSelector(dialog+' .kot-share-picker input:focus',{timeout:3000});
+        await page.keyboard.type(String(n));await key('Enter');
+    };
+    await assign(0,1);
+    await assign(1,2);
+    await snap('shares-missing');
+    assert.equal((await amounts()).length,0);
+    await page.click(submit);
+    assert.deepEqual(payments,[]);
+    assert.ok(await page.$(dialog+' [role=alert]:not(:empty)'));
+    await page.focus(input);
+    await page.keyboard.down('Control');
+    try{await key('a');}finally{await page.keyboard.up('Control');}
+    await page.keyboard.type('2');
+    await key('Tab');
+    await snap('shares-items');
+    assert.deepEqual(await amounts(),[6000,1101]);
+    assert.ok(await page.$eval(dialog,d=>d.scrollWidth<=d.clientWidth &&
+        d.querySelector('section').scrollWidth<=d.querySelector('section').clientWidth));
+    assert.deepEqual(await read(),before);
+    assert.deepEqual(payments,[]);
+    await page.setViewport({width:1366,height:768});
+    await page.focus(submit);await key('Enter');
+    try{
+        await page.waitForSelector('.cp-guests [data-guest="1"]',{timeout:10000});
+    }catch(error){
+        await snap('shares-error');
+        console.log('STATE shift payment requests',payments);
+        throw error;
+    }
+    await snap('shares-payment');
+    const values=await page.$$eval('.cp-guests [data-guest] bdi:last-child',els=>els.map(el=>el.innerText));
+    console.log('STATE shift split review',values,payments);
+    assert.deepEqual(payments,['table']);
+    assert.deepEqual(values.map(v=>v.replace(/[^0-9.]/g,'')),['71.01','60.00','11.01']);
+    if(process.argv.includes('--share-interrupt')){
+        await page.focus('.cp-guests [data-guest="0"]');
+        await key('Enter');
+        await page.waitForSelector('#cp-received:focus',{timeout:5000});
+        await key('Enter');
+        await page.waitForSelector('.cp-review h3:focus',{timeout:5000});
+        const record='#captain-payments footer [data-action=record]';
+        const next=()=>page.waitForResponse(r=>r.url().endsWith('/tablePayments/record'),{timeout:12000});
+        await page.evaluate(()=>{
+            const api=window.PosnicPro,post=api.post;
+            api.post=function(options,success,failure,...rest){
+                if(!options.url?.endsWith('/tablePayments/record'))
+                    return post.call(this,options,success,failure,...rest);
+                api.post=post;
+                return post.call(this,options,()=>failure({status:0}),failure,...rest);
+            };
+        });
+        const first=next();
+        await page.focus(record);await key('Enter');
+        const posted=await first;
+        const payment=await posted.json();
+        assert.equal(payment.paidMinor,6000);
+        assert.equal(payment.dueMinor,1101);
+        await page.waitForSelector('.cp-pending h3:focus',{timeout:5000});
+        await snap('shares-pending');
+        const retry=next();
+        await page.focus(record);await key('Enter');
+        const reply=await retry;
+        assert.equal(reply.request().postData(),posted.request().postData());
+        const saved=await reply.json();
+        assert.equal(saved.confirmed,payment.confirmed);
+        assert.equal(saved.payments.length,1);
+        assert.equal(saved.dueMinor,1101);
+        await page.waitForSelector('.cp-receipt h3:focus',{timeout:5000});
+        await snap('shares-recovered');
+        const order=await read();
+        assert.equal(order.captain_payments.length,1);
+        assert.equal(order.payment_status,'Unpaid');
+        assert.equal(order.sales_total,before.sales_total);
+        console.log('STATE shift interrupted share recovered once with 1101 due');
+        return;
+    }
+    const release=page.waitForResponse(r=>r.url().endsWith('/tablePayments/release'),{timeout:7000});
+    await key('Escape');
+    assert.equal((await release).status(),200);
+    await page.waitForFunction(()=>!document.querySelector('.cp-guests')?.offsetParent,{timeout:8000});
+    const after=await read();
+    assert.equal(after.payment_status,'Unpaid');
+    assert.equal(after.sales_total,before.sales_total);
+    assert.deepEqual(after.items,before.items);
+    assert.equal(after.captain_payments,undefined);
+    assert.equal(after.captain_payment_plan,undefined);
 }
