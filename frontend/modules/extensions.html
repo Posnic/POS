@@ -60,6 +60,15 @@
       background:var(--theme-body-bg,#f5f7fb);min-height:100vh;
     }
     #extensions .px-cash {color:var(--px-ink);background:var(--px-paper);text-align:start;overflow-wrap:anywhere;border-radius:12px}
+    #extensions .px-stock-row,#extensions .px-stock-head {display:flex;align-items:center;justify-content:space-between;gap:10px 20px;flex-wrap:wrap}
+    #extensions .px-stock-head {margin-block-end:16px}
+    #extensions .px-stock-head bdi {font-size:14px;color:var(--px-muted)}
+    #extensions .px-stock-row {padding-block:16px;border-block-start:1px solid var(--px-line);font-variant-numeric:tabular-nums}
+    #extensions .px-stock-info {flex:1 1 230px;min-width:0}
+    #extensions .px-stock-info p {color:var(--px-muted);font-size:14px;margin:4px 0 0}
+    #extensions .px-stock-row .btn {margin:0!important}
+    #extensions .px-stock-tip {padding:12px 16px;background:var(--px-wash);border-inline-start:3px solid var(--px-accent);font-size:14px;line-height:1.55;border-radius:4px}
+    #extensions .px-stock-row .btn-light,#extensions .px-stock-head .btn-light {background:var(--px-paper);border:1px solid var(--px-line);color:var(--px-ink)}
     #extensions .px-cash h5 {font-weight:650;letter-spacing:-.25px;margin-bottom:4px}
     #extensions .px-cash .btn {min-height:44px;max-width:100%;white-space:normal;border-radius:8px;margin-inline-end:.5rem;font-weight:550;font-size:14px}
     #extensions .px-cash .btn-primary {background:#3453bf;border-color:#3453bf;color:white}

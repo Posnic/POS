@@ -266,7 +266,7 @@ async function paymentRecoveryClient(t, scope, endpoint = 'cash-recovery') {
       req.user = {
         _id: role === 'other' ? second : manager,
         usertype: 'cashier',
-        access: { extensions: { manage: role !== 'staff' }, sales: { write: role !== 'no-sales' } },
+        access: { extensions: { manage: role !== 'staff' }, items: { read: role !== 'no-items', write: !['no-items', 'readonly'].includes(role) }, sales: { write: role !== 'no-sales' } },
       };
       next();
     },
@@ -295,6 +295,138 @@ async function paymentRecoveryClient(t, scope, endpoint = 'cash-recovery') {
   }
   return { manager, request, url };
 }
+
+async function openRecovery(t, url, width) {
+  const { renderer } = require('../../tests/helpers/extension-renderer.cjs');
+  const page = await renderer(t, { width, height: 840 });
+  page.setDefaultTimeout(5000);
+  await page.goto(new URL('/installation/recovery', url).href);
+  const root = require('node:path').resolve(__dirname, '../../frontend');
+  await page.setContent(require('node:fs').readFileSync(root + '/modules/extensions.html', 'utf8'));
+  await page.addStyleTag({ path: root + '/static/style/css/bootstrap.min.css' });
+  await page.evaluate(() => {
+    const { window, document } = globalThis;
+    window.$ = selector => ({
+      hide() { document.querySelectorAll(selector).forEach(n => { n.style.display = 'none'; }); },
+      show() { document.querySelectorAll(selector).forEach(n => { n.style.display = 'block'; }); },
+    });
+    document.documentElement.lang = 'de-DE';
+    window.PosnicPro = {
+      HideSideBarModal() {}, local: { get: () => 'practice' }, i18n: { t: (key, fallback) => fallback },
+      async request(params, done, fail) {
+        if (params.url === 'extensions/v1') return done({ canManage: true, extensions: [] });
+        if (params.url.endsWith('/installation/status')) return done({ available: false });
+        const response = await fetch(params.url.slice('extensions/v1'.length), {
+          method: params.method, headers: { 'Content-Type': 'application/json', Authorization: 'manager' },
+          body: params.data,
+        });
+        const body = await response.json();
+        if (response.ok) done(body);
+        else fail({ responseJSON: body });
+      },
+    };
+  });
+  await page.addScriptTag({ path: root + '/static/script/js/modules/js/extensions.js' });
+  await page.evaluate(() => globalThis.PosnicPro.extensions.showDataTablePage('recovery'));
+  return page;
+}
+
+test('stock review keeps branch edits local and only requests a retry of existing stock', {
+  skip: !process.env.PLAYWRIGHT_MODULE,
+}, async t => {
+  const saved = { POSNIC_EXTENSION_STOCK_V1: process.env.POSNIC_EXTENSION_STOCK_V1,
+    SYNC_OUTBOX_ENABLED: process.env.SYNC_OUTBOX_ENABLED };
+  t.after(() => {
+    for (const key of ['POSNIC_EXTENSION_STOCK_V1', 'SYNC_OUTBOX_ENABLED']) {
+      if (saved[key] === undefined) delete process.env[key];
+      else process.env[key] = saved[key];
+    }
+  });
+  process.env.POSNIC_EXTENSION_STOCK_V1 = '1';
+  process.env.SYNC_OUTBOX_ENABLED = 'true';
+  const { context: { scope }, item } = await fixture();
+  const items = db.collection('items');
+  const stock = { pending: true, sequence: 2, acknowledged: 1, total: -1000, base: 4000,
+    key: 'a'.repeat(64), profile: 'b'.repeat(64), trail: [require('node:crypto').randomUUID()] };
+  await items.updateOne({ _id: item._id }, { $set: { '_syncMeta.stock': stock, updated_date: new Date() } });
+  const row = await items.findOne({ _id: item._id });
+  await items.insertMany([
+    { ...row, _id: new ObjectId(), name: 'Private branch', branch_id: new ObjectId() },
+    { ...row, _id: new ObjectId(), name: 'Other shop', license: new ObjectId() },
+  ]);
+  const { request, url } = await paymentRecoveryClient(t, scope, 'stock-recovery');
+  const page = await openRecovery(t, url, 890);
+  const capture = async name => {
+    if (process.env.PRINT_EVIDENCE_DIR) await page.screenshot({
+      path: require('node:path').join(process.env.PRINT_EVIDENCE_DIR, name + '.png'), fullPage: true,
+    });
+  };
+  await page.getByText('Stock changes are waiting for confirmation.').waitFor();
+  await capture('stock-entry');
+  await page.getByRole('button', { name: 'Review stock sync' }).click();
+  await page.getByText('Candle', { exact: true }).waitFor();
+  assert.equal(await page.evaluate(() => globalThis.document.activeElement.textContent), 'Stock sync');
+  await capture('stock-review');
+  const data = await request('');
+  assert.equal(data.items.length, 1);
+  assert.doesNotMatch(JSON.stringify(data), /Other shop|Private branch|trail|profile|aaaaaaaa|_syncMeta/);
+  const retry = { id: data.items[0].id, revision: data.items[0].revision };
+  for (const role of ['staff', 'key', 'no-items', 'revoked']) {
+    await request('', role, 403);
+    await request(retry, role, 403);
+  }
+  assert.equal((await request('', 'readonly')).canRetry, false);
+  await request(retry, 'readonly', 403);
+  await request({ ...retry, available_quantity: 99 }, 'manager', 422);
+  await request({ ...retry, revision: '0'.repeat(64) }, 'manager', 409);
+  const markers = db.collection('sync_outbox');
+  const key = { documentId: item._id, collection: 'items' };
+  assert.equal(await markers.countDocuments(key), 0);
+  await page.getByRole('button', { name: 'Request sync' }).focus();
+  await page.keyboard.press('Enter');
+  await page.getByText(/Sync requested/).waitFor();
+  assert.equal(await markers.countDocuments(key), 1);
+  await request(retry, 'manager', 409);
+  assert.equal((await markers.findOne(key)).revision, 1);
+  assert.deepEqual(await items.findOne({ _id: item._id }), row);
+  assert.equal(await db.collection('sales').countDocuments({ license: scope.license }), 0);
+  await markers.updateOne(key, { $set: { attempts: 3, lastError: 'private fixture error' } });
+  await page.setViewportSize({ width: 320, height: 800 });
+  await page.evaluate(() => { globalThis.document.documentElement.dir = 'rtl'; });
+  await page.getByRole('button', { name: 'Refresh stock' }).click();
+  await page.getByText(/Check the original/).waitFor();
+  assert.doesNotMatch(await page.locator('body').innerText(), /private fixture error/);
+  assert.ok(await page.evaluate(() => globalThis.document.documentElement.scrollWidth <= globalThis.innerWidth));
+  await capture('stock-narrow');
+  await markers.updateOne(key, { $set: { lastError: 'gateway /v1/sync/push -> 409' } });
+  await request(retry, 'manager', 409);
+  await page.getByRole('button', { name: 'Refresh stock' }).click();
+  await page.getByText(/Stock needs review/).waitFor();
+  assert.equal(await page.getByRole('button', { name: 'Request sync' }).count(), 0);
+  assert.equal((await markers.findOne(key)).revision, 1);
+  await items.updateOne({ _id: item._id }, { $unset: { '_syncMeta.stock.pending': '' } });
+  await request(retry, 'manager', 409);
+  await page.getByRole('button', { name: 'Refresh stock' }).click();
+  await page.getByText(/No pending extension stock/).waitFor();
+  await page.getByRole('button', { name: 'Back to Recovery' }).click();
+  await page.getByRole('button', { name: 'Review stock sync' }).waitFor();
+  await page.getByText('No pending extension stock changes on this till.').waitFor();
+  const batch = Array.from({length: 26}, (_, index) => ({ ...row, _id: new ObjectId(),
+    name: 'Inventory ' + index + ' رصيد ' + 'test'.repeat(18) }));
+  await items.insertMany(batch);
+  await page.getByRole('button', { name: 'Review stock sync' }).click();
+  await page.getByRole('button', { name: 'Next items' }).waitFor();
+  assert.equal(await page.locator('.px-stock-row').count(), 25);
+  assert.ok(await page.evaluate(() => globalThis.document.documentElement.scrollWidth <= globalThis.innerWidth));
+  await page.getByRole('button', { name: 'Next items' }).click();
+  await page.getByText(batch[25].name).waitFor();
+  assert.equal(await page.locator('.px-stock-row').count(), 1);
+  const beforeCount = await markers.countDocuments();
+  await page.evaluate(() => { globalThis.PosnicPro.local.get = () => 'different-shop'; });
+  await page.getByRole('button', { name: /Request sync/ }).click();
+  await page.getByText(/Sync request unconfirmed/).waitFor();
+  assert.equal(await markers.countDocuments(), beforeCount);
+});
 
 async function interruptedCapture(capture = true) {
   const f = await fixture(false, 'example.provider');
@@ -417,7 +549,6 @@ test('disabled provider recovery requires the original verified capture without 
 for (const method of ['cash', 'card', 'split', 'dojo']) test('manager screen settles one branch ' + method + ' sale through real recovery routes', {
   skip: !process.env.PLAYWRIGHT_MODULE,
 }, async t => {
-  const { renderer } = require('../../tests/helpers/extension-renderer.cjs');
   const interrupted = method === 'cash' ? null : method === 'dojo' ? await interruptedCapture() :
     await interruptedTerminal(false, method);
   const f = interrupted?.f || await fixture(false, 'example.cash');
@@ -431,36 +562,7 @@ for (const method of ['cash', 'card', 'split', 'dojo']) test('manager screen set
   });
   const prepared = interrupted ? null : await preparePayment(f.context, f.input);
   const { manager, url } = await paymentRecoveryClient(t, scope);
-  const page = await renderer(t, { width: method === 'split' ? 320 : 920, height: 840 });
-  page.setDefaultTimeout(5000);
-  await page.goto(new URL('/installation/recovery', url).href);
-  const root = require('node:path').resolve(__dirname, '../../frontend');
-  await page.setContent(require('node:fs').readFileSync(root + '/modules/extensions.html', 'utf8'));
-  await page.addStyleTag({ path: root + '/static/style/css/bootstrap.min.css' });
-  await page.evaluate(() => {
-    const { window, document } = globalThis;
-    window.$ = selector => ({
-      hide() { document.querySelectorAll(selector).forEach(n => { n.style.display = 'none'; }); },
-      show() { document.querySelectorAll(selector).forEach(n => { n.style.display = 'block'; }); },
-    });
-    document.documentElement.lang = 'de-DE';
-    window.PosnicPro = {
-      HideSideBarModal() {}, local: { get: () => 'practice' }, i18n: { t: (key, fallback) => fallback },
-      async request(params, done, fail) {
-        if (params.url === 'extensions/v1') return done({ canManage: true, extensions: [] });
-        if (params.url.endsWith('/installation/status')) return done({ available: false });
-        const response = await fetch(params.url.slice('extensions/v1'.length), {
-          method: params.method, headers: { 'Content-Type': 'application/json', Authorization: 'manager' },
-          body: params.data,
-        });
-        const body = await response.json();
-        if (response.ok) done(body);
-        else fail({ responseJSON: body });
-      },
-    };
-  });
-  await page.addScriptTag({ path: root + '/static/script/js/modules/js/extensions.js' });
-  await page.evaluate(() => globalThis.PosnicPro.extensions.showDataTablePage('recovery'));
+  const page = await openRecovery(t, url, method === 'split' ? 320 : 920);
   const click = name => page.getByRole('button', { name, exact: true }).click();
   if (method !== 'cash') {
     await click('Review terminal sales');

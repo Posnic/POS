@@ -184,6 +184,103 @@
   function status(value) {
     document.getElementById("extensions_status").textContent = value;
   }
+  function stockReview(body, current) {
+    const t = (key, fallback) => PosnicPro.i18n?.t?.("lang_extension_stock_" + key, fallback) || fallback;
+    const endpoint = "/installation/stock-recovery";
+    const el = (tag, text, css) => {
+      const node = document.createElement(tag);
+      node.textContent = text;
+      if (css) node.className = css;
+      return node;
+    };
+    const button = (text, click, primary) => {
+      const control = el("button", text, "btn mb-2 " + (primary ? "btn-primary" : "btn-light"));
+      control.type = "button";
+      control.onclick = click;
+      return control;
+    };
+    const entry = button(t("open", "Review stock sync"), () => load());
+    entry.classList.add("mr-2");
+    const back = () => PosnicPro.extensions.showDataTablePage("recovery", null, "stock");
+    const pending = t("pending", "Waiting for confirmation");
+    const refresh = t("refresh", "Refresh stock");
+    let view = 0;
+    async function load(after) {
+      const version = ++view;
+      if (!body.isConnected) return;
+      const heading = el("h5", t("heading", "Stock sync"));
+      heading.tabIndex = -1;
+      const message = el("p", t("checking", "Checking this till…"), "px-stock-tip");
+      message.setAttribute("role", "status");
+      const exit = button(t("back", "Back to Recovery"), back);
+      body.classList.add("px-cash");
+      body.replaceChildren(heading, message, exit);
+      heading.focus();
+      try {
+        current();
+        const data = await request(endpoint + (after ? "?after=" + encodeURIComponent(after) : ""));
+        current();
+        if (!body.isConnected || view !== version) return;
+        const items = data.items;
+        const header = el("div", "", "px-stock-head");
+        const title = el("div", "");
+        header.append(title);
+        heading.before(header);
+        title.append(heading, el("bdi", data.branch));
+        heading.focus();
+        const controls = el("div", "", "d-flex flex-wrap");
+        header.append(button(refresh, () => load()));
+        controls.append(exit);
+        body.append(controls);
+        if (!items.length) {
+          message.textContent = t("empty", "No pending extension stock changes on this till.");
+          return;
+        }
+        message.textContent = t("help", "Check the original sales and stock records before retrying. Requesting sync does not change quantities or repeat a sale.");
+        const list = el("ul", "", "list-unstyled");
+        body.insertBefore(list, controls);
+        for (const item of items) {
+          const row = el("li", "", "px-stock-row");
+          const line = el("div", "", "px-stock-info");
+          line.append(el("bdi", item.name || item.id, "font-weight-bold me-2"));
+          const quantity = item.quantity == null ? "—" : new Intl.NumberFormat(document.documentElement.lang || undefined, { maximumFractionDigits: 3 }).format(item.quantity);
+          const value = el("span", t("balance", "On this till") + " ");
+          value.append(el("bdi", quantity));
+          row.append(line, value);
+          const state = el("p", item.state === "review"
+            ? t("review", "Stock needs review. Compare this till with the shop records. Keep the queue and contact your administrator.")
+            : item.state === "retry" ? t("retry", "The last upload failed. Check the connection before retrying.")
+              : item.state === "queued" ? t("queued", "Queued for sync") : pending, "mb-2");
+          state.setAttribute("role", "status");
+          line.append(state);
+          if (data.canRetry && ["retry", "pending"].includes(item.state)) {
+            const sync = button(t("request", "Request sync"), async () => {
+              if (sync.disabled || !row.isConnected) return;
+              sync.disabled = true;
+              try {
+                current();
+                const reply = await request(endpoint, { id: item.id, revision: item.revision });
+                current();
+                if (reply.queued !== true) throw new Error();
+                state.textContent = t("requested", "Sync requested. Refresh stock to check for confirmation.");
+              } catch {
+                state.textContent = t("changed", "Sync request unconfirmed. Refresh stock and check the branch before trying again.");
+              }
+            }, true);
+            sync.setAttribute("aria-label", t("request", "Request sync") + " · " + (item.name || item.id));
+            row.append(sync);
+          }
+          list.append(row);
+        }
+        if (data.more) controls.prepend(button(t("next", "Next items"), () => load(items.at(-1).id)));
+      } catch {
+        if (!body.isConnected || view !== version) return;
+        message.textContent = t("failed", "Stock review unavailable. Check the branch, connection and item permissions.");
+        exit.before(button(refresh, () => load(after)));
+      }
+    }
+    return entry;
+  }
   function paymentRecovery(body, item, current, terminal) {
     const t = (key, fallback) => PosnicPro.i18n?.t?.("lang_extension_cash_" + key, fallback) || fallback;
     const endpoint = terminal ? "/installation/terminal-recovery" : "/installation/cash-recovery";
@@ -522,6 +619,32 @@
       current();
       if (!inventory.items.length) note.textContent = (issue ? issue + " " : "") +
         "No installed extensions need recovery in this shop.";
+      if (inventory.canReviewStock) {
+        section.style.maxWidth = "none";
+        const review = stockReview(body, current);
+        body.classList.add("px-cash");
+        if (!inventory.items.length && !issue) note.textContent = PosnicPro.i18n?.t?.("lang_extension_stock_intro", "Review pending stock changes on this till, even after an extension is removed.") || "Review pending stock changes on this till, even after an extension is removed.";
+        const summary = document.createElement("div");
+        summary.className = "px-stock-row";
+        const notice = document.createElement("div");
+        notice.className = "px-stock-info";
+        notice.setAttribute("role", "status");
+        summary.append(notice, review);
+        body.append(summary);
+        request("/installation/stock-recovery").then(function (data) {
+          current();
+          if (!summary.isConnected) return;
+          const pending = data.items.length > 0;
+          const key = pending ? "lang_extension_stock_waiting" : "lang_extension_stock_empty";
+          const text = pending ? "Stock changes are waiting for confirmation." : "No pending extension stock changes on this till.";
+          notice.textContent = PosnicPro.i18n?.t?.(key, text) || text;
+          if (pending) review.classList.replace("btn-light", "btn-primary");
+        }).catch(function () {
+          const text = "Open stock review to check sync status.";
+          notice.textContent = PosnicPro.i18n?.t?.("lang_extension_stock_unknown", text) || text;
+        });
+        if (recoveryId === "stock") review.focus();
+      }
       inventory.items.forEach(function (item) {
         var panel = document.createElement("div");
         panel.className = "border rounded p-3 mb-2";

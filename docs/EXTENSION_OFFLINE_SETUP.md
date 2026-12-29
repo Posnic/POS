@@ -265,6 +265,32 @@ local. This scenario covers sequential changes with delayed delivery. Two
 independent offline changes to the same starting balance require separate
 movement reconciliation.
 
+### Review pending stock after reconnecting
+
+This workflow is for the isolated desktop stock trial. Keep the trial disabled
+for customers. A manager with extension management and item read access can open
+**Extensions → Recovery → Review stock sync** on the affected till, even when
+the originating extension has been removed. Verify the branch name first.
+The quantities shown are local balances. They can differ from cloud stock.
+
+1. Compare the original sales and receipts with the shop records. Do not create
+   another sale, take payment again or change the quantity to clear a warning.
+2. For an upload failure, restore the connection. **Request sync** asks the
+   local queue to send the existing item. It requires item write access and
+   priority sync. A queued request does not confirm receipt. If the request
+   times out, refresh before taking any other action.
+3. Choose **Refresh stock**. An item stays pending until a matching confirmation
+   returns to this till. Review subsequent pages and compare actual balances
+   across the tills and the shop. An empty list covers only pending extension
+   movements on this branch and till. It cannot confirm unrelated sales or
+   identify every legacy edit.
+4. For **Stock needs review**, preserve the local database and queue. Escalate
+   to the shop administrator with the branch, item and time. Reconcile physical
+   stock, authorized adjustments and the original sales. If a genuine delivery
+   resolves a shortfall, record it through the ordinary receiving workflow and
+   let sync retry. Never delete receipts or force a checkpoint. Conflicting
+   restored histories require a separate reviewed reconciliation.
+
 ### Interrupted extension payments
 
 If the terminal accepted a request but the till lost its reply, keep the original payment open for reconciliation. Check the original terminal transaction and the shop’s sale history. Never initiate another charge, switch tenders or cancel the reservation to clear an uncertain state. An unresolved intent or terminal session does not prove that money moved or that the transaction failed. Escalate unmatched records for reconciliation.

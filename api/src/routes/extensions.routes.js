@@ -356,13 +356,65 @@ function createRouter({
       respondError(res, error);
     }
   });
+  const stockRecovery = require('../services/extension-stock-recovery');
+  async function stockReview(req, res) {
+    const scope = req.installScope;
+    const write = req.method === 'POST';
+    const canRead = (user) => activeManager(user) && access.allowed(user, 'items', 'read');
+    const guard = async () => {
+      let fresh;
+      try {
+        fresh = await operator.revalidateOperator(req);
+      } catch {
+        access.fail('Sign in again.', 403);
+      }
+      if (
+        !stockRecovery.enabled() ||
+        !canRead(req.user) ||
+        !canRead(fresh) ||
+        String(fresh._id || fresh.id) !== String(req.user._id || req.user.id) ||
+        String(req.tenantContext?.licenseId) !== String(scope.license) ||
+        String(req.tenantContext?.branchId) !== String(scope.branchId) ||
+        (write &&
+          (!access.allowed(fresh, 'items', 'write') || !access.allowed(req.user, 'items', 'write')))
+      )
+        access.fail('Check branch and item permissions.', 403);
+      return access.allowed(fresh, 'items', 'write') && access.allowed(req.user, 'items', 'write');
+    };
+    res.set('Cache-Control', 'no-store');
+    try {
+      await guard();
+      if (write) {
+        if (!req.is('application/json')) access.fail('JSON required.', 415);
+        return res.json(await stockRecovery.retry(req.db, scope, req.body, guard));
+      }
+      const result = await stockRecovery.list(req.db, scope, req.query.after);
+      res.json({ ...result, canRetry: (await guard()) && require('../sync/outbox').isEnabled() });
+    } catch (error) {
+      if ([403, 409, 415, 422, 503].includes(error.status)) return respondError(res, error);
+      res.status(503).json({
+        error: { code: 'stock_review_unavailable', message: 'Stock review unavailable.' },
+      });
+    }
+  }
+  installer.get('/stock-recovery', stockReview);
+  installer.post(
+    '/stock-recovery',
+    rateLimit({ windowMs: 60000, limit: 30, standardHeaders: 'draft-8', legacyHeaders: false }),
+    stockReview
+  );
   installer.get('/recovery', async (req, res) => {
     try {
       const items = await require('../services/extension-recovery').list(req.db, req.installScope);
       const canRecoverCash = activeManager(req.user) && access.allowed(req.user, 'sales', 'write');
-      res
-        .set('Cache-Control', 'no-store')
-        .json({ items, canRecoverCash, canRecoverTerminal: canRecoverCash });
+      res.set('Cache-Control', 'no-store').json({
+        items,
+        canRecoverCash,
+        canRecoverTerminal: canRecoverCash,
+        ...(stockRecovery.enabled() &&
+          activeManager(req.user) &&
+          access.allowed(req.user, 'items', 'read') && { canReviewStock: true }),
+      });
     } catch (error) {
       respondError(res, error);
     }
