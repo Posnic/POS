@@ -4706,6 +4706,14 @@ td.payable-total, td.pay_amount_total, td.discount-percentage-line-heigth { padd
     .quotes-split #quotes_view_head .btn { padding-inline: 8px; }
     .quotes-split #quotes_view_head .q-actions { gap: 5px; }
 }
+#qe_save_issue {
+    color: var(--theme-text-primary, #202633);
+    background: var(--theme-card-bg, #fff);
+    border-inline-start: 4px solid var(--theme-warning-color, #b45309);
+    font-weight: 600;
+    padding: 6px 12px;
+    overflow-wrap: anywhere;
+}
 /* End quotation rail */
 
 /* Phones: the split stacks - list on top (its own scroll), document below.

@@ -99,6 +99,36 @@ test('PDF renders markup with the saved currency after an outlet change, or fina
     assert.match(printed.join(' '), /\$ 120\.00/);
 });
 
+test('Classic keeps the basket on a currency refusal and ignores duplicate saves and late callbacks', () => {
+    const { q, $, PosnicPro } = editor();
+    const calls = [], alerts = [];
+    let clears = 0;
+    PosnicPro.alert = (_, text) => alerts.push(text);
+    PosnicPro.sales = { clear: { cartItems: () => { clears++; } } };
+    PosnicPro.post = (params, done, fail) => calls.push({ params, done, fail });
+    $('body').append('<table id="sales_new_items_table"><tbody><tr>' +
+        '<td id="addSalesLineItemId_1">item</td><td id="addSalesLineItemName_1">Tea</td>' +
+        '<td id="addSalesLineItemPrice_1">25</td><td><input id="touchsale_item_qty1" value="2"></td>' +
+        '<td></td><td></td><td></td><td></td><td>1</td></tr></tbody></table>');
+    q.saveFromSale();
+    q.saveFromSale();
+    assert.equal(calls.length, 1);
+    calls[0].fail({ status: 409, responseJSON: { code: 'QUOTE_CURRENCY_UNAVAILABLE' } });
+    assert.equal(clears, 0);
+    assert.match(alerts.at(-1), /Recheck currency/);
+    q.saveFromSale();
+    assert.equal(calls.length, 2);
+    const retry = JSON.parse(calls[1].params.data);
+    assert.equal(retry.items[0].qty, 2);
+    assert.equal(retry.items[0].unit_price, 25);
+    const ok = { type: 'success', data: { id: 'quote', quote_id: 'Q001' } };
+    calls[0].done(ok);
+    assert.equal(clears, 0);
+    calls[1].done(ok);
+    calls[1].done(ok);
+    assert.equal(clears, 1);
+});
+
 test('unverified quotations cannot change the current Classic basket or load old prices', () => {
     const { q, PosnicPro } = editor();
     PosnicPro.sales = { _sourceQuoteId: 'other', loadDocumentIntoCart: () => assert.fail('loaded') };

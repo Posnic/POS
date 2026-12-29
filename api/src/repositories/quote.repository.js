@@ -215,8 +215,8 @@ class QuoteRepository extends BaseModel {
 
       /* A new quote starts from the shop's quotation defaults (settings)
          wherever the sale screen sent nothing - each stays editable on the
-         quote's preview. A defaults lookup that fails is only a nicety
-         missed, never a failed save. */
+         quote's preview. Terms are optional. The issuing currency must
+         be known before reserving a number or writing a new offer. */
       let branchMoney = context.counterQuote ? context.branchSettings : null;
       if (!branchMoney || !doc.payment_method || !doc.bank_details || !doc.terms) {
         try {
@@ -256,10 +256,16 @@ class QuoteRepository extends BaseModel {
       // Snapshot the issuing outlet once. Editing or printing a historical
       // offer must never stamp it with the current outlet's currency.
       const policy = require('../utils/currency').counterPolicy(branchMoney || {});
-      if (policy.currencyCode) {
-        doc.currencyCode = policy.currencyCode;
-        doc.currencyDigits = policy.currencyDigits;
+      if (!policy.currencyCode) {
+        return {
+          status: false,
+          code: 'QUOTE_CURRENCY_UNAVAILABLE',
+          message: 'Quotation not saved. Check the outlet currency and try again.',
+          data: null,
+        };
       }
+      doc.currencyCode = policy.currencyCode;
+      doc.currencyDigits = policy.currencyDigits;
       if (context.counterQuote) {
         doc._id = context.counterQuote.id;
         doc.counter_revision = context.counterQuote.revision;

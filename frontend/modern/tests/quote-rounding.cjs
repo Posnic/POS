@@ -77,9 +77,10 @@ exports.exercise = async (
         ),
       { url: invoice ? 'sales/keyboard-invoice' : 'sales/keyboard-quotation', payload: draft }
     );
-  let pdfRecords;
+  const classicOnly = process.argv.includes('--classic-quote-only');
+  let pdfRecords = classicOnly ? [] : undefined;
   let stock = product.available_quantity;
-  for (const [discount, rounding, total, label] of manual
+  for (const [discount, rounding, total, label] of classicOnly ? [] : manual
     ? [[1, 0, 42, 'manual']]
     : [
         [1.8, -0.2, 38, 'down'],
@@ -1021,6 +1022,86 @@ exports.exercise = async (
       assert.equal(await page.evaluate(() => window.PosnicPro.quotes._ed.lines.length), 0);
       assert.deepEqual(await ledger.findOne({ ...scope, _id: insertedId }), historical);
       console.log('STATE Classic unverified quote to blank editor by keyboard, original intact');
+      if (process.argv.includes('--quote-currency-retry')) {
+        const branches = db.collection('branches');
+        const filter = { _id: branch._id, branch_name: 'Test Bakery' };
+        const before = await branches.findOne(filter);
+        const count = await ledger.countDocuments(scope);
+        const fields = ['currency', 'currencyCode', 'currencyDigits', 'currency_code',
+          'currency_digits', 'currency_text', 'currency_type'];
+        const reset = {}, missing = {};
+        for (const key of fields) {
+          const op = Object.hasOwn(before, key) ? '$set' : '$unset';
+          (reset[op] ||= {})[key] = op === '$set' ? before[key] : '';
+          missing[key] = '';
+        }
+        await page.setViewport({ width: 1366, height: 768 });
+        await page.focus('#qe_cust_name');
+        await change('Test offer');
+        const addLine = '#quotes_edit_card button[onclick*="quotes.edAddCustom"]';
+        await wait(addLine);
+        await page.focus(addLine);
+        await wait(addLine + ':focus');
+        await press('Enter');
+        try {
+          await wait('#qe_lines .qe-l-name:focus');
+        } catch (error) {
+          await snap('line-focus');
+          console.log('STATE focus', await page.evaluate(() => [
+            document.activeElement.tagName, document.activeElement.id, document.activeElement.className,
+            window.PosnicPro.quotes._ed.lines.length, document.querySelectorAll('#qe_lines .qe-l-name').length,
+          ]));
+          throw error;
+        }
+        await change('Coffee service');
+        await page.focus('#qe_lines .qe-l-price');
+        await change('17');
+        const save = async () => {
+          await page.focus('#qe_save');
+          const response = page.waitForResponse(r =>
+            r.request().method() === 'POST' && new URL(r.url()).pathname.endsWith('/quotes'),
+            { timeout: 8000 });
+          await press('Enter');
+          return response;
+        };
+        try {
+          await branches.updateOne(filter, { $unset: missing });
+          const denied = await save();
+          assert.equal(denied.status(), 409);
+          assert.equal((await denied.json()).code, 'QUOTE_CURRENCY_UNAVAILABLE');
+          await page.waitForFunction(() => !window.PosnicPro.quotes._creating);
+          assert.equal(await ledger.countDocuments(scope), count);
+          assert.equal(await page.$eval('#qe_cust_name', el => el.value), 'Test offer');
+          assert.equal(await page.$eval('#qe_lines .qe-l-price', el => Number(el.value)), 17);
+          await wait('#qe_save_issue[role=alert]');
+          assert.match(await page.$eval('#qe_save_issue', el => el.innerText), /Recheck currency/);
+          assert.equal(await page.evaluate(() => document.activeElement.id), 'qe_save');
+          const contrast = await page.$eval('#qe_save_issue', el => {
+            const style = getComputedStyle(el);
+            const luminance = rgb => rgb.match(/[0-9.]+/g).slice(0, 3).reduce((sum, value, i) => {
+              const c = Number(value) / 255;
+              return sum + [0.2126, 0.7152, 0.0722][i] *
+                (c <= 0.04045 ? c / 12.92 : ((c + 0.055) / 1.055) ** 2.4);
+            }, 0);
+            const a = luminance(style.color), b = luminance(style.backgroundColor);
+            return (Math.max(a, b) + 0.05) / (Math.min(a, b) + 0.05);
+          });
+          console.log('STATE warning contrast', contrast);
+          assert.ok(contrast >= 4.5);
+          await snap('quote-save-refused');
+        } finally {
+          await branches.updateOne(filter, reset);
+        }
+        const accepted = await save();
+        assert.equal(accepted.status(), 200);
+        assert.equal(await page.$('#qe_save_issue'), null);
+        const saved = await ledger.findOne({ ...scope, customer_name: 'Test offer' });
+        assert.equal(saved.currencyCode, session.currency);
+        assert.equal(saved.items[0].item_name, 'Coffee service');
+        assert.equal(saved.total, 17);
+        assert.equal(await ledger.countDocuments(scope), count + 1);
+        console.log('STATE Classic currency failure retained editor, keyboard retry produced one quote');
+      }
     }
   }
 };

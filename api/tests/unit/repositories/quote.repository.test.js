@@ -172,6 +172,7 @@ describe('QuoteRepository', () => {
     jest.clearAllMocks();
     mockRequestedCollections.length = 0;
     repo = new QuoteRepository();
+    mockCollection.findOne.mockResolvedValue({ currencyCode: 'USD', currencyDigits: 2 });
     mockCounters.findOneAndUpdate.mockResolvedValue({ seq: 1 });
     mockCollection.find.mockReturnValue(mkFindChain([]));
     mockCollection.countDocuments = jest.fn().mockResolvedValue(0);
@@ -283,6 +284,36 @@ describe('QuoteRepository', () => {
     expect(mockCollection.insertOne.mock.calls[0][0]).toMatchObject(branchSettings);
   });
 
+  test.each(['missing', 'unavailable', 'symbol'])('Classic rejects %s currency before allocating a number', async (reason) => {
+    if (reason === 'unavailable') mockCollection.findOne.mockRejectedValueOnce(new Error('offline'));
+    else mockCollection.findOne.mockResolvedValueOnce(reason === 'symbol' ? { currency: '$' } : null);
+    const data = { currencyCode: 'USD', currencyDigits: 2,
+      items: [{ item_id: ITEM, item_name: 'Rice', qty: 2, unit_price: 50 }] };
+    const refused = await repo.upsertQuote(data, '', ctx);
+    expect(refused).toMatchObject({ status: false, code: 'QUOTE_CURRENCY_UNAVAILABLE' });
+    expect(mockCounters.findOneAndUpdate).not.toHaveBeenCalled();
+    expect(mockCollection.insertOne).not.toHaveBeenCalled();
+    mockCollection.findOne.mockResolvedValueOnce({ currency: '₹' });
+    mockCollection.insertOne.mockResolvedValue({ insertedId: new ObjectId(QUOTE_ID) });
+    const saved = await repo.upsertQuote(data, '', ctx);
+    expect(saved.status).toBe(true);
+    expect(mockCollection.insertOne).toHaveBeenCalledTimes(1);
+    expect(mockCollection.insertOne.mock.calls[0][0]).toMatchObject({
+      currencyCode: 'INR', currencyDigits: 2, quote_id: 'QUO-000001', total: 100,
+    });
+  });
+
+  test('trusted counter settings survive an unavailable optional terms lookup', async () => {
+    mockCollection.findOne.mockRejectedValueOnce(new Error('offline'));
+    mockCollection.insertOne.mockResolvedValue({ insertedId: new ObjectId(QUOTE_ID) });
+    const saved = await repo.upsertQuote({
+      items: [{ item_id: ITEM, item_name: 'Rice', qty: 1, unit_price: 25 }],
+    }, '', { ...ctx, branchSettings: { currencyCode: 'JPY', currencyDigits: 0 },
+      counterQuote: { id: new ObjectId(QUOTE_ID), revision: 'draft' } });
+    expect(saved.status).toBe(true);
+    expect(mockCollection.insertOne.mock.calls[0][0]).toMatchObject({ currencyCode: 'JPY', currencyDigits: 0 });
+  });
+
   test('create reserves its number and writes a quote numbered QUO-000001', async () => {
     mockCollection.insertOne.mockResolvedValue({ insertedId: new ObjectId(QUOTE_ID) });
     const r = await repo.upsertQuote(
@@ -329,6 +360,7 @@ describe('QuoteRepository', () => {
   test('a new quote starts from the shop quotation defaults, without overwriting what the till sent', async () => {
     mockCollection.insertOne.mockResolvedValue({ insertedId: new ObjectId(QUOTE_ID) });
     mockCollection.findOne.mockResolvedValue({
+      currencyCode: 'INR', currencyDigits: 2,
       quote_default_payment_method: 'UPI or bank transfer',
       quote_default_bank_details: 'HDFC0001234 / 50100234567890',
       quote_default_terms: '50% advance confirms the order.',
@@ -844,6 +876,7 @@ describe('QuoteRepository invoiced', () => {
     jest.clearAllMocks();
     mockRequestedCollections.length = 0;
     repo = new QuoteRepository();
+    mockCollection.findOne.mockResolvedValue({ currencyCode: 'USD', currencyDigits: 2 });
     mockCollection.updateOne.mockResolvedValue({ matchedCount: 1 });
   });
 

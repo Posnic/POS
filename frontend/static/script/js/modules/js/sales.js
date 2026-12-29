@@ -10315,6 +10315,7 @@ PosnicPro.quotes = {
         return { pricing_mode: 'discount', show_markup: false, id: '', quote_id: '', customer_id: '', lines: [], charges: [], valid_until: week.toISOString().slice(0, 10) };
     },
     _edShell: function () {
+        $('#qe_save_issue').remove();
         PosnicPro.HideSideBarModal();
         $('.nav-link-active,.tab-pane-active,.dropdown-item').removeClass('active');
         $('.vertical-menu li a').removeClass('active');
@@ -10765,6 +10766,39 @@ PosnicPro.quotes = {
         var ed = PosnicPro.quotes._ed || {};
         hasher.setHash(ed.id ? 'quotes/' + ed.id : 'quotes');
     },
+    // A scan or repeated shortcut must not submit a second creation while
+    // the first is awaiting confirmation. Never automatically retry a POST.
+    _createQuote: function (payload, done, fail, editor) {
+        var quotes = PosnicPro.quotes;
+        if (quotes._creating) return;
+        var attempt = {};
+        quotes._creating = attempt;
+        if (editor) $('#qe_save_issue').remove();
+        function finish(callback, result) {
+            if (quotes._creating !== attempt) return;
+            quotes._creating = null;
+            callback(result);
+        }
+        try {
+            PosnicPro.post({ url: 'quotes', data: JSON.stringify(payload), quietStatuses: [409] },
+                function (response) { finish(done, response); },
+                function (xhr) {
+                    if (xhr && xhr.status === 409 && xhr.responseJSON?.code === 'QUOTE_CURRENCY_UNAVAILABLE') {
+                        finish(function () {
+                            var message = PosnicPro.i18n.t('lang_changes_not_saved', 'Changes were not saved.') +
+                                ' ' + PosnicPro.i18n.t('lang_recheck_currency', 'Recheck currency');
+                            if (editor && quotes._ed === editor && $('#quotes_edit_card').is(':visible')) {
+                                $('<div id="qe_save_issue" role="alert"></div>')
+                                    .text(message).insertAfter('#qe_title');
+                            } else PosnicPro.alert('warning', message);
+                        });
+                    } else finish(fail, xhr);
+                });
+        } catch (error) {
+            if (quotes._creating === attempt) quotes._creating = null;
+            throw error;
+        }
+    },
     edSave: function () {
         var ed = PosnicPro.quotes._ed;
         if (!ed) { return; }
@@ -10826,7 +10860,7 @@ PosnicPro.quotes = {
         if (ed.id) {
             PosnicPro.request({ method: 'PUT', url: 'quotes/' + ed.id, data: JSON.stringify(payload) }, done, fail);
         } else {
-            PosnicPro.post({ url: 'quotes', data: JSON.stringify(payload) }, done, fail);
+            PosnicPro.quotes._createQuote(payload, done, fail, ed);
         }
     },
     /* accept / decline from the preview (server enforces the from-states) */
@@ -11569,7 +11603,7 @@ PosnicPro.quotes = {
             valid_until: week.toISOString().slice(0, 10),
             total: parseFloat(String($('#grand_total').val() || '').replace(/,/g, '')) || 0
         };
-        PosnicPro.post({ url: 'quotes', data: JSON.stringify(payload) }, function (r) {
+        PosnicPro.quotes._createQuote(payload, function (r) {
             if (r.type !== 'success') { PosnicPro.alert(r.type, r.message); return; }
             PosnicPro.alert('success', 'Quote ' + ((r.data && r.data.quote_id) || '') + ' saved');
             // Owner rule: no questions after a quote save - the cart clears
