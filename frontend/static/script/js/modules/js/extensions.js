@@ -1072,11 +1072,31 @@
           });
         } catch (error) { /* Manual entry remains available. */ }
       };
-      sourcePanel.append(summary, instructions, saved, repo, manifest, connect, disconnect, message, results);
+      var promptPanel = document.createElement("div");
+      promptPanel.setAttribute("role", "status");
+      sourcePanel.append(summary, instructions, saved, repo, manifest, promptPanel, connect, disconnect, message, results);
       body.append(sourcePanel);
       var connection, devicePrompt, githubGeneration = 0;
+      function showDevicePrompt(wait) {
+        var authorize = document.createElement("a");
+        authorize.href = "https://github.com/login/device";
+        authorize.target = "_blank";
+        authorize.rel = "noopener noreferrer";
+        authorize.textContent = "Open GitHub";
+        authorize.className = "btn btn-outline-primary mb-2";
+        var code = document.createElement("strong");
+        code.textContent = devicePrompt;
+        code.style.userSelect = "all";
+        promptPanel.className = "mb-2";
+        promptPanel.replaceChildren(authorize, document.createElement("br"),
+          "Enter this one-time code only at github.com/login/device: ", code,
+          ". Confirm the Posnic app and read-only access, then return here and choose Check authorization." +
+          (wait ? " Wait " + Math.ceil(wait/1000) + " seconds before checking again." : ""));
+      }
       function resetGitHub() {
         connection = devicePrompt = null;
+        promptPanel.replaceChildren();
+        promptPanel.className = "";
         results.textContent = "";
         disconnect.hidden = true;
         saved.disabled = repo.disabled = manifest.disabled = false;
@@ -1231,19 +1251,25 @@
             var start = await githubCall(input);
             connection = start.ref;
             disconnect.hidden = false;
-            message.textContent = devicePrompt = "Open https://github.com/login/device in your browser. Confirm the Posnic app and enter this one-time code only on GitHub: " + start.code;
+            devicePrompt = start.code;
+            message.textContent = "";
+            showDevicePrompt();
+            if (document.activeElement === document.body) promptPanel.firstChild.focus();
             connect.textContent = "Check authorization";
           } else {
             results.textContent = "";
             message.textContent = "Checking GitHub releases…";
             var response = await githubCall({action:"list",ref:connection});
             if (attempt !== githubGeneration) return;
+            message.textContent = "";
             if (response.retry) {
-              message.textContent = devicePrompt + " Wait " + Math.ceil(response.retry/1000) + " seconds before checking again.";
+              showDevicePrompt(response.retry);
               connect.textContent = "Check authorization";
               return;
             }
             devicePrompt = null;
+            promptPanel.replaceChildren();
+            promptPanel.className = "";
             connect.textContent = "Refresh releases";
             renderReleases(response.assets, response.warnings, response.unresolved);
           }
@@ -1255,6 +1281,7 @@
       };
       disconnect.onclick = async function () {
         githubGeneration++;
+        promptPanel.replaceChildren();
         connect.disabled = disconnect.disabled = true;
         results.textContent = message.textContent = "";
         try {

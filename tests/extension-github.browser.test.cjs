@@ -5,7 +5,16 @@ const fs = require('node:fs');
 const path = require('node:path');
 const { renderer } = require('./helpers/extension-renderer.cjs');
 test('private releases show warnings, scope changes stop staging and disconnect clears details', async (t) => {
-    const page = await renderer(t, { width: 910, height: 650 });
+    let desktop;
+    const page = await renderer(t, { width: 910, height: 650 }, async (app) => {
+      desktop = app;
+      await app.evaluate(({ BrowserWindow, app }) => {
+        BrowserWindow.getAllWindows()[0].webContents.setWindowOpenHandler(({ url }) => {
+          app.deviceTarget = url;
+          return { action: 'deny' };
+        });
+      });
+    });
     page.setDefaultTimeout(3000);
     await page.setContent(fs.readFileSync('frontend/modules/extensions.html', 'utf8'));
     await page.addStyleTag({ path: path.resolve('frontend/static/style/css/bootstrap.min.css') });
@@ -170,7 +179,29 @@ test('private releases show warnings, scope changes stop staging and disconnect 
     const button = (name) => page.getByRole('button', { name, exact: true });
     await button('Connect with GitHub').click();
     await page.getByText(/DEMO-CODE/).waitFor();
+    const target = 'https://github.com/login/device';
+    const link = page.getByRole('link', { name: 'Open GitHub', exact: true });
+    assert.equal(await link.evaluate((node) => document.activeElement === node), true);
+    assert.equal(await link.getAttribute('href'), target);
+    assert.equal(await link.getAttribute('rel'), 'noopener noreferrer');
+    assert.equal(await link.getAttribute('target'), '_blank');
+    if (process.env.PRINT_EVIDENCE_DIR)
+      await page.screenshot({ path: path.join(process.env.PRINT_EVIDENCE_DIR, 'GitHub-device.png'), fullPage: true });
+    if (desktop) {
+      await link.press('Enter');
+      assert.equal(await desktop.evaluate(({ app }) => app.deviceTarget), target);
+    } else {
+      await page.context().route('**/*', (route) => route.fulfill({ body: 'Synthetic device confirmation' }));
+      const opened = page.context().waitForEvent('page', { timeout: 3000 });
+      await link.press('Enter');
+      const popup = await opened;
+      await popup.waitForURL(target);
+      assert.equal(await popup.evaluate(() => window.opener === null && !document.referrer), true);
+      await popup.close();
+    }
     await button('Check authorization').click();
+    assert.equal(await link.count(), 0);
+    assert.equal(await page.getByText(/DEMO-CODE/).count(), 0);
     for (const s of [
       'Approved by Posnic',
       'Not reviewed by Posnic',
