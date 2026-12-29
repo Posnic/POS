@@ -901,6 +901,11 @@ async function run(){
             assert.deepEqual(errors,[]);
             return;
         }
+        if(process.argv.includes('--customer-directory')){
+            await require('./customer-directory.cjs')(page,fixture.db,session);
+            assert.deepEqual(errors,[]);
+            return;
+        }
         if(process.argv.includes('--customer-fields')){
             await require('./customer-fields.cjs')(page,fixture.db,session);
             assert.deepEqual(errors,[]);

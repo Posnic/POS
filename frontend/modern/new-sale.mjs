@@ -515,7 +515,7 @@ export function mountSale(root, { stockEntry, quickSale, loadSaleGuides, loadBas
         const input = get('#customer-picker input'), results = get('#customer-picker div');
         const help=get('#customer-ambiguity');
         const hint=t('lang_customer_match_hint','Similar matches. Type an email address to narrow the list.');
-        let timer, generation = 0, lookupNow, pendingCustomer, acceptCustomer;
+        let timer, generation = 0, lookupNow, pendingCustomer, customerIntent;
         const edit=get('#edit-sale-customer');
         if (createCustomer && Array.isArray(customerFields)){
             edit.textContent=t('lang_action_edit','Edit')+' · '+t('lang_customer','Customer');
@@ -549,7 +549,8 @@ export function mountSale(root, { stockEntry, quickSale, loadSaleGuides, loadBas
         function reset() {
             clearTimeout(timer);
             lookupNow=undefined;
-            pendingCustomer=acceptCustomer=false;
+            pendingCustomer=false;
+            customerIntent=undefined;
             help.hidden=true;
             help.textContent='';
             input.removeAttribute('aria-describedby');
@@ -567,8 +568,8 @@ export function mountSale(root, { stockEntry, quickSale, loadSaleGuides, loadBas
         on(get('#cancel-find'), 'click', cancelLookup);
         on(picker, 'cancel', event=>{ event.preventDefault(); cancelLookup(); });
         on(picker, 'close', () => { if(!picker.open){ input.value = ''; reset(); } });
-        on(input,'blur',()=>{ acceptCustomer=false; });
-        on(window,'blur',()=>{ acceptCustomer=false; });
+        on(input,'blur',()=>{ customerIntent=undefined; });
+        on(window,'blur',()=>{ customerIntent=undefined; });
         on(picker,'keydown',event=>{
             if(event.repeat || event.isComposing)return;
             // A filled search input otherwise consumes Escape to clear its text
@@ -590,9 +591,17 @@ export function mountSale(root, { stockEntry, quickSale, loadSaleGuides, loadBas
                 return;
             }
             const options=[...results.querySelectorAll('button')];
-            if(event.target===input && event.key==='Enter' && pendingCustomer){
+            // A fast Down press may arrive before the debounce or the response.
+            // Move focus only. Never attach a customer before seeing the row.
+            if(event.target===input && pendingCustomer && event.key==='ArrowDown' &&
+                !event.altKey && !event.ctrlKey && !event.metaKey && !event.shiftKey){
                 event.preventDefault();
-                acceptCustomer=true;
+                customerIntent='focus';
+                clearTimeout(timer);
+                lookupNow?.();
+            } else if(event.target===input && event.key==='Enter' && pendingCustomer){
+                event.preventDefault();
+                if(customerIntent!=='focus')customerIntent='select';
                 clearTimeout(timer);
                 lookupNow?.();
             } else if(event.target===input && event.key==='Enter' && options.length===1 && input.value.trim() && !options[0].dataset.customerPage){
@@ -620,6 +629,7 @@ export function mountSale(root, { stockEntry, quickSale, loadSaleGuides, loadBas
             results.scrollTop=0;
             // Enter can accept a unique typed match, never a browse or paging result.
             pendingCustomer=Boolean(query) && page===1;
+            if(focusFirst)customerIntent='focus';
             lookupNow=async()=>{
                 lookupNow=undefined;
                 try {
@@ -666,8 +676,8 @@ export function mountSale(root, { stockEntry, quickSale, loadSaleGuides, loadBas
                     if(more)rows.append(pageButton(t('lang_next_page','Next page'),page+1));
                     if(!matches.length && (query || page>1))rows.append(t('lang_no_matching_customers','No matching customers'));
                     status.replaceWith(rows);
-                    if(focusFirst && document.activeElement===input)results.querySelector('.customer-result')?.focus();
-                    if(acceptCustomer && matches.length===1 && !more && document.activeElement===input &&
+                    if(customerIntent==='focus' && document.activeElement===input)results.querySelector('.customer-result')?.focus();
+                    else if(customerIntent==='select' && matches.length===1 && !more && document.activeElement===input &&
                         input.value.trim()===query)select(matches[0]);
                 } catch {
                     if(token===generation && !life.signal.aborted && picker.open){
@@ -678,7 +688,7 @@ export function mountSale(root, { stockEntry, quickSale, loadSaleGuides, loadBas
                         results.append(button(retry,retry,()=>{input.focus();lookup(page);}));
                     }
                 } finally {
-                    if(token===generation)pendingCustomer=acceptCustomer=false;
+                    if(token===generation){ pendingCustomer=false; customerIntent=undefined; }
                 }
             };
             if(focusFirst)lookupNow();

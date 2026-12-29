@@ -36,10 +36,10 @@ module.exports=async function customerKeys(page){
         if(url.pathname!==path)return request.continue();
         pending.set(url.searchParams.get('query'),request);
     });
-    const query=async text=>{
+    const query=async (text,key='Enter')=>{
         await page.keyboard.down('Control');await press('a');await page.keyboard.up('Control');
         await page.keyboard.sendCharacter(text);
-        await press('Enter');
+        await press(key);
         const deadline=Date.now()+5000;
         while(!pending.has(text)){
             if(Date.now()>deadline)throw Error('No customer request for '+text);
@@ -55,6 +55,27 @@ module.exports=async function customerKeys(page){
     };
     const original=await page.$eval('#choose-customer',e=>e.textContent);
     await find();
+    await query('inspect','ArrowDown');
+    await press('Enter');
+    await reply('inspect','Inspect');
+    await page.waitForSelector('#customer-picker .customer-result:focus',{timeout:5000});
+    assert.equal(await page.$eval('#choose-customer',e=>e.textContent),original);
+    await press('ArrowUp');
+    assert.ok(await active());
+    await query('discard','ArrowDown');
+    await query('replace','ArrowDown');
+    await reply('discard','Discard');
+    await reply('replace','Replacement A','Replacement B');
+    await page.waitForSelector('#customer-picker .customer-result:focus',{timeout:5000});
+    assert.equal(await page.evaluate(()=>document.activeElement.textContent),'Replacement A');
+    await press('ArrowUp');
+    await query('leave','ArrowDown');
+    await press('Tab');
+    await reply('leave','Leave');
+    await page.waitForSelector('#customer-picker .customer-result',{timeout:5000});
+    assert.equal(await page.$('#customer-picker .customer-result:focus'),null);
+    await page.focus(input);
+    console.log('Down during lookup respects replacement, blur and deliberate selection');
     await query('older');await query('current');
     await reply('current','Current A','Current B');
     await page.waitForFunction(()=>document.querySelectorAll('#customer-picker div button').length===2);
