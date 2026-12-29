@@ -803,6 +803,9 @@
   "Cloud access is required.": [
     "src/controllers/ask-posnic.controller.js"
   ],
+  "Cloud access is unverified. Nothing was recorded.\\nOpen Invoices, choose the unpaid invoice and select Record payment.": [
+    "src/services/ai-assist-invoice-payment.js"
+  ],
   "Cloud and the matching POS action permission are required.": [
     "src/controllers/ask-posnic.controller.js"
   ],
@@ -2363,6 +2366,9 @@
   ],
   "Open Inventory → Items and search by name or SKU.\\nCheck the quantity for this branch. Untracked items have no stock count.": [
     "src/services/ai-assist-price-estimate.js"
+  ],
+  "Open Invoices and choose the unpaid invoice.\\nSelect Record payment and enter only what you received. Nothing was recorded.": [
+    "src/services/ai-assist-invoice-payment.js"
   ],
   "Open Low Stock for this branch and find the item.\\nSubtract the quantity on hand from the alert level to see the shortfall.": [
     "src/services/ai-assist-price-estimate.js"
