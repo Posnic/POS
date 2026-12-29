@@ -798,6 +798,11 @@ PosnicPro.users = {
         var select = $('#user_role_id').val('').prop('disabled', true).attr('aria-busy', 'true');
         if (!select.data('select2')) {
             select.select2({ width: '100%', minimumResultsForSearch: 0 });
+            select.on('select2:open.roleSearch', function () {
+                // Escape can leave Select2 suppressing the next input event.
+                // Consume that event while the newly opened search is empty.
+                $(this).data('select2').dropdown.$search.trigger('input');
+            });
         }
         select.trigger('change.select2');
         var failed = function () {

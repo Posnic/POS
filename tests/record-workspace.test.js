@@ -180,3 +180,21 @@ test('category swatches update every shape preview and clearing restores theme c
   methods.setCatTileColor('');assert.equal(d.getElementById('category_tile_shapes').style.getPropertyValue('--record-shape-color'),'var(--theme-primary-color)');
   dom.window.close();
 });
+
+test('branch and employee editors have distinct tab targets and persistent save notices', () => {
+  const {dom,w,d}=fixture();
+  try {
+    w.eval(read('frontend/static/script/js/core/record-workspace.js'));
+    w.PosnicPro.recordWorkspace.init();
+    for (const [form,kind] of [['branch_add_form','branch'],['user_form_upload','user']]) {
+      const tabs=d.querySelectorAll('#'+form+' .record-tabs [role=tab]');
+      assert.ok(tabs.length>=2);
+      for (const tab of tabs) {
+        const panel=d.getElementById(tab.getAttribute('aria-controls'));
+        assert.equal(panel.closest('form').getAttribute('id'),form);
+        assert.equal(d.getElementById(panel.getAttribute('aria-labelledby')),tab);
+      }
+      assert.equal(d.getElementById('show_last_created_'+kind).closest('[role=tabpanel]'),null);
+    }
+  } finally { dom.window.close(); }
+});
