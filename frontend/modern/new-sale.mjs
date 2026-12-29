@@ -36,7 +36,7 @@ import { mountShortcuts } from './shortcuts.mjs';
 // The host provides the authorized catalog page, checkout service and configured keys.
 import {connectDisplay,customerBasket} from './display-host.mjs';
 
-export function mountSale(root, { stockEntry, quickSale, loadSaleGuides, loadBasketFields, displayCheck, branchCountry, recoveredReceipt, readTender, readCopy, historyCorrection, savedPreview, recoverPoints, pendingPoints, pointsReview, allowDeferred, keyboardActions, loadDenominations, saleTimeZone, invoiceClient, quotationClient, refundClient, authorizeDrawer, readReceipt, findReceipt, lockedReceipt, correctPayment, correctBill, browseReceipts, receiptShare, receiptDesign, previewReceiptQr, sellerClient, parkedZone, t = (_, english) => english, catalog, firstPage, loadTiles, products, lookup, lookupFirst, scale, askQuantity = false, quickEdit = false, tipsEnabled = false, chargesEnabled = false, couponsEnabled = false, customers, findCustomers, createCustomer, customerFields, locale, currency, digits, shop, registerName, readShift, openRegister, resumeRegister, preview, pay, hold, parked, cashRecovery, previewHold, reviewCounts, resumeClassic, reviewClear, clearParked, reviewHold, cancelHold, settleHold, reviewBalance, settleBalance, canCollectCredit=true, authorizeDiscount, authorizeCheckoutDiscount, bindings, autoFocus = true, classic }) {
+export function mountSale(root, { stockEntry, quickSale, loadSaleGuides, loadBasketFields, displayCheck, branchCountry, recoveredReceipt, readTender, readCopy, historyCorrection, savedPreview, recoverPoints, pendingPoints, pointsReview, allowDeferred, keyboardActions, loadDenominations, saleTimeZone, invoiceClient, quotationClient, refundClient, authorizeDrawer, readReceipt, findReceipt, lockedReceipt, correctPayment, correctBill, browseReceipts, receiptShare, receiptDesign, previewReceiptQr, sellerClient, parkedZone, t = (_, english) => english, catalog, firstPage, loadTiles, products, lookup, lookupFirst, scale, askQuantity = false, quickEdit = false, tipsEnabled = false, chargesEnabled = false, couponsEnabled = false, customers, findCustomers, createCustomer, customerFields, locale, currency, digits, shop, registerName, checkoutMismatch, readShift, openRegister, resumeRegister, preview, pay, hold, parked, cashRecovery, previewHold, reviewCounts, resumeClassic, reviewClear, clearParked, reviewHold, cancelHold, settleHold, reviewBalance, settleBalance, canCollectCredit=true, authorizeDiscount, authorizeCheckoutDiscount, bindings, autoFocus = true, classic }) {
     const money = new Intl.NumberFormat(locale, { style: 'currency', currency,
         minimumFractionDigits: digits, maximumFractionDigits: digits }).format;
     const life = new AbortController();
@@ -157,6 +157,7 @@ export function mountSale(root, { stockEntry, quickSale, loadSaleGuides, loadBas
           <div id="change-result" dir="auto" role="status" aria-atomic="true"></div>
         </div><p id="separate-tip" hidden></p><p id="cash-reason" hidden></p><div id="cash-notes" hidden></div><div id="cash-alert" role="alert"></div>
         <button type="button" id="sale-time" aria-haspopup="dialog" hidden></button>
+        <div id="cash-register-warning" role="status" dir="auto" hidden></div>
         <footer><button id="cancel">Back</button><button class="primary" id="confirm">Confirm cash</button></footer>
       </dialog>`;
     const get = selector => root.querySelector(selector);
@@ -1741,6 +1742,36 @@ export function mountSale(root, { stockEntry, quickSale, loadSaleGuides, loadBas
     on(get('#about-design'), 'click', () => get('#design-story').showModal());
     const walletButton=get('#use-wallet');
     const later=get('#pay-later'), creditPanel=get('#credit-review'), received=get('#credit-cash');
+    // A second tab can resume another register while this review is open.
+    // Keep the quote and tender validation intact. Never retry on a storage event.
+    const registerWarning=get('#cash-register-warning');
+    let tenderDisabled=false;
+    function disablePayment(value){
+        tenderDisabled=!!value;
+        confirm.disabled=tenderDisabled || !registerWarning.hidden;
+    }
+    function refreshPaymentContext(){
+        const mismatch=dialog.open && !pending && !uncertain && checkoutMismatch?.();
+        registerWarning.hidden=!mismatch;
+        if(mismatch){
+            registerWarning.textContent=t('lang_register_open_unknown','Check the register status before trying again.');
+            if(mismatch==='register' && registerName){
+                const name=document.createElement('bdi');
+                name.textContent=registerName;
+                registerWarning.append(' ',t('lang_resume','Resume'),' ',name);
+            }
+        }
+        disablePayment(tenderDisabled);
+        return !mismatch;
+    }
+    if(checkoutMismatch){
+        on(window,'storage',event=>{
+            if(dialog.open && (event.key===null || ['cash_register_id','branch_id_set','userid'].includes(event.key)))
+                refreshPaymentContext();
+        });
+        on(window,'focus',()=>{ if(dialog.open) refreshPaymentContext(); });
+        on(dialog,'close',refreshPaymentContext);
+    }
     const given=get('#cash-given'), changePanel=get('#change-panel'), feedback=get('#change-result');
     const split=splitEditor(root,{t,on,amounts,scale:scaleMoney,money,refresh:()=>{
         if(quote && !pending && !uncertain) showTender(!!quote.wallet);
@@ -1760,7 +1791,7 @@ export function mountSale(root, { stockEntry, quickSale, loadSaleGuides, loadBas
         const counting=counter?.awaitingCount();
         const invalid=change===null || change<0;
         given.setAttribute('aria-invalid',String(invalid && !counting));
-        confirm.disabled=!!counting || invalid || !!saleTime?.rejected;
+        disablePayment(!!counting || invalid || !!saleTime?.rejected);
         feedback.textContent=counting?'':change===null
             ? counter?.error() || (precision?'Enter cash with up to '+precision+' decimal places.':'Enter cash in whole units.')
             : change<0 ? t('lang_balance_due_2','Balance due')+' · '+money(-change)
@@ -1907,7 +1938,7 @@ export function mountSale(root, { stockEntry, quickSale, loadSaleGuides, loadBas
         later.setAttribute('aria-expanded',String(partial));
         later.textContent=partial?t('lang_modern_pay_full', 'Pay in full'):t('lang_modern_pay_later', 'Pay later');
         quote.credit=undefined;
-        confirm.disabled=!!saleTime?.rejected;
+        disablePayment(!!saleTime?.rejected);
         if (selected || partial || manual) tender(t('lang_total_title', 'Total'),quote.total);
         if (selected) tender(tenderLabel(t,'Wallet'),wallet.amount);
         if (partial) {
@@ -1929,7 +1960,7 @@ export function mountSale(root, { stockEntry, quickSale, loadSaleGuides, loadBas
                     : minimum>0
                         ? (below?t('lang_modern_exceeded', 'Credit limit exceeded.')+' ':'')+t('lang_modern_minimum', 'Minimum cash today')+' · '+amount
                         : selected?t('lang_modern_zero_wallet', 'Enter 0 to use only the wallet.'):t('lang_modern_zero_cash', 'Enter 0 to leave the full amount unpaid.');
-            confirm.disabled=!valid || !!saleTime?.rejected;
+            disablePayment(!valid || !!saleTime?.rejected);
             confirm.textContent=t('lang_modern_record_due', 'Record balance due');
             if(valid){
                 const paid=minor+(selected?Math.round(wallet.amount*scaleMoney):0);
@@ -1950,7 +1981,7 @@ export function mountSale(root, { stockEntry, quickSale, loadSaleGuides, loadBas
             get('#cash-title').textContent=split.labels.title;
             confirm.textContent=split.labels.confirm;
             if(!manual.allocation){
-                confirm.disabled=true;
+                disablePayment(true);
                 return;
             }
             for(const [method,value] of Object.entries(manual.allocation))
@@ -2173,6 +2204,7 @@ export function mountSale(root, { stockEntry, quickSale, loadSaleGuides, loadBas
                 saving.hidden=false;
             }
             dialog.showModal();
+            refreshPaymentContext();
             // Opening a modal can synchronously move focus and reprice a
             // basket. Never confirm anything except the original quote.
             if(!dialog.open || quote!==directQuote || confirm.disabled || changePanel.hidden ||
@@ -2186,6 +2218,7 @@ export function mountSale(root, { stockEntry, quickSale, loadSaleGuides, loadBas
             return;
         }
         dialog.showModal();
+        refreshPaymentContext();
         details.scrollTop=0;
         if(dialog.open && quote?.pricing.walletReview) checkWallet();
         if((byKey || keyboard.active()) && quote.total===0 && !confirm.disabled){
@@ -2225,6 +2258,7 @@ export function mountSale(root, { stockEntry, quickSale, loadSaleGuides, loadBas
         if(event.key==='Enter' && event.repeat)event.preventDefault();
     });
     on(confirm, 'click', async () => {
+        if(!refreshPaymentContext()){ restoreTender(); return; }
         if (!quote || pending || saleTime?.rejected || (!creditPanel.hidden && !quote.credit)) return;
         if(!uncertain && !changePanel.hidden && !checkCash()) {
             given.focus();
@@ -2234,7 +2268,8 @@ export function mountSale(root, { stockEntry, quickSale, loadSaleGuides, loadBas
         let correctCredit=false, declined=false, blockedCredit=false;
         notes.lock(true);
         saleTime?.lock(true);
-        pending = given.disabled = confirm.disabled = get('#cancel').disabled = true;
+        pending = given.disabled = get('#cancel').disabled = true;
+        disablePayment(true);
         keyboard.lockLayout(true);
         try {
             const {draft,total,key,wallet,credit,allocation} = quote;
@@ -2535,7 +2570,8 @@ export function mountSale(root, { stockEntry, quickSale, loadSaleGuides, loadBas
             // A retry keeps the payment dialog open. Publishing a missed scan
             // behind it would let the successful retry clear the unseen alert.
             if(!dialog.open)barcode?.paymentSettled();
-            confirm.disabled = !!saleTime?.rejected;
+            disablePayment(!!saleTime?.rejected);
+            refreshPaymentContext();
             notes.lock(uncertain);
             saleTime?.lock(uncertain);
             split.lock(uncertain);

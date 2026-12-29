@@ -181,10 +181,13 @@ async function start(client) {
             throw Error('Your session changed. Reopen the till.');
         return result;
     }
+    function checkoutMismatch(){
+        const current=owner();
+        if(current.branch!==session.branch || current.user!==session.user) return 'session';
+        return session.registerId && local.get('cash_register_id')!==session.registerId ? 'register' : '';
+    }
     function check(){
-        if(owner().branch!==session.branch || owner().user!==session.user ||
-            (session.registerId && local.get('cash_register_id')!==session.registerId))
-            throw Error('Your session changed. Reopen the till.');
+        if(checkoutMismatch()) throw Error('Your session changed. Reopen the till.');
     }
     check();
     // Keep the Classic picker and its roster requests off tills without Sales Team.
@@ -531,7 +534,7 @@ async function start(client) {
                 return submit(draft,total,crypto.randomUUID(),{[method]:total});
             }
         }:undefined,
-        ...session,scale:counterScale(session.scaleEnabled,window.electronAPI?.hardware),displayCheck:check,sellerClient,branchCountry:local.get('country_setting'),shop:/\bsandbox\b/i.test(session.shop)?session.shop:session.shop+' · Sandbox',locale,t,
+        ...session,checkoutMismatch,scale:counterScale(session.scaleEnabled,window.electronAPI?.hardware),displayCheck:check,sellerClient,branchCountry:local.get('country_setting'),shop:/\bsandbox\b/i.test(session.shop)?session.shop:session.shop+' · Sandbox',locale,t,
         browseReceipts:session.canPreview?async ({page,sort,number,customer,day,id,product,history})=>{
             verifyReceiptScope();
             const result=await new Promise((resolve,reject)=>client.get({

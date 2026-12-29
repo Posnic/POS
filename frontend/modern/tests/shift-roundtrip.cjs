@@ -1,6 +1,6 @@
 const assert = require('node:assert/strict');
 
-module.exports = async function verifyShift(page, { origin, db }) {
+module.exports = async function verifyShift(page, { origin, db, preparePage }) {
     assert.ok(['localhost', '127.0.0.1'].includes(new URL(origin).hostname));
     assert.equal(new URL(page.url()).origin, origin);
     const registers = db.collection('cashregister');
@@ -221,7 +221,7 @@ module.exports = async function verifyShift(page, { origin, db }) {
             { $push: { register: { $each: extra } } });
         assert.equal(result.modifiedCount, 1);
         await page.setViewport({ width: 390, height: 768 });
-        await page.goto(origin + '/public/dashboard.html#/registers');
+        await page.goto(origin + '/public/dashboard.html#/registers', { waitUntil: 'domcontentloaded', timeout: 90000 });
         const table = '#register_overview_body';
         await page.waitForFunction(selector => document.querySelector(selector)?.rows.length === 13, {}, table);
         const target = table + ' .register-open-btn[data-idx="1"]';
@@ -544,15 +544,65 @@ module.exports = async function verifyShift(page, { origin, db }) {
     await press('Enter');
     await page.waitForSelector('#kb-save:enabled');
     await capture('shift-sale');
-    const payment = watch('/sales');
+    let payment;
     if (process.argv.includes('--compact-sale')) {
         await page.click('#open-cart');
         await page.waitForSelector('#review:enabled', { visible: true });
         await page.click('#review');
         await page.waitForSelector('#cash[open] #confirm:enabled', { visible: true });
         await capture('compact-payment');
+        if (process.argv.includes('--switch-before-save')) {
+            await page.$eval('#cash-given', input => input.select());
+            await page.keyboard.type('50');
+            const other = await page.browserContext().newPage();
+            try {
+                await preparePage?.(other);
+                await other.setViewport({ width: 1024, height: 768 });
+                await other.goto(origin + '/public/dashboard.html#/registers', { waitUntil: 'domcontentloaded', timeout: 90000 });
+                const resume = async (index, id) => {
+                    await other.bringToFront();
+                    console.log('STATE shift selecting register row', index);
+                    const button = '#register-overview-action-' + index;
+                    await other.waitForSelector(button, { visible: true, timeout: 60000 });
+                    assert.equal(await other.$eval(button, el => el.textContent.trim()), 'Resume');
+                    await other.click(button);
+                    await other.waitForSelector('#register_open_modal.show .modal-footer .btn-primary:focus');
+                    await other.keyboard.press('Enter');
+                    await other.waitForFunction(id => window.PosnicPro.registers.reportSession === id &&
+                        window.PosnicPro.registers.reportReady, {}, id);
+                    await page.bringToFront();
+                    await page.waitForFunction(id => localStorage.getItem('cash_register_id') === id, {}, id);
+                };
+                await resume(0, String(shift._id));
+                await capture('other-shift');
+                const paused = await page.$eval('#confirm', el => el.disabled);
+                if (!paused) {
+                    await page.click('#confirm');
+                    await page.waitForFunction(() => document.querySelector('#cash [role=alert]')?.textContent ||
+                        !document.querySelector('.lines')?.children.length, { timeout: 5000 });
+                    await capture('other-shift-submit');
+                }
+                assert.equal(await sales.countDocuments(), 0);
+                assert.equal(await db.collection('stocklogs').countDocuments(), 0);
+                assert.ok(paused, 'Payment still enabled after another tab switched registers');
+                assert.equal(await page.$$eval('.lines > *', rows => rows.length), 1);
+                assert.match(await page.$eval('#cash-register-warning', el => el.innerText), /Resume.*704/);
+                await page.$eval('#cash-given', input => input.select());
+                await page.keyboard.type('50');
+                assert.ok(await page.$eval('#confirm', el => el.disabled));
+                await resume(1, sessionId);
+                await page.waitForSelector('#confirm:enabled', { visible: true, timeout: 5000 });
+                assert.equal(await sales.countDocuments(), 0);
+                assert.equal(await page.$eval('#cash-given', el => el.value), '50');
+                assert.ok(await page.$eval('#cash-register-warning', el => el.hidden));
+                await capture('original-shift-restored');
+                console.log('STATE shift returned to original payment with basket intact and zero prior charges');
+            } finally { await other.close(); }
+        }
+        payment = watch('/sales');
         await page.click('#confirm');
     } else {
+        payment = watch('/sales');
         await page.keyboard.down('Shift');
         await press('F9');
         await page.keyboard.up('Shift');
@@ -566,11 +616,15 @@ module.exports = async function verifyShift(page, { origin, db }) {
     console.log('STATE posted one sale to opened register');
     if (process.argv.includes('--overview-sale')) {
         assert.equal(await registers.countDocuments(), 2);
-        assert.deepEqual(await registers.findOne({ _id: shift._id }), shift);
+        const first = await registers.findOne({ _id: shift._id });
+        if (process.argv.includes('--switch-before-save')) {
+            assert.deepEqual(first.register_sales, shift.register_sales);
+            assert.equal(first.opening_float, shift.opening_float);
+        } else assert.deepEqual(first, shift);
         const selected = await registers.findOne({ register_id: new (require('mongodb').ObjectId)('000000000000000000000704') });
         assert.equal(selected.register_sales.length, 1);
         assert.equal(Number(selected.register_sales[0].register_amount), 40);
-        console.log('STATE shift first sale posted once to 704 with 703 unchanged');
+        console.log('STATE shift first sale posted once to 704 with 703 opening and sales unchanged');
         if (!process.argv.includes('--compact-sale')) return;
         await page.goto(origin + '/public/dashboard.html#/registers');
         const resume = '#register-overview-action-0';

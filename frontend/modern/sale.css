@@ -500,6 +500,7 @@
     outline-offset: -3px;
 }
 .modern-sale #customer-picker label { margin-block: 16px; }
+.modern-sale #cash-register-warning:not([hidden]),
 .modern-sale #cash [role=alert]:not(:empty) { margin-bottom: 18px; overflow-wrap: anywhere; }
 .modern-sale #cash[data-retrying] .tender-methods { display: none; }
 .modern-sale #cash[data-retrying] dl { grid-column: 1 / -1; }
