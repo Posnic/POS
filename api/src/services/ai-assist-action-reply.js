@@ -32,6 +32,7 @@ const responses = {
   invoice_payment: {
     receipt_help: {},
     invoice_lookup: {},
+    invoice_receipt_check: { required: { invoice_id: id } },
     invoice_payment_details: {},
     invoice_payment_review: {
       required: { invoice_payment_review: text, invoice_id: id, collection: record },

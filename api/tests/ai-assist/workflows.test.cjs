@@ -39616,6 +39616,68 @@ test('invoice payment terms can surround the reference without combining conflic
   assert.equal(await db.collection('transaction').countDocuments({invoice_id:invoiceId}),0);
 });
 
+test('invoice payment history verifies matching receipts and rechecks read-only access',async t=>{
+  const invoices=db.collection('invoices'),sales=db.collection('sales'),invoiceId=new ObjectId(),saleId=new ObjectId();
+  const customer_id=new ObjectId();await db.collection("customers").insertOne({...scope,_id:customer_id,name:"Synthetic Invoice Buyer"});
+  await invoices.insertOne({...scope,customer_id,_id:invoiceId,invoice_id:'INV-REVISE',sale_id:saleId,status:'unpaid',balance:120,total:120});
+  await sales.insertOne({...scope,customer_id,_id:saleId,source_invoice_id:invoiceId,sales_id:'REVISE',currencyCode:'INR',currencyDigits:2,sales_total:120,payment_status:'Unpaid',payment_pending:120});
+  t.after(async()=>{
+   await invoices.deleteOne({_id:invoiceId});
+   await db.collection('customers').deleteOne({_id:customer_id});
+});
+  const payment=await post('ask',{question:'Collect 40rs for invoice INV-REVISE by UPI'});
+  await post('invoices/payment',{token:payment.invoice_payment_review,collection:payment.collection});
+  for(const [question,expected] of [
+   ['Did the customer pay 40 on invoice INV-REVISE by UPI?',/1 matching invoice receipt/],
+   ['Was invoice INV-REVISE paid by card?',/No matching/],
+   ['Did we receive 40 cash against invoice INV-REVISE?',/No matching/],
+   ['Was invoice INV-REVISE paid by UPI?',/1 matching invoice receipt/],
+   ['Did the customer pay 41 on invoice INV-REVISE by UPI?',/No matching/]]){
+   const answer=await post('ask',{question});assert.equal(answer.intent,"invoice_receipt_check");
+   assert.match(answer.answer,expected);assert.ok(!answer.invoice_payment_review&&!answer.action&&!answer.collection);
+  }
+  const users=db.collection('users'),auth={bearer:staffToken};
+  const grant=async read=>users.updateOne({_id:cashier},{$set:{'access.dashboard.financials':true,'access.sales.read':read,'access.sales.write':false,'access.report.read':true,'access.sales.session_filter':false}});
+  await grant(true);
+  const question='Customer paid 40 on invoice INV-REVISE by UPI?';
+  const lookup=await post('ask',{question},auth);
+  assert.equal(lookup.intent,'invoice_receipt_check',lookup.answer);assert.match(lookup.answer,/1 matching.*Balance INR 80\.00/);
+  assert.equal(lookup.invoice_payment_source,undefined);
+  const history=async label=>{
+   const chat=await call(assistant+'history/'+lookup.conversation_id,auth);
+   const saved=chat.messages.find(x=>x.role==='assistant').payload;
+   assert.equal(saved.invoice_payment_source,undefined);assert.ok(saved.answer,label);return saved.intent;
+  };
+  assert.equal(await history('Read-only history'),'invoice_receipt_check');
+  await sales.updateOne({_id:saleId},{$set:{branch_id:otherBranch}});
+  assert.equal(await history('Sale moved out of branch'),'restricted');
+  await sales.updateOne({_id:saleId},{$set:{branch_id:scope.branch_id}});
+  await grant(false);
+  assert.equal(await history('Sales read access removed'),'restricted');
+  await post('ask',{question},{...auth,status:403,envelope:true});
+  await grant(true);
+  await invoices.updateOne({_id:invoiceId},{$set:{'payments.0.method':'Cash'}});
+  const conflict=await post('ask',{question},auth);
+  assert.equal(conflict.intent,'help',conflict.answer);assert.equal((await sales.findOne({_id:saleId})).payment_pending,80);
+  assert.equal((await invoices.findOne({_id:invoiceId})).payments.length,1);
+  assert.equal(await db.collection('transaction').countDocuments({invoice_id:invoiceId}),1);
+});
+
+test('invoice payment guidance separates supplier bills, refusals and conflicting instructions',async()=>{
+   for(const [question,expected] of [
+     ['I paid 40 for supplier invoice INV-REVISE by UPI',/Open Purchases/],
+     ['For invoice INV-REVISE, do not record 40 by UPI',/No payment was recorded/],
+     ["Don't collect 40 for invoice INV-REVISE by UPI",/No payment was recorded/],
+     ['Record 40 for invoice INV-REVISE by UPI and refund 10',/refund separately/],
+     ['Record 40 cash for invoice INV-REVISE by UPI',/more than one payment method/],
+     ['Record payment for invoice INV-REVISE of 40 USD by UPI',/invoice currency/]
+   ]){
+     const reply=await ask(question);
+     assert.match(reply.answer,expected);
+     assert.ok(!reply.invoice_payment_review&&!reply.collection&&!reply.action);
+   }
+});
+
 test('invoice payment accepts rupee shorthand on selection and follow-up without recording a receipt',async t=>{
   const invoices=db.collection('invoices'),sales=db.collection('sales');
   const invoiceId=new ObjectId(),saleId=new ObjectId();
