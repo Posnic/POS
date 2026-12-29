@@ -248,6 +248,43 @@ function singleLineRefundTarget(lines, history, returned, incoming, paid, curren
   return Money.fromMinor(Number(target), money);
 }
 
+// Preserve the original weights of a mixed rounded receipt. Both the returned
+// and the remaining line amounts are rounded for display after each visit.
+function mixedRefundAllocation(lines, history, remaining, returned, incoming) {
+  const basis = history.length
+    ? history[0]?.refund_line_basis
+    : lines.map((line) => ({
+        key: normalizeReturnItemKey(line),
+        quantity: roundQty(line.item_quantity),
+        gross: recordedReturnLineTotal(line),
+      }));
+  if (!Array.isArray(basis) || basis.length < 2) return null;
+  const keys = new Set([...remaining.keys(), ...returned.keys()]);
+  if (keys.size !== basis.length) return null;
+  let gross = 0;
+  let returnedGross = 0;
+  for (const row of basis) {
+    if (!row || !keys.delete(row.key)) return null;
+    const prior = returned.get(row.key) || 0;
+    const quantity = roundQty(prior + (remaining.get(row.key) || 0));
+    const cumulative = roundQty(prior + (incoming.get(row.key) || 0));
+    if (
+      quantity <= 0 ||
+      quantity !== row.quantity ||
+      cumulative < 0 ||
+      cumulative > quantity ||
+      !Number.isFinite(row.gross) ||
+      row.gross < 0
+    )
+      return null;
+    gross += row.gross;
+    returnedGross += row.gross * (cumulative / quantity);
+  }
+  return gross > 0 && Number.isFinite(gross)
+    ? { basis, gross, share: Math.min(1, returnedGross / gross) }
+    : null;
+}
+
 const buildReturnSignature = (saleObjectId, returnItems = [], payload = {}) => {
   const normalizedItems = (Array.isArray(returnItems) ? returnItems : [])
     .map((item) => ({
@@ -5712,7 +5749,18 @@ class SalesRepository {
         (sum, entry) => sum + sumLines(entry?.returnValue || []),
         0
       );
-      const originalGross = priorGross + sumLines(originalSaleItems);
+      const receiptRounding = toNumberSafe(saleDocument.sales_round_off, 0);
+      const allocation =
+        receiptRounding !== 0 && !promotionValue && !couponRefund
+          ? mixedRefundAllocation(
+              originalSaleItems,
+              history,
+              remainingQtyByItem,
+              previouslyReturnedQtyByItem,
+              incomingReturnQtyByItem
+            )
+          : null;
+      const originalGross = allocation?.gross ?? priorGross + sumLines(originalSaleItems);
       const netMerchandise = round(
         originalGross -
           (originalBillDiscount || 0) -
@@ -5756,7 +5804,6 @@ class SalesRepository {
         !saleDocument.delivery_fee &&
         !saleDocument.charges?.length &&
         !promotionValue;
-      const receiptRounding = toNumberSafe(saleDocument.sales_round_off, 0);
       const roundedReceipt =
         saleDocument.sales_total != null &&
         ((receiptRounding !== 0 && recordedTotal === netMerchandise) ||
@@ -5776,7 +5823,8 @@ class SalesRepository {
           reconciledCash ? recordedTotal : Math.min(netMerchandise, recordedTotal)
         );
         const share =
-          originalGross > 0 ? Math.min(1, (priorGross + itemsTotalAmount) / originalGross) : 0;
+          allocation?.share ??
+          (originalGross > 0 ? Math.min(1, (priorGross + itemsTotalAmount) / originalGross) : 0);
         const target =
           (roundedReceipt && receiptRounding !== 0 && originalGross > 0
             ? singleLineRefundTarget(
@@ -5898,6 +5946,9 @@ class SalesRepository {
           returnDate: now,
           ...(returnRegisterId ? { cashregister_id: returnRegisterId } : {}),
           returnValue: itemsReturn,
+          ...(allocation && roundedReceipt && !history.length
+            ? { refund_line_basis: allocation.basis }
+            : {}),
           roundOff: round(roundOffValue, currencyDigits),
           itemsTotalAmount: round(returnItemsTotalAmount, currencyDigits),
           extraDiscount: round(Math.abs(extraDiscount), currencyDigits),

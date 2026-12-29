@@ -34714,6 +34714,43 @@ test('rounded receipt allocates equal paid units consistently across separate vi
     assert.equal((await db.collection('items').findOne({_id:sku})).available_quantity,15+returned);
   }
 });
+test('rounded receipt preserves original line values when alternating products',async()=>{
+  const {insertedId}=await db.collection('customers').insertOne({...scope,name:'Walk-in'});
+  await db.collection('branches').updateOne({_id:branch},{$set:{default_customer:insertedId,
+    currency:'INR',roundOff:true,register:[],stock_management:true}});
+  await setMode('ask');
+  await db.collection('ask_posnic_preferences').updateOne({license:String(license)},
+    {$addToSet:{allowed_actions:{$each:['sale_draft','sale_checkout','sale_refund']}}},{upsert:true});
+  const price={selling_price:19.99,tax:18,tax_type:'exclusive',available_quantity:20};
+  const tea=await item('TEA',{...price,name:'Tea'}),cola=await item('COLA',{...price,name:'Cola'});
+  const stock=async()=>Promise.all([tea,cola].map(async _id=>(await db.collection('items').findOne({_id})).available_quantity));
+  for(const parts of [[[tea,1],[cola,1],[tea,2],[cola,1]],[[cola,2],[tea,1],[tea,2]]]){
+    const review=await ask('Sell 3 Tea and 2 Cola for cash');
+    const paid=await post('cash-sales/'+review.cash_review+'/confirm',{cash_received:'500'});
+    const sale=()=>db.collection('sales').findOne({_id:new ObjectId(paid.sales_id)});
+    assert.equal((await sale()).sales_total,118);
+    const expectedStock=[17,18];
+    let returned=0;
+    for(const [i,[key,quantity]] of parts.entries()){
+      const route='receipts/'+paid.sales_id+'/refund-';
+      const preview=await post(route+'preview',{expected_return_count:i,selection:[{key:String(key),quantity}]});
+      const expected=2360*quantity/100;
+      assert.equal(preview.return_amount,expected);
+      assert.deepEqual(await stock(),expectedStock);
+      const confirm=()=>post(route+'confirm',{review_id:preview.review_id});
+      const refund=await confirm();
+      assert.equal(refund.return_amount,expected);
+      assert.equal((await confirm()).return_id,refund.return_id);
+      returned+=quantity;
+      expectedStock[key===tea?0:1]+=quantity;
+      const saved=await sale();
+      assert.equal(saved.items_return_total,2360*returned/100);
+      assert.equal(saved.items_total,2360*(5-returned)/100);
+      assert.equal(saved.return_refund_transactions.length,i+1);
+      assert.deepEqual(await stock(),expectedStock);
+    }
+  }
+});
 test('rounded receipt reconciles each partial refund with the original tender',async()=>{
   const customer=await db.collection('customers').insertOne({...scope,name:'Walk-in'});
   await db.collection('branches').updateOne({_id:branch},{$set:{default_customer:customer.insertedId,
