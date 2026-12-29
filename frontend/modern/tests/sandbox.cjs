@@ -394,6 +394,13 @@ async function run(){
             return;
         }
         const session=await first.json();
+        if(process.argv.includes('--collection-key')){
+            await page.evaluate(scope=>{
+                const saved=JSON.parse(localStorage.getItem(scope)||'{}');
+                saved['page:keyboard-sale.cash-received']='Ctrl+F8';
+                localStorage.setItem(scope,JSON.stringify(saved));
+            },'posnic.keys.v1.'+JSON.stringify([session.user,session.branch]));
+        }
         if(process.argv.includes('--zero-due')){
             await require('./zero-due.cjs')(page,fixture);
             assert.deepEqual(errors,[]);

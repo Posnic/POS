@@ -280,6 +280,8 @@ module.exports=async function laterShift(page,db,register,bill,capture,onShift,p
         for(const key of ['+','+','-'])await page.keyboard.press(key);
         assert.ok(await page.$eval('#balance-left',(el,change)=>el.textContent.includes(change),cash[10]));
         assert.ok(await page.$('#balance-action:enabled'));
+        if(process.argv.includes('--collection-key'))
+            await require('./denominations.cjs').checkReturnKey(page,'#balance-count','#balance-received');
         await capture('count-keyboard');
     }
     const direct=process.argv.includes('--collect-direct');

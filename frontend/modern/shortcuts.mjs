@@ -203,6 +203,34 @@ export function mountShortcuts(root, bindings, on, showCart, compact, t = (_,fal
         keyboard?.syncPreview?.();
         get('#show-tips').textContent = [...map.values()].includes('F1') ? tipsTitle : tipsTitle+' · F1';
     }
+    function cashTarget(input){
+        const id=input.closest(counters).dataset.cashTarget;
+        return input.closest('dialog[open]')?.querySelector('#'+CSS.escape(id));
+    }
+    // Prefer the destination label. On a scrolled till keep the active
+    // denomination and its input together, clear of the hint.
+    function countTip(input,tip,clip){
+        const cash=cashTarget(input);
+        const text=cash?.labels[0]?.firstChild;
+        const width=tip.offsetWidth,height=tip.offsetHeight;
+        if(text?.nodeType===Node.TEXT_NODE){
+            const range=document.createRange();
+            range.selectNodeContents(text);
+            const label=range.getBoundingClientRect();
+            const field=cash.getBoundingClientRect();
+            const left=document.dir==='rtl'?label.left-width-8:label.right+8;
+            const top=label.top+(label.height-height)/2;
+            if(left>=clip.left+4 && left+width<=clip.right-4 && top>=clip.top+4 &&
+               top+height<=clip.bottom-4 && (top+height<=field.top-2 ||
+               left+width<=field.left-4 || left>=field.right+4))return {left,top};
+        }
+        const row=input.closest('label').getBoundingClientRect();
+        const box=input.getBoundingClientRect();
+        return {
+            left:document.dir==='rtl'?box.left:box.right-width,
+            top:row.top-height-5>=clip.top?row.top-height-5:row.bottom+5
+        };
+    }
     function showTips() {
         clear();
         // Several dialogs can stay open to preserve the picker and receipt.
@@ -224,18 +252,17 @@ export function mountShortcuts(root, bindings, on, showCart, compact, t = (_,fal
             const tip = document.createElement('kbd');
             tip.className = 'sale-keytip';
             tip.dir = 'ltr';
-            tip.textContent = key;
+            const counting=modal && target.matches(counters+' input');
+            tip.textContent = counting ? key.replace(/ArrowUp$/,'↑') : key;
             tip.setAttribute('aria-hidden','true');
             (modal || root).append(tip);
             const quantity = target.matches('[role=spinbutton]');
-            const x = quantity ? box.left+(box.width-tip.offsetWidth)/2 :
+            const count=counting && countTip(target,tip,clip);
+            const x = count ? count.left : quantity ? box.left+(box.width-tip.offsetWidth)/2 :
                 document.dir === 'rtl' ? box.left : box.right - tip.offsetWidth;
+            const y = count ? count.top : box.top-tip.offsetHeight*(quantity ? 1 : 0.5);
             tip.style.left = Math.max(4, Math.min(x, innerWidth-tip.offsetWidth-4)) + 'px';
-            const offset=tip.offsetHeight+5;
-            const y=target.matches(counters+' input')
-                ? (box.top-offset>=4 ? box.top-offset : box.bottom+5)
-                : box.top-tip.offsetHeight*(quantity ? 1 : 0.5);
-            tip.style.top = Math.max(4, y) + 'px';
+            tip.style.top = Math.max(4, Math.min(y,innerHeight-tip.offsetHeight-4)) + 'px';
             tips.push(tip);
         }
     }
@@ -350,8 +377,7 @@ export function mountShortcuts(root, bindings, on, showCart, compact, t = (_,fal
             return;
         }
         if(e.target.matches(counters+' input') && keys().get(cashId)===key){
-            const modal=e.target.closest('dialog[open]');
-            const target=modal?.querySelector('#'+CSS.escape(e.target.closest(counters).dataset.cashTarget));
+            const target=cashTarget(e.target);
             if(target && !target.disabled && target.offsetWidth){
                 e.preventDefault();
                 target.focus();

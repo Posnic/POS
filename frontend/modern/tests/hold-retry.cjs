@@ -414,6 +414,8 @@ module.exports=async(page,{db},reload=false)=>{
                 await page.focus(hundred);
                 await page.keyboard.type('1');
                 assert.match(await page.$eval('#held-change',el=>el.innerText),/60.00/);
+                if(process.argv.includes('--collection-key'))
+                    await require('./denominations.cjs').checkReturnKey(page,'#held-count','#held-given');
                 await snap('counted');
                 assert.ok(await page.$eval('#held-count fieldset',el=>el.scrollHeight<=el.clientHeight+1 &&
                     el.scrollWidth<=el.clientWidth+1));

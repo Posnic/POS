@@ -209,10 +209,15 @@ module.exports=async function basketStock(page,db,session){
                 assert.ok(await page.$$eval('#cash .sale-keytip',(tips,key)=>tips.some(tip=>{
                     const box=tip.getBoundingClientRect();
                     const field=document.activeElement.getBoundingClientRect();
-                    return tip.textContent===key && box.bottom<=innerHeight &&
+                    const clear=[...document.querySelectorAll('#cash-count label')].every(label=>{
+                        const text=document.createRange();
+                        text.selectNodeContents(label.firstChild);
+                        const r=text.getBoundingClientRect();
+                        return box.bottom<=r.top || box.top>=r.bottom || box.left>=r.right || box.right<=r.left;
+                    });
+                    return clear && tip.textContent===key && box.bottom<=innerHeight &&
                         (box.bottom<=field.top || box.top>=field.bottom);
-                }),
-                    chord.replace('Control+','Ctrl+')));
+                }),remap?'Ctrl+F8':'Ctrl+↑'));
                 if(process.env.BOARD)await page.screenshot({path:process.env.BOARD+'/cash-key.png'});
                 await press('Escape');
                 if(remap){

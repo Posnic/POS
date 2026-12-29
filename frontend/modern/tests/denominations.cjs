@@ -192,3 +192,41 @@ module.exports.checkEmpty = async (page, given, group, confirm) => {
     assert.equal(await page.$eval(given,el=>el.value),amount);
     await page.focus(given);
 };
+
+// Exercise the saved action in the dialog that owns the count, without
+// submitting payment or falling through to the main checkout behind it.
+module.exports.checkReturnKey=async(page,group,given)=>{
+    const press=key=>page.keyboard.press(key);
+    const ctrl=async key=>{
+        await page.keyboard.down('Control');
+        try{await press(key);}finally{await page.keyboard.up('Control');}
+    };
+    const field=group+' input:focus';
+    assert.ok(await page.$(field));
+    assert.equal(await page.$eval(field,el=>el.getAttribute('aria-keyshortcuts')),'Control+F8');
+    const amount=await page.$eval(given,el=>el.value);
+    const counts=()=>page.$$eval(group+' input',els=>els.map(el=>el.value));
+    const before=await counts();
+    await ctrl('ArrowUp');
+    assert.ok(await page.$(field));
+    await press('F1');
+    assert.ok(await page.$eval(field,el=>{
+        const label=el.closest('label').getBoundingClientRect();
+        const dialog=el.closest('dialog[open]');
+        const box=dialog.getBoundingClientRect();
+        return [...dialog.querySelectorAll('.sale-keytip')].some(tip=>{
+            const r=tip.getBoundingClientRect();
+            return tip.textContent==='Ctrl+F8' && r.top>=box.top && r.bottom<=box.bottom &&
+                r.left>=box.left && r.right<=box.right && (r.bottom<=label.top || r.top>=label.bottom);
+        });
+    }));
+    if(process.env.BOARD)await page.screenshot({path:process.env.BOARD+'/'+group.slice(1)+'-key.png'});
+    await press('Escape');
+    await ctrl('F8');
+    assert.ok(await page.$(given+':focus'));
+    assert.equal(await page.$eval(given,el=>el.value),amount);
+    assert.deepEqual(await counts(),before);
+    await press('ArrowDown');
+    assert.ok(await page.$(field));
+    console.log('STATE count key preserves entries',group);
+};
