@@ -136,7 +136,20 @@ test('a shift synced before disconnection publishes its offline journal and clos
   assert.equal((await checkout.finish('R1')).matchedCount, 0);
   const control = { cash_register_id: opened.data, lock_device_id: 'one' };
   const move = { ...control, movement_id: 'reconnect-payin', in_amount: 5 };
-  assert.equal((await repo.registerInOutDetail(move)).status, true);
+  const attempts = await Promise.all([
+    repo.registerInOutDetail(move),
+    repo.registerInOutDetail(move),
+  ]);
+  assert.ok(attempts.every((result) => result.status));
+  assert.equal(attempts.filter((result) => result.duplicate).length, 1);
+  assert.equal((await repo.registerInOutDetail({ ...move, in_amount: 6 })).statusCode, 409);
+  const wrongTill = await repo.registerCountedAmount({
+    register_row_Id: opened.data,
+    payment_Type: 'Cash',
+    countedAmount: 999,
+    lock_device_id: 'two',
+  });
+  assert.equal(wrongTill.statusCode, 409);
   assert.equal((await repo.registerInOutDetail(move)).duplicate, true);
   assert.equal(
     (

@@ -1182,6 +1182,7 @@ PosnicPro.users = {
                 var status = mine ? PosnicPro.i18n.t('lang_resume', 'Resume') :
                     occupied ? reason + (row.in_use_by ? ' · ' + row.in_use_by : '') : '';
                 var option = new Option(row.register_name + (status ? ' (' + status + ')' : ''), row.register_id);
+                option.disabled = occupied && !mine;
                 option.dataset.inuse = occupied ? '1' : '';
                 option.dataset.mine = mine ? '1' : '';
                 option.dataset.name = row.register_name;
@@ -1298,7 +1299,9 @@ PosnicPro.users = {
                         if (next && next.isConnected && document.activeElement === $selection[0]) next.focus();
                     }, 0);
                 });
-                $sel.on('select2:open.registerPicker', function () {
+                $sel.off('select2:open.registerPicker').on('select2:open.registerPicker', function () {
+                    // Escape closes before keyup. Paste and touch can reopen without a keydown.
+                    $sel.data('select2').dropdown._keyUpPrevented = false;
                     var $dropdown = $sel.data('select2').$dropdown;
                     $dropdown.addClass('register-picker-list');
                     $dropdown.find('.select2-search__field').attr('aria-label', label);

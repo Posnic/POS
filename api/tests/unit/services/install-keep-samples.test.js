@@ -16,7 +16,7 @@ test('setup preserves existing samples in the selected branch without running a 
     throw new Error('Unexpected sample write');
   });
   jest.spyOn(BaseModel, 'getDb').mockResolvedValue({ collection });
-  const service = new InstallService();
+  const service = Object.create(InstallService.prototype);
   const input = { branchId, licenseId, keepExisting: true };
   const result = await service.reseedDemoData(input);
   expect(result.status).toBe(true);

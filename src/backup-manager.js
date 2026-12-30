@@ -271,7 +271,7 @@ class BackupManager {
       if (collections.some(c => c.error)) throw new Error('Backup incomplete: one or more collections could not be exported');
       
       // Deduplication: if hash matches last backup, skip
-      if (!options.force && config.lastBackupHash && config.lastBackupHash === dataHash &&
+      if (!options.force && !options._ownerCopy && config.lastBackupHash && config.lastBackupHash === dataHash &&
           this._hasIntactCopy(config.path, dataHash, collections)) {
         console.log('[BackupManager] No data changes since last backup - skipping');
         // Remove the just-created folder since it's a duplicate

@@ -149,8 +149,13 @@ const continueWithTenant = async (req, res, next, currentUser, registration) => 
     }
 
     const tenant = req.tenantContext || {};
-    if (process.env.POSNIC_COUNTER_MESSAGES_DB && tenant.validated)
-      res.set('X-Posnic-Counters', '1');
+    const counters = process.env.POSNIC_COUNTER_MESSAGES_DB;
+    if (tenant.validated && /^posnic_t_[a-z0-9_-]+$/.test(counters || '')) {
+      // A shared process must only advertise polling to the configured shop.
+      // A standalone till checks its local assignment when reading the inbox.
+      const shop = require('../db/tenant-context').currentTenant();
+      if (!shop || shop.db.databaseName === counters) res.set('X-Posnic-Counters', '1');
+    }
     observeDenials(req, res, currentUser);
     return runWithRequestContext(
       {

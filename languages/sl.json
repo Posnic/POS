@@ -6442,5 +6442,8 @@
   "lang_sl_pending": "Tiskalno opravilo čaka. Pred ponovnim tiskanjem preverite tiskalnik in čakalno vrsto.",
   "lang_po_converted_copy": "Datoteke PDF z največ 20 stranmi. Shrani se samo pretvorjena kopija. Obdržite izvirnik.",
   "lang_purchase_stock_hint": "Odstranite kljukico, če ste te artikle že dodali prek Quick Stock ali v zalogah.",
-  "lang_purchase_stock_separate": "Zaloga je zabeležena posebej"
+  "lang_purchase_stock_separate": "Zaloga je zabeležena posebej",
+  "lang_register_close_unconfirmed": "Zaprtje ni potrjeno. Pred ponovnim poskusom preverite blagajno.",
+  "lang_register_count_precision": "Vnesite nenegativen znesek. Največje število decimalnih mest",
+  "lang_register_count_unconfirmed": "Štetje ni potrjeno. Znova naložite blagajno in preverite shranjeni znesek."
 }

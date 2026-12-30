@@ -6442,5 +6442,8 @@
   "lang_sl_pending": "Prentverk bíður. Athugaðu prentarann og prentröðina áður en þú prentar aftur.",
   "lang_po_converted_copy": "PDF-skrár með allt að 20 síðum. Aðeins umbreytt afrit er vistað. Geymdu frumritið.",
   "lang_purchase_stock_hint": "Taktu hakið af ef þú hefur þegar bætt þessum vörum við í Quick Stock eða birgðum.",
-  "lang_purchase_stock_separate": "Birgðir skráðar sérstaklega"
+  "lang_purchase_stock_separate": "Birgðir skráðar sérstaklega",
+  "lang_register_close_unconfirmed": "Lokun var ekki staðfest. Athugaðu kassann áður en þú reynir aftur.",
+  "lang_register_count_precision": "Sláðu inn núll eða jákvæða upphæð. Hámarksfjöldi aukastafa",
+  "lang_register_count_unconfirmed": "Talning var ekki staðfest. Endurhladdu kassanum og athugaðu vistuðu upphæðina."
 }

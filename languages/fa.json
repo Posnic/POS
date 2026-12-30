@@ -6442,5 +6442,8 @@
   "lang_sl_pending": "چاپ در انتظار است. پیش از چاپ دوباره، چاپگر و صف چاپ را بررسی کنید.",
   "lang_po_converted_copy": "فایل‌های PDF تا ۲۰ صفحه. فقط نسخهٔ تبدیل‌شده ذخیره می‌شود. اصل فایل را نگه دارید.",
   "lang_purchase_stock_hint": "اگر قبلاً این اقلام را در Quick Stock یا انبار اضافه کرده‌اید، علامت را بردارید.",
-  "lang_purchase_stock_separate": "موجودی جداگانه ثبت شد"
+  "lang_purchase_stock_separate": "موجودی جداگانه ثبت شد",
+  "lang_register_close_unconfirmed": "بسته شدن تأیید نشد. پیش از تلاش دوباره صندوق را بررسی کنید.",
+  "lang_register_count_precision": "مبلغ صفر یا بیشتر وارد کنید. حداکثر تعداد رقم اعشار",
+  "lang_register_count_unconfirmed": "شمارش تأیید نشد. صندوق را دوباره بارگیری کنید و مبلغ ذخیره‌شده را بررسی کنید."
 }

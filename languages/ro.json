@@ -6442,5 +6442,8 @@
   "lang_sl_pending": "Imprimare în așteptare. Verificați imprimanta și coada înainte de a imprima din nou.",
   "lang_po_converted_copy": "Fișiere PDF de cel mult 20 de pagini. Se păstrează doar o copie convertită. Păstrați originalul.",
   "lang_purchase_stock_hint": "Debifați dacă ați adăugat deja aceste articole în Quick Stock sau în Inventar.",
-  "lang_purchase_stock_separate": "Stoc înregistrat separat"
+  "lang_purchase_stock_separate": "Stoc înregistrat separat",
+  "lang_register_close_unconfirmed": "Închiderea nu a fost confirmată. Verificați casa înainte de a încerca din nou.",
+  "lang_register_count_precision": "Introduceți o sumă nenegativă. Număr maxim de zecimale",
+  "lang_register_count_unconfirmed": "Numărătoarea nu a fost confirmată. Reîncărcați casa și verificați suma salvată."
 }

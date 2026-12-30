@@ -496,13 +496,24 @@ class BranchesController extends BaseController {
         });
       }
 
-      const user = await User.findById(userId).select('+branch_access').lean();
+      const { sessionBranches, activeAssignment, toObjectId } = require('../utils/tenant-context');
+      const licenseId = req.tenantContext?.licenseId || req.user.license || req.user.license_id;
+      const managed = Boolean(process.env.POSNIC_MANAGED_PROFILE);
+      const user = managed
+        ? await this.branchModel.model.db.collection('users').findOne(
+            {
+              _id: toObjectId(userId),
+              license: toObjectId(licenseId),
+              ...activeAssignment(licenseId),
+              activate: true,
+            },
+            { projection: { branch_access: 1 } }
+          )
+        : await User.findById(userId).select('+branch_access').lean();
 
       let branchAccess = Array.isArray(user?.branch_access) ? user.branch_access : [];
       const owner = accountAuthority.installationOwner(req.user);
-      const { sessionBranches, activeAssignment, toObjectId } = require('../utils/tenant-context');
-      const licenseId = req.tenantContext?.licenseId || req.user.license || req.user.license_id;
-      if (owner || sessionBranches(licenseId)) {
+      if (user && (owner || sessionBranches(licenseId))) {
         const { license } = require('../utils/record-scope').requestScope(req, false);
         const filter = { license, ...activeAssignment(license) };
         const ids = branchAccess.map((entry) => toObjectId(entry?.branch_id)).filter(Boolean);
@@ -514,13 +525,18 @@ class BranchesController extends BaseController {
         branchAccess = available.map((branch) => ({ ...branch, branch_id: branch._id }));
       }
 
+      if (managed && branchAccess.length) {
+        branchAccess = await require('../utils/managed-profile').preparedEntries(
+          this.branchModel.model.db,
+          branchAccess
+        );
+      }
       const branches = branchAccess.map((entry) => ({
         id: entry.branch_id?.toString?.() || entry.branch_id || '',
         branch_name: entry.branch_name || '',
         branch_image: entry.branch_image || 'store.png',
       }));
 
-      const managed = Boolean(process.env.POSNIC_MANAGED_PROFILE);
       const offline = managed
         ? await require('../utils/managed-profile').branchRequest(
             require('../db/tenant-context').currentConnection(require('mongoose').connection).db,

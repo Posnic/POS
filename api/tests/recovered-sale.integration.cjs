@@ -92,6 +92,19 @@ test('recovery checks the authorized receipt, drawer and movement independently 
   assert.equal(await sales.countDocuments(), 4);
   assert.equal(await shifts.countDocuments(), 1);
   assert.equal(await logs.countDocuments(), 1);
+  for (const patch of [
+    { training: true },
+    { training: 'true' },
+    { is_training: true },
+    { deleted: true },
+    { is_deleted: true },
+  ]) {
+    await sales.replaceOne({ _id: sale._id }, { ...sale, ...patch });
+    await check('conflict', 'matched', 'matched');
+    await assert.rejects(compare({ ...copy, sale: { ...sale, ...patch } }), { status: 422 });
+  }
+  await sales.replaceOne({ _id: sale._id }, sale);
+  await check('matched', 'matched', 'matched');
   await sales.updateOne({ _id: sale._id }, { $set: { tax: 10 } });
   await shifts.updateOne({}, { $set: { closing_counted: 424, over_short: 0 } });
   await logs.updateOne({}, { $set: { count: '-4' } });

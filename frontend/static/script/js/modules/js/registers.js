@@ -355,7 +355,9 @@ PosnicPro.registers = {
                                 '<td><span class="register_price_fields" name="register_cash_in" id="register_cash_in"> ' + currency + ' ' + appendcash_in + '</span></td>' +
                                 action +
                                 '</tr>';
-                        $('.cash_Intable').append(trow);
+                        $('.cash_Intable').append($(trow).data('movement', {
+                            register_id: data._id, movement_id: val.movement_id, movement_revision: data.cashMovementRevision ?? 0
+                        }));
                     }
 
                     if (appendcash_out > 0) {
@@ -364,7 +366,9 @@ PosnicPro.registers = {
                                 '<td><span class="register_price_outfields" name="register_cash_out" id="register_cash_out"> ' + currency + ' ' + appendcash_out + '</span></td>' +
                                 action +
                                 '</tr>';
-                        $('.cash_Outtable').append(trow);
+                        $('.cash_Outtable').append($(trow).data('movement', {
+                            register_id: data._id, movement_id: val.movement_id, movement_revision: data.cashMovementRevision ?? 0
+                        }));
                     }
 
                 });
@@ -442,7 +446,7 @@ PosnicPro.registers = {
                         var countedAmount = countedAmounts[methodLower] || 0;
                         var difference = countedAmount - expectedAmount;
 
-                        var displayName = method;
+                        var displayName = $('<span>').text(method).html();
                         if (methodLower === 'cash') {
                             displayName = PosnicPro.i18n.t('lang_cash', 'Cash');
                         }
@@ -1310,6 +1314,8 @@ $(document).on('click', '.register-open-btn', function () {
 $(document).on('click', '.delete-cashinout-btn', function() {
     var $row = $(this).closest('tr');
     var type = $row.data('type');
+    var movement = $row.data('movement');
+    if (!movement || !PosnicPro.registers.reportReady || movement.register_id !== PosnicPro.registers.reportSession) return;
     var index = $row.data('index');
     
     // Set the type text in modal
@@ -1317,7 +1323,7 @@ $(document).on('click', '.delete-cashinout-btn', function() {
     
     // Store index and type for confirmation
     $('#cash_reversal_reason').val('');
-    $('#confirm_delete_cashinout').data('session', PosnicPro.registers.reportSession).data('index', index);
+    $('#confirm_delete_cashinout').prop('disabled', false).data('movement', movement).data('session', movement.register_id).data('index', index);
     $('#confirm_delete_cashinout').data('type', type);
     
     // Show modal
@@ -1329,44 +1335,48 @@ $(document).on('click', '.delete-cashinout-btn', function() {
 });
 
 // Confirm delete Cash In/Out - API based
-$('#confirm_delete_cashinout').off('click').on('click', function() {
+$(document).off('click.cashReversal', '#confirm_delete_cashinout').on('click.cashReversal', '#confirm_delete_cashinout', function() {
     var index = $(this).data('index');
     var type = $(this).data('type');
     
     var register_id = $(this).data('session');
     var reason = String($('#cash_reversal_reason').val() || '').trim();
     if (!reason) { $('#cash_reversal_reason').trigger('focus'); return; }
-    if (!register_id || !PosnicPro.registers.reportReady || register_id !== PosnicPro.registers.reportSession ||
+    if (!register_id || !PosnicPro.registers.reportReady || register_id !== $('#reg_upd_id').val() || register_id !== PosnicPro.registers.reportSession ||
         register_id !== PosnicPro.local.get('cash_register_id') || PosnicPro.registers.reportBranch !== PosnicPro.local.get('branch_id_set')) {
         PosnicPro.alert('error', PosnicPro.i18n.t('lang_register_not_found_please_reload_the_page', 'Register not found. Please reload the page.'));
         $('#delete_cashinout_modal').modal('hide');
         return;
     }
     
+    const register = PosnicPro.registers;
+    const requestId = register.reportRequestId;
+    if (register.countPending || register.movementPending || register.denomPending) return;
+    $(this).removeData('session').prop('disabled', true);
+    register.movementPending = true;
+    $('#register_cloeButton').prop('disabled', true);
     var params = {
         method: 'POST',
         url: 'registers/deleteCashInOut',
         data: JSON.stringify({
             register_id: register_id,
             index: index,
+            movement_id: $(this).data('movement').movement_id,
+            movement_revision: $(this).data('movement').movement_revision,
             reason: reason,
             type: type
         })
     };
     
-    PosnicPro.request(params, function(response) {
-        if (response.type === 'success') {
-            $('#delete_cashinout_modal').modal('hide');
-            PosnicPro.alert(response.type, response.message);
-            
-            if (register_id === PosnicPro.registers.reportSession && PosnicPro.registers.reportBranch === PosnicPro.local.get('branch_id_set'))
-                PosnicPro.registers.cashReportRegister($('#register_id_hidden').val());
-        } else {
-            $('#delete_cashinout_modal').modal('hide');
-            PosnicPro.alert(response.type, response.message);
-        }
-    }, function(xhr) {
+    params.timeout = 20000;
+    function finish(response) {
+        register.movementPending = false;
+        if (requestId !== register.reportRequestId || register_id !== register.reportSession ||
+            register.reportBranch !== PosnicPro.local.get('branch_id_set')) return;
         $('#delete_cashinout_modal').modal('hide');
-        PosnicPro.alert('error', xhr.responseJSON?.message || PosnicPro.i18n.t('lang_verify_cash_entry', 'Check cash movements before trying again.'));
-    });
+        PosnicPro.alert(response?.type || 'error', response?.message ||
+            PosnicPro.i18n.t('lang_verify_cash_entry', 'Check cash movements before trying again.'));
+        register.cashReportRegister($('#register_id_hidden').val());
+    }
+    PosnicPro.request(params, finish, function (xhr) { finish(xhr?.responseJSON); });
 });

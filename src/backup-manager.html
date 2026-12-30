@@ -283,9 +283,9 @@
             box-shadow: 0 1px 3px rgba(0,0,0,0.06);
         }
 
-        .backup-table th, .history-table th {
-            background: #e5f1ff;
-            color: #193653;
+        .desktop-window .backup-table th, .desktop-window .history-table th {
+            background: var(--w-raised, #edf5fb);
+            color: var(--w-text, #18324a) !important;
             padding: 12px;
             text-align: left;
             font-size: 13px;
@@ -365,7 +365,7 @@
 
         .toast .toast-icon { font-size: 20px; }
         .toast .toast-msg { flex: 1; color: #333; }
-        .toast .toast-close { cursor: pointer; color: #6c757d; font-size: 16px; }
+        .toast .toast-close { cursor: pointer; color: inherit; background: transparent; border: 0; min-width: 32px; min-height: 32px; font-size: 16px; }
 
         @keyframes slideIn {
             from { transform: translateX(100%); opacity: 0; }
@@ -440,6 +440,13 @@
         }
 
         @keyframes spin { to { transform: rotate(360deg); } }
+        #receiptComparison { margin-bottom: 18px; padding-bottom: 16px; border-bottom: 1px solid #dce3ed; }
+        #receiptComparison h3 { font-size: 16px; }
+        #receiptComparison p { font-size: 14px; line-height: 1.5; margin-top: 6px; }
+        #receiptExport { display: flex; flex-wrap: wrap; gap: 12px; align-items: end; margin-top: 12px; }
+        #receiptExport .form-group { flex: 1 1 200px; min-width: 0; margin: 0; }
+        #receiptSave { min-height: 44px; white-space: normal; }
+        #receiptResult:empty { margin: 0; }
     </style>
   <!-- The shop's theme, applied over this window's own styles. See window-theme.js. -->
   <link rel="stylesheet" href="window-theme.css">
@@ -527,19 +534,18 @@
                     </button>
                 </div>
 
-                <details id="receiptComparison" class="alert alert-info" hidden>
-                    <summary style="cursor:pointer;font-weight:600">Check a queued cash sale</summary>
-                    <p style="margin:10px 0">Enter the receipt number and choose its dated backup folder. Only a single-item cash sale with a closed drawer can be checked.</p>
+                <section id="receiptComparison" aria-labelledby="receiptTitle" hidden>
+                    <h3 id="receiptTitle">Check a queued cash sale</h3>
+                    <p id="receiptHelp">For one item paid in cash after the drawer closes. Choose a dated backup to export receipt, drawer and stock details, including IDs and times. Keep the file private. Nothing is uploaded.</p>
                     <form id="receiptExport">
-                        <div class="form-group" style="margin-bottom:10px">
+                        <div class="form-group">
                             <label for="receiptNumber">Receipt number</label>
-                            <input id="receiptNumber" required maxlength="128" autocomplete="off" spellcheck="false">
+                            <input id="receiptNumber" required maxlength="128" autocomplete="off" spellcheck="false" aria-describedby="receiptHelp receiptResult">
                         </div>
-                        <p style="margin-bottom:12px">The file contains receipt and stock details, drawer totals, timestamps and record IDs. Keep it private. Nothing is uploaded.</p>
                         <button id="receiptSave" class="btn btn-primary" type="submit">Choose backup and save file</button>
-                        <p id="receiptResult" role="status" style="margin-top:8px"></p>
                     </form>
-                </details>
+                    <p id="receiptResult" role="status"></p>
+                </section>
                 <div id="backupsListContainer">
                     <div class="empty-state">
                         <div class="icon">📦</div>
@@ -703,12 +709,13 @@
             toast.innerHTML = `
                 <span class="toast-icon">${icon}</span>
                 <span class="toast-msg"></span>
-                <span class="toast-close">✕</span>
+                <button type="button" class="toast-close" aria-label="Dismiss notification">✕</button>
             `;
             
             toast.querySelector('.toast-msg').textContent = message;
             toast.setAttribute('role', type === 'error' ? 'alert' : 'status');
             toast.querySelector('.toast-close').addEventListener('click', () => toast.remove());
+            if (type !== 'error') container.querySelectorAll('.toast-success, .toast-info').forEach(t => t.remove());
             container.appendChild(toast);
             
             if (duration > 0) {
@@ -880,16 +887,16 @@
                 b.innerHTML = '<span class="spinner"></span> Running backup...';
             });
             
-            // Both buttons show progress until the manual run completes.
+            buttons.forEach(b => b.setAttribute('aria-busy', 'true'));
             
             try {
                 const result = await api.runBackupNow(false);
                 
                 if (result.success) {
                     if (result.skipped) {
-                        showToast('No changes. Kept the existing backup.', 'info');
+                        showToast('No changes since the last verified backup. The existing copy was kept.', 'info');
                     } else {
-                        showToast(`Backup complete. ${result.collections} collections, ${formatBytes(result.size)}`, 'success');
+                        showToast(`Backup complete · ${result.collections} ${result.collections === 1 ? 'collection' : 'collections'} · ${formatBytes(result.size)}`, 'success');
                     }
                     // Refresh
                     loadOverview();
@@ -900,6 +907,7 @@
             } catch (err) {
                 showToast(`Error: ${err.message}`, 'error', 6000);
             } finally {
+                buttons.forEach(b => b.removeAttribute('aria-busy'));
                 buttons.forEach(b => {
                     b.disabled = false;
                     b.innerHTML = b.dataset.original;
@@ -1112,6 +1120,7 @@
             const number = receiptNumber.value.trim();
             if (!/^[A-Za-z0-9_./-]{1,128}$/.test(number)) {
                 receiptResult.textContent = 'Check the receipt number and try again.';
+                receiptNumber.focus();
                 return;
             }
             save.disabled = receiptNumber.disabled = true;
@@ -1131,6 +1140,7 @@
                 receiptResult.textContent = messages.unavailable;
             } finally {
                 save.disabled = receiptNumber.disabled = false;
+                if (document.activeElement === document.body) receiptNumber.focus();
             }
         };
 
@@ -1156,6 +1166,7 @@
 
         function openRestoreModal(path, timestamp, queuedForReview) {
             if (replaceRecords.disabled) return;
+            document.querySelectorAll('#toastContainer .toast-success, #toastContainer .toast-info').forEach(t => t.remove());
             currentRestorePath = path;
             const warning = document.getElementById('restoreQueue');
             warning.textContent = queueNote(queuedForReview);
@@ -1193,9 +1204,7 @@
                 
                 if (result.success) {
                     const restoredCount = (result.restored || []).filter(r => !r.error).length;
-                    const sizeMB = (result.size / 1024 / 1024).toFixed(2);
-                    const durationSec = (result.durationMs / 1000).toFixed(1);
-                    showToast(`✅ Restored ${restoredCount} collections, ${result.totalDocuments} docs (${sizeMB} MB, ${durationSec}s)! App will restart in 2 seconds...`, 'success', 10000);
+                    showToast(`Restored ${restoredCount} ${restoredCount === 1 ? 'collection' : 'collections'} · ${result.totalDocuments} ${result.totalDocuments === 1 ? 'record' : 'records'}. Posnic will restart in 2 seconds.`, 'success', 10000);
                     currentRestorePath = null;
                     document.getElementById('restoreModal').classList.remove('show');
                 } else {

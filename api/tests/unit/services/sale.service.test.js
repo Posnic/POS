@@ -1082,6 +1082,29 @@ describe('SalesService', () => {
       ).rejects.toMatchObject({ code: 'unsupported_discount_currency' });
     });
 
+    test.each([true, false])(
+      'paid checkout without a shift when registers enabled: %s',
+      async (enabled) => {
+        mockItemRepositoryInstance.findItemById.mockResolvedValue(makeItemDoc());
+        const context = makeContext({
+          counterCheckout: true,
+          branchSettings: { cash_register_enable: enabled, register: [{ register_id: 'one' }] },
+        });
+        const result = await salesService.processSale(
+          makeSaleData({ register_id: '' }),
+          '',
+          'Add',
+          context
+        );
+        expect(result.status).toBe(!enabled);
+        if (enabled) {
+          expect(result.data.code).toBe('register_unavailable');
+          expect(mockItemRepositoryInstance.deductStockIfAvailable).not.toHaveBeenCalled();
+          expect(salesRepository.create).not.toHaveBeenCalled();
+        }
+      }
+    );
+
     test('uses checkout prices without allocating a bill, locking a register, writing stock or notifying the kitchen', async () => {
       mockItemRepositoryInstance.findItemById.mockResolvedValue(makeItemDoc());
       const data = makeSaleData({
@@ -1240,7 +1263,7 @@ describe('SalesService', () => {
         makeSaleData({ ...data, date: '2026-09-28T01:00:00.000Z' }),
         '',
         'Add',
-        makeContext(context)
+        makeContext({ ...context, branchSettings: { currency: 'INR' } })
       );
       const written = salesRepository.create.mock.calls[0][0];
       const { saleContribution } = require('../../../src/services/business-metrics');

@@ -846,9 +846,9 @@ class SalesController extends BaseController {
       roundOff: true,
       branchSettings: {},
       branchState: '',
+      counterCheckout: true,
       salesTeamCounter: true,
       seatingProtocol: true,
-      counterCheckout: true,
     });
   }
 
@@ -1323,8 +1323,8 @@ class SalesController extends BaseController {
       // Delegate Edit business logic to salesService.processSale (PHP
       // salesInsertUpdate parity for $process = 'Edit').
       // Enrich the context with branch-specific settings via the service
-      context = await salesService.enrichSaleContext(context);
       context.counterCheckout = true;
+      context = await salesService.enrichSaleContext(context);
       context.salesTeamCounter = true;
       context.allowCounterPriceOverride = this.canOverrideCounterPrice(req, payload);
 
@@ -6424,6 +6424,12 @@ class SalesController extends BaseController {
         return this.error(res, ERROR_MESSAGES.UNAUTHORIZED, 403);
       }
 
+      // Preview is an internal calculation. A client flag must never consume
+      // manager approval or create a completed-refund audit entry.
+      if (req.body?.preview !== undefined && req.body.preview !== false) {
+        return this.error(res, 'This endpoint only accepts confirmed returns', 400);
+      }
+
       // Refund enforcement (mirrors the void gate). Require a valid manager
       // approval token when this user can't refund on their own; fails open for
       // unconfigured users so existing tills keep working.
@@ -6480,6 +6486,7 @@ class SalesController extends BaseController {
       };
       const result = await salesService.returnSalesOrder(data, {
         mobileReviewId: req.mobileReviewId,
+        reviewDevice: req.handsetDevice,
         tillReturnRequestId: req.tillReturnRequestId,
         expectedRefund: req.assistExpectedRefund,
         expectedVersion: req.assistRefundVersion,

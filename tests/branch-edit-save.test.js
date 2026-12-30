@@ -62,6 +62,7 @@ test('branch Save accepts plus-address email, sends the target and phone, and re
   assert.equal(payload.store_telephone, '+919008427482');
   assert.equal(payload.number_format, 'international');
   assert.equal(payload.target_branch_id, 'edited-branch');
+  assert.equal(Object.hasOwn(payload, 'register'), false, 'unloaded registers must be omitted');
   assert.equal(payload.setting_state, 'Tamil Nadu');
   assert.equal($('.record-form-panel').filter((i, node) => !node.hidden).length, 1);
   dom.window.close();

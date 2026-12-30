@@ -1110,6 +1110,7 @@ class ReceivingsController extends BaseController {
       }
       const result = await Receiving.receivingReportPage(data, options);
       if (result.status === true) {
+        // Preserve the business timestamp formatted in each outlet’s time zone.
         const list = this.mongoIDFilter(result.data?.list || []);
         return this.success(
           res,

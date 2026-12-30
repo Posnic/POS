@@ -5138,10 +5138,11 @@ class SalesRepository {
     {
       SaleModel,
       deviceId,
-      preview = false,
+      preview: review = false,
       expectedRefund,
       expectedVersion,
       mobileReviewId,
+      reviewDevice,
       tillReturnRequestId,
       recordRefundAudit,
       beforeRefund,
@@ -5149,6 +5150,10 @@ class SalesRepository {
       conflictRetries = 0,
     } = {}
   ) {
+    const preview = review || payload?.preview;
+    if (preview && preview !== true && preview !== 'true') {
+      return { status: false, statusCode: 400, message: 'Invalid refund preview request' };
+    }
     let returnLockContext = null;
     let refundSession;
     const incompleteRefund =
@@ -5263,14 +5268,25 @@ class SalesRepository {
 
       const licenseId = saleDocument.license || BaseModel.license || null;
 
-      const items = require('../utils/order-line').reconcile(
-        Array.isArray(payload.items) ? payload.items : [],
-        saleDocument.items || []
-      );
-      const returnItems = require('../utils/order-line').reconcile(
-        Array.isArray(payload.items_return) ? payload.items_return : [],
-        saleDocument.items || []
-      );
+      let items, returnItems;
+      try {
+        const { reconcile } = require('../utils/order-line');
+        const saved = saleDocument.items || [];
+        items = reconcile(Array.isArray(payload.items) ? payload.items : [], saved);
+        returnItems = reconcile(
+          Array.isArray(payload.items_return) ? payload.items_return : [],
+          saved
+        );
+      } catch (error) {
+        if (
+          error.message !== 'invalid_order_line' &&
+          error.message !== 'order_line_product_changed'
+        ) {
+          throw error;
+        }
+        // Existing server message key. The till translates this exact text.
+        return { status: false, statusCode: 409, data: null, message: 'Invalid item' };
+      }
       const now = new Date();
 
       if (!returnItems.length) {
@@ -5314,9 +5330,22 @@ class SalesRepository {
           message: 'Return history changed. Reopen the receipt and review the remaining items.',
         };
       }
+      // Older tills sent zero discounts as price, percent or no type. Keep
+      // writing the original signature and recognize all three stored forms.
+      const legacySignatures = new Set([returnSignature]);
+      if (!versioned && Number(payload.extra_discount ?? 0) === 0) {
+        for (const type of ['price', 'percent', '']) {
+          legacySignatures.add(
+            buildReturnSignature(saleObjectId, returnItems, {
+              ...payload,
+              extra_discount_type: type,
+            })
+          );
+        }
+      }
       if (
         !versioned &&
-        existingReturnTransactions.some((entry) => entry?.signature === returnSignature)
+        existingReturnTransactions.some((entry) => legacySignatures.has(entry?.signature))
       ) {
         return {
           status: false,
@@ -5353,9 +5382,68 @@ class SalesRepository {
             require('../utils/refund-version').writeFilter(saleDocument),
           ]
         : [];
+      const changed = () =>
+        Object.assign(new Error('Review the return again before confirming.'), { statusCode: 409 });
+      if (mobileReviewId !== undefined) {
+        if (
+          preview ||
+          !versioned ||
+          typeof mobileReviewId !== 'string' ||
+          !/^[a-f0-9]{24}$/.test(mobileReviewId) ||
+          !reviewDevice ||
+          !Number.isFinite(expectedRefund) ||
+          expectedRefund <= 0 ||
+          !(reviewExpires instanceof Date && reviewExpires.getTime() > Date.now()) ||
+          typeof beforeRefund !== 'function' ||
+          !BaseModel.loggedUser ||
+          !BaseModel.license ||
+          !BaseModel.currentBranch ||
+          String(saleDocument.user_id) !== String(BaseModel.loggedUser) ||
+          require('../utils/refund-version').version(saleDocument) !== expectedVersion ||
+          !['paid', 'completed'].includes(String(saleDocument.payment_status).toLowerCase())
+        )
+          return { status: false, statusCode: 409, data: null, message: changed().message };
+        reviewedSale.push({
+          user_id: saleDocument.user_id,
+          'return_refund_transactions.mobile_review_id': { $ne: mobileReviewId },
+          $expr: { $gt: [reviewExpires, '$$NOW'] },
+        });
+      }
       const checkRefundAccess = async () => {
         try {
-          await beforeRefund();
+          if ((await beforeRefund()) === false)
+            throw Object.assign(new Error('Refund access changed.'), { statusCode: 403 });
+          if (mobileReviewId !== undefined) {
+            // The approval token is supplied after claiming the immutable selection.
+            const selection = { ...payload };
+            delete selection.approval_token;
+            // Bind every review lookup to the persisted receipt and authenticated scope.
+            const receiptId = (saved, active) => {
+              const hex = String(saved);
+              if (!/^[a-f0-9]{24}$/.test(hex) || hex !== String(active)) throw changed();
+              return new MongooseObjectId(hex);
+            };
+            const claimed = await db.collection('mobile_return_reviews').findOne({
+              _id: new MongooseObjectId(mobileReviewId),
+              license: receiptId(saleDocument.license, BaseModel.license),
+              branchId: receiptId(saleDocument.branch_id, BaseModel.currentBranch),
+              userId: receiptId(saleDocument.user_id, BaseModel.loggedUser),
+              state: 'processing',
+              expires: { $gt: new Date() },
+            });
+            // Compare the submitted selection as data, outside the database filter.
+            const { isDeepStrictEqual } = require('node:util');
+            if (
+              !claimed ||
+              !isDeepStrictEqual(claimed.device, reviewDevice) ||
+              claimed.amount !== expectedRefund ||
+              claimed.version !== expectedVersion ||
+              !isDeepStrictEqual(claimed.expires, reviewExpires) ||
+              !isDeepStrictEqual(claimed.payload, selection)
+            ) {
+              throw changed();
+            }
+          }
         } catch (error) {
           if (![403, 409].includes(error.statusCode)) throw error;
           await releaseReturnLock();
@@ -5391,7 +5479,7 @@ class SalesRepository {
                 ? { [`items_return.${expectedCount}`]: { $exists: false } }
                 : {
                     return_refund_transactions: {
-                      $not: { $elemMatch: { signature: returnSignature } },
+                      $not: { $elemMatch: { signature: { $in: [...legacySignatures] } } },
                     },
                   },
             ],
@@ -5678,7 +5766,6 @@ class SalesRepository {
             ? require('../helpers/selling-units').stockQuantity(originalLine || item, qty)
             : 0;
         effects.push({ key: normalizeReturnItemKey(item), tracked, restock, damaged });
-        const returnPrefixId = `${returnId}-${itemsReturn.length + 1}`;
 
         itemsReturn.push({
           unit_conversion: originalLine && originalLine.unit_conversion,
@@ -5718,7 +5805,7 @@ class SalesRepository {
           tax_name: originalLine?.tax_name ?? itemDoc.tax_name,
           tax_amount: taxAmount,
           tax_type: taxType,
-          return_id: returnPrefixId,
+          return_id: returnId,
           return_date: now,
           igst_tax: igst,
           cgst_tax: cgst,
@@ -6041,52 +6128,63 @@ class SalesRepository {
         ));
       let drawerTotals;
       let fullLoyaltyReturn = false;
-      const pushReturnResult = await salesCollection.updateOne(
-        {
-          _id: saleObjectId,
-          ...licenseFilter,
-          'return_refund_lock.token': lockToken,
-          ...(reviewedSale.length ? { $and: reviewedSale } : {}),
-        },
-        require('../services/business-item-origin').withOriginalItemFacts(
-          saleDocument,
+      const pushReturnResult = await salesCollection
+        .updateOne(
           {
-            $set: {
-              ...(saleDocument.salesperson_credit &&
-              !saleDocument.salesperson_origin &&
-              !saleDocument.items_return?.length
-                ? {
-                    salesperson_origin: require('../services/sales-team-report').original(
-                      saleDocument
-                    ),
-                  }
-                : {}),
-              refund_reconciliation_pending: {
-                return_id: itemsReturnData.returnArray.returnId,
-                started_at: now,
-              },
-            },
-            $push: {
-              items_return: itemsReturnData,
-              return_refund_transactions: {
-                ...(mobileReviewId ? { mobile_review_id: mobileReviewId } : {}),
-                ...(tillReturnRequestId ? { till_request_id: tillReturnRequestId } : {}),
-                signature: returnSignature,
-                return_obj_id: returnObjId,
-                return_id: itemsReturnData.returnArray.returnId,
-                amount: round(returnItemsTotalAmount, currencyDigits),
-                item_count: itemsReturn.length,
-                created_at: now,
-                ...(returnRegisterId ? { cashregister_id: returnRegisterId } : {}),
-                created_by: BaseModel.loggedUser || null,
-                created_by_name: BaseModel.loggedUserName || 'System',
-              },
-            },
+            _id: saleObjectId,
+            ...licenseFilter,
+            'return_refund_lock.token': lockToken,
+            ...(reviewedSale.length ? { $and: reviewedSale } : {}),
           },
-          now
-        ),
-        refundOptions
-      );
+          require('../services/business-item-origin').withOriginalItemFacts(
+            saleDocument,
+            {
+              $set: {
+                ...(saleDocument.salesperson_credit &&
+                !saleDocument.salesperson_origin &&
+                !saleDocument.items_return?.length
+                  ? {
+                      salesperson_origin: require('../services/sales-team-report').original(
+                        saleDocument
+                      ),
+                    }
+                  : {}),
+                refund_reconciliation_pending: {
+                  return_id: itemsReturnData.returnArray.returnId,
+                  started_at: now,
+                },
+              },
+              $push: {
+                items_return: itemsReturnData,
+                return_refund_transactions: {
+                  ...(mobileReviewId ? { mobile_review_id: mobileReviewId } : {}),
+                  ...(tillReturnRequestId ? { till_request_id: tillReturnRequestId } : {}),
+                  signature: returnSignature,
+                  return_obj_id: returnObjId,
+                  return_id: itemsReturnData.returnArray.returnId,
+                  amount: round(returnItemsTotalAmount, currencyDigits),
+                  item_count: itemsReturn.length,
+                  created_at: now,
+                  ...(returnRegisterId ? { cashregister_id: returnRegisterId } : {}),
+                  created_by: BaseModel.loggedUser || null,
+                  created_by_name: BaseModel.loggedUserName || 'System',
+                },
+              },
+            },
+            now
+          ),
+          refundOptions
+        )
+        .catch((cause) => {
+          if (refundSession) throw cause;
+          throw Object.assign(
+            new Error(
+              'Refund could not be confirmed. Check the receipt and register before retrying.',
+              { cause }
+            ),
+            { status: 409 }
+          );
+        });
 
       if (!pushReturnResult.modifiedCount) {
         if (drawer) await drawer.cancel();
@@ -6205,6 +6303,7 @@ class SalesRepository {
               expectedRefund,
               expectedVersion,
               mobileReviewId,
+              reviewDevice,
               tillReturnRequestId,
               recordRefundAudit,
               beforeRefund,
@@ -6691,7 +6790,13 @@ class SalesRepository {
       await releaseReturnLock();
       return {
         status: false,
-        ...(error.status === 409 ? { statusCode: 409 } : refundSession ? { statusCode: 503 } : {}),
+        ...([403, 409].includes(error.statusCode)
+          ? { statusCode: error.statusCode }
+          : error.status === 409
+            ? { statusCode: 409 }
+            : refundSession
+              ? { statusCode: 503 }
+              : {}),
         data: null,
         message:
           refundSession && error.message === incompleteRefund
@@ -7207,7 +7312,12 @@ class SalesRepository {
         .aggregate([
           { $unwind: '$items_return' },
           { $unwind: '$items_return.returnArray' },
-          { $unwind: '$items_return.returnArray.returnValue' },
+          {
+            $unwind: {
+              path: '$items_return.returnArray.returnValue',
+              includeArrayIndex: 'returnLine',
+            },
+          },
           { $match: filters },
           {
             $group: {
@@ -7218,7 +7328,13 @@ class SalesRepository {
                 // the credit-note rows printed a placeholder GSTIN; carry
                 // the real one so the 9B table shows the actual customer
                 return_customer_gst_number: '$customer_gst_number',
-                return_id: '$items_return.returnArray.returnValue.return_id',
+                returnLine: '$returnLine',
+                return_id: {
+                  $ifNull: [
+                    '$items_return.returnArray.returnId',
+                    '$items_return.returnArray.returnValue.return_id',
+                  ],
+                },
                 return_date: '$items_return.returnArray.returnValue.return_date',
                 return_tax: '$items_return.returnArray.returnValue.tax',
                 return_subtotal: '$items_return_subtotal',
