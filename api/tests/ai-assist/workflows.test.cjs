@@ -88531,7 +88531,10 @@ test('weekly preview moves to a new delivery day only on request',async()=>{
  assert.ok(!(await follow('Friday instead')).schedule_setup);
  assert.equal(await db.collection('ask_posnic_schedules').countDocuments({}),0);
 });
-test('weekly day change saves Sunday once and leaves nonweekly previews unchanged',async()=>{
+for(const [zone,expectedUTC] of [
+ ['UTC',[0,18,15]],['Asia/Kolkata',[0,12,45]],['Pacific/Honolulu',[1,4,15]]
+])test('weekly day change saves Sunday once and leaves nonweekly previews unchanged in '+zone,async t=>{
+ await useReportTestZone(t,zone);
  const service=require('../../src/services/ask-posnic-schedule.service');
  const first=await ask('Email me a low stock report every Monday at 8 am');
  const ctx={licenseId:license,branchId:branch,userId:owner};
@@ -88544,7 +88547,10 @@ test('weekly day change saves Sunday once and leaves nonweekly previews unchange
  const saved=await service.save(ctx,input);
  assert.equal(saved.weekday,0);
  const next=new Date(saved.next_run_at);
- assert.deepEqual([next.getUTCDay(),next.getUTCHours(),next.getUTCMinutes()],[0,18,15]);
+ assert.equal(first.schedule_setup.timezone,zone);
+ assert.equal(moved.schedule_setup.timezone,zone);
+ assert.deepEqual([saved.timezone,saved.hour,saved.minute],[zone,18,15]);
+ assert.deepEqual([next.getUTCDay(),next.getUTCHours(),next.getUTCMinutes()],expectedUTC);
  const retry=await service.save(ctx,input);
  assert.equal(String(retry._id),String(saved._id));
  await assert.rejects(service.save(ctx,{...input,weekday:1}),{status:409});
