@@ -992,7 +992,7 @@ class InstallService {
    * Refuses when demo data is already present. Seeding twice would give a shop
    * two of every sample with no way to tell which pair to delete.
    */
-  async reseedDemoData({ branchId, licenseId, user, businessType: wanted } = {}) {
+  async reseedDemoData({ branchId, licenseId, user, businessType: wanted, keepExisting } = {}) {
     try {
       if (!branchId || !licenseId) {
         return { status: false, data: null, message: 'Branch and licence are required.' };
@@ -1010,6 +1010,9 @@ class InstallService {
        */
       const { isDemoPack } = require('../../utils/demoData');
       const asked = String(wanted == null ? '' : wanted).trim();
+      if (asked && keepExisting === true) {
+        return { status: false, data: null, message: 'Choose either setup or pack replacement.' };
+      }
       if (asked && !isDemoPack(asked)) {
         return { status: false, data: null, message: 'That is not a sample data pack.' };
       }
@@ -1077,6 +1080,10 @@ class InstallService {
           { limit: 1 }
         );
         if (already) {
+          // Initial setup can run after provisioning has already populated this branch.
+          if (keepExisting === true) {
+            return { status: true, data: { alreadyPresent: true }, message: '' };
+          }
           return {
             status: false,
             data: null,
