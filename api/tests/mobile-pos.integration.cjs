@@ -2059,6 +2059,91 @@ test('mobile partial cash return uses the sale ledger and rejects replay, foreig
   assert.equal(await stock(), before + 1);
 });
 
+test('damaged cash return refuses a changed receipt before claim and recovers an interrupted posting once', async (t) => {
+  const returns = require('../src/services/mobile-returns');
+  const actor = { ...req, user: { ...req.user, access: { sales: { write: true, read: true } } } };
+  const grant = await mobile.bootstrap(req);
+  const paid = sale({ snapshotVersion: grant.shop.snapshotVersion, receipt: 'damaged-retry' });
+  const ack = await mobile.ingest({ ...req, body: { idempotencyKey: paid.id, sale: paid } });
+  const read = async () =>
+    (await mobile.receipts({ ...actor, query: { q: paid.receipt, digital: '1' } })).receipts[0];
+  const receipt = await read();
+  const body = {
+    journal: receipt.returnJournal,
+    count: 0,
+    reason: 'Damaged',
+    selection: [{ key: receipt.lines[0].returnKey, quantity: 1, damaged: true }],
+  };
+  let quote = await returns.preview({ ...actor, body });
+  const callConfirm = (deps) => returns.confirm({ ...actor, body: { review: quote.review } }, deps);
+  const reviews = db.collection('mobile_return_reviews'),
+    review = { _id: new ObjectId(quote.review) };
+  const bills = db.collection('sales'),
+    id = { _id: new ObjectId(ack.serverId) };
+  const state = async () =>
+    JSON.stringify(
+      await Promise.all(
+        ['items', 'sales', 'stocklogs', 'cashregister'].map((name) =>
+          db.collection(name).find().toArray()
+        )
+      )
+    );
+  const ready = await reviews.findOne(review);
+  for (const [field, value] of [
+    ['refund_reconciliation_pending', { return_id: 'prior', started_at: new Date() }],
+    ['payment_correction_pending', false],
+    ['return_refund_lock', null],
+  ]) {
+    await bills.updateOne(id, { $set: { [field]: value } });
+    const before = await state();
+    await assert.rejects(callConfirm(), { status: 409 });
+    assert.equal((await reviews.findOne(review)).state, 'ready');
+    assert.deepEqual(await reviews.findOne(review), ready);
+    assert.ok(before === (await state()));
+    await bills.updateOne(id, { $unset: { [field]: 1 } });
+  }
+  // Simulate a competing till taking the receipt lock immediately after the claim.
+  const proto = Object.getPrototypeOf(reviews);
+  const update = proto.updateOne;
+  const hook = t.mock.method(proto, 'updateOne', async function (query, change, ...rest) {
+    const result = await update.call(this, query, change, ...rest);
+    if (this.collectionName === 'mobile_return_reviews' && change.$set?.state === 'processing') {
+      await update.call(bills, id, { $set: { return_refund_lock: { locked_at: new Date() } } });
+    }
+    return result;
+  });
+  const unchanged = await state();
+  await assert.rejects(callConfirm(), { status: 409 });
+  hook.mock.restore();
+  assert.equal((await reviews.findOne(review)).state, 'rejected');
+  await assert.rejects(callConfirm(), { status: 409 });
+  await bills.updateOne(id, { $unset: { return_refund_lock: 1 } });
+  assert.ok(unchanged === (await state()));
+  quote = await returns.preview({ ...actor, body });
+  const stock = async () =>
+    (await db.collection('items').findOne({ _id: item._id })).available_quantity;
+  const opening = await stock();
+  await assert.rejects(
+    callConfirm({
+      afterReturn: async () => {
+        throw Error('simulated interrupted reply');
+      },
+    }),
+    /simulated interrupted reply/
+  );
+  const pending = await read();
+  assert.equal(pending.pendingRefund.review, quote.review);
+  assert.equal(pending.pendingRefund.amount, 1050);
+  const saved = await state();
+  const [first, second] = await Promise.all([callConfirm(), callConfirm()]);
+  assert.deepEqual(first, second);
+  assert.equal(first.amount, 1050);
+  assert.equal((await read()).pendingRefund, undefined);
+  assert.equal((await bills.findOne(id)).return_refund_transactions.length, 1);
+  assert.equal(await stock(), opening);
+  assert.ok(saved === (await state()));
+});
+
 test('four tenders preserve two card payments, replay, history and printed amounts', async () => {
   const branches = db.collection('branches'),
     scope = { _id: branch._id },

@@ -232,6 +232,30 @@ async function confirm(req, deps = {}) {
       { lines: cart.lines, snapshotVersion, total, tax }
     );
   }
+  // Refuse conflicts before consuming approval or claiming the handset review.
+  // The repository still applies its own atomic version and lock checks.
+  const checkReceipt = async () => {
+    const bill = await req.db.collection('sales').findOne({
+      _id: new ObjectId(row.payload.sales_id),
+      license: filter.license,
+      branch_id: filter.branchId,
+      user_id: filter.userId,
+      billing_transaction_id: 'mobile:' + row.journal,
+      payment_correction_pending: { $exists: false },
+      refund_reconciliation_pending: { $exists: false },
+      $or: [
+        { return_refund_lock: { $exists: false } },
+        { 'return_refund_lock.locked_at': { $lt: new Date(Date.now() - 120000) } },
+      ],
+    });
+    if (
+      !bill ||
+      (bill.items_return || []).length !== row.payload.expected_return_count ||
+      require('../utils/refund-version').version(bill) !== row.version
+    )
+      fail('Refresh the receipt and review the return again.', 409);
+  };
+  await checkReceipt();
   const approval = needsApproval(req.user, row.amount)
     ? await approvals.authorize(req, filter, 'refund', row.payload.sales_id, {
         review,
@@ -241,29 +265,8 @@ async function confirm(req, deps = {}) {
   // Persist once, in the same claim that prevents another submitter from
   // starting the return. Recovery and exchange completion reuse this key.
   if (row.transfer?.digital) row.refundKey = randomUUID();
-  const claimed = await db.updateOne(
-    { ...identity, state: 'ready', expires: { $gt: new Date() } },
-    {
-      $set: {
-        state: 'processing',
-        ...(row.refundKey ? { refundKey: row.refundKey } : {}),
-        ...(row.transfer || row.replacement
-          ? {
-              recovery: {
-                review,
-                amount: Math.round(row.amount * 100),
-                cash: row.transfer?.cash ?? Math.round(row.amount * 100),
-                digital: row.transfer?.digital ?? 0,
-                ...(row.replacement ? { replacement: exchange.describe(row.replacement) } : {}),
-              },
-            }
-          : {}),
-        ...(row.replacement ? { replacement: row.replacement } : {}),
-        ...(approval ? { approvedBy: approval.manager } : {}),
-      },
-    }
-  );
-  if (!claimed.modifiedCount) fail('Review already submitted.', 409);
+  let claimedHere = false;
+  let postingPossible = false;
   // Use the same controller and audit path as Sales History. No handset amount or price is accepted.
   const request = Object.create(req);
   request.body = { ...row.payload, ...(approval ? { approval_token: approval.token } : {}) };
@@ -273,6 +276,32 @@ async function confirm(req, deps = {}) {
   request.assistRefundExpires = row.expires;
   request.verifyAssistRefund = async () => {
     await scope(req);
+    // The repository rechecks permissions again while holding the sale lock.
+    if (claimedHere) {
+      postingPossible = true;
+      return;
+    }
+    await checkReceipt();
+    const claimed = await db.updateOne(
+      { ...identity, state: 'ready', expires: { $gt: new Date() } },
+      {
+        $set: {
+          state: 'processing',
+          ...(row.refundKey ? { refundKey: row.refundKey } : {}),
+          recovery: {
+            review,
+            amount: Math.round(row.amount * 100),
+            cash: row.transfer?.cash ?? Math.round(row.amount * 100),
+            digital: row.transfer?.digital ?? 0,
+            ...(row.replacement ? { replacement: exchange.describe(row.replacement) } : {}),
+          },
+          ...(row.replacement ? { replacement: row.replacement } : {}),
+          ...(approval ? { approvedBy: approval.manager } : {}),
+        },
+      }
+    );
+    if (!claimed.modifiedCount) fail('Review already submitted.', 409);
+    claimedHere = true;
   };
   const outcome = await controller.returnSales(request, {
     success: (_message, data) => ({
@@ -280,7 +309,24 @@ async function confirm(req, deps = {}) {
       amount: Math.round(data.return_amount * 100),
       review,
     }),
-    error: () => fail('Check return status at the till.', 409),
+    error: async (message, _errors, status) => {
+      // Only a definitive lock refusal before settlement can retire this claim.
+      // Leave ambiguous outcomes available for ledger-based recovery.
+      if (
+        claimedHere &&
+        !postingPossible &&
+        status === 409 &&
+        (message === 'This bill is unavailable for refund. Review Sales History.' ||
+          message === 'This review expired. Check Sales History before retrying.')
+      ) {
+        await db.updateOne(
+          { ...identity, state: 'processing' },
+          { $set: { state: 'rejected' }, $unset: { recovery: 1 } }
+        );
+        fail('Refresh the receipt and review the return again.', 409);
+      }
+      fail('Check return status at the till.', 409);
+    },
     status() {
       return this;
     },
