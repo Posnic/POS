@@ -1270,18 +1270,23 @@ receivingSchema.statics.receivingReportPage = async function (value, options = {
   try {
     const BaseModel = require('./base.model');
     const { ObjectId } = require('mongodb');
+    const license = value.license ?? BaseModel.license;
+    const asId = (id) => {
+      if (
+        typeof id !== 'string' &&
+        !(id instanceof ObjectId) &&
+        !(id instanceof mongoose.Types.ObjectId)
+      )
+        return null;
+      const hex = String(id);
+      return /^[a-f0-9]{24}$/i.test(hex) ? new ObjectId(hex) : null;
+    };
+    const licenseId = asId(license);
+    const branchIds = Array.isArray(value.branchid) ? value.branchid.map(asId) : [];
+    if (!licenseId || !branchIds.length || branchIds.includes(null)) {
+      return { status: false, data: null, message: 'Branch access required' };
+    }
     const baseModel = new BaseModel('receivings');
-    const branchIds = [];
-    if (Array.isArray(value.branchid)) {
-      value.branchid.forEach((id) => {
-        if (id && ObjectId.isValid(id)) branchIds.push(new ObjectId(id));
-      });
-    }
-    let licenseId = value.license || BaseModel.license;
-    if (typeof licenseId === 'string' && ObjectId.isValid(licenseId)) {
-      licenseId = new ObjectId(licenseId);
-    }
-
     const moment = require('moment-timezone');
     const branches = await baseModel.getCollection('branches');
     const outlets = await branches
@@ -1340,13 +1345,11 @@ receivingSchema.statics.receivingReportPage = async function (value, options = {
         receiving_status: { $nin: ['Open', 'Cancelled', 'FullReturn'] },
       },
       {
-        $or: windows.length ? windows : [{ branch_id: { $in: [] } }],
+        $or: windows,
+        license: licenseId,
         'items.item_quantity': { $gt: 0 },
       },
     ];
-    if (licenseId) {
-      andConditions[1].license = licenseId;
-    }
     const literal = (text) => new RegExp(text.replace(/[.*+?^${}()|[\]\\]/g, '\\$&'), 'i');
     if (value.search)
       andConditions.push({
