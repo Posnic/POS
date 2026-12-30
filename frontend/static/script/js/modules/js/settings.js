@@ -879,6 +879,31 @@ PosnicPro.settings = {
             PosnicPro.alert(response.type, response.message);
         });
     },
+    loadQuickSaleDefaults: function () {
+        const name = $('#quick_sale_name').prop('disabled', true);
+        const method = $('#quick_sale_method').prop('disabled', true);
+        if (!method.length) return;
+        const request = {};
+        method.data('request', request);
+        PosnicPro.get('setting/getPaymentAll?quick_sale=1', function (response) {
+            if (method.data('request') !== request || !method[0].isConnected || response.type !== 'success' || !response.canEdit) return;
+            const config = response.data;
+            if (String(PosnicPro.local.get('branch_id_set')) !== config.branch) return;
+            name.val(config.name).data('saved', config.name).prop('disabled', false);
+            PosnicPro.quickSaleMethods(method, config, method.parent());
+            method.data('saved', method.val());
+        }, function () {
+            PosnicPro.alert('error', PosnicPro.i18n.t('lang_captain_payment_settings_failed', 'Could not load payment settings. Please retry.'));
+        });
+    },
+    quickSaleChanges: function () {
+        const changes = {};
+        $('#quick_sale_name:enabled, #quick_sale_method:enabled').each(function () {
+            const value = $(this).val()?.trim();
+            if (value !== undefined && value !== $(this).data('saved')) changes[this.id] = value;
+        });
+        return changes;
+    },
     /*To display the setting details*/
     viewSettings: function (id) {
         var params = {
@@ -947,6 +972,7 @@ PosnicPro.settings = {
                     }).triggerHandler('change.salesSearch');
                 $('#sales_exact_numeric_codes').prop('checked', data.sales_exact_numeric_codes === true);
                 $('#sales_ask_quantity').prop('checked', data.sales_ask_quantity === true);
+                PosnicPro.settings.loadQuickSaleDefaults();
                 $('[data-checkout-field]').each(function () {
                     const config = data.sales_customer_fields;
                     const field = this.dataset.checkoutField;
@@ -2326,6 +2352,7 @@ if ($wrapper.length) {
                 sales_prefix: $('#sales_prefix').val(),
                 sales_exact_numeric_codes: $('#sales_exact_numeric_codes').is(':checked'),
                 sales_ask_quantity: $('#sales_ask_quantity').is(':checked'),
+                ...PosnicPro.settings.quickSaleChanges(),
                 sales_customer_fields: $('[data-checkout-field]').map(function () {
                     return this.value === 'hidden' ? null : this.dataset.checkoutField + (this.value === 'required' ? ':required' : '');
                 }).get(),

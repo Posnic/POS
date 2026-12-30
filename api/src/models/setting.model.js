@@ -1866,7 +1866,12 @@ class SettingModel extends BaseModel {
       // Core Settings uses this legacy endpoint. Keep the grouped preference
       // used by Sales and its synchronized branch mirror in agreement.
       const salesPreferences = {};
-      for (const key of ['sales_exact_numeric_codes', 'sales_ask_quantity']) {
+      for (const key of [
+        'sales_exact_numeric_codes',
+        'sales_ask_quantity',
+        'quick_sale_name',
+        'quick_sale_method',
+      ]) {
         if (data[key] !== undefined) salesPreferences[key] = data[key];
       }
       if (Object.keys(salesPreferences).length) {
