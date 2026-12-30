@@ -586,6 +586,33 @@ describe('userBranchSelection', () => {
     return c;
   };
 
+  test('the sign-in picker waits for a prepared local copy', async () => {
+    const previous = process.env.POSNIC_MANAGED_PROFILE;
+    const prepared = jest.spyOn(require('../../../src/utils/managed-profile'), 'preparedEntries');
+    const branch_access = [{ branch_id: 'b1' }, { branch_id: 'b2' }];
+    process.env.POSNIC_MANAGED_PROFILE = 'training';
+    try {
+      mockUserModel.findById.mockReturnValue(branchChain({ branch_access }));
+      prepared.mockResolvedValueOnce([]).mockResolvedValueOnce([branch_access[1]]);
+      const waiting = mockRes();
+      await ctrl.userBranchSelection(mockReq(), waiting);
+      expect(waiting.json.mock.calls[0][0].data.branch_id).toEqual([]);
+      mockBranchModel.find.mockReturnValue(branchChain([{ _id: 'b2', branch_name: 'North' }]));
+      const ready = mockRes();
+      await ctrl.userBranchSelection(mockReq(), ready);
+      expect(mockBranchModel.find).toHaveBeenCalledWith(
+        expect.objectContaining({ _id: { $in: ['b2'] } })
+      );
+      expect(ready.json.mock.calls[0][0].data.branch_id.map((row) => row.branch_access)).toEqual([
+        'b2',
+      ]);
+    } finally {
+      prepared.mockRestore();
+      if (previous === undefined) delete process.env.POSNIC_MANAGED_PROFILE;
+      else process.env.POSNIC_MANAGED_PROFILE = previous;
+    }
+  });
+
   test('401 when req.user missing', async () => {
     const req = mockReq({ user: undefined });
     const res = mockRes();
@@ -732,7 +759,11 @@ describe('getUserRegisterList', () => {
     mockBranchModel.findById.mockReturnValue({
       lean: jest.fn().mockResolvedValue({ register: [] }),
     });
-    mockBranchModel.findOne.mockReturnValue({ lean: jest.fn().mockResolvedValue(null) });
+    mockBranchModel.findOne.mockReturnValue({
+      lean: jest
+        .fn()
+        .mockResolvedValue({ register: [{ register_id: 'other', register_name: 'Other branch' }] }),
+    });
     const res = mockRes();
     await ctrl.getUserRegisterList(mockReq(), res);
     expect(res.status).toHaveBeenCalledWith(200);

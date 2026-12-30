@@ -10,6 +10,7 @@ const { searchPattern, emailMatch } = require('../utils/safe-search');
 const BaseController = require('./base.controller');
 const UserModel = require('../models/user.model');
 const Branch = require('../models/branch.model');
+
 const bcrypt = require('bcryptjs');
 const { passwordMatches } = require('../utils/password-match');
 const {
@@ -58,6 +59,13 @@ const persistActiveTenant = async (req, data, fallbackLicense) => {
   }
   return context;
 };
+
+async function loginBranches(user) {
+  const assigned = Array.isArray(user.branch_access) ? user.branch_access : [];
+  if (!process.env.POSNIC_MANAGED_PROFILE) return assigned;
+  const db = currentConnection(require('mongoose').connection).db;
+  return require('../utils/managed-profile').preparedEntries(db, assigned);
+}
 
 class UsersController extends BaseController {
   constructor() {
@@ -387,7 +395,18 @@ class UsersController extends BaseController {
         }
       }
 
-      const branchAccess = Array.isArray(user.branch_access) ? user.branch_access : [];
+      let branchAccess = await loginBranches(user);
+      if (process.env.POSNIC_MANAGED_PROFILE && branchAccess.length && user.license) {
+        const active = await Branch.find({
+          license: user.license,
+          ...require('../utils/tenant-context').activeAssignment(user.license),
+          _id: { $in: branchAccess.map((row) => row.branch_id) },
+        })
+          .select('_id')
+          .lean();
+        const ids = new Set(active.map((row) => String(row._id)));
+        branchAccess = branchAccess.filter((row) => ids.has(String(row.branch_id)));
+      }
       if (branchAccess.length === 0) {
         // Match legacy PHP behaviour for users without any branch:
         return res.status(404).json({
@@ -452,20 +471,25 @@ class UsersController extends BaseController {
       // Check for actual open register in cashregister collection
       let actualRegisterStatus = 'Closed';
       try {
-        const mongoose = require('mongoose');
-        const db = currentConnection(mongoose.connection).db;
-        const cashregisterCollection = db.collection('cashregister');
+        if (process.env.POSNIC_MANAGED_PROFILE) {
+          const result = await new Branch.BranchModel().getRegisterList(branchId, user);
+          if (result.status && result.data?.open_register) actualRegisterStatus = 'Opened';
+        } else {
+          const mongoose = require('mongoose');
+          const db = currentConnection(mongoose.connection).db;
+          const cashregisterCollection = db.collection('cashregister');
 
-        const openRegister = await cashregisterCollection.findOne({
-          ...localRegister,
-          current_user_id: user._id,
-          branch_id: branchId,
-          register_status: 'Opened',
-          license: user.license,
-        });
+          const openRegister = await cashregisterCollection.findOne({
+            ...localRegister,
+            current_user_id: user._id,
+            branch_id: branchId,
+            register_status: 'Opened',
+            license: user.license,
+          });
 
-        if (openRegister) {
-          actualRegisterStatus = 'Opened';
+          if (openRegister) {
+            actualRegisterStatus = 'Opened';
+          }
         }
       } catch (err) {
         console.warn('Unable to check cashregister status:', err.message);
@@ -888,7 +912,7 @@ class UsersController extends BaseController {
         });
       }
 
-      const branchAccess = Array.isArray(user.branch_access) ? user.branch_access : [];
+      const branchAccess = await loginBranches(user);
       const printingDesign = Array.isArray(user.printing_design) ? user.printing_design : [];
 
       if (!branchAccess.length) {
@@ -1025,8 +1049,11 @@ class UsersController extends BaseController {
 
       const branchAccess = Array.isArray(user?.branch_access) ? user.branch_access : [];
 
+      const license = req.tenantContext?.licenseId || req.user.license;
+      const scoped = require('../utils/tenant-context').sessionBranches(license);
       const branchId =
         req.query?.branch ||
+        (scoped && (req.tenantContext?.branchId || req.session?.selectedBranchId)) ||
         user?.default_branch_id ||
         user?.branch?.toString?.() ||
         branchAccess[0]?.branch_id ||
@@ -1035,8 +1062,21 @@ class UsersController extends BaseController {
 
       let registerData = [];
 
-      // Try to find branch and get registers
-      if (branchId) {
+      if (scoped) {
+        const assigned = branchAccess.some((row) => String(row.branch_id) === String(branchId));
+        if (assigned && license && branchId) {
+          const result = await new Branch.BranchModel().getRegisterList(branchId, {
+            ...req.user,
+            license,
+          });
+          if (result.status && result.data?.cash_register_enable !== false) {
+            registerData = result.data.register_data.map(({ register_id, register_name }) => ({
+              register_id,
+              register_name,
+            }));
+          }
+        }
+      } else if (branchId) {
         try {
           const branch = await (
             req.tenantContext
@@ -1051,22 +1091,6 @@ class UsersController extends BaseController {
             }));
           }
         } catch (branchError) {}
-      }
-
-      // If no registers found, try to get any branch with registers
-      if (registerData.length === 0) {
-        try {
-          const anyBranch = await Branch.findOne({
-            'register.0': { $exists: true },
-          }).lean();
-
-          if (anyBranch && Array.isArray(anyBranch.register)) {
-            registerData = anyBranch.register.map((register) => ({
-              register_id: register.register_id?.toString?.() || register.id?.toString?.() || '',
-              register_name: register.register_name || '',
-            }));
-          }
-        } catch (fallbackError) {}
       }
 
       // If still no registers, return empty array
