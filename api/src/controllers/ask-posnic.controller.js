@@ -3432,6 +3432,7 @@ class AskPosnicController {
         (await catalog.resumeCreation(req, question)) ||
         catalog.parse(question) ||
         (await catalog.resumeBundle(req, question)) ||
+        (await require('../services/ai-assist-coupons').followSeasonal(req, question)) ||
         (await require('../services/ai-assist-coupons').followQuantity(req, question)) ||
         (await require('../services/ai-assist-item-tax').resume(req, question)) ||
         (await catalog.resumePrice(req, question)) ||
@@ -3870,7 +3871,10 @@ class AskPosnicController {
               ? 'In New Sale, apply ' + manualDiscount[1] + '% and check the total before payment.'
               : 'Use a bill discount above 0% and up to 100% in New Sale.');
         else if (state === 'community') {
-          if (op?.kind === 'quantity_coupon' && (op.setup || op.manualOnly))
+          if (op?.kind === 'seasonal_coupon')
+            answer =
+              'In Marketing, open Coupons and choose New coupon.\nCheck the code, discount and start and end dates before saving. Nothing changed in chat.';
+          else if (op?.kind === 'quantity_coupon' && (op.setup || op.manualOnly))
             answer =
               'In Marketing, open Coupons and choose New coupon.\nCheck the quantity, discount and eligible products before saving. Nothing changed in chat.';
           else if (op?.kind === 'group_pricing' && !op.individual)
@@ -3936,27 +3940,29 @@ class AskPosnicController {
           req,
           conversation_id,
           'assistant',
-          state === 'community' && op?.kind === 'quantity_coupon' && op.setup
-            ? { ...data, quantityGuide: String(req.tenantContext.branchId) }
-            : state === 'community' && op?.kind === 'group_pricing' && op.wholesale
-              ? { ...data, wholesaleGuide: String(req.tenantContext.branchId) }
-              : state === 'community' && op?.kind === 'customer_contact' && op.setup
-                ? { ...data, contact_guide: String(req.tenantContext.branchId) }
-                : state === 'community' && op?.kind === 'bundle' && op.setup
-                  ? { ...data, bundle_guide: String(req.tenantContext.branchId) }
-                  : state === 'community' && op?.costInput
-                    ? {
-                        ...data,
-                        item_cost_guide: String(req.tenantContext.branchId),
-                        item_cost_name: op.costInput.name,
-                      }
-                    : manual_creation
-                      ? { ...data, manual_creation }
-                      : manualPair
-                        ? { ...data, manual_earnings: manualPair }
-                        : manualCash
-                          ? { ...data, manual_cash_branch: String(req.tenantContext.branchId) }
-                          : data
+          state === 'community' && op?.kind === 'seasonal_coupon' && op.setup
+            ? { ...data, seasonalGuide: String(req.tenantContext.branchId) }
+            : state === 'community' && op?.kind === 'quantity_coupon' && op.setup
+              ? { ...data, quantityGuide: String(req.tenantContext.branchId) }
+              : state === 'community' && op?.kind === 'group_pricing' && op.wholesale
+                ? { ...data, wholesaleGuide: String(req.tenantContext.branchId) }
+                : state === 'community' && op?.kind === 'customer_contact' && op.setup
+                  ? { ...data, contact_guide: String(req.tenantContext.branchId) }
+                  : state === 'community' && op?.kind === 'bundle' && op.setup
+                    ? { ...data, bundle_guide: String(req.tenantContext.branchId) }
+                    : state === 'community' && op?.costInput
+                      ? {
+                          ...data,
+                          item_cost_guide: String(req.tenantContext.branchId),
+                          item_cost_name: op.costInput.name,
+                        }
+                      : manual_creation
+                        ? { ...data, manual_creation }
+                        : manualPair
+                          ? { ...data, manual_earnings: manualPair }
+                          : manualCash
+                            ? { ...data, manual_cash_branch: String(req.tenantContext.branchId) }
+                            : data
         );
         return res.json({ type: 'success', data });
       }

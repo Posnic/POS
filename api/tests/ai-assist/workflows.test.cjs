@@ -72675,6 +72675,65 @@ test('loyalty setup previews real tiers and checkout posts earned points once', 
     JSON.stringify({question,review,custom,result,replay,existing,config,preview,checkout,before,after,ledger,receipt,remaining},null,2));
 });
 
+test('seasonal setup preserves the discount and local calendar through approval and expiry',async t=>{
+ const coupons=db.collection('coupons'),users=db.collection('users');
+ const zone='Asia/Kolkata',branches=db.collection('branches');
+ const old=await branches.findOne({_id:branch});
+ await branches.updateOne({_id:branch},{$set:{time_zone:zone}});
+ t.after(()=>branches.updateOne({_id:branch},old.time_zone?{$set:{time_zone:old.time_zone}}:{$unset:{time_zone:''}}));
+ await users.updateOne({_id:owner},{$set:{'access.branch.write':true,'access.customer.read':true}});
+ const engine=require('../../src/services/coupon.service');
+ const start=async()=>{
+   const setup=await ask('Create seasonal promotions.');
+   assert.equal(setup.intent,'catalog_setup',setup.answer);
+   return question=>post('ask',{question,conversation_id:setup.conversation_id});
+ };
+ await setMode('auto');
+ const code='JUNEQA25',selector={...scope,code};
+ const setup=await start();
+ for(const question of ['JUNEQA25 25% off 01/06/2035 to 30/06/2035','JUNEQA25 25% off June 2035 for VIP customers','JUNEQA25 25% off June 31 to June 30 2035','JUNEQA25 25% off June 19 to 4, 2035','JUNEQA25 25% off June 2035 up to 1000 total']){
+   const r=await setup(question);
+   assert.match(r.answer,/No coupon was created/,question);
+   assert.ok(!r.proposal);
+ }
+ for(const question of ['code JUNEQA25 25 percent off June 1 to June 30 2035','JUNEQA25 25% off from 1 June 2035 through 30 June 2035','JUNEQA25 25% off June 1 to 30, 2035','JUNEQA25 25% off 2035-06-01 to 2035-06-30','Create a 25% promotion for June 2035 called JUNEQA25','Create seasonal coupon JUNEQA25 for 25 percent off in June 2035']){
+   const review=await (await start())(question);
+   assert.equal(review.catalog_kind,'seasonal_coupon',review.answer);
+   assert.deepEqual(Object.fromEntries(review.presentation.rows),{Coupon:code,'Bill discount':'25%',Uses:'Unlimited',Starts:'2035-06-01','Last day':'2035-06-30','Time zone':zone});
+   await post('reviews/'+review.proposal+'/cancel');
+ }
+ const leap=await (await start())('LEAPQA 12.5% off February 2036');
+ assert.equal(Object.fromEntries(leap.presentation.rows)['Last day'],'2036-02-29');
+ await post('reviews/'+leap.proposal+'/cancel');
+ const other=await start();
+ await other('how to find low stock ?');
+ assert.ok(!(await other('JUNEQA25 25% off June 2035')).proposal);
+ const review=await (await start())('JUNEQA25 25% off June 2035');
+ assert.equal(await coupons.countDocuments(selector),0);
+ const confirm='reviews/'+review.proposal+'/confirm';
+ const saved=await post(confirm);
+ assert.equal((await post(confirm)).couponId,saved.couponId);
+ assert.equal(await coupons.countDocuments(selector),1);
+ const rule=await coupons.findOne(selector);
+ t.after(()=>coupons.deleteOne({...selector,_id:rule._id}));
+ assert.equal(rule.calendar_zone,zone);
+ const times=['2035-05-31T18:29:59.999Z','2035-05-31T18:30:00Z','2035-06-30T18:29:59.999Z','2035-06-30T18:30:00Z'];
+ assert.deepEqual(times.map(now=>engine.computeDiscount(rule,240,{now}).discount),[0,60,60,0]);
+});
+
+test('Community seasonal setup explains dates without creating a coupon',async()=>{
+ cloud=false;subscriptionState='community';
+ const coupons=db.collection('coupons');
+ const before=await coupons.countDocuments(scope);
+ const setup=await ask('Create seasonal promotions.');
+ const reply=await post('ask',{question:'JUNEQA25 25% off June 2035',conversation_id:setup.conversation_id});
+ for(const r of [setup,reply]){
+   assert.match(r.answer,/Marketing.*Coupons.*\n.*dates.*Nothing changed/);
+   assert.ok(!r.proposal&&!r.action);
+ }
+ assert.equal(await coupons.countDocuments(scope),before);
+});
+
 test('seasonal and customer coupon reviews reconcile checkout and retire only unchanged expired outlet codes',async t=>{
   const coupons=db.collection('coupons'),customers=db.collection('customers'),users=db.collection('users');
   const engine=require('../../src/services/coupon.service');
