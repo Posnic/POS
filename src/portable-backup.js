@@ -9,6 +9,31 @@ const maxExpanded = 256 * 1024 * 1024;
 const digest = bytes => crypto.createHash('sha256').update(bytes).digest('hex');
 function refuse() { throw Error('Portable backup unavailable'); }
 
+// A transfer, access list or queued record can reference another outlet
+// even when the record's own branch_id belongs to the device.
+function checkBranches(value, allowed) {
+  function checkId(id) {
+    if (typeof id === 'string' && allowed.has(id)) return;
+    if (id instanceof require('bson').ObjectId && allowed.has(id.toHexString())) return;
+    refuse();
+  }
+  function visit(node) {
+    if (!node || typeof node !== 'object') return;
+    if (Array.isArray(node)) return node.forEach(visit);
+    if (Object.getPrototypeOf(node) !== Object.prototype && Object.getPrototypeOf(node) !== null) return;
+    for (const [field, item] of Object.entries(node)) {
+      if (/branch_?ids?$/i.test(field)) {
+        if (item == null || item === '') continue;
+        if (/ids$/i.test(field)) {
+          if (!Array.isArray(item)) refuse();
+          item.forEach(checkId);
+        } else checkId(item);
+      } else visit(item);
+    }
+  }
+  visit(value);
+}
+
 function recipient(spki) {
   if (typeof spki !== 'string' || spki.length > 800 || !/^[A-Za-z0-9_-]+$/.test(spki)) refuse();
   const key = crypto.createPublicKey({key:Buffer.from(spki,'base64url'),format:'der',type:'spki'});
@@ -54,7 +79,7 @@ async function seal(manifestText, read, { publicKey, branches }) {
         new Set(docs.map(d => String(d._id))).size !== allowed.size)) refuse();
     for (const doc of docs) {
       if (name === 'branches' && !allowed.has(String(doc._id))) refuse();
-      if (doc.branch_id != null && doc.branch_id !== '' && !allowed.has(String(doc.branch_id))) refuse();
+      checkBranches(doc, allowed);
     }
     count += docs.length;
     hashes.push(name + ':' + row.hash);

@@ -46,4 +46,20 @@ test('a browser can open the confirmed encrypted ZIP and verify its checksum', a
   await assert.rejects(seal(text,()=>zlib.gzipSync('[]'),request));
   await assert.rejects(seal(text.replace('sales','CON'),read,request));
   await assert.rejects(seal(text.replace('sales','../sales'),read,request));
+  const build = detail => {
+    const json = JSON.stringify([{branch_id:branch, detail}]);
+    const data = zlib.gzipSync(json);
+    files.set('sales.json.gz',data);
+    Object.assign(collections[1],{hash:hash(json),size:data.length});
+    manifest.totalSize = collections[0].size + data.length;
+    manifest.dataHash = hash(collections.map(c=>c.name+':'+c.hash).sort().join('|'));
+    return seal(JSON.stringify(manifest),read,request);
+  };
+  const other = 'b'.repeat(24);
+  await build({branch_access:[{branch_id:{$oid:branch}}],branchIds:[branch]});
+  for (const detail of [
+    {branch_access:[{branch_id:{$oid:other}}]}, {branchId:other},
+    {branch_ids:[branch,other]}, {target_branch_id:other}, {branch_id:[branch]}
+  ]) await assert.rejects(build(detail),/Portable backup unavailable/);
+
 });
