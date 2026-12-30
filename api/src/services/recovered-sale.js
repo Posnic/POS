@@ -2,7 +2,7 @@
 
 const { ObjectId } = require('mongodb');
 const { isDeepStrictEqual } = require('node:util');
-const { minorUnits } = require('./business-metrics');
+const { minorUnits, excludedSale } = require('./business-metrics');
 
 function requireFact(ok) {
   if (!ok) throw Object.assign(new Error('unsupported'), { status: 422, code: 'unsupported' });
@@ -61,6 +61,7 @@ function facts(kind, row, branch, business) {
       Array.isArray(row.items_return) &&
       row.items_return.length === 0
   );
+  requireFact(!excludedSale(row));
   const line = row.items[0];
   requireFact(line && units(line.item_quantity) > 0);
   return {
@@ -202,6 +203,10 @@ async function compareRecoveredSale(db, business, branch, data) {
     {
       ...currency,
       sales_id: 1,
+      training: 1,
+      is_training: 1,
+      deleted: 1,
+      is_deleted: 1,
       cashregister_id: 1,
       sales_total: 1,
       tax: 1,
