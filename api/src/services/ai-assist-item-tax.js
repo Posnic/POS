@@ -65,7 +65,7 @@ function parse(question) {
   if (unclear && !question.includes('?'))
     return { kind: 'item_tax', clarifyAmount: unclear[1] || unclear[2] };
   if (
-    /^(?:make (?:it|this item) tax free|remove (?:tax|gst)|remove tax (?:for|from) (?:it|this item))$/.test(
+    /^(?:make (?:it|this item) tax free|remove (?:the )?(?:tax|gst)|remove tax (?:for|from) (?:it|this item))$/.test(
       text
     )
   )

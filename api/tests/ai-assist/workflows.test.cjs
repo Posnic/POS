@@ -92946,6 +92946,42 @@ for(const state of ['community','unknown'])test('counter tax corrections give ma
  assert.equal(await items.countDocuments(scope),0);
 });
 
+test('short GST questions follow the saved item and the whole quote without changing tax or posting sales',async()=>{
+ const {read,items,standard}=await taxCorrectionFixture();
+ const first=await ask('what is the sales today ?');
+ const chat=question=>post('ask',{question,conversation_id:first.conversation_id});
+ const created=await chat('add coke to the items price 40rs plus tax');
+ assert.match(created.answer,/40 plus 18% default tax/);
+ const saved=await read();
+ assert.equal(String(saved.tax_id),String(standard));
+ assert.match((await chat('we have coke already ?')).answer,/already exists/);
+ for(const q of ['whats the gst on it','gst on this?','what tax is on this','what’s its tax','what is final rate for coke','final rate','GST for Coke']){
+   const reply=await chat(q);
+   assert.equal(reply.intent,'price_estimate',q+' '+reply.answer);
+   assert.match(reply.answer,/18%.*\nTax INR 7\.20 .*Total INR 47\.20/);
+ }
+ assert.match((await chat('how much for 3 coke including tax')).answer,/141\.60/);
+ for(const q of ['how much gst','gst how much','tax breakup','what gst did you charge','how much tax am i charging']){
+   const reply=await chat(q);
+   assert.equal(reply.intent,'price_estimate',q+' '+reply.answer);
+   assert.match(reply.answer,/3 × coke .*18%.*\nTax INR 21\.60 .*Total INR 141\.60/);
+   assert.ok(!reply.action&&!reply.proposal&&!reply.cash_review);
+ }
+ const manual=await chat('remove the tax');
+ assert.match(manual.answer,/No tax was changed/);
+ assert.ok(!manual.proposal);
+ for(const q of ['tax for April','gst for 2025','tax for last month','tax for today','tax for my shop','tax for all items']){
+   const reply=await chat(q);
+   assert.doesNotMatch(reply.intent,/price_estimate/,q);
+   assert.doesNotMatch(reply.answer,/coke|sellable item/i);
+ }
+ await chat('how to find low stock ?');
+ assert.doesNotMatch((await chat('how much gst')).answer,/coke|141\.60/i);
+ assert.deepEqual(await read(),saved);
+ assert.equal(await items.countDocuments(scope),1);
+ assert.equal(await db.collection('sales').countDocuments(scope),0);
+});
+
 test('counter tax follow-ups accept polite corrections only after a specific item tax answer',async()=>{
  const {read,items,standard,reduced}=await taxCorrectionFixture();
  const first=await ask('what is the sales today ?');

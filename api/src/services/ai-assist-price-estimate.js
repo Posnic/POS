@@ -2753,7 +2753,7 @@ function shortProductRead(text) {
       };
   }
   if (
-    /^(?:(?:what(?:'s|s| is| will be) )?(?:(?:its|the|that) )?(?:final price|(?:selling )?(?:price|rate) (?:with|after|including|incl\.?) (?:tax|gst|vat))|(?:show(?: me)?|what(?:'s|s| is)) (?:the |its )?(?:tax|gst|vat) (?:amount|break ?(?:up|down))|how much (?:tax|gst|vat) is included)$/.test(
+    /^(?:(?:what(?:'s|s| is| will be) )?(?:(?:its|the|that) )?(?:final (?:price|rate)|(?:selling )?(?:price|rate) (?:with|after|including|incl\.?) (?:tax|gst|vat))|(?:show(?: me)?|what(?:'s|s| is)) (?:the |its )?(?:tax|gst|vat) (?:amount|break ?(?:up|down))|how much (?:tax|gst|vat) is included)$/.test(
       phrase
     )
   )
@@ -3292,7 +3292,9 @@ async function fromChat(req, question, prefs, selected, previousTurn, comparison
     readPrice &&
     req.assistAccess.cloud &&
     req.body.conversation_id &&
-    (productPrice.taxFollowUp(text) || productPrice.payableFollowUp(text))
+    (productPrice.taxFollowUp(text) ||
+      productPrice.contextualTax(text) ||
+      productPrice.payableFollowUp(text))
   ) {
     const last =
       previousTurn ||

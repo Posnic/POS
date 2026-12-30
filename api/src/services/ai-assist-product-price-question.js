@@ -3,7 +3,10 @@
 // These questions read the current item price. Keep receipt tax, tax
 // collection reports, edits and historical periods with their own tools.
 function productPriceQuestion(input) {
-  const text = input.replace(/\s+/g, ' ').replace(/^please /i, '');
+  const text = input
+    .replace(/\s+/g, ' ')
+    .replace(/^please /i, '')
+    .replace(/^what[’']?s /i, 'what is ');
   if (
     /^(?:how much|what) (?:will|does|would) (?:the )?customer pay(?: for (?:it|this|that))?$/i.test(
       text
@@ -27,7 +30,7 @@ function productPriceQuestion(input) {
       text
     );
   const rate =
-    /^(?:what(?:'s| is) (?:the )?(?:tax|gst|vat)(?: rate| amount)? (?:on|for)|how much (?:is )?(?:the )?(?:tax|gst|vat)(?: amount)? (?:on|for|is in)|what (?:tax|gst|vat)(?: rate)? did you (?:apply|use|charge) (?:on|to|for)) (.+)$/i.exec(
+    /^(?:(?:what is (?:the )?)?(?:tax|gst|vat)(?: rate| amount)? (?:on|for)|what (?:tax|gst|vat) is on|how much (?:is )?(?:the )?(?:tax|gst|vat)(?: amount)? (?:on|for|is in)|what (?:tax|gst|vat)(?: rate)? did you (?:apply|use|charge) (?:on|to|for)) (.+)$/i.exec(
       text
     );
   const included =
@@ -45,7 +48,7 @@ function productPriceQuestion(input) {
       text
     );
   const final =
-    /^(?:what(?:'s| is) (?:its|the) final price(?: (?:for|of) (.+))?|how much (?:do (?:i|we) collect|(?:will|does) (?:the )?customer pay) for (.+))$/i.exec(
+    /^(?:(?:what is )?(?:(?:its|the) )?final (?:price|rate)(?: (?:for|of) (.+))?|how much (?:do (?:i|we) collect|(?:will|does) (?:the )?customer pay) for (.+))$/i.exec(
       text
     );
   const quoted =
@@ -66,6 +69,14 @@ function productPriceQuestion(input) {
       'it';
   if (
     /^(?:the |my |our )?(?:store|shop|business|day|total|income|turnover|last)(?: |$)/i.test(target)
+  )
+    return;
+  // A tax report period or a shop-wide question is not an item reference.
+  if (
+    rate &&
+    /^(?:all|every|items|products|last|previous|current|since|between|daily|monthly|yearly|days?|weeks?|months?|years?|quarters?)\b|^(?:mon(?:day)?|tue(?:sday)?|wed(?:nesday)?|thu(?:rsday)?|fri(?:day)?|sat(?:urday)?|sun(?:day)?|jan(?:uary)?|feb(?:ruary)?|mar(?:ch)?|apr(?:il)?|may|jun(?:e)?|jul(?:y)?|aug(?:ust)?|sep(?:t(?:ember)?)?|oct(?:ober)?|nov(?:ember)?|dec(?:ember)?|20\d\d)(?:$|[ ,/-]+\d)|^\d+[/-]\d/i.test(
+      target
+    )
   )
     return;
   if (/^(?:that|this|the) (?:price|item|product)$/i.test(target)) target = 'it';
@@ -107,6 +118,14 @@ function explain(line, format, tax, total) {
     '.'
   );
 }
+// Resolve short tax questions only when the last answer identifies an item or quote.
+function contextualTax(text) {
+  const phrase = text.trim().replace(/\s+/g, ' ');
+  return /^(?:how much (?:tax|gst|vat)(?: (?:am i|are we) charging)?|(?:tax|gst|vat) (?:how much|break ?(?:up|down))|what (?:tax|gst|vat) did you charge)$/i.test(
+    phrase
+  );
+}
+
 function taxFollowUp(text) {
   return /^(?:what about|how about|and) (?:its |the )?(?:tax|gst|vat)(?: amount| rate)?$/i.test(
     text.replace(/\s+/g, ' ')
@@ -120,4 +139,11 @@ function payableFollowUp(text) {
     text.trim().replace(/\s+/g, ' ')
   );
 }
-module.exports = { productPriceQuestion, possibleCount, explain, taxFollowUp, payableFollowUp };
+module.exports = {
+  productPriceQuestion,
+  possibleCount,
+  explain,
+  contextualTax,
+  taxFollowUp,
+  payableFollowUp,
+};
