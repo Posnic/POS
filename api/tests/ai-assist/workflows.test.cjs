@@ -6386,6 +6386,31 @@ test('customer payable in Community guides the operator without inventing a tax 
   assert.equal(await db.collection('items').countDocuments(scope),0);
 });
 
+test('customer payable keeps natural quantity revisions on the current taxed item without starting a sale',async()=>{
+  const {read,items}=await taxCorrectionFixture();
+  const {conversation_id}=await ask('add coke to the items price 40rs plus tax');
+  const chat=question=>post('ask',{question,conversation_id});
+  const before=await read();
+  assert.match((await chat('we have coke already ?')).answer,/already exists/);
+  assert.match((await chat('how much customer pays now?')).answer,/47\.20/);
+  for(const [question,total] of [
+    ['how much for 3 then?','141.60'],['how much customer pays for two?','94.40'],
+    ['what is total for 2?','94.40'],['2 pieces how much?','94.40'],
+    ['if he buys 3?','141.60'],['what if they take 4?','188.80'],
+    ['how much for 2 including GST?','94.40'],['2 coke with tax?','94.40'],
+    ['price for 3 please','141.60'],['and for 2?','94.40']
+  ]){
+    const quote=await chat(question);
+    assert.equal(quote.intent,'price_estimate',question+' '+quote.answer);
+    assert.ok(quote.answer.includes('INR '+total),question+' '+quote.answer);
+    assert.ok(!quote.action&&!quote.proposal&&!quote.cash_review);
+  }
+  assert.deepEqual(await read(),before);
+  await items.updateOne({_id:before._id},{$set:{selling_price:50}});
+  assert.match((await chat('what if they take 4?')).answer,/236\.00/);
+  assert.equal(await db.collection('sales').countDocuments(scope),0);
+});
+
 test('customer payable follows the last item or quote and keeps explicit tax changes in review',async()=>{
   const {standard,read,items}=await taxCorrectionFixture();
   const start=await ask('what is the sales today ?');

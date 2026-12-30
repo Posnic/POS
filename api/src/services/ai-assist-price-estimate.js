@@ -2478,8 +2478,15 @@ function shortProductRead(text) {
   if (priceReference(phrase).unit) return;
   // Bare "and for 3?" belongs to the existing conversation-aware quantity handler.
   const revision = /^(?:(?:what|how) about|for) (.+)$/.exec(phrase);
+  // Only a quantity and an optional selling unit can replace the current count.
+  // Keep named products and additional instructions on their normal paths.
   const amount =
-    /^(?:total for|what if (?:i|we) sell|what (?:will|would|does) (?:the )?customer pay for|how much if (?:i|we) (?:take|buy|sell)) (.+)$/.exec(
+    /^(?:how much|(?:what(?:'s| is) )?(?:the )?(?:price|total)|how much (?:(?:will|would|does|should) )?(?:(?:the |a )?customer|they|he|she) pays?) for (.+?)(?: then)?$/.exec(
+      phrase
+    ) ||
+    /^(?:what )?if (?:they|he|she|(?:the |a )?customer) (?:buys?|takes?) (.+)$/.exec(phrase) ||
+    /^(.+?),? how much(?: (?:is it|will it be|would it be))?$/.exec(phrase) ||
+    /^(?:what if (?:i|we) sell|what (?:will|would|does) (?:the )?customer pay for|how much if (?:i|we) (?:take|buy|sell)) (.+)$/.exec(
       phrase
     ) ||
     /^if (?:i|we) sell (.+?)(?: of (?:these|them))?[,]? (?:how much (?:is it|would it be|will it be)|what(?:'s| is) the total)$/.exec(
@@ -3021,7 +3028,12 @@ async function fromChat(req, question, prefs, selected, previousTurn) {
     return productDetail(req, prefs, question, requestedDetail);
   const taxQuestion = readPrice && taxPriceQuestion(text);
   if (taxQuestion) text = taxQuestion;
-  let fragment = readPrice && req.body.conversation_id && shortProductRead(text);
+  // Tax normalization can turn “2 pieces how much” into an item lookup for “pieces”.
+  // Read the original count and unit before resolving the expanded question.
+  let fragment =
+    readPrice &&
+    req.body.conversation_id &&
+    ((taxQuestion && shortProductRead(originalText)) || shortProductRead(text));
   // A tax follow-up can also refer to a report. Only reuse a current product
   // or verified basket. The quote reader reloads prices and checks access.
   if (
