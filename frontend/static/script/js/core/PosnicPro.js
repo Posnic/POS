@@ -1945,15 +1945,40 @@ PosnicPro = {
         var arrData = typeof JSONData != 'object' ? JSON.parse(JSONData) : JSONData;
         var array = arrData;
         var fields = Object.keys(array[0]).filter(field => field !== '_id');
+        var itemFile = ReportTitle === 'items';
+        if (itemFile && fields.indexOf('stock_locations') < 0 &&
+            array.some(function (row) { return Array.isArray(row.stock_locations) && row.stock_locations.length; })) {
+            fields.push('stock_locations');
+        }
         var replacer = function (key, value) {
             return value === null ? '' : value;
         };
+        var escapes = [];
         var csv = array.map(function (row) {
-            return fields.map(function (fieldname) {
+            var escaped = [];
+            var line = fields.map(function (fieldname) {
+                if (itemFile) {
+                    var value = row[fieldname];
+                    if (value == null) return '';
+                    if (fieldname === 'stock_locations' && Array.isArray(value)) value = value.join('\n');
+                    if (typeof value === 'object') value = JSON.stringify(value);
+                    // Quote formula-like text and double an existing escape for re-import.
+                    if (typeof value === 'string' && /^'*\s*[=+@-]/.test(value) && !/^[+-]\d+(\.\d+)?$/.test(value)) {
+                        escaped.push(fieldname.toLowerCase());
+                        value = "'" + value;
+                    }
+                    return typeof value === 'string' ? '"' + value.replace(/"/g, '""') + '"' : value;
+                }
                 return JSON.stringify(row[fieldname], replacer);
             }).join(',');
+            escapes.push(escaped.join('|'));
+            return line;
         });
         csv.unshift(fields.join(',')); // add header column
+        if (escapes.some(Boolean)) {
+            csv[0] += ',posnic_csv_escapes';
+            escapes.forEach(function (keys, i) { csv[i + 1] += ',' + (keys ? 'v1:' + keys : ''); });
+        }
         var CSV = csv.join('\r\n');
         if (CSV === '') {
             PosnicPro.alert('warning', PosnicPro.i18n.t('lang_invalid_data', 'Invalid data...!!!'));
@@ -1963,7 +1988,7 @@ PosnicPro = {
         var fileName = ReportTitle.replace(/ /g, "_");
         //Initialize file format you want csv or xls
         var uri = 'data:text/csv;charset=utf-8,' + CSV;
-        excel = encodeURI(uri); //Links to CSV 
+        excel = itemFile ? 'data:text/csv;charset=utf-8,' + encodeURIComponent(CSV) : encodeURI(uri);
         var link = document.createElement("a");
         link.setAttribute('href', excel);
         link.style = "visibility:hidden";
@@ -4725,7 +4750,7 @@ PosnicPro = {
             customercategory: ['name', 'description'],
             // hsncode/hsndescription/tax_name are accepted by the server import;
             // they were missing here, which silently dropped them on re-import.
-            items: ['name', 'itemid', 'barcode_id', 'supplier_name', 'category_name', 'discount_amount', 'discount_percentage', 'tax', 'tax_type', 'tax_name', 'hsncode', 'hsndescription', 'mrp_price', 'company_price', 'selling_price', 'available_quantity', 'unit', 'sort_order'],
+            items: ['name', 'itemid', 'barcode_id', 'supplier_name', 'category_name', 'discount_amount', 'discount_percentage', 'tax', 'tax_type', 'tax_name', 'hsncode', 'hsndescription', 'mrp_price', 'company_price', 'selling_price', 'available_quantity', 'unit', 'sort_order', 'stock_locations'],
             expenses: ['amount', 'type', 'category', 'recipientname', 'approvedby', 'description'],
             employees: ['Id', 'Name', 'Phone', 'Email', 'Address', 'Country', 'State', 'City']
         };
@@ -4758,6 +4783,9 @@ PosnicPro = {
                 'unit': 'unit', 'uom': 'unit', 'units': 'unit', 'measure': 'unit', 'unit of measure': 'unit',
                 'discount_amount': 'discount_amount', 'discount amount': 'discount_amount', 'discount': 'discount_amount', 'disc': 'discount_amount', 'disc amount': 'discount_amount',
                 'discount_percentage': 'discount_percentage', 'discount %': 'discount_percentage', 'discount percent': 'discount_percentage', 'discount percentage': 'discount_percentage', 'disc %': 'discount_percentage',
+                'stock locations': 'stock_locations', 'stock location': 'stock_locations', 'stock_location': 'stock_locations',
+                'item location': 'stock_locations', 'item_location': 'stock_locations', 'item locations': 'stock_locations', 'item_locations': 'stock_locations',
+                'location': 'stock_locations', 'locations': 'stock_locations',
                 'sort_order': 'sort_order', 'sort order': 'sort_order', 'sort': 'sort_order', 'order': 'sort_order'
             }
         };
@@ -5553,11 +5581,15 @@ $(".files").on('change', function (e) {
                     // "MRP", "Rate", "SKU"...) land on the right field instead of
                     // being dropped.
                     var importAliasMap = PosnicPro.importHeaderAlias(PosnicPro.importAction);
-                    var mappedHeaders = headers.map(function (header) {
+                    var escapeIndex = PosnicPro.importAction === 'items'
+                        ? headers.findIndex(function (h) { return String(h).trim().toLowerCase() === 'posnic_csv_escapes'; }) : -1;
+                    function canonicalHeader(header) {
                         var lookup = String(header).trim().toLowerCase();
                         var index = normalizedTableHead.indexOf(lookup);
                         return index !== -1 ? TableHead[index] : (importAliasMap[lookup] || null);
-                    }).filter(Boolean);
+                    }
+                    var columnKeys = headers.map(canonicalHeader);
+                    var mappedHeaders = columnKeys.filter(Boolean);
                     if (new Set(mappedHeaders).size !== mappedHeaders.length) {
                         PosnicPro.alert('error', PosnicPro.i18n.t('lang_two_csv_columns_map_to_the_same_field_keep', 'Two CSV columns map to the same field. Keep only one column for each field.'));
                         return false;
@@ -5566,30 +5598,19 @@ $(".files").on('change', function (e) {
                     for (var i = 1; i < lines.length; i++) {
                         var obj = {};
                         var currentline = lines[i];
+                        var marker = currentline[escapeIndex] || '';
+                        var escapedFields = marker.startsWith('v1:') ? marker.slice(3).split('|').map(canonicalHeader) : [];
 
                         for (var j = 0; j < headers.length; j++) {
                             if (typeof (currentline[j]) !== 'undefined' && currentline[j] !== '') {
-                                // Clean up the header cell: remove CR, BOM, trim spaces.
-                                var rawHeader = String(headers[j] || '');
-                                var headTitle = rawHeader
-                                    .replace(/\r/g, "")
-                                    .replace(/^\uFEFF/, '')
-                                    .trim();
-
-                                if (!headTitle) {
-                                    continue;
-                                }
-
-                                var lookupTitle = headTitle.toLowerCase();
-                                var headerIndex = $.inArray(lookupTitle, normalizedTableHead);
-                                // Exact header match first; if that misses, fall back to
-                                // the smart alias map so common variants still map.
-                                var keyName = headerIndex !== -1
-                                    ? TableHead[headerIndex]
-                                    : (importAliasMap[lookupTitle] || null);
-
+                                var keyName = columnKeys[j];
                                 if (keyName) {
-                                    obj[keyName] = String(currentline[j]);
+                                    var cellText = String(currentline[j]);
+                                    // Remove only one spreadsheet escape, never a normal leading apostrophe.
+                                    if (escapedFields.indexOf(keyName) !== -1 && /^'+\s*[=+@-]/.test(cellText)) {
+                                        cellText = cellText.slice(1);
+                                    }
+                                    obj[keyName] = cellText;
                                 } else {
                                     // Unknown / extra column - ignored gracefully; the server
                                     // validates required fields and reports issues row-by-row.
@@ -6878,9 +6899,25 @@ PosnicPro.listDoc = {
 PosnicPro.listExport = {
     CAP: 5000,
     save: function (rows, filename) {
-        var csv = rows.map(function (r) {
-            return r.map(function (c) { return '"' + String(c == null ? '' : c).replace(/"/g, '""') + '"'; }).join(',');
-        }).join('\n');
+        var escapes = [];
+        var lines = rows.map(function (r, index) {
+            var escaped = [];
+            var line = r.map(function (c, column) {
+                var text = String(c == null ? '' : c);
+                if (filename === 'items.csv' && index && /^'*\s*[=+@-]/.test(text) && !/^[+-]\d+(\.\d+)?$/.test(text)) {
+                    escaped.push(String(rows[0][column]).trim().toLowerCase());
+                    text = "'" + text;
+                }
+                return '"' + text.replace(/"/g, '""') + '"';
+            }).join(',');
+            if (index) escapes.push(escaped.join('|'));
+            return line;
+        });
+        if (escapes.some(Boolean)) {
+            lines[0] += ',posnic_csv_escapes';
+            escapes.forEach(function (keys, i) { lines[i + 1] += ',' + (keys ? 'v1:' + keys : ''); });
+        }
+        var csv = lines.join('\n');
         var blob = new Blob([csv], { type: 'text/csv;charset=utf-8;' });
         var a = document.createElement('a');
         a.href = URL.createObjectURL(blob);
@@ -7526,3 +7563,17 @@ $(document).on('input', '[data-filing-find] input', function () {
     bar.data('position',index).find('[role=status]').text((index+1) + ' of ' + rows.length);
     rows[index].scrollIntoView({block:'center'});
 });
+
+// Use the same outlet tenders and labels in Core Settings and at the till.
+PosnicPro.quickSaleMethods = function (select, config, parent) {
+    if (select.data('select2')) select.select2('destroy');
+    const t = (key, fallback) => PosnicPro.i18n.t(key, fallback);
+    const labels = { Cash: t('lang_cash_title', 'Cash'), Card: t('lang_card', 'Card'), Upi: t('lang_upi', 'UPI') };
+    select.empty();
+    if (!config.methods.includes(config.method)) {
+        select.append(new Option(t('lang_select_payment_methods', 'Select payment methods'), ''));
+    }
+    config.methods.forEach(name => select.append(new Option(Object.hasOwn(labels, name) ? labels[name] : name, name)));
+    select.val(config.methods.includes(config.method) ? config.method : '').prop('disabled', !config.methods.length);
+    select.select2({ width: '100%', dropdownParent: parent, minimumResultsForSearch: 0 });
+};

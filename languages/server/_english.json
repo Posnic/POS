@@ -361,6 +361,12 @@
   "Branches retrieved successfully": [
     "src/controllers/branches.controller.js"
   ],
+  "CSV row ": [
+    "src/repositories/item.repository.js"
+  ],
+  "CSV validation failed. Correct the listed fields. Nothing was imported.": [
+    "src/repositories/item.repository.js"
+  ],
   "CSV validation failed. Correct the listed required fields and numbers; nothing was imported.": [
     "src/repositories/item.repository.js"
   ],
@@ -479,6 +485,9 @@
   ],
   "Choose an active invoice caption without an item list.": [
     "src/controllers/whatsapp.controller.js"
+  ],
+  "Choose an enabled payment method.": [
+    "src/repositories/settings.repository.js"
   ],
   "Choose an enabled venue and enter a room number (up to 40 characters).": [
     "src/repositories/sale.repository.js"
@@ -1076,6 +1085,9 @@
   "Image was deleted": [
     "src/controllers/settings.controller.js"
   ],
+  "Import already completed. ": [
+    "src/repositories/location-import-history.js"
+  ],
   "Incorrect format of filter": [
     "src/controllers/customer-categories.controller.js"
   ],
@@ -1115,6 +1127,9 @@
   ],
   "Invalid PIN or not authorised for this action": [
     "src/services/authorization.service.js"
+  ],
+  "Invalid Quick sale setting.": [
+    "src/repositories/settings.repository.js"
   ],
   "Invalid branch ID format. ID must be a 24 character hex string.": [
     "src/routes/branches.routes.js"
@@ -2031,14 +2046,23 @@
   "Return sales value is null": [
     "src/repositories/sale.repository.js"
   ],
+  "Review payment in checkout.": [
+    "src/services/sale.service.js"
+  ],
   "Review the basket before checkout.": [
     "src/controllers/ask-posnic.controller.js"
+  ],
+  "Review the original location import and current items before retrying. Nothing was written.": [
+    "src/repositories/location-import-history.js"
   ],
   "Review the paid bill correction before saving.": [
     "src/services/sale.service.js"
   ],
   "Review the remaining work before confirming.": [
     "src/controllers/ask-posnic.controller.js"
+  ],
+  "Review the rounded bill total in checkout.": [
+    "src/services/sale.service.js"
   ],
   "Review this draft before confirming.": [
     "src/controllers/ask-posnic.controller.js"
