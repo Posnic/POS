@@ -1176,7 +1176,7 @@ class AskPosnicController {
         if (!canUseInsights || !employeeDirectory.canCompare(req))
           return res.status(403).json({
             type: 'error',
-            message: 'Employee and financial report access is required to compare cashier sales.',
+            message: 'Employee and financial report access are required.',
           });
         const prior = await platform.previousAnswer(req, req.body.conversation_id, {
           requireLastMessage: true,
