@@ -611,7 +611,121 @@ async function runJourney(t, paired = false) {
       assert.deepEqual(await installations.find({}).sort({ extensionId: 1 }).toArray(), existing);
       assert.deepEqual((await namespaces.findOne(key)).data, data);
       assert.deepEqual(queue.read(root), upgrade);
-      queue.cancel({ root, scope: { license, branchId } });
+      // Interrupt after the pointer switch and before any consent is promoted.
+      await started.release();
+      started = undefined;
+      publish(releases);
+      const current = path.join(root, id, 'current');
+      const previous = path.join(root, id, 'previous');
+      const journal = path.join(root, id, 'activation.pending.json');
+      assert.equal(fs.existsSync(previous), false);
+      const interrupt = () => assert.rejects(require('../api/src/services/extension-activation').activateStagedVersion({
+        ...config, db, id, version: upgrade.version, requestedByShop: true, reviewedSource: true,
+        enableScopes: [{ license: String(license), branchId: String(branchId) }],
+        afterPointer() { throw Error('interrupted repository switch'); },
+      }), /interrupted repository switch/);
+      await interrupt();
+      assert.equal(fs.readFileSync(current, 'utf8').trim(), upgrade.version);
+      assert.equal(fs.existsSync(journal), true);
+      const blocked = releases.map((entry, index) => index === releases.length - 1
+        ? { ...entry, status: 'blocked' } : entry);
+      // Loss of the old approval must never turn recovery into an implicit grant.
+      publish(blocked.map(entry => entry === releases[1] ? { ...entry, status: 'blocked' } : entry));
+      started = await loader.initializeInstalledExtensions({ ...config, db });
+      assert.deepEqual(started.loaded, [secondId]);
+      assert.equal(fs.existsSync(journal), true);
+      await started.release();
+      started = undefined;
+      publish(blocked);
+      started = await loader.initializeInstalledExtensions({ ...config, db });
+      assert.ok(started.failures.some(f => f.code === 'extension_github_selection_changed'));
+      assert.deepEqual(started.loaded.sort(), [id, secondId].sort());
+      assert.equal(fs.readFileSync(current, 'utf8').trim(), parsed[0].version);
+      assert.equal(fs.existsSync(previous), false);
+      assert.equal(fs.existsSync(journal), false);
+      assert.deepEqual(await installations.find({}).sort({ extensionId: 1 }).toArray(), existing);
+      assert.deepEqual((await namespaces.findOne(key)).data, data);
+      assert.deepEqual(queue.read(root), upgrade);
+      assert.equal(await queue.reviewPending(db, root, upgrade), 'review-required');
+      t.diagnostic('Interrupted switch restored only the approved previous pointer, preserving branch consent, saved data and the queued request.');
+      // A target withdrawal is detected before the activation routine runs.
+      await started.release();
+      started = undefined;
+      publish(releases);
+      await interrupt();
+      publish(releases.map(entry => entry === releases[3] ? { ...entry, status: 'blocked' } : entry));
+      const assignments = db.collection('extension_device_assignments');
+      const requireNew = { ...key, mode: 'required', packageDigest: upgrade.packageDigest };
+      await assignments.insertOne(requireNew);
+      const mustHold = async () => {
+        started = await loader.initializeInstalledExtensions({ ...config, db });
+        assert.deepEqual(started.loaded, [secondId]);
+        assert.equal(fs.readFileSync(current, 'utf8').trim(), upgrade.version);
+        assert.equal(fs.existsSync(journal), true);
+        assert.deepEqual(queue.read(root), upgrade);
+        await started.release();
+        started = undefined;
+      };
+      await mustHold();
+      await assignments.updateOne({ _id: requireNew._id }, { $set: { mode: 'optional' } });
+      await installations.updateOne(key, { $set: { enabled: false } });
+      await mustHold();
+      await installations.updateOne(key, { $set: { enabled: true } });
+      started = await loader.initializeInstalledExtensions({ ...config, db });
+      assert.ok(started.failures.some(f => f.code === 'extension_release_withdrawn'));
+      assert.deepEqual(started.loaded.sort(), [id, secondId].sort());
+      assert.equal(fs.readFileSync(current, 'utf8').trim(), parsed[0].version);
+      assert.equal(fs.existsSync(journal), false);
+      assert.deepEqual(await installations.find({}).sort({ extensionId: 1 }).toArray(), existing);
+      // Simulate loss of the first database acknowledgement. The consent
+      // write committed, so the pre-switch snapshot is no longer authoritative.
+      await started.release();
+      started = undefined;
+      publish(releases);
+      const originalCollection = db.collection.bind(db);
+      let promoted = 0;
+      const failure = t.mock.method(db, 'collection', (name, ...options) => {
+        const collection = originalCollection(name, ...options);
+        if (name === 'extension_installations') {
+          const update = collection.updateOne.bind(collection);
+          collection.updateOne = async (filter, change, ...args) => {
+            const result = await update(filter, change, ...args);
+            if (change.$set?.accessConsent && result.matchedCount === 1) {
+              promoted++;
+              throw Error('lost acknowledgement');
+            }
+            return result;
+          };
+        }
+        return collection;
+      });
+      try {
+        await assert.rejects(queue.apply({ ...config, db }), /lost acknowledgement/);
+      } finally { failure.mock.restore(); }
+      assert.equal(promoted, 1);
+      const committed = await installations.findOne(key);
+      assert.equal(committed.version, upgrade.version);
+      assert.equal(committed.pendingAccessConsent, undefined);
+      assert.equal(committed.previousApprovedDigest, parsed[0].packageDigest);
+      publish(blocked);
+      started = await loader.initializeInstalledExtensions({ ...config, db });
+      assert.deepEqual(started.loaded, [secondId]);
+      assert.equal(fs.existsSync(journal), true);
+      assert.equal(fs.readFileSync(current, 'utf8').trim(), upgrade.version);
+      assert.deepEqual(await installations.findOne(key), committed);
+      assert.throws(() => queue.cancel({ root, scope: { license, branchId } }), /recovery_required/);
+      await started.release();
+      started = undefined;
+      publish(releases);
+      started = await loader.initializeInstalledExtensions({ ...config, db });
+      assert.deepEqual(started.failures, []);
+      assert.deepEqual(started.loaded.sort(), [id, secondId].sort());
+      assert.deepEqual(await installations.findOne(key), committed);
+      assert.equal(fs.existsSync(journal), false);
+      assert.equal(fs.readFileSync(previous, 'utf8').trim(), parsed[0].version);
+      assert.equal(runtime.get(id).packageDigest, upgrade.packageDigest);
+      assert.deepEqual((await namespaces.findOne(key)).data, data);
+      t.diagnostic('Lost acknowledgement kept the promoted grant and journal until approval returned. Retry preserved consent history and data.');
       assert.equal(queue.read(root), null);
       t.diagnostic('Two installed versions remained loaded after withdrawal of the second replacement. No pointer or branch data changed.');
       return;

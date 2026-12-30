@@ -85,6 +85,114 @@ async function checkoutPending(db, extensionId) {
     .toArray();
   return payments.length !== 0;
 }
+function assertRealDirectory(target) {
+  // Every ancestor must be a real directory, matching the staging contract.
+  let part = path.parse(path.resolve(target)).root;
+  for (const segment of path.relative(part, target).split(path.sep)) {
+    part = path.join(part, segment);
+    const stat = fs.lstatSync(part);
+    if (!stat.isDirectory() || stat.isSymbolicLink()) fail('extension_install_directory_invalid');
+  }
+}
+// A repository switch can stop after writing "current" but before the first
+// database write. A fingerprint lets us distinguish that state from a partial
+// consent promotion without recording any branch data in the journal.
+function installationFingerprint(row) {
+  return crypto.createHash('sha256').update(JSON.stringify(row)).digest('hex');
+}
+// Called by startup with the runtime lock held, before scanning packages.
+// The blocked target may have failed review before activation even started.
+async function restoreUncommitted({ db, root, publicKey, startup }) {
+  if (process.env.POSNIC_MANAGED_PROFILE) return;
+  const queue = require('./extension-install-queue');
+  const request = queue.read(root);
+  if (
+    !request ||
+    request.sourceVersion !== 1 ||
+    request.reviewedSource !== true ||
+    request.sharedPlan ||
+    request.rollbackFrom ||
+    request.privateUpdate
+  )
+    return;
+  const directory = path.join(root, request.id);
+  const journalFile = path.join(directory, 'activation.pending.json');
+  if (!fs.existsSync(journalFile)) return;
+  assertRealDirectory(path.join(directory, 'versions'));
+  const journal = JSON.parse(readExtensionFile(journalFile, 32768).toString('utf8'));
+  const { id, previous, previousDigest, enableScopes, beforePromotion } = journal;
+  if (
+    id !== request.id ||
+    journal.version !== request.version ||
+    journal.packageDigest !== request.packageDigest ||
+    journal.rollbackFrom !== undefined ||
+    journal.sharedPlan !== undefined ||
+    !/^[a-f0-9]{64}$/.test(beforePromotion || '') ||
+    !/^[a-f0-9]{64}$/.test(previousDigest || '') ||
+    typeof previous !== 'string' ||
+    !/^\d+\.\d+\.\d+(?:-[a-z0-9.-]+)?$/.test(previous) ||
+    previous === journal.version ||
+    !Array.isArray(enableScopes) ||
+    enableScopes.length !== 1
+  )
+    return;
+  const scope = enableScopes[0];
+  if (scope?.license !== request.license || scope?.branchId !== request.branchId) return;
+  const access = require('./extension-access');
+  const review = require('./extension-release-review');
+  const old = { id, version: previous, packageDigest: previousDigest };
+  const policy = require('./extension-device-policy');
+  await policy.assertPinned(db, scope, old);
+  const source = await queue.readSource(db, scope, id, previousDigest, true);
+  const states = await db
+    .collection('extension_namespaces')
+    .find({ extensionId: id }, { projection: { pending: 1, lifecycle: 1, 'data.version': 1 } })
+    .toArray();
+  if (
+    states.some(
+      (row) => row.pending || row.lifecycle?.installed === false || row.lifecycle?.enabled === false
+    ) ||
+    (await checkoutPending(db, id)) ||
+    !(await scopesCurrent(db, enableScopes))
+  )
+    return;
+  const rows = await db
+    .collection('extension_installations')
+    .find({ extensionId: id })
+    .limit(2)
+    .toArray();
+  const row = rows[0];
+  if (
+    rows.length !== 1 ||
+    installationFingerprint(row) !== beforePromotion ||
+    String(row.license) !== scope.license ||
+    String(row.branch_id) !== scope.branchId ||
+    row.version !== previous ||
+    access.approvedDigest(row) !== previousDigest ||
+    !row.pendingAccessConsent?.selectionDigest ||
+    row.pendingAccessConsent.packageDigest !== journal.packageDigest ||
+    row.pendingAccessConsent.assignment ||
+    row.accessConsent.assignment
+  )
+    return;
+  const verified = loadVerifiedDirectory(path.join(directory, 'versions', previous), publicKey);
+  const descriptor = { ...verified.descriptor, packageDigest: verified.packageDigest };
+  if (
+    descriptor.id !== id ||
+    descriptor.version !== previous ||
+    descriptor.packageDigest !== previousDigest ||
+    !access.valid(descriptor, row.accessConsent)
+  )
+    return;
+  assertStateCompatibility(states, descriptor);
+  queue.assertSource(id, source, review.approvals());
+  review.assertApprovedPackage(root, old);
+  const current = pointer(directory, 'current');
+  if (current !== previous && current !== journal.version) return;
+  startup.check();
+  if (current !== previous) atomicWrite(path.join(directory, 'current'), previous + '\n');
+  fs.unlinkSync(journalFile);
+}
 /** Offline activation only. The API holds the same runtime lock for its whole
  * lifetime, so new commands cannot race the pending-operation inspection.
  * Journaled pointer/enablement writes resume after interruption. No namespace
@@ -118,13 +226,7 @@ async function activateStagedVersion({
   try {
     const directory = path.join(root, id),
       target = path.join(directory, 'versions', version);
-    // Every ancestor must be a real directory, matching the staging contract.
-    let part = path.parse(path.resolve(target)).root;
-    for (const segment of path.relative(part, target).split(path.sep)) {
-      part = path.join(part, segment);
-      const stat = fs.lstatSync(part);
-      if (!stat.isDirectory() || stat.isSymbolicLink()) fail('extension_install_directory_invalid');
-    }
+    assertRealDirectory(target);
     const verified = loadVerifiedDirectory(target, publicKey, capabilities);
     if (verified.descriptor.id !== id || verified.descriptor.version !== version)
       fail('extension_identity_mismatch');
@@ -281,7 +383,22 @@ async function activateStagedVersion({
           pointer(directory, 'previous') !== version)
       )
         fail('extension_recovery_version_changed');
+      const prior = installations.length === 1 && installations[0];
+      const canRestore =
+        requestedByShop &&
+        reviewedSource &&
+        !sharedPlan &&
+        !rollbackFrom &&
+        previous &&
+        previous !== version &&
+        normalized.length === 1 &&
+        prior &&
+        prior.version === previous &&
+        consentService.approvedDigest(prior) === previousDigest &&
+        prior.pendingAccessConsent?.selectionDigest &&
+        prior.pendingAccessConsent.packageDigest === verified.packageDigest;
       journal = {
+        ...(canRestore && { beforePromotion: installationFingerprint(prior) }),
         sharedPlan,
         rollbackFrom,
         id,
@@ -406,7 +523,7 @@ async function activateStagedVersion({
       review.assertApprovedPackage(root, targetDescriptor);
       if (!resuming) atomicWrite(journalFile, JSON.stringify(journal));
     }
-    if (journal.previous && journal.previous !== version)
+    if (!journal.beforePromotion && journal.previous && journal.previous !== version)
       atomicWrite(path.join(directory, 'previous'), journal.previous + '\n');
     atomicWrite(path.join(directory, 'current'), version + '\n');
     // The journal protects interrupted activation until the pointer and
@@ -471,6 +588,9 @@ async function activateStagedVersion({
         { upsert: true }
       );
     }
+    // Keep the existing rollback pointer until branch records have committed.
+    if (journal.beforePromotion && journal.previous && journal.previous !== version)
+      atomicWrite(path.join(directory, 'previous'), journal.previous + '\n');
     fs.unlinkSync(journalFile);
     return {
       id,
@@ -483,4 +603,10 @@ async function activateStagedVersion({
     await lock.release();
   }
 }
-module.exports = { activateStagedVersion, pointer, assertStateCompatibility, checkoutPending };
+module.exports = {
+  restoreUncommitted,
+  activateStagedVersion,
+  pointer,
+  assertStateCompatibility,
+  checkoutPending,
+};

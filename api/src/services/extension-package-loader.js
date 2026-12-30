@@ -247,6 +247,24 @@ async function initializeInstalledExtensions({
   };
   try {
     startup.check();
+    if (
+      queueFailures.some(({ code }) =>
+        ['extension_github_selection_changed', 'extension_release_withdrawn'].includes(code)
+      )
+    ) {
+      try {
+        await require('./extension-activation').restoreUncommitted({
+          root,
+          publicKey,
+          db,
+          startup,
+        });
+      } catch {
+        // An unverified prior release stays behind the activation journal.
+        // The scan reports that package separately and can load unrelated tools.
+      }
+      startup.check();
+    }
     const result = await scanInstalled({ root, publicKey, db, queueFailures, startup });
     startup.check();
     return { ...result, release };

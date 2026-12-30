@@ -120,6 +120,12 @@ For new GitHub requests, verify every package in the selected repository before 
 
 Posnic pauses the selection if a companion release is withdrawn, lacks a matching verification record for this branch, or has unfinished work. Resolve uncertain payments using the original transaction before retrying. Never repeat a charge to clear a hold. At startup Posnic also verifies the staged files and checks compatibility with saved extension data across branches. Before switching the target version, Posnic checks the branch records, source pins, current versions, signed files, permissions and release decisions again. A changed selection holds the installation. Check the affected packages in **Your extensions** and **Recovery**. If the change was intentional, cancel the pending request and review a fresh selection. Keep withdrawn or damaged versions disabled. No rollback of shop records is required.
 
+### After an interrupted repository upgrade
+
+If startup switched the version on disk and stopped before saving branch approval, a later withdrawal can block the retry. For new single-branch GitHub selections on an unmanaged installation, Posnic can restore the last active version automatically. It checks that the installation record is unchanged, the old signed package and source are still approved, branch permissions and required versions allow it, and no unfinished work or incompatible saved data prevents it. The pending request remains available for review. Check the installed version and cancel the pending request if the proposed update should no longer proceed.
+
+If the database already accepted the new approval, Posnic retains the recovery journal. It can resume on a normal restart when the exact selection is valid again. While approval is missing, keep the affected package stopped. Use safe mode to inspect other extensions. Never remove the journal manually, repeat a payment, or restore an older sales database to retry a package update.
+
 Each package still activates separately. A successful check does not authorize other packages to run. Review each remaining release separately. If a later installation fails, check the installed versions and use Recovery for any version you need to restore. Earlier approvals retain their original scope. The repository lock cannot switch all packages in one transaction or enforce ongoing dependencies after startup.
 
 ### Reuse a saved version lock
