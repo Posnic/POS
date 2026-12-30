@@ -8127,14 +8127,6 @@ class AskPosnicController {
               answer: 'Current employee directory\n\n' + currentDirectory.answer,
             },
           };
-        if (['signup', 'renew'].includes(message.payload?.cloud_offer)) {
-          const { cloud_offer, ...payload } = message.payload;
-          if (req.assistAccess?.cloud === false) {
-            if (req.assistAccess.state === 'expired') payload.cloud_offer = 'renew';
-            if (req.assistAccess.state === 'community') payload.cloud_offer = 'signup';
-          }
-          return { ...message, payload };
-        }
         return message;
       }),
     }));
@@ -8148,6 +8140,15 @@ class AskPosnicController {
     await platform.refreshKnowledgeHistory(req, data);
     for (const chat of data) {
       for (const message of chat.messages) {
+        // Refresh offers after all history redactions, including item follow-ups.
+        if (['signup', 'renew'].includes(message.payload?.cloud_offer)) {
+          const { cloud_offer, ...payload } = message.payload;
+          if (req.assistAccess?.cloud === false) {
+            if (req.assistAccess.state === 'expired') payload.cloud_offer = 'renew';
+            if (req.assistAccess.state === 'community') payload.cloud_offer = 'signup';
+          }
+          message.payload = payload;
+        }
         if (
           message.role === 'assistant' &&
           ['help', 'clarification', 'earnings_choice'].includes(message.payload?.intent)
