@@ -49,7 +49,8 @@ function parse(question) {
   const text = require('./ai-assist-request-prefix')
     .conversationalBody(question)
     .replace(/^(?:can|would|could) you (?:please )?/, '')
-    .replace(/ please$/, '')
+    .replace(/^pls[, ]+/, '')
+    .replace(/,? (?:please|pls)$/, '')
     .replace(/^no,? (?=make it \d)/, '');
   const type = !question.includes('?') && inclusion(text);
   if (type) return type;
@@ -80,6 +81,11 @@ function parse(question) {
   );
   if (!rate) return null;
   const [, instruction, value, suffix] = rate;
+  if (!question.includes('?')) {
+    const fieldFirst = /^(?:actually,? (?:gst|tax)|no,? (?:gst|tax) should be)$/.test(instruction);
+    if ((fieldFirst && !suffix) || (instruction === 'apply' && suffix))
+      return { kind: 'item_tax', rate: value, target: null };
+  }
   const change = /^(?:change|update|set|edit) (.+?) (?:to|at)$/.exec(instruction);
   const correction = /^(?:(.+?) )?(?:tax|gst)(?: rate)? should be$/.exec(instruction);
   let ref;

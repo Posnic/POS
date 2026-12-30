@@ -7532,10 +7532,11 @@ test('catalog review status keeps a pending tax review through its price and dro
   assert.doesNotMatch((await chat('what did you change?')).answer, /coke/i);
 });
 
+const taxCorrections=['apply 5% gst instead','make it 5% gst pls','pls change its gst to 5%','actually gst 5%','no, gst should be 5%'];
 const productTaxPrompts=["change Coke GST to 5%","no, make it 5% GST","tax should be 5%","set the GST on Coke to 5 percent","make Coke 5% tax","how to change tax to 5%?","use default tax instead","remove tax","make it tax free"];
 for(const state of ['community','unknown'])test('product GST guidance stays read-only in '+state,async()=>{
  cloud=false;subscriptionState=state;
- for(const [i,question] of productTaxPrompts.entries()){
+ for(const [i,question] of [...productTaxPrompts,...taxCorrections].entries()){
    const result=await ask(question);
    assert.equal(result.intent,'help',question);
    assert.match(result.answer,/^Nothing changed\. Open Inventory → Items\.\nEdit the product[^\n]+\.$/,question);
@@ -7550,7 +7551,7 @@ test('product GST corrections prepare exact configured rates and require confirm
  const created=await ask('add coke to the items price 40rs plus tax');
  const original=await read();
  assert.equal(original.tax,18);
- for(const question of productTaxPrompts.slice(0,5)){
+ for(const question of [...productTaxPrompts.slice(0,5),...taxCorrections]){
    const start=await ask('we have coke already ?');
    const review=await post('ask',{question,conversation_id:start.conversation_id});
    assert.match(review.answer,/coke .*18%.*Reduced GST.*5%/i,question);
@@ -7559,7 +7560,7 @@ test('product GST corrections prepare exact configured rates and require confirm
    assert.deepEqual(await read(),original);
    await post('reviews/'+review.proposal+'/cancel');
  }
- for(const question of ['how to change tax to 5%?','what if gst is 5%?', "don't change tax to 5%", 'is gst 5%?']){
+ for(const question of ['how to change tax to 5%?','what if gst is 5%?', "don't change tax to 5%", 'is gst 5%?', 'no 5% gst pls','actually gst 5%?', 'do not apply 5% gst instead','apply 5% gst instead if price drops']){
    const response=await post('ask',{question,conversation_id:created.conversation_id});
    assert.ok(!response.proposal,question);
    if(question.startsWith('how'))assert.match(response.answer,/Inventory → Items.*\n.*choose its tax/);
@@ -7576,6 +7577,24 @@ test('product GST corrections prepare exact configured rates and require confirm
  assert.deepEqual(await read(),saved);
  assert.equal(String((await db.collection('branches').findOne({_id:branch})).default_tax),String(standard));
  assert.equal(await items.countDocuments(scope),1);
+});
+test('a spoken tax correction after lookup changes only the selected product after confirmation',async()=>{
+ const {standard,read,items}=await taxCorrectionFixture();
+ const {conversation_id}=await ask('add coke to the items price 40rs plus tax');
+ const chat=question=>post('ask',{question,conversation_id});
+ const before=await read();
+ assert.match((await chat('we have coke already ?')).answer,/already exists/);
+ const review=await chat('apply 5% gst instead');
+ assert.equal(review.catalog_kind,'item_tax');
+ assert.ok(review.proposal);
+ assert.deepEqual(await read(),before);
+ await post('reviews/'+review.proposal+'/confirm');
+ const after=await read();
+ assert.deepEqual([String(after._id),after.tax,after.selling_price],[String(before._id),5,40]);
+ assert.equal(String((await db.collection('branches').findOne({_id:branch})).default_tax),String(standard));
+ assert.match((await chat('how much customer pays now?')).answer,/42\.00/);
+ assert.equal(await items.countDocuments(scope),1);
+ assert.equal(await db.collection('sales').countDocuments(scope),0);
 });
 test('product GST review checks assignment before showing a product and before saving',async()=>{
  const {items,read}=await taxCorrectionFixture();
