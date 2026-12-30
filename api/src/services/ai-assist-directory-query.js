@@ -71,6 +71,14 @@ function registeredTopics() {
   ));
 }
 
+function resolveArea(topic, topics) {
+  if (!topic) return;
+  return (
+    Object.keys(areas).find((key) => areas[key].includes(topic)) ||
+    (topics || registeredTopics()).get(topic)
+  );
+}
+
 function request(question, topics) {
   const q = question
     .toLowerCase()
@@ -86,12 +94,28 @@ function request(question, topics) {
     );
   if ((!help && !list) || (list?.[1] && list[3])) return;
   const topic = help?.[1] || list?.[1] || list?.[3];
-  const area =
-    topic &&
-    (Object.keys(areas).find((key) => areas[key].includes(topic)) ||
-      (topics || registeredTopics()).get(topic));
+  const area = resolveArea(topic, topics);
   if (topic && !area) return;
   return { area, kind: list?.[2] || 'tasks' };
+}
+
+// Only accept short changes to the directory. Full report requests and
+// dates must continue through the normal business workflow.
+function refinement(question) {
+  const text = question
+    .trim()
+    .toLowerCase()
+    .replace(/[?.!]+$/, '')
+    .trim()
+    .replace(/\s+/g, ' ');
+  const kind =
+    /^(?:(?:only|just) (?:the )?(reports|actions|tasks)|(reports|actions|tasks) (?:only|instead))$/.exec(
+      text
+    );
+  if (kind) return { kind: kind[1] || kind[2] };
+  const topic = /^(?:(?:what|how) about |and |same for )(.+)$/.exec(text)?.[1];
+  const area = resolveArea(topic);
+  if (area) return { area };
 }
 
 function filter(catalog, query, registry) {
@@ -167,4 +191,4 @@ function reportGuide(query) {
     return 'Open Reports → ' + page + '.\nIf the report is hidden, ask your manager for access.';
 }
 
-module.exports = { request, filter, summary, topicIndex, reportGuide };
+module.exports = { request, filter, summary, topicIndex, reportGuide, refinement };

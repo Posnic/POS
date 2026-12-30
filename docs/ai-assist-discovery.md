@@ -8,6 +8,11 @@ role and outlet. Listing reports does not run them. Open Accounts compares
 customer and supplier balances, so it can appear under both topics when
 you have access to both sides.
 
+When conversation history is enabled, follow a report list with “What
+about payables?” to change topics, or “Actions instead” to switch to
+actions in the same area. Assist checks current access again. After a
+different task, ask the full question to start a new list.
+
 For a new report, declare its category or add business areas to its
 `topics` array in the report registry. Assist recognizes the full topic
 name without an extra prompt rule. The directory filters the current

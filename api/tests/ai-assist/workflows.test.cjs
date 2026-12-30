@@ -524,8 +524,25 @@ test('scoped task discovery follows registered topics and current grants without
     assert.deepEqual(result.presentation.rows.map(row=>row[1]).sort(),expected.sort(),question);
     assert.ok(!result.sales_export&&!result.action&&!result.proposal);
   }
+  const {conversation_id}=await ask('Show me receivables reports');
+  const follow=question=>post('ask',{conversation_id,question});
+  const payables=await follow('What about payables?');
+  assert.equal(payables.intent,'features_help',payables.answer);
+  assert.deepEqual(payables.presentation.rows.map(r=>r[1]).sort(),['Open accounts','Payable ageing','Supplier balances']);
+  const tax=await follow('And tax?');
+  assert.equal(tax.presentation.rows.length,2);
   await grant(false);
-  const limited=await ask('Which tax reports can I run?');
+  const limited=await follow('Only reports');
+  assert.equal(limited.presentation.title,'Tax · reports');
+  assert.ok(!limited.action&&!limited.sales_export&&!limited.directory_query);
+  const actions=await follow('Actions instead');
+  assert.equal(actions.intent,'features_help');
+  assert.match(actions.answer,/No actions are available in Tax/);
+  assert.ok(!actions.presentation&&!actions.action);
+  const restored=await follow('Reports only');
+  assert.deepEqual(restored.presentation.rows,limited.presentation.rows);
+  const log=await call(assistant+'history/'+conversation_id);
+  assert.doesNotMatch(JSON.stringify(log.messages),/directory_query|Tax payable|Supplier balances/i);
   assert.deepEqual(limited.presentation.rows,[['Report','Zero tax sales']]);
   assert.equal(model.mock.callCount(),0);
 });
@@ -544,6 +561,10 @@ for(const state of ['community','unknown'])test('scoped task discovery gives sho
     assert.equal(r.answer.split('\n')[0],'Open Reports → '+page+'.');
     assert.ok(!r.presentation&&!r.cloud_offer&&!r.action&&!r.sales_export&&!r.link);
   }
+  const start=await ask('Which tax reports can I run?');
+  const reply=await post('ask',{conversation_id:start.conversation_id,question:'What about payables?'});
+  assert.match(reply.answer,/Pending Supplier Details/);
+  assert.ok(!reply.presentation&&!reply.cloud_offer&&!reply.action&&!reply.directory_query);
   assert.equal(model.mock.callCount(),0);
 });
 

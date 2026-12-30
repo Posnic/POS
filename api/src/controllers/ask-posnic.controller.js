@@ -677,6 +677,7 @@ async function directoryResponse(req, res, preferences, conversationId, query) {
   // Avoid replaying a previous role’s capabilities after a permission change.
   await platform.saveMessage(req, conversationId, 'assistant', {
     ...data,
+    directory_query: query,
     answer: 'Ask “What can you do?” to check your current access.',
   });
   if (rows.length)
@@ -1180,7 +1181,16 @@ class AskPosnicController {
       );
       if (accessReply) return res.json({ type: 'success', data: accessReply });
       const directoryService = require('../services/ai-assist-directory-query');
-      const directoryQuery = directoryService.request(question);
+      let directoryQuery = directoryService.request(question);
+      if (!directoryQuery && req.body.conversation_id && preferences.store_conversations) {
+        const edit = directoryService.refinement(question);
+        if (edit) {
+          const prior = await platform.previousAnswer(req, req.body.conversation_id, {
+            requireLastMessage: true,
+          });
+          if (prior?.directory_query) directoryQuery = { ...prior.directory_query, ...edit };
+        }
+      }
       const reportGuide =
         !req.assistAccess.cloud &&
         ['community', 'unknown'].includes(req.assistAccess.state) &&
@@ -1194,7 +1204,10 @@ class AskPosnicController {
           question,
         });
         const data = { intent: 'help', mode: 'direct', conversation_id, answer: reportGuide };
-        await platform.saveMessage(req, conversation_id, 'assistant', data);
+        await platform.saveMessage(req, conversation_id, 'assistant', {
+          ...data,
+          directory_query: directoryQuery,
+        });
         return res.json({ type: 'success', data });
       }
       if (directoryQuery && req.assistAccess.cloud) {
@@ -8052,6 +8065,7 @@ class AskPosnicController {
           };
         }
         if (
+          message.payload.directory_query ||
           message.payload.product_field ||
           message.payload.quoted_price ||
           message.payload.manual_cash_branch ||
@@ -8060,6 +8074,7 @@ class AskPosnicController {
           message.payload.invoice_payment_source
         ) {
           const payload = { ...message.payload };
+          delete payload.directory_query;
           delete payload.quoted_price;
           delete payload.awaiting_quote_method;
           delete payload.quote_basis;

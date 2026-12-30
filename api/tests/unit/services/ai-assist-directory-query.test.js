@@ -149,3 +149,20 @@ test('new module categories and report topics are searchable without granting ac
   expect(directory.request('Show repair desk reports for yesterday', topics)).toBeUndefined();
   expect(directory.request('Which repair actions can I use?', topics)).toBeUndefined();
 });
+
+test('short directory changes accept a single topic or task type without absorbing business requests', () => {
+  expect(directory.refinement('What about stock?')).toEqual({ area: 'Inventory' });
+  expect(directory.refinement('and Payables?')).toEqual({ area: 'Payables' });
+  expect(directory.refinement('Just the reports')).toEqual({ kind: 'reports' });
+  expect(directory.refinement('Actions instead')).toEqual({ kind: 'actions' });
+  for (const q of [
+    'What about today?',
+    'What about sales yesterday?',
+    'And 5 Coke?',
+    'Only unpaid',
+    'Show sales',
+    'Run the tax report',
+    'What about stock and sales?',
+  ])
+    expect(directory.refinement(q)).toBeUndefined();
+});
