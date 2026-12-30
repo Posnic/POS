@@ -6268,6 +6268,50 @@ test('counter creation adds a purchase cost to a pending sales price without ope
    assert.equal(await db.collection(name).countDocuments({}),0,name);
 });
 
+test('counter creation keeps rate labels out of item names and respects the default tax basis',async()=>{
+ const {items}=await taxCorrectionFixture();
+ for(const [question,name,price,basis] of [
+   ['add Coke rate 40rs plus tax','Coke',40,'exclusive'],
+   ['add Milk 500ml sale rate 30 + gst','Milk 500ml',30,'exclusive'],
+   ['add water 500ml selling rate is 15rs including gst','water 500ml',15,'inclusive'],
+   ['add Fanta at the rate of 50 plus tax','Fanta',50,'exclusive'],
+   ['add Juice to the items rate: ₹20 + GST','Juice',20,'exclusive']
+ ]){
+   const r=await ask(question);
+   assert.equal(r.intent,'catalog_created',r.answer);
+   assert.match(r.answer,/18% default tax/);
+   const row=await items.findOne({...scope,name});
+   assert.deepEqual([row?.selling_price,row?.tax,row?.tax_type],[price,18,basis],question);
+ }
+ const before=await items.countDocuments(scope);
+ const again=await ask('add Coke selling rate 45rs plus tax');
+ assert.notEqual(again.intent,'catalog_created');
+ assert.equal(await items.countDocuments(scope),before);
+ assert.equal((await items.findOne({...scope,name:'Coke'})).selling_price,40);
+});
+
+test('counter creation keeps cost rates separate through selling rate follow-up and review',async()=>{
+ const {items}=await taxCorrectionFixture();
+ const before=await items.countDocuments(scope);
+ for(const question of ['add Cake tax rate ₹50','add Tea wholesale rate 30rs','add Tea dealer rate 30rs','add Cake GST rate 20rs']){
+   const r=await ask(question);
+   assert.equal(r.intent,'catalog_setup',r.answer);
+   assert.ok(!r.proposal);
+ }
+ const first=await ask('add 7up cost rate 22rs');
+ assert.match(first.answer,/selling price for 7up/);
+ const review=await post('ask',{question:'selling rate 40 plus tax',conversation_id:first.conversation_id});
+ assert.equal(review.intent,'catalog_review',review.answer);
+ assert.deepEqual([review.review_details.purchaseCost,review.review_details.amount],[22,40]);
+ await post('reviews/'+review.proposal+'/cancel');
+ const pair=await ask('add Maza buying rate 30 selling rate 40 plus tax');
+ assert.deepEqual([pair.review_details.purchaseCost,pair.review_details.amount],[30,40]);
+ assert.equal(await items.countDocuments(scope),before);
+ await post('reviews/'+pair.proposal+'/confirm');
+ const row=await items.findOne({...scope,name:'Maza'});
+ assert.deepEqual([row?.company_price,row?.selling_price,row?.tax,row?.tax_type],[30,40,18,'exclusive']);
+});
+
 test('counter creation replaces only the pending item review and preserves the other prices and tax',async()=>{
  const {items,standard,reduced,read}=await taxCorrectionFixture();
  const start=await ask('add Coke purchase price 25rs selling price 40rs plus tax');

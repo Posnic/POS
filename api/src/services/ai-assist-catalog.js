@@ -67,7 +67,7 @@ function containsPrice(name) {
 // currency and tax treatment, and keep a bare number out of this conversation.
 function creationCost(text) {
   const m =
-    /^(?:add|create|new) (?:(?:a |an |new )?(?:item|product) )?([\p{L}\p{N}][\p{L}\p{N} .&'’-]{0,99}?) (?:with )?(?:purchase (?:price|cost)|cost price|buying price|cost) (?:of |is )?((?:(?:[a-z]{3}|rs\.?|[₹$€£])\s*)?\d{1,8}(?:\.\d{1,4})?(?:\s*(?:rs\.?|inr|rupees?))?)(?:,? (?:and )?selling price (.+?))?[.!]?$/iu.exec(
+    /^(?:add|create|new) (?:(?:a |an |new )?(?:item|product) )?([\p{L}\p{N}][\p{L}\p{N} .&'’-]{0,99}?) (?:with )?(?:purchase (?:price|cost|rate)|cost (?:price|rate)|buying (?:price|rate)|cost) (?:of |is )?((?:(?:[a-z]{3}|rs\.?|[₹$€£])\s*)?\d{1,8}(?:\.\d{1,4})?(?:\s*(?:rs\.?|inr|rupees?))?)(?:,? (?:and )?(?:selling|sale|retail|sell) (?:price|rate) (.+?))?[.!]?$/iu.exec(
       text
     );
   if (
@@ -152,7 +152,7 @@ async function resumeCreation(req, question) {
     req.body.checkout_draft
   )
     return;
-  const match = /^(?:the )?(?:selling|sale|retail) price(?: is| of|:)?\s+(.+)$/i.exec(
+  const match = /^(?:the )?(?:selling|sale|retail|sell) (?:price|rate)(?: is| of|:)?\s+(.+)$/i.exec(
     question.trim()
   );
   if (!match) return;
@@ -508,7 +508,7 @@ function parse(question) {
   // product name or silently apply the last number in a multi-price request.
   if (
     /^(?:add|create|new (?:item|product)) /i.test(text) &&
-    /\b(?:(?:purchase|buying|buy|wholesale|unit|supplier|landing|landed) (?:price|cost|rate)|cost(?: price)?|mrp|bought|purchased)\b\s*(?:(?:of|is|at|to|for)\s+|[:=]\s*)?(?=(?:rs\.?|[a-z]{3}|[₹$€£])?\s*\d)/i.test(
+    /\b(?:(?:purchase|buying|buy|wholesale|unit|supplier|landing|landed) (?:price|cost|rate)|cost(?: price| rate)?|mrp|bought|purchased)\b\s*(?:(?:of|is|at|to|for)\s+|[:=]\s*)?(?=(?:rs\.?|[a-z]{3}|[₹$€£])?\s*\d)/i.test(
       text
     )
   )
@@ -551,6 +551,20 @@ function parse(question) {
       taxSuffix[1] || taxSuffix[2]
     );
   let itemText = taxSuffix ? pricedText.slice(0, taxSuffix.index) : pricedText;
+  // Only interpret a terminal rate followed by money as a catalog price.
+  // Qualifiers like "tax rate" and "dealer rate" don't specify a shelf price.
+  if (/^(?:add|create) /i.test(itemText)) {
+    if (
+      /\b(?:tax|gst|vat|discount|exchange|dealer|trade|list|mrp|flat|shipping) rate\b\s*(?:(?:is|of|at)\s+|[:=]\s*)?(?=(?:rs\.?|[a-z]{3}|[₹$€£])?\s*\d)/i.test(
+        itemText
+      )
+    )
+      return { kind: 'create', setup: true, missingPrice: true };
+    itemText = itemText.replace(
+      / (?:at the rate of|(?:with )?(?:(?:selling|sale|sell|retail) )?rate(?: is| of)?)(?:\s*[:=]\s*|\s+)(?=(?:(?:rs\.?|[a-z]{3}|[₹$€£])\s*)?\d{1,8}(?:\.\d{1,4})?(?:\s*(?:rs\.?|[a-z]{3}|[₹$€£]))?[.!]?$)/i,
+      ' price '
+    );
+  }
   if (/^(?:add|create) /i.test(itemText))
     itemText = itemText
       .replace(/\s+/g, ' ')
@@ -628,7 +642,7 @@ function parse(question) {
       )
     )
       return null;
-    if (/\b(?:price|priced at)\s*[:=]?\s*\d/i.test(name)) return { kind, setup: true };
+    if (/\b(?:price|priced at|rate)\s*[:=]?\s*\d/i.test(name)) return { kind, setup: true };
     if (
       /\b(?:qty|quantity|stock|inventory|opening balance)\s*[:=]?\s*\d|\b\d+\s*(?:pcs|pieces|units)\b/i.test(
         name
