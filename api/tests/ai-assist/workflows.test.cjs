@@ -12393,6 +12393,42 @@ test('checkout review language follows the request, edits and latest saved prefe
   if(process.env.ASSIST_REVIEW_LANGUAGE)fs.writeFileSync(process.env.ASSIST_REVIEW_LANGUAGE,JSON.stringify({question,records},null,2));
 });
 
+test('measured checkout keeps the selected variety, rate and shop rounding across five turns',async()=>{
+  await setMode('ask');
+  const customer=(await db.collection('customers').insertOne({...scope,name:'Walk-in'})).insertedId;
+  await db.collection('branches').updateOne({_id:branch},{$set:{default_customer:customer,currency:'INR',roundOff:true,cash_register_enable:false}});
+  const rice=await item('R-REG',{name:'Loose Rice Regular',unit:'kg',selling_price:80});
+  await item('R-PRE',{name:'Loose Rice Premium',unit:'kilogram',selling_price:100});
+  await item('R-BAG',{name:'Rice Bag',unit:'packet',selling_price:90});
+  const start=()=>post('ask',{question:'Sell half a kilo of rice',client:{surface:'web'}});
+  const next=(r,question,status=200)=>post('ask',{question,conversation_id:r.conversation_id,...(r.cash_review?{cart_review:r.cash_review+':'+(r.revision||0)}:{})},{status});
+  const options=await start();
+  assert.equal(options.intent,'sale_item_search');
+  assert.deepEqual(options.item_picker.choices.map(r=>r.name).sort(),['Loose Rice Premium','Loose Rice Regular']);
+  assert.ok(!options.cash_review);
+  assert.doesNotMatch(JSON.stringify(await call(assistant+'history/'+options.conversation_id)),/pending_size/);
+  const selected=await next(options,'Loose rice, regular');
+  assert.equal(selected.receipt_summary.total,40);
+  const edited=await next(selected,'It weighed 0.485 actually');
+  assert.equal(edited.cash_review,selected.cash_review);
+  assert.equal(edited.receipt_summary.total,39);
+  assert.equal(edited.receipt_summary.rounding,0.2);
+  const rate=await next(edited,'Rate per kg?');
+  assert.match(rate.answer,/Loose Rice Regular.*80\.00 per kg/);
+  const rounded=await next(edited,'Round the bill as per shop settings');
+  assert.match(rounded.answer,/0\.20.*39\.00/s);
+  assert.ok(!rounded.cash_review&&!rounded.action);
+  assert.equal(await db.collection('sales').countDocuments(scope),0);
+  assert.equal((await db.collection('items').findOne({_id:rice})).available_quantity,10);
+  const interrupted=await start();
+  await next(interrupted,'How do I check low stock?');
+  assert.ok(!(await next(interrupted,'Loose rice, regular')).cash_review);
+  const stale=await start();
+  await db.collection('items').updateOne({_id:rice},{$set:{unit:'packet'}});
+  await next(stale,'Loose rice, regular',409);
+  assert.equal(await db.collection('sales').countDocuments(scope),0);
+});
+
 test('weighed corrections and rate questions use the displayed bill without posting a sale',async()=>{
   await setMode('ask');
   const customer=(await db.collection('customers').insertOne({...scope,name:'Walk-in'})).insertedId;

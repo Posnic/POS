@@ -13,7 +13,7 @@ const {
   chatLines,
   checkoutLines,
   spokenNumber,
-  startsWithMeasure,
+  measure,
   startsWithQuantity,
   hasTrailingSpokenQuantity,
   cartQuantity,
@@ -397,8 +397,7 @@ function parse(question) {
   // first by reviseFromChat. Never interpret stock movements as a checkout.
   const countedSale = question.match(/^(?:please )?sell\s+(\S+)\s+(.+)$/i);
   const spokenSale =
-    countedSale &&
-    (spokenNumber(countedSale[1]) || startsWithMeasure(countedSale[1] + ' ' + countedSale[2]));
+    countedSale && (spokenNumber(countedSale[1]) || measure(countedSale[1] + ' ' + countedSale[2]));
   if (!method && !tender && (spokenSale || /^(?:please )?add\s/i.test(question))) {
     const line = cartEdit(spokenSale ? 'add ' + countedSale[1] + ' ' + countedSale[2] : question);
     if (
@@ -1029,7 +1028,15 @@ async function prepareReview(
   discountPercent = 0,
   tender,
   edit = req.body,
-  { offer, calculateOnly = false, selectedCustomer, discountOnly, discountQuote, pieces } = {}
+  {
+    offer,
+    calculateOnly = false,
+    selectedCustomer,
+    discountOnly,
+    discountQuote,
+    pieces,
+    expectedUnit,
+  } = {}
 ) {
   if (reviewId !== undefined && (typeof reviewId !== 'string' || !/^[a-f0-9]{24}$/i.test(reviewId)))
     fail('Invalid cash-sale review.');
@@ -1133,6 +1140,11 @@ async function prepareReview(
     await verifyPricing();
     throw error;
   });
+  if (
+    expectedUnit &&
+    (bill.lines.length !== 1 || drafts.sellingUnit(bill.lines[0].unit || '')?.[0] !== expectedUnit)
+  )
+    fail('The selling unit changed. Choose the item again before checkout.', 409);
   if (calculateOnly || quotedRupees !== undefined || discountQuote) await verifyPricing();
   if (
     pieces &&
@@ -1391,6 +1403,7 @@ async function propose(
       409
     );
   const preferences = await authorize(req);
+  const measuredSale = addToCart && /^(?:please )?sell /i.test(question) && measure(orderText);
   const conversationalPicker =
     ['desktop', 'web'].includes(req.body.client?.surface) &&
     preferences.store_conversations &&
@@ -1398,7 +1411,7 @@ async function propose(
     !req.body.checkout_draft &&
     !priced &&
     !holdRequested &&
-    !addToCart &&
+    (!addToCart || measuredSale) &&
     !reviewOnly &&
     !tender;
   const verifyChoices =
@@ -1488,16 +1501,38 @@ async function propose(
         !discount &&
         !quoted &&
         !error.picker.requestedUnit &&
-        error.picker.lines.length === 1 &&
-        error.picker.choices.length > 1
+        error.picker.lines.length === 1
       ) {
-        const { choices, quantity, query } = error.picker;
-        const sizes = choices.map(({ id, name }) => ({ id, name, size: packSize(name) }));
-        if (
-          sizes.every((row) => row.size) &&
-          new Set(sizes.map((row) => row.size)).size === sizes.length
-        ) {
+        const { quantity, query } = error.picker;
+        let choices = error.picker.choices;
+        const unit = measuredSale?.units?.[0];
+        // Search by product, keeping the requested measure as a filter. Never
+        // turn a loose weight into a count of packaged items.
+        const label = unit ? measuredSale.query.replace(/^\S+\s+(?:of\s+)?/i, '').trim() : query;
+        if (unit) {
+          if (!choices.length) {
+            const model = await dashboard.ensureContext(req);
+            choices = await drafts.searchChoices(
+              model,
+              await model.getCollection('items'),
+              label,
+              'pos'
+            );
+          }
+          choices = choices.filter((row) => drafts.sellingUnit(row.unit || '')?.[0] === unit);
           await verifyChoices();
+        }
+        const sizes = choices.map(({ id, name }) =>
+          unit ? { id, name } : { id, name, size: packSize(name) }
+        );
+        if (
+          unit
+            ? sizes.length
+            : sizes.length > 1 &&
+              sizes.every((row) => row.size) &&
+              new Set(sizes.map((row) => row.size)).size === sizes.length
+        ) {
+          if (!unit) await verifyChoices();
           const conversation_id = await platform.saveMessage(
             req,
             req.body.conversation_id,
@@ -1507,18 +1542,27 @@ async function propose(
           const data = {
             intent: 'sale_item_search',
             conversation_id,
-            answer: 'Which size of ' + query + '? Choose an item or type its size.',
+            answer: unit
+              ? 'Which ' +
+                label +
+                ' for ' +
+                quantity +
+                ' ' +
+                unit +
+                '? Choose an item or type its full name.'
+              : 'Which size of ' + query + '? Choose an item or type its size.',
           };
           await platform.saveMessage(req, conversation_id, 'assistant', {
             ...data,
             pending_size: {
               branch: String(req.tenantContext.branchId),
               quantity,
+              ...(unit ? { unit } : {}),
               sizes,
               until: Date.now() + 300000,
             },
           });
-          return { ...data, item_picker: error.picker };
+          return { ...data, item_picker: { ...error.picker, choices } };
         }
       }
       error.picker.discountPercent = discountPercent;
@@ -1677,6 +1721,12 @@ function basketQuestion(question) {
     )
   )
     return 'total';
+  if (
+    /^(?:please )?(?:round (?:the |this )?(?:bill|total)(?: (?:as per|using|according to) (?:the )?(?:shop|outlet) settings)?|(?:what is|what's|show) (?:the )?(?:bill |outlet )?rounding)$/.test(
+      q
+    )
+  )
+    return 'rounding';
   const rate = /^(?:(?:what is|what's) (?:the )?)?(?:rate|price) per ([a-z]+)$/.exec(q);
   const unit = rate && drafts.sellingUnit(rate[1])?.[0];
   if (unit) return { rate: unit };
@@ -1723,6 +1773,7 @@ async function cartPresence(req, question) {
             'bill.currency': 1,
             'bill.currencyDigits': 1,
             'bill.tax': 1,
+            'bill.rounding': 1,
             'bill.total': 1,
           },
         }
@@ -1783,7 +1834,15 @@ async function cartPresence(req, question) {
           : '') +
         lines.length +
         (lines.length === 1 ? ' line' : ' lines');
-      if (summary.rate) {
+      if (summary === 'rounding') {
+        answer =
+          'Outlet rounding on this bill is ' +
+          bill.currency +
+          ' ' +
+          (bill.rounding ?? 0).toFixed(digits) +
+          '.\n' +
+          total;
+      } else if (summary.rate) {
         const matches = lines.filter(
           (line) => drafts.sellingUnit(line.unit || '')?.[0] === summary.rate
         );
@@ -2212,14 +2271,12 @@ function packSize(label) {
   const matches = Array.from(label.matchAll(sizeLabel));
   return matches.length === 1 ? matches[0][1] + matches[0][2].toLowerCase() : null;
 }
-async function sizeReply(req, question) {
+async function itemChoiceReply(req, question) {
   if (
     !req.body.conversation_id ||
     req.body.cart_review ||
     req.body.checkout_draft ||
-    !/^(?:the\s+)?\d+(?:\.\d+)?\s*(?:ml|l|g|kg|oz)(?:\s+one)?(?:\s+please)?[.!]?$/i.test(
-      question.trim()
-    )
+    question.length > 200
   )
     return null;
   const prior = await platform.previousAnswer(req, req.body.conversation_id, {
@@ -2227,9 +2284,25 @@ async function sizeReply(req, question) {
   });
   const pending = prior?.intent === 'sale_item_search' && prior.pending_size;
   if (!pending || pending.branch !== String(req.tenantContext.branchId)) return null;
-  const preferences = await authorize(req, true);
+  const sizeOnly =
+    /^(?:the\s+)?\d+(?:\.\d+)?\s*(?:ml|l|g|kg|oz)(?:\s+one)?(?:\s+please)?[.!]?$/i.test(
+      question.trim()
+    );
+  if (!pending.unit && !sizeOnly) return null;
+  const normalize = (label) =>
+    label
+      .trim()
+      .toLowerCase()
+      .replace(/[,\s]+/g, ' ');
   const size = packSize(question);
-  const selected = pending.sizes.find((row) => row.size === size);
+  const matches = pending.sizes.filter((row) =>
+    pending.unit ? normalize(row.name) === normalize(question) : row.size === size
+  );
+  if (pending.unit && !matches.length) return null;
+  const preferences = await authorize(req, true);
+  if (pending.unit && (matches.length !== 1 || pending.until <= Date.now()))
+    fail('Choose the item from a fresh search. No sale was recorded.');
+  const selected = matches[0];
   if (pending.until <= Date.now() || !selected)
     fail('Choose an available size from a fresh item search. No sale was recorded.');
   const lines = pending.quantity + ' x @item:' + selected.id;
@@ -2243,16 +2316,27 @@ async function sizeReply(req, question) {
   if (
     !row ||
     String(row.item._id) !== selected.id ||
+    (pending.unit && drafts.sellingUnit(row.item.unit || '')?.[0] !== pending.unit) ||
     drafts.choice(row.item, 'pos').name !== selected.name
   )
-    fail('The item changed. Choose the size again before checkout.', 409);
-  const review = await prepareReview(req, preferences, lines);
+    fail('The item changed. Choose the item again before checkout.', 409);
+  const review = await prepareReview(
+    req,
+    preferences,
+    lines,
+    undefined,
+    undefined,
+    0,
+    undefined,
+    req.body,
+    { expectedUnit: pending.unit }
+  );
   return saveReview(req, question, review);
 }
 
 async function reviseFromChat(req, question) {
-  const selectedSize = await sizeReply(req, question);
-  if (selectedSize) return selectedSize;
+  const selectedItem = await itemChoiceReply(req, question);
+  if (selectedItem) return selectedItem;
   const splitRequest = requestsSplit(question);
   // Never substitute a saved receipt for a missing draft or silently start
   // a second bill. Only explicit checkout edits belong to this recovery flow.

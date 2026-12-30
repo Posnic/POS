@@ -476,7 +476,7 @@ module.exports = {
     };
   },
   hasTrailingSpokenQuantity: (text) => trailingCount.test(text.trim()),
-  startsWithMeasure: (text) => Boolean(measure(text)),
+  measure,
   startsWithQuantity: (text) => {
     const first = text.split(/\r?\n/, 1)[0].trim();
     return counted.test(first) || compact.test(first) || !!measure(first);
