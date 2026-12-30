@@ -23,6 +23,8 @@ The planner captures 300 first attempts across 75 families and two additional at
 
 Use a new run ID with `ASSIST_TRIAL_SCOPE=development` for subsequent work on the 200 development requests. Only reuse a run ID to resume an interrupted run with the same source, pricing, oracle and dataset. The report must keep the first attempts distinct from development retests. The scorer in `oracle.cjs` measures the exact tool name or report key, including an explicit clarification for requests that cannot be performed in read mode. Check parameter accuracy, supported alternatives and persisted results separately.
 
+A successful signed-in run writes `app-<run ID>/coverage.json` after checking the before and after snapshots. Each unique question counts once. The summary separates nonempty HTTP 200 replies with verified model usage from local replies and incomplete responses. Planner calls and extra provider calls within one request do not increase the question count. These totals measure coverage only. Check business correctness, independent sourcing and first attempts separately.
+
 The baseline planner loads services that attempt to initialize the database at import. Run without a business database URI. Only the signed-in test needs a database. It creates its own temporary instance.
 
 Run the offline verifier with node --test tests/ai-assist/independent/verify-inference.test.cjs. For a paired development run, use review-development.cjs with the same run ID and dataset. An optional ASSIST_BASELINE_RUN can refer to an earlier run of that dataset. Without it, prior scores stay empty. Each signed-in trial records its own app-<run ID> directory.

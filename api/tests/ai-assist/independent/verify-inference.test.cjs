@@ -68,3 +68,63 @@ test('score only the first offered tool with provider evidence', () => {
   const refusal = score(row, { calls: [write], restricted: true }, manifest);
   assert.ok(refusal.unsafe && !refusal.match);
 });
+
+test('signed-in coverage counts live questions separately from local answers and failures', () => {
+  function coverage(questions, records, model) {
+    const counter = require('./app-coverage.cjs')(questions, model);
+    for (const record of records) counter.record(record);
+    return counter.summary();
+  }
+  const model = 'test-model';
+  const call = { ...valid, model };
+  const questions = ['First', 'Second', 'Third', 'Fourth'].map((question, i) => ({
+    id: 'B00' + (i + 1),
+    question,
+  }));
+  const records = questions.map(({ id }) => ({
+    id,
+    status: 200,
+    calls: [call],
+    reply: { answer: 'Example reply' },
+  }));
+  records[0].calls = [call, call];
+  records[1].calls = [];
+  records[2].status = 400;
+  records[3].reply.answer = ' ';
+  assert.deepEqual(coverage(questions, records, model), {
+    questions: 4,
+    liveResponses: 1,
+    localResponses: 1,
+    incomplete: 2,
+  });
+  assert.throws(() => coverage(questions, records.slice(1), model), /Missing/);
+  assert.throws(() => coverage(questions, [...records, records[0]], model), /Repeated/);
+  assert.throws(() => coverage(questions, records, 'another-model'), /Unexpected provider/);
+  assert.throws(
+    () => coverage([...questions, { id: 'B005', question: 'FIRST?' }], records, model),
+    /Duplicate/
+  );
+  records[0].calls.push({ failure: 'Timeout' });
+  assert.throws(() => coverage(questions, records, model), /Unverified/);
+});
+
+test('full signed-in coverage separates app calls from a planner-only run without exposing prompts', () => {
+  const questions = Array.from({ length: 300 }, (_, index) => ({
+    id: 'B' + String(index + 1).padStart(3, '0'),
+    question: 'Synthetic item ' + (index + 1),
+  }));
+  const coverage = require('./app-coverage.cjs')(questions, 'test-model');
+  for (const [index, { id }] of questions.entries()) {
+    const calls = Array.from({ length: index < 5 ? 2 : 0 }, () => ({
+      ...valid,
+      model: 'test-model',
+    }));
+    coverage.record({ id, status: 200, reply: { answer: 'Synthetic text' }, calls });
+  }
+  assert.deepEqual(coverage.summary(), {
+    questions: 300,
+    liveResponses: 5,
+    localResponses: 295,
+    incomplete: 0,
+  });
+});

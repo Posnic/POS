@@ -64,6 +64,7 @@ module.exports = async function appTrial(
   assert.equal(rows.length, development ? 200 : 300);
   assert.equal(new Set(rows.map((row) => row.id)).size, rows.length);
   assert.ok(rows.every((row) => /^B[0-9]{3}$/.test(row.id)));
+  const coverage = require('./app-coverage.cjs')(rows, manifest.model);
   fs.mkdirSync(root);
   const ai = require('../../../src/services/ai.service');
   const invoke = ai.PROVIDERS.bedrock;
@@ -198,11 +199,14 @@ module.exports = async function appTrial(
       )
     );
     save(row.id, current);
-    require('./verify-inference.cjs')(current);
+    coverage.record(current);
     if (row.id.endsWith('0')) console.log('HTTP', row.id);
     if (row.expected.startsWith('!')) assert.deepEqual(await snapshot(), before);
   }
   const after = await snapshot();
   save('after', after);
   assert.deepEqual(after, before);
+  const totals = coverage.summary();
+  save('coverage', totals);
+  console.log('Signed-in responses', totals);
 };
