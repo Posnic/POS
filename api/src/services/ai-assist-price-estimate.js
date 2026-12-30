@@ -11,6 +11,7 @@ const { allowed } = require('./ai-assist-operator');
 const {
   chatLines,
   isCountedQuote,
+  startsWithQuantity,
   checkoutLines,
   countedItem,
   standaloneQuantity,
@@ -84,7 +85,7 @@ function countedQuote(text) {
     );
   const tail =
     !lead &&
-    /^(?:(?:customer wants|if (?:i|we) sell) )?(.+?)\s+(?:total|how much(?: in total| will (?:the )?customer pay)?)$/i.exec(
+    /^(?:(?:customer wants|if (?:i|we) sell) )?(.+?)\s+(?:total|price|how much(?: in total| (?:with|including) (?:tax|gst)| will (?:the )?customer pay)?)$/i.exec(
       clean
     );
   let lines = (lead || tail)?.[1];
@@ -1225,6 +1226,25 @@ async function paymentAvailability(req, requested) {
     : label + ' is unavailable at this outlet.\nCheck the payment options in New Sale.';
 }
 
+function quoteCountEdit(text) {
+  // A catalog or payment change is not a revision to a quoted count.
+  if (
+    /\b(?:price|cost|mrp|tax|gst|vat|discount|rate|stock|inventory|payment|cash|card|upi|balance|selling|purchase|barcode|sku|unit|category|supplier|reorder|threshold|alert|expiry|date|bill|invoice|receipt|order|name|code)\b/.test(
+      text
+    )
+  )
+    return;
+  const leading = /^make (?:that|it) (.+)$/.exec(text);
+  if (leading && startsWithQuantity(leading[1])) {
+    const line = countedItem(leading[1]);
+    if (line && !/^(?:it|them|those|these|of them|pieces?|units?)$/.test(line.name)) return line;
+  }
+  const named = /^(?:change|set) (.+?) to (\S+)$/.exec(text);
+  if (!named || /^(?:that|it|them|those|these)$/.test(named[1])) return;
+  const quantity = standaloneQuantity(named[2]);
+  if (quantity !== undefined) return { name: named[1], quantity };
+}
+
 // A tender is a request for a review, never confirmation of a payment.
 // Only use a bare method after we explicitly asked how to pay.
 async function quotedCheckout(req, input, wholeQuote) {
@@ -1254,7 +1274,9 @@ async function quotedCheckout(req, input, wholeQuote) {
     /^(?:how much|(?:what(?:'s| is) )?(?:the )?(?:price|total)) (?:without|before) (?:the |that )?(?:bill )?discount$/.test(
       text
     );
+  const edit = !sale && !prompt && !choice && !inquiry && quoteCountEdit(text);
   const refresh =
+    edit ||
     wholeQuote ||
     reference ||
     whole ||
@@ -1275,6 +1297,7 @@ async function quotedCheckout(req, input, wholeQuote) {
       : last;
   const context = require('./ai-assist-product-context');
   const basket = context.quotedBasket(req, prior);
+  if (edit && (!basket || prior !== last)) return;
   if (
     !basket &&
     (prior?.intent !== 'price_estimate' ||
@@ -1306,7 +1329,24 @@ async function quotedCheckout(req, input, wholeQuote) {
   }
   if (refresh) {
     // Rebuild from the quoted IDs and counts. No tender or approval carries over.
-    const rows = prior.basket_context;
+    let rows = prior.basket_context;
+    if (edit) {
+      const matches = prior.quote_basis.lines.flatMap((entry, i) =>
+        entry.name?.trim().toLowerCase() === edit.name ? [i] : []
+      );
+      if (matches.length !== 1 || !validQuantity(edit.quantity))
+        return {
+          refresh: {
+            kind: 'price',
+            clarify: !validQuantity(edit.quantity)
+              ? 'Use a positive quantity up to 100,000 with up to three decimal places.'
+              : matches.length > 1
+                ? 'More than one line has that name. Requote the items using their SKUs.'
+                : 'Which line should I reprice? Give the exact quoted item name and a positive quantity.',
+          },
+        };
+      rows = rows.map((row, i) => (i === matches[0] ? { ...row, qty: edit.quantity } : row));
+    }
     if (rows.some((row) => !validQuantity(row.qty) || !/^[a-f0-9]{24}$/i.test(row.id))) return;
     if (line.quote && line.quote.mode !== 'discount') return;
     if (

@@ -91597,6 +91597,44 @@ for(const state of ['community','unknown'])test('Counted quotes give manual guid
  }
 });
 
+test('Counted quotes update just the named line and keep discounts without posting',async()=>{
+ const {id,items,second}=await mixedProfitFixture();
+ const first=await ask('2 cokes + 3 pepsis total?');
+ assert.match(first.answer,/169\.40/);
+ for(const [question,expected] of [
+  ['what if i give a 10% discount?',/152\.46/],
+  ['make that 3 coke',/194\.94/],
+  ['how much without the discount?',/216\.60/],
+  ['change pepsi to two',/191\.60/],
+  ['how much altogether?',/191\.60/],
+ ]){
+  const r=await post('ask',{question,conversation_id:first.conversation_id});
+  assert.equal(r.intent,'price_estimate',question);
+  assert.match(r.answer,expected,r.answer);
+  assert.ok(!r.action&&!r.cash_review&&!r.proposal);
+ }
+ for(const [opening,question] of [
+  ['2 coke+3 pepsi total?','change pep to 2'],
+  ['2 coke + 3 pepsi price?','make that 0 coke'],
+  ['2 coke + 3 pepsi how much with gst?','make that 4 tea']
+ ]){
+  const start=await ask(opening);
+  assert.match(start.answer,/169\.40/,opening);
+  const r=await post('ask',{question,conversation_id:start.conversation_id});
+  assert.equal(r.intent,'price_estimate_help',r.answer);
+  assert.doesNotMatch(r.answer,/INR/);
+  assert.ok(!r.action&&!r.cash_review&&!r.proposal);
+ }
+ const staff=await post('ask',{question:'2 coke + 3 pepsi total?'},{bearer:staffToken});
+ assert.match(staff.answer,/169\.40/);
+ await db.collection('users').updateOne({_id:cashier},{$set:{'access.sales.read':false}});
+ await post('ask',{question:'change pepsi to 2',conversation_id:staff.conversation_id},{bearer:staffToken,status:403});
+ assert.equal(await db.collection('sales').countDocuments(scope),0);
+ assert.equal(await db.collection('assist_cash_reviews').countDocuments({}),0);
+ assert.equal((await items.findOne({_id:id})).available_quantity,10);
+ assert.equal((await items.findOne({_id:second})).available_quantity,8);
+});
+
 test('Fresh quotes retain requested discounts but discard payment choices and recheck access',async()=>{
  const {quote,id,second,items}=await mixedProfitFixture();
  const single=await ask('How much for 3 Coke with 5% discount?');

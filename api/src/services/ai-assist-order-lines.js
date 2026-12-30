@@ -93,7 +93,9 @@ const separator = new RegExp(
   'i'
 );
 const quoteSeparator = new RegExp(
-  '(?:,\\s*(?:and\\s+)?|\\s+(?:and|&|\\+|plus)\\s+)(?=' + quantity + '(?:\\s*[x×])?\\s+)',
+  '(?:,\\s*(?:and\\s+)?|\\s+(?:and|plus)\\s+|(?<![+&])\\s*[&+]\\s*)(?=' +
+    quantity +
+    '(?:\\s*[x×])?\\s+)',
   'i'
 );
 const quoteBoundary = new RegExp('\\s+(?=(?:' + numeric + '|' + spokenQuantity + ')\\s+)', 'ig');
@@ -202,7 +204,8 @@ async function chatLines(
       channel !== 'pos' ||
       Number(qty) <= 1 ||
       (!/^[a-z][a-z -]*[a-z]{3}s$/i.test(query) && !(shortPlurals && /^[a-z]{3}s$/i.test(query))) ||
-      /(?:ss|us|is)$/i.test(query)
+      /(?:ss|us)$/i.test(query) ||
+      (!quoteOnly && /is$/i.test(query))
     )
       return;
     if (await lookup(query)) return;
