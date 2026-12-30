@@ -83,12 +83,21 @@ function asksBranchCount(question) {
   return require('./ai-assist-directory-language').branchCount(question);
 }
 
-async function countBranches(req) {
+async function countBranches(req, { currentOnly = false } = {}) {
   const { branches, scope } = await authorized(req, { directory: true });
   const outlets = branches.map((row) => ({
     branch_id: String(row._id),
     outlet: row.branch_name || 'Unnamed outlet',
   }));
+  if (currentOnly) {
+    const current = outlets.find((row) => row.branch_id === scope.branch_id);
+    return {
+      intent: 'branch_count',
+      mode: 'direct',
+      scope: { outlets: [current] },
+      answer: 'Your current branch is ' + current.outlet + '.',
+    };
+  }
   const preview = outlets
     .slice(0, 10)
     .map((row) => row.outlet + (row.branch_id === scope.branch_id ? ' (current)' : ''));
@@ -101,8 +110,8 @@ async function countBranches(req) {
       outlets.length +
       ' active ' +
       (outlets.length === 1 ? 'branch' : 'branches') +
-      ' in this shop.\n\n' +
-      preview.join('\n') +
+      ' in this shop.\n' +
+      preview.join(', ') +
       (outlets.length > preview.length
         ? '\n… and ' + (outlets.length - preview.length) + ' more.'
         : ''),

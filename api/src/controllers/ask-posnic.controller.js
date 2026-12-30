@@ -2755,7 +2755,17 @@ class AskPosnicController {
         return res.json({ type: 'success', data });
       }
       const employeesRequested = employeeDirectory.matches(question);
-      if (employeesRequested || outletInsights.asksBranchCount(question)) {
+      const branchRequest =
+        require('../services/ai-assist-directory-language').branchDirectoryRequest(question);
+      const branchDirectory =
+        branchRequest === 'followup'
+          ? (
+              await platform.previousAnswer(req, req.body?.conversation_id, {
+                requireLastMessage: true,
+              })
+            )?.intent === 'branch_count'
+          : !!branchRequest || outletInsights.asksBranchCount(question);
+      if (employeesRequested || branchDirectory) {
         let data;
         if (!req.assistAccess.cloud) {
           data = {
@@ -2768,7 +2778,7 @@ class AskPosnicController {
         } else {
           data = employeesRequested
             ? await employeeDirectory.answer(req, preferences)
-            : await outletInsights.countBranches(req);
+            : await outletInsights.countBranches(req, { currentOnly: branchRequest === 'current' });
         }
         data.conversation_id = await platform.saveMessage(req, req.body.conversation_id, 'user', {
           question,

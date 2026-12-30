@@ -19675,6 +19675,23 @@ test('branch count uses current outlet assignments and excludes inactive and for
     'हमारे पास कुल कितनी शाखाएं हैं?', 'எங்கள் நிறுவனத்தில் மொத்தம் எத்தனை கிளைகள் உள்ளன?'])
     assert.equal((await ask(q)).answer,reply.answer,q);
   assert.match((await ask('How many outlets do we have?')).answer,/2 active branches/);
+  const first=await ask('How many branches has this shop?');
+  assert.equal(first.answer,reply.answer);
+  assert.ok(first.answer.split('\n').length<=3);
+  const follow=question=>post('ask',{question,conversation_id:first.conversation_id});
+  const current=await follow('Which branch am I in now?');
+  assert.equal(current.answer,'Your current branch is Test outlet.');
+  assert.deepEqual(current.scope.outlets.map(r=>r.branch_id),[String(branch)]);
+  await db.collection('users').updateOne({_id:owner},{$set:{branch_access:[{branch_id:branch}]}});
+  for(const q of ['Which ones can I access?','Which outlets do I have access to?','How many locations have we got?']){
+    const updated=await follow(q);
+    assert.equal(updated.intent,'branch_count',q);
+    assert.match(updated.answer,/1 active branch/);
+    assert.doesNotMatch(JSON.stringify(updated),/North|Closed|Foreign|Unassigned/);
+  }
+  await follow('How to find low stock?');
+  assert.notEqual((await follow('Which ones can I access?')).intent,'branch_count');
+  assert.notEqual((await ask('Which ones can I access?')).intent,'branch_count');
   cloud=false;assert.equal((await ask(prompt)).cloud_offer,'signup');
 });
 const directoryPrompts=[
