@@ -452,8 +452,9 @@ function directionDestination(question) {
     .replace(/^lowstock\b/, 'low stock')
     // Limit typo correction to the stock page, never product names or SKUs.
     .replace(
-      /^low ([a-z]{5})(?= (?:list|report|alerts?|option|items|products)$|$)/,
+      /^low ([a-z]{4,5})(?= (?:list|report|alerts?|option|items|products)$|$)/,
       (original, word) => {
+        if (word === 'stok' || word === 'stck' || word === 'stoc') return 'low stock';
         for (let i = 1; i < word.length; i++) {
           if (word.slice(0, i - 1) + word[i] + word[i - 1] + word.slice(i + 1) === 'stock')
             return 'low stock';
@@ -478,7 +479,7 @@ function directionDestination(question) {
       subject
     ) ||
     /^(?:low stocks?|(?:if |whether )?stock is low)$/.test(subject) ||
-    /^(?:what(?: ?s| is)|(?:items|products)(?: (?:are|that are))?) (?:running low(?: on stock)?|low (?:in|on) stock)$/.test(
+    /^(?:what(?: ?s| is)|(?:(?:which|what) )?(?:items|products)(?: (?:are|that are))?) (?:running low(?: on stock)?|low (?:in|on) stock)$/.test(
       subject
     ) ||
     stock

@@ -7856,6 +7856,13 @@ test('outlet default tax follows sales into item creation and reports the saved 
   assert.equal(String(row.tax_id),String(insertedId));
   assert.match((await chat('we have coke already ?')).answer,/coke.*already exists/i);
   assert.equal((await chat('add coke to the items price 40rs plus tax')).intent,'catalog_existing');
+  for(const question of ['how to find low stock ?', 'where do i check low stok?', 'how can i see which items are running low?']){
+    const reply=await chat(question);
+    assert.equal(reply.intent,'help',question);
+    assert.match(reply.answer,/^Open Low Stock/,question);
+    assert.ok(reply.answer.split('\n').length<=3 && reply.answer.length<=300);
+    assert.doesNotMatch(reply.answer,/relevant passages|sales history|coke/i);
+  }
   assert.equal(await db.collection('items').countDocuments({...scope,name:/^coke$/i}),1);
 });
 
@@ -16394,7 +16401,7 @@ test('informal stock directions preserve product, branch and time qualifiers',as
     'How do I find low stock on mobile?', 'How to check low stock in POS?',
     'Where can I see items low in stock?', 'How do I see whats low on stock?',
     'Where to find stock alerts?', 'Where can I see products that are low on stock?',
-    'Low stock where to see?', 'Low stock report how to open?', 'How to find low stcok?',
+    'Low stock where to see?', 'Low stock report how to open?', 'How to find low stcok?', 'Where can I see low stck?', 'How to check low stoc items?',
     'How to check less stock items?', 'How do I know what to refill?', 'How to see what stock is getting over?',
     'Where is the low stock option in Posnic?', 'How do I see which items need reordering?']){
     const reply=await post('ask',{question,client});
@@ -16405,6 +16412,7 @@ test('informal stock directions preserve product, branch and time qualifiers',as
   }
   for(const question of ['How to find low stock for Coke?', 'Which products are running low?',
     'Where can I check items below reorder level in Delhi?', 'How do I restock an item tomorrow?',
+    'Where do I check low stok for Coke?', 'How can I see which items are running low in Delhi?',
     'Low stock for Coke where to see?', 'Low stock yesterday how to open?', 'How to find lowstock for Coke?', 'How do I restock Tea?',
     'Where to find stock alerts for Tea?', 'How do I see whats low on stock in Delhi?',
     'How do I see which items need reordering today?', 'How do I check if stock is low in Delhi?',
