@@ -8202,6 +8202,32 @@ test('catalog questions after sales and creation distinguish an existing listing
  assert.equal(await db.collection('sales').countDocuments(scope),0);
 });
 
+test('stock counts distinguish the name from surrounding stock words and quantities',async()=>{
+ await setMode('read');
+ await item('UP07',{name:'7 Up',available_quantity:3,track_inventory:true});
+ await item('UP01',{name:'Up',available_quantity:17,track_inventory:true});
+ await item('UP09',{name:'7 Up',available_quantity:50,track_inventory:true,branch_id:otherBranch});
+ const questions=['How much stock of 7 Up is left?', 'How much 7 Up stock do we have?', 'How much stock do we have left for 7 Up?',
+   'How much stock of 7 Up do we have?', 'How much stock is there for 7 Up?', 'How much 7 Up stock is available?'];
+ const results=[];
+ for(const question of questions){
+   const r=await ask(question);
+   if(r.intent!=='item_availability'||!/7 Up.*3 on hand/.test(r.answer)||r.action||r.proposal)results.push([question,r.intent,r.answer]);
+ }
+ assert.deepEqual(results,[]);
+ await item('CK01',{name:'Chicken',available_quantity:28,track_inventory:true});
+ const missing=await ask('How much stock of Chicken Stock is left?');
+ assert.doesNotMatch(missing.answer,/28 on hand/);
+ await item('CS01',{name:'Chicken Stock',available_quantity:4,track_inventory:true});
+ for(const q of ['How much Chicken Stock do we have?', 'How much stock of Chicken Stock is left?', 'How much Chicken Stock is available?']){
+   const reply=await ask(q);
+   assert.match(reply.answer,/Chicken Stock.*4 on hand/,q+' '+reply.answer);
+   assert.doesNotMatch(reply.answer,/28 on hand/);
+ }
+ await db.collection('users').updateOne({_id:owner},{$set:{'access.item.read':false}});
+ for(const question of questions)await post('ask',{question},{status:403});
+});
+
 test('catalog paraphrases use the full name, active outlet and item read permission',async()=>{
  await setMode('read');
  await item('GT01',{name:'Green Tea',available_quantity:0});
@@ -8226,7 +8252,7 @@ test('catalog paraphrases use the full name, active outlet and item read permiss
 for(const state of ['community','unknown'])test('counter stock directions without live catalog access '+state,async()=>{
  cloud=false;subscriptionState=state;
  await item('GT01',{name:'Green Tea',available_quantity:47});
- for(const question of ['Is Green Tea there in items?','Green Tea in the list?','Green Tea stock how much?']){
+ for(const question of ['Is Green Tea there in items?','Green Tea in the list?','Green Tea stock how much?', 'How much stock of Green Tea is left?', 'How much Green Tea stock do we have?']){
    const r=await ask(question);
    assert.match(r.answer,/Open Inventory → Items/);
    assert.doesNotMatch(r.answer,/GT01|47|already exists/);

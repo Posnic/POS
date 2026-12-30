@@ -246,7 +246,13 @@ function onHandItem(text) {
     /^(?:(?:check|show(?: me)?|what(?:'s| is)|(?:what|how) about|how (?:to|(?:do|can) (?:i|we)) (?:check|see|find|view)|what(?:'s| is) the process for checking)\s+)?(?:the )?(?:current )?stock(?: on hand| levels?)? (?:of|for) (.+)$/i.exec(
       input
     ) ||
-    /^how much stock (?:is left|do we have|is available) (?:of|for) (.+)$/i.exec(input) ||
+    /^how much stock (?:of|for) (.+?) (?:is (?:left|available|remaining|on hand|there)|do (?:we|you|i) have(?: left)?)$/i.exec(
+      input
+    ) ||
+    /^how much stock (?:is (?:left|available|remaining|there)|do (?:we|you|i) have(?: left)?) (?:of|for) (.+)$/i.exec(
+      input
+    ) ||
+    /^how much (.+? stock) is (?:available|there)$/i.exec(input) ||
     /^how (?:many|much) (.+?) (?:do (?:we|you|i) have(?: left)?(?: in stock| on hand)?|(?:is|are) (?:in stock|left|on hand|remaining))$/i.exec(
       input
     ) ||
@@ -3537,7 +3543,25 @@ async function fromChat(req, question, prefs, selected, previousTurn) {
             : 'Which item should I price for a quantity of ' + quantity + '?',
       };
     } else if (onHand) {
-      const snapshotItems = await drafts.resolveItems(model, lines, 'pos', true);
+      // "Chicken Stock" may itself be the full product name. Only retry the
+      // shorter name when the outlet has no match for the complete phrase.
+      const suffix =
+        !selected &&
+        !follow &&
+        typeof lines === 'string' &&
+        /^(?:please |(?:can|could) you )*how much (?!stock (?:of|for|is|do) ).+ stock (?:do|is)\b/i.test(
+          text
+        ) &&
+        /^1 x (.+) stock$/i.exec(lines);
+      let snapshotItems;
+      try {
+        snapshotItems = await drafts.resolveItems(model, lines, 'pos', !suffix);
+      } catch (error) {
+        if (!suffix || !Array.isArray(error.itemChoices)) throw error;
+        // Ambiguous full names must still open the normal item picker.
+        const retry = error.itemChoices.length ? lines : '1 x ' + suffix[1];
+        snapshotItems = await drafts.resolveItems(model, retry, 'pos', true);
+      }
       context = snapshotItems.map(({ item }) => ({ id: String(item._id) }));
       const { snapshot, alert } = stockSnapshot(snapshotItems, branch);
       const report =
