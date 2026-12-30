@@ -577,6 +577,7 @@ PosnicPro.dashboard = {
                 $('#kpi_purchase').html(m(k.total_purchase));
                 $('#kpi_expenses').html(m(k.total_expenses));
                 $('#kpi_tax').html(m(k.total_tax));
+                $('#kpi-upi-tile').prop('hidden', !(k.show_upi === true || Number(k.total_upi)));
                 $('#kpi_upi').html(m(k.total_upi));
                 $('#kpi_cash').html(m(k.total_cash));
                 $('#kpi_card').html(m(k.total_card));
