@@ -2005,6 +2005,24 @@ const processSale = async (
       if (existing) return await savedAnswer(existing._id, existing.sales_id, true);
     }
 
+    // Another process may have reserved the last units for this same request
+    // after prepare() but before its receipt became visible. Recheck the full
+    // scoped payload only on a definite shortage, after releasing our reservations.
+    const concurrentReceipt = async () => {
+      if (!submissionDb) return null;
+      for (const delay of [0, 40, 120, 240]) {
+        if (delay) await new Promise((resolve) => setTimeout(resolve, delay));
+        const existing = await require('./desktop-submission').lookup(
+          submissionDb,
+          { branchId, license: licenseId },
+          String(userId || ''),
+          extensionSubmission || submittedPayload
+        );
+        if (existing) return savedAnswer(existing._id, existing.sales_id, true);
+      }
+      return null;
+    };
+
     let seatingAttempt = null;
     let seatingDb = null;
     const useSeating =
@@ -2057,6 +2075,8 @@ const processSale = async (
       }
 
       if (insufficientItems.length > 0) {
+        const receipt = await concurrentReceipt();
+        if (receipt) return receipt;
         return {
           status: false,
           stockRejected: true,
@@ -2124,6 +2144,8 @@ const processSale = async (
                 'Stock reservation could not be verified. Check inventory and Sales History before retrying.',
             };
           const latest = await itemRepository.findItemById(request.itemId);
+          const receipt = await concurrentReceipt();
+          if (receipt) return receipt;
           return {
             status: false,
             stockRejected: true,
