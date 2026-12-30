@@ -1,4 +1,8 @@
 {
+  "lang_branch_request_queued": "ממתינה בקופה זו. תישלח עם חידוש הסנכרון.",
+  "lang_counter_acknowledge": "אישור קבלה",
+  "lang_counter_acknowledged": "הקבלה אושרה",
+  "lang_counter_messages": "הודעות לקופה",
   "lang_lv_subitems": "create → קודים חסרים נוצרים אוטומטית. update → Item_SKU = מוצר אב · Item_SKU + SubItem_SKU = גרסה.",
   "lang_lv_1_change_n_unchanged": "שינויים 1 · אין שינוי {n}",
   "lang_lv_1_change_saved": "נשמר · שינויים 1",

@@ -1,7 +1,8 @@
 'use strict';
 const accountAuthority = require('../utils/account-authority');
 const moment = require('moment-timezone');
-const { context, allowed, fail } = require('../utils/branch-access');
+const { moduleAccessAllowed: allowed } = require('../utils/access-resolver');
+const { context, fail } = require('../utils/branch-access');
 function preference(branch) {
   const saved = branch.expiry_reminders;
   return {

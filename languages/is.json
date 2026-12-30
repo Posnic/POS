@@ -1,4 +1,8 @@
 {
+  "lang_branch_request_queued": "Í biðröð á þessum kassa. Sent þegar samstilling hefst aftur.",
+  "lang_counter_acknowledge": "Staðfesta móttöku",
+  "lang_counter_acknowledged": "Móttaka staðfest",
+  "lang_counter_messages": "Skilaboð til kassa",
   "lang_lv_subitems": "create → SKU sem vantar eru búin til sjálfkrafa. update → Item_SKU = aðalvara · Item_SKU + SubItem_SKU = afbrigði.",
   "lang_lv_1_change_n_unchanged": "Breytingar 1 · Engin breyting {n}",
   "lang_lv_1_change_saved": "Vistað · Breytingar 1",

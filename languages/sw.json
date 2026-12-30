@@ -1,4 +1,8 @@
 {
+  "lang_branch_request_queued": "Linasubiri kwenye mashine hii. Litatumwa usawazishaji ukirejea mtandaoni.",
+  "lang_counter_acknowledge": "Thibitisha kupokea",
+  "lang_counter_acknowledged": "Imethibitishwa",
+  "lang_counter_messages": "Ujumbe wa kaunta",
   "lang_lv_subitems": "create → SKU zinazokosekana hutengenezwa kiotomatiki. update → Item_SKU = bidhaa kuu · Item_SKU + SubItem_SKU = aina.",
   "lang_lv_1_change_n_unchanged": "Mabadiliko 1 · Hakuna mabadiliko {n}",
   "lang_lv_1_change_saved": "Imeokowa · Mabadiliko 1",

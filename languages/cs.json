@@ -1,4 +1,8 @@
 {
+  "lang_branch_request_queued": "Ve frontě na této pokladně. Odešle se po obnovení synchronizace.",
+  "lang_counter_acknowledge": "Potvrdit příjem",
+  "lang_counter_acknowledged": "Příjem potvrzen",
+  "lang_counter_messages": "Zprávy pro pokladnu",
   "lang_lv_subitems": "create → Chybějící SKU se vygenerují automaticky. update → Item_SKU = hlavní produkt · Item_SKU + SubItem_SKU = varianta.",
   "lang_lv_1_change_n_unchanged": "Mění 1 · Žádná změna {n}",
   "lang_lv_1_change_saved": "Uloženo · Mění 1",
