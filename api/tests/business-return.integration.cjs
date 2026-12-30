@@ -352,6 +352,9 @@ test('mobile confirmation binds the claimed review, rechecks access and recovers
         [{ expected_return_count: undefined }, {}],
         [{ expected_return_count: 1 }, {}],
         [{ reason: 'changed' }, {}],
+        [{}, { reviewExpires: new Date(expires.getTime() + 1000) }],
+        [{}, { reviewDevice: 'another-handset' }],
+        [{ items_return: [{ ...payload.items_return[0], item_name: 'changed' }] }, {}],
         [{ items_return: [{ ...payload.items_return[0], item_quantity: 2 }] }, {}],
       ]) {
         const denied = await post({ ...payload, ...changes }, { ...opts, ...context });

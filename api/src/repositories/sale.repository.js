@@ -5088,14 +5088,21 @@ class SalesRepository {
           license: BaseModel.license,
           branchId: BaseModel.currentBranch,
           userId: BaseModel.loggedUser,
-          device: { $eq: reviewDevice },
           state: 'processing',
-          amount: expectedRefund,
-          version: expectedVersion,
-          expires: { $eq: reviewExpires, $gt: new Date() },
-          payload: { $eq: selection },
+          expires: { $gt: new Date() },
         });
-        if (!claimed) throw changed();
+        // Compare the submitted selection as data, outside the database filter.
+        const { isDeepStrictEqual } = require('node:util');
+        if (
+          !claimed ||
+          !isDeepStrictEqual(claimed.device, reviewDevice) ||
+          claimed.amount !== expectedRefund ||
+          claimed.version !== expectedVersion ||
+          !isDeepStrictEqual(claimed.expires, reviewExpires) ||
+          !isDeepStrictEqual(claimed.payload, selection)
+        ) {
+          throw changed();
+        }
       };
       if (reviewed) await checkReview();
       const reviewGuards = reviewed
