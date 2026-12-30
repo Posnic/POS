@@ -24376,10 +24376,8 @@ test('supplier report covers invoice charges and returns by business event date 
 });
 
 test('supplier report reconciles invoice charges and exclusive tax with a recorded partial payment', async t => {
+  await useReportTestZone(t,'Asia/Kolkata');
   const outlets=db.collection('branches');
-  const prior=await outlets.findOne({_id:branch},{projection:{time_zone:1}});
-  t.after(()=>outlets.updateOne({_id:branch},Object.hasOwn(prior,'time_zone')?
-    {$set:{time_zone:prior.time_zone}}:{$unset:{time_zone:''}}));
   const supplier = new ObjectId();
   const sku = await item('FREIGHT-TEA',{supplier_id:supplier,supplier_name:'Freight supplier',company_price:12.5,tax_type:'exclusive',tax:10});
   const review = await ask('Buy ten FREIGHT-TEA @ 12.50');
@@ -24417,7 +24415,7 @@ test('supplier report reconciles invoice charges and exclusive tax with a record
   // The report picker uses the outlet's business date, even when the process is on another day.
   let report;
   for(const timeZone of ['UTC','Pacific/Honolulu','Asia/Kolkata']){
-    await outlets.updateOne({_id:branch},{$set:{time_zone:timeZone}});
+    await outlets.updateOne({_id:branch,license},{$set:{time_zone:timeZone}});
     const date = new Intl.DateTimeFormat('sv-SE',{timeZone}).format(bill.date).replaceAll('-','/');
     const route = '/api/receivings/receivingReportTable?starting_date='+date+'+12:00+AM&ending_date='+date+'+11:59+PM&branch='+branch+'&supplierId='+supplier;
     report = await call(route);

@@ -886,6 +886,7 @@ class DashboardModel extends BaseModel {
         total_tax: roundAmount(tax),
         total_cash: roundAmount(cash),
         total_upi: roundAmount(upi),
+        show_upi: upi !== 0 || require('../utils/branch-country')(branch || {}) === 'IN',
         total_card: roundAmount(card),
       };
     }

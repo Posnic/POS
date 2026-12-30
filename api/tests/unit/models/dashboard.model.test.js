@@ -937,7 +937,23 @@ describe('DashboardModel — getOverviewModel()', () => {
       total_tax: 50,
       total_cash: 700,
       total_upi: 0,
+      show_upi: false,
       total_card: 300,
+    });
+    dm.getCollection.mockResolvedValue(
+      makeCollection({ findOne: jest.fn().mockResolvedValue({ country: 'India' }) })
+    );
+    expect((await dm.getOverviewModel(range, { financials: true })).data.kpis.show_upi).toBe(true);
+    dm.getCollection.mockResolvedValue(
+      makeCollection({ findOne: jest.fn().mockResolvedValue({ country: 'AE' }) })
+    );
+    dm.getDashboardPaymentModeDataModel.mockResolvedValue({
+      status: true,
+      data: { pay_mode_series: ['UPI'], percentage_series: [100], paymode_data: [{ amount: 25 }] },
+    });
+    expect((await dm.getOverviewModel(range, { financials: true })).data.kpis).toMatchObject({
+      total_upi: 25,
+      show_upi: true,
     });
   });
 
