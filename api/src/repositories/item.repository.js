@@ -8066,9 +8066,7 @@ class ItemRepository extends BaseModel {
           };
       }
 
-      // A later row may retain a conflicting code. Finish validation before
-      // repairing the last journal entry, and keep previews read-only.
-      // Perform every barcode, parent and catalogue check before any repair.
+      // Ordinary CSV receipts require all identity and catalogue checks before repair.
       const receipts = new Map();
       const pending = [];
       const prepared = new Map();
