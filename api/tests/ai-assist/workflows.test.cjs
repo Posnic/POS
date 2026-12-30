@@ -84955,6 +84955,19 @@ test('stock dialogue rechecks permissions, distinguishes duplicate names and pre
     assert.equal(stock.refinement(q), undefined);
 });
 
+test('Community low stock filters explain positive balances without exposing live results',async()=>{
+ cloud=false;subscriptionState='community';
+ await item('PRIVATE',{name:'Private product',available_quantity:1,reorder_point:3});
+ const start=await ask('Which products are running out of stock?');
+ const follow=question=>post('ask',{question,conversation_id:start.conversation_id});
+ for(const r of [await follow('hide out of stock items'),await follow('Which ones?'),await ask('Show low stock items with stock left')]){
+  assert.equal(r.intent,'help');
+  assert.match(r.answer,/Low Stock.*more than zero.*\n.*Cloud/);
+  assert.doesNotMatch(r.answer,/Private product/);
+  assert.ok(!r.presentation&&!r.action&&!r.proposal);
+ }
+});
+
 test('low stock filters select positive balances before pagination and recheck permissions on refresh',async t=>{
  const users=db.collection('users'),key={_id:cashier},prior=await users.findOne(key);
  t.after(()=>users.updateOne(key,{$set:{access:prior.access}}));
