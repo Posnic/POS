@@ -74584,6 +74584,59 @@ test('clearance offer rechecks movement, outlet access and discounts only review
  if(process.env.CLEARANCE_PROOF)fs.writeFileSync(process.env.CLEARANCE_PROOF,JSON.stringify({question,prompt,stale,review,saved,coupon,body,inventory,source,after,receipt,ledger},null,2));
 });
 
+test('promotion setup honors explicit budget and per-bill labels in either order before approval',async t=>{
+ await db.collection('users').updateOne({_id:owner},{$set:{'access.branch.write':true}});
+ await setMode('auto');
+ const coupons=db.collection('coupons');
+ const prompt='Create a promotion within a specified discount budget.';
+ const start=async()=>{
+   const first=await ask(prompt);
+   assert.ok(first.pendingBudgetCoupon,first.answer);
+   return (question,options)=>post('ask',{question,conversation_id:first.conversation_id},options);
+ };
+ const before=await coupons.countDocuments(scope);
+ const rows=[['Budget','INR 1025.00'],['Uses',20],['Maximum spend','INR 1000.00'],['Unused balance','INR 25.00']];
+ for(const question of ['₹1,025 total, ₹50 per bill','budget ₹1,025 and ₹50 off each bill','50 rs per bill and 1025 rs total','Create a promotion with 1025 rs budget and 50 rs off per bill']){
+   const r=await (await start())(question);
+   assert.equal(r.catalog_kind,'budget_coupon',question+' '+r.answer);
+   assert.deepEqual(r.presentation.rows,rows);
+   await post('reviews/'+r.proposal+'/cancel');
+ }
+ for(const q of ['50 per bill and 40 total','₹1,000 total, USD 10 per sale','0 per receipt']){
+   await (await start())(q,{status:400});
+ }
+ for(const q of ['50 per bill and 25 per bill','10% per bill','10 off today','10 total, 25 total','1,00,0 total and 10 each bill']){
+   const reply=await (await start())(q);
+   assert.ok(!reply.proposal,q);
+ }
+ const interrupted=await start();
+ await interrupted('how to find low stock ?');
+ assert.ok(!(await interrupted('₹1,025 total, ₹50 per bill')).proposal);
+ const chat=await start();
+ const first=await chat('₹50 off per bill');
+ assert.equal(first.pendingBudgetCoupon.budget,null);
+ assert.equal(first.pendingBudgetCoupon.each,5000);
+ assert.match(first.answer,/total discount budget.*INR 50\.00/);
+ const review=await chat('1025 rs');
+ assert.deepEqual(review.presentation.rows,rows);
+ assert.equal(await coupons.countDocuments(scope),before);
+ const save=await post('reviews/'+review.proposal+'/confirm');
+ const rule=await coupons.findOne({...scope,_id:new ObjectId(save.couponId)});
+ assert.ok(rule);
+ t.after(()=>coupons.deleteOne({...scope,_id:rule._id}));
+ assert.deepEqual([rule.type,rule.value,rule.usage_limit],['fixed',50,20]);
+});
+
+test('Community promotion budget gives usage limit directions and creates no coupon',async()=>{
+ cloud=false;subscriptionState='community';
+ const first=await ask('Create a promotion within a specified discount budget.');
+ const r=await post('ask',{question:'₹1,025 total, ₹50 per bill',conversation_id:first.conversation_id});
+ for(const reply of [first,r]){
+   assert.match(reply.answer,/fixed discount per bill.*\n.*round down.*usage limit/);
+   assert.ok(!reply.proposal&&!reply.action);
+ }
+});
+
 test('promotion budget locks the last discount at concurrent checkouts and reconciles the campaign',async t=>{
  const Coupon=require('../../src/services/coupon.service');
  await db.collection('users').updateOne({_id:owner},{$set:{'access.branch.write':true}});

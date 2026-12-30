@@ -3871,7 +3871,10 @@ class AskPosnicController {
               ? 'In New Sale, apply ' + manualDiscount[1] + '% and check the total before payment.'
               : 'Use a bill discount above 0% and up to 100% in New Sale.');
         else if (state === 'community') {
-          if (op?.kind === 'seasonal_coupon')
+          if (op?.kind === 'budget_coupon')
+            answer =
+              'In Marketing → Coupons, set a fixed discount per bill.\nDivide the total budget by that discount and round down for the usage limit. Nothing changed in chat.';
+          else if (op?.kind === 'seasonal_coupon')
             answer =
               'In Marketing, open Coupons and choose New coupon.\nCheck the code, discount and start and end dates before saving. Nothing changed in chat.';
           else if (op?.kind === 'quantity_coupon' && (op.setup || op.manualOnly))
@@ -3936,34 +3939,30 @@ class AskPosnicController {
           questionIntent === 'sale_checkout_action' &&
           require('../services/ai-assist-price-estimate').communityCashRequest(question);
         const manual_creation = state === 'community' ? catalog.manualCreation(req, op) : undefined;
-        await platform.saveMessage(
-          req,
-          conversation_id,
-          'assistant',
-          state === 'community' && op?.kind === 'seasonal_coupon' && op.setup
-            ? { ...data, seasonalGuide: String(req.tenantContext.branchId) }
-            : state === 'community' && op?.kind === 'quantity_coupon' && op.setup
-              ? { ...data, quantityGuide: String(req.tenantContext.branchId) }
-              : state === 'community' && op?.kind === 'group_pricing' && op.wholesale
-                ? { ...data, wholesaleGuide: String(req.tenantContext.branchId) }
-                : state === 'community' && op?.kind === 'customer_contact' && op.setup
-                  ? { ...data, contact_guide: String(req.tenantContext.branchId) }
-                  : state === 'community' && op?.kind === 'bundle' && op.setup
-                    ? { ...data, bundle_guide: String(req.tenantContext.branchId) }
-                    : state === 'community' && op?.costInput
-                      ? {
-                          ...data,
-                          item_cost_guide: String(req.tenantContext.branchId),
-                          item_cost_name: op.costInput.name,
-                        }
-                      : manual_creation
-                        ? { ...data, manual_creation }
-                        : manualPair
-                          ? { ...data, manual_earnings: manualPair }
-                          : manualCash
-                            ? { ...data, manual_cash_branch: String(req.tenantContext.branchId) }
-                            : data
-        );
+        const savedGuide = { ...data };
+        if (
+          state === 'community' &&
+          op &&
+          (op.setup ||
+            op.wholesale ||
+            op.kind === 'budget_coupon' ||
+            op.costInput ||
+            manual_creation)
+        ) {
+          const branch = String(req.tenantContext.branchId);
+          if (op.kind === 'budget_coupon' && !op.manualOnly) savedGuide.budgetGuide = branch;
+          else if (op.kind === 'seasonal_coupon' && op.setup) savedGuide.seasonalGuide = branch;
+          else if (op.kind === 'quantity_coupon' && op.setup) savedGuide.quantityGuide = branch;
+          else if (op.kind === 'group_pricing' && op.wholesale) savedGuide.wholesaleGuide = branch;
+          else if (op.kind === 'customer_contact' && op.setup) savedGuide.contact_guide = branch;
+          else if (op.kind === 'bundle' && op.setup) savedGuide.bundle_guide = branch;
+          else if (op.costInput) {
+            savedGuide.item_cost_guide = branch;
+            savedGuide.item_cost_name = op.costInput.name;
+          } else if (manual_creation) savedGuide.manual_creation = manual_creation;
+        } else if (manualPair) savedGuide.manual_earnings = manualPair;
+        else if (manualCash) savedGuide.manual_cash_branch = String(req.tenantContext.branchId);
+        await platform.saveMessage(req, conversation_id, 'assistant', savedGuide);
         return res.json({ type: 'success', data });
       }
       if (cashLines)
