@@ -62618,6 +62618,8 @@ async function warehouseTransferFixture(t){
  await setMode('ask');
 
  const destination=new ObjectId(),branches=db.collection('branches'),items=db.collection('items');
+ const original=await branches.findOne({_id:branch});
+ t.after(()=>branches.replaceOne({_id:branch},original));
  await branches.updateOne({_id:branch},{$set:{branch_name:'Warehouse',stock_management_log:true}});
  await branches.insertOne({_id:destination,license,branch_name:'Branch 2',stock_management_log:true});
  t.after(()=>branches.deleteOne({_id:destination}));
