@@ -8057,7 +8057,12 @@ class ItemRepository extends BaseModel {
           };
         // A later row can invalidate the review without undoing an earlier saved row.
         // Repair only that confirmed journal entry after all barcode checks pass.
-        if (recoverHistory) await recoverHistory();
+        if (
+          recoverHistory &&
+          (context.expectedCatalog === fingerprint ||
+            journal.reviewedFingerprint === context.expectedCatalog)
+        )
+          await recoverHistory();
         if (context.expectedCatalog !== fingerprint)
           return {
             status: false,

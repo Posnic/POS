@@ -398,6 +398,7 @@ describe('a menu filled in from a file', () => {
       );
     const preview = await resume({ validateOnly: true });
     expect(preview.status).toBe(true);
+    journal.reviewedFingerprint = preview.data.fingerprint;
     expect((await resume({ expectedCatalog: 'stale' })).code).toBe('stale_catalog_review');
     expect(repo.logItemChanges).not.toHaveBeenCalled();
     expect((await resume({ expectedCatalog: preview.data.fingerprint })).status).toBe(true);
