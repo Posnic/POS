@@ -108,7 +108,7 @@ function parse(question) {
     kind: 'item_tax',
     rate: value,
     target:
-      ref && !/^(?:it|its|this|this item|this product|the item|the product|the)$/.test(ref)
+      ref && !/^(?:it|its|this|that|(?:this|that|the) (?:item|product)|the)$/.test(ref)
         ? ref
         : null,
   };

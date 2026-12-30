@@ -1710,6 +1710,7 @@ async function previewBasket(req, linesText) {
 }
 
 function basketQuestion(question) {
+  if (require('./ai-assist-product-price-question').payableFollowUp(question)) return 'total';
   const q = question
     .trim()
     .toLowerCase()

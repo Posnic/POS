@@ -113,4 +113,11 @@ function taxFollowUp(text) {
   );
 }
 
-module.exports = { productPriceQuestion, possibleCount, explain, taxFollowUp };
+function payableFollowUp(text) {
+  // Only unqualified questions about the displayed amount. Named accounts,
+  // payment instructions and historic sales belong to other workflows.
+  return /^(?:(?:and|so) )?(?:how much|what) (?:(?:will|would|does|should) )?(?:the |a )?customer (?:pays?|has to pay|needs to pay)(?: (?:after|including|with) (?:tax|gst|vat))?(?: right now| now| please| pls)?[?.!]*$/i.test(
+    text.trim().replace(/\s+/g, ' ')
+  );
+}
+module.exports = { productPriceQuestion, possibleCount, explain, taxFollowUp, payableFollowUp };

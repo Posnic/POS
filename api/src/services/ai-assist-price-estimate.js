@@ -3029,7 +3029,7 @@ async function fromChat(req, question, prefs, selected, previousTurn) {
     readPrice &&
     req.assistAccess.cloud &&
     req.body.conversation_id &&
-    productPrice.taxFollowUp(text)
+    (productPrice.taxFollowUp(text) || productPrice.payableFollowUp(text))
   ) {
     const last =
       previousTurn ||
@@ -3052,7 +3052,7 @@ async function fromChat(req, question, prefs, selected, previousTurn) {
               breakdown: true,
               whole: true,
               keepDiscount: true,
-              taxFollowUp: true,
+              taxFollowUp: productPrice.taxFollowUp(text),
             }
           : { query: 'How much for 1 of them including tax', unit: true, qty: 1 };
   }

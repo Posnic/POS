@@ -6371,6 +6371,42 @@ test('counter tax wording keeps a product price separate from tax setup and pres
   assert.ok(!parse(q)||parse(q).missingPrice,q);
 });
 
+test('customer payable follows the last item or quote and keeps explicit tax changes in review',async()=>{
+  const {standard,read,items}=await taxCorrectionFixture();
+  const start=await ask('what is the sales today ?');
+  const chat=question=>post('ask',{question,conversation_id:start.conversation_id});
+  const created=await chat('add coke to the items price 40rs plus tax');
+  assert.match(created.answer,/18% default tax/);
+  assert.match((await chat('we have coke already ?')).answer,/already exists/);
+  const before=await read();
+  for(const question of ['how much customer pays now?', 'What does the customer pay including GST?', 'how much should a customer pay?']){
+    const reply=await chat(question);
+    assert.equal(reply.intent,'price_estimate',reply.answer);
+    assert.match(reply.answer,/47\.20/);
+    assert.ok(!reply.proposal&&!reply.action&&!reply.cash_review);
+  }
+  const changes=await chat('change that to 5% gst');
+  assert.ok(changes.proposal,changes.answer);
+  assert.equal(changes.catalog_kind,'item_tax');
+  assert.deepEqual(await read(),before);
+  await post('reviews/'+changes.proposal+'/confirm');
+  assert.equal((await read()).tax,5);
+  assert.equal(String((await db.collection('branches').findOne({_id:branch})).default_tax),String(standard));
+  assert.equal(await items.countDocuments(scope),1);
+  await chat('How much for two Coke including tax?');
+  assert.match((await chat('What will the customer pay?')).answer,/84\.00/);
+  await item('PEP',{name:'Pepsi',selling_price:20,tax:0});
+  await chat('how much for 2 Coke and 1 Pepsi with 10% discount?');
+  assert.match((await chat('How much does the customer pay now?')).answer,/93\.60/);
+  assert.ok(!(await chat('change that item to 18% tax')).proposal);
+  await chat('how to find low stock ?');
+  assert.notEqual((await chat('what does the customer pay?')).intent,'price_estimate');
+  const {payableFollowUp}=require('../../src/services/ai-assist-product-price-question');
+  for(const question of ['what did the customer pay yesterday?', 'how much should customer Sam pay?', 'what does the customer pay in cash?', 'how much customer pays now and make sale?'])
+    assert.equal(payableFollowUp(question),false);
+  assert.equal(await db.collection('sales').countDocuments(scope),0);
+});
+
 test('counter tax follow-ups use the current product, verified quote and saved rate until approval',async()=>{
  const {read,items}=await taxCorrectionFixture();
  const {conversation_id}=await ask('what is the sales today ?');
