@@ -144,6 +144,8 @@ describe('a menu filled in from a file', () => {
       find: jest.fn().mockReturnValue({ toArray: async () => [] }),
     });
     const ledger = {
+      findOne: jest.fn().mockResolvedValue(null),
+      insertOne: jest.fn(),
       find: jest.fn(() => ({ toArray: async () => [] })),
       replaceOne: jest.fn().mockResolvedValue({ matchedCount: 1 }),
     };
@@ -187,8 +189,18 @@ describe('a menu filled in from a file', () => {
     );
     const receipt = ledger.replaceOne.mock.calls[1][1];
     expect(receipt).toMatchObject({ done: true, recovered: true });
-    ledger.find.mockReturnValue({ toArray: async () => [{ ...receipt, _id: old._id }] });
-    expect((await run(input)).status).toBe(true);
+    const batch = ledger.insertOne.mock.calls[0][0];
+    ledger.find.mockReturnValue({ toArray: async () => [{ ...receipt, _id: old._id }, batch] });
+    expect(await run(input)).toMatchObject({
+      status: true,
+      data: [],
+      message: expect.stringContaining('unchanged'),
+    });
+    col.findOne.mockResolvedValue({ ...saved, stock_locations: ['Edited'] });
+    expect(await run(input)).toMatchObject({
+      status: false,
+      message: expect.stringContaining('Review'),
+    });
     expect(repo.logItemChanges).toHaveBeenCalledTimes(1);
     expect(col.updateOne).not.toHaveBeenCalled();
   });

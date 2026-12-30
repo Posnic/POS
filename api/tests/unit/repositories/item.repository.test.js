@@ -123,6 +123,7 @@ describe('ItemRepository', () => {
       find: jest.fn().mockReturnValue({ toArray: async () => [] }),
     });
     const ledger = {
+      findOne: jest.fn().mockResolvedValue(null),
       find: jest.fn(() => ({ toArray: async () => [] })),
       replaceOne: jest.fn().mockResolvedValue({ matchedCount: 1 }),
     };

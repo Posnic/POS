@@ -7797,7 +7797,7 @@ class ItemRepository extends BaseModel {
         .createHash('sha256')
         .update(JSON.stringify([licenseObjectId, branchObjectId, [...uniqueCSVRecords.values()]]))
         .digest('hex');
-      // Private local ledger, one bounded entry per item. The item carries
+      // Private local ledger with one intent per item and a hash per recovered file. The item carries
       // only its opaque write stamp, never audit payloads or actor details.
       const ledger = await this.getCollection('csv_import_history');
       const finishHistory = async (id, intent, recovered) => {
@@ -7977,7 +7977,22 @@ class ItemRepository extends BaseModel {
         if (clash)
           addError(`CSV row ${row} ("${itemBarcodes.display(item.name)}"): ${clash.message}`);
       }
+      const reviewAgain = {
+        status: false,
+        code: 'stale_catalog_review',
+        message:
+          'Items changed after import recovery. Review the current items and import a revised CSV. Nothing was written.',
+      };
       if (barcodeErrors.length) {
+        // A renamed product no longer matches by name and can now appear
+        // to conflict with its own barcode. Keep the specific row diagnostics.
+        if (
+          ordinary &&
+          !context.validateOnly &&
+          existingByRow.size !== documentsToInsert.length &&
+          (await ledger.findOne({ _id: digest, license: licenseObjectId }))
+        )
+          return { ...reviewAgain, data: barcodeErrors };
         return {
           status: false,
           data: barcodeErrors,
@@ -8032,17 +8047,45 @@ class ItemRepository extends BaseModel {
       const receipts = new Map();
       const pending = [];
       const prepared = new Map();
-      if (existingByRow.size) {
+      // A completed recovery binds the whole file, including rows that were
+      // newly inserted on retry. A later sale or edit makes another submission
+      // ambiguous. Do not silently skip edited products or reset their stock.
+      const snapshot = (records) =>
+        require('node:crypto')
+          .createHash('sha256')
+          .update(
+            JSON.stringify([...records].sort((a, b) => String(a._id).localeCompare(String(b._id))))
+          )
+          .digest('hex');
+      if (existingByRow.size || ordinary) {
         const entries = await ledger
           .find(
             {
-              _id: { $in: [...existingByRow.values()].map((i) => i._id) },
+              _id: {
+                $in: [...existingByRow.values()].map((i) => i._id).concat(ordinary ? [digest] : []),
+              },
               license: licenseObjectId,
             },
             options
           )
           .toArray();
         const byId = new Map(entries.map((entry) => [String(entry._id), entry]));
+        const completed = byId.get(digest);
+        if (completed) {
+          if (
+            existingByRow.size !== documentsToInsert.length ||
+            completed.snapshot !== snapshot(existingByRow.values())
+          )
+            return reviewAgain;
+          return {
+            status: true,
+            data: [],
+            message:
+              'Import already completed. ' +
+              existingByRow.size +
+              ' unchanged. No items were written.',
+          };
+        }
         for (const [item, existing] of existingByRow) {
           const entry = byId.get(String(existing._id));
           if (!entry) continue;
@@ -8077,10 +8120,17 @@ class ItemRepository extends BaseModel {
           receipts.set(item, entry);
         }
       }
+      // Without the final snapshot we cannot distinguish a second failure
+      // during recovery from subsequent edits.
+      if ([...receipts.values()].some((entry) => entry.recovered)) return reviewAgain;
       if (recoverHistory) await recoverHistory();
       for (const intent of pending) await finishHistory(intent._id, intent, true);
-      if (pending.length || [...receipts.values()].some((entry) => entry.recovered)) {
-        for (const [item, entry] of receipts) resumed.set(item, { id: entry._id, before: true });
+      const skipped = [];
+      if (pending.length) {
+        for (const [item, entry] of receipts) {
+          resumed.set(item, { id: entry._id, ordinary: true });
+          skipped.push(existingByRow.get(item));
+        }
       }
 
       const branchName = context.branchName || '';
@@ -8104,7 +8154,8 @@ class ItemRepository extends BaseModel {
       for (const [index, items] of documentsToInsert.entries()) {
         if (resumed.has(items)) {
           const checkpoint = resumed.get(items);
-          (checkpoint.before ? updatedIds : insertedIds).push(checkpoint.id);
+          if (!checkpoint.ordinary)
+            (checkpoint.before ? updatedIds : insertedIds).push(checkpoint.id);
           writtenByName.set(items.name.toLowerCase(), String(checkpoint.id));
           continue;
         }
@@ -8825,8 +8876,9 @@ class ItemRepository extends BaseModel {
         options,
       });
 
-      if (insertedIds.length > 0 || updatedIds.length > 0) {
-        await require('../services/catalogue-sharing').automatic([...insertedIds, ...updatedIds]);
+      if (insertedIds.length || updatedIds.length || skipped.length) {
+        if (insertedIds.length || updatedIds.length)
+          await require('../services/catalogue-sharing').automatic([...insertedIds, ...updatedIds]);
         const touched = await collection
           .find(
             { _id: { $in: [...insertedIds, ...updatedIds] }, license: licenseObjectId },
@@ -8836,6 +8888,20 @@ class ItemRepository extends BaseModel {
         const parts = [];
         if (insertedIds.length) parts.push(`${insertedIds.length} added`);
         if (updatedIds.length) parts.push(`${updatedIds.length} updated`);
+        if (skipped.length) {
+          if (skipped.length + touched.length !== documentsToInsert.length)
+            throw new Error('Recovery incomplete. Review the items before continuing.');
+          await ledger.insertOne({
+            _id: digest,
+            license: licenseObjectId,
+            branchId: branchObjectId,
+            snapshot: snapshot([...skipped, ...touched]),
+          });
+          parts.push(
+            skipped.length + ' previously saved',
+            pending.length + (pending.length === 1 ? ' history repair' : ' history repairs')
+          );
+        }
         return {
           status: true,
           data: touched.map((i) => BaseModel.simplifyFields(i)),
