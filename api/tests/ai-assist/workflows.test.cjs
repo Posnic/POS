@@ -62544,6 +62544,36 @@ test('branch stock limits comparisons and transfer advice to usable assigned out
   assert.equal(history.messages.at(-1).payload.intent,'restricted');
 });
 
+test('branch stock recommendations require matching unique transferable products at both outlets',async t=>{
+ const second=new ObjectId(),branches=db.collection('branches'),items=db.collection('items');
+ await branches.insertOne({_id:second,branch_name:'River',license});
+ t.after(()=>branches.deleteOne({_id:second}));
+ await db.collection('users').updateOne({_id:owner},{$set:{branch_access:[{branch_id:branch},{branch_id:second}],'access.report.read':true,'access.receiving.read':true}});
+ const add=(sku,name,branch_id,available_quantity,reorder_point,unit='pieces')=>item(sku,{name,branch_id,available_quantity,reorder_point,unit,created_date:new Date('2000-01-01')});
+ for(const [sku,name,other,qty] of [['TEA','Tea','Tea',1],['MIX','Coke','Coffee',1],['NEG','Beans','Beans',-2],['DUP','Bread','Bread',1],['LOT','Milk','Milk',1]]){
+   const source=await add(sku,name,branch,25,5);
+   await add(sku,other,second,qty,13);
+   if(sku==='LOT')await items.updateOne({_id:source},{$set:{batch_number:'LOT42'}});
+ }
+ await add('DUP','Bread',branch,9,1,'boxes');
+ const questions=['Compare stock levels across branches.','Recommend transferring excess stock between branches.'];
+ const service=await add('SERVICE','Delivery',branch,0,0);
+ await items.updateOne({_id:service},{$set:{track_inventory:false}});
+ await add('SERVICE','Delivery',branch,30,1);
+ await add('SERVICE','Delivery',second,1,10);
+ const snapshot=()=>items.find({license}).sort({_id:1}).toArray();
+ const before=await snapshot();
+ const report=await ask(questions[0]);
+ assert.equal(report.presentation.rows.filter(r=>r[3]==='Duplicate SKU').length,2);
+ assert.equal(report.presentation.rows.filter(r=>r[3]==='Check product name').length,2);
+ const advice=await ask(questions[1]);
+ assert.deepEqual(advice.presentation.rows,[['Tea · TEA','Test outlet','River','12 pieces']]);
+ assert.match(advice.answer,/1 suggested stock transfer\. No stock was moved/);
+ assert.ok(!advice.transfer_review&&!advice.proposal);
+ assert.deepEqual(await snapshot(),before);
+});
+
+
 test('branch stock and transfer recommendations preserve reserve, incoming supply and assigned inventory',async()=>{
   const users=db.collection('users'),items=db.collection('items');
   const second=new ObjectId(),third=new ObjectId(),outside=new ObjectId();

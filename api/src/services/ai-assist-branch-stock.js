@@ -7,6 +7,7 @@ const { activeCatalog } = require('./ask-posnic-catalog');
 const { allowed } = require('./ai-assist-operator');
 const demand = require('./ask-posnic-reorder.service');
 
+const { transferable } = require('./stock-transfer');
 const intents = ['branch_stock', 'transfer_advice'];
 function intentFrom(text) {
   if (
@@ -164,6 +165,16 @@ async function read(req, intent, zone) {
       {
         projection: {
           demo_pack: 1,
+          track_inventory: 1,
+          ...(advice
+            ? {
+                batch_number: 1,
+                items_expiry_date: 1,
+                expiry_date: 1,
+                serial_number: 1,
+                pending_stock_journals: 1,
+              }
+            : {}),
           itemid: 1,
           sku: 1,
           name: 1,
@@ -182,6 +193,7 @@ async function read(req, intent, zone) {
       new Error('More than 5,000 stock records. Narrow the assigned outlet set before comparing.'),
       { statusCode: 400 }
     );
+  const seen = new Map();
   for (const p of catalog) {
     const assigned = [
       ...new Set((p.branch_access?.length ? p.branch_access : [p]).map((b) => String(b.branch_id))),
@@ -190,14 +202,24 @@ async function read(req, intent, zone) {
       unit = text(p.unit);
     const stock = Number(String(p.available_quantity ?? '').trim() || NaN);
     const key = JSON.stringify([sku, unit]);
-    if (!groups.has(key)) groups.set(key, []);
+
     for (const branch of assigned) {
-      if (!visible.has(branch) || (p.demo_pack !== undefined && demoHidden.has(branch))) continue;
+      if (!visible.has(branch)) continue;
+      const hidden = p.demo_pack !== undefined && demoHidden.has(branch);
+      if (hidden && !advice) continue;
+      const identity = JSON.stringify([branch, sku]);
+      const duplicate = sku && seen.has(identity);
+      const previous = seen.get(identity);
+      if (previous) previous.issue ||= 'Duplicate SKU';
+      if (sku) seen.set(identity, null);
+      if (hidden) continue;
+      if (!groups.has(key)) groups.set(key, []);
       const item = {
         branch,
         sku,
         id: String(p._id),
         outlet: visible.get(branch).branch_name || 'Unnamed outlet',
+        name: p.name,
         label: [text(p.name), sku].filter(Boolean).join(' · ') || 'Unnamed item',
         stock,
         unit,
@@ -212,25 +234,46 @@ async function read(req, intent, zone) {
                   ? 'Check balance'
                   : '',
       };
+      if (duplicate) item.issue ||= 'Duplicate SKU';
+      if (sku) seen.set(identity, item);
+      if (advice && (!transferable(p, branch) || p.itemid !== sku || p.unit !== unit))
+        item.issue ||= 'Check transfer eligibility';
       entries.push(item);
       groups.get(key).push(item);
     }
   }
   for (const group of groups.values()) {
-    const seen = new Map();
-    for (const item of group) {
-      if (seen.has(item.branch)) {
-        const other = seen.get(item.branch);
-        item.issue ||= 'Duplicate SKU';
-        other.issue ||= 'Duplicate SKU';
-      }
-      seen.set(item.branch, item);
-    }
+    const names = new Set(group.filter((item) => !item.issue).map((item) => item.name));
+    if (names.size > 1) for (const item of group) item.issue ||= 'Check product name';
   }
   if (advice) {
     const Dashboard = require('../models/dashboard.model');
     for (const branch of branches) {
-      if (!entries.some((item) => item.branch === String(branch._id) && !item.issue)) continue;
+      const candidates = entries.filter(
+        (item) => item.branch === String(branch._id) && !item.issue
+      );
+      if (!candidates.length) continue;
+      // Approval matches an exact SKU against every active item. Non-stock
+      // items must not enter the comparison or consume its 5,000-row allowance.
+      const branchIds = [branch._id, String(branch._id)];
+      const collisions = new Set(
+        await db.collection('items').distinct(
+          'itemid',
+          {
+            license: new ObjectId(scope.license),
+            ...activeCatalog(),
+            itemid: { $in: candidates.map((item) => item.sku) },
+            track_inventory: { $nin: [true, 'true'] },
+            $or: [
+              { 'branch_access.branch_id': { $in: branchIds } },
+              { 'branch_access.0': { $exists: false }, branch_id: { $in: branchIds } },
+            ],
+          },
+          { collation: { locale: 'simple' } }
+        )
+      );
+      for (const item of candidates) if (collisions.has(item.sku)) item.issue = 'Duplicate SKU';
+      if (candidates.every((item) => item.issue)) continue;
       const model = new Dashboard();
       Object.assign(model, {
         branchId: branch._id,

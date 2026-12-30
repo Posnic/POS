@@ -50,6 +50,26 @@ function resolveBranches(ctx, branches, order) {
   return { from, to };
 }
 
+// The advice report and the approval path must agree on eligible balances.
+function transferable(p, branchId) {
+  return !(
+    !p.itemid ||
+    !p.unit ||
+    !p.name ||
+    p.track_inventory !== true ||
+    p.branch_access?.length > 1 ||
+    (p.branch_id && String(p.branch_id) !== String(branchId)) ||
+    p.demo_pack !== undefined ||
+    p.batch_number ||
+    p.items_expiry_date ||
+    p.expiry_date ||
+    p.serial_number ||
+    p.pending_stock_journals?.length ||
+    !Number.isSafeInteger(p.available_quantity) ||
+    p.available_quantity < 0
+  );
+}
+
 async function resolve(db, ctx, branches, order, options) {
   const { quantity, field, product } = order;
   if (
@@ -119,23 +139,7 @@ async function resolve(db, ctx, branches, order, options) {
           '. Specify the exact SKU instead of the product name.'
       );
     const p = rows[0];
-    if (
-      rows.length !== 1 ||
-      !p.itemid ||
-      !p.unit ||
-      !p.name ||
-      p.track_inventory !== true ||
-      p.branch_access?.length > 1 ||
-      (p.branch_id && String(p.branch_id) !== String(b._id)) ||
-      p.demo_pack !== undefined ||
-      p.batch_number ||
-      p.items_expiry_date ||
-      p.expiry_date ||
-      p.serial_number ||
-      p.pending_stock_journals?.length ||
-      !Number.isSafeInteger(p.available_quantity) ||
-      p.available_quantity < 0
-    )
+    if (rows.length !== 1 || !transferable(p, b._id))
       fail(
         'Use one active, separately tracked product with a unique SKU and whole stock at each branch.'
       );
@@ -267,4 +271,4 @@ async function decide(ctx, id, cancel, snapshot, verify) {
     return { plan, replay: false };
   });
 }
-module.exports = { preview, decide, scope };
+module.exports = { preview, decide, scope, transferable };
