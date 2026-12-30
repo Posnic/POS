@@ -58314,6 +58314,11 @@ test('low stock alerts track the full outlet watchlist beyond the dashboard prev
   const custom=await ask('Alert me when stock falls below 12 units');
   assert.equal(custom.schedule_setup,undefined);
   assert.match(custom.answer,/reorder/i);
+  for(const text of ['Let me know when stock falls below 12 units','Warn me when Coke stock runs low']){
+    const help=await ask(text);
+    assert.equal(help.schedule_setup,undefined);
+    assert.match(help.answer,/all tracked.*reorder levels.*\n.*Items/);
+  }
   const input={...review.schedule_setup,channel:'email',destination:'watch@example.invalid',timezone:'UTC',hour:8,minute:0,request_id:review.schedule_request_id};
   await post('schedules',{...input,stock_alert:'true'},{status:400});
   await post('schedules',{...input,report:'profit'},{status:400});

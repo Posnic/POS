@@ -1180,7 +1180,7 @@ function setupFromQuestion(question) {
           'I can check this outlet for tills open for 1 to 168 whole hours and flag invalid timestamps. Choose daily, weekly or monthly monitoring. Tills stay open for the cashier to review.',
       };
   }
-  if (monitor && (lowStock || expiry) && !topics.length && filteredInventory(question))
+  if (monitor && expiry && !topics.length && filteredInventory(question))
     return {
       clarification:
         'Scheduled stock checks cover all tracked items in this outlet. I can’t filter an alert to a single product or another outlet.',
@@ -1188,13 +1188,14 @@ function setupFromQuestion(question) {
   if (lowStock && !topics.length && !expiry) {
     const rest = question.replace(/\bat\s+\d{1,2}(?::\d\d)?\s*(?:am|pm)?\b/i, '');
     if (
+      (monitor && filteredInventory(question)) ||
       /\d|[%₹$@]|\b(?:immediately|instant\w*|real[ -]time|hourly|all (?:branches|outlets)|except|excluding|specific|only|category|sku|supplier|sales|profit)\b/i.test(
         rest
       )
     )
       return {
         clarification:
-          'Low-stock checks cover all tracked products in this outlet at their saved reorder levels. Choose daily, weekly or monthly checks. Adjust individual thresholds in Items.',
+          'Low-stock checks cover all tracked products in this outlet at their saved reorder levels.\nSet each product’s reorder level in Items, then choose daily, weekly or monthly checks.',
       };
   }
   if (
