@@ -14471,12 +14471,14 @@ test('receipt list follow-ups preserve displayed identity across new sales and r
   const fresh=await follow('Tax on the latest sale in this outlet',returned);
   assert.equal(fresh.receipt_context,newer);
   assert.match(fresh.answer,/ROW-4/);
-  for(const [question,intent] of [['Edit the third invoice','sale_editor'],['What was the GST on the 3rd sale?','receipt_tax'],['Print the third one','receipt_print_action']]){
+  for(const [question,intent] of [['Edit the third invoice','sale_editor'],['What was the GST on the 3rd sale?','receipt_tax'],
+    ['Tax on the third one','receipt_tax'],['VAT amount for the 3rd one','receipt_tax'],
+    ['How much GST on the third one?','receipt_tax'],['Print the third one','receipt_print_action']]){
     const res=await follow(question,await list());
     assert.equal(res.intent,intent,res.answer);
     assert.equal(res.receipt_context||res.receipt_print?.id,String(ids[1]));
   }
-  for(const question of ['Refund the fourth bill','Edit the 5th receipt','Tax on the sixth one','Print the seventh one']){
+  for(const question of ['Refund the fourth bill','Edit the 5th receipt','Tax on the sixth one','VAT for the 7th one','GST amount on the fifth one','Print the seventh one']){
     const res=await follow(question,await list());
     assert.equal(res.intent,'receipt_help',res.answer);
     assert.equal(res.receipt_context,undefined);

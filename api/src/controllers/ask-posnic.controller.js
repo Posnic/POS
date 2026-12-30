@@ -3233,7 +3233,11 @@ class AskPosnicController {
         preferences
       );
       if (defaultTax) return res.json({ type: 'success', data: defaultTax });
+      // Resolve references to displayed receipt rows before interpreting “the second one” as an item.
+      const taxReference = /\b(?:tax|gst|vat)\b/i.test(question) && receipts.reference(question);
+      const receiptTaxRow = taxReference?.field === 'tax' && taxReference.position !== undefined;
       const estimate =
+        !receiptTaxRow &&
         !datedIncome &&
         !coverProduct &&
         !(
@@ -3345,7 +3349,8 @@ class AskPosnicController {
           },
         });
       }
-      let receiptReference = refinedInvoices?.reference || receipts.reference(question);
+      let receiptReference =
+        refinedInvoices?.reference || taxReference || receipts.reference(question);
       const receiptWindow = require('../services/ai-assist-receipt-window');
       if (
         !receiptReference &&

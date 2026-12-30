@@ -219,7 +219,7 @@ function reference(question) {
   )
     return { field: 'tax', latestInOutlet: true };
   const ordinal = request.match(
-    /^(show(?: me)?|view|open|reprint|print|edit|correct|amend|modify|refund|return|(?:(?:what (?:is|was)|how much (?:is|was)) (?:the )?)?(?:tax|gst) (?:on|for))\s+(?:the\s+)?(first|second|third|fourth|fifth|sixth|seventh|eighth|ninth|tenth|\d{1,2}(?:st|nd|rd|th))\s+(?:one|receipt|bill|invoice|sale|transaction)(?:\s+(?:on|in|from)\s+(?:the|that)\s+list)?$/
+    /^(show(?: me)?|view|open|reprint|print|edit|correct|amend|modify|refund|return|(?:(?:what(?:'s| is| was)|how much(?: is| was)?) (?:the )?)?(?:tax|gst|vat)(?: amount)? (?:on|for))\s+(?:the\s+)?(first|second|third|fourth|fifth|sixth|seventh|eighth|ninth|tenth|\d{1,2}(?:st|nd|rd|th))\s+(?:one|receipt|bill|invoice|sale|transaction)(?:\s+(?:on|in|from)\s+(?:the|that)\s+list)?$/
   );
   if (ordinal) {
     const [, action, word] = ordinal;
@@ -232,7 +232,7 @@ function reference(question) {
     if (action.endsWith('print')) return { position };
     const field = /^(refund|return)$/.test(action)
       ? 'return'
-      : /\b(tax|gst)\b/.test(action)
+      : /\b(tax|gst|vat)\b/.test(action)
         ? 'tax'
         : 'editor';
     return { field, position };
