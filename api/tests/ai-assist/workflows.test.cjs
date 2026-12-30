@@ -76890,6 +76890,63 @@ test('Community low stock purchase schedules explain the Cloud requirement and n
   assert.equal(await db.collection('purchase_orders').countDocuments({}),0);
 });
 
+test('Community keeps budget replies on the latest scheduled purchase request without directing a price edit',async()=>{
+  cloud=false;
+  const first=await ask('Every Monday draft low stock POs with a budget of Rs. 1,200.50 at 8:30 am');
+  const follow=question=>post('ask',{question,conversation_id:first.conversation_id});
+  for(const q of ['change the budget to ₹950','make it Rs 900 instead','Friday at 9 am','set the limit to 850']){
+    const reply=await follow(q);
+    assert.equal(reply.answer,'Scheduled reports require Posnic Cloud.\nNothing was scheduled or sent.',q);
+    assert.ok(!reply.proposal&&!reply.action&&!reply.schedule_setup);
+  }
+  await follow('how to find low stock ?');
+  assert.doesNotMatch((await follow('make it Rs 900 instead')).answer,/Scheduled reports/);
+  assert.equal(await db.collection('ask_posnic_schedules').countDocuments({}),0);
+});
+
+test('unsaved replenishment corrections keep one schedule across time and budget changes',async t=>{
+ const users=db.collection('users');
+ await users.updateOne({_id:owner},{$set:{email:'inventory-manager@example.invalid','access.receiving.write':true,'access.report.read':true}});
+ await db.collection('branch_features').updateOne(scope,{$set:{ask_posnic_enabled:true,module_ai_assist_enable:true}},{upsert:true});
+ const branches=db.collection('branches'),old=await branches.findOneAndUpdate({_id:branch},{$set:{stock_management:true,currency:'INR',currencyCode:'INR'}});
+ t.after(()=>branches.replaceOne({_id:branch},old));
+ await db.collection('ask_posnic_preferences').updateOne({license:String(license)},{$addToSet:{allowed_actions:'purchase_order'}},{upsert:true});
+ const col=db.collection('ask_posnic_schedules');
+ const first=await ask('Every Monday draft low stock POs with a budget of Rs. 1,200.50 at 8:30 am');
+ const follow=question=>post('ask',{question,conversation_id:first.conversation_id});
+ const check=(r,amount,weekday=1,hour=8,minute=30)=>{
+   assert.deepEqual(r.schedule_setup,{...first.schedule_setup,proposal_limit:'INR '+amount,weekday,hour,minute},r.answer);
+   assert.equal(r.schedule_request_id,first.schedule_request_id);
+   assert.ok(!r.proposal&&!r.action);
+ };
+ check(first,'1200.50');
+ check(await follow('change the budget to ₹950'),'950.00');
+ check(await follow('make it Rs 900 instead'),'900.00');
+ check(await follow('increase the limit to 1,500 rupees'),'1500.00');
+ check(await follow('same time but cap it at ₹850'),'850.00');
+ check(await follow('change it to Friday at 9 am with a budget of 800'),'800.00',5,9,0);
+ for(const q of ['set the limit to USD 100','change the budget to 100 per supplier','set budget to 0','increase the limit by 50']){
+   const denied=await follow(q);
+   assert.equal(denied.intent,'schedule_setup',q);
+   assert.ok(!denied.schedule_setup&&!denied.proposal&&!denied.action&&!denied.schedule_request_id&&!denied.pending_schedule_clock,q);
+ }
+ check(await follow('Set the budget to 600'),'600.00',5,9,0);
+ const last=await follow('at 4 pm instead');
+ check(last,'600.00',5,16,0);
+ assert.equal(await col.countDocuments({}),0);
+ const input=r=>({...r.schedule_setup,request_id:r.schedule_request_id});
+ const saved=await post('schedules',input(last),{status:201});
+ assert.equal((await post('schedules',input(last),{status:201}))._id,saved._id);
+ await post('schedules',input(first),{status:409});
+ const after=await follow('Set the budget to 500');
+ assert.equal(after.intent,'schedule_management',after.answer);
+ assert.ok(!after.schedule_setup);
+ assert.equal(await col.countDocuments({}),1);
+ const row=await col.findOne({_id:new ObjectId(saved._id)});
+ assert.deepEqual([row.proposal_limit,row.weekday,row.hour,row.minute],['INR 600.00',5,16,0]);
+ for(const name of ['sales','items','purchase_orders'])assert.equal(await db.collection(name).countDocuments(scope),0,name);
+});
+
 test('weekly low stock limits keep grouping, local time and one shared budget through approval',async t=>{
  const users=db.collection('users');
  await users.updateOne({_id:owner},{$set:{email:'inventory-manager@example.invalid','access.receiving.write':true,'access.report.read':true}});

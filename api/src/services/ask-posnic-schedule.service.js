@@ -1270,10 +1270,48 @@ function clockReply(question) {
   return { time: match[1].replace(/([ap])\.? ?m\.?$/i, '$1m') };
 }
 
+// A money-only correction belongs to the immediately preceding unsaved
+// replenishment preview. Leave item prices, quantities and time-only replies alone.
+function budgetReply(question) {
+  let text = question
+    .trim()
+    .replace(/\s+/g, ' ')
+    .replace(/[?!.]+$/, '')
+    .trim()
+    .replace(/^(?:please|pls) /i, '')
+    .replace(/ (?:instead|please|pls)$/i, '');
+  let clock = {};
+  const combined = /^(.+?) (?:with|and) (?:a |the )?(?:budget|limit|cap) (?:of|to) (.+)$/i.exec(
+    text
+  );
+  if (combined) {
+    clock = clockReply(combined[1]);
+    if (!clock) return null;
+    text = 'budget ' + combined[2];
+  }
+  const named =
+    /^(?:(?:set|change|revise|raise|increase|reduce|lower|update) )?(?:the |my )?(?:budget|limit|cap) (?:to |of |at )?(.+)$/i.exec(
+      text
+    );
+  const short = /^(?:(?:same time but )?cap it at |make (?:it|that) (?:to )?)(.+)$/i.exec(text);
+  const amount = named?.[1] || short?.[1];
+  if (!amount || !/\d/.test(amount)) return null;
+  if (
+    !named &&
+    !/^(?:same time but )?cap it at /i.test(text) &&
+    !/(?:₹|[$€£]|\b(?:rs|inr|usd|eur|gbp|rupees?|dollars?|euros?|pounds?)\b)/i.test(amount)
+  )
+    return null;
+  // Only an absolute amount may replace a limit. Do not drop qualifiers.
+  const budget = proposalBudget('limit ' + amount);
+  const cap = budget && !budget.clockQuestion.trim() && budget.cap;
+  return { ...clock, cap: cap || null };
+}
+
 // Only revise the latest unsaved preview. Keep the same create request so
 // submitting two versions cannot schedule duplicate deliveries.
 async function reviseClock(question, previous, context) {
-  const edit = clockReply(question);
+  const edit = clockReply(question) || budgetReply(question);
   if (!edit) return null;
   const { time, weekday } = edit;
   const last = await previous();
@@ -1283,6 +1321,7 @@ async function reviseClock(question, previous, context) {
     last?.intent !== 'schedule_setup' ||
     !draft ||
     !requestId ||
+    (edit.cap !== undefined && draft.report !== 'replenishment') ||
     (weekday !== undefined && draft.frequency !== 'weekly') ||
     !FREQUENCIES.has(draft.frequency) ||
     !supportsReport(draft.report)
@@ -1310,9 +1349,18 @@ async function reviseClock(question, previous, context) {
     )
   )
     return { saved: true };
+  if (edit.cap === null)
+    return {
+      draft: {
+        clarification:
+          'Use one positive budget for the whole review, before tax and freight.\nFor example, say “Set the budget to 500”.',
+      },
+      pending: draft,
+      requestId,
+    };
   const clock = time
     ? deliveryClock('at ' + time, draft.frequency, [])
-    : !last.schedule_setup
+    : !last.schedule_setup && draft.hour == null
       ? chooseDeliveryTime()
       : { hour: draft.hour, minute: draft.minute };
   const revised = {};
@@ -1332,9 +1380,10 @@ async function reviseClock(question, previous, context) {
     if (Object.hasOwn(draft, key)) revised[key] = draft[key];
   }
   if (weekday !== undefined) revised.weekday = weekday;
+  if (edit.cap) revised.proposal_limit = edit.cap;
   if (clock.clarification)
     return { draft: clock, pending: { ...revised, license, branch_id, user_id }, requestId };
-  return { draft: { ...revised, ...clock }, requestId };
+  return { draft: { ...revised, ...clock }, requestId, ...(edit.cap && { previousDraft: draft }) };
 }
 
 function nextRun(schedule, from = new Date()) {
@@ -2263,6 +2312,7 @@ module.exports = {
   recurringReview,
   reviseClock,
   clockReply,
+  budgetReply,
   save,
   pause,
   requestRun,

@@ -1356,8 +1356,10 @@ class AskPosnicController {
             )) &&
           !schedules.managementRequest(question) &&
           schedules.setupFromQuestion(question);
+        const budgetEdit =
+          !requested && req.body.conversation_id && schedules.budgetReply(question);
         const previous =
-          !requested && req.body.conversation_id && schedules.clockReply(question)
+          !requested && req.body.conversation_id && (budgetEdit || schedules.clockReply(question))
             ? await platform.previousAnswer(req, req.body.conversation_id, {
                 requireLastMessage: true,
               })
@@ -1365,7 +1367,7 @@ class AskPosnicController {
         if (
           requested?.report ||
           (recurringPurchases && requested?.clarification) ||
-          previous?.schedule_help
+          (budgetEdit ? previous?.schedule_help === 'replenishment' : previous?.schedule_help)
         ) {
           const data = {
             intent: 'help',
@@ -1376,7 +1378,12 @@ class AskPosnicController {
           });
           await platform.saveMessage(req, data.conversation_id, 'assistant', {
             ...data,
-            schedule_help: true,
+            schedule_help:
+              recurringPurchases ||
+              requested?.report === 'replenishment' ||
+              previous?.schedule_help === 'replenishment'
+                ? 'replenishment'
+                : true,
           });
           return res.json({ type: 'success', data });
         }
@@ -1469,7 +1476,7 @@ class AskPosnicController {
       if (revised?.saved) {
         await require('../services/ai-assist-access').requireMode(req, 'settings');
         const data = await schedules.managementSummary(await scheduleDisplayContext(req), question);
-        data.answer = 'This report is already saved. Open Scheduled Reports to change its time.';
+        data.answer = 'This report is already saved. Open Scheduled Reports to edit it.';
         return res.json({ type: 'success', data });
       }
       const scheduleDraft =
@@ -1488,6 +1495,7 @@ class AskPosnicController {
               );
             } catch (error) {
               scheduleDraft.clarification = error.message;
+              if (revised?.previousDraft) revised.pending = revised.previousDraft;
             }
         }
         const denied = !isOwner(req)
