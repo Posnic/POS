@@ -4880,6 +4880,24 @@ test('local chat removal and clear keep the paid bill, stock movement and other 
     question,preview:review.answer,ids,before,removed,cleared,sale:paid.sales_id,retry:retry.sales_id,afterRetry:await state()},null,2));
 });
 
+test('recent chat titles keep the first retained question beyond the twenty-message preview',async()=>{
+ const chats=db.collection('ask_posnic_conversations'),at=new Date();
+ const messages=['Add Coke for 40 plus tax',...Array.from({length:29},(_,i)=>'Follow-up '+i)]
+   .flatMap(question=>[{role:'user',at,payload:{question}},{role:'assistant',at,payload:{intent:'help',answer:'Check the total.'}}]);
+ messages.unshift({role:'user',at:new Date(0),payload:{question:'Expired question'}});
+ const {insertedId}=await chats.insertOne({license:String(license),branch_id:String(branch),user_id:String(owner),updated_at:at,messages});
+ try{
+   const recent=await call(assistant+'history?page=1');
+   const row=recent.chats.find(chat=>chat._id===String(insertedId));
+   assert.equal(row.title,'Add Coke for 40 plus tax');
+   assert.equal(row.messages.length,20);
+   assert.equal(row.messages[0].payload.question,'Follow-up 19');
+   assert.doesNotMatch(JSON.stringify(row),/Expired question/);
+   const search=await call(assistant+'history/manage?q=Follow-up%2028');
+   assert.equal(search.chats[0].title,'Follow-up 28');
+ }finally{await chats.deleteOne({_id:insertedId});}
+});
+
 test('recent chat pages preserve recency, ties and retention while question search shows the matching message',async t=>{
   const local={license:String(license),branch_id:String(branch),user_id:String(owner)};
   const chats=db.collection('ask_posnic_conversations'),at=new Date();

@@ -995,13 +995,23 @@ async function history(
     .limit(conversationId ? 1 : page ? 21 : 20)
     .toArray();
   const visible = rows
-    .map((row) => ({
-      ...row,
-      messages: (row.messages || [])
+    .map((row) => {
+      const retained = (row.messages || [])
         .slice(-100)
-        .filter((message) => retention.isCurrent(message, cutoff))
-        .slice(conversationId ? -100 : -20),
-    }))
+        .filter((message) => retention.isCurrent(message, cutoff));
+      // A long chat keeps its opening topic even after the preview rolls forward.
+      const title =
+        page && !conversationId && !directoryOnly && !reportIntents
+          ? retained.find(
+              (message) => message.role === 'user' && typeof message.payload?.question === 'string'
+            )?.payload.question
+          : undefined;
+      return {
+        ...row,
+        ...(title ? { title } : {}),
+        messages: conversationId ? retained : retained.slice(-20),
+      };
+    })
     .filter((row) => row.messages.length);
   if (directoryOnly || reportIntents) return visible;
   if (conversationId) {
