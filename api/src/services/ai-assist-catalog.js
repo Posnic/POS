@@ -1919,7 +1919,7 @@ async function propose(req, question, op, replaces) {
                 ? 'Nothing was added. Give one item price and one tax rate, or say “plus tax” to use the outlet default.'
                 : 'Nothing was added. I found more than one price. Send one item and its selling price per message.'),
       group_pricing:
-        'Choose the customer group and its ongoing discount. Only members of that group will receive the price list.',
+        'What ongoing discount should Wholesale customers get? Reply with a percentage, or a different group name and percentage.',
       seasonal_coupon:
         'Choose a coupon code, discount and dates. The offer follows the outlet calendar.',
       quantity_coupon:
@@ -1938,6 +1938,7 @@ async function propose(req, question, op, replaces) {
         conversation_id,
         answer: prompts[op.kind],
       };
+      if (op.wholesale) data.wholesaleSetup = true;
       if (
         op.costInput &&
         preferences.store_conversations &&

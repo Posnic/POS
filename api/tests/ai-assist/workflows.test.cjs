@@ -72440,6 +72440,70 @@ test('unusual stock adjustments reconcile till and mobile journals with scoped S
   if(process.env.STOCK_OUTLIERS)fs.writeFileSync(process.env.STOCK_OUTLIERS,JSON.stringify({scope,tea,rice,salt,question,report,records,action,receipt,sku,past,screens},null,2));
 });
 
+test('wholesale pricing setup accepts a group discount in chat and applies only after confirmation',async t=>{
+ const pricing=require('../../src/services/pricing-authority');
+ const groups=db.collection('customer_category'),lists=db.collection('price_lists'),customers=db.collection('customers');
+ const wholesale=new ObjectId(),trade=new ObjectId(),buyer=new ObjectId(),other=new ObjectId();
+ const ids=[wholesale,trade];
+ const selector={...scope,customer_category_id:{$in:ids.map(String)}};
+ t.after(async()=>{
+   await lists.deleteMany(selector);
+   await customers.deleteMany({...scope,_id:{$in:[buyer,other]}});
+   await groups.deleteMany({...scope,_id:{$in:ids}});
+ });
+ await groups.insertMany([{...scope,_id:wholesale,name:'Wholesale'},{...scope,_id:trade,name:'Trade'}]);
+ await customers.insertMany([{...scope,_id:buyer,name:'Wholesale buyer',category_id:wholesale},{...scope,_id:other,name:'Trade buyer',category_id:trade}]);
+ const product={_id:new ObjectId(),name:'Test pack',selling_price:125};
+ const quote=async customer_id=>pricing.resolve({product,...await pricing.loadContext(db,{...scope,customer_id})});
+
+ const start=async()=>{
+   const setup=await ask('Create wholesale pricing.');
+   assert.equal(setup.intent,'catalog_setup',setup.answer);
+   return question=>post('ask',{question,conversation_id:setup.conversation_id});
+ };
+ await setMode('auto');
+ for(const [question,group,rate] of [['Trade 15% off','Trade','15%'],['12 percent off','Wholesale','12%'],['Wholesale 12%','Wholesale','12%'],['12.5% for Trade','Trade','12.5%'],['give 12% off to wholesale customers','Wholesale','12%'],['create wholesale pricing 10%','Wholesale','10%']]){
+   const chat=await start();
+   const review=await chat(question);
+   assert.equal(review.catalog_kind,'group_pricing',review.answer);
+   assert.deepEqual(review.presentation.rows,[[group,rate]]);
+   await post('reviews/'+review.proposal+'/cancel');
+ }
+ for(const q of ['only for this week 10%','5% on tea','12% for customer Mira','not 12%','12% off today','12% or 15%']){
+   const chat=await start();
+   const reply=await chat(q);
+   assert.ok(!reply.proposal,q);
+ }
+ const unrelated=await start();
+ await unrelated('how to find low stock ?');
+ assert.ok(!(await unrelated('12%')).proposal);
+ const chat=await start();
+ const review=await chat('12%');
+ assert.deepEqual(review.presentation.rows,[['Wholesale','12%']]);
+ assert.equal(await lists.countDocuments(selector),0);
+ assert.equal((await quote(buyer)).selling_price,125);
+ const route='reviews/'+review.proposal+'/confirm';
+ const saved=await post(route);
+ assert.equal((await post(route)).priceListId,saved.priceListId);
+ assert.equal(await lists.countDocuments(selector),1);
+ assert.equal((await quote(buyer)).selling_price,110);
+ assert.equal((await quote(other)).selling_price,125);
+ assert.equal((await quote(null)).selling_price,125);
+});
+
+test('Community wholesale setup gives manual guidance without changing prices',async()=>{
+ cloud=false;subscriptionState='community';
+ const lists=db.collection('price_lists');
+ const before=await lists.countDocuments(scope);
+ const setup=await ask('Create wholesale pricing.');
+ assert.match(setup.answer,/Marketing → Customer Pricing.*\n.*Nothing changed/);
+ assert.ok(!setup.proposal);
+ const reply=await post('ask',{question:'12%',conversation_id:setup.conversation_id});
+ assert.match(reply.answer,/Customer Pricing.*\n.*Nothing changed/);
+ assert.ok(!reply.proposal);
+ assert.equal(await lists.countDocuments(scope),before);
+});
+
 test('customer group pricing requires confirmation and resolves discounts only for the reviewed category',async()=>{
   const pricing=require('../../src/services/pricing-authority');
   const categories=db.collection('customer_category'),lists=db.collection('price_lists');

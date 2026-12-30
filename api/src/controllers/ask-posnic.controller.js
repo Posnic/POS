@@ -3434,7 +3434,8 @@ class AskPosnicController {
         (await require('../services/ai-assist-clearance').follow(req, question)) ||
         (await require('../services/ai-assist-weekend').follow(req, question)) ||
         (await require('../services/ai-assist-customer-group').follow(req, question)) ||
-        (await require('../services/ai-assist-margin-prices').follow(req, question));
+        (await require('../services/ai-assist-margin-prices').follow(req, question)) ||
+        (await require('../services/ai-assist-group-pricing').followWholesale(req, question));
       if (
         !op &&
         req.body.conversation_id &&
@@ -3864,7 +3865,10 @@ class AskPosnicController {
               ? 'In New Sale, apply ' + manualDiscount[1] + '% and check the total before payment.'
               : 'Use a bill discount above 0% and up to 100% in New Sale.');
         else if (state === 'community') {
-          if (op?.kind === 'customer_contact' || contactField) {
+          if (op?.kind === 'group_pricing' && !op.individual)
+            answer =
+              'Open Marketing → Customer Pricing and select the customer group.\nCheck the ongoing discount before saving. Nothing changed in chat.';
+          else if (op?.kind === 'customer_contact' || contactField) {
             const field = contactField || op?.field;
             answer =
               'Open Customers, find the customer and choose Edit.\nUpdate ' +
@@ -3924,23 +3928,25 @@ class AskPosnicController {
           req,
           conversation_id,
           'assistant',
-          state === 'community' && op?.kind === 'customer_contact' && op.setup
-            ? { ...data, contact_guide: String(req.tenantContext.branchId) }
-            : state === 'community' && op?.kind === 'bundle' && op.setup
-              ? { ...data, bundle_guide: String(req.tenantContext.branchId) }
-              : state === 'community' && op?.costInput
-                ? {
-                    ...data,
-                    item_cost_guide: String(req.tenantContext.branchId),
-                    item_cost_name: op.costInput.name,
-                  }
-                : manual_creation
-                  ? { ...data, manual_creation }
-                  : manualPair
-                    ? { ...data, manual_earnings: manualPair }
-                    : manualCash
-                      ? { ...data, manual_cash_branch: String(req.tenantContext.branchId) }
-                      : data
+          state === 'community' && op?.kind === 'group_pricing' && op.wholesale
+            ? { ...data, wholesaleGuide: String(req.tenantContext.branchId) }
+            : state === 'community' && op?.kind === 'customer_contact' && op.setup
+              ? { ...data, contact_guide: String(req.tenantContext.branchId) }
+              : state === 'community' && op?.kind === 'bundle' && op.setup
+                ? { ...data, bundle_guide: String(req.tenantContext.branchId) }
+                : state === 'community' && op?.costInput
+                  ? {
+                      ...data,
+                      item_cost_guide: String(req.tenantContext.branchId),
+                      item_cost_name: op.costInput.name,
+                    }
+                  : manual_creation
+                    ? { ...data, manual_creation }
+                    : manualPair
+                      ? { ...data, manual_earnings: manualPair }
+                      : manualCash
+                        ? { ...data, manual_cash_branch: String(req.tenantContext.branchId) }
+                        : data
         );
         return res.json({ type: 'success', data });
       }
