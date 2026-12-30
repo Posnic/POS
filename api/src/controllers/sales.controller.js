@@ -991,6 +991,11 @@ class SalesController extends BaseController {
         if (coupon?.error) return this.error(res, coupon.error, 409);
         if (coupon?.quantityCoupon) context.quantityCoupon = coupon.quantityCoupon;
         if (coupon?.singleUseCoupon) context.singleUseCoupon = coupon.singleUseCoupon;
+      }
+
+      // Quick Sale never grants credit. Let processSale check the original request
+      // before rejecting partial or unpaid tenders with its definitive outcome.
+      if (processValue !== 'Hold' && !payload.quick_sale) {
         let creditCheck;
         if (
           payload.customer_id &&
@@ -1153,9 +1158,19 @@ class SalesController extends BaseController {
             );
           }
         }
+        const attempt = req.headers?.['idempotency-key'];
+        // A conflicting transport ID cannot release either pending Quick Sale.
+        if (
+          payload.quick_sale &&
+          result.data?.submission_outcome === 'not_saved' &&
+          (typeof payload.idempotencyKey !== 'string' ||
+            !payload.idempotencyKey.trim() ||
+            result.data.request_id !== payload.idempotencyKey ||
+            (attempt !== undefined && attempt !== payload.idempotencyKey))
+        )
+          return this.error(res, 'Check Sales History before retrying checkout.', 409);
         // Preserve the Classic shortage array. This identifies only the refused
         // attempt and cannot settle a previous submission with an unknown outcome.
-        const attempt = req.headers?.['idempotency-key'];
         if (
           result.stockRejected === true &&
           Array.isArray(result.data) &&
