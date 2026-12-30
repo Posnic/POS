@@ -265,7 +265,8 @@ const processSale = async (
     )
       return { status: false, message: 'Unsupported decision preview' };
     // Name-only checkout keeps a bill snapshot without inventing a customer account.
-    if (!data.customer_id && [true, 'true'].includes(data.partial_check))
+    // Quick Sale refuses partial tenders after the original request replay lookup.
+    if (!data.quick_sale && !data.customer_id && [true, 'true'].includes(data.partial_check))
       return { status: false, message: 'Choose a saved customer for customer credit.' };
     // 1. Basic Validation
     if ((parseFloat(data.sales_total) || 0) < 0) {

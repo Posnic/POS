@@ -125,13 +125,18 @@ function validate(config, data) {
   )
     return 'Settings changed. Reopen Quick sale before recording payment.';
   if (
+    ['partial_check', 'unpaid', 'wallet_check'].some((flag) => String(data[flag]) === 'true') ||
+    data.sale_method === 'Table-Order' ||
+    (data.sale_process != null && data.sale_process !== 'Add') ||
+    (method !== 'Cash' && data.cash_received != null) ||
     !config.methods.includes(method) ||
     Object.keys(data.multi_payment || {}).length !== 1 ||
     data.multi_payment[method] !== data.sales_total
   )
     return 'Choose an enabled payment method.';
   if (
-    !data.idempotencyKey ||
+    typeof data.idempotencyKey !== 'string' ||
+    !data.idempotencyKey.trim() ||
     !Array.isArray(data.items) ||
     data.items.length !== 1 ||
     line.item_id !== config.id ||

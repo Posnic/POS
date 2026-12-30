@@ -12139,15 +12139,14 @@ PosnicPro.sales.quickSale = (function () {
         return value > 0 && value <= 1000000 ? value : null;
     }
     // A failed print can only repeat the receipt lookup, never the payment.
-    function receipt(sale, payload) {
-        const modal = $('#quick_sale_modal');
+    function receipt(sale, payload, target) {
         const id = sale.sales_id;
         const owner = scope();
         const payment = payload.payment_mode;
         const money = { currencyCode: payload.quick_sale.currency, currencyDigits: payload.quick_sale.digits };
         const total = window.CaptainMoney?.format(payload.sales_total, money) || payload.sales_total.toFixed(money.currencyDigits);
         const label = [sale.sale_number || id, total, payment].join(' · ');
-        const status = modal.find('#quick_sale_added').empty();
+        const status = target ? $(target) : $('#quick_sale_modal #quick_sale_added').empty();
         const button = $('<button type="button" class="btn btn-link btn-sm">').text(t('lang_reprint_receipt', 'Reprint receipt'));
         status.append($('<strong>').text(label), button);
         async function print() {
@@ -12161,7 +12160,7 @@ PosnicPro.sales.quickSale = (function () {
             } catch (_) {
                 if (scope() !== owner) return;
                 const message = t('lang_print_failed', 'Print failed') + ' · ' + label;
-                if (button[0].isConnected) status.find('strong').text(message);
+                if (button[0].isConnected && !button.closest('dialog:not([open])').length) status.find('strong').text(message);
                 else PosnicPro.alert('warning', message);
             } finally { button.prop('disabled', false); }
         }
@@ -12318,7 +12317,16 @@ PosnicPro.sales.quickSale = (function () {
         modal[0].addEventListener('keydown', function (event) {
             const key = event.key;
             const target = event.target;
-            if (modal.find('.select2-container--open').length || otherDialog()) return;
+            if (otherDialog()) return;
+            if (modal.find('.select2-container--open').length) {
+                // Consume Escape before Bootstrap can dismiss the draft as well as the list.
+                if (key === 'Escape') {
+                    event.preventDefault();
+                    event.stopImmediatePropagation();
+                    method.select2('close');
+                }
+                return;
+            }
             // Some keyboards report navigation keys for the keypad when Num Lock is off.
             // Leave native text entry (including locale decimal separators) alone.
             if (target === amount[0] && !busy && !event.isComposing && !event.altKey && !event.ctrlKey &&
