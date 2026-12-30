@@ -513,11 +513,15 @@ async function answer(req, question, prefs) {
     /\b(?:orders?|sales?|purchases?|invoices?|quotations?)\b/.test(q) &&
     !/\b(?:barcodes?|reports?|history)\b/.test(q);
   const invoicePhoto =
-    /\b(?:import|extract|add|create|load)\b/.test(q) &&
+    /\b(?:import|extract|add|create|load|bring in)\b/.test(q) &&
     /\b(?:products?|items?|skus?)\b/.test(q) &&
     /\b(?:invoices?|bills?|receipts?)\b/.test(q) &&
-    /\b(?:photos?|pictures?|images?|scans?|scanned|jpg|png)\b/.test(q) &&
-    !/\b(?:pdf|never|not|don't|without|cancel|gallery)\b/.test(q);
+    (/\b(?:photos?|pics?|pictures?|images?|scans?|scanned|jpg|png)\b/.test(q) ||
+      (/\b(?:supplier|vendor|purchase) (?:invoices?|bills?)\b/.test(q) &&
+        /\b(?:read|extract|attached|from (?:this |the |my |our |a )?(?:vendor|supplier|purchase))\b/.test(
+          q
+        ))) &&
+    !/\b(?:pdfs?|xlsx|csv|excel|spreadsheet|never|not|don't|without|cancel|gallery)\b/.test(q);
   const supplierItems =
     /\b(?:create|add|load|import|bring in)\b.*\b(?:products?|items?|skus?)\b.*\bfrom\b.*\b(?:catalogues?|catalogs?|price lists?|uploaded files?)\b/.test(
       q
@@ -639,7 +643,7 @@ async function answer(req, question, prefs) {
         ? 'Open AI Assist on the web or desktop and attach a JPG or PNG supplier invoice.'
         : 'Attach a JPG or PNG supplier invoice.';
       data.answer +=
-        ' Choose Import invoice products, check each SKU and price, then choose Review products. Only new items can be added. Receive the delivery separately to record stock.';
+        '\nChoose Import invoice products, check each SKU and price, then select Review products. Only new items are added. Receive stock separately.';
       if (!mobile) data.tool = 'attach';
     } else if (scannedOrderHelp) {
       const action = req.assistAccess.restaurant ? 'Kitchen order' : 'Cash sale';

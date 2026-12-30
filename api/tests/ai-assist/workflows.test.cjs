@@ -88847,7 +88847,8 @@ test('supplier invoice product photos guide a review without changing inventory'
   const items=db.collection('items');
   const before=await items.find(scope).sort({_id:1}).toArray();
   const question='Import products from this supplier invoice photo.';
-  for(const prompt of [question,'Extract items from the supplier bill image']){
+  for(const prompt of [question,'Extract items from the supplier bill image','Add items from invoice pic',
+    'Read this supplier invoice and add products','Bring in products from supplier bill photo']){
     const r=await ask(prompt);
     assert.equal(r.intent,'guided_help');
     assert.equal(r.tool,'attach');
@@ -88858,6 +88859,9 @@ test('supplier invoice product photos guide a review without changing inventory'
   const mobile=await post('ask',{question,client:{surface:'mobile',platform:'android'}});
   assert.match(mobile.answer,/web or desktop/);
   assert.equal(mobile.tool,undefined);
+  for(const prompt of ['Add items from this supplier invoice PDF','Add items to a supplier invoice from stock','Add products from a supplier invoice in Excel']){
+    assert.notEqual((await ask(prompt)).tool,'attach',prompt);
+  }
   const photo=await ask('Add a product photo');
   assert.equal(photo.tool,'photo');
   assert.deepEqual(await items.find(scope).sort({_id:1}).toArray(),before);
