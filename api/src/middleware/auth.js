@@ -18,7 +18,9 @@ const { authCookieOptions } = require('../utils/auth-cookie');
 const handsets = require('../utils/handsets');
 const authVersion = require('../utils/auth-version');
 
-const continueWithTenant = async (req, res, next, currentUser, registration, onBranchLoss) => {
+const logoutOnly = Symbol('verified browser sign-out');
+
+const continueWithTenant = async (req, res, next, currentUser, registration) => {
   if (currentUser.activate === false || currentUser.isActive === false) {
     return res.status(401).json({ type: 'error', message: 'This account is disabled.' });
   }
@@ -123,9 +125,9 @@ const continueWithTenant = async (req, res, next, currentUser, registration, onB
         req.webPosRegistration &&
         !req.handsetDevice &&
         !req.captainSession &&
-        typeof onBranchLoss === 'function'
+        req[logoutOnly]
       ) {
-        return onBranchLoss(req, res);
+        return req[logoutOnly](req, res);
       }
       return res.status(error.statusCode).json({
         ...(error.code ? { code: error.code } : {}),
@@ -399,7 +401,12 @@ const findUserByApiKey = async (key) => {
   return model.findOne({ apikey: key }).select('+apikey +license +branch_access').lean();
 };
 
-const protect = async (req, res, next, onBranchLoss = undefined) => {
+const protectLogout = (req, res, next, logout) => {
+  req[logoutOnly] = logout;
+  return protect(req, res, next);
+};
+
+const protect = async (req, res, next) => {
   try {
     /*
      * 0) An API key, if one was sent.
@@ -441,14 +448,7 @@ const protect = async (req, res, next, onBranchLoss = undefined) => {
       try {
         const currentUser = await findUserByIdentifier(req.session.userId);
         if (currentUser && authVersion.current(currentUser, req.session)) {
-          return continueWithTenant(
-            req,
-            res,
-            next,
-            currentUser,
-            req.session.webPosRegistration,
-            onBranchLoss
-          );
+          return continueWithTenant(req, res, next, currentUser, req.session.webPosRegistration);
         }
         // If session userId is invalid, fall through to JWT-based restore
       } catch (e) {
@@ -528,14 +528,7 @@ const protect = async (req, res, next, onBranchLoss = undefined) => {
     }
 
     // GRANT ACCESS TO PROTECTED ROUTE
-    return continueWithTenant(
-      req,
-      res,
-      next,
-      currentUser,
-      decoded.webPosRegistration,
-      onBranchLoss
-    );
+    return continueWithTenant(req, res, next, currentUser, decoded.webPosRegistration);
   } catch (error) {
     next(error);
   }
@@ -699,6 +692,7 @@ module.exports = {
   createSendToken,
   auth,
   protect,
+  protectLogout,
   optionalProtect,
   isLoggedIn,
   restrictTo,
