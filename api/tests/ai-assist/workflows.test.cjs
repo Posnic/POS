@@ -530,6 +530,23 @@ test('scoped task discovery follows registered topics and current grants without
   assert.equal(model.mock.callCount(),0);
 });
 
+for(const state of ['community','unknown'])test('scoped task discovery gives short local report directions in '+state,async t=>{
+  cloud=false;subscriptionState=state;
+  const model=t.mock.method(require('../../src/services/ai.service'),'ask',async()=>{throw Error('Directory must stay local');});
+  for(const [question,page] of [
+    ['Which tax reports can I run?', 'Tax Payable'],
+    ['Show me receivables reports', 'Pending Payments → Customer Details'],
+    ['What reports are available for payables?', 'Pending Payments → Pending Supplier Details'],
+  ]){
+    const r=await ask(question);
+    assert.equal(r.intent,'help');
+    assert.equal(r.answer.split('\n').length,2);
+    assert.equal(r.answer.split('\n')[0],'Open Reports → '+page+'.');
+    assert.ok(!r.presentation&&!r.cloud_offer&&!r.action&&!r.sales_export&&!r.link);
+  }
+  assert.equal(model.mock.callCount(),0);
+});
+
 test('action discovery applies each current module permission to full and selected catalogs',async()=>{
   const policy={
     'setting.read setting.write branch.write':'coupon_retire seasonal_coupon',

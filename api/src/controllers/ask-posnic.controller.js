@@ -1179,7 +1179,24 @@ class AskPosnicController {
         preferences
       );
       if (accessReply) return res.json({ type: 'success', data: accessReply });
-      const directoryQuery = require('../services/ai-assist-directory-query').request(question);
+      const directoryService = require('../services/ai-assist-directory-query');
+      const directoryQuery = directoryService.request(question);
+      const reportGuide =
+        !req.assistAccess.cloud &&
+        ['community', 'unknown'].includes(req.assistAccess.state) &&
+        directoryService.reportGuide(directoryQuery);
+      if (reportGuide) {
+        if (!platform.capabilityAllowed(preferences, 'help', req.user))
+          return res
+            .status(403)
+            .json({ type: 'error', message: 'AI Assist help is disabled for your role.' });
+        const conversation_id = await platform.saveMessage(req, req.body.conversation_id, 'user', {
+          question,
+        });
+        const data = { intent: 'help', mode: 'direct', conversation_id, answer: reportGuide };
+        await platform.saveMessage(req, conversation_id, 'assistant', data);
+        return res.json({ type: 'success', data });
+      }
       if (directoryQuery && req.assistAccess.cloud) {
         const chat = await platform.saveMessage(req, req.body.conversation_id, 'user', {
           question,

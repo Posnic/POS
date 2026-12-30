@@ -154,4 +154,17 @@ function summary(catalog, query) {
   );
 }
 
-module.exports = { request, filter, summary, topicIndex };
+// Page directions only. No role-specific list or cached financial data
+// when this session cannot discover live reports.
+function reportGuide(query) {
+  if (query?.kind !== 'reports') return;
+  const page = {
+    Tax: 'Tax Payable',
+    Receivables: 'Pending Payments → Customer Details',
+    Payables: 'Pending Payments → Pending Supplier Details',
+  }[query.area];
+  if (page)
+    return 'Open Reports → ' + page + '.\nIf the report is hidden, ask your manager for access.';
+}
+
+module.exports = { request, filter, summary, topicIndex, reportGuide };
