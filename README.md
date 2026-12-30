@@ -38,12 +38,11 @@ Tell us which app you want to try and where to send your invitation.
 
 | Platform | Download |
 | --- | --- |
-| Windows x64 | [Installer](https://github.com/Posnic/POS/releases/download/v1.9.4/Posnic-1.9.4-windows-x64-installer.exe) · [Portable](https://github.com/Posnic/POS/releases/download/v1.9.4/Posnic-1.9.4-windows-x64-portable.exe) |
-| macOS | [Apple silicon](https://github.com/Posnic/POS/releases/download/v1.9.4/Posnic-1.9.4-macos-arm64.dmg) · [Intel](https://github.com/Posnic/POS/releases/download/v1.9.4/Posnic-1.9.4-macos-x64.dmg) |
-| Linux x64 | [AppImage](https://github.com/Posnic/POS/releases/download/v1.9.4/Posnic-1.9.4-linux-x86_64.AppImage) · [Debian / Ubuntu](https://github.com/Posnic/POS/releases/download/v1.9.4/posnic_1.9.4_amd64.deb) · [APT](https://packages.posnic.com) · [Snap Store](https://snapcraft.io/posnic) |
+| Windows x64 | [Installer and portable EXE](https://www.posnic.com/download.html#windows-download) |
+| macOS | [Apple silicon and Intel](https://www.posnic.com/download.html#macos-download) |
+| Linux x64 | [AppImage and Debian / Ubuntu](https://www.posnic.com/download.html#linux-download) · [APT](https://packages.posnic.com) · [Snap Store](https://snapcraft.io/posnic) |
 
-Direct downloads are for [v1.9.4](https://github.com/Posnic/POS/releases/tag/v1.9.4).
-Check files against [SHA256SUMS.txt](https://github.com/Posnic/POS/releases/download/v1.9.4/SHA256SUMS.txt).
+Choose the package for your computer. Check its hash against `SHA256SUMS.txt` on the [matching GitHub release](https://github.com/Posnic/POS/releases).
 
 **Updating an existing Windows shop:** back up first, close Posnic completely,
 then run the installer using the same Windows user and installation location.
@@ -150,8 +149,7 @@ for the bundled setup. See [third-party notices](THIRD-PARTY-NOTICES.md).
 Verify your download against `SHA256SUMS.txt`. For releases that provide an
 artifact-bound SBOM and provenance, follow the [release verification guide](docs/VERIFY_RELEASE.md).
 
-> The v1.9.4 Windows installers are signed and timestamped, and macOS
-> packages are signed and notarized. If the operating system reports an unknown
+> Check the Windows signature and timestamp or macOS signature and notarization. If the operating system reports an unknown
 > publisher, stop and verify the package against the official release before
 > running it. **Linux**: make the `.AppImage` executable, or install the `.deb`.
 
