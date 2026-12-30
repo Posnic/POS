@@ -360,7 +360,7 @@ Discarding a reply cannot undo an operation already accepted by a payment or acc
 
 ### Repair damaged files without changing the selected version
 
-Use this stopped-host procedure only for an existing installation with a damaged or missing **current** package directory. An operator needs the original signed ZIP, the manifest SHA-256 from Recovery or the original installation record, a current signed review list and access to the installation database. Keep the till offline from sales, stop its extension hosts and take a verified backup of the installation and database. Preserve outstanding payment references and pending work.
+Use this offline procedure only for an existing installation with a damaged or missing **current** package directory. An operator needs the original signed ZIP, the manifest SHA-256 from Recovery or the original installation record, a current signed review list and access to the installation database. Keep the till offline from sales, stop its extension hosts and take a verified backup of the installation and database. Preserve outstanding payment references and pending work.
 
 1. Confirm the extension ID, branch and exact manifest digest. Configure the same extension root, publisher key, signed decisions and installation database used by the stopped host. Run the offline inspection above. A damaged version may show `invalid-package`.
 2. Run `node api/scripts/extensions.cjs repair-current <extension-id> <manifest-sha256> "<absolute-path-to-original.zip>"`. Keep the database connection in the existing protected configuration. Never pass credentials on the command line.
@@ -368,6 +368,16 @@ Use this stopped-host procedure only for an existing installation with a damaged
 4. A healthy matching directory returns `repaired: false`. A replacement returns `repaired: true`. The optional `retained` field names the damaged directory preserved under the extension’s `versions` folder. Treat it as restricted evidence. Do not execute or distribute it. The command never changes a version pointer, grants access, executes a worker or replays a transaction.
 5. If interrupted, keep the host stopped. After correcting storage or approval issues, retry with the same original ZIP and digest. If replacement was interrupted after the damaged directory was moved, keep the existing `.damaged-*` directory. A missing directory can be restored from the same verified ZIP. Never clear a hold by editing a pointer, receipt or database entry.
 6. Repeat preflight. Verify the current digest and all holds before restarting normally. Reconcile any external payment or refund using the original reference before resuming the pending operation. If the exact original build cannot be authorized, keep the extension stopped and escalate for assisted recovery.
+
+### Recover a private package on a paired installation
+
+Use the same stopped-host precautions and backup checks as above. The device must still be paired with Posnic. Use its protected cloud configuration, publisher key, current review list and installation database. No GitHub account is needed on the till.
+
+1. In Recovery, record the extension ID and **Manifest SHA-256**. Keep the original transaction reference. If the operation has no saved package digest, keep it on hold for assisted recovery.
+2. Run `node api/scripts/extensions.cjs repair-paired-current <extension-id> <manifest-sha256>` on the stopped host. Do not supply a ZIP path, repository URL, device token or download URL.
+3. The command reads the signed catalogue through the paired device’s connection. It checks the selected version, original ZIP receipt, branch grants, host compatibility and approved source before downloading. A marketplace installation still requires a marketplace listing. An installed-only update may use its original private update listing.
+4. After verifying and staging the signed archive, the command fetches the catalogue again and rechecks the pairing, branch permissions, approval and pending operations. It cannot replace the package with a newer release or use a cached listing after an outage. If the exact release is missing or access has changed, leave the extension stopped and ask the central administrator to review the entitlement and release status.
+5. On success, follow the same preflight, restart and transaction reconciliation steps as for offline repair. The command never sends transaction details to the catalogue or writes a downloadable ZIP. Keep any retained damaged directory as restricted evidence.
 
 ### Recover an interrupted cash sale
 

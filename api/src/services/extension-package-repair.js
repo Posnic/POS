@@ -2,7 +2,7 @@
 const crypto = require('node:crypto');
 const fs = require('node:fs');
 const path = require('node:path');
-const { readExtensionArchive } = require('./extension-archive');
+const { readExtensionArchive, MAX_ARCHIVE_BYTES } = require('./extension-archive');
 const { withVerifiedStaging } = require('./extension-installation');
 const { loadVerifiedDirectory } = require('./extension-package-loader');
 const { acquireRuntimeLock } = require('./extension-runtime-lock');
@@ -23,8 +23,8 @@ function requireMatch(ok) {
     throw Object.assign(Error('extension_repair_mismatch'), { code: 'extension_repair_mismatch' });
 }
 const branchKey = (row) => String(row.license) + ':' + String(row.branch_id);
-async function checkBranches(db, descriptor, sha256) {
-  const { id, version, packageDigest } = descriptor;
+async function checkDelivery(db, identity, sha256, receipt) {
+  const { id, version, packageDigest } = identity;
   const read = () =>
     db
       .collection('extension_installations')
@@ -44,13 +44,10 @@ async function checkBranches(db, descriptor, sha256) {
     );
   const sources = [];
   for (const [index, row] of rows.entries()) {
-    requireMatch(
-      row.version === version &&
-        access.approvedDigest(row) === packageDigest &&
-        access.valid(descriptor, row.accessConsent)
-    );
+    requireMatch(row.version === version && access.approvedDigest(row) === packageDigest);
     const grant = row.accessConsent;
-    requireMatch(!grant.archiveReview?.privateMarketplace && !grant.archiveReview?.privateUpdate);
+    if (grant.archiveReview?.privateMarketplace) requireMatch(receipt.privateMarketplace);
+    if (grant.archiveReview?.privateUpdate) requireMatch(receipt.privateUpdate);
     const source = await queue.readSource(
       db,
       scopes[index],
@@ -66,8 +63,23 @@ async function checkBranches(db, descriptor, sha256) {
       requireMatch(
         grant.archiveReview.status === 'approved' && grant.archiveReview.sha256 === sha256
       );
-    await policy.assertPinned(db, scopes[index], descriptor);
+    await policy.assertPinned(db, scopes[index], identity);
   }
+  requireMatch(await scopesCurrent(db, scopes));
+  requireMatch(JSON.stringify(rows) === JSON.stringify(await read()));
+  for (const source of sources) queue.assertSource(id, source, review.approvals());
+  return { rows, keys, scopes, read, sources };
+}
+
+async function checkBranches(db, descriptor, sha256, receipt) {
+  const { id, version, packageDigest } = descriptor;
+  const { rows, keys, scopes, read, sources } = await checkDelivery(
+    db,
+    descriptor,
+    sha256,
+    receipt
+  );
+  requireMatch(rows.every((row) => access.valid(descriptor, row.accessConsent)));
   const states = await db
     .collection('extension_namespaces')
     .find(
@@ -100,9 +112,76 @@ async function checkBranches(db, descriptor, sha256) {
   return sources;
 }
 
-// Offline maintenance only. Never create a grant, a receipt or a new version.
+// Only the paired gateway can supply a private repair. Never accept a URL,
+// bearer token, local ZIP or cached catalogue as evidence of entitlement.
+async function pairedArchive(db, identity, publicKey, check) {
+  const feed = require('../../../src/extension-update-feed');
+  const semver = require('semver');
+  const { id, version } = identity;
+  const source = feed.configuration();
+  requireMatch(source.authorization);
+  const pairing = () => {
+    const current = feed.configuration();
+    requireMatch(
+      current.authorization?.url === source.authorization.url &&
+        current.authorization.token === source.authorization.token &&
+        current.publicKey === source.publicKey
+    );
+  };
+  const listing = async () => {
+    pairing();
+    const signal = AbortSignal.timeout(5000);
+    const { envelope } = await feed.read({
+      ...source,
+      publicKey,
+      fetcher: (url, options) => fetch(url, { ...options, signal }),
+    });
+    pairing();
+    return envelope;
+  };
+  const inspect = (envelope, expected) => {
+    const entry = feed.verify(envelope, publicKey).extensions.find((item) => item.id === id);
+    requireMatch(
+      entry &&
+        entry.version === version &&
+        (!expected || entry.sha256 === expected) &&
+        semver.satisfies(
+          process.env.POSNIC_DESKTOP_VERSION || require('../../package.json').version,
+          entry.posnicVersions
+        ) &&
+        entry.url ===
+          new URL('/v1/extension-releases/' + id + '/' + entry.sha256 + '/bundle', source.url).href
+    );
+    const receipt = check(entry.sha256);
+    requireMatch(!receipt.privateMarketplace || entry.marketplace === true);
+    return entry;
+  };
+  const catalogue = await listing();
+  const entry = inspect(catalogue);
+  // Compare the selected ZIP with local grants before transferring private bytes.
+  // The full permission policy can only be checked after the signed ZIP is read.
+  await checkDelivery(db, identity, entry.sha256, check(entry.sha256));
+  pairing();
+  inspect(catalogue, entry.sha256);
+  const bytes = await feed.download(entry.url, MAX_ARCHIVE_BYTES, undefined, source.authorization);
+  requireMatch(crypto.createHash('sha256').update(bytes).digest('hex') === entry.sha256);
+  return {
+    bytes,
+    async renew() {
+      const envelope = await listing();
+      const confirm = () => {
+        pairing();
+        inspect(envelope, entry.sha256);
+      };
+      confirm();
+      return confirm;
+    },
+  };
+}
+
+// Stopped-host maintenance only. Never create a grant, a receipt or a new version.
 // If interrupted between renames, the same command can fill the missing directory.
-async function repairCurrent({ root, publicKey, db, id, packageDigest, bytes }) {
+async function repairCurrent({ root, publicKey, db, id, packageDigest, bytes, paired = false }) {
   requireMatch(
     path.isAbsolute(root) &&
       /^[a-z][a-z0-9.-]{2,99}$/.test(id) &&
@@ -112,32 +191,44 @@ async function repairCurrent({ root, publicKey, db, id, packageDigest, bytes }) 
   assertRealDirectory(root);
   const lock = await acquireRuntimeLock(root);
   try {
+    const directory = path.join(root, id);
+    const versions = path.join(directory, 'versions');
+    const checkLocation = () => {
+      assertRealDirectory(versions);
+      const receipts = path.join(directory, '.archive-receipts', packageDigest);
+      requireMatch(exists(receipts));
+      assertRealDirectory(receipts);
+      requireMatch(
+        !exists(path.join(directory, 'activation.pending.json')) &&
+          !exists(path.join(root, '.activation-request.json'))
+      );
+      return pointer(directory, 'current');
+    };
+    const version = checkLocation();
+    requireMatch(version);
+    const target = path.join(versions, version);
+    const identity = { id, version, packageDigest };
+    const check = (sha256) => {
+      requireMatch(checkLocation() === version);
+      const receipt = review.checkReceipt(root, identity, { status: 'approved', sha256 });
+      requireMatch(Boolean(receipt.privateMarketplace || receipt.privateUpdate) === paired);
+      review.assertApprovedPackage(root, identity);
+      return receipt;
+    };
+    requireMatch(paired ? bytes === undefined : Buffer.isBuffer(bytes));
+    const delivery = paired ? await pairedArchive(db, identity, publicKey, check) : null;
+    if (delivery) bytes = delivery.bytes;
     const verified = await readExtensionArchive(bytes, {
       publicKey,
       capabilities: runtime.capabilities,
     });
-    requireMatch(verified.metadata.id === id && verified.packageDigest === packageDigest);
-    const version = verified.metadata.version;
+    requireMatch(
+      verified.metadata.id === id &&
+        verified.metadata.version === version &&
+        verified.packageDigest === packageDigest
+    );
     const sha256 = crypto.createHash('sha256').update(bytes).digest('hex');
-    const directory = path.join(root, id);
-    const versions = path.join(directory, 'versions');
-    const target = path.join(versions, version);
-    const identity = { id, version, packageDigest };
-    const check = () => {
-      assertRealDirectory(versions);
-      assertRealDirectory(path.join(directory, '.archive-receipts', packageDigest));
-      requireMatch(
-        pointer(directory, 'current') === version &&
-          !exists(path.join(directory, 'activation.pending.json')) &&
-          !exists(path.join(root, '.activation-request.json'))
-      );
-      const receipt = review.checkReceipt(root, identity, { status: 'approved', sha256 });
-      // Private delivery must renew entitlement through the paired workflow.
-      // This offline command cannot turn a prior download into a new entitlement.
-      requireMatch(!receipt.privateMarketplace && !receipt.privateUpdate);
-      review.assertApprovedPackage(root, identity);
-    };
-    check();
+    check(sha256);
     return await withVerifiedStaging(
       root,
       verified,
@@ -145,8 +236,16 @@ async function repairCurrent({ root, publicKey, db, id, packageDigest, bytes }) 
       runtime.capabilities,
       async (staging, publish) => {
         const loaded = loadVerifiedDirectory(staging, publicKey);
-        const sources = await checkBranches(db, { ...loaded.descriptor, packageDigest }, sha256);
-        check();
+        const confirm = await delivery?.renew();
+        const receipt = check(sha256);
+        const sources = await checkBranches(
+          db,
+          { ...loaded.descriptor, packageDigest },
+          sha256,
+          receipt
+        );
+        if (confirm) confirm();
+        else check(sha256);
         for (const source of sources) queue.assertSource(id, source, review.approvals());
         requireMatch(loadVerifiedDirectory(staging, publicKey).packageDigest === packageDigest);
         let retained;

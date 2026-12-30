@@ -14,11 +14,11 @@ const { stageExtensionArchive } = require('../src/services/extension-installatio
 const { activateStagedVersion, pointer } = require('../src/services/extension-activation');
 const { readExtensionFile } = require('../../src/extension-file');
 const { MAX_ARCHIVE_BYTES } = require('../src/services/extension-archive');
-const [command, first, second, ...rest] = process.argv.slice(2);
-async function main() {
+async function main(args = process.argv.slice(2)) {
+  const [command, first, second, ...rest] = args;
   const root = process.env.POSNIC_EXTENSIONS_ROOT;
   if (command === 'refresh-kit-review') {
-    if (process.argv.length !== 4) throw Error('Supply one absolute signed review file path.');
+    if (args.length !== 2) throw Error('Supply one absolute signed review file path.');
     try {
       const { refresh } = require('../src/services/extension-kit-review');
       console.log(JSON.stringify(await refresh(root, first)));
@@ -28,7 +28,7 @@ async function main() {
     return;
   }
   if (command === 'request-history-repair' || command === 'repair-history') {
-    if (process.argv.length !== 3) throw Error('History repair takes no arguments.');
+    if (args.length !== 1) throw Error('History repair takes no arguments.');
     try {
       const { maintainHistory } = require('../src/services/extension-history-repair');
       console.log(JSON.stringify(await maintainHistory(root, command)));
@@ -44,26 +44,26 @@ async function main() {
   if (!root || !path.isAbsolute(root) || !publicKey)
     throw Error('Configure an absolute POSNIC_EXTENSIONS_ROOT and the publisher public key.');
   if (command === 'preflight') {
-    if (process.argv.length !== 3) throw Error('Usage: extensions.cjs preflight');
+    if (args.length !== 1) throw Error('Usage: extensions.cjs preflight');
     const result = require('../src/services/extension-preflight').preflight({ root, publicKey });
     console.log(JSON.stringify(result));
     if (!result.ready) process.exitCode = 2;
     return;
   }
-  if (command === 'repair-current') {
+  if (command === 'repair-current' || command === 'repair-paired-current') {
+    const paired = command === 'repair-paired-current';
     if (
-      rest.length !== 1 ||
-      !path.isAbsolute(rest[0]) ||
+      (paired ? rest.length !== 0 : rest.length !== 1 || !path.isAbsolute(rest[0])) ||
       !/^[a-z][a-z0-9.-]{2,99}$/.test(first) ||
       !/^[a-f0-9]{64}$/.test(second)
     )
       throw Error(
-        'Usage: extensions.cjs repair-current <id> <manifest-sha256> <absolute-zip-path>'
+        paired ? 'Usage: extensions.cjs repair-paired-current <id> <manifest-sha256>' : 'Usage: extensions.cjs repair-current <id> <manifest-sha256> <absolute-zip-path>'
       );
     if (!process.env.MONGODB_URI) throw Error('Configure the installation database before repair.');
     const client = new MongoClient(process.env.MONGODB_URI, { serverSelectionTimeoutMS: 5000 });
     try {
-      const bytes = readExtensionFile(rest[0], MAX_ARCHIVE_BYTES);
+      const bytes = paired ? undefined : readExtensionFile(rest[0], MAX_ARCHIVE_BYTES);
       await client.connect();
       const result = await require('../src/services/extension-package-repair').repairCurrent({
         root,
@@ -72,6 +72,7 @@ async function main() {
         id: first,
         packageDigest: second,
         bytes,
+        paired,
       });
       console.log(JSON.stringify(result));
     } catch (error) {
@@ -133,7 +134,8 @@ async function main() {
     await client.close();
   }
 }
-main().catch((error) => {
+module.exports = { main };
+if (require.main === module) main().catch((error) => {
   // Database URLs or provider secrets must never be included in CLI diagnostics.
   console.error(
     error.name?.startsWith('Mongo') ? 'Database operation failed.' : error.code || error.message

@@ -13,7 +13,7 @@ const {
 } = require("./helpers/extension-github-fixture.cjs");
 
 test(
-  "offline repair preserves the exact pending package and all branch records",
+  "offline and paired repair preserve the exact pending package and all branch records",
   { skip: !process.env.MONGOMS_SYSTEM_BINARY },
   async (t) => {
     const root = fs.mkdtempSync(path.join(os.tmpdir(), "review-file-"));
@@ -216,7 +216,188 @@ test(
     const marker = path.join(path.dirname(receipt), "gateway-" + sha256);
     fs.mkdirSync(marker);
     await assert.rejects(repair(), mismatch);
-    fs.rmdirSync(marker);
+    const gateway = "https://synthetic.example.test";
+    const catalogue = gateway + "/v1/extension-releases/catalogue";
+    const bundle =
+      gateway + "/v1/extension-releases/" + id + "/" + sha256 + "/bundle";
+    const cloud = path.join(root, "paired.json");
+    process.env.POSNIC_EXTENSION_CLOUD_CONFIG = cloud;
+    process.env.POSNIC_EXTENSIONS_PUBLIC_KEY = publicKey.export({
+      type: "spki",
+      format: "pem",
+    });
+    const pair = (deviceToken = "synthetic") =>
+      fs.writeFileSync(
+        cloud,
+        JSON.stringify({
+          gatewayUrl: gateway,
+          deviceId: "test-till",
+          deviceToken,
+        }),
+      );
+    const paired = () => repair({ paired: true, bytes: undefined });
+    let mode, requests;
+    const reset = (name) => {
+      mode = name;
+      requests = [];
+      pair();
+    };
+    const fetcher = t.mock.method(globalThis, "fetch", async (url, options) => {
+      assert.equal(options.redirect, "error");
+      assert.equal(options.headers.authorization, "Bearer synthetic");
+      requests.push(url);
+      if (url === bundle) {
+        if (mode === "rotated") pair("other-till");
+        return new Response(
+          mode === "damaged" ? Buffer.from("incomplete") : bytes,
+        );
+      }
+      assert.equal(url, catalogue);
+      const renewal = requests.length > 1;
+      if (mode === "revoked-late" && renewal)
+        await installs.updateOne(shops[1], {
+          $set: { "accessConsent.revoked": true },
+        });
+      if (mode === "offline" && renewal) throw Error("synthetic outage");
+      const entry = {
+        id,
+        version,
+        sha256,
+        url: bundle,
+        marketplace: true,
+        posnicVersions: "*",
+      };
+      if (mode === "other-version") entry.version = "1.5.0";
+      if (mode === "other-host")
+        entry.url = "https://other.example.test/bundle";
+      if (mode === "hidden" || mode === "update") entry.marketplace = false;
+      if (mode === "incompatible") entry.posnicVersions = ">=999.0.0";
+      const payload = JSON.stringify({
+        schemaVersion: 1,
+        expiresAt: new Date(
+          Date.now() + (mode === "expired" ? -60000 : 60000),
+        ).toISOString(),
+        extensions: renewal && mode === "removed" ? [] : [entry],
+        appReleases: [],
+      });
+      const signature = require("node:crypto")
+        .sign(null, Buffer.from(payload), privateKey)
+        .toString("base64");
+      return Response.json({
+        catalogues: [
+          { payload, signature: mode === "invalid" ? "invalid" : signature },
+        ],
+      });
+    });
+    try {
+      requests = [];
+      await assert.rejects(paired(), mismatch);
+      assert.deepEqual(requests, []);
+      reset("offline-command");
+      await assert.rejects(repair(), mismatch);
+      await assert.rejects(repair({ paired: true }), mismatch);
+      assert.deepEqual(requests, []);
+      for (const scenario of [
+        "invalid",
+        "expired",
+        "other-host",
+        "hidden",
+        "incompatible",
+        "other-version",
+        "damaged",
+        "rotated",
+        "removed",
+        "offline",
+      ]) {
+        reset(scenario);
+        await assert.rejects(paired());
+        const expected = ["removed", "offline"].includes(scenario)
+          ? [catalogue, bundle, catalogue]
+          : ["damaged", "rotated"].includes(scenario)
+            ? [catalogue, bundle]
+            : [catalogue];
+        assert.deepEqual(requests, expected, scenario);
+        assert.equal(fs.readFileSync(worker, "utf8"), "damaged");
+        assert.deepEqual(await records(), before);
+        assert.equal(
+          fs.readdirSync(root).some((name) => name.startsWith(".staging-")),
+          false,
+        );
+      }
+      reset("revoked");
+      await installs.updateOne(shops[1], {
+        $set: { "accessConsent.revoked": true },
+      });
+      await assert.rejects(paired(), mismatch);
+      assert.deepEqual(requests, [catalogue]);
+      await installs.updateOne(shops[1], {
+        $unset: { "accessConsent.revoked": 1 },
+      });
+      reset("revoked-late");
+      await assert.rejects(paired(), mismatch);
+      assert.deepEqual(requests, [catalogue, bundle, catalogue]);
+      assert.equal(fs.readFileSync(worker, "utf8"), "damaged");
+      await installs.updateOne(shops[1], {
+        $unset: { "accessConsent.revoked": 1 },
+      });
+      assert.deepEqual(await records(), before);
+      reset("ok");
+      process.env.MONGODB_URI = server.getUri("repair");
+      process.env.POSNIC_ENV_FILE = path.join(root, "no-env");
+      const { main } = require("../api/scripts/extensions.cjs");
+      const args = ["repair-paired-current", id, packageDigest];
+      await assert.rejects(main([...args, archive]), /Usage/);
+      assert.deepEqual(requests, []);
+      const output = [];
+      const logger = t.mock.method(console, "log", (s) => output.push(s));
+      try {
+        await main(args);
+      } finally {
+        logger.mock.restore();
+      }
+      assert.equal(output.length, 1);
+      const restored = JSON.parse(output[0]);
+      assert.deepEqual(Object.keys(restored).sort(), [
+        "id",
+        "packageDigest",
+        "repaired",
+        "retained",
+        "version",
+      ]);
+      assert.equal(restored.packageDigest, packageDigest);
+      assert.equal(restored.repaired, true);
+      assert.deepEqual(requests, [catalogue, bundle, catalogue]);
+      assert.deepEqual(fs.readFileSync(worker), original);
+      assert.equal(
+        fs.readFileSync(
+          path.join(versions, restored.retained, "worker.js"),
+          "utf8",
+        ),
+        "damaged",
+      );
+      assert.deepEqual(await records(), before);
+      assert.equal(
+        fs.existsSync(path.join(root, ".update-catalogue.json")),
+        false,
+      );
+      fs.rmdirSync(marker);
+      const update = path.join(path.dirname(receipt), "update-" + sha256);
+      fs.mkdirSync(update);
+      fs.writeFileSync(worker, "damaged");
+      reset("update");
+      assert.equal((await paired()).repaired, true);
+      assert.deepEqual(requests, [catalogue, bundle, catalogue]);
+      assert.deepEqual(fs.readFileSync(worker), original);
+      assert.deepEqual(await records(), before);
+      fs.rmdirSync(update);
+      fs.writeFileSync(worker, "damaged");
+      t.diagnostic(
+        "Paired marketplace and installed-only repairs checked synthetic gateway entitlement twice. A revoked branch blocked download or final replacement. No fallback after removal, outage, pairing change, expired listing or invalid delivery.",
+      );
+    } finally {
+      fetcher.mock.restore();
+      delete process.env.POSNIC_EXTENSION_CLOUD_CONFIG;
+    }
     const assignments = db.collection("extension_device_assignments");
     const assigned = await assignments.insertOne({
       ...shops[1],
@@ -262,6 +443,7 @@ test(
     });
     assert.equal(fs.readFileSync(worker, "utf8"), "damaged");
     const rename = fs.renameSync;
+    const previouslyRetained = new Set(fs.readdirSync(versions));
     const fault = t.mock.method(fs, "renameSync", (from, to) => {
       if (to === target)
         throw Object.assign(Error("simulated interruption"), { code: "EIO" });
@@ -275,7 +457,7 @@ test(
     assert.equal(fs.existsSync(target), false);
     const retained = fs
       .readdirSync(versions)
-      .filter((n) => n.startsWith(".damaged-"));
+      .filter((n) => n.startsWith(".damaged-") && !previouslyRetained.has(n));
     assert.equal(retained.length, 1);
     assert.equal(
       fs.readFileSync(path.join(versions, retained[0], "worker.js"), "utf8"),
