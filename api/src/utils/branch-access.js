@@ -1,8 +1,9 @@
 'use strict';
 const accountAuthority = require('./account-authority');
 const { ObjectId } = require('mongodb');
+class BranchAccessError extends Error {}
 const fail = (message, status = 422) => {
-  const e = new Error(message);
+  const e = new BranchAccessError(message);
   e.status = status;
   throw e;
 };
@@ -18,4 +19,4 @@ async function context(req) {
   if (!branch) fail('Branch not found.', 403);
   return { branch, branchId, license };
 }
-module.exports = { allowed, fail, context };
+module.exports = { allowed, fail, context, BranchAccessError };

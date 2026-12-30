@@ -1,4 +1,8 @@
 {
+  "lang_branch_request_queued": "এই মেশিনে অপেক্ষমাণ। সিঙ্ক চালু হলে পাঠানো হবে।",
+  "lang_counter_acknowledge": "প্রাপ্তি নিশ্চিত করুন",
+  "lang_counter_acknowledged": "প্রাপ্তি নিশ্চিত হয়েছে",
+  "lang_counter_messages": "কাউন্টারের বার্তা",
   "lang_lv_subitems": "create → অনুপস্থিত SKU স্বয়ংক্রিয়ভাবে তৈরি হয়. update → Item_SKU = মূল পণ্য · Item_SKU + SubItem_SKU = ভ্যারিয়েন্ট.",
   "lang_lv_1_change_n_unchanged": "পরিবর্তন 1 · কোন পরিবর্তন নেই {n}",
   "lang_lv_1_change_saved": "সংরক্ষিত · পরিবর্তন 1",

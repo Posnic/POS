@@ -1,4 +1,8 @@
 {
+  "lang_branch_request_queued": "இந்தக் கணினியில் காத்திருக்கிறது. ஒத்திசைவு மீண்டும் தொடங்கியதும் அனுப்பப்படும்.",
+  "lang_counter_acknowledge": "பெற்றதை உறுதிசெய்",
+  "lang_counter_acknowledged": "பெற்றது உறுதிசெய்யப்பட்டது",
+  "lang_counter_messages": "கவுண்டருக்கான செய்திகள்",
   "lang_lv_choose_each_field_once_and_name_every_attr": "ஒவ்வொரு புலத்தையும் ஒருமுறை மட்டும் தேர்ந்தெடுத்து ஒவ்வொரு பண்புக்கும் பெயரிடுங்கள்.",
   "lang_lv_apply_changes": "மாற்றங்களைப் பயன்படுத்து",
   "lang_lv_branch_changed_reopen_linked_variants": "கிளை மாறிவிட்டது. இணைக்கப்பட்ட வகைகளை மீண்டும் திறக்கவும்.",

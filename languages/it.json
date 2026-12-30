@@ -1,4 +1,8 @@
 {
+  "lang_branch_request_queued": "In coda su questa cassa. Invio alla ripresa della sincronizzazione.",
+  "lang_counter_acknowledge": "Conferma ricezione",
+  "lang_counter_acknowledged": "Ricezione confermata",
+  "lang_counter_messages": "Messaggi per la cassa",
   "lang_lv_subitems": "create → Gli SKU mancanti vengono generati automaticamente. update → Item_SKU = prodotto principale · Item_SKU + SubItem_SKU = variante.",
   "lang_lv_1_change_n_unchanged": "Modifiche 1 · Nessuna modifica {n}",
   "lang_lv_1_change_saved": "Salvato · Modifiche 1",

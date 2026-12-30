@@ -1,4 +1,8 @@
 {
+  "lang_branch_request_queued": "Në radhë në këtë arkë. Dërgohet kur të rifillojë sinkronizimi.",
+  "lang_counter_acknowledge": "Konfirmo marrjen",
+  "lang_counter_acknowledged": "Marrja u konfirmua",
+  "lang_counter_messages": "Mesazhe për arkën",
   "lang_lv_subitems": "create → SKU që mungojnë krijohen automatikisht. update → Item_SKU = produkti kryesor · Item_SKU + SubItem_SKU = varianti.",
   "lang_lv_1_change_n_unchanged": "Ndryshimet 1 · Asnjë ndryshim {n}",
   "lang_lv_1_change_saved": "Ruajtur · Ndryshimet 1",

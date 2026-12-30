@@ -1,4 +1,8 @@
 {
+  "lang_branch_request_queued": "I kø på denne kasse. Sendes, når synkroniseringen er online igen.",
+  "lang_counter_acknowledge": "Bekræft modtagelse",
+  "lang_counter_acknowledged": "Modtagelse bekræftet",
+  "lang_counter_messages": "Beskeder til kassen",
   "lang_lv_subitems": "create → Manglende SKU'er oprettes automatisk. update → Item_SKU = hovedvare · Item_SKU + SubItem_SKU = variant.",
   "lang_lv_1_change_n_unchanged": "Ændringer 1 · Ingen ændring {n}",
   "lang_lv_1_change_saved": "Gemt · Ændringer 1",
