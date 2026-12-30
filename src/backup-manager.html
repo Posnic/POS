@@ -283,9 +283,9 @@
             box-shadow: 0 1px 3px rgba(0,0,0,0.06);
         }
 
-        .backup-table th, .history-table th {
-            background: #506fe4;
-            color: white;
+        .desktop-window .backup-table th, .desktop-window .history-table th {
+            background: var(--w-raised, #edf5fb);
+            color: var(--w-text, #18324a) !important;
             padding: 12px;
             text-align: left;
             font-size: 13px;
@@ -365,7 +365,7 @@
 
         .toast .toast-icon { font-size: 20px; }
         .toast .toast-msg { flex: 1; color: #333; }
-        .toast .toast-close { cursor: pointer; color: #6c757d; font-size: 16px; }
+        .toast .toast-close { cursor: pointer; color: inherit; background: transparent; border: 0; min-width: 32px; min-height: 32px; font-size: 16px; }
 
         @keyframes slideIn {
             from { transform: translateX(100%); opacity: 0; }
@@ -689,12 +689,13 @@
             toast.innerHTML = `
                 <span class="toast-icon">${icon}</span>
                 <span class="toast-msg"></span>
-                <span class="toast-close">✕</span>
+                <button type="button" class="toast-close" aria-label="Dismiss notification">✕</button>
             `;
             
             toast.querySelector('.toast-msg').textContent = message;
             toast.setAttribute('role', type === 'error' ? 'alert' : 'status');
             toast.querySelector('.toast-close').addEventListener('click', () => toast.remove());
+            if (type !== 'error') container.querySelectorAll('.toast-success, .toast-info').forEach(t => t.remove());
             container.appendChild(toast);
             
             if (duration > 0) {
@@ -866,16 +867,16 @@
                 b.innerHTML = '<span class="spinner"></span> Running backup...';
             });
             
-            showToast('Backup started...', 'info');
+            buttons.forEach(b => b.setAttribute('aria-busy', 'true'));
             
             try {
                 const result = await api.runBackupNow(false);
                 
                 if (result.success) {
                     if (result.skipped) {
-                        showToast('No data changes - backup skipped (deduplication)', 'warning');
+                        showToast('No changes since the last verified backup. The existing copy was kept.', 'info');
                     } else {
-                        showToast(`✅ Backup complete! ${result.collections} collections, ${formatBytes(result.size)}`, 'success');
+                        showToast(`Backup complete · ${result.collections} ${result.collections === 1 ? 'collection' : 'collections'} · ${formatBytes(result.size)}`, 'success');
                     }
                     // Refresh
                     loadOverview();
@@ -886,6 +887,7 @@
             } catch (err) {
                 showToast(`Error: ${err.message}`, 'error', 6000);
             } finally {
+                buttons.forEach(b => b.removeAttribute('aria-busy'));
                 buttons.forEach(b => {
                     b.disabled = false;
                     b.innerHTML = b.dataset.original;
@@ -1103,6 +1105,7 @@
 
         function openRestoreModal(path, timestamp) {
             if (replaceRecords.disabled) return;
+            document.querySelectorAll('#toastContainer .toast-success, #toastContainer .toast-info').forEach(t => t.remove());
             currentRestorePath = path;
             keepRecords.checked = replaceRecords.checked = false;
             updateRestoreChoice();
@@ -1137,9 +1140,7 @@
                 
                 if (result.success) {
                     const restoredCount = (result.restored || []).filter(r => !r.error).length;
-                    const sizeMB = (result.size / 1024 / 1024).toFixed(2);
-                    const durationSec = (result.durationMs / 1000).toFixed(1);
-                    showToast(`✅ Restored ${restoredCount} collections, ${result.totalDocuments} docs (${sizeMB} MB, ${durationSec}s)! App will restart in 2 seconds...`, 'success', 10000);
+                    showToast(`Restored ${restoredCount} ${restoredCount === 1 ? 'collection' : 'collections'} · ${result.totalDocuments} ${result.totalDocuments === 1 ? 'record' : 'records'}. Posnic will restart in 2 seconds.`, 'success', 10000);
                     currentRestorePath = null;
                     document.getElementById('restoreModal').classList.remove('show');
                 } else {
