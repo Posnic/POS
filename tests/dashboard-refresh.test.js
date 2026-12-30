@@ -57,3 +57,20 @@ test('late dashboard responses cannot overwrite a newer period, and failure perm
     assert.equal(h.calls[3].params.data.filter, 'month');
     h.close();
 });
+
+test('UPI tile follows each branch and keeps historical payments visible', () => {
+    const h = setup();
+    const tile = h.w.document.createElement('div');
+    tile.id = 'kpi-upi-tile';
+    tile.innerHTML = '<span id="kpi_upi"></span>';
+    h.w.document.body.appendChild(tile);
+    for (const [show, amount, hidden] of [[true, 0, false], [false, 0, true], [undefined, 12, false], [false, 0, true]]) {
+        h.d.loadOverview('day');
+        const response = result(100);
+        Object.assign(response.data.kpis, { show_upi: show, total_upi: amount });
+        h.calls.at(-1).ok(response);
+        assert.equal(tile.hidden, hidden);
+        assert.equal(tile.textContent, String(amount));
+    }
+    h.close();
+});
