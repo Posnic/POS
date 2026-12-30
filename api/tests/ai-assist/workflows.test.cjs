@@ -72742,7 +72742,8 @@ test('receipt exceptions exclude invalid category lines and withhold unverifiabl
   assert.deepEqual(corrected.presentation.stats.slice(-2),[['Bill adjustments','-2.00'],['Receipt total','58.00']]);
 });
 
-test('outlet exception reports check local windows and record only scoped denials',async()=>{
+test('outlet exception reports check local windows and record only scoped denials',async t=>{
+ await useReportTestZone(t,'Asia/Kolkata');
  const users=db.collection('users'),audit=db.collection('audit_log');
  await users.updateOne({_id:owner},{$set:{'access.report.read':true,'access.user.read':true,'access.sales.read':true}});
  await users.updateOne({_id:cashier},{$set:{username:'Nila'}});
@@ -91659,4 +91660,205 @@ test('manual mixed basket guidance checks each quantity and never reports a sale
  if(state==='unknown')assert.match(reply.answer,/Cloud access is unverified/);
  assert.ok(!reply.action&&!reply.proposal&&!reply.cash_review);
  assert.equal(await db.collection('sales').countDocuments(scope),0);
+});
+
+test('undated profit, discounts, cashier productivity and commission use the current outlet day',async t=>{
+  await useReportTestZone(t,'Asia/Kolkata');
+  await setMode('ask');
+  const users=db.collection('users');
+  await users.updateOne({_id:owner},{$set:{username:'Mira','access.report.read':true,'access.user.read':true,'access.expense.read':true}});
+  await users.updateOne({_id:cashier},{$set:{username:'Ravi'}});
+  const now=new Date(),sale={...scope,date:now,sale_process:'Add',payment_mode:'Cash',payment_status:'Paid',currencyCode:'INR',currencyDigits:2};
+  await db.collection('sales').insertMany([
+    {...sale,user_id:owner,items_total:100,sales_total:100,total_companyprice:30,discount:5},
+    {...sale,user_id:owner,items_total:200,sales_total:200,total_companyprice:90,discount:10},
+    {...sale,user_id:cashier,items_total:60,sales_total:60,total_companyprice:35,discount:20},
+    {...sale,user_id:owner,items_total:500,sales_total:500,total_companyprice:20,date:new Date(+now-86400000)},
+    {...sale,user_id:owner,items_total:720,sales_total:720,total_companyprice:10,branch_id:otherBranch}
+  ]);
+  await db.collection('expenses').insertOne({...scope,date:now,type:'debit',amount:25});
+  const snapshot=async()=>Promise.all(['sales','expenses','receivings','purchase_orders','ask_posnic_schedules'].map(n=>db.collection(n).find({}).sort({_id:1}).toArray()));
+  const before=await snapshot();
+  for(const [question,amount] of [
+    ['Calculate gross profit.','205.00'],
+    ['Calculate net profit.','180.00'],
+    ['Prepare a financial performance summary for the business owner.','180.00']
+  ]){
+    const reply=await ask(question);
+    assert.equal(reply.period,'today',question);
+    assert.ok(reply.answer.includes(amount),reply.answer);
+    if(question.startsWith('Prepare')){
+      assert.equal(reply.intent,'financial_summary');
+      assert.deepEqual(reply.presentation.rows.map(r=>r[1]),['360.00','155.00','205.00','25.00','180.00','50%']);
+    }
+    const restricted=await post('ask',{question},{bearer:staffToken});
+    assert.match(restricted.answer,/permission/);
+    assert.ok(!restricted.presentation&&!restricted.earnings_export);
+  }
+  for(const question of ['Which employee gives the most discounts?','Analyse employee discount patterns.']){
+    const reply=await ask(question);
+    assert.equal(reply.period,'today');
+    assert.deepEqual(reply.presentation.rows,[['Mira','INR',2,2,'100.0%','15.00'],['Ravi','INR',1,1,'100.0%','20.00']]);
+    await post('ask',{question},{bearer:staffToken,status:403});
+  }
+  for(const question of ['Compare cashier performance.','Calculate employee productivity using appropriate operational metrics.']){
+    const reply=await ask(question);
+    assert.equal(reply.period,'today');
+    assert.deepEqual(reply.presentation.rows,[['Mira','INR',2,'300.00','150.00',1,'2.00'],['Ravi','INR',1,'60.00','60.00',1,'1.00']]);
+    await post('ask',{question},{bearer:staffToken,status:403});
+  }
+  const pending=await ask('Calculate employee sales commissions.');
+  assert.match(pending.answer,/commission rate/);
+  const result=await post('ask',{question:'Use 2.5%',conversation_id:pending.conversation_id});
+  assert.equal(result.period,'today');
+  assert.deepEqual(result.presentation.rows,[['Mira',2,'INR 300.00','INR 7.50'],['Ravi',1,'INR 60.00','INR 1.50']]);
+  assert.deepEqual(await snapshot(),before);
+});
+
+test('undated exception reports compare recent till closes and respect stated opening hours',async t=>{
+  await useReportTestZone(t,'Asia/Kolkata');
+  await setMode('ask');
+  await db.collection('users').updateOne({_id:owner},{$set:{'access.report.read':true,'access.register.read':true,'access.user.read':true}});
+  const day=require('moment-timezone').tz('Asia/Kolkata').startOf('day');
+  const till=new ObjectId();
+  const close=(offset,delta,extra={})=>({...scope,register_id:till,register_name:'Counter A',register_status:'Closed',
+    register_closedate:day.clone().add(offset,'days').toDate(),closing_expected:500,closing_counted:500+delta,over_short:delta,...extra});
+  const registers=db.collection('cashregister');
+  await registers.insertMany([...Array.from({length:8},(_,i)=>close(-1-i,0)),close(0,-5),close(0,17,{branch_id:otherBranch})]);
+  const sales=db.collection('sales');
+  const bill=(sales_id,minutes,extra={})=>({...scope,date:day.clone().add(minutes,'minutes').toDate(),
+    sales_id,sale_process:'Add',payment_status:'Paid',sales_total:60,...extra});
+  await sales.insertMany([bill('early',1),bill('open',2),bill('prior',-1),bill('elsewhere',1,{branch_id:otherBranch})]);
+  const snapshot=async()=>Promise.all([registers,sales].map(c=>c.find({}).sort({_id:1}).toArray()));
+  const before=await snapshot();
+  const report=await ask('Identify unusual cash register discrepancies.');
+  assert.equal(report.period,'today');
+  assert.deepEqual(report.presentation.rows.map(r=>r.slice(1)),[['Short 5.00','0.00',8,'Unusual']]);
+  const hours=await ask('Find unusual transactions outside normal business hours.');
+  assert.match(hours.answer,/usual opening hours/);
+  const events=await post('ask',{question:'00:02 to 23:00',conversation_id:hours.conversation_id});
+  assert.equal(events.period,'today');
+  assert.deepEqual(events.presentation.rows.map(r=>r[1]),['early']);
+  assert.deepEqual(await snapshot(),before);
+});
+
+test('undated employee activity counts only current outlet events and distinct receipts',async t=>{
+  // Earlier permission checks intentionally leave audit events on the default outlet.
+  const outlet=new ObjectId(),branches=db.collection('branches');
+  await branches.insertOne({_id:outlet,license,branch_name:'Review counter',currency:'INR',time_zone:'Asia/Kolkata'});
+  t.after(()=>branches.deleteOne({_id:outlet,license}));
+  const users=db.collection('users');
+  await users.updateMany({_id:{$in:[owner,cashier]}},{$push:{branch_access:{branch_id:outlet}}});
+  await call(assistant+'access',{method:'PUT',body:{mode:'ask'},outlet});
+  await users.updateOne({_id:owner},{$set:{'access.report.read':true,'access.user.read':true}});
+  await users.updateOne({_id:cashier},{$set:{username:'Mira'}});
+  const day=require('moment-timezone').tz('Asia/Kolkata').startOf('day');
+  const records=db.collection('audit_log');
+  const event=(event,extra={})=>({...scope,branch_id:outlet,event,actor_user_id:cashier,at:day.toDate(),...extra});
+  const events=[event('login'),event('price_override',{entity_id:'A'}),event('price_override',{entity_id:'A'}),
+    event('price_override',{entity_id:'B',approved_by_user_id:owner}),event('price_override',{entity_id:'C'}),
+    event('cash_drop'),event('role_change'),event('cash_drop',{branch_id:otherBranch}),event('login',{at:new Date(day.valueOf()-1)})];
+  const added=await records.insertMany(events);
+  const ids={_id:{$in:Object.values(added.insertedIds)}};
+  t.after(()=>records.deleteMany(ids));
+  const before=await records.find(ids).sort({_id:1}).toArray();
+  for(const [question,intent,count] of [
+    ['Generate an employee activity report.','staff_activity',7],
+    ['Show sensitive operations performed by employees.','sensitive_activity',6],
+    ['Identify excessive manual price overrides.','override_activity',1],
+    ['Generate a complete operational audit report.','operational_audit',7]
+  ]){
+    const reply=await post('ask',{question},{outlet});
+    assert.equal(reply.intent,intent,reply.answer);
+    assert.equal(reply.period,'today');
+    assert.equal(reply.presentation.rows.length,count,reply.answer);
+    if(intent==='override_activity')
+      assert.deepEqual(reply.presentation.rows,[[day.format('YYYY-MM-DD'),'Mira','4','3']]);
+  }
+  assert.deepEqual(await records.find(ids).sort({_id:1}).toArray(),before);
+  const entry={...scope,branch_id:outlet,at:day.toDate(),actor_user_id:cashier,event:'access_denied',entity:'sales',details:{method:'PATCH',status:403}};
+  await records.insertOne(entry);
+  t.after(()=>records.deleteOne({_id:entry._id}));
+  const denied=await post('ask',{question:'Identify unauthorised actions.'},{outlet});
+  assert.equal(denied.period,'today');
+  assert.ok(denied.presentation.rows.some(r=>r[1]==='Mira'&&r[2]==='sales'&&r[3]==='PATCH'));
+});
+
+test('undated adjustment and cancellation reviews exclude other outlets and prior days',async t=>{
+  await useReportTestZone(t,'Asia/Kolkata');
+  await setMode('ask');
+  await db.collection('users').updateOne({_id:owner},{$set:{'access.report.read':true,'access.user.read':true}});
+  const day=require('moment-timezone').tz('Asia/Kolkata').startOf('day');
+  const invoices=db.collection('invoices'),logs=db.collection('stocklogs');
+  const inv=(invoice_id,extra={})=>({...scope,invoice_id,cancelled_by:cashier,created_by:owner,
+    cancelled_date:day.toDate(),status:'cancelled',total:40,currencyCode:'INR',currencyDigits:2,...extra});
+  const docs=[inv('A1'),inv('A2'),inv('A3',{branch_id:otherBranch}),inv('A4',{cancelled_date:new Date(day.valueOf()-1)})];
+  await invoices.insertMany(docs);
+  t.after(()=>invoices.deleteMany({_id:{$in:docs.map(d=>d._id)}}));
+  const itemId=await item('TEA-D',{name:'Loose tea'});
+  const entries=Array.from({length:9},(_,i)=>({...scope,view_item_id:itemId,item_name:'Loose tea',
+    date:day.clone().subtract(i,'days').toDate(),opening_balance:10,closing_balance:i?9:1,process:'Inventory count'}));
+  await logs.insertMany(entries);
+  t.after(()=>logs.deleteMany({_id:{$in:entries.map(d=>d._id)}}));
+  const snapshot=async()=>Promise.all([invoices,logs].map(c=>c.find({}).sort({_id:1}).toArray()));
+  const before=await snapshot();
+  const stock=await ask('Show unusual stock adjustments.');
+  assert.equal(stock.period,'today');
+  assert.equal(stock.stock_direction,'outliers');
+  const tea=stock.presentation.rows.find(r=>r[0]==='Loose tea');
+  assert.deepEqual(tea.slice(3,6),[10,1,-9]);
+  assert.match(tea[7],/above usual range/i);
+  for(const q of ['Identify suspicious refunds and cancelled invoices.','Identify repeated invoice cancellations.']){
+    const answer=await ask(q);
+    assert.equal(answer.period,'today');
+    assert.deepEqual(answer.presentation.rows.map(r=>r[2]).sort(),['A1','A2']);
+  }
+  assert.deepEqual(await snapshot(),before);
+});
+
+test('undated promotion review reconciles a loss with the current monthly business review',async t=>{
+  await useReportTestZone(t,'Asia/Kolkata');
+  await setMode('ask');
+  await db.collection('users').updateOne({_id:owner},{$set:{'access.report.read':true,'access.expense.read':true}});
+  const day=require('moment-timezone').tz('Asia/Kolkata').startOf('day');
+  const date=day.toDate(),calendar=new Date(day.format('YYYY-MM-DD')+'T00:00:00Z');
+  const offer={...scope,_id:new ObjectId(),calendar_zone:'Asia/Kolkata',code:'DEAL',start_date:calendar,end_date:calendar};
+  const bill={...scope,_id:new ObjectId(),sale_process:'Add',payment_status:'Paid',date,sales_total:60,total_companyprice:75,tax:0,items_total:60};
+  const redemption={...scope,date,code:offer.code,coupon_id:offer._id,sale_id:bill._id,discount:10,bill_total:60,voided:false};
+  const sales=db.collection('sales'),coupons=db.collection('coupons'),ledger=db.collection('coupon_redemptions');
+  await coupons.insertOne(offer);
+  await sales.insertOne(bill);
+  await ledger.insertOne(redemption);
+  t.after(()=>coupons.deleteOne({_id:offer._id}));
+  t.after(()=>ledger.deleteOne({_id:redemption._id}));
+  const report=await ask('Identify promotions with poor performance.');
+  assert.equal(report.intent,'promotion_losses');
+  assert.ok(report.presentation.rows.some(r=>r[0]==='DEAL'&&r[4]==='-15.00'&&r[5]==='Loss'),report.answer);
+  const review=await ask('Recommend actions to improve business performance.');
+  assert.equal(review.intent,'business_review');
+  assert.match(review.answer,/-15\.00/);
+  assert.deepEqual(await ledger.findOne({_id:redemption._id}),redemption);
+});
+
+test('undated shift and refund reports separate a sale from returns on another receipt',async t=>{
+  await useReportTestZone(t,'Asia/Kolkata');
+  await setMode('ask');
+  const users=db.collection('users');
+  await users.updateOne({_id:owner},{$set:{'access.report.read':true,'access.user.read':true}});
+  await users.updateOne({_id:cashier},{$set:{username:'Mira'}});
+  const date=require('moment-timezone').tz('Asia/Kolkata').startOf('day').toDate();
+  const shifts=db.collection('shifts'),sales=db.collection('sales');
+  const shift={...scope,user_id:cashier,clock_in:new Date(+date-60000),clock_out:new Date(+date+60000),status:'closed'};
+  await shifts.insertOne(shift);
+  t.after(()=>shifts.deleteOne({_id:shift._id}));
+  const bill={...scope,date,user_id:cashier,sale_process:'Add',payment_status:'Paid',sales_total:80,currencyCode:'INR',currencyDigits:2};
+  await sales.insertMany([bill,{...bill,_id:new ObjectId(),sales_total:90,branch_id:otherBranch}]);
+  const shiftReport=await ask('Compare performance across shifts.');
+  assert.equal(shiftReport.period,'today');
+  assert.deepEqual(shiftReport.presentation.rows.map(r=>[r[0],...r.slice(3)]),[['Mira',1,'INR 80.00','INR 80.00']]);
+  const returns=['R1','R2'].map(returnId=>({returnId,returnDate:date,returnObjId:new ObjectId(),itemsTotalAmount:15}));
+  await sales.insertOne({...bill,_id:new ObjectId(),sales_id:'B100',sale_process:'PartialReturn',items_return:returns.map(returnArray=>({returnArray}))});
+  const report=await ask('Identify unusual refund patterns.');
+  assert.equal(report.period,'today');
+  assert.deepEqual(report.presentation.rows.map(r=>r[2]).sort(),['B100 / R1','B100 / R2']);
 });
