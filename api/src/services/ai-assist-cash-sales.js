@@ -1414,9 +1414,7 @@ async function propose(
     (!addToCart || measuredSale) &&
     !reviewOnly &&
     !tender;
-  const verifyChoices =
-    (priced || conversationalPicker) &&
-    require('./ai-assist-verified-read').beforeWrite(req, preferences);
+  const verifyChoices = require('./ai-assist-verified-read').beforeWrite(req, preferences);
   const discount =
     /(?:[,.;]?\s+(?:with|less|(?:and\s+)?apply)\s+)(?:a\s+)?(\d+(?:\.\d+)?)\s*(?:%|percent)\s*(?:off|discount)$/i.exec(
       orderText
@@ -1474,6 +1472,8 @@ async function propose(
       return { ...guide, conversation_id };
     }
     if (error.picker) {
+      // Every picker must recheck current access, regardless of how it is displayed.
+      await verifyChoices();
       error.picker.quoted = quoted ? quoted[1] : null;
       if (priced) {
         if (tender) error.picker.tender = tender;
@@ -1532,7 +1532,6 @@ async function propose(
               sizes.every((row) => row.size) &&
               new Set(sizes.map((row) => row.size)).size === sizes.length
         ) {
-          if (!unit) await verifyChoices();
           const conversation_id = await platform.saveMessage(
             req,
             req.body.conversation_id,

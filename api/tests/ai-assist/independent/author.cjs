@@ -25,12 +25,25 @@ async function generate() {
   for (let i = 0; i < tasks.length; i += 5) {
     const file = path.join(dir, 'source-' + i + '.json');
     const prompt = JSON.stringify(tasks.slice(i, i + 5).map((x) => x.split('|')[1]));
-    if (!fs.existsSync(file)) {
-      const result = await provider.ask({ model, system, prompt, maxOutputTokens: 3000 });
-      fs.writeFileSync(file, JSON.stringify({ model, prompt, system, ...result }), { flag: 'wx' });
+    // Claim the batch before inference. Only the creator can write it. A
+    // partial record from an interrupted run must fail validation on resume.
+    let fd, raw;
+    try {
+      fd = fs.openSync(file, 'wx', 0o600);
+    } catch (error) {
+      if (error.code !== 'EEXIST') throw error;
+      raw = fs.readFileSync(file, 'utf8');
     }
-    const raw = fs.readFileSync(file, 'utf8'),
-      result = JSON.parse(raw);
+    if (fd !== undefined) {
+      try {
+        const batch = await provider.ask({ model, system, prompt, maxOutputTokens: 3000 });
+        raw = JSON.stringify({ model, prompt, system, ...batch });
+        fs.writeFileSync(fd, raw);
+      } finally {
+        fs.closeSync(fd);
+      }
+    }
+    const result = JSON.parse(raw);
     if (result.prompt !== prompt || result.system !== system || result.model !== model)
       throw Error('Author inputs changed');
     const rows = JSON.parse(

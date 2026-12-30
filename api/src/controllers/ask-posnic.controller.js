@@ -1153,14 +1153,13 @@ class AskPosnicController {
         req.user,
         req.assistAccess?.cloud && platform.capabilityAllowed(preferences, 'insights', req.user)
       );
-      // Only open multi-outlet reports need a fresh assignment check.
-      let visibleOutlets;
-      if (req.body.recheck_outlets === true) {
-        visibleOutlets =
-          req.assistAccess?.cloud && platform.capabilityAllowed(preferences, 'insights', req.user)
-            ? [...(await outletInsights.historyAccess(req))]
-            : [];
-      }
+      // Resolve visibility from current server permissions. The client only
+      // specifies whether it needs the resulting list for open cards.
+      const assignedOutlets =
+        req.assistAccess?.cloud && platform.capabilityAllowed(preferences, 'insights', req.user)
+          ? await outletInsights.historyAccess(req)
+          : new Set();
+      const visibleOutlets = req.body.recheck_outlets === true ? [...assignedOutlets] : undefined;
       if (restriction || visible || visibleOutlets) {
         const send = res.json;
         res.json = (payload) => {

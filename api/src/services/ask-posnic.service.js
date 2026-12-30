@@ -43,10 +43,10 @@ function comparisonDays(question) {
 }
 
 function productComparison(question) {
-  const text = String(question || '')
-    .trim()
-    .replace(/[?!.]+$/, '')
-    .replace(/\s+/g, ' ');
+  const original = String(question || '').trim();
+  let end = original.length;
+  while (end && '?!.'.includes(original[end - 1])) end--;
+  const text = original.slice(0, end).replace(/\s+/g, ' ');
   if (!/^(?:please )?compare /i.test(text)) return;
   // A complete unfiltered question must win before treating any of its
   // words (e.g. "the" in "for the last seven days") as an item name.
@@ -56,13 +56,46 @@ function productComparison(question) {
     require('./ai-assist-income-language').periodComparison(text)
   )
     return;
-  const after = /^(.*) for (.+)$/i.exec(text);
-  const before =
-    /^(?:please )?compare (?:sales|revenue) (?:for|of|from) (.+?)(?: ((?:for |in |over |this |last |previous |past |the last |the past |\d+ ).+|today|yesterday))?$/i.exec(
-      text
-    );
-  const named =
-    /^(?:please )?compare (.+?) (?:sales|revenue)(?: (?:(?:for|in|over) )?(.+))?$/i.exec(text);
+  // Token positions separate an item from its period without reinterpreting
+  // the name. Keep the original spelling when building the catalogue query.
+  const words = text.split(' ');
+  const lower = words.map((word) => word.toLowerCase());
+  const lastFor = lower.lastIndexOf('for');
+  const after =
+    lastFor > 0 && lastFor < words.length - 1
+      ? [text, words.slice(0, lastFor).join(' '), words.slice(lastFor + 1).join(' ')]
+      : null;
+  const start = lower[0] === 'please' ? 2 : 1;
+  const metric = (word) => word === 'sales' || word === 'revenue';
+  let before, named;
+  if (
+    metric(lower[start]) &&
+    ['for', 'of', 'from'].includes(lower[start + 1]) &&
+    words[start + 2]
+  ) {
+    const first = start + 2;
+    let date = first + 1;
+    for (; date < words.length; date++) {
+      const word = lower[date];
+      if (
+        date === words.length - 1
+          ? ['today', 'yesterday'].includes(word)
+          : ['for', 'in', 'over', 'this', 'last', 'previous', 'past'].includes(word) ||
+            (word === 'the' &&
+              ['last', 'past'].includes(lower[date + 1]) &&
+              date + 2 < words.length) ||
+            /^\d+$/.test(word)
+      )
+        break;
+    }
+    before = [text, words.slice(first, date).join(' '), words.slice(date).join(' ')];
+  }
+  const metricAt = lower.findIndex((word, index) => index > start && metric(word));
+  if (metricAt !== -1) {
+    let date = metricAt + 1;
+    if (date + 1 < words.length && ['for', 'in', 'over'].includes(lower[date])) date++;
+    named = [text, words.slice(start, metricAt).join(' '), words.slice(date).join(' ')];
+  }
   for (const match of [after, before, named]) {
     // Keep unfiltered totals and other report dimensions with their normal routes.
     if (

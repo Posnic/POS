@@ -46,6 +46,7 @@ jest.mock('../../../src/services/campaign.service', () => ({}));
 jest.mock('../../../src/services/ask-posnic-runner.service', () => ({}));
 jest.mock('../../../src/services/ask-posnic-outlet-insights.service', () => ({
   asksBranchCount: () => false,
+  historyAccess: jest.fn(async () => new Set(['outlet'])),
 }));
 
 const platform = require('../../../src/services/ask-posnic-platform.service');
@@ -71,6 +72,20 @@ beforeEach(() => {
   platform.retrieve.mockResolvedValue([]);
   platform.currentMatches.mockImplementation(async (_req, matches) => matches);
   sync.sync.mockResolvedValue();
+});
+
+test('outlet visibility is checked on the server and returned only for open cards', async () => {
+  const { historyAccess } = require('../../../src/services/ask-posnic-outlet-insights.service');
+  for (const requested of [false, true]) {
+    const req = request('Hello');
+    req.body.recheck_outlets = requested;
+    const res = response();
+    await controller.ask(req, res);
+    expect(historyAccess).toHaveBeenCalledWith(req);
+    const [payload] = res.json.mock.calls[0];
+    expect(payload.visible_outlets).toEqual(requested ? ['outlet'] : undefined);
+  }
+  expect(historyAccess).toHaveBeenCalledTimes(2);
 });
 
 test('a greeting needs no provider or knowledge synchronization', async () => {
