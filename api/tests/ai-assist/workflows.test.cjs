@@ -76877,6 +76877,19 @@ if(process.env.INVOICE_BROWSER_DIR)for(const width of [390,768,1280]){
  });
 }
 
+test('Community low stock purchase schedules explain the Cloud requirement and never create orders',async()=>{
+  cloud=false;
+  for(const question of ['Every Monday draft low stock POs with a budget of Rs. 1,200.50 at 8:30 am',
+    'Every Monday draft low stock POs under 100 including delivery',
+    'Every Monday draft low stock POs with a limit of 100 per supplier']){
+    const reply=await ask(question);
+    assert.equal(reply.answer,'Scheduled reports require Posnic Cloud.\nNothing was scheduled or sent.',question);
+    assert.ok(!reply.schedule_setup&&!reply.proposal&&!reply.action);
+  }
+  assert.equal(await db.collection('ask_posnic_schedules').countDocuments({}),0);
+  assert.equal(await db.collection('purchase_orders').countDocuments({}),0);
+});
+
 test('weekly low stock limits keep grouping, local time and one shared budget through approval',async t=>{
  const users=db.collection('users');
  await users.updateOne({_id:owner},{$set:{email:'inventory-manager@example.invalid','access.receiving.write':true,'access.report.read':true}});
@@ -85957,6 +85970,8 @@ test('stock follow-ups reuse the comparison and read fresh outlet balances, neve
   await askStock('Yes','low_stock',n=>n<=4);
   await askStock('What about yesterday?','clarification');
   await askStock('How to find low stock?','help');
+  await askStock('Which ones?','low_stock',n=>n<=4);
+  await askStock('How to find a sale?','help');
   const unrelated=await post('ask',{question:'Which ones?',conversation_id},auth);
   assert.equal(unrelated.intent,'help');
   assert(!unrelated.presentation&&!unrelated.metrics?.length&&!unrelated.link);

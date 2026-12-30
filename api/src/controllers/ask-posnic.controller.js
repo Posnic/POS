@@ -1345,8 +1345,12 @@ class AskPosnicController {
           await platform.saveMessage(req, data.conversation_id, 'assistant', data);
           return res.json({ type: 'success', data });
         }
+        const recurringPurchases =
+          schedules.monitors.get('replenishment').matches(question) &&
+          /\b(?:daily|weekly|monthly|every|each|whenever|automatically)\b/i.test(question);
         const requested =
-          (schedules.recurringReview(question) ||
+          (recurringPurchases ||
+            schedules.recurringReview(question) ||
             /\b(?:schedule|send|forward me|email|notify|alert|monitor|remind|automatically)\b/i.test(
               question
             )) &&
@@ -1358,7 +1362,11 @@ class AskPosnicController {
                 requireLastMessage: true,
               })
             : null;
-        if (requested?.report || previous?.schedule_help) {
+        if (
+          requested?.report ||
+          (recurringPurchases && requested?.clarification) ||
+          previous?.schedule_help
+        ) {
           const data = {
             intent: 'help',
             answer: 'Scheduled reports require Posnic Cloud.\nNothing was scheduled or sent.',
