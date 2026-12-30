@@ -21,13 +21,16 @@ async function claimImport(reviews, filter) {
   );
   if (!claimed.modifiedCount) return null;
   const owner = { _id: filter._id, session: filter.session, run, state: 'executing' };
-  const current = await reviews.findOne(owner, { projection: { writes: 1, history: 1 } });
+  const current = await reviews.findOne(owner, {
+    projection: { writes: 1, history: 1, 'counts.fingerprint': 1 },
+  });
   if (!current) throw new Error('Import ownership changed.');
   const writes = current.writes || [];
   return {
     owner,
     writes,
     history: current.history,
+    reviewedFingerprint: current.counts?.fingerprint,
     async prepare(index, before, history) {
       const prior = writes[index];
       const write = prior || {

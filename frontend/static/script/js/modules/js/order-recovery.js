@@ -57,12 +57,19 @@
                     var journal = PosnicPro.sales.submissionJournal();
                     var saved = holding ? journal.saveHold(JSON.parse(params.data)) : journal.save(JSON.parse(params.data));
                     if (saved.state !== 'pending') return;
+                    var settled = false, receipt;
                     busy.add(key); render();
                     PosnicPro.post(params, function (response) {
+                        if (settled) return;
+                        settled = true;
                         try {
                             if (response.type !== 'success') throw new Error(response.message || t('lang_submission_save_failed','Could not save the order.'));
                             PosnicPro.sales.submissionJournal().confirm(entry, response);
-                            if (entry.payload.quick_sale) PosnicPro.sales.quickSale.receipt(response.data, entry.payload);
+                            if (entry.payload.quick_sale) {
+                                receipt = node('p');
+                                receipt.setAttribute('role', 'status');
+                                PosnicPro.sales.quickSale.receipt(response.data, entry.payload, receipt);
+                            }
                             // Retry may be the first request to reach checkout. Only the
                             // fresh paid-sale marker can authorize an automatic command.
                             if (!holding && response.data.drawerSale &&
@@ -72,8 +79,13 @@
                             }
                             PosnicPro.alert('success', response.message || t('lang_submission_saved','Order saved'));
                         } catch (error) { PosnicPro.alert('error', error.message); }
-                        finally { busy.delete(key); render(); refresh(); }
+                        finally {
+                            busy.delete(key); render(); refresh();
+                            if (receipt && dialog && dialog.open) dialog.lastElementChild.before(receipt);
+                        }
                     }, function (xhr) {
+                        if (settled) return;
+                        settled = true;
                         var rejection;
                         try {
                             var response = xhr && xhr.responseJSON;

@@ -233,6 +233,9 @@
   "An error occurred while verifying the token": [
     "src/controllers/auth.controller.js"
   ],
+  "An import is unfinished. Review the original CSV and outlet before retrying.": [
+    "src/repositories/item.repository.js"
+  ],
   "An invoice id is required": [
     "src/repositories/quote.repository.js"
   ],
@@ -438,6 +441,12 @@
   ],
   "Branches retrieved successfully": [
     "src/controllers/branches.controller.js"
+  ],
+  "CSV row ": [
+    "src/repositories/item.repository.js"
+  ],
+  "CSV validation failed. Correct the listed fields. Nothing was imported.": [
+    "src/repositories/item.repository.js"
   ],
   "CSV validation failed. Correct the listed required fields and numbers; nothing was imported.": [
     "src/repositories/item.repository.js"
@@ -1599,6 +1608,9 @@
   "Image was deleted": [
     "src/controllers/settings.controller.js"
   ],
+  "Import already completed. ": [
+    "src/repositories/item.repository.js"
+  ],
   "Import interrupted. Resume this approval to check saved rows and finish the remaining products.": [
     "src/services/ai-assist-files.js"
   ],
@@ -1862,6 +1874,9 @@
     "src/routes/items.routes.js"
   ],
   "Items added to this channel": [
+    "src/repositories/item.repository.js"
+  ],
+  "Items changed after import recovery. Review the current items and import a revised CSV. Nothing was written.": [
     "src/repositories/item.repository.js"
   ],
   "Items marked served": [

@@ -5570,6 +5570,7 @@ class SalesRepository {
         );
         const counterAmount =
           originalLine?.item_status === 'instant' &&
+          originalLine.track_inventory === false &&
           String(rawItemId) === require('../services/quick-sale').identity(saleDocument.license);
         const instant =
           counterAmount ||
@@ -6114,6 +6115,7 @@ class SalesRepository {
             ) || {};
           if (
             sourceLine.item_status === 'instant' &&
+            sourceLine.track_inventory === false &&
             String(rawItemId) === require('../services/quick-sale').identity(saleDocument.license)
           )
             continue;

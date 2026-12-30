@@ -55,6 +55,7 @@ jest.mock('../../../src/models/base.model', () => {
   function MockBaseModel(c) {
     this.collectionName = c;
   }
+  MockBaseModel.prototype.getCollection = jest.fn();
   MockBaseModel.prototype.toObjectId = jest.fn((id) => id);
   MockBaseModel.prototype.findOne = jest.fn(async function (query) {
     const collection = await this.getCollection(this.collectionName);
@@ -118,7 +119,15 @@ describe('ItemRepository', () => {
       aggregate: jest.fn().mockReturnValue(mkAgg([])),
     };
     repo = new ItemRepository();
-    repo.getCollection = jest.fn().mockResolvedValue(col);
+    BaseModel.prototype.getCollection.mockResolvedValue({
+      find: jest.fn().mockReturnValue({ toArray: async () => [] }),
+    });
+    const ledger = {
+      findOne: jest.fn().mockResolvedValue(null),
+      find: jest.fn(() => ({ toArray: async () => [] })),
+      replaceOne: jest.fn().mockResolvedValue({ matchedCount: 1 }),
+    };
+    repo.getCollection = jest.fn(async (name) => (name === 'csv_import_history' ? ledger : col));
   });
 
   afterEach(() => {
@@ -491,6 +500,7 @@ describe('ItemRepository', () => {
         licenseId: FAKE_LICENSE,
       });
       expect(r.status).toBe(true);
+      expect(col.findOne.mock.calls[0][1]).toEqual({ projection: { last_import_write: 0 } });
       const lookupFilter = col.findOne.mock.calls[0][0];
       expect(lookupFilter.license.toString()).toBe(FAKE_LICENSE);
       expect(lookupFilter.$or[0]['branch_access.branch_id'].toString()).toBe(FAKE_BRANCH);
@@ -1242,6 +1252,8 @@ describe('ItemRepository', () => {
         unit: 'qty',
         sort_order: 0,
       };
+      const priceHistory = { updateOne: jest.fn().mockResolvedValue({ matchedCount: 1 }) };
+      BaseModel.getDb = jest.fn().mockResolvedValue({ collection: () => priceHistory });
       // The FIRST findOne is the existence check and finds a match; the later
       // supplier/category/tax/unit lookups fall through to the null default.
       col.findOne.mockResolvedValueOnce({
@@ -1250,11 +1262,17 @@ describe('ItemRepository', () => {
         itemid: 'SKU1',
         image: 'kept.jpg',
       });
+      const stored = { _id: FAKE_ID, itemid: 'SKU1', last_import_write: 'internal' };
+      col.find.mockImplementation((query) => mkChain(query?._id?.$in ? [stored] : []));
       const r = await repo.importItems([item], { branchId: FAKE_BRANCH, licenseId: FAKE_LICENSE });
       expect(r.status).toBe(true);
+      expect(r.data).toEqual([{ _id: FAKE_ID, itemid: 'SKU1' }]);
+      expect(stored.last_import_write).toBe('internal');
       // Updated in place, not inserted as a duplicate.
       expect(col.updateOne).toHaveBeenCalled();
-      const [, update] = col.updateOne.mock.calls[col.updateOne.mock.calls.length - 1];
+      const [, update] = col.updateOne.mock.calls.find(
+        ([, change]) => change.$set?.selling_price === 12
+      );
       // The new price is written...
       expect(update.$set.selling_price).toBe(12);
       // ...but image and multi_image are never touched.
@@ -1328,6 +1346,32 @@ describe('ItemRepository', () => {
       BaseModel.getDb = jest.fn().mockResolvedValue(db);
       return inserted;
     };
+
+    test.each([
+      [0, 0, 0],
+      [0, 1, 1],
+      [1, 1, 2],
+    ])(
+      'ordinary CSV counts only new history inserts (%i, %i) as %i repairs',
+      async (first, second, expected) => {
+        const updateOne = jest
+          .fn()
+          .mockResolvedValueOnce({ upsertedCount: first, matchedCount: 1 - first })
+          .mockResolvedValueOnce({ upsertedCount: second, matchedCount: 1 - second });
+        BaseModel.getDb = jest.fn().mockResolvedValue({ collection: () => ({ updateOne }) });
+        const count = await repo.logItemChanges(
+          { _id: FAKE_ID, name: 'Pen', branch_id: FAKE_BRANCH },
+          { selling_price: 10, company_price: 8 },
+          { selling_price: 12, company_price: 9 },
+          {},
+          'Import',
+          undefined,
+          { csv: true, importStamp: FAKE_ID, at: new Date() }
+        );
+        expect(updateOne).toHaveBeenCalledTimes(2);
+        expect(count).toBe(expected);
+      }
+    );
 
     test('records only the fields that changed, tagged with label and value_type', async () => {
       const inserted = withDb();

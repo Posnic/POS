@@ -246,7 +246,7 @@ class StockLogsRepository extends BaseModel {
         note: logData.note || '',
         date: logDate,
         created_date: logDate,
-        updated_date: logDate,
+        updated_date: logData.linkedHistoryWrite === true ? new Date() : logDate,
         action: logData.action,
         stocklog: stockLogStatus,
         opening_balance: openingBalance,

@@ -183,6 +183,11 @@ module.exports = {
          otherwise it would be refused as belonging to no group. */
       const { level, ...values } = body;
       if (
+        ['quick_sale_name', 'quick_sale_method'].some((key) => Object.hasOwn(values, key)) &&
+        !require('../utils/access-resolver').moduleAccessAllowed(req.user, 'setting', 'write')
+      )
+        return fail(res, 'Unauthorized access', 403);
+      if (
         Object.hasOwn(values, 'allow_sale_hard_delete') &&
         !require('../utils/account-authority').installationOwner(req.user)
       ) {
