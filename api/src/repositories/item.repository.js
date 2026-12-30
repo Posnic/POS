@@ -2899,7 +2899,7 @@ class ItemRepository extends BaseModel {
         filter.$or = [{ 'branch_access.branch_id': branchObjectId }, { branch_id: branchObjectId }];
       }
 
-      const item = await collection.findOne(filter);
+      const item = await collection.findOne(filter, { projection: { last_import_write: 0 } });
       if (!item) {
         return {
           status: false,

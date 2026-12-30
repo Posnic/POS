@@ -500,6 +500,7 @@ describe('ItemRepository', () => {
         licenseId: FAKE_LICENSE,
       });
       expect(r.status).toBe(true);
+      expect(col.findOne.mock.calls[0][1]).toEqual({ projection: { last_import_write: 0 } });
       const lookupFilter = col.findOne.mock.calls[0][0];
       expect(lookupFilter.license.toString()).toBe(FAKE_LICENSE);
       expect(lookupFilter.$or[0]['branch_access.branch_id'].toString()).toBe(FAKE_BRANCH);
