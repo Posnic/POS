@@ -214,3 +214,31 @@ test('the endpoint exists and is a POST', () => {
   assert.match(routes, /router\.post\('\/demo', bindController\(itemsController\.reseedDemoData\)\)/);
   assert.match(routes, /router\.delete\('\/demo', bindController\(itemsController\.purgeDemoData\)\)/);
 });
+
+test('a late onboarding response on Return Sale does not trigger the shared error toast', () => {
+  const alerts = [];
+  const status = [];
+  const settings = { demoProgress: { open() {}, close: (msg, ok) => status.push([msg, ok]) } };
+  const client = { settings, alert: (type, msg) => alerts.push([type, msg]) };
+  let reject;
+  const $ = () => ({ remove() {} });
+  $.ajax = () => ({ done() {}, fail(fn) { reject = fn; } });
+  const context = {
+    PosnicPro: client, API_URL: '/api/', $, navigator: { userAgent: 'Electron/43' },
+    window: { addEventListener() {}, location: { pathname: '/dashboard.html', hash: '#/setup' } },
+    localStorage: { getItem() {}, setItem() {} }, console: { log() {}, error() {} }, setTimeout() {},
+  };
+  const vm = require('node:vm');
+  vm.runInNewContext(read('frontend', 'static', 'script', 'js', 'core', 'ajax.js'), context);
+  vm.runInNewContext(blockAt(settingsJs, 'PosnicPro.settings.installIntroSamples = function (options)'), context);
+  settings.installIntroSamples({ title: 'Samples' });
+  context.window.location.hash = '#/sales/return';
+  reject({ status: 400, responseJSON: {
+    type: 'error', message: 'The sample data is already here - switch Demo Data on to see it.',
+  } });
+  assert.deepStrictEqual(alerts, []);
+  assert.deepStrictEqual(status, [[null, true]]);
+  client.post({ url: 'sales/return', data: '{}' }, () => {}, () => {});
+  reject({ status: 400, responseJSON: { type: 'error', message: 'Invalid quantity' } });
+  assert.deepStrictEqual(alerts, [['error', 'Invalid quantity']]);
+});
