@@ -72796,6 +72796,77 @@ test('one personal coupon across two competing tills',async()=>{
  if(process.env.COUPON_RACE)fs.writeFileSync(process.env.COUPON_RACE,JSON.stringify({requests,calls,sales,ledger,stock,available,entries},null,2));
 });
 
+test('quantity discount setup routes spoken offers to review and discounts qualifying SKU units at checkout',async t=>{
+ await db.collection('users').updateOne({_id:owner},{$set:{'access.branch.write':true,'access.item.read':true}});
+ const coke=await item('C-500',{name:'Coke 500ml',selling_price:40,tax_type:'inclusive',available_quantity:30});
+ const diet=await item('DIET',{name:'Diet Coke',selling_price:90,tax_type:'inclusive',available_quantity:30});
+ const coupons=db.collection('coupons');
+ await setMode('auto');
+ const start=async()=>{
+   const first=await ask('Create quantity-based discounts.');
+   assert.equal(first.intent,'catalog_setup',first.answer);
+   return question=>post('ask',{question,conversation_id:first.conversation_id});
+ };
+ const orders=db.collection('purchase_orders'),items=db.collection('items');
+ const originalOrders=await orders.countDocuments(scope);
+ const inventory=()=>items.find({_id:{$in:[coke,diet]}}).sort({itemid:1}).toArray();
+ const before=await inventory();
+ const code='BULK3OFF10';
+ for(const q of ['10 percent off 3 or more SKU C-500','10% off 3+ SKU C-500','10% off for 3 or more Coke 500ml','buy 3 or more Coke 500ml get 10% off?']){
+   const r=await (await start())(q);
+   assert.equal(r.catalog_kind,'quantity_coupon',r.answer);
+   assert.deepEqual(r.presentation.rows.slice(0,3),[['Checkout code',code],['Offer','10% off 3 or more'],['Products','Coke 500ml · SKU C-500']]);
+   await post('reviews/'+r.proposal+'/cancel');
+ }
+ for(const q of ['buy 3 Coke 500ml get 10% off only today','buy 3 Coke 500ml get 10% off for VIP customers','10% off 3 or more except tea']){
+   const limited=await (await start())(q);
+   assert.equal(limited.intent,'catalog_setup',q+' '+limited.answer);
+   assert.match(limited.answer,/No coupon was created/);
+   assert.ok(!limited.proposal&&!limited.purchase_review);
+ }
+ const free=await (await start())('buy 2 get 1 free');
+ assert.equal(Object.fromEntries(free.presentation.rows).Offer,'Buy 2, get 1 free');
+ await post('reviews/'+free.proposal+'/cancel');
+ const unrelated=await start();
+ await unrelated('how to find low stock ?');
+ assert.ok(!(await unrelated('10% off 3 or more')).proposal);
+ const review=await (await start())('buy 3 Coke 500ml get 10% off');
+ assert.equal(review.catalog_kind,'quantity_coupon',review.answer);
+ assert.ok(review.proposal&&!review.purchase_review);
+ assert.equal(await coupons.countDocuments({...scope,code}),0);
+ assert.deepEqual(await inventory(),before);
+ const confirm='reviews/'+review.proposal+'/confirm';
+ await post(confirm);
+ const saved=await coupons.findOne({...scope,code});
+ t.after(()=>coupons.deleteOne({...scope,_id:saved._id}));
+ assert.equal(saved.quantity_rule.item,String(coke));
+ const lines=[{id:String(coke),qty:3,total:120},{id:String(diet),qty:3,total:270}];
+ const quote=rows=>require('../../src/services/coupon-quantity').quote(saved.quantity_rule,rows);
+ assert.equal(quote([lines[1]]).valid,false);
+ assert.equal(quote([{...lines[0],qty:2,total:80},lines[1]]).valid,false);
+ assert.equal(quote([{...lines[0],qty:4,total:160},lines[1]]).discount,16);
+ const valid=await call('/api/coupons/validate',{method:'POST',body:{code,billTotal:390,lines}});
+ assert.equal(valid.discount,12);
+ assert.deepEqual(await inventory(),before);
+ const body={coupon_code:code,coupon_quote:12,billing_transaction_id:'setup-quantity-coke',sales_total:390,payment_mode:'Cash',multi_payment:{Cash:378},
+   items:lines.map(l=>({item_id:l.id,item_name:l.id===String(coke)?'Coke 500ml':'Diet Coke',item_quantity:l.qty,item_price_total:l.total,sale_inline_item_price:l.total/l.qty,tax:0,tax_type:'inclusive'}))};
+ await call('/api/sales',{method:'POST',body});
+ const bill=await db.collection('sales').findOne({...scope,coupon_code:code});
+ assert.equal(bill.sales_total,378);
+ assert.equal(bill.coupon_discount_value,12);
+ assert.equal(await orders.countDocuments(scope),originalOrders);
+});
+
+test('Community quantity discounts guide setup without issuing a coupon or purchasing stock',async()=>{
+ cloud=false;subscriptionState='community';
+ const first=await ask('Create quantity-based discounts.');
+ const next=await post('ask',{question:'buy 3 Coke 500ml get 10% off',conversation_id:first.conversation_id});
+ for(const r of [first,next]){
+   assert.match(r.answer,/Marketing.*Coupons.*\n.*Nothing changed/);
+   assert.ok(!r.proposal&&!r.purchase_review);
+ }
+});
+
 test('quantity coupon edits replace only the current pending review and retain unchanged terms',async t=>{
  await db.collection('users').updateOne({_id:owner},{$set:{'access.branch.write':true,'access.item.read':true}});
  await setMode('auto');

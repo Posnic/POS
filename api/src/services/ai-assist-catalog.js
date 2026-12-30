@@ -1922,8 +1922,9 @@ async function propose(req, question, op, replaces) {
         'What ongoing discount should Wholesale customers get? Reply with a percentage, or a different group name and percentage.',
       seasonal_coupon:
         'Choose a coupon code, discount and dates. The offer follows the outlet calendar.',
-      quantity_coupon:
-        'Choose the quantity needed for a discount. Leave the SKU blank to include all eligible products.',
+      quantity_coupon: op.unmatchedTerms
+        ? 'I couldn’t match all the offer conditions. No coupon was created.\nCheck the conditions in Marketing → Coupons before saving.'
+        : 'Choose the quantity needed for a discount. Leave the SKU blank to include all eligible products.',
       customer_contact:
         'Identify the customer by their current name or phone number. Review one contact change at a time.',
     };

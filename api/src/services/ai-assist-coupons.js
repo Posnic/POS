@@ -89,6 +89,64 @@ function quantityEdit(input) {
     return { rule: offer.rule, rate: offer.rate };
 }
 
+// Only an immediate setup reply can omit the creation verb. Keep the product
+// text intact, including sizes, and let the regular coupon validator decide.
+async function setupQuantity(req, question) {
+  if (
+    !req.body.conversation_id ||
+    req.body.cart_review ||
+    req.body.checkout_draft ||
+    question.length > 300
+  )
+    return;
+  const input = question
+    .trim()
+    .replace(/\s+/g, ' ')
+    .replace(/^please /i, '')
+    .replace(/[.?!]+$/, '')
+    .trim();
+  const buy =
+    /^buy (\d+|[a-z]+)(?: or more)?(?: (.+?))?,? (?:and )?get (\d+(?:\.\d{1,2})?) *(?:%|percent) off((?: (?:this|next) weekend)?)$/i.exec(
+      input
+    );
+  const rate =
+    /^(\d+(?:\.\d{1,2})?) *(?:%|percent) off (?:for )?(?:when buying )?(\d+|[a-z]+)(?:\+| or more)(?= |$)(.*)$/i.exec(
+      input
+    );
+  let command;
+  if (buy) {
+    const product = buy[2] && !/^(?:units?|items?)$/i.test(buy[2]) ? buy[2] : '';
+    command = buy[3] + '% off ' + buy[1] + ' or more' + (product ? ' on ' + product : '') + buy[4];
+  } else if (rate) command = rate[1] + '% off ' + rate[2] + ' or more' + rate[3];
+  else if (/^buy .+ get \w+ free(?: |$)/i.test(input)) command = input;
+  else if (!/^buy .+ get \d+(?:\.\d+)? *(?:%|percent) off\b/i.test(input)) return;
+  const last = await platform.previousAnswer(req, req.body.conversation_id, {
+    requireLastMessage: true,
+  });
+  const branch = String(req.tenantContext.branchId);
+  if (!req.assistAccess.cloud) {
+    if (
+      req.assistAccess.state === 'community' &&
+      last?.intent === 'help' &&
+      last.quantityGuide === branch
+    )
+      return { kind: 'quantity_coupon', manualOnly: true };
+    return;
+  }
+  if (
+    last?.intent !== 'catalog_setup' ||
+    last.catalog_kind !== 'quantity_coupon' ||
+    last.catalog_branch !== branch
+  )
+    return;
+  const offer =
+    command &&
+    !/\b(?:customers?|members?|except|unless|excluding|only|limited to)\b/i.test(input) &&
+    parse('Create ' + command);
+  if (offer?.kind === 'quantity_coupon') return offer;
+  return { kind: 'quantity_coupon', setup: true, unmatchedTerms: true };
+}
+
 async function followQuantity(req, text) {
   if (!req.body.conversation_id) return;
   const input = text
@@ -667,4 +725,13 @@ function modelCommand(kind, fields, question) {
     return base + ' for customer ' + fields.customer;
   return null;
 }
-module.exports = { followQuantity, selection, parse, review, preview, confirm, modelCommand };
+module.exports = {
+  setupQuantity,
+  followQuantity,
+  selection,
+  parse,
+  review,
+  preview,
+  confirm,
+  modelCommand,
+};
