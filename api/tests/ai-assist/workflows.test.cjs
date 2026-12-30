@@ -41794,6 +41794,20 @@ test('spoken invoice amounts keep paise, currency and tender through review with
   },null,2));
 });
 
+test('community gives two-line payment report guidance for spoken tender pairs',async()=>{
+  cloud=false;
+  const measure=require('../../src/services/ai-assist-daily-measure');
+  for(const q of ['How much did we pull in total yesterday, cash and cards both?',
+    'Hey, just catching up—how much did we collect total today, UPI and cash together?']){
+    const reply=await ask(q);
+    assert.match(reply.answer,/Payment Report/,reply.answer);
+    assert.equal(reply.answer.split('\n').length,2);
+    assert.ok(!reply.action&&!reply.collection);
+  }
+  for(const suffix of ['for Sam','except UPI','and last week','before noon'])
+    assert.equal(measure.paymentSelection('How much did we pull in total yesterday, cash and cards both '+suffix),undefined);
+});
+
 test('community invoice references give manual steps without booking a sale or payment', async () => {
   cloud = false;
   for (const [question, expected] of [

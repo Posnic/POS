@@ -246,6 +246,16 @@ function parseMeasure(question) {
     .replaceAll('?', ' ? ')
     .replace(/[¿,…\u2014]+|\.{3}/gu, ' ')
     .trim();
+  // Only a complete daily request can use the manual two-method guide.
+  const spoken = text.replace(/\s+/g, ' ').replace(/^(?:hey )?(?:just )?catching up /, '');
+  if (
+    /^how much did we (?:pull in|take in|collect|ring up) (?:in total|total|altogether) (?:today|yesterday) (?:from |for )?(?:both )?(?:cash|cards?|upi) *(?:and|&|\+) *(?:cash|cards?|upi)(?: both| together| combined)?$/.test(
+      spoken
+    )
+  ) {
+    const modes = require('./ask-posnic-scheduled-financials').tenderPair(spoken);
+    if (modes) return { intent: 'payment_mix', locale: 'en', modes };
+  }
   // A single method asks for its allocated share, including split tenders.
   // Keep explicit receipt totals, counts and employee filters on their own paths.
   const method =
