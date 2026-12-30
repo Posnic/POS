@@ -21,6 +21,27 @@ function performancePeriod(text) {
     );
   return match?.[1].toLowerCase();
 }
+// Correct the report subject locally so a product or customer name is never rewritten.
+function reportSubject(text) {
+  return text.replace(
+    /\b(?:buisness|bussiness|busines|busness|buisiness|bussines|buissness)\b/gi,
+    'business'
+  );
+}
+
+function performanceQuestion(text) {
+  const subject = reportSubject(text).trim().replace(/\s+/g, ' ');
+  return (
+    /^(?:(?:please |can you |could you )?tell me )?how(?:['’]s|s| is| was| did) (?:(?:my|our|the) )?(?:business|shop|store|outlet)(?: (?:doing|going|performing|faring|do|perform|go))?(?: so far)?(?: (?:today|yesterday|(?:this|last|previous) (?:week|month|year)))?[.?!]*$/i.test(
+      subject
+    ) ||
+    (/\b(?:business|shop|store|outlet)\s+(?:performance|overview|doing|performing)\b/i.test(
+      subject
+    ) &&
+      !/\b(?:how to|all outlets|all stores|across|compare|customer|employee)\b/i.test(subject))
+  );
+}
+
 function topic(text) {
   return (
     (/\b(?:business|shop|store|outlet|trading|company)\b/i.test(text) &&
@@ -323,6 +344,8 @@ async function review(model, branch, ranges) {
   };
 }
 module.exports = {
+  reportSubject,
+  performanceQuestion,
   manualGuide,
   requestsAdvice,
   review,

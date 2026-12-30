@@ -950,10 +950,7 @@ function intentFrom(question) {
     /\b(sales|revenue|takings)\b/.test(text)
   )
     return 'peak_sales_day';
-  if (
-    /\b(?:business|shop|store|outlet)\s+(?:performance|overview|doing|performing)\b/.test(text) &&
-    !/\b(?:how to|all outlets|all stores|across|compare|customer|employee)\b/.test(text)
-  )
+  if (require('./ai-assist-business-review').performanceQuestion(text))
     return 'business_performance';
   if (/\b(?:inventory|stock) (?:health|overview)\b/.test(text)) return 'inventory_health';
   if (

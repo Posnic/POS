@@ -4214,6 +4214,16 @@ class AskPosnicController {
         followup.clarification =
           'Which period should I use for the statement? Choose today, yesterday, this or last week, month or year.';
       }
+      if (
+        intent === 'business_performance' &&
+        !followup.clarification &&
+        /\b(?:other|different|another|all|both|each|multiple) (?:outlets?|stores?|shops?|branches|branch)\b/i.test(
+          question
+        )
+      ) {
+        followup.clarification =
+          'This report covers the current outlet. To compare outlets, ask “Which branch had the highest sales?”';
+      }
       const stockWindow = require('../services/ai-assist-stock-window');
       const requestedHours =
         followup.stockHours ||

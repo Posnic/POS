@@ -23180,6 +23180,19 @@ test('business review assembles outlet trends, sale categories and the payment b
     items_total:amount,items:[{item_name:category+' sample',category_name:category,item_quantity:1,total_amount:amount}]
   }));
   await db.collection('sales').insertMany(sales);
+  for(const question of ["How's business last week?",'How did our store do last week?', 'How was my bussiness doing last week?']){
+    const result=await ask(question);
+    assert.equal(result.intent,'business_performance',question);
+    assert.equal(result.period,'last_week');
+    assert.equal(result.presentations[0].stats[0][1],'240.00');
+  }
+  const current=await ask('How is business?');
+  assert.equal(current.intent,'business_performance');
+  assert.equal(current.period,'today');
+  const multi=await ask('How is my business doing at other outlets?');
+  assert.equal(multi.intent,'clarification',multi.answer);
+  assert.ok(!multi.presentations);
+  assert.equal((await ask("What's the price of Business?")).intent,'price_estimate_help');
   const report=await ask('How was my business doing last week?');
   assert.equal(report.intent,'business_performance');
   assert.deepEqual(report.components,['daily_sales','category_performance','payment_mix']);
@@ -74858,6 +74871,12 @@ test('business health combines completed months and current stock and accounts p
  assert.equal(draft.schedule_setup?.report,'business_health',JSON.stringify(draft).slice(0,400));
  assert.equal(draft.schedule_setup.frequency,'monthly');
  assert.equal(await col.countDocuments({}),0);
+ const fullHealth=await ask('Generate a complete business health report.');
+ assert.equal(fullHealth.intent,'business_health');
+ assert.equal(fullHealth.period,'month');
+ const informal=await ask('Health of my buisness?');
+ assert.equal(informal.intent,'business_health');
+ assert.deepEqual(informal.presentations.map(view=>view.rows),fullHealth.presentations.map(view=>view.rows));
  const direct='Generate a complete business health report last month';
  const report=await ask(direct);
  assert.equal(report.intent,'business_health',report.answer);
