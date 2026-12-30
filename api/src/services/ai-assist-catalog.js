@@ -98,7 +98,7 @@ function withSellingPrice(pending, value) {
 
 async function resumeCreation(req, question) {
   if (
-    !req.assistAccess.cloud ||
+    (!req.assistAccess.cloud && req.assistAccess.state !== 'community') ||
     !req.body.conversation_id ||
     req.body.cart_review ||
     req.body.checkout_draft
@@ -111,6 +111,15 @@ async function resumeCreation(req, question) {
   const prior = await platform.previousAnswer(req, req.body.conversation_id, {
     requireLastMessage: true,
   });
+  if (!req.assistAccess.cloud) {
+    // The Community guide remembers the subject, never a pending write.
+    if (prior?.intent !== 'help' || prior.item_cost_guide !== String(req.tenantContext.branchId))
+      return;
+    const price = parse('add item ' + prior.item_cost_name + ' price ' + match[1]);
+    if (price?.kind === 'create' && !price.setup && price.name === prior.item_cost_name)
+      return { ...price, manualCostGuide: true };
+    return;
+  }
   const pending = prior?.costInput;
   if (
     prior?.intent !== 'catalog_setup' ||

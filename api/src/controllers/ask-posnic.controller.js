@@ -3551,6 +3551,22 @@ class AskPosnicController {
             '”.\nIf new, enter ' +
             manualPrice +
             ', check the default tax and save.';
+        if (
+          state === 'community' &&
+          op?.kind === 'create' &&
+          (op.manualCostGuide || op.purchaseCost !== undefined)
+        )
+          answer =
+            'Nothing was added. Open Inventory → Items and check “' +
+            op.name +
+            '”.\n' +
+            'Under Price & Stock, enter cost separately and set the selling price to ' +
+            manualPrice +
+            (op.exclusive
+              ? ' plus tax.'
+              : op.inclusive
+                ? ' including tax.'
+                : '. Check the default tax.');
         if (state === 'community' && ['price', 'cost'].includes(op?.kind))
           answer =
             'Nothing changed. Open Inventory → Items and edit the product.\n' +
@@ -3655,11 +3671,17 @@ class AskPosnicController {
           req,
           conversation_id,
           'assistant',
-          manualPair
-            ? { ...data, manual_earnings: manualPair }
-            : manualCash
-              ? { ...data, manual_cash_branch: String(req.tenantContext.branchId) }
-              : data
+          state === 'community' && op?.costInput
+            ? {
+                ...data,
+                item_cost_guide: String(req.tenantContext.branchId),
+                item_cost_name: op.costInput.name,
+              }
+            : manualPair
+              ? { ...data, manual_earnings: manualPair }
+              : manualCash
+                ? { ...data, manual_cash_branch: String(req.tenantContext.branchId) }
+                : data
         );
         return res.json({ type: 'success', data });
       }

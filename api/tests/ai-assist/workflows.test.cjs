@@ -5966,6 +5966,19 @@ async function taxCorrectionFixture(){
  const read=()=>items.findOne({...scope,name:/^coke$/i});
  return {standard,reduced,taxes,items,fields,read};
 }
+test('counter creation keeps a Community cost follow-up on the manual product guide',async()=>{
+ cloud=false;subscriptionState='community';
+ const start=await ask('add Coke purchase price 25rs');
+ const next=await post('ask',{conversation_id:start.conversation_id,question:'selling price 40 plus tax'});
+ const combined=await ask('add Coke purchase price 25rs selling price 40rs plus tax');
+ for(const r of [next,combined]){
+   assert.equal(r.intent,'help');
+   assert.match(r.answer,/Nothing was added.*Coke.*\nUnder Price & Stock.*cost separately.*40.*plus tax/);
+   assert.ok(!r.proposal&&!r.action);
+ }
+ assert.equal(await db.collection('items').countDocuments(scope),0);
+ assert.equal(await db.collection('assist_proposals').countDocuments({}),0);
+});
 test('counter creation guidance explains selling prices, costs and opening quantities in Community',async()=>{
  cloud=false;subscriptionState='community';
  for(const [question,detail] of [
