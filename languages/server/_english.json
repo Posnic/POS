@@ -2629,6 +2629,9 @@
   "This action is not enabled for your account. Ask an owner to review Ask Posnic Access & actions and your normal module permissions.": [
     "src/controllers/ask-posnic.controller.js"
   ],
+  "This branch is unavailable on this device.": [
+    "src/services/user.service.js"
+  ],
   "This category details already exist in our system": [
     "src/models/customer-category.model.js",
     "src/services/customer-category.service.js"

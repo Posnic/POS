@@ -47,7 +47,16 @@ class RegisterRepository {
 
   // A drawer lock can outlive an assignment. Use the current tenant record
   // for both opening and checkout, including manager demotions.
-  async cashierAssigned(userId, license, registerId) {
+  async cashierAssigned(userId, license, registerId, branchId) {
+    if (process.env.POSNIC_MANAGED_PROFILE) {
+      return require('../utils/managed-profile').register(
+        this.model,
+        branchId,
+        registerId,
+        userId,
+        license
+      );
+    }
     if (!ObjectId.isValid(userId)) return false;
     const users = await this.model.getCollection('users');
     const actor = await users.findOne(
@@ -145,7 +154,7 @@ class RegisterRepository {
       };
     }
 
-    if (!(await this.cashierAssigned(userId, scope.license, document.register_id)))
+    if (!(await this.cashierAssigned(userId, scope.license, document.register_id, scope.branch_id)))
       return { status: false, message: ERROR_MESSAGES.UNAUTHORIZED };
 
     if (!document.lock_device_id && acquire) {
@@ -583,7 +592,14 @@ class RegisterRepository {
       if (!branchIdToSave || !licenseToSave || !currentUserIdToSave || !registerId)
         return { status: false, statusCode: 403, message: ERROR_MESSAGES.UNAUTHORIZED };
       const deviceId = String(data.lock_device_id || 'unknown');
-      if (!(await this.cashierAssigned(currentUserIdToSave, licenseToSave, registerId)))
+      if (
+        !(await this.cashierAssigned(
+          currentUserIdToSave,
+          licenseToSave,
+          registerId,
+          branchIdToSave
+        ))
+      )
         return { status: false, statusCode: 403, message: ERROR_MESSAGES.UNAUTHORIZED };
 
       let indexConflict = false;
