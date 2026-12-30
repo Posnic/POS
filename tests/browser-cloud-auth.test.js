@@ -173,3 +173,20 @@ test('signup returns through the same approval callback as login', async t => {
   assert.equal((await f.callback()).status, 200);
   assert.equal((await done).deviceId, 'test-device');
 });
+
+test('only a configured server with an empty profile offers server enrolment', async t => {
+  const previous = process.env.POSNIC_MANAGED_SERVER;
+  t.after(() => {
+    if (previous === undefined) delete process.env.POSNIC_MANAGED_SERVER;
+    else process.env.POSNIC_MANAGED_SERVER = previous;
+  });
+  process.env.POSNIC_MANAGED_SERVER = '1';
+  for (const emptyReplica of [true, false]) {
+    const f = fixture(t);
+    const done = f.client.authorize({ ...details, emptyReplica });
+    await f.opening;
+    assert.equal(f.initial.serverProtocol, emptyReplica ? 1 : undefined);
+    assert.equal((await f.callback()).status, 200);
+    await done;
+  }
+});

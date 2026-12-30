@@ -1331,7 +1331,7 @@ async function connectVerifiedCloudDevice(activation, base, recovering) {
   if (hadAssignment && !devicePolicy) {
     throw Object.assign(new Error('The shop owner must confirm this till’s branch assignment.'), {code:'LOCAL_SHOP_CONFLICT'});
   }
-  if (devicePolicy && devicePolicy.deviceType !== 'connected_desktop') {
+  if (devicePolicy && devicePolicy.deviceType !== 'connected_desktop' && process.env.POSNIC_MANAGED_SERVER !== '1') {
     throw Object.assign(new Error('This assignment requires a branch server.'), {code:'LOCAL_SHOP_CONFLICT'});
   }
   const existingProfile = profiles.findConnection(gatewayUrl, identity.tenantDb);
@@ -1431,6 +1431,9 @@ async function connectVerifiedCloudDevice(activation, base, recovering) {
     if (!started) throw new Error('Cloud sync could not start. Please retry or contact support.');
   } catch (error) {
     return { ok: false, canResume: true, error: error.message || 'Cloud sync could not start. Please retry.' };
+  }
+  if (devicePolicy && devicePolicy.deviceType !== 'connected_desktop') {
+    global.apiServer?.startTerminalListener?.();
   }
   console.log('[Cloud] Device activated:', deviceId);
   createMenu(); // refresh: local-only entries (e.g. Backup Manager) hide
