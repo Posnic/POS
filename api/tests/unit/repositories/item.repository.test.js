@@ -1262,8 +1262,12 @@ describe('ItemRepository', () => {
         itemid: 'SKU1',
         image: 'kept.jpg',
       });
+      const stored = { _id: FAKE_ID, itemid: 'SKU1', last_import_write: 'internal' };
+      col.find.mockImplementation((query) => mkChain(query?._id?.$in ? [stored] : []));
       const r = await repo.importItems([item], { branchId: FAKE_BRANCH, licenseId: FAKE_LICENSE });
       expect(r.status).toBe(true);
+      expect(r.data).toEqual([{ _id: FAKE_ID, itemid: 'SKU1' }]);
+      expect(stored.last_import_write).toBe('internal');
       // Updated in place, not inserted as a duplicate.
       expect(col.updateOne).toHaveBeenCalled();
       const [, update] = col.updateOne.mock.calls.find(

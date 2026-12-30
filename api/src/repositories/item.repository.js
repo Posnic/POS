@@ -8904,7 +8904,11 @@ class ItemRepository extends BaseModel {
         }
         return {
           status: true,
-          data: touched.map((i) => BaseModel.simplifyFields(i)),
+          data: touched.map((record) => {
+            const item = { ...record };
+            delete item.last_import_write;
+            return BaseModel.simplifyFields(item);
+          }),
           message: `Import complete: ${parts.join(', ')}${this._importNotesSuffix(importNotes)}`,
         };
       }
