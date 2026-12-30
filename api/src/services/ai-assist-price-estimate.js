@@ -2341,6 +2341,15 @@ function stockTarget(text) {
 
 // Keep only the purpose of the last manual check. A guide is never a saved
 // product, a live quote or an instruction to edit a checkout.
+function metricEquivalent(qty, unit) {
+  if (!validQuantity(qty)) return;
+  const smaller = { kg: 'g', l: 'ml' }[unit];
+  const larger = { g: 'kg', ml: 'l' }[unit];
+  if (!smaller && !larger) return;
+  const scaled = smaller ? Math.round(qty * 1000) : qty / 1000;
+  if (validQuantity(scaled)) return { qty: scaled, unit: smaller || larger };
+}
+
 async function manualQuantityGuide(qty, units, req, text) {
   if (units) {
     if (/^(?:(?:and|so) )?(?:for|what about|how about) /i.test(text)) {
@@ -2350,6 +2359,25 @@ async function manualQuantityGuide(qty, units, req, text) {
       if (!prior?.manualPriceGuide || prior.intent !== 'help')
         return { clarify: 'Which product do you mean? Check its selling unit in Items.' };
     }
+    const equivalent = metricEquivalent(qty, units[0]);
+    const labels = {
+      kg: 'kilograms (kg)',
+      g: 'grams (g)',
+      l: 'litres (L)',
+      ml: 'millilitres (ml)',
+    };
+    if (equivalent)
+      return (
+        'Check the item’s selling unit.\nIn an empty New Sale, enter ' +
+        qty +
+        ' for ' +
+        labels[units[0]] +
+        ' or ' +
+        equivalent.qty +
+        ' for ' +
+        labels[equivalent.unit] +
+        '.\nCheck the total with tax, then remove the item.'
+      );
     return (
       'Confirm the selling unit is “' +
       units[0] +
@@ -2503,22 +2531,10 @@ function checkQuoteUnit(items, units) {
   if (units.includes(saved)) return;
   // Only scale a read-only quote after resolving one current outlet item.
   // Thousandths are the smallest supported quantity. Never round a measure.
-  const target = drafts.sellingUnit(saved)?.[0];
-  for (const [large, small] of [
-    ['kg', 'g'],
-    ['l', 'ml'],
-  ]) {
-    const qty = items[0].qty;
-    const converted =
-      units[0] === small && target === large
-        ? qty / 1000
-        : units[0] === large && target === small
-          ? Math.round(qty * 1000)
-          : undefined;
-    if (validQuantity(converted)) {
-      items[0].qty = converted;
-      return;
-    }
+  const equivalent = metricEquivalent(items[0].qty, units[0]);
+  if (equivalent && drafts.sellingUnit(saved)?.[0] === equivalent.unit) {
+    items[0].qty = equivalent.qty;
+    return;
   }
   // Legacy each-price items have no specific package or measure.
   const each = ['', 'qty', 'unit', 'units', 'each'].includes(saved);

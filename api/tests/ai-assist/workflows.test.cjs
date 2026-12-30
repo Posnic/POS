@@ -6302,6 +6302,21 @@ test('counter creation links measured and packaged prices to the configured outl
  assert.equal(await items.countDocuments(scope),5);
 });
 
+test('measured quotes show equivalent quantities in Community without implying a live price',async()=>{
+ cloud=false;subscriptionState='community';
+ for(const [question,message] of [
+   ['how much for 500g?','enter 500 for grams (g) or 0.5 for kilograms (kg).'],
+   ['how much for half a kilo?','enter 0.5 for kilograms (kg) or 500 for grams (g).'],
+   ['how much for a quarter litre?','enter 0.25 for litres (L) or 250 for millilitres (ml).']
+ ]){
+   const r=await ask(question);
+   assert.ok(r.answer.includes(message),r.answer);
+   assert.equal(r.answer.split('\n').length,3);
+   assert.ok(!r.presentation&&!r.cash_review);
+ }
+ assert.equal(await db.collection('sales').countDocuments(scope),0);
+});
+
 test('measured quotes retain the resolved quantity for tax and use the current price',async t=>{
  const {items}=await taxCorrectionFixture();
  const units=db.collection('unit');
