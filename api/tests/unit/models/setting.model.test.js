@@ -2326,6 +2326,7 @@ describe('starter locale currency', () => {
   function fixture(code) {
     const model = makeModel();
     const branch = {
+      country: 'Canada',
       currency: '$',
       currency_text: code || '$',
       currency_type: '$',
@@ -2339,6 +2340,30 @@ describe('starter locale currency', () => {
     model.getCollection = async () => ({ findOne: read, findOneAndUpdate: write });
     return { model, branch, read, write };
   }
+
+  test('a currency-only update preserves the outlet and its date preferences', async () => {
+    const { model, branch } = fixture('USD');
+    branch.time_zone = 'America/Toronto';
+    branch.client_dateformat = 'yyyy-mm-dd';
+    expect(
+      (await model.updateStarterLocale({ currencyTextname: 'CAD', currencyText: '$' })).status
+    ).toBe(true);
+    expect(branch).toMatchObject({
+      country: 'Canada',
+      time_zone: 'America/Toronto',
+      client_dateformat: 'yyyy-mm-dd',
+      currency_text: 'CAD',
+    });
+  });
+
+  test('an incomplete first setup does not write any changes', async () => {
+    const { model, read, write } = fixture('USD');
+    read.mockResolvedValue({});
+    for (const input of [{ setting_country: 'Canada' }, { currency_setting: 'CAD' }]) {
+      expect((await model.updateStarterLocale(input)).status).toBe(false);
+    }
+    expect(write).not.toHaveBeenCalled();
+  });
 
   const { policy, snapshot } = require('../../../src/utils/currency');
 

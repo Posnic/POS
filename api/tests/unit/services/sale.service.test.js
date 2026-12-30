@@ -1263,7 +1263,7 @@ describe('SalesService', () => {
         makeSaleData({ ...data, date: '2026-09-28T01:00:00.000Z' }),
         '',
         'Add',
-        makeContext(context)
+        makeContext({ ...context, branchSettings: { currency: 'INR' } })
       );
       const written = salesRepository.create.mock.calls[0][0];
       const { saleContribution } = require('../../../src/services/business-metrics');

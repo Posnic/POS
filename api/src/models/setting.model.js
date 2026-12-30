@@ -1126,9 +1126,6 @@ class SettingModel extends BaseModel {
 
       const collection = await this.getCollection();
       const text = (value) => (value === undefined || value === null ? '' : String(value).trim());
-      if (!text(data.setting_country) || !text(data.currency_setting)) {
-        return { status: false, data: null, message: 'Choose your country and currency' };
-      }
       const currencySymbol = text(data.currencyText || data.currency_type || data.currency_setting);
       const currencyName = text(data.currencyTextname || data.currency_setting) || currencySymbol;
       // The starter dialog can submit a symbol while its options are loading.
@@ -1191,6 +1188,42 @@ class SettingModel extends BaseModel {
         _id: this.normalizeId(this.branchId),
         license: this.normalizeId(this.licenseId),
       };
+      // A saved outlet can receive a partial update from an older desktop.
+      // First-time setup still requires both a country and a currency.
+      if (!text(data.setting_country) || !code) {
+        const existing = await collection.findOne(filter, {
+          projection: {
+            country: 1,
+            currency_text: 1,
+            currency: 1,
+            currencyCode: 1,
+            currency_code: 1,
+          },
+        });
+        if (
+          !existing ||
+          !(text(data.setting_country) || text(existing.country)) ||
+          !(
+            code ||
+            text(
+              existing.currencyCode ||
+                existing.currency_code ||
+                existing.currency_text ||
+                existing.currency
+            )
+          )
+        ) {
+          return { status: false, data: null, message: 'Choose your country and currency' };
+        }
+        if (!text(data.setting_country)) {
+          for (const field of ['country', 'country_id', 'state', 'sortname'])
+            delete updateData[field];
+        }
+        if (!text(data.time_zone)) delete updateData.time_zone;
+        if (!text(data.storedate)) delete updateData.client_dateformat;
+        if (!text(data.serverdate)) delete updateData.server_dateformat;
+        if (!text(data.dateText)) delete updateData.dateformat_text;
+      }
       if (code) {
         // Legacy outlets may have aliases that take precedence when a drawer opens.
         // Keep only the fields this outlet already uses and guard the read against

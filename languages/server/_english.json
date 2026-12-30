@@ -357,6 +357,7 @@
     "src/models/branch.model.js"
   ],
   "Branch access required": [
+    "src/models/receiving.model.js",
     "src/routes/wording.routes.js"
   ],
   "Branch added successfully": [
@@ -1749,6 +1750,9 @@
   ],
   "Invalid receiving ID": [
     "src/models/receiving.model.js"
+  ],
+  "Invalid refund preview request": [
+    "src/repositories/sale.repository.js"
   ],
   "Invalid return id": [
     "src/models/receiving.model.js",
@@ -4659,20 +4663,5 @@
   ],
   "¿A qué hora abrió hoy esta tienda? Indica la hora local (por ejemplo, 08:00) o elige Hoy para consultar el día completo.": [
     "src/services/ask-posnic-routing.js"
-  ],
-  "Bill saved. Do not collect again. Check Sales History, stock and the register.": [
-    "src/services/sale.service.js"
-  ],
-  "Enter a reason of up to 500 characters before closing another till.": [
-    "src/repositories/register.repository.js"
-  ],
-  "Invalid refund preview request": [
-    "src/repositories/sale.repository.js"
-  ],
-  "Refresh the register and verify totals before closing.": [
-    "src/repositories/register.repository.js"
-  ],
-  "Register changed. Refresh and review the cash count before closing.": [
-    "src/repositories/register.repository.js"
   ]
 }
