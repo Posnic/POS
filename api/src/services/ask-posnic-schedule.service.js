@@ -892,6 +892,44 @@ function recurringReview(question) {
 const unsupportedInterval =
   /\b(?:bi[ -]?(?:weekly|monthly)|fortnightly|quarterly|twice|alternate|alternating|(?:every|each|once (?:a|per))\s+(?:other|second|third|fourth|fifth|[0-9]+(?:st|nd|rd|th)?|two|three|four|five|six|seven|eight|nine|ten|eleven|twelve|few|couple of)\s+(?:days?|weeks?|months?|years?|sundays?|mondays?|tuesdays?|wednesdays?|thursdays?|fridays?|saturdays?))\b/i;
 
+// A cap covers one proposal across suppliers, before tax and freight.
+// Check the full request before extracting the amount so "monthly budget"
+// cannot turn into a monthly schedule with a fresh cap for each review.
+const budgetCurrencies = new Set(Intl.supportedValuesOf('currency'));
+function proposalBudget(question) {
+  const text = question.replace(/\s+/g, ' ');
+  const allowance =
+    /\b(?:daily|weekly|monthly|yearly|annual|per[- ](?:day|week|month)) (?:budget|limit|cap|maximum)\b/i;
+  const separate =
+    /\b(?:per(?! review\b)|each(?! (?:monday|tuesday|wednesday|thursday|friday|saturday|sunday|morning|day|week|month)\b)|apiece|for every (?:supplier|order|vendor|po|item)|(?:supplier|vendor|order|item|branch)[- ]wise)\b/i;
+  const extras =
+    /\b(?:(?:including|includes?|incl\.?|plus|with|after) (?:all )?(?:delivery|shipping|transport|freight|tax(?:es)?|gst|vat)|(?:tax|gst|vat|freight|shipping|delivery)[- ](?:included|inclusive))\b/i;
+  if (allowance.test(text) || separate.test(text) || extras.test(text)) return null;
+  const limit =
+    /\b(?:budget(?: of)?|limit(?: of)?|cap(?: of)?|max(?:imum)?(?: of)?|no more than|up to|within|under)\s*([a-z]{3}|₹|[$€£]|rs\.?)?\s*(\d[\d,]*(?:\.\d+)?)(?:\s*(rupees?|rs\.?|dollars?|euros?|pounds?|inr|usd|eur|gbp))?(?=\s|[?!.]?$)/i.exec(
+      text
+    );
+  // A comma in 1,000 is not a choice of two delivery times.
+  const clockQuestion = limit ? text.replace(limit[0], ' ') : text;
+  const rest = clockQuestion.replace(/\bat\s+\d{1,2}(?::\d\d)?\s*(am|pm)?\b/i, '');
+  if (
+    /\b(?:submit|confirm|place|purchase automatically|pay|whatsapp|text|sms|immediately|named|for supplier|for vendor|for sku|specific|custom|category|brands?|products? called|real time|hourly|send to|to suppliers?|to vendors?|budget|limit|cap|max|maximum|except|only|under|below|excluding|all outlets|all branches|transfer|adjust|discard|delete|spend|buy|thousand|lakh|million|k|rs|rupees?|dollars?|euros?|pounds?)\b|[\d@₹$%€£]/i.test(
+      rest
+    )
+  )
+    return null;
+  if (!limit) return { clockQuestion };
+  const [, prefix, amount, suffix] = limit;
+  if (prefix && suffix) return null;
+  const next = /^\s*([a-z]{3})\b/i.exec(text.slice(limit.index + limit[0].length));
+  if (next && budgetCurrencies.has(next[1].toUpperCase())) return null;
+  if (!/^(?:\d+|\d{1,3}(?:,\d{3})+|\d{1,2}(?:,\d\d)*,\d{3})(?:\.\d+)?$/.test(amount)) return null;
+  const labels = { rupee: 'INR', dollar: 'USD', euro: 'EUR', pound: 'GBP', rs: 'INR' };
+  const unit = suffix?.toLowerCase().replace(/\.$/, '');
+  const code = unit && (labels[unit] || labels[unit.replace(/s$/, '')] || unit.toUpperCase());
+  return { clockQuestion, cap: (prefix || code || '') + amount.replaceAll(',', '') };
+}
+
 function setupFromQuestion(question) {
   question = deliveryRequest(question);
   const expiry = /\b(?:expir(?:ing|es?|y|ation)|best[ -]before|use[ -]by)\b/i.test(question);
@@ -920,29 +958,20 @@ function setupFromQuestion(question) {
   }
   const replenishment = topics.some(([key]) => key === 'replenishment');
   let cap;
+  let clockQuestion = question;
   if (
     replenishment &&
     /\b(?:automatic\w*|automate|on autopilot|every|daily|weekly|monthly|whenever|schedule|monitor|mondays?|tuesdays?|wednesdays?|thursdays?|fridays?|saturdays?|sundays?)\b/i.test(
       question
     )
   ) {
-    const limit =
-      /\b(?:budget(?: of)?|limit(?: of)?|cap(?: of)?|up to|within|under)\s*((?:[a-z]{3}\s*|₹|[$€£]|rs\.?\s*)?\d+(?:\.\d+)?)(?=\s|[?!.]?$)/i.exec(
-        question
-      );
-    const rest = question
-      .replace(limit?.[0] || '', '')
-      .replace(/\bat\s+\d{1,2}(?::\d\d)?\s*(am|pm)?\b/i, '');
-    if (
-      /\b(?:submit|confirm|place|purchase automatically|pay|whatsapp|text|sms|immediately|named|per item|for supplier|for vendor|for sku|specific|custom|category|brands?|products? called|real time|hourly|monthly budget|weekly budget|daily budget|send to|to suppliers?|to vendors?|budget|limit|cap|except|only|under|below|excluding|all outlets|all branches|transfer|adjust|discard|delete|spend|buy|thousand|lakh|million|k|rupees|dollars|euros|including tax|after tax|including freight|per month|per week|per day)\b|[\d@₹$%€£]/i.test(
-        rest
-      )
-    )
+    const budget = proposalBudget(question);
+    if (!budget)
       return {
         clarification:
-          'I can prepare low-stock proposals for this outlet with one limit per review, before tax and freight. Use digits in the outlet currency. You review before saving. Suppliers are never contacted.',
+          'I can prepare low-stock proposals for this outlet with one limit per review, before tax and freight.\nUse one amount in the outlet currency. Suppliers are never contacted.',
       };
-    cap = limit?.[1];
+    ({ cap, clockQuestion } = budget);
   }
   const lowStock =
     /\b(?:low[- ](?:stock|inventory)|(?:stock|inventory) (?:is |runs? |gets? |falls? |goes? )?low|reorder (?:point|level)s?|(?:products?|items?|stock|inventory) (?:are |is )?running low|(?:stock|inventory) (?:falls? |drops? )?(?:below|under))\b/i.test(
@@ -1209,7 +1238,7 @@ function setupFromQuestion(question) {
     draft.expiry_days = duration ? Number(duration[1]) : /\btoday\b/i.test(question) ? 0 : 30;
   }
   if (weekday >= 0 && frequency === 'weekly') draft.weekday = weekday;
-  const clock = deliveryClock(question, frequency, weekdays);
+  const clock = deliveryClock(clockQuestion, frequency, weekdays);
   if (clock.clarification) return clock;
   Object.assign(draft, clock);
   if (/\bwhatsapp\b/i.test(question)) draft.channel = 'whatsapp';

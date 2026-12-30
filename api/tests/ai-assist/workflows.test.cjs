@@ -76877,6 +76877,53 @@ if(process.env.INVOICE_BROWSER_DIR)for(const width of [390,768,1280]){
  });
 }
 
+test('weekly low stock limits keep grouping, local time and one shared budget through approval',async t=>{
+ const users=db.collection('users');
+ await users.updateOne({_id:owner},{$set:{email:'inventory-manager@example.invalid','access.receiving.write':true,'access.report.read':true}});
+ await db.collection('branch_features').updateOne(scope,{$set:{ask_posnic_enabled:true,module_ai_assist_enable:true}},{upsert:true});
+ const branches=db.collection('branches'),old=await branches.findOneAndUpdate({_id:branch},{$set:{stock_management:true,currency:'INR',currencyCode:'INR'}});
+ t.after(()=>branches.replaceOne({_id:branch},old));
+ await db.collection('ask_posnic_preferences').updateOne({license:String(license)},{$addToSet:{allowed_actions:'purchase_order'}},{upsert:true});
+
+ const schedules=db.collection('ask_posnic_schedules'),orders=db.collection('purchase_orders');
+ const request=limit=>'Every Monday draft low stock POs '+limit;
+ for(const limit of ['under 100 per branch','with a cap of 100 per order','up to 100 for each supplier',
+  'max ₹100 including delivery','under 100 each','under 100 per PO','with a monthly budget of 100',
+  'with a limit of 100 CAD','under 100 USD','under ₹100 plus GST','under 1,00 rupees',
+  'under 100 or 200','up to ₹100 at 9 am and 4 pm','under 100.555 rupees']){
+   const reply=await ask(request(limit));
+   assert.ok(!reply.schedule_setup&&!reply.action&&!reply.proposal,limit+' '+reply.answer);
+ }
+ for(const [limit,cap] of [['max ₹100','INR 100.00'],['up to 100 rupees','INR 100.00'],
+  ['with a budget of 1,00,000 rupees','INR 100000.00'],['under 100 rs','INR 100.00']]){
+   const reply=await ask(request(limit));
+   assert.equal(reply.schedule_setup?.proposal_limit,cap,reply.answer);
+ }
+ const draft=await ask(request('with a budget of Rs. 1,200.50 at 8:30 am'));
+ const setup=draft.schedule_setup;
+ assert.equal(setup?.proposal_limit,'INR 1200.50',draft.answer);
+ assert.deepEqual([setup.frequency,setup.weekday,setup.hour,setup.minute],['weekly',1,8,30]);
+ assert.equal(await schedules.countDocuments({}),0);
+ assert.equal(await orders.countDocuments({}),0);
+ const saved=await post('schedules',{...setup,request_id:crypto.randomUUID(),timezone:'Asia/Kolkata'},{status:201});
+ const schedule=await schedules.findOne({_id:new ObjectId(saved._id)});
+ assert.equal(schedule.proposal_limit,'INR 1200.50');
+ const next=require('moment-timezone')(schedule.next_run_at).tz('Asia/Kolkata');
+ assert.equal(next.format('d HH:mm'),'1 08:30');
+ const supplier={supplier_id:new ObjectId(),supplier_name:'Tea Cooperative',available_quantity:0,reorder_point:2,company_price:600.25};
+ await item('TEA',supplier);
+ await item('MILK',{...supplier,supplier_id:new ObjectId(),supplier_name:'Dairy',available_quantity:1,company_price:25});
+ const review=await post('actions/draft',{type:'purchase_order',payload:{source:'low_stock',schedule_id:saved._id}},{status:201});
+ assert.equal(review.payload.proposal_limit,'INR 1200.50');
+ assert.equal(await orders.countDocuments({}),0);
+ const confirmed=await post('actions/confirm',{token:review.token});
+ assert.equal(confirmed.output.purchase_orders.length,1);
+ const persisted=await orders.findOne(scope);
+ assert.equal(persisted.status,'draft');
+ assert.equal(persisted.grand_total,1200.50);
+ assert.equal(await orders.countDocuments(scope),1);
+});
+
 test('automatic inventory management enforces each approved review limit through scheduled delivery and signed checkout',async t=>{
   const runner=require('../../src/services/ask-posnic-runner.service');
   const docs=require('../../src/services/report-document.service');
