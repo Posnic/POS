@@ -7646,6 +7646,7 @@ class ItemRepository extends BaseModel {
       // Blank prices and discounts use the existing insert defaults. On
       // re-import they must stay absent so a partial sheet cannot erase them.
       const validationErrors = [];
+      let invalidLocation = false;
       const optionalNumbers = [
         'discount_amount',
         'discount_percentage',
@@ -7684,6 +7685,7 @@ class ItemRepository extends BaseModel {
             if (locations.length) item.stock_locations = locations;
             else delete item.stock_locations;
           } catch (error) {
+            invalidLocation = true;
             errorFields.push('stock_locations: ' + error.message);
           }
         }
@@ -7727,11 +7729,17 @@ class ItemRepository extends BaseModel {
       }
 
       if (validationErrors.length > 0) {
+        const failure = { status: false, type: 'error', data: validationErrors };
+        if (invalidLocation) {
+          return {
+            ...failure,
+            message: 'CSV validation failed. Correct the listed fields. Nothing was imported.',
+          };
+        }
         return {
-          status: false,
-          type: 'error',
-          data: validationErrors,
-          message: 'CSV validation failed. Correct the listed fields. Nothing was imported.',
+          ...failure,
+          message:
+            'CSV validation failed. Correct the listed required fields and numbers; nothing was imported.',
         };
       }
 
