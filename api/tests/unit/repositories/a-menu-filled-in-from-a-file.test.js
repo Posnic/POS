@@ -68,6 +68,7 @@ jest.mock('../../../src/models/base.model', () => {
   function MockBaseModel(c) {
     this.collectionName = c;
   }
+  MockBaseModel.prototype.getCollection = jest.fn();
   MockBaseModel.prototype.toObjectId = jest.fn((id) => id);
   MockBaseModel.prototype.checkPlan = jest.fn().mockResolvedValue(0);
   MockBaseModel.simplifyFields = jest.fn((d) => d);
@@ -77,6 +78,7 @@ jest.mock('../../../src/models/base.model', () => {
   return MockBaseModel;
 });
 
+const BaseModel = require('../../../src/models/base.model');
 const ItemRepository = require('../../../src/repositories/item.repository');
 
 const BRANCH = '64f9a1c2e3b4d5e6f7000002';
@@ -134,6 +136,7 @@ describe('a menu filled in from a file', () => {
       aggregate: jest.fn().mockReturnValue({ toArray: jest.fn().mockResolvedValue([]) }),
     };
     repo = new ItemRepository();
+    BaseModel.prototype.getCollection.mockResolvedValue(col);
     const ledger = {
       find: jest.fn(() => ({ toArray: async () => [] })),
       replaceOne: jest.fn().mockResolvedValue({ matchedCount: 1 }),
@@ -160,6 +163,30 @@ describe('a menu filled in from a file', () => {
     return notPairing.length ? notPairing[notPairing.length - 1][1].$set : null;
   };
 
+  test.each([
+    ['itemid', ' cafe\u0301-parent '],
+    ['barcode_id', 'CAFÉ-PARENT'],
+    ['itemid', '00123'],
+    ['barcode_id', '00123'],
+  ])('a reserved parent identifier in %s (%s) stops the entire CSV', async (field, value) => {
+    repo.getCollection.mockResolvedValue(ItemRepository.withoutTombstones(col));
+    col.find.mockReturnValueOnce({
+      toArray: async () => [
+        { del_status: 1, variant_catalog_parent: { sku: 'Café-Parent', barcode: '00123' } },
+      ],
+    });
+    const result = await run([row(), row({ name: 'Other', itemid: 'OTHER', [field]: value })]);
+    expect(result.status).toBe(false);
+    expect(result.data[0].row).toBe(3);
+    expect(col.find.mock.calls[0][0]).toMatchObject({
+      license: expect.anything(),
+      $or: expect.any(Array),
+      variant_catalog_parent: { $ne: null },
+    });
+    expect(result.message).toContain('reserved for a variant parent');
+    expect(col.insertOne).not.toHaveBeenCalled();
+    expect(col.updateOne).not.toHaveBeenCalled();
+  });
   /* ------------------------------------------- the file that says nothing */
 
   describe('optional stock locations', () => {

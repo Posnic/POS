@@ -64,6 +64,31 @@ class ItemsController extends BaseController {
     this.service = new ItemService();
   }
 
+  async linkedVariants(req, res) {
+    try {
+      const context = await this.ensureContext(req);
+      const allowed = req.user?.branch_access;
+      if (
+        !context.branchId ||
+        !context.licenseId ||
+        !this.checkPermission('item', 'read', req.user) ||
+        !this.checkPermission('item', 'write', req.user) ||
+        (Array.isArray(allowed) &&
+          allowed.length &&
+          !allowed.some((b) => String(b.branch_id || b) === String(context.branchId)))
+      )
+        return this.error(res, ERROR_MESSAGES.UNAUTHORIZED, 403);
+      const data = await require('../services/linked-variants')(
+        this.service.repository,
+        req.body || {},
+        { ...context, user: req.user }
+      );
+      return this.success(res, data, 'Linked variants');
+    } catch (error) {
+      return this.error(res, error.message || 'Check the variant file.', 400);
+    }
+  }
+
   async printableMenu(req, res) {
     try {
       if (req.user?.access?.item?.read === false || req.user?.access?.setting?.read === false) {
