@@ -260,6 +260,11 @@
         "type": "http",
         "scheme": "bearer",
         "bearerFormat": "JWT"
+      },
+      "businessOwner": {
+        "type": "http",
+        "scheme": "bearer",
+        "description": "Managed read-only Posnic Business owner session"
       }
     }
   },
@@ -2758,6 +2763,41 @@
         },
         "description": "Request body is not yet documented. This endpoint has no validation middleware, so its shape cannot be derived from the source. Adding validation improves both runtime safety and this document. Uses the separate Business authorization protocol; see BUSINESS_AUTHORIZATION.md for browser consent, PKCE and session requirements.",
         "security": []
+      }
+    },
+    "/business/v1/owner/v1/recovery/compare": {
+      "post": {
+        "summary": "compareRecovery",
+        "operationId": "post_business_v1_owner_v1_recovery_compare",
+        "tags": [
+          "Business access"
+        ],
+        "responses": {
+          "200": {
+            "description": "Success"
+          },
+          "400": {
+            "description": "Validation failed"
+          },
+          "401": {
+            "description": "Authentication required"
+          },
+          "403": {
+            "description": "Feature disabled or owner scope denied"
+          },
+          "422": {
+            "description": "Unsupported receipt comparison"
+          },
+          "500": {
+            "description": "Server error"
+          }
+        },
+        "description": "Read-only comparison of a recovered cash-sale-v1 receipt. Requires an enabled managed owner session. See BUSINESS_AUTHORIZATION.md for the exact JSON fields and per-record results.",
+        "security": [
+          {
+            "businessOwner": []
+          }
+        ]
       }
     },
     "/business/v1/owner/v1/summary": {
