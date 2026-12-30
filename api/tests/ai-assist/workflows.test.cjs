@@ -164,6 +164,7 @@ before(async()=>{
 after(async()=>{
   if(server){server.closeAllConnections();await new Promise(r=>server.close(r));}
   await require('../../src/services/audit.service').AuditService.drainDenials();
+  await require('../../src/services/ask-posnic-metrics.service').drainRequests();
   global.fetch=nativeFetch;await mongoose.disconnect();await mongo?.stop();
 });
 beforeEach(async()=>{

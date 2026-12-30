@@ -202,6 +202,13 @@ async function record(context, kind, values, dimensions) {
   }
 }
 
+// The response has already finished. Let shutdown wait for its counters
+// without adding database latency to the conversation.
+const pendingRequests = new Set();
+async function drainRequests() {
+  await Promise.allSettled([...pendingRequests]);
+}
+
 function observe(req, res, next) {
   const start = performance.now();
   const context = {
@@ -223,7 +230,7 @@ function observe(req, res, next) {
     res.off?.('close', closed);
     res.off?.('finish', finished);
     resolve(group);
-    void record(
+    const write = record(
       context,
       'request',
       {
@@ -233,6 +240,9 @@ function observe(req, res, next) {
       },
       { domain: group }
     );
+    pendingRequests.add(write);
+    const done = () => pendingRequests.delete(write);
+    write.then(done, done);
   }
   function closed() {
     settle('failed', 'Unclassified');
@@ -298,6 +308,7 @@ module.exports = {
   write,
   record,
   observe,
+  drainRequests,
   providerCall,
   latencySummary,
   scheduledRun,
