@@ -163,7 +163,6 @@ describe('a menu filled in from a file', () => {
     return notPairing.length ? notPairing[notPairing.length - 1][1].$set : null;
   };
 
-
   test.each([
     ['itemid', ' cafe\u0301-parent '],
     ['barcode_id', 'CAFÉ-PARENT'],
