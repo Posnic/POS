@@ -61,6 +61,19 @@ function contactDetails(text) {
   return parse('Update ' + details[1] + ' ' + field + ' to ' + value);
 }
 
+async function manualField(req, text) {
+  if (req.assistAccess.state !== 'community' || !req.body.conversation_id) return;
+  const details = contactDetails(text);
+  if (!details) return;
+  const prior = await require('./ask-posnic-platform.service').previousAnswer(
+    req,
+    req.body.conversation_id,
+    { requireLastMessage: true }
+  );
+  if (prior?.intent === 'help' && prior.contact_guide === String(req.tenantContext.branchId))
+    return details.field;
+}
+
 // Resume only a live, uninterrupted clarification in this operator's chat.
 // Reparse the original request. Never accept the proposed value or target
 // from client history, or broaden a failed match to another name.
@@ -262,4 +275,4 @@ async function confirm(req, db, filter, row) {
     field: op.field,
   });
 }
-module.exports = { parse, resume, review, preview, confirm, lockIndex };
+module.exports = { parse, resume, manualField, review, preview, confirm, lockIndex };

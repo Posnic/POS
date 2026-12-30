@@ -3636,6 +3636,11 @@ class AskPosnicController {
           'Which branch has the most bills today?',
         ];
       }
+      const contactField =
+        !op &&
+        !req.assistAccess.cloud &&
+        preferences.store_conversations &&
+        (await require('../services/ai-assist-customer-contact').manualField(req, question));
       const largestBill = questionIntent === 'largest_bill';
       const peakDay = questionIntent === 'peak_sales_day';
       const peakHour = questionIntent === 'peak_sales_hour';
@@ -3650,6 +3655,7 @@ class AskPosnicController {
           manualDiscount ||
           manualSplit ||
           manualCustomerPrice ||
+          contactField ||
           pdfRequest ||
           op ||
           largestBill ||
@@ -3858,7 +3864,13 @@ class AskPosnicController {
               ? 'In New Sale, apply ' + manualDiscount[1] + '% and check the total before payment.'
               : 'Use a bill discount above 0% and up to 100% in New Sale.');
         else if (state === 'community') {
-          if (op?.kind === 'bundle')
+          if (op?.kind === 'customer_contact' || contactField) {
+            const field = contactField || op?.field;
+            answer =
+              'Open Customers, find the customer and choose Edit.\nUpdate ' +
+              (field === 'email' ? 'Email' : field === 'phone' ? 'Phone' : 'Phone or Email') +
+              ' and select Save. Nothing changed in chat.';
+          } else if (op?.kind === 'bundle')
             answer = op.setup
               ? 'Creating bundles in chat requires Posnic Cloud.\nInclude a name, two or more products with quantities and any discount.'
               : 'Creating bundles in chat requires Posnic Cloud.\nNo bundle or discount was saved.';
@@ -3912,21 +3924,23 @@ class AskPosnicController {
           req,
           conversation_id,
           'assistant',
-          state === 'community' && op?.kind === 'bundle' && op.setup
-            ? { ...data, bundle_guide: String(req.tenantContext.branchId) }
-            : state === 'community' && op?.costInput
-              ? {
-                  ...data,
-                  item_cost_guide: String(req.tenantContext.branchId),
-                  item_cost_name: op.costInput.name,
-                }
-              : manual_creation
-                ? { ...data, manual_creation }
-                : manualPair
-                  ? { ...data, manual_earnings: manualPair }
-                  : manualCash
-                    ? { ...data, manual_cash_branch: String(req.tenantContext.branchId) }
-                    : data
+          state === 'community' && op?.kind === 'customer_contact' && op.setup
+            ? { ...data, contact_guide: String(req.tenantContext.branchId) }
+            : state === 'community' && op?.kind === 'bundle' && op.setup
+              ? { ...data, bundle_guide: String(req.tenantContext.branchId) }
+              : state === 'community' && op?.costInput
+                ? {
+                    ...data,
+                    item_cost_guide: String(req.tenantContext.branchId),
+                    item_cost_name: op.costInput.name,
+                  }
+                : manual_creation
+                  ? { ...data, manual_creation }
+                  : manualPair
+                    ? { ...data, manual_earnings: manualPair }
+                    : manualCash
+                      ? { ...data, manual_cash_branch: String(req.tenantContext.branchId) }
+                      : data
         );
         return res.json({ type: 'success', data });
       }

@@ -71945,6 +71945,26 @@ if(process.env.ASSIST_OFFER_UI)test('catalog form submits scoped previews at eac
   assert.equal((await db.collection('customers').findOne({...scope,name:'Mira Roy'})).phone,'2025550117');
 });
 
+test('Community contact replies explain the field without saving or repeating private values',async t=>{
+ cloud=false;subscriptionState='community';
+ const customers=db.collection('customers');
+ const data={...scope,name:'Rina Joy',phone:'3035550180'};
+ await customers.insertOne(data);
+ t.after(()=>customers.deleteOne({_id:data._id}));
+ for(const [question,field] of [['Rina Joy mobile: 3035550188','Phone'],['Rina Joy email new@example.com','Email']]){
+   const first=await ask('Update customer contact details.');
+   assert.match(first.answer,/Open Customers.*Edit\.\n.*Phone or Email.*Save/);
+   const chat=question=>post('ask',{question,conversation_id:first.conversation_id});
+   const reply=await chat(question);
+   assert.ok(reply.answer.includes('Update '+field+' and select Save.'),reply.answer);
+   assert.doesNotMatch(reply.answer,/303555|Rina|example\.com/i);
+   assert.ok(!reply.proposal&&!reply.action&&!reply.review_details);
+   await chat('how to find low stock ?');
+   assert.doesNotMatch((await chat(question)).answer,/Open Customers.*Edit/);
+ }
+ assert.deepEqual(await customers.findOne({_id:data._id}),data);
+});
+
 test('customer contact setup accepts labeled chat replies and confirms only the selected customer',async t=>{
  const customers=db.collection('customers');
  const people=['3035550117','3035550118','3035550119'].map((phone,i)=>({...scope,branch_id:i===2?otherBranch:branch,name:'Rina Joy',phone,email:'original'+i+'@example.com'}));
