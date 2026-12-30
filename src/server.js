@@ -99,6 +99,26 @@ function admitHandset(slots, ask, onBroken) {
   }
 }
 
+// This runs before Express. Only an explicit approval can pass a configured
+// retirement gate. A held or retired till has already answered with 423.
+function allowDuringRetirement(gate, req, res) {
+  if (gate == null) return true;
+  try {
+    const decision = gate.admit(req, res);
+    if (decision === true) return true;
+  } catch {
+    // The gate could not decide. Never let the request reach billing.
+  }
+  if (!res.writableEnded && !res.destroyed) {
+    if (res.headersSent) res.destroy();
+    else {
+      res.writeHead(503, { 'Cache-Control': 'no-store' });
+      res.end();
+    }
+  }
+  return false;
+}
+
 module.exports = async function startServer(options = {}) {
   const reportProgress = typeof options.onProgress === 'function'
     ? options.onProgress
@@ -376,9 +396,11 @@ module.exports = async function startServer(options = {}) {
     let PORT = process.env.PORT || 5555;
     const server = require('http').createServer(app);
     // Track mobile device requests via http.Server event interception
+    server.retirementGate = options.retirementGate;
     const _origEmit = server.emit.bind(server);
     server.emit = function(event, req, res, ...rest) {
       if (event === 'request' && req && res) {
+        if (!allowDuringRetirement(server.retirementGate, req, res)) return true;
         const requestStartedAt = Date.now();
         const responseChunks = [];
         let capturedResponseBytes = 0;
