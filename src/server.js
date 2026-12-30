@@ -596,6 +596,7 @@ module.exports = async function startServer(options = {}) {
       if (terminalListener) return;
       try {
         terminalListener = terminalAccess.start(mongoose.connection.db, server);
+        terminalListener?.once('close', () => { terminalListener = undefined; });
       } catch { console.warn('The encrypted terminal listener could not start.'); }
     };
     server.startTerminalListener();
