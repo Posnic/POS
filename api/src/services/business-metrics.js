@@ -76,6 +76,15 @@ function excludedSale(sale) {
     sale.is_deleted === true
   );
 }
+// Older invoices may predate snapshots. Never reinterpret an explicit value
+// using the current branch currency or minor-unit scale.
+function assertSaleCurrency(sale, branch) {
+  if (
+    (sale.currencyCode != null && sale.currencyCode !== branch.currency) ||
+    (sale.currencyDigits != null && sale.currencyDigits !== branch.currencyDigits)
+  )
+    fail('invalid_currency');
+}
 function saleContribution(sale, branch) {
   const saleId = id(sale._id),
     branchId = id(branch.id),
@@ -101,6 +110,7 @@ function saleContribution(sale, branch) {
   if (process === 'KOT' && !['Paid', 'Partialy Paid'].includes(sale.payment_status)) return base;
   if (!['Add', 'Edit', 'Partial', 'PartialReturn', 'FullReturn', 'KOT'].includes(process))
     fail('unsupported_sale_state');
+  assertSaleCurrency(sale, branch);
   const amount = minorUnits(sale.sales_total, branch.currencyDigits);
   const date = businessDate(sale.date, branch.timezone);
   const entries = new Map();
@@ -144,5 +154,6 @@ module.exports = {
   minorUnits,
   businessDate,
   excludedSale,
+  assertSaleCurrency,
   saleContribution,
 };

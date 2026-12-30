@@ -1,7 +1,12 @@
 'use strict';
 const { ObjectId } = require('mongodb');
 const moment = require('moment-timezone');
-const { businessDate, saleContribution, minorUnits } = require('./business-metrics');
+const {
+  businessDate,
+  saleContribution,
+  minorUnits,
+  assertSaleCurrency,
+} = require('./business-metrics');
 const { summarizeInsights, saleProjection, validDate } = require('./business-insights');
 const {
   channelOf,
@@ -260,6 +265,8 @@ async function readReceipts(db, context, query, id) {
                   date: 1,
                   sales_id: 1,
                   sales_total: 1,
+                  currencyCode: 1,
+                  currencyDigits: 1,
                   sale_process: 1,
                   payment_status: 1,
                   items_return: 1,
@@ -281,6 +288,7 @@ async function readReceipts(db, context, query, id) {
         query.orders && channels.includes(channelOf(sale)) ? orderInfo(sale, context) : null;
       if (only) {
         if (!online) fail(503);
+        assertSaleCurrency(sale, branch);
         return { ...ref, online, orderTotalMinor: minorUnits(sale.sales_total, currencyDigits) };
       }
       const { entries } = saleContribution(sale, { ...branch, license: businessId });

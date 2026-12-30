@@ -127,6 +127,8 @@ async function read(db, scope, branch, day) {
     payment_status: 1,
     sales_id: 1,
     sales_total: 1,
+    currencyCode: 1,
+    currencyDigits: 1,
     paid_amount: 1,
     payment_pending: 1,
     multi_payment: 1,
