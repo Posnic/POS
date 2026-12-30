@@ -8080,6 +8080,7 @@ class AskPosnicController {
         .filter((value) => typeof value === 'string' && value.length);
       return res.json({ type: 'success', data: { _id: id, exchanges } });
     }
+    await platform.refreshKnowledgeHistory(req, data);
     for (const chat of data) {
       for (const message of chat.messages) {
         if (

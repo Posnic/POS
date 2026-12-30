@@ -4984,6 +4984,55 @@ test('approved source reader keeps the end of long answers out of the preview bu
  await docs.updateOne({_id:insertedId},{$set:{status:'draft'}});
  await call(url,{status:404});
 });
+test('saved approved source replies recheck current publication on detail and list reads',async t=>{
+ const docs=db.collection('ask_posnic_documents'),group=new ObjectId();
+ t.after(()=>docs.deleteMany({group}));
+ const title='What is a monsoon catalogue?';
+ const content='A monsoon catalogue lists seasonal goods.\n\n'+'Printing records appear on the stationery page. '.repeat(50)+'\n\nOnly supervisors may publish this catalogue.';
+ const {insertedId}=await docs.insertOne({group,license:String(license),title,kind:'faq',status:'published',visibility:'customer',content,revision:1,chunks:require('../../src/services/ask-posnic-retrieval').chunks(content)});
+ const r=await ask(title);
+ const route=assistant+'history/'+r.conversation_id;
+ const read=async()=>(await call(route)).messages.at(-1).payload;
+ const conversations=db.collection('ask_posnic_conversations');
+ const key={_id:new ObjectId(r.conversation_id)};
+ await conversations.updateOne(key,{$set:{'messages.1.payload.answer':content.slice(0,2000)}});
+ assert.equal((await read()).answer,r.answer);
+ for(const patch of [{content:'A new edition with the same revision.'},{status:'draft'},{visibility:'internal'}]){
+  await docs.updateOne({_id:insertedId},{$set:{content,status:'published',visibility:'customer',...patch}});
+  const saved=await read();
+  assert.equal(saved.verified,false);
+  assert.deepEqual(saved.citations,[]);
+  assert.match(saved.answer,/Ask again/);
+  assert.doesNotMatch(JSON.stringify(saved),/seasonal goods|same revision|supervisors/);
+  for(const list of [await call(assistant+'history'),(await call(assistant+'history?page=1')).chats]){
+    assert.deepEqual(list.find(c=>c._id===r.conversation_id).messages.at(-1).payload.answer,saved.answer);
+  }
+ }
+ await docs.updateOne({_id:insertedId},{$set:{content,status:'published',visibility:'customer'}});
+ assert.equal((await read()).answer,r.answer);
+ assert.equal((await conversations.findOne(key)).messages[1].payload.answer,content.slice(0,2000));
+});
+test('saved approved source replies hide legacy raw passages and never mix withdrawn citations',async t=>{
+ const docs=db.collection('ask_posnic_documents'),group=new ObjectId();
+ t.after(()=>docs.deleteMany({group}));
+ const title='What is a monsoon catalogue?',content='A monsoon catalogue lists seasonal goods.';
+ const {insertedId}=await docs.insertOne({group,license:String(license),title,kind:'faq',status:'published',visibility:'customer',content,revision:1,chunks:[content]});
+ const r=await ask(title);
+ const read=async()=>(await call(assistant+'history/'+r.conversation_id)).messages.at(-1).payload;
+ const conversations=db.collection('ask_posnic_conversations'),key={_id:new ObjectId(r.conversation_id)};
+ await conversations.updateOne(key,{$set:{'messages.1.payload.mode':'retrieval','messages.1.payload.answer':'Relevant passages from the approved sources:\n\n[1] Sales history | Product'}});
+ const saved=await read();
+ assert.equal(saved.citations[0].document_id,String(insertedId));
+ assert.match(saved.answer,/Open the references/);
+ await conversations.updateOne(key,{$push:{'messages.1.payload.citations':{...r.citations[0],document_id:String(new ObjectId())}}});
+ const withdrawn=await read();
+ assert.equal(withdrawn.verified,false);
+ assert.deepEqual(withdrawn.citations,[]);
+ assert.doesNotMatch(JSON.stringify(withdrawn),/Sales history|Relevant passages/);
+ const hosted=await ask('What is a spring catalogue?');
+ assert.equal((await call(assistant+'history/'+hosted.conversation_id)).messages.at(-1).payload.reference_text,hosted.reference_text);
+});
+
 test('Community approved source reader keeps hosted FAQ tables in a single plain text reference',async()=>{
  cloud=false;subscriptionState='community';
  const r=await ask('What is a spring catalogue?');
