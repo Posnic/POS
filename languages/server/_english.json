@@ -266,9 +266,6 @@
   "Ask for the item report again in this outlet.": [
     "src/controllers/ask-posnic.controller.js"
   ],
-  "Ask for the product or payment filter separately.": [
-    "src/controllers/ask-posnic.controller.js"
-  ],
   "Ask your shop admin for access to purchase reports.": [
     "src/services/ai-assist-purchase-totals.js"
   ],
@@ -576,6 +573,9 @@
   "Check inventory and Sales History before retrying this checkout.": [
     "src/services/ai-assist-cash-sales.js"
   ],
+  "Check inventory and report access.": [
+    "src/controllers/ask-posnic.controller.js"
+  ],
   "Check inventory tracking and AI Assist purchase order access.": [
     "src/controllers/ask-posnic.controller.js"
   ],
@@ -671,6 +671,9 @@
   ],
   "Check the supplier and purchase cost for ": [
     "src/services/ai-assist-purchase-budget.js"
+  ],
+  "Check unpaid balances separately from payment methods.": [
+    "src/controllers/ask-posnic.controller.js"
   ],
   "Check your account permissions at the original outlet.": [
     "src/services/ai-assist-open-accounts.js"
