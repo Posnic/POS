@@ -453,6 +453,7 @@ function directionDestination(question) {
   // Match the whole destination. Keep product names, dates and other qualifiers
   // intact so requests for business data cannot silently become page directions.
   const destination = topic
+    .replace(/^(how (?:to|(?:do|can) (?:i|we))) tell (?=(?:if|whether) stock is low$)/, '$1 check ')
     .replace(/^where (?:do|can) (?:i|we) go for /, 'where can i find ')
     .replace(
       /^((?:how|where) (?:(?:do|can) (?:i|we)|to) )([a-z]{3,6})(?= (?:the |my )?low ?[a-z]{4,6}\b)/,

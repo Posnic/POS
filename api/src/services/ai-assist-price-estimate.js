@@ -700,7 +700,9 @@ function thresholdRead(question) {
     /^(?:what(?:'s| is)|check|show(?: me)?|find|how (?:to|do i) (?:find|check)) (?:the )?(?:low[- ]stock(?: (?:alert(?: level)?|level|threshold))?|stock alert(?: level)?|reorder (?:level|point)) (?:of|for) (.+)$/i.exec(
       text
     ) ||
-    /^(?:are (?:we|you)|am i) short of (.+?)$/i.exec(text) ||
+    /^(?:are (?:we|you)|am i) (?:short of|(?:running )?low on|(?:nearly|almost) out of) (.+?)$/i.exec(
+      text
+    ) ||
     /^how (?:to|(?:do|can) (?:i|we)) (?:check|see|tell) (?:if|whether) (.+?) (?:is|are) running (?:low(?: on stock)?|out(?: of stock)?)$/i.exec(
       text
     ) ||
@@ -715,10 +717,25 @@ function thresholdRead(question) {
     );
   if (!match) return;
   const name = match[1].trim();
+  // Resolve each named product through the same scoped stock read. Do not
+  // turn a choice between products into an outlet-wide watchlist.
+  if (/\s+(?:or|and)\s+/i.test(name) && /^(?:is|are|am) /i.test(text)) {
+    const names = name.split(/\s+(?:or|and)\s+/i);
+    if (names.length !== 2 || !names.every((n) => /^[\p{L}\p{N}][\p{L}\p{N} .'-]{0,64}$/u.test(n)))
+      return;
+    const pair = names.map((n) => thresholdTarget(n)?.name);
+    if (pair.every(Boolean))
+      return { kind: 'stock', threshold: true, names: pair, compoundName: name };
+    return;
+  }
+  return thresholdTarget(name);
+}
+
+function thresholdTarget(name) {
   if (/^(?:it|this|that|this item|that item)$/i.test(name))
     return { kind: 'stock', threshold: true };
   if (
-    /[,;\n]|\b(?:and|or|items?|products?|all|any|everything|what|which|today|tomorrow|daily|every|weekly|monthly|each|branches?|outlets?|notify|send|email|schedule|remind|at \d)\b/i.test(
+    /[,;\n]|\b(?:and|or|items?|products?|all|any|anything|everything|stock|inventory|what|which|today|tomorrow|daily|every|weekly|monthly|each|branches?|outlets?|notify|send|email|schedule|remind|at \d)\b/i.test(
       name
     )
   )
@@ -3139,6 +3156,14 @@ async function fromChat(req, question, prefs, selected, previousTurn) {
     .trim();
   const originalText = text;
   const readPrice = !selected && !req.body.cart_review && !req.body.checkout_draft;
+  // A whole watchlist question is not a product named “what’s low”.
+  if (
+    readPrice &&
+    /^(?:what(?:['’]?s| is) low (?:in|on) stock|(?:are we|am i) (?:running )?low on anything)(?: today| right now)?$/i.test(
+      text
+    )
+  )
+    return null;
   const quoted = readPrice && countedQuote(text);
   if (quoted) text = quoted;
   const rowRead =
@@ -3451,9 +3476,11 @@ async function fromChat(req, question, prefs, selected, previousTurn) {
       : rowRead ||
         simulation?.resume ||
         (check
-          ? check.name
-            ? { ...check, lines: '1 x ' + check.name }
-            : await stockReference(req, prefs, check)
+          ? check.names
+            ? { ...check, lines: check.names.map((name) => '1 x ' + name).join('\n') }
+            : check.name
+              ? { ...check, lines: '1 x ' + check.name }
+              : await stockReference(req, prefs, check)
           : (await followUp(req, text, subject, local, fragment, conversation)) ||
             (await switchProduct(req, prefs, text)));
   if (fragment?.tender && !follow?.refreshed)
@@ -3721,7 +3748,21 @@ async function fromChat(req, question, prefs, selected, previousTurn) {
         /^1 x (.+) stock$/i.exec(lines);
       let snapshotItems;
       try {
-        snapshotItems = await drafts.resolveItems(model, lines, 'pos', !suffix);
+        // An exact name such as "Salt and Pepper" takes priority over splitting the request.
+        const compound =
+          follow?.compoundName &&
+          (await req.db
+            .collection('items')
+            .findOne(
+              { ...(await outletItems(req.tenantContext)), name: follow.compoundName },
+              { projection: { _id: 1 }, collation: { locale: 'en', strength: 2 } }
+            ));
+        snapshotItems = await drafts.resolveItems(
+          model,
+          compound ? '1 x ' + follow.compoundName : lines,
+          'pos',
+          !suffix
+        );
       } catch (error) {
         if (!suffix || !Array.isArray(error.itemChoices)) throw error;
         // Ambiguous full names must still open the normal item picker.
@@ -3730,6 +3771,17 @@ async function fromChat(req, question, prefs, selected, previousTurn) {
       }
       context = snapshotItems.map(({ item }) => ({ id: String(item._id) }));
       const { snapshot, alert } = stockSnapshot(snapshotItems, branch);
+      if (threshold && snapshotItems.length > 1) {
+        const rows = snapshot.presentation.rows;
+        rows.forEach((row, i) => {
+          if (stockAlert(snapshotItems[i].item, branch, row[2])) row[2] = 'Low stock';
+        });
+        snapshot.answer = snapshot.summary = rows
+          .map(([name, qty, status]) =>
+            [name, qty !== '—' && qty + ' on hand', status].filter(Boolean).join(' · ')
+          )
+          .join('\n');
+      }
       const report =
         incoming && snapshotItems.length === 1
           ? await onOrder(snapshotItems[0].item, req, prefs, model)

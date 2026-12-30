@@ -53635,6 +53635,57 @@ test('low stock row questions follow the original item while rechecking balances
   assert.deepEqual(await items.find(scope).sort({_id:1}).toArray(),snapshot);
 });
 
+test('low stock language separates directions, current warnings and sold-out products',async()=>{
+ await item('T1',{name:'Tea',available_quantity:2,reorder_point:2});
+ await item('B1',{name:'Bread',available_quantity:0,reorder_point:4});
+ await item('S1',{name:'Sugar',available_quantity:30,reorder_point:3});
+ await item('X1',{name:'Private',available_quantity:0,reorder_point:3,branch_access:[{branch_id:otherBranch}]});
+ for(const q of ['how can i tell if stock is low?','how do i find low stok items?','how to find low stock ?']){
+   const r=await ask(q);
+   assert.equal(r.intent,'help',q);
+   assert.match(r.answer,/Open Low Stock.*\n.*Restock/);
+   assert.ok(r.answer.split('\n').length<=3);
+   assert.doesNotMatch(r.answer,/Tea|Bread|Private/);
+ }
+ for(const q of ['what are we nearly out of?','which items have hit their reorder level?','how many have reached the reorder level?','what needs topping up?','how many products are nearly finished?','whats low in stock','low stok items','are we running low on anything?']){
+   const r=await ask(q);
+   assert.equal(r.intent,'low_stock',q+' '+r.answer);
+   assert.match(r.answer,/2 low-stock items.*Bread.*Tea/s);
+   assert.doesNotMatch(JSON.stringify(r),/Sugar|Private/);
+ }
+ const empty=await ask('show me everything that is sold out');
+ assert.equal(empty.intent,'out_of_stock');
+ assert.match(empty.answer,/1 product/);
+ assert.doesNotMatch(JSON.stringify(empty),/Tea|Sugar|Private/);
+ assert.notEqual((await ask('what are we nearly out of in west outlet?')).intent,'low_stock');
+ assert.equal(await db.collection('purchase_orders').countDocuments(scope),0);
+});
+
+test('low stock questions compare only the named products and preserve compound names',async()=>{
+ const tea=await item('T1',{name:'Tea',available_quantity:1.25,reorder_point:2});
+ await item('B1',{name:'Bread',available_quantity:0,reorder_point:4});
+ await item('S1',{name:'Sugar',available_quantity:30,reorder_point:3});
+ await item('SP',{name:'Salt and Pepper',available_quantity:7,reorder_point:3});
+ await item('SALT',{name:'Salt',available_quantity:0,reorder_point:2});
+ await item('PEPPER',{name:'Pepper',available_quantity:1,reorder_point:2});
+ const single=await ask('are we low on Tea?');
+ assert.match(single.answer,/Tea.*1\.25 on hand.*Low stock.*0\.75 below/s);
+ const pair=await ask('is Tea or Sugar running low?');
+ assert.equal(pair.intent,'item_availability');
+ assert.deepEqual(pair.presentation.rows.map(row=>[row[0],row[2]]),[['Tea','Low stock'],['Sugar','In stock']]);
+ assert.doesNotMatch(pair.answer,/Bread/);
+ const compound=await ask('are we low on Salt and Pepper?');
+ assert.match(compound.answer,/Salt and Pepper.*7 on hand.*In stock/);
+ assert.equal(compound.presentation.rows.length,1);
+ await db.collection('items').updateOne({_id:tea},{$set:{available_quantity:12}});
+ const again=await ask('are we low on Tea and Bread?');
+ assert.match(again.answer,/Tea.*12 on hand.*In stock\nBread.*Out of stock/);
+ const missing=await ask('are we low on Tea and Missing?');
+ assert.doesNotMatch(missing.answer,/Bread|Sugar/);
+ await db.collection('users').updateOne({_id:owner},{$set:{'access.item.read':false}});
+ await post('ask',{question:'are we low on Tea and Bread?'},{status:403});
+});
+
 test('low stock answers name the lowest products, preserve exact thresholds and respect access',async()=>{
   const items=db.collection('items');
   const tea=await item('T1',{name:'Tea',available_quantity:1.25,reorder_point:2});
