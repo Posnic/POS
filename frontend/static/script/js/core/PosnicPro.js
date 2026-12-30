@@ -2250,6 +2250,8 @@ PosnicPro = {
             lines.push(fields.map(function (field) {
                 var value = row[field];
                 if (itemFile && field === 'stock_locations' && Array.isArray(value)) value = value.join('\n');
+                // Double an existing escape so an apostrophe in a label survives import.
+                if (itemFile && typeof value === 'string' && /^'+\s*[=+@-]/.test(value)) value = "'" + value;
                 return cell(value);
             }).join(','));
         });
@@ -5871,7 +5873,12 @@ $(".files").on('change', function (e) {
                                     : (importAliasMap[lookupTitle] || null);
 
                                 if (keyName) {
-                                    obj[keyName] = String(currentline[j]);
+                                    var cellText = String(currentline[j]);
+                                    // Remove only one spreadsheet escape, never a normal leading apostrophe.
+                                    if (PosnicPro.importAction === 'items' && /^'+\s*[=+@-]/.test(cellText)) {
+                                        cellText = cellText.slice(1);
+                                    }
+                                    obj[keyName] = cellText;
                                 } else {
                                     // Unknown / extra column - ignored gracefully; the server
                                     // validates required fields and reports issues row-by-row.
@@ -7166,7 +7173,11 @@ PosnicPro.listExport = {
     CAP: 5000,
     save: function (rows, filename) {
         var csv = rows.map(function (r) {
-            return r.map(function (c) { return '"' + String(c == null ? '' : c).replace(/"/g, '""') + '"'; }).join(',');
+            return r.map(function (c) {
+                var text = String(c == null ? '' : c);
+                if (filename === 'items.csv' && /^'*\s*[=+@-]/.test(text) && !/^[+-]\d+(\.\d+)?$/.test(text)) text = "'" + text;
+                return '"' + text.replace(/"/g, '""') + '"';
+            }).join(',');
         }).join('\n');
         var blob = new Blob([csv], { type: 'text/csv;charset=utf-8;' });
         var a = document.createElement('a');
