@@ -1900,6 +1900,24 @@ const processSale = async (
       if (existing) return await savedAnswer(existing._id, existing.sales_id, true);
     }
 
+    // Another process may have reserved the last units for this same request
+    // after prepare() but before its receipt became visible. Recheck the full
+    // scoped payload only on a definite shortage, after releasing our reservations.
+    const concurrentReceipt = async () => {
+      if (!submissionDb) return null;
+      for (const delay of [0, 40, 120, 240]) {
+        if (delay) await new Promise((resolve) => setTimeout(resolve, delay));
+        const existing = await require('./desktop-submission').lookup(
+          submissionDb,
+          { branchId, license: licenseId },
+          String(userId || ''),
+          extensionSubmission || submittedPayload
+        );
+        if (existing) return savedAnswer(existing._id, existing.sales_id, true);
+      }
+      return null;
+    };
+
     let seatingAttempt = null;
     let seatingDb = null;
     const useSeating =
@@ -1937,8 +1955,11 @@ const processSale = async (
         }
       }
       if (insufficientItems.length > 0) {
+        const receipt = await concurrentReceipt();
+        if (receipt) return receipt;
         return {
           status: false,
+          stockRejected: true,
           data: insufficientItems,
           message: 'Your sales item quantity is mismatched.',
         };
@@ -2001,8 +2022,11 @@ const processSale = async (
         if (!reserved) {
           if (!(await releaseStock())) return uncertainRelease();
           const latest = await itemRepository.findItemById(request.doc._id);
+          const receipt = await concurrentReceipt();
+          if (receipt) return receipt;
           return {
             status: false,
+            stockRejected: true,
             data: [
               {
                 item_id: String(request.doc._id),
