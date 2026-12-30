@@ -526,7 +526,7 @@ function parse(question) {
   const taxSuffix = pricedText
     .trimEnd()
     .match(
-      /(?:\s+(including|incl\.?|inclusive of|inclusive|with|plus|before|excl\.?|exclusive of|excluding|(?:pls|please)\s+add)\s+|\s*(\+)\s*)((?:the )?default\s+)?(?:(\d+(?:\.\d+)?)\s*(?:%|per\s*cent\b)\s*)?(?:tax|gst)(?:\s+(\d+(?:\.\d+)?)\s*(?:%|per\s*cent\b))?[.!]?$/i
+      /(?:\s+(including|incl\.?|inclusive of|inclusive|with|plus|before|excl\.?|exclusive of|excluding|(?:pls|please)\s+add)\s+|\s*(\+)\s*)((?:(?:the|my|our) )?(?:(?:shop|outlet|branch)(?:[’']s)?(?: default)?|default)\s+)?(?:(\d+(?:\.\d+)?)\s*(?:%|per\s*cent\b)\s*)?(?:tax|gst)(?:\s+(\d+(?:\.\d+)?)\s*(?:%|per\s*cent\b))?[.!]?$/i
     );
   const defaultRequested = useDefault || Boolean(taxSuffix?.[3]);
   const explicitRate = taxSuffix?.[4] || taxSuffix?.[5];

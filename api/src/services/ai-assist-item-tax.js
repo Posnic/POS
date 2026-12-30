@@ -45,13 +45,17 @@ function inclusion(text) {
   };
 }
 
-function parse(question) {
-  const text = require('./ai-assist-request-prefix')
+function taxInstruction(question) {
+  return require('./ai-assist-request-prefix')
     .conversationalBody(question)
     .replace(/^(?:can|would|could) you (?:please )?/, '')
     .replace(/^pls[, ]+/, '')
     .replace(/,? (?:please|pls)$/, '')
     .replace(/^no,? (?=make it \d)/, '');
+}
+
+function parse(question) {
+  const text = taxInstruction(question);
   const type = !question.includes('?') && inclusion(text);
   if (type) return type;
   const unclear =
@@ -169,7 +173,7 @@ function pendingRate(req, last) {
 
 async function resume(req, question) {
   if (!req.body.conversation_id || req.body.checkout_draft) return null;
-  const text = require('./ai-assist-request-prefix').conversationalBody(question);
+  const text = taxInstruction(question);
   const rate =
     /^(?:(?:use|make it|actually,?) )?(\d+(?:\.\d+)?)\s*(?:%|percent)(?: tax)?(?: instead)?$/.exec(
       text

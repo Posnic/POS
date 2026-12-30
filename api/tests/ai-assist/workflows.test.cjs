@@ -92102,13 +92102,54 @@ test('undated shift and refund reports separate a sale from returns on another r
   assert.equal(report.period,'today');
   assert.deepEqual(report.presentation.rows.map(r=>r[2]).sort(),['B100 / R1','B100 / R2']);
 });
+test('counter tax follow-ups accept polite corrections only after a specific item tax answer',async()=>{
+ const {read,items,standard,reduced}=await taxCorrectionFixture();
+ const first=await ask('what is the sales today ?');
+ const chat=question=>post('ask',{question,conversation_id:first.conversation_id});
+ const created=await chat('add coke to the items price 40rs plus tax');
+ assert.match(created.answer,/40 plus 18% default tax/);
+ assert.match((await chat('we have coke already ?')).answer,/already exists/);
+ const saved=await read();
+ assert.equal(String(saved.tax_id),String(standard));
+ for(const question of ['could you please change it to 5 percent instead?','would you set it to 5%?','make it 5% instead pls']){
+   assert.match((await chat('what tax did you use?')).answer,/18%/);
+   const review=await chat(question);
+   assert.equal(review.catalog_kind,'item_tax',review.answer);
+   assert.match(review.answer,/18%.*Reduced GST.*5%/);
+   assert.deepEqual(await read(),saved);
+   await post('reviews/'+review.proposal+'/cancel');
+ }
+ for(const question of ['can you not change it to 5%?','could you make it 5% if I buy two?','would you set it to 5% and sell one?']){
+   const current=await ask('we have coke already ?');
+   const next=question=>post('ask',{question,conversation_id:current.conversation_id});
+   assert.match((await next('what tax did you use?')).answer,/18%/);
+   const reply=await next(question);
+   assert.ok(!reply.proposal&&!reply.cash_review&&!reply.action,question);
+ }
+ const unrelated=await ask('what is the sales today ?');
+ assert.ok(!(await post('ask',{question:'can you make it 5% instead?',conversation_id:unrelated.conversation_id})).proposal);
+ assert.match((await chat('what tax did you use?')).answer,/18%/);
+ const update=await chat('can you make it 5% instead?');
+ assert.equal(update.catalog_kind,'item_tax');
+ assert.match((await chat('how much now?')).answer,/47\.20.*\n.*awaiting confirmation/);
+ assert.deepEqual(await read(),saved);
+ await post('reviews/'+update.proposal+'/confirm');
+ assert.equal(String((await read()).tax_id),String(reduced));
+ assert.match((await chat('how much including tax?')).answer,/42\.00/);
+ assert.equal(await items.countDocuments(scope),1);
+ assert.equal(await db.collection('sales').countDocuments(scope),0);
+});
+
 test('counter tax shorthand applies the configured rate and keeps explicit rates in review',async()=>{
  const {items,standard}=await taxCorrectionFixture();
  for(const [question,name] of [
   ['add coke 40rs excl gst','coke'],
   ['add Tea for 40 excl. tax','Tea'],
   ['add Lime to items 40 rs pls add tax','Lime'],
-  ['create item Mint at 40 please add GST','Mint']
+  ['create item Mint at 40 please add GST','Mint'],
+  ['add Orange for 40 plus my shop tax','Orange'],
+  ["create Lemon price 40 plus the outlet's default GST",'Lemon'],
+  ['add Cola for 40 plus branch gst','Cola']
  ]){
   const result=await ask(question);
   assert.equal(result.intent,'catalog_created',question+' '+result.answer);
@@ -92118,9 +92159,11 @@ test('counter tax shorthand applies the configured rate and keeps explicit rates
   const lookup=await post('ask',{question:'we have '+name+' already ?',conversation_id:result.conversation_id});
   assert.match(lookup.answer,/already exists/);
  }
+ const conflict=await ask('add Limeade for 40 plus shop tax 5%');
+ assert.match(conflict.answer,/Nothing was added/);
  const review=await ask('add Soda 40rs excl 5% gst');
  assert.match(review.answer,/40 plus Reduced GST \(5%\)/);
  assert.ok(review.proposal);
- assert.equal(await items.countDocuments(scope),4);
+ assert.equal(await items.countDocuments(scope),7);
  assert.equal(await db.collection('sales').countDocuments(scope),0);
 });
