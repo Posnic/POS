@@ -866,6 +866,94 @@ async function listedStockRow(req, prefs, text, previousTurn) {
   };
 }
 
+// Only the immediately preceding comparison can supply two inventory targets.
+// Re-read both records under the current operator's branch and permissions.
+async function comparedStock(req, question) {
+  if (
+    (!req.assistAccess.cloud && req.assistAccess.state !== 'community') ||
+    !req.body.conversation_id ||
+    req.body.checkout_draft ||
+    req.body.cart_review
+  )
+    return;
+  const text = question
+    .trim()
+    .toLowerCase()
+    .replace(/[?.!]+$/, '')
+    .trim()
+    .replace(/\s+/g, ' ');
+  const check = thresholdRead(text);
+  const orders =
+    /^(?:what(?:'s| is| do we have)|how (?:many|much)(?: do we have)?) (?:already )?on order for (?:them|both|each)(?: of them)?$/.test(
+      text
+    );
+  const reorder =
+    /^(?:how (?:much|many)(?: of each)? (?:should (?:i|we)|do (?:i|we) need to) (?:order|reorder|restock|buy)(?: (?:for )?(?:each|both)(?: of them)?)?|how (?:much|many) to (?:restock|reorder|buy) (?:each|both)(?: of them)?|do (?:i|we) (?:have|need) to (?:order|reorder|restock) both)$/.test(
+      text
+    );
+  const low =
+    /^which (?:one|ones|of them|of these) (?:is|are) (?:running low|low|below (?:the |its )?alert level)$/.test(
+      text
+    );
+  const ordinal =
+    /^(?:what about|how about|show|how many more for) (?:the )?(first|second) (?:one|item|product)$/.exec(
+      text
+    );
+  if (!orders && !reorder && !low && !ordinal && !(check?.gap || check?.reach || check?.replenish))
+    return;
+  const prior = await platform.previousAnswer(req, req.body.conversation_id, {
+    requireLastMessage: true,
+  });
+  if (!req.assistAccess.cloud) {
+    if (
+      prior?.intent !== 'help' ||
+      prior.manualStockPairBranch !== String(req.tenantContext.branchId)
+    )
+      return;
+    return {
+      kind: 'stock',
+      threshold: true,
+      manualPair: true,
+      incoming: orders,
+      replenish: reorder || check?.replenish,
+      gap: check?.gap || check?.reach,
+    };
+  }
+  const list = prior?.basket_context?.[0]?.stockList;
+  if (
+    prior?.intent !== 'item_availability' ||
+    !list?.comparison ||
+    prior.scope?.branch_id !== String(req.tenantContext.branchId) ||
+    list.branch !== prior.scope.branch_id ||
+    !Array.isArray(list.ids) ||
+    list.ids.length !== 2 ||
+    !list.ids.every((id) => /^[a-f0-9]{24}$/i.test(id))
+  )
+    return;
+  // An ordinal selects one product. Keep singular follow-ups on that product
+  // unless the user explicitly asks for both again.
+  if (
+    prior.basket_context.length === 1 &&
+    !ordinal &&
+    !orders &&
+    !low &&
+    !/\b(?:both|each)\b/.test(text)
+  )
+    return;
+  const ids = ordinal ? [list.ids[ordinal[1] === 'first' ? 0 : 1]] : list.ids;
+  return {
+    kind: 'stock',
+    threshold: true,
+    stockList: list,
+    incoming: orders,
+    compareLevel: low,
+    replenish: reorder || check?.replenish,
+    gap: check?.gap || (ordinal && text.startsWith('how many more')),
+    reach: check?.reach,
+    lines: ids.map((id) => '1 x @item:' + id).join('\n'),
+  };
+}
+
 async function stockReference(req, prefs, check) {
   const clarify = { kind: check.kind, clarify: 'Which item should I check? Give the name or SKU.' };
   if (!req.body.conversation_id || req.body.checkout_draft || req.body.cart_review) return clarify;
@@ -3149,7 +3237,7 @@ async function productDetail(req, prefs, question, { field, subject, fields = [f
   return { ...response, conversation_id };
 }
 
-async function fromChat(req, question, prefs, selected, previousTurn) {
+async function fromChat(req, question, prefs, selected, previousTurn, comparisonRead) {
   let text = question
     .trim()
     .replace(/[?.!]+$/, '')
@@ -3170,7 +3258,7 @@ async function fromChat(req, question, prefs, selected, previousTurn) {
     readPrice &&
     req.assistAccess.cloud &&
     req.body.conversation_id &&
-    (await listedStockRow(req, prefs, text, previousTurn));
+    (comparisonRead || (await listedStockRow(req, prefs, text, previousTurn)));
   const combinedQuote = !rowRead && readPrice && availabilityQuote(text);
   if (combinedQuote)
     text =
@@ -3297,7 +3385,8 @@ async function fromChat(req, question, prefs, selected, previousTurn) {
   const check =
     !selected &&
     !req.body.cart_review &&
-    (incomingRead(text) ||
+    (comparisonRead ||
+      incomingRead(text) ||
       thresholdRead(text) ||
       stockQuestion(text) ||
       (why && { kind: 'stock', threshold: true, listed: why[1] }));
@@ -3423,6 +3512,14 @@ async function fromChat(req, question, prefs, selected, previousTurn) {
     } else if (comparison?.mode === 'percent' || comparison?.mode === 'discount') {
       data.answer =
         'In New Sale, a bill discount reduces the total after item tax.\nRemove items after checking prices.';
+    } else if (check?.manualPair || check?.names) {
+      data.answer = check.incoming
+        ? 'Open Purchase Orders and check ordered and partially received orders.\nFor each item, subtract the quantity received from the quantity ordered.'
+        : check.replenish
+          ? 'Check each item’s alert level in Low Stock.\nTo clear the alert, order enough to go above that level after counting stock on hand and incoming orders.'
+          : check.gap
+            ? 'Open Low Stock for this branch.\nFor each item, subtract stock on hand from its alert level to find the shortfall.'
+            : 'Open Low Stock for this branch and check both items.\nItems at or below their alert level appear here.';
     } else if (check?.threshold) {
       const gap = check.gap;
       const guide = {
@@ -3452,15 +3549,17 @@ async function fromChat(req, question, prefs, selected, previousTurn) {
       req,
       conversation_id,
       'assistant',
-      manualPriceGuide
-        ? {
-            ...data,
-            manualPriceGuide,
-            ...(itemTaxQuestion(originalText)
-              ? { manualTaxBranch: String(req.tenantContext.branchId) }
-              : {}),
-          }
-        : data
+      check?.manualPair || check?.names
+        ? { ...data, manualStockPairBranch: String(req.tenantContext.branchId) }
+        : manualPriceGuide
+          ? {
+              ...data,
+              manualPriceGuide,
+              ...(itemTaxQuestion(originalText)
+                ? { manualTaxBranch: String(req.tenantContext.branchId) }
+                : {}),
+            }
+          : data
     );
     return data;
   }
@@ -3776,11 +3875,38 @@ async function fromChat(req, question, prefs, selected, previousTurn) {
         rows.forEach((row, i) => {
           if (stockAlert(snapshotItems[i].item, branch, row[2])) row[2] = 'Low stock';
         });
+        if (follow?.names || follow?.stockList?.comparison) {
+          context[0].stockList = {
+            ids: context.map((row) => row.id),
+            branch: String(branch._id),
+            comparison: true,
+          };
+        }
         snapshot.answer = snapshot.summary = rows
           .map(([name, qty, status]) =>
             [name, qty !== '—' && qty + ' on hand', status].filter(Boolean).join(' · ')
           )
           .join('\n');
+      }
+      if (
+        threshold &&
+        snapshotItems.length === 2 &&
+        (follow?.replenish ||
+          follow?.gap ||
+          follow?.reach ||
+          follow?.incoming ||
+          follow?.compareLevel)
+      ) {
+        const answers = [];
+        for (const line of snapshotItems) {
+          const single = stockSnapshot([line], branch).snapshot;
+          const detail = follow.incoming
+            ? await onOrder(line.item, req, prefs, model)
+            : await stockLevel(line.item, branch, single, follow, req, prefs, model);
+          if (detail.incoming_checked) snapshot.incoming_checked = true;
+          answers.push(detail.answer.replace(/\n/g, ' '));
+        }
+        snapshot.answer = snapshot.summary = answers.join('\n');
       }
       const report =
         incoming && snapshotItems.length === 1
@@ -4266,6 +4392,7 @@ module.exports = {
   communityCashRequest,
   currentCostQuestion,
   thresholdRead,
+  comparedStock,
   fromChat,
   basket,
   search,

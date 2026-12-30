@@ -1327,8 +1327,20 @@ class AskPosnicController {
         const data = await estimates.fromChat(req, question, preferences);
         if (data) return res.json({ type: 'success', data });
       }
-      if (!req.body.cart_review && !directions && estimates.thresholdRead(question)) {
-        const data = await estimates.fromChat(req, question, preferences);
+      const comparisonRead = !directions && (await estimates.comparedStock(req, question));
+      if (
+        !req.body.cart_review &&
+        !directions &&
+        (comparisonRead || estimates.thresholdRead(question))
+      ) {
+        const data = await estimates.fromChat(
+          req,
+          question,
+          preferences,
+          undefined,
+          undefined,
+          comparisonRead
+        );
         if (data) return res.json({ type: 'success', data });
       }
       const checkSchedules = req.assistAccess.cloud && !requestedViews && !directions;

@@ -21015,6 +21015,15 @@ test('localized incoming stock preserves periods, warnings and untranslated cata
   const setLanguage=response_language=>preferences.updateOne({license:String(license)},{$set:{response_language}},{upsert:true});
   const logs=db.collection('stocklogs');
   await db.collection('users').updateOne({_id:owner},{$set:{'access.receiving.read':true}});
+  const branches=db.collection('branches');
+  const original=await branches.findOne({_id:branch},{projection:{stock_management:1,time_zone:1}});
+  t.after(async()=>{
+    const set={},unset={};
+    for(const key of ['stock_management','time_zone']){
+      if(Object.hasOwn(original,key))set[key]=original[key];else unset[key]='';
+    }
+    await branches.updateOne({_id:branch},{$set:set,$unset:unset});
+  });
   await db.collection('branches').updateOne({_id:branch},{$set:{stock_management:false,time_zone:'Asia/Kolkata'}});
   const line={...scope,date:new Date(),action:'Add',process:'Receive Purchase'};
   const examples=[
@@ -38471,7 +38480,7 @@ test('fractional checkout through zero preserves balances for negative stock ite
   await db.collection('customers').insertOne({ ...scope, _id: customer, name: 'Walk-in' });
   await db
     .collection('branches')
-    .updateOne({ _id: branch }, { $set: { default_customer: customer, register: [], roundOff: false } });
+    .updateOne({ _id: branch }, { $set: { default_customer: customer, register: [], roundOff: false, stock_management: true } });
   const id = await item('LOOSE-COFFEE', {
     name: 'Loose Coffee',
     available_quantity: 0.2,
@@ -53658,6 +53667,79 @@ test('low stock language separates directions, current warnings and sold-out pro
  assert.match(empty.answer,/1 product/);
  assert.doesNotMatch(JSON.stringify(empty),/Tea|Sugar|Private/);
  assert.notEqual((await ask('what are we nearly out of in west outlet?')).intent,'low_stock');
+ assert.equal(await db.collection('purchase_orders').countDocuments(scope),0);
+});
+
+test('stock comparison follow-ups recheck both products and outstanding orders without buying',async()=>{
+ const tea=await item('T1',{name:'Tea',available_quantity:4,reorder_point:10});
+ const sugar=await item('S1',{name:'Sugar',available_quantity:12,reorder_point:3});
+ await item('B1',{name:'Bread',available_quantity:0,reorder_point:5});
+ const orders=db.collection('purchase_orders');
+ const incoming={...scope,status:'partial',items:[{item_id:tea,qty_ordered:6,qty_received:2}]};
+ await orders.insertMany([incoming,{...scope,status:'cancelled',items:incoming.items},{...scope,branch_id:otherBranch,status:'ordered',items:incoming.items}]);
+ const before=await orders.find({}).sort({_id:1}).toArray();
+ const access=read=>db.collection('users').updateOne({_id:owner},{$set:{'access.dashboard.financials':true,'access.receiving.read':read,'access.receiving.write':read}});
+ await access(true);
+ const {conversation_id}=await ask('Are we low on Tea and Sugar?');
+ const next=(question,status=200)=>post('ask',{conversation_id,question},{status});
+ const check=await next('which ones are running low?');
+ assert.match(check.answer,/Tea.*Low stock.*\nSugar.*Above/);
+ const pending=await next("What's on order for them?");
+ assert.match(pending.answer,/Tea.*4 on order.*\nSugar.*Nothing on order/);
+ await db.collection('items').updateOne({_id:sugar},{$set:{available_quantity:3}});
+ const both=await next('how much of each should I reorder?');
+ assert.match(both.answer,/Tea.*4 on order.*3 whole units.*\nSugar.*1 whole unit would/);
+ assert.equal(both.answer.split('\n').length,2);
+ assert.ok(!both.proposal&&!both.action);
+ assert.doesNotMatch(both.answer,/Bread/);
+ const second=await next('what about the second one?');
+ assert.match(second.answer,/Sugar.*3 on hand.*\nAt the alert level/);
+ assert.doesNotMatch((await next('how much should I order?')).answer,/Tea|Bread/);
+ const pair=await ask('Is Tea or Sugar running low?');
+ const follow=(question,status=200)=>post('ask',{conversation_id:pair.conversation_id,question},{status});
+ await access(false);
+ const hidden=await follow('how much to restock both?');
+ assert.match(hidden.answer,/Tea.*7 whole units.*Check incoming orders first.*\nSugar/);
+ assert.doesNotMatch(hidden.answer,/on order/);
+ await follow("what's on order for both?",403);
+ const history=await call(assistant+'history/'+conversation_id);
+ assert.ok(!history.messages.some(m=>m.payload?.incoming_checked||/4 on order/.test(m.payload?.answer)));
+ assert.deepEqual(await orders.find({}).sort({_id:1}).toArray(),before);
+});
+
+test('stock comparison keeps Community guidance scoped to the pair without exposing live orders',async()=>{
+ cloud=false;subscriptionState='community';
+ const start=await ask('Are we low on Tea and Sugar?');
+ assert.match(start.answer,/check both items/);
+ const next=question=>post('ask',{conversation_id:start.conversation_id,question});
+ for(const [question,expected] of [
+   ["What's on order for them?",/Purchase Orders.*\nFor each item, subtract/],
+   ['how much should i reorder?',/Low Stock.*\n.*incoming orders/],
+   ['how short are we?',/Low Stock.*\nFor each item, subtract/]
+ ]){
+   const r=await next(question);
+   assert.equal(r.intent,'help');
+   assert.match(r.answer,expected);
+   assert.ok(!r.presentation&&!r.proposal&&!r.action&&!r.incoming_checked);
+   assert.ok(r.answer.split('\n').length<=3);
+ }
+ await next('how to find low stock ?');
+ assert.doesNotMatch((await next('what is on order for them?')).answer,/For each item, subtract/);
+});
+
+test('stock comparison follows a selected row and drops the pair after an unrelated topic',async()=>{
+ await item('T1',{name:'Tea',available_quantity:1.25,reorder_point:2});
+ await item('S1',{name:'Sugar',available_quantity:8,reorder_point:3});
+ const {conversation_id}=await ask('Are we low on Tea and Sugar?');
+ const next=question=>post('ask',{conversation_id,question});
+ const first=await next('how many more for the first one?');
+ assert.match(first.answer,/Tea.*\n0\.75 more to reach it/);
+ assert.doesNotMatch(first.answer,/Sugar/);
+ const second=await next('what about the second one?');
+ assert.match(second.answer,/Sugar.*8 on hand/);
+ await next('how to find low stock ?');
+ const unrelated=await next('how much should i reorder?');
+ assert.doesNotMatch(unrelated.answer,/Tea|Sugar/);
  assert.equal(await db.collection('purchase_orders').countDocuments(scope),0);
 });
 
