@@ -263,6 +263,32 @@ class ItemRepository extends BaseModel {
     return ItemRepository.withoutTombstones(coll);
   }
 
+  // Only the linked importer needs retired identities. Read them in the same
+  // branch-scoped snapshot as live rows. No unfiltered collection escapes.
+  async readLinkedCatalogue(licenseId, branchId, projection) {
+    if (!licenseId || !branchId) throw new Error('Select an active branch.');
+    const items = await super.getCollection(this.collectionName);
+    return items
+      .find(
+        {
+          license: licenseId,
+          $and: [
+            itemBarcodes.branchScope(branchId),
+            {
+              $or: [
+                { ...NOT_DELETED, is_deleted: { $ne: true } },
+                { variant_group_id: { $ne: null } },
+                { 'variant_catalog_parent.sku': { $exists: true } },
+              ],
+            },
+          ],
+        },
+        { projection: { ...projection, del_status: 1, is_deleted: 1 } }
+      )
+      .sort({ _id: 1 })
+      .toArray();
+  }
+
   static withoutTombstones(coll) {
     const merge = (f) => {
       if (!f || typeof f !== 'object' || Array.isArray(f)) return { ...NOT_DELETED };
@@ -624,7 +650,7 @@ class ItemRepository extends BaseModel {
           .collection('price_history')
           .updateOne(
             { _id: id },
-            { $setOnInsert: { ...row, license: context.licenseId } },
+            { $setOnInsert: { ...row, license: context.licenseId, updated_date: new Date() } },
             { upsert: true }
           );
       }
@@ -2395,7 +2421,12 @@ class ItemRepository extends BaseModel {
        */
       if (data.variant_group_id && ObjectId.isValid(String(data.variant_group_id))) {
         updateData.variant_group_id = new ObjectId(String(data.variant_group_id));
-        if (context.linkedImport) updateData.variant_attributes = data.variant_attributes;
+        if (context.linkedImport) {
+          updateData.variant_attributes = data.variant_attributes;
+          if (data.variant_catalog_parent)
+            updateData.variant_catalog_parent = data.variant_catalog_parent;
+          if (data.variant_generated_sku) updateData.variant_generated_sku = true;
+        }
         updateData.variant_axis = String(data.variant_axis || '').trim();
         updateData.variant_value = String(data.variant_value || '').trim();
         updateData.variant_parent_name = String(data.variant_parent_name || '').trim();
