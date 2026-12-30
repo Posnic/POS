@@ -1,4 +1,8 @@
 {
+  "lang_branch_request_queued": "ఈ యంత్రంలో వేచి ఉంది. సింక్ మళ్లీ మొదలైనప్పుడు పంపబడుతుంది.",
+  "lang_counter_acknowledge": "అందినట్లు నిర్ధారించండి",
+  "lang_counter_acknowledged": "అందినట్లు నిర్ధారించారు",
+  "lang_counter_messages": "కౌంటర్ సందేశాలు",
   "lang_lv_subitems": "create → ఖాళీ SKUలు స్వయంచాలకంగా తయారవుతాయి. update → Item_SKU = ప్రధాన ఉత్పత్తి · Item_SKU + SubItem_SKU = ఎంపిక.",
   "lang_lv_1_change_n_unchanged": "మార్పులు 1 · మార్పు లేదు {n}",
   "lang_lv_1_change_saved": "సేవ్ చేయబడింది · మార్పులు 1",

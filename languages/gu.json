@@ -1,4 +1,8 @@
 {
+  "lang_branch_request_queued": "આ મશીન પર કતારમાં છે. સિંક ફરી શરૂ થશે ત્યારે મોકલાશે.",
+  "lang_counter_acknowledge": "પ્રાપ્તિની પુષ્ટિ કરો",
+  "lang_counter_acknowledged": "પ્રાપ્તિની પુષ્ટિ થઈ",
+  "lang_counter_messages": "કાઉન્ટર માટે સંદેશા",
   "lang_lv_subitems": "create → ખૂટતા SKU આપમેળે બને છે. update → Item_SKU = મુખ્ય વસ્તુ · Item_SKU + SubItem_SKU = પ્રકાર.",
   "lang_lv_1_change_n_unchanged": "ફેરફારો 1 · કોઈ ફેરફાર નથી {n}",
   "lang_lv_1_change_saved": "સાચવેલું · ફેરફારો 1",

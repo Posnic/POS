@@ -1,4 +1,8 @@
 {
+  "lang_branch_request_queued": "În așteptare pe această casă. Se trimite la reluarea sincronizării.",
+  "lang_counter_acknowledge": "Confirmă primirea",
+  "lang_counter_acknowledged": "Primire confirmată",
+  "lang_counter_messages": "Mesaje pentru casă",
   "lang_lv_subitems": "create → Codurile SKU lipsă se generează automat. update → Item_SKU = produs principal · Item_SKU + SubItem_SKU = variantă.",
   "lang_lv_1_change_n_unchanged": "Modificări 1 · Nici o schimbare {n}",
   "lang_lv_1_change_saved": "Salvat · Modificări 1",

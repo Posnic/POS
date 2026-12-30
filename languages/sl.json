@@ -1,4 +1,8 @@
 {
+  "lang_branch_request_queued": "V čakalni vrsti te blagajne. Pošiljanje ob nadaljevanju sinhronizacije.",
+  "lang_counter_acknowledge": "Potrdi prejem",
+  "lang_counter_acknowledged": "Prejem potrjen",
+  "lang_counter_messages": "Sporočila za blagajno",
   "lang_lv_subitems": "create → Manjkajoče SKU se ustvarijo samodejno. update → Item_SKU = glavni izdelek · Item_SKU + SubItem_SKU = različica.",
   "lang_lv_1_change_n_unchanged": "Spremembe 1 · Brez sprememb {n}",
   "lang_lv_1_change_saved": "Shranjeno · Spremembe 1",

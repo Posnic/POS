@@ -1,4 +1,8 @@
 {
+  "lang_branch_request_queued": "Köad på denna kassa. Skickas när synkroniseringen är online igen.",
+  "lang_counter_acknowledge": "Bekräfta mottagande",
+  "lang_counter_acknowledged": "Mottagande bekräftat",
+  "lang_counter_messages": "Meddelanden till kassan",
   "lang_lv_subitems": "create → Saknade SKU:er skapas automatiskt. update → Item_SKU = huvudprodukt · Item_SKU + SubItem_SKU = variant.",
   "lang_lv_1_change_n_unchanged": "Ändringar 1 · Ingen förändring {n}",
   "lang_lv_1_change_saved": "Sparad · Ändringar 1",

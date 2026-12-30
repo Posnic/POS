@@ -1,4 +1,8 @@
 {
+  "lang_branch_request_queued": "الطلب في قائمة الانتظار على هذا الجهاز وسيُرسل عند استئناف المزامنة.",
+  "lang_counter_acknowledge": "تأكيد الاستلام",
+  "lang_counter_acknowledged": "تم تأكيد الاستلام",
+  "lang_counter_messages": "رسائل نقطة البيع",
   "lang_lv_choose_each_field_once_and_name_every_attr": "اختر كل حقل مرة واحدة وسمّ كل سمة.",
   "lang_lv_apply_changes": "تطبيق التغييرات",
   "lang_lv_branch_changed_reopen_linked_variants": "تغيّر الفرع. أعد فتح المتغيرات المرتبطة.",

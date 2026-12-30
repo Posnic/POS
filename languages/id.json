@@ -1,4 +1,8 @@
 {
+  "lang_branch_request_queued": "Mengantre di kasir ini. Akan dikirim saat sinkronisasi kembali daring.",
+  "lang_counter_acknowledge": "Konfirmasi penerimaan",
+  "lang_counter_acknowledged": "Penerimaan dikonfirmasi",
+  "lang_counter_messages": "Pesan kasir",
   "lang_lv_subitems": "create → SKU yang kosong dibuat otomatis. update → Item_SKU = produk induk · Item_SKU + SubItem_SKU = varian.",
   "lang_lv_1_change_n_unchanged": "Perubahan 1 · Tidak ada perubahan {n}",
   "lang_lv_1_change_saved": "Disimpan · Perubahan 1",

@@ -1,4 +1,8 @@
 {
+  "lang_branch_request_queued": "Na čekanju na ovoj kasi. Slanje nakon nastavka sinhronizacije.",
+  "lang_counter_acknowledge": "Potvrdi prijem",
+  "lang_counter_acknowledged": "Prijem potvrđen",
+  "lang_counter_messages": "Poruke za kasu",
   "lang_lv_subitems": "create → Automatski generiši SKU koji nedostaje. update → Item_SKU = glavni proizvod · Item_SKU + SubItem_SKU = varijanta.",
   "lang_lv_1_change_n_unchanged": "Promjene 1 · Nema promjene {n}",
   "lang_lv_1_change_saved": "Sačuvano · Promjene 1",

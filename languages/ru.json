@@ -1,4 +1,8 @@
 {
+  "lang_branch_request_queued": "В очереди на этой кассе. Отправка при возобновлении синхронизации.",
+  "lang_counter_acknowledge": "Подтвердить получение",
+  "lang_counter_acknowledged": "Получение подтверждено",
+  "lang_counter_messages": "Сообщения для кассы",
   "lang_lv_subitems": "create → Недостающие SKU создаются автоматически. update → Item_SKU = основной товар · Item_SKU + SubItem_SKU = вариант.",
   "lang_lv_1_change_n_unchanged": "Изменения 1 · Без изменений {n}",
   "lang_lv_1_change_saved": "Сохранено · Изменения 1",
