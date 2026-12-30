@@ -1388,8 +1388,19 @@ async function propose(
       409
     );
   const preferences = await authorize(req);
+  const conversationalPicker =
+    ['desktop', 'web'].includes(req.body.client?.surface) &&
+    preferences.store_conversations &&
+    !req.body.cart_review &&
+    !req.body.checkout_draft &&
+    !priced &&
+    !holdRequested &&
+    !addToCart &&
+    !reviewOnly &&
+    !tender;
   const verifyChoices =
-    priced && require('./ai-assist-verified-read').beforeWrite(req, preferences);
+    (priced || conversationalPicker) &&
+    require('./ai-assist-verified-read').beforeWrite(req, preferences);
   const discount =
     /(?:[,.;]?\s+(?:with|less|(?:and\s+)?apply)\s+)(?:a\s+)?(\d+(?:\.\d+)?)\s*(?:%|percent)\s*(?:off|discount)$/i.exec(
       orderText
@@ -1469,6 +1480,44 @@ async function propose(
         await verifyChoices();
         return { ...data, item_picker: error.picker };
       }
+      if (
+        conversationalPicker &&
+        !discount &&
+        !quoted &&
+        !error.picker.requestedUnit &&
+        error.picker.lines.length === 1 &&
+        error.picker.choices.length > 1
+      ) {
+        const { choices, quantity, query } = error.picker;
+        const sizes = choices.map(({ id, name }) => ({ id, name, size: packSize(name) }));
+        if (
+          sizes.every((row) => row.size) &&
+          new Set(sizes.map((row) => row.size)).size === sizes.length
+        ) {
+          await verifyChoices();
+          const conversation_id = await platform.saveMessage(
+            req,
+            req.body.conversation_id,
+            'user',
+            { question }
+          );
+          const data = {
+            intent: 'sale_item_search',
+            conversation_id,
+            answer: 'Which size of ' + query + '? Choose an item or type its size.',
+          };
+          await platform.saveMessage(req, conversation_id, 'assistant', {
+            ...data,
+            pending_size: {
+              branch: String(req.tenantContext.branchId),
+              quantity,
+              sizes,
+              until: Date.now() + 300000,
+            },
+          });
+          return { ...data, item_picker: error.picker };
+        }
+      }
       error.picker.discountPercent = discountPercent;
       if (tender) error.picker.tender = tender;
     }
@@ -1525,6 +1574,16 @@ async function saveReview(req, question, review, tender) {
   return { ...data, cash_review, receipt_summary };
 }
 function cartEdit(question) {
+  // A correction with a selling unit applies to one reviewed line only.
+  const corrected =
+    /^(?:actually[, ]+|(?:please )?make (?:it|that) )(.+?)\s+([a-z]+)(?: instead)?[.!]?$/i.exec(
+      question.trim()
+    );
+  if (corrected) {
+    const unit = drafts.sellingUnit(corrected[2])?.[0];
+    const quantity = unit && cartQuantity('make it ' + corrected[1]);
+    if (quantity && quantity.text === 'it') return { ...quantity, unit };
+  }
   const correction = cartQuantity(question);
   if (correction) return correction;
   const match =
@@ -1801,6 +1860,8 @@ async function editCartLines(req, bill, change, allowEmpty = false) {
       fail('Which item should change? Give its exact name or code and the new quantity.');
     const line = implicit ? lines[0] : matches.length === 1 ? matches[0] : null;
     if (!line) fail('Choose an item on this bill by its exact name or code.');
+    if (change.unit && drafts.sellingUnit(line.unit || '')?.[0] !== change.unit)
+      fail('Check the selling unit on the bill. The quantity is unchanged.');
     const units = Math.round(change.count * 1000);
     const next = change.direction ? Math.round(line.qty * 1000) + change.direction * units : units;
     if (next <= 0) fail('This would leave no units. Use Remove to take the item off the bill.');
@@ -2107,7 +2168,53 @@ async function splitSetup(req, text, expected) {
   };
 }
 
+// A printed pack size identifies a variant, never a quantity or a conversion.
+const sizeLabel = /\b(\d+(?:\.\d+)?)\s*(ml|l|g|kg|oz)\b/gi;
+function packSize(label) {
+  const matches = Array.from(label.matchAll(sizeLabel));
+  return matches.length === 1 ? matches[0][1] + matches[0][2].toLowerCase() : null;
+}
+async function sizeReply(req, question) {
+  if (
+    !req.body.conversation_id ||
+    req.body.cart_review ||
+    req.body.checkout_draft ||
+    !/^(?:the\s+)?\d+(?:\.\d+)?\s*(?:ml|l|g|kg|oz)(?:\s+one)?(?:\s+please)?[.!]?$/i.test(
+      question.trim()
+    )
+  )
+    return null;
+  const prior = await platform.previousAnswer(req, req.body.conversation_id, {
+    requireLastMessage: true,
+  });
+  const pending = prior?.intent === 'sale_item_search' && prior.pending_size;
+  if (!pending || pending.branch !== String(req.tenantContext.branchId)) return null;
+  const preferences = await authorize(req, true);
+  const size = packSize(question);
+  const selected = pending.sizes.find((row) => row.size === size);
+  if (pending.until <= Date.now() || !selected)
+    fail('Choose an available size from a fresh item search. No sale was recorded.');
+  const lines = pending.quantity + ' x @item:' + selected.id;
+  const [row] = await drafts
+    .resolveItems(await dashboard.ensureContext(req), lines, 'pos')
+    .catch((error) => {
+      if (error.unavailableLine)
+        fail('That item is no longer available. Choose another item.', 409);
+      throw error;
+    });
+  if (
+    !row ||
+    String(row.item._id) !== selected.id ||
+    drafts.choice(row.item, 'pos').name !== selected.name
+  )
+    fail('The item changed. Choose the size again before checkout.', 409);
+  const review = await prepareReview(req, preferences, lines);
+  return saveReview(req, question, review);
+}
+
 async function reviseFromChat(req, question) {
+  const selectedSize = await sizeReply(req, question);
+  if (selectedSize) return selectedSize;
   const splitRequest = requestsSplit(question);
   // Never substitute a saved receipt for a missing draft or silently start
   // a second bill. Only explicit checkout edits belong to this recovery flow.
@@ -2287,7 +2394,7 @@ async function reviseFromChat(req, question) {
   const previous =
     last ||
     (await platform.previousAnswer(req, req.body.conversation_id, {
-      requireLastMessage: !!candidate || !!reply,
+      requireLastMessage: !!candidate || !!reply || !!change?.unit,
     }));
   const prompt =
     previous?.intent === 'split_payment_amounts' &&
@@ -2311,6 +2418,7 @@ async function reviseFromChat(req, question) {
   const prior =
     previous?.intent === 'cash_sale_action' &&
     /^assist-cash-([a-f\d]{24})$/.exec(previous.checkoutKey || '');
+  if (change?.unit && !prior && !displayed) return null;
   if (req.body.cart_review && !displayed) fail('Review the current bill before changing it.', 409);
   // Every checkout edit requires both permissions, including edits to an
   // existing review after the outlet administrator changes its settings.

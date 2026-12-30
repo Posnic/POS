@@ -9872,11 +9872,11 @@ $(function () {
             if(!value)return null;
             if(parking){
                 if(/^(?:back|back to checkout|cancel|no)$/.test(value))return 'back';
-                if(/^(?:yes|ok|confirm|confirm hold|cash received|yes,? cash received)$/.test(value))return 'review-hold';
+                if(/^(?:yes|ok|confirm|confirm hold|cash received|yes,? cash received|yes,? got the cash)$/.test(value))return 'review-hold';
             }
             if(bill?.can_hold && /^(?:please )?(?:hold|park|save) (?:this |the |my )?(?:cart|sale|bill|order|it)(?: for later)?$/.test(value))return 'park';
             const aliases={
-                yes:method?['yes',method+' received',labels.yes]:bill?.credit?['yes',labels.yes]:bill?.allocation?['yes','all payments received',labels.yes]:['yes','cash received','yes cash received','yes, cash received',labels.yes],
+                yes:method?['yes',method+' received',labels.yes]:bill?.credit?['yes',labels.yes]:bill?.allocation?['yes','all payments received',labels.yes]:['yes','cash received','yes cash received','yes, cash received','yes, got the cash','yes got the cash',labels.yes],
                 no:['no','not yet',labels.no],
                 cancel:['cancel',labels.cancel]
             };

@@ -1039,6 +1039,7 @@ async function checkoutHistory(req, rows, detail) {
   for (const row of rows)
     for (const { payload } of row.messages || []) {
       if (payload?.pendingTender) delete payload.pendingTender;
+      if (payload?.pending_size) delete payload.pending_size;
       const key = payload?.checkoutKey;
       if (key === undefined) continue;
       delete payload.checkoutKey;

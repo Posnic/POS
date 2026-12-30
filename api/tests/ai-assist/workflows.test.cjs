@@ -152,7 +152,7 @@ before(async()=>{
   app.use('/api/quotes',require('../../src/routes/quotes.routes'));
   app.use('/api/invoices',require('../../src/routes/invoices.routes'));
   if(process.env.EXCEL_REVIEW_DIR)app.get('/script/lazy/assist-jszip.js',(_,res)=>res.sendFile(path.resolve(__dirname,'../../../frontend/node_modules/jszip/dist/jszip.min.js'),{dotfiles:'allow'}));
-  if(process.env.WITHDRAWAL_WEB||process.env.PRICE_SCOPE_DIR||process.env.CATALOG_SCOPE_DIR||process.env.PRODUCT_RATIO_WEB||process.env.MARGIN_CHART_WEB||process.env.ASSIST_REVISION_DIR||process.env.PROFIT_DAMAGE_UI||process.env.STALE_TILL_WEB||process.env.ASSIST_DAMAGE_EXPORT||process.env.ASSIST_SETTING_WEB||process.env.ASSIST_FEATURE_WEB||process.env.ASSIST_STOCK_WEB||process.env.ASSIST_PICKER_WEB||process.env.RECEIPT_BROWSER_DIR||process.env.ASSIST_SESSION_WEB||process.env.TAX_DESKTOP||process.env.BUSY_AUDIT_UI||process.env.BUNDLE_BROWSER||process.env.RESTORE_UI||process.env.DUPLICATE_UI_DIR||process.env.MERGE_GUARD_DIR||process.env.ASSIST_MANAGER_WEB||process.env.ASSIST_SHOP_PROOF||process.env.LINK_TAX_WEB||process.env.NET_MARGIN_WEB||process.env.VAL_DETAIL_DIR||process.env.ASSIST_RANK_DIR||process.env.ASSIST_LIMIT_DIR||process.env.COUPON_BROWSER||process.env.PROMO_SCREENS||process.env.ASSIST_SHEET_UX||process.env.EXCEL_REVIEW_DIR||process.env.CSV_REVIEW||process.env.EXPENSE_WEB||process.env.ACCOUNT_WEB||process.env.TAX_WEB||process.env.REGISTER_WEB||process.env.ASSIST_COUNT_WEB||process.env.SCHEDULE_LIMIT_WEB||process.env.SCHEDULE_PREVIEW_WEB||process.env.OPS_WEB||process.env.REC_WEB||process.env.PERSONAL_WEB||process.env.PRICE_WEB||process.env.PRODUCT_WEB||process.env.SETTLEMENT_WEB||process.env.FLOW_WEB||process.env.PROFIT_WEB||process.env.EARNINGS_WEB||process.env.HEALTH_WEB||process.env.OUTLOOK_WEB||process.env.BUSINESS_WEB||process.env.ASSIST_PROFILE_UI||process.env.ASSIST_TRENDS_UI||process.env.ASSIST_EDIT_FOCUS||process.env.ASSIST_WALLET_UI||process.env.ASSIST_MATCH_UI||process.env.ASSIST_INACTIVE_UI||process.env.ASSIST_VISIT_UI||process.env.VISIT_WEB||process.env.DAY_PDF_UI||process.env.RECEIPT_UI||process.env.DASH_BENCH||process.env.CART_TIMINGS||process.env.SHARE_UI||process.env.CUSTOMER_UI||process.env.ASSIST_TENDER_GUARD||process.env.TENDER_WEB||process.env.DEAL_WEB||process.env.HISTORY_LOSS_DIR||process.env.ASSIST_HISTORY_DIR||process.env.ASSIST_LIBRARY_WEB||process.env.ASSIST_POLICY_WEB||process.env.ASSIST_TILL_DIR||process.env.ASSIST_DESKTOP_DIR||process.env.ASSIST_FIELD_UI||process.env.ASSIST_RECHECK_DIR||process.env.ASSIST_PRINT_WEB||process.env.SUPPLIER_RETURN_WEB||process.env.ASSIST_SUPPLIER_RETRY_WEB||process.env.ASSIST_REPLY_WEB||process.env.ASSIST_VARIANCE_WEB||process.env.ASSIST_CONTEXT_WEB||process.env.ASSIST_ACTIVITY_WEB||process.env.STOCK_CARD_WEB||process.env.ASSIST_AVERAGE_WEB||process.env.ASSIST_CODES_DIR||process.env.STOCK_HISTORY_WEB||process.env.RECEIPT_FILTER_WEB||process.env.ASSIST_TRANSFER_LAYOUTS||process.env.ASSIST_LEDGER_UI||process.env.NEGATIVE_MARGIN_WEB||process.env.ZERO_TAX_WEB)app.get('/_till',(_,res)=>res.type('html').send(
+  if(process.env.ASSIST_PACK_WEB||process.env.WITHDRAWAL_WEB||process.env.PRICE_SCOPE_DIR||process.env.CATALOG_SCOPE_DIR||process.env.PRODUCT_RATIO_WEB||process.env.MARGIN_CHART_WEB||process.env.ASSIST_REVISION_DIR||process.env.PROFIT_DAMAGE_UI||process.env.STALE_TILL_WEB||process.env.ASSIST_DAMAGE_EXPORT||process.env.ASSIST_SETTING_WEB||process.env.ASSIST_FEATURE_WEB||process.env.ASSIST_STOCK_WEB||process.env.ASSIST_PICKER_WEB||process.env.RECEIPT_BROWSER_DIR||process.env.ASSIST_SESSION_WEB||process.env.TAX_DESKTOP||process.env.BUSY_AUDIT_UI||process.env.BUNDLE_BROWSER||process.env.RESTORE_UI||process.env.DUPLICATE_UI_DIR||process.env.MERGE_GUARD_DIR||process.env.ASSIST_MANAGER_WEB||process.env.ASSIST_SHOP_PROOF||process.env.LINK_TAX_WEB||process.env.NET_MARGIN_WEB||process.env.VAL_DETAIL_DIR||process.env.ASSIST_RANK_DIR||process.env.ASSIST_LIMIT_DIR||process.env.COUPON_BROWSER||process.env.PROMO_SCREENS||process.env.ASSIST_SHEET_UX||process.env.EXCEL_REVIEW_DIR||process.env.CSV_REVIEW||process.env.EXPENSE_WEB||process.env.ACCOUNT_WEB||process.env.TAX_WEB||process.env.REGISTER_WEB||process.env.ASSIST_COUNT_WEB||process.env.SCHEDULE_LIMIT_WEB||process.env.SCHEDULE_PREVIEW_WEB||process.env.OPS_WEB||process.env.REC_WEB||process.env.PERSONAL_WEB||process.env.PRICE_WEB||process.env.PRODUCT_WEB||process.env.SETTLEMENT_WEB||process.env.FLOW_WEB||process.env.PROFIT_WEB||process.env.EARNINGS_WEB||process.env.HEALTH_WEB||process.env.OUTLOOK_WEB||process.env.BUSINESS_WEB||process.env.ASSIST_PROFILE_UI||process.env.ASSIST_TRENDS_UI||process.env.ASSIST_EDIT_FOCUS||process.env.ASSIST_WALLET_UI||process.env.ASSIST_MATCH_UI||process.env.ASSIST_INACTIVE_UI||process.env.ASSIST_VISIT_UI||process.env.VISIT_WEB||process.env.DAY_PDF_UI||process.env.RECEIPT_UI||process.env.DASH_BENCH||process.env.CART_TIMINGS||process.env.SHARE_UI||process.env.CUSTOMER_UI||process.env.ASSIST_TENDER_GUARD||process.env.TENDER_WEB||process.env.DEAL_WEB||process.env.HISTORY_LOSS_DIR||process.env.ASSIST_HISTORY_DIR||process.env.ASSIST_LIBRARY_WEB||process.env.ASSIST_POLICY_WEB||process.env.ASSIST_TILL_DIR||process.env.ASSIST_DESKTOP_DIR||process.env.ASSIST_FIELD_UI||process.env.ASSIST_RECHECK_DIR||process.env.ASSIST_PRINT_WEB||process.env.SUPPLIER_RETURN_WEB||process.env.ASSIST_SUPPLIER_RETRY_WEB||process.env.ASSIST_REPLY_WEB||process.env.ASSIST_VARIANCE_WEB||process.env.ASSIST_CONTEXT_WEB||process.env.ASSIST_ACTIVITY_WEB||process.env.STOCK_CARD_WEB||process.env.ASSIST_AVERAGE_WEB||process.env.ASSIST_CODES_DIR||process.env.STOCK_HISTORY_WEB||process.env.RECEIPT_FILTER_WEB||process.env.ASSIST_TRANSFER_LAYOUTS||process.env.ASSIST_LEDGER_UI||process.env.NEGATIVE_MARGIN_WEB||process.env.ZERO_TAX_WEB)app.get('/_till',(_,res)=>res.type('html').send(
     '<!doctype html><meta name="viewport" content="width=device-width,initial-scale=1"><body></body>'));
   if(process.env.INVOICE_BROWSER_DIR){
     const frontend=path.resolve(__dirname,'../../../frontend');
@@ -45437,6 +45437,133 @@ test('spoken quantity corrections reprice only the selected draft line before a 
   assert.deepEqual(retried,after);
   if(process.env.ASSIST_QUANTITY_CHAT)fs.writeFileSync(process.env.ASSIST_QUANTITY_CHAT,
     JSON.stringify({first,before,steps,approved,after,replay,retried},null,2));
+});
+
+if(process.env.ASSIST_PACK_WEB)for(const width of [320,768,1440]){
+ test('pack size chat checkout and receipt in browser at '+width,async t=>{
+  await setMode('ask');
+  const customer=new ObjectId(),branches=db.collection('branches');
+  const original=await branches.findOne({_id:branch});
+  t.after(async()=>{
+    await branches.replaceOne({_id:branch},original);
+    await db.collection('customers').deleteOne({_id:customer});
+  });
+  const browser=await require('puppeteer').launch({headless:true,pipe:true,executablePath:process.env.ASSIST_BROWSER_BIN});
+  t.after(()=>browser.close());
+  const page=await browser.newPage();
+  page.setDefaultTimeout(15000);
+  const errors=await require('./responsive-checkout.cjs').openTill(page,url,{width,height:width===320?735:900},
+    {headers:{authorization:'Bearer '+token,'x-branch-id':String(branch),'content-type':'application/json'}});
+  const input='#ai-assist-chat textarea';
+  const chat=async q=>{
+    await page.waitForSelector(input+':enabled');
+    await page.type(input,q);
+    const got=page.waitForResponse(r=>r.url().endsWith('/ask-posnic/ask'));
+    await page.keyboard.press('Enter');
+    const response=await got;
+    assert.equal(response.status(),200,q);
+    return (await response.json()).data;
+  };
+  const snap=async stage=>{
+    await page.waitForSelector(input+':enabled');
+    const panel=await page.$('#ai-assist-chat');
+    const view=await panel.evaluate(el=>{
+      const feed=el.querySelector('.assist-feed');
+      return {text:feed.innerText,overflow:feed.scrollWidth-feed.clientWidth};
+    });
+    assert.ok(view.overflow<=1,stage);
+    await panel.screenshot({path:path.join(process.env.ASSIST_PACK_WEB,width+'-'+stage+'.png')});
+    return view;
+  };
+
+  await db.collection('customers').insertOne({...scope,_id:customer,name:'Walk-in'});
+  await db.collection('branches').updateOne({_id:branch},{$set:{default_customer:customer,printall:false}});
+  const small=await item('C300',{name:'Coke 300 ml',unit:'bottle',selling_price:40,available_quantity:3});
+  const large=await item('C500',{name:'Coke 500 ml',unit:'bottle',selling_price:55});
+  const state=async()=>[await db.collection('sales').countDocuments(scope),...await Promise.all([small,large].map(async _id=>(await db.collection('items').findOne({_id})).available_quantity))];
+  let id;
+  for(const [q,stage,total] of [['Make sale one coke for cash','size',0],['300 ml one','pick',40],['Actually two bottles','edit',80]]){
+    const r=await chat(q);await page.waitForSelector(total?'.assist-sale-review':'.assist-item-choice');const view=await snap(stage);
+    if(!total){assert.equal(r.intent,'sale_item_search');assert.equal(r.item_picker.choices.length,2)}
+    else {assert.equal(r.receipt_summary.total,total);assert.ok(view.text.includes('Coke 300 ml'));if(id)assert.equal(r.cash_review,id);id=r.cash_review;}
+    assert.deepEqual(await state(),[0,3,10]);
+  }
+  await page.waitForSelector(input+':enabled');await page.type(input,'Yes, got the cash');
+  const got=page.waitForResponse(r=>r.url().includes('/confirm')||r.url().endsWith('/ask-posnic/ask'));
+  await page.keyboard.press('Enter');const response=await got;
+  await page.waitForFunction(()=>document.querySelector('.assist-feed').innerText.includes('Cash sale recorded'));await snap('confirmed');
+  assert.ok(response.url().includes('/confirm'));assert.equal(response.status(),200);
+  assert.deepEqual(await state(),[1,1,10]);
+  assert.equal((await db.collection('sales').findOne(scope)).sales_total,80);
+  const receipt=await chat('Print that receipt');await page.waitForSelector('.assist-feed button.assist-print-action:not(.assist-inline-action)');await snap('print');
+  assert.equal(receipt.intent,'receipt_print_action');
+  assert.equal(await page.evaluate(()=>window.receiptRequests.length),0);
+  await page.click('.assist-feed button.assist-print-action:not(.assist-inline-action)');
+  await page.waitForFunction(()=>window.receiptRequests.length===1);
+  const printed=await page.evaluate(()=>window.receiptRequests[0].id);
+  assert.equal(printed,String((await db.collection('sales').findOne(scope))._id));
+  await snap('printed');
+  assert.deepEqual(await state(),[1,1,10]);
+
+  assert.deepEqual(errors,[]);
+ });
+}
+
+test('cash counter resolves pack sizes and corrects selling units before one confirmed sale',async t=>{
+  const customer=new ObjectId(),branches=db.collection('branches');
+  const original=await branches.findOne({_id:branch});
+  t.after(async()=>{
+    await branches.replaceOne({_id:branch},original);
+    await db.collection('customers').deleteOne({_id:customer});
+  });
+  await setMode('ask');
+  await db.collection('customers').insertOne({...scope,_id:customer,name:'Walk-in'});
+  await branches.updateOne({_id:branch},{$set:{default_customer:customer,currency:'INR',roundOff:false,cash_register_enable:false}});
+  const small=await item('C300',{name:'Coke 300 ml',unit:'bottle',selling_price:40,available_quantity:3});
+  const large=await item('C500',{name:'Coke 500 ml',unit:'bottle',selling_price:55});
+  const state=async()=>[await db.collection('sales').countDocuments(scope),
+    ...await Promise.all([small,large].map(async _id=>(await db.collection('items').findOne({_id})).available_quantity))];
+  const first=(surface='web')=>post('ask',{question:'Make sale one coke for cash',client:{surface}});
+  const next=(chat,question,status=200)=>post('ask',{question,conversation_id:chat.conversation_id},{status});
+  const list=await first();
+  assert.equal(list.intent,'sale_item_search');
+  assert.equal(list.item_picker.choices.length,2);
+  assert.ok(!list.cash_review && !list.pending_size);
+  assert.doesNotMatch(JSON.stringify(await call(assistant+'history/'+list.conversation_id)),/pending_size/);
+  await next(list,'700 ml one',400);
+  const selected=await next(list,'300 ml one');
+  assert.equal(selected.receipt_summary.total,40);
+  await next(list,'Actually two cartons',400);
+  const revised=await next(list,'Actually two bottles');
+  assert.equal(revised.cash_review,selected.cash_review);
+  assert.equal(revised.receipt_summary.total,80);
+  assert.deepEqual(await state(),[0,3,10]);
+  const confirm=(revision,status=200)=>post('cash-sales/'+selected.cash_review+'/confirm',{revision},{status});
+  await confirm(0,403);
+  await confirm(revised.revision);
+  assert.equal((await confirm(revised.revision)).duplicate,true);
+  assert.deepEqual(await state(),[1,1,10]);
+  const interrupted=await first('desktop');
+  await next(interrupted,'How to find low stock?');
+  assert.ok(!(await next(interrupted,'500 ml one')).cash_review);
+  const missing=await first();
+  await db.collection('items').updateOne({_id:large},{$set:{available_for_sale:false}});
+  await next(missing,'500 ml',409);
+  await db.collection('items').updateOne({_id:large},{$set:{available_for_sale:true}});
+  const renamed=await first();
+  await db.collection('items').updateOne({_id:large},{$set:{name:'Water 500 ml'}});
+  await next(renamed,'500ml',409);
+  await db.collection('items').updateOne({_id:large},{$set:{name:'Coke 500 ml'}});
+  const stale=await first();
+  await db.collection('items').updateOne({_id:large},{$set:{name:'Coke 750 ml'}});
+  await next(stale,'500ml',409);
+  const current=await first();
+  await db.collection('items').updateOne({_id:large},{$set:{selling_price:60}});
+  const live=await next(current,'the 750 ml one');
+  assert.equal(live.receipt_summary.total,60);
+  await next(current,'How to find low stock?');
+  assert.ok(!(await next(current,'Actually two bottles')).cash_review);
+  assert.deepEqual(await state(),[1,1,10]);
 });
 
 test('add and remove items by chat revise one bill before a single checkout',async()=>{
