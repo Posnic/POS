@@ -22827,7 +22827,13 @@ test('voiding a partial delivery restores stock and outstanding purchase units o
     JSON.stringify({order:orderId,receipt:created.receiving_id,stock:await stock(),answer:history.answer,rows:history.presentation.rows},null,2));
 });
 
-test('supplier report covers every millisecond of the selected minute without leaking into tomorrow', async () => {
+test('supplier report covers every millisecond of the selected minute without leaking into tomorrow', async t=>{
+  // The boundary fixtures below are explicitly +05:30, independent of the CI host.
+  const outlets=db.collection('branches');
+  const original=await outlets.findOne({_id:branch,license},{projection:{time_zone:1}});
+  await outlets.updateOne({_id:branch,license},{$set:{time_zone:'Asia/Kolkata'}});
+  t.after(()=>outlets.updateOne({_id:branch,license},Object.hasOwn(original,'time_zone')?
+    {$set:{time_zone:original.time_zone}}:{$unset:{time_zone:''}}));
   const supplier = new ObjectId();
   const receipt = {
     ...scope, supplier_id:supplier, supplier_name:'Closing supplier', receiving_status:'Received',
@@ -22848,7 +22854,13 @@ test('supplier report covers every millisecond of the selected minute without le
   assert.deepEqual(exact.list.map(row=>row.receiving_number),['0']);
 });
 
-test('supplier report covers invoice charges and returns by business event date across midnight',async()=>{
+test('supplier report covers invoice charges and returns by business event date across midnight',async t=>{
+  // The boundary fixtures below are explicitly +05:30, independent of the CI host.
+  const outlets=db.collection('branches');
+  const original=await outlets.findOne({_id:branch,license},{projection:{time_zone:1}});
+  await outlets.updateOne({_id:branch,license},{$set:{time_zone:'Asia/Kolkata'}});
+  t.after(()=>outlets.updateOne({_id:branch,license},Object.hasOwn(original,'time_zone')?
+    {$set:{time_zone:original.time_zone}}:{$unset:{time_zone:''}}));
   const supplier=new ObjectId(), other=new ObjectId();
   const end=Date.parse('2026-12-23T23:59:59.999+05:30');
   const receipt={
@@ -26119,7 +26131,8 @@ test('refund reviews preserve historical currency and reject stale denomination 
     for(const refund of refunds){
       assert.equal(refund.returnId,'RFS'+String(refund.returnObjId));
       assert.ok(refund.returnValue.length>0);
-      refund.returnValue.forEach((line,i)=>assert.equal(line.return_id,refund.returnId+'-'+(i+1)));
+      // Lines use the same receipt reference as the transaction and audit entry.
+      refund.returnValue.forEach(line=>assert.equal(line.return_id,refund.returnId));
     }
     if(process.env.REFUND_IDS)fs.appendFileSync(process.env.REFUND_IDS,JSON.stringify({code,ids,replay:replay.return_id,refunds:refunds.map(r=>({id:r.returnId,object:r.returnObjId,lines:r.returnValue.map(l=>l.return_id)})),audit:audit.map(a=>a.details.return_id),transactions:end.return_refund_transactions.map(t=>t.return_id)})+'\n');
     evidence.push({bill,code,digits,price,preview,first,replay,remaining,last,midway,after,transactions:end.return_refund_transactions.map(tx=>({amount:tx.amount,id:tx.return_id})),balances:[original.items_total,mid.items_total,end.items_total],audit:audit.map(a=>({amount:a.amount,reference:a.details.return_id}))});
