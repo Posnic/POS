@@ -496,17 +496,43 @@ class BranchesController extends BaseController {
         });
       }
 
-      const user = await User.findById(userId).select('+branch_access').lean();
+      const { sessionBranches, activeAssignment, toObjectId } = require('../utils/tenant-context');
+      const licenseId = req.tenantContext?.licenseId || req.user.license || req.user.license_id;
+      const managed = Boolean(process.env.POSNIC_MANAGED_PROFILE);
+      const user = managed
+        ? await this.branchModel.model.db
+            .collection('users')
+            .findOne(
+              {
+                _id: toObjectId(userId),
+                license: toObjectId(licenseId),
+                ...activeAssignment(licenseId),
+                activate: true,
+              },
+              { projection: { branch_access: 1 } }
+            )
+        : await User.findById(userId).select('+branch_access').lean();
 
       let branchAccess = Array.isArray(user?.branch_access) ? user.branch_access : [];
-      if (require('../utils/account-authority').installationOwner(req.user)) {
+      const owner = accountAuthority.installationOwner(req.user);
+      if (user && (owner || sessionBranches(licenseId))) {
         const { license } = require('../utils/record-scope').requestScope(req, false);
-        const rows = await this.branchModel.model
-          .find({ license }, 'branch_name branch_image')
-          .lean();
-        branchAccess = rows.map((branch) => ({ ...branch, branch_id: branch._id }));
+        const filter = { license, ...activeAssignment(license) };
+        const ids = branchAccess.map((entry) => toObjectId(entry?.branch_id)).filter(Boolean);
+        if (!owner) filter._id = { $in: ids };
+        const rows = await this.branchModel.model.find(filter, 'branch_name branch_image').lean();
+        // Staff keep their assigned order, using the current names and availability.
+        const byId = new Map(rows.map((row) => [String(row._id), row]));
+        const available = owner ? rows : ids.map((id) => byId.get(String(id))).filter(Boolean);
+        branchAccess = available.map((branch) => ({ ...branch, branch_id: branch._id }));
       }
 
+      if (managed && branchAccess.length) {
+        branchAccess = await require('../utils/managed-profile').preparedEntries(
+          this.branchModel.model.db,
+          branchAccess
+        );
+      }
       const branches = branchAccess.map((entry) => ({
         id: entry.branch_id?.toString?.() || entry.branch_id || '',
         branch_name: entry.branch_name || '',
