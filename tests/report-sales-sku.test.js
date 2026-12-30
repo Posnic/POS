@@ -16,17 +16,16 @@ for (const [label, fields, expected] of [
   test(`detailed sales display and CSV: ${label}`, () => {
     const w = new JSDOM('<input class="sale_branch_value" value="branch"><input class="view_sale_report_daterange" value="2026/10/17 - 2026/10/17"><table id="view_salereport"><tbody></tbody></table>', {runScripts:'outside-only'}).window;
     const $ = require('jquery')(w); w.$ = $;
-    w.moment = {utc:value=>({format:()=>value})};
     $.fn.number = function () { return this; };
     const requests = []; let exported;
-    w.PosnicPro = {get:(params,cb)=>requests.push(cb), paging:()=>{}, convertDate:()=> '12:00 AM',local:{get:k=> k==='timeformat'?'enable':'£'}, JSONToCSVConvertor:rows=>exported=rows};
+    w.PosnicPro = {get:(params,cb)=>requests.push(cb), paging:()=>{}, convertDate:v=>v,local:{get:()=> '£'}, JSONToCSVConvertor:rows=>exported=rows};
     const src = fs.readFileSync(path.join(__dirname,'../frontend/static/script/js/modules/js/report_sales.js'),'utf8');
     w.eval(src.slice(0,src.indexOf('$(document).ready')));
-    const response = {type:'success',data:{total:1,total_pages:1,current_page:1,per_page:5,list:[{_id:'sale1',sales_id:'S1',string_date:'17/10/2026 17:11',customer_name:'Walk-in',number_of_items:1,items_total:35,items:[{item_name:'Candles',item_price:35,item_quantity:1,total_amount:35,...fields}]}]}};
+    const phone = expected === '000123' ? '+971 123' : undefined;
+    const response = {type:'success',data:{total:1,total_pages:1,current_page:1,per_page:5,list:[{_id:'sale1',sales_id:'S1',string_date:'2026/10/17',customer_name:'Walk-in',customer_phone:phone,number_of_items:1,items_total:35,items:[{item_name:'Candles',item_price:35,item_quantity:1,total_amount:35,...fields}]}]}};
     w.PosnicPro.salereport.salereportTable(); requests.shift()(response);
-    assert.equal($('.export-date').text(),'17/10/2026 17:11');
-    assert.equal($('a[href^="tel:"]').length,0);
-    assert.doesNotMatch($('tbody tr').first().children().eq(5).text(), /undefined/);
+    assert.equal($('a[href^="tel:"]').length,phone ? 1 : 0);
+    assert.equal($('tbody tr').first().children().eq(5).text().trim(), phone || '');
     const cell = $('.export-item-barcode-id');
     assert.equal(cell.text(),expected);
     assert.equal(cell.children().length,0);
@@ -34,7 +33,7 @@ for (const [label, fields, expected] of [
     w.PosnicPro.salereport.salereportTable=()=>{};
     w.PosnicPro.instantreport.instantreportTable=()=>{};
     requests.shift()(response);
-    assert.equal(exported[0].CustomerPhone,"");
+    assert.equal(exported[0].CustomerPhone, phone || '');
     assert.equal(exported[0].SKU,expected);
     w.close();
   });

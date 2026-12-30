@@ -1298,7 +1298,14 @@ receivingSchema.statics.receivingReportPage = async function (value, options = {
       const text = String(input || '').trim();
       const local = moment.tz(
         text,
-        ['YYYY/MM/DD h:mm A', 'YYYY/MM/DD hh:mm A', 'YYYY/MM/DD', 'YYYY-MM-DD'],
+        [
+          'YYYY/MM/DD h:mm A',
+          'YYYY/MM/DD hh:mm A',
+          'YYYY/M/D h:mm A',
+          'YYYY/MM/DD HH:mm',
+          'YYYY/MM/DD',
+          'YYYY-MM-DD',
+        ],
         'en',
         true,
         zone
