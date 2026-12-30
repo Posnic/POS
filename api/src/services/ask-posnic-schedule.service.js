@@ -694,6 +694,124 @@ function managementDirections(question) {
   return instruction;
 }
 
+// Keep delivery data out of chat history. Each turn reloads the owner's
+// schedules for this outlet, even when the question refers to a prior reply.
+function reminderQuestion(question) {
+  const q = question
+    .toLowerCase()
+    .trim()
+    .replace(/\s+/g, ' ')
+    .replace(/[?.!]+$/, '');
+  if (
+    /^(?:why (?:didn['’]?t|did not|hasn['’]?t|has not) (?:my|the) (?:payment )?reminder (?:run|send|go out)|(?:show|check) (?:my |the )?(?:payment )?reminder status)$/.test(
+      q
+    )
+  )
+    return 'status';
+  if (/^when (?:will|does) my (?:payment )?reminder run next$/.test(q)) return 'next';
+}
+function reminderFollowUp(question) {
+  const q = question
+    .toLowerCase()
+    .trim()
+    .replace(/\s+/g, ' ')
+    .replace(/[?.!]+$/, '');
+  if (/^(?:show (?:me )?(?:the )?last (?:attempt|run)|when did it last run)$/.test(q))
+    return 'last';
+  if (/^(?:show (?:me )?(?:the )?next run(?: date| time)?|when (?:does|will) it run next)$/.test(q))
+    return 'next';
+  if (/^(?:which|what) (?:integration|provider|channel) failed$/.test(q)) return 'provider';
+  if (/^retry (?:(?:only|just) )?(?:the )?failed recipients?$/.test(q)) return 'retry';
+  if (/^was (?:a )?duplicate (?:notification|message|reminder) prevented$/.test(q))
+    return 'duplicate';
+}
+
+async function reminderStatus(context, topic) {
+  const rows = (
+    await list(context, true, {
+      _id: 0,
+      report: 1,
+      enabled: 1,
+      last_status: 1,
+      last_run_at: 1,
+      'activity.at': 1,
+      'activity.status': 1,
+      next_run_at: 1,
+      run_phase: 1,
+    })
+  ).filter((row) => row.report === 'payment_reminders');
+  if (!rows.length) return 'No payment reminder schedules found for you at this outlet.';
+  if (rows.length !== 1)
+    return 'You have several payment reminder schedules here.\nOpen Manage schedules and choose one to check its activity.';
+  const row = rows[0];
+  const zone =
+    typeof context.timezone === 'string' && moment.tz.zone(context.timezone)
+      ? context.timezone
+      : 'UTC';
+  const time = (date) =>
+    date instanceof Date && Number.isFinite(+date)
+      ? moment(date).tz(zone).format('YYYY-MM-DD HH:mm Z')
+      : null;
+  const next = time(row.next_run_at);
+  const status = row.last_status;
+  const phase =
+    row.run_phase === 'preparing' ? 'Preparing' : row.run_phase === 'delivering' ? 'Sending' : null;
+  const label =
+    status === 'needs_review'
+      ? 'Delivery unconfirmed'
+      : phase || activityLabels.get(status) || (status ? 'Unknown status' : 'No runs recorded');
+  const heading = 'Payment reminder drafts · ' + label + '.';
+  if (topic === 'provider')
+    return heading + '\nI cannot identify a failed integration from the schedule status.';
+  if (topic === 'retry')
+    return 'Nothing was retried. These drafts go to your account email only.\nCheck delivery in Manage schedules before requesting another run.';
+  if (topic === 'duplicate')
+    return heading + '\nI cannot verify duplicate prevention from this status.';
+  if (topic === 'last') {
+    // Pause, resume and edit events describe settings, not attempts.
+    const outcomes = [
+      'sent',
+      'queued',
+      'needs_review',
+      'failed',
+      'interrupted',
+      'suspended',
+      'no_changes',
+    ];
+    if (!outcomes.includes(status) || phase) {
+      const attempt =
+        Array.isArray(row.activity) &&
+        row.activity
+          .slice()
+          .reverse()
+          .find((event) => outcomes.includes(event?.status) && time(event.at));
+      if (attempt)
+        return (
+          'Last recorded outcome · ' +
+          activityLabels.get(attempt.status) +
+          '.\nRecorded ' +
+          time(attempt.at) +
+          '.'
+        );
+    }
+    const at = time(row.last_run_at);
+    return heading + '\n' + (at ? 'Last recorded run: ' + at + '.' : 'No verified last run time.');
+  }
+  if (status === 'needs_review') return heading + '\nCheck delivery with support before resending.';
+  if (phase) return heading + '\nThe current run is still in progress.';
+  if (status === 'queued' || (status === 'sent' && topic !== 'next'))
+    return heading + '\nReceipt is unconfirmed. Check your account email before retrying.';
+  if (row.enabled === false) return heading + '\nThis schedule is paused. No run is planned.';
+  if (row.enabled !== true || !next || status === 'suspended')
+    return heading + '\nCheck the schedule and access settings in Manage schedules.';
+  return (
+    heading +
+    '\n' +
+    (['failed', 'interrupted'].includes(status) ? 'Retry scheduled for ' : 'Scheduled for ') +
+    next +
+    '.'
+  );
+}
 async function managementSummary(context, question = '') {
   const instruction = managementDirections(question);
   if (instruction)
@@ -2083,6 +2201,9 @@ module.exports = {
   managementRequest,
   managementDirections,
   managementSummary,
+  reminderQuestion,
+  reminderFollowUp,
+  reminderStatus,
   setupFromQuestion,
   recurringReview,
   reviseClock,

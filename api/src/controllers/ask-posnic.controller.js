@@ -1309,6 +1309,69 @@ class AskPosnicController {
           return res.json({ type: 'success', data });
         }
       }
+      let reminder = schedules.reminderQuestion(question);
+      if (
+        !reminder &&
+        checkSchedules &&
+        req.body.conversation_id &&
+        !req.body.cart_review &&
+        !req.body.checkout_draft
+      ) {
+        const follow = schedules.reminderFollowUp(question);
+        if (follow) {
+          const prior = await platform.previousAnswer(req, req.body.conversation_id, {
+            requireLastMessage: true,
+          });
+          if (
+            prior?.intent === 'help' &&
+            prior.reminderBranch === String(req.tenantContext.branchId)
+          )
+            reminder = follow;
+        }
+      }
+      if (
+        reminder &&
+        !requestedViews &&
+        !directions &&
+        !req.body.checkout_draft &&
+        !req.body.cart_review
+      ) {
+        let data = {
+          intent: 'help',
+          answer:
+            'Payment reminder schedules require Posnic Cloud.\nOpen AI Assist → Schedules to check activity.',
+        };
+        if (checkSchedules) {
+          if (!isOwner(req))
+            return res
+              .status(403)
+              .json({ type: 'error', message: 'Ask a shop owner to manage saved reports.' });
+          await require('../services/ai-assist-access').requireMode(req, 'settings');
+          const context = await scheduleDisplayContext(req);
+          data = {
+            intent: 'schedule_management',
+            answer: await schedules.reminderStatus(context, reminder),
+            link: '#/settings/ai',
+            schedule_owner: { branch_id: context.branchId, user_id: context.userId },
+          };
+        }
+        const conversation_id = await platform.saveMessage(req, req.body.conversation_id, 'user', {
+          question,
+        });
+        await platform.saveMessage(
+          req,
+          conversation_id,
+          'assistant',
+          checkSchedules
+            ? {
+                intent: 'help',
+                answer: 'Check current payment reminder activity in AI Assist → Schedules.',
+                reminderBranch: String(req.tenantContext.branchId),
+              }
+            : data
+        );
+        return res.json({ type: 'success', data: { ...data, conversation_id } });
+      }
       if (checkSchedules && schedules.managementRequest(question)) {
         if (!isOwner(req))
           return res

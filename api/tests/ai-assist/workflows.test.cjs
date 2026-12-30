@@ -75620,6 +75620,57 @@ if(process.env.KEYBOARD_CART_DIR || process.env.PARK_BROWSER_DIR)for(const width
  fs.writeFileSync(path.join(dir,'KeyboardCart-widget-'+width+'.json'),JSON.stringify({...evidence,proof,keyboard,picker,after,paid,sales:await db.collection("sales").countDocuments(scope)},null,2));
 });
 
+test('payment reminder questions use fresh personal status without sending, retrying or exposing recipients',async()=>{
+ await setMode('ask');
+ const col=db.collection('ask_posnic_schedules');
+ const scopeRow={license:String(license),user_id:String(owner),branch_id:String(branch),report:'payment_reminders',
+  destination:'private@example.invalid',last_error:'private diagnostic',frequency:'daily',enabled:true,last_status:'failed',
+  last_run_at:new Date('2031-01-15T09:45:00Z'),next_run_at:new Date('2031-01-15T10:00:00Z')};
+ const {insertedId}=await col.insertOne({...scopeRow});
+ await col.insertMany([{user_id:String(cashier)},{source:'messaging'},{branch_id:String(otherBranch)},
+   {license:String(new ObjectId())},{report:'sales'}].map(extra=>({...scopeRow,...extra,last_status:'sent'})));
+ const original=await col.find().sort({_id:1}).toArray();
+ const question="Why didn't my reminder run?";
+ const start=await ask(question);
+ assert.equal(start.intent,'schedule_management',start.answer);
+ assert.ok(start.conversation_id);
+ assert.match(start.answer,/preparation failed/i);
+ const follow=q=>post('ask',{question:q,conversation_id:start.conversation_id});
+ for(const [q,expected] of [['Show last attempt',/2031-01-15/],['Which integration failed?',/cannot identify/i],
+  ['Retry only the failed recipient',/nothing.*retried/i],['Was a duplicate notification prevented?',/cannot verify/i],
+  ['Show next run date',/2031-01-15/]]){
+   const reply=await follow(q);
+   assert.equal(reply.intent,'schedule_management',q+' '+reply.answer);
+   assert.match(reply.answer,expected);
+   assert.ok(reply.answer.split('\n').length<=3&&!reply.schedule_setup&&!reply.action&&!reply.proposal);
+   assert.doesNotMatch(JSON.stringify(reply),/private|destination|last_error|@/);
+ }
+ assert.deepEqual(await col.find().sort({_id:1}).toArray(),original);
+ const history=await call(assistant+'history/'+start.conversation_id);
+ assert.doesNotMatch(JSON.stringify(history),/private|2031-01-15|preparation failed|schedule_owner|reminderBranch/i);
+ for(const [last_status,expected] of [['queued',/queued/i],['sent',/provider/i],['needs_review',/unconfirmed/i],['no_changes',/no changes/i],['suspended',/retries stopped/i]]){
+   await col.updateOne({_id:insertedId},{$set:{last_status}});
+   assert.match((await follow('Show last attempt')).answer,expected);
+ }
+ await col.updateOne({_id:insertedId},{$set:{enabled:false,last_status:'paused',activity:[
+   {status:'failed',at:scopeRow.last_run_at},{status:'paused',at:scopeRow.next_run_at}]}});
+ assert.match((await follow('Show last attempt')).answer,/Preparation failed.*2031-01-15/s);
+ assert.match((await follow('Show next run date')).answer,/paused/i);
+ await post('ask',{question},{bearer:staffToken,status:403});
+ await setMode('read');
+ await post('ask',{question:'Show last attempt',conversation_id:start.conversation_id},{status:403});
+ await setMode('ask');
+ await follow('How to find low stock?');
+ assert.notEqual((await follow('Show last attempt')).intent,'schedule_management');
+ await col.insertOne({...scopeRow});
+ assert.match((await ask(question)).answer,/choose/i);
+ await col.deleteMany({license:String(license),branch_id:String(branch),user_id:String(owner),source:{$ne:'messaging'},report:'payment_reminders'});
+ assert.match((await ask(question)).answer,/no .*reminder/i);
+ cloud=false;subscriptionState='community';
+ const offline=await ask(question);
+ assert.match(offline.answer,/Cloud/);assert.ok(!offline.schedule_owner);
+});
+
 test('managing saved reports returns only personal outlet counts and never schedules a change',async()=>{
  const schedules=db.collection('ask_posnic_schedules');
  const personal={license:String(license),user_id:String(owner),branch_id:String(branch),report:'sales',
