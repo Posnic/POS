@@ -6591,6 +6591,11 @@ test('counter navigation distinguishes stock screens from a product count and a 
   await item('BRN',{name:'Bran',available_quantity:4});
   for(const [q,guide] of [
     ['which menu shows low stock?',/^Open Low Stock/],
+    ['how to chek low stok?',/^Open Low Stock/],
+    ['where can I fnid the low stock list?',/^Open Low Stock/],
+    ['how do I viiew low stck?',/^Open Low Stock/],
+    ['how to opne low stockk?',/^Open Low Stock/],
+    ['how do I find items that are almost sold out?',/^Open Low Stock/],
     ['what screen lists out of stock items?',/^Open Items.*Out of stock/],
     ['how do I find stock on hand?',/^Open Items/],
     ['where can I see stock levels?',/^Open Items/],
@@ -16758,6 +16763,7 @@ test('informal stock directions preserve product, branch and time qualifiers',as
   }
   for(const question of ['How to find low stock for Coke?', 'Which products are running low?',
     'Where can I check items below reorder level in Delhi?', 'How do I restock an item tomorrow?',
+    'How to check low sock?', 'Where do I chek low stok for Coke?', 'How to fnid low stock yesterday?', 'How to open low stock in Delhi?',
     'Where do I check low stok for Coke?', 'How can I see which items are running low in Delhi?',
     'Low stock for Coke where to see?', 'Low stock yesterday how to open?', 'How to find lowstock for Coke?', 'How do I restock Tea?',
     'Where to find stock alerts for Tea?', 'How do I see whats low on stock in Delhi?',

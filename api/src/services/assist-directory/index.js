@@ -355,6 +355,24 @@ function purchaseDirections(req, question) {
     ? pageDirections(question, req.user, req.assistFeatureValues, destination)
     : null;
 }
+
+// One missed, repeated or transposed keystroke in a stock page request.
+// Never apply spelling changes to a product name, SKU or write action.
+function navigationSpelling(word, target) {
+  if (word === target) return true;
+  for (let i = 0; i < target.length; i++) {
+    const before = target.slice(0, i);
+    const after = target.slice(i + 1);
+    if (
+      (i > 0 && word === before + after) ||
+      word === before + target[i] + target.slice(i) ||
+      (after && word === before + after[0] + target[i] + after.slice(1))
+    )
+      return true;
+  }
+  return false;
+}
+
 function directionDestination(question) {
   if (expiryDirections(question)) return 'expired stock entry';
   const topic = directionQuestion(question);
@@ -437,6 +455,12 @@ function directionDestination(question) {
   const destination = topic
     .replace(/^where (?:do|can) (?:i|we) go for /, 'where can i find ')
     .replace(
+      /^((?:how|where) (?:(?:do|can) (?:i|we)|to) )([a-z]{3,6})(?= (?:the |my )?low ?[a-z]{4,6}\b)/,
+      (_, prefix, verb) =>
+        prefix +
+        (['check', 'find', 'open', 'view'].find((v) => navigationSpelling(verb, v)) || verb)
+    )
+    .replace(
       /^((?:how|where) (?:(?:do|can) (?:i|we)|to)) (?:look for|pull up|get a list of) /,
       '$1 find '
     )
@@ -452,15 +476,9 @@ function directionDestination(question) {
     .replace(/^lowstock\b/, 'low stock')
     // Limit typo correction to the stock page, never product names or SKUs.
     .replace(
-      /^low ([a-z]{4,5})(?= (?:list|report|alerts?|option|items|products)$|$)/,
-      (original, word) => {
-        if (word === 'stok' || word === 'stck' || word === 'stoc') return 'low stock';
-        for (let i = 1; i < word.length; i++) {
-          if (word.slice(0, i - 1) + word[i] + word[i - 1] + word.slice(i + 1) === 'stock')
-            return 'low stock';
-        }
-        return original;
-      }
+      /^low ([a-z]{4,6})(?= (?:list|report|alerts?|option|items|products)$|$)/,
+      (original, word) =>
+        word !== 'sock' && navigationSpelling(word, 'stock') ? 'low stock' : original
     )
     .replace(/^low stock (?:option|menu|button|tab)$/, 'low stock')
     .replace(/ (?:in (?:my|our) (?:shop|store|branch|outlet)|on mobile|in (?:the )?pos)$/, '')
