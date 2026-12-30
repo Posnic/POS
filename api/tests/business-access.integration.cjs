@@ -2318,3 +2318,98 @@ test('website read grant is pinned, cannot rotate, write or outlive administrato
   assert.equal((await http('owner/v1/summary')).status, 403);
   assert.equal((await http('session', 'DELETE')).status, 200);
 });
+
+test('Business online order decisions require explicit scope and the same pending ticket', async (t) => {
+  for (const key of ['POSNIC_BUSINESS_RECEIPTS', 'POSNIC_BUSINESS_ORDER_DECISIONS']) {
+    const old = process.env[key];
+    delete process.env[key];
+    t.after(() => {
+      if (old === undefined) delete process.env[key];
+      else process.env[key] = old;
+    });
+  }
+  process.env.POSNIC_BUSINESS_RECEIPTS = '1';
+  const f = await fixture(),
+    branchId = String(f.branch._id);
+  const change = (fields) =>
+    db.collection('users').updateOne({ _id: f.user._id }, { $set: fields });
+  await change({ usertype: 'admin' });
+  const value = await grant(f);
+  // Model this owner as a separate client in the loopback Express fixture.
+  const headers = {
+    'x-forwarded-for': '192.0.2.41',
+    'x-forwarded-proto': 'https',
+    authorization: 'Bearer ' + value.token,
+    'content-type': 'application/json',
+  };
+  const sales = db.collection('sales');
+  const sale = {
+    license: f.branch.license,
+    branch_id: f.branch._id,
+    channel: 'online',
+    fulfilment: 'delivery',
+    sales_id: 'QA1',
+    date: new Date(),
+    order_state: 'pending',
+    sale_process: 'KOT',
+    sales_total: 12,
+    payment_status: 'Unpaid',
+    items: [{ item_name: 'Tea', item_quantity: 2, item_unit: 'cup', privateNote: 'never-return' }],
+  };
+  const id = String((await sales.insertOne({ ...sale })).insertedId);
+  const visit = async (path, status = 200, body) => {
+    const response = await fetch(base + '/api/business/v1/' + path, {
+      headers,
+      ...(body ? { method: 'POST', body: JSON.stringify(body) } : {}),
+    });
+    const data = await response.json();
+    assert.equal(response.status, status, JSON.stringify(data.error));
+    assert.doesNotMatch(JSON.stringify(data), /never-return/);
+    return data;
+  };
+  const route = 'sales/' + id,
+    detail = route + '?branchId=' + branchId + '&orders=only&period=all';
+  const discovery = 'discovery?insights=1&sales=1&orders=1&decisions=1';
+  assert.equal((await visit(discovery)).orderDecisions, undefined);
+  const post = (status, body) => visit(route + '/approval', status, body);
+  await post(404, {});
+  process.env.POSNIC_BUSINESS_ORDER_DECISIONS = '1';
+  assert.equal((await visit(discovery)).orderDecisions, 'order-decisions-v1');
+  assert.equal((await visit(detail)).decision, undefined);
+  const review = () => visit(detail + '&decisions=1');
+  const { revision } = (await review()).decision;
+  const body = { revision, branchId, decision: 'accepted' };
+  await post(400, { ...body, decision: 'cancel' });
+  await post(403, { ...body, branchId: String(new ObjectId()) });
+  await change({ 'access.sales.write': false });
+  await post(403, body);
+  assert.equal((await review()).decision, undefined);
+  await change({ 'access.sales.write': true });
+  const update = (fields) => sales.updateOne({ _id: new ObjectId(id) }, { $set: fields });
+  await update({ 'items.0.item_quantity': 3 });
+  await post(409, body);
+  await update({ payment_status: 'Paid' });
+  await post(409, body);
+  await update({ payment_status: 'Unpaid', cancel_requested: true });
+  await post(409, body);
+  await update({ cancel_requested: false, change_requested: { items: [] } });
+  await post(409, body);
+  await update({ change_requested: null });
+  body.revision = (await review()).decision.revision;
+  assert.equal((await post(200, body)).state, 'accepted');
+  await post(409, body);
+  assert.equal((await review()).order.online.state, 'accepted');
+  assert.equal((await review()).decision, undefined);
+  const fresh = await sales.findOne({ _id: new ObjectId(id) });
+  assert.equal(fresh.order_state_by, String(f.user._id));
+  assert.equal(fresh.payment_status, 'Unpaid');
+  assert.equal(fresh.items[0].item_quantity, 3);
+  assert(fresh.updated_date instanceof Date);
+  const otherId = String((await sales.insertOne({ ...sale, sales_id: 'QA2' })).insertedId);
+  const other = await visit(detail.replace(id, otherId) + '&decisions=1');
+  const decline = { branchId, decision: 'rejected', revision: other.decision.revision };
+  await visit('sales/' + otherId + '/approval', 409, { ...decline, revision });
+  const answer = await visit('sales/' + otherId + '/approval', 200, decline);
+  assert.equal(answer.state, 'rejected');
+  assert.equal((await sales.findOne({ _id: new ObjectId(otherId) })).order_state, 'rejected');
+});
