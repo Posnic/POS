@@ -1678,6 +1678,50 @@ describe('SalesService', () => {
       expect(mockStockLogsRepositoryInstance.createStockLog).not.toHaveBeenCalled();
     });
 
+    test.each(['planning', 'reservation'])(
+      'recovers a matching sale committed during stock %s',
+      async (phase) => {
+        const submission = require('../../../src/services/desktop-submission');
+        BaseModel.getDb.mockResolvedValue({});
+        submission.lookup
+          .mockResolvedValueOnce(null)
+          .mockResolvedValueOnce(null)
+          .mockResolvedValueOnce({ _id: 'matching-sale', sales_id: 'INV-EXISTING' });
+        if (phase === 'planning') {
+          mockItemRepositoryInstance.findItemById
+            .mockResolvedValueOnce(makeItemDoc())
+            .mockResolvedValueOnce(makeItemDoc({ available_quantity: 1 }));
+        } else mockItemRepositoryInstance.deductStockIfAvailable.mockResolvedValueOnce(null);
+
+        const result = await salesService.processSale(
+          makeSaleData({ idempotencyKey: 'overlapping-sale' }),
+          '',
+          'Add',
+          makeContext()
+        );
+        expect(result.status).toBe(true);
+        expect(result.data).toMatchObject({ _id: 'matching-sale', duplicate: true });
+        expect(submission.lookup.mock.calls[2]).toEqual(submission.lookup.mock.calls[0]);
+        expect(salesRepository.create).not.toHaveBeenCalled();
+        expect(mockStockLogsRepositoryInstance.createStockLog).not.toHaveBeenCalled();
+      }
+    );
+
+    test('never turns an uncertain deduction into a successful replay', async () => {
+      const submission = require('../../../src/services/desktop-submission');
+      BaseModel.getDb.mockResolvedValue({});
+      mockItemRepositoryInstance.deductStockIfAvailable.mockRejectedValueOnce(new Error('offline'));
+      const result = await salesService.processSale(
+        makeSaleData({ idempotencyKey: 'unconfirmed-write' }),
+        '',
+        'Add',
+        makeContext()
+      );
+      expect(result).toMatchObject({ status: false, stockUncertain: true });
+      expect(submission.lookup).toHaveBeenCalledTimes(1);
+      expect(salesRepository.create).not.toHaveBeenCalled();
+    });
+
     test('rejects a concurrent stock conflict before creating the sale', async () => {
       mockItemRepositoryInstance.deductStockIfAvailable.mockResolvedValue(null);
       mockItemRepositoryInstance.findItemById
