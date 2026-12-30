@@ -88391,6 +88391,65 @@ if(process.env.ASSIST_REVISION_DIR)test('short daily total choices retain yester
   }
 });
 
+test('spoken outlet sales preserve amounts, separate tender types and leave employee names alone',async t=>{
+  await useDailyReportClock(t);
+  await db.collection('users').updateOne({_id:owner},{$set:{'access.report.read':true}});
+  const date=require('moment-timezone').tz('Asia/Kolkata').startOf('day');
+  const bill=(amount,extra={})=>({...scope,sale_process:'Add',date:date.toDate(),payment_status:'Paid',
+    payment_mode:'Cash',items_total:amount,sales_total:amount,items_return_total:0,user_id:owner,...extra});
+  await db.collection('sales').insertMany([bill(47),bill(108,{payment_mode:'Card'}),
+    bill(55,{multi_payment:{Cash:35,Card:20}}),bill(13,{payment_status:'Unpaid'}),
+    bill(300,{branch_id:otherBranch}),bill(61,{date:date.clone().subtract(1,'day').toDate()})]);
+  for(const [question,total] of [
+    ['what is the sales today ?','223.00 across 4 bills'],
+    ['how much have we sold so far today?','223.00 across 4 bills'],
+    ['today sales evlo?','223.00 across 4 bills'],
+    ['aaj kitna sale hua?','223.00 across 4 bills'],
+    ['netru sales evvalo?','61.00 across 1 bill'],
+    ['evlo sales netru','61.00 across 1 bill'],
+    ['sales evlo today','223.00 across 4 bills'],
+    ['innaiku sales evlo','223.00 across 4 bills'],
+    ['kitna sale hua aaj','223.00 across 4 bills'],
+    ['aaj kitni bikri hui','223.00 across 4 bills'],
+    ['how much have we sold today','223.00 across 4 bills'],
+    ['today how much we sold','223.00 across 4 bills'],
+    ['sales by cash today','cash-only receipts) were INR 47.00 across 1 bill'],
+    ['sales today by cash','cash-only receipts) were INR 47.00 across 1 bill'],
+    ['sales today via card','card-only receipts) were INR 108.00 across 1 bill'],
+    ['sales yesterday by cash','cash-only receipts) were INR 61.00 across 1 bill']
+  ]){
+    const reply=await ask(question);
+    assert.ok(reply.answer.toLowerCase().includes(total.toLowerCase()),question+' '+reply.answer);
+    const chat=await db.collection('ask_posnic_conversations').findOne({_id:new ObjectId(reply.conversation_id)});
+    assert.equal(chat.messages[0].payload.question,question);
+  }
+  for(const question of ['sales today by cashier Mira','sales today by cash and card','today sales evlo for Coke',
+    'how much Coke have we sold so far today?', 'kal kitna sale hua?', 'sales yesterday by UPI in Delhi'])
+    assert.equal(require('../../src/services/ai-assist-daily-measure').counterReport(question),null,question);
+  await post('ask',{question:'sales today by cash'},{bearer:staffToken,status:403});
+});
+
+test('Community keeps the selected sales report through date changes and stops at a new topic',async()=>{
+  cloud=false;
+  const first=await ask('what is the sales today ?');
+  assert.match(first.answer,/Sales Report.*\n.*Today/);
+  assert.ok(!first.manual_sales_day);
+  const follow=question=>post('ask',{question,conversation_id:first.conversation_id});
+  for(const [q,label] of [['how about yesterday?','Yesterday'],['and last month?','last month'],
+    ['this month till now','this month'],['pichle mahine ka?','last month'],['இந்த மாதம்?','this month'],
+    ['इस हफ्ते?','this week'],['aaj kitna sale hua?','Today']]){
+    const reply=await follow(q);
+    assert.equal(reply.answer.split('\n').length,2);
+    assert.ok(reply.answer.includes('Sales Report')&&reply.answer.includes(label),reply.answer);
+    assert.ok(!reply.presentation&&!reply.metrics&&!reply.action&&!reply.manual_sales_day);
+  }
+  assert.match((await follow('By cashier plz')).answer,/Sales by employee.*\n.*Today/);
+  await follow('today sales evlo?');
+  await follow('how to find low stock ?');
+  assert.doesNotMatch((await follow('yesterday?')).answer,/Sales Report/);
+  assert.doesNotMatch(JSON.stringify(await call(assistant+'history/'+first.conversation_id)),/manual_sales_day/);
+});
+
 test('Community counter directions keep the requested sales day only for the next cashier question',async()=>{
   cloud=false;
   const first=await ask('Yday totl sls pls');

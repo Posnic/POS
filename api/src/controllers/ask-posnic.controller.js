@@ -1196,20 +1196,30 @@ class AskPosnicController {
         preferences
       );
       if (accessReply) return res.json({ type: 'success', data: accessReply });
-      if (shorthand && req.assistAccess?.state === 'community' && !req.assistAccess.cloud) {
+      if (req.assistAccess?.state === 'community' && !req.assistAccess.cloud) {
         const branch = String(req.tenantContext.branchId);
-        let day = shorthand.salesDay || shorthand.employeeDay;
-        if (shorthand.group && preferences.store_conversations && req.body.conversation_id) {
+        let day = shorthand?.salesDay || shorthand?.employeeDay;
+        const selected =
+          !req.body?.period &&
+          preferences.store_conversations &&
+          req.body.conversation_id &&
+          conversation.salesGuidePeriod(question);
+        if (
+          (shorthand?.group || selected) &&
+          preferences.store_conversations &&
+          req.body.conversation_id
+        ) {
           const prior = await platform.previousAnswer(req, req.body.conversation_id, {
             requireLastMessage: true,
           });
-          if (prior?.manual_sales_day?.branch === branch) day = prior.manual_sales_day.day;
+          if (prior?.manual_sales_day?.branch === branch)
+            day = selected || prior.manual_sales_day.day;
         }
         const answer = require('../services/assist-directory').counterDirections(
           req.user,
           req.assistFeatureValues,
           day,
-          !shorthand.salesDay
+          !!(shorthand?.employeeDay || shorthand?.group)
         );
         if (answer) {
           const conversation_id = await platform.saveMessage(
@@ -1223,7 +1233,7 @@ class AskPosnicController {
             req,
             conversation_id,
             'assistant',
-            shorthand.salesDay ? { ...data, manual_sales_day: { branch, day } } : data
+            shorthand?.salesDay || selected ? { ...data, manual_sales_day: { branch, day } } : data
           );
           return res.json({ type: 'success', data });
         }
@@ -4559,12 +4569,13 @@ class AskPosnicController {
         const task =
           capability === 'insights' ? 'run live shop reports in chat' : 'prepare changes in chat';
         const conversation_id = await platform.saveMessage(req, req.body.conversation_id, 'user', {
-          question,
+          question: originalQuestion,
         });
+        const prompt = workflows.cloudPrompt(req.assistAccess.state, task);
         const data = {
           intent: 'help',
           conversation_id,
-          ...workflows.cloudPrompt(req.assistAccess.state, task),
+          ...prompt,
         };
         if (data.cloud_offer === 'signup') {
           const operation = conversation.operationChoice(question);
@@ -4855,7 +4866,32 @@ class AskPosnicController {
                   : 'Open a bill to see the items and quantities.');
           } else data.answer = 'Ask your manager for access to customer sales records.';
         }
-        await platform.saveMessage(req, conversation_id, 'assistant', data);
+        // Specific workflows (for example refund status) can share the sales
+        // intent. Only replace an untouched generic prompt with report steps.
+        let manualSalesDay;
+        if (
+          data.cloud_offer === 'signup' &&
+          data.answer === prompt.answer &&
+          intent === 'sales' &&
+          !require('../services/ai-assist-largest-bill').hasExplicitWindow(question)
+        ) {
+          const answer = require('../services/assist-directory').counterDirections(
+            req.user,
+            req.assistFeatureValues,
+            period,
+            false
+          );
+          if (answer) {
+            data.answer = answer;
+            manualSalesDay = { branch: String(req.tenantContext.branchId), day: period };
+          }
+        }
+        await platform.saveMessage(
+          req,
+          conversation_id,
+          'assistant',
+          manualSalesDay ? { ...data, manual_sales_day: manualSalesDay } : data
+        );
         return res.json({ type: 'success', data });
       }
       if (intent.endsWith('_action')) await access.requireMode(req, 'write');

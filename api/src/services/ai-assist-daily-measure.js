@@ -756,6 +756,14 @@ const shortDays = new Map([
   ['yest', 'yesterday'],
   ['yesterday', 'yesterday'],
 ]);
+const spokenDays = new Map([
+  ...shortDays,
+  ['aaj', 'today'],
+  ['indru', 'today'],
+  ['innaiku', 'today'],
+  ['innaikku', 'today'],
+  ['netru', 'yesterday'],
+]);
 function counterReport(question) {
   if (typeof question !== 'string' || question.length > 110) return null;
   const text = question
@@ -768,6 +776,34 @@ function counterReport(question) {
     .replace(/^(?:show|give|tell)(?: me)? /, '');
   if (/^(?:and |now )?by (?:cashiers?|employees?|staff)$/.test(text)) return { group: true };
   const words = text.split(' ');
+  // Remove only one complete day token. Match the remaining measure in full
+  // so an item, employee, exclusion or second payment never gets dropped.
+  const dated = text
+    .replace(
+      /^(?:total )?sales (today|yesterday) ((?:paid )?(?:by|via|in|with) (?:cash|card|upi))$/,
+      'sales $2 $1'
+    )
+    .replace(/ today so far$/, ' so far today');
+  const tokens = dated.split(' ');
+  const before = spokenDays.get(tokens[0]);
+  const after = spokenDays.get(tokens.at(-1));
+  if (!!before !== !!after) {
+    const day = before || after;
+    const measure = tokens.slice(before ? 1 : 0, after ? -1 : undefined).join(' ');
+    const tender = /^(?:total )?sales (?:paid )?(?:by|via|in|with) (cash|card|upi)$/.exec(measure);
+    if (tender) return { question: 'Show total ' + tender[1] + ' sales ' + day };
+    const local = measure
+      .replace(/\b(?:evlo|evvalavu|evvalo|kitn[ai])\b/g, 'how much')
+      .replace(/\b(?:bikri|sale)\b/g, 'sales')
+      .replace(/ (?:hua|hui|hai)$/, '');
+    if (
+      /^(?:(?:total )?sales how much|(?:total )?how much (?:total )?sales|how much (?:(?:have )?we sold|did we sell))$/.test(
+        local
+      ) ||
+      (day === 'today' && /^how much (?:(?:have )?we sold|did we sell) so far$/.test(local))
+    )
+      return { question: 'Show total sales ' + day, salesDay: day };
+  }
   const first = shortDays.get(words[0].replace(/['’]s$/, ''));
   const last = shortDays.get(words.at(-1));
   if (!!first === !!last) return null;

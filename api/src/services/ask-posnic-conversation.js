@@ -338,6 +338,11 @@ function explicitReportPeriod(question) {
   );
 }
 
+function salesGuidePeriod(question) {
+  const normalized = relativeFollowup(question);
+  return periodOnly.test(normalized.trim()) ? assistant.periodFrom(normalized) : null;
+}
+
 function payableGuide(question, period) {
   const unit = require('./ai-assist-tax-statement').requestedWindow(question);
   let label = 'the requested period';
@@ -1549,6 +1554,7 @@ module.exports = {
   earningsQuestion,
   datedEarnings,
   explicitReportPeriod,
+  salesGuidePeriod,
   payableGuide,
   taxGuide,
   needsContext,

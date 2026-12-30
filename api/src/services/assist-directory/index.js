@@ -513,16 +513,25 @@ function mobileReport(question, user, destination = directionDestination(questio
   return canNavigate(user, guide.page) ? guide.mobileReport : null;
 }
 function counterDirections(user, features, day, byEmployee) {
-  if (!['today', 'yesterday'].includes(day)) return null;
-  const label = day === 'today' ? 'Today' : 'Yesterday';
+  if (!/^(?:today|yesterday|(?:last_)?(?:week|month|year))$/.test(day)) return null;
+  const page = byEmployee
+    ? 'Open Employee Reports → Sales by employee.'
+    : 'Open Sales Report and select Filter.';
+  let next;
+  if (day === 'today' || day === 'yesterday') {
+    const label = day === 'today' ? 'Today' : 'Yesterday';
+    next =
+      'Choose ' +
+      label +
+      (byEmployee ? ' for the same branch.' : ' for this branch, then select Apply.');
+  } else {
+    const dates = day.startsWith('last_') ? day.replace('_', ' ') : 'this ' + day;
+    next = 'Set the dates for ' + dates + ', then select Apply.';
+  }
   return permittedDirections(
     user,
     byEmployee ? 'userreport' : 'salereport',
-    byEmployee
-      ? 'Open Employee Reports → Sales by employee.\nChoose ' + label + ' for the same branch.'
-      : 'Open Sales Report and select Filter.\nChoose ' +
-          label +
-          ' for this branch, then select Apply.',
+    page + '\n' + next,
     null,
     features
   );
