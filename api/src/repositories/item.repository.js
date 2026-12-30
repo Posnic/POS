@@ -7689,6 +7689,59 @@ class ItemRepository extends BaseModel {
         };
       }
 
+      // A deleted first member still owns the linked parent's identifiers.
+      // Read only those fields outside the live-item filter, once per file,
+      // before matching can resume a journal and write outstanding history.
+      const rawItems = await super.getCollection(this.collectionName);
+      const parents = await rawItems
+        .find(
+          {
+            license: licenseObjectId,
+            ...itemBarcodes.branchScope(branchObjectId),
+            variant_catalog_parent: { $ne: null },
+          },
+          {
+            ...options,
+            projection: {
+              _id: 0,
+              'variant_catalog_parent.sku': 1,
+              'variant_catalog_parent.barcode': 1,
+            },
+          }
+        )
+        .toArray();
+      const parentKey = (value) =>
+        String(value ?? '')
+          .trim()
+          .normalize('NFC')
+          .toLowerCase();
+      const reserved = new Set();
+      for (const { variant_catalog_parent: parent } of parents) {
+        for (const value of [parent?.sku, parent?.barcode]) {
+          const key = parentKey(value);
+          if (key) reserved.add(key);
+        }
+      }
+      const conflicts = [];
+      for (const item of uniqueCSVRecords.values()) {
+        if (![item.itemid, item.barcode_id].some((value) => reserved.has(parentKey(value))))
+          continue;
+        const row = rowNumbers.get(item);
+        conflicts.push({
+          row,
+          name: item.name,
+          barcode_id: item.barcode_id,
+          status: `CSV row ${row}: SKU or barcode is reserved for a variant parent.`,
+        });
+      }
+      if (conflicts.length) {
+        return {
+          status: false,
+          data: conflicts,
+          message: `${conflicts[0].status} Correct the conflicting identifiers before retrying.`,
+        };
+      }
+
       // Step 3: Check for existing items in DB (name + itemid + branch + license)
       const alreadyData = [];
       const documentsToInsert = [];

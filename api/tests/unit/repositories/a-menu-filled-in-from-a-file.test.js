@@ -68,6 +68,7 @@ jest.mock('../../../src/models/base.model', () => {
   function MockBaseModel(c) {
     this.collectionName = c;
   }
+  MockBaseModel.prototype.getCollection = jest.fn();
   MockBaseModel.prototype.toObjectId = jest.fn((id) => id);
   MockBaseModel.prototype.checkPlan = jest.fn().mockResolvedValue(0);
   MockBaseModel.simplifyFields = jest.fn((d) => d);
@@ -77,6 +78,7 @@ jest.mock('../../../src/models/base.model', () => {
   return MockBaseModel;
 });
 
+const BaseModel = require('../../../src/models/base.model');
 const ItemRepository = require('../../../src/repositories/item.repository');
 
 const BRANCH = '64f9a1c2e3b4d5e6f7000002';
@@ -134,6 +136,9 @@ describe('a menu filled in from a file', () => {
       aggregate: jest.fn().mockReturnValue({ toArray: jest.fn().mockResolvedValue([]) }),
     };
     repo = new ItemRepository();
+    BaseModel.prototype.getCollection.mockResolvedValue({
+      find: jest.fn().mockReturnValue({ toArray: async () => [] }),
+    });
     repo.getCollection = jest.fn().mockResolvedValue(col);
     repo.logItemChanges = jest.fn().mockResolvedValue();
   });
@@ -156,6 +161,63 @@ describe('a menu filled in from a file', () => {
   };
 
   /* ------------------------------------------- the file that says nothing */
+
+  test.each([
+    ['itemid', 'TS-PARENT'],
+    ['barcode_id', ' ts-parent '],
+    ['itemid', '00123'],
+    ['barcode_id', '00123'],
+    ['itemid', 'CAFE\u0301'],
+  ])(
+    'rejects reserved linked identifiers in %s (%s) before ordinary writes',
+    async (field, value) => {
+      const find = jest.fn().mockReturnValue({
+        toArray: async () => [
+          { variant_catalog_parent: { sku: 'TS-PARENT', barcode: '00123' } },
+          { del_status: 1, variant_catalog_parent: { sku: 'Caf\u00e9' } },
+        ],
+      });
+      BaseModel.prototype.getCollection.mockResolvedValueOnce({ find });
+      const result = await run([row(), row({ name: 'Other', itemid: 'OTHER', [field]: value })]);
+      expect(result.status).toBe(false);
+      expect(result.data[0].row).toBe(3);
+      expect(result.message).toContain('reserved for a variant parent');
+      expect(find).toHaveBeenCalledTimes(1);
+      const [filter] = find.mock.calls[0];
+      expect(String(filter.license)).toBe(LICENSE);
+      expect(String(filter.$or[0]['branch_access.branch_id'])).toBe(BRANCH);
+      expect(String(filter.$or[1].branch_id)).toBe(BRANCH);
+      expect(filter).not.toHaveProperty('del_status');
+      expect(col.insertOne).not.toHaveBeenCalled();
+      expect(col.updateOne).not.toHaveBeenCalled();
+      expect(repo.logItemChanges).not.toHaveBeenCalled();
+    }
+  );
+
+  test('a later conflict stops even a resumed import before journal recovery', async () => {
+    const find = jest.fn().mockReturnValue({
+      toArray: async () => [{ variant_catalog_parent: { sku: 'RESERVED' } }],
+    });
+    BaseModel.prototype.getCollection.mockResolvedValueOnce({ find });
+    const session = {};
+    const journal = {
+      prepare: jest.fn(),
+      get writes() {
+        throw new Error('Do not start recovery for this batch');
+      },
+    };
+    const result = await repo.withImportLock(
+      [row(), row({ name: 'Other', itemid: 'RESERVED', stock_locations: 'Shelf A' })],
+      { branchId: BRANCH, licenseId: LICENSE },
+      (apply) => apply(session, journal)
+    );
+    expect(result.status).toBe(false);
+    expect(result.data[0].row).toBe(3);
+    expect(find.mock.calls[0][1].session).toBe(session);
+    expect(journal.prepare).not.toHaveBeenCalled();
+    expect(repo.logItemChanges).not.toHaveBeenCalled();
+    expect(col.findOne).not.toHaveBeenCalled();
+  });
 
   describe('optional stock locations', () => {
     test('new rows normalize picking order and de-duplicate labels', async () => {
