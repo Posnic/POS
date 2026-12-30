@@ -67,7 +67,7 @@ function containsPrice(name) {
 // currency and tax treatment, and keep a bare number out of this conversation.
 function creationCost(text) {
   const m =
-    /^(?:add|create|new) (?:(?:a |an |new )?(?:item|product) )?([\p{L}\p{N}][\p{L}\p{N} .&'’-]{0,99}?) (?:with )?(?:purchase (?:price|cost)|cost price|buying price|cost) (?:of |is )?((?:(?:[a-z]{3}|rs\.?|[₹$€£])\s*)?\d{1,8}(?:\.\d{1,2})?(?:\s*(?:rs\.?|inr|rupees?))?)(?:,? (?:and )?selling price (.+?))?[.!]?$/iu.exec(
+    /^(?:add|create|new) (?:(?:a |an |new )?(?:item|product) )?([\p{L}\p{N}][\p{L}\p{N} .&'’-]{0,99}?) (?:with )?(?:purchase (?:price|cost)|cost price|buying price|cost) (?:of |is )?((?:(?:[a-z]{3}|rs\.?|[₹$€£])\s*)?\d{1,8}(?:\.\d{1,4})?(?:\s*(?:rs\.?|inr|rupees?))?)(?:,? (?:and )?selling price (.+?))?[.!]?$/iu.exec(
       text
     );
   if (
@@ -555,7 +555,7 @@ function parse(question) {
       .replace(/(\d)\s*\/-[.!]?$/, '$1')
       .replace(/^((?:add|create) (?:(?:a new|a|an|the|new) )?(?:item|product)),\s+/i, '$1 ')
       .replace(
-        /,? priced at (?=(?:[a-z]{3}|rs\.?|[₹$€£])?\s*\d{1,8}(?:\.\d{1,2})?(?:\s*(?:[a-z]{3}|rs\.?|[₹$€£]))?[.!]?$)/i,
+        /,? priced at (?=(?:[a-z]{3}|rs\.?|[₹$€£])?\s*\d{1,8}(?:\.\d{1,4})?(?:\s*(?:[a-z]{3}|rs\.?|[₹$€£]))?[.!]?$)/i,
         ' at '
       )
       .replace(
@@ -568,7 +568,7 @@ function parse(question) {
       );
   // Treat an unspecified product as a missing target, never as a literal catalog name.
   const fieldRequest =
-    /^(?:please )?(?:edit|update|change|set|modify|revise) (?:the )?(?:(?:item|product) )?(selling price|retail price|sale price|price|purchase cost|unit cost|purchase price|buying price|cost price|cost)(?: (?:of|for|on) (?:(?:(?:a|an|the|one|particular|specific|single) )*(?:item|product)|sku ([\w-]{1,64})))?(?: to ((?:(?:[a-z]{3}|rs\.?|[₹$€£])\s*)?\d{1,8}(?:\.\d{1,2})?))?[.!]?$/i.exec(
+    /^(?:please )?(?:edit|update|change|set|modify|revise) (?:the )?(?:(?:item|product) )?(selling price|retail price|sale price|price|purchase cost|unit cost|purchase price|buying price|cost price|cost)(?: (?:of|for|on) (?:(?:(?:a|an|the|one|particular|specific|single) )*(?:item|product)|sku ([\w-]{1,64})))?(?: to ((?:(?:[a-z]{3}|rs\.?|[₹$€£])\s*)?\d{1,8}(?:\.\d{1,4})?))?[.!]?$/i.exec(
       text
     );
   if (fieldRequest) {
@@ -594,14 +594,14 @@ function parse(question) {
   // An explicit selling-price label uses the outlet currency. Bare numbers
   // can be pack sizes or quantities, especially in checkout commands.
   const local =
-    /^(?:add|create) .+ price \d{1,8}(?:\.\d{1,2})?[.!]?$/i.test(itemText) ||
-    /^(?:add|create) (?:a |an |the |new )?(?:item|product) .+ (?:at|for) \d{1,8}(?:\.\d{1,2})?[.!]?$/i.test(
+    /^(?:add|create) .+ price \d{1,8}(?:\.\d{1,4})?[.!]?$/i.test(itemText) ||
+    /^(?:add|create) (?:a |an |the |new )?(?:item|product) .+ (?:at|for) \d{1,8}(?:\.\d{1,4})?[.!]?$/i.test(
       itemText
     ) ||
     (taxSuffix &&
-      /^(?:please )?(?:create|add) .+ (?:at|price|for) \d{1,8}(?:\.\d{1,2})?$/i.test(itemText));
+      /^(?:please )?(?:create|add) .+ (?:at|price|for) \d{1,8}(?:\.\d{1,4})?$/i.test(itemText));
   const match = itemText.match(
-    /^(?:please )?(add|create|edit|update|change) (?:(?:(?:a new|a|an|the|new) )?(?:item|product) (?:called |named )?)?([^<>\r\n]{1,200}?) (?:price )?(?:(?:at|to|for) )?(?:((?:indian )?rupees?|rs\.?|[a-z]{3}|[$₹€£])\s*(\d{1,8}(?:\.\d{1,2})?)|(\d{1,8}(?:\.\d{1,2})?)\s*((?:indian )?rupees?|rs\.?|[a-z]{3}|[$₹€£])?)(?: item)?[.!]?$/i
+    /^(?:please )?(add|create|edit|update|change) (?:(?:(?:a new|a|an|the|new) )?(?:item|product) (?:called |named )?)?([^<>\r\n]{1,200}?) (?:price )?(?:(?:at|to|for) )?(?:((?:indian )?rupees?|rs\.?|[a-z]{3}|[$₹€£])\s*(\d{1,8}(?:\.\d{1,4})?)|(\d{1,8}(?:\.\d{1,4})?)\s*((?:indian )?rupees?|rs\.?|[a-z]{3}|[$₹€£])?)(?: item)?[.!]?$/i
   );
   if (!match) return null;
   const token = (match[3] || match[6])?.toUpperCase();
@@ -1044,12 +1044,19 @@ async function lookup(db, req, op, allowChoice = false) {
     };
   }
   const scope = outlet(req);
-  const branch = await db
-    .collection('branches')
-    .findOne(
-      { _id: scope.branch_id, license: scope.license },
-      { projection: { currency: 1, branch_name: 1, default_tax: 1, tax_type: 1 } }
-    );
+  const branch = await db.collection('branches').findOne(
+    { _id: scope.branch_id, license: scope.license },
+    {
+      projection: {
+        currency: 1,
+        currencyDigits: 1,
+        currency_digits: 1,
+        branch_name: 1,
+        default_tax: 1,
+        tax_type: 1,
+      },
+    }
+  );
   if (!branch) fail('The current outlet is unavailable.');
   if (op.kind === 'category') {
     if (
@@ -1119,6 +1126,21 @@ async function lookup(db, req, op, allowChoice = false) {
       .find((part) => part.type === 'currency')?.value;
     if (requested !== '$' || symbol !== '$')
       fail('This outlet uses ' + currency + '. Request a new price in ' + currency + '.');
+  }
+  // Validate against the current outlet again when a review is confirmed.
+  // Do not silently round a catalog price or purchase cost.
+  const { currencyDigits: digits } = require('../utils/currency').policy({
+    ...branch,
+    currencyCode: currency,
+  });
+  for (const value of [op.amount, op.purchaseCost]) {
+    if (value !== undefined && (!Number.isFinite(value) || Number(value.toFixed(digits)) !== value))
+      fail(
+        'Use ' +
+          currency +
+          ' amounts with ' +
+          (digits ? 'at most ' + digits + ' decimal places.' : 'no decimal places.')
+      );
   }
   const selector = op.sku ? { itemid: op.sku } : { name: op.name };
   const cursor = db.collection('items').find(
@@ -1503,7 +1525,7 @@ async function resumeAvailability(req, question) {
 // literal product names. Leave a currency-free amount for outlet resolution.
 function namedPriceRequest(text) {
   const request =
-    /^(?:edit|update|change|set|modify|revise)\s+(.+?)\s+(?:to|at)\s+((?:[a-z]{3}|rs\.?|[₹$€£])?\s*\d{1,8}(?:\.\d{1,2})?(?:\s*(?:rs\.?|inr|rupees?))?)$/i.exec(
+    /^(?:edit|update|change|set|modify|revise)\s+(.+?)\s+(?:to|at)\s+((?:[a-z]{3}|rs\.?|[₹$€£])?\s*\d{1,8}(?:\.\d{1,4})?(?:\s*(?:rs\.?|inr|rupees?))?)$/i.exec(
       text
     );
   if (!request) return;
@@ -1532,7 +1554,7 @@ function namedPriceRequest(text) {
 // Use the catalog's amount and currency parser for both fields. The requested
 // field remains fixed even if the next message contains only a number.
 function pricedItem(kind, sku, value, name) {
-  const match = /^([a-z]{3}|rs\.?|[₹$€£])\s*(\d{1,8}(?:\.\d{1,2})?)$/i.exec(value);
+  const match = /^([a-z]{3}|rs\.?|[₹$€£])\s*(\d{1,8}(?:\.\d{1,4})?)$/i.exec(value);
   if (!match || (!sku && !name) || (sku && !/^[\w-]{1,64}$/.test(sku))) return null;
   const token = match[1].toUpperCase();
   const currency = aliases.get(token) || token;
@@ -1584,7 +1606,7 @@ async function relativePrice(req, question) {
 async function resumePrice(req, question) {
   if (!req.body.conversation_id) return;
   const product = /^sku\s+([\w-]{1,64})(?:\s+(?:to\s+|at\s+)?(.+))?$/i.exec(question);
-  const amount = /^(?:to\s+)?((?:(?:[a-z]{3}|rs\.?|[₹$€£])\s*)?\d{1,8}(?:\.\d{1,2})?)[.!]?$/i;
+  const amount = /^(?:to\s+)?((?:(?:[a-z]{3}|rs\.?|[₹$€£])\s*)?\d{1,8}(?:\.\d{1,4})?)[.!]?$/i;
   const nameReply = !product && !amount.test(question);
   if (
     nameReply &&

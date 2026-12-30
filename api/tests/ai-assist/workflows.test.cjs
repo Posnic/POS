@@ -6386,6 +6386,66 @@ test('customer payable in Community guides the operator without inventing a tax 
   assert.equal(await db.collection('items').countDocuments(scope),0);
 });
 
+test('catalog cost and selling price retain three decimals and recheck precision before approval',async t=>{
+  const branches=db.collection('branches'),original=await branches.findOne({_id:branch});
+  t.after(()=>branches.replaceOne({_id:branch},original));
+  await setMode('ask');
+  const items=db.collection('items');
+  const {insertedId}=await db.collection('grouptax').insertOne({...scope,name:'Default',rate:0});
+  await branches.updateOne({_id:branch},{$set:{currency:'KWD',currencyCode:'KWD',currencyDigits:3,default_tax:insertedId}});
+  const start=await ask('add Mint purchase price KWD 1.123 selling price KWD 1.234 plus tax');
+  assert.ok(start.proposal,start.answer);
+  const follow=question=>post('ask',{question,conversation_id:start.conversation_id});
+  const updated=await follow('selling price 1.235');
+  assert.ok(updated.proposal,updated.answer);
+  await post('reviews/'+updated.proposal+'/confirm');
+  const stored=await items.findOne({...scope,name:'Mint'});
+  assert.equal(stored.company_price,1.123);
+  assert.equal(stored.selling_price,1.235);
+  const change=await ask('Edit Mint to KWD 1.345');
+  assert.ok(change.proposal,change.answer);
+  await branches.updateOne({_id:branch},{$set:{currencyDigits:2}});
+  await post('reviews/'+change.proposal+'/confirm',{},{status:400});
+  assert.deepEqual(await items.findOne({_id:stored._id}),stored);
+});
+
+test('catalog prices and quantity quotes use outlet precision and configured taxes across regions',async t=>{
+  const branches=db.collection('branches'),original=await branches.findOne({_id:branch});
+  t.after(()=>branches.replaceOne({_id:branch},original));
+  await setMode('auto');
+  const items=db.collection('items');
+  for(const [country,currency,digits,rate,name,price,total] of [
+    ['India','INR',2,18,'Cola',40,'94.40'],
+    ['Australia','AUD',2,10,'Mint',40,'88.00'],
+    ['United Arab Emirates','AED',2,5,'Tea',40,'84.00'],
+    ['Kuwait','KWD',3,5,'Lime',1.234,'2.591'],
+    ['','USD',4,0,'Peach',1.2345,'2.4690'],
+    ['Japan','JPY',0,10,'Soda',110,'242'],
+    ['','USD',2,0,'Chocolate',7.25,'14.50']
+  ]){
+    const {insertedId}=await db.collection('grouptax').insertOne({...scope,name:'Configured '+name,rate});
+    await branches.updateOne({_id:branch},{$set:{country,currency,currencyCode:currency,currencyDigits:digits,default_tax:insertedId,roundOff:false}});
+    const created=await ask('add '+name+' price '+currency+' '+price+' plus tax');
+    assert.equal(created.intent,'catalog_created',created.answer);
+    assert.ok(created.answer.includes(currency+' '+price+' plus '+rate+'% default tax'));
+    const saved=await items.findOne({...scope,name});
+    assert.deepEqual([saved.selling_price,saved.tax,String(saved.tax_id)],[price,rate,String(insertedId)]);
+    const reply=await post('ask',{question:'how much customer pays for two?',conversation_id:created.conversation_id});
+    assert.equal(reply.intent,'price_estimate',reply.answer);
+    assert.ok(reply.answer.includes(currency+' '+total),reply.answer);
+    if(digits<4){
+      const excess='1.'+'0'.repeat(digits)+'1';
+      for(const question of ['add Invalid price '+excess+' plus tax','edit '+name+' to '+currency+' '+excess]){
+        const error=await post('ask',{question},{status:400,envelope:true});
+        assert.ok(error.message.includes(currency)&&error.message.includes('decimal places'),error.message);
+      }
+      assert.deepEqual(await items.findOne({...scope,name}),saved);
+      assert.equal(await items.countDocuments({...scope,name:'Invalid'}),0);
+    }
+  }
+  assert.equal(await db.collection('sales').countDocuments(scope),0);
+});
+
 test('customer payable keeps natural quantity revisions on the current taxed item without starting a sale',async()=>{
   const {read,items}=await taxCorrectionFixture();
   const {conversation_id}=await ask('add coke to the items price 40rs plus tax');
