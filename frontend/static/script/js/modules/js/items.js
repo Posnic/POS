@@ -746,9 +746,9 @@ PosnicPro.items = {
     },
     _csvSpec: function () {
         return {
-            head: ['Name', 'SKU', 'Category', 'Stock', 'Unit', 'Selling price', 'Cost'],
+            head: ['Name', 'SKU', 'Category', 'Stock', 'Unit', 'Selling price', 'Cost', 'Stock locations'],
             map: function (r) {
-                return [r.name, r.itemid || '', r.category_name || '', r.available_quantity, r.unit || 'qty', r.selling_price, r.company_price || ''];
+                return [r.name, r.itemid || '', r.category_name || '', r.available_quantity, r.unit || 'qty', r.selling_price, r.company_price || '', Array.isArray(r.stock_locations) ? r.stock_locations.join('\n') : ''];
             }
         };
     },

@@ -134,7 +134,12 @@ describe('a menu filled in from a file', () => {
       aggregate: jest.fn().mockReturnValue({ toArray: jest.fn().mockResolvedValue([]) }),
     };
     repo = new ItemRepository();
-    repo.getCollection = jest.fn().mockResolvedValue(col);
+    const ledger = {
+      find: jest.fn(() => ({ toArray: async () => [] })),
+      replaceOne: jest.fn().mockResolvedValue({ matchedCount: 1 }),
+      insertOne: jest.fn(),
+    };
+    repo.getCollection = jest.fn(async (name) => (name === 'csv_import_history' ? ledger : col));
     repo.logItemChanges = jest.fn().mockResolvedValue();
   });
 
@@ -156,6 +161,248 @@ describe('a menu filled in from a file', () => {
   };
 
   /* ------------------------------------------- the file that says nothing */
+
+  describe('optional stock locations', () => {
+    test('recover the original price once without resetting sold stock or hiding later edits', async () => {
+      const ledger = await repo.getCollection('csv_import_history');
+      const original = { _id: 'old', branch_id: BRANCH, selling_price: 10, available_quantity: 6 };
+      const input = [row({ selling_price: 20, stock_locations: 'Rack 2' })];
+      const match = (item) =>
+        col.find.mockReturnValueOnce({
+          limit: () => ({ toArray: async () => [item] }),
+        });
+      match(original);
+      repo.logItemChanges.mockRejectedValueOnce(new Error('Interrupted')).mockResolvedValueOnce(1);
+      expect((await run(input)).status).toBe(false);
+      const intent = ledger.replaceOne.mock.calls[0][1];
+      const sold = { ...original, ...itemUpdate(), available_quantity: 4 };
+      expect(sold.last_import_write).toEqual(intent.stamp);
+      intent.stamp.equals = (value) => value === sold.last_import_write;
+      ledger.find.mockReturnValue({ toArray: async () => [intent] });
+      col.updateOne.mockClear();
+      repo.logItemChanges.mockClear();
+
+      match(sold);
+      expect((await run([row({ selling_price: 21, stock_locations: 'Rack 2' })])).status).toBe(
+        false
+      );
+      expect(repo.logItemChanges).not.toHaveBeenCalled();
+      match(sold);
+      const repaired = await run(input);
+      expect(repaired.status).toBe(true);
+      expect(repaired.message).toContain('1 history repair');
+      expect(repaired.message).not.toContain('updated');
+      expect(repo.logItemChanges).toHaveBeenCalledWith(
+        expect.objectContaining({ _id: original._id }),
+        expect.objectContaining({ selling_price: 10 }),
+        expect.objectContaining({ selling_price: 20 }),
+        expect.objectContaining({ locationImport: intent }),
+        'Import'
+      );
+      const receipt = ledger.insertOne.mock.calls[0][0];
+      ledger.find.mockReturnValue({ toArray: async () => [receipt] });
+      match(sold);
+      expect((await run(input)).message).toContain('1 unchanged');
+      match({ ...sold, stock_locations: ['Edited'] });
+      expect(await run(input)).toMatchObject({
+        status: false,
+        message: expect.stringContaining('Review'),
+      });
+      expect(repo.logItemChanges).toHaveBeenCalledTimes(1);
+      expect(col.updateOne).not.toHaveBeenCalled();
+    });
+
+    test('a new row sold before the recovery receipt is never reapplied', async () => {
+      const history = require('../../../src/repositories/location-import-history');
+      const ledger = await repo.getCollection('csv_import_history');
+      const first = row({ stock_locations: ['A'] });
+      const second = row({ name: 'Tea', itemid: 'TEA', stock_locations: ['B'] });
+      const rows = [first, second];
+      const item = { _id: 'old', stock_locations: ['A'], selling_price: 10 };
+      const matches = new Map([[first, item]]);
+      const start = () =>
+        history(repo, rows, matches, LICENSE, BRANCH, {}, [{ field: 'selling_price' }]);
+      const initial = await start();
+      const intent = await initial.prepare(first, item, { selling_price: 12 });
+      item.last_import_write = intent.stamp;
+      intent.stamp.equals = (value) => value === intent.stamp;
+      item.selling_price = 12;
+      ledger.find.mockReturnValue({ toArray: async () => [intent] });
+      const recovery = await start();
+      const added = { stock_locations: ['B'], selling_price: 5, available_quantity: 25 };
+      await recovery.prepareInsert(second, added);
+      const created = ledger.insertOne.mock.calls[0][0];
+      created.stamp.equals = (value) => value === created.stamp;
+      added.available_quantity = 22;
+      matches.set(second, added);
+      ledger.find.mockReturnValue({ toArray: async () => [intent, created] });
+      const retry = await start();
+      expect(retry.skipped.get(second)).toBe(added);
+      expect(retry.skipped.size).toBe(2);
+      const parts = [];
+      await retry.finish([], parts);
+      expect(parts).toEqual(['2 previously saved']);
+      expect(added.available_quantity).toBe(22);
+    });
+
+    test('completed location recovery protects stock across layouts and subsets', async () => {
+      const history = require('../../../src/repositories/location-import-history');
+      const ledger = await repo.getCollection('csv_import_history');
+      const first = row({ stock_locations: ['Rack A'], available_quantity: 10 });
+      const second = row({
+        name: 'Tea',
+        itemid: 'TEA',
+        stock_locations: ['B'],
+        available_quantity: 10,
+      });
+      const one = { _id: 'a', available_quantity: 8 };
+      const two = { _id: 'b', available_quantity: 7 };
+      const matches = new Map([
+        [first, one],
+        [second, two],
+      ]);
+      const start = (input, existing = matches) =>
+        history(repo, input, existing, LICENSE, BRANCH, {}, []);
+      const initial = await start([first, second]);
+      const intent = await initial.prepare(first, one, first);
+      one.last_import_write = intent.stamp;
+      one.stock_locations = first.stock_locations;
+      intent.stamp.equals = (value) => value === intent.stamp;
+      ledger.find.mockReturnValue({ toArray: async () => [intent] });
+      const recovery = await start([first, second]);
+      await recovery.finish([two], []);
+      const receipt = ledger.insertOne.mock.calls[0][0];
+      ledger.find.mockReturnValue({ toArray: async () => [receipt] });
+      const swapped = Object.fromEntries(Object.entries(second).reverse());
+      const reordered = new Map([
+        [swapped, two],
+        [first, one],
+      ]);
+      expect((await start([swapped, first], reordered)).result.status).toBe(true);
+      two.available_quantity = 6;
+      expect((await start([swapped, first], reordered)).result.status).toBe(false);
+      const legacy = { ...swapped };
+      delete legacy.stock_locations;
+      expect((await start([legacy], new Map([[legacy, two]]))).result.status).toBe(false);
+      const changed = { ...first, available_quantity: 8 };
+      expect(
+        (
+          await start(
+            [changed, legacy],
+            new Map([
+              [changed, one],
+              [legacy, two],
+            ])
+          )
+        ).result.status
+      ).toBe(false);
+      expect((await start([changed], new Map([[changed, one]]))).result).toBeUndefined();
+    });
+
+    test('upgrade an interrupted legacy file receipt before acknowledging any item', async () => {
+      const history = require('../../../src/repositories/location-import-history');
+      const hash = (value) =>
+        require('node:crypto').createHash('sha256').update(JSON.stringify(value)).digest('hex');
+      const ledger = await repo.getCollection('csv_import_history');
+      const input = row({ stock_locations: ['Shelf'], available_quantity: 10 });
+      const item = { _id: 'a', available_quantity: 8, last_import_write: 'old' };
+      const legacy = hash([LICENSE, BRANCH, [input]]);
+      const receipt = { _id: legacy, snapshot: hash([item]), branchId: BRANCH, license: LICENSE };
+      const intent = {
+        _id: item._id,
+        digest: legacy,
+        branchId: BRANCH,
+        stamp: { equals: (value) => value === 'old' },
+      };
+      const run = (value) =>
+        history(repo, [value], new Map([[value, item]]), LICENSE, BRANCH, {}, []);
+      ledger.find.mockReturnValue({ toArray: async () => [intent, receipt] });
+      ledger.updateOne = jest
+        .fn()
+        .mockResolvedValueOnce({ matchedCount: 0 })
+        .mockResolvedValueOnce({ matchedCount: 1 });
+      expect((await run(input)).result.status).toBe(false);
+      expect(ledger.replaceOne).not.toHaveBeenCalled();
+      expect((await run(input)).result.message).toContain('1 unchanged');
+      const [filter, update] = ledger.updateOne.mock.calls[1];
+      expect(filter).toMatchObject({
+        _id: legacy,
+        snapshot: receipt.snapshot,
+        license: LICENSE,
+        branchId: BRANCH,
+      });
+      expect(ledger.replaceOne.mock.calls[0][1].digest).toBe(update.$set.canonicalDigest);
+      const upgraded = { ...receipt, ...update.$set };
+      ledger.find.mockReturnValue({ toArray: async () => [upgraded] });
+      const swapped = Object.fromEntries(Object.entries(input).reverse());
+      expect((await run(swapped)).result.status).toBe(true);
+      item.available_quantity = 7;
+      expect((await run(swapped)).result.status).toBe(false);
+      expect(repo.logItemChanges).not.toHaveBeenCalled();
+    });
+
+    test('new rows normalize picking order and de-duplicate labels', async () => {
+      const result = await run([row({ stock_locations: ' Rack A\r\nShelf 2\nrack a' })]);
+      expect(result.status).toBe(true);
+      expect(insertedItem().stock_locations).toEqual(['Rack A', 'Shelf 2']);
+    });
+
+    test('an unambiguous match updates labels without changing branch ownership', async () => {
+      col.find.mockReturnValueOnce({
+        limit: () => ({ toArray: async () => [{ _id: 'old', branch_id: BRANCH }] }),
+      });
+      expect((await run([row({ stock_locations: 'A\nB' })])).status).toBe(true);
+      expect(itemUpdate().stock_locations).toEqual(['A', 'B']);
+      expect(itemUpdate()).not.toHaveProperty('branch_id');
+      expect(itemUpdate()).not.toHaveProperty('branch_access');
+    });
+
+    test.each([
+      [[{ branch_id: BRANCH }, { branch_id: BRANCH }]],
+      [[{ branch_id: BRANCH, branch_access: [{ branch_id: 'other' }] }]],
+    ])('ambiguous or shared matches stop before writes (%p)', async (matches) => {
+      col.find.mockReturnValueOnce({ limit: () => ({ toArray: async () => matches }) });
+      const result = await run([row({ stock_locations: 'Rack 5' })]);
+      expect(result.status).toBe(false);
+      expect(result.data[0].row).toBe(2);
+      expect(col.insertOne).not.toHaveBeenCalled();
+      expect(col.updateOne).not.toHaveBeenCalled();
+    });
+
+    test.each([undefined, '', '  ', null, []])('blank %p keeps saved locations', async (value) => {
+      col.findOne.mockResolvedValueOnce({ _id: 'old', stock_locations: ['Rack A'] });
+      expect((await run([row({ stock_locations: value })])).status).toBe(true);
+      expect(itemUpdate()).not.toHaveProperty('stock_locations');
+    });
+
+    test.each([{ selling_price: 'invalid' }, { name: '' }])(
+      'retain the translated required-field and number message for %p',
+      async (invalid) => {
+        const result = await run([row({ ...invalid, stock_locations: 'Rack A' })]);
+        expect(result.status).toBe(false);
+        expect(result.message).toBe(
+          'CSV validation failed. Correct the listed required fields and numbers; nothing was imported.'
+        );
+        expect(col.insertOne).not.toHaveBeenCalled();
+        expect(col.updateOne).not.toHaveBeenCalled();
+      }
+    );
+
+    test.each(['x'.repeat(121), 'A\tB', Array(13).fill('A'), [42]])(
+      'invalid locations refuse the whole file before any writes (%p)',
+      async (value) => {
+        const result = await run([row(), row({ name: 'Other', stock_locations: value })]);
+        expect(result.status).toBe(false);
+        expect(result.data[0].row).toBe(3);
+        expect(result.data[0].status).toContain('stock_locations');
+        expect(result.message).toBe(
+          'CSV validation failed. Correct the listed fields. Nothing was imported.'
+        );
+        expect(col.insertOne).not.toHaveBeenCalled();
+        expect(col.updateOne).not.toHaveBeenCalled();
+      }
+    );
+  });
 
   describe('an ordinary price re-import', () => {
     test('DOES NOT TOUCH THE MENU SOMEBODY WROTE', async () => {
