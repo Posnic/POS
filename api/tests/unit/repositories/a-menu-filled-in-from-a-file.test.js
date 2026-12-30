@@ -146,6 +146,7 @@ describe('a menu filled in from a file', () => {
     const ledger = {
       findOne: jest.fn().mockResolvedValue(null),
       insertOne: jest.fn(),
+      updateOne: jest.fn(),
       find: jest.fn(() => ({ toArray: async () => [] })),
       replaceOne: jest.fn().mockResolvedValue({ matchedCount: 1 }),
     };
@@ -205,6 +206,13 @@ describe('a menu filled in from a file', () => {
     expect(col.insertOne).not.toHaveBeenCalled();
     expect(col.updateOne).not.toHaveBeenCalled();
     col.findOne.mockResolvedValue(saved);
+    // The next import may have replaced the entire per-item checkpoint.
+    // The independent file guard must still refuse an incomplete replay.
+    const [filter, write] = ledger.updateOne.mock.calls[0];
+    expect(filter._id).toBe('recovery:' + intent.digest);
+    ledger.find.mockReturnValue({ toArray: async () => [{ ...filter, ...write.$setOnInsert }] });
+    expect(await run(input)).toMatchObject({ status: false, code: 'stale_catalog_review' });
+    expect(col.updateOne).not.toHaveBeenCalled();
     const batch = ledger.insertOne.mock.calls[0][0];
     ledger.find.mockReturnValue({ toArray: async () => [{ ...receipt, _id: old._id }, batch] });
     expect(await run(input)).toMatchObject({

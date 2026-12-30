@@ -8057,9 +8057,19 @@ class ItemRepository extends BaseModel {
             JSON.stringify([...records].sort((a, b) => String(a._id).localeCompare(String(b._id))))
           )
           .digest('hex');
+      // Item checkpoints are replaceable by design. A recovered file must
+      // retain its own identity even when a later file updates just one row.
+      const fileKey = (key) => 'recovery:' + key;
+      const fingerprint = (value) =>
+        require('node:crypto').createHash('sha256').update(JSON.stringify(value)).digest('hex');
+      const members = ordinary
+        ? documentsToInsert.map((item) => fingerprint([item.itemid, item.name]))
+        : [];
+      const archives = new Set();
+      let related = false;
       if (existingByRow.size || ordinary) {
         const ids = [...existingByRow.values()].map((item) => item._id);
-        const lookup = { _id: { $in: ordinary ? [...ids, digest] : ids } };
+        const lookup = { _id: { $in: ordinary ? [...ids, digest, fileKey(digest)] : ids } };
         // A second interruption can leave a recovered row but no final file
         // receipt. Find its evidence even if the row was deleted or replaced.
         const entries = await ledger
@@ -8070,6 +8080,7 @@ class ItemRepository extends BaseModel {
                 ? {
                     $or: [
                       lookup,
+                      { branchId: branchObjectId, members: { $in: members } },
                       { digest, branchId: branchObjectId, done: { $ne: true } },
                       { digest, branchId: branchObjectId, recovered: true },
                     ],
@@ -8097,6 +8108,22 @@ class ItemRepository extends BaseModel {
           };
         }
         if (ordinary) {
+          const guard = byId.get(fileKey(digest));
+          const originalRows = new Set();
+          for (const entry of entries) {
+            if (entry.members) {
+              related = true;
+              if (entry !== guard)
+                for (const row of entry.originalRows || []) originalRows.add(row);
+            }
+            // Preserve evidence from interruptions predating file guards.
+            if (entry.recovered && entry.digest !== digest && branchObjectId.equals(entry.branchId))
+              archives.add(entry.digest);
+          }
+          if (guard && !entries.some((entry) => entry.digest === digest && !entry.done))
+            return reviewAgain;
+          if (documentsToInsert.some((item) => originalRows.has(fingerprint(item))))
+            return reviewAgain;
           const currentIds = new Set(ids.map(String));
           for (const entry of entries) {
             if (entry.digest !== digest) continue;
@@ -8137,6 +8164,19 @@ class ItemRepository extends BaseModel {
           pending.push(entry);
           receipts.set(item, entry);
         }
+      }
+      if (pending.length) archives.add(digest);
+      for (const key of archives) {
+        await ledger.updateOne(
+          { _id: fileKey(key), license: licenseObjectId, branchId: branchObjectId },
+          {
+            $setOnInsert: {
+              members,
+              originalRows: key === digest ? documentsToInsert.map(fingerprint) : [],
+            },
+          },
+          { upsert: true }
+        );
       }
       if (recoverHistory) await recoverHistory();
       for (const intent of pending) await finishHistory(intent._id, intent, true);
@@ -8903,7 +8943,7 @@ class ItemRepository extends BaseModel {
         const parts = [];
         if (insertedIds.length) parts.push(`${insertedIds.length} added`);
         if (updatedIds.length) parts.push(`${updatedIds.length} updated`);
-        if (skipped.length) {
+        if (skipped.length || related || archives.size) {
           if (skipped.length + touched.length !== documentsToInsert.length)
             throw new Error('Recovery incomplete. Review the items before continuing.');
           await ledger.insertOne({
@@ -8912,6 +8952,8 @@ class ItemRepository extends BaseModel {
             branchId: branchObjectId,
             snapshot: snapshot([...skipped, ...touched]),
           });
+        }
+        if (skipped.length) {
           parts.push(
             skipped.length + ' previously saved',
             pending.length + (pending.length === 1 ? ' history repair' : ' history repairs')
