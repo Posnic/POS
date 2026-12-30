@@ -4720,6 +4720,20 @@
                                                     <small class="text-muted"><lang class="lang_keep_birthdays_optional_unless_needed_addi">Keep birthdays optional unless needed. Adding a birthday does not send a message.</lang></small>
                                                 </fieldset>
 <fieldset class="border rounded p-3 mb-4">
+    <legend class="h6"><lang class="lang_quicksale_enable">Quick Sale</lang></legend>
+    <div class="row">
+        <div class="col-md-6 mb-3">
+            <label for="quick_sale_name"><lang class="lang_quick_default_name">Default item name</lang></label>
+            <input id="quick_sale_name" class="form-control" maxlength="100" disabled
+                placeholder="Custom amount" data-t-placeholder="lang_custom_amount" data-search-aliases="quick sale|default item name|custom amount">
+        </div>
+        <div class="col-md-6 mb-3">
+            <label for="quick_sale_method"><lang class="lang_quick_default_method">Default payment method</lang></label>
+            <select id="quick_sale_method" class="form-control" disabled data-search-aliases="quick sale|default payment method|tender"></select>
+        </div>
+    </div>
+</fieldset>
+<fieldset class="border rounded p-3 mb-4">
                                                     <legend class="h6"><lang class="lang_sales_item_search">Sales item search</lang></legend>
                                                     <p><lang class="lang_choose_fields_for_typed_searches_exact_bar">Choose fields for typed searches. Exact barcode scans always work.</lang></p>
 <label><input type="checkbox" id="sales_search_custom_fields"> <lang class="lang_customize_searchable_fields">Customize searchable fields</lang></label>
