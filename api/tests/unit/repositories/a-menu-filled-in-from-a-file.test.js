@@ -375,6 +375,19 @@ describe('a menu filled in from a file', () => {
       expect(itemUpdate()).not.toHaveProperty('stock_locations');
     });
 
+    test.each([{ selling_price: 'invalid' }, { name: '' }])(
+      'retain the translated required-field and number message for %p',
+      async (invalid) => {
+        const result = await run([row({ ...invalid, stock_locations: 'Rack A' })]);
+        expect(result.status).toBe(false);
+        expect(result.message).toBe(
+          'CSV validation failed. Correct the listed required fields and numbers; nothing was imported.'
+        );
+        expect(col.insertOne).not.toHaveBeenCalled();
+        expect(col.updateOne).not.toHaveBeenCalled();
+      }
+    );
+
     test.each(['x'.repeat(121), 'A\tB', Array(13).fill('A'), [42]])(
       'invalid locations refuse the whole file before any writes (%p)',
       async (value) => {
@@ -382,6 +395,9 @@ describe('a menu filled in from a file', () => {
         expect(result.status).toBe(false);
         expect(result.data[0].row).toBe(3);
         expect(result.data[0].status).toContain('stock_locations');
+        expect(result.message).toBe(
+          'CSV validation failed. Correct the listed fields. Nothing was imported.'
+        );
         expect(col.insertOne).not.toHaveBeenCalled();
         expect(col.updateOne).not.toHaveBeenCalled();
       }
