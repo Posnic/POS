@@ -53,6 +53,11 @@ const connectorStates = new Set([
   'version-mismatch',
   'unknown',
 ]);
+function validTargets(targets) {
+  return Array.isArray(targets) && targets.length > 0 && targets.length <= 100 &&
+    new Set(targets).size === targets.length &&
+    targets.every(value => typeof value === 'string' && /^[a-f0-9]{64}$/.test(value));
+}
 async function list(db, scope) {
   if (!enabled()) return;
   const rows = await collection(db)
@@ -106,33 +111,41 @@ async function list(db, scope) {
     tills,
     branchId: String(scope.branchId),
     branch: scope.branch.branch_name || String(scope.branchId),
-    items: rows.map(({ extensionId: id, revision, assigned, version, releaseId, targets }) => ({
-      id,
-      revision,
-      assigned,
-      version,
-      releaseId,
-      targets: targets?.map((key) => tills.find((t) => t.id === key)?.id).filter(Boolean) ?? null,
-      selectedCount: targets?.length,
-      reports: reports
-        .filter(
-          (r) =>
-            assigned === true &&
-            r.license === license &&
-            r.branchId === branchId &&
-            linked.has(r.till) &&
-            r.reportedAt instanceof Date &&
-            r.reportedAt > cutoff &&
-            r.reportedAt <= now &&
-            deliveryStates.has(r.state) &&
-            (r.connector == null ||
-              (r.state === 'installed' && connectorStates.has(r.connector))) &&
-            r.extensionId === id &&
-            r.ownerRevision === revision &&
-            (!targets || targets.includes(r.till))
-        )
-        .map(({ till, state, connector, reportedAt }) => ({ till, state, connector, reportedAt })),
-    })),
+    items: rows.map(({ extensionId: id, revision, assigned, version, releaseId, targets }) => {
+      if (targets != null && !validTargets(targets)) {
+        return {
+          id, revision, assigned, version, releaseId,
+          selectionInvalid: true, targets: [], selectedCount: 0, reports: [],
+        };
+      }
+      return {
+        id,
+        revision,
+        assigned,
+        version,
+        releaseId,
+        targets: targets?.map((key) => tills.find((t) => t.id === key)?.id).filter(Boolean) ?? null,
+        selectedCount: targets?.length,
+        reports: reports
+          .filter(
+            (r) =>
+              assigned === true &&
+              r.license === license &&
+              r.branchId === branchId &&
+              linked.has(r.till) &&
+              r.reportedAt instanceof Date &&
+              r.reportedAt > cutoff &&
+              r.reportedAt <= now &&
+              deliveryStates.has(r.state) &&
+              (r.connector == null ||
+                (r.state === 'installed' && connectorStates.has(r.connector))) &&
+              r.extensionId === id &&
+              r.ownerRevision === revision &&
+              (!targets || targets.includes(r.till))
+          )
+          .map(({ till, state, connector, reportedAt }) => ({ till, state, connector, reportedAt })),
+      };
+    }),
   };
 }
 async function choose(db, scope, actor, input) {
@@ -163,14 +176,7 @@ async function choose(db, scope, actor, input) {
   if (revision >= 256) fail('Archive assignment history before making further changes.');
   let targets = null;
   if (input.targets !== undefined && input.targets !== null) {
-    if (
-      !assigned ||
-      !Array.isArray(input.targets) ||
-      !input.targets.length ||
-      input.targets.length > 100 ||
-      new Set(input.targets).size !== input.targets.length ||
-      input.targets.some((v) => typeof v !== 'string' || !/^[a-f0-9]{64}$/.test(v))
-    )
+    if (!assigned || !validTargets(input.targets))
       fail('Select between one and 100 distinct linked tills.', 422);
     const eligible = new Set((await inventory(db, scope)).map((t) => t.id));
     if (input.targets.some((v) => !eligible.has(v)))

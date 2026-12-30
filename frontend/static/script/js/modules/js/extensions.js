@@ -852,7 +852,11 @@
           function tillName(till) { return till.name + " · " + till.id.slice(-6); }
           info.textContent = assigned ? "Assigned to " + choices.branch + (choice.targets ? " · " + choice.selectedCount + " selected" : " tills") + " · " + choice.version :
             "Offer this version to linked tills in " + choices.branch + ". Access still needs approval.";
-          if (assigned && (tills.length || choice.selectedCount)) {
+          if (assigned && choice.selectionInvalid) {
+            var selectionWarning = "The saved till selection is invalid. Stop future delivery, then select the tills again.";
+            info.textContent = PosnicPro.i18n?.t?.("lang_extension_invalid_till_selection", selectionWarning) || selectionWarning;
+          }
+          if (assigned && !choice.selectionInvalid && (tills.length || choice.selectedCount)) {
             var delivery = document.createElement("details");
             delivery.className = "mb-2 small";
             var summary = document.createElement("summary");

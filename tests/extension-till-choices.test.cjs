@@ -96,6 +96,17 @@ test('branch choices are optional, pinned, audited, reversible and isolated', as
   assert.equal(concurrent.filter((v) => v.status === 'fulfilled').length, 1);
   assert.equal((await choices.list(db, { ...scope, branchId: new ObjectId() })).items.length, 0);
   assert.equal((await choices.list(db, scope)).items[0].assigned, true);
+  // Damaged selections must not prevent the owner from stopping delivery.
+  for (const targets of ['bad-list', [good, 'bad-key'], [good, good], [], [null, good]]) {
+    await db.collection('extension_till_choices').updateOne({}, { $set: { targets } });
+    const [held] = (await choices.list(db, scope)).items;
+    assert.equal(held.selectionInvalid, true);
+    assert.equal(held.assigned, true);
+    assert.deepEqual(held.targets, []);
+    assert.deepEqual(held.reports, []);
+    assert.equal(held.selectedCount, 0);
+    assert.doesNotMatch(JSON.stringify(held), /bad-list|bad-key/);
+  }
   await assert.rejects(choose({ assigned: false }), /changed/);
   blocked = true;
   assert.equal((await choose({ revision: 1, assigned: false })).revision, 2);
