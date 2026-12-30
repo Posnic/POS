@@ -509,6 +509,27 @@ test('scoped task discovery lists only permitted matches without running a repor
   assert.equal(model.mock.callCount(),0);
 });
 
+test('scoped task discovery follows registered topics and current grants without running tools',async t=>{
+  const model=t.mock.method(require('../../src/services/ai.service'),'ask',async()=>{throw Error('Directory must stay local');});
+  const users=db.collection('users');
+  const grant=read=>users.updateOne({_id:owner},{$set:{'access.report.read':read,'access.receiving.read':read,'access.customer.read':read,'access.supplier.read':read}});
+  await grant(true);
+  for(const [question,expected] of [
+    ['Which tax reports can I run?', ['Tax payable','Zero tax sales']],
+    ['Show me receivables reports', ['Open accounts','Payment reminders','Overdue customers','Customer balances','Receivable ageing']],
+    ['What reports are available for payables?', ['Open accounts','Payable ageing','Supplier balances']],
+  ]){
+    const result=await ask(question);
+    assert.equal(result.intent,'features_help',question+' '+result.answer);
+    assert.deepEqual(result.presentation.rows.map(row=>row[1]).sort(),expected.sort(),question);
+    assert.ok(!result.sales_export&&!result.action&&!result.proposal);
+  }
+  await grant(false);
+  const limited=await ask('Which tax reports can I run?');
+  assert.deepEqual(limited.presentation.rows,[['Report','Zero tax sales']]);
+  assert.equal(model.mock.callCount(),0);
+});
+
 test('action discovery applies each current module permission to full and selected catalogs',async()=>{
   const policy={
     'setting.read setting.write branch.write':'coupon_retire seasonal_coupon',

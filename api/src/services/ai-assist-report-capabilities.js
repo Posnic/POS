@@ -21,24 +21,28 @@ function rankingControls({ metrics = false, chart = false, link = true } = {}) {
 
 const reportCapabilities = {
   paymentReminders: {
+    topics: ['Receivables'],
     intent: 'payment_reminders',
     permission: 'receivableReportAllowed',
     description:
       'Draft polite messages to follow up on late payments. Includes suggested wording for chasing overdue bills per customer or per invoice, optionally limited to overdue days or the current overdue list, for review only. No delivery, scheduling, payment recording or individual filters.',
   },
   overdueCustomers: {
+    topics: ['Receivables'],
     intent: 'overdue_customers',
     permission: 'receivableReportAllowed',
     description:
       'List customers with past-due bills and overdue totals, optionally within a range of overdue days, exactly a given age or above or below a threshold. Totals stay separate by currency. No message drafts or calendar date filters.',
   },
   customerBalances: {
+    topics: ['Receivables'],
     intent: 'customer_balances',
     permission: 'receivableReportAllowed',
     description:
       'List customers who owe money, current open credit balances and overdue amounts by currency. All visible customers in this outlet. No dates or payments.',
   },
   receivableAgeing: {
+    topics: ['Receivables'],
     intent: 'receivable_ageing',
     permission: 'receivableReportAllowed',
     description:
@@ -321,6 +325,7 @@ const reportCapabilities = {
       'Identify underperforming branches using the lowest recorded sales revenue during the period. Compare assigned outlets within each receipt currency. No profit, growth, or target comparison.',
   },
   zeroTaxSales: {
+    topics: ['Tax'],
     intent: 'zero_tax_sales',
     ...rankingControls({ link: false }),
     description:
@@ -447,18 +452,21 @@ const reportCapabilities = {
       'Read invoice documents already cancelled or voided before issuance, with numbers, cancellation dates and reasons. Use the cancellation date for the period. Use null for all dates. For requests to cancel a document or refund a completed sale, choose another capability.',
   },
   payableAgeing: {
+    topics: ['Payables'],
     intent: 'payable_ageing',
     permission: 'payableAgeingAllowed',
     description:
       'Current supplier bills grouped by how long they have been due. Show the age of unpaid purchases by currency and days late. No payments or historical periods.',
   },
   openAccounts: {
+    topics: ['Receivables', 'Payables'],
     intent: 'open_accounts',
     permission: 'openAccountsAllowed',
     description:
       'Show BOTH sides together, what customers owe the outlet and what the outlet owes vendors. Compare incoming and outgoing open balances by due date and currency. Current snapshot only.',
   },
   supplierBalances: {
+    topics: ['Payables'],
     purchaseFilter: 'supplier',
     intent: 'supplier_balances',
     permission: 'supplierPricesAllowed',
@@ -929,6 +937,7 @@ const reportCapabilities = {
       'Reconcile cash, card and UPI register payments against operator counts at close. Does not check bank settlement.',
   },
   tax: {
+    topics: ['Tax'],
     additionalPermission: 'taxReportAllowed',
     calendarActivity: true,
     intent: 'tax_payable',

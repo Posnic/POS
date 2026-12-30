@@ -126,3 +126,26 @@ describe('saved reports use current discovery permissions', () => {
     ).toBe(false);
   });
 });
+
+test('new module categories and report topics are searchable without granting access', () => {
+  const moduleAction = { name: 'repairOrder', category: 'Repair Desk' };
+  const report = { name: 'repairTime' };
+  const registry = { repairTime: { category: 'Service Centre', topics: ['Repair Desk'] } };
+  const topics = directory.topicIndex(registry, [moduleAction]);
+  const q = directory.request('What can you do with repair desk?', topics);
+  expect(q).toEqual({ area: 'Repair Desk', kind: 'tasks' });
+  const granted = { actions: [moduleAction], reports: [report] };
+  expect(directory.filter(granted, q, registry)).toEqual(granted);
+  expect(directory.filter({ actions: [], reports: [] }, q, registry)).toEqual({
+    actions: [],
+    reports: [],
+  });
+  const onlyReport = directory.request('Show me service centre reports', topics);
+  expect(onlyReport).toEqual({ area: 'Service Centre', kind: 'reports' });
+  expect(directory.filter(granted, onlyReport, registry)).toEqual({
+    actions: [],
+    reports: [report],
+  });
+  expect(directory.request('Show repair desk reports for yesterday', topics)).toBeUndefined();
+  expect(directory.request('Which repair actions can I use?', topics)).toBeUndefined();
+});

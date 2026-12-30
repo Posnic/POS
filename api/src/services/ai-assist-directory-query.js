@@ -51,7 +51,27 @@ for (const [area, keys] of Object.entries(reports)) {
   }
 }
 
-function request(question) {
+// Resolve exact topic names from registered metadata, never from user-entered
+// product names or report descriptions. This map carries no role grants.
+function topicIndex(registry, actions) {
+  const names = new Map();
+  for (const entry of [...Object.values(registry), ...actions]) {
+    for (const name of [entry.category, ...(entry.topics || [])]) {
+      if (typeof name === 'string' && name.trim()) names.set(name.toLowerCase(), name);
+    }
+  }
+  return names;
+}
+
+let registered;
+function registeredTopics() {
+  return (registered ??= topicIndex(
+    require('./ai-assist-report-capabilities').reportCapabilities,
+    require('./ai-assist-action-registry').manifest()
+  ));
+}
+
+function request(question, topics) {
   const q = question
     .toLowerCase()
     .trim()
@@ -66,7 +86,10 @@ function request(question) {
     );
   if ((!help && !list) || (list?.[1] && list[3])) return;
   const topic = help?.[1] || list?.[1] || list?.[3];
-  const area = Object.keys(areas).find((key) => areas[key].includes(topic));
+  const area =
+    topic &&
+    (Object.keys(areas).find((key) => areas[key].includes(topic)) ||
+      (topics || registeredTopics()).get(topic));
   if (topic && !area) return;
   return { area, kind: list?.[2] || 'tasks' };
 }
@@ -89,7 +112,10 @@ function filter(catalog, query, registry) {
               ),
         }
       : {}),
-    actions: kind === 'reports' ? [] : catalog.actions.filter((a) => !area || a.category === area),
+    actions:
+      kind === 'reports'
+        ? []
+        : catalog.actions.filter((a) => !area || a.category === area || a.topics?.includes(area)),
     reports:
       kind === 'actions'
         ? []
@@ -128,4 +154,4 @@ function summary(catalog, query) {
   );
 }
 
-module.exports = { request, filter, summary };
+module.exports = { request, filter, summary, topicIndex };
