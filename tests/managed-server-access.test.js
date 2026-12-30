@@ -26,3 +26,54 @@ test('managed servers require encrypted terminals and standalone tills keep thei
   }
   assert.equal(lan.approved(),false);
 });
+
+test('an occupied terminal port retries only while the local server is open', t => {
+  const { EventEmitter } = require('node:events');
+  const dir = fs.mkdtempSync(path.join(require('node:os').tmpdir(), 'listener-test-'));
+  const file = path.join(dir, 'profile.json');
+  fs.writeFileSync(file, JSON.stringify({ managed: true, devicePolicy: { deviceType: 'branch_server' } }));
+  const previous = process.env;
+  t.after(() => {
+    process.env = previous;
+    fs.rmSync(dir, { recursive: true, force: true });
+  });
+  process.env = {
+    ...previous, POSNIC_MANAGED_PROFILE: file, POSNIC_LAN_TLS_HOST: '127.0.0.1',
+    POSNIC_LAN_TLS_PORT: '14433', POSNIC_LAN_TLS_CERT: file, POSNIC_LAN_TLS_KEY: file, POSNIC_LAN_TLS_CA: file
+  };
+  t.mock.method(console, 'warn', () => {});
+  t.mock.timers.enable({ apis: ['setTimeout'] });
+  t.mock.method(require('node:https'), 'createServer', () => Object.assign(new EventEmitter(), {
+    starts: 0,
+    listen(port, host) {
+      assert.equal(port, 14433);
+      assert.equal(host, '127.0.0.1');
+      this.starts++;
+    },
+    close() { this.emit('close'); },
+    closeAllConnections() {}
+  }));
+  const local = new EventEmitter();
+  const active = lan.start({}, local);
+  active.emit('error', { code: 'EADDRINUSE' });
+  assert.equal(active.starts, 1);
+  t.mock.timers.tick(1000);
+  assert.equal(active.starts, 2);
+  active.emit('error', { code: 'EADDRNOTAVAIL' });
+  local.emit('close');
+  t.mock.timers.tick(60000);
+  assert.equal(active.starts, 2);
+  const denied = lan.start({}, local);
+  denied.emit('error', { code: 'EACCES' });
+  t.mock.timers.tick(60000);
+  assert.equal(denied.starts, 1);
+  assert.equal(local.listenerCount('close'), 0);
+  const busy = lan.start({}, local);
+  for (const delay of [1000, 3000, 10000, 60000]) {
+    busy.emit('error', { code: 'EADDRINUSE' });
+    t.mock.timers.tick(delay);
+  }
+  assert.equal(busy.starts, 4);
+  assert.equal(local.listenerCount('close'), 0);
+  local.emit('close');
+});
