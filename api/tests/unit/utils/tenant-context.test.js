@@ -46,7 +46,9 @@ describe('tenant context', () => {
 
   test('suspension filters apply to both lookups only for session-scoped installations', async () => {
     const saved = process.env.POSNIC_SESSION_BRANCH_LICENSE;
+    const managed = process.env.POSNIC_MANAGED_PROFILE;
     try {
+      delete process.env.POSNIC_MANAGED_PROFILE;
       process.env.POSNIC_SESSION_BRANCH_LICENSE = LICENSE;
       for (const license of [LICENSE, OTHER_BRANCH]) {
         const db = makeDb();
@@ -70,6 +72,7 @@ describe('tenant context', () => {
     } finally {
       if (saved === undefined) delete process.env.POSNIC_SESSION_BRANCH_LICENSE;
       else process.env.POSNIC_SESSION_BRANCH_LICENSE = saved;
+      if (managed !== undefined) process.env.POSNIC_MANAGED_PROFILE = managed;
     }
   });
 

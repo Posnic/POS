@@ -1,4 +1,8 @@
 {
+  "lang_branch_request_queued": "已在本机排队，同步恢复联网后自动发送。",
+  "lang_counter_acknowledge": "确认收到",
+  "lang_counter_acknowledged": "已确认收到",
+  "lang_counter_messages": "收银台消息",
   "lang_lv_subitems": "create → 自动生成缺失的 SKU. update → Item_SKU = 父商品 · Item_SKU + SubItem_SKU = 变体.",
   "lang_lv_1_change_n_unchanged": "变更 1 · 没有变化 {n}",
   "lang_lv_1_change_saved": "已保存 · 变更 1",

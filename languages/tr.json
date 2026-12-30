@@ -1,4 +1,8 @@
 {
+  "lang_branch_request_queued": "Bu kasada sırada. Eşitleme yeniden başladığında gönderilecek.",
+  "lang_counter_acknowledge": "Alındığını onayla",
+  "lang_counter_acknowledged": "Alındığı onaylandı",
+  "lang_counter_messages": "Kasa mesajları",
   "lang_lv_subitems": "create → Eksik SKU kodları otomatik oluşturulur. update → Item_SKU = ana ürün · Item_SKU + SubItem_SKU = seçenek.",
   "lang_lv_1_change_n_unchanged": "Değişiklikler 1 · Değişiklik yok {n}",
   "lang_lv_1_change_saved": "Kaydedildi · Değişiklikler 1",

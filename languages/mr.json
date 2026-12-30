@@ -1,4 +1,8 @@
 {
+  "lang_branch_request_queued": "या यंत्रावर रांगेत आहे. सिंक पुन्हा सुरू झाल्यावर पाठवली जाईल.",
+  "lang_counter_acknowledge": "प्राप्तीची पुष्टी करा",
+  "lang_counter_acknowledged": "प्राप्तीची पुष्टी झाली",
+  "lang_counter_messages": "काउंटरचे संदेश",
   "lang_lv_subitems": "create → रिकामे SKU आपोआप तयार होतात. update → Item_SKU = मुख्य उत्पादन · Item_SKU + SubItem_SKU = पर्याय.",
   "lang_lv_1_change_n_unchanged": "बदल 1 · बदल नाही {n}",
   "lang_lv_1_change_saved": "जतन केले · बदल 1",
