@@ -482,7 +482,18 @@ describe('RegisterRepository', () => {
       expect(col.updateOne).toHaveBeenCalledTimes(1);
       expect(col.updateOne).toHaveBeenCalledWith(
         expect.objectContaining({ cashInOutDetail: { $eq: entries } }),
-        { $set: { cashInOutDetail: [entries[1]] }, $currentDate: { updated_date: true } }
+        {
+          $set: { cashInOutDetail: [entries[1]] },
+          $inc: { cashMovementRevision: 1 },
+          $push: {
+            cashMovementVoids: expect.objectContaining({
+              entry: entries[0],
+              type: 'in',
+              revision: 0,
+            }),
+          },
+          $currentDate: { updated_date: true },
+        }
       );
     });
     test('returns error on exception', async () => {
