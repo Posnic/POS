@@ -5966,6 +5966,22 @@ async function taxCorrectionFixture(){
  const read=()=>items.findOne({...scope,name:/^coke$/i});
  return {standard,reduced,taxes,items,fields,read};
 }
+test('counter creation guidance explains selling prices, costs and opening quantities in Community',async()=>{
+ cloud=false;subscriptionState='community';
+ for(const [question,detail] of [
+   ['add Coke purchase price 40rs',/purchase cost under Price & Stock/],
+   ['add Coke stock 20 price 40',/opening stock separately/],
+   ['add Tonic price 40',/40 in shop currency, check the default tax/],
+   ['new item Mint 40 rupees',/INR 40, check the default tax/]
+ ]){
+   const r=await ask(question);
+   assert.match(r.answer,/^Nothing was added.*Inventory → Items/);
+   assert.match(r.answer,detail);
+   assert.equal(r.answer.split('\n').length,2);
+   assert.ok(!r.proposal&&!r.action);
+ }
+ assert.equal(await db.collection('items').countDocuments(scope),0);
+});
 test('counter creation separates buying costs and stock counts from selling prices in the outlet currency', async()=>{
  const {items,read,standard}=await taxCorrectionFixture();
  const {parse}=require('../../src/services/ai-assist-catalog');

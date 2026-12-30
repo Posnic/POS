@@ -3500,6 +3500,16 @@ class AskPosnicController {
           : op?.currency
             ? op.currency + ' ' + op.amount
             : '';
+        if (
+          state === 'community' &&
+          op?.kind === 'create' &&
+          (op.stockQuantity || op.nonSellingPrice)
+        )
+          answer =
+            'Nothing was added. Open Inventory → Items.\n' +
+            (op.stockQuantity
+              ? 'Enter opening stock separately from the selling price.'
+              : 'Enter the purchase cost under Price & Stock, separately from the selling price.');
         if (op?.kind === 'create' && op.missingPrice)
           answer =
             'Nothing was added. In Items, enter the selling price separately from the pack size. Check the tax before saving.';
@@ -3528,7 +3538,7 @@ class AskPosnicController {
           state === 'community' &&
           op?.kind === 'create' &&
           op.name &&
-          op.currency &&
+          manualPrice &&
           Number.isFinite(op.amount) &&
           !op.outletBasis &&
           !op.exclusive &&
@@ -3538,9 +3548,7 @@ class AskPosnicController {
             'Nothing was added. Check Inventory → Items for “' +
             op.name +
             '”.\nIf new, enter ' +
-            op.currency +
-            ' ' +
-            op.amount +
+            manualPrice +
             ', check the default tax and save.';
         if (state === 'community' && ['price', 'cost'].includes(op?.kind))
           answer =
