@@ -88391,6 +88391,62 @@ if(process.env.ASSIST_REVISION_DIR)test('short daily total choices retain yester
   }
 });
 
+test('payment follow-ups preserve the date, receipt count and return basis across split bills',async t=>{
+  await useDailyReportClock(t);
+  await db.collection('users').updateOne({_id:owner},{$set:{'access.report.read':true}});
+  const date=require('moment-timezone').tz('Asia/Kolkata').startOf('day');
+  const bill=(amount,extra={})=>({...scope,sale_process:'Add',date:date.toDate(),payment_status:'Paid',
+    payment_mode:'Cash',items_total:amount,sales_total:amount,items_return_total:0,user_id:owner,...extra});
+  await db.collection('sales').insertMany([bill(47),bill(9,{payment_mode:'UPI'}),bill(14,{sale_process:'PartialReturn',items_return_total:6,sales_total:20}),bill(108,{payment_mode:'Card'}),
+    bill(55,{multi_payment:{Cash:35,Card:20}}),
+    bill(300,{branch_id:otherBranch}),bill(61,{date:date.clone().subtract(1,'day').toDate()})]);
+
+  const sales=db.collection('sales');
+  const before=await sales.find({}).sort({_id:1}).toArray();
+  const follow=(previous,question)=>post('ask',{question,conversation_id:previous.conversation_id});
+  const first=await ask('sales today by cash');
+  assert.match(first.answer,/cash-only receipts.*61\.00 across 2 bills/);
+  const split=await follow(first,'include split payments');
+  assert.equal(split.intent,'tender_collections');
+  assert.match(split.answer,/Net cash payments.*96\.00 across 3 bills/);
+  assert.equal(split.scope.from,first.scope.from);
+  assert.equal(split.scope.to,first.scope.to);
+  const card=await follow(split,'what about card?');
+  assert.match(card.answer,/Net card payments.*128\.00 across 2 bills/);
+  assert.equal(card.scope.to,first.scope.to);
+  const yesterday=await follow(card,'same for yesterday');
+  assert.match(yesterday.answer,/Net card payments for yesterday.*0\.00 across 0 bills/);
+  const back=await follow(yesterday,'today by cash?');
+  assert.match(back.answer,/Net cash payments for today.*96\.00/);
+  const gross=await ask('Gross cash payments today');
+  assert.match(gross.answer,/Gross cash payments.*102\.00/);
+  assert.match((await follow(gross,'card today?')).answer,/Gross card payments.*128\.00/);
+  assert.match((await follow(gross,'cash today?')).answer,/Gross cash payments.*102\.00/);
+  const count=await ask('How many bills today?');
+  assert.match((await follow(count,'and yesterday by cash?')).answer,/1 bill recorded for yesterday \(cash-only receipts\)/);
+  assert.match((await follow(count,'and card today?')).answer,/1 bill recorded for today \(card-only receipts\)/);
+  assert.match((await follow(count,'how much?')).answer,/card-only receipts.*108\.00/);
+  assert.deepEqual(await sales.find({}).sort({_id:1}).toArray(),before);
+  const snapshot=await ask('sales today by cash');
+  const later=bill(75,{date:new Date(Date.parse(snapshot.scope.to)+1)});
+  await sales.insertOne(later);
+  const mix=await follow(snapshot,'what about cash and card?');
+  assert.equal(mix.scope.from,snapshot.scope.from);
+  assert.equal(mix.scope.to,snapshot.scope.to);
+  assert.equal(mix.intent,'payment_mix');
+  assert.match(mix.answer,/Cash \+ Card combined · INR 224\.00.*All methods · INR 233\.00/);
+  assert.match((await follow(mix,'yesterday?')).answer,/Cash \+ Card combined · INR 61\.00/);
+  const latest=await ask('sales today by cash');
+  assert.match(latest.answer,/136\.00 across 3 bills/);
+  const conversation=require('../../src/services/ask-posnic-conversation');
+  for(const q of ['card yesterday for Maya','cash today except refunds','card for Coke','cash and card except UPI']){
+    const result=conversation.resolve(q,latest);
+    assert.ok(!result.paymentPhrase&&!result.paymentWindow,q);
+  }
+  await db.collection('users').updateOne({_id:owner},{$set:{'access.sales.session_filter':true}});
+  await post('ask',{question:'what about cash and card?',conversation_id:latest.conversation_id},{status:403});
+});
+
 test('spoken outlet sales preserve amounts, separate tender types and leave employee names alone',async t=>{
   await useDailyReportClock(t);
   await db.collection('users').updateOne({_id:owner},{$set:{'access.report.read':true}});

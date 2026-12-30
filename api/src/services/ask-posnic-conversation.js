@@ -209,7 +209,10 @@ function relativeFollowup(question) {
     .replace(/^¿/, '')
     .replace(/[?.!।]+$/u, '')
     .trim()
-    .replace(/^(?:what about|how about|and|aur|और|அப்போ|e|y|et|und)\s+/iu, '');
+    .replace(
+      /^(?:what about|how about|same for|same report for|and|aur|और|அப்போ|e|y|et|und)\s+/iu,
+      ''
+    );
   // Only unwrap short conversational replies when what remains is a
   // complete date. Never strip product names or filters from a new request.
   const date = phrase
@@ -274,7 +277,83 @@ function productMeasureReply(question) {
 }
 
 const paymentDay = /^(?:e )?(?:hoje|ontem)[?.!]*$|^(?:இன்று|இன்றைக்கு|நேற்று|நேத்து)[?.!]*$/iu;
+// Accept only complete changes to a receipt total. Keep names and extra
+// conditions on the normal report path.
+function paymentChange(question) {
+  const text = question
+    .trim()
+    .toLowerCase()
+    .replace(/[?!.]+$/, '')
+    .trim()
+    .replace(/\s+/g, ' ')
+    .replace(/^(?:and|how about|what about|same for|same report for) /, '')
+    .replace(/,? please$/, '');
+  if (/^(?:include|including|with) split payments?$/.test(text)) return { split: true };
+  const pair = /^(cash|card|upi) (?:and|&|\+) (cash|card|upi)(?: together| combined)?$/.exec(text);
+  if (pair && pair[1] !== pair[2]) {
+    const names = { cash: 'Cash', card: 'Card', upi: 'UPI' };
+    return { modes: [names[pair[1]], names[pair[2]]] };
+  }
+  const dated = text.replace(/^(.+) (?:by|via|in|with) (cash|card|upi)(?: only)?$/, '$2 $1');
+  const match = /^(?:(?:only|by|in|via|with) )?(cash|card|upi)(?: only)?(?: (?:for )?(.+))?$/.exec(
+    dated
+  );
+  if (!match) return null;
+  const period = match[2] ? salesGuidePeriod(match[2]) : null;
+  if (match[2] && !period) return null;
+  return { method: match[1], period };
+}
+
+function receiptChange(question, previous) {
+  if (
+    !['sales', 'recorded_total', 'tender_collections'].includes(previous?.intent) ||
+    !previous.scope?.branch_id ||
+    !previous.scope.to
+  )
+    return;
+  const change = paymentChange(question);
+  const { measure, tender, collection_basis: basis, branch_id: receiptBranch } = previous.scope;
+  const collecting = previous.intent === 'tender_collections';
+  if (collecting && !['net', 'gross'].includes(basis)) return;
+  if (
+    change?.modes &&
+    !measure &&
+    !collecting &&
+    /^(?:today|yesterday|(?:last_)?(?:week|month|year))$/.test(previous.period)
+  ) {
+    return {
+      intent: 'payment_mix',
+      receiptBranch,
+      period: previous.period,
+      paymentSelection: { locale: 'en', modes: change.modes },
+      paymentWindow: previous.scope,
+    };
+  }
+  const period = change?.period || (collecting && salesGuidePeriod(question));
+  const method = change?.method || tender;
+  const addingSplits = change?.split && !measure;
+  if (!method || !(change?.method || period || addingSplits)) return;
+  if (
+    !collecting &&
+    !period &&
+    previous.intent === 'recorded_total' &&
+    tenderOnly.test(question.trim())
+  )
+    return;
+  return {
+    intent: collecting || change?.split ? 'tender_collections' : 'recorded_total',
+    receiptBranch,
+    period: period || previous.period,
+    reuseReportWindow: !period,
+    measure,
+    // A receipt total already reflects returns. Adding split portions
+    // must not silently turn it into pre-refund collections.
+    paymentPhrase: (basis === 'net' || (!collecting && change?.split) ? 'net ' : '') + method,
+  };
+}
+
 function needsContext(question) {
+  if (paymentChange(question)) return true;
   if (paymentDay.test(question.trim())) return true;
   if (productMeasureReply(question)) return true;
   if (require('./ai-assist-stock-window').rangeReply(question)) return true;
@@ -519,6 +598,8 @@ function resolve(question, previous, { community = false } = {}) {
   )
     return { intent: 'tax_payable' };
   question = relativeFollowup(question);
+  const payment = receiptChange(question, previous);
+  if (payment) return payment;
   // Carry the selected measure, never the previous result. Changing the
   // payment filter retains the exact previous window and vice versa.
   if (

@@ -1854,6 +1854,7 @@ async function read(
           : {}),
         scope: {
           ...(paidOnly && { measure: 'paid_amount' }),
+          ...(collections && { collection_basis: net ? 'net' : 'gross' }),
           ...(tender ? { tender } : {}),
           period_label: range.label,
           branch_id: String(branchId),

@@ -6116,9 +6116,10 @@ class AskPosnicController {
           req,
           model,
           period,
-          inheritedTender && (!followup.reuseReportWindow || followup.keepTender)
-            ? question + ' ' + inheritedTender
-            : selectedReport?.label || question,
+          followup.paymentPhrase ||
+            (inheritedTender && (!followup.reuseReportWindow || followup.keepTender)
+              ? question + ' ' + inheritedTender
+              : selectedReport?.label || question),
           intent === 'sales' ? 'recorded_total' : intent,
           recentRange,
           customerName,
@@ -6615,10 +6616,12 @@ class AskPosnicController {
         range = monthly.range(question, model.timeZone, followup);
         period = range.label;
       }
-      if (followup.productWindow) {
-        const { branch_id, from, to } = followup.productWindow;
+      const savedWindow = followup.productWindow || followup.paymentWindow;
+      if (savedWindow) {
+        const { branch_id, from, to } = savedWindow;
         if (
           String(model.branchId) !== branch_id ||
+          (followup.paymentWindow && savedWindow.timezone !== model.timeZone) ||
           !Number.isFinite(Date.parse(from)) ||
           !Number.isFinite(Date.parse(to)) ||
           Date.parse(from) > Date.parse(to)
