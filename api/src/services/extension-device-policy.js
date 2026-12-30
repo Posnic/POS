@@ -114,9 +114,12 @@ async function review(db, scope, id) {
     accessRevision: installed?.accessRevision || 0,
   };
 }
-function validRevision(row, previous) {
+function validRevision(row, previous, paired = false) {
   const { mode, revision, releaseId, ownerRevision = 0, ownerAssigned = false } = row;
   if (
+    (row.ownerDeferred !== undefined && (paired || row.ownerDeferred !== true ||
+      row.ownerAssigned !== false || !ownerRevision || !['optional', 'recommended'].includes(mode) ||
+      row.catalogue != null || (mode === 'optional' && releaseId !== null))) ||
     !Number.isSafeInteger(ownerRevision) ||
     ownerRevision < 0 ||
     typeof ownerAssigned !== 'boolean' ||
@@ -134,6 +137,14 @@ function validRevision(row, previous) {
     (previous.ownerRevision || 0) > ownerRevision
   )
     return false;
+  // A signed branch kit cannot identify the selected tills. Only a live
+  // paired response can resolve that decision once at the same revision.
+  if (previous.ownerRevision === ownerRevision) {
+    if (previous.ownerDeferred === true && paired && previous.ownerAssigned === false &&
+        Number.isSafeInteger(previous.kitExpiresAt) && ownerRevision > 0 && ownerAssigned &&
+        typeof releaseId === 'string' && /^[a-f0-9]{64}$/.test(releaseId)) return true;
+    if (!paired && previous.ownerDeferred !== row.ownerDeferred) return false;
+  }
   return (
     (previous.ownerRevision || 0) < ownerRevision ||
     (previous.releaseId === releaseId && Boolean(previous.ownerAssigned) === ownerAssigned)
@@ -207,17 +218,21 @@ async function reconcile(db, row, source, config) {
   const key = access.key(scope, { id });
   const _id = JSON.stringify([license, branchId, id]);
   let previous = await collection(db).findOne({ _id });
-  if (!validRevision(row, previous)) return 'conflict';
+  const paired = Boolean(source.authorization && !source.kitExpiresAt && !source.offlineBytes);
+  if (row.ownerDeferred && !source.kitExpiresAt) throw Error('invalid_assignment');
+  if (!validRevision(row, previous, paired)) return 'conflict';
   const save = async (state, details = {}) => {
     const value = { _id, ...key, mode, revision, state, releaseId, ...details };
     if (row.ownerRevision)
       Object.assign(value, { ownerRevision: row.ownerRevision, ownerAssigned: row.ownerAssigned });
     if (source.kitExpiresAt) value.kitExpiresAt = source.kitExpiresAt;
+    if (row.ownerDeferred) value.ownerDeferred = true;
     const result = await collection(db).replaceOne(
       {
         _id,
         revision: previous?.revision ?? { $exists: false },
         ownerRevision: previous?.ownerRevision ?? { $exists: false },
+        ownerDeferred: previous?.ownerDeferred ?? { $exists: false },
       },
       value,
       {
@@ -526,7 +541,7 @@ async function receiveReview(db, source, assignments, envelope) {
       !validId(id) ||
       !['required', 'recommended', 'optional'].includes(mode) ||
       seen.has(_id) ||
-      !validRevision(row, await collection(db).findOne({ _id }))
+      !validRevision(row, await collection(db).findOne({ _id }), true)
     )
       throw Error('invalid_assignment');
     seen.add(_id);

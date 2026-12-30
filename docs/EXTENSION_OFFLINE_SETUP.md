@@ -118,6 +118,10 @@ In the hosted shop, switch to the intended branch and open **Extensions → Mark
 
 For selected paired tills, open **Choose specific tills**, browse or search by part of a name, select up to 100 tills and choose **Review selected tills**. Check the branch, version, names and short identifiers before confirming. Arrow keys move between results, Enter selects and Escape closes the list without changing the selection. Clear the selection to return to branch-wide delivery. A re-registered machine has a different identifier and needs a new assignment.
 
+A branch kit cannot identify a particular paired till. It leaves a selection for specific tills pending and excludes its ZIP and the selected till identifiers. When pairing finishes, use **Check connection**. Only selected registrations can receive that shop assignment. The manager must still approve access. A replacement registration needs a new selection.
+
+Use matching updated versions of the exporter and till before preparing a new kit. Older kits cannot distinguish a stop from a pending selection. If a till already recorded a stop at that revision, review the branch selection and confirm a new shop revision. Do not reset its assignment history. After pairing, use a fresh online check instead of replaying the earlier branch kit.
+
 Changing the marketplace search or category keeps your unfinished access review and selected tills on this page. Use **Clear filters** to find the listing again. **Cancel** on the assignment confirmation returns you to your selection without sending it. Choose **Review selection** to continue or **Clear** inside the till list to start over. Leaving the marketplace discards these unsaved choices. Only **Confirm assignment** submits the selected tills.
 
 The list shows registrations that checked in during the last 30 days. Open **Till status** for the last report on this assignment. A report older than 24 hours is marked **Last reported**. Awaiting report means there is no matching report to show. These states describe delivery. They do not certify that an external account or connector is working.

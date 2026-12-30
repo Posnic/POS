@@ -140,6 +140,30 @@ test('central and owner revisions cannot replace mandates or replay withdrawn ch
   assert.equal(policy.validRevision(stopped, required), false);
   assert.equal(policy.validRevision({ ...required, ownerAssigned: true, ownerRevision: 1 }), false);
 });
+test('only pairing can resolve a deferred branch kit at the same shop revision', () => {
+  const stop = { mode: 'optional', revision: 0, ownerRevision: 4, ownerAssigned: false, releaseId: null };
+  const kit = { ...stop, ownerDeferred: true, catalogue: null };
+  const saved = { ...kit, kitExpiresAt: Date.now() + 10000 };
+  const selected = { ...stop, ownerAssigned: true, releaseId: 'b'.repeat(64) };
+  assert.equal(policy.validRevision(kit), true);
+  assert.equal(policy.validRevision(kit, saved), true);
+  assert.equal(policy.validRevision(selected, saved, true), true);
+  assert.equal(policy.validRevision(stop, saved, true), true);
+  assert.equal(policy.validRevision(stop, saved), false);
+  assert.equal(policy.validRevision(selected, saved), false);
+  assert.equal(policy.validRevision(selected, stop, true), false);
+  assert.equal(policy.validRevision(selected, { ...stop, kitExpiresAt: saved.kitExpiresAt }, true), false);
+  assert.equal(policy.validRevision(selected, kit, true), false);
+  assert.equal(policy.validRevision(kit, stop), false);
+  assert.equal(policy.validRevision(kit, selected), false);
+  assert.equal(policy.validRevision(kit, undefined, true), false);
+  assert.equal(policy.validRevision({ ...selected, ownerRevision: 3 }, saved, true), false);
+  assert.equal(policy.validRevision({ ...selected, releaseId: 'c'.repeat(64) }, selected, true), false);
+  assert.equal(policy.validRevision({ ...stop, ownerRevision: 5 }, saved), true);
+  for (const patch of [{ ownerAssigned: true }, { mode: 'required' }, { catalogue: {} }, { releaseId: selected.releaseId }])
+    assert.equal(policy.validRevision({ ...kit, ...patch }), false);
+});
+
 test('manual branch refresh shares the startup lock and stops with the watcher', async () => {
   const db = {},
     scope = { license: 'a'.repeat(24), branchId: 'b'.repeat(24) };
