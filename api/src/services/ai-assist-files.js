@@ -48,7 +48,7 @@ async function workbookRows(buffer, extension) {
     !sheet ||
     sheet.rowCount < 2 ||
     (extension === 'xlsx' ? sheet.actualRowCount : sheet.rowCount) > 501 ||
-    sheet.columnCount > fields.length
+    sheet.columnCount > fields.length + 1
   )
     catalog.fail('Use one worksheet with headers and up to 500 item rows.');
   const headers = sheet
@@ -62,9 +62,13 @@ async function workbookRows(buffer, extension) {
     );
   const priceOnly =
     headers.length === 2 && headers.includes('itemid') && headers.includes('selling_price');
-  if (!priceOnly && (fields.some((f) => !headers.includes(f)) || headers.length !== fields.length))
+  const template = headers.includes('stock_locations') ? [...fields, 'stock_locations'] : fields;
+  if (
+    !priceOnly &&
+    (template.some((f) => !headers.includes(f)) || headers.length !== template.length)
+  )
     catalog.fail(
-      'Use itemid and selling_price for a price update, or the 18-column Items template for a catalog import.'
+      'Use itemid and selling_price for a price update, or the Items template with optional stock_locations for a catalog import.'
     );
   const rows = [],
     sourceRows = [];

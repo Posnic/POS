@@ -8694,6 +8694,13 @@ test('supplier catalogue preview matches persisted prices and stock for a mixed 
   await setMode('ask');await confirm(preview.review);await confirm(preview.review);
   const persisted=await db.collection('items').find(scope).sort({itemid:1}).toArray();
   assert.deepEqual(persisted.map(i=>[i.itemid,i.selling_price,i.available_quantity]),[['CHG-33W',1199,25],['V23-128',22000,8]]);
+  assert.deepEqual(persisted.map(i=>i.stock_locations),[['Bin B'],['Rack 5 / Shelf 2']]);
+  const oldFile=[header,phone].map(line=>line.slice(0,line.lastIndexOf(','))).join('\n');
+  const legacy=await upload(oldFile);
+  await confirm(legacy.review);
+  assert.deepEqual((await db.collection('items').findOne({...scope,itemid:'V23-128'})).stock_locations,['Rack 5 / Shelf 2']);
+  await upload([header.replace('stock_locations','unknown'),phone].join('\n'),{status:400});
+  await upload([header.replace('stock_locations','itemid'),phone].join('\n'),{status:400});
 });
 test('price CSV preserves SKU leading zeros, stock, cost, identifiers and outlet isolation',async()=>{
   const first=await item('001'),second=await item('002'),other=await item('001',{branch_id:otherBranch});

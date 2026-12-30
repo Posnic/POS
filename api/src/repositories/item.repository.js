@@ -8055,6 +8055,9 @@ class ItemRepository extends BaseModel {
               }),
             },
           };
+        // A later row can invalidate the review without undoing an earlier saved row.
+        // Repair only that confirmed journal entry after all barcode checks pass.
+        if (recoverHistory) await recoverHistory();
         if (context.expectedCatalog !== fingerprint)
           return {
             status: false,
@@ -8241,7 +8244,6 @@ class ItemRepository extends BaseModel {
           { upsert: true }
         );
       }
-      if (recoverHistory) await recoverHistory();
       let repaired = 0;
       for (const intent of pending) repaired += await finishHistory(intent._id, intent, true);
       const skipped = [];
