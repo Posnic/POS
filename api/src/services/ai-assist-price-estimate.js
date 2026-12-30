@@ -2698,7 +2698,7 @@ function productClause(clause) {
     return { field: 'price' };
   const stock =
     onHandItem(text) ||
-    /^(?:do (?:we|you) have (.+?)|is (.+?) (?:available|in stock))$/i
+    /^(?:(?:do )?(?:we|you|i) (?:already )?have (.+?)(?: already)?|is (.+?) (?:available|in stock))$/i
       .exec(text)
       ?.slice(1)
       .find(Boolean);
@@ -2726,7 +2726,7 @@ function conversationalDetails(text) {
   if (text.length > 240) return;
   const parts = text
     .replace(/^(?:please |can you tell me )/i, '')
-    .split(/\s*(?:,\s*(?:and\s+)?|&|\s+and\s+)\s*/i);
+    .split(/\s*(?:[?,]\s*(?:and\s+)?|&|\s+and\s+)\s*/i);
   if (parts.length !== 2) return;
   const [first, second] = parts.map(productClause);
   if (!first || !second || first.field === second.field) return;
