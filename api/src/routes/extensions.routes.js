@@ -386,10 +386,27 @@ function createRouter({
       await guard();
       if (write) {
         if (!req.is('application/json')) access.fail('JSON required.', 415);
+        if (req.body?.action === 'use_cloud_name') {
+          return res.json(
+            await stockRecovery.approveName(
+              req.db,
+              scope,
+              req.body,
+              guard,
+              String(req.user._id || req.user.id)
+            )
+          );
+        }
         return res.json(await stockRecovery.retry(req.db, scope, req.body, guard));
       }
       const result = await stockRecovery.list(req.db, scope, req.query.after);
-      res.json({ ...result, canRetry: (await guard()) && require('../sync/outbox').isEnabled() });
+      const names = req.query.after === undefined ? await stockRecovery.names(req.db, scope) : [];
+      const canReview = await guard();
+      res.json({
+        ...result,
+        ...(names.length && { names, canReview }),
+        canRetry: canReview && require('../sync/outbox').isEnabled(),
+      });
     } catch (error) {
       if ([403, 409, 415, 422, 503].includes(error.status)) return respondError(res, error);
       res.status(503).json({

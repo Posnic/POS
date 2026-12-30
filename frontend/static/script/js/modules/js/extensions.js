@@ -232,13 +232,64 @@
         header.append(button(refresh, () => load()));
         controls.append(exit);
         body.append(controls);
-        if (!items.length) {
+        const edits = data.names || [];
+        if (!items.length && !edits.length) {
           message.textContent = t("empty", "No pending extension stock changes on this till.");
           return;
         }
-        message.textContent = t("help", "Check the original sales and stock records before retrying. Requesting sync does not change quantities or repeat a sale.");
+        message.textContent = !items.length ? t("compare", "Compare the names and quantities with the shop records. Do not repeat a sale.") : t("help", "Check the original sales and stock records before retrying. Requesting sync does not change quantities or repeat a sale.");
         const list = el("ul", "", "list-unstyled");
         body.insertBefore(list, controls);
+        if (edits.length) {
+          const format = new Intl.NumberFormat(document.documentElement.lang || undefined, { maximumFractionDigits: 3 });
+          const waiting = t("matching", "Waiting for a matching sync. Refresh after reconnecting.");
+          list.before(el("h6", t("names", "Item name conflicts")));
+          for (const edit of edits) {
+            const row = el("li", "", "px-stock-row");
+            const info = el("div", "", "px-stock-info");
+            const compare = (label, name, quantity) => {
+              const line = el("div", label + " ");
+              line.append(el("bdi", name, "font-weight-bold"), " · ", el("bdi", format.format(quantity)));
+              info.append(line);
+            };
+            compare(t("balance", "On this till"), edit.localName, edit.localQuantity);
+            compare(t("cloud", "In the cloud"), edit.cloudName, edit.cloudQuantity);
+            const state = el("p", edit.approved ? waiting : t("overwrite", "If approved, the next matching sync replaces this till’s name and quantity with the cloud values."));
+            state.setAttribute("role", "status");
+            info.append(state);
+            row.append(info);
+            if (data.canReview && !edit.approved) {
+              const cancel = button(t("cancel", "Cancel"), () => {
+                cancel.replaceWith(choose);
+                confirm.remove();
+                choose.focus();
+              });
+              const confirm = button(t("confirm", "Discard local name"), async () => {
+                if (confirm.disabled || !row.isConnected || view !== version) return;
+                confirm.disabled = cancel.disabled = true;
+                try {
+                  current();
+                  const reply = await request(endpoint, { action: "use_cloud_name", id: edit.id, revision: edit.revision });
+                  current();
+                  if (!reply.approved) throw new Error();
+                  state.textContent = waiting;
+                } catch {
+                  state.textContent = t("unknown", "Approval unconfirmed. Refresh stock before trying again.");
+                }
+                state.tabIndex = -1;
+                state.focus();
+                cancel.remove();
+                confirm.remove();
+              }, true);
+              const choose = button(t("use", "Use cloud name"), () => {
+                choose.replaceWith(cancel, confirm);
+                cancel.focus();
+              });
+              row.append(choose);
+            }
+            list.append(row);
+          }
+        }
         for (const item of items) {
           const row = el("li", "", "px-stock-row");
           const line = el("div", "", "px-stock-info");
@@ -634,7 +685,7 @@
         request("/installation/stock-recovery").then(function (data) {
           current();
           if (!summary.isConnected) return;
-          const pending = data.items.length > 0;
+          const pending = data.items.length > 0 || !!data.names?.length;
           const key = pending ? "lang_extension_stock_waiting" : "lang_extension_stock_empty";
           const text = pending ? "Stock changes are waiting for confirmation." : "No pending extension stock changes on this till.";
           notice.textContent = PosnicPro.i18n?.t?.(key, text) || text;

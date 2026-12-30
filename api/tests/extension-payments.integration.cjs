@@ -411,6 +411,40 @@ test('stock review keeps branch edits local and only requests a retry of existin
   await page.getByRole('button', { name: 'Back to Recovery' }).click();
   await page.getByRole('button', { name: 'Review stock sync' }).waitFor();
   await page.getByText('No pending extension stock changes on this till.').waitFor();
+  const names = db.collection('extension_stock_name_reviews');
+  const local = { ...row, _id: new ObjectId(), name: 'Local <em>label</em>', available_quantity: 3,
+    _syncMeta: { stock: { ...stock, pending: false, acknowledged: 2 } } };
+  await items.insertOne(local);
+  const review = { _id: local._id, license: local.license, branch_id: local.branch_id, field: 'name',
+    localName: local.name, localQuantity: 3, localAt: local.updated_date, cloudName: 'Shop candle',
+    cloudQuantity: 2, revision: 'f'.repeat(64), status: 'waiting' };
+  await names.insertOne(review);
+  const approval = { action: 'use_cloud_name', id: String(local._id), revision: review.revision };
+  assert.equal((await request('', 'readonly')).canReview, false);
+  for (const role of ['staff', 'key', 'no-items', 'revoked', 'readonly']) await request(approval, role, 403);
+  await request({ ...approval, quantity: 5 }, 'manager', 422);
+  await request({ ...approval, revision: 'e'.repeat(64) }, 'manager', 409);
+  await items.updateOne({ _id: local._id }, { $inc: { available_quantity: 1 } });
+  await request(approval, 'manager', 409);
+  assert.equal((await request('')).names, undefined);
+  await items.updateOne({ _id: local._id }, { $inc: { available_quantity: -1 } });
+  await page.getByRole('button', { name: 'Review stock sync' }).click();
+  await page.getByText(local.name, { exact: true }).waitFor();
+  const choose = page.getByRole('button', { name: 'Use cloud name' });
+  await choose.click();
+  await page.keyboard.press('Enter');
+  assert.equal((await names.findOne({ _id: local._id })).status, 'waiting');
+  await choose.click();
+  assert.ok(await page.evaluate(() => globalThis.document.documentElement.scrollWidth <= globalThis.innerWidth));
+  await capture('name-review');
+  await page.keyboard.press('Tab');
+  await page.keyboard.press('Enter');
+  await page.getByText(/Waiting for a matching sync/).waitFor();
+  await request(approval, 'manager', 409);
+  assert.deepEqual(await items.findOne({ _id: local._id }), local);
+  await names.updateOne({ _id: local._id }, { $set: { status: 'resolved' } });
+  await page.getByRole('button', { name: 'Back to Recovery' }).click();
+  await page.getByText('No pending extension stock changes on this till.').waitFor();
   const batch = Array.from({length: 26}, (_, index) => ({ ...row, _id: new ObjectId(),
     name: 'Inventory ' + index + ' رصيد ' + 'test'.repeat(18) }));
   await items.insertMany(batch);

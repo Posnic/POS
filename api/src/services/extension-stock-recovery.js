@@ -131,4 +131,105 @@ async function retry(db, scope, input, guard) {
     access.fail('Priority sync is unavailable. Check the connection and refresh stock.', 503);
   return { queued: true };
 }
-module.exports = { enabled, list, retry };
+// A private sync agent proposes these only when the sole local change is
+// a catalogue name. This API can record consent but cannot write items.
+function nameScope(scope) {
+  return {
+    license: scope.license,
+    branch_id: scope.branchId,
+    status: { $in: ['waiting', 'approved'] },
+  };
+}
+function sameEdit(row, item) {
+  return (
+    ['name', 'item_name'].includes(row.field) &&
+    typeof row.localName === 'string' &&
+    typeof row.cloudName === 'string' &&
+    row.localName !== row.cloudName &&
+    row.localName === item?.[row.field] &&
+    row.localQuantity === item.available_quantity &&
+    Number.isFinite(row.cloudQuantity) &&
+    row.localAt instanceof Date &&
+    +row.localAt === +item.updated_date &&
+    item._syncMeta?.stock &&
+    !item._syncMeta.stock.pending &&
+    item._syncMeta.stock.sequence === item._syncMeta.stock.acknowledged
+  );
+}
+async function names(db, scope) {
+  const rows = await db
+    .collection('extension_stock_name_reviews')
+    .find(nameScope(scope), {
+      maxTimeMS: 3000,
+    })
+    .sort({ cloudAt: -1 })
+    .limit(25)
+    .toArray();
+  if (!rows.length) return [];
+  const items = await db
+    .collection('items')
+    .find(
+      {
+        license: scope.license,
+        branch_id: scope.branchId,
+        _id: { $in: rows.map((row) => row._id) },
+      },
+      { projection, maxTimeMS: 3000 }
+    )
+    .toArray();
+  return rows
+    .filter((row) =>
+      sameEdit(
+        row,
+        items.find((item) => item._id.equals(row._id))
+      )
+    )
+    .map((row) => ({
+      id: String(row._id),
+      revision: row.revision,
+      localName: row.localName,
+      cloudName: row.cloudName,
+      localQuantity: row.localQuantity,
+      cloudQuantity: row.cloudQuantity,
+      approved: row.status === 'approved' && row.until > new Date(),
+    }));
+}
+async function approveName(db, scope, input, guard, actor) {
+  if (
+    Object.keys(input).sort().join(',') !== 'action,id,revision' ||
+    typeof input.id !== 'string' ||
+    !/^[a-f0-9]{24}$/.test(input.id) ||
+    typeof input.revision !== 'string' ||
+    !/^[a-f0-9]{64}$/.test(input.revision)
+  )
+    access.fail('Refresh stock.');
+  const selector = {
+    ...nameScope(scope),
+    _id: new ObjectId(input.id),
+    revision: input.revision,
+    $or: [{ status: 'waiting' }, { status: 'approved', until: { $lte: new Date() } }],
+  };
+  const reviews = db.collection('extension_stock_name_reviews');
+  const row = await reviews.findOne(selector);
+  const item = await db.collection('items').findOne(
+    {
+      license: scope.license,
+      branch_id: scope.branchId,
+      _id: selector._id,
+    },
+    { projection }
+  );
+  if (!row || !sameEdit(row, item)) access.fail('Stock changed. Refresh stock.', 409);
+  await guard();
+  const at = new Date();
+  const result = await reviews.updateOne(
+    selector,
+    {
+      $set: { status: 'approved', actor, at, until: new Date(+at + 300000) },
+    },
+    { writeConcern: { j: true } }
+  );
+  if (result.matchedCount !== 1) access.fail('Stock changed. Refresh stock.', 409);
+  return { approved: true };
+}
+module.exports = { enabled, list, retry, names, approveName };
