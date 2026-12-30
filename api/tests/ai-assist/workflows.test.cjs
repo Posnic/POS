@@ -53081,8 +53081,34 @@ test('outlet sales leaders use branch totals, switch metrics and preserve direct
  await post('ask',{question},{bearer:staffToken,status:403});
 });
 
+test('average bill ranking separates currencies and skips empty outlets across follow-ups',async t=>{
+ const shops=db.collection('branches'),users=db.collection('users'),sales=db.collection('sales');
+ const river=new ObjectId(),empty=new ObjectId(),foreign=new ObjectId();
+ t.after(()=>shops.deleteMany({_id:{$in:[river,empty,foreign]}}));
+ await shops.insertMany([[river,'River','INR'],[empty,'Empty','INR'],[foreign,'Gulf','KWD']].map(([_id,branch_name,currency])=>({_id,branch_name,currency,license})));
+ await users.updateOne({_id:owner},{$set:{branch_access:[branch,river,empty,foreign].map(branch_id=>({branch_id}))}});
+ const question='Which branch has the highest average bill today?';
+ assert.match((await ask(question)).answer,/No recorded bills in INR/);
+ const bill={...scope,date:new Date(),sale_process:'Add',payment_status:'Paid'};
+ await sales.insertMany([[branch,80],[branch,40.01],[river,90],[foreign,900],[otherBranch,999]].map(([branch_id,sales_total])=>({...bill,branch_id,sales_total})));
+ const start=await ask(question);
+ assert.match(start.answer,/River had the highest average bill at INR 90\.00/);
+ assert.match(start.answer,/only outlet with bills in KWD/);
+ assert.deepEqual(start.presentations.find(p=>p.title.includes('INR')).rows,[['River',90,1],['Test outlet',60.01,2]]);
+ const next=question=>post('ask',{question,conversation_id:start.conversation_id});
+ assert.match((await next('and the lowest?')).answer,/Test outlet had the lowest average bill at INR 60\.01/);
+ assert.match((await next('by revenue')).answer,/Empty had the lowest recorded sales/);
+ assert.match((await next('and by average bill?')).answer,/Test outlet had the lowest average bill/);
+ const yesterday=await next('and yesterday?');
+ assert.equal(yesterday.period,'yesterday');
+ assert.match(yesterday.answer,/No recorded bills in INR/);
+ await sales.insertOne({...bill,branch_id:river,sales_total:30.02});
+ assert.match((await ask('rank branches by average bill value')).answer,/River and Test outlet tied for the highest average bill/);
+ await post('ask',{question},{bearer:staffToken,status:403});
+});
+
 test('outlet superlatives never substitute a single receipt or local profit for unsupported filters',async()=>{
- for(const question of ['which branch has the highest sales for Tea?','which branch made the least profit?','which shop had the fewest customers?']){
+ for(const question of ['which branch has the highest sales for Tea?','which branch made the least profit?','which shop had the fewest customers?','which branch sells the most items?']){
    const r=await ask(question);
    assert.equal(r.intent,'clarification',r.answer);
    assert.match(r.answer,/total recorded sales or bill count/);
@@ -53092,7 +53118,7 @@ test('outlet superlatives never substitute a single receipt or local profit for 
 
 test('outlet ranking in Community explains comparable periods and currencies without live results',async()=>{
  cloud=false;subscriptionState='community';
- for(const [question,expected] of [['which outlet sold the most today?',/same currency/],['which shop had the most bills today?',/completed bills/]]){
+ for(const [question,expected] of [['which branch had the largest average receipt?',/Divide recorded sales/],['which outlet sold the most today?',/same currency/],['which shop had the most bills today?',/completed bills/]]){
    const r=await ask(question);
    assert.match(r.answer,/each assigned branch.*same period/);
    assert.match(r.answer,expected);

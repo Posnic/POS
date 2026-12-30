@@ -371,6 +371,11 @@ function rankingRequest(question) {
     /^compare (?:my |our |the )?(?:stores|branches|shops|outlets) by (?:sales|revenue)$/.test(text)
   )
     return { intent: 'outlet_comparison' };
+  const fullList =
+    /^(?:rank|compare|sort) (?:my |the |our )?(?:branches|stores|shops|outlets|locations) by (?:average|avg) (?:bill|receipt|sale|transaction)(?: size| value| amount)?$/.test(
+      text
+    );
+  if (fullList) return { intent: 'outlet_sales_ranking', highest: true, average: true };
   const match =
     /^(?:which|what) (?:of (?:my|our|the) )?(?:branch(?:es)?|outlets?|stores?|shops?|locations?) (.+)$/.exec(
       text
@@ -379,6 +384,16 @@ function rankingRequest(question) {
   const predicate = match[1]
     .replace(/^(?:is|was|has|had|did|does|are|were) /, '')
     .replace(/^the /, '');
+  const average =
+    /^(highest|lowest|largest|smallest|biggest|best|worst) (?:average|avg) (?:bill|sale|receipt|transaction)(?: value| amount| size)?$/.exec(
+      predicate
+    );
+  if (average)
+    return {
+      intent: 'outlet_sales_ranking',
+      highest: /^(?:highest|largest|biggest|best)$/.test(average[1]),
+      average: true,
+    };
   const bills =
     /^(most|fewest|least|highest number of|lowest number of) (?:recorded |completed )?(?:bills|transactions|receipts|checkouts)$/.exec(
       predicate
@@ -410,7 +425,7 @@ async function rankingFollowup(req, question) {
   )
     return;
   const match =
-    /^(?:(?:and|what about|how about) )?(?:the )?(highest|lowest|best|worst|most|fewest|by (?:number of )?(?:sales|revenue|bills|receipts|transactions))(?: one| branch| outlet)?[?!]*$/i.exec(
+    /^(?:(?:and|what about|how about) )?(?:the )?(highest|lowest|best|worst|most|fewest|by (?:number of )?(?:sales|revenue|bills|receipts|transactions|average (?:bill|sale|receipt|transaction)(?: value| size)?))(?: one| branch| outlet)?[?!]*$/i.exec(
       question.trim()
     );
   if (!match) return;
@@ -424,8 +439,11 @@ async function rankingFollowup(req, question) {
     return;
   const phrase = match[1].toLowerCase();
   return {
+    average: phrase.startsWith('by ')
+      ? phrase.startsWith('by average ')
+      : previous.averageBill === true,
     intent: phrase.startsWith('by ')
-      ? /sales|revenue/.test(phrase)
+      ? /sales|revenue|average/.test(phrase)
         ? 'outlet_sales_ranking'
         : 'outlet_bill_ranking'
       : previous.intent,
@@ -441,12 +459,22 @@ function unsupportedRanking(question) {
     /^(?:which|what) (?:branch|shop|store|outlet|location) .*\b(?:highest|lowest|most|least|fewest|worst|best)\b/i.test(
       question.trim()
     ) &&
-    /\b(?:sales|profit|revenue|bills|customers|margin|transactions|receipts)\b/i.test(question) &&
+    /\b(?:sales|profit|revenue|bills?|customers|margin|transactions|receipts|items|orders)\b/i.test(
+      question
+    ) &&
     !rankingRequest(question)
   );
 }
 
-function rankingAnswer(result, period, countBills = false, highest = false) {
+function averageMinor(row) {
+  if (!row.transactions) return null;
+  const amount = toMinor(row.amount, { currencyDigits: row.digits });
+  return Number(
+    (BigInt(amount) + BigInt(Math.floor(row.transactions / 2))) / BigInt(row.transactions)
+  );
+}
+
+function rankingAnswer(result, period, countBills = false, highest = false, averageBill = false) {
   const order = (a, b) => (highest ? b[1] - a[1] : a[1] - b[1]) || a[0].localeCompare(b[0]);
   const rank = highest ? (countBills ? 'most' : 'highest') : countBills ? 'fewest' : 'lowest';
   if (countBills) {
@@ -497,8 +525,21 @@ function rankingAnswer(result, period, countBills = false, highest = false) {
     presentations = [];
   for (const [currency, outlets] of currencies) {
     const digits = Math.max(...outlets.map((outlet) => outlet.digits));
-    const rows = outlets.map((row) => [row.outlet, row.amount, row.transactions]).sort(order);
+    const rows = outlets
+      .filter((row) => !averageBill || row.transactions > 0)
+      .map((row) => [
+        row.outlet,
+        averageBill ? fromMinor(averageMinor(row), { currencyDigits: row.digits }) : row.amount,
+        row.transactions,
+      ])
+      .sort(order);
     const label = currency || 'Unspecified currency';
+    if (!rows.length) {
+      summaries.push(
+        'No recorded bills in ' + label + ' for ' + String(period).replace(/_/g, ' ') + '.'
+      );
+      continue;
+    }
     const amount = rows[0][1];
     const names = rows.filter((row) => row[1] === amount).map((row) => row[0]);
     const comparable = /^[A-Z]{3}$/.test(currency);
@@ -513,6 +554,17 @@ function rankingAnswer(result, period, countBills = false, highest = false) {
       summaries.push(
         'No recorded sales in ' + label + ' for ' + String(period).replace(/_/g, ' ') + '.'
       );
+    else if (rows.length === 1 && averageBill)
+      summaries.push(
+        names[0] +
+          ' was the only outlet with bills in ' +
+          label +
+          '. Average bill: ' +
+          label +
+          ' ' +
+          amount.toFixed(digits) +
+          '.'
+      );
     else if (rows.length === 1)
       summaries.push(label + ' has only one outlet in this comparison (' + names[0] + ').');
     else
@@ -520,7 +572,7 @@ function rankingAnswer(result, period, countBills = false, highest = false) {
         new Intl.ListFormat('en').format(names) +
           (names.length > 1 ? ' tied for the ' : ' had the ') +
           rank +
-          ' recorded sales at ' +
+          (averageBill ? ' average bill at ' : ' recorded sales at ') +
           label +
           ' ' +
           amount.toFixed(digits) +
@@ -528,12 +580,17 @@ function rankingAnswer(result, period, countBills = false, highest = false) {
       );
     presentations.push({
       version: 1,
-      title: 'Recorded sales by outlet · ' + label,
-      columns: ['Outlet', 'Recorded sales', 'Bills'],
+      title: (averageBill ? 'Average bill by outlet · ' : 'Recorded sales by outlet · ') + label,
+      columns: ['Outlet', averageBill ? 'Average bill' : 'Recorded sales', 'Bills'],
       rows,
       currencyDigits: digits,
       note:
-        (comparable ? 'Sorted by sales amount for ' : 'Listed alphabetically for ') +
+        (averageBill ? 'Outlets without bills are excluded. ' : '') +
+        (comparable
+          ? averageBill
+            ? 'Sorted by average bill for '
+            : 'Sorted by sales amount for '
+          : 'Listed alphabetically for ') +
         String(period).replace(/_/g, ' ') +
         '. Sales awaiting sync are outside this report.',
     });
@@ -569,12 +626,7 @@ function answer(result, period) {
         rows: [],
         note: 'Sales and averages reflect partial returns. Fully returned bills are excluded. If a bill has no currency, the outlet currency applies.',
       });
-    const amount = toMinor(row.amount, { currencyDigits: row.digits });
-    const average = row.transactions
-      ? Number(
-          (BigInt(amount) + BigInt(Math.floor(row.transactions / 2))) / BigInt(row.transactions)
-        )
-      : null;
+    const average = averageMinor(row);
     tables
       .get(row.currency)
       .rows.push([

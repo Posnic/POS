@@ -3630,7 +3630,7 @@ class AskPosnicController {
         )?.manual_cash_branch === String(req.tenantContext.branchId);
       if (req.assistAccess.cloud && outletInsights.unsupportedRanking(question)) {
         followup.clarification =
-          'I can rank assigned outlets by total recorded sales or bill count for a period. Which would you like?';
+          'I can rank assigned outlets by average bill, total recorded sales or bill count for a period. Which would you like?';
         followup.suggestions = [
           'Which branch has the highest sales today?',
           'Which branch has the most bills today?',
@@ -4638,8 +4638,9 @@ class AskPosnicController {
           data.cloud_offer === 'signup' &&
           ['outlet_bill_ranking', 'outlet_sales_ranking'].includes(intent)
         ) {
-          data.answer =
-            intent === 'outlet_bill_ranking'
+          data.answer = outletInsights.rankingRequest(question)?.average
+            ? 'Open Sales Report for each assigned branch and select the same period.\nDivide recorded sales by completed bills. Skip branches without bills and compare averages in the same currency.'
+            : intent === 'outlet_bill_ranking'
               ? 'Open Sales Report for each assigned branch and select the same period.\nCompare the number of completed bills.'
               : 'Open Sales Report for each assigned branch and select the same period.\nCompare recorded sales totals in the same currency.';
         }
@@ -6613,6 +6614,13 @@ class AskPosnicController {
       if (['outlet_comparison', 'outlet_sales_ranking', 'outlet_bill_ranking'].includes(intent)) {
         const ranking = intent !== 'outlet_comparison';
         const direction = ranking && outletInsights.rankingRequest(question);
+        const averageBill =
+          intent === 'outlet_sales_ranking' &&
+          (outletReply || direction
+            ? (outletReply || direction).average === true
+            : followup.intent === intent &&
+              priorAnswer?.intent === intent &&
+              priorAnswer.averageBill === true);
         const highest = outletReply
           ? outletReply.highest
           : direction
@@ -6633,9 +6641,11 @@ class AskPosnicController {
                   result,
                   period,
                   intent === 'outlet_bill_ranking',
-                  highest
+                  highest,
+                  averageBill
                 ),
                 highest,
+                averageBill,
                 rankingBranch: String(req.tenantContext.branchId),
               }
             : outletInsights.answer(result, period)),
