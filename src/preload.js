@@ -393,6 +393,7 @@ contextBridge.exposeInMainWorld('electron', {
   getBackupConfig: () => ipcRenderer.invoke('backup:get-config'),
   runBackupNow: (force) => ipcRenderer.invoke('backup:run-now', force),
   listBackups: () => ipcRenderer.invoke('backup:list'),
+  exportReceiptComparison: number => ipcRenderer.invoke('backup:compare-receipt', number),
   restoreBackup: (folderPath, options) => ipcRenderer.invoke('backup:restore', folderPath, options),
   deleteBackup: (folderPath) => ipcRenderer.invoke('backup:delete', folderPath),
   getBackupHistory: () => ipcRenderer.invoke('backup:get-history'),

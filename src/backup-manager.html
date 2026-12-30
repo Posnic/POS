@@ -440,6 +440,13 @@
         }
 
         @keyframes spin { to { transform: rotate(360deg); } }
+        #receiptComparison { margin-bottom: 18px; padding-bottom: 16px; border-bottom: 1px solid #dce3ed; }
+        #receiptComparison h3 { font-size: 16px; }
+        #receiptComparison p { font-size: 14px; line-height: 1.5; margin-top: 6px; }
+        #receiptExport { display: flex; flex-wrap: wrap; gap: 12px; align-items: end; margin-top: 12px; }
+        #receiptExport .form-group { flex: 1 1 200px; min-width: 0; margin: 0; }
+        #receiptSave { min-height: 44px; white-space: normal; }
+        #receiptResult:empty { margin: 0; }
     </style>
   <!-- The shop's theme, applied over this window's own styles. See window-theme.js. -->
   <link rel="stylesheet" href="window-theme.css">
@@ -527,6 +534,18 @@
                     </button>
                 </div>
 
+                <section id="receiptComparison" aria-labelledby="receiptTitle" hidden>
+                    <h3 id="receiptTitle">Check a queued cash sale</h3>
+                    <p id="receiptHelp">For one item paid in cash after the drawer closes. Choose a dated backup to export receipt, drawer and stock details, including IDs and times. Keep the file private. Nothing is uploaded.</p>
+                    <form id="receiptExport">
+                        <div class="form-group">
+                            <label for="receiptNumber">Receipt number</label>
+                            <input id="receiptNumber" required maxlength="128" autocomplete="off" spellcheck="false" aria-describedby="receiptHelp receiptResult">
+                        </div>
+                        <button id="receiptSave" class="btn btn-primary" type="submit">Choose backup and save file</button>
+                    </form>
+                    <p id="receiptResult" role="status"></p>
+                </section>
                 <div id="backupsListContainer">
                     <div class="empty-state">
                         <div class="icon">📦</div>
@@ -1066,6 +1085,7 @@
                 const result = await api.listBackups();
                 if (!result.success) throw new Error(result.error || 'Unknown error');
                 
+                document.getElementById('receiptComparison').hidden = result.receiptComparison !== true;
                 _allBackups = result.backups || [];
                 _selectedPaths.clear();
 
@@ -1088,6 +1108,40 @@
         }
 
         document.getElementById('btnRefreshBackups').addEventListener('click', loadBackups);
+
+        const receiptNumber = document.getElementById('receiptNumber');
+        const receiptResult = document.getElementById('receiptResult');
+        receiptNumber.oninput = () => { receiptResult.textContent = ''; };
+        document.getElementById('receiptExport').onsubmit = async event => {
+            event.preventDefault();
+            const save = document.getElementById('receiptSave');
+            if (save.disabled) return;
+            const number = receiptNumber.value.trim();
+            if (!/^[A-Za-z0-9_./-]{1,128}$/.test(number)) {
+                receiptResult.textContent = 'Check the receipt number and try again.';
+                receiptNumber.focus();
+                return;
+            }
+            save.disabled = receiptNumber.disabled = true;
+            receiptResult.textContent = 'Checking locally…';
+            const messages = {
+                saved: 'File saved. In the Control Centre, open Cash checks and choose Check a recovered cash sale.',
+                cancelled: 'Cancelled. No file saved.',
+                unsupported: 'Could not verify one queued receipt, closed drawer and stock movement. Keep the original backup.',
+                location: 'Choose a new JSON filename outside the backup folder. Existing files are kept.',
+                unavailable: 'Could not create the comparison file. Check the backup and try again.'
+            };
+            try {
+                const result = await api.exportReceiptComparison(number);
+                receiptResult.textContent = messages[result] || messages.unavailable;
+                if (result === 'saved') receiptNumber.value = '';
+            } catch {
+                receiptResult.textContent = messages.unavailable;
+            } finally {
+                save.disabled = receiptNumber.disabled = false;
+                if (document.activeElement === document.body) receiptNumber.focus();
+            }
+        };
 
         // ============== RESTORE MODAL ==============
         let currentRestorePath = null;

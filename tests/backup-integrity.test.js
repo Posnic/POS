@@ -477,3 +477,54 @@ for (const fault of ['last batch', 'pending reply', 'none']) {
     }
   });
 }
+
+test('comparison worker exports only a verified queued receipt and never alters the backup', async t => {
+  const { manager, root } = setup(t);
+  const { ObjectId, BSON } = require('mongodb');
+  const digest = value => require('node:crypto').createHash('sha256').update(value).digest('hex');
+  const services = path.resolve(__dirname, '../api/src/services');
+  const folder = path.join(root, 'posnic-backup-test');
+  fs.mkdirSync(folder);
+  const base = { branch_id: new ObjectId(), license: new ObjectId(), currencyCode: 'INR', currencyDigits: 2, date: new Date() };
+  const drawer = { ...base, _id: new ObjectId(), register_status: 'Closed', closing_expected: 424, closing_counted: 422, over_short: -2 };
+  const item = new ObjectId();
+  const sale = { ...base, _id: new ObjectId(), sales_id: 'TEST-11', customer_name: 'private',
+    cashregister_id: String(drawer._id), items: [{ item_id: String(item), item_quantity: 3 }],
+    items_return: [], items_return_total: 0, tax: 0, sales_total: 414, payment_status: 'Paid',
+    payment_mode: 'Cash', sale_process: 'Add' };
+  const movement = { ...base, _id: new ObjectId(), view_item_id: item, reference: sale.sales_id,
+    action: 'subtract', process: 'Add Sale', count: '-3' };
+  const rows = { sales: [sale], stocklogs: [movement], cashregister: [drawer], _posnic_sync: [{_id:'state'}],
+    sync_outbox: [{ collection: 'sales', documentId: sale._id }] };
+  function write() {
+    const collections = Object.entries(rows).map(([name, docs]) => {
+      const bytes = BSON.EJSON.stringify(docs);
+      fs.writeFileSync(path.join(folder, name + '.json.gz'), zlib.gzipSync(bytes));
+      return { name, documents: docs.length, hash: digest(bytes) };
+    });
+    const dataHash = digest(collections.map(c => c.name + ':' + c.hash).sort().join('|'));
+    fs.writeFileSync(path.join(folder, 'manifest.json'), JSON.stringify({ version:'2.0', format:'ejson',
+      dbName:manager.dbName, collections, dataHash, totalDocuments:collections.reduce((n,c)=>n+c.documents,0) }));
+  }
+  const read = () => manager.comparisonFile(folder, sale.sales_id, services);
+  write();
+  const pending = read();
+  assert.equal(await read(), null);
+  const result = await pending;
+  assert.equal(result.version, 'cash-sale-v1');
+  assert.equal(result.billedMinor, 41400);
+  assert.equal(result.countedMinor - result.expectedMinor, -200);
+  assert.equal(Object.keys(result).length, 17);
+  assert.ok(!JSON.stringify(result).includes('private'));
+  assert.equal(await manager.comparisonFile(folder, 'other', services), null);
+  fs.writeFileSync(path.join(folder, 'sales.json.gz'), zlib.gzipSync('[]'));
+  assert.equal(await read(), null);
+  rows.stocklogs.push({...movement, _id:new ObjectId()});
+  write();
+  assert.equal(await read(), null);
+  rows.stocklogs.pop();
+  rows.sync_outbox.length = 0;
+  write();
+  assert.equal(await read(), null);
+  assert.equal(manager.isRunning, false);
+});
