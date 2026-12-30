@@ -22,6 +22,7 @@ test('receive stock explicitly sends Received and locks repeated clicks',()=>{
  app.configureEntry('receive');
  assert.equal($('#receiving_entry_title').text(),'Receive stock');
  assert.equal($('#receiving_status_select').val(),'Received');
+ $('.receving-return-hide').show(); // line insertion restores the non-return controls
  assert.equal($('#receiving_status_wrap').css('display'),'none');
  $('#receiving_status_select').val('Open'); // old hidden state cannot change the intended action
  app.addReceivings(); app.addReceivings();
@@ -52,5 +53,34 @@ test('validation and network errors preserve entered rows and unlock the form',(
  app.addReceivings();posts[1].fail({responseText:'not JSON'});
  assert.equal($('#line').length,1);assert.equal($('#addReceivingLineItemQty_x').val(),'3');
  assert.equal($('#receiving_submit').prop('disabled'),false);
+ } finally {dom.window.close();}
+});
+test('a separately counted receipt keeps the invoice without promising more stock',()=>{
+ const {dom,$,app,posts}=setup();try {
+ app.configureEntry('receive');
+ $('#receiving_add_stock').prop('checked',false).trigger('change');
+ assert.equal($('#receiving_entry_hint').text(),'Stock recorded separately');
+ app.addReceivings();
+ const data=JSON.parse(posts[0].p.data);
+ assert.equal(data.status,'Received');
+ assert.equal(data.add_to_stock,false);
+ posts[0].ok({type:'success',data:{receiving_id:'saved',receiving_status:'Received'}});
+ assert.equal($('#receiving_saved_message').text(),'Stock recorded separately');
+ app.setStockChoice();
+ assert.equal($('#receiving_add_stock').prop('checked'),true);
+ assert.match($('#receiving_entry_hint').text(),/Saving adds/);
+ } finally {dom.window.close();}
+});
+
+test('pasting a quantity recalculates a receipt without a key release',()=>{
+ const {dom,w,$,app}=setup();try {
+ const line=source.split('\n').find(line=>line.includes('id="addReceivingLineItemQty_'));
+ const handler=line.match(/oninput="([^"]+)"/)[1];
+ assert.match(handler,/minmax.*addLineReceivingChangeQty/);
+ w.PosnicPro.receiving_lineitems={x:{item_quantity:3}};
+ $('#line').append('<td id="addpurchasePrice_x">2.00</td><td id="addReceivingLineItemPrice_x">2.00</td>');
+ app.addReceivingTableRowCalc=()=>{};
+ app.addLineReceivingChangeQty('x');
+ assert.equal($('#addReceivingLineItemTotal_x').text(),'6.00');
  } finally {dom.window.close();}
 });

@@ -668,19 +668,102 @@ describe('BranchModel.getRegisterList', () => {
     expect(r.data.register_data).toEqual([]);
   });
 
+  test('selection uses the enabled flag and one snapshot of assigned device locks', async () => {
+    const user = { _id: validObjId(), license: validObjId(), usertype: 'cashier' };
+    const sessions = ['away', 'here'].map((lock_device_id) => ({
+      lock_device_id,
+      current_user_id: user._id,
+      register_id: validObjId(),
+      _id: validObjId(),
+    }));
+    const till = sessions[1].register_id;
+    const branch = {
+      register: sessions.map(({ register_id }) => ({ register_id })),
+      cash_register_enable: false,
+    };
+    mockModel.findOne.mockReturnValue({ lean: async () => branch });
+    mockCollection.find = jest.fn(() => ({ toArray: async () => sessions }));
+    const actor = { registers: [] };
+    mockCollection.findOne.mockResolvedValue(actor);
+    const list = async () => (await bm.getRegisterList(validId(), user, 'here')).data;
+    expect((await list()).cash_register_enable).toBe(false);
+    expect((await list()).open_register).toBeNull();
+    branch.cash_register_enable = true;
+    expect((await list()).open_register.cash_register_id).toBe(String(sessions[1]._id));
+    sessions[0].lock_device_id = 'here';
+    expect((await list()).open_register).toBeNull();
+    for (const link of [
+      till,
+      String(till),
+      { id: till },
+      { register_id: till },
+      { register_id: { $oid: String(till) } },
+      { $oid: String(till) },
+    ]) {
+      actor.registers = [link];
+      const result = await list();
+      expect(result.register_data).toHaveLength(1);
+      expect(result.open_register.register_id).toBe(String(till));
+    }
+    for (const link of [
+      validObjId(),
+      null,
+      { register_id: null, id: till },
+      { register_id: 'bad', id: till },
+    ]) {
+      actor.registers = [link];
+      expect((await list()).open_register).toBeNull();
+    }
+    actor.registers = [till];
+    sessions.push({ ...sessions[1], _id: validObjId() });
+    expect((await list()).open_register).toBeNull();
+  });
+
+  test.each(['remote', 'synthetic-device'])(
+    'shows an imported shift as occupied without offering resume (%s)',
+    async (src) => {
+      const regId = validObjId();
+      const user = { _id: validObjId(), license: validObjId(), usertype: 'owner' };
+      mockCollection.find = jest.fn(() => ({
+        toArray: async () => [
+          {
+            _id: validObjId(),
+            register_id: regId,
+            current_user_id: user._id,
+            lock_device_id: 'A',
+            _syncMeta: { src },
+          },
+        ],
+      }));
+      mockModel.findOne.mockReturnValue({
+        lean: jest
+          .fn()
+          .mockResolvedValue({ register: [{ register_id: regId, register_name: 'Main' }] }),
+      });
+      const { data } = await bm.getRegisterList(validId(), user, 'A');
+      expect(data.open_register).toBeNull();
+      expect(data.register_data[0]).toMatchObject({
+        in_use: true,
+        in_use_by_me: false,
+        read_only: true,
+      });
+      expect(data.register_data[0]).not.toHaveProperty('resume_session_id');
+      expect(data.register_data[0]).not.toHaveProperty('_syncMeta');
+    }
+  );
+
   test('includes open_register when user is provided and cashregister record exists', async () => {
     const cashRegId = validObjId();
     const regId = validObjId();
-    mockCollection.findOne.mockResolvedValue({
-      _id: cashRegId,
-      register_id: regId,
-      register_name: 'Main',
-      register_status: 'Opened',
-    });
+    const user = { _id: validObjId(), license: validObjId(), usertype: 'owner' };
+    mockCollection.find = jest.fn(() => ({
+      toArray: async () => [{ _id: cashRegId, register_id: regId, current_user_id: user._id }],
+    }));
     mockModel.findOne.mockReturnValue({
-      lean: jest.fn().mockResolvedValue({ register: [] }),
+      lean: jest
+        .fn()
+        .mockResolvedValue({ register: [{ register_id: regId, register_name: 'Main' }] }),
     });
-    const user = { _id: validObjId(), license: validObjId() };
     const r = await bm.getRegisterList(validId(), user);
     expect(r.status).toBe(true);
     expect(r.data.open_register).not.toBeNull();
@@ -1026,7 +1109,6 @@ describe('BranchModel.updateBranch', () => {
     address: '123 Main St',
     email: 'a@b.com',
     phone: '1234567890',
-    register: [],
   };
 
   test('returns status:false for an invalid id', async () => {
@@ -1078,6 +1160,37 @@ describe('BranchModel.updateBranch', () => {
     mockModel.findOneAndUpdate.mockReturnValue({ lean: jest.fn().mockResolvedValue(null) });
     await bm.updateBranch(validId(), { ...data, city: '  Kochi  ' }, user);
     expect(mockModel.findOneAndUpdate.mock.calls[0][1].$set.city).toBe('Kochi');
+  });
+
+  test('an omitted register list leaves the saved registers untouched', async () => {
+    mockModel.findOneAndUpdate.mockReturnValue({ lean: jest.fn().mockResolvedValue(null) });
+    await bm.updateBranch(validId(), data, user);
+    const [filter, update] = mockModel.findOneAndUpdate.mock.calls[0];
+    expect(filter).not.toHaveProperty('register');
+    expect(update.$set).not.toHaveProperty('register');
+  });
+
+  test('an explicit empty register list checks the branch before attempting removal', async () => {
+    mockModel.findOne.mockReturnValue({
+      select: jest.fn().mockReturnValue({ lean: jest.fn().mockResolvedValue(null) }),
+    });
+    const result = await bm.updateBranch(validId(), { ...data, register: [] }, user);
+    expect(result).toEqual({ status: false, message: 'Branch not found' });
+    expect(mockModel.findOneAndUpdate).not.toHaveBeenCalled();
+  });
+
+  test('a competing edit prevents an empty list from overwriting the new registers', async () => {
+    const register = [{ register_id: validObjId(), register_name: 'North' }];
+    mockModel.findOne.mockReturnValue({
+      select: jest.fn().mockReturnValue({ lean: jest.fn().mockResolvedValue({ register }) }),
+    });
+    mockModel.findOneAndUpdate.mockReturnValue({ lean: jest.fn().mockResolvedValue(null) });
+    const result = await bm.updateBranch(validId(), { ...data, register: [] }, user);
+    expect(result).toMatchObject({ status: false, code: 409 });
+    const [filter, update] = mockModel.findOneAndUpdate.mock.calls[0];
+    expect(filter.register).toEqual(register);
+    expect(update.$set.register).toEqual([]);
+    expect(mockUserUpdateMany).not.toHaveBeenCalled();
   });
 
   test('an existing register keeps its register_id across edits; new names get new ids', async () => {

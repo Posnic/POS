@@ -23,7 +23,8 @@ const RESTART_DELAY_MS = 15_000;
 const AGENT_HEALTHY_AFTER_MS = 60_000;
 
 class SyncAgentManager {
-  constructor({ app, fetch: fetchImpl } = {}) {
+  constructor({ app, fetch: fetchImpl, backup } = {}) {
+    this.backup = backup;
     this.app = app;
     this.child = null;
     this.stopped = false;
@@ -116,9 +117,12 @@ class SyncAgentManager {
     try {
       const cfg = JSON.parse(fs.readFileSync(file, 'utf8'));
       if (!cfg.gatewayUrl || !cfg.deviceToken || !cfg.deviceId) return null;
+      require('./replica-enrolment').verifySyncProfile(
+        path.join(this.app.getPath('userData'), 'cloud-shop-identity.json'), cfg
+      );
       return cfg;
     } catch (err) {
-      console.warn('[SyncAgent] invalid posnic-cloud.json:', err.message);
+      console.warn('[SyncAgent] cloud configuration or shop identity could not be verified');
       return null;
     }
   }
@@ -134,6 +138,44 @@ class SyncAgentManager {
     } finally {
       if (this._starting === pending) this._starting = null;
     }
+  }
+
+  _listenForBackup(child, cfg, generation) {
+    // Accept only a local copy request from the running managed agent.
+    // The network never supplies a database, destination or restore action.
+    const active = () => child === this.child && child.connected && !this.stopped && generation === this._generation;
+    let busy = false;
+    child.on('message', async message => {
+      if (!active() || busy || message?.type !== 'local-backup-v1' ||
+          message.deviceId !== cfg.deviceId || !Number.isSafeInteger(message.revision) ||
+          message.revision < cfg.devicePolicy.revision ||
+          typeof message.id !== 'string' || !/^[a-f0-9-]{36}$/.test(message.id) ||
+          !Number.isSafeInteger(message.expiresAt) || message.expiresAt <= Date.now()) return;
+      busy = true;
+      let outcome = 'failed';
+      let verifiedAtCreation = false;
+      let transfer;
+      try {
+        if (message.publicKey && (!process.env.POSNIC_PORTABLE_BACKUP_DB ||
+            typeof message.publicKey !== 'string' || message.publicKey.length > 800 ||
+            message.revision !== cfg.devicePolicy.revision)) return;
+        const result = message.publicKey ? await this.backup({
+          publicKey: message.publicKey, revision: message.revision, deviceId: cfg.deviceId
+        }) : await this.backup();
+        if (result?.success && !result.skipped) {
+          outcome = 'completed';
+          verifiedAtCreation = result.verifiedAtCreation === true;
+          if (message.publicKey && verifiedAtCreation && result.portable) {
+            transfer = { archive: result.portable.archive.toString('base64'), envelope: result.portable.envelope };
+          }
+        }
+      } catch { /* Local Backup Manager keeps failure details on the computer. */ }
+      finally { busy = false; }
+      if (active() && message.expiresAt > Date.now()) {
+        try { child.send({ type: 'local-backup-result-v1', id: message.id, outcome, ...(verifiedAtCreation ? { verifiedAtCreation } : {}), ...(transfer || {}) }, () => {}); }
+        catch { /* No acknowledgement means the owner must check this till. */ }
+      }
+    });
   }
 
   async _start(generation) {
@@ -162,6 +204,9 @@ class SyncAgentManager {
       agentDir = this._findAgent();
     }
     if (!agentDir || this.stopped || generation !== this._generation) return false;
+    if (cfg.devicePolicy && !fs.existsSync(path.join(agentDir, 'src', 'replica.js'))) {
+      throw new Error('Update the sync agent to download selected branches.');
+    }
 
     /*
      * Health accounting for a DOWNLOADED agent only: each spawn from the
@@ -194,6 +239,8 @@ class SyncAgentManager {
       GATEWAY_URL: cfg.gatewayUrl,
       DEVICE_TOKEN: cfg.deviceToken,
       DEVICE_ID: cfg.deviceId,
+      POSNIC_REPLICA_REVISION: cfg.devicePolicy ? String(cfg.devicePolicy.revision) : '',
+      POSNIC_REPLICA_ADDITIONS: cfg.devicePolicy && process.env.POSNIC_MANAGED_PROFILE ? '1' : '',
       STATUS_PORT: String(process.env.SYNC_AGENT_PORT || cfg.statusPort || 5055),
       /*
        * Where this till keeps its uploaded images, so the agent's file lane
@@ -242,13 +289,19 @@ class SyncAgentManager {
     };
 
     console.log('[SyncAgent] starting from', agentDir);
+    const backups = typeof this.backup === 'function' && !!process.env.POSNIC_MANAGED_PROFILE &&
+      cfg.devicePolicy?.deviceType === 'connected_desktop' &&
+      cfg.devicePolicy.mode === 'selected';
+    env.POSNIC_LOCAL_BACKUP = backups ? '1' : '';
+    env.POSNIC_PORTABLE_BACKUP_DB = backups ? process.env.POSNIC_PORTABLE_BACKUP_DB || '' : '';
     this.child = spawn(process.execPath, [path.join(agentDir, 'src', 'index.js')], {
       env,
       cwd: agentDir,
-      stdio: ['ignore', 'pipe', 'pipe'],
+      stdio: backups ? ['ignore', 'pipe', 'pipe', 'ipc'] : ['ignore', 'pipe', 'pipe'],
       windowsHide: true,
     });
 
+    if (backups) this._listenForBackup(this.child, cfg, generation);
     this.child.stdout.on('data', (d) => {
       /*
        * A chunk is not a line. Node hands over whatever arrived, which on a

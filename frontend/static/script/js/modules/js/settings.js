@@ -569,6 +569,7 @@ PosnicPro.settings = {
         }
         $('#previewing,#store_image').each(function () {
             const image = this;
+            if (image.id === 'previewing' && $('#branchedit_new').is(':visible')) return;
             clearTimeout(image.logoRetry);
             image.logoRequest = null;
             image.onerror = null;
@@ -653,10 +654,26 @@ PosnicPro.settings = {
                applies when the branch being edited IS the session branch. */
             var target = $('#edit_branch_target').val() || '';
             var editedBranch = target || PosnicPro.local.get('branch_id_set');
-            var registers = {
-                register: $('.be-register').map(function () { return $(this).val(); }).get()
-                    .filter(function (v) { return v && v.trim().length >= 3; })
-            };
+            var registers = {};
+            var rows = $('#be_register_rows');
+            var before = rows.data('before');
+            // An uninitialized editor must not submit an empty drawer list.
+            if (Array.isArray(before)) {
+                var ids = [];
+                registers.register = [];
+                rows.find('.be-register').each(function () {
+                    var name = $(this).val().trim();
+                    var id = $(this).data('registerId') || null;
+                    if (name || id) {
+                        registers.register.push(name);
+                        ids.push(id);
+                    }
+                });
+                if (before.every(function (item) { return !!item[0]; })) {
+                    registers.register_ids = ids;
+                    registers.register_before = before;
+                }
+            }
             var params = {
                 url: 'setting/updateGeneralSetting',
                 data: JSON.stringify(Object.assign(formData, timezoneValue, countryId, registers))
@@ -879,6 +896,31 @@ PosnicPro.settings = {
             PosnicPro.alert(response.type, response.message);
         });
     },
+    loadQuickSaleDefaults: function () {
+        const name = $('#quick_sale_name').prop('disabled', true);
+        const method = $('#quick_sale_method').prop('disabled', true);
+        if (!method.length) return;
+        const request = {};
+        method.data('request', request);
+        PosnicPro.get('setting/getPaymentAll?quick_sale=1', function (response) {
+            if (method.data('request') !== request || !method[0].isConnected || response.type !== 'success' || !response.canEdit) return;
+            const config = response.data;
+            if (String(PosnicPro.local.get('branch_id_set')) !== config.branch) return;
+            name.val(config.name).data('saved', config.name).prop('disabled', false);
+            PosnicPro.quickSaleMethods(method, config, method.parent());
+            method.data('saved', method.val());
+        }, function () {
+            PosnicPro.alert('error', PosnicPro.i18n.t('lang_captain_payment_settings_failed', 'Could not load payment settings. Please retry.'));
+        });
+    },
+    quickSaleChanges: function () {
+        const changes = {};
+        $('#quick_sale_name:enabled, #quick_sale_method:enabled').each(function () {
+            const value = $(this).val()?.trim();
+            if (value !== undefined && value !== $(this).data('saved')) changes[this.id] = value;
+        });
+        return changes;
+    },
     /*To display the setting details*/
     viewSettings: function (id) {
         var params = {
@@ -896,7 +938,9 @@ PosnicPro.settings = {
                 var data = response.data;
                 let country_id = data.country_id;
                 PosnicPro.local.set('countryid', country_id);
-                PosnicPro.settings.loadSelectSettingState(country_id);
+                // The till settings response may arrive after a different outlet has opened.
+                const editingBranch = $('#branchedit_new').is(':visible');
+                if (!editingBranch) PosnicPro.settings.loadSelectSettingState(country_id);
                 PosnicPro.record_id = id;
                 PosnicPro.roundoff = data.roundOff;
                 // Hidden when the module is off OR nothing is configured.
@@ -907,20 +951,26 @@ PosnicPro.settings = {
                 $('#razor_key').text(data.razorKey);
                 $('#razor_url').text(data.razorUrl);
                 PosnicPro.settings.applyCountryFields(data.country, '#settings');
-                $('#store_name').val(data.branch_name);
-                $('#branch_upi_id').val(data.branch_upi_id || '');
-                $('#branch_upi_name').val(data.branch_upi_name || '');
-                $('#store_address').val(data.store_address);
+                if (!editingBranch) {
+                    $('#store_name').val(data.branch_name);
+                    $('#branch_upi_id').val(data.branch_upi_id || '');
+                    $('#branch_upi_name').val(data.branch_upi_name || '');
+                    $('#store_address').val(data.store_address);
+                }
                 $('#address').val(data.address);
-                $('#store_email').val(data.store_email);
-                PosnicPro.settings.store_telephone.setNumber(data.store_telephone || '');
-                $('#store_alternativephone').val(data.store_alternativephone);
+                if (!editingBranch) {
+                    $('#store_email').val(data.store_email);
+                    PosnicPro.settings.store_telephone.setNumber(data.store_telephone || '');
+                    $('#store_alternativephone').val(data.store_alternativephone);
+                }
                 $('#place').val(data.place);
-                $('#city').val(data.city);
-                $('#pincode').val(data.pincode);
-                $('#website').val(data.website);
+                if (!editingBranch) {
+                    $('#city').val(data.city);
+                    $('#pincode').val(data.pincode);
+                    $('#website').val(data.website);
+                }
                 $('#languge').val(data.languge);
-                $('#printing_address').val(data.printing_address);
+                if (!editingBranch) $('#printing_address').val(data.printing_address);
                 $('#smtp_username').val(data.smtp_username);
                 $('#smtp_hostname').val(data.smtp_hostname);
                 $('#smtp_password').val(data.smtp_password);
@@ -930,8 +980,10 @@ PosnicPro.settings = {
                 $('#sms_type').val(data.smstype);
                 $('#notification_value').val(data.notification_range);
                 localStorage.setItem("notificationrange", data.notification_range);
-                $('#serverdate').val(data.server_dateformat);
-                $('#dateText').val(data.dateformat_text);
+                if (!editingBranch) {
+                    $('#serverdate').val(data.server_dateformat);
+                    $('#dateText').val(data.dateformat_text);
+                }
                 // Credentials no longer come back from the server (S4), so these
                 // load empty by design; markSavedSecrets below says which are set.
                 $('#way2sms_api').val(data.way2sms_api || '');
@@ -947,6 +999,7 @@ PosnicPro.settings = {
                     }).triggerHandler('change.salesSearch');
                 $('#sales_exact_numeric_codes').prop('checked', data.sales_exact_numeric_codes === true);
                 $('#sales_ask_quantity').prop('checked', data.sales_ask_quantity === true);
+                PosnicPro.settings.loadQuickSaleDefaults();
                 $('[data-checkout-field]').each(function () {
                     const config = data.sales_customer_fields;
                     const field = this.dataset.checkoutField;
@@ -1142,7 +1195,7 @@ PosnicPro.settings = {
                 PosnicPro.local.set('setting-discount-percentage', data.discount_percentage);
                 (data.discount_amount === '0') ? data.discount_percentage : data.discount_amount;
                 PosnicPro.settings.showShopLogo(data.logo);
-                $('#setting_logo_value').val(data.logo);
+                if (!editingBranch) $('#setting_logo_value').val(data.logo);
 /*
  * READ WHAT THE SERVER ACTUALLY STORES.
  *
@@ -1264,7 +1317,7 @@ if ($wrapper.length) {
                 deferPreview('#preview_advertisement', advertisement || defaultAdvertisement);
 
                 $('#indian_gst option[value="' + data.indian_gst + '"]').attr("selected", true);
-                $('#branch_gstin_number').val(data.branch_gstin_number);
+                if (!editingBranch) $('#branch_gstin_number').val(data.branch_gstin_number);
                 (data.sales_sms === true) ? $('#sales_sms').prop("checked", true).attr('checked', 'checked') : $('#sales_sms').prop("checked", false).attr('unchecked', 'unchecked');
                 (data.auto_sms === true) ? $('#auto_sms').prop("checked", true).attr('checked', 'checked') : $('#auto_sms').prop("checked", false).attr('unchecked', 'unchecked');
                 (data.roundOff === true) ? $('#decimal_Round').prop("checked", true).attr('checked', 'checked') : $('#decimal_Round').prop("checked", false).attr('unchecked', 'unchecked');
@@ -1409,21 +1462,25 @@ if ($wrapper.length) {
                     $('.hide_indian_gst').hide();
                     PosnicPro.local.set('gst_action', 'disable');
                 }
-                PosnicPro.settings.applyTaxProfile(data.country);
+                if (!editingBranch) PosnicPro.settings.applyTaxProfile(data.country);
 
-                $('#setting_country,#customer_country,#supplier_country,#branch_country').val(data.country);
+                $('#customer_country,#supplier_country').val(data.country);
+                if (!editingBranch) $('#setting_country').val(data.country);
+                if (!$('#infobar-settings-sidebar-branch').hasClass('sidebarshow')) $('#branch_country').val(data.country);
                 $('#client_dateformat').val(data.client_dateformat);
                 $('#dateformat_text').val(data.dateformat_text);
                 $('#server_dateformat').val(data.server_dateformat);
                 PosnicPro.local.set("dateformatset", data.client_dateformat);
                 var settingStateOPtion = '<option id="' + data.state + '" value="' + data.state + '" selected>' + data.state + '</option>';
-                $('#setting_state,#customer_state,#supplier_state,#branch_state').html(settingStateOPtion);
-                $('#storedate').val(data.client_dateformat).trigger('change.select2');
+                $('#customer_state,#supplier_state').html(settingStateOPtion);
+                if (!editingBranch) $('#setting_state').html(settingStateOPtion);
+                if (!$('#infobar-settings-sidebar-branch').hasClass('sidebarshow')) $('#branch_state').html(settingStateOPtion);
+                if (!editingBranch) $('#storedate').val(data.client_dateformat).trigger('change.select2');
                 $('#storetime').val(data.time_format).trigger('change.select2');
                 PosnicPro.local.set('timeformat', data.time_format);
                 $('#currency').val(data.currency_text);
                 PosnicPro.local.set('timezone', data.time_zone);
-                $("#time_zone").val(data.time_zone).trigger("change");
+                if (!editingBranch) $("#time_zone").val(data.time_zone).trigger("change");
                 localStorage.setItem("payment_gateway", 'false');
                 $('.qr_btn').hide();
                 $('#payment_gateway').prop("checked", false).attr('unchecked', 'unchecked');
@@ -1444,23 +1501,25 @@ if ($wrapper.length) {
                     $('#phonepe_salt_key').val('');
                 }
 
-                var viewcurrencyOPtion = "";
-                $.each(data.currency_value, function (key, value) {
-                    $('#currencyText').val(value.currency_sign);
-                    $('#currencyTextname').val(value.currency_text);
-                    $("#currency_type option:selected").remove();
-                    $('#currency_type').find('option').remove();
-                    if (data.currency_type === value.currency_text) {
-                        viewcurrencyOPtion += "<option id=" + data.currency_type + '" value="' + data.currency_type + '">Text( ' + data.currency_type + ' )</option>' +
-                            " <option id=" + value.currency_sign + '" value="' + value.currency_sign + '">Symbol( ' + value.currency_sign + ' )</option>';
-                    } else {
-                        viewcurrencyOPtion += "<option id=" + value.currency_text + '" value="' + value.currency_text + '">Text( ' + value.currency_text + ' )</option>' +
-                            " <option id=" + data.currency_type + '" value="' + data.currency_type + '">Symbol( ' + data.currency_type + ' )</option>';
-                    }
+                if (!editingBranch) {
+                    var viewcurrencyOPtion = "";
+                    $.each(data.currency_value, function (key, value) {
+                        $('#currencyText').val(value.currency_sign);
+                        $('#currencyTextname').val(value.currency_text);
+                        $("#currency_type option:selected").remove();
+                        $('#currency_type').find('option').remove();
+                        if (data.currency_type === value.currency_text) {
+                            viewcurrencyOPtion += "<option id=" + data.currency_type + '" value="' + data.currency_type + '">Text( ' + data.currency_type + ' )</option>' +
+                                " <option id=" + value.currency_sign + '" value="' + value.currency_sign + '">Symbol( ' + value.currency_sign + ' )</option>';
+                        } else {
+                            viewcurrencyOPtion += "<option id=" + value.currency_text + '" value="' + value.currency_text + '">Text( ' + value.currency_text + ' )</option>' +
+                                " <option id=" + data.currency_type + '" value="' + data.currency_type + '">Symbol( ' + data.currency_type + ' )</option>';
+                        }
 
-                });
-                $('#currency_type').append(viewcurrencyOPtion);
-                $('#currency_type').val(data.currency_type).trigger('change.select2');
+                    });
+                    $('#currency_type').append(viewcurrencyOPtion);
+                    $('#currency_type').val(data.currency_type).trigger('change.select2');
+                }
                 $('.display-currency').html(data.currency_type);
                 $('#setting_status').val("Yes");
                 if (data.country !== 'India') {
@@ -1489,7 +1548,7 @@ if ($wrapper.length) {
                 } else {
                     $('.gst_hide_show').hide();
                 }
-                $('#setting_image_value').val('');
+                if (!editingBranch) $('#setting_image_value').val('');
 
                 $('.import-print').html('');
                 if (data.regular_body_print != null) {
@@ -1586,10 +1645,10 @@ if ($wrapper.length) {
                 if (PosnicPro.items && PosnicPro.items.applyTaxGate) PosnicPro.items.applyTaxGate();
                 PosnicPro.local.set("state_setting", data.state);
                 PosnicPro.local.set("city_setting", data.city || "");
-                $('#setting_country').val(data.country).trigger('change.select2');
-                let stateId = $("#setting_country option[value='" + data.country + "']").data("setting-id");
+                if (!editingBranch) $('#setting_country').val(data.country).trigger('change.select2');
+
                 PosnicPro.local.set("currency_setting", data.currency);
-                $('#currency_setting').val(data.currency_text).trigger('change.select2');
+                if (!editingBranch) $('#currency_setting').val(data.currency_text).trigger('change.select2');
                 let $test = $('.email-input:parent');
                 $('.add-email-field', $test).hide();
                 $.each(data.email_fields, function (key, value) {
@@ -2326,6 +2385,7 @@ if ($wrapper.length) {
                 sales_prefix: $('#sales_prefix').val(),
                 sales_exact_numeric_codes: $('#sales_exact_numeric_codes').is(':checked'),
                 sales_ask_quantity: $('#sales_ask_quantity').is(':checked'),
+                ...PosnicPro.settings.quickSaleChanges(),
                 sales_customer_fields: $('[data-checkout-field]').map(function () {
                     return this.value === 'hidden' ? null : this.dataset.checkoutField + (this.value === 'required' ? ':required' : '');
                 }).get(),
@@ -6473,8 +6533,15 @@ PosnicPro.features = {
         }
         if (hasWanted) {
             el.val(wanted);
+        } else if (selector === '#feature_intro_currency') {
+            // An ISO code can be stored instead of the full currency label.
+            // A symbol alone cannot distinguish USD from CAD, for example.
+            var match = el.find('option').filter(function () {
+                return /^[A-Z]{3}$/.test(wanted) && $(this).attr('data-currency-text') === wanted;
+            }).first();
+            el.val(match.length ? match.val() : null);
         }
-        if (!el.val() && el.find('option').length) {
+        if (selector !== '#feature_intro_currency' && !el.val() && el.find('option').length) {
             el.prop('selectedIndex', 0);
         }
         PosnicPro.features.enhanceIntroSelect(selector);
@@ -6541,7 +6608,7 @@ PosnicPro.features = {
     },
 
     loadIntroCurrencies: function () {
-        var selected = PosnicPro.features._value($('#currency_setting').val(), PosnicPro.local.get('currency_setting'));
+        var selected = PosnicPro.features._value(PosnicPro.local.get('currency_setting'), $('#currency_setting').val());
         if (PosnicPro.features.copyIntroOptions('#currency_setting', '#feature_intro_currency', selected)) {
             return;
         }
@@ -6591,9 +6658,14 @@ PosnicPro.features = {
         PosnicPro.features.loadIntroCurrencies();
         PosnicPro.features.loadIntroTimezones();
         PosnicPro.features.loadIntroDates();
-        window.setTimeout(function () {
-            PosnicPro.features._introLocaleSnapshot = JSON.stringify(PosnicPro.features.readIntroLocale());
-        }, 0);
+        // Reference lists finish asynchronously. A populated option is not an edit.
+        PosnicPro.features._introLocaleEdited = false;
+        PosnicPro.features._introCurrencyEdited = false;
+        $('#feature_intro_country, #feature_intro_state, #feature_intro_currency, #feature_intro_timezone, #feature_intro_date')
+            .off('change.introLocale').on('change.introLocale', function () {
+                PosnicPro.features._introLocaleEdited = true;
+                if (this.id === 'feature_intro_currency') PosnicPro.features._introCurrencyEdited = true;
+            });
     },
 
     readIntroLocale: function () {
@@ -6670,11 +6742,16 @@ PosnicPro.features = {
         PosnicPro.features.saveIntroLocaleFields(done, fail);
     },
     saveIntroLocaleFields: function (done, fail) {
-        var locale = PosnicPro.features.readIntroLocale();
-        var snapshot = JSON.stringify(locale);
-        if (snapshot === PosnicPro.features._introLocaleSnapshot) {
+        if (!PosnicPro.features._introLocaleEdited) {
             done();
             return;
+        }
+        var locale = PosnicPro.features.readIntroLocale();
+        if (!PosnicPro.features._introCurrencyEdited) {
+            delete locale.currency_setting;
+            delete locale.currencyText;
+            delete locale.currencyTextname;
+            delete locale.currency_type;
         }
         PosnicPro.put({
             url: 'setting/starterLocale',
@@ -6682,7 +6759,8 @@ PosnicPro.features = {
         }, function (response) {
             if (response.type === 'success') {
                 PosnicPro.features.applyIntroLocale(response.data, locale);
-                PosnicPro.features._introLocaleSnapshot = snapshot;
+                PosnicPro.features._introLocaleEdited = false;
+                PosnicPro.features._introCurrencyEdited = false;
                 done();
             } else {
                 fail(response.message || 'Could not save starter settings');
@@ -8476,19 +8554,17 @@ PosnicPro.settings.syncDemoDataAfterSave = function (nowOnArg) {
 
 PosnicPro.settings.installIntroSamples = function (options) {
     PosnicPro.settings.demoProgress.open(options.title, options);
-    PosnicPro.post({ url: 'items/demo', data: JSON.stringify({}) }, function (response) {
+    // Older servers return 400 for an existing pack. Let this callback handle
+    // validation errors once, before the shared request handler shows a toast.
+    PosnicPro.post({ url: 'items/demo', data: JSON.stringify({keepExisting: true}), quietStatuses: [400] }, function (response) {
         PosnicPro.settings.demoProgress.close(response.message, response.type === 'success');
     }, function (xhr) {
-        var resp = {};
-        try { resp = JSON.parse(xhr.responseText); } catch (e) { /* plain */ }
-        /*
-         * "Already here" is the ordinary case - the switch only hides, so the
-         * rows are usually still there. Closing quietly is right: the shop
-         * asked to see the samples and they are about to, which is the answer
-         * they wanted.
-         */
-        var msg = resp.message || '';
-        var harmless = /already/i.test(msg);
+        var resp = xhr.responseJSON;
+        if (!resp) {
+            try { resp = JSON.parse(xhr.responseText); } catch (e) { /* plain */ }
+        }
+        var msg = (resp && resp.message) || '';
+        var harmless = xhr.status === 400 && msg === 'The sample data is already here - switch Demo Data on to see it.';
         PosnicPro.settings.demoProgress.close(harmless ? null : (msg || 'Could not add the sample data'), harmless);
     });
 };

@@ -98,7 +98,7 @@ class SettingsRepository extends BaseModel {
         // account value the way false would
         // The branch mirror is synchronized to desktop; grouped rows are local.
         if (
-          key === 'menu_dayparts' &&
+          ['menu_dayparts', 'quick_sale_name', 'quick_sale_method'].includes(key) &&
           has(legacy, key) &&
           has(branchRow, key) &&
           new Date(legacy.updated_date || 0) > new Date(branchRow.updated_date || 0)
@@ -390,6 +390,20 @@ class SettingsRepository extends BaseModel {
           } catch (error) {
             return { status: false, data: null, message: error.message };
           }
+        } else if (key === 'quick_sale_name' || key === 'quick_sale_method') {
+          if (options.level === 'account' || typeof value !== 'string' || value.length > 100)
+            return { status: false, message: 'Invalid Quick sale setting.' };
+          if (key === 'quick_sale_method' && value) {
+            const branch = await (
+              await this.getCollection('branches')
+            ).findOne({ _id: ids.branch, license: ids.license });
+            const choices =
+              branch &&
+              (await require('../services/quick-sale').methods(await BaseModel.getDb(), branch));
+            if (!choices?.includes(value))
+              return { status: false, message: 'Choose an enabled payment method.' };
+          }
+          accepted[key] = value.trim();
         } else if (key === 'quote_pricing_mode') {
           if (value !== null && !['discount', 'markup'].includes(value)) {
             return {
@@ -469,7 +483,9 @@ class SettingsRepository extends BaseModel {
         $set: {
           license: ids.license,
           branch_id: isAccount ? null : ids.branch,
-          ...(Object.prototype.hasOwnProperty.call(toSet, 'menu_dayparts') ||
+          ...(['menu_dayparts', 'quick_sale_name', 'quick_sale_method'].some((k) =>
+            Object.prototype.hasOwnProperty.call(toSet, k)
+          ) ||
           Object.prototype.hasOwnProperty.call(toSet, 'parcel_cartons') ||
           toClear.includes('parcel_cartons')
             ? { updated_date: new Date() }
@@ -501,7 +517,9 @@ class SettingsRepository extends BaseModel {
           {
             $set: {
               ...toSet,
-              ...(Object.prototype.hasOwnProperty.call(toSet, 'menu_dayparts') ||
+              ...(['menu_dayparts', 'quick_sale_name', 'quick_sale_method'].some((k) =>
+                Object.prototype.hasOwnProperty.call(toSet, k)
+              ) ||
               Object.prototype.hasOwnProperty.call(toSet, 'parcel_cartons') ||
               toClear.includes('parcel_cartons')
                 ? { updated_date: new Date() }

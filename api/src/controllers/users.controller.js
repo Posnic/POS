@@ -1,3 +1,4 @@
+const { localRegister } = require('../utils/register-authority');
 const accountAuthority = require('../utils/account-authority');
 const uploadsRoot = require('../utils/uploads-path');
 const { loginCookieDays } = require('../utils/token-lifetime');
@@ -407,6 +408,7 @@ class UsersController extends BaseController {
         try {
           checkUserBranch = await Branch.findOne({
             license: user.license,
+            ...require('../utils/tenant-context').activeAssignment(user.license),
             $or: branchCondition,
           }).lean();
         } catch (err) {
@@ -455,6 +457,7 @@ class UsersController extends BaseController {
         const cashregisterCollection = db.collection('cashregister');
 
         const openRegister = await cashregisterCollection.findOne({
+          ...localRegister,
           current_user_id: user._id,
           branch_id: branchId,
           register_status: 'Opened',
@@ -896,8 +899,10 @@ class UsersController extends BaseController {
         });
       }
 
+      const license = req.tenantContext?.licenseId || req.user.license;
       const available = await Branch.find({
-        license: req.tenantContext?.licenseId || req.user.license,
+        license,
+        ...require('../utils/tenant-context').activeAssignment(license),
         _id: { $in: branchAccess.map((entry) => entry.branch_id).filter(Boolean) },
       })
         .select('_id branch_name')
@@ -1101,6 +1106,14 @@ class UsersController extends BaseController {
 
       const usersService = require('../services/user.service');
       const licenseId = req.tenantContext?.licenseId || req.user?.license;
+      if (
+        require('../utils/tenant-context').sessionBranches(licenseId) &&
+        (!req.session?.userId ||
+          String(req.session.userId) !== String(req.user?._id) ||
+          typeof req.session.save !== 'function')
+      ) {
+        return this.error(res, 'Sign in to this till before switching branches.', 409);
+      }
       const result = await usersService.changeBranch(id, req.user?._id, licenseId);
 
       if (result.status === true) {
@@ -2104,6 +2117,14 @@ class UsersController extends BaseController {
 
       const usersService = require('../services/user.service');
       const licenseId = req.tenantContext?.licenseId || req.user?.license;
+      if (
+        require('../utils/tenant-context').sessionBranches(licenseId) &&
+        (!req.session?.userId ||
+          String(req.session.userId) !== String(req.user?._id) ||
+          typeof req.session.save !== 'function')
+      ) {
+        return this.error(res, 'Sign in to this till before switching branches.', 409);
+      }
       const result = await usersService.changeBranch(branch_no, req.user?._id, licenseId);
 
       if (result.status === true) {
