@@ -1324,6 +1324,8 @@ function outsideScope(question) {
 }
 
 const reportLabels = Object.freeze({
+  default_tax: 'What is the default tax?',
+  tax: 'How much tax did we collect today?',
   low_stock: 'Show low stock',
   negative_stock: 'Find products with negative inventory',
   cash_balance: "Show today's cash balance",
@@ -1341,6 +1343,11 @@ function fallback(question, reason) {
     .trim()
     .replace(/[?!.]+$/, '')
     .replace(/\s+/g, ' ');
+  if (require('./ai-assist-product-price-question').taxFollowUp(topic))
+    return {
+      answer: 'Tax on an item, shop default or tax collected? For an item, give its name or SKU.',
+      suggestions: [reportLabels.default_tax, reportLabels.tax],
+    };
   if (/^(?:what (?:do (?:i|we) need to|should (?:i|we)) top up|what needs topping up)$/.test(topic))
     return {
       answer: 'Are you checking stock to replenish or cash in the till?',

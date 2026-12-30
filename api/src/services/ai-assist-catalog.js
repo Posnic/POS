@@ -243,11 +243,16 @@ function parse(question) {
   // A default selects a rate. Only an explicit price basis overrides the outlet's tax treatment.
   const defaultClause = /,\s*use (?:the )?default(?: (?:tax|gst))?[.!]?$/i;
   const useDefault = defaultClause.test(text);
-  const taxSuffix = text
+  // Normalize trailing price qualifiers without rewriting the product name.
+  const pricedText = text
     .replace(defaultClause, '')
+    .replace(/\s+(tax|gst)\s+(extra|exclusive|included|inclusive)[.!]?$/i, (_, tax, basis) =>
+      /^(?:extra|exclusive)$/i.test(basis) ? ' plus ' + tax : ' including ' + tax
+    );
+  const taxSuffix = pricedText
     .trimEnd()
     .match(
-      /(?:\s+(including|inclusive of|inclusive|with|plus|before|exclusive of|excluding)\s+|\s*(\+)\s*)((?:the )?default\s+)?(?:(\d+(?:\.\d+)?)\s*(?:%|per\s*cent\b)\s*)?(?:tax|gst)(?:\s+(\d+(?:\.\d+)?)\s*(?:%|per\s*cent\b))?[.!]?$/i
+      /(?:\s+(including|incl\.?|inclusive of|inclusive|with|plus|before|exclusive of|excluding)\s+|\s*(\+)\s*)((?:the )?default\s+)?(?:(\d+(?:\.\d+)?)\s*(?:%|per\s*cent\b)\s*)?(?:tax|gst)(?:\s+(\d+(?:\.\d+)?)\s*(?:%|per\s*cent\b))?[.!]?$/i
     );
   const defaultRequested = useDefault || Boolean(taxSuffix?.[3]);
   const explicitRate = taxSuffix?.[4] || taxSuffix?.[5];
@@ -258,11 +263,17 @@ function parse(question) {
     /^(?:please )?(?:add|create) /i.test(text)
   )
     return { kind: 'create', setup: true, conflictingTax: true };
-  if (tax && !containsPrice(tax[1]))
+  // "Add <product> for 40 plus tax 5%" is an item, even without a currency symbol.
+  // A named tax definition still starts with "add tax" or has no item price.
+  const hasItemPrice =
+    taxSuffix &&
+    !/^(?:add|create) (?:a )?tax /i.test(text) &&
+    /\d\s*$/.test(pricedText.slice(0, taxSuffix.index));
+  if (tax && !hasItemPrice && !containsPrice(tax[1]))
     return { kind: 'tax', name: tax[1].trim(), amount: Number(tax[2]) };
   const exclusive =
     taxSuffix && /^(?:plus|before|exclusive of|excluding|\+)$/i.test(taxSuffix[1] || taxSuffix[2]);
-  let itemText = taxSuffix ? text.slice(0, taxSuffix.index) : text;
+  let itemText = taxSuffix ? pricedText.slice(0, taxSuffix.index) : text;
   if (/^(?:add|create) /i.test(itemText))
     itemText = itemText
       .replace(/\s+/g, ' ')

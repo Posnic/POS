@@ -5965,6 +5965,118 @@ async function taxCorrectionFixture(){
  const read=()=>items.findOne({...scope,name:/^coke$/i});
  return {standard,reduced,taxes,items,fields,read};
 }
+test('counter tax wording keeps a product price separate from tax setup and preserves explicit treatment',async()=>{
+ const {items,taxes,standard,reduced}=await taxCorrectionFixture();
+ const {parse}=require('../../src/services/ai-assist-catalog');
+ for(const [question,name,type] of [
+  ['add Coke 40rs tax extra','Coke','exclusive'],
+  ['add Tonic at 40 GST exclusive','Tonic','exclusive'],
+  ['add Lime for 40 incl GST','Lime','inclusive'],
+  ['add Mint for 40 incl. tax','Mint','inclusive'],
+  ['create item Soda ₹40 tax included','Soda','inclusive']
+ ]){
+  const r=await ask(question);
+  assert.equal(r.intent,'catalog_created',question+' '+r.answer);
+  assert.match(r.answer,type==='exclusive'?/40 plus 18% default tax/:/40 including 18% default tax/);
+  const saved=await items.findOne({...scope,name});
+  assert.deepEqual([saved.selling_price,saved.tax,saved.tax_type,String(saved.tax_id)],[40,18,type,String(standard)]);
+ }
+ const review=await ask('add Fizz price 40 plus tax 5 percent');
+ assert.equal(review.catalog_kind,'create');
+ assert.match(review.answer,/Fizz at INR 40 plus Reduced GST \(5%\)/);
+ assert.equal(await items.countDocuments(scope),5);
+ const confirm=()=>post('reviews/'+review.proposal+'/confirm');
+ await confirm();await confirm();
+ assert.equal(await items.countDocuments(scope),6);
+ const fizz=await items.findOne({...scope,name:'Fizz'});
+ assert.deepEqual([fizz.selling_price,fizz.tax,fizz.tax_type,String(fizz.tax_id)],[40,5,'exclusive',String(reduced)]);
+ assert.equal(await taxes.countDocuments(scope),2);
+ assert.equal(String((await db.collection('branches').findOne({_id:branch})).default_tax),String(standard));
+ for(const q of ['add tax Local at 5%','create Local tax 5 percent'])
+  assert.deepEqual(parse(q),{kind:'tax',name:'Local',amount:5});
+ for(const q of ['add Coke 500 plus tax 5%','add Cold Drink 500ml tax extra','add Tea to the cart for 40 incl GST'])
+  assert.ok(!parse(q)||parse(q).missingPrice,q);
+});
+
+test('counter tax follow-ups use the current product, verified quote and saved rate until approval',async()=>{
+ const {read,items}=await taxCorrectionFixture();
+ const {conversation_id}=await ask('what is the sales today ?');
+ const chat=question=>post('ask',{question,conversation_id});
+ const tax=async(question,expected)=>{
+  const r=await chat(question);
+  assert.equal(r.intent,'price_estimate',r.answer);
+  assert.match(r.answer,expected);
+  assert.ok(r.answer.split('\n').length<=3&&!r.action&&!r.proposal);
+ };
+ await chat('add coke to the items price 40rs plus tax');
+ await tax('what about tax?',/18% tax.*\nTax INR 7.20 · Total INR 47.20/);
+ const before=await read();
+ await chat('we have coke already ?');
+ await tax('and GST?',/Tax INR 7.20 · Total INR 47.20/);
+ await chat('How much for two Coke including tax?');
+ await tax('how about the tax amount?',/Tax INR 14.40 · Total INR 94.40/);
+ await item('P88',{name:'Pepsi',selling_price:20,tax:0});
+ await chat('how much for 2 Coke and 1 Pepsi with 10% discount?');
+ await tax('what about tax?',/102.96.*Tax before the bill discount is INR 14.40/s);
+ await chat('how much for 2 Coke and 1 Pepsi?');
+ await tax('what about tax?',/Tax INR 14.40 · Total INR 114.40/);
+ await chat('we have coke already ?');
+ const review=await chat('change its tax to 5%');
+ assert.equal(review.catalog_kind,'item_tax');
+ await tax('what about tax?',/18% tax.*awaiting confirmation/s);
+ assert.deepEqual(await read(),before);
+ await post('reviews/'+review.proposal+'/confirm');
+ await tax('what about tax?',/5% tax.*Total INR 42.00/s);
+ assert.equal((await read()).tax,5);
+ for(const q of ['what is the sales today ?','how to find low stock ?']){
+  await chat('we have coke already ?');
+  await chat(q);
+  const next=await chat('what about tax?');
+  assert.match(next.answer,/tax on an item.*shop default.*tax collected/i);
+  assert.doesNotMatch(next.answer,/coke|42\.00/i);
+  assert.ok(!next.proposal&&!next.action);
+ }
+ assert.equal(await items.countDocuments(scope),2);
+ assert.equal(await db.collection('sales').countDocuments(scope),0);
+});
+
+test('counter tax follow-ups recheck cashier item access and do not reuse stock as quantity',async()=>{
+ await setMode('ask');
+ const id=await item('CK19',{name:'Coke',available_quantity:9,selling_price:40,tax:18,tax_type:'exclusive'});
+ const auth={bearer:staffToken};
+ const {conversation_id}=await post('ask',{question:'we have coke already ?'},auth);
+ const query=()=>({question:'What about tax?',conversation_id});
+ const users=db.collection('users');
+ const {access}=await users.findOne({_id:cashier});
+ try {
+  const first=await post('ask',query(),auth);
+  assert.match(first.answer,/Tax INR 7\.20 · Total INR 47\.20/);
+  await users.updateOne({_id:cashier},{$set:{'access.item.read':false}});
+  await post('ask',query(),{...auth,status:403});
+ } finally {
+  await users.updateOne({_id:cashier},{$set:{access}});
+ }
+ assert.equal((await db.collection('items').findOne({_id:id})).available_quantity,9);
+ assert.equal(await db.collection('sales').countDocuments(scope),0);
+});
+
+test('counter tax clarification offers only the reports available to this cashier',async()=>{
+ await setMode('ask');
+ const users=db.collection('users');
+ const {access}=await users.findOne({_id:cashier});
+ try{
+  for(const [settings,financials] of [[false,false],[true,false],[false,true],[true,true]]){
+   await users.updateOne({_id:cashier},{$set:{'access.setting.read':settings,'access.dashboard.financials':financials}});
+   const r=await post('ask',{question:'what about tax?'},{bearer:staffToken});
+   assert.match(r.answer,/tax on an item.*shop default.*tax collected/i);
+   assert.deepEqual(r.suggestions||[],[...(settings?['What is the default tax?']:[]),...(financials?['How much tax did we collect today?']:[])]);
+   assert.ok(!r.action&&!r.proposal);
+  }
+ }finally{
+  await users.updateOne({_id:cashier},{$set:{access}});
+ }
+});
+
 test('counter navigation distinguishes stock screens from a product count and a live shortage list',async()=>{
   await setMode('ask');
   await item('BRN',{name:'Bran',available_quantity:4});

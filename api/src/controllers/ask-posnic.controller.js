@@ -483,13 +483,16 @@ async function reportChoices(req, preferences, payload, session) {
     if (!insights) return false;
     if (report === 'low_stock' || report === 'negative_stock')
       return allowed(req.user, 'item', 'read');
+    if (report === 'default_tax') return allowed(req.user, 'setting', 'read');
     if (report === 'cash_balance') return open && registers.allowed(req);
     if (!open) return false;
-    if (report === 'sales') return financials;
+    if (report === 'sales' || report === 'tax') return financials;
     if (report === 'profit') return earnings.permitted(req.user, 'profit');
     return ranking.canRead(req.user, report);
   });
   if (choices.length === suggestions.length) return payload;
+  if (suggestions.some((label) => conversation.fallbackReport(label) === 'default_tax'))
+    return { ...payload, suggestions: choices };
   // General help and greeting text is independent of optional report shortcuts.
   if (choices.some((label) => !conversation.fallbackReport(label)))
     return { ...payload, suggestions: choices };

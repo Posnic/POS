@@ -107,4 +107,10 @@ function explain(line, format, tax, total) {
     '.'
   );
 }
-module.exports = { productPriceQuestion, possibleCount, explain };
+function taxFollowUp(text) {
+  return /^(?:what about|how about|and) (?:its |the )?(?:tax|gst|vat)(?: amount| rate)?$/i.test(
+    text.replace(/\s+/g, ' ')
+  );
+}
+
+module.exports = { productPriceQuestion, possibleCount, explain, taxFollowUp };

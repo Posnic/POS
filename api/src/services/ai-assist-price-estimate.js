@@ -3015,7 +3015,41 @@ async function fromChat(req, question, prefs, selected, previousTurn) {
     return productDetail(req, prefs, question, requestedDetail);
   const taxQuestion = readPrice && taxPriceQuestion(text);
   if (taxQuestion) text = taxQuestion;
-  const fragment = readPrice && req.body.conversation_id && shortProductRead(text);
+  let fragment = readPrice && req.body.conversation_id && shortProductRead(text);
+  // A tax follow-up can also refer to a report. Only reuse a current product
+  // or verified basket. The quote reader reloads prices and checks access.
+  if (
+    !fragment &&
+    readPrice &&
+    req.assistAccess.cloud &&
+    req.body.conversation_id &&
+    productPrice.taxFollowUp(text)
+  ) {
+    const last =
+      previousTurn ||
+      (await platform.previousAnswer(req, req.body.conversation_id, {
+        requireLastMessage: true,
+      }));
+    const products = require('./ai-assist-product-context');
+    const basket = products.quotedBasket(req, last);
+    const review = require('./ai-assist-item-tax').reviewContext(last);
+    if (
+      ['catalog_review', 'catalog_status'].includes(review?.intent) &&
+      ['price', 'item_tax'].includes(review.catalog_kind)
+    )
+      fragment = { query: 'How much for it including tax', breakdown: true };
+    else if (products.productForRead(req, last) || basket)
+      fragment =
+        last.intent === 'price_estimate'
+          ? {
+              query: 'How much for them including tax',
+              breakdown: true,
+              whole: true,
+              keepDiscount: true,
+              taxFollowUp: true,
+            }
+          : { query: 'How much for 1 of them including tax', unit: true, qty: 1 };
+  }
   if (
     fragment?.askQuoteQuantity &&
     (req.assistAccess.cloud || ['community', 'unknown'].includes(req.assistAccess.state))
@@ -3769,6 +3803,13 @@ async function fromChat(req, question, prefs, selected, previousTurn) {
               : {}),
           },
         };
+      }
+      if (fragment?.taxFollowUp && response.intent === 'price_estimate') {
+        if (comparison?.mode === 'discount')
+          response.answer = response.summary =
+            response.answer + '\nTax before the bill discount is ' + format(tax) + '.';
+        else if (!comparison && draft.lines.length > 1)
+          response.answer = response.summary = 'Tax ' + format(tax) + ' · Total ' + total + '.';
       }
       if (fragment?.tender && response.intent === 'price_estimate') {
         const payable =
