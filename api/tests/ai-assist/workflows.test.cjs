@@ -24375,7 +24375,11 @@ test('supplier report covers invoice charges and returns by business event date 
   assert.equal(paged.list[0].supplier_id,String(other));
 });
 
-test('supplier report reconciles invoice charges and exclusive tax with a recorded partial payment', async () => {
+test('supplier report reconciles invoice charges and exclusive tax with a recorded partial payment', async t => {
+  const outlets=db.collection('branches');
+  const prior=await outlets.findOne({_id:branch},{projection:{time_zone:1}});
+  t.after(()=>outlets.updateOne({_id:branch},Object.hasOwn(prior,'time_zone')?
+    {$set:{time_zone:prior.time_zone}}:{$unset:{time_zone:''}}));
   const supplier = new ObjectId();
   const sku = await item('FREIGHT-TEA',{supplier_id:supplier,supplier_name:'Freight supplier',company_price:12.5,tax_type:'exclusive',tax:10});
   const review = await ask('Buy ten FREIGHT-TEA @ 12.50');
@@ -24410,11 +24414,16 @@ test('supplier report reconciles invoice charges and exclusive tax with a record
   assert.equal(String(settled.payment_history[0].user_id),String(owner));
   assert.equal(settled.payment_history[0].reference,'TRANSFER-40');
   assert.equal(settled.balance,102.5);
-  const date = new Intl.DateTimeFormat('sv-SE',{timeZone:'Asia/Kolkata'}).format(bill.date).replaceAll('-','/');
-  const route = '/api/receivings/receivingReportTable?starting_date='+date+'+12:00+AM&ending_date='+date+'+11:59+PM&branch='+branch+'&supplierId='+supplier;
-  const report = await call(route);
-  assert.deepEqual(report.summary,{count:1,purchased:142.5,paid:40,outstanding:102.5,unknown:0});
-  assert.equal(report.list[0].invoice_amount,142.5);
+  // The report picker uses the outlet's business date, even when the process is on another day.
+  let report;
+  for(const timeZone of ['UTC','Pacific/Honolulu','Asia/Kolkata']){
+    await outlets.updateOne({_id:branch},{$set:{time_zone:timeZone}});
+    const date = new Intl.DateTimeFormat('sv-SE',{timeZone}).format(bill.date).replaceAll('-','/');
+    const route = '/api/receivings/receivingReportTable?starting_date='+date+'+12:00+AM&ending_date='+date+'+11:59+PM&branch='+branch+'&supplierId='+supplier;
+    report = await call(route);
+    assert.deepEqual(report.summary,{count:1,purchased:142.5,paid:40,outstanding:102.5,unknown:0},timeZone);
+    assert.equal(report.list[0].invoice_amount,142.5);
+  }
   if (process.env.ASSIST_SUPPLIER_REPORT_EVIDENCE) {
     fs.writeFileSync(process.env.ASSIST_SUPPLIER_REPORT_EVIDENCE,JSON.stringify({
       order:orderId,invoice:saved.receiving_id,ordered:order.items[0].qty_ordered,received:bill.items[0].qty_received,
@@ -92102,6 +92111,24 @@ test('undated shift and refund reports separate a sale from returns on another r
   assert.equal(report.period,'today');
   assert.deepEqual(report.presentation.rows.map(r=>r[2]).sort(),['B100 / R1','B100 / R2']);
 });
+for(const state of ['community','unknown'])test('counter tax corrections give manual steps without live prices in '+state,async()=>{
+ const {items}=await taxCorrectionFixture();
+ cloud=false;subscriptionState=state;
+ const first=await ask('add coke to the items price 40rs plus tax');
+ const chat=question=>post('ask',{question,conversation_id:first.conversation_id});
+ await chat('we have coke already ?');
+ await chat('what tax did you use?');
+ const reply=await chat('can you make it 5% instead?');
+ assert.equal(reply.intent,'help');
+ assert.match(reply.answer,/^Nothing changed.*Inventory → Items\.\n.*5%.*tax/);
+ assert.equal(reply.answer.split('\n').length,2);
+ assert.doesNotMatch(reply.answer,/18%|47\.20|Standard GST|Reduced GST/);
+ assert.ok(!reply.action&&!reply.proposal&&!reply.cash_review);
+ await chat('how to find low stock ?');
+ assert.doesNotMatch((await chat('can you make it 5% instead?')).answer,/choose the 5%/);
+ assert.equal(await items.countDocuments(scope),0);
+});
+
 test('counter tax follow-ups accept polite corrections only after a specific item tax answer',async()=>{
  const {read,items,standard,reduced}=await taxCorrectionFixture();
  const first=await ask('what is the sales today ?');

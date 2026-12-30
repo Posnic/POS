@@ -2364,6 +2364,12 @@ async function manualQuantityGuide(qty, units, req, text) {
   );
 }
 
+function itemTaxQuestion(question) {
+  return /^(?:what(?:'s| is)? (?:the |its |that item's )?(?:tax|vat|gst)\b|how much (?:is )?(?:the )?(?:tax|gst|vat)\b)/i.test(
+    question.trim()
+  );
+}
+
 async function manualPriceFollowUp(req, text) {
   if (!req.body.conversation_id) return;
   const count = /^(?:and for|what about|how about) (.+)$/i.exec(text);
@@ -3264,7 +3270,8 @@ async function fromChat(req, question, prefs, selected, previousTurn) {
       !simulation &&
       (fragment?.qty
         ? await manualQuantityGuide(fragment.qty, fragment.requestedUnits, req, originalText)
-        : await manualPriceFollowUp(req, text));
+        : (await require('./ai-assist-item-tax').manualCorrection(req, originalText)) ||
+          (await manualPriceFollowUp(req, text)));
     const manualPrice =
       guide ||
       quoted ||
@@ -3364,7 +3371,15 @@ async function fromChat(req, question, prefs, selected, previousTurn) {
       req,
       conversation_id,
       'assistant',
-      manualPriceGuide ? { ...data, manualPriceGuide } : data
+      manualPriceGuide
+        ? {
+            ...data,
+            manualPriceGuide,
+            ...(itemTaxQuestion(originalText)
+              ? { manualTaxBranch: String(req.tenantContext.branchId) }
+              : {}),
+          }
+        : data
     );
     return data;
   }
@@ -4100,9 +4115,7 @@ async function fromChat(req, question, prefs, selected, previousTurn) {
           response.intent === 'price_estimate' &&
           Array.isArray(context) &&
           context.length === 1 &&
-          /^(?:what(?:'s| is)? (?:the |its |that item's )?(?:tax|vat|gst)\b|how much (?:is )?(?:the )?(?:tax|gst|vat)\b)/i.test(
-            question.trim()
-          )
+          itemTaxQuestion(question)
             ? { itemTaxQuestion: true }
             : {}),
         }

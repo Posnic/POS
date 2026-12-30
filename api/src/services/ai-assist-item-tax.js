@@ -171,6 +171,34 @@ function pendingRate(req, last) {
   return last.taxRetry;
 }
 
+function rateChange(text) {
+  return /^(?:change it to|set it to|make it|use) (\d+(?:\.\d+)?)\s*(?:%|percent)(?: instead)?$/.exec(
+    text
+  );
+}
+
+async function manualCorrection(req, question) {
+  if (
+    req.assistAccess.cloud ||
+    req.body.cart_review ||
+    req.body.checkout_draft ||
+    !req.body.conversation_id
+  )
+    return;
+  const change = rateChange(taxInstruction(question));
+  if (!change || Number(change[1]) > 100) return;
+  const last = await platform.previousAnswer(req, req.body.conversation_id, {
+    requireLastMessage: true,
+  });
+  if (last?.intent !== 'help' || last.manualTaxBranch !== String(req.tenantContext.branchId))
+    return;
+  return (
+    'Nothing changed. Open Inventory → Items.\nEdit the product, choose the ' +
+    Number(change[1]) +
+    '% tax if available, and check the price before saving.'
+  );
+}
+
 async function resume(req, question) {
   if (!req.body.conversation_id || req.body.checkout_draft) return null;
   const text = taxInstruction(question);
@@ -178,10 +206,7 @@ async function resume(req, question) {
     /^(?:(?:use|make it|actually,?) )?(\d+(?:\.\d+)?)\s*(?:%|percent)(?: tax)?(?: instead)?$/.exec(
       text
     );
-  const change =
-    /^(?:change it to|set it to|make it|use) (\d+(?:\.\d+)?)\s*(?:%|percent)(?: instead)?$/.exec(
-      text
-    );
+  const change = rateChange(text);
   if (!rate && !change && !/^tax .{1,50}$/.test(text)) return null;
   const last = await platform.previousAnswer(req, req.body.conversation_id, {
     requireLastMessage: true,
@@ -595,6 +620,7 @@ async function reviewPriceItem(req, last) {
 module.exports = {
   guide,
   directions,
+  manualCorrection,
   parse,
   resume,
   propose,
