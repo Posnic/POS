@@ -5083,11 +5083,17 @@ class SalesRepository {
         // The approval token is supplied after claiming the immutable selection.
         const selection = { ...payload };
         delete selection.approval_token;
+        // Bind every review lookup to the persisted receipt and authenticated scope.
+        const receiptId = (saved, active) => {
+          const hex = String(saved);
+          if (!/^[a-f0-9]{24}$/.test(hex) || hex !== String(active)) throw changed();
+          return new MongooseObjectId(hex);
+        };
         const claimed = await db.collection('mobile_return_reviews').findOne({
           _id: new MongooseObjectId(mobileReviewId),
-          license: BaseModel.license,
-          branchId: BaseModel.currentBranch,
-          userId: BaseModel.loggedUser,
+          license: receiptId(saleDocument.license, BaseModel.license),
+          branchId: receiptId(saleDocument.branch_id, BaseModel.currentBranch),
+          userId: receiptId(saleDocument.user_id, BaseModel.loggedUser),
           state: 'processing',
           expires: { $gt: new Date() },
         });

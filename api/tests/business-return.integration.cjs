@@ -361,6 +361,14 @@ test('mobile confirmation binds the claimed review, rechecks access and recovers
         assert.equal(denied.status, false, JSON.stringify(changes));
         assert.deepEqual(await sale.findOne(key), before);
       }
+      for (const field of ['license', 'branchId', 'userId']) {
+        const saved = await reviews.findOne({ _id: review });
+        await reviews.updateOne({ _id: review }, { $set: { [field]: new ObjectId() } });
+        const denied = await post(payload, opts);
+        assert.equal(denied.statusCode, 409, field);
+        assert.deepEqual(await sale.findOne(key), before);
+        await reviews.updateOne({ _id: review }, { $set: { [field]: saved[field] } });
+      }
       // Even a claimed review must match the independently recomputed amount.
       await reviews.updateOne({ _id: review }, { $set: { amount: 250 } });
       assert.equal((await post(payload, { ...opts, expectedRefund: 250 })).statusCode, 409);
