@@ -26,6 +26,16 @@ const crypto = require('crypto');
 // as shop data or accept the internal name from an archive.
 const restoreStage = /^_posnic_restore_[a-f0-9]{32}$/;
 
+// Business records can move with a backup. Temporary login and pairing
+// authority belongs to the issuing installation. Verify the complete archive
+// (including skipped files) before importing any records from an older copy.
+const localAccess = new Set([
+  'sessions', 'user_sessions', 'shadow_login_tokens', 'branch_admin_grants',
+  'owner_grants', 'business_device_grants', 'business_authorizations',
+  'business_sessions', 'business_push_devices', 'captain_sessions',
+  'captain_pair_codes', 'mobile_pair_codes', 'kitchen_device_codes', 'registry_sessions'
+]);
+
 class BackupManager {
   constructor(options = {}) {
     this.userDataPath = options.userDataPath || process.cwd();
@@ -349,7 +359,7 @@ class BackupManager {
    * @returns {Promise<{collections, totalDocs, totalSize, dataHash}>}
    */
   _includedCollection(c) {
-    return !restoreStage.test(c.name) && !c.name.startsWith('system.') && c.name !== 'branch_admin_grants' && c.type === 'collection';
+    return !restoreStage.test(c.name) && !c.name.startsWith('system.') && !localAccess.has(c.name) && c.type === 'collection';
   }
 
   async _dumpDatabase(backupFolder) {
@@ -625,7 +635,7 @@ class BackupManager {
       const isQueue = info => info.name === '_posnic_sync' || info.name === 'sync_outbox';
       const ordered = [...collections].sort((a, b) => Number(isQueue(a)) - Number(isQueue(b)));
       for (const info of ordered) {
-        if (info.name === 'branch_admin_grants') continue;
+        if (localAccess.has(info.name)) continue;
         current = info.name;
         const docs = readDocuments(info);
         let collection = db.collection(current);
@@ -837,7 +847,7 @@ class BackupManager {
         // MongoDB's unique constraints or lock out concurrent writers.
         if (!options.dropExisting) {
           for (const info of manifest.collections) {
-            if (info.name === 'branch_admin_grants') continue;
+            if (localAccess.has(info.name)) continue;
             const docs = readDocuments(info);
             for (let i = 0; i < docs.length; i += 500) {
               const ids = docs.slice(i, i + 500).filter(d => Object.hasOwn(d, '_id')).map(d => d._id);
