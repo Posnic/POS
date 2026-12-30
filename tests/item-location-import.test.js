@@ -22,7 +22,7 @@ test('item CSV preserves location order and escapes spreadsheet text on both exp
     let blob;
     w.Blob = Blob;
     w.PosnicPro = { reportExport: { _download(value) { blob = value; } } };
-    const labels = ['Rack #3, "Red"', 'ç®± 04 / Shelf B'];
+    const labels = ['Rack #3, "Red"', '\u7bb1 04 / Shelf B'];
     w.P.JSONToCSVConvertor([{ name: 'Old' }, { name: 'New', stock_locations: labels }], 'items', true);
     assert.deepEqual(JSON.parse(JSON.stringify(w.P.parseImportCsv(await blob.text()))), [
       ['name', 'stock_locations'], ['Old', ''], ['New', labels.join('\n')]
@@ -38,7 +38,7 @@ test('item CSV preserves location order and escapes spreadsheet text on both exp
     assert.equal(external[0].itemid, "'@SKU");
     assert.equal(external[0].stock_locations, "'=Bin");
     const values = ['=1+2', '+SUM(A1)', '-A2', '@Shelf', "'=literal", "O'Brien", '  =A1', '-42'];
-    const rows = values.map((v) => ({ name: v, stock_locations: [v, 'Bin B'] }));
+    const rows = values.map((v) => ({ name: v, itemid: v, stock_locations: [v, 'Bin B'] }));
     w.P.JSONToCSVConvertor(rows, 'items', true);
     const standard = w.P.parseImportCsv(await blob.text());
     let listBlob;
@@ -49,7 +49,7 @@ test('item CSV preserves location order and escapes spreadsheet text on both exp
     w.PosnicPro = w.P;
     const list = src.indexOf('PosnicPro.listExport = {');
     w.eval(src.slice(list, src.indexOf('    all: function (cfg)', list)) + '};');
-    w.P.listExport.save([['Name', 'Stock locations'], ...rows.map((r) => [r.name, r.stock_locations.join('\n')])], 'items.csv');
+    w.P.listExport.save([['Name', 'SKU', 'Stock locations'], ...rows.map((r) => [r.name, r.itemid, r.stock_locations.join('\n')])], 'items.csv');
     for (const parsed of [standard, w.P.parseImportCsv(await listBlob.text())]) {
       for (const record of parsed.slice(1)) {
         for (const value of record) {
@@ -58,6 +58,12 @@ test('item CSV preserves location order and escapes spreadsheet text on both exp
       }
       const imported = map(parsed, w.P, jq);
       assert.deepEqual(Array.from(imported, (r) => r.name), values);
+      assert.deepEqual(Array.from(imported, (r) => r.itemid), values);
+      const renamed = [['Product Name', 'Item Code', 'Location', 'posnic_csv_escapes'], ...parsed.slice(1)];
+      const aliased = map(renamed, w.P, jq);
+      assert.deepEqual(Array.from(aliased, (r) => r.name), values);
+      assert.deepEqual(Array.from(aliased, (r) => r.itemid), values);
+      assert.deepEqual(Array.from(aliased, (r) => r.stock_locations), rows.map((r) => r.stock_locations.join('\n')));
       assert.deepEqual(Array.from(imported, (r) => r.stock_locations), rows.map((r) => r.stock_locations.join('\n')));
     }
   } finally { dom.window.close(); }

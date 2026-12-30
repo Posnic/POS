@@ -5848,11 +5848,13 @@ $(".files").on('change', function (e) {
                     var importAliasMap = PosnicPro.importHeaderAlias(PosnicPro.importAction);
                     var escapeIndex = PosnicPro.importAction === 'items'
                         ? headers.findIndex(function (h) { return String(h).trim().toLowerCase() === 'posnic_csv_escapes'; }) : -1;
-                    var mappedHeaders = headers.map(function (header) {
+                    function canonicalHeader(header) {
                         var lookup = String(header).trim().toLowerCase();
                         var index = normalizedTableHead.indexOf(lookup);
                         return index !== -1 ? TableHead[index] : (importAliasMap[lookup] || null);
-                    }).filter(Boolean);
+                    }
+                    var columnKeys = headers.map(canonicalHeader);
+                    var mappedHeaders = columnKeys.filter(Boolean);
                     if (new Set(mappedHeaders).size !== mappedHeaders.length) {
                         PosnicPro.alert('error', PosnicPro.i18n.t('lang_two_csv_columns_map_to_the_same_field_keep', 'Two CSV columns map to the same field. Keep only one column for each field.'));
                         return false;
@@ -5862,33 +5864,15 @@ $(".files").on('change', function (e) {
                         var obj = {};
                         var currentline = lines[i];
                         var marker = currentline[escapeIndex] || '';
-                        var escapedFields = marker.startsWith('v1:') ? marker.slice(3).split('|') : [];
+                        var escapedFields = marker.startsWith('v1:') ? marker.slice(3).split('|').map(canonicalHeader) : [];
 
                         for (var j = 0; j < headers.length; j++) {
                             if (typeof (currentline[j]) !== 'undefined' && currentline[j] !== '') {
-                                // Clean up the header cell: remove CR, BOM, trim spaces.
-                                var rawHeader = String(headers[j] || '');
-                                var headTitle = rawHeader
-                                    .replace(/\r/g, "")
-                                    .replace(/^\uFEFF/, '')
-                                    .trim();
-
-                                if (!headTitle) {
-                                    continue;
-                                }
-
-                                var lookupTitle = headTitle.toLowerCase();
-                                var headerIndex = $.inArray(lookupTitle, normalizedTableHead);
-                                // Exact header match first; if that misses, fall back to
-                                // the smart alias map so common variants still map.
-                                var keyName = headerIndex !== -1
-                                    ? TableHead[headerIndex]
-                                    : (importAliasMap[lookupTitle] || null);
-
+                                var keyName = columnKeys[j];
                                 if (keyName) {
                                     var cellText = String(currentline[j]);
                                     // Remove only one spreadsheet escape, never a normal leading apostrophe.
-                                    if (escapedFields.indexOf(lookupTitle) !== -1 && /^'+\s*[=+@-]/.test(cellText)) {
+                                    if (escapedFields.indexOf(keyName) !== -1 && /^'+\s*[=+@-]/.test(cellText)) {
                                         cellText = cellText.slice(1);
                                     }
                                     obj[keyName] = cellText;
