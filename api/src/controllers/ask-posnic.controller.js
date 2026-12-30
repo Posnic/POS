@@ -4743,12 +4743,15 @@ class AskPosnicController {
         }
         if (
           (data.cloud_offer === 'signup' || unverifiedCloud) &&
-          (intent === 'business_review' || intent === 'business_health') &&
+          ['business_review', 'business_health', 'business_performance'].includes(intent) &&
+          (intent !== 'business_performance' || !followup.clarification) &&
           (intent === 'business_health' ? health : businessReview).supported(question)
         ) {
           data.answer = businessReview.manualGuide(
             req.user,
-            followup.period || businessReview.periodFor(question, req.body?.period),
+            intent === 'business_performance'
+              ? period
+              : followup.period || businessReview.periodFor(question, req.body?.period),
             intent === 'business_health'
           );
         }
