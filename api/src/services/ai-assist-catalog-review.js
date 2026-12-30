@@ -616,8 +616,26 @@ async function fromChat(req, question, preferences, intent) {
       !duplicateList
     )
       return null;
-    if (intent === 'missing_product_images' && req.assistAccess.state === 'community') {
-      const [, step] = photoCopy[locale] || photoCopy.en;
+    const manualField =
+      locale === 'en' && (reportFields.has(intent) || intent === 'incomplete_catalog');
+    if (
+      (manualField || intent === 'missing_product_images') &&
+      req.assistAccess.state === 'community'
+    ) {
+      let [, step] = photoCopy[locale] || photoCopy.en;
+      if (manualField && intent !== 'missing_product_images') {
+        const labels = {
+          name: 'name',
+          sku: 'SKU',
+          price: 'selling price',
+          cost: 'purchase cost',
+          image: 'photo',
+        };
+        const singleField = reportFields.get(intent);
+        const keys = singleField ? [singleField] : gaps?.fields || Object.keys(labels);
+        const list = new Intl.ListFormat('en').format(keys.map((key) => labels[key]));
+        step = 'In Inventory → Items, open a product and check its ' + list + '.';
+      }
       return saveReply(req, question, {
         intent: 'help',
         cloud_offer: 'signup',

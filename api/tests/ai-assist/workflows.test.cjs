@@ -88512,6 +88512,12 @@ test('offline missing product reports explain the edition without returning live
       const reply=await ask(question);
       assert.equal(reply.cloud_offer,offer,question+' / '+reply.answer);
       assert.match(reply.answer,/Cloud.*run live shop reports/i);
+      if(state==='community'){
+        assert.match(reply.answer,/^In Inventory → Items, open a product/);
+        assert.equal(reply.answer.split('\n').length,2);
+        if(question.includes('price or cost'))assert.match(reply.answer,/selling price and purchase cost/);
+        if(question.includes('incomplete'))assert.match(reply.answer,/name, SKU, selling price, purchase cost, and photo/);
+      }
       assert.ok(!reply.presentation&&!reply.proposal&&!reply.action);
       assert.doesNotMatch(JSON.stringify(reply),/LOCAL_ONLY/);
     }
