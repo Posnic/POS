@@ -133,7 +133,7 @@ async function resumeCreation(req, question) {
   return withSellingPrice(pending, match[1]);
 }
 
-// Only a live, immediately preceding combined review can be revised. The
+// Only a live, immediately preceding new-item review can be revised. The
 // original item, currency and unchanged fields come from the stored proposal.
 async function reviseCreation(req, question) {
   if (
@@ -163,29 +163,27 @@ async function reviseCreation(req, question) {
   if (
     last?.intent !== 'catalog_review' ||
     last.catalog_kind !== 'create' ||
-    !last.includesCost ||
     last.catalog_branch !== String(req.tenantContext.branchId) ||
     !last.proposal
   )
     return;
-  await authorize(req, 'cost');
+  await authorize(req, 'create');
   const db = await Base.getDb();
   const row = await db.collection('assist_proposals').findOne({
     ...reviewFilter(req, last.proposal),
     state: 'pending',
     conversation_id: String(req.body.conversation_id),
     'op.kind': 'create',
-    'op.purchaseCost': { $exists: true },
   });
   if (!row) fail('This review is no longer pending. Check the item before starting again.', 409);
   const original = row.op;
+  if (original.purchaseCost !== undefined) await authorize(req, 'cost');
   const op = {
     kind: 'create',
     name: original.name,
     currency: original.currency,
     amount: original.amount,
-    purchaseCost: original.purchaseCost,
-    costCurrency: original.currency,
+    ...(original.purchaseCost !== undefined ? { purchaseCost: original.purchaseCost } : {}),
     inclusive: original.inclusive,
     exclusive: original.exclusive,
     taxChoice: original.taxChoice,
@@ -220,11 +218,9 @@ function creationRequest(op, currency) {
   return (
     'Add item ' +
     op.name +
-    ' purchase price ' +
-    currency +
-    ' ' +
-    op.purchaseCost +
-    ' selling price ' +
+    (op.purchaseCost === undefined
+      ? ' price '
+      : ' purchase price ' + currency + ' ' + op.purchaseCost + ' selling price ') +
     currency +
     ' ' +
     op.amount +
@@ -2072,7 +2068,6 @@ async function propose(req, question, op, replaces) {
       ...reviewFilter(req, replaces),
       conversation_id: String(conversation_id),
       'op.kind': 'create',
-      'op.purchaseCost': { $exists: true },
     });
     if (!retired.modifiedCount)
       fail('This review is no longer pending. Check the item before starting again.', 409);
@@ -2095,6 +2090,7 @@ async function propose(req, question, op, replaces) {
     expires: new Date(Date.now() + 600000),
   });
   if (
+    !replaces &&
     (!op.exclusive || op.useDefaultTax) &&
     op.purchaseCost === undefined &&
     !op.contactReply &&
@@ -2246,7 +2242,7 @@ async function propose(req, question, op, replaces) {
   };
   await platform.saveMessage(req, conversation_id, 'assistant', data);
   const details = reviewDetails(op, branch, item, currency);
-  if (op.purchaseCost !== undefined)
+  if (op.kind === 'create' && (replaces || op.purchaseCost !== undefined))
     return { ...data, review_details: details, edit_request: creationRequest(op, currency) };
   return details ? { ...data, review_details: details } : data;
 }

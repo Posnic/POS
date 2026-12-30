@@ -5995,6 +5995,48 @@ test('counter creation guidance explains selling prices, costs and opening quant
  }
  assert.equal(await db.collection('items').countDocuments(scope),0);
 });
+test('counter creation revises the selling price without requiring or inventing a cost',async()=>{
+ const {items,standard,read}=await taxCorrectionFixture();
+ await setMode('ask');
+ const initial=await ask('add coke to the items price 40rs plus tax');
+ assert.ok(initial.proposal);
+ const follow=question=>post('ask',{question,conversation_id:initial.conversation_id});
+ const price=await follow('selling price 45');
+ assert.equal(price.supersedes,initial.proposal);
+ assert.match(price.edit_request,/^Add item coke price INR 45 plus tax$/i);
+ assert.ok(!price.includesCost);
+ const edited=await ask(price.edit_request);
+ assert.deepEqual(edited.review_details,price.review_details);
+ await post('reviews/'+edited.proposal+'/cancel');
+ await setMode('auto');
+ const reduced=await follow('set tax to 5%');
+ assert.equal(reduced.supersedes,price.proposal);
+ const restored=await follow('tax default');
+ assert.equal(restored.supersedes,reduced.proposal);
+ assert.equal(await items.countDocuments(scope),0);
+ for(const r of [initial,price,reduced])await post('reviews/'+r.proposal+'/confirm',{},{status:409});
+ await post('reviews/'+restored.proposal+'/confirm');
+ const item=await read();
+ assert.deepEqual([item.selling_price,item.tax,item.tax_type,String(item.tax_id)],[45,18,'exclusive',String(standard)]);
+ assert.equal(await items.countDocuments(scope),1);
+});
+test('counter creation adds a purchase cost to a pending sales price without opening a purchase',async()=>{
+ const {items,read}=await taxCorrectionFixture();
+ await setMode('ask');
+ const initial=await ask('add Coke price 40rs plus tax');
+ const follow=(question,opts)=>post('ask',{question,conversation_id:initial.conversation_id},opts);
+ await follow('purchase cost 41',{status:400});
+ const r=await follow('purchase cost 23');
+ assert.equal(r.supersedes,initial.proposal);
+ assert.equal(r.includesCost,true);
+ assert.equal(await items.countDocuments(scope),0);
+ await post('reviews/'+r.proposal+'/confirm');
+ const item=await read();
+ assert.deepEqual([item.company_price,item.selling_price,item.tax],[23,40,18]);
+ for(const name of ['receivings','purchase_orders','stocklogs','sales','transaction'])
+   assert.equal(await db.collection(name).countDocuments({}),0,name);
+});
+
 test('counter creation replaces only the pending item review and preserves the other prices and tax',async()=>{
  const {items,standard,reduced,read}=await taxCorrectionFixture();
  const start=await ask('add Coke purchase price 25rs selling price 40rs plus tax');

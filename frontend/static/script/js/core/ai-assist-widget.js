@@ -11742,7 +11742,7 @@ $(function () {
                 }
                 const review=$('<div class="assist-catalog-decision" role="group" aria-label="Review changes" data-t-aria-label="lang_review_changes">').appendTo(approvalView?.card||feed);
                 review.attr('data-catalog-review',r.proposal);
-                if(r.catalog_kind==='create' && r.includesCost && /^[a-f0-9]{24}$/i.test(r.supersedes)){
+                if(r.catalog_kind==='create' && /^[a-f0-9]{24}$/i.test(r.supersedes)){
                     feed.find('[data-catalog-review]').filter(function(){
                         return this.dataset.catalogReview===r.supersedes;
                     }).closest('.assist-approval-card').remove();
@@ -11907,7 +11907,7 @@ $(function () {
                         approvalView?.state('closed','Cancelled');
                         notice.text(result.answer);
                         if(edit){
-                            const field=$('<textarea rows="2" maxlength="1000" aria-label="Revised request" data-t-aria-label="lang_revised_request">').val(r.catalog_kind==='create' && r.includesCost && r.edit_request || question).appendTo(review);
+                            const field=$('<textarea rows="2" maxlength="1000" aria-label="Revised request" data-t-aria-label="lang_revised_request">').val(r.catalog_kind==='create' && r.edit_request ? r.edit_request : question).appendTo(review);
                             const revise=$('<button type="button" class="assist-revise">').text(i18n.t('lang_send_revision', 'Send revision')).appendTo(review);
                             field.on('input',()=>revise.prop('disabled',!field.val().trim()));
                             revise.on('click',()=>{
