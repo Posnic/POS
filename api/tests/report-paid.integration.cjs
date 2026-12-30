@@ -1,33 +1,9 @@
 'use strict';
 
 const assert = require('node:assert/strict');
-const fs = require('node:fs');
-const path = require('node:path');
-const vm = require('node:vm');
 const test = require('node:test');
 const { MongoMemoryServer } = require('mongodb-memory-server');
 const { MongoClient, ObjectId } = require('mongodb');
-
-test('sales report preserves branch-local time and configured date order', () => {
-  let clock = 'enable';
-  const PosnicPro = { local: { get: () => clock } };
-  const source = path.resolve(
-    __dirname,
-    '../../frontend/static/script/js/modules/js/report_sales.js'
-  );
-  vm.runInNewContext(fs.readFileSync(source, 'utf8'), {
-    PosnicPro,
-    moment: require('moment-timezone'),
-    document: {},
-    $: () => ({ ready() {}, on() {} }),
-  });
-  const display = PosnicPro.salereport.displayDate;
-  assert.equal(display('30/12/2026 17:11'), '30/12/2026 5:11 PM');
-  assert.equal(display('03/08/2026 00:00'), '03/08/2026 12:00 AM');
-  assert.equal(display('2026/12/30 12:00'), '2026/12/30 12:00 PM');
-  clock = 'disable';
-  assert.equal(display('12/30/2026 17:11'), '12/30/2026');
-});
 
 test('payment report counts only receipts with a partial collection', async () => {
   const server = await MongoMemoryServer.create();

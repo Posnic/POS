@@ -4187,7 +4187,9 @@ class SalesRepository {
         const paymentPending = Number(doc.payment_pending || 0);
         // Checkout also stores the full tender in partial_balance for paid sales.
         // Legacy rows without a status need both a collection and a remaining balance.
-        const status = String(doc.payment_status || '').trim().toLowerCase();
+        const status = String(doc.payment_status || '')
+          .trim()
+          .toLowerCase();
         const collected = Number(doc.partial_balance || 0);
         const partialBalance =
           paymentPending > 0 && collected > 0 && !['paid', 'completed', 'unpaid'].includes(status)
