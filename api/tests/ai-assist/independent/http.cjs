@@ -68,6 +68,10 @@ module.exports = async function appTrial(
   fs.mkdirSync(root);
   const ai = require('../../../src/services/ai.service');
   const invoke = ai.PROVIDERS.bedrock;
+  const client = require('./trial-budget.cjs').trialClient(
+    require('../../../src/services/bedrock-provider')
+  );
+  if (client) t.after(() => client.destroy());
   Object.assign(process.env, {
     POSNIC_MANAGED_AI_PROVIDER: 'bedrock',
     POSNIC_AI_ASSIST_INCLUDED_BEDROCK: '1',
@@ -143,7 +147,7 @@ module.exports = async function appTrial(
     const start = performance.now();
     try {
       assert.equal(input.model, manifest.model);
-      const answer = await invoke(input);
+      const answer = await invoke(input, client);
       Object.assign(event, { text: answer.text, input: answer.tokensIn, output: answer.tokensOut });
       return answer;
     } catch (e) {

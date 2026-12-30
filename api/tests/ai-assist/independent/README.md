@@ -4,6 +4,8 @@ Use a new local directory outside version control for each dataset. These comman
 
 Set ASSIST_EVIDENCE_ROOT to a private, durable test evidence directory outside the repository. Keep generated prompts, replies and full database snapshots private. Use a dedicated PowerShell process for live trials and close it after the run, including on errors. Never set the opt-in globally.
 
+For a capped Nova-only run, set both `ASSIST_NOVA_LEDGER` (an existing absolute directory outside version control) and `ASSIST_NOVA_CENTS` (the approved whole-cent ceiling, at most 300) before the author step. Keep the same directory and amount across authoring, planning, signed-in testing and restarts. Verify the regional standard rates first. The ledger reserves the entire context window plus maximum output before each request and records usage in integer nanodollars. Failed requests keep their reservations. An exhausted budget can stop the run early. Preserve the ledger with the evidence. This guard covers only the three commands below. Omitting both variables retains the original uncapped workflow with a separate author model. A Nova-authored set needs separate independent scoring.
+
 Run from the API directory using an authorized Bedrock profile and a local isolated MongoDB test binary.
 
 ```powershell

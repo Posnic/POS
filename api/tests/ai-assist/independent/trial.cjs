@@ -14,6 +14,7 @@ const verifyInference = require('./verify-inference.cjs');
 const routing = require('../../../src/services/ask-posnic-routing');
 const { reportCapabilities } = require('../../../src/services/ai-assist-report-capabilities');
 const provider = require('../../../src/services/bedrock-provider');
+const client = require('./trial-budget.cjs').trialClient(provider);
 const pricing = require('../../../infra/ask-posnic-bedrock-pricing.json');
 const hash = (x) => crypto.createHash('sha256').update(x).digest('hex');
 const dir = process.env.ASSIST_TRIAL_DIR;
@@ -133,7 +134,7 @@ async function attempt(row, n) {
       )
         throw Error('IneligibleTool');
       try {
-        const reply = await provider.ask({ ...input, model: pricing.model });
+        const reply = await provider.ask({ ...input, model: pricing.model }, client);
         call.input = reply.tokensIn;
         call.output = reply.tokensOut;
         call.text = reply.text;
@@ -165,7 +166,9 @@ async function attempt(row, n) {
       })
     );
   }
-})().catch((e) => {
-  console.error(e.name, e.message.slice(0, 110));
-  process.exitCode = 1;
-});
+})()
+  .catch((e) => {
+    console.error(e.name, e.message.slice(0, 110));
+    process.exitCode = 1;
+  })
+  .finally(() => client?.destroy());

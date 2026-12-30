@@ -10,7 +10,8 @@ const fs = require('node:fs'),
   crypto = require('node:crypto'),
   path = require('node:path');
 const provider = require('../../../src/services/bedrock-provider');
-const model = 'qwen.qwen3-235b-a22b-2507-v1:0';
+const client = require('./trial-budget.cjs').trialClient(provider);
+const model = client ? provider.DEFAULT_MODEL : 'qwen.qwen3-235b-a22b-2507-v1:0';
 const tasks = fs.readFileSync(path.join(__dirname, 'objectives.txt'), 'utf8').trim().split(/\r?\n/);
 const dir = process.env.ASSIST_TRIAL_DIR;
 const hash = (x) => crypto.createHash('sha256').update(x).digest('hex');
@@ -26,7 +27,7 @@ async function generate() {
     const file = path.join(dir, 'source-' + i + '.json');
     const prompt = JSON.stringify(tasks.slice(i, i + 5).map((x) => x.split('|')[1]));
     if (!fs.existsSync(file)) {
-      const result = await provider.ask({ model, system, prompt, maxOutputTokens: 3000 });
+      const result = await provider.ask({ model, system, prompt, maxOutputTokens: 3000 }, client);
       fs.writeFileSync(file, JSON.stringify({ model, prompt, system, ...result }), { flag: 'wx' });
     }
     const raw = fs.readFileSync(file, 'utf8'),
@@ -78,7 +79,9 @@ async function generate() {
     flag: 'wx',
   });
 }
-generate().catch((e) => {
-  console.error(e.name, e.message.slice(0, 90));
-  process.exitCode = 1;
-});
+generate()
+  .catch((e) => {
+    console.error(e.name, e.message.slice(0, 90));
+    process.exitCode = 1;
+  })
+  .finally(() => client?.destroy());
