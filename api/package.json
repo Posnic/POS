@@ -74,7 +74,7 @@
     "moment": "^2.31.0",
     "moment-timezone": "^0.6.5",
     "mongodb": "7.10.0",
-    "mongoose": "9.13.4",
+    "mongoose": "9.13.5",
     "mongoose-paginate-v2": "^1.9.5",
     "morgan": "^1.12.1",
     "multer": "^2.5.0",
@@ -136,7 +136,7 @@
     "ip-address": "10.7.4",
     "puppeteer": "^25.16.0",
     "glob": "$glob",
-    "minimatch": "^11.0.12",
+    "minimatch": "11.0.25",
     "unzipper": "$unzipper",
     "ws": "^8.23.1",
     "mongodb-memory-server-core": {
