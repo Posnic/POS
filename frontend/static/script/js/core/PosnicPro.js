@@ -1859,7 +1859,7 @@ PosnicPro = {
                 generation++;
                 counterBox.empty().prop('hidden', true);
             }
-            function loadInbox(before, keyboardPage) {
+            function loadInbox(before, keyboardPage, unanswered, session) {
                 if (!PosnicPro.counterInboxEnabled || !counterBox.length) return;
                 var version = ++generation;
                 function focusPage(target) {
@@ -1870,14 +1870,19 @@ PosnicPro = {
                     var button = $('<button type="button" class="btn btn-sm btn-light">').text(label).appendTo(counterBox).one('click', function (event) {
                         event.stopPropagation();
                         $(this).remove();
-                        if (version === generation) loadInbox(cursor, event.detail === 0);
+                        if (version === generation) loadInbox(cursor, event.detail === 0, unanswered, session || currentSession);
                     });
                     focusPage(button);
                 }
-                PosnicPro.get({url:'registers/counterMessages', data:before ? {before:before,session:currentSession} : {}, quietStatuses:quiet, timeout:15000}, function (reply) {
+                var query = {};
+                if (session) query.session = session;
+                if (before) query.before = before;
+                if (unanswered) query.unanswered = '1';
+                PosnicPro.get({url:'registers/counterMessages', data:query, quietStatuses:quiet, timeout:15000}, function (reply) {
                     if (version !== generation) return;
                     var data = reply.data;
-                    if (!data || !Array.isArray(data.messages) || (before && currentSession !== data.session)) return clearInbox();
+                    if (!data || !Array.isArray(data.messages) || (session && session !== data.session) ||
+                        (unanswered && !data.canFilter)) return clearInbox();
                     currentSession = data.session;
                     var now = new Date();
                     function compactTime(value) {
@@ -1895,7 +1900,28 @@ PosnicPro = {
                             $('<span>').text(updated + ' ').append(compactTime(data.asOf)).appendTo(heading);
                         }
                     }
-                    counterBox.prop('hidden', !before && !data.messages.length);
+                    if (!before && data.canFilter && (unanswered || data.messages.length)) {
+                        var filters = $('<div class="counter-filters" role="group">')
+                            .attr('aria-label', PosnicPro.i18n.t('lang_counter_messages', 'Counter messages')).appendTo(counterBox);
+                        function option(label, onlyNew) {
+                            var active = onlyNew === !!unanswered;
+                            var choice = $('<button type="button">').attr('aria-pressed', String(active))
+                                .text(label).appendTo(filters).on('click', function (event) {
+                                    event.stopPropagation();
+                                    if (active || currentSession !== data.session) return;
+                                    $('<small role="status">').text(PosnicPro.i18n.t('lang_loading_4', 'Loading ...'))
+                                        .appendTo(counterBox.empty());
+                                    loadInbox(null, event.detail === 0, onlyNew, data.session);
+                                });
+                            if (active) focusPage(choice);
+                        }
+                        option(PosnicPro.i18n.t('lang_report_all', 'All'), false);
+                        option(PosnicPro.i18n.t('lang_mark_new', 'New'), true);
+                        if (!data.messages.length) {
+                            $('<small role="status">').text(PosnicPro.i18n.t('lang_no_records', 'No Records')).appendTo(counterBox);
+                        }
+                    }
+                    counterBox.prop('hidden', !before && !unanswered && !data.messages.length);
                     data.messages.forEach(function (message, index) {
                         var row = $('<div class="counter-note" role="group">').appendTo(counterBox);
                         row.prop('hidden', !before && index >= 3);

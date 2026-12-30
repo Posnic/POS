@@ -90,6 +90,13 @@ test('counter replies follow the local register and its current device', async (
   assert.deepEqual(await read('south', { pending: '1' }), { session: second, pending: 1 });
   assert.deepEqual(await reply('south', second, shared, 'close'), { recorded: true });
   assert.equal((await read('south', { pending: '1' })).pending, 0);
+  assert.deepEqual((await read('south', { unanswered: '1' })).messages, []);
+  assert.deepEqual(
+    (await read('north', { unanswered: '1' })).messages.map((m) => m.id),
+    [onlyA]
+  );
+  assert.equal(await read('north', { unanswered: '1', session: second }), null);
+  assert.equal((await read('south')).messages[0].id, shared);
   const saved = await messages.findOne({ _id: new ObjectId(shared) });
   assert.equal(saved.recipients[0].acknowledgedSession, first);
   assert.equal(saved.recipients[1].closedSession, second);
