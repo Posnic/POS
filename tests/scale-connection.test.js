@@ -1,6 +1,6 @@
 const test=require('node:test'),assert=require('node:assert/strict'),fs=require('fs'),vm=require('vm'),path=require('path'),{EventEmitter}=require('events');
 const {normalizeScaleOptions}=require('../src/scale-options');
-function fixture(fail=false) {
+function fixture(fail=false, serialError=null) {
  const ports=[],messages=[];
  class Port extends EventEmitter {
   constructor(options){super();this.options=options;this.path=options.path;this.isOpen=false;ports.push(this);}
@@ -9,7 +9,7 @@ function fixture(fail=false) {
   write(data,cb){this.written=Buffer.from(data);if(cb)cb();}
  }
  const module={exports:{}};
- vm.runInNewContext(fs.readFileSync(path.join(__dirname,'../src/hardware-manager.js'),'utf8'),{module,exports:module.exports,Buffer,console:{log(){},warn(){},error(){}},setTimeout,clearTimeout,setInterval,clearInterval,require(id){if(id==='serialport')return {SerialPort:Port};if(id==='electron')return {BrowserWindow:{getAllWindows:()=>[{isDestroyed:()=>false,webContents:{send:(channel,data)=>messages.push(data)}}]},app:{}};if(id==='./scale-parser')return require('../src/scale-parser');if(id==='./scale-options')return require('../src/scale-options');if(id==='./scale-tcp-port')return require('../src/scale-tcp-port');if(id.startsWith('.'))return {};return require(id);}});
+ vm.runInNewContext(fs.readFileSync(path.join(__dirname,'../src/hardware-manager.js'),'utf8'),{module,exports:module.exports,Buffer,console:{log(){},warn(){},error(){}},setTimeout,clearTimeout,setInterval,clearInterval,require(id){if(id==='serialport'){if(serialError)throw serialError;return {SerialPort:Port};}if(id==='electron')return {BrowserWindow:{getAllWindows:()=>[{isDestroyed:()=>false,webContents:{send:(channel,data)=>messages.push(data)}}]},app:{}};if(id==='./scale-parser')return require('../src/scale-parser');if(id==='./scale-options')return require('../src/scale-options');if(id==='./scale-tcp-port')return require('../src/scale-tcp-port');if(id.startsWith('.'))return {};return require(id);}});
  return {manager:new module.exports.HardwareManager(),ports,messages};
 }
 test('settings object opens a real serial port and normalized settings survive startup',async()=>{
@@ -45,9 +45,31 @@ test('unplug and reconnect retains nondefault baud rate and units',async()=>{
  const f=fixture();try{await f.manager.connectPort('COM7',{baudRate:4800,unit:'g'});f.ports[0].close();await new Promise(r=>setTimeout(r,1150));assert.equal(f.ports.length,2);assert.equal(f.ports[1].options.baudRate,4800);f.ports[1].emit('data',Buffer.from('ST 375 g\r'));assert.equal(f.manager.lastWeight,.375);}finally{await f.manager.disconnectPort();}
 });
 test('TCP text scale connects, sends the configured read request and decodes the reply',async()=>{
- const net=require('net');const f=fixture();let command='';const sockets=[];
+ const net=require('net');const f=fixture(false, Error('No serial driver'));let command='';const sockets=[];
  const server=net.createServer(socket=>{sockets.push(socket);socket.on('data',data=>{command+=data.toString();socket.write('S S 0.375 kg\r\n');});});
  await new Promise(resolve=>server.listen(0,'127.0.0.1',resolve));
  try{const r=await f.manager.connectPort('tcp://127.0.0.1',{transport:'tcp',host:'127.0.0.1',tcpPort:server.address().port,protocol:'sics',pollHex:'53 49 0D 0A'});assert.equal(r.success,true);await new Promise(r=>setTimeout(r,80));assert.match(command,/SI/);assert.equal(f.manager.lastWeight,.375);assert.equal(f.manager.lastWeightStable,true);}
  finally{await f.manager.disconnectPort();sockets.forEach(s=>s.destroy());await new Promise(resolve=>server.close(resolve));}
 });
+
+
+for (const reason of ["Cannot find module 'serialport'", 'Could not locate the bindings file']) {
+  test('hardware startup survives ' + reason, async () => {
+    const { manager } = fixture(false, Error(reason));
+    try {
+      assert.equal((await manager.scanSerialPorts()).length, 0);
+      const scale = await manager.autoConnectSaved({ port: 'COM7' });
+      assert.equal(scale.success, false);
+      assert.match(scale.error, /serial port support is unavailable/i);
+      assert.equal(manager.reconnectTimer, null);
+      assert.equal(manager.isConnected(), false);
+      const drawer = await manager.connectCashDrawer('COM9');
+      assert.equal(drawer.success, false);
+      assert.equal(drawer.error, scale.error);
+      assert.equal(manager.cashDrawerPort, null);
+      assert.equal((await manager.connectPort('COM1', { isMock: true })).success, true);
+    } finally {
+      await manager.disconnectPort();
+    }
+  });
+}

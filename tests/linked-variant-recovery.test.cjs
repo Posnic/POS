@@ -50,6 +50,7 @@ function fixture() {
   };
   const repo = {
     getCollection: () => collection,
+    readLinkedCatalogue: () => collection.find().sort().toArray(),
     checkPlan: () => -1,
     logItemChanges: async (_, before, after, context) => {
       if (state.fail === 'prices') throw Error('history unavailable');

@@ -263,6 +263,32 @@ class ItemRepository extends BaseModel {
     return ItemRepository.withoutTombstones(coll);
   }
 
+  // Only the linked importer needs retired identities. Read them in the same
+  // branch-scoped snapshot as live rows. No unfiltered collection escapes.
+  async readLinkedCatalogue(licenseId, branchId, projection) {
+    if (!licenseId || !branchId) throw new Error('Select an active branch.');
+    const items = await super.getCollection(this.collectionName);
+    return items
+      .find(
+        {
+          license: licenseId,
+          $and: [
+            itemBarcodes.branchScope(branchId),
+            {
+              $or: [
+                { ...NOT_DELETED, is_deleted: { $ne: true } },
+                { variant_group_id: { $ne: null } },
+                { 'variant_catalog_parent.sku': { $exists: true } },
+              ],
+            },
+          ],
+        },
+        { projection: { ...projection, del_status: 1, is_deleted: 1 } }
+      )
+      .sort({ _id: 1 })
+      .toArray();
+  }
+
   static withoutTombstones(coll) {
     const merge = (f) => {
       if (!f || typeof f !== 'object' || Array.isArray(f)) return { ...NOT_DELETED };
@@ -624,7 +650,7 @@ class ItemRepository extends BaseModel {
           .collection('price_history')
           .updateOne(
             { _id: id },
-            { $setOnInsert: { ...row, license: context.licenseId } },
+            { $setOnInsert: { ...row, license: context.licenseId, updated_date: new Date() } },
             { upsert: true }
           );
       }
@@ -633,6 +659,7 @@ class ItemRepository extends BaseModel {
     if (review?.importStamp) {
       // A previous attempt may have persisted any prefix of the history.
       // Use a stable id per field and verify the original change on replay.
+      let inserted = 0;
       for (const row of rows) {
         const key = require('node:crypto')
           .createHash('sha256')
@@ -646,11 +673,20 @@ class ItemRepository extends BaseModel {
           created_date: review.at,
           updated_date: review.at,
         };
-        await db
+        const filter = { ...entry };
+        if (review.csv) {
+          // A repair can arrive after the original sync watermark. Only the
+          // first insertion advances visibility, never a duplicate retry.
+          delete filter.updated_date;
+          entry.updated_date = new Date();
+        }
+        const write = await db
           .collection('price_history')
-          .updateOne(entry, { $setOnInsert: entry }, { upsert: true });
+          .updateOne(filter, { $setOnInsert: entry }, { upsert: true });
+        // A matching row confirms a prior write after a lost acknowledgement.
+        if (write.upsertedCount === 1) inserted++;
       }
-      return rows.length;
+      return review.csv ? inserted : rows.length;
     }
     if (review) {
       // A single-price confirmation can be resumed after the ledger write.
@@ -2395,7 +2431,12 @@ class ItemRepository extends BaseModel {
        */
       if (data.variant_group_id && ObjectId.isValid(String(data.variant_group_id))) {
         updateData.variant_group_id = new ObjectId(String(data.variant_group_id));
-        if (context.linkedImport) updateData.variant_attributes = data.variant_attributes;
+        if (context.linkedImport) {
+          updateData.variant_attributes = data.variant_attributes;
+          if (data.variant_catalog_parent)
+            updateData.variant_catalog_parent = data.variant_catalog_parent;
+          if (data.variant_generated_sku) updateData.variant_generated_sku = true;
+        }
         updateData.variant_axis = String(data.variant_axis || '').trim();
         updateData.variant_value = String(data.variant_value || '').trim();
         updateData.variant_parent_name = String(data.variant_parent_name || '').trim();
@@ -2861,7 +2902,7 @@ class ItemRepository extends BaseModel {
         filter.$or = [{ 'branch_access.branch_id': branchObjectId }, { branch_id: branchObjectId }];
       }
 
-      const item = await collection.findOne(filter);
+      const item = await collection.findOne(filter, { projection: { last_import_write: 0 } });
       if (!item) {
         return {
           status: false,
@@ -7567,6 +7608,10 @@ class ItemRepository extends BaseModel {
       const limitedRows = data.slice(0, limitCount);
 
       // Step 1: Filter unique records from CSV data based on 'name' and 'itemid'
+      const orderedFields = (row) =>
+        Object.keys(row)
+          .sort()
+          .map((field) => [field, row[field]]);
       const uniqueCSVRecords = new Map();
       const rowNumbers = new Map();
       for (const [index, raw] of limitedRows.entries()) {
@@ -7577,7 +7622,8 @@ class ItemRepository extends BaseModel {
         const key = JSON.stringify([item.name, item.itemid]);
         if (
           uniqueCSVRecords.has(key) &&
-          JSON.stringify(uniqueCSVRecords.get(key)) !== JSON.stringify(item)
+          JSON.stringify(orderedFields(uniqueCSVRecords.get(key))) !==
+            JSON.stringify(orderedFields(item))
         ) {
           return {
             status: false,
@@ -7600,6 +7646,7 @@ class ItemRepository extends BaseModel {
       // Blank prices and discounts use the existing insert defaults. On
       // re-import they must stay absent so a partial sheet cannot erase them.
       const validationErrors = [];
+      let invalidLocation = false;
       const optionalNumbers = [
         'discount_amount',
         'discount_percentage',
@@ -7629,6 +7676,19 @@ class ItemRepository extends BaseModel {
 
       for (const item of uniqueCSVRecords.values()) {
         const errorFields = [];
+        if (Object.hasOwn(item, 'stock_locations')) {
+          const raw = item.stock_locations;
+          const labels =
+            typeof raw === 'string' ? raw.split(/\r\n?|\n/).filter((s) => s.trim()) : raw;
+          try {
+            const locations = require('../helpers/stock-locations').normalize(labels ?? []);
+            if (locations.length) item.stock_locations = locations;
+            else delete item.stock_locations;
+          } catch (error) {
+            invalidLocation = true;
+            errorFields.push('stock_locations: ' + error.message);
+          }
+        }
         item.tax_type = String(item.tax_type ?? '')
           .trim()
           .toLowerCase();
@@ -7669,12 +7729,70 @@ class ItemRepository extends BaseModel {
       }
 
       if (validationErrors.length > 0) {
+        const failure = { status: false, type: 'error', data: validationErrors };
+        if (invalidLocation) {
+          return {
+            ...failure,
+            message: 'CSV validation failed. Correct the listed fields. Nothing was imported.',
+          };
+        }
         return {
-          status: false,
-          type: 'error',
-          data: validationErrors,
+          ...failure,
           message:
             'CSV validation failed. Correct the listed required fields and numbers; nothing was imported.',
+        };
+      }
+
+      // A deleted first member still owns the linked parent's identifiers.
+      // Read only those fields outside the live-item filter, once per file,
+      // before matching can resume a journal and write outstanding history.
+      const rawItems = await super.getCollection(this.collectionName);
+      const parents = await rawItems
+        .find(
+          {
+            license: licenseObjectId,
+            ...itemBarcodes.branchScope(branchObjectId),
+            variant_catalog_parent: { $ne: null },
+          },
+          {
+            ...options,
+            projection: {
+              _id: 0,
+              'variant_catalog_parent.sku': 1,
+              'variant_catalog_parent.barcode': 1,
+            },
+          }
+        )
+        .toArray();
+      const parentKey = (value) =>
+        String(value ?? '')
+          .trim()
+          .normalize('NFC')
+          .toLowerCase();
+      const reserved = new Set();
+      for (const { variant_catalog_parent: parent } of parents) {
+        for (const value of [parent?.sku, parent?.barcode]) {
+          const key = parentKey(value);
+          if (key) reserved.add(key);
+        }
+      }
+      const conflicts = [];
+      for (const item of uniqueCSVRecords.values()) {
+        if (![item.itemid, item.barcode_id].some((value) => reserved.has(parentKey(value))))
+          continue;
+        const row = rowNumbers.get(item);
+        conflicts.push({
+          row,
+          name: item.name,
+          barcode_id: item.barcode_id,
+          status: `CSV row ${row}: SKU or barcode is reserved for a variant parent.`,
+        });
+      }
+      if (conflicts.length) {
+        return {
+          status: false,
+          data: conflicts,
+          message: `${conflicts[0].status} Correct the conflicting identifiers before retrying.`,
         };
       }
 
@@ -7687,6 +7805,46 @@ class ItemRepository extends BaseModel {
          image and everything else the CSV omits exactly as it was - which is
          what the export/re-import round trip used to destroy. */
       const existingByRow = new Map();
+      let recoverHistory;
+      // The standard CSV route has neither a transaction nor an Assist journal.
+      // Bind retries to the accepted file and outlet, never to current stock.
+      const ordinary = !options.session && !journal && !context.expectedCatalog;
+      // The mapper resolves aliases but preserves CSV column order. Hash
+      // validated values by field, retaining array order (picking locations).
+      // Sort only the fingerprints, never the rows used for errors or writes.
+      const fingerprint = (value) =>
+        require('node:crypto').createHash('sha256').update(JSON.stringify(value)).digest('hex');
+      const accepted = [...uniqueCSVRecords.values()];
+      const rowKeys = accepted.map((item) => fingerprint(orderedFields(item)));
+      const digest = fingerprint([licenseObjectId, branchObjectId, [...rowKeys].sort()]);
+      const legacyDigest = fingerprint([licenseObjectId, branchObjectId, accepted]);
+      // Private local ledger with one intent per item and a hash per recovered file. The item carries
+      // only its opaque write stamp, never audit payloads or actor details.
+      const ledger = await this.getCollection('csv_import_history');
+      const finishHistory = async (id, intent, recovered) => {
+        const inserted = await this.logItemChanges(
+          { _id: id, name: intent.name, branch_id: branchObjectId },
+          intent.oldValues,
+          intent.newValues,
+          { userName: intent.userName, userId: intent.userId },
+          'Import',
+          undefined,
+          { importStamp: intent.stamp, at: intent.at, csv: true }
+        );
+        const ack = await ledger.replaceOne(
+          { _id: id, license: licenseObjectId, stamp: intent.stamp },
+          {
+            license: licenseObjectId,
+            branchId: branchObjectId,
+            stamp: intent.stamp,
+            digest,
+            recovered,
+            done: true,
+          }
+        );
+        if (!ack.matchedCount) throw new Error('The import changed. Review the file again.');
+        return inserted;
+      };
 
       for (const item of uniqueCSVRecords.values()) {
         const name = item.name || '';
@@ -7712,8 +7870,45 @@ class ItemRepository extends BaseModel {
             };
           }
           existing = matches[0];
+        } else if (item.stock_locations) {
+          const matches = await collection
+            .find({ ...outletFilter, name }, options)
+            .limit(2)
+            .toArray();
+          if (matches.length > 1) {
+            const status = 'Resolve duplicate items before importing stock locations.';
+            return {
+              status: false,
+              data: [{ row: rowNumbers.get(item), name, status }],
+              message: 'CSV row ' + rowNumbers.get(item) + ': ' + status + ' Nothing was imported.',
+            };
+          }
+          existing = matches[0];
         } else {
           existing = await collection.findOne({ ...outletFilter, name }, options);
+        }
+        if (
+          item.stock_locations &&
+          existing &&
+          (String(existing.branch_id) !== String(branchObjectId) ||
+            existing.branch_access?.some((b) => String(b.branch_id) !== String(branchObjectId)))
+        ) {
+          const status = 'Resolve shared items before importing stock locations.';
+          return {
+            status: false,
+            data: [{ row: rowNumbers.get(item), name, status }],
+            message: 'CSV row ' + rowNumbers.get(item) + ': ' + status + ' Nothing was imported.',
+          };
+        }
+
+        // Resumed rows keep saved codes, and ordinary CSV retains alternates.
+        if (
+          existing &&
+          itemBarcodes.codes(existing).some((code) => reserved.has(parentKey(code)))
+        ) {
+          const row = rowNumbers.get(item);
+          const status = `CSV row ${row}: a saved barcode is reserved for a variant parent.`;
+          return { status: false, data: [{ row, name, status }], message: status };
         }
 
         const index = documentsToInsert.length;
@@ -7728,15 +7923,16 @@ class ItemRepository extends BaseModel {
             // started row. Never reconstruct it from a later checkout or edit.
             if (checkpoint.before && index === journal.writes.length - 1) {
               const { oldValues, newValues } = journal.history;
-              await this.logItemChanges(
-                { _id: checkpoint.id, name, branch_id: branchObjectId },
-                oldValues,
-                newValues,
-                context,
-                'Import',
-                undefined,
-                { importStamp: checkpoint.stamp, at: checkpoint.at }
-              );
+              recoverHistory = () =>
+                this.logItemChanges(
+                  { _id: checkpoint.id, name, branch_id: branchObjectId },
+                  oldValues,
+                  newValues,
+                  context,
+                  'Import',
+                  undefined,
+                  { importStamp: checkpoint.stamp, at: checkpoint.at }
+                );
             }
           } else if (
             index < journal.writes.length - 1 ||
@@ -7803,7 +7999,22 @@ class ItemRepository extends BaseModel {
         if (clash)
           addError(`CSV row ${row} ("${itemBarcodes.display(item.name)}"): ${clash.message}`);
       }
+      const reviewAgain = {
+        status: false,
+        code: 'stale_catalog_review',
+        message:
+          'Items changed after import recovery. Review the current items and import a revised CSV. Nothing was written.',
+      };
       if (barcodeErrors.length) {
+        // A renamed product no longer matches by name and can now appear
+        // to conflict with its own barcode. Keep the specific row diagnostics.
+        if (
+          ordinary &&
+          !context.validateOnly &&
+          existingByRow.size !== documentsToInsert.length &&
+          (await ledger.findOne({ _id: digest, license: licenseObjectId }))
+        )
+          return { ...reviewAgain, data: barcodeErrors };
         return {
           status: false,
           data: barcodeErrors,
@@ -7844,12 +8055,206 @@ class ItemRepository extends BaseModel {
               }),
             },
           };
+        // A later row can invalidate the review without undoing an earlier saved row.
+        // Repair only that confirmed journal entry after all barcode checks pass.
+        if (
+          recoverHistory &&
+          (context.expectedCatalog === fingerprint ||
+            journal.reviewedFingerprint === context.expectedCatalog)
+        )
+          await recoverHistory();
         if (context.expectedCatalog !== fingerprint)
           return {
             status: false,
             code: 'stale_catalog_review',
             message: 'The catalog changed. Validate and review the file again.',
           };
+      }
+
+      // Ordinary CSV receipts require all identity and catalogue checks before repair.
+      const receipts = new Map();
+      const pending = [];
+      const prepared = new Map();
+      // A completed recovery binds the whole file, including rows that were
+      // newly inserted on retry. A later sale or edit makes another submission
+      // ambiguous. Do not silently skip edited products or reset their stock.
+      const snapshot = (records) =>
+        require('node:crypto')
+          .createHash('sha256')
+          .update(
+            JSON.stringify([...records].sort((a, b) => String(a._id).localeCompare(String(b._id))))
+          )
+          .digest('hex');
+      // Item checkpoints are replaceable by design. A recovered file must
+      // retain its own identity even when a later file updates just one row.
+      const fileKey = (key) => 'recovery:' + key;
+      const members = ordinary
+        ? documentsToInsert.map((item) => fingerprint([item.itemid, item.name]))
+        : [];
+      const stockKeys = members.map((key, index) =>
+        fingerprint([key, accepted[index].available_quantity])
+      );
+      const archives = new Set();
+      let related = false;
+      if (existingByRow.size || ordinary) {
+        const ids = [...existingByRow.values()].map((item) => item._id);
+        const lookup = {
+          _id: {
+            $in: ordinary
+              ? [...ids, digest, fileKey(digest), legacyDigest, fileKey(legacyDigest)]
+              : ids,
+          },
+        };
+        // A second interruption can leave a recovered row but no final file
+        // receipt. Find its evidence even if the row was deleted or replaced.
+        const entries = await ledger
+          .find(
+            {
+              license: licenseObjectId,
+              ...(ordinary
+                ? {
+                    $or: [
+                      lookup,
+                      { branchId: branchObjectId, members: { $in: members } },
+                      { digest: legacyDigest, branchId: branchObjectId, done: { $ne: true } },
+                      { digest, branchId: branchObjectId, done: { $ne: true } },
+                      { digest, branchId: branchObjectId, recovered: true },
+                    ],
+                  }
+                : lookup),
+            },
+            options
+          )
+          .toArray();
+        const byId = new Map(entries.map((entry) => [String(entry._id), entry]));
+        const completed = byId.get(digest) || byId.get(legacyDigest);
+        if (completed) {
+          if (
+            existingByRow.size !== documentsToInsert.length ||
+            completed.snapshot !== snapshot(existingByRow.values())
+          )
+            return reviewAgain;
+          return {
+            status: true,
+            data: [],
+            message:
+              'Import already completed. ' +
+              existingByRow.size +
+              ' unchanged. No items were written.',
+          };
+        }
+        if (ordinary) {
+          const guard = byId.get(fileKey(digest)) || byId.get(fileKey(legacyDigest));
+          const originalRows = new Set();
+          const originalStock = new Set();
+          for (const entry of entries) {
+            if (entry.members) {
+              related = true;
+              if (entry !== guard) {
+                if (entry.rowVersion !== 2) {
+                  // A legacy hash cannot establish equivalence after reordering.
+                  // Require review before restoring stock or recreating a member.
+                  const legacyMembers = new Set(entry.members);
+                  if (
+                    accepted.some(
+                      (item, i) =>
+                        legacyMembers.has(members[i]) &&
+                        Number(existingByRow.get(item)?.available_quantity) !==
+                          item.available_quantity
+                    )
+                  )
+                    return reviewAgain;
+                }
+                for (const key of entry.stockKeys || []) originalStock.add(key);
+                for (const row of entry.originalRows || []) originalRows.add(row);
+              }
+            }
+            // Preserve evidence from interruptions predating file guards.
+            if (entry.recovered && entry.digest !== digest && branchObjectId.equals(entry.branchId))
+              archives.add(entry.digest);
+          }
+          if (guard && !entries.some((entry) => entry.digest === digest && !entry.done))
+            return reviewAgain;
+          if (
+            // A legacy CSV may omit location, or a mixed file may edit
+            // another field while carrying the original pre-sale quantity.
+            stockKeys.some(
+              (key, i) =>
+                originalStock.has(key) &&
+                Number(existingByRow.get(accepted[i])?.available_quantity) !==
+                  accepted[i].available_quantity
+            ) ||
+            rowKeys.some((key) => originalRows.has(key)) ||
+            accepted.some((item) => originalRows.has(fingerprint(item)))
+          )
+            return reviewAgain;
+          const currentIds = new Set(ids.map(String));
+          for (const entry of entries) {
+            if (entry.digest !== digest && entry.digest !== legacyDigest) continue;
+            if (entry.recovered || (!entry.done && !currentIds.has(String(entry._id))))
+              return reviewAgain;
+          }
+        }
+        for (const [item, existing] of existingByRow) {
+          const entry = byId.get(String(existing._id));
+          if (!entry) continue;
+          const applied = entry.stamp?.equals?.(existing.last_import_write);
+          const same =
+            ordinary &&
+            (entry.digest === digest || entry.digest === legacyDigest) &&
+            branchObjectId.equals(entry.branchId);
+          if (entry.done) {
+            if (applied && same) receipts.set(item, entry);
+            continue;
+          }
+          // A prepared intent without its stamp never proves an item write.
+          if (
+            !applied &&
+            same &&
+            entry.stamp &&
+            entry.oldValues &&
+            entry.newValues &&
+            String(entry.prior ?? '') === String(existing.last_import_write ?? '') &&
+            JSON.stringify(signature(existing)) === JSON.stringify(entry.before)
+          ) {
+            prepared.set(item, entry);
+            continue;
+          }
+          if (!applied || !same || !entry.at || !entry.oldValues || !entry.newValues) {
+            return {
+              status: false,
+              code: 'stale_catalog_review',
+              message:
+                'An import is unfinished. Review the original CSV and outlet before retrying.',
+            };
+          }
+          pending.push(entry);
+          receipts.set(item, entry);
+        }
+      }
+      if (pending.length) archives.add(digest);
+      for (const key of archives) {
+        await ledger.updateOne(
+          { _id: fileKey(key), license: licenseObjectId, branchId: branchObjectId },
+          {
+            $setOnInsert: {
+              members,
+              rowVersion: 2,
+              stockKeys: key === digest ? stockKeys : [],
+              originalRows: key === digest ? rowKeys : [],
+            },
+          },
+          { upsert: true }
+        );
+      }
+      let repaired = 0;
+      for (const intent of pending) repaired += await finishHistory(intent._id, intent, true);
+      const skipped = [];
+      if (pending.length) {
+        for (const [item, entry] of receipts) {
+          resumed.set(item, { id: entry._id, ordinary: true });
+          skipped.push(existingByRow.get(item));
+        }
       }
 
       const branchName = context.branchName || '';
@@ -7873,7 +8278,8 @@ class ItemRepository extends BaseModel {
       for (const [index, items] of documentsToInsert.entries()) {
         if (resumed.has(items)) {
           const checkpoint = resumed.get(items);
-          (checkpoint.before ? updatedIds : insertedIds).push(checkpoint.id);
+          if (!checkpoint.ordinary)
+            (checkpoint.before ? updatedIds : insertedIds).push(checkpoint.id);
           writtenByName.set(items.name.toLowerCase(), String(checkpoint.id));
           continue;
         }
@@ -8389,6 +8795,7 @@ class ItemRepository extends BaseModel {
         const matched = existingByRow.get(items);
 
         Object.assign(updateData, dish.fields);
+        if (items.stock_locations) updateData.stock_locations = items.stock_locations;
         /* Per nutrient, not per dish: a file with only a calories column
            leaves the protein figure alone. */
         const carriedNutrition = dishColumns.mergeNutrition(
@@ -8433,6 +8840,7 @@ class ItemRepository extends BaseModel {
             unit_id: updateData.unit_id,
             unit: updateData.unit,
             ...dish.fields,
+            ...(items.stock_locations ? { stock_locations: items.stock_locations } : {}),
             ...(carriedNutrition ? { nutrition: carriedNutrition } : {}),
             updated_date: now,
             updated_by: userName,
@@ -8469,6 +8877,43 @@ class ItemRepository extends BaseModel {
             setFields.last_import_write = write.stamp;
             expected.last_import_write = { $ne: write.stamp };
           }
+          const intent =
+            prepared.get(items) ||
+            (ordinary && {
+              license: licenseObjectId,
+              prior: matched.last_import_write ?? null,
+              before: signature(matched),
+              branchId: branchObjectId,
+              digest,
+              stamp: new ObjectId(),
+              at: now,
+              name: setFields.name,
+              userId,
+              userName,
+              oldValues: tracked(matched),
+              newValues: tracked(setFields),
+            });
+          if (intent) {
+            if (!prepared.has(items)) {
+              // The write lock is process-local. Never replace an unfinished
+              // intent from another worker, even if its item still looks old.
+              await ledger.replaceOne(
+                { _id: matched._id, license: licenseObjectId, done: true },
+                intent,
+                { upsert: true }
+              );
+            } else if (JSON.stringify(intent.newValues) !== JSON.stringify(tracked(setFields))) {
+              throw new Error('The resolved item changed. Review the file again.');
+            }
+            setFields.last_import_write = intent.stamp;
+            expected.last_import_write = intent.prior;
+            Object.assign(expected, {
+              license: licenseObjectId,
+              updated_date: matched.updated_date ?? null,
+              selling_price: matched.selling_price ?? null,
+              available_quantity: matched.available_quantity ?? null,
+            });
+          }
           const itemWrite = await collection.updateOne(
             {
               _id: matched._id,
@@ -8479,6 +8924,21 @@ class ItemRepository extends BaseModel {
             options
           );
           if (!itemWrite.matchedCount) {
+            if (intent) {
+              // A concurrent resume may already have applied this stamp.
+              const current = await collection.findOne({
+                _id: matched._id,
+                license: licenseObjectId,
+              });
+              if (current && !intent.stamp.equals(current.last_import_write)) {
+                await ledger.deleteOne({
+                  _id: matched._id,
+                  stamp: intent.stamp,
+                  done: { $ne: true },
+                });
+              }
+              throw new Error('The item changed. Review the file again.');
+            }
             if (context.expectedCatalog) {
               const written = insertedIds.length + updatedIds.length;
               if (options.session)
@@ -8503,17 +8963,17 @@ class ItemRepository extends BaseModel {
           updatedIds.push(matched._id);
           writtenId = matched._id;
           // A re-import that changed any tracked field is history like any other.
-          const history = this.logItemChanges(
-            { _id: matched._id, name: setFields.name, branch_id: branchObjectId },
-            matched,
-            setFields,
-            { userName, userId },
-            'Import',
-            options.session,
-            write && { importStamp: write.stamp, at: write.at }
-          );
-          if (options.session || journal) await history;
-          else await history.catch(() => {});
+          if (intent) await finishHistory(matched._id, intent, false);
+          else
+            await this.logItemChanges(
+              { _id: matched._id, name: setFields.name, branch_id: branchObjectId },
+              matched,
+              setFields,
+              { userName, userId },
+              'Import',
+              options.session,
+              write && { importStamp: write.stamp, at: write.at }
+            );
         } else {
           const itemDocument = { ...insertData, ...updateData };
           const write = await journal?.prepare(index, null, null);
@@ -8540,8 +9000,9 @@ class ItemRepository extends BaseModel {
         options,
       });
 
-      if (insertedIds.length > 0 || updatedIds.length > 0) {
-        await require('../services/catalogue-sharing').automatic([...insertedIds, ...updatedIds]);
+      if (insertedIds.length || updatedIds.length || skipped.length) {
+        if (insertedIds.length || updatedIds.length)
+          await require('../services/catalogue-sharing').automatic([...insertedIds, ...updatedIds]);
         const touched = await collection
           .find(
             { _id: { $in: [...insertedIds, ...updatedIds] }, license: licenseObjectId },
@@ -8551,9 +9012,28 @@ class ItemRepository extends BaseModel {
         const parts = [];
         if (insertedIds.length) parts.push(`${insertedIds.length} added`);
         if (updatedIds.length) parts.push(`${updatedIds.length} updated`);
+        if (skipped.length || related || archives.size) {
+          if (skipped.length + touched.length !== documentsToInsert.length)
+            throw new Error('Recovery incomplete. Review the items before continuing.');
+          await ledger.insertOne({
+            _id: digest,
+            license: licenseObjectId,
+            branchId: branchObjectId,
+            snapshot: snapshot([...skipped, ...touched]),
+          });
+        }
+        if (skipped.length) {
+          parts.push(skipped.length + ' previously saved');
+          if (repaired)
+            parts.push(repaired + (repaired === 1 ? ' history repair' : ' history repairs'));
+        }
         return {
           status: true,
-          data: touched.map((i) => BaseModel.simplifyFields(i)),
+          data: touched.map((record) => {
+            const item = { ...record };
+            delete item.last_import_write;
+            return BaseModel.simplifyFields(item);
+          }),
           message: `Import complete: ${parts.join(', ')}${this._importNotesSuffix(importNotes)}`,
         };
       }
