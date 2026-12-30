@@ -19,7 +19,7 @@ test('100 interrupted signed version switches recover without rewriting shop sta
   const original = structuredClone(namespace);
   // Exercise offline version switching only. No customer database or worker is opened.
   const db = { collection(name) {
-    assert.ok(['extension_namespaces', 'extension_installations'].includes(name));
+    assert.ok(['extension_namespaces', 'extension_installations', 'extension_payments'].includes(name));
     return { find: () => ({ toArray: async () => name === 'extension_namespaces' ? [namespace] : [] }) };
   } };
   const releases = [];

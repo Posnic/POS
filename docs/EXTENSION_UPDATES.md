@@ -346,6 +346,12 @@ When **Install or update** reports a changed or unverifiable approval, cancel th
 
 On a connection failure, retry or use an authorized local ZIP. Existing installations and emergency recovery remain separate.
 
+### When installed files change during a command
+
+The host checks the signed package and active version before calling a worker and again before accepting its reply. A missing or changed package, even one signed with the same version number, or an unfinished activation stops the command. Preserve pending records and inspect the installed version in Recovery. Restore the exact approved package or finish the interrupted activation before retrying.
+
+Discarding a reply cannot undo an operation already accepted by a payment or accounting provider. Check the original transaction reference and reconcile its status before repeating a sale, refund or accounting entry.
+
 ### Recover an interrupted cash sale
 
 1. Keep the affected extension disabled. In **Extensions → Recovery**, choose

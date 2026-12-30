@@ -294,27 +294,46 @@ async function scanInstalled({ root, publicKey, db, queueFailures, startup }) {
         throw new Error('extension_identity_mismatch');
       const { packageDigest } = verified;
       const identity = { id: entry.name, version, packageDigest };
+      const changed = (code = 'extension_install_digest_changed') => {
+        throw Object.assign(new Error(code), { code, status: 409 });
+      };
       const assertRelease = () => {
         startup.check();
         require('./extension-release-review').assertApprovedPackage(root, identity);
+        let active, journal;
+        try {
+          journal = fs.lstatSync(path.join(directory, 'activation.pending.json'), {
+            throwIfNoEntry: false,
+          });
+          active = readExtensionFile(pointer, 100).toString('utf8').trim();
+        } catch {
+          changed();
+        }
+        if (journal) changed('extension_activation_recovery_required');
+        if (active !== version) changed();
+      };
+      const verifyInstalled = () => {
+        assertRelease();
+        let current;
+        try {
+          current = loadVerifiedDirectory(path.join(directory, 'versions', version), publicKey);
+        } catch (error) {
+          if (/^extension_[a-z_]+$/.test(error.code)) changed(error.code);
+          // Do not expose filesystem paths or fragments of unreadable package files.
+          changed();
+        }
+        if (current.packageDigest !== packageDigest) changed();
+        return current.descriptor;
       };
       assertRelease();
-      // The pointer and cached descriptor do not authorize future invocations.
-      // Re-read the signed files before dispatching from a long-lived process.
       const descriptor = { ...verified.descriptor, assertRelease };
       for (const method of ['plan', 'finalize', 'readContext', 'readReceipt']) {
         if (typeof descriptor[method] !== 'function') continue;
         descriptor[method] = async (...args) => {
-          assertRelease();
-          const current = loadVerifiedDirectory(
-            path.join(directory, 'versions', version),
-            publicKey
-          );
-          if (current.packageDigest !== packageDigest)
-            throw Error('extension_install_digest_changed');
-          const reply = await current.descriptor[method](...args);
-          // A release can be withdrawn or the runtime stopped during the call.
-          assertRelease();
+          const current = verifyInstalled();
+          const reply = await current[method](...args);
+          // Recovery or a disk failure during execution invalidates the reply.
+          verifyInstalled();
           return reply;
         };
       }

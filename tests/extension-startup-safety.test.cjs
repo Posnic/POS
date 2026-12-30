@@ -168,7 +168,7 @@ test('safe mode, shutdown and failed starts invalidate retained workers even aft
   }
 });
 
-test('in-flight replies lose authority when stopped or withdrawn', async t => {
+test('in-flight replies lose authority when stopped, withdrawn or changed on disk', async t => {
   const root = fs.mkdtempSync(path.join(os.tmpdir(), 'extension-reply-'));
   t.after(() => {
     runtime.clear();
@@ -191,6 +191,38 @@ test('in-flight replies lose authority when stopped or withdrawn', async t => {
     finish({ state: {} });
     await assert.rejects(plan, { code: 'extension_release_withdrawn' });
     status = 'approved';
+    const file = path.join(root, id, 'versions', version, 'manifest.json');
+    const bytes = fs.readFileSync(file);
+    const changed = { code: 'extension_install_digest_changed' };
+    const interrupted = worker.finalize({}, []);
+    fs.writeFileSync(file, bytes.subarray(0, 10));
+    finish({ state: { revision: 99 } });
+    await assert.rejects(interrupted, changed);
+    fs.writeFileSync(file, bytes);
+    const replaced = worker.plan({});
+    assert.notEqual(signed(root, version, false, { revision: 2 }), packageDigest);
+    finish({ state: {} });
+    await assert.rejects(replaced, changed);
+    await assert.rejects(worker.plan({}), changed);
+    assert.equal(signed(root, version), packageDigest);
+    const pointer = path.join(root, id, 'current');
+    const moved = worker.plan({});
+    fs.writeFileSync(pointer, '2.0.0');
+    finish({ state: {} });
+    await assert.rejects(moved, changed);
+    assert.throws(worker.assertRelease, changed);
+    fs.writeFileSync(pointer, version);
+    const journal = path.join(root, id, 'activation.pending.json');
+    const pending = worker.plan({});
+    fs.writeFileSync(journal, '{}');
+    finish({ state: {} });
+    await assert.rejects(pending, { code: 'extension_activation_recovery_required' });
+    await assert.rejects(worker.plan({}), { code: 'extension_activation_recovery_required' });
+    fs.unlinkSync(journal);
+    const recovered = worker.plan({});
+    finish({ state: { revision: 1 } });
+    assert.deepEqual(await recovered, { state: { revision: 1 } });
+    t.diagnostic('Incomplete files, a different signed package at the same version, a moved pointer and an unfinished activation each stopped a pending reply. Restored files allowed a fresh call.');
     const result = worker.finalize({}, []);
     await loader.initializeInstalledExtensions({ safeMode: true });
     finish({});
