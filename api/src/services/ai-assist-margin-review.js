@@ -6,7 +6,30 @@ const netPrice = require('./ai-assist-net-price');
 const demo = require('./demo-data');
 const intent = 'margin_review';
 
+// A margin goal alone asks for advice. Only a separate price change request
+// can create an approval proposal.
+function marginGoal(text) {
+  const q = text
+    .trim()
+    .replace(/[.?!]+$/, '')
+    .replace(/\s+/g, ' ');
+  const lead = q.replace(
+    /^(?:(?:please|can you|could you|help me|how (?:can|do) (?:i|we)) )?(?:keep|maintain|achieve|reach|target) /i,
+    ''
+  );
+  if (lead === q) return null;
+  return (
+    /^(?:(?:my|our|the) )?(?:gross )?(?:profit )?margins? (?:at |of )?(?:at least )?(\d{1,2}(?:\.\d{1,2})?)\s*(?:%|percent)$/i.exec(
+      lead
+    ) ||
+    /^(?:at least )?(?:a )?(\d{1,2}(?:\.\d{1,2})?)\s*(?:%|percent) (?:gross )?(?:profit )?margins?$/i.exec(
+      lead
+    )
+  );
+}
+
 function requested(text) {
+  if (marginGoal(text)) return true;
   return (
     /\b(?:suggest|recommend|review|propose|improve|optimi[sz]e|should|simulate|preview)\w*\b/i.test(
       text
@@ -16,6 +39,8 @@ function requested(text) {
   );
 }
 function target(text) {
+  const goal = marginGoal(text);
+  if (goal) return Math.round(Number(goal[1]) * 100) || null;
   const q = text
     .toLowerCase()
     .trim()

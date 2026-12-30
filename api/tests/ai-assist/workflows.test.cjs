@@ -71373,6 +71373,15 @@ test('pricing recommendations reconcile target margins, constraints, permissions
   assert.equal(follow.presentation.rows[0][5],'14.29');
   const explicit=await ask('Suggest prices for a 12.5% margin');
   assert.equal(explicit.bps,1250,explicit.answer);
+  for(const prompt of ['Keep my margin at 25%', 'Maintain a 25 percent gross margin', 'How can we reach 25% profit margin?']){
+    const advice=await ask(prompt);
+    assert.equal(advice.intent,'margin_review',advice.answer);
+    assert.equal(advice.bps,2500);
+    assert.deepEqual(advice.presentation.rows,rows);
+    assert.ok(!advice.proposal);
+  }
+  assert.equal((await ask('Keep our gross profit margin at 12.5%')).bps,1250);
+  assert.deepEqual(await products.find(scope).toArray(),before);
   const indirect=[];
   for(const prompt of ['Where could we charge more to make a better profit per item?', 'Which items should we reprice to earn higher margins?']){
     const reply=await ask(prompt);
