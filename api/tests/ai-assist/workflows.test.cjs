@@ -53039,6 +53039,68 @@ if(process.env.ASSIST_OUTLET_WEB)for(const mode of ['lost','kept','bills','compa
   }
 });
 
+test('outlet sales leaders use branch totals, switch metrics and preserve direction across dates',async t=>{
+ const shops=db.collection('branches'),users=db.collection('users'),sales=db.collection('sales');
+ const river=new ObjectId(),market=new ObjectId(),foreign=new ObjectId();
+ t.after(()=>shops.deleteMany({_id:{$in:[river,market,foreign]}}));
+ await shops.insertMany([[river,'River','INR'],[market,'Market','INR'],[foreign,'Gulf','KWD']].map(([_id,branch_name,currency])=>({_id,branch_name,currency,license})));
+ const assign=ids=>users.updateOne({_id:owner},{$set:{branch_access:ids.map(branch_id=>({branch_id}))}});
+ await assign([branch,river,market,foreign]);
+ const bill={...scope,date:new Date(),sale_process:'Add',payment_status:'Paid'};
+ await sales.insertMany([[branch,100],[river,20],[market,40],[market,80],[foreign,999],[otherBranch,1000]].map(([branch_id,sales_total])=>({...bill,branch_id,sales_total})));
+ await sales.insertMany([{...bill,branch_id:river,sales_total:900,payment_status:'Cancelled'},
+   {...bill,branch_id:river,sales_total:300,date:new Date(bill.date.getTime()-86400000)}]);
+ const comparison=await ask('compare my stores by sales today');
+ assert.equal(comparison.intent,'outlet_comparison',comparison.answer);
+ const question='Which branch has the highest sales today?';
+ const start=await ask(question);
+ assert.equal(start.intent,'outlet_sales_ranking');
+ assert.deepEqual(start.presentations.find(p=>p.title.includes('INR')).rows,[['Market',120,2],['Test outlet',100,1],['River',20,1]]);
+ assert.match(start.answer,/Market had the highest recorded sales at INR 120\.00/);
+ assert.match(start.answer,/KWD has only one outlet/);
+ const next=question=>post('ask',{question,conversation_id:start.conversation_id});
+ const few=await next('and the lowest?');
+ assert.match(few.answer,/River had the lowest recorded sales at INR 20\.00/);
+ const counts=await next('and by number of bills?');
+ assert.match(counts.answer,/tied for the fewest recorded bills/);
+ const most=await next('and the most?');
+ assert.match(most.answer,/Market had the most recorded bills \(2\)/);
+ const revenue=await next('what about by revenue?');
+ assert.match(revenue.answer,/Market had the highest/);
+ const yesterday=await next('and yesterday?');
+ assert.match(yesterday.answer,/River had the highest recorded sales at INR 300\.00/);
+ assert.equal(yesterday.period,'yesterday');
+ await sales.insertOne({...bill,branch_id:river,sales_total:100});
+ assert.match((await ask('which store did better today?')).answer,/Market and River tied for the highest/);
+ await assign([branch,river]);
+ const fresh=await next('and the lowest?');
+ assert.equal(fresh.period,'yesterday');
+ assert.doesNotMatch(JSON.stringify(fresh),/Market|Gulf/);
+ const history=await call(assistant+'history/'+start.conversation_id);
+ assert.ok(!JSON.stringify(history.messages).includes('Market'));
+ await post('ask',{question},{bearer:staffToken,status:403});
+});
+
+test('outlet superlatives never substitute a single receipt or local profit for unsupported filters',async()=>{
+ for(const question of ['which branch has the highest sales for Tea?','which branch made the least profit?','which shop had the fewest customers?']){
+   const r=await ask(question);
+   assert.equal(r.intent,'clarification',r.answer);
+   assert.match(r.answer,/total recorded sales or bill count/);
+   assert.ok(!r.presentation&&!r.presentations);
+ }
+});
+
+test('outlet ranking in Community explains comparable periods and currencies without live results',async()=>{
+ cloud=false;subscriptionState='community';
+ for(const [question,expected] of [['which outlet sold the most today?',/same currency/],['which shop had the most bills today?',/completed bills/]]){
+   const r=await ask(question);
+   assert.match(r.answer,/each assigned branch.*same period/);
+   assert.match(r.answer,expected);
+   assert.equal(r.answer.split('\n').length,2);
+   assert.ok(!r.presentation&&!r.presentations);
+ }
+});
+
 test('weakest outlet ranks recorded sales within currency and rechecks branch assignments',async t=>{
   const shops=db.collection('branches'),users=db.collection('users'),sales=db.collection('sales');
   const second=new ObjectId(),third=new ObjectId(),foreign=new ObjectId();

@@ -2718,7 +2718,10 @@ class AskPosnicController {
         preferences.store_conversations &&
         previousTurn?.invoice_retry &&
         routing.invoiceCorrection(question, previousTurn, req.tenantContext.branchId);
+      const outletReply =
+        preferences.store_conversations && (await outletInsights.rankingFollowup(req, question));
       const followup =
+        outletReply ||
         (pendingInvoice?.newPeriod && { period: pendingInvoice.newPeriod }) ||
         datedIncome ||
         spending.switchReport(expenseChange, priorAnswer, req.tenantContext.branchId) ||
@@ -3625,6 +3628,14 @@ class AskPosnicController {
             requireLastMessage: true,
           })
         )?.manual_cash_branch === String(req.tenantContext.branchId);
+      if (req.assistAccess.cloud && outletInsights.unsupportedRanking(question)) {
+        followup.clarification =
+          'I can rank assigned outlets by total recorded sales or bill count for a period. Which would you like?';
+        followup.suggestions = [
+          'Which branch has the highest sales today?',
+          'Which branch has the most bills today?',
+        ];
+      }
       const largestBill = questionIntent === 'largest_bill';
       const peakDay = questionIntent === 'peak_sales_day';
       const peakHour = questionIntent === 'peak_sales_hour';
@@ -4623,6 +4634,15 @@ class AskPosnicController {
           conversation_id,
           ...prompt,
         };
+        if (
+          data.cloud_offer === 'signup' &&
+          ['outlet_bill_ranking', 'outlet_sales_ranking'].includes(intent)
+        ) {
+          data.answer =
+            intent === 'outlet_bill_ranking'
+              ? 'Open Sales Report for each assigned branch and select the same period.\nCompare the number of completed bills.'
+              : 'Open Sales Report for each assigned branch and select the same period.\nCompare recorded sales totals in the same currency.';
+        }
         if (data.cloud_offer === 'signup') {
           const operation = conversation.operationChoice(question);
           if (operation?.lookup === 'return_status')
@@ -6592,12 +6612,32 @@ class AskPosnicController {
       }
       if (['outlet_comparison', 'outlet_sales_ranking', 'outlet_bill_ranking'].includes(intent)) {
         const ranking = intent !== 'outlet_comparison';
+        const direction = ranking && outletInsights.rankingRequest(question);
+        const highest = outletReply
+          ? outletReply.highest
+          : direction
+            ? direction.highest
+            : !!(
+                ranking &&
+                followup.intent === intent &&
+                priorAnswer?.intent === intent &&
+                priorAnswer.highest
+              );
         const result = await outletInsights.read(req, range, model.timeZone);
         const data = {
           intent,
           period,
           ...(ranking
-            ? outletInsights.rankingAnswer(result, period, intent === 'outlet_bill_ranking')
+            ? {
+                ...outletInsights.rankingAnswer(
+                  result,
+                  period,
+                  intent === 'outlet_bill_ranking',
+                  highest
+                ),
+                highest,
+                rankingBranch: String(req.tenantContext.branchId),
+              }
             : outletInsights.answer(result, period)),
           mode: 'direct',
           conversation_id: conversationId,

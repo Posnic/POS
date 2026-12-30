@@ -354,7 +354,101 @@ async function performance(req, prior, range, zone) {
   };
 }
 
-function rankingAnswer(result, period, countBills = false) {
+// Match a whole outlet comparison before receipt or product superlatives.
+// Leave named outlets, filters and other financial measures to their own reports.
+function rankingRequest(question) {
+  const text = question
+    .trim()
+    .toLowerCase()
+    .replace(/[’]/g, "'")
+    .replace(/\s+/g, ' ')
+    .replace(/[?!.]+$/, '')
+    .trim()
+    .replace(/^(?:please |can you |could you )/, '')
+    .replace(/(?:^| )(?:today|yesterday|(?:this|last) (?:week|month|year))$/, '')
+    .trim();
+  if (
+    /^compare (?:my |our |the )?(?:stores|branches|shops|outlets) by (?:sales|revenue)$/.test(text)
+  )
+    return { intent: 'outlet_comparison' };
+  const match =
+    /^(?:which|what) (?:of (?:my|our|the) )?(?:branch(?:es)?|outlets?|stores?|shops?|locations?) (.+)$/.exec(
+      text
+    );
+  if (!match) return;
+  const predicate = match[1]
+    .replace(/^(?:is|was|has|had|did|does|are|were) /, '')
+    .replace(/^the /, '');
+  const bills =
+    /^(most|fewest|least|highest number of|lowest number of) (?:recorded |completed )?(?:bills|transactions|receipts|checkouts)$/.exec(
+      predicate
+    );
+  if (bills) return { intent: 'outlet_bill_ranking', highest: /^(?:most|highest)/.test(bills[1]) };
+  const sales =
+    /^(?:sold|selling|sells|sell|made|making|makes|bringing in|brought in) (?:the )?(most|least)(?: (?:money|revenue|sales))?$/.exec(
+      predicate
+    ) ||
+    /^(highest|lowest|most|least|best|worst) (?:recorded |total )?(?:sales|revenue|takings)$/.exec(
+      predicate
+    ) ||
+    /^(?:(?:doing|performing|performed|performs) (?:the )?)?(best|worst|better|poorly|weakest|strongest|lagging behind)(?: (?:in|by) (?:sales|revenue))?$/.exec(
+      predicate
+    );
+  if (sales)
+    return {
+      intent: 'outlet_sales_ranking',
+      highest: /^(?:highest|most|best|better|strongest)$/.test(sales[1]),
+    };
+}
+
+async function rankingFollowup(req, question) {
+  if (
+    !req.body.conversation_id ||
+    !req.assistAccess.cloud ||
+    req.body.checkout_draft ||
+    req.body.cart_review
+  )
+    return;
+  const match =
+    /^(?:(?:and|what about|how about) )?(?:the )?(highest|lowest|best|worst|most|fewest|by (?:number of )?(?:sales|revenue|bills|receipts|transactions))(?: one| branch| outlet)?[?!]*$/i.exec(
+      question.trim()
+    );
+  if (!match) return;
+  const previous = await platform.previousAnswer(req, req.body.conversation_id, {
+    requireLastMessage: true,
+  });
+  if (
+    !['outlet_sales_ranking', 'outlet_bill_ranking'].includes(previous?.intent) ||
+    previous.rankingBranch !== String(req.tenantContext.branchId)
+  )
+    return;
+  const phrase = match[1].toLowerCase();
+  return {
+    intent: phrase.startsWith('by ')
+      ? /sales|revenue/.test(phrase)
+        ? 'outlet_sales_ranking'
+        : 'outlet_bill_ranking'
+      : previous.intent,
+    highest: phrase.startsWith('by ')
+      ? previous.highest === true
+      : /^(?:highest|best|most)$/.test(phrase),
+    ...(!req.body.period ? { period: previous.period } : {}),
+  };
+}
+
+function unsupportedRanking(question) {
+  return (
+    /^(?:which|what) (?:branch|shop|store|outlet|location) .*\b(?:highest|lowest|most|least|fewest|worst|best)\b/i.test(
+      question.trim()
+    ) &&
+    /\b(?:sales|profit|revenue|bills|customers|margin|transactions|receipts)\b/i.test(question) &&
+    !rankingRequest(question)
+  );
+}
+
+function rankingAnswer(result, period, countBills = false, highest = false) {
+  const order = (a, b) => (highest ? b[1] - a[1] : a[1] - b[1]) || a[0].localeCompare(b[0]);
+  const rank = highest ? (countBills ? 'most' : 'highest') : countBills ? 'fewest' : 'lowest';
   if (countBills) {
     const outlets = new Map();
     for (const record of result.outlets) {
@@ -362,9 +456,7 @@ function rankingAnswer(result, period, countBills = false) {
       outlet.bills += record.transactions;
       outlets.set(record.branch_id, outlet);
     }
-    const rows = Array.from(outlets.values(), (outlet) => [outlet.name, outlet.bills]).sort(
-      (a, b) => a[1] - b[1] || a[0].localeCompare(b[0])
-    );
+    const rows = Array.from(outlets.values(), (outlet) => [outlet.name, outlet.bills]).sort(order);
     const count = rows[0][1];
     const names = rows.filter((row) => row[1] === count).map((row) => row[0]);
     return {
@@ -372,7 +464,8 @@ function rankingAnswer(result, period, countBills = false) {
         rows.length === 1
           ? 'Only one assigned outlet is available, with ' + count + ' recorded bills.'
           : new Intl.ListFormat('en').format(names) +
-            (names.length > 1 ? ' tied for the fewest' : ' had the fewest') +
+            (names.length > 1 ? ' tied for the ' : ' had the ') +
+            rank +
             ' recorded bills (' +
             count +
             ') for ' +
@@ -404,9 +497,7 @@ function rankingAnswer(result, period, countBills = false) {
     presentations = [];
   for (const [currency, outlets] of currencies) {
     const digits = Math.max(...outlets.map((outlet) => outlet.digits));
-    const rows = outlets
-      .map((row) => [row.outlet, row.amount, row.transactions])
-      .sort((a, b) => a[1] - b[1] || a[0].localeCompare(b[0]));
+    const rows = outlets.map((row) => [row.outlet, row.amount, row.transactions]).sort(order);
     const label = currency || 'Unspecified currency';
     const amount = rows[0][1];
     const names = rows.filter((row) => row[1] === amount).map((row) => row[0]);
@@ -418,12 +509,17 @@ function rankingAnswer(result, period, countBills = false) {
           label +
           '. Their amounts are listed separately.'
       );
-    } else if (rows.length === 1)
+    } else if (rows.length > 1 && rows.every((row) => row[2] === 0))
+      summaries.push(
+        'No recorded sales in ' + label + ' for ' + String(period).replace(/_/g, ' ') + '.'
+      );
+    else if (rows.length === 1)
       summaries.push(label + ' has only one outlet in this comparison (' + names[0] + ').');
     else
       summaries.push(
         new Intl.ListFormat('en').format(names) +
-          (names.length > 1 ? ' tied for the lowest' : ' had the lowest') +
+          (names.length > 1 ? ' tied for the ' : ' had the ') +
+          rank +
           ' recorded sales at ' +
           label +
           ' ' +
@@ -532,6 +628,9 @@ module.exports = {
   read,
   answer,
   rankingAnswer,
+  rankingRequest,
+  rankingFollowup,
+  unsupportedRanking,
   performance,
   historyAccess,
   canReadSaved,

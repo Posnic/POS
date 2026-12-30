@@ -679,6 +679,8 @@ function isTenderCollection(question) {
 }
 
 function intentFrom(question) {
+  const ranking = require('./ask-posnic-outlet-insights.service').rankingRequest(question);
+  if (ranking) return ranking.intent;
   if (productComparison(question)) return 'comparison';
   if (require('./ai-assist-team-metrics').cashierMetric(question)) return 'cashier_comparison';
   if (require('./ai-assist-income-language').soldCost(question)) return 'cost_of_goods_sold';
