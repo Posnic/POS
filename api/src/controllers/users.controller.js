@@ -635,36 +635,44 @@ class UsersController extends BaseController {
 
   async logOut(req, res) {
     try {
-      console.log('🔥 LOGOUT METHOD CALLED!');
-      console.log('🔥 Request URL:', req.url);
-      console.log('🔥 Request method:', req.method);
-
-      try {
-        if (req.webPosRegistration)
-          await require('../utils/web-pos-registration').active(
+      let confirmed = true;
+      if (req.webPosRegistration) {
+        try {
+          confirmed = await require('../utils/web-pos-registration').active(
             req.webPosRegistration,
             req.user,
             null,
             true
           );
+        } catch {
+          confirmed = false;
+        }
+      }
+      try {
         await sessionFilterUtil.close(req);
       } catch (dbError) {
-        console.error('❌ Error updating session record:', dbError.message);
+        console.error('Error updating session record:', dbError.message);
       }
 
-      // Destroy Express session
+      // A registration and its Express session are separate writes. Always
+      // attempt both, and clear the browser cookie even on a store failure.
       if (req.session) {
-        req.session.destroy((err) => {
-          if (err) {
-            console.error('❌ Error destroying Express session:', err);
-          } else {
-          }
+        try {
+          await new Promise((resolve, reject) => {
+            req.session.destroy((err) => (err ? reject(err) : resolve()));
+          });
+        } catch {
+          confirmed = false;
+        }
+      }
+      res.clearCookie('jwt', authCookieOptions());
+      if (!confirmed) {
+        return res.status(503).json({
+          type: 'error',
+          message: 'Sign-out could not be confirmed. Check this device before leaving it.',
+          data: null,
         });
       }
-
-      // Clear JWT cookie
-      res.clearCookie('jwt', authCookieOptions());
-
       return res.status(200).json({
         type: 'success',
         message: 'User logout successfully',

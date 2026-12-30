@@ -18,7 +18,7 @@ const { authCookieOptions } = require('../utils/auth-cookie');
 const handsets = require('../utils/handsets');
 const authVersion = require('../utils/auth-version');
 
-const continueWithTenant = async (req, res, next, currentUser, registration) => {
+const continueWithTenant = async (req, res, next, currentUser, registration, onBranchLoss) => {
   if (currentUser.activate === false || currentUser.isActive === false) {
     return res.status(401).json({ type: 'error', message: 'This account is disabled.' });
   }
@@ -115,6 +115,18 @@ const continueWithTenant = async (req, res, next, currentUser, registration) => 
         .json({ error: { code: error.code || 'CAPTAIN_PERMISSION', message: error.message } });
     }
     if (error instanceof TenantContextError) {
+      // A verified Web POS registration can outlive its working branch.
+      // Only the logout route supplies a terminal handler. Never continue
+      // to a branch operation or silently switch to another outlet.
+      if (
+        error.code === 'BRANCH_UNAVAILABLE' &&
+        req.webPosRegistration &&
+        !req.handsetDevice &&
+        !req.captainSession &&
+        typeof onBranchLoss === 'function'
+      ) {
+        return onBranchLoss(req, res);
+      }
       return res.status(error.statusCode).json({
         ...(error.code ? { code: error.code } : {}),
         type: 'error',
@@ -387,7 +399,7 @@ const findUserByApiKey = async (key) => {
   return model.findOne({ apikey: key }).select('+apikey +license +branch_access').lean();
 };
 
-const protect = async (req, res, next) => {
+const protect = async (req, res, next, onBranchLoss = undefined) => {
   try {
     /*
      * 0) An API key, if one was sent.
@@ -429,7 +441,14 @@ const protect = async (req, res, next) => {
       try {
         const currentUser = await findUserByIdentifier(req.session.userId);
         if (currentUser && authVersion.current(currentUser, req.session)) {
-          return continueWithTenant(req, res, next, currentUser, req.session.webPosRegistration);
+          return continueWithTenant(
+            req,
+            res,
+            next,
+            currentUser,
+            req.session.webPosRegistration,
+            onBranchLoss
+          );
         }
         // If session userId is invalid, fall through to JWT-based restore
       } catch (e) {
@@ -509,7 +528,14 @@ const protect = async (req, res, next) => {
     }
 
     // GRANT ACCESS TO PROTECTED ROUTE
-    return continueWithTenant(req, res, next, currentUser, decoded.webPosRegistration);
+    return continueWithTenant(
+      req,
+      res,
+      next,
+      currentUser,
+      decoded.webPosRegistration,
+      onBranchLoss
+    );
   } catch (error) {
     next(error);
   }

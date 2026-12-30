@@ -563,6 +563,26 @@ describe('legacyVerifyLogin', () => {
 // logOut
 // ═══════════════════════════════════════════════════════════════════════════════
 describe('logOut', () => {
+  test('waits for the store and reports unconfirmed sign-out on failure', async () => {
+    let finish;
+    const req = mockReq({
+      session: {
+        destroy: (done) => {
+          finish = done;
+        },
+      },
+    });
+    const res = mockRes();
+    const logout = ctrl.logOut(req, res);
+    await new Promise((resolve) => setImmediate(resolve));
+    expect(res.status).not.toHaveBeenCalled();
+    finish(new Error('private store detail'));
+    await logout;
+    expect(res.clearCookie).toHaveBeenCalledWith('jwt', expect.any(Object));
+    expect(res.status).toHaveBeenCalledWith(503);
+    expect(res.json).toHaveBeenCalledWith(expect.objectContaining({ type: 'error' }));
+    expect(JSON.stringify(res.json.mock.calls)).not.toContain('private store detail');
+  });
   test('200 and clears jwt cookie', async () => {
     const req = mockReq({ session: { destroy: jest.fn((cb) => cb()) } });
     const res = mockRes();

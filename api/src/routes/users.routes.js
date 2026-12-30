@@ -101,6 +101,12 @@ router.get('/verify-token', protect, (req, res) => {
   });
 });
 
+// Sign-out must still end this browser's registration after a branch reassignment.
+const logOut = bindController(userController.logOut);
+const protectLogout = (req, res, next) => protect(req, res, next, logOut);
+router.get('/logOut', protectLogout, logOut);
+router.post('/logOut', protectLogout, logOut);
+
 // Protected routes (require authentication)
 router.use(protect);
 
@@ -183,10 +189,6 @@ router.post(
   handleValidationErrors,
   bindController(userController.userProfile)
 );
-
-// PHP: logOut() - Logout user
-router.get('/logOut', protect, bindController(userController.logOut));
-router.post('/logOut', protect, bindController(userController.logOut));
 
 // PHP: changeBranch() - Change active branch
 router.post(
