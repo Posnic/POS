@@ -146,13 +146,70 @@ async function installedSources(db, scope, { includePin = false } = {}) {
   }
   return sources.sort((a, b) => a.id.localeCompare(b.id));
 }
-// A resumed repository install depends on the exact packages reused at
-// review. Keep only a digest in the branch consent and its audit history.
-function selectionDigest(asset, packageDigest, locks) {
-  return crypto
-    .createHash('sha256')
-    .update(JSON.stringify([dependencies.lock(asset, packageDigest), locks]))
-    .digest('hex');
+// Preserve existing reuse-only fingerprints while binding new selections
+// to every release in this repository, including those awaiting staging.
+function selectionDigest(asset, packageDigest, locks, companions) {
+  const parts = [dependencies.lock(asset, packageDigest), locks];
+  if (companions) parts.push(companions);
+  return crypto.createHash('sha256').update(JSON.stringify(parts)).digest('hex');
+}
+// These releases were selected together but have separate access decisions.
+// A sibling may be staged after this target. Resolve its verified package
+// from this branch only, without inheriting another package's approval.
+async function stagedSelection(db, branch, target, companions, reused) {
+  if (!Array.isArray(companions) || !companions.length || companions.length + reused.length >= 50)
+    throw Error('invalid_selection');
+  const pins = await db
+    .collection('extension_release_pins')
+    .find(
+      {
+        ...branch,
+        $or: companions.map((item) => ({
+          extensionId: item.id,
+          'source.assetId': item.assetId,
+          'source.sha256': item.sha256,
+        })),
+      },
+      {
+        projection: {
+          extensionId: 1,
+          packageDigest: 1,
+          'source.id': 1,
+          'source.tag': 1,
+          'source.asset': 1,
+          'source.assetId': 1,
+          'source.repository': 1,
+          'source.version': 1,
+          'source.sha256': 1,
+        },
+      }
+    )
+    .limit(companions.length + 1)
+    .toArray();
+  const group = dependencies.lock(target.source, target.packageDigest);
+  for (const item of reused)
+    Object.assign(group.extensions, dependencies.lock(item, item.packageDigest).extensions);
+  for (const item of companions) {
+    const matches = pins.filter((pin) => pin.extensionId === item.id);
+    const pin = matches[0];
+    if (
+      matches.length !== 1 ||
+      item.repository !== target.source.repository ||
+      pin.source.id !== item.id ||
+      pin.source.repository !== item.repository ||
+      pin.source.tag !== item.tag ||
+      pin.source.asset !== item.asset ||
+      pin.source.version !== item.version ||
+      pin.source.assetId !== item.assetId ||
+      pin.source.sha256 !== item.sha256 ||
+      (item.lockedDigest && pin.packageDigest !== item.lockedDigest)
+    )
+      throw Error('missing_selection');
+    Object.assign(group.extensions, dependencies.lock(item, pin.packageDigest).extensions);
+  }
+  if (Object.keys(group.extensions).length !== 1 + companions.length + reused.length)
+    throw Error('invalid_selection');
+  return dependencies.parse(group).filter((item) => item.id !== target.extensionId);
 }
 async function checkSelection(db, scope, target, expected, config, deferUntilCommit = false) {
   const access = require('./extension-access');
@@ -170,25 +227,35 @@ async function checkSelection(db, scope, target, expected, config, deferUntilCom
     const filter = access.key(scope, target);
     const pin = await db.collection('extension_release_pins').findOne({ ...filter, packageDigest });
     const locks = pin?.source?.reused;
-    if (locks === undefined && expected === undefined) return;
-    if (!locks || expected !== selectionDigest(pin.source, packageDigest, locks)) changed();
-    const entries = dependencies.parse(locks);
+    const companions = pin?.source?.companions;
+    if (locks === undefined && companions === undefined && expected === undefined) return;
+    if (
+      (!locks && !companions) ||
+      expected !== selectionDigest(pin.source, packageDigest, locks, companions)
+    )
+      changed();
+    const branch = { license: filter.license, branch_id: filter.branch_id };
+    const reused = locks ? dependencies.parse(locks) : [];
+    const entries = companions
+      ? await stagedSelection(db, branch, pin, companions, reused)
+      : reused;
     if (
       entries.some(
         (item) => item.id === id || !item.packageDigest || item.repository !== pin.source.repository
       )
     )
       changed();
-    const branch = { license: filter.license, branch_id: filter.branch_id };
-    const installed = await installedSources(
-      db,
-      { license: filter.license, branchId: filter.branch_id },
-      { includePin: true }
-    );
+    const installed = !reused.length
+      ? []
+      : await installedSources(
+          db,
+          { license: filter.license, branchId: filter.branch_id },
+          { includePin: true }
+        );
     const rows = await db
       .collection('extension_installations')
       .find(
-        { ...branch, extensionId: { $in: entries.map((item) => item.id) }, enabled: true },
+        { ...branch, extensionId: { $in: entries.map((item) => item.id) } },
         {
           projection: {
             extensionId: 1,
@@ -201,7 +268,37 @@ async function checkSelection(db, scope, target, expected, config, deferUntilCom
       )
       .limit(entries.length + 1)
       .toArray();
-    if (rows.length !== entries.length) changed();
+    if (new Set(rows.map((row) => row.extensionId)).size !== rows.length) changed();
+    const pendingIds = companions?.map((item) => item.id) || [];
+    const activation = require('./extension-activation');
+    let namespaces = [];
+    if (pendingIds.length) {
+      // The active version is host-wide. Check retained data for every branch
+      // without returning branch names, payment details or business records.
+      const selection = { $in: pendingIds };
+      if (await activation.checkoutPending(db, selection))
+        throw Object.assign(
+          new Error(
+            'Resolve pending payments before applying this selection. Do not charge again.'
+          ),
+          { code: 'extension_activation_checkout_pending', status: 409 }
+        );
+      const states = db.collection('extension_namespaces');
+      if (
+        await states.findOne(
+          { extensionId: selection, pending: { $exists: true, $nin: [null, false] } },
+          { projection: { _id: 1 } }
+        )
+      )
+        changed();
+      if (deferUntilCommit)
+        namespaces = await states
+          .find(
+            { extensionId: selection, 'data.version': { $exists: true } },
+            { projection: { _id: 0, extensionId: 1, 'data.version': 1 } }
+          )
+          .toArray();
+    }
     function validate() {
       try {
         const path = require('node:path');
@@ -209,11 +306,13 @@ async function checkSelection(db, scope, target, expected, config, deferUntilCom
         const decisions = review.approvals();
         for (const item of entries) {
           const row = rows.find((r) => r.extensionId === item.id);
+          const active = reused.some((entry) => entry.id === item.id);
+          if (review.quarantined(config.root, row, item)) changed();
           if (
-            !row ||
-            row.packageDigest !== item.packageDigest ||
-            review.quarantined(config.root, row, item) ||
-            !installedMatch(installed, item, item.packageDigest)
+            active &&
+            (!row?.enabled ||
+              row.packageDigest !== item.packageDigest ||
+              !installedMatch(installed, item, item.packageDigest))
           )
             changed();
           const directory = path.join(config.root, item.id);
@@ -223,21 +322,29 @@ async function checkSelection(db, scope, target, expected, config, deferUntilCom
             fs.existsSync(path.join(directory, 'activation.pending.json'))
           )
             changed();
-          const pointer = require('../../../src/extension-file').readExtensionFile(
-            path.join(directory, 'current'),
-            100
-          );
-          if (pointer.toString('utf8').trim() !== item.version) changed();
+          if (active) {
+            const pointer = require('../../../src/extension-file').readExtensionFile(
+              path.join(directory, 'current'),
+              100
+            );
+            if (pointer.toString('utf8').trim() !== item.version) changed();
+          }
           if (deferUntilCommit) {
             const verified = require('./extension-package-loader').loadVerifiedDirectory(
               path.join(directory, 'versions', item.version),
               config.publicKey
             );
+            if (!active)
+              activation.assertStateCompatibility(
+                namespaces.filter((row) => row.extensionId === item.id),
+                verified.descriptor
+              );
             if (
               verified.packageDigest !== item.packageDigest ||
               verified.descriptor.id !== item.id ||
               verified.descriptor.version !== item.version ||
-              (verified.descriptor.accessPolicy &&
+              (active &&
+                verified.descriptor.accessPolicy &&
                 !access.valid(
                   { ...verified.descriptor, packageDigest: item.packageDigest },
                   row.accessConsent
@@ -245,7 +352,8 @@ async function checkSelection(db, scope, target, expected, config, deferUntilCom
             )
               changed();
           }
-          if (row.accessConsent && access.approvedDigest(row) !== item.packageDigest) changed();
+          if (active && row.accessConsent && access.approvedDigest(row) !== item.packageDigest)
+            changed();
           const decision = review.verdict(decisions, item);
           if (
             decision.status !== 'approved' ||
@@ -262,7 +370,15 @@ async function checkSelection(db, scope, target, expected, config, deferUntilCom
     if (deferUntilCommit) return validate;
     validate();
     return expected;
-  } catch {
+  } catch (error) {
+    if (error.code === 'extension_activation_checkout_pending') throw error;
+    if (error.message === 'missing_selection')
+      throw Object.assign(
+        new Error(
+          'Repository selection changed. Verify every package in this repository before applying the update.'
+        ),
+        { status: 409, code: 'extension_github_selection_changed' }
+      );
     changed();
   }
 }
@@ -840,6 +956,18 @@ function createSource({
             ),
           }
         : undefined;
+      const companions = selection
+        .filter((item) => item.id !== asset.id && !item.installedLock)
+        .map(({ id, version, repository, tag, asset, assetId, sha256, lockedDigest }) => ({
+          id,
+          version,
+          repository,
+          tag,
+          asset,
+          assetId,
+          sha256,
+          ...(lockedDigest && { lockedDigest }),
+        }));
       const staged = await stageExtensionArchive(bytes, config);
       await current(s.update, s.repo);
       await confirmLogin(key, s, revalidate);
@@ -850,13 +978,20 @@ function createSource({
         version: staged.version,
         packageDigest: staged.packageDigest,
         accessReview: staged.accessReview,
-        ...(reusedLocks && {
-          selectionDigest: selectionDigest(asset, staged.packageDigest, reusedLocks),
+        ...((reusedLocks || companions.length) && {
+          selectionDigest: selectionDigest(
+            asset,
+            staged.packageDigest,
+            reusedLocks,
+            companions.length ? companions : undefined
+          ),
         }),
         source: Object.fromEntries(
-          Object.entries(reusedLocks ? { ...asset, reused: reusedLocks } : asset).filter(
-            ([key]) => !['installedVersion', 'change'].includes(key)
-          )
+          Object.entries({
+            ...asset,
+            ...(reusedLocks && { reused: reusedLocks }),
+            ...(companions.length && { companions }),
+          }).filter(([key]) => !['installedVersion', 'change'].includes(key))
         ),
         lockfile,
       };

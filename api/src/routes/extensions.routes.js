@@ -130,7 +130,23 @@ function createRouter({
   });
   installer.post(
     '/github',
-    rateLimit({ windowMs: 60000, limit: 30, standardHeaders: 'draft-8', legacyHeaders: false }),
+    rateLimit({
+      windowMs: 60000,
+      limit: 30,
+      standardHeaders: 'draft-8',
+      legacyHeaders: false,
+      handler(_req, res) {
+        res
+          .set('Cache-Control', 'no-store')
+          .status(429)
+          .json({
+            error: {
+              code: 'extension_github_busy',
+              message: 'Too many repository requests. Wait one minute and try again.',
+            },
+          });
+      },
+    }),
     async (req, res) => {
       res.set('Cache-Control', 'no-store');
       try {

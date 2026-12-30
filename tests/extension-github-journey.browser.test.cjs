@@ -33,6 +33,8 @@ test('scheduled reconnect waits for branch readiness and reports both installed 
   runJourney(t, 'scheduled'));
 test('mixed offline kit installs two assignments separately without network access', (t) =>
   runJourney(t, 'kit'));
+test('a withdrawn replacement leaves both installed versions running', (t) =>
+  runJourney(t, 'repository-upgrade'));
 test('repository lock contains all verified packages and replays without a range lookup', (t) =>
   runJourney(t, 'repository-lock'));
 test('private pilot locks survive restart, withdrawal, upgrade and installed replay', (t) =>
@@ -521,7 +523,7 @@ async function runJourney(t, paired = false) {
     assert.equal(queue.read(root), null);
     return;
   }
-  if (paired === 'repository-lock') {
+  if (paired === 'repository-lock' || paired === 'repository-upgrade') {
     const secondId = 'example.stock';
     const bytes = await zip(version, true, false, secondId);
     files.set(14, bytes);
@@ -553,11 +555,74 @@ async function runJourney(t, paired = false) {
         'example.other': { repository: repository + '-other', version, asset: 'elsewhere.zip' },
       },
     });
-    await connect(ranges);
     const verify = button('Verify and review access');
     const save = button('Save repository lock');
+    if (paired === 'repository-upgrade') {
+      const installations = db.collection('extension_installations');
+      const namespaces = db.collection('extension_namespaces');
+      const key = { license, branch_id: branchId, extensionId: id };
+      const data = { records: ['keep on failed upgrade'] };
+      for (const [index, name] of [id, secondId].entries()) {
+        await connect(ranges, index);
+        for (let n = 0; n < 2 - index; n++) {
+          await verify.first().click();
+          await page.getByText((index + n + 1) + ' of 2 packages verified.').waitFor();
+        }
+        await button('Apply on next restart').first().click();
+        await page.getByText(/is ready to install/).waitFor();
+        assert.equal(queue.read(root).id, name);
+        await started?.release();
+        started = await loader.initializeInstalledExtensions({ ...config, db });
+        assert.deepEqual(started.failures, []);
+      }
+      const parsed = [releases[1], releases[2]];
+      await namespaces.updateOne(key, { $set: { data } }, { upsert: true });
+      const next = await zip('1.0.2', true);
+      files.set(15, next);
+      releases.push({ ...releases[1], version: '1.0.2', tag: 'v1.0.2', assetId: 15,
+        sha256: AssetUpdater.hash(next), packageDigest: await verifiedDigest(next) });
+      // Both packages already serve the branch. Withdrawal of the second
+      // replacement must not switch the first pointer during startup.
+      const stockUpgrade = await zip('1.0.2', true, false, secondId);
+      files.set(16, stockUpgrade);
+      releases.push({ ...releases[2], version: '1.0.2', tag: 'stock-2', assetId: 16,
+        sha256: AssetUpdater.hash(stockUpgrade), packageDigest: await verifiedDigest(stockUpgrade) });
+      publish(releases);
+      await connect(ranges);
+      await verify.first().click();
+      await page.getByText('1 of 2 packages verified.').waitFor();
+      await verify.last().click();
+      await save.waitFor();
+      await button('Apply on next restart').first().click();
+      await page.getByText(/is ready to install/).waitFor();
+      const upgrade = queue.read(root);
+      assert.equal(upgrade.id, id);
+      assert.equal(upgrade.version, '1.0.2');
+      const existing = await installations.find({}).sort({ extensionId: 1 }).toArray();
+      publish([...releases.slice(0, -1), { ...releases.at(-1), status: 'blocked' }]);
+      await started.release();
+      started = await loader.initializeInstalledExtensions({ ...config, db });
+      assert.ok(started.failures.some(f => f.code === 'extension_github_selection_changed'));
+      assert.deepEqual(started.loaded.sort(), [id, secondId].sort());
+      for (const entry of parsed) {
+        assert.equal(runtime.get(entry.id).packageDigest, entry.packageDigest);
+        assert.equal(fs.readFileSync(path.join(root, entry.id, 'current'), 'utf8').trim(), entry.version);
+      }
+      assert.deepEqual(await installations.find({}).sort({ extensionId: 1 }).toArray(), existing);
+      assert.deepEqual((await namespaces.findOne(key)).data, data);
+      assert.deepEqual(queue.read(root), upgrade);
+      queue.cancel({ root, scope: { license, branchId } });
+      assert.equal(queue.read(root), null);
+      t.diagnostic('Two installed versions remained loaded after withdrawal of the second replacement. No pointer or branch data changed.');
+      return;
+    }
+    await connect(ranges);
     await verify.last().click();
     await page.getByText('1 of 2 packages verified.').waitFor();
+    await button('Apply on next restart').click();
+    await page.getByText(/Verify every package in this repository/).waitFor();
+    assert.equal(queue.read(root), null);
+    assert.equal(await db.collection('extension_installations').countDocuments(), 0);
     assert.equal(await save.count(), 0);
     await button('Refresh releases').click();
     await page.getByText(/Verify all 2 packages/).waitFor();
@@ -598,6 +663,53 @@ async function runJourney(t, paired = false) {
       assert.equal(queue.read(root).id, expected);
       await started?.release();
       started = undefined;
+      if (expected === id) {
+        const queued = queue.read(root);
+        const before = await installations.find({}).toArray();
+        const blocked = async () => {
+          await assert.rejects(queue.apply({ ...config, db }), /selection changed/i);
+          assert.deepEqual(queue.read(root), queued);
+          assert.deepEqual(await installations.find({}).toArray(), before);
+          for (const name of [id, secondId]) {
+            assert.equal(fs.existsSync(path.join(root, name, 'current')), false);
+            assert.equal(fs.existsSync(path.join(root, name, 'activation.pending.json')), false);
+          }
+        };
+        publish([...releases.slice(0, 2), { ...releases[2], status: 'blocked' }]);
+        assert.equal(await queue.reviewPending(db, root, queued), 'review-required');
+        await blocked();
+        publish(releases);
+        const pins = db.collection('extension_release_pins');
+        const filter = { license, branch_id: branchId, extensionId: secondId };
+        const pin = await pins.findOne(filter);
+        await pins.updateOne(filter, { $set: { branch_id: new ObjectId() } });
+        await blocked();
+        await pins.updateOne({ _id: pin._id }, { $set: { branch_id: branchId } });
+        const payments = db.collection('extension_payments');
+        const payment = { extensionId: secondId, status: 'captured', branch_id: new ObjectId() };
+        await payments.insertOne(payment);
+        assert.equal(await queue.reviewPending(db, root, queued), 'waiting-checkout');
+        await assert.rejects(queue.apply({ ...config, db }), { code: 'extension_activation_checkout_pending' });
+        assert.deepEqual(await payments.findOne({ _id: payment._id }), payment);
+        assert.deepEqual(queue.read(root), queued);
+        await payments.updateOne({ _id: payment._id }, { $set: { status: 'paid' } });
+        const states = db.collection('extension_namespaces');
+        const state = { extensionId: secondId, branch_id: new ObjectId(), pending: true,
+          data: { records: ['retain'] } };
+        await states.insertOne(state);
+        await blocked();
+        assert.deepEqual(await states.findOne({ _id: state._id }), state);
+        await states.updateOne({ _id: state._id }, { $unset: { pending: '' }, $set: { 'data.version': 73 } });
+        await blocked();
+        assert.deepEqual((await states.findOne({ _id: state._id })).data, { ...state.data, version: 73 });
+        await states.updateOne({ _id: state._id }, { $unset: { 'data.version': '' } });
+        const file = path.join(root, secondId, 'versions', releases[2].version, 'extension.json');
+        const original = fs.readFileSync(file);
+        fs.appendFileSync(file, ' ');
+        await blocked();
+        fs.writeFileSync(file, original);
+        assert.equal(await queue.reviewPending(db, root, queued), undefined);
+      }
       if (expected === secondId) {
         const queued = queue.read(root);
         const held = async () => {
@@ -736,6 +848,25 @@ async function runJourney(t, paired = false) {
     await page.getByText(/Locked package identity changed/).waitFor();
     assert.equal(queue.read(root), null);
     assert.deepEqual((await namespaces.findOne(key)).data, data);
+    // Repeated reviews can reach the local request ceiling. The manager
+    // must see a usable error, with no pending request or repeated download.
+    const priorDownloads = downloads;
+    for (let i = 0; i < 4; i++) {
+      const [response] = await Promise.all([
+        page.waitForResponse(r => r.url().endsWith('/installation/github')),
+        refresh.click(),
+      ]);
+      if (response.status() === 429) {
+        assert.ok(Number(response.headers()['retry-after']) > 0);
+        assert.equal(response.headers()['cache-control'], 'no-store');
+        break;
+      }
+      await verify.waitFor();
+    }
+    await page.getByText(/Too many repository requests/).waitFor();
+    assert.equal(await refresh.isEnabled(), true);
+    assert.equal(downloads, priorDownloads);
+    assert.equal(queue.read(root), null);
     return;
   }
   if (paired) {

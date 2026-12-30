@@ -268,7 +268,8 @@ async function reviewPending(db, root, request) {
     const hold = startupHolds.get(root);
     if (hold === 'waiting-checkout' && !(await checkoutPending(db, id))) return;
     return hold;
-  } catch {
+  } catch (error) {
+    if (error.code === 'extension_activation_checkout_pending') return 'waiting-checkout';
     return 'review-required';
   }
 }
