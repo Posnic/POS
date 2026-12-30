@@ -141,6 +141,10 @@ test('desktop payment list applies country availability using the scoped branch'
     (await Model.prototype.getPaymentAllModel.call(ctx)).data.map((r) => r.payment_value)
   ).toEqual(['Cash', 'Card']);
   expect(findOne).toHaveBeenCalledWith({ _id: 'branch', license: 'license' });
+  branchCountry = 'United Arab Emirates';
+  expect(
+    (await Model.prototype.getPaymentAllModel.call(ctx)).data.map((r) => r.payment_value)
+  ).toEqual(['Cash', 'Card', 'UPI']);
   branchCountry = 'India';
   expect(
     (await Model.prototype.getPaymentAllModel.call(ctx)).data.map((r) => r.payment_value)

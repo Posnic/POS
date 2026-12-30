@@ -124,3 +124,27 @@ test('desktop and LAN admissions, verified copy, retained data and restart', asy
   assert.equal(await post('/desktop'),423);
   assert.ok(fs.existsSync(identity));
 });
+
+test('the desktop package includes the gate and disabled pilots cannot hold a till', async t => {
+  assert.ok(require('../package.json').build.files.includes('src/retirement-gate.js'));
+  const dir = fs.mkdtempSync(path.join(require('node:os').tmpdir(), 'gate-disabled-'));
+  const identity = path.join(dir, 'binding.json');
+  const previous = process.env;
+  process.env = { ...previous, POSNIC_MANAGED_PROFILE: identity, POSNIC_RETIREMENT_DB: 'training' };
+  t.after(() => {
+    process.env = previous;
+    fs.unlinkSync(identity);
+    fs.rmdirSync(dir);
+  });
+  const msg = { id:randomUUID(), deviceId:'training', revision:1, phase:'hold', expiresAt:Date.now()+30000 };
+  fs.writeFileSync(identity,JSON.stringify({managed:true,tenantDb:'training',deviceId:msg.deviceId,
+    devicePolicy:{mode:'selected',revision:1}}));
+  const gate=gateFor(dir);
+  for(const scope of ['', 'different']){
+    process.env.POSNIC_RETIRE_LOCK_DB=scope;
+    assert.equal(await gate.command(msg,()=>true),'blocked');
+  }
+  delete process.env.POSNIC_RETIRE_LOCK_DB;
+  assert.equal(gate.admit({method:'POST'},{}),true);
+  assert.equal(fs.existsSync(path.join(dir,'retired-v1.lock')),false);
+});

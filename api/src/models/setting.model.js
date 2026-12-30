@@ -4690,7 +4690,7 @@ class SettingModel extends BaseModel {
         license: this.normalizeId(this.licenseId),
       });
       const paymentMethods = require('../services/payment-methods');
-      const upiAvailable = paymentMethods.defaults(branch || {}).includes('Upi');
+      const upiAvailable = paymentMethods.supportsUpi(branch || {});
       const payments = paymentList
         .filter((doc) => upiAvailable || paymentMethods.canonical(doc._id?.payment_value) !== 'Upi')
         .map((doc) => ({
