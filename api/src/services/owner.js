@@ -484,7 +484,10 @@ async function owner(db, identity, context, action, body = {}, verify = async ()
       .find({
         license,
         $or: groups.map(({ companyId, currency, ids }) => ({
-          companyId, currency, from: { $in: ids }, to: { $in: ids },
+          companyId,
+          currency,
+          from: { $in: ids },
+          to: { $in: ids },
         })),
         ...(body.scope === 'open' ? { status: { $in: Object.keys(stages) } } : {}),
         ...(body.before ? { _id: { $lt: oid(body.before) } } : {}),
@@ -494,7 +497,11 @@ async function owner(db, identity, context, action, body = {}, verify = async ()
       .toArray();
     const transfers = result.slice(0, size).map(view);
     return paged
-      ? { transfers, scope: body.scope, nextBefore: result.length > size ? transfers[size - 1].id : null }
+      ? {
+          transfers,
+          scope: body.scope,
+          nextBefore: result.length > size ? transfers[size - 1].id : null,
+        }
       : { transfers };
   }
   if (action === 'history') {
