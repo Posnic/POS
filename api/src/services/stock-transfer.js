@@ -154,6 +154,18 @@ async function resolve(db, ctx, branches, order, options) {
     order.unit.toLowerCase().replace(/s$/, '') !== String(a.unit).toLowerCase().replace(/s$/, '')
   )
     fail('The requested unit differs from the stock unit.');
+  const choice = order.recommendation;
+  if (
+    choice &&
+    (String(a._id) !== choice.source ||
+      String(b._id) !== choice.destination ||
+      String(from._id) !== choice.fromBranch ||
+      String(to._id) !== choice.toBranch ||
+      a.itemid !== choice.sku ||
+      a.unit !== choice.unit ||
+      quantity !== choice.quantity)
+  )
+    fail('The suggested transfer changed. Request fresh recommendations.');
   if (a._id.equals(b._id) || a.unit !== b.unit || a.itemid !== b.itemid || a.name !== b.name)
     fail('Check the product name, SKU and unit at both branches.');
   if (a.available_quantity < quantity)

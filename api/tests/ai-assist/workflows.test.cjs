@@ -62544,6 +62544,63 @@ test('branch stock limits comparisons and transfer advice to usable assigned out
   assert.equal(history.messages.at(-1).payload.intent,'restricted');
 });
 
+test('transfer advice resolves only the preceding recommendation and rechecks quantities, access and products',async t=>{
+ await setMode('ask');
+ const second=new ObjectId(),branches=db.collection('branches'),items=db.collection('items');
+ await branches.insertOne({_id:second,branch_name:'River',license});
+ t.after(()=>branches.deleteOne({_id:second}));
+ const users=db.collection('users');
+ await users.updateOne({_id:owner},{$set:{branch_access:[{branch_id:branch},{branch_id:second}],'access.report.read':true,'access.receiving.read':true}});
+ const add=(sku,branch_id,available_quantity,reorder_point)=>item(sku,{branch_id,available_quantity,reorder_point,unit:'pieces',created_date:new Date('2000-01-01')});
+ const source=await add('TEA',branch,25,5);
+ const target=await add('TEA',second,1,13);
+ const advice=()=>ask('Recommend transferring excess stock between branches.');
+ const follow=(previous,question,options)=>post('ask',{conversation_id:previous.conversation_id,question},options);
+ const balances=async()=>Promise.all([source,target].map(async _id=>(await items.findOne({_id})).available_quantity));
+ for(const phrase of ['transfer it','transfer the first suggestion','move those 12 pieces','please transfer that']){
+   const review=await follow(await advice(),phrase);
+   assert.ok(review.transfer_review,review.answer);
+   const {plan}=review.transfer_snapshot;
+   assert.deepEqual([plan.source.item,plan.destination.item,plan.quantity],[String(source),String(target),12]);
+   await post('transfers/'+review.transfer_review+'/cancel');
+   assert.deepEqual(await balances(),[25,1]);
+ }
+ for(const phrase of ['move those 12 boxes','move those 11 pieces','transfer row 0','transfer row 2']){
+   const response=await follow(await advice(),phrase);
+   assert.equal(response.transfer_review,undefined);
+   assert.equal(response.intent,'transfer_advice');
+ }
+ const interrupted=await follow(await advice(),'How to find low stock?');
+ assert.equal((await follow(interrupted,'transfer that')).transfer_review,undefined);
+ const permission=await advice();
+ await users.updateOne({_id:owner},{$set:{'access.receiving.read':false}});
+ await follow(permission,'transfer it',{status:403});
+ await users.updateOne({_id:owner},{$set:{'access.receiving.read':true}});
+ const old=await advice();
+ await items.updateOne({_id:target},{$set:{available_quantity:4}});
+ const changed=await follow(old,'transfer it');
+ assert.equal(changed.transfer_review,undefined);
+ assert.equal(changed.presentation.rows[0][3],'9 pieces');
+ await add('WATER',branch,20,3);
+ await add('WATER',second,2,6);
+ const ambiguous=await follow(await advice(),'transfer that');
+ assert.match(ambiguous.answer,/Which suggestion/);
+ assert.equal(ambiguous.transfer_review,undefined);
+ const water=await follow(ambiguous,'transfer row 2');
+ assert.equal(water.transfer_snapshot.plan.sku,'WATER');
+ await post('transfers/'+water.transfer_review+'/cancel');
+ const selected=await follow(await advice(),'move the first recommendation');
+ assert.equal(selected.transfer_snapshot.plan.quantity,9);
+ assert.deepEqual(await balances(),[25,4]);
+ if(process.env.ASSIST_REFUND_REPLICA==='1'){
+   const route='transfers/'+selected.transfer_review+'/confirm',body={transfer_snapshot:selected.transfer_snapshot};
+   assert.equal((await post(route,body)).replay,false);
+   assert.equal((await post(route,body)).replay,true);
+   assert.deepEqual(await balances(),[16,13]);
+ }
+});
+
+
 test('branch stock recommendations require matching unique transferable products at both outlets',async t=>{
  const second=new ObjectId(),branches=db.collection('branches'),items=db.collection('items');
  await branches.insertOne({_id:second,branch_name:'River',license});

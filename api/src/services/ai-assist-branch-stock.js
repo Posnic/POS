@@ -77,7 +77,7 @@ function quantity(value, unit) {
   return label ? value + ' ' + label : String(value);
 }
 
-function recommendations(groups, zone, at) {
+function recommendations(groups, zone, at, choices) {
   const today = moment.tz(at, zone).format('YYYY-MM-DD');
   const rows = [];
   for (const entries of groups.values()) {
@@ -107,6 +107,19 @@ function recommendations(groups, zone, at) {
         if (!dest.need) break;
         if (!src.excess || src.branch === dest.branch || src.id === dest.id) continue;
         const qty = Math.min(src.excess, dest.need);
+        // Keep machine identities with the saved report. Never parse the
+        // formatted table or accept a client-supplied recommendation as an order.
+        choices.push({
+          from: src.outlet,
+          to: dest.outlet,
+          sku: src.sku,
+          unit: src.unit,
+          quantity: qty,
+          source: src.id,
+          destination: dest.id,
+          fromBranch: src.branch,
+          toBranch: dest.branch,
+        });
         rows.push([src.label, src.outlet, dest.outlet, quantity(qty, src.unit)]);
         src.excess -= qty;
         dest.need -= qty;
@@ -302,8 +315,9 @@ async function read(req, intent, zone) {
       }
     }
   }
+  if (advice) report.scope.transfer_choices = [];
   const rows = advice
-    ? recommendations(groups, zone, at)
+    ? recommendations(groups, zone, at, report.scope.transfer_choices)
     : entries.map((i) => [
         i.label,
         i.outlet,

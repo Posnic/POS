@@ -41,6 +41,78 @@ async function remember(req, question, data, transfer_input) {
   return { ...data, conversation_id };
 }
 
+function suggestionReply(text) {
+  const match =
+    /^(?:(?:please|can you|could you)\s+)?(?:transfer|move|shift)\s+(?:the\s+)?(?:(?:it|that|this|those|these)(?:\s+(?:one|transfer|suggestion|recommendation|items?))?|(?:suggestion|recommendation|row|option)\s*#?(\d{1,4})|(first|second|third|fourth|fifth|last|\d{1,4}(?:st|nd|rd|th))\s+(?:one|transfer|suggestion|recommendation|row|option)|(?:those|these)\s+(\d+)\s+([\p{L}]+))(?:,?\s+please)?[.!?]?$/iu.exec(
+      text.trim()
+    );
+  if (!match) return null;
+  const ordinal = match[2]?.toLowerCase();
+  const rank = ['first', 'second', 'third', 'fourth', 'fifth'].indexOf(ordinal) + 1;
+  if (match[3]) return { quantity: Number(match[3]), unit: match[4] };
+  if (ordinal === 'last') return { last: true };
+  if (match[1] || ordinal) return { index: (rank || parseInt(match[1] || ordinal, 10)) - 1 };
+  return {};
+}
+
+async function suggested(req, text, previous, reply, zone) {
+  const stock = require('./ai-assist-branch-stock');
+  const auth = await context(req);
+  if (!(await stock.canReadSaved(req, previous)))
+    throw Object.assign(new Error('Check your assigned outlets and inventory access.'), {
+      statusCode: 403,
+    });
+  const choices = previous.scope?.transfer_choices || [];
+  const index = reply.last ? choices.length - 1 : (reply.index ?? (choices.length === 1 ? 0 : -1));
+  const choice = choices[index];
+  const current = await stock.read(req, 'transfer_advice', zone);
+  if (!(await stock.canReadSaved(req, current)))
+    throw Object.assign(new Error('Check your assigned outlets and inventory access.'), {
+      statusCode: 403,
+    });
+  const same = require('node:util').isDeepStrictEqual;
+  const row = previous.presentation?.rows?.[index];
+  const valid =
+    choice &&
+    row &&
+    current.scope.transfer_choices?.some(
+      (candidate, i) => same(candidate, choice) && same(current.presentation.rows[i], row)
+    );
+  const matches =
+    reply.quantity === undefined ||
+    (choice &&
+      choice.quantity === reply.quantity &&
+      choice.unit.toLowerCase().replace(/s$/, '') === reply.unit.toLowerCase().replace(/s$/, ''));
+  if (!valid || !matches) {
+    const platform = require('./ask-posnic-platform.service');
+    const conversation_id = await platform.saveMessage(req, req.body.conversation_id, 'user', {
+      question: text,
+    });
+    const answer = !current.presentation?.rows.length
+      ? current.answer
+      : !choice && choices.length > 1
+        ? 'Which suggestion? Say “transfer row 1” or choose another row. No stock moved.'
+        : 'Check the current recommendation below before requesting a transfer. No stock moved.';
+    const data = { ...current, answer, conversation_id };
+    await platform.saveMessage(req, conversation_id, 'assistant', data);
+    return data;
+  }
+  const { from, to } = choice;
+  return remember(
+    req,
+    text,
+    await review(auth, {
+      field: 'itemid',
+      product: choice.sku,
+      unit: choice.unit,
+      quantity: choice.quantity,
+      from,
+      to,
+      recommendation: choice,
+    })
+  );
+}
+
 function productReply(text) {
   const raw = text.trim();
   if (
@@ -253,4 +325,4 @@ async function decide(req, res) {
     });
   }
 }
-module.exports = { fromChat, decide, productReply, resume };
+module.exports = { suggestionReply, suggested, fromChat, decide, productReply, resume };

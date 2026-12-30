@@ -1806,6 +1806,13 @@ class AskPosnicController {
         cost === null &&
         inventoryChat.supplierReply(question);
       const transfers = require('../services/ai-assist-transfer');
+      const suggestionReply =
+        req.assistAccess.cloud &&
+        preferences.store_conversations &&
+        req.body?.conversation_id &&
+        !req.body.checkout_draft &&
+        !req.body.cart_review &&
+        transfers.suggestionReply(question);
       const transferReply =
         req.assistAccess.cloud &&
         preferences.store_conversations &&
@@ -1830,6 +1837,7 @@ class AskPosnicController {
           purchase ||
           quantityReply ||
           replyName ||
+          suggestionReply ||
           transferReply ||
           (req.assistAccess.cloud &&
             preferences.store_conversations &&
@@ -1888,6 +1896,21 @@ class AskPosnicController {
         !budgetRevision &&
         purchasing.explanationChoice(question, previousTurn);
       const planChoice = productChoice || explanationChoice;
+      if (suggestionReply && previousTurn?.intent === 'transfer_advice') {
+        if (!canReadReorderReport(req, preferences) || !branchStock.canRead(req.user, true))
+          return res
+            .status(403)
+            .json({ type: 'error', message: 'Check inventory and report access.' });
+        const dashboard = await dashboardController.ensureContext(req);
+        const data = await transfers.suggested(
+          req,
+          question,
+          previousTurn,
+          suggestionReply,
+          dashboard.timeZone
+        );
+        return res.json({ type: 'success', data });
+      }
       if (transferReply && previousTurn?.transfer_input) {
         const resumed = await transfers.resume(req, question, previousTurn, transferReply);
         if (resumed) return res.json({ type: 'success', data: resumed });
