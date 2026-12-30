@@ -7605,6 +7605,10 @@ class ItemRepository extends BaseModel {
       const limitedRows = data.slice(0, limitCount);
 
       // Step 1: Filter unique records from CSV data based on 'name' and 'itemid'
+      const orderedFields = (row) =>
+        Object.keys(row)
+          .sort()
+          .map((field) => [field, row[field]]);
       const uniqueCSVRecords = new Map();
       const rowNumbers = new Map();
       for (const [index, raw] of limitedRows.entries()) {
@@ -7615,7 +7619,8 @@ class ItemRepository extends BaseModel {
         const key = JSON.stringify([item.name, item.itemid]);
         if (
           uniqueCSVRecords.has(key) &&
-          JSON.stringify(uniqueCSVRecords.get(key)) !== JSON.stringify(item)
+          JSON.stringify(orderedFields(uniqueCSVRecords.get(key))) !==
+            JSON.stringify(orderedFields(item))
         ) {
           return {
             status: false,
@@ -7793,10 +7798,15 @@ class ItemRepository extends BaseModel {
       // The standard CSV route has neither a transaction nor an Assist journal.
       // Bind retries to the accepted file and outlet, never to current stock.
       const ordinary = !options.session && !journal && !context.expectedCatalog;
-      const digest = require('node:crypto')
-        .createHash('sha256')
-        .update(JSON.stringify([licenseObjectId, branchObjectId, [...uniqueCSVRecords.values()]]))
-        .digest('hex');
+      // The mapper resolves aliases but preserves CSV column order. Hash
+      // validated values by field, retaining array order (picking locations).
+      // Sort only the fingerprints, never the rows used for errors or writes.
+      const fingerprint = (value) =>
+        require('node:crypto').createHash('sha256').update(JSON.stringify(value)).digest('hex');
+      const accepted = [...uniqueCSVRecords.values()];
+      const rowKeys = accepted.map((item) => fingerprint(orderedFields(item)));
+      const digest = fingerprint([licenseObjectId, branchObjectId, [...rowKeys].sort()]);
+      const legacyDigest = fingerprint([licenseObjectId, branchObjectId, accepted]);
       // Private local ledger with one intent per item and a hash per recovered file. The item carries
       // only its opaque write stamp, never audit payloads or actor details.
       const ledger = await this.getCollection('csv_import_history');
@@ -8060,16 +8070,23 @@ class ItemRepository extends BaseModel {
       // Item checkpoints are replaceable by design. A recovered file must
       // retain its own identity even when a later file updates just one row.
       const fileKey = (key) => 'recovery:' + key;
-      const fingerprint = (value) =>
-        require('node:crypto').createHash('sha256').update(JSON.stringify(value)).digest('hex');
       const members = ordinary
         ? documentsToInsert.map((item) => fingerprint([item.itemid, item.name]))
         : [];
+      const stockKeys = members.map((key, index) =>
+        fingerprint([key, accepted[index].available_quantity])
+      );
       const archives = new Set();
       let related = false;
       if (existingByRow.size || ordinary) {
         const ids = [...existingByRow.values()].map((item) => item._id);
-        const lookup = { _id: { $in: ordinary ? [...ids, digest, fileKey(digest)] : ids } };
+        const lookup = {
+          _id: {
+            $in: ordinary
+              ? [...ids, digest, fileKey(digest), legacyDigest, fileKey(legacyDigest)]
+              : ids,
+          },
+        };
         // A second interruption can leave a recovered row but no final file
         // receipt. Find its evidence even if the row was deleted or replaced.
         const entries = await ledger
@@ -8081,6 +8098,7 @@ class ItemRepository extends BaseModel {
                     $or: [
                       lookup,
                       { branchId: branchObjectId, members: { $in: members } },
+                      { digest: legacyDigest, branchId: branchObjectId, done: { $ne: true } },
                       { digest, branchId: branchObjectId, done: { $ne: true } },
                       { digest, branchId: branchObjectId, recovered: true },
                     ],
@@ -8091,7 +8109,7 @@ class ItemRepository extends BaseModel {
           )
           .toArray();
         const byId = new Map(entries.map((entry) => [String(entry._id), entry]));
-        const completed = byId.get(digest);
+        const completed = byId.get(digest) || byId.get(legacyDigest);
         if (completed) {
           if (
             existingByRow.size !== documentsToInsert.length ||
@@ -8108,13 +8126,30 @@ class ItemRepository extends BaseModel {
           };
         }
         if (ordinary) {
-          const guard = byId.get(fileKey(digest));
+          const guard = byId.get(fileKey(digest)) || byId.get(fileKey(legacyDigest));
           const originalRows = new Set();
+          const originalStock = new Set();
           for (const entry of entries) {
             if (entry.members) {
               related = true;
-              if (entry !== guard)
+              if (entry !== guard) {
+                if (entry.rowVersion !== 2) {
+                  // A legacy hash cannot establish equivalence after reordering.
+                  // Require review before restoring stock or recreating a member.
+                  const legacyMembers = new Set(entry.members);
+                  if (
+                    accepted.some(
+                      (item, i) =>
+                        legacyMembers.has(members[i]) &&
+                        Number(existingByRow.get(item)?.available_quantity) !==
+                          item.available_quantity
+                    )
+                  )
+                    return reviewAgain;
+                }
+                for (const key of entry.stockKeys || []) originalStock.add(key);
                 for (const row of entry.originalRows || []) originalRows.add(row);
+              }
             }
             // Preserve evidence from interruptions predating file guards.
             if (entry.recovered && entry.digest !== digest && branchObjectId.equals(entry.branchId))
@@ -8122,11 +8157,22 @@ class ItemRepository extends BaseModel {
           }
           if (guard && !entries.some((entry) => entry.digest === digest && !entry.done))
             return reviewAgain;
-          if (documentsToInsert.some((item) => originalRows.has(fingerprint(item))))
+          if (
+            // A legacy CSV may omit location, or a mixed file may edit
+            // another field while carrying the original pre-sale quantity.
+            stockKeys.some(
+              (key, i) =>
+                originalStock.has(key) &&
+                Number(existingByRow.get(accepted[i])?.available_quantity) !==
+                  accepted[i].available_quantity
+            ) ||
+            rowKeys.some((key) => originalRows.has(key)) ||
+            accepted.some((item) => originalRows.has(fingerprint(item)))
+          )
             return reviewAgain;
           const currentIds = new Set(ids.map(String));
           for (const entry of entries) {
-            if (entry.digest !== digest) continue;
+            if (entry.digest !== digest && entry.digest !== legacyDigest) continue;
             if (entry.recovered || (!entry.done && !currentIds.has(String(entry._id))))
               return reviewAgain;
           }
@@ -8135,7 +8181,10 @@ class ItemRepository extends BaseModel {
           const entry = byId.get(String(existing._id));
           if (!entry) continue;
           const applied = entry.stamp?.equals?.(existing.last_import_write);
-          const same = ordinary && entry.digest === digest && branchObjectId.equals(entry.branchId);
+          const same =
+            ordinary &&
+            (entry.digest === digest || entry.digest === legacyDigest) &&
+            branchObjectId.equals(entry.branchId);
           if (entry.done) {
             if (applied && same) receipts.set(item, entry);
             continue;
@@ -8172,7 +8221,9 @@ class ItemRepository extends BaseModel {
           {
             $setOnInsert: {
               members,
-              originalRows: key === digest ? documentsToInsert.map(fingerprint) : [],
+              rowVersion: 2,
+              stockKeys: key === digest ? stockKeys : [],
+              originalRows: key === digest ? rowKeys : [],
             },
           },
           { upsert: true }

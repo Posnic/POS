@@ -229,6 +229,36 @@ describe('a menu filled in from a file', () => {
     expect(col.updateOne).not.toHaveBeenCalled();
   });
 
+  test('recovery compares normalized CSV fields independent of column and row order', async () => {
+    const ledger = await repo.getCollection('csv_import_history');
+    const first = row({ company_price: '  ', available_quantity: '8.00' });
+    const second = row({ name: 'Tea', itemid: 'TEA', stock_locations: 'Top\nLower' });
+    const reorder = (item) => Object.fromEntries(Object.entries(item).reverse());
+    const key = async (records) => {
+      ledger.find.mockClear();
+      expect((await run(records)).status).toBe(true);
+      const query = ledger.find.mock.calls[0][0];
+      return query.$or.find((term) => term.recovered).digest;
+    };
+    const original = await key([first, second]);
+    const equivalent = reorder({ ...first, available_quantity: 8 });
+    delete equivalent.company_price;
+    expect(await key([reorder(second), equivalent])).toBe(original);
+    expect(await key([{ ...equivalent, company_price: 0 }, second])).not.toBe(original);
+    expect(await key([equivalent, { ...second, stock_locations: 'Lower\nTop' }])).not.toBe(
+      original
+    );
+    ledger.find.mockReturnValue({ toArray: async () => [{ _id: 'recovery:' + original }] });
+    col.insertOne.mockClear();
+    col.updateOne.mockClear();
+    expect(await run([reorder(second), equivalent])).toMatchObject({
+      status: false,
+      code: 'stale_catalog_review',
+    });
+    expect(col.insertOne).not.toHaveBeenCalled();
+    expect(col.updateOne).not.toHaveBeenCalled();
+  });
+
   /** The document the import inserted, ignoring the collections it creates. */
   const insertedItem = () => {
     const calls = col.insertOne.mock.calls.map(([doc]) => doc);
