@@ -152,7 +152,7 @@ before(async()=>{
   app.use('/api/quotes',require('../../src/routes/quotes.routes'));
   app.use('/api/invoices',require('../../src/routes/invoices.routes'));
   if(process.env.EXCEL_REVIEW_DIR)app.get('/script/lazy/assist-jszip.js',(_,res)=>res.sendFile(path.resolve(__dirname,'../../../frontend/node_modules/jszip/dist/jszip.min.js'),{dotfiles:'allow'}));
-  if(process.env.ASSIST_PACK_WEB||process.env.WITHDRAWAL_WEB||process.env.PRICE_SCOPE_DIR||process.env.CATALOG_SCOPE_DIR||process.env.PRODUCT_RATIO_WEB||process.env.MARGIN_CHART_WEB||process.env.ASSIST_REVISION_DIR||process.env.PROFIT_DAMAGE_UI||process.env.STALE_TILL_WEB||process.env.ASSIST_DAMAGE_EXPORT||process.env.ASSIST_SETTING_WEB||process.env.ASSIST_FEATURE_WEB||process.env.ASSIST_STOCK_WEB||process.env.ASSIST_PICKER_WEB||process.env.RECEIPT_BROWSER_DIR||process.env.ASSIST_SESSION_WEB||process.env.TAX_DESKTOP||process.env.BUSY_AUDIT_UI||process.env.BUNDLE_BROWSER||process.env.RESTORE_UI||process.env.DUPLICATE_UI_DIR||process.env.MERGE_GUARD_DIR||process.env.ASSIST_MANAGER_WEB||process.env.ASSIST_SHOP_PROOF||process.env.LINK_TAX_WEB||process.env.NET_MARGIN_WEB||process.env.VAL_DETAIL_DIR||process.env.ASSIST_RANK_DIR||process.env.ASSIST_LIMIT_DIR||process.env.COUPON_BROWSER||process.env.PROMO_SCREENS||process.env.ASSIST_SHEET_UX||process.env.EXCEL_REVIEW_DIR||process.env.CSV_REVIEW||process.env.EXPENSE_WEB||process.env.ACCOUNT_WEB||process.env.TAX_WEB||process.env.REGISTER_WEB||process.env.ASSIST_COUNT_WEB||process.env.SCHEDULE_LIMIT_WEB||process.env.SCHEDULE_PREVIEW_WEB||process.env.OPS_WEB||process.env.REC_WEB||process.env.PERSONAL_WEB||process.env.PRICE_WEB||process.env.PRODUCT_WEB||process.env.SETTLEMENT_WEB||process.env.FLOW_WEB||process.env.PROFIT_WEB||process.env.EARNINGS_WEB||process.env.HEALTH_WEB||process.env.OUTLOOK_WEB||process.env.BUSINESS_WEB||process.env.ASSIST_PROFILE_UI||process.env.ASSIST_TRENDS_UI||process.env.ASSIST_EDIT_FOCUS||process.env.ASSIST_WALLET_UI||process.env.ASSIST_MATCH_UI||process.env.ASSIST_INACTIVE_UI||process.env.ASSIST_VISIT_UI||process.env.VISIT_WEB||process.env.DAY_PDF_UI||process.env.RECEIPT_UI||process.env.DASH_BENCH||process.env.CART_TIMINGS||process.env.SHARE_UI||process.env.CUSTOMER_UI||process.env.ASSIST_TENDER_GUARD||process.env.TENDER_WEB||process.env.DEAL_WEB||process.env.HISTORY_LOSS_DIR||process.env.ASSIST_HISTORY_DIR||process.env.ASSIST_LIBRARY_WEB||process.env.ASSIST_POLICY_WEB||process.env.ASSIST_TILL_DIR||process.env.ASSIST_DESKTOP_DIR||process.env.ASSIST_FIELD_UI||process.env.ASSIST_RECHECK_DIR||process.env.ASSIST_PRINT_WEB||process.env.SUPPLIER_RETURN_WEB||process.env.ASSIST_SUPPLIER_RETRY_WEB||process.env.ASSIST_REPLY_WEB||process.env.ASSIST_VARIANCE_WEB||process.env.ASSIST_CONTEXT_WEB||process.env.ASSIST_ACTIVITY_WEB||process.env.STOCK_CARD_WEB||process.env.ASSIST_AVERAGE_WEB||process.env.ASSIST_CODES_DIR||process.env.STOCK_HISTORY_WEB||process.env.RECEIPT_FILTER_WEB||process.env.ASSIST_TRANSFER_LAYOUTS||process.env.ASSIST_LEDGER_UI||process.env.NEGATIVE_MARGIN_WEB||process.env.ZERO_TAX_WEB)app.get('/_till',(_,res)=>res.type('html').send(
+  if(process.env.ASSIST_APPROVAL_WEB||process.env.ASSIST_PACK_WEB||process.env.WITHDRAWAL_WEB||process.env.PRICE_SCOPE_DIR||process.env.CATALOG_SCOPE_DIR||process.env.PRODUCT_RATIO_WEB||process.env.MARGIN_CHART_WEB||process.env.ASSIST_REVISION_DIR||process.env.PROFIT_DAMAGE_UI||process.env.STALE_TILL_WEB||process.env.ASSIST_DAMAGE_EXPORT||process.env.ASSIST_SETTING_WEB||process.env.ASSIST_FEATURE_WEB||process.env.ASSIST_STOCK_WEB||process.env.ASSIST_PICKER_WEB||process.env.RECEIPT_BROWSER_DIR||process.env.ASSIST_SESSION_WEB||process.env.TAX_DESKTOP||process.env.BUSY_AUDIT_UI||process.env.BUNDLE_BROWSER||process.env.RESTORE_UI||process.env.DUPLICATE_UI_DIR||process.env.MERGE_GUARD_DIR||process.env.ASSIST_MANAGER_WEB||process.env.ASSIST_SHOP_PROOF||process.env.LINK_TAX_WEB||process.env.NET_MARGIN_WEB||process.env.VAL_DETAIL_DIR||process.env.ASSIST_RANK_DIR||process.env.ASSIST_LIMIT_DIR||process.env.COUPON_BROWSER||process.env.PROMO_SCREENS||process.env.ASSIST_SHEET_UX||process.env.EXCEL_REVIEW_DIR||process.env.CSV_REVIEW||process.env.EXPENSE_WEB||process.env.ACCOUNT_WEB||process.env.TAX_WEB||process.env.REGISTER_WEB||process.env.ASSIST_COUNT_WEB||process.env.SCHEDULE_LIMIT_WEB||process.env.SCHEDULE_PREVIEW_WEB||process.env.OPS_WEB||process.env.REC_WEB||process.env.PERSONAL_WEB||process.env.PRICE_WEB||process.env.PRODUCT_WEB||process.env.SETTLEMENT_WEB||process.env.FLOW_WEB||process.env.PROFIT_WEB||process.env.EARNINGS_WEB||process.env.HEALTH_WEB||process.env.OUTLOOK_WEB||process.env.BUSINESS_WEB||process.env.ASSIST_PROFILE_UI||process.env.ASSIST_TRENDS_UI||process.env.ASSIST_EDIT_FOCUS||process.env.ASSIST_WALLET_UI||process.env.ASSIST_MATCH_UI||process.env.ASSIST_INACTIVE_UI||process.env.ASSIST_VISIT_UI||process.env.VISIT_WEB||process.env.DAY_PDF_UI||process.env.RECEIPT_UI||process.env.DASH_BENCH||process.env.CART_TIMINGS||process.env.SHARE_UI||process.env.CUSTOMER_UI||process.env.ASSIST_TENDER_GUARD||process.env.TENDER_WEB||process.env.DEAL_WEB||process.env.HISTORY_LOSS_DIR||process.env.ASSIST_HISTORY_DIR||process.env.ASSIST_LIBRARY_WEB||process.env.ASSIST_POLICY_WEB||process.env.ASSIST_TILL_DIR||process.env.ASSIST_DESKTOP_DIR||process.env.ASSIST_FIELD_UI||process.env.ASSIST_RECHECK_DIR||process.env.ASSIST_PRINT_WEB||process.env.SUPPLIER_RETURN_WEB||process.env.ASSIST_SUPPLIER_RETRY_WEB||process.env.ASSIST_REPLY_WEB||process.env.ASSIST_VARIANCE_WEB||process.env.ASSIST_CONTEXT_WEB||process.env.ASSIST_ACTIVITY_WEB||process.env.STOCK_CARD_WEB||process.env.ASSIST_AVERAGE_WEB||process.env.ASSIST_CODES_DIR||process.env.STOCK_HISTORY_WEB||process.env.RECEIPT_FILTER_WEB||process.env.ASSIST_TRANSFER_LAYOUTS||process.env.ASSIST_LEDGER_UI||process.env.NEGATIVE_MARGIN_WEB||process.env.ZERO_TAX_WEB)app.get('/_till',(_,res)=>res.type('html').send(
     '<!doctype html><meta name="viewport" content="width=device-width,initial-scale=1"><body></body>'));
   if(process.env.INVOICE_BROWSER_DIR){
     const frontend=path.resolve(__dirname,'../../../frontend');
@@ -6818,6 +6818,102 @@ test('combined product details check every requested field before reading or rep
   assert.match((await ask('Coke stock and price')).answer,/More than one/);
   assert.match((await ask('stock and price for CK20')).answer,/88\.00/);
   assert.equal(await db.collection('sales').countDocuments(scope),0);
+});
+
+if(process.env.ASSIST_APPROVAL_WEB)for(const width of [320,768,1440]){
+ test('approval picker from chat requires an explicit choice at '+width,async t=>{
+  await setMode('read');
+  const browser=await require('puppeteer').launch({headless:true,pipe:true,executablePath:process.env.ASSIST_BROWSER_BIN});
+  t.after(()=>browser.close());
+  const page=await browser.newPage();
+  page.setDefaultTimeout(15000);
+  const errors=await require('./responsive-checkout.cjs').openTill(page,url,{width,height:width===320?735:900},
+    {headers:{authorization:'Bearer '+token,'x-branch-id':String(branch),'content-type':'application/json'}});
+  const input='#ai-assist-chat textarea';
+  const chat=async q=>{
+    await page.waitForSelector(input+':enabled');
+    await page.type(input,q);
+    const got=page.waitForResponse(r=>r.url().endsWith('/ask-posnic/ask'));
+    await page.keyboard.press('Enter');
+    const response=await got;
+    assert.equal(response.status(),200,q);
+    return (await response.json()).data;
+  };
+  const snap=async stage=>{
+    await page.waitForSelector(input+':enabled');
+    const panel=await page.$('#ai-assist-chat');
+    const view=await panel.evaluate(el=>{
+      const feed=el.querySelector('.assist-feed');
+      return {text:feed.innerText,overflow:feed.scrollWidth-feed.clientWidth};
+    });
+    assert.ok(view.overflow<=1,stage);
+    await panel.screenshot({path:path.join(process.env.ASSIST_APPROVAL_WEB,width+'-'+stage+'.png')});
+    return view;
+  };
+  const mode=async()=>(await call(assistant+'access')).mode;
+  const trigger='#ai-assist-chat [data-assist-approval-picker]';
+  const visible='#ai-assist-chat .assist-picker:not([hidden])';
+  const current='#ai-assist-chat button[data-picker=access]';
+  const writes=[];
+  page.on('request',r=>{if(r.method()==='PUT'&&r.url().endsWith('/ask-posnic/access'))writes.push(JSON.parse(r.postData()).mode)});
+  const answer=await chat('Turn on auto approval');
+  assert.ok(answer.approval_picker);
+  await page.waitForSelector(trigger,{visible:true});await snap('advice');
+  assert.equal(await mode(),'read');
+  await page.click(trigger);await page.waitForSelector(visible,{visible:true});await snap('selector');
+  assert.equal(await page.evaluate(()=>document.activeElement.getAttribute('aria-pressed')),'true');
+  await page.keyboard.press('ArrowDown');await page.keyboard.press('Escape');
+  await page.waitForSelector(visible,{hidden:true});
+  assert.ok(await page.evaluate(sel=>document.activeElement.matches(sel)&&document.activeElement.getAttribute('aria-expanded')==='false',trigger));
+  assert.equal(await mode(),'read');assert.deepEqual(writes,[]);
+  await page.click(trigger);await page.waitForSelector(visible,{visible:true});
+  await page.keyboard.press('ArrowDown');
+  const changed=page.waitForResponse(r=>r.request().method()==='PUT'&&r.url().endsWith('/ask-posnic/access'));
+  await page.keyboard.press('Enter');assert.equal((await changed).status(),200);
+  await page.waitForFunction(sel=>document.querySelector(sel)?.innerText==='Ask before changes',{},current);
+  assert.equal(await mode(),'ask');assert.deepEqual(writes,['ask']);
+  const second=await chat('What is my approval mode?');
+  assert.match(second.answer,/Ask before changes is active/);
+  await page.waitForFunction(()=>document.querySelectorAll('[data-assist-approval-picker]').length===2);
+  await snap('changed');
+  assert.deepEqual(writes,['ask']);
+
+  assert.deepEqual(errors,[]);
+ });
+}
+
+test('approval requests describe the current login and never change the mode from chat',async()=>{
+  await setMode('read');
+  const mode=async()=>(await call(assistant+'access')).mode;
+  const before=await db.collection('assist_access').find({}).toArray();
+  for(const [q,match] of [['Read only please',/Read only is active/],['Ask before changes',/select Ask before changes/],
+    ['Turn on auto approval',/select Auto-approve routine changes/],['What still needs confirmation?',/confirm receipt of cash/],
+    ['Which mode am I in?',/Read only is active/],['Please switch to read-only mode',/Read only is active/]]){
+    const r=await ask(q);
+    assert.equal(r.intent,'help',q);
+    assert.equal(r.approval_picker,true,q);
+    assert.match(r.answer,match,q);
+    assert.equal(await mode(),'read');
+    assert.ok(!r.action&&!r.proposal&&r.answer.split('\n').length<=2);
+    const history=await call(assistant+'history/'+r.conversation_id);
+    const prior=history.messages.at(-1).payload;
+    assert.equal(prior.approval_picker,undefined);
+    assert.doesNotMatch(prior.answer,/is active|still active/);
+  }
+  assert.deepEqual(await db.collection('assist_access').find({}).toArray(),before);
+  for(const q of ['Turn on auto approval for purchases','Read only the last bill','Ask before changes to item tax']){
+    const result=await ask(q);assert.ok(!result.approval_picker,q);
+  }
+  await setMode('ask');
+  assert.match((await ask('What is my approval mode?')).answer,/Ask before changes is active/);
+  await setMode('auto');
+  const guide=await ask('Read only please');
+  assert.match(guide.answer,/Auto-approve routine changes is still active/);
+  assert.equal(await mode(),'auto');
+  cloud=false;subscriptionState='community';
+  const offline=await ask('Turn on auto approval');
+  assert.match(offline.answer,/Knowledge only/);
+  assert.ok(!offline.approval_picker);
 });
 
 test('Cloud status distinguishes unavailable, unconfirmed and expired access without exposing service diagnostics',async t=>{

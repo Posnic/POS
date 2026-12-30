@@ -136,14 +136,87 @@ function guard(needed) {
 
 // Only a complete status question can enter this read-only path. Billing
 // changes, support requests and queries about named accounts stay separate.
-function statusTopic(question) {
-  const text = question
+const modeLabels = {
+  read: 'Read only',
+  ask: 'Ask before changes',
+  auto: 'Auto-approve routine changes',
+};
+
+// Chat can explain the current login's mode and open the selector. Only the
+// operator's explicit selection can change it, even when auto mode is requested.
+function approvalTopic(text) {
+  const request = text.replace(/,? (?:please|pls|plz)$/, '');
+  if (
+    /^(?:(?:what is|what's|show|check|tell me) (?:me )?(?:(?:the|my|our) )?(?:current )?(?:assist |ai assist )?(?:access|approval) mode|(?:which|what) (?:approval )?mode am i (?:in|using)|keep (?:my |the )?(?:existing|current) mode)$/.test(
+      request
+    )
+  )
+    return 'current';
+  if (
+    /^(?:what (?:still )?(?:needs|requires) (?:my )?(?:approval|confirmation)|what (?:does|can) auto[ -]?approval (?:do|change))$/.test(
+      request
+    )
+  )
+    return 'limits';
+  const target = request.replace(
+    /^(?:(?:how (?:do i|can i|to)|can you|could you) )?(?:turn on|enable|use|switch to|set (?:my |the )?(?:approval )?mode to|change to) /,
+    ''
+  );
+  if (/^read[ -]?only(?: mode)?$/.test(target)) return 'read';
+  if (/^ask (?:me )?before (?:changes|making changes|saving changes)$/.test(target)) return 'ask';
+  if (/^auto[ -]?(?:approval|approve(?: routine changes)?)$/.test(target)) return 'auto';
+}
+
+async function approvalReply(req, question, topic) {
+  const { cloud, state } = req.assistAccess;
+  const mode = await get(req);
+  const current = modeLabels[mode];
+  let answer;
+  if (!cloud) {
+    const reason =
+      state === 'community'
+        ? 'Community uses Knowledge only.'
+        : state === 'expired'
+          ? 'Cloud has expired.'
+          : 'Cloud access could not be verified.';
+    answer =
+      reason + '\nAssist can explain steps here. Changing records requires active Cloud access.';
+  } else if (topic === 'limits') {
+    answer =
+      'Auto-approval only covers supported actions within your POS permissions.\nYou still confirm receipt of cash before completing a cash sale.';
+  } else if (topic === 'current' || topic === mode) {
+    const detail = {
+      read: 'You can check records and reports. Assist cannot save changes.',
+      ask: 'Review changes before saving them.',
+      auto: 'Only supported changes within your POS permissions can be approved automatically.',
+    };
+    answer = current + ' is active for this login.\n' + detail[mode];
+  } else {
+    answer =
+      current + ' is still active.\nOpen Approval mode and select ' + modeLabels[topic] + '.';
+  }
+  const conversation_id = await platform.saveMessage(req, req.body.conversation_id, 'user', {
+    question,
+  });
+  const data = { intent: 'help', answer, conversation_id };
+  await platform.saveMessage(req, conversation_id, 'assistant', {
+    ...data,
+    answer: 'Ask “What is my approval mode?” to check your current login.',
+  });
+  return cloud ? { ...data, approval_picker: true } : data;
+}
+
+function statusText(question) {
+  return question
     .toLowerCase()
     .replace(/’/g, "'")
     .replace(/\s+/g, ' ')
     .replace(/^please /, '')
     .replace(/[?!.]+$/, '')
     .trim();
+}
+
+function statusTopic(text) {
   if (
     /^why (?:can't|cannot) (?:ai )?assist (?:read|check|see) (?:my |our )?(?:stock|inventory)$/.test(
       text
@@ -171,10 +244,13 @@ const issueGuidance = {
 
 async function statusReply(req, question, prefs) {
   if (req.body.cart_review || req.body.checkout_draft) return;
-  const topic = statusTopic(question);
-  if (!topic) return;
+  const text = statusText(question);
+  const approval = approvalTopic(text);
+  const topic = statusTopic(text);
+  if (!topic && !approval) return;
   if (!platform.capabilityAllowed(prefs, 'help', req.user))
     throw Object.assign(new Error('Help access is required.'), { statusCode: 403 });
+  if (approval) return approvalReply(req, question, approval);
   const owner = require('../utils/access-resolver').isShopAdmin(req.user);
   const { cloud, state } = req.assistAccess;
   let answer;

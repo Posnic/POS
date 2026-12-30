@@ -181,7 +181,7 @@ $(function () {
     function stopWatch(){clearInterval(orderWatch);orderWatch=null;feed.find('[data-watch]').text(i18n.t('lang_watch_orders', 'Watch orders'));}
     const picker=$('<div class="assist-picker" role="dialog" hidden>').appendTo(composer);
     const accessTrigger=panel.find('[data-picker=access]'),modelTrigger=panel.find('[data-picker=model]');
-    let openPicker=null,modelChoice='standard';
+    let openPicker=null,pickerOpener=null,modelChoice='standard';
     const modes=[
         ['read',i18n.t('lang_read_only','Read only'),i18n.t('lang_assist_read_desc','Look up records and run reports.')],
         ['ask',i18n.t('lang_ask_before_changes','Ask before changes'),i18n.t('lang_assist_ask_desc','Review changes before they are saved.')],
@@ -252,17 +252,19 @@ $(function () {
     const pickerResize=typeof ResizeObserver==='function'?new ResizeObserver(fitPicker):null;
     function closePicker(restore=false){
         pickerResize?.disconnect();
-        const trigger=openPicker==='model'?modelTrigger:accessTrigger;
+        const trigger=pickerOpener?.[0]?.isConnected?pickerOpener:(openPicker==='model'?modelTrigger:accessTrigger);
+        pickerOpener=null;
         picker.prop('hidden',true).empty();openPicker=null;
         input.removeAttr('inert');
-        panel.find('[data-picker]').attr('aria-expanded','false');
+        panel.find('[data-picker],[data-assist-approval-picker]').attr('aria-expanded','false');
         if(restore)trigger.trigger('focus');
     }
-    function showPicker(kind){
+    function showPicker(kind,opener){
         const toggle=openPicker===kind;closePicker();if(toggle)return;
         openPicker=kind;
         input.attr('inert','');
-        const isModel=kind==='model',trigger=isModel?modelTrigger:accessTrigger;
+        const isModel=kind==='model',trigger=opener||(isModel?modelTrigger:accessTrigger);
+        pickerOpener=trigger;
         trigger.attr('aria-expanded','true');
         const heading=isModel?i18n.t('lang_assist_choose_model','Choose model'):i18n.t('lang_assist_approval_mode','Approval mode');
         picker.attr('aria-label',heading).toggleClass('assist-model-picker',isModel).prop('hidden',false);
@@ -5247,6 +5249,16 @@ $(function () {
         }
         if(report.intent==='schedule_setup' && report.schedule_setup && report.link==='#/settings/ai'){
             scheduleReview(report);
+            return;
+        }
+        if(!saved && report.intent==='help' && report.approval_picker===true && access.cloud){
+            const generation=scopeRevision;
+            $('<button type="button" class="assist-choose-file" data-assist-approval-picker aria-expanded="false" aria-haspopup="dialog">')
+                .text(i18n.t('lang_assist_approval_mode','Approval mode')).appendTo(feed)
+                .on('click',function(){
+                    if(generation!==scopeRevision || !currentChatSession() || !access.cloud || changingAccess || accessTrigger.prop('disabled'))return;
+                    showPicker('access',$(this));
+                });
             return;
         }
         if(report.backup_action==='local' && window.electronAPI){
