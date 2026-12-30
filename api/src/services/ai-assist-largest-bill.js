@@ -797,6 +797,12 @@ async function read(
   )
     tenderQuestion = '';
   const customerProduct = invoiceSelector?.field === 'product' && recent?.customerInvoices;
+  const settlement = customerProduct ? invoiceSelector.settlement : invoiceSelector?.field;
+  const savedSelector = invoiceSelector && {
+    field: invoiceSelector.field,
+    value: invoiceSelector.value,
+    ...(customerProduct && settlement ? { settlement } : {}),
+  };
   if (recent?.creditKind) tenderQuestion = '';
   const tender = recent?.correctedCustomer
     ? recent.tender
@@ -854,7 +860,7 @@ async function read(
       : periodLabel;
   // Count posted bills by sale date. A tender name alone does not prove settlement.
   const paidOnly =
-    (recent?.customerInvoices && invoiceSelector?.field === 'paid') ||
+    (recent?.customerInvoices && settlement === 'paid') ||
     (intent === 'recorded_total' &&
       (measure === 'paid_count' ||
         measure === 'paid_amount' ||
@@ -1088,6 +1094,7 @@ async function read(
       (recent?.customerInvoices || phone) && hits.length !== 1 && !savedCustomer
         ? {
             invoice_retry: {
+              ...(!phone && !suffixMatch && !recent?.profile ? { lookupName: customerName } : {}),
               ...(recent?.profile && { profile: recent.profile }),
               ...(recent?.customerLimit && { customerLimit: recent.customerLimit }),
               branch: String(branchId),
@@ -1097,7 +1104,7 @@ async function read(
               period: range.period,
               tender,
               ...(customerProduct || ['paid', 'unpaid'].includes(invoiceSelector?.field)
-                ? { selector: { field: invoiceSelector.field, value: invoiceSelector.value } }
+                ? { selector: savedSelector }
                 : {}),
             },
           }
@@ -1176,7 +1183,7 @@ async function read(
       });
   }
   const sales = await model.getCollection('sales');
-  const unpaid = invoiceSelector?.field === 'unpaid';
+  const unpaid = settlement === 'unpaid';
   // Invoice debt and tender allocations have their own amount definitions.
   const verifyReceipts = !unpaid && !collections && !resolvedEmployeeId;
   const validatedStages = [
@@ -1465,6 +1472,7 @@ async function read(
       : unpaid
         ? (entries.length ? 'Outstanding invoices' : 'No outstanding invoices') +
           (customerList ? ' for ' + customerName : '') +
+          (customerProduct ? ' containing ' + invoiceSelector.value : '') +
           ' · ' +
           when +
           (more ? ' (latest 50)' : '')
@@ -1485,11 +1493,8 @@ async function read(
                   : 'No invoices') +
               ' for ' +
               customerName +
-              (customerProduct
-                ? ' containing ' + invoiceSelector.value
-                : paidOnly
-                  ? ' (paid)'
-                  : '') +
+              (customerProduct ? ' containing ' + invoiceSelector.value : '') +
+              (paidOnly ? ' (paid)' : '') +
               ' · ' +
               when +
               (more ? ' (latest ' + count + ')' : '')
@@ -1525,7 +1530,7 @@ async function read(
         to: end.toISOString(),
         timezone,
         ...(unpaid || paidOnly || customerProduct || (invoiceSelector && !customerList)
-          ? { invoice_selector: { field: invoiceSelector.field, value: invoiceSelector.value } }
+          ? { invoice_selector: savedSelector }
           : {}),
         ...(tender ? { tender } : {}),
       },

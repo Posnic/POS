@@ -43290,6 +43290,63 @@ test('invoice guidance keeps short follow-ups local without claiming access to c
  }finally{cloud=true;subscriptionState=previousState;}
 });
 
+test('customer invoice filters combine product and settlement in either order without changing receipts',async t=>{
+ await useReportTestZone(t,'Asia/Kolkata');
+ const yesterday=require('moment-timezone').tz('Asia/Kolkata').subtract(1,'day').hour(12).toDate();
+ const customer=new ObjectId(),other=new ObjectId();
+ const customers=db.collection('customers'),sales=db.collection('sales');
+ t.after(()=>customers.deleteMany({_id:{$in:[customer,other]}}));
+ await customers.insertMany([{...scope,_id:customer,name:'Kumar Lake',phone:'55578293'},{...scope,_id:other,name:'Priya Lake',phone:'55574634'}]);
+ const base={...scope,customer_id:customer,customer_name:'Kumar Lake',sale_process:'Add',items_total:100,sales_total:100,
+   payment_mode:'Cash',payment_status:'Paid',date:yesterday,items:[{item_name:'Tea',item_price:100,item_quantity:1}]};
+ const due={...base,sale_process:'PartialReturn',payment_status:'Partial',payment_mode:'Credit',items_total:60,partial_balance:20,items_return_total:40};
+ const oats=[{item_name:'Oats',item_price:100,item_quantity:1}];
+ await sales.insertMany([{...base,sales_id:'TEA-PAID'},{...base,sales_id:'OATS-PAID',items:oats},
+  {...due,sales_id:'TEA-DUE'},{...due,sales_id:'OATS-DUE',items:oats},
+  {...due,sales_id:'TEA-TODAY',date:new Date()},{...due,sales_id:'TEA-OTHER',customer_id:other,customer_name:'Priya Lake'},
+  {...due,sales_id:'WRONG-OUTLET',branch_id:otherBranch}]);
+ const before=await sales.find().sort({_id:1}).toArray();
+ const start=()=>ask("Find yesterday's invoice for customer Kumar Lake.");
+ const next=(r,question)=>post('ask',{conversation_id:r.conversation_id,question});
+ const check=(r,id)=>{
+   assert.deepEqual(r.recent_sales?.entries.map(row=>row.receipt),[id],r.answer);
+   assert.ok(!r.action&&!r.proposal&&!r.receipt_print);
+ };
+ for(const filters of [['only unpaid','the ones with Tea'],['the ones with Tea','only unpaid']]){
+   const result=await next(await next(await start(),filters[0]),filters[1]);
+   check(result,'TEA-DUE');
+   assert.match(result.recent_sales.heading,/Outstanding invoices for Kumar Lake containing Tea/i);
+   const total=await next(result,'total for these invoices?');
+   check(total,'TEA-DUE');
+   assert.match(total.answer,/Balance due for 1 listed invoice .*INR 40\.00/);
+   const paid=await next(total,'only paid');
+   check(paid,'TEA-PAID');
+   assert.match(paid.recent_sales.heading,/containing Tea .*paid/i);
+   assert.match((await next(paid,'how much altogether?')).answer,/INR 100\.00/);
+ }
+ check(await next(await start(),'only unpaid invoices with Tea'),'TEA-DUE');
+ check(await next(await start(),'paid bills containing Tea'),'TEA-PAID');
+ check(await ask('Show unpaid invoices for customer Kumar Lake containing Tea yesterday'),'TEA-DUE');
+ check(await ask('Find paid invoices containing Tea for customer Kumar Lake yesterday'),'TEA-PAID');
+ check(await ask("Show yesterday's outstanding invoices for Kumar Lake with item Tea"),'TEA-DUE');
+ const byTea=()=>start().then(r=>next(r,'only unpaid')).then(r=>next(r,'the ones with Tea'));
+ check(await next(await byTea(),'the ones with Oats'),'OATS-DUE');
+ check(await next(await byTea(),'same for Priya Lake'),'TEA-OTHER');
+ check(await next(await byTea(),'what about today?'),'TEA-TODAY');
+ const duplicate=new ObjectId();
+ t.after(()=>customers.deleteOne({_id:duplicate}));
+ await customers.insertOne({...scope,_id:duplicate,name:'Kumar Lake',phone:'55579432'});
+ const ambiguous=await start();
+ assert.equal(ambiguous.suggestions.length,2);
+ const pending=await next(await next(ambiguous,'only unpaid'),'the ones with Tea');
+ assert.ok(!pending.recent_sales && !pending.action && !pending.proposal);
+ assert.match(pending.answer,/More than one customer/);
+ const chosen=pending.suggestions.find(q=>q.includes('8293'));
+ assert.ok(chosen&&!chosen.includes('55578293'));
+ check(await next(pending,chosen),'TEA-DUE');
+ assert.deepEqual(await sales.find().sort({_id:1}).toArray(),before);
+});
+
 test('customer invoice refinements keep date, filters and access, and total only the listed records',async t=>{
  await useReportTestZone(t,'Asia/Kolkata');
  const yesterday=require('moment-timezone').tz('Asia/Kolkata').subtract(1,'day').hour(12).toDate();

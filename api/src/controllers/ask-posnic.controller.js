@@ -765,6 +765,11 @@ function invoiceGuide(req, edit) {
     return 'Open Sales History and find the receipt number.\nCheck the date and customer before opening it.';
   if (edit.tender)
     return 'Open Sales History and choose the dates.\nCheck the payment method on each matching bill.';
+  if (edit.selector?.field === 'product' && edit.selector.settlement)
+    return (
+      'Filter Sales History by customer and date.\nOpen each bill to check the items sold and ' +
+      (edit.selector.settlement === 'unpaid' ? 'remaining balance.' : 'paid status.')
+    );
   if (edit.selector?.field === 'product')
     return 'Filter Sales History by customer and date.\nOpen each bill to check the items sold.';
   if (edit.selector?.field === 'paid')
@@ -2440,9 +2445,10 @@ class AskPosnicController {
         preferences.store_conversations &&
         routing.refineCustomerInvoices(invoiceEdit, previousTurn);
       if (refinedInvoices?.unsupported)
-        return res
-          .status(400)
-          .json({ type: 'error', message: 'Ask for the product or payment filter separately.' });
+        return res.status(400).json({
+          type: 'error',
+          message: 'Check unpaid balances separately from payment methods.',
+        });
       const customerReceipts = req.assistAccess.cloud && routing.customerReceiptReply(question);
       const customerTrends = require('../services/ai-assist-customer-trends');
       const segment = req.assistAccess.cloud && customerTrends.segment(question);
@@ -3778,6 +3784,11 @@ class AskPosnicController {
         !followup.intent &&
         req.assistAccess.cloud &&
         routing.invoiceCorrection(question, previousTurn, req.tenantContext.branchId);
+      if (correction?.unsupported)
+        return res.status(400).json({
+          type: 'error',
+          message: 'Check unpaid balances separately from payment methods.',
+        });
       const invoiceRequest =
         !refinement &&
         !byWeekday &&

@@ -630,7 +630,7 @@ function customerInvoices(question) {
 // Keep product and customer labels literal, including words like Cash and Card.
 function customerProductSearch(text, trailingPeriod) {
   const head =
-    /^(?:(?:please )?(?:find|look up|search(?: for)?|show|list|get)(?: me)? )?(?:(?:the|all|an?) )?(?:(today|yesterday|(?:this|last) (?:week|month|year))(?:['\u2019]s)? )?(?:(cash|(?:(?:credit|debit)[ -])?card|upi) )?(?:sales? )?(?:invoices?|bills?|receipts?) (.+)$/iu.exec(
+    /^(?:(?:please )?(?:find|look up|search(?: for)?|show|list|get)(?: me)? )?(?:(?:the|all|an?) )?(?:(today|yesterday|(?:this|last) (?:week|month|year))(?:['\u2019]s)? )?(?:(cash|(?:(?:credit|debit)[ -])?card|upi|paid|unpaid|outstanding|unsettled) )?(?:sales? )?(?:invoices?|bills?|receipts?) (.+)$/iu.exec(
       text
     );
   if (!head || (head[1] && trailingPeriod)) return null;
@@ -654,12 +654,17 @@ function customerProductSearch(text, trailingPeriod) {
       head[3].match(/^(?:for|from) (?:customer )?/i)[0].length +
       customer.length
     : text.length;
+  const settlement = /^(?:paid|unpaid|outstanding|unsettled)$/i.test(head[2])
+    ? head[2].toLowerCase() === 'paid'
+      ? 'paid'
+      : 'unpaid'
+    : null;
   return {
     field: 'product',
     value,
     customer,
     period: head[1] || trailingPeriod,
-    tender: head[2] || '',
+    ...(settlement ? { settlement, tender: '' } : { tender: head[2] || '' }),
     customerEnd,
   };
 }
@@ -697,7 +702,7 @@ function invoiceRefinement(question) {
         phrase
       );
   const product =
-    /^(?:(?:show|list|find)(?: me)? )?(?:(?:only|just) )?(?:the )?(?:ones|invoices|bills|receipts) (?:with|containing) (.{1,100})$/i.exec(
+    /^(?:(?:show|list|find)(?: me)? )?(?:(?:only|just) )?(?:the )?(?:(paid|unpaid|outstanding) )?(?:ones|invoices|bills|receipts) (?:with|containing) (.{1,100})$/i.exec(
       phrase
     );
   const person =
@@ -705,7 +710,7 @@ function invoiceRefinement(question) {
       phrase
     ) ||
     (/ instead$/i.test(text) && /^(.+)$/.exec(phrase));
-  const value = product?.[1] || person?.[1];
+  const value = product?.[2] || person?.[1];
   if (filter) {
     const kind = filter[1].toLowerCase();
     return {
@@ -724,7 +729,17 @@ function invoiceRefinement(question) {
     )
   )
     return null;
-  if (product) return { selector: { field: 'product', value }, period: date?.[1] };
+  if (product)
+    return {
+      selector: {
+        field: 'product',
+        value,
+        ...(product[1]
+          ? { settlement: product[1].toLowerCase() === 'paid' ? 'paid' : 'unpaid' }
+          : {}),
+      },
+      period: date?.[1],
+    };
   if (
     /\b(?:cash|card|upi|paid|unpaid|outstanding)\b/i.test(value) ||
     (/^just /i.test(phrase) && !/['’]s$/i.test(phrase))
@@ -732,6 +747,22 @@ function invoiceRefinement(question) {
     return null;
   return { name: value, period: date?.[1] };
 }
+function invoiceFilters(edit, prior, tender) {
+  // Item and settlement are independent dimensions of the same invoice list.
+  // Changing one must not silently drop the other, including on refresh.
+  const product =
+    edit.selector?.field === 'product' ? edit.selector : prior?.field === 'product' ? prior : null;
+  const status = (selection) =>
+    selection?.field === 'product' ? selection.settlement : selection?.field;
+  const settlement = status(edit.selector) || status(prior);
+  const selector =
+    product && ['paid', 'unpaid'].includes(settlement)
+      ? { field: 'product', value: product.value, settlement }
+      : edit.selector || prior;
+  if (settlement === 'unpaid' && (edit.tender || tender)) return { unsupported: true };
+  return { selector };
+}
+
 function refineCustomerInvoices(edit, previous) {
   if (
     !edit ||
@@ -761,15 +792,12 @@ function refineCustomerInvoices(edit, previous) {
         }
       : null;
   }
-  const prior = previous.scope.invoice_selector;
-  const selector = edit.selector || prior;
-  if (
-    (prior &&
-      edit.selector &&
-      (prior.field === 'product') !== (edit.selector.field === 'product')) ||
-    (selector?.field === 'unpaid' && (edit.tender || previous.scope.tender))
-  )
-    return { unsupported: true };
+  const { selector, unsupported } = invoiceFilters(
+    edit,
+    previous.scope.invoice_selector,
+    previous.scope.tender
+  );
+  if (unsupported) return { unsupported: true };
   return {
     intent: 'customer_revenue',
     receiptBranch: previous.scope.branch_id,
@@ -788,6 +816,15 @@ function invoiceCorrection(question, previous, branch) {
   const retry = previous?.invoice_retry;
   if (previous?.intent !== 'customer_revenue' || !retry || retry.branch !== String(branch))
     return null;
+  const edit = invoiceRefinement(question);
+  if (edit && !edit.name && (edit.selector || edit.tender)) {
+    // A filter is not a correction to the spelling of the customer's name.
+    // Repeat the scoped lookup so a duplicate still needs a fresh selection.
+    if (!retry.lookupName || edit.period || retry.profile) return null;
+    const { selector, unsupported } = invoiceFilters(edit, retry.selector, retry.tender);
+    if (unsupported) return { unsupported: true };
+    return { ...retry, name: retry.lookupName, selector, tender: edit.tender || retry.tender };
+  }
   const value = question
     .trim()
     .replace(/^(?:i meant\b|sorry[ ,]+(?:i meant )?|customer(?: name)?[ :]+|it['’]s)\s*/i, '')
