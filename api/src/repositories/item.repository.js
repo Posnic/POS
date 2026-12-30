@@ -7751,6 +7751,7 @@ class ItemRepository extends BaseModel {
          image and everything else the CSV omits exactly as it was - which is
          what the export/re-import round trip used to destroy. */
       const existingByRow = new Map();
+      let recoverHistory;
 
       for (const item of uniqueCSVRecords.values()) {
         const name = item.name || '';
@@ -7807,6 +7808,16 @@ class ItemRepository extends BaseModel {
           };
         }
 
+        // Resumed rows keep saved codes, and ordinary CSV retains alternates.
+        if (
+          existing &&
+          itemBarcodes.codes(existing).some((code) => reserved.has(parentKey(code)))
+        ) {
+          const row = rowNumbers.get(item);
+          const status = `CSV row ${row}: a saved barcode is reserved for a variant parent.`;
+          return { status: false, data: [{ row, name, status }], message: status };
+        }
+
         const index = documentsToInsert.length;
         const checkpoint = journal?.writes[index];
         if (checkpoint) {
@@ -7819,15 +7830,16 @@ class ItemRepository extends BaseModel {
             // started row. Never reconstruct it from a later checkout or edit.
             if (checkpoint.before && index === journal.writes.length - 1) {
               const { oldValues, newValues } = journal.history;
-              await this.logItemChanges(
-                { _id: checkpoint.id, name, branch_id: branchObjectId },
-                oldValues,
-                newValues,
-                context,
-                'Import',
-                undefined,
-                { importStamp: checkpoint.stamp, at: checkpoint.at }
-              );
+              recoverHistory = () =>
+                this.logItemChanges(
+                  { _id: checkpoint.id, name, branch_id: branchObjectId },
+                  oldValues,
+                  newValues,
+                  context,
+                  'Import',
+                  undefined,
+                  { importStamp: checkpoint.stamp, at: checkpoint.at }
+                );
             }
           } else if (
             index < journal.writes.length - 1 ||
@@ -7942,6 +7954,10 @@ class ItemRepository extends BaseModel {
             message: 'The catalog changed. Validate and review the file again.',
           };
       }
+
+      // A later row may retain a conflicting code. Finish validation before
+      // repairing the last journal entry, and keep previews read-only.
+      if (recoverHistory) await recoverHistory();
 
       const branchName = context.branchName || '';
       const userName = context.userName || 'System';

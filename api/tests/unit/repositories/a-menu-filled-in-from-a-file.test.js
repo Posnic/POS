@@ -219,6 +219,77 @@ describe('a menu filled in from a file', () => {
     expect(col.findOne).not.toHaveBeenCalled();
   });
 
+  test('a retained alternate on a later row blocks pending history recovery', async () => {
+    BaseModel.prototype.getCollection.mockResolvedValueOnce({
+      find: () => ({ toArray: async () => [{ variant_catalog_parent: { barcode: 'P-9' } }] }),
+    });
+    const id = { equals: () => true };
+    col.findOne
+      .mockResolvedValueOnce({ _id: id, last_import_write: id })
+      .mockResolvedValueOnce({ _id: 'other', barcodes: [' p-9 '] });
+    const journal = {
+      writes: [{ id, stamp: id, before: ['previous'] }],
+      history: { oldValues: {}, newValues: {} },
+    };
+    const result = await repo.withImportLock(
+      [row(), row({ name: 'Other', itemid: 'OTHER' })],
+      { branchId: BRANCH, licenseId: LICENSE },
+      (apply) => apply(undefined, journal)
+    );
+    expect(result.status).toBe(false);
+    expect(result.data[0].row).toBe(3);
+    expect(result.message).toContain('saved barcode');
+    expect(repo.logItemChanges).not.toHaveBeenCalled();
+    expect(col.updateOne).not.toHaveBeenCalled();
+    expect(col.insertOne).not.toHaveBeenCalled();
+  });
+
+  test.each([{ barcode_id: 'p-9' }, { barcodes: ['P-9'] }])(
+    'a resumed item with a reserved code cannot repair history (%p)',
+    async (codes) => {
+      BaseModel.prototype.getCollection.mockResolvedValueOnce({
+        find: () => ({ toArray: async () => [{ variant_catalog_parent: { sku: 'P-9' } }] }),
+      });
+      const id = { equals: () => true };
+      col.findOne.mockResolvedValueOnce({ _id: id, last_import_write: id, ...codes });
+      const journal = {
+        writes: [{ id, stamp: id, before: ['previous'] }],
+        history: { oldValues: {}, newValues: {} },
+      };
+      const result = await repo.withImportLock(
+        [row()],
+        { branchId: BRANCH, licenseId: LICENSE },
+        (apply) => apply(undefined, journal)
+      );
+      expect(result.status).toBe(false);
+      expect(result.message).toContain('saved barcode');
+      expect(repo.logItemChanges).not.toHaveBeenCalled();
+    }
+  );
+
+  test('valid journal replay repairs history only after the reviewed snapshot matches', async () => {
+    const id = { equals: () => true };
+    const saved = { _id: id, last_import_write: id, name: row().name };
+    col.find.mockReturnValue({ limit: jest.fn().mockReturnThis(), toArray: async () => [saved] });
+    col.findOne.mockResolvedValue(saved);
+    const journal = {
+      writes: [{ id, stamp: id, before: ['previous'] }],
+      history: { oldValues: {}, newValues: {} },
+    };
+    const resume = (options) =>
+      repo.withImportLock([row()], { branchId: BRANCH, licenseId: LICENSE, ...options }, (apply) =>
+        apply(undefined, journal)
+      );
+    const preview = await resume({ validateOnly: true });
+    expect(preview.status).toBe(true);
+    expect((await resume({ expectedCatalog: 'stale' })).code).toBe('stale_catalog_review');
+    expect(repo.logItemChanges).not.toHaveBeenCalled();
+    expect((await resume({ expectedCatalog: preview.data.fingerprint })).status).toBe(true);
+    expect(repo.logItemChanges).toHaveBeenCalledTimes(1);
+    expect(col.updateOne).not.toHaveBeenCalled();
+    expect(col.insertOne).not.toHaveBeenCalled();
+  });
+
   describe('optional stock locations', () => {
     test('new rows normalize picking order and de-duplicate labels', async () => {
       const result = await run([row({ stock_locations: ' Rack A\r\nShelf 2\nrack a' })]);
