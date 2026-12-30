@@ -133,6 +133,105 @@ async function resumeCreation(req, question) {
   return withSellingPrice(pending, match[1]);
 }
 
+// Only a live, immediately preceding combined review can be revised. The
+// original item, currency and unchanged fields come from the stored proposal.
+async function reviseCreation(req, question) {
+  if (
+    !req.assistAccess.cloud ||
+    !req.body.conversation_id ||
+    req.body.cart_review ||
+    req.body.checkout_draft
+  )
+    return;
+  const match =
+    /^(?:(?:actually|no|please),?\s+)?(?:(?:set|change|update|make)\s+)?(?:(?:its|the)\s+)?(purchase price|purchase cost|buying price|cost price|cost|selling price|sale price|retail price|price|tax|gst)(?:\s+(?:is|to|of)|:)?\s+(.+?)[.!]?$/i.exec(
+      question.trim()
+    );
+  if (!match || question.includes('?')) return;
+  const field = match[1].toLowerCase();
+  const value = match[2].replace(/\s+please$/i, '');
+  const tax = /^(?:tax|gst)$/.test(field);
+  if (
+    tax
+      ? !/^(?:default|\d{1,2}(?:\.\d{1,2})?\s*(?:%|percent))$/i.test(value)
+      : !/^(?:(?:[a-z]{3}|rs\.?|[₹$€£])\s*)?\d/i.test(value)
+  )
+    return;
+  const last = await platform.previousAnswer(req, req.body.conversation_id, {
+    requireLastMessage: true,
+  });
+  if (
+    last?.intent !== 'catalog_review' ||
+    last.catalog_kind !== 'create' ||
+    !last.includesCost ||
+    last.catalog_branch !== String(req.tenantContext.branchId) ||
+    !last.proposal
+  )
+    return;
+  await authorize(req, 'cost');
+  const db = await Base.getDb();
+  const row = await db.collection('assist_proposals').findOne({
+    ...reviewFilter(req, last.proposal),
+    state: 'pending',
+    conversation_id: String(req.body.conversation_id),
+    'op.kind': 'create',
+    'op.purchaseCost': { $exists: true },
+  });
+  if (!row) fail('This review is no longer pending. Check the item before starting again.', 409);
+  const original = row.op;
+  const op = {
+    kind: 'create',
+    name: original.name,
+    currency: original.currency,
+    amount: original.amount,
+    purchaseCost: original.purchaseCost,
+    costCurrency: original.currency,
+    inclusive: original.inclusive,
+    exclusive: original.exclusive,
+    taxChoice: original.taxChoice,
+  };
+  if (tax) {
+    op.taxChoice = /^default$/i.test(value) ? null : value.split(/\s*(?:%|percent)/i)[0];
+    if (!op.inclusive && !op.exclusive) op.outletBasis = true;
+  } else {
+    const price = parse('add item ' + original.name + ' price ' + value);
+    if (price?.kind !== 'create' || price.name !== original.name || price.setup) return;
+    if (price.currency && price.currency !== original.currency)
+      fail('Use the outlet currency for both prices.');
+    if (/cost|purchase|buying/.test(field)) {
+      if (price.exclusive || price.inclusive || price.outletBasis) return;
+      op.purchaseCost = price.amount;
+    } else {
+      op.amount = price.amount;
+      if (price.exclusive || price.inclusive || price.outletBasis) {
+        op.exclusive = price.exclusive;
+        op.inclusive = price.inclusive;
+        op.outletBasis = price.outletBasis;
+        op.taxChoice = price.taxChoice;
+      }
+    }
+  }
+  return propose(req, question, op, last.proposal);
+}
+
+function creationRequest(op, currency) {
+  const basis = op.exclusive ? ' plus ' : op.inclusive ? ' including ' : '';
+  const tax = basis ? basis + (op.useDefaultTax ? '' : op.taxRate + '% ') + 'tax' : '';
+  return (
+    'Add item ' +
+    op.name +
+    ' purchase price ' +
+    currency +
+    ' ' +
+    op.purchaseCost +
+    ' selling price ' +
+    currency +
+    ' ' +
+    op.amount +
+    tax
+  );
+}
+
 function parse(question) {
   const correction = require('./ai-assist-item-tax').parse(question);
   if (correction) return correction;
@@ -1531,7 +1630,7 @@ async function priceInput(req, db, question, op) {
   };
 }
 
-async function propose(req, question, op) {
+async function propose(req, question, op, replaces) {
   const preferences = await authorize(req, op.kind);
   const db = await Base.getDb();
   if (op.kind === 'create' && op.purchaseCost !== undefined) {
@@ -1854,9 +1953,10 @@ async function propose(req, question, op) {
     archive,
     existing,
   } = result;
-  const conversation_id = await platform.saveMessage(req, req.body.conversation_id, 'user', {
-    question,
-  });
+  // Keep the current review as the last turn when a correction fails validation.
+  const saveQuestion = () =>
+    platform.saveMessage(req, req.body.conversation_id, 'user', { question });
+  const conversation_id = replaces && !item ? req.body.conversation_id : await saveQuestion();
   if (op.kind === 'category' && existing) {
     const data = {
       intent: 'catalog_existing',
@@ -1893,6 +1993,7 @@ async function propose(req, question, op) {
         ? await itemTax(db, req, op.taxChoice, result.defaultTax)
         : [];
     if (rates.length !== 1 || !usableItemTax(rates[0])) {
+      if (replaces) fail('Choose a configured tax rate. The previous review is unchanged.');
       const available = await itemTax(db, req, null);
       const options = available.map((row) => row.name + ' (' + row.rate + '%)');
       const price =
@@ -1965,6 +2066,17 @@ async function propose(req, question, op) {
   }
   const proposals = db.collection('assist_proposals');
   await proposals.createIndex({ expires: 1 }, { expireAfterSeconds: 0 });
+  if (replaces) {
+    await saveQuestion();
+    const retired = await discardPending(proposals, {
+      ...reviewFilter(req, replaces),
+      conversation_id: String(conversation_id),
+      'op.kind': 'create',
+      'op.purchaseCost': { $exists: true },
+    });
+    if (!retired.modifiedCount)
+      fail('This review is no longer pending. Check the item before starting again.', 409);
+  }
   const { insertedId } = await proposals.insertOne({
     session: access.session(req),
     op: currency ? { ...op, currency } : op,
@@ -2130,9 +2242,12 @@ async function propose(req, question, op) {
     conversation_id,
     proposal: String(insertedId),
     ...(op.purchaseCost !== undefined ? { includesCost: true } : {}),
+    ...(replaces ? { supersedes: replaces } : {}),
   };
   await platform.saveMessage(req, conversation_id, 'assistant', data);
   const details = reviewDetails(op, branch, item, currency);
+  if (op.purchaseCost !== undefined)
+    return { ...data, review_details: details, edit_request: creationRequest(op, currency) };
   return details ? { ...data, review_details: details } : data;
 }
 
@@ -3186,6 +3301,7 @@ module.exports = {
   relativePrice,
   resumePrice,
   resumeCreation,
+  reviseCreation,
   parse,
   propose,
   confirm,

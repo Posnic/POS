@@ -5995,6 +5995,55 @@ test('counter creation guidance explains selling prices, costs and opening quant
  }
  assert.equal(await db.collection('items').countDocuments(scope),0);
 });
+test('counter creation replaces only the pending item review and preserves the other prices and tax',async()=>{
+ const {items,standard,reduced,read}=await taxCorrectionFixture();
+ const start=await ask('add Coke purchase price 25rs selling price 40rs plus tax');
+ const follow=(question,opts)=>post('ask',{question,conversation_id:start.conversation_id},opts);
+ const confirm=(r,opts)=>post('reviews/'+r.proposal+'/confirm',{},opts);
+ assert.ok(start.proposal);
+ await follow('selling price 15',{status:400});
+ await follow('purchase cost USD 23',{status:400});
+ await follow('set tax to 17%',{status:400});
+ let prior=start;
+ for(const [question,cost,price,rate] of [
+   ['actually selling price 45',25,45,18],
+   ['purchase cost 23',23,45,18],
+   ['set tax to 5%',23,45,5],
+   ['change its selling price to 48',23,48,5],
+   ['change the cost to 24',24,48,5]
+ ]){
+   const r=await follow(question);
+   assert.equal(r.supersedes,prior.proposal,question+' '+r.answer);
+   assert.ok(r.proposal&&r.proposal!==prior.proposal);
+   assert.deepEqual([r.review_details.name,r.review_details.purchaseCost,r.review_details.amount],['Coke',cost,price]);
+   assert.ok(r.review_details.additionalTax.includes(rate+'%'));
+   await confirm(prior,{status:409});
+   assert.equal(await items.countDocuments(scope),0);
+   prior=r;
+ }
+ const edited=await ask(prior.edit_request);
+ assert.deepEqual(edited.review_details,prior.review_details);
+ await post('reviews/'+edited.proposal+'/cancel');
+ await confirm(prior);
+ await confirm(prior);
+ const item=await read();
+ assert.deepEqual([item.company_price,item.selling_price,item.tax,item.tax_type,String(item.tax_id)],[24,48,5,'exclusive',String(reduced)]);
+ assert.equal(String((await db.collection('branches').findOne({_id:branch})).default_tax),String(standard));
+ assert.equal(await items.countDocuments(scope),1);
+ assert.equal(await db.collection('sales').countDocuments(scope),0);
+});
+test('counter creation correction expires on a topic change and cannot revive a cancelled review',async()=>{
+ const {items}=await taxCorrectionFixture();
+ const start=await ask('add Coke purchase price 25rs selling price 40rs plus tax');
+ const follow=(question,opts)=>post('ask',{question,conversation_id:start.conversation_id},opts);
+ await post('reviews/'+start.proposal+'/cancel');
+ await follow('actually cost is 23',{status:409});
+ await follow('how to find low stock ?');
+ const other=await follow('selling price 45');
+ assert.ok(!other.proposal&&!other.supersedes);
+ assert.equal(await items.countDocuments(scope),0);
+});
+
 test('counter creation carries purchase cost into one reviewed item without changing the outlet tax',async()=>{
  const {items,standard,read}=await taxCorrectionFixture();
  const start=()=>ask('add Coke purchase price 25rs');

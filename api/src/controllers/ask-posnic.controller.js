@@ -1776,6 +1776,11 @@ class AskPosnicController {
       )
         return res.json({ type: 'success', data: await featureGuides.enabledList(req, question) });
       const access = require('../services/ai-assist-access');
+      const revisedItem = await require('../services/ai-assist-catalog').reviseCreation(
+        req,
+        question
+      );
+      if (revisedItem) return res.json({ type: 'success', data: revisedItem });
       const inventoryChat = require('../services/ai-assist-inventory-chat');
       const drafts = require('../services/ask-posnic-inventory-drafts.service');
       const reorderRequest = drafts.reference(question);
