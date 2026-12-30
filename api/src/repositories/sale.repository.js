@@ -8957,12 +8957,13 @@ class SalesRepository {
           return {
             status: false,
             message: 'Choose a table with enough seats.',
-            data: staffOrder && data.client?.app === 'desktop-kot-v2' && !seatingClaim && idempotencyKey
-              ? {
-                  state: 'table_capacity_exceeded',
-                  capacity: require('../utils/table-details').view(configuredTable).max_capacity,
-                }
-              : null,
+            data:
+              staffOrder && data.client?.app === 'desktop-kot-v2' && !seatingClaim && idempotencyKey
+                ? {
+                    state: 'table_capacity_exceeded',
+                    capacity: require('../utils/table-details').view(configuredTable).max_capacity,
+                  }
+                : null,
           };
       }
 

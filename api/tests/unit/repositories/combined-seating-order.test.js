@@ -699,15 +699,34 @@ test('new staff order refuses ten guests before writing and retries once on a su
   const small = new ObjectId();
   const large = new ObjectId();
   await db.collection('tableorder').insertMany(
-    [[small, 'T5', 5], [large, 'T10', 10]].map(([_id, tableorder_value, capacity]) => ({
-      _id, tableorder_value, branch_id: branch, license, capacity, max_capacity: capacity,
+    [
+      [small, 'T5', 5],
+      [large, 'T10', 10],
+    ].map(([_id, tableorder_value, capacity]) => ({
+      _id,
+      tableorder_value,
+      branch_id: branch,
+      license,
+      capacity,
+      max_capacity: capacity,
     }))
   );
-  const send = (tableId, table, key, app = 'desktop-kot-v2') => submit({
-    client: { app },
-    seating_request_id: undefined, person_count: 10, kiosk_table_id: String(tableId),
-    kiosk_table_no: table, idempotencyKey: key, sale_method: 'Table-Order', dine_type: 'Dine-in',
-  }, actor, true, true);
+  const send = (tableId, table, key, app = 'desktop-kot-v2') =>
+    submit(
+      {
+        client: { app },
+        seating_request_id: undefined,
+        person_count: 10,
+        kiosk_table_id: String(tableId),
+        kiosk_table_no: table,
+        idempotencyKey: key,
+        sale_method: 'Table-Order',
+        dine_type: 'Dine-in',
+      },
+      actor,
+      true,
+      true
+    );
   const insert = jest.spyOn(repo, 'insertSaleWithFreshNumber');
   const other = await send(small, 'T5', 'capacity-legacy-001', 'other');
   expect(other.status).toBe(false);
