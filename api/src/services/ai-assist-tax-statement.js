@@ -2,6 +2,31 @@
 
 const { currencyCode, currencySymbol } = require('../utils/currency-label');
 
+// Only whole date replies can inherit a tax report. Leave filters and fiscal
+// periods to the normal request handler.
+function relativeWindow(question) {
+  const phrase = question
+    .trim()
+    .replace(/\s+/gu, ' ')
+    .replace(/[?!.]+$/, '')
+    .replace(/^(?:and|what about|how about) /i, '')
+    .replace(/^(?:for )?(?:the )?/i, '')
+    .replace(/,? please$/i, '');
+  if (/^day before yesterday$/i.test(phrase)) return 'day';
+  if (/^(?:last|previous) (?:calendar )?quarter$/i.test(phrase)) return 'quarter';
+  return null;
+}
+
+function calendarRange(question, timezone) {
+  const unit = relativeWindow(
+    question.trim().replace(/^(?:(?:show|give)(?: me)? |what is )?(?:the )?tax payable /i, '')
+  );
+  if (!unit) return null;
+  const now = require('moment-timezone').tz(timezone);
+  const start = now.startOf(unit).subtract(unit === 'day' ? 2 : 1, unit);
+  return { start_date: start.toDate(), end_date: start.clone().endOf(unit).toDate() };
+}
+
 function present(months, label, branch) {
   if (!months.length) return {};
   const currency = currencyCode(branch?.currency) || currencySymbol(branch?.currency);
@@ -134,4 +159,4 @@ async function checkExport(req, res) {
   return res.json({ type: 'success', data: { check, view: data.presentation, scope: data.scope } });
 }
 
-module.exports = { present, allowed, statement, checkExport };
+module.exports = { relativeWindow, calendarRange, present, allowed, statement, checkExport };

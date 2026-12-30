@@ -3903,6 +3903,47 @@ if(process.env.ASSIST_ROUTING_RECHECK)test('live authorized multilingual report 
  }
 });
 
+test('tax follow-ups reconcile outlet dates, credits and exports across quarter boundaries',async t=>{
+ const zone='Asia/Kolkata';
+ await useReportTestZone(t,zone);
+ await db.collection('users').updateOne({_id:owner},{$set:{'access.report.read':true}});
+ const now=require('moment-timezone').tz(zone);
+ const today=now.clone().startOf('day'),month=today.clone().startOf('month');
+ const quarter=month.clone().subtract(month.month()%3,'months');
+ const previous=quarter.clone().subtract(3,'months'),day=today.clone().subtract(2,'days');
+ const dates=[today,month,month.clone().subtract(1,'day'),day,day.clone().subtract(1,'ms'),
+  day.clone().endOf('day'),day.clone().add(1,'day'),previous.clone().subtract(1,'ms'),
+  previous,quarter.clone().subtract(1,'ms'),quarter];
+ const rows=dates.map((date,i)=>({date:date.toDate(),tax:20+i*3,credit:i+1}));
+ for(const {date,tax,credit} of rows){
+  await db.collection('sales').insertOne({...scope,date,items:[{igst_tax:tax}],sale_process:'Add',items_total:1080});
+  await db.collection('receivings').insertOne({...scope,date,receiving_status:'Received',items:[{igst_tax:credit}]});
+ }
+ const first=await ask('Show tax payable today');
+ assert.equal(first.intent,'tax_payable');
+ for(const [question,period,start,until] of [
+  ['and the day before yesterday?','custom',day,day.clone().add(1,'day')],
+  ['what about last quarter?','custom',previous,quarter],
+  ['this month till now','month',month,null],
+  ['pichle mahine ka?','last_month',month.clone().subtract(1,'month'),month],
+  ['இந்த மாதம்?','month',month,null],
+  ['इस हफ्ते?','week',today.clone().subtract(today.day(),'days'),null],
+  ['Show tax payable for the previous calendar quarter','custom',previous,quarter],
+ ]){
+  const reply=await post('ask',{question,conversation_id:first.conversation_id});
+  assert.equal(reply.intent,'tax_payable',question);
+  assert.equal(reply.period,period,question);
+  assert.equal(reply.scope.from,start.toISOString(),question);
+  if(until)assert.equal(reply.scope.to,until.clone().subtract(1,'ms').toISOString(),question);
+  const included=rows.filter(r=>r.date>=start&&(!until||r.date<until));
+  const tax=included.reduce((n,r)=>n+r.tax,0),credit=included.reduce((n,r)=>n+r.credit,0);
+  assert.deepEqual(reply.presentation.stats.slice(0,3).map(r=>r[1]),[tax-credit,tax,credit].map(n=>n.toFixed(2)),question);
+  const verified=await post('reports/tax',{report_branch:String(branch),from:reply.scope.from,to:reply.scope.to,period,check:reply.tax_export});
+  assert.deepEqual(verified.view,reply.presentation,question);
+ }
+ const change=await post('ask',{question:'Show total sales this week',conversation_id:first.conversation_id});
+ assert.equal(change.intent,'sales');
+});
 test('localized dates carry forward tax without overwriting a new report',async()=>{
  await db.collection('users').updateOne({_id:owner},{$set:{'access.report.read':true}});
  const first=await ask('Show tax payable today');

@@ -218,7 +218,8 @@ function relativeFollowup(question) {
     .replace(/^(?:just|only|sirf|bas|सिर्फ़?|बस|solo|só|seulement|nur) /iu, '')
     .replace(/,? (?:please|por favor|merci|bitte|s’il vous plaît|s'il vous plaît)$/iu, '')
     .replace(/ (?:only|ही|மட்டும்)$/iu, '')
-    .replace(/^(aaj|beete kal) (?:ka|ki|ke)$/iu, '$1')
+    .replace(/^(this (?:week|month|year)) (?:till now|until now|so far|to date)$/i, '$1')
+    .replace(/^(aaj|beete kal|pichh?le mahine) (?:ka|ki|ke)$/iu, '$1')
     .replace(/^(आज|बीते कल) (?:का|की|के)$/u, '$1');
   if (/^(?:today|yesterday|(?:this|last|previous) (?:week|month|year))$/i.test(date))
     return date.toLowerCase();
@@ -321,6 +322,7 @@ function needsContext(question) {
     planningWindow.test(question.trim()) ||
     !!require('./ask-posnic-reorder.service').coverRefinement(question) ||
     require('./ai-assist-largest-bill').calendarOnly.test(question.trim()) ||
+    !!require('./ai-assist-tax-statement').relativeWindow(question) ||
     rollingPeriodOnly.test(question.trim()) ||
     allTimeOnly.test(question.trim()) ||
     periodOnly.test(question.trim()) ||
@@ -479,6 +481,11 @@ function resolve(question, previous, { community = false } = {}) {
       };
     }
   }
+  if (
+    previous?.intent === 'tax_payable' &&
+    require('./ai-assist-tax-statement').relativeWindow(question)
+  )
+    return { intent: 'tax_payable' };
   question = relativeFollowup(question);
   // Carry the selected measure, never the previous result. Changing the
   // payment filter retains the exact previous window and vice versa.

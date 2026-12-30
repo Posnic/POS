@@ -6452,6 +6452,16 @@ class AskPosnicController {
         };
         period = 'custom';
       } else if (intent === 'comparison' && period === 'today') range.end_date = new Date();
+      if (intent === 'tax_payable') {
+        const calendar = require('../services/ai-assist-tax-statement').calendarRange(
+          question,
+          model.timeZone
+        );
+        if (calendar) {
+          range = calendar;
+          period = 'custom';
+        }
+      }
       if (
         [
           'tax',
