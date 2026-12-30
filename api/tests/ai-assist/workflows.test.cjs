@@ -5966,6 +5966,34 @@ async function taxCorrectionFixture(){
  const read=()=>items.findOne({...scope,name:/^coke$/i});
  return {standard,reduced,taxes,items,fields,read};
 }
+test('counter creation separates buying costs and stock counts from selling prices in the outlet currency', async()=>{
+ const {items,read,standard}=await taxCorrectionFixture();
+ const {parse}=require('../../src/services/ai-assist-catalog');
+ for(const q of ['create bill for 40','create discount for 40','create a sale for 40','create a voucher for 40','create invoice for 40','create a bill for ₹40','add Coke to the cart for 40','add Coke 40','create Coke 500 plus tax']){
+   const op=parse(q);
+   assert.ok(op?.kind!=='create'||op.setup,q);
+ }
+ for(const q of ['add Coke purchase price 40rs','add Coke cost price 40rs','create Coke buying rate 20rs','new item Coke cost ₹30','add Coke bought for 25rs','add Coke price 25 selling price 40','add Coke purchase cost 20 selling price 40','add Coke stock 20 price 40','add Coke 2 pcs price 40']){
+   const rejected=await ask(q);
+   assert.equal(rejected.intent,'catalog_setup',q);
+   assert.match(rejected.answer,/Nothing was added.*selling price/i,q);
+   assert.ok(!rejected.proposal,q);
+ }
+ assert.equal(await items.countDocuments(scope),0);
+ for(const [q,name,type] of [['add Coke price 40','Coke','inclusive'],['new product Tonic ₹40 plus GST','Tonic','exclusive'],['create Lime selling price 40','Lime','inclusive'],['add Soda to items at 40/- plus tax','Soda','exclusive'],['create item Mint at 40','Mint','inclusive'],['new item Pepsi 40 rupees','Pepsi','inclusive']]){
+   const created=await ask(q);
+   assert.equal(created.intent,'catalog_created',q+' '+created.answer);
+   assert.match(created.answer,/INR 40 (?:plus|including) 18% default tax/);
+   const saved=await items.findOne({...scope,name});
+   assert.deepEqual([saved.selling_price,saved.tax,saved.tax_type,String(saved.tax_id)],[40,18,type,String(standard)]);
+ }
+ const original=await read();
+ await ask('add Coke purchase price 30rs');
+ assert.deepEqual(await read(),original);
+ assert.equal(await items.countDocuments(scope),6);
+});
+
+
 test('counter tax wording keeps a product price separate from tax setup and preserves explicit treatment',async()=>{
  const {items,taxes,standard,reduced}=await taxCorrectionFixture();
  const {parse}=require('../../src/services/ai-assist-catalog');

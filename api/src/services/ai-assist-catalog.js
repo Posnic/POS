@@ -240,11 +240,21 @@ function parse(question) {
     text.match(
       /^(?:please )?(?:add|create) (?:a )?(.{3,20}?) tax(?: rate)? (?:at |of )?(\d{1,3}(?:\.\d{1,2})?)\s*(?:%|percent)[.!]?$/i
     );
+  // A cost is not a shelf price. Never absorb a cost label into the
+  // product name or silently apply the last number in a multi-price request.
+  if (
+    /^(?:add|create|new (?:item|product)) /i.test(text) &&
+    /\b(?:(?:purchase|buying|buy|wholesale|unit|supplier|landing|landed) (?:price|cost|rate)|cost(?: price)?|mrp|bought|purchased)\b\s*(?:(?:of|is|at|to|for)\s+|[:=]\s*)?(?=(?:rs\.?|[a-z]{3}|[₹$€£])?\s*\d)/i.test(
+      text
+    )
+  )
+    return { kind: 'create', setup: true, nonSellingPrice: true };
   // A default selects a rate. Only an explicit price basis overrides the outlet's tax treatment.
   const defaultClause = /,\s*use (?:the )?default(?: (?:tax|gst))?[.!]?$/i;
   const useDefault = defaultClause.test(text);
   // Normalize trailing price qualifiers without rewriting the product name.
   const pricedText = text
+    .replace(/^new (item|product) (?=.+\d)/i, 'create $1 ')
     .replace(defaultClause, '')
     .replace(/\s+(tax|gst)\s+(extra|exclusive|included|inclusive)[.!]?$/i, (_, tax, basis) =>
       /^(?:extra|exclusive)$/i.test(basis) ? ' plus ' + tax : ' including ' + tax
@@ -260,7 +270,7 @@ function parse(question) {
   if (
     taxSuffix &&
     ((taxSuffix[4] && taxSuffix[5]) || (defaultRequested && explicitRate)) &&
-    /^(?:please )?(?:add|create) /i.test(text)
+    /^(?:please )?(?:add|create) /i.test(pricedText)
   )
     return { kind: 'create', setup: true, conflictingTax: true };
   // "Add <product> for 40 plus tax 5%" is an item, even without a currency symbol.
@@ -273,11 +283,12 @@ function parse(question) {
     return { kind: 'tax', name: tax[1].trim(), amount: Number(tax[2]) };
   const exclusive =
     taxSuffix && /^(?:plus|before|exclusive of|excluding|\+)$/i.test(taxSuffix[1] || taxSuffix[2]);
-  let itemText = taxSuffix ? pricedText.slice(0, taxSuffix.index) : text;
+  let itemText = taxSuffix ? pricedText.slice(0, taxSuffix.index) : pricedText;
   if (/^(?:add|create) /i.test(itemText))
     itemText = itemText
       .replace(/\s+/g, ' ')
       .trim()
+      .replace(/(\d)\s*\/-[.!]?$/, '$1')
       .replace(/^((?:add|create) (?:(?:a new|a|an|the|new) )?(?:item|product)),\s+/i, '$1 ')
       .replace(
         /,? priced at (?=(?:[a-z]{3}|rs\.?|[₹$€£])?\s*\d{1,8}(?:\.\d{1,2})?(?:\s*(?:[a-z]{3}|rs\.?|[₹$€£]))?[.!]?$)/i,
@@ -316,11 +327,15 @@ function parse(question) {
     itemText = 'Edit ' + (costRequest[1] || costRequest[2]) + ' to ' + costRequest[3];
   } else if (/^(?:change|edit|update)\b.*\b(?:cost|purchase price|buying price)\b/i.test(itemText))
     return null;
-  // A counted pack size alone is not a price. Only use the shop currency
-  // for an explicit price with a tax qualifier on a new catalog item.
+  // An explicit selling-price label uses the outlet currency. Bare numbers
+  // can be pack sizes or quantities, especially in checkout commands.
   const local =
-    taxSuffix &&
-    /^(?:please )?(?:create|add) .+ (?:at|price|for) \d{1,8}(?:\.\d{1,2})?$/i.test(itemText);
+    /^(?:add|create) .+ price \d{1,8}(?:\.\d{1,2})?[.!]?$/i.test(itemText) ||
+    /^(?:add|create) (?:a |an |the |new )?(?:item|product) .+ (?:at|for) \d{1,8}(?:\.\d{1,2})?[.!]?$/i.test(
+      itemText
+    ) ||
+    (taxSuffix &&
+      /^(?:please )?(?:create|add) .+ (?:at|price|for) \d{1,8}(?:\.\d{1,2})?$/i.test(itemText));
   const match = itemText.match(
     /^(?:please )?(add|create|edit|update|change) (?:(?:(?:a new|a|an|the|new) )?(?:item|product) (?:called |named )?)?([^<>\r\n]{1,200}?) (?:price )?(?:(?:at|to|for) )?(?:((?:indian )?rupees?|rs\.?|[a-z]{3}|[$₹€£])\s*(\d{1,8}(?:\.\d{1,2})?)|(\d{1,8}(?:\.\d{1,2})?)\s*((?:indian )?rupees?|rs\.?|[a-z]{3}|[$₹€£])?)(?: item)?[.!]?$/i
   );
@@ -338,6 +353,22 @@ function parse(question) {
   const name = match[2].trim();
   if (kind === 'create' && local && !currency && /^\d+\s/.test(name))
     return { kind: 'create', setup: true, missingPrice: true };
+  if (kind === 'create') {
+    // Do not turn a document, price comparison or stock count into a product.
+    if (
+      /^(?:(?:a|an|the|new) )*(?:bill|receipt|invoice|sale|discount|coupon|voucher|payment|credit|refund|order|quotation|purchase|expense|tax|gst|offer|promotion|cart|basket|ticket|table|kot)$/i.test(
+        name
+      )
+    )
+      return null;
+    if (/\b(?:price|priced at)\s*[:=]?\s*\d/i.test(name)) return { kind, setup: true };
+    if (
+      /\b(?:qty|quantity|stock|inventory|opening balance)\s*[:=]?\s*\d|\b\d+\s*(?:pcs|pieces|units)\b/i.test(
+        name
+      )
+    )
+      return { kind, setup: true, stockQuantity: true };
+  }
   if (kind === 'create' && containsPrice(name)) return { kind, setup: true };
   if (
     kind === 'create' &&
@@ -1482,11 +1513,15 @@ async function propose(req, question, op) {
   }
   if (op.setup && !op.individual) {
     const prompts = {
-      create: op.missingPrice
-        ? 'What is the selling price per item? Include “at” before the price so it is clear which number is the price.'
-        : op.conflictingTax
-          ? 'Nothing was added. Give one item price and one tax rate, or say “plus tax” to use the outlet default.'
-          : 'Nothing was added. I found more than one price. Send one item and its selling price per message.',
+      create: op.stockQuantity
+        ? 'Nothing was added. Give the item name and selling price first.\nRecord the opening quantity separately in Items.'
+        : op.nonSellingPrice
+          ? 'Nothing was added. Give the item name and selling price first.\nSet the purchase cost separately in Items.'
+          : op.missingPrice
+            ? 'What is the selling price per item? Include “at” before the price so it is clear which number is the price.'
+            : op.conflictingTax
+              ? 'Nothing was added. Give one item price and one tax rate, or say “plus tax” to use the outlet default.'
+              : 'Nothing was added. I found more than one price. Send one item and its selling price per message.',
       group_pricing:
         'Choose the customer group and its ongoing discount. Only members of that group will receive the price list.',
       seasonal_coupon:
