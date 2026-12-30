@@ -250,11 +250,17 @@ const bounded = (value, fallback, maximum) =>
 
 // The editor stores one local clock per schedule. Never silently discard a
 // requested day or convert an invalid time into the default morning delivery.
-function deliveryClock(question, frequency, weekdays) {
-  const choose = {
+const days = ['sunday', 'monday', 'tuesday', 'wednesday', 'thursday', 'friday', 'saturday'];
+
+function chooseDeliveryTime() {
+  return {
     clarification:
       'Choose one local delivery time, such as 08:30 or 6 pm. Use separate schedules for different times.',
   };
+}
+
+function deliveryClock(question, frequency, weekdays) {
+  const choose = chooseDeliveryTime();
   const text = question.toLowerCase().replace(/\b([ap])\.\s*m\.?/g, '$1m');
   const cadences = [
     /\b(?:daily|(?:every|each) (?:day|morning|afternoon|evening|night))\b/,
@@ -1037,7 +1043,6 @@ function setupFromQuestion(question) {
       clarification:
         'Choose daily, weekly or monthly delivery. I can’t schedule skipped weeks or custom intervals.',
     };
-  const days = ['sunday', 'monday', 'tuesday', 'wednesday', 'thursday', 'friday', 'saturday'];
   const weekdays = days.filter((day) => new RegExp('\\b' + day + 's?\\b', 'i').test(question));
   const weekday = days.indexOf(weekdays[0]);
   let frequency;
@@ -1214,19 +1219,34 @@ function setupFromQuestion(question) {
 
 function clockReply(question) {
   const text = question.trim().replace(/\s+/g, ' ');
+  // A weekday alone can be an answer to an unrelated question. Require a time,
+  // an edit verb or "instead" and consume the whole reply before using the last preview.
+  const day =
+    /^(?:(?:please|pls) )?(?:(make|change|move|set) (?:it|that|the day)(?: to)? )?(?:on )?([a-z]+)(?: at (.+?))?( instead)?(?: please| pls)?[.!?]*$/i.exec(
+      text
+    );
+  if (day && (day[1] || day[3] || day[4])) {
+    const weekday = days.indexOf(day[2].toLowerCase().replace(/s$/, ''));
+    if (weekday >= 0) {
+      if (!day[3]) return { weekday };
+      const time = /^(\d{1,2}(?::\d{1,2})?(?: ?[ap]\.? ?m\.?)?|noon|midnight)$/i.exec(day[3]);
+      return time ? { weekday, time: time[1].replace(/([ap])\.? ?m\.?$/i, '$1m') } : null;
+    }
+  }
   const match =
     /^(?:please )?(?:(?:make|change|move|set) (?:it|that|the time)(?: to)? |instead )?(?:at )?(\d{1,2}(?::\d{1,2})?(?: ?[ap]\.? ?m\.?)?|noon|midnight)(?: instead)?(?: please)?[.!?]*$/i.exec(
       text
     );
   if (!match || (/^\d+$/.test(match[1]) && !/\bat\b/i.test(text))) return null;
-  return match[1].replace(/([ap])\.? ?m\.?$/i, '$1m');
+  return { time: match[1].replace(/([ap])\.? ?m\.?$/i, '$1m') };
 }
 
 // Only revise the latest unsaved preview. Keep the same create request so
 // submitting two versions cannot schedule duplicate deliveries.
 async function reviseClock(question, previous, context) {
-  const time = clockReply(question);
-  if (!time) return null;
+  const edit = clockReply(question);
+  if (!edit) return null;
+  const { time, weekday } = edit;
   const last = await previous();
   const draft = last?.schedule_setup || last?.pending_schedule_clock;
   const requestId = last?.schedule_request_id;
@@ -1234,6 +1254,7 @@ async function reviseClock(question, previous, context) {
     last?.intent !== 'schedule_setup' ||
     !draft ||
     !requestId ||
+    (weekday !== undefined && draft.frequency !== 'weekly') ||
     !FREQUENCIES.has(draft.frequency) ||
     !supportsReport(draft.report)
   )
@@ -1260,7 +1281,11 @@ async function reviseClock(question, previous, context) {
     )
   )
     return { saved: true };
-  const clock = deliveryClock('at ' + time, draft.frequency, []);
+  const clock = time
+    ? deliveryClock('at ' + time, draft.frequency, [])
+    : !last.schedule_setup
+      ? chooseDeliveryTime()
+      : { hour: draft.hour, minute: draft.minute };
   const revised = {};
   for (const key of [
     'report',
@@ -1277,6 +1302,7 @@ async function reviseClock(question, previous, context) {
   ]) {
     if (Object.hasOwn(draft, key)) revised[key] = draft[key];
   }
+  if (weekday !== undefined) revised.weekday = weekday;
   if (clock.clarification)
     return { draft: clock, pending: { ...revised, license, branch_id, user_id }, requestId };
   return { draft: { ...revised, ...clock }, requestId };

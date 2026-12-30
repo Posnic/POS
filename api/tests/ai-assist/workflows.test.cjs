@@ -88504,6 +88504,52 @@ test('report preview clock follows the current conversation without creating a s
   assert.equal(await db.collection('ask_posnic_schedules').countDocuments({}),0);
 });
 
+test('weekly preview moves to a new delivery day only on request',async()=>{
+ const first=await ask('Email me a low stock report every Monday at 8 am');
+ assert.equal(first.schedule_setup?.weekday,1,first.answer);
+ const follow=question=>post('ask',{conversation_id:first.conversation_id,question});
+ const moved=await follow('Make that Friday instead');
+ assert.deepEqual(moved.schedule_setup,{...first.schedule_setup,weekday:5},moved.answer);
+ assert.match(moved.answer,/Every Friday at 08:00/);
+ assert.equal(moved.schedule_request_id,first.schedule_request_id);
+ const both=await follow('Move it to Sunday at 6:15 pm');
+ assert.deepEqual(both.schedule_setup,{...first.schedule_setup,weekday:0,hour:18,minute:15},both.answer);
+ assert.equal(both.schedule_request_id,first.schedule_request_id);
+ assert.match(both.answer,/Every Sunday at 18:15/);
+ const short=await follow('Thursday at noon');
+ assert.deepEqual(short.schedule_setup,{...first.schedule_setup,weekday:4,hour:12,minute:0});
+ const invalid=await follow('Change it to Tuesday at 26:00');
+ assert.match(invalid.answer,/one local delivery time/);
+ assert.ok(!invalid.schedule_setup);
+ const dayOnly=await follow('Wednesday instead');
+ assert.match(dayOnly.answer,/one local delivery time/);
+ assert.ok(!dayOnly.schedule_setup);
+ const fixed=await follow('7:30 am');
+ assert.deepEqual(fixed.schedule_setup,{...first.schedule_setup,weekday:3,hour:7,minute:30});
+ assert.equal(fixed.schedule_request_id,first.schedule_request_id);
+ await follow('how to find low stock ?');
+ assert.ok(!(await follow('Friday instead')).schedule_setup);
+ assert.equal(await db.collection('ask_posnic_schedules').countDocuments({}),0);
+});
+test('weekly day change saves Sunday once and leaves nonweekly previews unchanged',async()=>{
+ const service=require('../../src/services/ask-posnic-schedule.service');
+ const first=await ask('Email me a low stock report every Monday at 8 am');
+ const ctx={licenseId:license,branchId:branch,userId:owner};
+ for(const frequency of ['daily','monthly','watch']){
+  const prior={...first,schedule_setup:{...first.schedule_setup,frequency}};
+  assert.equal(await service.reviseClock('move it to Sunday',async()=>prior,ctx),null);
+ }
+ const moved=await post('ask',{question:'Move it to Sunday at 6:15 pm',conversation_id:first.conversation_id});
+ const input={...moved.schedule_setup,request_id:moved.schedule_request_id,destination:'operator@example.invalid'};
+ const saved=await service.save(ctx,input);
+ assert.equal(saved.weekday,0);
+ const next=new Date(saved.next_run_at);
+ assert.deepEqual([next.getUTCDay(),next.getUTCHours(),next.getUTCMinutes()],[0,18,15]);
+ const retry=await service.save(ctx,input);
+ assert.equal(String(retry._id),String(saved._id));
+ await assert.rejects(service.save(ctx,{...input,weekday:1}),{status:409});
+ assert.equal(await db.collection('ask_posnic_schedules').countDocuments({}),1);
+});
 test('report preview clock keeps weekday and alert rules after invalid time and protects saved reports',async()=>{
   const service=require('../../src/services/ask-posnic-schedule.service');
   const first=await ask('Email me a low stock report every Monday at 8 am');
@@ -88529,7 +88575,7 @@ test('report preview clock keeps weekday and alert rules after invalid time and 
   const before=await col.find().toArray();
   assert.equal(before.length,1);
   assert.equal(before[0].hour,18);
-  const saved=await follow('change it to noon');
+  const saved=await follow('move it to Thursday at noon');
   assert.equal(saved.intent,'schedule_management',saved.answer);
   assert.match(saved.answer,/already saved/);
   assert(!saved.schedule_setup);
@@ -88538,7 +88584,7 @@ test('report preview clock keeps weekday and alert rules after invalid time and 
 
 test('report preview clock ignores unrelated commands, multiple clocks and automatic watches',async()=>{
   const service=require('../../src/services/ask-posnic-schedule.service');
-  for(const text of ['6','6 pm or 7 pm','6 pm IST','Do not change it to 6 pm','Sell 6','at 6 pm and send now','6 pm tomorrow']){
+  for(const text of ['6','6 pm or 7 pm','6 pm IST','Do not change it to 6 pm','Sell 6','at 6 pm and send now','6 pm tomorrow','Monday','Friday or Thursday instead','Do not move it to Friday','move it to Friday and send now','Make it Friday at 6 pm IST']){
     assert.equal(await service.reviseClock(text,()=>assert.fail(text),{}),null);
   }
   const watch={intent:'schedule_setup',schedule_request_id:'test-report-preview',schedule_setup:{frequency:'watch',report:'stockout_alert'}};
@@ -88549,7 +88595,7 @@ test('report preview clock explains Community limits without proposing a deliver
   cloud=false;subscriptionState='community';
   const first=await ask("Every morning, send me yesterday's business summary.");
   const follow=question=>post('ask',{question,conversation_id:first.conversation_id});
-  for(const reply of [first,await follow('Make that 6 pm instead')]){
+  for(const reply of [first,await follow('Make that 6 pm instead'),await follow('Make that Friday instead')]){
     assert.equal(reply.intent,'help');
     assert.match(reply.answer,/Scheduled reports require Posnic Cloud.\nNothing was scheduled or sent./);
     assert(!reply.schedule_setup&&!reply.schedule_request_id&&!reply.proposal&&!reply.action);
