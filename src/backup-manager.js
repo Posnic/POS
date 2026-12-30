@@ -142,6 +142,32 @@ class BackupManager {
     }
   }
 
+  async comparisonFile(folder, number, serviceRoot) {
+    if (this.isRunning || !fs.lstatSync(folder).isDirectory() ||
+        typeof number !== 'string' || !/^[A-Za-z0-9_./-]{1,128}$/.test(number)) return null;
+    const { Worker } = require('node:worker_threads');
+    this.isRunning = true;
+    try {
+      return await new Promise((resolve, reject) => {
+        const worker = new Worker(path.join(serviceRoot, 'recovery-export.js'), {
+          workerData: { task: 'receipt-comparison', folder: fs.realpathSync(folder),
+            number, dbName: this.dbName, managerPath: __filename },
+          resourceLimits: { maxOldGenerationSizeMb: 384 }
+        });
+        let result = null;
+        const timeout = setTimeout(() => worker.terminate(), 30000);
+        worker.once('message', facts => { result = facts; });
+        worker.once('error', reject);
+        worker.once('exit', code => {
+          clearTimeout(timeout);
+          resolve(code === 0 ? result : null);
+        });
+      });
+    } finally {
+      this.isRunning = false;
+    }
+  }
+
   _readBackupFile(folder, name, root = folder, maxBytes = Infinity) {
     const file = path.join(folder, name);
     const fd = fs.openSync(file, fs.constants.O_RDONLY | (fs.constants.O_NOFOLLOW || 0) | (fs.constants.O_NONBLOCK || 0));
