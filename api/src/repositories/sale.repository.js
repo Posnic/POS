@@ -4154,6 +4154,7 @@ class SalesRepository {
           'captain_transfer_allocation.currencyDigits': 1,
           multi_payment: 1,
           items_total: 1,
+          payment_status: 1,
           partial_balance: 1,
           payment_pending: 1,
           items_return_total: 1,
@@ -4183,8 +4184,15 @@ class SalesRepository {
 
       for (const doc of docs) {
         const saleTotal = Number(doc.items_total || 0);
-        const partialBalance = Number(doc.partial_balance || 0);
         const paymentPending = Number(doc.payment_pending || 0);
+        // Checkout also stores the full tender in partial_balance for paid sales.
+        // Legacy rows without a status need both a collection and a remaining balance.
+        const status = String(doc.payment_status || '').trim().toLowerCase();
+        const collected = Number(doc.partial_balance || 0);
+        const partialBalance =
+          paymentPending > 0 && collected > 0 && !['paid', 'completed', 'unpaid'].includes(status)
+            ? collected
+            : 0;
         const refundTotal = Number(doc.items_return_total || 0);
 
         let multiPaymentArr = null;
