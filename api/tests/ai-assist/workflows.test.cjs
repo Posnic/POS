@@ -12,6 +12,8 @@ const secret=crypto.randomBytes(32).toString('hex'),nativeFetch=global.fetch;
 let mongo,server,db,url,cloud,token,staffToken,subscriptionState;
 const scope={license,branch_id:branch};
 const assistant='/api/ask-posnic/';
+const coverage=process.env.ASSIST_SCENARIO_COVERAGE==='1' ? require('./scenario-coverage.cjs')() : null;
+let scenarioTitle;
 
 before(async()=>{
   const binary=path.resolve(__dirname,'../../../mongodb/bin/mongod.exe');
@@ -168,8 +170,10 @@ after(async()=>{
   await require('../../src/services/audit.service').AuditService.drainDenials();
   await require('../../src/services/ask-posnic-metrics.service').drainRequests();
   global.fetch=nativeFetch;await mongoose.disconnect();await mongo?.stop();
+  if(coverage)console.log('ASSIST_SCENARIO_COVERAGE '+JSON.stringify(coverage.summary()));
 });
-beforeEach(async()=>{
+beforeEach(async t=>{
+  scenarioTitle=t.name;
   cloud=true;subscriptionState='community';
   // This suite owns a disposable MongoMemoryServer. Keep each employee
   // directory independent of actors created by earlier scenarios.
@@ -194,7 +198,9 @@ async function call(route,{method='GET',body,bearer=token,status=200,outlet=bran
   assert.equal(endpoint.origin,url,'Test requests must stay on the isolated loopback server');
   const response=await nativeFetch(endpoint,{method,redirect:'error',headers:{authorization:'Bearer '+bearer,'x-branch-id':String(outlet),'content-type':'application/json'},body:body&&JSON.stringify(body)});
   onStatus?.(response.status);
-  const json=await response.json();assert.equal(response.status,status,JSON.stringify(json));return envelope?json:json.data;
+  const json=await response.json();assert.equal(response.status,status,JSON.stringify(json));
+  if(coverage&&route===assistant+'ask'&&method==='POST')coverage.record(scenarioTitle,body,json.data,status);
+  return envelope?json:json.data;
 }
 const post=(route,body={},opts={})=>call(assistant+route,{method:'POST',body,...opts});
 const ask=question=>post('ask',{question});
