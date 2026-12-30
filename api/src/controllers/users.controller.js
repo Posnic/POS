@@ -1066,7 +1066,8 @@ class UsersController extends BaseController {
         const assigned = branchAccess.some((row) => String(row.branch_id) === String(branchId));
         if (assigned && license && branchId) {
           const result = await new Branch.BranchModel().getRegisterList(branchId, {
-            ...req.user,
+            _id: req.user._id,
+            usertype: req.user.usertype,
             license,
           });
           if (result.status && result.data?.cash_register_enable !== false) {

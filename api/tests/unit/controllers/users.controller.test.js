@@ -753,6 +753,46 @@ describe('getUserRegisterList', () => {
     expect(res.json.mock.calls[0][0].data).toHaveLength(1);
   });
 
+  test('reads the cashier identity from a hydrated user for the current till', async () => {
+    const previous = process.env.POSNIC_SESSION_BRANCH_LICENSE;
+    const account = mockReq().user;
+    const user = Object.create(account);
+    const getRegisterList = jest.fn().mockResolvedValue({
+      status: true,
+      data: { register_data: [{ register_id: 'r1', register_name: 'Front' }] },
+    });
+    mockBranchModel.BranchModel = jest.fn(() => ({ getRegisterList }));
+    process.env.POSNIC_SESSION_BRANCH_LICENSE = account.license;
+    try {
+      mockUserModel.findById.mockReturnValue(
+        buildUserChain({
+          branch_access: [{ branch_id: account.branch_id }],
+          default_branch_id: 'other',
+        })
+      );
+      const res = mockRes();
+      await ctrl.getUserRegisterList(
+        mockReq({
+          user,
+          tenantContext: { licenseId: account.license, branchId: account.branch_id },
+        }),
+        res
+      );
+      expect(getRegisterList).toHaveBeenCalledWith(account.branch_id, {
+        _id: account._id,
+        usertype: account.usertype,
+        license: account.license,
+      });
+      expect(res.json.mock.calls[0][0].data).toEqual([
+        { register_id: 'r1', register_name: 'Front' },
+      ]);
+    } finally {
+      delete mockBranchModel.BranchModel;
+      if (previous === undefined) delete process.env.POSNIC_SESSION_BRANCH_LICENSE;
+      else process.env.POSNIC_SESSION_BRANCH_LICENSE = previous;
+    }
+  });
+
   test('200 with empty registers when branch has none', async () => {
     const user = { _id: 'u1', branch_access: [{ branch_id: 'b1' }], default_branch_id: 'b1' };
     mockUserModel.findById.mockReturnValue(buildUserChain(user));
