@@ -33,7 +33,11 @@ jest.mock('../../../src/constants/items.constants', () => ({
 }));
 
 jest.mock('mongodb', () => {
-  const m = jest.fn((id) => ({ toString: () => id, toHexString: () => id }));
+  const m = jest.fn((id) => ({
+    toString: () => id,
+    toHexString: () => id,
+    equals: (other) => other?.toHexString?.() === id,
+  }));
   m.isValid = jest.fn(() => true);
   return { ObjectId: m };
 });
@@ -139,13 +143,55 @@ describe('a menu filled in from a file', () => {
     BaseModel.prototype.getCollection.mockResolvedValue({
       find: jest.fn().mockReturnValue({ toArray: async () => [] }),
     });
-    repo.getCollection = jest.fn().mockResolvedValue(col);
+    const ledger = {
+      find: jest.fn(() => ({ toArray: async () => [] })),
+      replaceOne: jest.fn().mockResolvedValue({ matchedCount: 1 }),
+    };
+    repo.getCollection = jest.fn(async (name) => (name === 'csv_import_history' ? ledger : col));
     repo.logItemChanges = jest.fn().mockResolvedValue();
   });
 
   afterEach(() => jest.restoreAllMocks());
 
   const run = (rows) => repo.importItems(rows, { branchId: BRANCH, licenseId: LICENSE });
+
+  test('ordinary CSV resumes saved history only after validation without replaying sold stock', async () => {
+    const ledger = await repo.getCollection('csv_import_history');
+    const old = { _id: 'item', selling_price: 10, available_quantity: 8 };
+    col.findOne.mockResolvedValueOnce(old);
+    repo.logItemChanges.mockRejectedValueOnce(new Error('Interrupted'));
+    const log = jest.spyOn(console, 'error').mockImplementation(() => {});
+    const input = [row({ selling_price: 22 })];
+    const first = await run(input);
+    log.mockRestore();
+    expect(first.status).toBe(false);
+    const intent = ledger.replaceOne.mock.calls[0][1];
+    const saved = { ...old, ...itemUpdate(), available_quantity: 5 };
+    expect(saved.last_import_write).toEqual(intent.stamp);
+    expect(saved).not.toHaveProperty('oldValues');
+    col.findOne.mockResolvedValue(saved);
+    ledger.find.mockReturnValue({ toArray: async () => [{ ...intent, _id: old._id }] });
+    col.updateOne.mockClear();
+    repo.logItemChanges.mockClear();
+    expect((await run([row({ selling_price: 23 })])).status).toBe(false);
+    expect(repo.logItemChanges).not.toHaveBeenCalled();
+    expect((await run(input)).status).toBe(true);
+    expect(repo.logItemChanges).toHaveBeenCalledWith(
+      expect.objectContaining({ _id: old._id }),
+      expect.objectContaining({ selling_price: 10 }),
+      expect.objectContaining({ selling_price: 22 }),
+      expect.objectContaining({ userName: intent.userName }),
+      'Import',
+      undefined,
+      { importStamp: intent.stamp, at: intent.at, csv: true }
+    );
+    const receipt = ledger.replaceOne.mock.calls[1][1];
+    expect(receipt).toMatchObject({ done: true, recovered: true });
+    ledger.find.mockReturnValue({ toArray: async () => [{ ...receipt, _id: old._id }] });
+    expect((await run(input)).status).toBe(true);
+    expect(repo.logItemChanges).toHaveBeenCalledTimes(1);
+    expect(col.updateOne).not.toHaveBeenCalled();
+  });
 
   /** The document the import inserted, ignoring the collections it creates. */
   const insertedItem = () => {

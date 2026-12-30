@@ -672,9 +672,16 @@ class ItemRepository extends BaseModel {
           created_date: review.at,
           updated_date: review.at,
         };
+        const filter = { ...entry };
+        if (review.csv) {
+          // A repair can arrive after the original sync watermark. Only the
+          // first insertion advances visibility, never a duplicate retry.
+          delete filter.updated_date;
+          entry.updated_date = new Date();
+        }
         await db
           .collection('price_history')
-          .updateOne(entry, { $setOnInsert: entry }, { upsert: true });
+          .updateOne(filter, { $setOnInsert: entry }, { upsert: true });
       }
       return rows.length;
     }
@@ -7783,6 +7790,39 @@ class ItemRepository extends BaseModel {
          what the export/re-import round trip used to destroy. */
       const existingByRow = new Map();
       let recoverHistory;
+      // The standard CSV route has neither a transaction nor an Assist journal.
+      // Bind retries to the accepted file and outlet, never to current stock.
+      const ordinary = !options.session && !journal && !context.expectedCatalog;
+      const digest = require('node:crypto')
+        .createHash('sha256')
+        .update(JSON.stringify([licenseObjectId, branchObjectId, [...uniqueCSVRecords.values()]]))
+        .digest('hex');
+      // Private local ledger, one bounded entry per item. The item carries
+      // only its opaque write stamp, never audit payloads or actor details.
+      const ledger = await this.getCollection('csv_import_history');
+      const finishHistory = async (id, intent, recovered) => {
+        await this.logItemChanges(
+          { _id: id, name: intent.name, branch_id: branchObjectId },
+          intent.oldValues,
+          intent.newValues,
+          { userName: intent.userName, userId: intent.userId },
+          'Import',
+          undefined,
+          { importStamp: intent.stamp, at: intent.at, csv: true }
+        );
+        const ack = await ledger.replaceOne(
+          { _id: id, license: licenseObjectId, stamp: intent.stamp },
+          {
+            license: licenseObjectId,
+            branchId: branchObjectId,
+            stamp: intent.stamp,
+            digest,
+            recovered,
+            done: true,
+          }
+        );
+        if (!ack.matchedCount) throw new Error('The import changed. Review the file again.');
+      };
 
       for (const item of uniqueCSVRecords.values()) {
         const name = item.name || '';
@@ -7988,7 +8028,60 @@ class ItemRepository extends BaseModel {
 
       // A later row may retain a conflicting code. Finish validation before
       // repairing the last journal entry, and keep previews read-only.
+      // Perform every barcode, parent and catalogue check before any repair.
+      const receipts = new Map();
+      const pending = [];
+      const prepared = new Map();
+      if (existingByRow.size) {
+        const entries = await ledger
+          .find(
+            {
+              _id: { $in: [...existingByRow.values()].map((i) => i._id) },
+              license: licenseObjectId,
+            },
+            options
+          )
+          .toArray();
+        const byId = new Map(entries.map((entry) => [String(entry._id), entry]));
+        for (const [item, existing] of existingByRow) {
+          const entry = byId.get(String(existing._id));
+          if (!entry) continue;
+          const applied = entry.stamp?.equals?.(existing.last_import_write);
+          const same = ordinary && entry.digest === digest && branchObjectId.equals(entry.branchId);
+          if (entry.done) {
+            if (applied && same) receipts.set(item, entry);
+            continue;
+          }
+          // A prepared intent without its stamp never proves an item write.
+          if (
+            !applied &&
+            same &&
+            entry.stamp &&
+            entry.oldValues &&
+            entry.newValues &&
+            String(entry.prior ?? '') === String(existing.last_import_write ?? '') &&
+            JSON.stringify(signature(existing)) === JSON.stringify(entry.before)
+          ) {
+            prepared.set(item, entry);
+            continue;
+          }
+          if (!applied || !same || !entry.at || !entry.oldValues || !entry.newValues) {
+            return {
+              status: false,
+              code: 'stale_catalog_review',
+              message:
+                'An import is unfinished. Review the original CSV and outlet before retrying.',
+            };
+          }
+          pending.push(entry);
+          receipts.set(item, entry);
+        }
+      }
       if (recoverHistory) await recoverHistory();
+      for (const intent of pending) await finishHistory(intent._id, intent, true);
+      if (pending.length || [...receipts.values()].some((entry) => entry.recovered)) {
+        for (const [item, entry] of receipts) resumed.set(item, { id: entry._id, before: true });
+      }
 
       const branchName = context.branchName || '';
       const userName = context.userName || 'System';
@@ -8609,6 +8702,43 @@ class ItemRepository extends BaseModel {
             setFields.last_import_write = write.stamp;
             expected.last_import_write = { $ne: write.stamp };
           }
+          const intent =
+            prepared.get(items) ||
+            (ordinary && {
+              license: licenseObjectId,
+              prior: matched.last_import_write ?? null,
+              before: signature(matched),
+              branchId: branchObjectId,
+              digest,
+              stamp: new ObjectId(),
+              at: now,
+              name: setFields.name,
+              userId,
+              userName,
+              oldValues: tracked(matched),
+              newValues: tracked(setFields),
+            });
+          if (intent) {
+            if (!prepared.has(items)) {
+              // The write lock is process-local. Never replace an unfinished
+              // intent from another worker, even if its item still looks old.
+              await ledger.replaceOne(
+                { _id: matched._id, license: licenseObjectId, done: true },
+                intent,
+                { upsert: true }
+              );
+            } else if (JSON.stringify(intent.newValues) !== JSON.stringify(tracked(setFields))) {
+              throw new Error('The resolved item changed. Review the file again.');
+            }
+            setFields.last_import_write = intent.stamp;
+            expected.last_import_write = intent.prior;
+            Object.assign(expected, {
+              license: licenseObjectId,
+              updated_date: matched.updated_date ?? null,
+              selling_price: matched.selling_price ?? null,
+              available_quantity: matched.available_quantity ?? null,
+            });
+          }
           const itemWrite = await collection.updateOne(
             {
               _id: matched._id,
@@ -8619,6 +8749,21 @@ class ItemRepository extends BaseModel {
             options
           );
           if (!itemWrite.matchedCount) {
+            if (intent) {
+              // A concurrent resume may already have applied this stamp.
+              const current = await collection.findOne({
+                _id: matched._id,
+                license: licenseObjectId,
+              });
+              if (current && !intent.stamp.equals(current.last_import_write)) {
+                await ledger.deleteOne({
+                  _id: matched._id,
+                  stamp: intent.stamp,
+                  done: { $ne: true },
+                });
+              }
+              throw new Error('The item changed. Review the file again.');
+            }
             if (context.expectedCatalog) {
               const written = insertedIds.length + updatedIds.length;
               if (options.session)
@@ -8643,17 +8788,17 @@ class ItemRepository extends BaseModel {
           updatedIds.push(matched._id);
           writtenId = matched._id;
           // A re-import that changed any tracked field is history like any other.
-          const history = this.logItemChanges(
-            { _id: matched._id, name: setFields.name, branch_id: branchObjectId },
-            matched,
-            setFields,
-            { userName, userId },
-            'Import',
-            options.session,
-            write && { importStamp: write.stamp, at: write.at }
-          );
-          if (options.session || journal) await history;
-          else await history.catch(() => {});
+          if (intent) await finishHistory(matched._id, intent, false);
+          else
+            await this.logItemChanges(
+              { _id: matched._id, name: setFields.name, branch_id: branchObjectId },
+              matched,
+              setFields,
+              { userName, userId },
+              'Import',
+              options.session,
+              write && { importStamp: write.stamp, at: write.at }
+            );
         } else {
           const itemDocument = { ...insertData, ...updateData };
           const write = await journal?.prepare(index, null, null);

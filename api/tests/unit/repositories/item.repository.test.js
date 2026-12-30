@@ -122,7 +122,11 @@ describe('ItemRepository', () => {
     BaseModel.prototype.getCollection.mockResolvedValue({
       find: jest.fn().mockReturnValue({ toArray: async () => [] }),
     });
-    repo.getCollection = jest.fn().mockResolvedValue(col);
+    const ledger = {
+      find: jest.fn(() => ({ toArray: async () => [] })),
+      replaceOne: jest.fn().mockResolvedValue({ matchedCount: 1 }),
+    };
+    repo.getCollection = jest.fn(async (name) => (name === 'csv_import_history' ? ledger : col));
   });
 
   afterEach(() => {
@@ -1246,6 +1250,8 @@ describe('ItemRepository', () => {
         unit: 'qty',
         sort_order: 0,
       };
+      const priceHistory = { updateOne: jest.fn().mockResolvedValue({ matchedCount: 1 }) };
+      BaseModel.getDb = jest.fn().mockResolvedValue({ collection: () => priceHistory });
       // The FIRST findOne is the existence check and finds a match; the later
       // supplier/category/tax/unit lookups fall through to the null default.
       col.findOne.mockResolvedValueOnce({
@@ -1258,7 +1264,9 @@ describe('ItemRepository', () => {
       expect(r.status).toBe(true);
       // Updated in place, not inserted as a duplicate.
       expect(col.updateOne).toHaveBeenCalled();
-      const [, update] = col.updateOne.mock.calls[col.updateOne.mock.calls.length - 1];
+      const [, update] = col.updateOne.mock.calls.find(
+        ([, change]) => change.$set?.selling_price === 12
+      );
       // The new price is written...
       expect(update.$set.selling_price).toBe(12);
       // ...but image and multi_image are never touched.
