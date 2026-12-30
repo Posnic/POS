@@ -497,6 +497,9 @@ class RegistersController extends BaseController {
   async getRegisterReportDetails(req, res) {
     try {
       await this.setRequestContext(req);
+      if (!this.checkPermission('report', 'read', req.user)) {
+        return this.error(res, 'Unauthorized', 403);
+      }
       const data = {
         starting_date: req.query.starting_date,
         ending_date: req.query.ending_date,
@@ -526,6 +529,9 @@ class RegistersController extends BaseController {
   async getRegisterReportPdfDetails(req, res) {
     try {
       await this.setRequestContext(req);
+      if (!this.checkPermission('report', 'read', req.user)) {
+        return this.error(res, 'Unauthorized', 403);
+      }
       const data = {
         starting_date: req.query.starting_date,
         ending_date: req.query.ending_date,

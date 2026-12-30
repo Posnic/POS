@@ -16,8 +16,7 @@
  *  - registerInDetail / deleteCashInOut failure path: 400 (not 404)
  *  - registerSaleDetails: passes entire result object (not result.data) to success/error response
  *  - registeropendateFilter: uses custom user.register.length check — NOT checkPermission
- *  - registerReportTable: ONLY method with checkPermission("report", "read")
- *    → default read=true for all authenticated users; only null user triggers 401
+ *  - Register history table, summary and PDF require report read access.
  *
  * Mocked dependencies:
  *  - ../../../src/services/register.service       (auto-mock — class)
@@ -326,8 +325,21 @@ describe('getcashField', () => {
 
 // =============================================================================
 // registerReportTable
-// ONLY method with checkPermission check
+// Register history permissions
 // =============================================================================
+
+test.each([
+  ['registerReportTable', 'registerReportPage'],
+  ['getRegisterReportDetails', 'getRegisterReportDetailsPage'],
+  ['getRegisterReportPdfDetails', 'getRegisterReportPdfDetails'],
+])('%s requires report access before reading register history', async (route, method) => {
+  ctrl.service[method] = jest.fn();
+  const user = { usertype: 'staff', access: { sales: { read: true }, report: { read: false } } };
+  const res = mockRes();
+  await ctrl[route](mockReq({ user, query: { register: VALID_REG_ID } }), res);
+  expect(res.status).toHaveBeenCalledWith(403);
+  expect(ctrl.service[method]).not.toHaveBeenCalled();
+});
 
 describe('registerReportTable', () => {
   const successResult = {
