@@ -1,4 +1,13 @@
 {
+  "lang_register_closed_by": "Затворил/а",
+  "lang_register_print_unknown": "Проверете го зачуваниот извештај од касата пред печатење.",
+  "lang_register_session": "Сесија",
+  "lang_register_close_reason": "Причина за разликата во готовина",
+  "lang_register_close_unconfirmed": "Затворањето не е потврдено. Проверете ја касата пред да се обидете повторно.",
+  "lang_register_count_precision": "Внесете ненегативен износ. Максимален број децимални места",
+  "lang_register_count_unconfirmed": "Броењето не е потврдено. Вчитајте ја касата повторно и проверете го зачуваниот износ.",
+  "lang_verify_cash_entry": "Проверете го движењето на готовината пред нов обид.",
+  "lang_read_only": "Само за читање",
   "lang_invoice_caption": "Ви благодариме за купувањето! Еве ја вашата фактура.",
   "lang_invoice_attachment": "PDF прилог",
   "lang_invoice_pdf_link": "Врска за преземање PDF",
@@ -5663,5 +5672,7 @@
   "lang_purchase_stock_hint": "Отштиклирајте ако веќе ги додадовте овие артикли преку Quick Stock или во залихите.",
   "lang_purchase_stock_separate": "Залихите се евидентирани одделно",
   "lang_sl_label_position": "Етикета {current} од {total}",
-  "lang_sl_pending": "Печатењето е на чекање. Проверете ги печатачот и редицата пред повторно печатење."
+  "lang_sl_pending": "Печатењето е на чекање. Проверете ги печатачот и редицата пред повторно печатење.",
+  "lang_currency_not_recorded": "Валутата не е запишана",
+  "lang_register_currency_conflict": "Валутите на овие смени се различни или недостасуваат. Прегледајте ги смените поединечно или изберете пократок период."
 }

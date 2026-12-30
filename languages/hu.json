@@ -1,4 +1,13 @@
 {
+  "lang_register_closed_by": "Lezárta",
+  "lang_register_print_unknown": "Nyomtatás előtt ellenőrizze a mentett kasszajelentést.",
+  "lang_register_session": "Munkamenet",
+  "lang_register_close_reason": "A készpénzeltérés oka",
+  "lang_register_close_unconfirmed": "A zárás nincs megerősítve. Újabb kísérlet előtt ellenőrizze a pénztárat.",
+  "lang_register_count_precision": "Adjon meg nemnegatív összeget. A tizedesjegyek maximális száma",
+  "lang_register_count_unconfirmed": "A számlálás nincs megerősítve. Töltse be újra a pénztárat, és ellenőrizze a mentett összeget.",
+  "lang_verify_cash_entry": "Újabb próbálkozás előtt ellenőrizze a készpénzmozgásokat.",
+  "lang_read_only": "Csak olvasni",
   "lang_invoice_caption": "Köszönjük a vásárlást! Itt a számlája.",
   "lang_invoice_attachment": "PDF-melléklet",
   "lang_invoice_pdf_link": "PDF-letöltési hivatkozás",
@@ -5663,5 +5672,7 @@
   "lang_purchase_stock_hint": "Törölje a jelölést, ha ezeket a tételeket már hozzáadta a Quick Stock vagy a Készlet menüben.",
   "lang_purchase_stock_separate": "Készlet külön rögzítve",
   "lang_sl_label_position": "{current}. címke, összesen {total}",
-  "lang_sl_pending": "A nyomtatási feladat várakozik. Újbóli nyomtatás előtt ellenőrizze a nyomtatót és a nyomtatási sort."
+  "lang_sl_pending": "A nyomtatási feladat várakozik. Újbóli nyomtatás előtt ellenőrizze a nyomtatót és a nyomtatási sort.",
+  "lang_currency_not_recorded": "A pénznem nincs rögzítve",
+  "lang_register_currency_conflict": "Ezekben a műszakokban eltérő vagy hiányzó pénznemek vannak. Tekintse meg külön a műszakokat, vagy válasszon rövidebb időszakot."
 }

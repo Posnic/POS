@@ -1,4 +1,13 @@
 {
+  "lang_register_closed_by": "Cerrada por",
+  "lang_register_print_unknown": "Revise el informe de caja guardado antes de imprimir.",
+  "lang_register_session": "Servicio",
+  "lang_register_close_reason": "Motivo de la diferencia de efectivo",
+  "lang_register_close_unconfirmed": "No se confirmó el cierre. Revise la caja antes de volver a intentarlo.",
+  "lang_register_count_precision": "Introduzca un importe no negativo. Máximo de decimales",
+  "lang_register_count_unconfirmed": "No se confirmó el recuento. Vuelva a cargar la caja y revise el importe guardado.",
+  "lang_verify_cash_entry": "Revise los movimientos de efectivo antes de volver a intentarlo.",
+  "lang_read_only": "Solo lectura",
   "lang_invoice_caption": "¡Gracias por su compra! Aquí tiene su factura.",
   "lang_invoice_attachment": "PDF adjunto",
   "lang_invoice_pdf_link": "Enlace de descarga del PDF",
@@ -5740,5 +5749,7 @@
   "lang_could_not_save_whatsapp_receipt_settings": "No se pudo guardar la configuración de recibos de WhatsApp.",
   "lang_manage_whatsapp_templates": "Gestionar plantillas de WhatsApp",
   "lang_sl_label_position": "Etiqueta {current} de {total}",
-  "lang_sl_pending": "Impresión pendiente. Comprueba la impresora y la cola antes de volver a imprimir."
+  "lang_sl_pending": "Impresión pendiente. Comprueba la impresora y la cola antes de volver a imprimir.",
+  "lang_currency_not_recorded": "Moneda sin registrar",
+  "lang_register_currency_conflict": "Las monedas de estos turnos son distintas o faltan datos de moneda. Consulte cada turno por separado o elija un periodo más corto."
 }

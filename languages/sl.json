@@ -1,4 +1,13 @@
 {
+  "lang_register_closed_by": "Zaključil/-a",
+  "lang_register_print_unknown": "Pred tiskanjem preverite shranjeno blagajniško poročilo.",
+  "lang_register_session": "Seja",
+  "lang_register_close_reason": "Razlog za razliko v gotovini",
+  "lang_register_close_unconfirmed": "Zaprtje ni potrjeno. Pred ponovnim poskusom preverite blagajno.",
+  "lang_register_count_precision": "Vnesite nenegativen znesek. Največje število decimalnih mest",
+  "lang_register_count_unconfirmed": "Štetje ni potrjeno. Znova naložite blagajno in preverite shranjeni znesek.",
+  "lang_verify_cash_entry": "Pred ponovnim poskusom preverite gotovinske premike.",
+  "lang_read_only": "Samo za branje",
   "lang_invoice_caption": "Hvala za nakup! Tu je vaš račun.",
   "lang_invoice_attachment": "Priloga PDF",
   "lang_invoice_pdf_link": "Povezava za prenos PDF",
@@ -5663,5 +5672,7 @@
   "lang_purchase_stock_hint": "Odstranite kljukico, če ste te artikle že dodali prek Quick Stock ali v zalogah.",
   "lang_purchase_stock_separate": "Zaloga je zabeležena posebej",
   "lang_sl_label_position": "Nalepka {current} od {total}",
-  "lang_sl_pending": "Tiskalno opravilo čaka. Pred ponovnim tiskanjem preverite tiskalnik in čakalno vrsto."
+  "lang_sl_pending": "Tiskalno opravilo čaka. Pred ponovnim tiskanjem preverite tiskalnik in čakalno vrsto.",
+  "lang_currency_not_recorded": "Valuta ni zabeležena",
+  "lang_register_currency_conflict": "Valute teh izmen se razlikujejo ali manjkajo. Oglejte si vsako izmeno posebej ali izberite krajše obdobje."
 }

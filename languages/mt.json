@@ -1,4 +1,13 @@
 {
+  "lang_register_closed_by": "Għalaqha",
+  "lang_register_print_unknown": "Iċċekkja r-rapport tal-kaxxa ssejvjat qabel tipprintja.",
+  "lang_register_session": "Sessjoni",
+  "lang_register_close_reason": "Raġuni għad-differenza fil-flus kontanti",
+  "lang_register_close_unconfirmed": "L-għeluq ma ġiex ikkonfermat. Iċċekkja l-kaxxa qabel terġa’ tipprova.",
+  "lang_register_count_precision": "Daħħal ammont mhux negattiv. Numru massimu ta’ postijiet deċimali",
+  "lang_register_count_unconfirmed": "L-għadd ma ġiex ikkonfermat. Erġa’ tella’ l-kaxxa u ċċekkja l-ammont issejvjat.",
+  "lang_verify_cash_entry": "Iċċekkja l-movimenti tal-flus kontanti qabel terġa’ tipprova.",
+  "lang_read_only": "Aqra biss",
   "lang_invoice_caption": "Grazzi tax-xiri tiegħek! Hawn il-fattura tiegħek.",
   "lang_invoice_attachment": "PDF mehmuż",
   "lang_invoice_pdf_link": "Link biex tniżżel il-PDF",
@@ -5663,5 +5672,7 @@
   "lang_purchase_stock_hint": "Neħħi l-marka jekk diġà żidt dawn l-oġġetti fi Quick Stock jew fl-Inventarju.",
   "lang_purchase_stock_separate": "L-istokk ġie rreġistrat separatament",
   "lang_sl_label_position": "Tikketta {current} minn {total}",
-  "lang_sl_pending": "L-istampar għadu pendenti. Iċċekkja l-istampatur u l-kju qabel terġa’ tipprintja."
+  "lang_sl_pending": "L-istampar għadu pendenti. Iċċekkja l-istampatur u l-kju qabel terġa’ tipprintja.",
+  "lang_currency_not_recorded": "Il-munita mhix irreġistrata",
+  "lang_register_currency_conflict": "Il-muniti ta’ dawn ix-xiftijiet huma differenti jew mhumiex irreġistrati. Ara kull xift għalih jew agħżel perjodu iqsar."
 }

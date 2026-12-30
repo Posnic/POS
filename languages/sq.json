@@ -1,4 +1,13 @@
 {
+  "lang_register_closed_by": "Mbyllur nga",
+  "lang_register_print_unknown": "Kontrolloni raportin e ruajtur të arkës para printimit.",
+  "lang_register_session": "Seanca",
+  "lang_register_close_reason": "Arsyeja e diferencës në para",
+  "lang_register_close_unconfirmed": "Mbyllja nuk u konfirmua. Kontrolloni arkën para se të provoni përsëri.",
+  "lang_register_count_precision": "Vendosni një shumë jo negative. Numri maksimal i shifrave dhjetore",
+  "lang_register_count_unconfirmed": "Numërimi nuk u konfirmua. Ringarkoni arkën dhe kontrolloni shumën e ruajtur.",
+  "lang_verify_cash_entry": "Kontrolloni lëvizjet e parave para se të provoni përsëri.",
+  "lang_read_only": "Vetëm lexoni",
   "lang_invoice_caption": "Faleminderit për blerjen! Ja fatura juaj.",
   "lang_invoice_attachment": "PDF i bashkëngjitur",
   "lang_invoice_pdf_link": "Lidhja për shkarkimin e PDF-së",
@@ -5663,5 +5672,7 @@
   "lang_purchase_stock_hint": "Hiqni shenjën nëse i keni shtuar tashmë këta artikuj te Quick Stock ose te Inventari.",
   "lang_purchase_stock_separate": "Stoku u regjistrua veçmas",
   "lang_sl_label_position": "Etiketa {current} nga {total}",
-  "lang_sl_pending": "Printimi është në pritje. Kontrolloni printerin dhe radhën para se të printoni përsëri."
+  "lang_sl_pending": "Printimi është në pritje. Kontrolloni printerin dhe radhën para se të printoni përsëri.",
+  "lang_currency_not_recorded": "Monedha nuk është regjistruar",
+  "lang_register_currency_conflict": "Monedhat e këtyre turneve ndryshojnë ose mungojnë. Shikoni çdo turn veçmas ose zgjidhni një periudhë më të shkurtër."
 }

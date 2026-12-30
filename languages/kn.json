@@ -1,4 +1,13 @@
 {
+  "lang_register_closed_by": "ಮುಚ್ಚಿದವರು",
+  "lang_register_print_unknown": "ಮುದ್ರಿಸುವ ಮೊದಲು ಉಳಿಸಿದ ರಿಜಿಸ್ಟರ್ ವರದಿ ಪರಿಶೀಲಿಸಿ.",
+  "lang_register_session": "ಸೇವಾ ಅವಧಿ",
+  "lang_register_close_reason": "ನಗದು ವ್ಯತ್ಯಾಸಕ್ಕೆ ಕಾರಣ",
+  "lang_register_close_unconfirmed": "ಮುಚ್ಚಿರುವುದು ದೃಢಪಟ್ಟಿಲ್ಲ. ಮತ್ತೆ ಪ್ರಯತ್ನಿಸುವ ಮೊದಲು ನಗದು ರಿಜಿಸ್ಟರ್ ಪರಿಶೀಲಿಸಿ.",
+  "lang_register_count_precision": "ಶೂನ್ಯ ಅಥವಾ ಹೆಚ್ಚಿನ ಮೊತ್ತ ನಮೂದಿಸಿ. ದಶಮಾಂಶದ ನಂತರ ಗರಿಷ್ಠ ಅಂಕೆಗಳು",
+  "lang_register_count_unconfirmed": "ಎಣಿಕೆ ದೃಢಪಟ್ಟಿಲ್ಲ. ನಗದು ರಿಜಿಸ್ಟರ್ ಮತ್ತೆ ಲೋಡ್ ಮಾಡಿ ಉಳಿಸಿದ ಮೊತ್ತ ಪರಿಶೀಲಿಸಿ.",
+  "lang_verify_cash_entry": "ಮತ್ತೆ ಪ್ರಯತ್ನಿಸುವ ಮೊದಲು ನಗದು ವ್ಯವಹಾರಗಳನ್ನು ಪರಿಶೀಲಿಸಿ.",
+  "lang_read_only": "ಓದಿ ಮಾತ್ರ",
   "lang_invoice_caption": "ಖರೀದಿಗೆ ಧನ್ಯವಾದಗಳು! ನಿಮ್ಮ ಬಿಲ್ ಇಲ್ಲಿದೆ.",
   "lang_invoice_attachment": "ಲಗತ್ತಿಸಿದ PDF",
   "lang_invoice_pdf_link": "PDF ಡೌನ್‌ಲೋಡ್ ಲಿಂಕ್",
@@ -5744,5 +5753,7 @@
   "lang_purchase_stock_hint": "ಈ ವಸ್ತುಗಳನ್ನು ಈಗಾಗಲೇ Quick Stock ಅಥವಾ ದಾಸ್ತಾನಿಗೆ ಸೇರಿಸಿದ್ದರೆ ಗುರುತು ತೆಗೆದುಹಾಕಿ.",
   "lang_purchase_stock_separate": "ದಾಸ್ತಾನನ್ನು ಪ್ರತ್ಯೇಕವಾಗಿ ದಾಖಲಿಸಲಾಗಿದೆ",
   "lang_sl_label_position": "{total} ರಲ್ಲಿ ಲೇಬಲ್ {current}",
-  "lang_sl_pending": "ಮುದ್ರಣ ಬಾಕಿ ಇದೆ. ಮತ್ತೆ ಮುದ್ರಿಸುವ ಮೊದಲು ಪ್ರಿಂಟರ್ ಮತ್ತು ಮುದ್ರಣ ಸರದಿಯನ್ನು ಪರಿಶೀಲಿಸಿ."
+  "lang_sl_pending": "ಮುದ್ರಣ ಬಾಕಿ ಇದೆ. ಮತ್ತೆ ಮುದ್ರಿಸುವ ಮೊದಲು ಪ್ರಿಂಟರ್ ಮತ್ತು ಮುದ್ರಣ ಸರದಿಯನ್ನು ಪರಿಶೀಲಿಸಿ.",
+  "lang_currency_not_recorded": "ಕರೆನ್ಸಿ ದಾಖಲಾಗಿಲ್ಲ",
+  "lang_register_currency_conflict": "ಈ ಪಾಳಿಗಳ ಕರೆನ್ಸಿಗಳು ಭಿನ್ನವಾಗಿವೆ ಅಥವಾ ದಾಖಲಾಗಿಲ್ಲ. ಪ್ರತಿ ಪಾಳಿಯನ್ನು ಪ್ರತ್ಯೇಕವಾಗಿ ನೋಡಿ ಅಥವಾ ಕಡಿಮೆ ಅವಧಿಯನ್ನು ಆಯ್ಕೆಮಾಡಿ."
 }

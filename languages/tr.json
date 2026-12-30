@@ -1,4 +1,13 @@
 {
+  "lang_register_closed_by": "Kapatan",
+  "lang_register_print_unknown": "Yazdırmadan önce kayıtlı kasa raporunu kontrol edin.",
+  "lang_register_session": "Oturum",
+  "lang_register_close_reason": "Nakit farkının nedeni",
+  "lang_register_close_unconfirmed": "Kapanış doğrulanmadı. Yeniden denemeden önce kasayı kontrol edin.",
+  "lang_register_count_precision": "Sıfır veya daha büyük bir tutar girin. En fazla ondalık basamak sayısı",
+  "lang_register_count_unconfirmed": "Sayım doğrulanmadı. Kasayı yeniden yükleyip kaydedilen tutarı kontrol edin.",
+  "lang_verify_cash_entry": "Tekrar denemeden önce nakit hareketlerini kontrol edin.",
+  "lang_read_only": "Yalnızca okunur",
   "lang_invoice_caption": "Alışverişiniz için teşekkürler! İşte faturanız.",
   "lang_invoice_attachment": "PDF eki",
   "lang_invoice_pdf_link": "PDF indirme bağlantısı",
@@ -5666,5 +5675,7 @@
   "lang_purchase_stock_hint": "Bu kalemleri Quick Stock veya Envanter üzerinden zaten eklediyseniz işareti kaldırın.",
   "lang_purchase_stock_separate": "Stok ayrı kaydedildi",
   "lang_sl_label_position": "Etiket {current}/{total}",
-  "lang_sl_pending": "Yazdırma işi bekliyor. Yeniden yazdırmadan önce yazıcıyı ve kuyruğu kontrol edin."
+  "lang_sl_pending": "Yazdırma işi bekliyor. Yeniden yazdırmadan önce yazıcıyı ve kuyruğu kontrol edin.",
+  "lang_currency_not_recorded": "Para birimi kaydedilmedi",
+  "lang_register_currency_conflict": "Bu vardiyaların para birimleri farklı veya eksik. Vardiyaları ayrı ayrı görüntüleyin ya da daha kısa bir tarih aralığı seçin."
 }

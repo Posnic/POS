@@ -1,4 +1,13 @@
 {
+  "lang_register_closed_by": "Zamknięte przez",
+  "lang_register_print_unknown": "Przed wydrukiem sprawdź zapisany raport kasowy.",
+  "lang_register_session": "Sesja",
+  "lang_register_close_reason": "Powód różnicy w gotówce",
+  "lang_register_close_unconfirmed": "Nie potwierdzono zamknięcia. Sprawdź kasę przed ponowną próbą.",
+  "lang_register_count_precision": "Wpisz kwotę nieujemną. Maksymalna liczba miejsc po przecinku",
+  "lang_register_count_unconfirmed": "Nie potwierdzono przeliczenia. Odśwież kasę i sprawdź zapisaną kwotę.",
+  "lang_verify_cash_entry": "Przed kolejną próbą sprawdź operacje gotówkowe.",
+  "lang_read_only": "Tylko do odczytu",
   "lang_invoice_caption": "Dziękujemy za zakup! Oto faktura.",
   "lang_invoice_attachment": "Załącznik PDF",
   "lang_invoice_pdf_link": "Link do pobrania PDF",
@@ -5663,5 +5672,7 @@
   "lang_purchase_stock_hint": "Odznacz, jeśli te pozycje zostały już dodane w Quick Stock lub w magazynie.",
   "lang_purchase_stock_separate": "Stan magazynowy zapisano osobno",
   "lang_sl_label_position": "Etykieta {current} z {total}",
-  "lang_sl_pending": "Zadanie drukowania oczekuje. Przed ponownym wydrukiem sprawdź drukarkę i kolejkę."
+  "lang_sl_pending": "Zadanie drukowania oczekuje. Przed ponownym wydrukiem sprawdź drukarkę i kolejkę.",
+  "lang_currency_not_recorded": "Nie zapisano waluty",
+  "lang_register_currency_conflict": "Waluty tych zmian różnią się lub nie zostały zapisane. Wyświetl każdą zmianę osobno lub wybierz krótszy okres."
 }

@@ -1,4 +1,13 @@
 {
+  "lang_register_closed_by": "બંધ કરનાર",
+  "lang_register_print_unknown": "છાપતાં પહેલાં સાચવેલો રજિસ્ટર રિપોર્ટ તપાસો.",
+  "lang_register_session": "સત્ર",
+  "lang_register_close_reason": "રોકડ તફાવતનું કારણ",
+  "lang_register_close_unconfirmed": "બંધ કરવાની પુષ્ટિ થઈ નથી. ફરી પ્રયાસ કરતા પહેલાં કેશ રજિસ્ટર તપાસો.",
+  "lang_register_count_precision": "શૂન્ય અથવા વધુ રકમ દાખલ કરો. દશાંશ પછી મહત્તમ અંકો",
+  "lang_register_count_unconfirmed": "ગણતરીની પુષ્ટિ થઈ નથી. કેશ રજિસ્ટર ફરી લોડ કરો અને સાચવેલી રકમ તપાસો.",
+  "lang_verify_cash_entry": "ફરી પ્રયાસ કરતાં પહેલાં રોકડ વ્યવહારો તપાસો.",
+  "lang_read_only": "ફક્ત વાંચો",
   "lang_invoice_caption": "ખરીદી બદલ આભાર! આ રહ્યું તમારું બિલ.",
   "lang_invoice_attachment": "જોડેલી PDF",
   "lang_invoice_pdf_link": "PDF ડાઉનલોડ લિંક",
@@ -5666,5 +5675,7 @@
   "lang_purchase_stock_hint": "જો આ વસ્તુઓ Quick Stock અથવા ઇન્વેન્ટરીમાં પહેલેથી ઉમેરી હોય તો ટિક દૂર કરો.",
   "lang_purchase_stock_separate": "સ્ટોક અલગથી નોંધાયો",
   "lang_sl_label_position": "{total} માંથી લેબલ {current}",
-  "lang_sl_pending": "પ્રિન્ટનું કામ બાકી છે. ફરીથી પ્રિન્ટ કરતાં પહેલાં પ્રિન્ટર અને પ્રિન્ટ કતાર તપાસો."
+  "lang_sl_pending": "પ્રિન્ટનું કામ બાકી છે. ફરીથી પ્રિન્ટ કરતાં પહેલાં પ્રિન્ટર અને પ્રિન્ટ કતાર તપાસો.",
+  "lang_currency_not_recorded": "ચલણ નોંધાયેલ નથી",
+  "lang_register_currency_conflict": "આ શિફ્ટમાં ચલણ અલગ છે અથવા તેની વિગતો નથી. દરેક શિફ્ટ અલગથી જુઓ અથવા ટૂંકો સમયગાળો પસંદ કરો."
 }

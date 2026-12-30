@@ -1,4 +1,13 @@
 {
+  "lang_register_closed_by": "关闭人",
+  "lang_register_print_unknown": "打印前请检查已保存的收银报表。",
+  "lang_register_session": "会话",
+  "lang_register_close_reason": "现金差异原因",
+  "lang_register_close_unconfirmed": "未确认关账。请先检查收银机，再重试。",
+  "lang_register_count_precision": "请输入非负金额。最大小数位数",
+  "lang_register_count_unconfirmed": "清点结果未确认。请重新加载收银机并核对已保存的金额。",
+  "lang_verify_cash_entry": "请检查现金流水后再重试。",
+  "lang_read_only": "只读",
   "lang_invoice_caption": "感谢您的购买！这是您的发票。",
   "lang_invoice_attachment": "PDF 附件",
   "lang_invoice_pdf_link": "PDF 下载链接",
@@ -5666,5 +5675,7 @@
   "lang_purchase_stock_hint": "如果已通过 Quick Stock 或库存管理添加这些商品，请取消勾选。",
   "lang_purchase_stock_separate": "库存已单独记录",
   "lang_sl_label_position": "第 {current} 张标签，共 {total} 张",
-  "lang_sl_pending": "打印任务正在等待。请先检查打印机和打印队列，再重新打印。"
+  "lang_sl_pending": "打印任务正在等待。请先检查打印机和打印队列，再重新打印。",
+  "lang_currency_not_recorded": "未记录币种",
+  "lang_register_currency_conflict": "这些班次的币种不同或缺少币种信息。请分别查看各班次或选择更短的日期范围。"
 }

@@ -21,7 +21,7 @@ const bindController = (handler, controller = registersController) => {
     throw new TypeError('Invalid controller handler supplied to router');
   }
 
-  return (req, res, next) => handler.call(controller, req, res, next);
+  return (req, res, next) => handler.call(controller.forRequest(), req, res, next);
 };
 
 // Apply authentication middleware to all routes

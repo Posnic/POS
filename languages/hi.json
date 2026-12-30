@@ -1,4 +1,9 @@
 {
+  "lang_register_closed_by": "बंद करने वाले",
+  "lang_register_print_unknown": "छापने से पहले सहेजी गई रजिस्टर रिपोर्ट देखें।",
+  "lang_register_session": "सत्र",
+  "lang_verify_cash_entry": "फिर कोशिश करने से पहले नकद लेनदेन देखें।",
+  "lang_read_only": "सिर्फ पढ़ने के लिए",
   "lang_invoice_caption": "खरीदारी के लिए धन्यवाद! यह रहा आपका बिल।",
   "lang_invoice_attachment": "संलग्न PDF",
   "lang_invoice_pdf_link": "PDF डाउनलोड लिंक",
@@ -5646,6 +5651,10 @@
   "lang_record_items_to_order_stock_changes_only_w": "ऑर्डर करने के लिए आइटम रिकॉर्ड करें। सामान प्राप्त होने पर ही स्टॉक बदलता है।",
   "lang_recovery_still_need_help": "अभी भी मदद चाहिए? पासवर्ड रीसेट के बारे में हमसे संपर्क करें",
   "lang_reference_ending_7890": "7890 को समाप्त होने वाला संदर्भ",
+  "lang_register_count_unconfirmed": "गिनती की पुष्टि नहीं हुई। रजिस्टर फिर से लोड करें और सहेजी गई गिनती जाँचें।",
+  "lang_register_close_reason": "नकद अंतर का कारण",
+  "lang_register_close_unconfirmed": "रजिस्टर बंद होने की पुष्टि नहीं हुई। फिर से कोशिश करने से पहले रजिस्टर जाँचें।",
+  "lang_register_count_precision": "शून्य या अधिक राशि दर्ज करें। दशमलव के बाद अधिकतम अंक",
   "lang_register_load_failed": "इस रजिस्टर को लोड करने में असमर्थ। कोई बदलाव नहीं किया गया। फिर से कोशिश करें, या सूची से एक खुला रजिस्टर चुनें।",
   "lang_return_purchase_2": "ख़रीदारी वापस करें",
   "lang_review_this_purchase_before_saving_changes": "परिवर्तनों को सहेजने से पहले इस खरीदारी की समीक्षा करें।",
@@ -5744,5 +5753,7 @@
   "lang_could_not_save_whatsapp_receipt_settings": "WhatsApp रसीद की सेटिंग सेव नहीं हो सकी।",
   "lang_manage_whatsapp_templates": "WhatsApp टेम्पलेट प्रबंधित करें",
   "lang_sl_label_position": "{total} में से लेबल {current}",
-  "lang_sl_pending": "प्रिंट का काम लंबित है। दोबारा प्रिंट करने से पहले प्रिंटर और प्रिंट कतार की जाँच करें।"
+  "lang_sl_pending": "प्रिंट का काम लंबित है। दोबारा प्रिंट करने से पहले प्रिंटर और प्रिंट कतार की जाँच करें।",
+  "lang_currency_not_recorded": "मुद्रा दर्ज नहीं है",
+  "lang_register_currency_conflict": "इन शिफ्टों में मुद्रा अलग है या उसकी जानकारी नहीं है। हर शिफ्ट अलग से देखें या छोटी अवधि चुनें।"
 }

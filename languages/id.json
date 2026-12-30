@@ -1,4 +1,13 @@
 {
+  "lang_register_closed_by": "Ditutup oleh",
+  "lang_register_print_unknown": "Periksa laporan kas tersimpan sebelum mencetak.",
+  "lang_register_session": "Sesi",
+  "lang_register_close_reason": "Alasan selisih kas",
+  "lang_register_close_unconfirmed": "Penutupan belum dikonfirmasi. Periksa kasir sebelum mencoba lagi.",
+  "lang_register_count_precision": "Masukkan jumlah nol atau lebih. Jumlah maksimum angka desimal",
+  "lang_register_count_unconfirmed": "Penghitungan belum dikonfirmasi. Muat ulang kasir dan periksa jumlah tersimpan.",
+  "lang_verify_cash_entry": "Periksa mutasi kas sebelum mencoba lagi.",
+  "lang_read_only": "Baca saja",
   "lang_invoice_caption": "Terima kasih telah berbelanja! Berikut faktur Anda.",
   "lang_invoice_attachment": "Lampiran PDF",
   "lang_invoice_pdf_link": "Tautan unduhan PDF",
@@ -5744,5 +5753,7 @@
   "lang_purchase_stock_hint": "Hapus centang jika barang ini sudah ditambahkan di Quick Stock atau Inventaris.",
   "lang_purchase_stock_separate": "Stok dicatat terpisah",
   "lang_sl_label_position": "Label {current} dari {total}",
-  "lang_sl_pending": "Pencetakan tertunda. Periksa printer dan antrean sebelum mencetak lagi."
+  "lang_sl_pending": "Pencetakan tertunda. Periksa printer dan antrean sebelum mencetak lagi.",
+  "lang_currency_not_recorded": "Mata uang tidak tercatat",
+  "lang_register_currency_conflict": "Mata uang pada sif ini berbeda atau belum tercatat. Lihat setiap sif secara terpisah atau pilih rentang tanggal yang lebih pendek."
 }

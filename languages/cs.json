@@ -1,4 +1,13 @@
 {
+  "lang_register_closed_by": "Uzavřel(a)",
+  "lang_register_print_unknown": "Před tiskem zkontrolujte uloženou zprávu pokladny.",
+  "lang_register_session": "Zasedání",
+  "lang_register_close_reason": "Důvod rozdílu v hotovosti",
+  "lang_register_close_unconfirmed": "Uzavření nebylo potvrzeno. Před dalším pokusem zkontrolujte pokladnu.",
+  "lang_register_count_precision": "Zadejte nezápornou částku. Nejvyšší počet desetinných míst",
+  "lang_register_count_unconfirmed": "Přepočet nebyl potvrzen. Znovu načtěte pokladnu a zkontrolujte uloženou částku.",
+  "lang_verify_cash_entry": "Před dalším pokusem zkontrolujte pohyby hotovosti.",
+  "lang_read_only": "Pouze ke čtení",
   "lang_invoice_caption": "Děkujeme za nákup! Zde je vaše faktura.",
   "lang_invoice_attachment": "Příloha PDF",
   "lang_invoice_pdf_link": "Odkaz ke stažení PDF",
@@ -5663,5 +5672,7 @@
   "lang_purchase_stock_hint": "Zrušte zaškrtnutí, pokud jste tyto položky již přidali přes Quick Stock nebo ve skladu.",
   "lang_purchase_stock_separate": "Zásoby zaevidovány samostatně",
   "lang_sl_label_position": "Štítek {current} z {total}",
-  "lang_sl_pending": "Tisková úloha čeká. Před dalším tiskem zkontrolujte tiskárnu a tiskovou frontu."
+  "lang_sl_pending": "Tisková úloha čeká. Před dalším tiskem zkontrolujte tiskárnu a tiskovou frontu.",
+  "lang_currency_not_recorded": "Měna není zaznamenána",
+  "lang_register_currency_conflict": "Měny těchto směn se liší nebo chybí. Zobrazte jednotlivé směny nebo vyberte kratší období."
 }

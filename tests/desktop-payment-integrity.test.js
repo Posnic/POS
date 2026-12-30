@@ -543,3 +543,27 @@ for (const digits of [0, 2, 3]) {
     } finally { dom.window.close(); }
   });
 }
+
+test('single-tender counter payment uses the selected method with tables enabled', () => {
+  const { dom, win, $, sales } = setup();
+  win.PosnicPro.local.get = key => key === 'table_options' ? 'enable' : 'disable';
+  win.PosnicPro.configPaymentType = [{ payment_value: 'Card' }, { payment_value: 'Upi' }];
+  sales.paymentOnlyMode = false;
+  sales.EditRecentSaleParams = {};
+  sales.showPaymentMode();
+  const start = source.indexOf('let payment_mode_val;');
+  const end = source.indexOf('let register_id =', start);
+  assert.ok(start > 0 && end > start);
+  const submit = () => win.eval('(function(payments){' + source.slice(start, end) +
+    'return payment_mode_val;})({})');
+  assert.equal($('#payment_id .payment_mode:checked').attr('id'), 'Cash');
+  assert.equal(submit(), 'Cash');
+  $('#Card').prop('checked', true);
+  assert.equal(submit(), 'Card');
+  $('#unpaid_payment_toggle').prop('checked', false);
+  assert.equal(submit(), '');
+  $('#unpaid_payment_toggle').prop('checked', true);
+  sales.saleProcess = 'KOT';
+  assert.equal(submit(), '');
+  dom.window.close();
+});

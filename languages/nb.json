@@ -1,4 +1,13 @@
 {
+  "lang_register_closed_by": "Stengt av",
+  "lang_register_print_unknown": "Sjekk den lagrede kasserapporten før utskrift.",
+  "lang_register_session": "Sesjon",
+  "lang_register_close_reason": "Årsak til kassedifferanse",
+  "lang_register_close_unconfirmed": "Stenging er ikke bekreftet. Sjekk kassen før du prøver igjen.",
+  "lang_register_count_precision": "Skriv inn et beløp på null eller mer. Maksimalt antall desimaler",
+  "lang_register_count_unconfirmed": "Opptellingen er ikke bekreftet. Last inn kassen på nytt og sjekk det lagrede beløpet.",
+  "lang_verify_cash_entry": "Sjekk kontantbevegelsene før du prøver igjen.",
+  "lang_read_only": "Les bare",
   "lang_invoice_caption": "Takk for kjøpet! Her er fakturaen din.",
   "lang_invoice_attachment": "PDF-vedlegg",
   "lang_invoice_pdf_link": "Nedlastingslenke for PDF",
@@ -5663,5 +5672,7 @@
   "lang_purchase_stock_hint": "Fjern merket hvis du allerede har lagt til disse varene i Quick Stock eller på lageret.",
   "lang_purchase_stock_separate": "Lagerbeholdning registrert separat",
   "lang_sl_label_position": "Etikett {current} av {total}",
-  "lang_sl_pending": "Utskriftsjobben venter. Kontroller skriveren og køen før du skriver ut på nytt."
+  "lang_sl_pending": "Utskriftsjobben venter. Kontroller skriveren og køen før du skriver ut på nytt.",
+  "lang_currency_not_recorded": "Valuta ikke registrert",
+  "lang_register_currency_conflict": "Disse vaktene har ulike eller manglende valutaopplysninger. Se på hver vakt for seg eller velg en kortere periode."
 }

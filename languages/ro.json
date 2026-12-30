@@ -1,4 +1,13 @@
 {
+  "lang_register_closed_by": "Închisă de",
+  "lang_register_print_unknown": "Verifică raportul de casă salvat înainte de tipărire.",
+  "lang_register_session": "Sesiune",
+  "lang_register_close_reason": "Motivul diferenței de numerar",
+  "lang_register_close_unconfirmed": "Închiderea nu a fost confirmată. Verificați casa înainte de a încerca din nou.",
+  "lang_register_count_precision": "Introduceți o sumă nenegativă. Număr maxim de zecimale",
+  "lang_register_count_unconfirmed": "Numărătoarea nu a fost confirmată. Reîncărcați casa și verificați suma salvată.",
+  "lang_verify_cash_entry": "Verifică mișcările de numerar înainte de a încerca din nou.",
+  "lang_read_only": "Numai citire",
   "lang_invoice_caption": "Vă mulțumim pentru cumpărături! Iată factura dvs.",
   "lang_invoice_attachment": "PDF atașat",
   "lang_invoice_pdf_link": "Link de descărcare PDF",
@@ -5663,5 +5672,7 @@
   "lang_purchase_stock_hint": "Debifați dacă ați adăugat deja aceste articole în Quick Stock sau în Inventar.",
   "lang_purchase_stock_separate": "Stoc înregistrat separat",
   "lang_sl_label_position": "Eticheta {current} din {total}",
-  "lang_sl_pending": "Imprimare în așteptare. Verificați imprimanta și coada înainte de a imprima din nou."
+  "lang_sl_pending": "Imprimare în așteptare. Verificați imprimanta și coada înainte de a imprima din nou.",
+  "lang_currency_not_recorded": "Moneda nu a fost înregistrată",
+  "lang_register_currency_conflict": "Monedele acestor ture diferă sau lipsesc. Consultați fiecare tură separat sau alegeți o perioadă mai scurtă."
 }

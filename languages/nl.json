@@ -1,4 +1,13 @@
 {
+  "lang_register_closed_by": "Afgesloten door",
+  "lang_register_print_unknown": "Controleer het opgeslagen kassarapport voordat je afdrukt.",
+  "lang_register_session": "Kassasessie",
+  "lang_register_close_reason": "Reden voor het kasverschil",
+  "lang_register_close_unconfirmed": "Sluiting niet bevestigd. Controleer de kassa voordat u het opnieuw probeert.",
+  "lang_register_count_precision": "Voer een bedrag van nul of hoger in. Maximaal aantal decimalen",
+  "lang_register_count_unconfirmed": "Telling niet bevestigd. Laad de kassa opnieuw en controleer het opgeslagen bedrag.",
+  "lang_verify_cash_entry": "Controleer de kasmutaties voordat je het opnieuw probeert.",
+  "lang_read_only": "Alleen lezen",
   "lang_invoice_caption": "Bedankt voor uw aankoop! Hier is uw factuur.",
   "lang_invoice_attachment": "PDF-bijlage",
   "lang_invoice_pdf_link": "Downloadlink voor PDF",
@@ -5838,5 +5847,7 @@
   "lang_could_not_save_whatsapp_receipt_settings": "Instellingen voor WhatsApp-bonnen konden niet worden opgeslagen.",
   "lang_manage_whatsapp_templates": "WhatsApp-sjablonen beheren",
   "lang_sl_label_position": "Etiket {current} van {total}",
-  "lang_sl_pending": "Afdruktaak in behandeling. Controleer de printer en de wachtrij voordat u opnieuw afdrukt."
+  "lang_sl_pending": "Afdruktaak in behandeling. Controleer de printer en de wachtrij voordat u opnieuw afdrukt.",
+  "lang_currency_not_recorded": "Valuta niet vastgelegd",
+  "lang_register_currency_conflict": "De valuta van deze diensten verschillen of ontbreken. Bekijk elke dienst apart of kies een kortere periode."
 }

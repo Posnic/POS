@@ -1119,14 +1119,14 @@ class SettingModel extends BaseModel {
 
       const collection = await this.getCollection();
       const text = (value) => (value === undefined || value === null ? '' : String(value).trim());
-      const currencySymbol = text(data.currencyText || data.currency_type) || '₹';
+      const currencySymbol = text(data.currencyText || data.currency_type);
       const currencyName = text(data.currencyTextname || data.currency_setting) || currencySymbol;
-      const currencyValue = [
-        {
-          currency_text: currencyName,
-          currency_sign: currencySymbol,
-        },
-      ];
+      // The starter dialog can submit a symbol while its options are loading.
+      // Leave the stored currency untouched unless an explicit code was supplied.
+      const { policy } = require('../utils/currency');
+      const selected = text(data.currency_setting);
+      const selectedCode = policy({ currency_text: selected }).currencyCode;
+      const code = selectedCode || policy({ currency_text: currencyName }).currencyCode;
 
       let sortname = '';
       try {
@@ -1165,10 +1165,12 @@ class SettingModel extends BaseModel {
         country_id: text(data.country_id),
         state: text(data.setting_state),
         sortname,
-        currency: currencySymbol,
-        currency_text: text(data.currency_setting) || currencyName,
-        currency_type: currencySymbol,
-        currency_value: currencyValue,
+        ...(code && {
+          currency: currencySymbol || code,
+          currency_text: selectedCode ? selected : code,
+          currency_type: currencySymbol || code,
+          currency_value: [{ currency_text: code, currency_sign: currencySymbol || code }],
+        }),
         time_zone: cleanTimezone,
         client_dateformat: text(data.storedate) || 'dd/mm/yyyy',
         server_dateformat: text(data.serverdate) || 'd/m/Y',
@@ -1179,6 +1181,33 @@ class SettingModel extends BaseModel {
         _id: this.normalizeId(this.branchId),
         license: this.normalizeId(this.licenseId),
       };
+      if (code) {
+        // Legacy outlets may have aliases that take precedence when a drawer opens.
+        // Keep only the fields this outlet already uses and guard the read against
+        // concurrent currency changes. A same-currency save keeps custom precision.
+        const codes = ['currencyCode', 'currency_code'];
+        const digits = ['currencyDigits', 'currency_digits'];
+        const fields = [...codes, ...digits, 'currency_text', 'currency_type', 'currency'];
+        const projection = Object.fromEntries(fields.map((key) => [key, 1]));
+        const current = await collection.findOne(filter, { projection });
+        if (!current) {
+          return { status: false, data: null, message: 'Branch not found or license mismatch' };
+        }
+        for (const key of fields) {
+          filter[key] = Object.hasOwn(current, key)
+            ? { $exists: true, $eq: current[key] }
+            : { $exists: false };
+        }
+        for (const key of codes) {
+          if (Object.hasOwn(current, key)) updateData[key] = code;
+        }
+        if (policy(current).currencyCode !== code) {
+          const precision = policy({ currencyCode: code }).currencyDigits;
+          for (const key of digits) {
+            if (Object.hasOwn(current, key)) updateData[key] = precision;
+          }
+        }
+      }
       /*
        * STAMP IT, OR THE TILL NEVER LEARNS.
        *
@@ -1202,8 +1231,16 @@ class SettingModel extends BaseModel {
        * simply never eligible to travel.
        */
       updateData.updated_date = new Date();
-      const result = await collection.updateOne(filter, { $set: updateData });
-      if (result.matchedCount === 0) {
+      const saved = await collection.findOneAndUpdate(
+        filter,
+        { $set: updateData },
+        {
+          returnDocument: 'after',
+          includeResultMetadata: false,
+          projection: { currency_text: 1, currency_type: 1 },
+        }
+      );
+      if (!saved) {
         return {
           status: false,
           data: null,
@@ -1217,8 +1254,8 @@ class SettingModel extends BaseModel {
           country: updateData.country,
           state: updateData.state,
           country_id: updateData.country_id,
-          currency_text: updateData.currency_text,
-          currency_type: updateData.currency_type,
+          currency_text: saved.currency_text,
+          currency_type: saved.currency_type,
           time_zone: updateData.time_zone,
           clientdate: updateData.client_dateformat,
           serverdate: updateData.server_dateformat,

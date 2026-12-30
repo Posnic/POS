@@ -1,4 +1,13 @@
 {
+  "lang_register_closed_by": "बन्द गर्ने व्यक्ति",
+  "lang_register_print_unknown": "छाप्नुअघि सुरक्षित गरिएको रजिस्टर रिपोर्ट हेर्नुहोस्।",
+  "lang_register_session": "सत्र",
+  "lang_register_close_reason": "नगद फरकको कारण",
+  "lang_register_close_unconfirmed": "बन्द भएको पुष्टि भएन। फेरि प्रयास गर्नुअघि क्यास रजिस्टर जाँच्नुहोस्।",
+  "lang_register_count_precision": "शून्य वा सोभन्दा बढी रकम राख्नुहोस्। दशमलवपछि अधिकतम अङ्क",
+  "lang_register_count_unconfirmed": "गणना पुष्टि भएन। क्यास रजिस्टर फेरि लोड गरी सुरक्षित रकम जाँच्नुहोस्।",
+  "lang_verify_cash_entry": "फेरि प्रयास गर्नुअघि नगद कारोबार हेर्नुहोस्।",
+  "lang_read_only": "पढ्न मात्र",
   "lang_invoice_caption": "किनमेलका लागि धन्यवाद! यो तपाईंको बिल हो।",
   "lang_invoice_attachment": "संलग्न PDF",
   "lang_invoice_pdf_link": "PDF डाउनलोड लिङ्क",
@@ -5338,5 +5347,7 @@
   "lang_purchase_stock_hint": "यी वस्तुहरू Quick Stock वा इन्भेन्टरीमा पहिले नै थप्नुभएको छ भने चिन्ह हटाउनुहोस्।",
   "lang_purchase_stock_separate": "स्टक छुट्टै दर्ता गरियो",
   "lang_sl_label_position": "{total} मध्ये लेबल {current}",
-  "lang_sl_pending": "प्रिन्ट हुन बाँकी छ। फेरि प्रिन्ट गर्नुअघि प्रिन्टर र प्रिन्ट लाइन जाँच गर्नुहोस्।"
+  "lang_sl_pending": "प्रिन्ट हुन बाँकी छ। फेरि प्रिन्ट गर्नुअघि प्रिन्टर र प्रिन्ट लाइन जाँच गर्नुहोस्।",
+  "lang_currency_not_recorded": "मुद्रा रेकर्ड गरिएको छैन",
+  "lang_register_currency_conflict": "यी सिफ्टहरूमा मुद्रा फरक छ वा मुद्राको विवरण छैन। प्रत्येक सिफ्ट छुट्टै हेर्नुहोस् वा छोटो अवधि छान्नुहोस्।"
 }

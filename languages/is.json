@@ -1,4 +1,13 @@
 {
+  "lang_register_closed_by": "Lokað af",
+  "lang_register_print_unknown": "Athugaðu vistaða kassaskýrslu fyrir prentun.",
+  "lang_register_session": "Fundur",
+  "lang_register_close_reason": "Ástæða sjóðsmismunar",
+  "lang_register_close_unconfirmed": "Lokun var ekki staðfest. Athugaðu kassann áður en þú reynir aftur.",
+  "lang_register_count_precision": "Sláðu inn núll eða jákvæða upphæð. Hámarksfjöldi aukastafa",
+  "lang_register_count_unconfirmed": "Talning var ekki staðfest. Endurhladdu kassanum og athugaðu vistuðu upphæðina.",
+  "lang_verify_cash_entry": "Athugaðu sjóðshreyfingar áður en þú reynir aftur.",
+  "lang_read_only": "Lesa aðeins",
   "lang_invoice_caption": "Takk fyrir kaupin! Hér er reikningurinn þinn.",
   "lang_invoice_attachment": "PDF-viðhengi",
   "lang_invoice_pdf_link": "Hlekkur til að sækja PDF",
@@ -5663,5 +5672,7 @@
   "lang_purchase_stock_hint": "Taktu hakið af ef þú hefur þegar bætt þessum vörum við í Quick Stock eða birgðum.",
   "lang_purchase_stock_separate": "Birgðir skráðar sérstaklega",
   "lang_sl_label_position": "Miði {current} af {total}",
-  "lang_sl_pending": "Prentverk bíður. Athugaðu prentarann og prentröðina áður en þú prentar aftur."
+  "lang_sl_pending": "Prentverk bíður. Athugaðu prentarann og prentröðina áður en þú prentar aftur.",
+  "lang_currency_not_recorded": "Gjaldmiðill ekki skráður",
+  "lang_register_currency_conflict": "Gjaldmiðlar þessara vakta eru mismunandi eða óskráðir. Skoðaðu hverja vakt fyrir sig eða veldu styttra tímabil."
 }
