@@ -413,6 +413,22 @@ describe('legacyVerifyLogin', () => {
     return chain;
   };
 
+  test.each([
+    { username: ['cashier'], password: 'training' },
+    { username: '     ', password: 'training' },
+    { username: 'cashier', password: ['training'] },
+    { username: 'cashier', password: '' },
+  ])('invalid login fields never start a till session', async (body) => {
+    const session = { save: jest.fn() };
+    const res = mockRes();
+    await ctrl.legacyVerifyLogin(mockReq({ body, session }), res);
+    expect(res.status).toHaveBeenCalledWith(400);
+    expect(session.save).not.toHaveBeenCalled();
+    expect(mockUserModel.findOne).not.toHaveBeenCalled();
+    expect(mockBranchModel.findOne).not.toHaveBeenCalled();
+    expect(res.cookie).not.toHaveBeenCalled();
+  });
+
   test('400 when username too short', async () => {
     const req = mockReq({ body: { username: 'ab', password: 'pass' } });
     const res = mockRes();

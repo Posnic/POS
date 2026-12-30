@@ -2,7 +2,6 @@ const { localRegister } = require('../utils/register-authority');
 const accountAuthority = require('../utils/account-authority');
 const uploadsRoot = require('../utils/uploads-path');
 const { loginCookieDays } = require('../utils/token-lifetime');
-const { redact } = require('../utils/redact');
 const { clientIp } = require('../utils/client-ip');
 const { currentConnection } = require('../db/tenant-context');
 const { remember: rememberHandset } = require('../utils/handsets');
@@ -59,6 +58,56 @@ const persistActiveTenant = async (req, data, fallbackLicense) => {
   }
   return context;
 };
+
+// Only a verified active account can reach branch selection or session creation.
+async function authenticateCashier(controller, req) {
+  const { username, password } = req.body || {};
+  const loginId = typeof username === 'string' ? username.trim() : '';
+  if (loginId.length < 3 || loginId.length > 250) {
+    return {
+      status: 400,
+      message: 'Validation Error',
+      data: ['The Username field needs to be between 3 and 250 characters in length'],
+    };
+  }
+  if (typeof password !== 'string' || !password.length) {
+    return { status: 400, message: 'Validation Error', data: ['Password must be a string'] };
+  }
+  // A cloud reset can arrive while the login screen is open. Refresh before
+  // reading the password, not after rejecting it. Offline remains usable.
+  await require('../services/prelogin-sync').refresh();
+
+  // Find user by email or username, including all fields needed for the legacy response
+  const user = await controller.userModel
+    .findOne({
+      $or: [{ email: emailMatch(loginId) }, { username: loginId }],
+    })
+    .select(
+      '+password +license +branch_access +printing_design +access +plan +plan_access +activate +firstname +lastname +username +email +image +register_status +usertype +role_id'
+    )
+    .lean();
+
+  // Preserve both historical password formats and the same public failure
+  // response for missing users and incorrect credentials.
+  if (
+    !user?.password ||
+    !(
+      (await bcrypt.compare(Buffer.from(password).toString('base64'), user.password)) ||
+      (await bcrypt.compare(password, user.password))
+    )
+  ) {
+    await controller.recordFailedLogin(req, loginId, user ? 'bad_password' : 'no_such_user', user);
+    return { status: 404, message: LOGIN_FAILED_MESSAGE, data: 'incorrect' };
+  }
+  if (user.activate !== true) {
+    return {
+      status: 403,
+      message: 'Your account is inactive. Please contact administrator.',
+      data: 'inactive',
+    };
+  }
+  return { user };
+}
 
 async function loginBranches(user) {
   const assigned = Array.isArray(user.branch_access) ? user.branch_access : [];
@@ -282,107 +331,12 @@ class UsersController extends BaseController {
 
   async legacyVerifyLogin(req, res) {
     try {
-      // 🔍 DEBUG - Check if this method is called
-      console.log('🔥 LEGACY VERIFY LOGIN CALLED!');
-      console.log('🔥 Username:', req.body?.username);
-      console.log('🔥 Request body:', redact(req.body));
-
-      const { username, password } = req.body || {};
-
-      // PHP GUMP validation: username required|max_len,250|min_len,3
-      if (!username || String(username).length < 3 || String(username).length > 250) {
-        return res.status(400).json({
-          type: 'error',
-          message: 'Validation Error',
-          data: ['The Username field needs to be between 3 and 250 characters in length'],
-        });
-      }
-
-      // PHP GUMP filter: trim|sanitize_string (no lowercase)
-      const loginId = String(username).trim();
-
-      // A cloud reset can arrive while the login screen is open. Refresh before
-      // reading the password, not after rejecting it. Offline remains usable.
-      await require('../services/prelogin-sync').refresh();
-
-      // Find user by email or username, including all fields needed for the legacy response
-      const user = await this.userModel
-        .findOne({
-          $or: [{ email: emailMatch(loginId) }, { username: loginId }],
-        })
-        .select(
-          '+password +license +branch_access +printing_design +access +plan +plan_access +activate +firstname +lastname +username +email +image +register_status +usertype +role_id'
-        )
-        .lean();
-
-      /*
-       * ONE MESSAGE FOR BOTH FAILURES, DELIBERATELY.
-       *
-       * Saying "no such user" here would tell anybody who asks which email
-       * addresses have accounts on this shop, one guess at a time. So an
-       * unknown user and a wrong password answer identically, and the reason
-       * is recorded on the server instead, where support can see it and an
-       * attacker cannot.
-       *
-       * The wording changed after a real shop was locked out for five days.
-       * The old text - "Invalid account. Please contact your branch manager."
-       * - told a sole owner, who IS the branch manager, to contact himself,
-       * and never mentioned the thing that had actually happened: the
-       * password had been changed. It now names that possibility, for both
-       * cases, which gives the person at the till something to try.
-       */
-      if (!user) {
-        await this.recordFailedLogin(req, loginId, 'no_such_user');
-        return res.status(404).json({
-          type: 'error',
-          message: LOGIN_FAILED_MESSAGE,
-          data: 'incorrect',
-        });
-      }
-
-      // Verify password - try both base64 and non-base64 formats for compatibility
-      let passwordValid = false;
-
-      // Only attempt password comparison when a user record exists
-      if (user && user.password) {
-        // First try with base64 encoding (new format from password change)
-        const base64Password = Buffer.from(String(password)).toString('base64');
-        passwordValid = await bcrypt.compare(base64Password, user.password);
-
-        // If base64 fails, try without base64 (old format)
-        if (!passwordValid) {
-          /* String() here as well as above: bcrypt.compare on a non-string
-             behaves differently across versions, and `password` arrives
-             straight from the request body where it can be an object or an
-             array. The base64 branch already coerced; this one did not. */
-          passwordValid = await bcrypt.compare(String(password), user.password);
-        }
-      }
-
-      if (!passwordValid) {
-        // Match legacy PHP behaviour for incorrect credentials:
-        // response('error', $response['message'], 'incorrect', 404);
-
-        /* Same message as the unknown-user case above. The distinction is
-           recorded server-side, including whether this account's password was
-           changed recently, which is the single most useful fact when
-           somebody says "it worked yesterday". */
-        await this.recordFailedLogin(req, loginId, 'bad_password', user);
-        return res.status(404).json({
-          type: 'error',
-          message: LOGIN_FAILED_MESSAGE,
-          data: 'incorrect',
-        });
-      }
-
-      // Check if user is active
-      if (user.activate !== true) {
-        return res.status(403).json({
-          type: 'error',
-          message: 'Your account is inactive. Please contact administrator.',
-          data: 'inactive',
-        });
-      }
+      const auth = await authenticateCashier(this, req);
+      if (!auth.user)
+        return res
+          .status(auth.status)
+          .json({ type: 'error', message: auth.message, data: auth.data });
+      const { user } = auth;
 
       // Users saved before the explicit POS matrix shipped have no access.pos
       // (fail-open at the till). Stamp it once here from their role/usertype so
