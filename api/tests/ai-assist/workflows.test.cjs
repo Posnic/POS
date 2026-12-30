@@ -89539,7 +89539,9 @@ test('counter details preserve codes and prices without selling or changing the 
  for(const [question,expected] of [
    ['what is the barcode?',/Barcode 001234, 000555$/],["what's its SKU?",/SKU 00071$/],
    ['what is the cost price?',/25\.625/],['What is the MRP?',/MRP.*56/],
-   ['if i sell 3 how much is it?',/141\.60/]]){
+   ['if i sell 3 how much is it?',/141\.60/],
+   ['if we sell 2 of these, how much would it be?',/94\.40/],
+   ['4 pieces, how much?',/188\.80/]]){
    const reply=await chat(question);
    assert.match(reply.answer,expected,question+' '+reply.answer);
    assert.ok(!reply.catalogTargetId&&!reply.product_field&&!reply.action&&!reply.proposal&&!reply.cash_review);

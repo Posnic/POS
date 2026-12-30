@@ -2485,13 +2485,14 @@ function shortProductRead(text) {
       phrase
     ) ||
     /^(?:what )?if (?:they|he|she|(?:the |a )?customer) (?:buys?|takes?) (.+)$/.exec(phrase) ||
-    /^(.+?),? how much(?: (?:is it|will it be|would it be))?$/.exec(phrase) ||
     /^(?:what if (?:i|we) sell|what (?:will|would|does) (?:the )?customer pay for|how much if (?:i|we) (?:take|buy|sell)) (.+)$/.exec(
       phrase
     ) ||
     /^if (?:i|we) sell (.+?)(?: of (?:these|them))?[,]? (?:how much (?:is it|would it be|will it be)|what(?:'s| is) the total)$/.exec(
       phrase
-    );
+    ) ||
+    // A bare quantity must not swallow the subject in "if we sell 3, how much is it?".
+    /^(.+?),? how much(?: (?:is it|will it be|would it be))?$/.exec(phrase);
   const requested = (amount || revision)?.[1];
   const measured = requested && quoteQuantity(requested);
   if (measured && (amount || measured.raw !== requested)) {
