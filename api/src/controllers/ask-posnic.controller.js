@@ -3331,6 +3331,7 @@ class AskPosnicController {
         (await catalog.relativePrice(req, question)) ||
         (await catalog.resumeCreation(req, question)) ||
         catalog.parse(question) ||
+        (await catalog.resumeBundle(req, question)) ||
         (await require('../services/ai-assist-coupons').followQuantity(req, question)) ||
         (await require('../services/ai-assist-item-tax').resume(req, question)) ||
         (await catalog.resumePrice(req, question)) ||
@@ -3752,7 +3753,11 @@ class AskPosnicController {
               ? 'In New Sale, apply ' + manualDiscount[1] + '% and check the total before payment.'
               : 'Use a bill discount above 0% and up to 100% in New Sale.');
         else if (state === 'community') {
-          if (cashLines?.holdRequested)
+          if (op?.kind === 'bundle')
+            answer = op.setup
+              ? 'Creating bundles in chat requires Posnic Cloud.\nInclude a name, two or more products with quantities and any discount.'
+              : 'Creating bundles in chat requires Posnic Cloud.\nNo bundle or discount was saved.';
+          else if (cashLines?.holdRequested)
             answer =
               'In New Sale, add the items and choose Park Sale.\nResume the bill from Parked when ready to pay.';
           else if (manualQuantity)
@@ -3802,19 +3807,21 @@ class AskPosnicController {
           req,
           conversation_id,
           'assistant',
-          state === 'community' && op?.costInput
-            ? {
-                ...data,
-                item_cost_guide: String(req.tenantContext.branchId),
-                item_cost_name: op.costInput.name,
-              }
-            : manual_creation
-              ? { ...data, manual_creation }
-              : manualPair
-                ? { ...data, manual_earnings: manualPair }
-                : manualCash
-                  ? { ...data, manual_cash_branch: String(req.tenantContext.branchId) }
-                  : data
+          state === 'community' && op?.kind === 'bundle' && op.setup
+            ? { ...data, bundle_guide: String(req.tenantContext.branchId) }
+            : state === 'community' && op?.costInput
+              ? {
+                  ...data,
+                  item_cost_guide: String(req.tenantContext.branchId),
+                  item_cost_name: op.costInput.name,
+                }
+              : manual_creation
+                ? { ...data, manual_creation }
+                : manualPair
+                  ? { ...data, manual_earnings: manualPair }
+                  : manualCash
+                    ? { ...data, manual_cash_branch: String(req.tenantContext.branchId) }
+                    : data
         );
         return res.json({ type: 'success', data });
       }
@@ -8082,6 +8089,10 @@ class AskPosnicController {
                 'Run invoice receivables again to see balances by currency and outlet due date.',
             },
           };
+        if (message.payload?.bundle_guide) {
+          const { bundle_guide, ...payload } = message.payload;
+          return { ...message, payload };
+        }
         if (message.payload?.manual_creation) {
           const { manual_creation, ...payload } = message.payload;
           return { ...message, payload };

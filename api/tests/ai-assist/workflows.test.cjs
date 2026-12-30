@@ -74982,6 +74982,58 @@ test('profit opportunities rank below-cost sales without adding spend or changin
  if(process.env.OPPORTUNITY_PROOF)fs.writeFileSync(process.env.OPPORTUNITY_PROOF,JSON.stringify({question,scope,records,report,follow,paraphrase,after,positive},null,2));
 });
 
+test('product bundle offer request keeps typed components and discount in the same review',async()=>{
+  await setMode('ask');
+  const tea=await item('TEA-B',{name:'Iced Tea',selling_price:15});
+  const cake=await item('CAKE-B',{name:'Fruit Cake',selling_price:30});
+  const catalog=db.collection('product_bundles');
+  for(const input of ['Call it Morning, 2 Iced Tea and 1 Fruit Cake at 5% off.', 'Lunch: 2 Iced Tea and 1 Fruit Cake']){
+    const start=await ask('Create product bundle offers.');
+    const preview=await post('ask',{question:input,conversation_id:start.conversation_id});
+    assert.equal(preview.catalog_kind,'bundle',preview.answer);
+    assert.ok(preview.proposal);
+    assert.match(preview.answer,/2 x Iced Tea, 1 x Fruit Cake/);
+    if(input.includes('5%'))assert.match(preview.answer,/5% off/);
+  }
+  const setup=await ask('Create product bundle offers.');
+  assert.equal(setup.intent,'catalog_setup');
+  assert.equal(setup.catalog_kind,'bundle');
+  const input='Picnic with two Iced Tea and one Fruit Cake at 10% off';
+  const chat=question=>post('ask',{question,conversation_id:setup.conversation_id});
+  const review=await chat(input);
+  assert.equal(review.catalog_kind,'bundle',review.answer);
+  assert.equal(review.conversation_id,setup.conversation_id);
+  assert.match(review.answer,/2 x Iced Tea, 1 x Fruit Cake/);
+  assert.match(review.answer,/10% off/);
+  assert.ok(review.proposal);
+  assert.equal(await catalog.countDocuments(scope),0);
+  const save='reviews/'+review.proposal+'/confirm';
+  const approved=await post(save,bundleApproval(review));
+  assert.deepEqual(await post(save,bundleApproval(review)),approved);
+  const rows=await catalog.find(scope).toArray();
+  assert.equal(rows.length,1);
+  assert.equal(rows[0].discountPercent,10);
+  assert.deepEqual(rows[0].components.map(r=>[r.id,r.qty]),[[String(tea),2],[String(cake),1]]);
+  assert.equal(await db.collection('sales').countDocuments(scope),0);
+  await chat('How to find low stock?');
+  assert.ok(!(await chat('Party with two Iced Tea and one Fruit Cake')).proposal);
+  assert.ok(!(await ask('Brunch with one Iced Tea and two Fruit Cake')).proposal);
+});
+
+
+test('Community keeps typed bundle guidance separate from a saved offer',async()=>{
+  cloud=false;subscriptionState='community';
+  const setup=await ask('Create product bundle offers.');
+  assert.match(setup.answer,/bundles.*Posnic Cloud/);
+  const conversation_id=setup.conversation_id;
+  const reply=await post('ask',{question:'Picnic with two Iced Tea and one Fruit Cake at 10% off',conversation_id});
+  assert.equal(reply.intent,'help');
+  assert.match(reply.answer,/No bundle or discount was saved/);
+  assert.ok(!reply.proposal&&!reply.action);
+  assert.doesNotMatch(JSON.stringify(await call(assistant+'history/'+conversation_id)),/bundle_guide/);
+  assert.equal(await db.collection('product_bundles').countDocuments(scope),0);
+});
+
 test('bundle offers apply only to the reviewed set and reject stacking and stale definitions',async()=>{
  const customer=new ObjectId();
  await db.collection('customers').insertOne({...scope,_id:customer,name:'Walk-in'});

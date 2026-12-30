@@ -96,6 +96,54 @@ function withSellingPrice(pending, value) {
   return { ...item, purchaseCost: pending.amount, costCurrency: pending.currency };
 }
 
+async function resumeBundle(req, question) {
+  if (
+    (!req.assistAccess.cloud && req.assistAccess.state !== 'community') ||
+    !req.body.conversation_id ||
+    req.body.cart_review ||
+    req.body.checkout_draft ||
+    question.length > 600 ||
+    /[?\n;]/.test(question)
+  )
+    return;
+  const text = question
+    .trim()
+    .replace(/[.!]+$/, '')
+    .replace(/^(?:call it|name it|named|called)\s+/i, '');
+  const match =
+    /^([\p{L}\p{N}][\p{L}\p{M}\p{N} '&.-]{0,78}?)(?:\s+(?:with|containing|made of)\s+|\s*[:,]\s*)(.+)$/iu.exec(
+      text
+    );
+  if (
+    !match ||
+    /\b(?:show|check|what|how|when|where|why|can|could|would|sell|buy|order|bill|charge|pay|cash|if|not|without|instead|never|cancel|delete|remove|change|update|edit|add|create|make|give|apply|send|print)\b/i.test(
+      match[1]
+    )
+  )
+    return;
+  const op = parse('Create bundle ' + match[1] + ' with ' + match[2]);
+  if (
+    op?.kind !== 'bundle' ||
+    op.setup ||
+    !require('./ai-assist-order-lines').startsWithQuantity(op.contents)
+  )
+    return;
+  const prior = await platform.previousAnswer(req, req.body.conversation_id, {
+    requireLastMessage: true,
+  });
+  if (!req.assistAccess.cloud) {
+    if (prior?.intent === 'help' && prior.bundle_guide === String(req.tenantContext.branchId))
+      return op;
+    return;
+  }
+  if (
+    prior?.intent === 'catalog_setup' &&
+    prior.catalog_kind === 'bundle' &&
+    prior.catalog_branch === String(req.tenantContext.branchId)
+  )
+    return op;
+}
+
 async function resumeCreation(req, question) {
   if (
     (!req.assistAccess.cloud && req.assistAccess.state !== 'community') ||
@@ -1720,7 +1768,7 @@ async function propose(req, question, op, replaces) {
       catalog_branch: String(req.tenantContext.branchId),
       catalog_kind: op.kind,
       answer: !sharing
-        ? 'Name the bundle and enter at least two products with quantities. Review the components before saving.'
+        ? 'Enter a bundle name and at least two products with quantities. Try “Picnic with 2 teas and 1 cake at 10% off”. You can review it before saving.'
         : branches.length
           ? 'Choose one product and destination at a time. Copying product details does not move stock.'
           : 'You need access to another outlet before you can copy products. Check branch access in Employees.',
@@ -3344,6 +3392,7 @@ module.exports = {
   reviewStatus,
   defaultTaxRead,
   resumeAvailability,
+  resumeBundle,
   resumeCustomer,
   relativePrice,
   resumePrice,
