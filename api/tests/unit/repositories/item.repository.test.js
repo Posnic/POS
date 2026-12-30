@@ -1347,6 +1347,32 @@ describe('ItemRepository', () => {
       return inserted;
     };
 
+    test.each([
+      [0, 0, 0],
+      [0, 1, 1],
+      [1, 1, 2],
+    ])(
+      'ordinary CSV counts only new history inserts (%i, %i) as %i repairs',
+      async (first, second, expected) => {
+        const updateOne = jest
+          .fn()
+          .mockResolvedValueOnce({ upsertedCount: first, matchedCount: 1 - first })
+          .mockResolvedValueOnce({ upsertedCount: second, matchedCount: 1 - second });
+        BaseModel.getDb = jest.fn().mockResolvedValue({ collection: () => ({ updateOne }) });
+        const count = await repo.logItemChanges(
+          { _id: FAKE_ID, name: 'Pen', branch_id: FAKE_BRANCH },
+          { selling_price: 10, company_price: 8 },
+          { selling_price: 12, company_price: 9 },
+          {},
+          'Import',
+          undefined,
+          { csv: true, importStamp: FAKE_ID, at: new Date() }
+        );
+        expect(updateOne).toHaveBeenCalledTimes(2);
+        expect(count).toBe(expected);
+      }
+    );
+
     test('records only the fields that changed, tagged with label and value_type', async () => {
       const inserted = withDb();
       const n = await repo.logItemChanges(

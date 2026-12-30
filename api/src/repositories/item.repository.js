@@ -659,6 +659,7 @@ class ItemRepository extends BaseModel {
     if (review?.importStamp) {
       // A previous attempt may have persisted any prefix of the history.
       // Use a stable id per field and verify the original change on replay.
+      let inserted = 0;
       for (const row of rows) {
         const key = require('node:crypto')
           .createHash('sha256')
@@ -679,11 +680,13 @@ class ItemRepository extends BaseModel {
           delete filter.updated_date;
           entry.updated_date = new Date();
         }
-        await db
+        const write = await db
           .collection('price_history')
           .updateOne(filter, { $setOnInsert: entry }, { upsert: true });
+        // A matching row confirms a prior write after a lost acknowledgement.
+        if (write.upsertedCount === 1) inserted++;
       }
-      return rows.length;
+      return review.csv ? inserted : rows.length;
     }
     if (review) {
       // A single-price confirmation can be resumed after the ledger write.
@@ -7811,7 +7814,7 @@ class ItemRepository extends BaseModel {
       // only its opaque write stamp, never audit payloads or actor details.
       const ledger = await this.getCollection('csv_import_history');
       const finishHistory = async (id, intent, recovered) => {
-        await this.logItemChanges(
+        const inserted = await this.logItemChanges(
           { _id: id, name: intent.name, branch_id: branchObjectId },
           intent.oldValues,
           intent.newValues,
@@ -7832,6 +7835,7 @@ class ItemRepository extends BaseModel {
           }
         );
         if (!ack.matchedCount) throw new Error('The import changed. Review the file again.');
+        return inserted;
       };
 
       for (const item of uniqueCSVRecords.values()) {
@@ -8230,7 +8234,8 @@ class ItemRepository extends BaseModel {
         );
       }
       if (recoverHistory) await recoverHistory();
-      for (const intent of pending) await finishHistory(intent._id, intent, true);
+      let repaired = 0;
+      for (const intent of pending) repaired += await finishHistory(intent._id, intent, true);
       const skipped = [];
       if (pending.length) {
         for (const [item, entry] of receipts) {
@@ -9005,10 +9010,9 @@ class ItemRepository extends BaseModel {
           });
         }
         if (skipped.length) {
-          parts.push(
-            skipped.length + ' previously saved',
-            pending.length + (pending.length === 1 ? ' history repair' : ' history repairs')
-          );
+          parts.push(skipped.length + ' previously saved');
+          if (repaired)
+            parts.push(repaired + (repaired === 1 ? ' history repair' : ' history repairs'));
         }
         return {
           status: true,

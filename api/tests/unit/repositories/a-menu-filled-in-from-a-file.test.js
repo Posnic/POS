@@ -178,7 +178,11 @@ describe('a menu filled in from a file', () => {
     repo.logItemChanges.mockClear();
     expect((await run([row({ selling_price: 23 })])).status).toBe(false);
     expect(repo.logItemChanges).not.toHaveBeenCalled();
-    expect((await run(input)).status).toBe(true);
+    repo.logItemChanges.mockResolvedValueOnce(0);
+    const resumed = await run(input);
+    expect(resumed.status).toBe(true);
+    expect(resumed.message).toContain('1 previously saved');
+    expect(resumed.message).not.toContain('history repair');
     expect(repo.logItemChanges).toHaveBeenCalledWith(
       expect.objectContaining({ _id: old._id }),
       expect.objectContaining({ selling_price: 10 }),
