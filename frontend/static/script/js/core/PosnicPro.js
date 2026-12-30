@@ -1170,6 +1170,10 @@ PosnicPro = {
                 sec.rows.forEach(function (r) { cols = Math.max(cols, r.cells.length); });
                 if (!cols) { return; }
                 var tableW = W - M * 2;
+                var registerHistory = elId === '#registerreport_new' || elId === 'registerreport_new';
+                // The register table ends with float, expected, counted, difference and card.
+                // Currency codes and unknown counts make numeric guessing unreliable.
+                var registerMoney = function (c) { return registerHistory && cols === 9 && c >= 4; };
 
                 var fs = 8.3, maxW = [], numCount = [], bodyRows = 0;
                 for (var attempt = 0; attempt < 6; attempt++) {
@@ -1181,6 +1185,10 @@ PosnicPro = {
                         r.cells.forEach(function (cell, c) {
                             var measured = doc.getTextWidth(ex._pdfText(cell)) + padX * 2 + 2;
                             var w = (ri === 0 && sec.rows.length > 1) ? Math.min(measured, 22) : Math.min(measured, 70);
+                            if (registerHistory) {
+                                if (ri === 0) w = Math.max(w, 12);
+                                else if (registerMoney(c)) w = Math.min(w, 24);
+                            }
                             if (w > maxW[c]) { maxW[c] = w; }
                             if (ri > 0 && ex._isNum(cell)) { numCount[c] += 1; }
                         });
@@ -1191,7 +1199,7 @@ PosnicPro = {
                 }
                 var lineH = fs * 0.47;
                 var rightCol = maxW.map(function (_, c) {
-                    return bodyRows > 0 && numCount[c] >= bodyRows * 0.6;
+                    return registerMoney(c) || (bodyRows > 0 && numCount[c] >= bodyRows * 0.6);
                 });
                 var wSum = maxW.reduce(function (a, b) { return a + b; }, 0);
                 var scaleW = wSum > tableW ? tableW / wSum : 1;
@@ -1224,7 +1232,8 @@ PosnicPro = {
                             if (doc.getTextWidth(ln) <= wAvail) { lines.push(ln); }
                             else { chunkFit(ln, wAvail).forEach(function (p2) { lines.push(p2); }); }
                         });
-                        return lines.slice(0, 3);
+                        // A translated missing-currency label can wrap before the value.
+                        return registerMoney(c) ? lines : lines.slice(0, 3);
                     });
                     var maxLines = 1;
                     linesPer.forEach(function (l) { maxLines = Math.max(maxLines, l.length); });
@@ -1260,15 +1269,28 @@ PosnicPro = {
             if (typeof doc.putTotalPages === 'function') { doc.putTotalPages(totalAlias); }
             return doc;
         },
-        _withPdf: function (elId, meta, use) {
+        _withPdf: function (elId, meta, use, cancel) {
+            // The picker, date or outlet can change while the PDF bundle loads.
+            var register = elId === '#registerreport_new' || elId === 'registerreport_new';
+            var ready = register && PosnicPro.registerreport?.listReady;
+            function failed() {
+                if (cancel) cancel();
+                PosnicPro.alert('error', PosnicPro.i18n.t('lang_pdf_tools_not_loaded_refresh_and_retry', 'PDF tools not loaded - refresh and retry.'));
+            }
             PosnicPro.lazy.load('jspdf').then(function () {
+                if (register && (!ready || ready !== PosnicPro.registerreport?.listReady || !ready())) {
+                    if (cancel) cancel();
+                    PosnicPro.alert('warning', PosnicPro.i18n.t('lang_run_the_report_first_then_export_it', 'Run the report first, then export it.'));
+                    return;
+                }
                 var C = (window.jspdf && typeof window.jspdf.jsPDF === 'function') ? window.jspdf.jsPDF
                     : (typeof window.jsPDF === 'function') ? window.jsPDF
                     : (typeof window.jspdf === 'function') ? window.jspdf : null;
-                if (!C) { PosnicPro.alert('error', PosnicPro.i18n.t('lang_pdf_tools_not_loaded_refresh_and_retry', 'PDF tools not loaded - refresh and retry.')); return; }
+                if (!C) return failed();
                 var doc = PosnicPro.reportExport._buildDoc(elId, meta, C);
-                if (doc) { use(doc); }
-            });
+                if (doc) use(doc);
+                else if (cancel) cancel();
+            }, failed);
         },
         pdf: function (elId, meta) {
             PosnicPro.reportExport._withPdf(elId, meta, function (doc) {
@@ -1478,12 +1500,18 @@ PosnicPro = {
      * shows. runAsync(done) MUST call done() when the export has finished
      * reading the DOM; a failsafe restores the view after 25s regardless.
      */
-    _fullExportRun: function (cfg, runAsync, fallback) {
+    _fullExportRun: function (cfg, runAsync, fallback, cancel) {
         var spec = null;
         (cfg.full || []).forEach(function (f) {
             if (!spec && (!f.when || $(f.when).hasClass('active'))) { spec = f; }
         });
         if (!spec) { fallback(); return; }
+        var register = spec.table === '#view_registerreport' ? PosnicPro.registerreport : null;
+        function unavailable() {
+            if (cancel) cancel();
+            PosnicPro.alert('error', PosnicPro.i18n.t('lang_could_not_load_every_report_row_for_export', 'Could not load every report row for export. Please try again.'));
+        }
+        if (register && !register.listReady?.()) { unavailable(); return; }
         var $table = $(spec.table);
         var $per = $(spec.per);
         var total = parseInt($table.data('total'), 10) || 0;
@@ -1505,21 +1533,26 @@ PosnicPro = {
             restored = true;
             $opt.remove();
             $per.val(perBefore);
+            // Do not send the previous outlet's page number to a replacement report.
+            if (register && register.listRequest !== registerRequest) return;
             $table.data('current_page', pageBefore);
             loader.call(owner);
         };
         var failsafe = setTimeout(restore, 25000);
         loader.call(owner);
+        // Register exports must finish against the same selection and response.
+        var registerRequest = register && register.listRequest;
         var waited = 0;
         var t = setInterval(function () {
             waited += 300;
             var busy = $(cfg.root).find('.loadingSpinner').length > 0;
             var n = $table.children('tbody').children('tr').not('.explode').length;
-            if (waited > 20000) {
+            if (waited > 20000 || (register && (register.listRequest !== registerRequest ||
+                (!busy && !register.listReady?.())))) {
                 clearInterval(t);
                 clearTimeout(failsafe);
                 restore();
-                PosnicPro.alert('error', PosnicPro.i18n.t('lang_could_not_load_every_report_row_for_export', 'Could not load every report row for export. Please try again.'));
+                unavailable();
                 return;
             }
             if (!busy && n >= total) {
@@ -1554,12 +1587,20 @@ PosnicPro = {
         if (kind === 'email') {
             // the email modal builds its PDF at Send-click; the full-load
             // wrap rides the builder so the send also carries every row
+            var registerEmail = cfg.root === '#registerreport_new';
+            var selected = registerEmail && PosnicPro.registerreport?.listReady;
             ex.email(cfg.root, meta, cfg.full ? function (cb) {
+                function cancelEmail() { $('#report_email_send').prop('disabled', false); }
+                if (registerEmail && (!selected || selected !== PosnicPro.registerreport?.listReady || !selected())) {
+                    cancelEmail();
+                    PosnicPro.alert('warning', PosnicPro.i18n.t('lang_run_the_report_first_then_export_it', 'Run the report first, then export it.'));
+                    return;
+                }
                 PosnicPro._fullExportRun(cfg, function (done) {
-                    ex._withPdf(cfg.root, meta, function (doc) { cb(doc); done(); });
+                    ex._withPdf(cfg.root, meta, function (doc) { cb(doc); done(); }, function () { done(); cancelEmail(); });
                 }, function () {
-                    ex._withPdf(cfg.root, meta, cb);
-                });
+                    ex._withPdf(cfg.root, meta, cb, cancelEmail);
+                }, cancelEmail);
             } : undefined);
             return false;
         }
@@ -1568,7 +1609,7 @@ PosnicPro = {
                 ex._withPdf(cfg.root, meta, function (doc) {
                     doc.save((meta.filename || 'report') + '.pdf');
                     done();
-                });
+                }, done);
             }, function () { ex.pdf(cfg.root, meta); });
             return false;
         }
@@ -4300,7 +4341,7 @@ PosnicPro = {
             'paymentsalesreport': '<tr><th>#</th><th><lang class="lang_id_title">Id</lang></th><th><lang class="lang_date_title">Date</lang></th><th><lang class="lang_newcustomer_title">Customer</lang></th><th><lang class="lang_paymentmode">Payment Mode</lang></th><th><lang class="lang_paymentdescription_title">Payment Note</lang></th><th class="text-right"><lang class="lang_price_title">Price</lang></th></tr>',
             'paymentreceivingreport': '<tr><th>#</th><th><lang class="lang_id_title">Id</lang></th><th><lang class="lang_date_title">Date</lang></th><th><lang class="lang_newsupplier_title">Supplier</lang></th><th><lang class="lang_paymentmode">Payment Mode</lang></th><th><lang class="lang_paymentdescription_title">Payment Note</lang></th><th class="text-right"><lang class="lang_price_title">Price</lang></th></tr>',
             'taxsalesreport': '<tr><th>#</th><th><lang class="lang_tax_name">Tax Name</lang></th><th class="text-right"><lang class="lang_amount_title">Amount</lang></th></tr>',
-            'registerreport': '<tr><th>#</th><th><lang class="lang_name_title">Name</lang></th><th><lang class="lang_time_opened">Time opened</lang></th><th><lang class="lang_time_closed">Time closed</lang></th><th class="text-right"><lang class="lang_float_amount">Float Amount</lang></th><th class="text-right"><lang class="lang_registeramount_title">Register amount</lang></th></tr>',
+            'registerreport': '<tr><th>#</th><th><lang class="lang_name_title">Name</lang></th><th><lang class="lang_time_opened">Time opened</lang></th><th><lang class="lang_time_closed">Time closed</lang></th><th class="text-right"><lang class="lang_float_amount">Float Amount</lang></th><th class="text-right"><lang class="lang_registeramount_title">Register amount</lang></th><th class="text-right"><lang class="lang_counted">Counted</lang></th><th class="text-right"><lang class="lang_differ">Difference</lang></th><th class="text-right"><lang class="lang_card">Card</lang></th></tr>',
             'pendingreport': '<tr><th>#</th><th><lang class="lang_id_title">Id</lang></th><th><lang class="lang_date_title">Date</lang></th><th class="text-center"><lang class="lang_no_of_product">No. of product</lang></th><th class="text-right"><lang class="lang_total_title">Total</lang></th><th class="text-right"><lang class="lang_partial">Partial</lang></th><th class="text-right"><lang class="lang_due">Due</lang></th></tr>',
             'returnreport': '<tr><th>#</th><th><lang class="lang_sales_id">Sales Id</lang></th><th><lang class="lang_date_title">Date</lang></th><th><lang class="lang_customer_name">Customer name</lang></th><th><lang class="lang_paymentmethod">Payment Method</lang></th><th><lang class="lang_no_of_item_2">No. of Item </lang></th><th class="text-right"><lang class="lang_return_amount">Return Amount</lang></th></tr>',
             'returnreceivingreport': '<tr><th>#</th><th><lang class="lang_receiving_id">Receiving Id</lang></th><th><lang class="lang_date_title">Date</lang></th><th><lang class="lang_supplier_name_2">Supplier name</lang></th><th><lang class="lang_paymentmethod">Payment Method</lang></th><th><lang class="lang_no_of_item_2">No. of Item </lang></th><th class="text-right"><lang class="lang_return_amount">Return Amount</lang></th></tr>',

@@ -47,6 +47,15 @@
   "lang_lv__count_confirmed": "Sparad ({count})",
   "lang_lv_issues_to_review_count": "Problem ({count})",
   "lang_lv_apply_count_changes": "Tillämpa ändringar ({count})",
+  "lang_register_closed_by": "Stängd av",
+  "lang_register_print_unknown": "Kontrollera den sparade kassarapporten före utskrift.",
+  "lang_register_session": "Session",
+  "lang_register_close_reason": "Orsak till kassadifferensen",
+  "lang_register_close_unconfirmed": "Stängningen har inte bekräftats. Kontrollera kassan innan du försöker igen.",
+  "lang_register_count_precision": "Ange ett belopp som är noll eller högre. Högsta antal decimaler",
+  "lang_register_count_unconfirmed": "Räkningen har inte bekräftats. Läs in kassan igen och kontrollera det sparade beloppet.",
+  "lang_verify_cash_entry": "Kontrollera kontanttransaktionerna innan du försöker igen.",
+  "lang_read_only": "Endast läsning",
   "lang_invoice_caption": "Tack för ditt köp! Här är din faktura.",
   "lang_invoice_attachment": "Bifogad PDF",
   "lang_invoice_pdf_link": "Nedladdningslänk för PDF",
@@ -5711,5 +5720,7 @@
   "lang_purchase_stock_hint": "Avmarkera om du redan har lagt till dessa artiklar i Quick Stock eller i lagret.",
   "lang_purchase_stock_separate": "Lagersaldot registrerades separat",
   "lang_sl_label_position": "Etikett {current} av {total}",
-  "lang_sl_pending": "Utskriftsjobbet väntar. Kontrollera skrivaren och kön innan du skriver ut igen."
+  "lang_sl_pending": "Utskriftsjobbet väntar. Kontrollera skrivaren och kön innan du skriver ut igen.",
+  "lang_currency_not_recorded": "Valuta har inte registrerats",
+  "lang_register_currency_conflict": "Valutorna för dessa pass skiljer sig åt eller saknas. Visa varje pass för sig eller välj en kortare period."
 }

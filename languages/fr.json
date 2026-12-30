@@ -49,6 +49,15 @@
   "lang_lv_attribute_name": "Nom de l’attribut",
   "lang_lv_apply_1_change": "Appliquer 1 modification",
   "lang_lv_apply_count_changes": "Appliquer {count} modifications",
+  "lang_register_closed_by": "Fermée par",
+  "lang_register_print_unknown": "Vérifiez le rapport de caisse enregistré avant d’imprimer.",
+  "lang_register_session": "Service",
+  "lang_register_close_reason": "Motif de l’écart de caisse",
+  "lang_register_close_unconfirmed": "Clôture non confirmée. Vérifiez la caisse avant de réessayer.",
+  "lang_register_count_precision": "Saisissez un montant positif ou nul. Nombre maximal de décimales",
+  "lang_register_count_unconfirmed": "Comptage non confirmé. Rechargez la caisse et vérifiez le montant enregistré.",
+  "lang_verify_cash_entry": "Vérifiez les mouvements d’espèces avant de réessayer.",
+  "lang_read_only": "Lecture seule",
   "lang_invoice_caption": "Merci pour votre achat ! Voici votre facture.",
   "lang_invoice_attachment": "PDF en pièce jointe",
   "lang_invoice_pdf_link": "Lien de téléchargement du PDF",
@@ -5794,5 +5803,7 @@
   "lang_could_not_save_whatsapp_receipt_settings": "Impossible d’enregistrer les paramètres des reçus WhatsApp.",
   "lang_manage_whatsapp_templates": "Gérer les modèles WhatsApp",
   "lang_sl_label_position": "Étiquette {current} sur {total}",
-  "lang_sl_pending": "Impression en attente. Vérifiez l’imprimante et la file d’attente avant de relancer l’impression."
+  "lang_sl_pending": "Impression en attente. Vérifiez l’imprimante et la file d’attente avant de relancer l’impression.",
+  "lang_currency_not_recorded": "Devise non enregistrée",
+  "lang_register_currency_conflict": "Les devises de ces services diffèrent ou ne sont pas renseignées. Consultez chaque service séparément ou choisissez une période plus courte."
 }
