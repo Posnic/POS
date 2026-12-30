@@ -358,6 +358,17 @@ If either value differs, the original approval has expired or the package is una
 
 Discarding a reply cannot undo an operation already accepted by a payment or accounting provider. Check the original transaction reference and reconcile its status before repeating a sale, refund or accounting entry.
 
+### Repair damaged files without changing the selected version
+
+Use this stopped-host procedure only for an existing installation with a damaged or missing **current** package directory. An operator needs the original signed ZIP, the manifest SHA-256 from Recovery or the original installation record, a current signed review list and access to the installation database. Keep the till offline from sales, stop its extension hosts and take a verified backup of the installation and database. Preserve outstanding payment references and pending work.
+
+1. Confirm the extension ID, branch and exact manifest digest. Configure the same extension root, publisher key, signed decisions and installation database used by the stopped host. Run the offline inspection above. A damaged version may show `invalid-package`.
+2. Run `node api/scripts/extensions.cjs repair-current <extension-id> <manifest-sha256> "<absolute-path-to-original.zip>"`. Keep the database connection in the existing protected configuration. Never pass credentials on the command line.
+3. The command verifies the exact previous ZIP receipt, current execution approval, every participating branch grant, applicable source decisions, required versions and any pending command's pinned build. It refuses queued or interrupted upgrades, revoked access, quarantine, conflicting builds and unpinned pending commands. Private marketplace and private update receipts require entitlement review through the paired workflow. This offline command cannot renew that access.
+4. A healthy matching directory returns `repaired: false`. A replacement returns `repaired: true`. The optional `retained` field names the damaged directory preserved under the extension’s `versions` folder. Treat it as restricted evidence. Do not execute or distribute it. The command never changes a version pointer, grants access, executes a worker or replays a transaction.
+5. If interrupted, keep the host stopped. After correcting storage or approval issues, retry with the same original ZIP and digest. If replacement was interrupted after the damaged directory was moved, keep the existing `.damaged-*` directory. A missing directory can be restored from the same verified ZIP. Never clear a hold by editing a pointer, receipt or database entry.
+6. Repeat preflight. Verify the current digest and all holds before restarting normally. Reconcile any external payment or refund using the original reference before resuming the pending operation. If the exact original build cannot be authorized, keep the extension stopped and escalate for assisted recovery.
+
 ### Recover an interrupted cash sale
 
 1. Keep the affected extension disabled. In **Extensions → Recovery**, choose

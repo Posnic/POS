@@ -646,6 +646,8 @@ async function activateStagedVersion({
   }
 }
 module.exports = {
+  assertRealDirectory,
+  scopesCurrent,
   restoreUncommitted,
   activateStagedVersion,
   pointer,

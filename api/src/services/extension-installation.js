@@ -53,7 +53,7 @@ async function stageExtensionArchive(
 ) {
   if (typeof root !== 'string' || !path.isAbsolute(root)) fail('extension_install_root_invalid');
   const verified = await readExtensionArchive(input, { publicKey, capabilities });
-  const { metadata, manifestBytes, contents, packageDigest } = verified;
+  const { metadata, packageDigest } = verified;
   if (!safePath(metadata.id) || metadata.id.includes('/'))
     fail('extension_install_identity_invalid');
   const base = path.resolve(root);
@@ -113,6 +113,30 @@ async function stageExtensionArchive(
     recordArchive();
     return result;
   }
+  return withVerifiedStaging(base, verified, publicKey, capabilities, async (_staging, publish) => {
+    recordArchive();
+    try {
+      publish(target);
+    } catch (error) {
+      // Another installer may have staged this same immutable version while
+      // the archive was being verified. Never overwrite it in place.
+      if (fs.existsSync(target)) return existing();
+      throw error;
+    }
+    const result = existing();
+    return { ...result, existing: false };
+  });
+}
+
+// Validation and durable writes are shared. Only normal staging creates
+// provenance receipts. Repair must already have a matching receipt.
+async function withVerifiedStaging(
+  base,
+  { contents, manifestBytes },
+  publicKey,
+  capabilities,
+  use
+) {
   const staging = path.join(base, `.staging-${crypto.randomUUID()}`);
   fs.mkdirSync(staging, { mode: 0o700 });
   let moved = false;
@@ -126,18 +150,10 @@ async function stageExtensionArchive(
     // Validate the executable contract as well as the signature before this
     // version is eligible for activation. The loader creates no worker here.
     loadVerifiedDirectory(staging, publicKey, capabilities);
-    recordArchive();
-    try {
+    return await use(staging, (target) => {
       fs.renameSync(staging, target);
       moved = true;
-    } catch (error) {
-      // Another installer may have staged this same immutable version while
-      // the archive was being verified. Never overwrite it in place.
-      if (fs.existsSync(target)) return existing();
-      throw error;
-    }
-    const result = existing();
-    return { ...result, existing: false };
+    });
   } finally {
     if (!moved && fs.existsSync(staging)) {
       // Only this invocation's random staging directory may be removed.
@@ -147,4 +163,4 @@ async function stageExtensionArchive(
     }
   }
 }
-module.exports = { stageExtensionArchive };
+module.exports = { stageExtensionArchive, withVerifiedStaging };

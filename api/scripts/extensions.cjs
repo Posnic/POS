@@ -50,6 +50,40 @@ async function main() {
     if (!result.ready) process.exitCode = 2;
     return;
   }
+  if (command === 'repair-current') {
+    if (
+      rest.length !== 1 ||
+      !path.isAbsolute(rest[0]) ||
+      !/^[a-z][a-z0-9.-]{2,99}$/.test(first) ||
+      !/^[a-f0-9]{64}$/.test(second)
+    )
+      throw Error(
+        'Usage: extensions.cjs repair-current <id> <manifest-sha256> <absolute-zip-path>'
+      );
+    if (!process.env.MONGODB_URI) throw Error('Configure the installation database before repair.');
+    const client = new MongoClient(process.env.MONGODB_URI, { serverSelectionTimeoutMS: 5000 });
+    try {
+      const bytes = readExtensionFile(rest[0], MAX_ARCHIVE_BYTES);
+      await client.connect();
+      const result = await require('../src/services/extension-package-repair').repairCurrent({
+        root,
+        publicKey,
+        db: client.db(),
+        id: first,
+        packageDigest: second,
+        bytes,
+      });
+      console.log(JSON.stringify(result));
+    } catch (error) {
+      if (/^extension_[a-z_]+$/.test(error.code)) throw error;
+      throw Error(
+        'Repair stopped. Check the package, signed approval, installation database and storage. Keep the host stopped.'
+      );
+    } finally {
+      await client.close();
+    }
+    return;
+  }
   if (command === 'stage') {
     if (!first || second || rest.length)
       throw Error('Usage: extensions.cjs stage <signed-package.zip>');
