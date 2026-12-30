@@ -149,7 +149,7 @@ describe('the order is where the money is decided', () => {
   });
 
   test('the discount comes from the shop, never from the request', () => {
-    expect(order).toMatch(/await coupons\.validate\(wantedCoupon, \{/);
+    expect(order).toMatch(/await coupons\.validate\(\s*wantedCoupon,\s*\{/);
     expect(order).toMatch(/couponDiscount = round\(Number\(said\.data\.discount\) \|\| 0\)/);
     /* The request supplies a CODE and nothing else about money. */
     expect(order).not.toMatch(/coupon_discount:\s*Number\(data\./);
@@ -161,7 +161,7 @@ describe('the order is where the money is decided', () => {
      * not deliver under 200" still means 200 of food.
      */
     const minimumAt = order.indexOf("state: 'below_minimum'");
-    const couponAt = order.indexOf('const wantedCoupon =');
+    const couponAt = order.search(/await coupons\.validate\(\s*wantedCoupon,/);
     expect(minimumAt).toBeGreaterThan(-1);
     expect(couponAt).toBeGreaterThan(minimumAt);
   });
@@ -174,21 +174,10 @@ describe('the order is where the money is decided', () => {
     );
   });
 
-  test('the redemption is recorded only after the order exists', () => {
-    /*
-     * A coupon with a usage limit is a promise to everybody who has not used
-     * it yet. Counting it against an order that then failed to save would
-     * spend somebody else's turn on nothing.
-     */
-    const insertAt = order.indexOf('const insertedId = insertResult.insertedId.toString()');
-    const applyAt = order.indexOf('await coupons.apply(');
-    expect(insertAt).toBeGreaterThan(-1);
-    expect(applyAt).toBeGreaterThan(insertAt);
-  });
-
-  test('and a failure to record it does not lose the order', () => {
-    const block = order.slice(order.indexOf('if (couponUsed && couponDiscount > 0)'));
-    expect(block.slice(0, 600)).toMatch(/catch \(e\)/);
+  test('the order and redemption share the commit and a refusal preserves checkout', () => {
+    expect(order).toContain('await coupons.commitOrder(');
+    expect(order).toContain('if (couponUsed)');
+    expect(order).toContain('Review your order before retrying.');
   });
 
   test('what the customer was charged is stored, not recomputed later', () => {

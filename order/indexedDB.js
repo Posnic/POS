@@ -1187,8 +1187,8 @@ async function fetchAndStoreBranch(branchId, redirect = true, options = {}) {
                    refreshed on each load - a warning an hour old is no use. */
                 kitchen: result.data.kitchen && typeof result.data.kitchen === "object" ? result.data.kitchen : null
             }]);
-            if (window.i18n && window.i18n.registerItems) window.i18n.registerItems(cartData);
-        await rememberShop();
+            if (window.i18n && window.i18n.registerItems) window.i18n.registerItems(products);
+            await rememberShop();
             /* A browser that already had the menu draws the header from the
                branch row it stored last time, which on an older row has no
                name - so the page said "Menu" until the next visit. The name
@@ -3167,6 +3167,42 @@ function notAWord(value) {
     return text;
 }
 
+// Keep the basket until the customer explicitly accepts the shop's price.
+function reviewCouponTotal(quote) {
+    const format = value => String(quote.currency || shop.currency || "") + " " + value.toFixed(quote.digits);
+    const dialog = document.createElement("dialog");
+    dialog.setAttribute("aria-labelledby", "coupon-review-title");
+    dialog.style.cssText = "width:min(90vw,24rem);box-sizing:border-box;padding:24px;border:0;border-radius:18px;background:white;color:#192432;box-shadow:0 12px 48px #0003;font:16px/1.5 system-ui";
+    const title = document.createElement("h2");
+    title.id = "coupon-review-title";
+    title.style.cssText = "margin:0 0 12px;font-size:21px";
+    title.textContent = t("Review your order");
+    const saving = document.createElement("div");
+    saving.textContent = t("Coupon savings") + " · " + format(quote.saving);
+    const total = document.createElement("strong");
+    total.style.cssText = "display:block;font-size:20px;margin:8px 0";
+    total.textContent = t("Total") + " · " + format(quote.total);
+    const method = document.createElement("div");
+    method.textContent = typeof offlineLabel === "function" ? t(offlineLabel()) : t("Pay at the counter");
+    dialog.append(title, saving, total, method);
+    for (const accept of [false, true]) {
+        const button = document.createElement("button");
+        button.type = "button";
+        button.style.cssText = "display:block;width:100%;min-height:48px;margin-top:12px;padding:10px;border-radius:10px;border:1px solid #26364a;font:inherit;background:" + (accept ? "#192432;color:white" : "white;color:#192432");
+        button.textContent = accept ? t("Place order") : t("Back to cart");
+        button.onclick = () => dialog.close(accept ? "place" : "back");
+        dialog.appendChild(button);
+    }
+    document.body.appendChild(dialog);
+    return new Promise(resolve => {
+        dialog.onclose = () => {
+            dialog.remove();
+            resolve(dialog.returnValue === "place");
+        };
+        dialog.showModal();
+    });
+}
+
 async function performCheckout(transactionId, paymentStatus = "Upi", options = {}) {
     try {
         // 🔄 Get cart data from IndexedDB
@@ -3191,6 +3227,14 @@ async function performCheckout(transactionId, paymentStatus = "Upi", options = {
             couponCode = String(localStorage.getItem("posnic.promo-code") || "").trim();
         } catch (e) {
             /* A browser that keeps nothing orders without a code. */
+        }
+
+        // A payment already in progress belongs to the original basket. A code added in
+        // another tab stays there for the next order, never on an already paid ticket.
+        if (transactionId) couponCode = "";
+        else if (typeof payState !== "undefined" && payState.couponCode !== couponCode) {
+            window.location.href = "cart.html";
+            return false;
         }
 
         // 🧾 Prepare payload: [{ id, quantity }]
@@ -3267,8 +3311,7 @@ async function performCheckout(transactionId, paymentStatus = "Upi", options = {
         const generatedTokenId = generateUniqueToken();
         const orderAttemptId = getOrCreateOrderAttemptId();
 
-        // 🚀 Send checkout request
-        const response = await fetch(
+        const submit = (reference) => fetch(
             `${CONFIG.API_BASE_URL}/online-ordering/${encodeURIComponent(branchId)}/orders`,
             {
             method: "POST",
@@ -3306,6 +3349,7 @@ async function performCheckout(transactionId, paymentStatus = "Upi", options = {
                 table: table,
                 /* The code, never a discount. See the comment where it is read. */
                 coupon_code: couponCode,
+                ...(reference ? { coupon_review: reference } : {}),
                 customer_name: customerName,
                 customer_address: customerAddress,
                 note: note,
@@ -3323,6 +3367,28 @@ async function performCheckout(transactionId, paymentStatus = "Upi", options = {
         }
         );
 
+        let response = await submit();
+        while (couponCode && response.status === 409) {
+            const review = await response.clone().json();
+            const quote = review.data;
+            if (quote?.state === "coupon_refused") {
+                hideOrderProcessingScreen();
+                showAppErrorScreen(t("Check your coupon"), review.message, () => {
+                    window.location.href = "cart.html";
+                }, { buttonLabel: t("Back to cart") });
+                return false;
+            }
+            if (quote?.state !== "coupon_review" || !quote.reference || !Number.isFinite(quote.total)
+                || !Number.isFinite(quote.saving) || !Number.isInteger(quote.digits)
+                || quote.digits < 0 || quote.digits > 6) break;
+            hideOrderProcessingScreen();
+            if (!await reviewCouponTotal(quote)) {
+                window.location.href = "cart.html";
+                return false;
+            }
+            showOrderProcessingScreen(t("Placing your order"));
+            response = await submit(quote.reference);
+        }
         const result = await readJsonResponse(response, "Checkout");
 
         if (result.type === "success") {
@@ -3351,6 +3417,9 @@ async function performCheckout(transactionId, paymentStatus = "Upi", options = {
                 })),
                 total: Number(result.data.total || 0)
             });
+            if (couponCode && localStorage.getItem("posnic.promo-code") === couponCode) {
+                localStorage.removeItem("posnic.promo-code");
+            }
             localStorage.removeItem("kioskReceipt"); // Remove data left by older versions.
             console.log(result.data);
             console.log("✅ Checkout successful! Token:", tokenId);
@@ -3402,7 +3471,7 @@ async function performCheckout(transactionId, paymentStatus = "Upi", options = {
              * button that cannot work.
              */
             const clash = /already has an open order|already has \d+ open orders/i.test(errorMessage);
-            if (clash) {
+            if (clash && !couponCode) {
                 const joined = await addToMyOpenOrder(payload);
                 if (joined) {
                     orderJustPlaced = true;

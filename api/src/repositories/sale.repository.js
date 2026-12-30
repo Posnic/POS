@@ -5353,13 +5353,21 @@ class SalesRepository {
         extraDiscount = discAmt;
       }
 
-      const roundOffCheck = payload.round_off_check === true;
+      const couponRefund = CouponService.refund(
+        saleDocument,
+        previouslyReturnedQtyByItem,
+        incomingReturnQtyByItem
+      );
+      const refundDigits = couponRefund?.digits ?? 2;
+      const roundOffCheck = !couponRefund && payload.round_off_check === true;
       const roundOffValue = roundOffCheck
         ? round(itemsTotMinusExtraDisc) - itemsTotMinusExtraDisc
         : 0;
-      const returnItemsTotalAmount = roundOffCheck
-        ? round(itemsTotMinusExtraDisc)
-        : itemsTotMinusExtraDisc;
+      const returnItemsTotalAmount = couponRefund
+        ? couponRefund.amount
+        : roundOffCheck
+          ? round(itemsTotMinusExtraDisc)
+          : itemsTotMinusExtraDisc;
 
       const returnObjId = new MongooseObjectId();
       const returnRegisterId =
@@ -5384,7 +5392,7 @@ class SalesRepository {
           ...(returnRegisterId ? { cashregister_id: returnRegisterId } : {}),
           returnValue: itemsReturn,
           roundOff: round(roundOffValue, 2),
-          itemsTotalAmount: round(returnItemsTotalAmount, 2),
+          itemsTotalAmount: round(returnItemsTotalAmount, refundDigits),
           extraDiscount: round(Math.abs(extraDiscount), 2),
           extraDiscountType: payload.extra_discount_type,
         },
@@ -5416,7 +5424,7 @@ class SalesRepository {
                 signature: returnSignature,
                 return_obj_id: returnObjId,
                 return_id: itemsReturnData.returnArray.returnId,
-                amount: round(returnItemsTotalAmount, 2),
+                amount: round(returnItemsTotalAmount, refundDigits),
                 item_count: itemsReturn.length,
                 created_at: now,
                 ...(returnRegisterId ? { cashregister_id: returnRegisterId } : {}),
@@ -5739,6 +5747,7 @@ class SalesRepository {
 
         const updateData = {
           sale_process: updatedSaleProcess,
+          ...(couponRefund ? { coupon_pricing: couponRefund.pricing } : {}),
           gst: branchSettings && branchSettings.indian_gst === 'gst_on' ? 'enable' : 'disable',
           multi_payment:
             saleDocument &&
@@ -5753,11 +5762,13 @@ class SalesRepository {
           number_of_items: finalNumberOfItems,
           tax: round(sale_tax_amount, 2),
           discount: round(sale_discount_amount, 2),
-          items_total: round(updatedItemsTotalAmount - extraDiscSubReturnExtradisc, 2),
+          items_total:
+            couponRefund?.remaining ??
+            round(updatedItemsTotalAmount - extraDiscSubReturnExtradisc, 2),
           items_subtotal: sale_subtotal_amount,
           return_tax: round(return_sale_tax_amount, 2),
           return_discount: round(return_sale_discount_amount, 2),
-          items_return_total: round(return_sale_amount, 2),
+          items_return_total: round(return_sale_amount, refundDigits),
           return_round_off: round(return_round_off, 2),
           items_return_subtotal: return_sale_subtotal_amount,
           sales_description:
@@ -5851,7 +5862,7 @@ class SalesRepository {
           print: printFlag,
           sale_id: String(returnObjId || saleObjectId),
           return_id: itemsReturnData.returnArray.returnId,
-          return_amount: round(returnItemsTotalAmount, 2),
+          return_amount: round(returnItemsTotalAmount, refundDigits),
           returned_items: itemsReturn.map((item) => ({
             item_id: item.item_id,
             item_name: item.item_name,
@@ -8570,6 +8581,7 @@ class SalesRepository {
       SaleModel,
       staffOrder = false,
       seatingProtocol = false,
+      reviewCoupon = false,
       paperOrder = null,
       trustedCheckout = false,
     } = {}
@@ -8639,6 +8651,70 @@ class SalesRepository {
         : { 'online_ordering.store_id': branch };
       if (BaseModel.license) branchSelector.license = BaseModel.license;
       const branchDoc = await branchCollection.findOne(branchSelector);
+      const wantedCoupon = String(coupon_code || '').trim();
+      // Compare the original pricing inputs, before the server enriches the lines.
+      // Transport metadata can change when a client reconnects.
+      const requestDigest = wantedCoupon
+        ? require('node:crypto')
+            .createHash('sha256')
+            .update(
+              JSON.stringify(
+                {
+                  code: wantedCoupon.toUpperCase(),
+                  fulfilment: data.fulfilment,
+                  items,
+                  order,
+                  dine_type,
+                  sale_method,
+                  venue,
+                  unit,
+                  destination,
+                  table,
+                  kiosk_table_id,
+                  kiosk_table_no,
+                  person_count,
+                  kiosk_discount_amount,
+                  note,
+                  customer_id: data.customer_id,
+                  customerMobile,
+                  customer_name,
+                  customer_address,
+                },
+                (_, value) => {
+                  if (!value || typeof value !== 'object' || Array.isArray(value)) return value;
+                  return Object.fromEntries(
+                    Object.keys(value)
+                      .sort()
+                      .map((key) => [key, value[key]])
+                  );
+                }
+              )
+            )
+            .digest('hex')
+        : null;
+      const retryAnswer = (saved) => {
+        if (wantedCoupon || saved.coupon_code || saved.coupon_id) {
+          if (
+            !requestDigest ||
+            saved.coupon_request_digest !== requestDigest ||
+            !branchDoc ||
+            String(saved.branch_id) !== String(branchDoc._id) ||
+            String(saved.license) !== String(branchDoc.license)
+          ) {
+            return {
+              status: false,
+              data: { state: 'coupon_refused', code: wantedCoupon },
+              message: 'Coupon checkout could not be confirmed. Review your order before retrying.',
+            };
+          }
+        }
+        return this._duplicateOrderAnswer(saved);
+      };
+      const previousOrder = () =>
+        db.collection('sales').findOne({
+          idempotency_key: String(idempotencyKey),
+          ...(BaseModel.license ? { license: BaseModel.license } : {}),
+        });
 
       /*
        * The same order, sent twice, is one order.
@@ -8656,11 +8732,8 @@ class SalesRepository {
        */
       if (idempotencyKey) {
         await this._ensureIdempotencyIndex(db);
-        const already = await db.collection('sales').findOne({
-          idempotency_key: String(idempotencyKey),
-          ...(BaseModel.license ? { license: BaseModel.license } : {}),
-        });
-        if (already) return this._duplicateOrderAnswer(already);
+        const already = await previousOrder();
+        if (already) return retryAnswer(already);
       }
 
       if (!branchDoc) {
@@ -8914,7 +8987,7 @@ class SalesRepository {
             license: branchDoc.license,
             seating_request_id: seatingClaim.id,
           });
-          if (previous) return this._duplicateOrderAnswer(previous);
+          if (previous) return retryAnswer(previous);
         }
       }
       if (runsTableService && wantsTable) {
@@ -9043,13 +9116,18 @@ class SalesRepository {
        */
       let couponDiscount = 0;
       let couponUsed = null;
-      const wantedCoupon = String(coupon_code || '').trim();
       if (wantedCoupon) {
-        const said = await coupons.validate(wantedCoupon, {
-          billTotal: foodTotal,
-          branchId: branchObjectId,
-        });
+        // A guest has no till session. Use the licence of the resolved storefront.
+        const said = await coupons.validate(
+          wantedCoupon,
+          { billTotal: foodTotal, branchId: branchObjectId },
+          branchDoc.license || null
+        );
         if (!said || said.valid !== true || !said.data) {
+          if (idempotencyKey) {
+            const saved = await previousOrder();
+            if (saved) return retryAnswer(saved);
+          }
           return {
             status: false,
             data: { state: 'coupon_refused', code: wantedCoupon },
@@ -9088,6 +9166,28 @@ class SalesRepository {
         monetary.currencyDigits
       );
       const finalTotal = rounded.total;
+
+      // A public basket must show the shop's current price before placing a coupon order.
+      // The reference acknowledges a quote only. All amounts are recalculated on submission.
+      if (reviewCoupon && couponUsed) {
+        const quote = {
+          total: finalTotal,
+          saving: couponDiscount,
+          currency: monetary.currency,
+          digits: monetary.currencyDigits,
+        };
+        const reference = require('node:crypto')
+          .createHash('sha256')
+          .update(JSON.stringify([branchObjectId, requestDigest, couponUsed.couponId, quote]))
+          .digest('hex');
+        if (data.coupon_review !== reference) {
+          return {
+            status: false,
+            message: 'Confirm your order total after the coupon.',
+            data: { state: 'coupon_review', reference, ...quote },
+          };
+        }
+      }
 
       /*
        * What the venue is owed, worked out once and stored on the order.
@@ -9383,6 +9483,20 @@ class SalesRepository {
         coupon_code: couponUsed ? String(couponUsed.code || '') : '',
         coupon_id: couponUsed ? couponUsed.couponId : null,
         coupon_discount: couponDiscount,
+        ...(requestDigest
+          ? {
+              coupon_request_digest: requestDigest,
+              coupon_discount_value: couponDiscount,
+              coupon_pricing: CouponService.allocation(
+                saleItems,
+                couponDiscount,
+                monetary,
+                Math.min(finalTotal, Math.max(0, afterCoupon + rounded.roundOff))
+              ),
+              money: monetary,
+              coupon_round_off: branchDoc.roundOff,
+            }
+          : {}),
         extra_discount_type: 'price',
         discount_description: trustedCheckout === true ? kiosk_discount_description || '' : '',
         customer_phone: customerMobile || '',
@@ -9478,14 +9592,19 @@ class SalesRepository {
       }
       if (seatingClaim) {
         const previous = await seating.prepareOrder(db, seatingScope, seatingClaim, saleDocument);
-        if (previous) return this._duplicateOrderAnswer(previous);
+        if (previous) return retryAnswer(previous);
       }
       try {
-        insertResult = await this.insertSaleWithFreshNumber(
-          salesCollection,
-          saleDocument,
-          branchObjectId
-        );
+        const insert = (session) =>
+          this.insertSaleWithFreshNumber(
+            salesCollection,
+            saleDocument,
+            branchObjectId,
+            session ? { session, attempts: 1 } : {}
+          );
+        insertResult = couponUsed
+          ? await coupons.commitOrder(db, saleDocument, couponUsed, foodTotal, insert)
+          : await insert();
       } catch (error) {
         if (seatingClaim && error.code === 11000) {
           const previous = await salesCollection.findOne({
@@ -9494,7 +9613,7 @@ class SalesRepository {
             license: branchDoc.license,
             seating_request_id: seatingClaim.id,
           });
-          if (previous) return this._duplicateOrderAnswer(previous);
+          if (previous) return retryAnswer(previous);
         }
         /*
          * TWO TAPS AT THE SAME INSTANT.
@@ -9510,44 +9629,22 @@ class SalesRepository {
          * time - the order the winner wrote is handed back as though this
          * request had created it. Same answer, one order.
          */
-        if (idempotencyKey && this.isDuplicateIdempotencyError(error)) {
-          const winner = await salesCollection.findOne({
-            idempotency_key: String(idempotencyKey),
-            ...(BaseModel.license ? { license: BaseModel.license } : {}),
-          });
-          if (winner) return this._duplicateOrderAnswer(winner);
+        if (idempotencyKey && (couponUsed || this.isDuplicateIdempotencyError(error))) {
+          const winner = await previousOrder();
+          if (winner) return retryAnswer(winner);
+        }
+        if (couponUsed) {
+          return {
+            status: false,
+            data: { state: 'coupon_refused', code: wantedCoupon },
+            message: 'Coupon checkout could not be confirmed. Review your order before retrying.',
+          };
         }
         throw error;
       }
       salesId = saleDocument.sales_id;
 
       const insertedId = insertResult.insertedId.toString();
-
-      /*
-       * THE REDEMPTION IS RECORDED AFTER THE ORDER EXISTS, never before.
-       *
-       * A coupon with a usage limit is a promise to everybody who has not used
-       * it yet. Counting it against an order that then failed to save would
-       * spend somebody else's turn on nothing, and the count is the only thing
-       * standing between "first fifty customers" and the fifty-first.
-       *
-       * `apply` is idempotent per sale, so a retry cannot count one twice, and
-       * a failure here is deliberately not fatal: the customer's order is
-       * placed and the shop's own record of the redemption is worth less than
-       * the order. It is logged so a shop can find it.
-       */
-      if (couponUsed && couponDiscount > 0) {
-        try {
-          await coupons.apply(couponUsed.code, {
-            saleId: insertedId,
-            billTotal: foodTotal,
-            discount: couponDiscount,
-            reference: salesId,
-          });
-        } catch (e) {
-          console.warn('[online order] the coupon was given but not recorded:', e.message);
-        }
-      }
 
       /*
        * The kitchen is told only if this shop lets orders through on their own.
@@ -9611,7 +9708,7 @@ class SalesRepository {
           branch_name: branchName,
           items: saleItems,
           subtotal,
-          discount: round(itemDiscountTotal + discountAmt),
+          discount: saleDocument.discount,
           tax: totalTax + (roomCharge?.tax_amount || 0),
           ...(orderCharges.length ? { charges: orderCharges } : {}),
           delivery_fee: deliveryFee,
@@ -10362,6 +10459,7 @@ class SalesRepository {
         /* A person at the shop is deciding this right now, so it is not
            something the shop needs telling about afterwards. */
         const done = await this.cancelCustomerOrder(sale, { alreadyKnown: true });
+        if (sale.coupon_request_digest && !done.status) return done;
         await salesCollection.updateOne({ _id: { $eq: _id }, ...tenantFilter }, { $set: said });
         if (!done.status) return done;
         return {
@@ -12364,34 +12462,36 @@ class SalesRepository {
   }
 
   /** What the order's totals come to, from its lines. */
-  _onlineOrderTotals(lines, orderDoc) {
+  _onlineOrderTotals(lines, orderDoc, money) {
+    const rounded = money ? (value) => Money.fromMinor(Money.toMinor(value, money), money) : round;
     const qtyOf = (l) => Number(l.item_quantity != null ? l.item_quantity : l.quantity || 0);
     const unitOf = (l) => Number(l.unit_price != null ? l.unit_price : l.item_price || 0);
     const lineTotalOf = (l) =>
       Number(l.total != null ? l.total : l.item_total || l.total_amount || 0);
-    const subtotal = round(
+    const subtotal = rounded(
       lines.reduce((s, l) => s + Number(l.item_subtotal ?? unitOf(l) * qtyOf(l)), 0)
     );
-    const tax = round(lines.reduce((s, l) => s + Number(l.tax_amount || l.item_tax || 0), 0));
-    const itemDiscount = round(lines.reduce((s, l) => s + Number(l.item_discount || 0), 0));
+    const tax = rounded(lines.reduce((s, l) => s + Number(l.tax_amount || l.item_tax || 0), 0));
+    const itemDiscount = rounded(lines.reduce((s, l) => s + Number(l.item_discount || 0), 0));
     const extra = Number((orderDoc && orderDoc.extra_discount) || 0);
-    const food = round(lines.reduce((s, l) => s + lineTotalOf(l), 0) - extra);
+    const food = rounded(lines.reduce((s, l) => s + lineTotalOf(l), 0) - extra);
     const charges = require('../services/parcel-charge').withParcelCharge(
       orderDoc?.charges,
       orderDoc?.fulfilment || orderDoc?.dine_type,
       lines
     );
-    const total = round(
+    const total = rounded(
       food +
         Number(orderDoc?.delivery_fee || 0) +
         charges.reduce((sum, c) => sum + Number(c.amount) + Number(c.tax_amount || 0), 0)
     );
     return {
+      ...(money ? { food } : {}),
       subtotal,
       tax,
       total,
       ...(charges.length || orderDoc?.charges ? { charges } : {}),
-      discount: round(itemDiscount + extra),
+      discount: rounded(itemDiscount + extra),
       number_of_items: lines.reduce((s, l) => s + qtyOf(l), 0),
     };
   }
@@ -12407,6 +12507,25 @@ class SalesRepository {
     const db = await BaseModel.getDb();
     const salesCollection = db.collection('sales');
     await require('../services/captain-payment-guard').mutable(db, orderDoc);
+    const pricedCoupon = !!(orderDoc.coupon_id || orderDoc.coupon_code);
+    const review = {
+      status: false,
+      message: 'Review the coupon against the current bill.',
+      data: null,
+    };
+    if (
+      pricedCoupon &&
+      (!orderDoc.coupon_request_digest ||
+        !orderDoc.money ||
+        orderDoc.venue ||
+        orderDoc.delivery_fee ||
+        orderDoc.venue_commission ||
+        orderDoc.transaction_id ||
+        orderDoc.paid_amount ||
+        orderDoc.payment_status !== 'Unpaid')
+    )
+      return review;
+    const money = pricedCoupon ? orderDoc.money : undefined;
     const lines = Array.isArray(orderDoc.items) ? orderDoc.items : [];
 
     const asked = new Map();
@@ -12453,7 +12572,7 @@ class SalesRepository {
           total: round(unit * moved),
         });
       }
-      if (now > 0) kept.push(this._scaleOrderLine(line, was, now));
+      if (now > 0) kept.push(this._scaleOrderLine(line, was, now, money));
     }
 
     for (const line of added) {
@@ -12480,33 +12599,45 @@ class SalesRepository {
        already been told. */
     if (!kept.length) return this.cancelCustomerOrder(orderDoc, how);
 
-    const totals = this._onlineOrderTotals(kept, orderDoc);
+    const totals = this._onlineOrderTotals(kept, orderDoc, money);
     const at = new Date();
     const log = Array.isArray(orderDoc.changes) ? [...orderDoc.changes] : [];
     log.push({ timestamp: at, items: changes });
 
-    const result = await salesCollection.updateOne(
-      { _id: orderDoc._id, captain_payment_plan: { $exists: false } },
-      {
-        $set: {
-          items: kept,
-          changes: log,
-          ...(totals.charges ? { charges: totals.charges } : {}),
-          subtotal: totals.subtotal,
-          sales_sub_total: totals.subtotal,
-          items_subtotal: totals.subtotal,
-          total: totals.total,
-          sales_total: totals.total,
-          items_total: totals.total,
-          tax: totals.tax,
-          discount: totals.discount,
-          number_of_items: totals.number_of_items,
-          updated_date: at,
-          updated_by: 'Customer',
-        },
-      }
-    );
-    if (!result.modifiedCount) return { status: false, message: 'nothing_changed', data: null };
+    const values = {
+      items: kept,
+      changes: log,
+      ...(totals.charges ? { charges: totals.charges } : {}),
+      subtotal: totals.subtotal,
+      sales_sub_total: totals.subtotal,
+      items_subtotal: totals.subtotal,
+      total: totals.total,
+      sales_total: totals.total,
+      items_total: totals.total,
+      tax: totals.tax,
+      discount: totals.discount,
+      number_of_items: totals.number_of_items,
+      updated_date: at,
+      updated_by: 'Customer',
+    };
+    if (pricedCoupon) {
+      const revised = await coupons.amendOrder(
+        db,
+        orderDoc,
+        values,
+        totals.food,
+        money,
+        orderDoc.coupon_round_off
+      );
+      if (revised === null) return review;
+      totals.total = revised;
+    } else {
+      const result = await salesCollection.updateOne(
+        { _id: orderDoc._id, captain_payment_plan: { $exists: false } },
+        { $set: values }
+      );
+      if (!result.modifiedCount) return { status: false, message: 'nothing_changed', data: null };
+    }
 
     notifyKotReady({
       branchId: String(orderDoc.branch_id || ''),
@@ -12701,7 +12832,18 @@ class SalesRepository {
     const db = await BaseModel.getDb();
     const at = new Date();
     const result = await db.collection('sales').updateOne(
-      { _id: orderDoc._id },
+      {
+        _id: orderDoc._id,
+        ...(orderDoc.coupon_request_digest
+          ? {
+              license: orderDoc.license,
+              branch_id: orderDoc.branch_id,
+              payment_status: 'Unpaid',
+              cancel_requested: { $ne: true },
+              updated_date: orderDoc.updated_date ?? null,
+            }
+          : {}),
+      },
       {
         $set: {
           cancel_requested: true,
@@ -12753,6 +12895,25 @@ class SalesRepository {
     const db = await BaseModel.getDb();
     const salesCollection = db.collection('sales');
     await require('../services/captain-payment-guard').mutable(db, orderDoc);
+    // Leave uncertain settlement for the existing shop review workflow.
+    if (
+      orderDoc.coupon_request_digest &&
+      (orderDoc.transaction_id ||
+        orderDoc.paid_amount ||
+        (orderDoc.payment_pending &&
+          Number(orderDoc.payment_pending) !== Number(orderDoc.sales_total)))
+    ) {
+      if (how.alreadyKnown || orderDoc.payment_status !== 'Unpaid') {
+        return {
+          status: false,
+          message: 'Review the payment before cancelling this order.',
+          data: null,
+        };
+      }
+      const asked = await this.requestCustomerCancel(orderDoc);
+      if (asked.status) asked.data.requested = true;
+      return asked;
+    }
     const at = new Date();
     const lines = Array.isArray(orderDoc.items) ? orderDoc.items : [];
     const changes = lines
@@ -12776,39 +12937,43 @@ class SalesRepository {
     const log = Array.isArray(orderDoc.changes) ? [...orderDoc.changes] : [];
     if (changes.length) log.push({ timestamp: at, items: changes });
 
-    const result = await salesCollection.updateOne(
-      { _id: orderDoc._id, captain_payment_plan: { $exists: false } },
-      {
-        $set: {
-          sale_process: 'cancelled',
-          /*
-           * THE SHOP HAS TO LEARN THIS, AND IT NEVER DID.
-           *
-           * Owner: "when i asked cancel, deskto didnt show anthing."
-           *
-           * Inside the window a customer's cancellation simply happens - no
-           * request, nothing to decide - and the only thing told about it
-           * was the PRINTER, over the desktop process bus. Nothing reached a
-           * screen: no badge, no chime, no row in the queue. The order left
-           * the floor silently, and it is the worse of the two cases,
-           * because the ticket printed the moment the order landed and
-           * somebody may already be cooking it.
-           *
-           * So it is stamped, and the queue carries it (pendingOnlineOrders)
-           * until a person has seen it. There is nothing here to approve;
-           * there is something to KNOW.
-           */
-          /* Only where the shop has not been part of it; see the note on
+    const cancellation = {
+      $set: {
+        sale_process: 'cancelled',
+        /*
+         * THE SHOP HAS TO LEARN THIS, AND IT NEVER DID.
+         *
+         * Owner: "when i asked cancel, deskto didnt show anthing."
+         *
+         * Inside the window a customer's cancellation simply happens - no
+         * request, nothing to decide - and the only thing told about it
+         * was the PRINTER, over the desktop process bus. Nothing reached a
+         * screen: no badge, no chime, no row in the queue. The order left
+         * the floor silently, and it is the worse of the two cases,
+         * because the ticket printed the moment the order landed and
+         * somebody may already be cooking it.
+         *
+         * So it is stamped, and the queue carries it (pendingOnlineOrders)
+         * until a person has seen it. There is nothing here to approve;
+         * there is something to KNOW.
+         */
+        /* Only where the shop has not been part of it; see the note on
              this function's `alreadyKnown`. */
-          ...(how.alreadyKnown ? {} : { customer_cancelled_at: new Date(), cancel_seen: false }),
-          payment_status: 'Cancelled',
-          payment_pending: 0,
-          changes: log,
-          updated_date: at,
-          updated_by: 'Customer',
-        },
-      }
-    );
+        ...(how.alreadyKnown ? {} : { customer_cancelled_at: new Date(), cancel_seen: false }),
+        payment_status: 'Cancelled',
+        payment_pending: 0,
+        changes: log,
+        updated_date: at,
+        updated_by: 'Customer',
+      },
+    };
+    const result =
+      orderDoc.coupon_request_digest && orderDoc.coupon_id
+        ? await coupons.cancelUnpaidOrder(db, orderDoc, cancellation)
+        : await salesCollection.updateOne(
+            { _id: orderDoc._id, captain_payment_plan: { $exists: false } },
+            cancellation
+          );
     if (!result.modifiedCount) return { status: false, message: 'nothing_changed', data: null };
 
     notifyKotReady({
@@ -14836,7 +15001,12 @@ class SalesRepository {
    * idempotency key above all, which means this very order is already saved -
    * is raised, because retrying it would be how one order becomes two.
    */
-  async insertSaleWithFreshNumber(salesCollection, document, branchId, { attempts = 5 } = {}) {
+  async insertSaleWithFreshNumber(
+    salesCollection,
+    document,
+    branchId,
+    { attempts = 5, session } = {}
+  ) {
     document.origin = require('../utils/sale-origin').stamp(document);
     if (document.license && branchId) {
       const settings = (await BaseModel.getDb()).collection('settings');
@@ -14848,6 +15018,7 @@ class SalesRepository {
     }
     for (let attempt = 1; ; attempt++) {
       try {
+        if (session) return await salesCollection.insertOne(document, { session });
         return await salesCollection.insertOne(document);
       } catch (error) {
         if (attempt >= attempts || !this.isDuplicateSalesIdError(error)) throw error;
