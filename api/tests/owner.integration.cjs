@@ -262,7 +262,43 @@ test('owner golden day, separation, journal, replay and concurrent dispatch', as
     await db.collection('owner_outbox').countDocuments({}),
     await db.collection('owner_operations').countDocuments({})
   );
+  const lookup = { branchId: from, itemId: String(items[0]._id) };
+  const logs = db.collection('stocklogs');
+  const movement = {
+    license,
+    branch_id: branches[0]._id,
+    view_item_id: items[0]._id,
+    stocklog: true,
+    created_date: new Date(),
+    count: 1,
+  };
+  await logs.insertMany(Array.from({ length: 100 }, () => ({ ...movement, _id: new ObjectId() })));
+  await logs.insertMany([
+    { ...movement, branch_id: branches[1]._id },
+    { ...movement, view_item_id: items[1]._id },
+    { ...movement, license: new ObjectId() },
+  ]);
+  const expected = await logs
+    .find({ license, branch_id: movement.branch_id, view_item_id: items[0]._id, stocklog: true })
+    .sort({ _id: -1 })
+    .toArray();
+  const first = await call('movements', lookup);
+  assert.equal(first.movements.length, 50);
+  assert.equal(first.nextCursor, String(expected[49]._id));
+  await logs.insertOne({ ...movement });
+  const secondPage = await call('movements', { ...lookup, cursor: first.nextCursor });
+  assert.equal(secondPage.movements.length, 50);
+  const third = await call('movements', { ...lookup, cursor: secondPage.nextCursor });
+  assert.equal(third.nextCursor, null);
+  assert.deepEqual(
+    [...first.movements, ...secondPage.movements, ...third.movements].map((row) => row.id),
+    expected.map((row) => String(row._id))
+  );
+  for (const cursor of [null, '', 'bad', [first.nextCursor]]) {
+    await assert.rejects(call('movements', { ...lookup, cursor }), { status: 422 });
+  }
   await db.collection('owner_grants').deleteMany({ branchId: from });
+  await assert.rejects(call('movements', { ...lookup, cursor: first.nextCursor }), { status: 403 });
   await assert.rejects(call('detail', { id }), { status: 403 });
   await assert.rejects(call('stock', { branchId: from, q: 'TEA' }), { status: 403 });
   await db
