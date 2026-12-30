@@ -455,6 +455,8 @@ async function owner(db, identity, context, action, body = {}, verify = async ()
         grant(id, a)?.companyId === t.companyId &&
         branch(id)?.currency === t.currency
     );
+  const canAct = (t, action) =>
+    allowed(t, action) && !(action === 'approve' && t.requester === String(userId));
   const stages = {
     requested: ['approve', 'cancel'],
     approved: ['dispatch', 'cancel'],
@@ -479,9 +481,7 @@ async function owner(db, identity, context, action, body = {}, verify = async ()
           : 0,
       })),
       timeline: t.timeline,
-      actions: (stages[t.status] || []).filter(
-        (a) => allowed(t, a) && !(a === 'approve' && t.requester === String(userId))
-      ),
+      actions: (stages[t.status] || []).filter((a) => canAct(t, a)),
     };
   };
   const ops = db.collection('owner_operations');
@@ -610,14 +610,14 @@ async function owner(db, identity, context, action, body = {}, verify = async ()
           } else {
             input(valid(body.id));
             t = await orders.findOne({ _id: oid(body.id), license }, options);
-            check(t && view(t).actions.includes(action));
+            check(t);
           }
           check(
             t.companyId &&
-              allowed(t, action) &&
+              canAct(t, action) &&
               [t.from, t.to].every((id) => grant(id, action).singleWriter === true)
           );
-          conflict(t.version === body.version);
+          // Check branch access before distinguishing a stale version from an invalid stage.
           const ctx = { license, userId, branch: oid(t.from), userName: user.username };
           const assigned = await scope(db, ctx, options);
           check(
@@ -625,6 +625,8 @@ async function owner(db, identity, context, action, body = {}, verify = async ()
               assigned.some((b) => String(b._id) === id && b.stock_management_log === true)
             )
           );
+          conflict(t.version === body.version);
+          if (action !== 'request') check(stages[t.status]?.includes(action));
           if (action === 'request' || action === 'receive') {
             input(
               Array.isArray(body.lines) &&
