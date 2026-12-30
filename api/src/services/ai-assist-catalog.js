@@ -133,11 +133,26 @@ async function resumeCreation(req, question) {
   return withSellingPrice(pending, match[1]);
 }
 
-// Only a live, immediately preceding new-item review can be revised. The
-// original item, currency and unchanged fields come from the stored proposal.
+// A Community guide remembers only the user's item and selling terms.
+// Never carry a cost, a live record or an approval into a manual guide.
+function manualCreation(req, op) {
+  if (op?.kind !== 'create' || op.setup || !op.name || !Number.isFinite(op.amount)) return;
+  const { name, amount, currency, inclusive, exclusive, taxChoice } = op;
+  return {
+    branch: String(req.tenantContext.branchId),
+    name,
+    amount,
+    currency,
+    inclusive,
+    exclusive,
+    taxChoice,
+    separateCost: !!op.manualCostGuide || op.purchaseCost !== undefined || !!op.separateCost,
+  };
+}
+
 async function reviseCreation(req, question) {
   if (
-    !req.assistAccess.cloud ||
+    (!req.assistAccess.cloud && req.assistAccess.state !== 'community') ||
     !req.body.conversation_id ||
     req.body.cart_review ||
     req.body.checkout_draft
@@ -160,6 +175,36 @@ async function reviseCreation(req, question) {
   const last = await platform.previousAnswer(req, req.body.conversation_id, {
     requireLastMessage: true,
   });
+  if (!req.assistAccess.cloud) {
+    const guide = last?.manual_creation;
+    if (last?.intent !== 'help' || guide?.branch !== String(req.tenantContext.branchId)) return;
+    const op = correctCreation(guide, field, value, tax);
+    if (!op) return;
+    op.separateCost = guide.separateCost;
+    const price = op.currency ? op.currency + ' ' + op.amount : op.amount + ' in shop currency';
+    const basis = op.exclusive ? ' plus ' : op.inclusive ? ' including ' : ' with ';
+    const rate = op.taxChoice ? op.taxChoice + '% tax' : 'the default tax';
+    const conversation_id = await platform.saveMessage(req, req.body.conversation_id, 'user', {
+      question,
+    });
+    const manual_creation = manualCreation(req, op);
+    const data = {
+      intent: 'help',
+      conversation_id,
+      cloud_offer: 'signup',
+      answer:
+        'Nothing was added. Open Inventory → Items and check “' +
+        op.name +
+        '”.\nIf new, enter ' +
+        price +
+        basis +
+        rate +
+        '.' +
+        (manual_creation.separateCost ? ' Enter cost separately.' : ''),
+    };
+    await platform.saveMessage(req, conversation_id, 'assistant', { ...data, manual_creation });
+    return data;
+  }
   if (
     last?.intent !== 'catalog_review' ||
     last.catalog_kind !== 'create' ||
@@ -178,6 +223,11 @@ async function reviseCreation(req, question) {
   if (!row) fail('This review is no longer pending. Check the item before starting again.', 409);
   const original = row.op;
   if (original.purchaseCost !== undefined) await authorize(req, 'cost');
+  const op = correctCreation(original, field, value, tax);
+  if (op) return propose(req, question, op, last.proposal);
+}
+
+function correctCreation(original, field, value, tax) {
   const op = {
     kind: 'create',
     name: original.name,
@@ -194,13 +244,14 @@ async function reviseCreation(req, question) {
   } else {
     const price = parse('add item ' + original.name + ' price ' + value);
     if (price?.kind !== 'create' || price.name !== original.name || price.setup) return;
-    if (price.currency && price.currency !== original.currency)
+    if (price.currency && original.currency && price.currency !== original.currency)
       fail('Use the outlet currency for both prices.');
     if (/cost|purchase|buying/.test(field)) {
       if (price.exclusive || price.inclusive || price.outletBasis) return;
       op.purchaseCost = price.amount;
     } else {
       op.amount = price.amount;
+      if (price.currency) op.currency = price.currency;
       if (price.exclusive || price.inclusive || price.outletBasis) {
         op.exclusive = price.exclusive;
         op.inclusive = price.inclusive;
@@ -209,7 +260,7 @@ async function reviseCreation(req, question) {
       }
     }
   }
-  return propose(req, question, op, last.proposal);
+  return op;
 }
 
 function creationRequest(op, currency) {
@@ -3298,6 +3349,7 @@ module.exports = {
   resumePrice,
   resumeCreation,
   reviseCreation,
+  manualCreation,
   parse,
   propose,
   confirm,

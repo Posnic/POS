@@ -3672,6 +3672,7 @@ class AskPosnicController {
           state === 'community' &&
           questionIntent === 'sale_checkout_action' &&
           require('../services/ai-assist-price-estimate').communityCashRequest(question);
+        const manual_creation = state === 'community' ? catalog.manualCreation(req, op) : undefined;
         await platform.saveMessage(
           req,
           conversation_id,
@@ -3682,11 +3683,13 @@ class AskPosnicController {
                 item_cost_guide: String(req.tenantContext.branchId),
                 item_cost_name: op.costInput.name,
               }
-            : manualPair
-              ? { ...data, manual_earnings: manualPair }
-              : manualCash
-                ? { ...data, manual_cash_branch: String(req.tenantContext.branchId) }
-                : data
+            : manual_creation
+              ? { ...data, manual_creation }
+              : manualPair
+                ? { ...data, manual_earnings: manualPair }
+                : manualCash
+                  ? { ...data, manual_cash_branch: String(req.tenantContext.branchId) }
+                  : data
         );
         return res.json({ type: 'success', data });
       }
@@ -7934,6 +7937,10 @@ class AskPosnicController {
                 'Run invoice receivables again to see balances by currency and outlet due date.',
             },
           };
+        if (message.payload?.manual_creation) {
+          const { manual_creation, ...payload } = message.payload;
+          return { ...message, payload };
+        }
         if (message.payload?.costInput) {
           const { costInput, ...payload } = message.payload;
           return { ...message, payload };

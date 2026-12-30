@@ -5995,6 +5995,30 @@ test('counter creation guidance explains selling prices, costs and opening quant
  }
  assert.equal(await db.collection('items').countDocuments(scope),0);
 });
+test('counter creation Community guides remember selling terms without opening a review',async()=>{
+ cloud=false;subscriptionState='community';
+ const start=await ask('add coke to the items price 40rs plus tax');
+ const follow=question=>post('ask',{question,conversation_id:start.conversation_id});
+ for(const [question,terms] of [
+  ['selling price 45',/INR 45 plus the default tax/],
+  ['set tax to 5%',/INR 45 plus 5% tax/],
+  ['tax default',/INR 45 plus the default tax/],
+  ['purchase cost 23',/INR 45 plus the default tax.*Enter cost separately/],
+  ['actually selling price 50 including tax',/INR 50 including the default tax.*Enter cost separately/]
+ ]){
+   const r=await follow(question);
+   assert.equal(r.intent,'help');
+   assert.match(r.answer,/Nothing was added.*coke/i);
+   assert.match(r.answer,terms);
+   assert.ok(!r.manual_creation&&!r.proposal&&!r.action);
+ }
+ await follow('how to find low stock ?');
+ const other=await follow('selling price 55');
+ assert.doesNotMatch(other.answer,/coke/i);
+ for(const name of ['items','assist_proposals','receivings','purchase_orders','sales'])
+   assert.equal(await db.collection(name).countDocuments({}),0,name);
+});
+
 test('counter creation revises the selling price without requiring or inventing a cost',async()=>{
  const {items,standard,read}=await taxCorrectionFixture();
  await setMode('ask');
