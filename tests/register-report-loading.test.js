@@ -357,3 +357,43 @@ test('register report Today follows the outlet day across midnight, DST and bran
   zone = 'Asia/Kolkata';
   check('2026-03-09T03:59:00Z', '2026/03/09');
 });
+
+test('cash correction stays bound to the displayed shift and reloads after a lost response', t => {
+  const s = screen(true);
+  t.after(() => s.dom.window.close());
+  const { $, registers, dom, writes } = s;
+  $('body').append(read('frontend/modules/register_write.html'));
+  $.fn.modal = function () { return this; };
+  const alerts = [];
+  dom.window.PosnicPro.alert = type => alerts.push(type);
+  registers.cashReportRegister('till');
+  respond(s, data({ cashMovementRevision: 2, cashInOutDetail: [
+    { cashin_amount: 1, cashout_amount: 0, legacy_summary: true },
+    { cashin_amount: 0, cashout_amount: 3, movement_id: 'movement-test-123' }
+  ] }));
+  loaded(s);
+  assert.equal($('.cash_Intable .delete-cashinout-btn').length, 0);
+  const choose = () => $('.cash_Outtable .delete-cashinout-btn').first().trigger('click');
+  const confirm = () => $('#confirm_delete_cashinout').trigger('click');
+  choose();
+  $('#reg_upd_id').val('other');
+  confirm();
+  assert.equal(writes.length, 0);
+  $('#reg_upd_id').val('session');
+  choose();
+  confirm();
+  confirm();
+  assert.equal(writes.length, 1);
+  assert.deepEqual(JSON.parse(writes[0][0].data), {
+    register_id: 'session', index: 1, movement_id: 'movement-test-123', movement_revision: 2, type: 'out'
+  });
+  writes[0][2]({ responseText: '' });
+  assert.equal(alerts.at(-1), 'error');
+  assert.equal(s.requests.length, 2);
+  assert.equal(s.requests[1].params.data.id, 'till');
+  respond(s, data({ cashMovementRevision: 3 }));
+  loaded(s);
+  assert.equal($('.delete-cashinout-btn').length, 0);
+  confirm();
+  assert.equal(writes.length, 1);
+});
