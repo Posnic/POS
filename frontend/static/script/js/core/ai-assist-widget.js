@@ -3941,6 +3941,10 @@ $(function () {
                 fields.push(['Current',data.previous===null?'Unset':money(data.previous)],['Proposed',money(data.amount)]);
             }else{
                 if(data.stock!==0)return;
+                if(reply.includesCost){
+                    if(!valid(data.purchaseCost)||data.purchaseCost>data.amount)return;
+                    fields.push(['Purchase cost',money(data.purchaseCost)]);
+                }
                 fields.push(['Selling price',money(data.amount)],['Opening stock','0']);
                 if(data.includedTax)fields.push(['Tax included',data.includedTax]);
             }

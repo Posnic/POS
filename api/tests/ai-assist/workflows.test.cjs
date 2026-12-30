@@ -5982,6 +5982,65 @@ test('counter creation guidance explains selling prices, costs and opening quant
  }
  assert.equal(await db.collection('items').countDocuments(scope),0);
 });
+test('counter creation carries purchase cost into one reviewed item without changing the outlet tax',async()=>{
+ const {items,standard,read}=await taxCorrectionFixture();
+ const start=()=>ask('add Coke purchase price 25rs');
+ const follow=(prior,question)=>post('ask',{question,conversation_id:prior.conversation_id});
+ const first=await start();
+ assert.match(first.answer,/selling price for Coke/);
+ assert.equal(first.costInput,undefined);
+ const history=await call(assistant+'history/'+first.conversation_id);
+ assert.equal(history.messages.at(-1).payload.costInput,undefined);
+ const review=await follow(first,'selling price 40 plus tax');
+ assert.equal(review.intent,'catalog_review',review.answer);
+ assert.deepEqual([review.review_details.purchaseCost,review.review_details.amount],[25,40]);
+ assert.match(review.answer,/40 plus Default tax .*18%.*purchase cost INR 25/);
+ assert.equal(await read(),null);
+ await post('reviews/'+review.proposal+'/cancel');
+ assert.equal(await read(),null);
+ const interrupted=await follow(await start(),'how to find low stock ?');
+ assert.ok(!(await follow(interrupted,'selling price 40 plus tax')).proposal);
+ const wrong=await start();
+ await post('ask',{question:'selling price 15',conversation_id:wrong.conversation_id},{status:400});
+ const local=await ask('add Coke purchase cost 20 selling price 40');
+ assert.equal(local.review_details.purchaseCost,20);
+ assert.equal(local.review_details.amount,40);
+ assert.equal(await read(),null);
+ await post('reviews/'+local.proposal+'/cancel');
+ const expired=await start();
+ await db.collection('ask_posnic_conversations').updateOne({_id:new ObjectId(expired.conversation_id)},{$set:{'messages.1.payload.costInput.until':1}});
+ assert.ok(!(await follow(expired,'selling price 40')).proposal);
+ await post('ask',{question:'add Coke purchase price USD 25 selling price INR 40'},{status:400});
+ const final=await ask('add Coke purchase price 25rs selling price 40rs plus tax');
+ assert.ok(final.proposal,final.answer);
+ assert.equal(await read(),null);
+ const confirm=()=>post('reviews/'+final.proposal+'/confirm');
+ await confirm();
+ const saved=await read();
+ assert.deepEqual([saved.company_price,saved.selling_price,saved.tax,saved.tax_type,String(saved.tax_id)],[25,40,18,'exclusive',String(standard)]);
+ await confirm();
+ assert.deepEqual(await read(),saved);
+ assert.equal(await items.countDocuments(scope),1);
+ assert.equal(String((await db.collection('branches').findOne({_id:branch})).default_tax),String(standard));
+});
+test('counter creation checks cost access before showing a combined review, in history and at confirmation',async()=>{
+ const {items}=await taxCorrectionFixture();
+ const staff={bearer:staffToken};
+ const access=enabled=>db.collection('users').updateOne({_id:cashier},{$set:{'access.dashboard.financials':enabled,'access.item.write':true}});
+ const question='add Coke purchase price 25rs selling price 40rs plus tax';
+ await access(false);
+ await post('ask',{question},{...staff,status:403});
+ await access(true);
+ const r=await post('ask',{question},staff);
+ assert.ok(r.proposal,r.answer);
+ await access(false);
+ await post('reviews/'+r.proposal+'/confirm',{},{...staff,status:403});
+ const history=await call(assistant+'history/'+r.conversation_id,staff);
+ assert.equal(history.messages.at(-1).payload.intent,'restricted');
+ assert.equal(await items.countDocuments(scope),0);
+});
+
+
 test('counter creation separates buying costs and stock counts from selling prices in the outlet currency', async()=>{
  const {items,read,standard}=await taxCorrectionFixture();
  const {parse}=require('../../src/services/ai-assist-catalog');
@@ -5989,7 +6048,7 @@ test('counter creation separates buying costs and stock counts from selling pric
    const op=parse(q);
    assert.ok(op?.kind!=='create'||op.setup,q);
  }
- for(const q of ['add Coke purchase price 40rs','add Coke cost price 40rs','create Coke buying rate 20rs','new item Coke cost ₹30','add Coke bought for 25rs','add Coke price 25 selling price 40','add Coke purchase cost 20 selling price 40','add Coke stock 20 price 40','add Coke 2 pcs price 40']){
+ for(const q of ['add Coke purchase price 40rs','add Coke cost price 40rs','create Coke buying rate 20rs','new item Coke cost ₹30','add Coke bought for 25rs','add Coke price 25 selling price 40','add Coke stock 20 price 40','add Coke 2 pcs price 40']){
    const rejected=await ask(q);
    assert.equal(rejected.intent,'catalog_setup',q);
    assert.match(rejected.answer,/Nothing was added.*selling price/i,q);

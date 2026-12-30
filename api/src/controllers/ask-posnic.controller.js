@@ -3199,6 +3199,7 @@ class AskPosnicController {
       let op =
         (await catalog.resumeAvailability(req, question)) ||
         (await catalog.relativePrice(req, question)) ||
+        (await catalog.resumeCreation(req, question)) ||
         catalog.parse(question) ||
         (await require('../services/ai-assist-coupons').followQuantity(req, question)) ||
         (await require('../services/ai-assist-item-tax').resume(req, question)) ||
@@ -7906,6 +7907,10 @@ class AskPosnicController {
                 'Run invoice receivables again to see balances by currency and outlet due date.',
             },
           };
+        if (message.payload?.costInput) {
+          const { costInput, ...payload } = message.payload;
+          return { ...message, payload };
+        }
         if (message.payload?.arrival_pending) {
           const { arrival_pending, ...payload } = message.payload;
           return { ...message, payload };

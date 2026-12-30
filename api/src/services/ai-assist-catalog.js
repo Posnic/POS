@@ -63,6 +63,67 @@ function containsPrice(name) {
   return false;
 }
 
+// Only explicit cost labels start an intake. Reuse the catalog parser for
+// currency and tax treatment, and keep a bare number out of this conversation.
+function creationCost(text) {
+  const m =
+    /^(?:add|create|new) (?:(?:a |an |new )?(?:item|product) )?([\p{L}\p{N}][\p{L}\p{N} .&'’-]{0,99}?) (?:with )?(?:purchase (?:price|cost)|cost price|buying price|cost) (?:of |is )?((?:(?:[a-z]{3}|rs\.?|[₹$€£])\s*)?\d{1,8}(?:\.\d{1,2})?(?:\s*(?:rs\.?|inr|rupees?))?)(?:,? (?:and )?selling price (.+?))?[.!]?$/iu.exec(
+      text
+    );
+  if (
+    !m ||
+    /\b(?:bill|cart|sale|order|stock|quantity|qty|price|cost|tax|gst|discount|if|unless|and|or|purchase|customer|supplier|invoice)\b/i.test(
+      m[1]
+    )
+  )
+    return;
+  const cost = parse('add item ' + m[1] + ' price ' + m[2]);
+  if (cost?.kind !== 'create' || cost.setup || cost.name !== m[1] || !Number.isFinite(cost.amount))
+    return;
+  const pending = { name: cost.name, amount: cost.amount, currency: cost.currency };
+  if (m[3]) return withSellingPrice(pending, m[3]);
+  return { kind: 'create', setup: true, nonSellingPrice: true, costInput: pending };
+}
+
+function withSellingPrice(pending, value) {
+  if (
+    !/^(?:(?:[a-z]{3}|rs\.?|[₹$€£])\s*)?\d/i.test(value) ||
+    /[\r\n?]|\b(?:purchase|cost|buying|stock)\b/i.test(value)
+  )
+    return;
+  const item = parse('add item ' + pending.name + ' price ' + value);
+  if (item?.kind !== 'create' || item.setup || item.name !== pending.name) return;
+  return { ...item, purchaseCost: pending.amount, costCurrency: pending.currency };
+}
+
+async function resumeCreation(req, question) {
+  if (
+    !req.assistAccess.cloud ||
+    !req.body.conversation_id ||
+    req.body.cart_review ||
+    req.body.checkout_draft
+  )
+    return;
+  const match = /^(?:the )?(?:selling|sale|retail) price(?: is| of|:)?\s+(.+)$/i.exec(
+    question.trim()
+  );
+  if (!match) return;
+  const prior = await platform.previousAnswer(req, req.body.conversation_id, {
+    requireLastMessage: true,
+  });
+  const pending = prior?.costInput;
+  if (
+    prior?.intent !== 'catalog_setup' ||
+    prior.catalog_kind !== 'create' ||
+    prior.catalog_branch !== String(req.tenantContext.branchId) ||
+    !pending ||
+    !(pending.until > Date.now()) ||
+    pending.session !== access.session(req)
+  )
+    return;
+  return withSellingPrice(pending, match[1]);
+}
+
 function parse(question) {
   const correction = require('./ai-assist-item-tax').parse(question);
   if (correction) return correction;
@@ -248,7 +309,7 @@ function parse(question) {
       text
     )
   )
-    return { kind: 'create', setup: true, nonSellingPrice: true };
+    return creationCost(text) || { kind: 'create', setup: true, nonSellingPrice: true };
   // A default selects a rate. Only an explicit price basis overrides the outlet's tax treatment.
   const defaultClause = /,\s*use (?:the )?default(?: (?:tax|gst))?[.!]?$/i;
   const useDefault = defaultClause.test(text);
@@ -1136,6 +1197,7 @@ function reviewDetails(op, branch, item, currency) {
         currency,
         amount: op.amount,
         stock: 0,
+        ...(op.purchaseCost !== undefined ? { purchaseCost: op.purchaseCost } : {}),
         ...(op.exclusive
           ? { additionalTax: taxLabel(op) }
           : op.inclusive
@@ -1463,6 +1525,11 @@ async function priceInput(req, db, question, op) {
 async function propose(req, question, op) {
   const preferences = await authorize(req, op.kind);
   const db = await Base.getDb();
+  if (op.kind === 'create' && op.purchaseCost !== undefined) {
+    await authorize(req, 'cost');
+    if (!Number.isFinite(op.purchaseCost) || op.purchaseCost < 0 || op.purchaseCost > op.amount)
+      fail('Purchase cost exceeds the selling price. Review both prices in Items.');
+  }
   if (op.kind === 'create' && op.useOutletCurrency) {
     const scope = outlet(req);
     const branch = await db
@@ -1542,8 +1609,36 @@ async function propose(req, question, op) {
         conversation_id,
         answer: prompts[op.kind],
       };
+      if (
+        op.costInput &&
+        preferences.store_conversations &&
+        canReadCost(req) &&
+        platform.capabilityAllowed(preferences, 'insights', req.user)
+      ) {
+        const c = op.costInput;
+        const { branch_id, license } = outlet(req);
+        const outletRow = await db
+          .collection('branches')
+          .findOne({ _id: branch_id, license }, { projection: { currency: 1 } });
+        const currency =
+          currencyCode(outletRow?.currency) ||
+          aliases.get(String(outletRow?.currency).toUpperCase());
+        if (knownCurrencies.has(currency) && (!c.currency || c.currency === currency)) {
+          data.answer =
+            'Nothing was added. What is the selling price for ' +
+            c.name +
+            '?\nReply “selling price” and the amount to review both prices.';
+          data.costInput = {
+            ...c,
+            currency,
+            session: access.session(req),
+            until: Date.now() + 600000,
+          };
+        }
+      }
       await platform.saveMessage(req, conversation_id, 'assistant', data);
-      return data;
+      const { costInput, ...reply } = data;
+      return reply;
     }
   }
   if (op.priceIntake) {
@@ -1735,6 +1830,8 @@ async function propose(req, question, op) {
     return data;
   }
   const result = await lookup(db, req, op, true);
+  if (op.purchaseCost !== undefined && op.costCurrency && op.costCurrency !== result.currency)
+    fail('Use the outlet currency for both prices.');
   if (result.choices) return clarifyAvailability(req, question, op, result.choices);
   const {
     branch,
@@ -1878,6 +1975,7 @@ async function propose(req, question, op) {
   });
   if (
     (!op.exclusive || op.useDefaultTax) &&
+    op.purchaseCost === undefined &&
     !op.contactReply &&
     ['create', 'customer'].includes(op.kind) &&
     (await access.get(req)) === 'auto'
@@ -1930,7 +2028,13 @@ async function propose(req, question, op) {
                     (op.inclusive || op.exclusive
                       ? (op.exclusive ? ' plus ' : ' including ') + taxLabel(op)
                       : '') +
-                    ' with zero opening stock'
+                    (op.purchaseCost !== undefined
+                      ? ' with purchase cost ' +
+                        currency +
+                        ' ' +
+                        op.purchaseCost +
+                        ' and zero opening stock'
+                      : ' with zero opening stock')
                   : (op.kind === 'cost' ? 'Change purchase cost for ' : 'Change ') +
                     item.name +
                     (op.sku ? ' (SKU ' + item.itemid + ')' : '') +
@@ -2016,6 +2120,7 @@ async function propose(req, question, op) {
         : summary + ' in ' + branch + '?',
     conversation_id,
     proposal: String(insertedId),
+    ...(op.purchaseCost !== undefined ? { includesCost: true } : {}),
   };
   await platform.saveMessage(req, conversation_id, 'assistant', data);
   const details = reviewDetails(op, branch, item, currency);
@@ -2414,6 +2519,7 @@ async function applyReview(req, id, automatic) {
   const op = row.op;
   if (op.kind === 'bundle' && op.discountPercent) await authorize(req, 'discount');
   const preferences = await authorize(req, op.kind);
+  if (op.purchaseCost !== undefined) await authorize(req, 'cost');
   const verify = require('./ai-assist-verified-read').beforeWrite(req, preferences);
   if (op.kind === 'bundle' && !automatic) {
     if (
@@ -2455,7 +2561,9 @@ async function applyReview(req, id, automatic) {
   }
   if (
     automatic &&
-    (!['customer', 'create'].includes(op.kind) || (await access.get(req)) !== 'auto')
+    (op.purchaseCost !== undefined ||
+      !['customer', 'create'].includes(op.kind) ||
+      (await access.get(req)) !== 'auto')
   )
     return null;
   if (op.kind === 'branch_share') {
@@ -2827,6 +2935,7 @@ async function applyReview(req, id, automatic) {
       data: {
         name: op.name,
         selling_price: op.amount,
+        ...(op.purchaseCost !== undefined ? { company_price: op.purchaseCost } : {}),
         ...(op.inclusive || op.exclusive
           ? {
               tax: op.taxRate,
@@ -2996,7 +3105,10 @@ function canReadHistory(req, payload, preferences, destinations) {
     )
       return false;
     if (
-      insightKinds.has(kind) &&
+      (insightKinds.has(kind) ||
+        payload.includesCost ||
+        payload.costInput ||
+        payload.pendingItemTax?.purchaseCost !== undefined) &&
       (!preferences ||
         !platform.capabilityAllowed(preferences, 'insights', req.user) ||
         !canReadCost(req))
@@ -3064,6 +3176,7 @@ module.exports = {
   resumeCustomer,
   relativePrice,
   resumePrice,
+  resumeCreation,
   parse,
   propose,
   confirm,
