@@ -29,6 +29,10 @@ jest.mock('../../../src/repositories/invoice.repository', () => ({}));
 jest.mock('../../../src/services/knowledge-document.service', () => ({}));
 jest.mock('../../../src/services/managed-ai-credits.service', () => ({}));
 jest.mock('../../../src/services/ask-posnic-schedule.service', () => ({
+  reminderQuestion: jest.requireActual('../../../src/services/ask-posnic-schedule.service')
+    .reminderQuestion,
+  reminderFollowUp: jest.requireActual('../../../src/services/ask-posnic-schedule.service')
+    .reminderFollowUp,
   managementRequest: () => false,
   setupFromQuestion: () => null,
 }));
