@@ -47,6 +47,15 @@
   "lang_lv__count_confirmed": "저장됨 ({count})",
   "lang_lv_issues_to_review_count": "문제 ({count})",
   "lang_lv_apply_count_changes": "변경 사항 적용 ({count})",
+  "lang_register_closed_by": "마감 담당자",
+  "lang_register_print_unknown": "인쇄하기 전에 저장된 계산대 보고서를 확인하세요.",
+  "lang_register_session": "세션",
+  "lang_register_close_reason": "현금 차액 사유",
+  "lang_register_close_unconfirmed": "마감이 확인되지 않았습니다. 다시 시도하기 전에 계산대를 확인하세요.",
+  "lang_register_count_precision": "0 이상의 금액을 입력하세요. 최대 소수 자릿수",
+  "lang_register_count_unconfirmed": "집계가 확인되지 않았습니다. 계산대를 새로고침하고 저장된 금액을 확인하세요.",
+  "lang_verify_cash_entry": "다시 시도하기 전에 현금 입출금 내역을 확인하세요.",
+  "lang_read_only": "읽기 전용",
   "lang_invoice_caption": "구매해 주셔서 감사합니다! 청구서를 보내드립니다.",
   "lang_invoice_attachment": "PDF 첨부 파일",
   "lang_invoice_pdf_link": "PDF 다운로드 링크",
@@ -5714,5 +5723,7 @@
   "lang_purchase_stock_hint": "Quick Stock 또는 재고 관리에서 이미 이 품목을 추가했다면 선택을 해제하세요.",
   "lang_purchase_stock_separate": "재고가 별도로 기록되었습니다",
   "lang_sl_label_position": "전체 {total}개 중 {current}번째 라벨",
-  "lang_sl_pending": "인쇄 대기 중입니다. 다시 인쇄하기 전에 프린터와 인쇄 대기열을 확인하세요."
+  "lang_sl_pending": "인쇄 대기 중입니다. 다시 인쇄하기 전에 프린터와 인쇄 대기열을 확인하세요.",
+  "lang_currency_not_recorded": "통화 미기록",
+  "lang_register_currency_conflict": "각 근무조의 통화가 다르거나 통화 정보가 없습니다. 근무조별로 확인하거나 더 짧은 기간을 선택하세요."
 }

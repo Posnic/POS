@@ -18,12 +18,18 @@ test('journal conflict enables correction without showing save progress or sendi
   let busy = false, enabled = false, unlocked = false, message;
   const sales = { submissionInProgress: true, submissionJournal() { return { save() { throw new Error('pending'); } }; } };
   const $ = (selector) => ({
+    val() { return ''; },
     attr(name) { if (name === 'aria-busy') busy = true; },
     prop(name, value) { if (selector === '#save_btn' && name === 'disabled' && value === false) enabled = true; },
     removeClass(name) { if (selector === '#save_submit' && name === 'disabled') unlocked = true; }
   });
+  const context = { sales, local: { get: () => 'test' }, alert(type, value) { message = value; } };
+  const helper = source.slice(source.indexOf('saveSubmission: function'), source.indexOf('submissionJournal: function'));
+  sales.saveSubmission = new Function('PosnicPro', '$', 'API_URL', 'return ({' + helper + '}).saveSubmission;')(
+    context, $, 'http://localhost'
+  );
   new Function('PosnicPro', '$', 'params', source.slice(start, end))(
-    { sales, alert(type, value) { message = value; } }, $, { data: '{}' }
+    context, $, { data: '{}' }
   );
   assert.equal(sales.submissionInProgress, false);
   assert.equal(busy, false);

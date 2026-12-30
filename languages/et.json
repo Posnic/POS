@@ -47,6 +47,15 @@
   "lang_lv__count_confirmed": "Salvestatud ({count})",
   "lang_lv_issues_to_review_count": "Probleem ({count})",
   "lang_lv_apply_count_changes": "Rakenda muudatused ({count})",
+  "lang_register_closed_by": "Sulges",
+  "lang_register_print_unknown": "Enne printimist kontrollige salvestatud kassaaruannet.",
+  "lang_register_session": "Seanss",
+  "lang_register_close_reason": "Sularaha erinevuse põhjus",
+  "lang_register_close_unconfirmed": "Sulgemist ei kinnitatud. Enne uut katset kontrollige kassat.",
+  "lang_register_count_precision": "Sisestage mittenegatiivne summa. Suurim komakohtade arv",
+  "lang_register_count_unconfirmed": "Loendamist ei kinnitatud. Laadige kassa uuesti ja kontrollige salvestatud summat.",
+  "lang_verify_cash_entry": "Enne uuesti proovimist kontrollige sularaha liikumisi.",
+  "lang_read_only": "Ainult lugeda",
   "lang_invoice_caption": "Täname ostu eest! Siin on teie arve.",
   "lang_invoice_attachment": "PDF-manus",
   "lang_invoice_pdf_link": "PDF-i allalaadimislink",
@@ -5711,5 +5720,7 @@
   "lang_purchase_stock_hint": "Eemaldage märge, kui lisasite need kaubad juba Quick Stocki kaudu või laos.",
   "lang_purchase_stock_separate": "Laoseis registreeriti eraldi",
   "lang_sl_label_position": "Silt {current}/{total}",
-  "lang_sl_pending": "Prinditöö on ootel. Enne uuesti printimist kontrollige printerit ja prindijärjekorda."
+  "lang_sl_pending": "Prinditöö on ootel. Enne uuesti printimist kontrollige printerit ja prindijärjekorda.",
+  "lang_currency_not_recorded": "Valuuta on märkimata",
+  "lang_register_currency_conflict": "Nende vahetuste valuutad on erinevad või märkimata. Vaadake vahetusi eraldi või valige lühem ajavahemik."
 }

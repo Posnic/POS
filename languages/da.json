@@ -47,6 +47,15 @@
   "lang_lv__count_confirmed": "Gemt ({count})",
   "lang_lv_issues_to_review_count": "Problem ({count})",
   "lang_lv_apply_count_changes": "Anvend ændringer ({count})",
+  "lang_register_closed_by": "Lukket af",
+  "lang_register_print_unknown": "Tjek den gemte kasserapport før udskrivning.",
+  "lang_register_session": "Session",
+  "lang_register_close_reason": "Årsag til kassedifference",
+  "lang_register_close_unconfirmed": "Lukning er ikke bekræftet. Tjek kassen, før du prøver igen.",
+  "lang_register_count_precision": "Indtast et beløb på nul eller mere. Maksimalt antal decimaler",
+  "lang_register_count_unconfirmed": "Optællingen er ikke bekræftet. Genindlæs kassen, og tjek det gemte beløb.",
+  "lang_verify_cash_entry": "Tjek kontantbevægelserne, før du prøver igen.",
+  "lang_read_only": "Kun læse",
   "lang_invoice_caption": "Tak for dit køb! Her er din faktura.",
   "lang_invoice_attachment": "Vedhæftet PDF",
   "lang_invoice_pdf_link": "Link til download af PDF",
@@ -5711,5 +5720,7 @@
   "lang_purchase_stock_hint": "Fjern markeringen, hvis du allerede har tilføjet varerne i Quick Stock eller Lager.",
   "lang_purchase_stock_separate": "Lager registreret separat",
   "lang_sl_label_position": "Etiket {current} af {total}",
-  "lang_sl_pending": "Udskriftsjobbet venter. Kontrollér printeren og køen, før du udskriver igen."
+  "lang_sl_pending": "Udskriftsjobbet venter. Kontrollér printeren og køen, før du udskriver igen.",
+  "lang_currency_not_recorded": "Valuta ikke registreret",
+  "lang_register_currency_conflict": "Disse vagter har forskellige eller manglende valutaoplysninger. Se hver vagt for sig, eller vælg en kortere periode."
 }

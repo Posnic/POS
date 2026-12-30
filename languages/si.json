@@ -47,6 +47,15 @@
   "lang_lv__count_confirmed": "සුරකින ({count})",
   "lang_lv_issues_to_review_count": "ගැටලුව ({count})",
   "lang_lv_apply_count_changes": "වෙනස්කම් යොදන්න ({count})",
+  "lang_register_closed_by": "වසා දැමුවේ",
+  "lang_register_print_unknown": "මුද්‍රණයට පෙර සුරැකි මුදල් වාර්තාව බලන්න.",
+  "lang_register_session": "සේවා වේලාව",
+  "lang_register_close_reason": "මුදල් වෙනසට හේතුව",
+  "lang_register_close_unconfirmed": "වසා දැමීම තහවුරු වී නැත. නැවත උත්සාහ කිරීමට පෙර මුදල් ලේඛනය පරීක්ෂා කරන්න.",
+  "lang_register_count_precision": "බිංදුව හෝ ඊට වැඩි මුදලක් ඇතුළත් කරන්න. උපරිම දශම ස්ථාන ගණන",
+  "lang_register_count_unconfirmed": "ගණනය තහවුරු වී නැත. මුදල් ලේඛනය නැවත පූරණය කර සුරැකි මුදල පරීක්ෂා කරන්න.",
+  "lang_verify_cash_entry": "නැවත උත්සාහයට පෙර මුදල් ගනුදෙනු බලන්න.",
+  "lang_read_only": "කියවන්න විතරයි",
   "lang_invoice_caption": "මිලදී ගැනීම ගැන ස්තූතියි! මෙන්න ඔබේ බිල්පත.",
   "lang_invoice_attachment": "අමුණා ඇති PDF ගොනුව",
   "lang_invoice_pdf_link": "PDF බාගත කිරීමේ සබැඳිය",
@@ -5792,5 +5801,7 @@
   "lang_purchase_stock_hint": "මෙම අයිතම දැනටමත් Quick Stock හෝ ඉන්වෙන්ටරියට එක් කර ඇත්නම් සලකුණ ඉවත් කරන්න.",
   "lang_purchase_stock_separate": "තොගය වෙනම සටහන් කර ඇත",
   "lang_sl_label_position": "ලේබල {total} න් {current} වැනි ලේබලය",
-  "lang_sl_pending": "මුද්‍රණය පොරොත්තුවේ ඇත. නැවත මුද්‍රණය කිරීමට පෙර මුද්‍රණ යන්ත්‍රය සහ පෝලිම පරීක්ෂා කරන්න."
+  "lang_sl_pending": "මුද්‍රණය පොරොත්තුවේ ඇත. නැවත මුද්‍රණය කිරීමට පෙර මුද්‍රණ යන්ත්‍රය සහ පෝලිම පරීක්ෂා කරන්න.",
+  "lang_currency_not_recorded": "මුදල් ඒකකය සටහන් කර නැත",
+  "lang_register_currency_conflict": "මෙම මුරවල මුදල් ඒකක වෙනස් හෝ ඒවායේ විස්තර නොමැත. එක් එක් මුරය වෙන වෙනම බලන්න හෝ කෙටි කාලයක් තෝරන්න."
 }

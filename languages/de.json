@@ -47,6 +47,15 @@
   "lang_lv__count_confirmed": "Gespeichert ({count})",
   "lang_lv_issues_to_review_count": "Problem ({count})",
   "lang_lv_apply_count_changes": "Änderungen anwenden ({count})",
+  "lang_register_closed_by": "Geschlossen von",
+  "lang_register_print_unknown": "Prüfen Sie vor dem Drucken den gespeicherten Kassenbericht.",
+  "lang_register_session": "Service",
+  "lang_register_close_reason": "Grund der Kassendifferenz",
+  "lang_register_close_unconfirmed": "Abschluss nicht bestätigt. Prüfen Sie die Kasse vor dem nächsten Versuch.",
+  "lang_register_count_precision": "Geben Sie einen Betrag ab null ein. Maximale Anzahl an Nachkommastellen",
+  "lang_register_count_unconfirmed": "Zählung nicht bestätigt. Laden Sie die Kasse neu und prüfen Sie den gespeicherten Betrag.",
+  "lang_verify_cash_entry": "Prüfen Sie vor einem erneuten Versuch die Bargeldbewegungen.",
+  "lang_read_only": "Nur lesen",
   "lang_invoice_caption": "Vielen Dank für Ihren Einkauf! Hier ist Ihre Rechnung.",
   "lang_invoice_attachment": "PDF-Anhang",
   "lang_invoice_pdf_link": "PDF-Downloadlink",
@@ -5792,5 +5801,7 @@
   "lang_purchase_stock_hint": "Haken entfernen, wenn diese Artikel bereits über Quick Stock oder im Lager erfasst wurden.",
   "lang_purchase_stock_separate": "Bestand separat erfasst",
   "lang_sl_label_position": "Etikett {current} von {total}",
-  "lang_sl_pending": "Druckauftrag ausstehend. Prüfen Sie vor dem erneuten Drucken den Drucker und die Warteschlange."
+  "lang_sl_pending": "Druckauftrag ausstehend. Prüfen Sie vor dem erneuten Drucken den Drucker und die Warteschlange.",
+  "lang_currency_not_recorded": "Währung nicht erfasst",
+  "lang_register_currency_conflict": "Bei diesen Schichten sind die Währungen unterschiedlich oder fehlen. Sehen Sie sich einzelne Schichten an oder wählen Sie einen kürzeren Zeitraum."
 }
