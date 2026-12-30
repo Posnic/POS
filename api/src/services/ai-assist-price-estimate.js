@@ -14,6 +14,7 @@ const {
   startsWithQuantity,
   checkoutLines,
   countedItem,
+  measuredQuantity,
   standaloneQuantity,
 } = require('./ai-assist-order-lines');
 const drafts = require('./ask-posnic-sale-draft.service');
@@ -2455,6 +2456,10 @@ function changeEstimate(tender, total, currency, format) {
 // Retain a spoken selling unit until the item is reloaded from the outlet.
 // Never use the number of bottles as the number of cartons, or infer a pack size.
 function quoteQuantity(text) {
+  const fraction = measuredQuantity(text);
+  if (fraction) return { raw: String(fraction.quantity), units: fraction.units };
+  const compact = /^(\d+(?:\.\d+)?)(kg|g|l|ml)$/.exec(text);
+  if (compact) return { raw: compact[1], units: drafts.sellingUnit(compact[2]) };
   const match = /^(.+) (\S+)$/.exec(text);
   if (match && /^units?$/.test(match[2])) return { raw: match[1] };
   if (match) {
@@ -2462,6 +2467,22 @@ function quoteQuantity(text) {
     if (units) return { raw: match[1], units };
   }
   return { raw: text };
+}
+
+// Only try a named measure after normal catalog lookup has failed. A label
+// such as "500g Coffee" may itself be a packaged product.
+function namedMeasure(text) {
+  const match =
+    /^(?:how much for|(?:what(?:'s| is) (?:the )?)?price (?:for|of)) (\d+(?:\.\d{1,3})?)\s*(kg|kilos?|kilograms?|g|grams?|l|litres?|liters?|ml|millilitres?|milliliters?) (?:of )?([\p{L}\p{N}][\p{L}\p{N} .'-]{0,79})$/iu.exec(
+      priceSubject(text.trim().replace(/[?!]$/, ''))
+    );
+  if (
+    !match ||
+    !validQuantity(Number(match[1])) ||
+    /\b(?:and|or|with|plus|including|excluding)\b/i.test(match[3])
+  )
+    return;
+  return { qty: Number(match[1]), units: drafts.sellingUnit(match[2]), name: match[3] };
 }
 
 class QuoteUnitMismatch extends Error {
@@ -2480,6 +2501,25 @@ function checkQuoteUnit(items, units) {
     .trim()
     .toLowerCase();
   if (units.includes(saved)) return;
+  // Only scale a read-only quote after resolving one current outlet item.
+  // Thousandths are the smallest supported quantity. Never round a measure.
+  const target = drafts.sellingUnit(saved)?.[0];
+  for (const [large, small] of [
+    ['kg', 'g'],
+    ['l', 'ml'],
+  ]) {
+    const qty = items[0].qty;
+    const converted =
+      units[0] === small && target === large
+        ? qty / 1000
+        : units[0] === large && target === small
+          ? Math.round(qty * 1000)
+          : undefined;
+    if (validQuantity(converted)) {
+      items[0].qty = converted;
+      return;
+    }
+  }
   // Legacy each-price items have no specific package or measure.
   const each = ['', 'qty', 'unit', 'units', 'each'].includes(saved);
   if (each && ['piece', 'bottle'].includes(units[0])) return;
@@ -3812,11 +3852,20 @@ async function fromChat(req, question, prefs, selected, previousTurn) {
       }
     } else {
       let availabilityRows;
-      const quoteLines = (lines_text) =>
+      const quoteLines = (lines_text, measured) =>
         drafts.prepare(model, { lines_text }, true, 'pos', {
           requireStock: false,
           onResolved(items) {
-            checkQuoteUnit(items, fragment?.requestedUnits || follow?.requestedUnits);
+            if (
+              measured &&
+              (items.length !== 1 ||
+                items[0].item.name.toLowerCase() !== measured.name.toLowerCase())
+            )
+              throw new Error('Which exact item should I price?');
+            checkQuoteUnit(
+              items,
+              measured?.units || fragment?.requestedUnits || follow?.requestedUnits
+            );
             if (combinedQuote) {
               const today = outletDay(branch);
               availabilityRows = items.map((line) => availabilityRow(line, today));
@@ -3827,15 +3876,31 @@ async function fromChat(req, question, prefs, selected, previousTurn) {
       try {
         draft = await quoteLines(lines);
       } catch (error) {
-        if (!count || follow || error.picker?.query !== count || error.picker.choices.length)
-          throw error;
-        const last = await platform.previousAnswer(req, req.body.conversation_id, {
-          requireLastMessage: true,
-        });
-        const id = require('./ai-assist-product-context').productForRead(req, last);
-        if (!/^[a-f0-9]{24}$/i.test(id)) throw error;
-        draft = await quoteLines(count + ' x @item:' + id);
-        detail = true;
+        const measured =
+          !follow &&
+          !selected &&
+          !comparison &&
+          !combinedQuote &&
+          error.picker &&
+          namedMeasure(originalText);
+        if (measured) {
+          try {
+            draft = await quoteLines(measured.qty + ' x ' + measured.name, measured);
+          } catch (retry) {
+            if (retry instanceof QuoteUnitMismatch) throw retry;
+            throw error;
+          }
+        } else {
+          if (!count || follow || error.picker?.query !== count || error.picker.choices.length)
+            throw error;
+          const last = await platform.previousAnswer(req, req.body.conversation_id, {
+            requireLastMessage: true,
+          });
+          const id = require('./ai-assist-product-context').productForRead(req, last);
+          if (!/^[a-f0-9]{24}$/i.test(id)) throw error;
+          draft = await quoteLines(count + ' x @item:' + id);
+          detail = true;
+        }
       }
       context = draft.lines.map(({ item_id, qty }) => ({ id: item_id, qty }));
       if (follow?.comparedRate && !comparison) context[0].comparedRate = follow.comparedRate;

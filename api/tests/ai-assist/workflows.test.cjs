@@ -6302,6 +6302,56 @@ test('counter creation links measured and packaged prices to the configured outl
  assert.equal(await items.countDocuments(scope),5);
 });
 
+test('measured quotes retain the resolved quantity for tax and use the current price',async t=>{
+ const {items}=await taxCorrectionFixture();
+ const units=db.collection('unit');
+ const {insertedId}=await units.insertOne({...scope,name:'Kilogram',value:'kg'});
+ t.after(()=>units.deleteOne({...scope,_id:insertedId}));
+ const created=await ask('add item Grapes price 70 per kg plus tax');
+ const follow=question=>post('ask',{question,conversation_id:created.conversation_id});
+ for(const question of ["What's the price for half a kilo?",'how much for 500g?','how much for 500 grams of Grapes?','price for 500g Grapes','how much for 0.5 kg?']){
+   const r=await follow(question);
+   assert.equal(r.intent,'price_estimate',question+' '+r.answer);
+   assert.deepEqual(r.presentation.rows[0],['Grapes',0.5,'INR 6.30','INR 41.30']);
+ }
+ const detail=await follow('what about the tax?');
+ assert.match(detail.answer,/Tax INR 6\.30 .*Total INR 41\.30/);
+ await items.updateOne({...scope,name:'Grapes'},{$set:{selling_price:100}});
+ const revised=await follow('how much for a quarter kilo?');
+ assert.deepEqual(revised.presentation.rows[0],['Grapes',0.25,'INR 4.50','INR 29.50']);
+ assert.equal(await db.collection('sales').countDocuments(scope),0);
+ assert.equal(await db.collection('assist_cash_reviews').countDocuments({}),0);
+});
+
+test('measured quotes keep exact packages distinct from loose products and reject incompatible units',async()=>{
+ await taxCorrectionFixture();
+ await item('PACK',{name:'500g Coffee',unit:'pack',selling_price:67});
+ await item('LOOSE',{name:'Coffee',unit:'kg',selling_price:100});
+ await item('LIQ',{name:'Milk',unit:'litre',selling_price:60});
+ await item('SMALL',{name:'Oil',unit:'ml',selling_price:0.10});
+ const quote=async(name,question)=>{
+   const first=await ask('we have '+name+' already ?');
+   return post('ask',{question,conversation_id:first.conversation_id});
+ };
+ for(const [name,question,product,qty,total] of [
+   ['Coffee','how much for 500g Coffee?','500g Coffee',1,'67.00'],
+   ['Coffee','how much for 500 grams of Coffee?','Coffee',0.5,'50.00'],
+   ['Coffee','what about three quarters of a kilo?','Coffee',0.75,'75.00'],
+   ['Milk','how much for 250ml?','Milk',0.25,'15.00'],
+   ['Milk','how much for a quarter litre?','Milk',0.25,'15.00'],
+   ['Oil','how much for half a litre?','Oil',500,'50.00']
+ ]){
+   const r=await quote(name,question);
+   assert.deepEqual(r.presentation.rows[0],[product,qty,'INR 0.00','INR '+total],question);
+ }
+ for(const [name,question] of [['Milk','how much for 250 g?'],['Coffee','how much for 0.5g?'],['Coffee','how much for 2 packs?'],['Oil','how much for 101 litres?']]){
+   const r=await quote(name,question);
+   assert.equal(r.intent,'price_estimate_help',question+' '+r.answer);
+   assert.ok(!r.cash_review&&!r.proposal);
+ }
+ assert.equal(await db.collection('sales').countDocuments(scope),0);
+});
+
 test('counter creation carries the saved selling units and tax into a mixed cash review',async t=>{
  await taxCorrectionFixture();
  const customer=new ObjectId(), customers=db.collection('customers'), branches=db.collection('branches');

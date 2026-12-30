@@ -492,6 +492,12 @@ module.exports = {
   },
   hasTrailingSpokenQuantity: (text) => trailingCount.test(text.trim()),
   measure,
+  measuredQuantity(text) {
+    const match = /^(.+?)\s+(?:of\s+)?(?:a\s+)?(\S+)$/.exec(text);
+    const quantity = match && measures.get(match[1]);
+    const units = quantity && require('./ask-posnic-sale-draft.service').sellingUnit(match[2]);
+    if (units && ['kg', 'l'].includes(units[0])) return { quantity, units };
+  },
   startsWithQuantity: (text) => {
     const first = text.split(/\r?\n/, 1)[0].trim();
     return counted.test(first) || compact.test(first) || !!measure(first);
