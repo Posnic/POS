@@ -532,10 +532,9 @@ function resolveTotalChoice(choice, previous, branch) {
   };
 }
 
-function totalFollowup(language, previous, period, preference) {
+function dailySalesScope(previous) {
   const scope = previous?.scope;
-  if (
-    ['sales', 'recorded_total'].includes(previous?.intent) &&
+  return ['sales', 'recorded_total'].includes(previous?.intent) &&
     previous.sales_export &&
     !previous.sales_export.tender &&
     scope?.branch_id &&
@@ -545,8 +544,13 @@ function totalFollowup(language, previous, period, preference) {
     !scope.measure &&
     ['today', 'yesterday'].includes(previous.period) &&
     scope.period_label === previous.period
-  )
-    return { intent: 'recorded_total', period, receiptBranch: scope.branch_id };
+    ? scope
+    : null;
+}
+
+function totalFollowup(language, previous, period, preference) {
+  const scope = dailySalesScope(previous);
+  if (scope) return { intent: 'recorded_total', period, receiptBranch: scope.branch_id };
   const locale = !preference || preference === 'auto' ? language : preference;
   const yesterday = period === 'yesterday';
   if (locale === 'es') {
@@ -732,7 +736,69 @@ function manualMeasure(question, intent, preference) {
   return guide[0] + '\n' + guide[index];
 }
 
+// Expand shorthand only when every word belongs to one daily report.
+// Never rewrite a partial sentence, a product name or an unrecognized filter.
+const shortDays = new Map([
+  ['tdy', 'today'],
+  ['tday', 'today'],
+  ['today', 'today'],
+  ['yday', 'yesterday'],
+  ['yest', 'yesterday'],
+  ['yesterday', 'yesterday'],
+]);
+function counterReport(question) {
+  if (typeof question !== 'string' || question.length > 110) return null;
+  const text = question
+    .toLowerCase()
+    .replace(/[.?!]+$/, '')
+    .trim()
+    .replace(/\s+/g, ' ')
+    .replace(/^(?:pls|plz|please) /, '')
+    .replace(/,? (?:pls|plz|please)$/, '')
+    .replace(/^(?:show|give|tell)(?: me)? /, '');
+  if (/^(?:and |now )?by (?:cashiers?|employees?|staff)$/.test(text)) return { group: true };
+  const words = text.split(' ');
+  const first = shortDays.get(words[0].replace(/['’]s$/, ''));
+  const last = shortDays.get(words.at(-1));
+  if (!!first === !!last) return null;
+  const period = first || last;
+  const metric = words.slice(first ? 1 : 0, last ? -1 : undefined).join(' ');
+  if (!/\b(?:tdy|tday|yday|yest|totl|ttl|sls|pls|plz|avg|cnt)\b/i.test(question)) return null;
+  if (/^(?:(?:total|totl|ttl) (?:sales|sls)|(?:sales|sls)(?: (?:total|totl|ttl))?)$/.test(metric))
+    return { question: 'Show total sales ' + period };
+  if (/^(?:avg|average) (?:bill|ticket)(?: value)?$/.test(metric))
+    return { question: 'Show average bill ' + period };
+  if (/^(?:(?:bill|receipt) (?:count|cnt)|how many (?:bills|receipts))$/.test(metric))
+    return { question: 'How many bills ' + period + '?' };
+  if (/^(?:sales|sls) by (?:cashier|employee|staff)$/.test(metric))
+    return { question: 'Show sales by employee ' + period };
+  return null;
+}
+
+function cashierBreakdown(previous, branch) {
+  const scope = dailySalesScope(previous);
+  if (!scope?.timezone || scope.branch_id !== String(branch)) return null;
+  // A conversation reopened after midnight must not move an old total to a new day.
+  const moment = require('moment-timezone');
+  if (!moment.tz.zone(scope.timezone)) return null;
+  const day = moment
+    .tz(scope.timezone)
+    .subtract(previous.period === 'yesterday' ? 1 : 0, 'days')
+    .startOf('day');
+  const end = +new Date(scope.to);
+  if (+new Date(scope.from) !== day.valueOf() || !Number.isFinite(end)) return null;
+  if (
+    previous.period === 'yesterday'
+      ? end !== day.endOf('day').valueOf()
+      : end < day.valueOf() || end > Date.now()
+  )
+    return null;
+  return 'Show sales by employee ' + previous.period;
+}
+
 module.exports = {
+  counterReport,
+  cashierBreakdown,
   summarizeProducts,
   sameClock,
   paymentDayMissing,

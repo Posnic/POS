@@ -1125,14 +1125,24 @@ class AskPosnicController {
 
   async ask(req, res) {
     try {
-      const question = typeof req.body?.question === 'string' ? req.body.question.trim() : '';
-      if (!question || question.length > 1000) {
+      const originalQuestion =
+        typeof req.body?.question === 'string' ? req.body.question.trim() : '';
+      if (!originalQuestion || originalQuestion.length > 1000) {
         return res
           .status(400)
           .json({ type: 'error', message: 'Enter a question up to 1,000 characters.', data: null });
       }
 
       const preferences = await platform.getPreferences(req);
+      const daily = require('../services/ai-assist-daily-measure');
+      const shorthand = !req.body?.period && daily.counterReport(originalQuestion);
+      let question = shorthand?.question || originalQuestion;
+      if (shorthand?.group && preferences.store_conversations && req.body.conversation_id) {
+        const prior = await platform.previousAnswer(req, req.body.conversation_id, {
+          requireLastMessage: true,
+        });
+        question = daily.cashierBreakdown(prior, req.tenantContext.branchId) || originalQuestion;
+      }
       // Apply current permissions to earlier cards even when this turn is
       // unrelated. Keep the restriction outside the saved answer and archive.
       const restriction = require('../services/ai-assist-catalog-review').catalogRestriction(
@@ -2398,7 +2408,6 @@ class AskPosnicController {
           lastStockTurn,
           String(req.tenantContext.branchId)
         );
-      const daily = require('../services/ai-assist-daily-measure');
       const totalPrompt = daily.totalLocale(question);
       const selection =
         req.body.conversation_id &&
@@ -4790,7 +4799,7 @@ class AskPosnicController {
         return res.json({ type: 'success', data });
       }
       const conversationId = await platform.saveMessage(req, req.body?.conversation_id, 'user', {
-        question,
+        question: originalQuestion,
       });
       if (followup.categorySummary && intent === 'category_performance') {
         const data = {

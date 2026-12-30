@@ -87665,6 +87665,49 @@ if(process.env.ASSIST_REVISION_DIR)test('short daily total choices retain yester
   }
 });
 
+test('daily counter shorthand preserves the outlet day, original chat and cashier permissions',async t=>{
+  await useDailyReportClock(t);
+  const day=require('moment-timezone').tz('Asia/Kolkata').startOf('day');
+  const users=db.collection('users'),sales=db.collection('sales');
+  const grant=read=>users.updateOne({_id:owner},{$set:{'access.report.read':read}});
+  await grant(true);
+  const bill=(total,offset,extra={})=>({...scope,sale_process:'Add',payment_status:'Paid',user_id:owner,
+    date:day.clone().add(offset,'days').toDate(),items_total:total,sales_total:total,total_companyprice:10,
+    items_return_total:0,items:[{igst_tax:0}],...extra});
+  await sales.insertMany([bill(41,0),bill(64,-1),bill(300,-1,{branch_id:otherBranch}),bill(900,-1,{license:new ObjectId()})]);
+  const snapshot=()=>sales.find({}).sort({_id:1}).toArray();
+  const before=await snapshot();
+  const byCashier=(r,status=200)=>post('ask',{question:'By cashier plz',conversation_id:r.conversation_id},{status});
+  for(const [q,period,total] of [['Yday totl sls pls','yesterday','64.00'],['pls show me tdy sls','today','41.00'],['ttl sales yest','yesterday','64.00']]){
+    const first=await ask(q);
+    assert.equal(first.period,period,q);
+    assert.ok(first.answer.includes(total),first.answer);
+    const group=await byCashier(first);
+    assert.equal(group.intent,'employee_performance');
+    assert.equal(group.period,period);
+    assert.equal(String(group.scope.from),String(first.scope.from));
+    assert.deepEqual(group.presentation.rows,[['admin','INR '+total,1],['cashier','INR 0.00',0]]);
+    const chat=await db.collection('ask_posnic_conversations').findOne({_id:new ObjectId(first.conversation_id)});
+    assert.deepEqual(chat.messages.filter(m=>m.role==='user').map(m=>m.payload.question),[q,'By cashier plz']);
+  }
+  assert.match((await ask('avg bill tdy')).answer,/41\.00/);
+  assert.match((await ask('bill cnt yest')).answer,/1 bill/);
+  assert.equal((await ask('yday sls by cashier')).intent,'employee_performance');
+  const daily=require('../../src/services/ai-assist-daily-measure');
+  for(const q of ['yday sls in Delhi','cash sls yday','yday sls tdy','yday sls for Coke','delete yday sls','by cashier Mira','yday sls excluding cards'])
+    assert.equal(daily.counterReport(q),null,q);
+  for(const q of ['Show cash sales yesterday','How many bills yesterday?','How to find low stock?']){
+    const result=await byCashier(await ask(q));
+    assert.notEqual(result.intent,'employee_performance',q);
+  }
+  const original=await ask('Yday totl sls pls');
+  assert.equal(daily.cashierBreakdown(original,otherBranch),null);
+  assert.equal(daily.cashierBreakdown({...original,scope:{...original.scope,from:day.clone().subtract(2,'days').toDate()}},branch),null);
+  await grant(false);
+  await byCashier(original,403);
+  assert.deepEqual(await snapshot(),before);
+});
+
 test('daily totals require a recent unfiltered sales topic and recompute the requested day',async t=>{
   await useDailyReportClock(t);
   const day=require('moment-timezone').tz('Asia/Kolkata').startOf('day');
