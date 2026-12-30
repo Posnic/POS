@@ -5737,5 +5737,7 @@
   "lang_could_not_save_whatsapp_receipt_settings": "WhatsApp രസീത് ക്രമീകരണങ്ങൾ സംരക്ഷിക്കാനായില്ല.",
   "lang_manage_whatsapp_templates": "WhatsApp ടെംപ്ലേറ്റുകൾ നിയന്ത്രിക്കുക",
   "lang_purchase_stock_hint": "Quick Stock അല്ലെങ്കിൽ ഇൻവെന്ററിയിൽ ഈ ഇനങ്ങൾ നേരത്തേ ചേർത്തിട്ടുണ്ടെങ്കിൽ ടിക്ക് നീക്കുക.",
-  "lang_purchase_stock_separate": "സ്റ്റോക്ക് പ്രത്യേകം രേഖപ്പെടുത്തി"
+  "lang_purchase_stock_separate": "സ്റ്റോക്ക് പ്രത്യേകം രേഖപ്പെടുത്തി",
+  "lang_sl_label_position": "{total}ൽ {current}ാമത്തെ ലേബൽ",
+  "lang_sl_pending": "പ്രിന്റ് ജോലി കാത്തിരിപ്പിലാണ്. വീണ്ടും പ്രിന്റ് ചെയ്യുന്നതിന് മുമ്പ് പ്രിന്ററും ക്യൂവും പരിശോധിക്കുക."
 }

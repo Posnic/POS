@@ -303,3 +303,38 @@ test('opt-in Community desktop prepares and serves the same summary without Clou
     else process.env.POSNIC_BUSINESS_LOCAL_REPORTING = previous;
   }
 });
+
+test('only opted-in Community desktop startup installs the two sales read indexes', async () => {
+  const { startDesktopReporting } = require('../src/services/business-reporting-worker');
+  const { setTimeout: delay } = require('node:timers/promises');
+  const previous = process.env.POSNIC_BUSINESS_LOCAL_REPORTING;
+  const fresh = client.db('business_desktop_startup');
+  const sales = await fresh.createCollection('sales');
+  let stop;
+  try {
+    for (const enabled of ['0', '1']) {
+      process.env.POSNIC_BUSINESS_LOCAL_REPORTING = enabled;
+      stop = startDesktopReporting(fresh);
+      const deadline = Date.now() + 5000;
+      while (Date.now() < deadline) {
+        if (
+          enabled === '1'
+            ? await sales.indexExists('business_returns_day')
+            : await fresh.collection('business_reporting_local').findOne({ _id: 'desktop-runtime' })
+        )
+          break;
+        await delay(25);
+      }
+      stop();
+      assert.equal(await sales.indexExists('business_sales_day'), enabled === '1');
+      assert.equal(await sales.indexExists('business_returns_day'), enabled === '1');
+    }
+    stop = startDesktopReporting(fresh);
+    await sales.find({}).hint('business_sales_day').toArray();
+    await sales.find({}).hint('business_returns_day').toArray();
+  } finally {
+    stop?.();
+    if (previous === undefined) delete process.env.POSNIC_BUSINESS_LOCAL_REPORTING;
+    else process.env.POSNIC_BUSINESS_LOCAL_REPORTING = previous;
+  }
+});

@@ -5656,5 +5656,7 @@
   "lang_could_not_save_whatsapp_receipt_settings": "Hindi na-save ang mga setting ng resibo sa WhatsApp.",
   "lang_manage_whatsapp_templates": "Pamahalaan ang mga template ng WhatsApp",
   "lang_purchase_stock_hint": "Alisin ang tsek kung naidagdag mo na ang mga item na ito sa Quick Stock o Imbentaryo.",
-  "lang_purchase_stock_separate": "Hiwalay na naitala ang stock"
+  "lang_purchase_stock_separate": "Hiwalay na naitala ang stock",
+  "lang_sl_label_position": "Label {current} sa {total}",
+  "lang_sl_pending": "Nakabinbin ang pag-print. Suriin ang printer at pila bago mag-print muli."
 }

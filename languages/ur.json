@@ -5659,5 +5659,7 @@
   "lang_could_not_save_whatsapp_receipt_settings": "WhatsApp رسید کی ترتیبات محفوظ نہیں ہو سکیں۔",
   "lang_manage_whatsapp_templates": "WhatsApp ٹیمپلیٹس کا نظم کریں",
   "lang_purchase_stock_hint": "اگر یہ اشیا پہلے ہی Quick Stock یا انوینٹری میں شامل کر چکے ہیں تو نشان ہٹا دیں۔",
-  "lang_purchase_stock_separate": "اسٹاک الگ درج کیا گیا"
+  "lang_purchase_stock_separate": "اسٹاک الگ درج کیا گیا",
+  "lang_sl_label_position": "{total} میں سے لیبل {current}",
+  "lang_sl_pending": "پرنٹ کا کام زیر التوا ہے۔ دوبارہ پرنٹ کرنے سے پہلے پرنٹر اور پرنٹ کی قطار دیکھیں۔"
 }

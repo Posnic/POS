@@ -733,7 +733,7 @@
         $('#sl-qr-custom-field').prop('hidden', $('#sl-qr-source').val() !== 'custom');
         $('#sl-photo-options').prop('hidden', !$('#sl-photo').is(':checked'));
         $('#sl-bar-text,#barcodeLabelType').prop('disabled', !$('#sl-show-barcode').is(':checked'));
-        $('#sl-status').empty();
+        $('#sl-status').removeAttr('data-print-state').empty();
         if (state.loadError) return error(state.loadError);
         var entries = chosen();
         var selectionKey = JSON.stringify(entries.map(function (e) { return [String(e.item._id), e.copies]; }));
@@ -959,6 +959,7 @@
         }).catch(function (e) { if (state.token === scopeToken) { state.loading = false; state.loadError = e; refresh(); } });
     }
     async function print(test) {
+        var printState = null;
         if (state.printing) return false;
         try {
             if (state.step !== 3) throw Error(t('lang_sl_review_first', 'Review the labels before printing.'));
@@ -1029,10 +1030,22 @@
                         printBackground: true, margins: { marginType: 'none' }
                     });
                     if (result && result.cancelled) { $('#sl-status').text(PosnicPro.i18n.t('lang_cancelled_nothing_was_submitted', 'Cancelled. Nothing was submitted.')); return false; }
+                    if (result && result.pending) {
+                        // Windows may finish later. Stop the batch without claiming delivery.
+                        var progress = thermal && documents.length > 1
+                            ? t('lang_sl_label_position', 'Label {current} of {total}').replace('{current}', job + 1).replace('{total}', documents.length) + ' — '
+                            : '';
+                        var reason = result.error && result.error !== result.status ? result.error + '. ' : '';
+                        printState = 'pending';
+                        $('#sl-status').text(progress + reason +
+                            t('lang_sl_pending', 'Print job pending. Check the printer and queue before printing again.'));
+                        return false;
+                    }
                     if (!result || !result.success) throw Error((result && result.error || 'Labels could not be sent to the printer.') +
                         (thermal ? ' ' + job + ' earlier label(s) were sent; check the printer before retrying.' : ''));
                 }
                 try { root.localStorage.setItem('posnic.shelf-label-printer.' + s.paper, name); root.localStorage.setItem('posnic.shelf-label-method.' + s.paper, outputMethod); } catch (_) {}
+                printState = 'sent';
                 $('#sl-status').text(outputMethod === 'save-pdf' ? PosnicPro.i18n.t('lang_pdf_saved', 'PDF saved.') : PosnicPro.i18n.t('lang_sent_2', 'Sent ') + first.amount + ' label(s) to ' + name + '. Check the printed output.');
             } else {
                 if (typeof root.printJS !== 'function') throw Error(t('lang_sl_browser_unavailable', 'The browser print component is unavailable. Reload this page and try again.'));
@@ -1043,7 +1056,7 @@
             state.printing = false;
             var message = $('#sl-status').text();
             refresh();
-            if (message) $('#sl-status').text(message);
+            if (message) $('#sl-status').attr('data-print-state', printState).text(message);
         }
         return false;
     }

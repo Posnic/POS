@@ -5741,5 +5741,7 @@
   "lang_zero_commission_up_to_the_first_threshold": "முதல் வரம்பு வரை ஜீரோ கமிஷன்.",
   "lang_automatically_send_whatsapp_receipts_after": "பணம் செலுத்தியதும் WhatsApp வழியாக ரசீதுகளைத் தானாக அனுப்பவும்",
   "lang_could_not_save_whatsapp_receipt_settings": "WhatsApp ரசீது அமைப்புகளைச் சேமிக்க முடியவில்லை.",
-  "lang_manage_whatsapp_templates": "WhatsApp வார்ப்புருக்களை நிர்வகிக்கவும்"
+  "lang_manage_whatsapp_templates": "WhatsApp வார்ப்புருக்களை நிர்வகிக்கவும்",
+  "lang_sl_label_position": "{total} லேபிள்களில் {current}வது லேபிள்",
+  "lang_sl_pending": "அச்சிடும் பணி காத்திருக்கிறது. மீண்டும் அச்சிடும் முன் அச்சுப்பொறியையும் அச்சு வரிசையையும் சரிபார்க்கவும்."
 }
