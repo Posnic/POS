@@ -1379,13 +1379,17 @@ class AskPosnicController {
               })
             : null;
         if (
+          requested?.stock_guide === 'low' ||
           requested?.report ||
           (recurringPurchases && requested?.clarification) ||
           (budgetEdit ? previous?.schedule_help === 'replenishment' : previous?.schedule_help)
         ) {
           const data = {
             intent: 'help',
-            answer: 'Scheduled reports require Posnic Cloud.\nNothing was scheduled or sent.',
+            answer:
+              requested?.stock_guide === 'low'
+                ? 'Set the product’s reorder level in Items, then check Low Stock.\nScheduled alerts require Posnic Cloud. Nothing was scheduled or sent.'
+                : 'Scheduled reports require Posnic Cloud.\nNothing was scheduled or sent.',
           };
           data.conversation_id = await platform.saveMessage(req, req.body.conversation_id, 'user', {
             question,

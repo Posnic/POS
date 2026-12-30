@@ -54740,6 +54740,9 @@ test('Everyday alert requests preview the requested condition and wait for appro
   assert.match(staff.answer,/owner|administrator/i);
   assert.equal(await schedules.countDocuments({}),before);
   cloud=false;subscriptionState='community';
+  const threshold=await ask('Alert me when stock falls below 12 units');
+  assert.match(threshold.answer,/reorder level in Items.*Low Stock.*\n.*Cloud.*Nothing was scheduled or sent/);
+  assert.ok(!threshold.schedule_setup&&!threshold.action);
   for(const [question] of prompts){
     const manual=await ask(question);
     assert.ok(!manual.schedule_setup);

@@ -1194,6 +1194,7 @@ function setupFromQuestion(question) {
       )
     )
       return {
+        stock_guide: 'low',
         clarification:
           'Low-stock checks cover all tracked products in this outlet at their saved reorder levels.\nSet each product’s reorder level in Items, then choose daily, weekly or monthly checks.',
       };
