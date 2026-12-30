@@ -500,17 +500,15 @@ class BranchesController extends BaseController {
       const licenseId = req.tenantContext?.licenseId || req.user.license || req.user.license_id;
       const managed = Boolean(process.env.POSNIC_MANAGED_PROFILE);
       const user = managed
-        ? await this.branchModel.model.db
-            .collection('users')
-            .findOne(
-              {
-                _id: toObjectId(userId),
-                license: toObjectId(licenseId),
-                ...activeAssignment(licenseId),
-                activate: true,
-              },
-              { projection: { branch_access: 1 } }
-            )
+        ? await this.branchModel.model.db.collection('users').findOne(
+            {
+              _id: toObjectId(userId),
+              license: toObjectId(licenseId),
+              ...activeAssignment(licenseId),
+              activate: true,
+            },
+            { projection: { branch_access: 1 } }
+          )
         : await User.findById(userId).select('+branch_access').lean();
 
       let branchAccess = Array.isArray(user?.branch_access) ? user.branch_access : [];
