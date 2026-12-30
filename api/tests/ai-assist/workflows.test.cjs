@@ -22905,7 +22905,8 @@ test('supplier report covers invoice charges and returns by business event date 
   assert.equal(paged.list[0].supplier_id,String(other));
 });
 
-test('supplier report reconciles invoice charges and exclusive tax with a recorded partial payment', async () => {
+test('supplier report reconciles invoice charges and exclusive tax with a recorded partial payment', async t => {
+  await useReportTestZone(t,'Asia/Kolkata');
   const supplier = new ObjectId();
   const sku = await item('FREIGHT-TEA',{supplier_id:supplier,supplier_name:'Freight supplier',company_price:12.5,tax_type:'exclusive',tax:10});
   const review = await ask('Buy ten FREIGHT-TEA @ 12.50');
