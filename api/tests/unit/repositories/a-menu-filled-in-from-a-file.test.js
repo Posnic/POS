@@ -157,6 +157,54 @@ describe('a menu filled in from a file', () => {
 
   /* ------------------------------------------- the file that says nothing */
 
+  describe('optional stock locations', () => {
+    test('new rows normalize picking order and de-duplicate labels', async () => {
+      const result = await run([row({ stock_locations: ' Rack A\r\nShelf 2\nrack a' })]);
+      expect(result.status).toBe(true);
+      expect(insertedItem().stock_locations).toEqual(['Rack A', 'Shelf 2']);
+    });
+
+    test('an unambiguous match updates labels without changing branch ownership', async () => {
+      col.find.mockReturnValueOnce({
+        limit: () => ({ toArray: async () => [{ _id: 'old', branch_id: BRANCH }] }),
+      });
+      expect((await run([row({ stock_locations: 'A\nB' })])).status).toBe(true);
+      expect(itemUpdate().stock_locations).toEqual(['A', 'B']);
+      expect(itemUpdate()).not.toHaveProperty('branch_id');
+      expect(itemUpdate()).not.toHaveProperty('branch_access');
+    });
+
+    test.each([
+      [[{ branch_id: BRANCH }, { branch_id: BRANCH }]],
+      [[{ branch_id: BRANCH, branch_access: [{ branch_id: 'other' }] }]],
+    ])('ambiguous or shared matches stop before writes (%p)', async (matches) => {
+      col.find.mockReturnValueOnce({ limit: () => ({ toArray: async () => matches }) });
+      const result = await run([row({ stock_locations: 'Rack 5' })]);
+      expect(result.status).toBe(false);
+      expect(result.data[0].row).toBe(2);
+      expect(col.insertOne).not.toHaveBeenCalled();
+      expect(col.updateOne).not.toHaveBeenCalled();
+    });
+
+    test.each([undefined, '', '  ', null, []])('blank %p keeps saved locations', async (value) => {
+      col.findOne.mockResolvedValueOnce({ _id: 'old', stock_locations: ['Rack A'] });
+      expect((await run([row({ stock_locations: value })])).status).toBe(true);
+      expect(itemUpdate()).not.toHaveProperty('stock_locations');
+    });
+
+    test.each(['x'.repeat(121), 'A\tB', Array(13).fill('A'), [42]])(
+      'invalid locations refuse the whole file before any writes (%p)',
+      async (value) => {
+        const result = await run([row(), row({ name: 'Other', stock_locations: value })]);
+        expect(result.status).toBe(false);
+        expect(result.data[0].row).toBe(3);
+        expect(result.data[0].status).toContain('stock_locations');
+        expect(col.insertOne).not.toHaveBeenCalled();
+        expect(col.updateOne).not.toHaveBeenCalled();
+      }
+    );
+  });
+
   describe('optional numeric item columns', () => {
     const blanks = {
       discount_amount: undefined,

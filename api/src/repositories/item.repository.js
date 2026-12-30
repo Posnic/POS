@@ -7629,6 +7629,18 @@ class ItemRepository extends BaseModel {
 
       for (const item of uniqueCSVRecords.values()) {
         const errorFields = [];
+        if (Object.hasOwn(item, 'stock_locations')) {
+          const raw = item.stock_locations;
+          const labels =
+            typeof raw === 'string' ? raw.split(/\r\n?|\n/).filter((s) => s.trim()) : raw;
+          try {
+            const locations = require('../helpers/stock-locations').normalize(labels ?? []);
+            if (locations.length) item.stock_locations = locations;
+            else delete item.stock_locations;
+          } catch (error) {
+            errorFields.push('stock_locations: ' + error.message);
+          }
+        }
         item.tax_type = String(item.tax_type ?? '')
           .trim()
           .toLowerCase();
@@ -7673,8 +7685,7 @@ class ItemRepository extends BaseModel {
           status: false,
           type: 'error',
           data: validationErrors,
-          message:
-            'CSV validation failed. Correct the listed required fields and numbers; nothing was imported.',
+          message: 'CSV validation failed. Correct the listed fields. Nothing was imported.',
         };
       }
 
@@ -7712,8 +7723,35 @@ class ItemRepository extends BaseModel {
             };
           }
           existing = matches[0];
+        } else if (item.stock_locations) {
+          const matches = await collection
+            .find({ ...outletFilter, name }, options)
+            .limit(2)
+            .toArray();
+          if (matches.length > 1) {
+            const status = 'Resolve duplicate items before importing stock locations.';
+            return {
+              status: false,
+              data: [{ row: rowNumbers.get(item), name, status }],
+              message: 'CSV row ' + rowNumbers.get(item) + ': ' + status + ' Nothing was imported.',
+            };
+          }
+          existing = matches[0];
         } else {
           existing = await collection.findOne({ ...outletFilter, name }, options);
+        }
+        if (
+          item.stock_locations &&
+          existing &&
+          (String(existing.branch_id) !== String(branchObjectId) ||
+            existing.branch_access?.some((b) => String(b.branch_id) !== String(branchObjectId)))
+        ) {
+          const status = 'Resolve shared items before importing stock locations.';
+          return {
+            status: false,
+            data: [{ row: rowNumbers.get(item), name, status }],
+            message: 'CSV row ' + rowNumbers.get(item) + ': ' + status + ' Nothing was imported.',
+          };
         }
 
         const index = documentsToInsert.length;
@@ -8389,6 +8427,7 @@ class ItemRepository extends BaseModel {
         const matched = existingByRow.get(items);
 
         Object.assign(updateData, dish.fields);
+        if (items.stock_locations) updateData.stock_locations = items.stock_locations;
         /* Per nutrient, not per dish: a file with only a calories column
            leaves the protein figure alone. */
         const carriedNutrition = dishColumns.mergeNutrition(
@@ -8433,6 +8472,7 @@ class ItemRepository extends BaseModel {
             unit_id: updateData.unit_id,
             unit: updateData.unit,
             ...dish.fields,
+            ...(items.stock_locations ? { stock_locations: items.stock_locations } : {}),
             ...(carriedNutrition ? { nutrition: carriedNutrition } : {}),
             updated_date: now,
             updated_by: userName,

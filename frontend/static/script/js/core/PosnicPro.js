@@ -2232,6 +2232,11 @@ PosnicPro = {
         if (!Array.isArray(rows) || !rows.length) return false;
         var fields = Object.keys(rows[0]).filter(field => field !== '_id');
         if (!fields.length) return false;
+        var itemFile = ReportTitle === 'items';
+        if (itemFile && fields.indexOf('stock_locations') < 0 &&
+            rows.some(function (row) { return Array.isArray(row.stock_locations) && row.stock_locations.length; })) {
+            fields.push('stock_locations');
+        }
         function cell(value) {
             if (value == null) return '';
             if (typeof value === 'number' && Number.isFinite(value)) return String(value);
@@ -2242,7 +2247,11 @@ PosnicPro = {
         }
         var lines = [fields.map(cell).join(',')];
         rows.forEach(function (row) {
-            lines.push(fields.map(field => cell(row[field])).join(','));
+            lines.push(fields.map(function (field) {
+                var value = row[field];
+                if (itemFile && field === 'stock_locations' && Array.isArray(value)) value = value.join('\n');
+                return cell(value);
+            }).join(','));
         });
         var blob = new Blob(['\ufeff', lines.join('\r\n')], {type: 'text/csv;charset=utf-8;'});
         PosnicPro.reportExport._download(blob, ReportTitle.replace(/ /g, '_') + '.csv');
@@ -4995,7 +5004,7 @@ PosnicPro = {
             customercategory: ['name', 'description'],
             // hsncode/hsndescription/tax_name are accepted by the server import;
             // they were missing here, which silently dropped them on re-import.
-            items: ['name', 'itemid', 'barcode_id', 'supplier_name', 'category_name', 'discount_amount', 'discount_percentage', 'tax', 'tax_type', 'tax_name', 'hsncode', 'hsndescription', 'mrp_price', 'company_price', 'selling_price', 'available_quantity', 'unit', 'sort_order'],
+            items: ['name', 'itemid', 'barcode_id', 'supplier_name', 'category_name', 'discount_amount', 'discount_percentage', 'tax', 'tax_type', 'tax_name', 'hsncode', 'hsndescription', 'mrp_price', 'company_price', 'selling_price', 'available_quantity', 'unit', 'sort_order', 'stock_locations'],
             expenses: ['amount', 'type', 'category', 'recipientname', 'approvedby', 'description'],
             employees: ['Id', 'Name', 'Phone', 'Email', 'Address', 'Country', 'State', 'City']
         };
@@ -5028,6 +5037,9 @@ PosnicPro = {
                 'unit': 'unit', 'uom': 'unit', 'units': 'unit', 'measure': 'unit', 'unit of measure': 'unit',
                 'discount_amount': 'discount_amount', 'discount amount': 'discount_amount', 'discount': 'discount_amount', 'disc': 'discount_amount', 'disc amount': 'discount_amount',
                 'discount_percentage': 'discount_percentage', 'discount %': 'discount_percentage', 'discount percent': 'discount_percentage', 'discount percentage': 'discount_percentage', 'disc %': 'discount_percentage',
+                'stock locations': 'stock_locations', 'stock location': 'stock_locations', 'stock_location': 'stock_locations',
+                'item location': 'stock_locations', 'item_location': 'stock_locations', 'item locations': 'stock_locations', 'item_locations': 'stock_locations',
+                'location': 'stock_locations', 'locations': 'stock_locations',
                 'sort_order': 'sort_order', 'sort order': 'sort_order', 'sort': 'sort_order', 'order': 'sort_order'
             }
         };
