@@ -67,6 +67,24 @@ const id = (value) =>
   value && /^[a-f\d]{24}$/i.test(String(value))
     ? String(value).toLowerCase()
     : fail('invalid_scope');
+function excludedSale(sale) {
+  return (
+    sale.training === true ||
+    sale.training === 'true' ||
+    sale.is_training === true ||
+    sale.deleted === true ||
+    sale.is_deleted === true
+  );
+}
+// Older invoices may predate snapshots. Never reinterpret an explicit value
+// using the current branch currency or minor-unit scale.
+function assertSaleCurrency(sale, branch) {
+  if (
+    (sale.currencyCode != null && sale.currencyCode !== branch.currency) ||
+    (sale.currencyDigits != null && sale.currencyDigits !== branch.currencyDigits)
+  )
+    fail('invalid_currency');
+}
 function saleContribution(sale, branch) {
   const saleId = id(sale._id),
     branchId = id(branch.id),
@@ -83,14 +101,7 @@ function saleContribution(sale, branch) {
     currencyDigits: branch.currencyDigits,
     entries: [],
   };
-  if (
-    sale.training === true ||
-    sale.training === 'true' ||
-    sale.is_training === true ||
-    sale.deleted === true ||
-    sale.is_deleted === true
-  )
-    return base;
+  if (excludedSale(sale)) return base;
   const process = sale.sale_process;
   if (['Hold', 'Cancel', 'cancel', 'Cancelled', 'cancelled', 'Void', 'Draft'].includes(process))
     return base;
@@ -99,6 +110,7 @@ function saleContribution(sale, branch) {
   if (process === 'KOT' && !['Paid', 'Partialy Paid'].includes(sale.payment_status)) return base;
   if (!['Add', 'Edit', 'Partial', 'PartialReturn', 'FullReturn', 'KOT'].includes(process))
     fail('unsupported_sale_state');
+  assertSaleCurrency(sale, branch);
   const amount = minorUnits(sale.sales_total, branch.currencyDigits);
   const date = businessDate(sale.date, branch.timezone);
   const entries = new Map();
@@ -136,4 +148,12 @@ function saleContribution(sale, branch) {
   base.entries = [...entries.values()].sort((a, b) => a.businessDate.localeCompare(b.businessDate));
   return base;
 }
-module.exports = { METRIC_VERSION, MetricError, minorUnits, businessDate, saleContribution };
+module.exports = {
+  METRIC_VERSION,
+  MetricError,
+  minorUnits,
+  businessDate,
+  excludedSale,
+  assertSaleCurrency,
+  saleContribution,
+};

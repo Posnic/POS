@@ -346,7 +346,7 @@ test('wizard drops stale progress and refuses a stale completion during register
   sync.initialSyncComplete = true;
   await harness.tick(2000);
   assert.equal(checks, 0);
-  assert.match(el('cloudError').textContent, /compatible/);
+  assert.match(el('cloudError').textContent, /update the sync service/);
   assert.equal(el('cloudConnectBtn').disabled, false);
   assert.equal(el('cloudBackBtn').disabled, false);
 });
@@ -356,4 +356,23 @@ test('new cloud account continues directly to shop setup after initial sync', as
   await harness.run(async () => ({ ok: true }), true);
   await harness.tick(2000);
   assert.deepEqual(harness.sections, ['stepQuick']);
+});
+
+test('a partial managed profile cannot be overwritten by a fresh sign-in', async () => {
+  const old = JSON.stringify({deviceId:'training',devicePolicy:{revision:4}});
+  for (const suffix of ['', '.pending']) {
+    let starts = 0;
+    let unchanged;
+    const result = await connection(async () => { starts++; return true; }, undefined, sandbox => {
+      const name = sandbox.CLOUD_CONFIG_FILE + suffix;
+      fs.writeFileSync(name,old);
+      return () => {
+        unchanged = fs.readFileSync(name,'utf8') === old &&
+          !fs.existsSync(path.join(path.dirname(name),'cloud-shop-identity.json'));
+      };
+    });
+    assert.equal(result.code,'LOCAL_SHOP_CONFLICT');
+    assert.equal(starts,0);
+    assert.equal(unchanged,true);
+  }
 });

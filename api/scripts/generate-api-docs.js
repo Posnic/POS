@@ -557,9 +557,18 @@ function buildSpec(groups, validators) {
         op.security = /^\/(context|sessions?|session\/rotate)/.test(r.path)
           ? [{ bearerAuth: [] }]
           : [];
-        op.description =
-          (op.description || '') +
-          ' Uses the separate Business authorization protocol; see BUSINESS_AUTHORIZATION.md for browser consent, PKCE and session requirements.';
+        if (r.path === '/owner/v1/recovery/compare') {
+          op.security = [{ businessOwner: [] }];
+          op.description =
+            'Read-only comparison of a recovered cash-sale-v1 receipt. Requires an enabled managed owner session. ' +
+            'See BUSINESS_AUTHORIZATION.md for the exact JSON fields and per-record results.';
+          op.responses[403] = { description: 'Feature disabled or owner scope denied' };
+          op.responses[422] = { description: 'Unsupported receipt comparison' };
+        } else {
+          op.description =
+            (op.description || '') +
+            ' Uses the separate Business authorization protocol; see BUSINESS_AUTHORIZATION.md for browser consent, PKCE and session requirements.';
+        }
       }
       if (op.requestBody) documented++;
       else undocumented++;
@@ -591,6 +600,11 @@ function buildSpec(groups, validators) {
       components: {
         securitySchemes: {
           bearerAuth: { type: 'http', scheme: 'bearer', bearerFormat: 'JWT' },
+          businessOwner: {
+            type: 'http',
+            scheme: 'bearer',
+            description: 'Managed read-only Posnic Business owner session',
+          },
         },
       },
       security: [{ bearerAuth: [] }],

@@ -6442,5 +6442,8 @@
   "lang_sl_pending": "Tisková úloha čeká. Před dalším tiskem zkontrolujte tiskárnu a tiskovou frontu.",
   "lang_po_converted_copy": "Soubory PDF do 20 stran. Ukládá se pouze převedená kopie. Originál si ponechte.",
   "lang_purchase_stock_hint": "Zrušte zaškrtnutí, pokud jste tyto položky již přidali přes Quick Stock nebo ve skladu.",
-  "lang_purchase_stock_separate": "Zásoby zaevidovány samostatně"
+  "lang_purchase_stock_separate": "Zásoby zaevidovány samostatně",
+  "lang_register_close_unconfirmed": "Uzavření nebylo potvrzeno. Před dalším pokusem zkontrolujte pokladnu.",
+  "lang_register_count_precision": "Zadejte nezápornou částku. Nejvyšší počet desetinných míst",
+  "lang_register_count_unconfirmed": "Přepočet nebyl potvrzen. Znovu načtěte pokladnu a zkontrolujte uloženou částku."
 }

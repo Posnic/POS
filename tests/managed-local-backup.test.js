@@ -131,3 +131,44 @@ test('managed copies detect stock changes, new sales and added collections betwe
   collections.push({ name: 'sales', type: 'collection' });
   await assert.rejects(manager._checkCopySource(db, before), /Data changed/);
 });
+
+test('late or detached owner copies cannot publish an archive', async t => {
+  const now = Date.now();
+  t.mock.method(Date, 'now', () => now);
+  const before = process.env.POSNIC_PORTABLE_BACKUP_DB;
+  process.env.POSNIC_PORTABLE_BACKUP_DB = 'training';
+  t.after(() => {
+    if (before === undefined) delete process.env.POSNIC_PORTABLE_BACKUP_DB;
+    else process.env.POSNIC_PORTABLE_BACKUP_DB = before;
+  });
+  const replies = [];
+  const child = Object.assign(new EventEmitter(), { connected: true, send: msg => replies.push(msg) });
+  const result = { success: true, verifiedAtCreation: true, portable: {archive: Buffer.from('sample'), envelope: 'sealed'} };
+  const cfg = {deviceId:'till', devicePolicy:{revision:3}};
+  let release;
+  const manager = new Manager({backup: () => new Promise(resolve => { release = resolve; })});
+  manager.child = child;
+  manager._listenForBackup(child, cfg, manager._generation);
+  const job = {type:'local-backup-v1',deviceId:'till',revision:3,publicKey:'test',expiresAt:now+1000};
+  const send = patch => child.emit('message',{...job,id:randomUUID(),...patch});
+  send({revision:4});
+  assert.equal(release,undefined);
+  send();
+  Date.now.mock.mockImplementation(() => now+1000);
+  release(result);
+  await new Promise(resolve => setImmediate(resolve));
+  assert.deepEqual(replies,[]);
+  Date.now.mock.mockImplementation(() => now);
+  send();
+  child.connected = false;
+  release(result);
+  await new Promise(resolve => setImmediate(resolve));
+  assert.deepEqual(replies,[]);
+  child.connected = true;
+  send();
+  release(result);
+  await new Promise(resolve => setImmediate(resolve));
+  assert.equal(replies.length,1);
+  assert.equal(replies[0].archive,result.portable.archive.toString('base64'));
+  assert.equal(replies[0].envelope,'sealed');
+});

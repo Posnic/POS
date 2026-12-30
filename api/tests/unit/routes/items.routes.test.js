@@ -144,6 +144,18 @@ describe('branch stock and expiry responses', () => {
     });
   });
 
+  test('explicit item denial also applies to a privileged till account', async () => {
+    const route = router.stack.find((layer) => layer.route?.path === '/expiryReminders').route;
+    const db = { collection: jest.fn() };
+    const user = { usertype: 'super_admin', access: { item: { read: false } } };
+    const key = '1'.repeat(24);
+    const tenantContext = { branchId: key, licenseId: key };
+    const res = { status: jest.fn().mockReturnThis(), json: jest.fn() };
+    await route.stack[0].handle({ user, db, tenantContext }, res, jest.fn());
+    expect(db.collection).not.toHaveBeenCalled();
+    expect(res.status).toHaveBeenCalledWith(403);
+  });
+
   test('invalid stock preference remains a validation failure', async () => {
     const error = await handle('/stockPreference', 'put', {
       user: { usertype: 'admin' },

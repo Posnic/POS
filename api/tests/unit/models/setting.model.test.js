@@ -2321,3 +2321,179 @@ describe('recoverable recycle-bin records', () => {
     expect(col.deleteMany).not.toHaveBeenCalled();
   });
 });
+
+describe('starter locale currency', () => {
+  function fixture(code) {
+    const model = makeModel();
+    const branch = {
+      country: 'Canada',
+      currency: '$',
+      currency_text: code || '$',
+      currency_type: '$',
+      currency_value: [{ currency_text: code || '$', currency_sign: '$' }],
+    };
+    const write = jest.fn(async (filter, update) => {
+      Object.assign(branch, update.$set);
+      return branch;
+    });
+    const read = jest.fn(async () => ({ ...branch }));
+    model.getCollection = async () => ({ findOne: read, findOneAndUpdate: write });
+    return { model, branch, read, write };
+  }
+
+  test('a currency-only update preserves the outlet and its date preferences', async () => {
+    const { model, branch } = fixture('USD');
+    branch.time_zone = 'America/Toronto';
+    branch.client_dateformat = 'yyyy-mm-dd';
+    expect(
+      (await model.updateStarterLocale({ currencyTextname: 'CAD', currencyText: '$' })).status
+    ).toBe(true);
+    expect(branch).toMatchObject({
+      country: 'Canada',
+      time_zone: 'America/Toronto',
+      client_dateformat: 'yyyy-mm-dd',
+      currency_text: 'CAD',
+    });
+  });
+
+  test('an incomplete first setup does not write any changes', async () => {
+    const { model, read, write } = fixture('USD');
+    read.mockResolvedValue({});
+    for (const input of [{ setting_country: 'Canada' }, { currency_setting: 'CAD' }]) {
+      expect((await model.updateStarterLocale(input)).status).toBe(false);
+    }
+    expect(write).not.toHaveBeenCalled();
+  });
+
+  const { policy, snapshot } = require('../../../src/utils/currency');
+
+  test.each([
+    { currencyCode: 'USD' },
+    { currency_code: 'USD' },
+    { currencyCode: 'USD', currency_code: 'USD' },
+    { currencyDigits: 2 },
+    { currency_digits: 2 },
+    { currencyCode: 'USD', currency_digits: 2 },
+    { currency_code: 'USD', currencyDigits: 2 },
+    { currencyCode: 'USD', currency_code: 'CAD', currencyDigits: 2, currency_digits: 2 },
+    {},
+  ])('explicit KWD selection reconciles existing fields %j', async (fields) => {
+    const { model, branch } = fixture('USD');
+    Object.assign(branch, fields);
+    const aliases = ['currencyCode', 'currency_code', 'currencyDigits', 'currency_digits'];
+    const historical = snapshot(branch);
+    const result = await model.updateStarterLocale({
+      currency_setting: 'Kuwaiti Dinar / KWD',
+      currencyTextname: 'KWD',
+      currencyText: 'KD',
+    });
+    expect(result.status).toBe(true);
+    expect(policy(branch)).toMatchObject({ currencyCode: 'KWD', currencyDigits: 3 });
+    expect(aliases.filter((key) => Object.hasOwn(branch, key)).sort()).toEqual(
+      Object.keys(fields).sort()
+    );
+    for (const field of Object.keys(fields)) {
+      expect(branch[field]).toBe(/digits/i.test(field) ? 3 : 'KWD');
+    }
+    expect(historical).toMatchObject({ currencyCode: 'USD', currencyDigits: 2 });
+  });
+
+  test.each(['currencyCode', 'currency_code'])(
+    'a CAD save replaces stale USD in %s',
+    async (key) => {
+      const { model, branch } = fixture('USD');
+      branch[key] = 'USD';
+      const saved = await model.updateStarterLocale({ currencyTextname: 'CAD', currencyText: '$' });
+      expect(saved.data.currency_text).toBe('CAD');
+      expect(policy(branch).currencyCode).toBe('CAD');
+    }
+  );
+
+  test.each(['currencyDigits', 'currency_digits'])(
+    'same code preserves %s override',
+    async (key) => {
+      const { model, branch } = fixture('USD');
+      branch[key] = 0;
+      const result = await model.updateStarterLocale({
+        currencyTextname: 'USD',
+        currencyText: '$',
+      });
+      expect(result.status).toBe(true);
+      expect(policy(branch).currencyDigits).toBe(0);
+    }
+  );
+
+  test('a concurrent currency change prevents a stale save', async () => {
+    const { model, branch, read, write } = fixture('USD');
+    branch.currency_code = 'USD';
+    write.mockResolvedValueOnce(null);
+    const result = await model.updateStarterLocale({ currencyTextname: 'CAD' });
+    const [scope] = read.mock.calls[0];
+    expect(String(scope._id)).toBe(BRANCH_ID);
+    expect(String(scope.license)).toBe(LICENSE_ID);
+    expect(write.mock.calls[0][0]).toMatchObject({
+      currency_code: { $exists: true, $eq: 'USD' },
+      currencyCode: { $exists: false },
+      currencyDigits: { $exists: false },
+      currency_digits: { $exists: false },
+      currency_text: { $exists: true, $eq: 'USD' },
+    });
+    expect(result.status).toBe(false);
+  });
+
+  test('a symbol alone cannot change stored aliases', async () => {
+    const { model, branch } = fixture('CAD');
+    const aliases = { currency_code: 'CAD', currencyDigits: 3 };
+    Object.assign(branch, aliases);
+    await model.updateStarterLocale({ currencyTextname: '$', currencyText: '$' });
+    expect(branch).toMatchObject(aliases);
+  });
+
+  test.each(['USD', 'CAD', ''])('symbol-only save keeps stored currency %s', async (code) => {
+    const { model, branch, write } = fixture(code);
+    const result = await model.updateStarterLocale({
+      currencyText: '$',
+      currencyTextname: '$',
+      currency_setting: '',
+      time_zone: 'America/New_York',
+    });
+    expect(result.status).toBe(true);
+    expect(branch.currency_text).toBe(code || '$');
+    expect(branch.currency_value[0].currency_text).toBe(code || '$');
+    expect(result.data.currency_text).toBe(code || '$');
+    expect(branch.time_zone).toBe('America/New_York');
+    const [filter, update] = write.mock.calls[0];
+    expect(String(filter._id)).toBe(BRANCH_ID);
+    expect(String(filter.license)).toBe(LICENSE_ID);
+    expect(update.$set).not.toHaveProperty('currency');
+    expect(update.$set).not.toHaveProperty('currency_value');
+  });
+
+  test('omitted currency fields preserve a non-dollar selection and stamp the save', async () => {
+    const { model, branch, write } = fixture('KWD');
+    const before = branch.currency_value;
+    const result = await model.updateStarterLocale({ time_zone: 'Asia/Kuwait' });
+    expect(result.data.currency_text).toBe('KWD');
+    expect(branch.currency_value).toBe(before);
+    expect(write.mock.calls[0][1].$set.updated_date).toBeInstanceOf(Date);
+  });
+
+  test('a missing scoped branch does not report success', async () => {
+    const { model, write } = fixture('USD');
+    write.mockResolvedValueOnce(null);
+    const result = await model.updateStarterLocale({ currency_type: '$' });
+    expect(result.status).toBe(false);
+  });
+
+  test('explicitly selecting another dollar currency still changes it', async () => {
+    const { model, branch } = fixture('USD');
+    const result = await model.updateStarterLocale({
+      currencyText: '$',
+      currencyTextname: 'CAD',
+      currency_setting: 'Canadian Dollar / CAD or $',
+    });
+    expect(result.status).toBe(true);
+    expect(branch.currency_value[0].currency_text).toBe('CAD');
+    expect(result.data.currency_text).toBe('Canadian Dollar / CAD or $');
+  });
+});

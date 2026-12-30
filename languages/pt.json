@@ -6523,5 +6523,8 @@
   "lang_sl_pending": "Impressão pendente. Verifique a impressora e a fila antes de imprimir novamente.",
   "lang_po_converted_copy": "PDFs de até 20 páginas. Apenas uma cópia convertida é salva. Guarde o original.",
   "lang_purchase_stock_hint": "Desmarque se já adicionou estes itens em Quick Stock ou no Inventário.",
-  "lang_purchase_stock_separate": "Estoque registrado separadamente"
+  "lang_purchase_stock_separate": "Estoque registrado separadamente",
+  "lang_register_close_unconfirmed": "Fecho não confirmado. Verifique a caixa antes de tentar novamente.",
+  "lang_register_count_precision": "Introduza um valor não negativo. Número máximo de casas decimais",
+  "lang_register_count_unconfirmed": "Contagem não confirmada. Recarregue a caixa e verifique o montante guardado."
 }

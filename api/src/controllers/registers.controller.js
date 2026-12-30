@@ -34,6 +34,10 @@ class RegistersController extends BaseController {
     if (!this.registerModel) return;
 
     const user = req.user || {};
+    this.registerModel.ownSessionsOnly =
+      !['super_admin', 'owner', 'admin', 'manager', 'store_manager'].includes(
+        String(user.usertype || user.role || '').toLowerCase()
+      ) && !this.checkPermission('user', 'read', user);
 
     const branchParam =
       req.tenantContext?.branchId ||
@@ -183,7 +187,6 @@ class RegistersController extends BaseController {
     return { starting_date: range.start_date, ending_date: range.end_date };
   }
 
-  // PHP: registerReportTable()
   async registerReportTable(req, res) {
     try {
       await this.setRequestContext(req);
@@ -504,7 +507,7 @@ class RegistersController extends BaseController {
       if (result.status === true) {
         return this.success(res, result.data, result.message);
       } else {
-        return this.error(res, result.message, 404, result.data);
+        return this.error(res, result.message, result.statusCode || 404, result.data);
       }
     } catch (error) {
       console.error('Error in RegistersController.registerPaymentNote:', error);
@@ -542,6 +545,9 @@ class RegistersController extends BaseController {
   async getRegisterReportDetails(req, res) {
     try {
       await this.setRequestContext(req);
+      if (!this.checkPermission('report', 'read', req.user)) {
+        return this.error(res, 'Unauthorized', 403);
+      }
       const data = {
         ...(await this.reportRange(req)),
         register_id: req.query.register,
@@ -570,6 +576,9 @@ class RegistersController extends BaseController {
   async getRegisterReportPdfDetails(req, res) {
     try {
       await this.setRequestContext(req);
+      if (!this.checkPermission('report', 'read', req.user)) {
+        return this.error(res, 'Unauthorized', 403);
+      }
       const data = {
         ...(await this.reportRange(req)),
         register_id: req.query.register,
@@ -639,7 +648,7 @@ class RegistersController extends BaseController {
       if (result.status === true) {
         return this.success(res, result.data, result.message);
       } else {
-        return this.error(res, result.message, 404, result.data);
+        return this.error(res, result.message, result.statusCode || 404, result.data);
       }
     } catch (error) {
       console.error('Error in RegistersController.deleteCashDenomination:', error);

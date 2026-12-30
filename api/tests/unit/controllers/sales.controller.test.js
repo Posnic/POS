@@ -1841,6 +1841,37 @@ describe('SalesController', () => {
 
   // ── returnSales ───────────────────────────────────────────────────────────────
   describe('returnSales', () => {
+    test('only server review metadata reaches the confirmation guard', async () => {
+      const req = mockReq({
+        body: { sales_id: VALID_ID, expectedRefund: 999, mobileReviewId: 'untrusted' },
+        mobileReviewId: VALID_ID,
+        handsetDevice: 'handset',
+        assistExpectedRefund: 125,
+        assistRefundVersion: 'a'.repeat(64),
+        assistRefundExpires: new Date(Date.now() + 60000),
+        verifyAssistRefund: jest.fn(),
+      });
+      await ctrl.returnSales(req, mockRes());
+      expect(salesService.returnSalesOrder).toHaveBeenCalledWith(
+        req.body,
+        expect.objectContaining({
+          mobileReviewId: VALID_ID,
+          reviewDevice: 'handset',
+          expectedRefund: 125,
+          expectedVersion: req.assistRefundVersion,
+          reviewExpires: req.assistRefundExpires,
+          beforeRefund: req.verifyAssistRefund,
+        })
+      );
+    });
+
+    test('a preview flag never reaches the refund processor', async () => {
+      const res = mockRes();
+      await ctrl.returnSales(mockReq({ body: { sale_id: VALID_ID, preview: true } }), res);
+      expect(res.status).toHaveBeenCalledWith(400);
+      expect(salesService.returnSalesOrder).not.toHaveBeenCalled();
+    });
+
     test('200 success', async () => {
       const res = mockRes();
       await ctrl.returnSales(mockReq({ body: { sale_id: VALID_ID, return_items: [] } }), res);

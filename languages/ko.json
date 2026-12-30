@@ -6445,5 +6445,8 @@
   "lang_sl_pending": "인쇄 대기 중입니다. 다시 인쇄하기 전에 프린터와 인쇄 대기열을 확인하세요.",
   "lang_po_converted_copy": "PDF는 최대 20페이지까지 가능합니다. 변환된 사본만 저장됩니다. 원본을 보관하세요.",
   "lang_purchase_stock_hint": "Quick Stock 또는 재고 관리에서 이미 이 품목을 추가했다면 선택을 해제하세요.",
-  "lang_purchase_stock_separate": "재고가 별도로 기록되었습니다"
+  "lang_purchase_stock_separate": "재고가 별도로 기록되었습니다",
+  "lang_register_close_unconfirmed": "마감이 확인되지 않았습니다. 다시 시도하기 전에 계산대를 확인하세요.",
+  "lang_register_count_precision": "0 이상의 금액을 입력하세요. 최대 소수 자릿수",
+  "lang_register_count_unconfirmed": "집계가 확인되지 않았습니다. 계산대를 새로고침하고 저장된 금액을 확인하세요."
 }

@@ -1338,6 +1338,10 @@ PosnicPro = {
                 sec.rows.forEach(function (r) { cols = Math.max(cols, r.cells.length); });
                 if (!cols) { return; }
                 var tableW = W - M * 2;
+                var registerHistory = elId === '#registerreport_new' || elId === 'registerreport_new';
+                // The register table ends with float, expected, counted, difference and card.
+                // Currency codes and unknown counts make numeric guessing unreliable.
+                var registerMoney = function (c) { return registerHistory && cols === 9 && c >= 4; };
 
                 var fs = 8.3, maxW = [], numCount = [], bodyRows = 0;
                 for (var attempt = 0; attempt < 6; attempt++) {
@@ -1349,6 +1353,10 @@ PosnicPro = {
                         r.cells.forEach(function (cell, c) {
                             var measured = doc.getTextWidth(ex._pdfText(cell)) + padX * 2 + 2;
                             var w = (ri === 0 && sec.rows.length > 1) ? Math.min(measured, 22) : Math.min(measured, 70);
+                            if (registerHistory) {
+                                if (ri === 0) w = Math.max(w, 12);
+                                else if (registerMoney(c)) w = Math.min(w, 24);
+                            }
                             if (w > maxW[c]) { maxW[c] = w; }
                             if (ri > 0 && ex._isNum(cell)) { numCount[c] += 1; }
                         });
@@ -1359,7 +1367,7 @@ PosnicPro = {
                 }
                 var lineH = fs * 0.47;
                 var rightCol = maxW.map(function (_, c) {
-                    return bodyRows > 0 && numCount[c] >= bodyRows * 0.6;
+                    return registerMoney(c) || (bodyRows > 0 && numCount[c] >= bodyRows * 0.6);
                 });
                 var wSum = maxW.reduce(function (a, b) { return a + b; }, 0);
                 var scaleW = wSum > tableW ? tableW / wSum : 1;
@@ -1392,7 +1400,8 @@ PosnicPro = {
                             if (doc.getTextWidth(ln) <= wAvail) { lines.push(ln); }
                             else { chunkFit(ln, wAvail).forEach(function (p2) { lines.push(p2); }); }
                         });
-                        return lines.slice(0, 3);
+                        // A translated missing-currency label can wrap before the value.
+                        return registerMoney(c) ? lines : lines.slice(0, 3);
                     });
                     var maxLines = 1;
                     linesPer.forEach(function (l) { maxLines = Math.max(maxLines, l.length); });
@@ -1428,15 +1437,28 @@ PosnicPro = {
             if (typeof doc.putTotalPages === 'function') { doc.putTotalPages(totalAlias); }
             return doc;
         },
-        _withPdf: function (elId, meta, use) {
+        _withPdf: function (elId, meta, use, cancel) {
+            // The picker, date or outlet can change while the PDF bundle loads.
+            var register = elId === '#registerreport_new' || elId === 'registerreport_new';
+            var ready = register && PosnicPro.registerreport?.listReady;
+            function failed() {
+                if (cancel) cancel();
+                PosnicPro.alert('error', PosnicPro.i18n.t('lang_pdf_tools_not_loaded_refresh_and_retry', 'PDF tools not loaded - refresh and retry.'));
+            }
             PosnicPro.lazy.load('jspdf').then(function () {
+                if (register && (!ready || ready !== PosnicPro.registerreport?.listReady || !ready())) {
+                    if (cancel) cancel();
+                    PosnicPro.alert('warning', PosnicPro.i18n.t('lang_run_the_report_first_then_export_it', 'Run the report first, then export it.'));
+                    return;
+                }
                 var C = (window.jspdf && typeof window.jspdf.jsPDF === 'function') ? window.jspdf.jsPDF
                     : (typeof window.jsPDF === 'function') ? window.jsPDF
                     : (typeof window.jspdf === 'function') ? window.jspdf : null;
-                if (!C) { PosnicPro.alert('error', PosnicPro.i18n.t('lang_pdf_tools_not_loaded_refresh_and_retry', 'PDF tools not loaded - refresh and retry.')); return; }
+                if (!C) return failed();
                 var doc = PosnicPro.reportExport._buildDoc(elId, meta, C);
-                if (doc) { use(doc); }
-            });
+                if (doc) use(doc);
+                else if (cancel) cancel();
+            }, failed);
         },
         pdf: function (elId, meta) {
             PosnicPro.reportExport._withPdf(elId, meta, function (doc) {
@@ -1646,7 +1668,7 @@ PosnicPro = {
      * shows. runAsync(done) MUST call done() when the export has finished
      * reading the DOM; a failsafe restores the view after 25s regardless.
      */
-    _fullExportRun: function (cfg, runAsync, fallback) {
+    _fullExportRun: function (cfg, runAsync, fallback, cancel) {
         var spec = null;
         (cfg.full || []).forEach(function (f) {
             if (!spec && (!f.when || $(f.when).hasClass('active'))) { spec = f; }
@@ -1654,6 +1676,7 @@ PosnicPro = {
         if (!spec) { fallback(); return; }
         var register = spec.table === '#view_registerreport' ? PosnicPro.registerreport : null;
         function unavailable() {
+            if (cancel) cancel();
             PosnicPro.alert('error', PosnicPro.i18n.t('lang_could_not_load_every_report_row_for_export', 'Could not load every report row for export. Please try again.'));
         }
         if (register && !register.listReady?.()) { unavailable(); return; }
@@ -1678,6 +1701,8 @@ PosnicPro = {
             restored = true;
             $opt.remove();
             $per.val(perBefore);
+            // Do not send the previous outlet's page number to a replacement report.
+            if (register && register.listRequest !== registerRequest) return;
             $table.data('current_page', pageBefore);
             loader.call(owner);
         };
@@ -1730,12 +1755,20 @@ PosnicPro = {
         if (kind === 'email') {
             // the email modal builds its PDF at Send-click; the full-load
             // wrap rides the builder so the send also carries every row
+            var registerEmail = cfg.root === '#registerreport_new';
+            var selected = registerEmail && PosnicPro.registerreport?.listReady;
             ex.email(cfg.root, meta, cfg.full ? function (cb) {
+                function cancelEmail() { $('#report_email_send').prop('disabled', false); }
+                if (registerEmail && (!selected || selected !== PosnicPro.registerreport?.listReady || !selected())) {
+                    cancelEmail();
+                    PosnicPro.alert('warning', PosnicPro.i18n.t('lang_run_the_report_first_then_export_it', 'Run the report first, then export it.'));
+                    return;
+                }
                 PosnicPro._fullExportRun(cfg, function (done) {
-                    ex._withPdf(cfg.root, meta, function (doc) { cb(doc); done(); });
+                    ex._withPdf(cfg.root, meta, function (doc) { cb(doc); done(); }, function () { done(); cancelEmail(); });
                 }, function () {
-                    ex._withPdf(cfg.root, meta, cb);
-                });
+                    ex._withPdf(cfg.root, meta, cb, cancelEmail);
+                }, cancelEmail);
             } : undefined);
             return false;
         }
@@ -1744,7 +1777,7 @@ PosnicPro = {
                 ex._withPdf(cfg.root, meta, function (doc) {
                     doc.save((meta.filename || 'report') + '.pdf');
                     done();
-                });
+                }, done);
             }, function () { ex.pdf(cfg.root, meta); });
             return false;
         }
@@ -1946,7 +1979,7 @@ PosnicPro = {
             var $dd = $('#dropdown-notification');
             if (!$dd.length) return;
             if (PosnicPro.expiryReminders) PosnicPro.expiryReminders.init();
-            var counterBox = $('<section class="px-3 py-2" hidden></section>').insertBefore('#bell_feed_list');
+            var counterBox = $('<section class="counter-inbox px-3 py-2" hidden></section>').insertBefore('#bell_feed_list');
             var generation = 0, currentSession, lastCheck = 0, lastRequest = 0;
             var transientStatuses = [0, 500, 502, 503, 504];
             var quiet = transientStatuses.concat([403, 404]);
@@ -1994,48 +2027,107 @@ PosnicPro = {
                 generation++;
                 counterBox.empty().prop('hidden', true);
             }
-            function loadInbox(before) {
+            function loadInbox(before, keyboardPage, unanswered, session) {
                 if (!PosnicPro.counterInboxEnabled || !counterBox.length) return;
                 var version = ++generation;
+                function focusPage(target) {
+                    // A cashier may have moved back to the scanner during the request.
+                    if (keyboardPage && document.activeElement === document.body) target.trigger('focus');
+                }
                 function pageButton(label, cursor) {
-                    $('<button type="button" class="btn btn-sm btn-light">').text(label).appendTo(counterBox).one('click', function (event) {
+                    var button = $('<button type="button" class="btn btn-sm btn-light">').text(label).appendTo(counterBox).one('click', function (event) {
                         event.stopPropagation();
                         $(this).remove();
-                        if (version === generation) loadInbox(cursor);
+                        if (version === generation) loadInbox(cursor, event.detail === 0, unanswered, session || currentSession);
                     });
+                    focusPage(button);
                 }
-                PosnicPro.get({url:'registers/counterMessages', data:before ? {before:before,session:currentSession} : {}, quietStatuses:quiet, timeout:15000}, function (reply) {
+                var query = {};
+                if (session) query.session = session;
+                if (before) query.before = before;
+                if (unanswered) query.unanswered = '1';
+                PosnicPro.get({url:'registers/counterMessages', data:query, quietStatuses:quiet, timeout:15000}, function (reply) {
                     if (version !== generation) return;
                     var data = reply.data;
-                    if (!data || !Array.isArray(data.messages) || (before && currentSession !== data.session)) return clearInbox();
+                    if (!data || !Array.isArray(data.messages) || (session && session !== data.session) ||
+                        (unanswered && !data.canFilter)) return clearInbox();
                     currentSession = data.session;
-                    if (!before) counterBox.empty().append($('<strong>').text(PosnicPro.i18n.t('lang_counter_messages', 'Counter messages')));
-                    if (!before && data.asOf) $('<small class="d-block">').text(PosnicPro.i18n.t('lang_last_updated', 'Last updated')+' '+new Date(data.asOf).toLocaleString()).appendTo(counterBox);
-                    counterBox.prop('hidden', !before && !data.messages.length);
-                    data.messages.forEach(function (message) {
-                        var row = $('<div class="py-2 border-bottom">').appendTo(counterBox);
-                        $('<p class="mb-1">').css({whiteSpace:'pre-wrap',overflowWrap:'anywhere'}).text(message.text).appendTo(row);
-                        var state = $('<small class="d-block">').appendTo(row);
-                        state.text(new Date(message.createdAt).toLocaleString() +
-                            (message.acknowledgedAt ? ' · ' + PosnicPro.i18n.t('lang_counter_acknowledged', 'Acknowledged') : message.closedAt ? ' · ' + PosnicPro.i18n.t('lang_closed', 'Closed') : ' · ' + PosnicPro.i18n.t('lang_mark_new', 'New')));
+                    var now = new Date();
+                    function compactTime(value) {
+                        var date = new Date(value);
+                        var today = date.toDateString() === now.toDateString();
+                        var format = today ? {hour:'numeric', minute:'2-digit'} : {day:'numeric', month:'short'};
+                        if (date.getFullYear() !== now.getFullYear()) format.year = 'numeric';
+                        return $('<time>').attr('title', date.toLocaleString()).text(date.toLocaleString(undefined, format));
+                    }
+                    if (!before) {
+                        var heading = $('<header>').appendTo(counterBox.empty());
+                        $('<strong>').text(PosnicPro.i18n.t('lang_counter_messages', 'Counter messages')).appendTo(heading);
+                        if (data.asOf) {
+                            var updated = PosnicPro.i18n.t('lang_last_updated', 'Last updated');
+                            $('<span>').text(updated + ' ').append(compactTime(data.asOf)).appendTo(heading);
+                        }
+                    }
+                    if (!before && data.canFilter && (unanswered || data.messages.length)) {
+                        var filters = $('<div class="counter-filters" role="group">')
+                            .attr('aria-label', PosnicPro.i18n.t('lang_counter_messages', 'Counter messages')).appendTo(counterBox);
+                        function option(label, onlyNew) {
+                            var active = onlyNew === !!unanswered;
+                            var choice = $('<button type="button">').attr('aria-pressed', String(active))
+                                .text(label).appendTo(filters).on('click', function (event) {
+                                    event.stopPropagation();
+                                    if (active || currentSession !== data.session) return;
+                                    $('<small role="status">').text(PosnicPro.i18n.t('lang_loading_4', 'Loading ...'))
+                                        .appendTo(counterBox.empty());
+                                    loadInbox(null, event.detail === 0, onlyNew, data.session);
+                                });
+                            if (active) focusPage(choice);
+                        }
+                        option(PosnicPro.i18n.t('lang_report_all', 'All'), false);
+                        option(PosnicPro.i18n.t('lang_mark_new', 'New'), true);
+                        if (!data.messages.length) {
+                            $('<small role="status">').text(PosnicPro.i18n.t('lang_no_records', 'No Records')).appendTo(counterBox);
+                        }
+                    }
+                    counterBox.prop('hidden', !before && !unanswered && !data.messages.length);
+                    data.messages.forEach(function (message, index) {
+                        var row = $('<div class="counter-note" role="group">').appendTo(counterBox);
+                        row.prop('hidden', !before && index >= 3);
+                        var subject = $('<p dir="auto">').text(message.text).appendTo(row);
+                        subject.attr('id', 'counter-note-' + counterBox.children('.counter-note').length);
+                        row.attr('aria-labelledby', subject.attr('id'));
+                        compactTime(message.createdAt).appendTo(row);
+                        if (keyboardPage && index === 0) focusPage(row.attr('tabindex', '-1'));
+                        var state = $('<small role="status" tabindex="-1">').appendTo(row);
+                        if (message.acknowledgedAt) state.text(PosnicPro.i18n.t('lang_counter_acknowledged', 'Acknowledged'));
+                        else if (message.closedAt) state.text(PosnicPro.i18n.t('lang_closed', 'Closed'));
+                        else if (!message.queued) {
+                            row.addClass('is-new');
+                            state.addClass('sr-only').text(PosnicPro.i18n.t('lang_mark_new', 'New'));
+                        }
                         function action(label, verb) {
-                            $('<button type="button" class="btn btn-sm btn-light mr-1">').text(label).appendTo(row).on('click', function (event) {
+                            $('<button type="button">').addClass('counter-' + verb).text(label).appendTo(row).on('click', function (event) {
                                 event.stopPropagation();
+                                var keyboard = event.detail === 0;
+                                var control = this;
                                 row.find('button').prop('disabled', true);
                                 function failed(xhr) {
                                     if (currentSession !== data.session) return;
                                     if (xhr && !isTemporary(xhr)) return denyInbox();
                                     row.find('button').prop('disabled', false);
-                                    state.text(PosnicPro.i18n.t('lang_desktop_retry', 'Try again'));
+                                    state.removeClass('sr-only').text(PosnicPro.i18n.t('lang_desktop_retry', 'Try again'));
+                                    if (keyboard && document.activeElement === document.body) control.focus();
                                 }
                                 PosnicPro.request({url:'registers/counterMessages',method:'POST',quietStatuses:quiet,
                                     data:JSON.stringify({id:message.id,session:data.session,action:verb})}, function (answer) {
                                     if (currentSession && currentSession !== data.session) return;
                                     if (!answer.data || (!answer.data.recorded && !answer.data.queued)) return failed();
-                                    row.find('button').remove();
+                                    row.removeClass('is-new').find('button').remove();
+                                    state.removeClass('sr-only');
                                     lastCheck = 0;
                                     feed.checkCounters(false);
                                     state.text(answer.data.queued ? PosnicPro.i18n.t('lang_branch_request_queued', 'Queued on this till. It will send when sync is online.') : verb === 'close' ? PosnicPro.i18n.t('lang_closed', 'Closed') : PosnicPro.i18n.t('lang_counter_acknowledged', 'Acknowledged'));
+                                    if (keyboard && document.activeElement === document.body) state.trigger('focus');
                                 },failed);
                             });
                         }
@@ -2045,7 +2137,21 @@ PosnicPro = {
                             if (!message.closedAt) action(PosnicPro.i18n.t('lang_close', 'Close'),'close');
                         }
                     });
-                    if (data.next) pageButton(PosnicPro.i18n.t('lang_load_more', 'Load more'), data.next);
+                    function olderPage() {
+                        if (data.next) pageButton(PosnicPro.i18n.t('lang_load_more', 'Load more'), data.next);
+                    }
+                    if (!before && data.messages.length > 3) {
+                        var more = $('<button type="button" class="counter-more">')
+                            .text(PosnicPro.i18n.t('lang_load_more', 'Load more')).appendTo(counterBox);
+                        more.one('click', function (event) {
+                            event.stopPropagation();
+                            if (version !== generation) return;
+                            var hidden = counterBox.children('.counter-note[hidden]').prop('hidden', false);
+                            more.remove();
+                            olderPage();
+                            if (event.detail === 0) hidden.first().attr('tabindex', '-1').trigger('focus');
+                        });
+                    } else olderPage();
                 }, function (xhr) {
                     if (version !== generation) return;
                     if (!isTemporary(xhr)) return denyInbox();

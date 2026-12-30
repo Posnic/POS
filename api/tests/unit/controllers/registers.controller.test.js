@@ -16,8 +16,7 @@
  *  - registerInDetail / deleteCashInOut failure path: 400 (not 404)
  *  - registerSaleDetails: passes entire result object (not result.data) to success/error response
  *  - registeropendateFilter: uses custom user.register.length check — NOT checkPermission
- *  - registerReportTable: ONLY method with checkPermission("report", "read")
- *    → default read=true for all authenticated users; only null user triggers 401
+ *  - Register history table, summary and PDF require report read access.
  *
  * Mocked dependencies:
  *  - ../../../src/services/register.service       (auto-mock — class)
@@ -165,6 +164,13 @@ beforeEach(() => {
 // =============================================================================
 // setRequestContext — branch fetch from DB when user.branch_name is absent
 // =============================================================================
+
+test('each request gets a separate register model and service', () => {
+  const left = ctrl.forRequest();
+  const right = ctrl.forRequest();
+  expect(left.registerModel).not.toBe(right.registerModel);
+  expect(left.service).not.toBe(right.service);
+});
 
 describe('setRequestContext (internal helper)', () => {
   test('fetches branch_name from branchesService when user has no branch_name', async () => {
@@ -326,8 +332,21 @@ describe('getcashField', () => {
 
 // =============================================================================
 // registerReportTable
-// ONLY method with checkPermission check
+// Register history permissions
 // =============================================================================
+
+test.each([
+  ['registerReportTable', 'registerReportPage'],
+  ['getRegisterReportDetails', 'getRegisterReportDetailsPage'],
+  ['getRegisterReportPdfDetails', 'getRegisterReportPdfDetails'],
+])('%s requires report access before reading register history', async (route, method) => {
+  ctrl.service[method] = jest.fn();
+  const user = { usertype: 'staff', access: { sales: { read: true }, report: { read: false } } };
+  const res = mockRes();
+  await ctrl[route](mockReq({ user, query: { register: VALID_REG_ID } }), res);
+  expect(res.status).toHaveBeenCalledWith(403);
+  expect(ctrl.service[method]).not.toHaveBeenCalled();
+});
 
 describe('registerReportTable', () => {
   test.each([
@@ -1316,5 +1335,30 @@ describe('response format integrity (PHP-compatible { type, message, data })', (
     const payload = res.json.mock.calls[0][0];
     expect(payload).toMatchObject({ type: 'error', message: expect.any(String) });
     expect(payload).not.toHaveProperty('success');
+  });
+});
+
+describe('drawer action permissions', () => {
+  test.each([
+    ['registerInDetail', 'registerInOutDetail'],
+    ['deleteCashInOut', 'deleteCashInOut'],
+  ])('rejects %s before a restricted movement', async (action, service) => {
+    const user = adminUser({ usertype: 'cashier', access: { pos: { cash_in_out: false } } });
+    ctrl.service[service] = jest.fn();
+    const res = mockRes();
+    await ctrl[action](mockReq({ user, body: {} }), res);
+    expect(res.status).toHaveBeenCalledWith(403);
+    expect(ctrl.service[service]).not.toHaveBeenCalled();
+  });
+
+  test('uses the signed-in role when deciding whether a new shift may start', async () => {
+    const user = adminUser({ usertype: 'cashier', access: { pos: { register_open: false } } });
+    ctrl.service.registeraddInsert = jest
+      .fn()
+      .mockResolvedValue({ status: false, statusCode: 403 });
+    await ctrl.registerAdd(mockReq({ user, body: { may_open: true } }), mockRes());
+    expect(ctrl.service.registeraddInsert).toHaveBeenCalledWith(
+      expect.objectContaining({ may_open: false })
+    );
   });
 });

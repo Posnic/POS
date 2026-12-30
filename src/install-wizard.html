@@ -1772,7 +1772,7 @@ const form = document.getElementById('installForm');
             if (state?.interrupted) {
                 document.getElementById('interruptedSetup').hidden = false;
                 document.querySelector('#stepCloud h2').textContent = 'Finish setting up this till';
-                document.querySelector('#stepCloud .note').textContent = 'Setup stopped before the branch download started.';
+                document.querySelector('#stepCloud .note').textContent = 'Resume the download for the branches approved for this till.';
             }
         }).catch(() => {});
         document.getElementById('resumeShopList').addEventListener('click', () => window.electronAPI.cloud.manageShops());
@@ -1836,7 +1836,7 @@ const form = document.getElementById('installForm');
                 const sync = status && status.sync;
                 if (sync && !sync.cloudPaused && (sync.registerConflict || sync.failureKind === 'register_conflict')) {
                     failed(sync.registerConflict?.incompatible
-                        ? 'Register sync needs a compatible service.'
+                        ? 'Register sync is paused. Ask the owner to update the sync service, then retry.'
                         : 'Register conflict. Review the shift before resuming.');
                     return;
                 }

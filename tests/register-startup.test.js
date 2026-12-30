@@ -399,3 +399,40 @@ for (const salesPicker of [false, true]) {
     } finally { w.close(); }
   });
 }
+test('register picker reopens after Escape and pins the selected local shift', () => {
+  const { JSDOM } = require('jsdom');
+  const dom = new JSDOM('<select id="choose_register_model"></select><input id="opening_float" value="0">', { runScripts: 'outside-only' });
+  try {
+    const win = dom.window;
+    win.eval(read('jquery.min.js'));
+    win.eval(read('plugins/select2/select2.min.js'));
+    let sent;
+    win.PosnicPro = { local: {get: k => k === 'branch_id_set' ? 'test-branch' : undefined}, i18n: { t: (_, fallback) => fallback }, request: params => { sent = JSON.parse(params.data); } };
+    const picker = users.slice(users.indexOf('    fillRegisterSelect:'), users.indexOf('    restoreRegisterSession:'));
+    const start = users.indexOf('    loginregisterSelectFormSubmit:');
+    const submit = users.slice(start, users.indexOf('    registerMenuDetails:', start));
+    win.eval('PosnicPro.users = {' + picker + submit + '};');
+    const rows = Array.from({ length: 14 }, (_, i) => ({ register_name: 'Counter ' + (i + 1), register_id: String(i + 1) }));
+    Object.assign(rows[2], { in_use: true, read_only: true });
+    Object.assign(rows[11], { in_use: true, in_use_by_me: true, resume_session_id: 'original' });
+    const $ = win.jQuery;
+    const field = $('select');
+    win.PosnicPro.users.fillRegisterSelect(field, rows);
+    field.select2('open');
+    assert.equal($('.select2-results__option').length, 14);
+    assert.equal(field[0].options[2].disabled, true);
+    $('.select2-search__field').trigger($.Event('keydown', { which: 27 }));
+    assert.equal(field.val(), '1');
+    field.select2('open');
+    $('.select2-search__field').val('TeR 12').trigger('input');
+    assert.equal($('.select2-results__option').length, 1);
+    $('.select2-search__field').trigger($.Event('keydown', { which: 13 }));
+    assert.equal(field.val(), '12');
+    win.PosnicPro.users.loginregisterSelectFormSubmit();
+    assert.equal(sent.resume_session_id, 'original');
+    assert.equal(sent.register_name, 'Counter 12');
+    field.select2('destroy');
+  } finally {
+    dom.window.close();
+  }
+});

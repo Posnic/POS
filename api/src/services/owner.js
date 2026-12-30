@@ -278,17 +278,25 @@ async function owner(db, identity, context, action, body = {}, verify = async ()
               context,
               { branchId: b.id }
             );
-            row.lowStock = {
-              count: snapshot.lowItemCount,
-              at: snapshot.preparedAt,
-              state: snapshot.freshness.state,
-              items: snapshot.lowItems.map(({ name, unit, availableMilli, thresholdMilli }) => ({
-                name,
-                unit,
-                availableMilli,
-                thresholdMilli,
-              })),
-            };
+            const { verifiedItems: verified, unavailableItems: unavailable } = snapshot.coverage;
+            row.stockCoverage = { verified, unavailable };
+            // No measured quantity means there is no count when all candidates were unknown.
+            row.lowStock =
+              !verified && unavailable
+                ? null
+                : {
+                    count: snapshot.lowItemCount,
+                    at: snapshot.preparedAt,
+                    state: snapshot.freshness.state,
+                    items: snapshot.lowItems.map(
+                      ({ name, unit, availableMilli, thresholdMilli }) => ({
+                        name,
+                        unit,
+                        availableMilli,
+                        thresholdMilli,
+                      })
+                    ),
+                  };
           } catch (e) {
             if (e.status !== 503) throw e;
             row.lowStock = null;

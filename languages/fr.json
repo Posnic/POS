@@ -6525,5 +6525,8 @@
   "lang_refund_currency_check": "Vérifiez la devise et le nombre de décimales du reçu dans l’historique des ventes.",
   "lang_sl_label_position": "Étiquette {current} sur {total}",
   "lang_sl_pending": "Impression en attente. Vérifiez l’imprimante et la file d’attente avant de relancer l’impression.",
-  "lang_po_converted_copy": "PDF de 20 pages maximum. Seule une copie convertie est enregistrée. Conservez l’original."
+  "lang_po_converted_copy": "PDF de 20 pages maximum. Seule une copie convertie est enregistrée. Conservez l’original.",
+  "lang_register_close_unconfirmed": "Clôture non confirmée. Vérifiez la caisse avant de réessayer.",
+  "lang_register_count_precision": "Saisissez un montant positif ou nul. Nombre maximal de décimales",
+  "lang_register_count_unconfirmed": "Comptage non confirmé. Rechargez la caisse et vérifiez le montant enregistré."
 }

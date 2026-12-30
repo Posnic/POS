@@ -383,7 +383,7 @@ class UsersService {
     }
   }
 
-  async changeBranch(branchId, userId, licenseId) {
+  async changeBranch(branchId, userId, licenseId, { registeredTill = false } = {}) {
     try {
       const mongoose = require('mongoose');
       const {
@@ -429,7 +429,8 @@ class UsersService {
       };
       // A session switch never edits the shared profile on an opted-in licence.
       // Unmigrated clients still use the stored default for stateless requests.
-      const sessionOnly = require('../utils/tenant-context').sessionBranches(licenseId);
+      const sessionOnly =
+        registeredTill || require('../utils/tenant-context').sessionBranches(licenseId);
       const allowed = sessionOnly
         ? await this.repository.findOne(membership, { select: '_id', lean: true })
         : await this.repository.updateOne(membership, {

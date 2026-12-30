@@ -6442,5 +6442,8 @@
   "lang_sl_pending": "משימת ההדפסה ממתינה. יש לבדוק את המדפסת ואת תור ההדפסה לפני הדפסה חוזרת.",
   "lang_po_converted_copy": "קובצי PDF עד 20 עמודים. נשמר רק עותק שעבר המרה. יש לשמור את הקובץ המקורי.",
   "lang_purchase_stock_hint": "יש להסיר את הסימון אם הפריטים כבר נוספו דרך Quick Stock או במלאי.",
-  "lang_purchase_stock_separate": "המלאי נרשם בנפרד"
+  "lang_purchase_stock_separate": "המלאי נרשם בנפרד",
+  "lang_register_close_unconfirmed": "הסגירה לא אושרה. יש לבדוק את הקופה לפני ניסיון נוסף.",
+  "lang_register_count_precision": "יש להזין סכום שאינו שלילי. מספר ספרות מרבי אחרי הנקודה",
+  "lang_register_count_unconfirmed": "הספירה לא אושרה. יש לטעון מחדש את הקופה ולבדוק את הסכום שנשמר."
 }

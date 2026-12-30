@@ -357,6 +357,7 @@
     "src/models/branch.model.js"
   ],
   "Branch access required": [
+    "src/models/receiving.model.js",
     "src/routes/wording.routes.js"
   ],
   "Branch added successfully": [
@@ -1711,7 +1712,8 @@
     "src/repositories/invoice.repository.js"
   ],
   "Invalid item": [
-    "src/repositories/item.repository.js"
+    "src/repositories/item.repository.js",
+    "src/repositories/sale.repository.js"
   ],
   "Invalid knowledge page.": [
     "src/controllers/ask-posnic.controller.js"
@@ -1748,6 +1750,9 @@
   ],
   "Invalid receiving ID": [
     "src/models/receiving.model.js"
+  ],
+  "Invalid refund preview request": [
+    "src/repositories/sale.repository.js"
   ],
   "Invalid return id": [
     "src/models/receiving.model.js",
