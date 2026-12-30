@@ -46727,6 +46727,42 @@ test('catalog photo review checks cover and gallery formats in the operator outl
   if(process.env.MISSING_IMAGE_REPORT) fs.writeFileSync(process.env.MISSING_IMAGE_REPORT,JSON.stringify({question,result,repaired},null,2));
 });
 
+test('incomplete product information narrows a full review to current missing fields by SKU',async()=>{
+ await setMode('read');
+ for(const [sku,props] of [['FREE',{selling_price:0,company_price:0,image:'free.png'}],['OPEN',{selling_price:null,open_price:true,image:'open.png'}],['BOTH',{selling_price:null,company_price:null}],['PHOTO',{company_price:null,cost_price:10}],['PRICE',{selling_price:' ',multi_image:[{name:'x.png'}]}],['COST',{company_price:null,image:'y.jpg'}],['REMOTE',{branch_id:otherBranch,selling_price:null}],['REMOVED',{is_deleted:true,selling_price:null}]]) await item(sku,props);
+
+ const items=db.collection('items');
+ const rows=report=>report.presentation.rows.map(row=>row[1]);
+ const question='Identify products with incomplete information.';
+ const first=await ask(question);
+ assert.equal(first.intent,'incomplete_catalog');
+ assert.deepEqual(rows(first),['BOTH','COST','PHOTO','PRICE']);
+ assert.deepEqual(first.presentation.rows[0],['Drink BOTH','BOTH','Selling price, Purchase cost, Product image']);
+ const chat=question=>post('ask',{question,conversation_id:first.conversation_id});
+ await items.updateOne({...scope,itemid:'COST'},{$set:{company_price:0}});
+ const before=await items.find(scope).sort({_id:1}).toArray();
+ const costs=await chat('show only those without cost price');
+ assert.equal(costs.intent,'incomplete_catalog',costs.answer);
+ assert.deepEqual(rows(costs),['BOTH']);
+ const payload={intent:costs.intent,report_branch:costs.catalog_branch,gaps:costs.gaps};
+ assert.deepEqual((await post('reports/catalog',payload)).rows,costs.presentation.rows);
+ assert.deepEqual(rows(await chat('what about photos?')),['BOTH','PHOTO']);
+ assert.deepEqual(rows(await chat('include cost too')),['BOTH','PHOTO']);
+ assert.deepEqual(rows(await chat('both')),['BOTH']);
+ for(const q of ['Which products have missing information?', "What's missing in my catalogue?"]){
+   assert.deepEqual(rows(await ask(q)),['BOTH','PHOTO','PRICE']);
+ }
+ assert.deepEqual(rows(await ask('Which items have no cost price?')),['BOTH']);
+ assert.deepEqual(rows(await ask('products with no price set')).sort(),['BOTH','PRICE']);
+ const staff=await post('ask',{question},{bearer:staffToken});
+ assert.doesNotMatch(JSON.stringify(staff.presentation),/purchase cost/i);
+ await post('ask',{question:'just cost price',conversation_id:staff.conversation_id},{bearer:staffToken,status:403});
+ await post('reports/catalog',payload,{bearer:staffToken,status:403});
+ await chat('how to find low stock ?');
+ assert.notEqual((await chat('just cost price')).intent,'incomplete_catalog');
+ assert.deepEqual(await items.find(scope).sort({_id:1}).toArray(),before);
+});
+
 test('catalog follow-ups recompute live matches and recheck costs without carrying unrelated context',async()=>{
   await setMode('read');
   const both=await item('BOTH',{selling_price:null,company_price:null});

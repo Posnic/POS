@@ -11,7 +11,9 @@ const dashboard = require('../controllers/dashboard.controller');
 const { photoList } = require('../utils/online-ordering');
 
 const incompleteInquiry =
-  /^(?:(?:please )?(?:find|list|show(?: me)?|identify|which) )?(?:all )?(?:incomplete (?:items|products|listings)|(?:items|products|listings) (?:with incomplete (?:details|information)|(?:are )?missing (?:information|details)|are incomplete))[?.!]?$/i;
+  /^(?:(?:please )?(?:find|list|show(?: me)?|identify|which) )?(?:all )?(?:incomplete (?:items|products|listings)|(?:items|products|listings) (?:(?:(?:with|have|that have) (?:missing|incomplete)|(?:are )?missing) (?:information|details|info)|are incomplete))[?.!]?$/i;
+const catalogInquiry =
+  /^what(?:['’]?s| is) missing (?:in|from) (?:my |our |the )?(?:product |item )?catalog(?:ue)?[?.!]?$/i;
 const singleGapReports = new Map([
   ['price', 'missing_selling_prices'],
   ['cost', 'missing_purchase_costs'],
@@ -349,8 +351,8 @@ async function reviewNames(items, match, canEdit, exportPage, duplicates, canMer
 const gapFields = {
   name: /^(?:(?:product|item) )?names?$/,
   sku: /^(?:skus?|item codes?)$/,
-  price: /^(?:(?:selling|sale|retail) )?prices?$/,
-  cost: /^(?:costs?|(?:purchase|supplier|buying|purchasing|acquisition) (?:costs?|prices?))$/,
+  price: /^(?:(?:selling|sale|retail) )?prices?(?: set)?$/,
+  cost: /^(?:costs?|cost prices?|(?:purchase|supplier|buying|purchasing|acquisition) (?:costs?|prices?))$/,
   image: /^(?:(?:item|product) )?(?:images?|photos?|pictures?)$/,
 };
 function validGaps(gaps) {
@@ -432,11 +434,16 @@ async function refineGaps(req, question) {
   const append = /^(?:also include|include) (?:missing )?(.+?)(?: too| as well)?$/.exec(text);
   const selection = !mode && (replace || append) && parseFieldList((replace || append)[1]);
   if (!mode && !selection) return;
-  const previous = await platform.previousAnswer(req, req.body.conversation_id);
+  const previous = await platform.previousAnswer(req, req.body.conversation_id, {
+    requireLastMessage: true,
+  });
   if (!previous || previous.catalog_branch !== String(req.tenantContext.branchId)) return;
   const field = reportFields.get(previous.intent);
   const prior = field ? { fields: [field], match: 'any' } : previous.gaps;
   if (!field && previous.intent !== 'incomplete_catalog') return;
+  // The full catalog review has no saved field filter. An explicit
+  // replacement can start one, while "both" still needs a prior selection.
+  if (replace && previous.intent === 'incomplete_catalog' && prior == null) return selection;
   if (!validGaps(prior)) return;
   if (mode) {
     if (['all', 'any'].includes(mode[1]) && !/\b(?:missing|fields)\b/.test(text)) return;
@@ -575,7 +582,8 @@ async function fromChat(req, question, preferences, intent) {
     )
   )
     intent = 'out_of_stock';
-  if (!intent && incompleteInquiry.test(question.trim())) intent = 'incomplete_catalog';
+  if (!intent && (incompleteInquiry.test(question.trim()) || catalogInquiry.test(question.trim())))
+    intent = 'incomplete_catalog';
   if (
     !intent &&
     /^(?:please )?(?:(?:find|identify|list|show(?: me)?|check|merge|combine|consolidate)(?: and merge)? )?(?:all )?duplicate (?:items|products|skus)[?.!]?$/i.test(
