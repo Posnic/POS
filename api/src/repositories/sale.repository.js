@@ -5747,11 +5747,11 @@ class SalesRepository {
         }
         const originalTotal = previouslyReturned + saleDocument.items.reduce(lineTotal, 0);
         const percentageDiscountAt = (gross) => {
-          // Checkout rounds the payable amount. At a half cent, rounding the discount differs.
-          const net = require('../services/sale-header').round2(
-            gross - gross * (discountValue / 100),
-            currencyDigits
-          );
+          const { percentageSplit, round2 } = require('../services/sale-header');
+          const split = percentageSplit(gross, discountValue, currencyDigits);
+          if (split) return split.discount;
+          // Retain fractional line precision for weighed goods and legacy rates.
+          const net = round2(gross - gross * (discountValue / 100), currencyDigits);
           return round(gross - net, currencyDigits);
         };
         originalBillDiscount = invoicePercentage

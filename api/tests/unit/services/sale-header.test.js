@@ -5,6 +5,7 @@ describe('canonical sale header used by checkout and decision previews', () => {
   test.each([
     [0, 105, 10, 95],
     [2, 10.35, 1.03, 9.32],
+    [2, 60.05, 6, 54.05],
     [3, 1.035, 0.103, 0.932],
     [4, 0.1035, 0.0103, 0.0932],
   ])(

@@ -49,6 +49,26 @@ function roundSaleTotal(value, enabled, decimals = 2) {
   return { total, roundOff: round2(total - amount, decimals) };
 }
 
+// For amounts in whole minor units, round the payable half up once.
+// Checkout and cumulative returns must assign the same half-unit to the customer.
+function percentageSplit(gross, rate, digits) {
+  const factor = 10 ** digits;
+  const units = Math.round(gross * factor);
+  const basisPoints = Math.round(rate * 100);
+  if (
+    !Number.isSafeInteger(units) ||
+    units < 0 ||
+    !Number.isSafeInteger(basisPoints) ||
+    basisPoints < 0 ||
+    basisPoints > 10000 ||
+    Math.abs(rate - basisPoints / 100) > Number.EPSILON * Math.max(1, rate) * 4 ||
+    Math.abs(gross - units / factor) > Number.EPSILON * Math.max(1, gross) * 4
+  )
+    return null;
+  const payable = Number((BigInt(units) * BigInt(10000 - basisPoints) + 5000n) / 10000n);
+  return { payable: payable / factor, discount: (units - payable) / factor };
+}
+
 /** Canonical sale header calculation. Coupons and loyalty must already be validated by the controller. */
 function calculateSaleHeader(data, sale_tot_amount, context) {
   const { currencyDigits } = require('../utils/currency').policy(context.branchSettings);
@@ -74,21 +94,10 @@ function calculateSaleHeader(data, sale_tot_amount, context) {
   let salesExtraDiscount = extraDiscount;
 
   if (data.extra_discount_type === 'percent') {
-    // For currency-aligned amounts apply the rate in basis points. Round
-    // the payable half up once, then take the difference for the receipt.
-    // Independently rounding both sides can create or lose a minor unit.
-    const factor = 10 ** currencyDigits;
-    const units = Math.round(sale_tot_amount * factor);
-    const basisPoints = Math.round(extraDiscount * 100);
-    if (
-      Number.isSafeInteger(units) &&
-      units >= 0 &&
-      Math.abs(sale_tot_amount - units / factor) <=
-        Number.EPSILON * Math.max(1, sale_tot_amount) * 4
-    ) {
-      const payable = Number((BigInt(units) * BigInt(10000 - basisPoints) + 5000n) / 10000n);
-      itemsTotAmount = payable / factor;
-      salesExtraDiscount = (units - payable) / factor;
+    const split = percentageSplit(sale_tot_amount, extraDiscount, currencyDigits);
+    if (split) {
+      itemsTotAmount = split.payable;
+      salesExtraDiscount = split.discount;
     } else {
       // Preserve extra precision from weighed items until the payable is rounded.
       itemsTotAmount = money(sale_tot_amount - sale_tot_amount * (extraDiscount / 100));
@@ -167,4 +176,4 @@ function calculateSaleHeader(data, sale_tot_amount, context) {
     itemsTotalForDoc,
   };
 }
-module.exports = { calculateSaleHeader, round2, roundSaleTotal, sumSaleLines };
+module.exports = { calculateSaleHeader, round2, roundSaleTotal, sumSaleLines, percentageSplit };

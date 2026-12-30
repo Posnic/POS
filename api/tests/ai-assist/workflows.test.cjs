@@ -46262,6 +46262,63 @@ test('bundle confirmation recovers a committed definition after interruption wit
     assert.deepEqual([entry.opening_balance,Number(entry.count),entry.closing_balance],[10,-qty,10-qty]);
   }
 });
+test('discounted bundle refunds round cumulative payable at half a paisa and keep retries idempotent',async()=>{
+  await setMode('ask');
+  const customer=new ObjectId();
+  await db.collection('customers').insertOne({...scope,_id:customer,name:'Walk-in'});
+  await db.collection('branches').updateOne({_id:branch},{$set:{default_customer:customer,
+    currency:'INR',cash_register_enable:false,roundOff:false,stock_management:true,stock_movement_log:true}});
+  await db.collection('ask_posnic_preferences').updateOne({license:String(license)},
+    {$addToSet:{allowed_actions:{$each:['sale_draft','sale_checkout','sale_refund','define_bundle']}}},{upsert:true});
+  const tea=await item('TEA-B',{name:'Iced Tea',selling_price:15.01,company_price:6,tax:0});
+  const cake=await item('CAKE-B',{name:'Fruit Cake',selling_price:30.03,company_price:10,tax:0});
+  const review=await ask('Create product bundle offer Picnic with two Iced Tea and one Fruit Cake at 10% off');
+  await post('reviews/'+review.proposal+'/confirm',bundleApproval(review));
+  const stock=()=>Promise.all([tea,cake].map(async _id=>(await db.collection('items').findOne({_id})).available_quantity));
+  for(const order of [[[cake,1],[tea,2]],[[tea,2],[cake,1]]]){
+    const sale=await ask('Sell two bundles Picnic for cash');
+    const buy=()=>post('cash-sales/'+sale.cash_review+'/confirm',{cash_received:'150'});
+    const paid=await buy();
+    assert.equal((await buy()).sales_id,paid.sales_id);
+    const read=()=>db.collection('sales').findOne({...scope,_id:new ObjectId(paid.sales_id)});
+    const original=await read();
+    assert.equal(original.sales_total,108.09);
+    assert.equal(original.sale_extra_discount,12.01);
+    assert.deepEqual(await stock(),[6,8]);
+    let gross=0,refunded=0,cost=44;
+    const expectedStock=[6,8];
+    const route='receipts/'+paid.sales_id+'/refund-';
+    for(const [i,parts] of [[order[0]],[order[1]],order].entries()){
+      const selection=parts.map(([key,quantity])=>({key:String(key),quantity}));
+      const preview=await post(route+'preview',{expected_return_count:i,selection});
+      assert.deepEqual(await stock(),expectedStock);
+      assert.equal((await read()).items_total,(10809-refunded)/100);
+      for(const [id,qty] of parts){
+        gross+=qty*(id===tea?1501:3003);
+        cost-=qty*(id===tea?6:10);
+        expectedStock[id===tea?0:1]+=qty;
+      }
+      // 6,005 paise at 90% gives 5,404.5 paise. Round the cumulative
+      // payable to 5,405 before deducting earlier refunds in either order.
+      const target=Math.floor((gross*9+5)/10);
+      assert.equal(preview.return_amount,(target-refunded)/100);
+      const confirm=()=>post(route+'confirm',{review_id:preview.review_id});
+      const refund=await confirm();
+      assert.equal(refund.return_amount,preview.return_amount);
+      assert.equal((await confirm()).return_id,refund.return_id);
+      refunded=target;
+      const saved=await read();
+      assert.equal(saved.items_return_total,target/100);
+      assert.equal(saved.items_total,(10809-target)/100);
+      assert.equal(saved.sale_extra_discount,(1201-gross+target)/100);
+      assert.equal(saved.total_companyprice,cost);
+      assert.equal(saved.return_refund_transactions.length,i+1);
+      assert.deepEqual(await stock(),expectedStock);
+    }
+  }
+  assert.equal(await db.collection('sales').countDocuments(scope),2);
+});
+
 test('a reviewed product bundle sells its component quantities at current outlet prices',async t=>{
   const customer=new ObjectId();
   await db.collection('customers').insertOne({...scope,_id:customer,name:'Walk-in'});
