@@ -3175,6 +3175,7 @@ async function fromChat(req, question, prefs, selected, previousTurn) {
         : await manualPriceFollowUp(req, text));
     const manualPrice =
       guide ||
+      (readPrice && productPrice.payableFollowUp(text)) ||
       (readPrice && comparison?.mode === 'discount') ||
       (readPrice &&
         !simulation &&

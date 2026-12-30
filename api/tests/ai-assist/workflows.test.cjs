@@ -6371,6 +6371,21 @@ test('counter tax wording keeps a product price separate from tax setup and pres
   assert.ok(!parse(q)||parse(q).missingPrice,q);
 });
 
+test('customer payable in Community guides the operator without inventing a tax or live price',async()=>{
+  cloud=false;subscriptionState='community';
+  const start=await ask('add coke to the items price 40rs plus tax');
+  const chat=question=>post('ask',{question,conversation_id:start.conversation_id});
+  await chat('we have coke already ?');
+  const reply=await chat('how much customer pays now?');
+  assert.equal(reply.intent,'help');
+  assert.match(reply.answer,/New Sale.*total with tax/);
+  assert.ok(reply.answer.split('\n').length<=2);
+  assert.doesNotMatch(reply.answer,/INR|18%|₹|Which POS task/);
+  assert.ok(!reply.proposal&&!reply.cash_review&&!reply.action);
+  assert.equal(await db.collection('sales').countDocuments(scope),0);
+  assert.equal(await db.collection('items').countDocuments(scope),0);
+});
+
 test('customer payable follows the last item or quote and keeps explicit tax changes in review',async()=>{
   const {standard,read,items}=await taxCorrectionFixture();
   const start=await ask('what is the sales today ?');
