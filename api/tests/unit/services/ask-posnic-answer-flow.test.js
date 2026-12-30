@@ -45,7 +45,7 @@ jest.mock('../../../src/controllers/loyalty.controller', () => ({ _customerAcces
 jest.mock('../../../src/services/campaign.service', () => ({}));
 jest.mock('../../../src/services/ask-posnic-runner.service', () => ({}));
 jest.mock('../../../src/services/ask-posnic-outlet-insights.service', () => ({
-  asksBranchCount: () => false,
+  ...jest.requireActual('../../../src/services/ask-posnic-outlet-insights.service'),
   historyAccess: jest.fn(async () => new Set(['outlet'])),
 }));
 
