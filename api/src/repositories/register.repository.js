@@ -915,7 +915,7 @@ class RegisterRepository {
       const conflict = {
         status: false,
         statusCode: 409,
-        message: ERROR_MESSAGES.REGISTER_SESSION_LOCKED,
+        message: 'Register changed. Refresh and review the cash count before closing.',
       };
       const key = data.movement_id ?? String(new ObjectId());
       const incoming = Number(data.in_amount ?? 0);
@@ -962,7 +962,8 @@ class RegisterRepository {
         };
       };
       const row = await collection.findOne(filter);
-      if (!row) return conflict;
+      if (!row)
+        return { status: false, statusCode: 409, message: ERROR_MESSAGES.REGISTER_SESSION_LOCKED };
       if (
         [data.in_amount, data.out_amount].some(
           (value) => value != null && value !== '' && drawerAmount(value, row) === null
@@ -1029,6 +1030,8 @@ class RegisterRepository {
 
       const filter = this.drawerFilter(data.register_id, data.lock_device_id);
       const row = await collection.findOne(filter);
+      if (!row)
+        return { status: false, statusCode: 409, message: ERROR_MESSAGES.REGISTER_SESSION_LOCKED };
       const index =
         typeof data.index === 'number' ||
         (typeof data.index === 'string' && /^\d+$/.test(data.index))
@@ -1038,7 +1041,7 @@ class RegisterRepository {
       const conflict = {
         status: false,
         statusCode: 409,
-        message: ERROR_MESSAGES.REGISTER_SESSION_LOCKED,
+        message: 'Register changed. Refresh and review the cash count before closing.',
       };
       // Positions remain stable on append. Any correction invalidates
       // every previously displayed position, including on old tills.

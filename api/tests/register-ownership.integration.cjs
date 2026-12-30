@@ -376,10 +376,14 @@ test('local shift ownership and simultaneous till handoff', async (t) => {
     for (const entry of [first, next]) assert.equal((await add(entry)).status, true);
     const correction = { movement_id: first.movement_id, movement_revision: 0 };
     assert.equal((await remove(correction)).status, true);
-    await remove(correction);
+    const stale = await remove(correction);
+    assert.equal(stale.statusCode, 409);
+    assert.match(stale.message, /Register changed/);
     assert.deepEqual((await read()).cashInOutDetail.map(x => x.movement_id), [next.movement_id]);
     assert.equal((await remove({})).statusCode, 409);
-    assert.equal((await add(first)).statusCode, 409);
+    const repost = await add(first);
+    assert.equal(repost.statusCode, 409);
+    assert.match(repost.message, /Register changed/);
     const row = await read();
     assert.equal(repo._expectedCashAtClose(row), 45);
     assert.equal(row.cashMovementVoids.length, 1);
