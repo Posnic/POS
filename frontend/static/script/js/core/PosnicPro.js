@@ -1752,7 +1752,7 @@ PosnicPro = {
                - the standing list stays readable inside the panel. */
             var seen = parseInt(PosnicPro.local.get('bell_lowstock_seen'), 10) || 0;
             var low = PosnicPro.bellFeed._lowStock || 0;
-            var n = PosnicPro.bellFeed._unseen + Math.max(0, low - seen) + (PosnicPro.bellFeed._expiryCount || 0);
+            var n = PosnicPro.bellFeed._unseen + Math.max(0, low - seen) + (PosnicPro.bellFeed._expiryCount || 0) + (PosnicPro.bellFeed._counterCount || 0);
             el.style.display = n > 0 ? 'inline-block' : 'none';
             el.textContent = n > 99 ? '99+' : String(n);
         },
@@ -1811,6 +1811,164 @@ PosnicPro = {
             var $dd = $('#dropdown-notification');
             if (!$dd.length) return;
             if (PosnicPro.expiryReminders) PosnicPro.expiryReminders.init();
+            var counterBox = $('<section class="counter-inbox px-3 py-2" hidden></section>').insertBefore('#bell_feed_list');
+            var generation = 0, currentSession, lastCheck = 0, lastRequest = 0;
+            var transientStatuses = [0, 500, 502, 503, 504];
+            var quiet = transientStatuses.concat([403, 404]);
+            function isTemporary(xhr) {
+                return xhr && transientStatuses.indexOf(xhr.status) !== -1;
+            }
+            function denyInbox() {
+                lastRequest++;
+                clearInbox();
+                feed._counterCount = 0;
+                feed._badge();
+            }
+            var feed = PosnicPro.bellFeed;
+            // Share one throttle with signed-in traffic. A scanner or cashier may
+            // be working locally for minutes without triggering an API request.
+            // Never poll an idle till or send the key, barcode or input value.
+            function checkOnInput(event) {
+                if (!event.isTrusted || event.repeat || !PosnicPro.counterInboxEnabled ||
+                    $dd[0].contains(event.target)) return;
+                feed.checkCounters(false);
+            }
+            document.addEventListener('keydown', checkOnInput, true);
+            document.addEventListener('click', checkOnInput, true);
+            feed.checkCounters = function (reset) {
+                if (reset) {
+                    denyInbox();
+                    lastCheck = 0;
+                }
+                if (!PosnicPro.counterInboxEnabled || !counterBox.length || document.hidden || Date.now()-lastCheck < 30000) return;
+                lastCheck = Date.now();
+                var request = ++lastRequest;
+                function update(data) {
+                    if (request !== lastRequest) return;
+                    if (currentSession && currentSession !== data.session) clearInbox();
+                    feed._counterCount = Number.isInteger(data.pending) ? data.pending : 0;
+                    feed._badge();
+                }
+                PosnicPro.get({url:'registers/counterMessages',data:{pending:'1'},quietStatuses:quiet,timeout:5000},
+                    function(reply){update(reply.data || {});}, function (xhr) {
+                        if (request === lastRequest && !isTemporary(xhr)) denyInbox();
+                    });
+            };
+            function clearInbox() {
+                currentSession = null;
+                generation++;
+                counterBox.empty().prop('hidden', true);
+            }
+            function loadInbox(before, keyboardPage) {
+                if (!PosnicPro.counterInboxEnabled || !counterBox.length) return;
+                var version = ++generation;
+                function focusPage(target) {
+                    // A cashier may have moved back to the scanner during the request.
+                    if (keyboardPage && document.activeElement === document.body) target.trigger('focus');
+                }
+                function pageButton(label, cursor) {
+                    var button = $('<button type="button" class="btn btn-sm btn-light">').text(label).appendTo(counterBox).one('click', function (event) {
+                        event.stopPropagation();
+                        $(this).remove();
+                        if (version === generation) loadInbox(cursor, event.detail === 0);
+                    });
+                    focusPage(button);
+                }
+                PosnicPro.get({url:'registers/counterMessages', data:before ? {before:before,session:currentSession} : {}, quietStatuses:quiet, timeout:15000}, function (reply) {
+                    if (version !== generation) return;
+                    var data = reply.data;
+                    if (!data || !Array.isArray(data.messages) || (before && currentSession !== data.session)) return clearInbox();
+                    currentSession = data.session;
+                    var now = new Date();
+                    function compactTime(value) {
+                        var date = new Date(value);
+                        var today = date.toDateString() === now.toDateString();
+                        var format = today ? {hour:'numeric', minute:'2-digit'} : {day:'numeric', month:'short'};
+                        if (date.getFullYear() !== now.getFullYear()) format.year = 'numeric';
+                        return $('<time>').attr('title', date.toLocaleString()).text(date.toLocaleString(undefined, format));
+                    }
+                    if (!before) {
+                        var heading = $('<header>').appendTo(counterBox.empty());
+                        $('<strong>').text(PosnicPro.i18n.t('lang_counter_messages', 'Counter messages')).appendTo(heading);
+                        if (data.asOf) {
+                            var updated = PosnicPro.i18n.t('lang_last_updated', 'Last updated');
+                            $('<span>').text(updated + ' ').append(compactTime(data.asOf)).appendTo(heading);
+                        }
+                    }
+                    counterBox.prop('hidden', !before && !data.messages.length);
+                    data.messages.forEach(function (message, index) {
+                        var row = $('<div class="counter-note" role="group">').appendTo(counterBox);
+                        row.prop('hidden', !before && index >= 3);
+                        var subject = $('<p dir="auto">').text(message.text).appendTo(row);
+                        subject.attr('id', 'counter-note-' + counterBox.children('.counter-note').length);
+                        row.attr('aria-labelledby', subject.attr('id'));
+                        compactTime(message.createdAt).appendTo(row);
+                        if (keyboardPage && index === 0) focusPage(row.attr('tabindex', '-1'));
+                        var state = $('<small role="status" tabindex="-1">').appendTo(row);
+                        if (message.acknowledgedAt) state.text(PosnicPro.i18n.t('lang_counter_acknowledged', 'Acknowledged'));
+                        else if (message.closedAt) state.text(PosnicPro.i18n.t('lang_closed', 'Closed'));
+                        else if (!message.queued) {
+                            row.addClass('is-new');
+                            state.addClass('sr-only').text(PosnicPro.i18n.t('lang_mark_new', 'New'));
+                        }
+                        function action(label, verb) {
+                            $('<button type="button">').addClass('counter-' + verb).text(label).appendTo(row).on('click', function (event) {
+                                event.stopPropagation();
+                                var keyboard = event.detail === 0;
+                                var control = this;
+                                row.find('button').prop('disabled', true);
+                                function failed(xhr) {
+                                    if (currentSession !== data.session) return;
+                                    if (xhr && !isTemporary(xhr)) return denyInbox();
+                                    row.find('button').prop('disabled', false);
+                                    state.removeClass('sr-only').text(PosnicPro.i18n.t('lang_desktop_retry', 'Try again'));
+                                    if (keyboard && document.activeElement === document.body) control.focus();
+                                }
+                                PosnicPro.request({url:'registers/counterMessages',method:'POST',quietStatuses:quiet,
+                                    data:JSON.stringify({id:message.id,session:data.session,action:verb})}, function (answer) {
+                                    if (currentSession && currentSession !== data.session) return;
+                                    if (!answer.data || (!answer.data.recorded && !answer.data.queued)) return failed();
+                                    row.removeClass('is-new').find('button').remove();
+                                    state.removeClass('sr-only');
+                                    lastCheck = 0;
+                                    feed.checkCounters(false);
+                                    state.text(answer.data.queued ? PosnicPro.i18n.t('lang_branch_request_queued', 'Queued on this till. It will send when sync is online.') : verb === 'close' ? PosnicPro.i18n.t('lang_closed', 'Closed') : PosnicPro.i18n.t('lang_counter_acknowledged', 'Acknowledged'));
+                                    if (keyboard && document.activeElement === document.body) state.trigger('focus');
+                                },failed);
+                            });
+                        }
+                        if (message.queued) state.text(PosnicPro.i18n.t('lang_branch_request_queued', 'Queued on this till. It will send when sync is online.'));
+                        if (!message.acknowledgedAt && !message.queued) {
+                            action(PosnicPro.i18n.t('lang_counter_acknowledge', 'Acknowledge'),'acknowledge');
+                            if (!message.closedAt) action(PosnicPro.i18n.t('lang_close', 'Close'),'close');
+                        }
+                    });
+                    function olderPage() {
+                        if (data.next) pageButton(PosnicPro.i18n.t('lang_load_more', 'Load more'), data.next);
+                    }
+                    if (!before && data.messages.length > 3) {
+                        var more = $('<button type="button" class="counter-more">')
+                            .text(PosnicPro.i18n.t('lang_load_more', 'Load more')).appendTo(counterBox);
+                        more.one('click', function (event) {
+                            event.stopPropagation();
+                            if (version !== generation) return;
+                            var hidden = counterBox.children('.counter-note[hidden]').prop('hidden', false);
+                            more.remove();
+                            olderPage();
+                            if (event.detail === 0) hidden.first().attr('tabindex', '-1').trigger('focus');
+                        });
+                    } else olderPage();
+                }, function (xhr) {
+                    if (version !== generation) return;
+                    if (!isTemporary(xhr)) return denyInbox();
+                    if (!before) {
+                        currentSession = null;
+                        counterBox.empty().prop('hidden', false).append($('<strong class="d-block">').text(PosnicPro.i18n.t('lang_counter_messages', 'Counter messages')));
+                    }
+                    pageButton(PosnicPro.i18n.t('lang_retry', 'Retry'), before);
+                });
+            }
+            $dd.on('hidden.bs.dropdown', clearInbox).on('shown.bs.dropdown', function(){loadInbox();});
             $dd.on('shown.bs.dropdown', function () {
                 PosnicPro.bellFeed._unseen = 0;
                 PosnicPro.local.set('bell_lowstock_seen', String(PosnicPro.bellFeed._lowStock || 0));

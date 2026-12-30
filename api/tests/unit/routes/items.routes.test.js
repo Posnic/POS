@@ -110,3 +110,75 @@ test('saved-item details route removes stock quantity before invoking the item e
   expect(req.body).toEqual({ name: 'Item', brand: 'Brand' });
   expect(controller.edit).toHaveBeenCalledWith(req, {}, expect.any(Function));
 });
+
+describe('branch stock and expiry responses', () => {
+  const handle = async (path, method, req) => {
+    const route = router.stack.find((l) => l.route?.path === path && l.route.methods[method]).route;
+    const next = jest.fn();
+    await route.stack[0].handle(req, {}, next);
+    expect(next).toHaveBeenCalledTimes(1);
+    return next.mock.calls[0][0];
+  };
+
+  test.each([
+    ['/expiryReminders', 'get'],
+    ['/expiryReminders/preference', 'get'],
+    ['/expiryReminders/preference', 'put'],
+    ['/expiryReport', 'get'],
+    ['/stockPreference', 'get'],
+    ['/stockPreference', 'put'],
+  ])('%s %s keeps a permission denial at 403', async (path, method) => {
+    const db = { collection: jest.fn() };
+    const user = { usertype: 'cashier', access: { item: { read: false } } };
+    const route = router.stack.find((l) => l.route?.path === path && l.route.methods[method]).route;
+    const next = jest.fn();
+    const res = { status: jest.fn().mockReturnThis(), json: jest.fn() };
+    await route.stack[0].handle({ user, db }, res, next);
+    expect(db.collection).not.toHaveBeenCalled();
+    expect(next).not.toHaveBeenCalled();
+    expect(res.status).toHaveBeenCalledWith(403);
+    expect(res.json).toHaveBeenCalledWith({
+      type: 'error',
+      message: 'Item access denied.',
+      data: null,
+    });
+  });
+
+  test('explicit item denial also applies to a privileged till account', async () => {
+    const route = router.stack.find((layer) => layer.route?.path === '/expiryReminders').route;
+    const db = { collection: jest.fn() };
+    const user = { usertype: 'super_admin', access: { item: { read: false } } };
+    const key = '1'.repeat(24);
+    const tenantContext = { branchId: key, licenseId: key };
+    const res = { status: jest.fn().mockReturnThis(), json: jest.fn() };
+    await route.stack[0].handle({ user, db, tenantContext }, res, jest.fn());
+    expect(db.collection).not.toHaveBeenCalled();
+    expect(res.status).toHaveBeenCalledWith(403);
+  });
+
+  test('invalid stock preference remains a validation failure', async () => {
+    const error = await handle('/stockPreference', 'put', {
+      user: { usertype: 'admin' },
+      body: {},
+    });
+    expect(error).toMatchObject({ statusCode: 422, isOperational: true });
+  });
+
+  test('an unrelated database error with a status is still private', async () => {
+    const err = Object.assign(new Error('private failure'), { status: 403 });
+    const key = '1'.repeat(24);
+    const result = await handle('/expiryReminders', 'get', {
+      user: { usertype: 'admin' },
+      tenantContext: { branchId: key, licenseId: key },
+      db: {
+        collection: () => ({
+          findOne: async () => {
+            throw err;
+          },
+        }),
+      },
+    });
+    expect(result).toBe(err);
+    expect(result.isOperational).toBeUndefined();
+  });
+});

@@ -1,4 +1,8 @@
 {
+  "lang_branch_request_queued": "Jonossa tällä kassalla. Lähetetään synkronoinnin jatkuessa.",
+  "lang_counter_acknowledge": "Kuittaa",
+  "lang_counter_acknowledged": "Kuitattu",
+  "lang_counter_messages": "Kassan viestit",
   "lang_lv_subitems": "create → Puuttuvat SKU:t luodaan automaattisesti. update → Item_SKU = päätuote · Item_SKU + SubItem_SKU = versio.",
   "lang_lv_1_change_n_unchanged": "Muutokset 1 · Ei muutosta {n}",
   "lang_lv_1_change_saved": "Tallennettu · Muutokset 1",

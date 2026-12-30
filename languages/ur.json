@@ -1,4 +1,8 @@
 {
+  "lang_branch_request_queued": "اس مشین پر قطار میں ہے۔ مطابقت بحال ہونے پر بھیجی جائے گی۔",
+  "lang_counter_acknowledge": "وصولی کی تصدیق کریں",
+  "lang_counter_acknowledged": "وصولی کی تصدیق ہو گئی",
+  "lang_counter_messages": "کاؤنٹر کے پیغامات",
   "lang_lv_subitems": "create → خالی SKU خود بخود بنتے ہیں. update → Item_SKU = اصل پروڈکٹ · Item_SKU + SubItem_SKU = قسم.",
   "lang_lv_1_change_n_unchanged": "تبدیلیاں 1 · کوئی تبدیلی نہیں {n}",
   "lang_lv_1_change_saved": "محفوظ · تبدیلیاں 1",

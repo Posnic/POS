@@ -1,4 +1,8 @@
 {
+  "lang_branch_request_queued": "මෙම යන්ත්‍රයේ පෝලිමේ ඇත. සමමුහුර්ත කිරීම නැවත ඇරඹූ විට යැවේ.",
+  "lang_counter_acknowledge": "ලැබුණු බව තහවුරු කරන්න",
+  "lang_counter_acknowledged": "ලැබුණු බව තහවුරු කළා",
+  "lang_counter_messages": "කවුන්ටරයේ පණිවිඩ",
   "lang_lv_subitems": "create → හිස් SKU ස්වයංක්‍රීයව ජනනය වේ. update → Item_SKU = ප්‍රධාන භාණ්ඩය · Item_SKU + SubItem_SKU = ප්‍රභේදය.",
   "lang_lv_1_change_n_unchanged": "වෙනස්කම් 1 · වෙනසක් නැත {n}",
   "lang_lv_1_change_saved": "සුරකින · වෙනස්කම් 1",

@@ -1,5 +1,7 @@
 PosnicPro.deviceNotifications = (function () {
     var busy = false;
+    // Electron deliberately skips the browser service worker in dashboard.html.
+    function desktop() { return !!window.electronAPI || /Electron/i.test(navigator.userAgent); }
     function unavailable() { return !window.isSecureContext || !('Notification' in window) || !navigator.serviceWorker || !('PushManager' in window); }
     function message(text, kind) {
         var hint = $('#bell_push_status');
@@ -19,6 +21,7 @@ PosnicPro.deviceNotifications = (function () {
         }));
     }
     function setup() {
+        if (desktop()) return;
         var button = $('#bell_feed_push');
         if (!button.length || busy) return;
         button.show().prop('disabled', false);
@@ -38,7 +41,7 @@ PosnicPro.deviceNotifications = (function () {
         }).catch(function () { message(PosnicPro.i18n.t('lang_push_reload', 'Notification setup is not ready. Reload this page and try again.')); });
     }
     async function click() {
-        if (busy) return;
+        if (busy || desktop()) return;
         if (unavailable() || Notification.permission === 'denied') { setup(); return; }
         busy = true;
         var button = $('#bell_feed_push'), testing = button.data('subscribed') === true;

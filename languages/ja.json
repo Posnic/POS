@@ -1,4 +1,8 @@
 {
+  "lang_branch_request_queued": "このレジで送信待ちです。同期が再開すると送信されます。",
+  "lang_counter_acknowledge": "受信を確認",
+  "lang_counter_acknowledged": "確認済み",
+  "lang_counter_messages": "レジへのメッセージ",
   "lang_lv_subitems": "create → 空欄の SKU を自動生成. update → Item_SKU = 親商品 · Item_SKU + SubItem_SKU = バリエーション.",
   "lang_lv_1_change_n_unchanged": "変更 1 · 変更なし {n}",
   "lang_lv_1_change_saved": "保存しました · 変更 1",
