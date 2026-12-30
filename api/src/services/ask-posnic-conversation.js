@@ -338,6 +338,25 @@ function explicitReportPeriod(question) {
   );
 }
 
+function payableGuide(question, period) {
+  const unit = require('./ai-assist-tax-statement').requestedWindow(question);
+  let label = 'the requested period';
+  if (unit === 'day') label = 'the day before yesterday';
+  else if (unit === 'quarter') label = 'last calendar quarter';
+  else if (
+    periodOnly.test(relativeFollowup(question)) ||
+    /\b(?:today|yesterday|(?:this|previous|last) (?:week|month|year))\b/i.test(question)
+  )
+    label = ['week', 'month', 'year'].includes(period)
+      ? 'this ' + period
+      : period.replace('_', ' ');
+  return (
+    'Open Tax Payable and set the dates for ' +
+    label +
+    '.\nSelect Run to see the amount after eligible purchase credits.'
+  );
+}
+
 function taxGuide(question) {
   const calendar = require('./ai-assist-largest-bill');
   let range = 'the date range';
@@ -481,6 +500,14 @@ function resolve(question, previous, { community = false } = {}) {
       };
     }
   }
+  if (
+    community &&
+    previous?.intent === 'help' &&
+    previous.report_guide === 'tax_payable' &&
+    (periodOnly.test(relativeFollowup(question)) ||
+      require('./ai-assist-tax-statement').relativeWindow(question))
+  )
+    return { intent: 'tax_payable', period: assistant.periodFrom(relativeFollowup(question)) };
   if (
     previous?.intent === 'tax_payable' &&
     require('./ai-assist-tax-statement').relativeWindow(question)
@@ -1522,6 +1549,7 @@ module.exports = {
   earningsQuestion,
   datedEarnings,
   explicitReportPeriod,
+  payableGuide,
   taxGuide,
   needsContext,
   resolve,

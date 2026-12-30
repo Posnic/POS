@@ -4663,6 +4663,10 @@ class AskPosnicController {
           data.report_guide = 'tax';
           data.answer = conversation.taxGuide(question);
         }
+        if (data.cloud_offer === 'signup' && intent === 'tax_payable') {
+          data.report_guide = 'tax_payable';
+          data.answer = conversation.payableGuide(question, period);
+        }
         if (
           intent === 'cashier_comparison' &&
           (data.cloud_offer === 'signup' || unverifiedCloud) &&

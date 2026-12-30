@@ -17,10 +17,20 @@ function relativeWindow(question) {
   return null;
 }
 
-function calendarRange(question, timezone) {
-  const unit = relativeWindow(
-    question.trim().replace(/^(?:(?:show|give)(?: me)? |what is )?(?:the )?tax payable /i, '')
+function requestedWindow(question) {
+  return relativeWindow(
+    question
+      .trim()
+      .replace(/\s+/g, ' ')
+      .replace(
+        /^(?:please )?(?:(?:(?:show|give)(?: me)? |what is )?(?:the )?(?:tax|gst|vat) payable|how much (?:tax|gst|vat) (?:do|did) (?:we|i) owe) /i,
+        ''
+      )
   );
+}
+
+function calendarRange(question, timezone) {
+  const unit = requestedWindow(question);
   if (!unit) return null;
   const now = require('moment-timezone').tz(timezone);
   const start = now.startOf(unit).subtract(unit === 'day' ? 2 : 1, unit);
@@ -159,4 +169,12 @@ async function checkExport(req, res) {
   return res.json({ type: 'success', data: { check, view: data.presentation, scope: data.scope } });
 }
 
-module.exports = { relativeWindow, calendarRange, present, allowed, statement, checkExport };
+module.exports = {
+  requestedWindow,
+  relativeWindow,
+  calendarRange,
+  present,
+  allowed,
+  statement,
+  checkExport,
+};

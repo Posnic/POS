@@ -3924,6 +3924,7 @@ test('tax follow-ups reconcile outlet dates, credits and exports across quarter 
  for(const [question,period,start,until] of [
   ['and the day before yesterday?','custom',day,day.clone().add(1,'day')],
   ['what about last quarter?','custom',previous,quarter],
+  ['How much tax do we owe for last quarter?','custom',previous,quarter],
   ['this month till now','month',month,null],
   ['pichle mahine ka?','last_month',month.clone().subtract(1,'month'),month],
   ['இந்த மாதம்?','month',month,null],
@@ -86339,6 +86340,22 @@ test('collected tax retains its combined basis on date changes, resets on a new 
   assert.deepEqual(await sales.find({}).sort({_id:1}).toArray(),before);
 });
 
+test('Community tax payable dates keep manual instructions separate from collected tax',async()=>{
+  cloud=false;
+  const first=await ask('Show tax payable today');
+  assert.match(first.answer,/Tax Payable.*today/);
+  for(const [question,label] of [['and the day before yesterday?','the day before yesterday'],
+   ['what about last quarter?','last calendar quarter'],['this month till now','this month'],
+   ['Show tax payable for the day before yesterday','the day before yesterday'],
+   ['pichle mahine ka?','last month'],['இந்த மாதம்?','this month'],['इस हफ्ते?','this week']]){
+    const reply=await post('ask',{question,conversation_id:first.conversation_id});
+    assert.equal(reply.intent,'help');
+    assert.equal(reply.answer,'Open Tax Payable and set the dates for '+label+'.\nSelect Run to see the amount after eligible purchase credits.');
+    assert.ok(!reply.metrics&&!reply.action&&!reply.presentation&&!reply.tax_export);
+  }
+  const change=await post('ask',{question:'How much tax did we collect today?',conversation_id:first.conversation_id});
+  assert.match(change.answer,/Sales Tax Collected/);
+});
 test('Community collected tax guidance keeps the period without revealing amounts',async()=>{
   cloud=false;
   const start=await ask('How much tax did we collect today?');
