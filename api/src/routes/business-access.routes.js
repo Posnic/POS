@@ -65,6 +65,9 @@ router.get('/discovery', (_req, res) =>
     product: 'posnic-business',
     apiVersion: 1,
     issuer: _req.businessOrigin,
+    ...(_req.query.offers === '1' && require('../services/business-offers').enabled()
+      ? { offers: 'branch-offers-v1' }
+      : {}),
     authorization: 'business-pkce-v1',
     audience: 'posnic-business',
     reporting: 'bounded-summary-v2',
@@ -526,6 +529,15 @@ const listBusinessReceipts = wrap(async (req, res) =>
     )
   )
 );
+const branchOffers = wrap(async (req, res) =>
+  res.json(
+    await require('../services/business-offers').offers(req, () =>
+      req.businessAccess.authenticate(token(req))
+    )
+  )
+);
+router.get('/offers', branchOffers);
+router.post('/offers', limiter('business-offer-writes', 30), branchOffers);
 router.get('/sales', listBusinessReceipts);
 router.get('/sales/:id', listBusinessReceipts);
 router.post(

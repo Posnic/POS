@@ -5,6 +5,8 @@ const BaseModel = require('../models/base.model');
 const { COUPON_TYPE, DEFAULT_COUPON, MESSAGES } = require('../constants/coupon.constants');
 
 const oid = (v) => (v && ObjectId.isValid(String(v)) ? new ObjectId(String(v)) : v);
+const inBranch = (coupon, branchId) =>
+  !coupon.branch_id || String(coupon.branch_id) === String(branchId || '');
 const round2 = (n) => Math.round((Number(n) || 0) * 100) / 100;
 const norm = (code) =>
   String(code || '')
@@ -111,8 +113,10 @@ class CouponService {
     return { status: true, data: rows, message: 'Coupons' };
   }
 
-  async save(id, data = {}, ctx = {}) {
-    const db = await BaseModel.getDb();
+  async save(id, data = {}, ctx = {}, scope = null) {
+    // Business sessions carry their own verified tenant. Never change the till's process context.
+    const db = scope ? scope.db : await BaseModel.getDb();
+    const license = scope ? scope.license : BaseModel.license;
     const col = db.collection('coupons');
     const now = new Date();
     const num = (v, d) => (v === undefined || v === null || v === '' ? d : Number(v));
@@ -120,7 +124,7 @@ class CouponService {
     if (!code) return { status: false, message: MESSAGES.CODE_REQUIRED };
 
     // Code is unique per license (case-insensitive, since we store upper-case).
-    const clash = await col.findOne({ license: BaseModel.license, code });
+    const clash = await col.findOne({ license, code });
     if (clash && String(clash._id) !== String(id || '')) {
       return { status: false, message: MESSAGES.DUPLICATE_CODE };
     }
@@ -143,14 +147,24 @@ class CouponService {
       branch_name: ctx.branchName || data.branch_name || '',
       updated_date: now,
       updated_by: ctx.userName || '',
-      license: BaseModel.license,
+      license,
     };
     // A percentage cannot exceed 100.
     if (set.type === COUPON_TYPE.PERCENT) set.value = Math.min(100, set.value);
 
     if (id) {
-      await col.updateOne({ _id: oid(id), license: BaseModel.license }, { $set: set });
-      const row = await col.findOne({ _id: oid(id), license: BaseModel.license });
+      if (scope) {
+        const row = await col.findOneAndUpdate(
+          { ...scope.expected, _id: oid(id), license },
+          { $set: set },
+          { returnDocument: 'after' }
+        );
+        return row
+          ? { status: true, data: row, message: MESSAGES.SAVED }
+          : { status: false, message: MESSAGES.NOT_FOUND };
+      }
+      await col.updateOne({ _id: oid(id), license }, { $set: set });
+      const row = await col.findOne({ _id: oid(id), license });
       return { status: true, data: row, message: MESSAGES.SAVED };
     }
     const doc = {
@@ -180,7 +194,8 @@ class CouponService {
    */
   async validate(code, { billTotal, customerId, branchId } = {}) {
     const coupon = await this.getByCode(code);
-    if (!coupon) return { status: false, valid: false, message: MESSAGES.INVALID_CODE };
+    if (!coupon || !inBranch(coupon, branchId))
+      return { status: false, valid: false, message: MESSAGES.INVALID_CODE };
     const db = await BaseModel.getDb();
     const redemptions = db.collection('coupon_redemptions');
     const timesUsed = await redemptions.countDocuments({
@@ -242,7 +257,8 @@ class CouponService {
       }
     }
     const coupon = await this.getByCode(code);
-    if (!coupon) return { status: false, message: MESSAGES.INVALID_CODE };
+    if (!coupon || !inBranch(coupon, ctx.branchId))
+      return { status: false, message: MESSAGES.INVALID_CODE };
     const now = new Date();
     await redemptions.insertOne({
       coupon_id: coupon._id,
