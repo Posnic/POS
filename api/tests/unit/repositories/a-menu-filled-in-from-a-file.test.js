@@ -189,6 +189,22 @@ describe('a menu filled in from a file', () => {
     );
     const receipt = ledger.replaceOne.mock.calls[1][1];
     expect(receipt).toMatchObject({ done: true, recovered: true });
+    // Without a file receipt a missing or replaced first item cannot
+    // turn into a create or permit another row to overwrite a sale.
+    ledger.find.mockImplementation((query) => ({
+      toArray: async () =>
+        query.$or?.some((term) => term.digest === intent.digest && term.recovered)
+          ? [{ ...receipt, _id: old._id }]
+          : [],
+    }));
+    col.insertOne.mockClear();
+    for (const current of [null, { ...saved, last_import_write: null }]) {
+      col.findOne.mockResolvedValue(current);
+      expect(await run(input)).toMatchObject({ status: false, code: 'stale_catalog_review' });
+    }
+    expect(col.insertOne).not.toHaveBeenCalled();
+    expect(col.updateOne).not.toHaveBeenCalled();
+    col.findOne.mockResolvedValue(saved);
     const batch = ledger.insertOne.mock.calls[0][0];
     ledger.find.mockReturnValue({ toArray: async () => [{ ...receipt, _id: old._id }, batch] });
     expect(await run(input)).toMatchObject({

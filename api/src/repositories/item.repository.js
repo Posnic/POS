@@ -8058,13 +8058,23 @@ class ItemRepository extends BaseModel {
           )
           .digest('hex');
       if (existingByRow.size || ordinary) {
+        const ids = [...existingByRow.values()].map((item) => item._id);
+        const lookup = { _id: { $in: ordinary ? [...ids, digest] : ids } };
+        // A second interruption can leave a recovered row but no final file
+        // receipt. Find its evidence even if the row was deleted or replaced.
         const entries = await ledger
           .find(
             {
-              _id: {
-                $in: [...existingByRow.values()].map((i) => i._id).concat(ordinary ? [digest] : []),
-              },
               license: licenseObjectId,
+              ...(ordinary
+                ? {
+                    $or: [
+                      lookup,
+                      { digest, branchId: branchObjectId, done: { $ne: true } },
+                      { digest, branchId: branchObjectId, recovered: true },
+                    ],
+                  }
+                : lookup),
             },
             options
           )
@@ -8085,6 +8095,14 @@ class ItemRepository extends BaseModel {
               existingByRow.size +
               ' unchanged. No items were written.',
           };
+        }
+        if (ordinary) {
+          const currentIds = new Set(ids.map(String));
+          for (const entry of entries) {
+            if (entry.digest !== digest) continue;
+            if (entry.recovered || (!entry.done && !currentIds.has(String(entry._id))))
+              return reviewAgain;
+          }
         }
         for (const [item, existing] of existingByRow) {
           const entry = byId.get(String(existing._id));
@@ -8120,9 +8138,6 @@ class ItemRepository extends BaseModel {
           receipts.set(item, entry);
         }
       }
-      // Without the final snapshot we cannot distinguish a second failure
-      // during recovery from subsequent edits.
-      if ([...receipts.values()].some((entry) => entry.recovered)) return reviewAgain;
       if (recoverHistory) await recoverHistory();
       for (const intent of pending) await finishHistory(intent._id, intent, true);
       const skipped = [];
