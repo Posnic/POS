@@ -22,7 +22,7 @@ test('item CSV preserves location order and escapes spreadsheet text on both exp
     let blob;
     w.Blob = Blob;
     w.PosnicPro = { reportExport: { _download(value) { blob = value; } } };
-    const labels = ['Rack #3, "Red"', '箱 04 / Shelf B'];
+    const labels = ['Rack #3, "Red"', 'ç®± 04 / Shelf B'];
     w.P.JSONToCSVConvertor([{ name: 'Old' }, { name: 'New', stock_locations: labels }], 'items', true);
     assert.deepEqual(JSON.parse(JSON.stringify(w.P.parseImportCsv(await blob.text()))), [
       ['name', 'stock_locations'], ['Old', ''], ['New', labels.join('\n')]
@@ -34,6 +34,9 @@ test('item CSV preserves location order and escapes spreadsheet text on both exp
     const map = Function('lines', 'PosnicPro', '$', 'var result=[];' + src.slice(mapStart, mapEnd) + 'return resultData;');
     const jq = { map: (a, fn) => a.map(fn), inArray: (key, arr) => arr.indexOf(key) };
     w.P.importAction = 'items';
+    const external = map([['SKU', 'Location'], ["'@SKU", "'=Bin"]], w.P, jq);
+    assert.equal(external[0].itemid, "'@SKU");
+    assert.equal(external[0].stock_locations, "'=Bin");
     const values = ['=1+2', '+SUM(A1)', '-A2', '@Shelf', "'=literal", "O'Brien", '  =A1', '-42'];
     const rows = values.map((v) => ({ name: v, stock_locations: [v, 'Bin B'] }));
     w.P.JSONToCSVConvertor(rows, 'items', true);

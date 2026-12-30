@@ -2237,24 +2237,33 @@ PosnicPro = {
             rows.some(function (row) { return Array.isArray(row.stock_locations) && row.stock_locations.length; })) {
             fields.push('stock_locations');
         }
-        function cell(value) {
+        function cell(value, field, escaped) {
             if (value == null) return '';
             if (typeof value === 'number' && Number.isFinite(value)) return String(value);
             var text = typeof value === 'object' ? JSON.stringify(value) : String(value);
             // Keep spreadsheet formulas inert while retaining signed numeric amounts.
-            if (/^\s*[=+@-]/.test(text) && !/^[+-]\d+(\.\d+)?$/.test(text)) text = "'" + text;
+            var dangerous = /^\s*[=+@-]/.test(text) && !/^[+-]\d+(\.\d+)?$/.test(text);
+            if (dangerous || (itemFile && escaped && /^'+\s*[=+@-]/.test(text))) {
+                if (itemFile && escaped) escaped.push(field.toLowerCase());
+                text = "'" + text;
+            }
             return '"' + text.replace(/"/g, '""') + '"';
         }
-        var lines = [fields.map(cell).join(',')];
+        var escapes = [];
+        var lines = [fields.map(function (field) { return cell(field); }).join(',')];
         rows.forEach(function (row) {
+            var escaped = [];
             lines.push(fields.map(function (field) {
                 var value = row[field];
                 if (itemFile && field === 'stock_locations' && Array.isArray(value)) value = value.join('\n');
-                // Double an existing escape so an apostrophe in a label survives import.
-                if (itemFile && typeof value === 'string' && /^'+\s*[=+@-]/.test(value)) value = "'" + value;
-                return cell(value);
+                return cell(value, field, escaped);
             }).join(','));
+            escapes.push(escaped.join('|'));
         });
+        if (escapes.some(Boolean)) {
+            lines[0] += ',posnic_csv_escapes';
+            escapes.forEach(function (keys, i) { lines[i + 1] += ',' + (keys ? 'v1:' + keys : ''); });
+        }
         var blob = new Blob(['\ufeff', lines.join('\r\n')], {type: 'text/csv;charset=utf-8;'});
         PosnicPro.reportExport._download(blob, ReportTitle.replace(/ /g, '_') + '.csv');
         return true;
@@ -5837,6 +5846,8 @@ $(".files").on('change', function (e) {
                     // "MRP", "Rate", "SKU"...) land on the right field instead of
                     // being dropped.
                     var importAliasMap = PosnicPro.importHeaderAlias(PosnicPro.importAction);
+                    var escapeIndex = PosnicPro.importAction === 'items'
+                        ? headers.findIndex(function (h) { return String(h).trim().toLowerCase() === 'posnic_csv_escapes'; }) : -1;
                     var mappedHeaders = headers.map(function (header) {
                         var lookup = String(header).trim().toLowerCase();
                         var index = normalizedTableHead.indexOf(lookup);
@@ -5850,6 +5861,8 @@ $(".files").on('change', function (e) {
                     for (var i = 1; i < lines.length; i++) {
                         var obj = {};
                         var currentline = lines[i];
+                        var marker = currentline[escapeIndex] || '';
+                        var escapedFields = marker.startsWith('v1:') ? marker.slice(3).split('|') : [];
 
                         for (var j = 0; j < headers.length; j++) {
                             if (typeof (currentline[j]) !== 'undefined' && currentline[j] !== '') {
@@ -5875,7 +5888,7 @@ $(".files").on('change', function (e) {
                                 if (keyName) {
                                     var cellText = String(currentline[j]);
                                     // Remove only one spreadsheet escape, never a normal leading apostrophe.
-                                    if (PosnicPro.importAction === 'items' && /^'+\s*[=+@-]/.test(cellText)) {
+                                    if (escapedFields.indexOf(lookupTitle) !== -1 && /^'+\s*[=+@-]/.test(cellText)) {
                                         cellText = cellText.slice(1);
                                     }
                                     obj[keyName] = cellText;
@@ -7172,13 +7185,25 @@ PosnicPro.listDoc = {
 PosnicPro.listExport = {
     CAP: 5000,
     save: function (rows, filename) {
-        var csv = rows.map(function (r) {
-            return r.map(function (c) {
+        var escapes = [];
+        var lines = rows.map(function (r, index) {
+            var escaped = [];
+            var line = r.map(function (c, column) {
                 var text = String(c == null ? '' : c);
-                if (filename === 'items.csv' && /^'*\s*[=+@-]/.test(text) && !/^[+-]\d+(\.\d+)?$/.test(text)) text = "'" + text;
+                if (filename === 'items.csv' && index && /^'*\s*[=+@-]/.test(text) && !/^[+-]\d+(\.\d+)?$/.test(text)) {
+                    escaped.push(String(rows[0][column]).trim().toLowerCase());
+                    text = "'" + text;
+                }
                 return '"' + text.replace(/"/g, '""') + '"';
             }).join(',');
-        }).join('\n');
+            if (index) escapes.push(escaped.join('|'));
+            return line;
+        });
+        if (escapes.some(Boolean)) {
+            lines[0] += ',posnic_csv_escapes';
+            escapes.forEach(function (keys, i) { lines[i + 1] += ',' + (keys ? 'v1:' + keys : ''); });
+        }
+        var csv = lines.join('\n');
         var blob = new Blob([csv], { type: 'text/csv;charset=utf-8;' });
         var a = document.createElement('a');
         a.href = URL.createObjectURL(blob);
