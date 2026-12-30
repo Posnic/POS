@@ -152,8 +152,15 @@ PosnicPro.salereport = {
                         for (var i = 0; i < response.data.list.length; i++) {
                             var row = response.data.list[i];
                             var row_no = (table.data('current_page') - 1) * table.data('per_page') + i + 1;
-                            var updateDate = PosnicPro.convertDate(row.string_date);
-                            var trow = '<tr><td><i class="exploder"><span class="feather icon-plus-circle"></span></i></td> <td scope="row">' + row_no + '</td>  <td><a href="#/salereport/' + row._id + '"><i data-toggle="tooltip" class="table_model_item mobile_tooltip" title="View Details" data-t-title="lang_view_details_2">' + row.sales_id + '</i></a></td> <td class="export-date">' + updateDate + '</td> <td>' + row.customer_name + '</td> <td class="text-right"><a class="sale_color" href="tel:' + row.customer_phone + '">' + row.customer_phone + '</a></td> <td class="export-total-item text-center">' + row.number_of_items + '</td> <td class="export-price text-right">' + currency + '&nbsp;<span class="number">' + (row.extra_discount || 0) + '</span></td> <td class="export-price text-right">' + currency + '&nbsp;<span class="number">' + row.items_total + '</span></td> </tr><tr class="explode hide"><td style="background: #f9f8f8; display: none;"  colspan="12"><table class="table table-striped" cellspacing="0" width="100%" id="' + row._id + 'reportaction"><thead><tr><th><lang class="lang_item_name">Item name</lang></th><th class="text-center"><lang class="lang_sku_title">SKU</lang></th><th class="text-right"><lang class="lang_price_title">Price</lang></th><th class="text-right"><lang class="lang_qty_title">Qty</lang></th><th class="text-right"><lang class="lang_discount_title">Discount</lang></th><th class="text-right">Tax [%]</th><th class="text-right"><lang class="lang_total_title">Total</lang></th></tr></thead><tbody></tbody></table></td></tr>';
+                            // The server has already applied the branch date order and time zone.
+                            var stamp = /^(\d{2,4}\/\d{2}\/\d{2,4}) (\d{2}:\d{2})$/.exec(row.string_date || '');
+                            var updateDate = stamp ? stamp[1] : PosnicPro.convertDate(row.string_date);
+                            if (stamp && PosnicPro.local.get('timeformat') === 'enable') {
+                                updateDate += ' ' + moment.utc(stamp[2], 'HH:mm').format('LT');
+                            }
+                            var phoneText = String(row.customer_phone || '').trim();
+                            var phoneLink = phoneText ? $('<a class="sale_color">').attr('href', 'tel:' + phoneText).text(phoneText)[0].outerHTML : '';
+                            var trow = '<tr><td><i class="exploder"><span class="feather icon-plus-circle"></span></i></td> <td scope="row">' + row_no + '</td>  <td><a href="#/salereport/' + row._id + '"><i data-toggle="tooltip" class="table_model_item mobile_tooltip" title="View Details" data-t-title="lang_view_details_2">' + row.sales_id + '</i></a></td> <td class="export-date">' + updateDate + '</td> <td>' + row.customer_name + '</td> <td class="text-right">' + phoneLink + '</td> <td class="export-total-item text-center">' + row.number_of_items + '</td> <td class="export-price text-right">' + currency + '&nbsp;<span class="number">' + (row.extra_discount || 0) + '</span></td> <td class="export-price text-right">' + currency + '&nbsp;<span class="number">' + row.items_total + '</span></td> </tr><tr class="explode hide"><td style="background: #f9f8f8; display: none;"  colspan="12"><table class="table table-striped" cellspacing="0" width="100%" id="' + row._id + 'reportaction"><thead><tr><th><lang class="lang_item_name">Item name</lang></th><th class="text-center"><lang class="lang_sku_title">SKU</lang></th><th class="text-right"><lang class="lang_price_title">Price</lang></th><th class="text-right"><lang class="lang_qty_title">Qty</lang></th><th class="text-right"><lang class="lang_discount_title">Discount</lang></th><th class="text-right">Tax [%]</th><th class="text-right"><lang class="lang_total_title">Total</lang></th></tr></thead><tbody></tbody></table></td></tr>';
                             $('#view_salereport').children('tbody').append(trow);
                             for (var j = 0; j < row.items.length; j++) {
                                 var val = row.items[j];
@@ -201,7 +208,7 @@ PosnicPro.salereport = {
                             var date = val.string_date;
                             var id = val.sales_id;
                             var customer = val.customer_name;
-                            var phone = val.customer_phone;
+                            var phone = val.customer_phone || '';
                             var totalitems = val.number_of_items;
                             var extraDiscount = parseFloat(val.extra_discount) || 0;
                             

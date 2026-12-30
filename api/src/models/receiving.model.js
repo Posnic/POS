@@ -1271,14 +1271,6 @@ receivingSchema.statics.receivingReportPage = async function (value, options = {
     const BaseModel = require('./base.model');
     const { ObjectId } = require('mongodb');
     const baseModel = new BaseModel('receivings');
-    const fromDate = baseModel.startingDate(
-      value.starting_date,
-      BaseModel.currentTimeZone || 'Asia/Kolkata'
-    );
-    const toDate = baseModel.endingDate(
-      value.ending_date,
-      BaseModel.currentTimeZone || 'Asia/Kolkata'
-    );
     const branchIds = [];
     if (Array.isArray(value.branchid)) {
       value.branchid.forEach((id) => {
@@ -1289,6 +1281,41 @@ receivingSchema.statics.receivingReportPage = async function (value, options = {
     if (typeof licenseId === 'string' && ObjectId.isValid(licenseId)) {
       licenseId = new ObjectId(licenseId);
     }
+
+    const moment = require('moment-timezone');
+    const branches = await baseModel.getCollection('branches');
+    const outlets = await branches
+      .find({ _id: { $in: branchIds }, license: licenseId }, { projection: { time_zone: 1 } })
+      .toArray();
+    const zones = new Map(outlets.map((b) => [String(b._id), b.time_zone]));
+    const zoneFor = (id) => {
+      const zone =
+        zones.get(String(id)) || BaseModel.currentTimeZone || process.env.DEFAULT_TIMEZONE;
+      return zone && moment.tz.zone(zone) ? zone : 'UTC';
+    };
+    // Use each outlet's clock for both the picker and the displayed purchase.
+    const boundary = (input, zone, end) => {
+      const text = String(input || '').trim();
+      const local = moment.tz(
+        text,
+        ['YYYY/MM/DD h:mm A', 'YYYY/MM/DD hh:mm A', 'YYYY/MM/DD', 'YYYY-MM-DD'],
+        'en',
+        true,
+        zone
+      );
+      if (!local.isValid()) return new Date(input);
+      return (end ? local.endOf(text.includes(':') ? 'minute' : 'day') : local).toDate();
+    };
+    const windows = branchIds.map((branch_id) => {
+      const zone = zoneFor(branch_id);
+      return {
+        branch_id,
+        date: {
+          $gte: boundary(value.starting_date, zone, false),
+          $lte: boundary(value.ending_date, zone, true),
+        },
+      };
+    });
 
     // Match PHP receivingReportPage behaviour:
     //   - Only include receiving_status in ['Received', 'PartialReturn']
@@ -1306,7 +1333,7 @@ receivingSchema.statics.receivingReportPage = async function (value, options = {
         receiving_status: { $nin: ['Open', 'Cancelled', 'FullReturn'] },
       },
       {
-        date: { $gte: fromDate, $lte: toDate },
+        $or: windows.length ? windows : [{ branch_id: { $in: [] } }],
         'items.item_quantity': { $gt: 0 },
       },
     ];
@@ -1398,7 +1425,12 @@ receivingSchema.statics.receivingReportPage = async function (value, options = {
         current_page: page,
         total_pages: Math.ceil(total / limit),
         per_page: limit,
-        list: results,
+        list: results.map((row) => ({
+          ...row,
+          string_date: formatDate(row.date || row.created_date || row.updated_date, {
+            timeZone: zoneFor(row.branch_id),
+          }),
+        })),
       },
     };
   } catch (error) {

@@ -4183,8 +4183,11 @@ class SalesRepository {
 
       for (const doc of docs) {
         const saleTotal = Number(doc.items_total || 0);
-        const partialBalance = Number(doc.partial_balance || 0);
         const paymentPending = Number(doc.payment_pending || 0);
+        // A paid checkout also stores the full tender in partial_balance.
+        // Count a collection as partial only while a balance remains.
+        const collected = Number(doc.partial_balance || 0);
+        const partialBalance = paymentPending > 0 && collected > 0 ? collected : 0;
         const refundTotal = Number(doc.items_return_total || 0);
 
         let multiPaymentArr = null;
