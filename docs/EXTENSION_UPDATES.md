@@ -350,6 +350,8 @@ On a connection failure, retry or use an authorized local ZIP. Existing installa
 
 The host checks the signed package and active version before calling a worker and again before accepting its reply. A missing or changed package, even one signed with the same version number, or an unfinished activation stops the command. Preserve pending records and inspect the installed version in Recovery. Restore the exact approved package or finish the interrupted activation before retrying.
 
+New pending commands from signed installations also record the package digest. If the same version was repackaged, restore the original approved build before resuming the saved command. Older commands without this field retain the version check. Keep the original operation reference and pending record intact.
+
 Discarding a reply cannot undo an operation already accepted by a payment or accounting provider. Check the original transaction reference and reconcile its status before repeating a sale, refund or accounting entry.
 
 ### Recover an interrupted cash sale

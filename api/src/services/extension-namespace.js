@@ -120,6 +120,12 @@ async function executeNamespace(db, scope, descriptor, actor, input, dependencie
     fail('extension_operation_in_progress');
   if (row.pending?.digest && row.pending.digest !== digest) fail('extension_request_conflict');
   if (!row.pending) {
+    if (
+      descriptor.packageDigest !== undefined &&
+      (typeof descriptor.packageDigest !== 'string' ||
+        !/^[a-f0-9]{64}$/.test(descriptor.packageDigest))
+    )
+      fail('extension_install_digest_changed');
     // Recheck the result after reading an unlocked lane: another identical
     // request may have committed while this request was waiting for MongoDB.
     const completed = await receipts.findOne({ _id: operationId });
@@ -239,6 +245,7 @@ async function executeNamespace(db, scope, descriptor, actor, input, dependencie
             expectedRevision: input.expectedRevision,
             command,
             extensionVersion: descriptor.version,
+            ...(descriptor.packageDigest && { packageDigest: descriptor.packageDigest }),
             startedAt: new Date(),
           },
         },
@@ -249,7 +256,15 @@ async function executeNamespace(db, scope, descriptor, actor, input, dependencie
       fail('extension_operation_in_progress');
     if (row.pending?.digest !== digest) fail('extension_request_conflict');
   }
-  if (row.pending.extensionVersion !== descriptor.version)
+  // Older plans predate package pins. Preserve their existing version check,
+  // but never let a new plan resume under a different build of the same version.
+  if (
+    row.pending.extensionVersion !== descriptor.version ||
+    (Object.hasOwn(row.pending, 'packageDigest') &&
+      (typeof row.pending.packageDigest !== 'string' ||
+        !/^[a-f0-9]{64}$/.test(row.pending.packageDigest) ||
+        row.pending.packageDigest !== descriptor.packageDigest))
+  )
     fail('extension_recovery_version_mismatch');
   if (row.pending.phase === 'planned') {
     const effectResults = [];
