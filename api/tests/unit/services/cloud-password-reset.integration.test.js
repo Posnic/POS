@@ -31,15 +31,15 @@ test('web reset advances the incremental user checkpoint, keeps shop data, and s
     _id: id,
     email: 'reset@example.test',
     password: await bcrypt.hash('Before-123', 4),
-    userkey: 'synthetic-test-reset',
     updated_date: checkpoint,
-    expire_date: new Date(Date.now() + 60000),
     authVersion: 2,
   };
+  const challenge = require('../../../src/utils/password-recovery').issue(user);
+  user.passwordRecovery = challenge.record;
   await db.collection('users').insertOne(user);
   await db.collection('sales').insertOne({ _id: new ObjectId(), total: 105, marker: 'preserve' });
   const body = {
-    forgot_key_value: user.userkey,
+    forgot_key_value: challenge.token,
     update_new_password: 'After-123',
     retype_new_password: 'After-123',
   };
@@ -55,7 +55,7 @@ test('web reset advances the incremental user checkpoint, keeps shop data, and s
   expect(await passwordMatches('After-123', changed[0].password)).toBe(true);
   expect(await passwordMatches('Before-123', changed[0].password)).toBe(false);
   expect(changed[0].authVersion).toBe(3);
-  expect(changed[0].expire_date).toBeUndefined();
+  expect(changed[0].passwordRecovery).toBeUndefined();
   expect(await db.collection('sales').findOne({ marker: 'preserve' })).toMatchObject({
     total: 105,
   });

@@ -1,4 +1,8 @@
-const { loginLimiter, registerLimiter } = require('../middleware/auth-rate-limit');
+const {
+  loginLimiter,
+  registerLimiter,
+  passwordResetLimiter,
+} = require('../middleware/auth-rate-limit');
 const express = require('express');
 const { demoGuard } = require('../config/demo-mode');
 const router = express.Router();
@@ -64,11 +68,16 @@ router.post('/ssoToken/:key/:secret', bindController(userController.ssoToken));
 router.post('/planUpdate/:key/:secret', bindController(userController.planUpdate));
 
 // PHP: getUserKeyDetails() - Verify user key for password reset (public)
-router.get('/getUserKeyDetails', bindController(userController.getUserKeyDetails));
+router.post(
+  '/getUserKeyDetails',
+  passwordResetLimiter,
+  bindController(userController.getUserKeyDetails)
+);
 
 // PHP: updateNewPassword() - Update password using forgot password key (public)
 router.post(
   '/updateNewPassword',
+  passwordResetLimiter,
   demoGuard,
   validatePasswordUpdate,
   handleValidationErrors,
@@ -79,6 +88,7 @@ router.post(
 // Token/expiry checks and atomic single-use consumption remain in the controller.
 router.put(
   '/updateNewPassword',
+  passwordResetLimiter,
   demoGuard,
   validatePasswordUpdate,
   handleValidationErrors,

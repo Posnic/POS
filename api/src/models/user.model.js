@@ -308,6 +308,7 @@ const userSchema = new mongoose.Schema(
     },
     passwordChangedAt: Date,
     authVersion: { type: Number, default: 0 },
+    passwordRecovery: { type: mongoose.Schema.Types.Mixed, select: false },
     localRecovery: { type: mongoose.Schema.Types.Mixed, select: false },
     lastLogin: Date,
     loginAttempts: {
@@ -649,71 +650,11 @@ userSchema.statics.userPage = async function (filters = {}, options = {}, contex
     const BaseModel = require('./base.model');
     const baseModel = new BaseModel();
 
-    // Define fields for filter processing (Matches PHP UserModel::$fields)
-    const fields = {
-      _id: { type: 'ObjectId', select: true, name: 'id' },
-      access: { type: 'Array', select: true },
-      activate: { type: 'Bool', select: true },
-      activeregister_id: { type: 'String', select: true },
-      activeregister_name: { type: 'String', select: true },
-      apikey: { type: 'String', select: true },
-      branch_access: { type: 'Array', select: true },
-      price_all_branches: { type: 'Bool', select: true },
-      Collection: { type: 'String', select: true },
-      created_by: { type: 'String', select: false },
-      created_by_id: { type: 'ObjectId', select: false },
-      created_date: { type: 'Date', select: true },
-      current_registerid: { type: 'ObjectId', select: true },
-      document_name: { type: 'String', select: true },
-      document_backup_date: { type: 'Date', select: true },
-      email: { type: 'String', select: true },
-      expire_date: { type: 'Date', select: true },
-      firstname: { type: 'String', select: true },
-      image: { type: 'String', select: true },
-      lastname: { type: 'String', select: true },
-      license: { type: 'ObjectId', select: false },
-      opening_float: { type: 'String', select: true },
-      password: { type: 'String', select: false },
-      plan: { type: 'Object', select: true, defaultValue: [] },
-      preference: { type: 'Object', select: true },
-      printing_design: { type: 'Object', select: true },
-      register_closedate: { type: 'Date', select: true },
-      register_id: { type: 'ObjectId', select: true },
-      register_name: { type: 'String', select: true },
-      register_opendate: { type: 'Date', select: true },
-      register_status: { type: 'String', select: true },
-      registers: { type: 'Array', select: true },
-      session_id: { type: 'String', select: true },
-      sso_token: { type: 'String', select: true },
-      sso_key: { type: 'String', select: true },
-      sso_secret: { type: 'String', select: true },
-      updated_by: { type: 'String', select: false },
-      updated_by_id: { type: 'ObjectId', select: false },
-      updated_date: { type: 'Date', select: true },
-      updated_registerId: { type: 'ObjectId', select: true },
-      userkey: { type: 'String', select: true },
-      username: { type: 'String', select: true },
-      usertype: { type: 'String', select: true },
-      plan_access: { type: 'Array', select: true },
+    const directory = require('../utils/staff-directory');
+    filters = {
+      ...filters,
+      ...directory.scope(context.user, context.currentBranch, context.license),
     };
-
-    // 1. Process filters using assignFilterObjects (handles types, dates, timezones)
-    filters = baseModel.assignFilterObjects(filters, fields);
-
-    // 2. Apply Branch Filter (PHP: $filters['branch_access.branch_id'] = self::$currentBranch)
-    if (context.currentBranch) {
-      const mongoose = require('mongoose');
-      const branchId = mongoose.Types.ObjectId.isValid(context.currentBranch)
-        ? new mongoose.Types.ObjectId(context.currentBranch)
-        : context.currentBranch;
-
-      filters['branch_access.branch_id'] = branchId;
-    }
-
-    // 3. Apply License Filter
-    if (context.license) {
-      filters.license = context.license;
-    }
 
     // 4. Check Plan Limit (PHP: parent::checkPlan(self::$collectionName, 'getAll'))
     const planLimit = await baseModel.checkPlan('users', 'getAll', context.user);
@@ -737,17 +678,11 @@ userSchema.statics.userPage = async function (filters = {}, options = {}, contex
       .sort(sort)
       .skip(skip)
       .limit(limit)
-      .select('-password -apikey -sso_token -sso_key -sso_secret') // Exclude sensitive fields by default
+      .select(directory.fields(context.user).join(' '))
       .lean();
 
     const rawList = await query.exec();
-    const list = rawList.map((doc) => {
-      const simplified = BaseModel.simplifyFields(doc);
-      // Ensure defaults for arrays that might be missing in lean()
-      if (!simplified.registers) simplified.registers = [];
-      if (!simplified.branch_access) simplified.branch_access = [];
-      return simplified;
-    });
+    const list = rawList.map((doc) => directory.row(context.user, doc));
 
     // Count documents (ensure includeInactive is respected)
     const total = await this.countDocuments(filters).setOptions({
