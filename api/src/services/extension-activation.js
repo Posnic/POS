@@ -97,8 +97,14 @@ function assertRealDirectory(target) {
 // A repository switch can stop after writing "current" but before the first
 // database write. A fingerprint lets us distinguish that state from a partial
 // consent promotion without recording any branch data in the journal.
-function installationFingerprint(row) {
-  return crypto.createHash('sha256').update(JSON.stringify(row)).digest('hex');
+function installationFingerprint(rows) {
+  // Keep existing one-branch journals readable. MongoDB does not promise
+  // a stable order when returning the branches of a shared installation.
+  const fingerprints = rows.map((row) =>
+    crypto.createHash('sha256').update(JSON.stringify(row)).digest('hex')
+  );
+  if (fingerprints.length === 1) return fingerprints[0];
+  return crypto.createHash('sha256').update(JSON.stringify(fingerprints.sort())).digest('hex');
 }
 // Called by startup with the runtime lock held, before scanning packages.
 // The blocked target may have failed review before activation even started.
@@ -106,11 +112,12 @@ async function restoreUncommitted({ db, root, publicKey, startup }) {
   if (process.env.POSNIC_MANAGED_PROFILE) return;
   const queue = require('./extension-install-queue');
   const request = queue.read(root);
+  const shared =
+    typeof request?.sharedPlan === 'string' && /^[a-f0-9]{64}$/.test(request.sharedPlan);
   if (
     !request ||
     request.sourceVersion !== 1 ||
-    request.reviewedSource !== true ||
-    request.sharedPlan ||
+    (!shared && (request.reviewedSource !== true || request.sharedPlan !== undefined)) ||
     request.rollbackFrom ||
     request.privateUpdate
   )
@@ -126,7 +133,7 @@ async function restoreUncommitted({ db, root, publicKey, startup }) {
     journal.version !== request.version ||
     journal.packageDigest !== request.packageDigest ||
     journal.rollbackFrom !== undefined ||
-    journal.sharedPlan !== undefined ||
+    journal.sharedPlan !== request.sharedPlan ||
     !/^[a-f0-9]{64}$/.test(beforePromotion || '') ||
     !/^[a-f0-9]{64}$/.test(previousDigest || '') ||
     typeof previous !== 'string' ||
@@ -142,8 +149,47 @@ async function restoreUncommitted({ db, root, publicKey, startup }) {
   const review = require('./extension-release-review');
   const old = { id, version: previous, packageDigest: previousDigest };
   const policy = require('./extension-device-policy');
-  await policy.assertPinned(db, scope, old);
-  const source = await queue.readSource(db, scope, id, previousDigest, true);
+  const readRows = () =>
+    db.collection('extension_installations').find({ extensionId: id }).limit(101).toArray();
+  const rows = await readRows();
+  if (
+    (shared ? rows.length < 2 || rows.length > 100 : rows.length !== 1) ||
+    installationFingerprint(rows) !== beforePromotion ||
+    !rows.some(
+      (row) => String(row.license) === scope.license && String(row.branch_id) === scope.branchId
+    )
+  )
+    return;
+  const branches = rows.map((row) => ({ license: row.license, branchId: row.branch_id }));
+  if (
+    new Set(branches.map((b) => String(b.license) + ':' + String(b.branchId))).size !== rows.length
+  )
+    return;
+  const sources = [];
+  for (const [index, row] of rows.entries()) {
+    const pending = row.pendingAccessConsent;
+    if (
+      row.version !== previous ||
+      access.approvedDigest(row) !== previousDigest ||
+      !pending ||
+      pending.revoked ||
+      pending.revision !== row.accessRevision ||
+      pending.packageDigest !== journal.packageDigest ||
+      pending.assignment ||
+      row.accessConsent.assignment ||
+      (shared ? pending.sharedPlan !== request.sharedPlan : !pending.selectionDigest)
+    )
+      return;
+    const source = await queue.readSource(
+      db,
+      branches[index],
+      id,
+      previousDigest,
+      row.accessConsent.reviewedSource || !row.accessConsent.archiveReview
+    );
+    if (source && (source.id !== id || source.version !== previous)) return;
+    sources.push(source);
+  }
   const states = await db
     .collection('extension_namespaces')
     .find({ extensionId: id }, { projection: { pending: 1, lifecycle: 1, 'data.version': 1 } })
@@ -152,27 +198,15 @@ async function restoreUncommitted({ db, root, publicKey, startup }) {
     states.some(
       (row) => row.pending || row.lifecycle?.installed === false || row.lifecycle?.enabled === false
     ) ||
-    (await checkoutPending(db, id)) ||
-    !(await scopesCurrent(db, enableScopes))
+    (await checkoutPending(db, id))
   )
     return;
-  const rows = await db
-    .collection('extension_installations')
-    .find({ extensionId: id })
-    .limit(2)
-    .toArray();
-  const row = rows[0];
+  for (const branch of branches) await policy.assertPinned(db, branch, old);
+  // A branch may have moved or revoked consent while the other shops were
+  // being checked. Never undo a partial grant promotion.
   if (
-    rows.length !== 1 ||
-    installationFingerprint(row) !== beforePromotion ||
-    String(row.license) !== scope.license ||
-    String(row.branch_id) !== scope.branchId ||
-    row.version !== previous ||
-    access.approvedDigest(row) !== previousDigest ||
-    !row.pendingAccessConsent?.selectionDigest ||
-    row.pendingAccessConsent.packageDigest !== journal.packageDigest ||
-    row.pendingAccessConsent.assignment ||
-    row.accessConsent.assignment
+    !(await scopesCurrent(db, branches)) ||
+    installationFingerprint(await readRows()) !== beforePromotion
   )
     return;
   const verified = loadVerifiedDirectory(path.join(directory, 'versions', previous), publicKey);
@@ -181,11 +215,16 @@ async function restoreUncommitted({ db, root, publicKey, startup }) {
     descriptor.id !== id ||
     descriptor.version !== previous ||
     descriptor.packageDigest !== previousDigest ||
-    !access.valid(descriptor, row.accessConsent)
+    !rows.every((row) => access.valid(descriptor, row.accessConsent))
   )
     return;
   assertStateCompatibility(states, descriptor);
-  queue.assertSource(id, source, review.approvals());
+  const decisions = review.approvals();
+  for (const [index, row] of rows.entries()) {
+    if (sources[index]) queue.assertSource(id, sources[index], decisions);
+    if (row.accessConsent.archiveReview)
+      review.checkReceipt(root, old, row.accessConsent.archiveReview);
+  }
   review.assertApprovedPackage(root, old);
   const current = pointer(directory, 'current');
   if (current !== previous && current !== journal.version) return;
@@ -383,22 +422,25 @@ async function activateStagedVersion({
           pointer(directory, 'previous') !== version)
       )
         fail('extension_recovery_version_changed');
-      const prior = installations.length === 1 && installations[0];
       const canRestore =
         requestedByShop &&
-        reviewedSource &&
-        !sharedPlan &&
         !rollbackFrom &&
         previous &&
         previous !== version &&
         normalized.length === 1 &&
-        prior &&
-        prior.version === previous &&
-        consentService.approvedDigest(prior) === previousDigest &&
-        prior.pendingAccessConsent?.selectionDigest &&
-        prior.pendingAccessConsent.packageDigest === verified.packageDigest;
+        (sharedPlan
+          ? installations.length >= 2 && installations.length <= 100
+          : reviewedSource &&
+            installations.length === 1 &&
+            installations[0].pendingAccessConsent?.selectionDigest) &&
+        installations.every(
+          (row) =>
+            row.version === previous &&
+            consentService.approvedDigest(row) === previousDigest &&
+            row.pendingAccessConsent?.packageDigest === verified.packageDigest
+        );
       journal = {
-        ...(canRestore && { beforePromotion: installationFingerprint(prior) }),
+        ...(canRestore && { beforePromotion: installationFingerprint(installations) }),
         sharedPlan,
         rollbackFrom,
         id,

@@ -883,6 +883,73 @@ test(
       );
     }
     const scope = { license: String(shops[0].license), branchId: String(shops[0].branchId) };
+    // One shared pointer serves three branches across two shops. A stopped
+    // upgrade may restore it only while every original installation agrees.
+    const oldSource = { ...source, version: '1.0.0', tag: 'v1.0.0', assetId: 16, sha256: 'a'.repeat(64) };
+    const oldDecision = { ...oldSource, packageDigest: old, execution: 'trusted-node-v1', status: 'approved' };
+    const oldPins = shops.map(shop => ({
+      license: shop.license, branch_id: shop.branchId, extensionId: id, packageDigest: old, source: oldSource,
+    }));
+    // The first branch installed the old version by ZIP. Only the other
+    // branches should require a matching GitHub release pin.
+    const oldZip = require('archiver')('zip');
+    const oldBytes = [];
+    oldZip.on('data', chunk => oldBytes.push(chunk));
+    const closed = require('node:events').once(oldZip, 'end');
+    const oldDirectory = path.join(root, id, 'versions', '1.0.0');
+    for (const name of fs.readdirSync(oldDirectory))
+      oldZip.append(fs.readFileSync(path.join(oldDirectory, name)), { name });
+    await oldZip.finalize();
+    await closed;
+    const receipt = await require('../api/src/services/extension-installation')
+      .stageExtensionArchive(Buffer.concat(oldBytes), config);
+    assert.equal(receipt.packageDigest, old);
+    const archiveApproval = { id, version: '1.0.0', packageDigest: old, sha256: receipt.sha256,
+      execution: 'trusted-node-v1', status: 'approved' };
+    await installations.updateOne({ branch_id: shops[0].branchId, extensionId: id }, {
+      $set: { 'accessConsent.archiveReview': { sha256: receipt.sha256, status: 'approved' } },
+    });
+    await pins.insertMany(oldPins.slice(1));
+    const journal = path.join(root, id, 'activation.pending.json');
+    const allRows = () => installations.find({ extensionId: id }).sort({ _id: 1 }).toArray();
+    const initialRows = await allRows();
+    decisions = [...approvedDecisions, oldDecision];
+    await assert.rejects(require('../api/src/services/extension-activation').activateStagedVersion({
+      ...config, id, version, enableScopes: [scope], requestedByShop: true, sharedPlan,
+      afterPointer() { throw Error('interrupt shared switch'); },
+    }), /interrupt shared switch/);
+    assert.equal(fs.readFileSync(current, 'utf8').trim(), version);
+    assert.ok(fs.existsSync(journal));
+    assert.deepEqual(await allRows(), initialRows);
+    decisions = [oldDecision, { ...githubOnly[0], status: 'blocked' }];
+    const checkStartup = async restored => {
+      const result = await loader.initializeInstalledExtensions(config);
+      try {
+        assert.ok(result.failures.some(error => error.code === 'extension_release_withdrawn'));
+        assert.deepEqual(result.loaded, restored ? [id] : []);
+        assert.equal(fs.existsSync(journal), !restored);
+        assert.equal(fs.readFileSync(current, 'utf8').trim(), restored ? '1.0.0' : version);
+        assert.deepEqual(queue.read(root), queued);
+      } finally { await result.release(); }
+    };
+    await checkStartup(false);
+    decisions = [...decisions, archiveApproval];
+    const privateScope = { branch_id: shops[2].branchId, extensionId: id };
+    await installations.updateOne(privateScope, { $set: { 'accessConsent.revoked': true } });
+    await checkStartup(false);
+    await installations.updateOne(privateScope, { $unset: { 'accessConsent.revoked': '' } });
+    await branchRows.updateOne({ _id: participant.branchId }, { $set: { license: moved } });
+    await checkStartup(false);
+    await branchRows.updateOne({ _id: participant.branchId }, { $set: { license: participant.license } });
+    await pins.updateOne({ _id: oldPins[2]._id }, { $set: { 'source.assetId': 19 } });
+    await checkStartup(false);
+    await pins.updateOne({ _id: oldPins[2]._id }, { $set: { 'source.assetId': oldSource.assetId } });
+    await checkStartup(true);
+    assert.deepEqual(await allRows(), initialRows);
+    assert.equal(await queue.reviewPending(db, root, queued), 'review-required');
+    t.diagnostic('ZIP approval and two branch pins matched before the prior shared release resumed. No grant changed.');
+    decisions = approvedDecisions;
+
     await assert.rejects(
       require('../api/src/services/extension-activation').activateStagedVersion({
         ...config,
@@ -900,8 +967,45 @@ test(
     decisions = githubOnly;
     await assert.rejects(queue.apply(config), { code: 'extension_review_changed' });
     assert.ok(fs.existsSync(path.join(root, id, 'activation.pending.json')));
-    decisions = approvedDecisions;
+    // Only one branch's grant reached MongoDB. A withdrawal must leave the
+    // journal in place and never expose the mismatched installation.
+    decisions = [...approvedDecisions, oldDecision];
+    const beforeLostReply = db.collection.bind(db);
+    let writes = 0;
+    const lostReply = t.mock.method(db, 'collection', (name, ...options) => {
+      const collection = beforeLostReply(name, ...options);
+      if (name === 'extension_installations') {
+        const write = collection.updateOne.bind(collection);
+        collection.updateOne = async (filter, change, ...args) => {
+          const result = await write(filter, change, ...args);
+          if (change.$set?.accessConsent && result.matchedCount === 1) {
+            writes++;
+            throw Error('lost branch acknowledgement');
+          }
+          return result;
+        };
+      }
+      return collection;
+    });
+    try {
+      await assert.rejects(queue.apply(config), /lost branch acknowledgement/);
+    } finally { lostReply.mock.restore(); }
+    assert.equal(writes, 1);
+    const partial = await allRows();
+    assert.equal(partial.filter(row => row.packageDigest === packageDigest).length, 1);
+    assert.equal(partial.filter(row => row.packageDigest === old).length, 2);
+    decisions = [oldDecision, archiveApproval, { ...githubOnly[0], status: 'blocked' }];
+    await checkStartup(false);
+    assert.deepEqual(await allRows(), partial);
+    assert.throws(() => queue.cancel({ root, scope }), /recovery_required/);
+    decisions = [...approvedDecisions, oldDecision];
     await queue.apply(config);
+    const committedRows = await allRows();
+    assert.deepEqual(committedRows.map(row => row.accessHistory), initialRows.map(row => row.accessHistory));
+    assert.equal(fs.readFileSync(path.join(root, id, 'previous'), 'utf8').trim(), '1.0.0');
+    assert.equal(fs.existsSync(journal), false);
+    t.diagnostic('A lost reply after one branch committed kept the partial switch unavailable. Reapproval resumed all three branches without duplicating consent.');
+    await pins.deleteMany({ _id: { $in: oldPins.slice(1).map(pin => pin._id) } });
     assert.equal(queue.read(root), null);
     assert.equal(fs.readFileSync(current, 'utf8').trim(), version);
     for (const shop of shops) {
