@@ -1,4 +1,8 @@
 {
+  "lang_branch_request_queued": "Na fila deste caixa. Envio quando a sincronização voltar.",
+  "lang_counter_acknowledge": "Confirmar recebimento",
+  "lang_counter_acknowledged": "Recebimento confirmado",
+  "lang_counter_messages": "Mensagens do caixa",
   "lang_lv_subitems": "create → Os SKU em falta são gerados automaticamente. update → Item_SKU = produto principal · Item_SKU + SubItem_SKU = variante.",
   "lang_lv_1_change_n_unchanged": "Mudanças 1 · Sem alteração {n}",
   "lang_lv_1_change_saved": "Salvo · Mudanças 1",
