@@ -96,6 +96,12 @@ async function inventoryGuide(question, preference, client, previousTopic) {
   if (level) topic = levelTopic(level);
   else if (stock.comparisonChoice(question)) topic = 'low';
   if (!topic) topic = require('./ai-assist-branch-stock').intentFrom(question);
+  if (
+    !topic &&
+    previousTopic === 'transfer_advice' &&
+    require('./ai-assist-transfer').suggestionReply(question)
+  )
+    topic = previousTopic;
   if (!topic && require('./ask-posnic.service').intentFrom(question) === 'reorder_suggestions')
     topic = 'forecast';
   if (

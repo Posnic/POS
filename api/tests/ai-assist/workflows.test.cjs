@@ -62514,6 +62514,13 @@ test('branch stock guidance explains how to compare or plan without claiming liv
       assert.equal(response.intent,'help');
       assert.match(response.answer,pattern);
       assert.match(response.answer,/\nLive reports in chat require Posnic Cloud/);
+      if(q.startsWith('Recommend')){
+        const follow=await post('ask',{question:'transfer that',conversation_id:response.conversation_id});
+        assert.equal(follow.intent,'help');
+        assert.match(follow.answer,/No stock was moved.*require Posnic Cloud/s);
+        assert.ok(!follow.transfer_review&&!follow.presentation&&!follow.proposal);
+        assert.equal(follow.cloud_offer,state==='community'?'signup':undefined);
+      }
       assert.ok(!response.presentation&&!response.proposal&&!response.transfer_review&&!response.action);
     }
   }

@@ -1807,7 +1807,7 @@ class AskPosnicController {
         inventoryChat.supplierReply(question);
       const transfers = require('../services/ai-assist-transfer');
       const suggestionReply =
-        req.assistAccess.cloud &&
+        (req.assistAccess.cloud || communityPurchases || unverifiedCloud) &&
         preferences.store_conversations &&
         req.body?.conversation_id &&
         !req.body.checkout_draft &&
@@ -1896,7 +1896,7 @@ class AskPosnicController {
         !budgetRevision &&
         purchasing.explanationChoice(question, previousTurn);
       const planChoice = productChoice || explanationChoice;
-      if (suggestionReply && previousTurn?.intent === 'transfer_advice') {
+      if (req.assistAccess.cloud && suggestionReply && previousTurn?.intent === 'transfer_advice') {
         if (!canReadReorderReport(req, preferences) || !branchStock.canRead(req.user, true))
           return res
             .status(403)
@@ -2343,11 +2343,12 @@ class AskPosnicController {
       const stockChange = req.body?.conversation_id && stockMovements.refinement(question);
       const stockLanguage = require('../services/ai-assist-stock-snapshot');
       const stockRequest = req.body?.conversation_id && stockLanguage.refinement(question);
-      const lastStockTurn =
-        stockRequest &&
-        (await platform.previousAnswer(req, req.body.conversation_id, {
-          requireLastMessage: true,
-        }));
+      const lastStockTurn = suggestionReply
+        ? previousTurn
+        : stockRequest &&
+          (await platform.previousAnswer(req, req.body.conversation_id, {
+            requireLastMessage: true,
+          }));
       const stockFollowup =
         req.assistAccess.cloud &&
         stockRequest &&
