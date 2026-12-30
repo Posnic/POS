@@ -1398,6 +1398,22 @@ function fallback(question, reason) {
 // into an action or substitute a static reorder point for sales velocity.
 function operationChoice(question) {
   const text = question.normalize('NFC').toLowerCase();
+  // A customer can return to shop or return merchandise. A named item,
+  // an explicit visit or an action belongs to its usual handler.
+  const visits = text.trim().replace(/\s+/g, ' ');
+  const periods = visits.match(/\b(?:today|yesterday|(?:this|last) (?:week|month|year))\b/g) || [];
+  if (
+    periods.length <= 1 &&
+    /^(?:which|(?:please )?(?:list|show(?: me)?|identify)(?: the)?) (?:customers|shoppers|buyers|clients) (?:who )?(?:(?:have )?(?:made purchases|bought|shopped) and )?(?:have )?returned(?: before| again)?[?.!]*$/.test(
+      periods.length ? visits.replace(' ' + periods[0], '') : visits
+    )
+  ) {
+    const [period] = periods;
+    return {
+      answer: 'Do you mean customers who shopped again or customers who returned an item?',
+      suggestions: period ? ['List repeat buyers ' + period] : [],
+    };
+  }
   const tamil =
     /திரும்ப|ரிட்டர்ன்|திருப்பி/.test(text) &&
     /பில்|விற்பனை|ரசீது/.test(text) &&

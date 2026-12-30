@@ -47633,6 +47633,28 @@ test('recorded return status includes final returns and enforces receipt history
   assert.equal((await call(path)).messages.at(-1).payload.intent,'restricted');
 });
 
+test('customer visits and merchandise returns need different answers',async()=>{
+  const {operationChoice}=require('../../src/services/ask-posnic-conversation');
+  const before=await db.collection('sales').find(scope).toArray();
+  for(const q of ['Which customers returned this month?', 'List shoppers who have returned before', 'Identify customers who bought last week and returned before.']){
+    const answer=await ask(q);
+    assert.equal(answer.mode,'clarification',q);
+    assert.match(answer.answer,/shopped again.*returned an item/i);
+    assert.doesNotMatch(answer.answer,/choose Return|manager approval/i);
+    assert.equal(answer.proposal,undefined);
+    if(q.includes('this month')) {
+      assert.equal(answer.suggestions[0],'List repeat buyers this month');
+      await call(assistant+'ask',{method:'POST',body:{question:answer.suggestions[0]},status:403});
+      await db.collection('users').updateOne({_id:owner},{$set:{'access.report.read':true}});
+      assert.equal((await ask(answer.suggestions[0])).intent,'repeat_buyers');
+    }
+  }
+  for(const q of ['List customers who returned damaged items', 'How do I refund customers?', 'Which customers have not returned this month?', 'List repeat buyers this month','Which customers returned to shop again?', 'List customers who returned yesterday and ask them to pay']){
+    assert.equal(operationChoice(q),null,q);
+  }
+  assert.deepEqual(await db.collection('sales').find(scope).toArray(),before);
+});
+
 test('operation choice distinguishes stock demand and return status from thresholds and commands',async()=>{
   const {operationChoice}=require('../../src/services/ask-posnic-conversation');
   for(const q of ['Is current stock enough for demand?', 'Kaunsa stock maang se kam hai?', 'Which supplies are below expected demand?']){
