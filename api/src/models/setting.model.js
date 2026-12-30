@@ -898,31 +898,22 @@ class SettingModel extends BaseModel {
           ? data.target_branch_id
           : this.branchId;
 
-      /* Registers, when the branch edit sends them. A register that already
-         exists KEEPS its register_id (matched by name) - regenerating ids
-         orphans user links and historical sessions. */
-      let registerUpdate = {};
+      const registerUpdate = {};
+      const registerFilter = {};
       if (Array.isArray(data.register)) {
         const existingDoc = await collection.findOne(
           { _id: this.normalizeId(targetBranchId), license: this.normalizeId(this.licenseId) },
           { projection: { register: 1 } }
         );
-        const existingByName = new Map(
-          ((existingDoc && existingDoc.register) || [])
-            .filter((r) => r && r.register_name)
-            .map((r) => [String(r.register_name).trim(), r.register_id])
+        if (!existingDoc) return { status: false, message: 'Branch not found' };
+        const edit = require('../utils/branch-register-edit').editRegisters(
+          existingDoc,
+          data,
+          () => new ObjectId()
         );
-        const registers = [];
-        data.register.forEach((regName) => {
-          if (regName && String(regName).trim()) {
-            const name = String(regName).trim();
-            registers.push({
-              register_id: existingByName.get(name) || new ObjectId(),
-              register_name: name,
-            });
-          }
-        });
-        registerUpdate = { register: registers };
+        if (!edit.status) return edit;
+        registerUpdate.register = edit.register;
+        registerFilter.register = edit.match;
       }
 
       // Strip GMT offset from timezone (e.g., "Pacific/Niue (GMT-11:00)" -> "Pacific/Niue")
@@ -992,6 +983,7 @@ class SettingModel extends BaseModel {
 
       // License filter stays: a target outside this license matches nothing.
       const filter = {
+        ...registerFilter,
         _id: this.normalizeId(targetBranchId),
         license: this.normalizeId(this.licenseId),
       };
@@ -1023,7 +1015,7 @@ class SettingModel extends BaseModel {
 
       // Check if no document was matched
       if (updateResult.matchedCount === 0) {
-        console.error('No branch document matched the filter:', filter);
+        if (registerUpdate.register) return require('../utils/branch-register-edit').conflict();
         return {
           status: false,
           data: null,
