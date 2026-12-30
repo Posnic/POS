@@ -546,7 +546,10 @@ function parse(question) {
   if (tax && !hasItemPrice && !containsPrice(tax[1]))
     return { kind: 'tax', name: tax[1].trim(), amount: Number(tax[2]) };
   const exclusive =
-    taxSuffix && /^(?:plus|before|excl\.?|exclusive of|excluding|(?:pls|please)\s+add|\+)$/i.test(taxSuffix[1] || taxSuffix[2]);
+    taxSuffix &&
+    /^(?:plus|before|excl\.?|exclusive of|excluding|(?:pls|please)\s+add|\+)$/i.test(
+      taxSuffix[1] || taxSuffix[2]
+    );
   let itemText = taxSuffix ? pricedText.slice(0, taxSuffix.index) : pricedText;
   if (/^(?:add|create) /i.test(itemText))
     itemText = itemText
