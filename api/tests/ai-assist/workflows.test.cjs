@@ -71945,6 +71945,58 @@ if(process.env.ASSIST_OFFER_UI)test('catalog form submits scoped previews at eac
   assert.equal((await db.collection('customers').findOne({...scope,name:'Mira Roy'})).phone,'2025550117');
 });
 
+test('customer contact setup accepts labeled chat replies and confirms only the selected customer',async t=>{
+ const customers=db.collection('customers');
+ const people=['3035550117','3035550118','3035550119'].map((phone,i)=>({...scope,branch_id:i===2?otherBranch:branch,name:'Rina Joy',phone,email:'original'+i+'@example.com'}));
+ await customers.insertMany(people);
+ t.after(()=>customers.deleteMany({_id:{$in:people.map(p=>p._id)}}));
+ const read=()=>customers.find({_id:{$in:people.map(p=>p._id)}}).sort({phone:1}).toArray();
+ const start=async()=>{
+   const setup=await ask('Update customer contact details.');
+   assert.equal(setup.intent,'catalog_setup');
+   return question=>post('ask',{question,conversation_id:setup.conversation_id});
+ };
+ const chat=await start();
+ const choose=await chat('Rina Joy, phone 3035550179');
+ assert.match(choose.answer,/Several customers/);
+ assert.ok(!choose.proposal);
+ const review=await chat('current phone: 3035550118');
+ assert.equal(review.review_details?.customerId,String(people[1]._id),review.answer);
+ assert.equal(review.review_details.field,'phone');
+ assert.deepEqual(await read(),people);
+ const save=await post('reviews/'+review.proposal+'/confirm');
+ assert.equal(save.customerId,String(people[1]._id));
+ const saved=await customers.findOne({_id:people[1]._id});
+ assert.equal(saved.phone,'3035550179');
+ assert.equal(saved.email,people[1].email);
+ const mail=await start();
+ const next=await mail('3035550179 email: new@example.com');
+ assert.equal(next.review_details?.field,'email',next.answer);
+ await post('reviews/'+next.proposal+'/cancel');
+ assert.deepEqual(await customers.findOne({_id:people[1]._id}),saved);
+ const others=await customers.find({_id:{$in:[people[0]._id,people[2]._id]}}).sort({phone:1}).toArray();
+ assert.deepEqual(others,[people[0],people[2]]);
+});
+
+test('contact details do not infer edits from a lookup, interruption, or ambiguous reply',async t=>{
+ const customers=db.collection('customers');
+ const record={...scope,name:'Rina Joy',phone:'3035550117'};
+ await customers.insertOne(record);
+ t.after(()=>customers.deleteOne({_id:record._id}));
+ const text='Rina Joy mobile: 3035550179';
+ assert.ok(!(await ask(text)).proposal);
+ for(const q of ['Rina Joy 3035550179','Rina Joy phone 3035550179 and email new@example.com','do not change Rina Joy phone 3035550179','Rina Joy phone 3035550179 if approved','Rina Joy current phone 3035550179']){
+   const first=await ask('Update customer contact details.');
+   const reply=await post('ask',{question:q,conversation_id:first.conversation_id});
+   assert.ok(!reply.proposal,q);
+ }
+ const first=await ask('Update customer contact details.');
+ const chat=question=>post('ask',{question,conversation_id:first.conversation_id});
+ await chat('how to find low stock ?');
+ assert.ok(!(await chat(text)).proposal);
+ assert.deepEqual(await customers.findOne({_id:record._id}),record);
+});
+
 test('customer contact approval checks the saved record, permissions and stale previews',async t=>{
   const customers=db.collection('customers');
   const question='Create customer Mira Roy 2025550117';

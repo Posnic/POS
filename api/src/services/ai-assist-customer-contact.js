@@ -34,10 +34,51 @@ function parse(text) {
   return { kind: 'customer_contact', field, target, value };
 }
 
+// A setup answer supplies the verb. Require a labeled field so a bare
+// phone number can still identify a customer during disambiguation.
+function contactDetails(text) {
+  if (text.length > 420) return null;
+  const line = text.trim().replace(/\s+/g, ' ');
+  const details =
+    /^(.{1,100}?)(?:['’]s)?(?:, | )(?:new )?(phone(?: number)?|mobile(?: number)?|new number|e-?mail(?: address)?)(?:[:=] ?| (?:is |to )?)(.+)$/i.exec(
+      line
+    );
+  if (
+    !details ||
+    /\b(?:do not|don't|don’t|not|never|cancel|ignore|instead|if|or|and|send|delete|remove|supplier|employee|staff|vendor|current|old)\b/i.test(
+      details[1]
+    )
+  )
+    return null;
+  const field = /mail/i.test(details[2]) ? 'email' : 'phone';
+  const value = details[3].replace(/\.$/, '');
+  if (
+    field === 'phone'
+      ? !VALIDATION_PATTERNS.PHONE.test(value.replace(/[ ()-]/g, ''))
+      : !/^[^\s@]+@[^\s@]+\.[a-z]{2,63}$/i.test(value)
+  )
+    return null;
+  return parse('Update ' + details[1] + ' ' + field + ' to ' + value);
+}
+
 // Resume only a live, uninterrupted clarification in this operator's chat.
 // Reparse the original request. Never accept the proposed value or target
 // from client history, or broaden a failed match to another name.
 async function resume(req, text) {
+  const platform = require('./ask-posnic-platform.service');
+  const details = contactDetails(text);
+  if (details) {
+    const prior = await platform.previousAnswer(req, req.body.conversation_id, {
+      requireLastMessage: true,
+    });
+    if (
+      prior?.intent === 'catalog_setup' &&
+      prior.catalog_kind === 'customer_contact' &&
+      prior.catalog_branch === String(req.tenantContext.branchId)
+    )
+      return details;
+    return null;
+  }
   const raw = text
     .trim()
     .replace(/^(?:current\s+)?(?:phone|mobile|e-?mail)(?: number| address)?(?:\s*:\s*|\s+)/i, '');
@@ -48,13 +89,12 @@ async function resume(req, text) {
       ? { email: raw.toLowerCase() }
       : null;
   if (!match) return null;
-  const platform = require('./ask-posnic-platform.service');
   const original = await platform.clarificationQuestion(
     req,
     req.body.conversation_id,
     'customer_contact'
   );
-  const op = original && parse(original);
+  const op = original && (parse(original) || contactDetails(original));
   if (!op || VALIDATION_PATTERNS.PHONE.test(op.target.replace(/[ ()-]/g, ''))) return null;
   return { ...op, match };
 }
