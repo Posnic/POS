@@ -879,6 +879,69 @@ function deliveryRequest(question) {
     .replace(/\bforward\s+me\b/gi, 'send me');
 }
 
+// Normalize only requests for future notifications. Leave one-off questions
+// about current stock and past movements on the reporting path.
+function alertCondition(question) {
+  const match =
+    /^(?:(?:please|can you|could you|would you) )*(?:(?:let me know|warn me) (?:if|when|whenever)|tell me (?:when|whenever)) (.+)$/i.exec(
+      question.trim().replace(/\s+/g, ' ')
+    );
+  if (
+    !match ||
+    /\b(?:did|was|were|has|have|had|ran|sold|yesterday|last|already|now|today|currently|never|not|don['’]t|cancel|stop|disable)\b/i.test(
+      match[1]
+    )
+  )
+    return null;
+  if (
+    /\blet me know if\b/i.test(question) &&
+    /\b(?:is|are) (?:out of stock|sold out|low)\b/i.test(match[1])
+  )
+    return null;
+  return match[1];
+}
+
+function alertRequest(question) {
+  const condition = alertCondition(question);
+  if (!condition) return question;
+  return (
+    'alert me when ' +
+    condition
+      .replace(/\b(?:suppliers?|vendors?) rates?\b/i, 'supplier prices')
+      .replace(
+        /\b(?:we|i) sell(?: (?:anything|something))? (?=below (?:purchase )?cost|at (?:a )?loss)/i,
+        'we sell products '
+      )
+      .replace(/\b(?:till|register|drawer) (?:is|comes up) short\b/i, 'register shortage')
+      .replace(/\b(?:sell|sells) out\b/i, 'goes out of stock')
+  );
+}
+
+// Inventory monitoring cannot be restricted to a named product.
+function filteredInventory(question) {
+  const condition = /\b(?:when|whenever|if) (.+)/i.exec(question);
+  if (!condition) return false;
+  const words = condition[1]
+    .replace(
+      /\b(?:out[- ]of[- ]stock|stock[- ]?outs?|sold[- ]out|(?:runs?|running|ran) out|(?:hits?|reaches?|falls to) zero)\b/gi,
+      ' '
+    )
+    .replace(
+      /\b(?:low[- ](?:stock|inventory)|(?:products?|items?|stock|inventory) (?:is |are |runs? |goes? |gets? |falls? )?(?:running )?low|reorder (?:point|level)s?)\b/gi,
+      ' '
+    )
+    .replace(
+      /\b(?:about to |going to )?(?:expir(?:ing|es?|y|ation)|best[ -]before|use[ -]by)(?: (?:dates?|within|in|next|the|\d+|days?))*\b/gi,
+      ' '
+    )
+    .replace(/\bat \d{1,2}(?::\d\d)? *(?:am|pm)?\b/gi, ' ')
+    .replace(
+      /\b(?:we|i|any|anything|something|an?|all|of|the|our|my|this|tracked|products?|items?|stock|inventory|is|are|goes|go|gets?|becomes?|completely|in|store|outlet|shop|branch|daily|weekly|monthly|every|each|day|week|month|morning|evening|mondays?|tuesdays?|wednesdays?|thursdays?|fridays?|saturdays?|sundays?|please)\b/gi,
+      ' '
+    );
+  return /[\p{L}\p{N}]/u.test(words);
+}
+
 function recurringReview(question) {
   return (
     /\b(?:check|compare|review)\b/i.test(question) &&
@@ -931,7 +994,7 @@ function proposalBudget(question) {
 }
 
 function setupFromQuestion(question) {
-  question = deliveryRequest(question);
+  question = deliveryRequest(alertRequest(question));
   const expiry = /\b(?:expir(?:ing|es?|y|ation)|best[ -]before|use[ -]by)\b/i.test(question);
   const topics = [...monitors].filter(([, definition]) => definition.matches(question));
   const manage =
@@ -1117,6 +1180,11 @@ function setupFromQuestion(question) {
           'I can check this outlet for tills open for 1 to 168 whole hours and flag invalid timestamps. Choose daily, weekly or monthly monitoring. Tills stay open for the cashier to review.',
       };
   }
+  if (monitor && (lowStock || expiry) && !topics.length && filteredInventory(question))
+    return {
+      clarification:
+        'Scheduled stock checks cover all tracked items in this outlet. I can’t filter an alert to a single product or another outlet.',
+    };
   if (lowStock && !topics.length && !expiry) {
     const rest = question.replace(/\bat\s+\d{1,2}(?::\d\d)?\s*(?:am|pm)?\b/i, '');
     if (
@@ -1183,9 +1251,10 @@ function setupFromQuestion(question) {
   }
   if (
     stockout &&
-    (/\b(?:only|except|excluding|specific|sku|below|under|immediately|real time|hourly|low stock|all branches)\b|[%₹$]/i.test(
-      question
-    ) ||
+    (filteredInventory(question) ||
+      /\b(?:only|except|excluding|specific|sku|below|under|immediately|real time|hourly|low stock|all branches)\b|[%₹$]/i.test(
+        question
+      ) ||
       (frequency === 'watch' && /\bat\s+\d/i.test(question)))
   )
     return {
@@ -2316,6 +2385,7 @@ module.exports = {
   reminderStatus,
   setupFromQuestion,
   recurringReview,
+  alertCondition,
   statementSchedule: require('./ai-assist-profit-statement').scheduleRequest,
   reviseClock,
   clockReply,

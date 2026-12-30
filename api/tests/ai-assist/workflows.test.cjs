@@ -54693,6 +54693,57 @@ test('recurring report requests prepare the native schedule editor and save only
   assert.equal(stored.last_delivery,undefined);
 });
 
+test('Everyday alert requests preview the requested condition and wait for approval',async t=>{
+  const outlets=db.collection('branches'),users=db.collection('users');
+  const old=await outlets.findOneAndUpdate({_id:branch},{$set:{stock_management:true,time_zone:'Asia/Kolkata'}});
+  t.after(()=>outlets.replaceOne({_id:branch},old));
+  await users.updateOne({_id:owner},{$set:{email:'alerts@example.invalid','settings.time_zone':'Asia/Kolkata',
+    'access.report.read':true,'access.item.read':true,'access.sales.read':true,'access.receiving.read':true,'access.register.read':true}});
+  const schedules=db.collection('ask_posnic_schedules');
+  const before=await schedules.countDocuments({});
+  const prompts=[
+    ['Tell me when a product sells out','stockout_alert','watch',{}],
+    ['Let me know when we run out of anything','stockout_alert','watch',{}],
+    ['Let me know if supplier rates go up','purchase_increases','daily',{}],
+    ['Warn me if we sell below cost','product_loss','daily',{exceptions_only:true}],
+    ['Warn me if the till is short','register_variance','daily',{exceptions_only:true}],
+    ['Tell me when items expire within 10 days','stock_expiry','daily',{expiry_alert:true,expiry_days:10}],
+    ['Let me know when stock runs low','low_stock','daily',{stock_alert:true}],
+    ['Tell me when stock is low','low_stock','daily',{stock_alert:true}],
+    ['Let me know when items are running low','low_stock','daily',{stock_alert:true}],
+    ['Warn me if sales drop by 20%','sales_drop','daily',{decline_percent:20}],
+  ];
+  for(const [question,report,frequency,settings] of prompts){
+    const result=await ask(question),draft=result.schedule_setup;
+    assert.equal(draft?.report,report,question+' '+result.answer);
+    assert.equal(draft.frequency,frequency);
+    assert.equal(draft.branch_id,String(branch));
+    for(const [key,value] of Object.entries(settings))assert.equal(draft[key],value,question);
+    assert.ok(!result.action&&!result.proposal);
+  }
+  for(const question of ['Let me know when Coke runs out','Tell me when Coke expires',
+      'Warn me when stock runs out in Chennai','Notify me when Coke stock runs low','Alert me when Coke is out of stock']){
+    const answer=await ask(question);
+    assert.ok(!answer.schedule_setup,question);
+    assert.match(answer.answer,/all tracked/i,question+' '+answer.answer);
+  }
+  for(const question of ['Tell me when we ran out of stock','Tell me if any item is out of stock',
+      'Let me know if any items are out of stock now','Do not warn me if the till is short']){
+    assert.ok(!(await ask(question)).schedule_setup,question);
+  }
+  const staff=await post('ask',{question:prompts[0][0]},{bearer:staffToken});
+  assert.ok(!staff.schedule_setup);
+  assert.match(staff.answer,/owner|administrator/i);
+  assert.equal(await schedules.countDocuments({}),before);
+  cloud=false;subscriptionState='community';
+  for(const [question] of prompts){
+    const manual=await ask(question);
+    assert.ok(!manual.schedule_setup);
+    assert.match(manual.answer,/Nothing was scheduled or sent/,question+' '+manual.answer);
+  }
+  assert.equal(await schedules.countDocuments({}),before);
+});
+
 test('recurring delivery distinguishes supported intervals from skipped weeks without saving',async()=>{
   const planner=require('../../src/services/ask-posnic-schedule.service');
   const col=db.collection(planner.COLLECTION);
