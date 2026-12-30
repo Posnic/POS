@@ -345,7 +345,12 @@ function periodFrom(question, requested, fallback = 'today') {
   const localized = localPeriod(question);
   if (localized) return localized;
   const text = String(question || '').toLowerCase();
-  const match = text.match(
+  const periodText =
+    require('./ai-assist-profit-statement').matches(text) &&
+    /\b(?:today|yesterday|(?:this|last|previous) (?:week|month|year))\b/.test(text)
+      ? text.replace(/\b(?:weekly|monthly|yearly)\b/g, '')
+      : text;
+  const match = periodText.match(
     /\b(today|yesterday|(?:(this|last|previous)\s+)?(week|month|year)(?:ly)?)\b/
   );
   if (match)
@@ -743,12 +748,19 @@ function intentFrom(question) {
   const stockAcross = require('./ai-assist-branch-stock').intentFrom(question);
   if (stockAcross) return stockAcross;
   if (
+    require('./ai-assist-profit-statement').matches(question) &&
+    !/\b(?:branches|compare|versus|vs|change|why|how to|how do|email|send|schedule|every|each|explain|what is an?|forecast|next|by|cancel|stop|delete|remove)\b/i.test(
+      question
+    )
+  )
+    return 'financial_summary';
+  if (
     !/\b(?:products?|items?|employees?|customers?|branches|compare|versus|vs|change|why|how to|how do|email|send|schedule|weekly|monthly|daily)\b/i.test(
       question
     )
   ) {
     if (
-      /\b(?:financial (?:performance|overview|summary|report|health)|profit and loss|p&l|gross and net profits?)\b/i.test(
+      /\b(?:financial (?:performance|overview|summary|report|health)|gross and net profits?)\b/i.test(
         question
       )
     )

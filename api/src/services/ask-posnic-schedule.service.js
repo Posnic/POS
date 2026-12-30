@@ -1053,6 +1053,7 @@ function setupFromQuestion(question) {
   if (
     (!monitor &&
       !recommendations &&
+      !require('./ai-assist-profit-statement').recurring(question) &&
       !/\b(prepare|send|email|text|schedule|subscribe|deliver|receive|whatsapp)\b/i.test(
         question
       )) ||
@@ -1066,6 +1067,7 @@ function setupFromQuestion(question) {
     (topics.length ||
       lowStock ||
       expiry ||
+      require('./ai-assist-profit-statement').matches(question) ||
       /\b(?:sales|business summary|profit|income statement)\b/i.test(question))
   )
     return {
@@ -1213,7 +1215,11 @@ function setupFromQuestion(question) {
   if (topics.length) report = topics[0][0];
   else if (expiry) report = 'stock_expiry';
   else if (lowStock) report = 'low_stock';
-  else if (/\b(?:profit|p\s*&\s*l|pnl|income statement)\b/i.test(question)) report = 'profit';
+  else if (
+    /\bprofit\b/i.test(question) ||
+    require('./ai-assist-profit-statement').matches(question)
+  )
+    report = 'profit';
   else if (/\b(sales|business summary)\b/i.test(question)) report = 'sales';
   if (!report) return null;
   const draft = { report, frequency };
@@ -2310,6 +2316,7 @@ module.exports = {
   reminderStatus,
   setupFromQuestion,
   recurringReview,
+  statementSchedule: require('./ai-assist-profit-statement').scheduleRequest,
   reviseClock,
   clockReply,
   budgetReply,

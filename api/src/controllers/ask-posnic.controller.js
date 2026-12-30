@@ -1363,6 +1363,7 @@ class AskPosnicController {
         const requested =
           (recurringPurchases ||
             schedules.recurringReview(question) ||
+            schedules.statementSchedule(question) ||
             /\b(?:schedule|send|forward me|email|notify|alert|monitor|remind|automatically)\b/i.test(
               question
             )) &&
@@ -4204,6 +4205,14 @@ class AskPosnicController {
       ) {
         followup.clarification =
           'I can count one item at this outlet. Give me its receipt name or SKU and a period, such as “How many Tea did we sell today?”';
+      }
+      if (
+        intent === 'financial_summary' &&
+        !followup.clarification &&
+        require('../services/ai-assist-profit-statement').unsupportedPeriod(question)
+      ) {
+        followup.clarification =
+          'Which period should I use for the statement? Choose today, yesterday, this or last week, month or year.';
       }
       const stockWindow = require('../services/ai-assist-stock-window');
       const requestedHours =

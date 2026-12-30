@@ -54438,6 +54438,36 @@ test('weekly reports require the remaining balance of every partial return',asyn
   },null,2));
 });
 
+test('Statement requests distinguish current figures from unapproved recurring profit reports',async()=>{
+  const base={...scope,date:new Date(),sale_process:'Add',payment_status:'Paid',sales_total:100};
+  await db.collection('sales').insertMany([{...base,total_companyprice:60},{...base,total_companyprice:75}]);
+  for(const [question,period] of [
+    ['Weekly P&L report','week'],["What's our P & L for this week?",'week'],
+    ['PNL for the week','week'],['income statement this week','week'],
+    ['daily P/L report','today'],['monthly profit and loss','month'],
+    ['weekly P&L last week','last_week']
+  ]) {
+    const result=await ask(question);
+    assert.equal(result.intent,'financial_summary',question);
+    assert.equal(result.period,period,question);
+    assert.match(result.answer,period==='last_week'?/\b0\.00/:/65\.00/);
+    assert.ok(!result.schedule_setup);
+  }
+  assert.equal((await ask('monthly P&L for June')).intent,'clarification');
+  assert.equal((await ask("what's the price of P/L")).intent,'price_estimate_help');
+  const monday=await ask('P&L every Monday');
+  assert.equal(monday.schedule_setup.weekday,1);
+  assert.equal(monday.schedule_setup.report,'profit');
+  const friday=await ask('prepare my P and L every Friday at 5:30 pm');
+  const {report,frequency,weekday,hour,minute}=friday.schedule_setup;
+  assert.deepEqual([report,frequency,weekday,hour,minute],['profit','weekly',5,17,30]);
+  assert.equal((await ask('prepare a weekly P/L report')).schedule_setup.report,'profit');
+  const skipped=await ask('P&L every other Monday');
+  assert.ok(!skipped.schedule_setup);
+  assert.match(skipped.answer,/skipped weeks/);
+  assert.equal(await db.collection('ask_posnic_schedules').countDocuments({}),0);
+});
+
 test('weekly P&L drafts reconcile returns and expenses and suppress invalid cost statements',async t=>{
   const flags=db.collection('branch_features');
   const previous=await flags.findOneAndUpdate(scope,{$set:{ask_posnic_enabled:true,module_ai_assist_enable:true}},{upsert:true});
