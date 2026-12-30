@@ -1561,44 +1561,25 @@ class BranchModel {
         return { status: false, message: 'Branch id is required' };
       }
 
-      // Process registers. A register that already exists on the branch KEEPS
-      // its register_id (matched by name) - regenerating ids on every edit
-      // would orphan user links and historical cashregister sessions that
-      // reference them. Only genuinely new names get a new id. If the current
-      // registers can't be read, fall back to minting ids (legacy behaviour)
-      // rather than failing the update.
-      let currentRegisters = [];
-      try {
-        const existing = await this.model
-          .findOne({
-            _id: id,
-            ...require('../utils/record-scope').scope(
-              { licenseId: user.license || user.license_id },
-              false
-            ),
-          })
-          .select('register')
-          .lean();
-        currentRegisters = (existing && existing.register) || [];
-      } catch (lookupErr) {
-        currentRegisters = [];
-      }
-      const existingByName = new Map(
-        currentRegisters
-          .filter((r) => r && r.register_name)
-          .map((r) => [String(r.register_name).trim(), r.register_id])
-      );
-      const registers = [];
+      const filter = {
+        _id: id,
+        ...require('../utils/record-scope').scope(
+          { licenseId: user.license || user.license_id },
+          false
+        ),
+      };
+      const registerUpdate = {};
       if (Array.isArray(data.register)) {
-        data.register.forEach((regName) => {
-          if (regName) {
-            const name = String(regName).trim();
-            registers.push({
-              register_id: existingByName.get(name) || new Types.ObjectId(),
-              register_name: name,
-            });
-          }
-        });
+        const existing = await this.model.findOne(filter).select('register').lean();
+        if (!existing) return { status: false, message: 'Branch not found' };
+        const edit = require('../utils/branch-register-edit').editRegisters(
+          existing,
+          data,
+          () => new Types.ObjectId()
+        );
+        if (!edit.status) return edit;
+        registerUpdate.register = edit.register;
+        filter.register = edit.match;
       }
 
       const updateData = {
@@ -1610,7 +1591,7 @@ class BranchModel {
         store_address: data.address?.trim(),
         store_email: data.email?.trim(),
         store_telephone: data.phone?.trim(),
-        register: registers,
+        ...registerUpdate,
 
         // Settings that might be passed or preserved
         stock_management: data.stock_management || false,
@@ -1623,20 +1604,11 @@ class BranchModel {
       };
 
       const branch = await this.model
-        .findOneAndUpdate(
-          {
-            _id: id,
-            ...require('../utils/record-scope').scope(
-              { licenseId: user.license || user.license_id },
-              false
-            ),
-          },
-          { $set: updateData },
-          { new: true, runValidators: true }
-        )
+        .findOneAndUpdate(filter, { $set: updateData }, { new: true, runValidators: true })
         .lean();
 
       if (!branch) {
+        if (registerUpdate.register) return require('../utils/branch-register-edit').conflict();
         return { status: false, message: 'Branch not found' };
       }
 

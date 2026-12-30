@@ -2010,6 +2010,9 @@
   "Refund is already processing or already completed for this sale": [
     "src/repositories/sale.repository.js"
   ],
+  "Registers have changed. Reload the branch before saving.": [
+    "src/utils/branch-register-edit.js"
+  ],
   "Reminders are off": [
     "src/services/credit.service.js"
   ],
@@ -2876,6 +2879,9 @@
   "Use 8-20 characters, without spaces at the beginning or end.": [
     "src/controllers/users.controller.js",
     "src/repositories/user.repository.js"
+  ],
+  "Use a different name for each register, with at least 3 characters.": [
+    "src/utils/branch-register-edit.js"
   ],
   "Use a short invoice message with only the listed fields. The PDF or link is added automatically.": [
     "src/controllers/whatsapp.controller.js"
