@@ -4,7 +4,7 @@
  * Matches PHP project behavior
  */
 
-require('mongodb');
+const { currentDb } = require('../db/tenant-context');
 
 class SessionFilterUtil {
   constructor() {
@@ -15,6 +15,8 @@ class SessionFilterUtil {
    * Get database connection
    */
   getDatabase(req) {
+    const scoped = currentDb(req.db);
+    if (scoped) return scoped;
     if (!req.app?.locals?.mongoClient) {
       console.error('❌ No MongoDB client available in app.locals');
       return null;
@@ -32,6 +34,51 @@ class SessionFilterUtil {
     return user?.access?.sales?.session_filter === true;
   }
 
+  // Each browser/till owns its reporting interval, even for the same cashier.
+  async open(req, user, branchId, ip) {
+    if (!req.sessionID || !user?._id || user.access?.sales?.session_filter !== true) return;
+    const db = this.getDatabase(req);
+    if (!db) return;
+    const now = new Date();
+    const filter = {
+      user_id: user._id,
+      license: user.license,
+      session_id: req.sessionID,
+      is_active: true,
+      logout_time: null,
+    };
+    await db.collection(this.collectionName).updateOne(
+      filter,
+      {
+        $setOnInsert: {
+          login_time: now,
+          created_date: now,
+          user_name: user.username || user.firstname,
+        },
+        $set: {
+          branch_id: branchId,
+          ip_address: ip,
+          user_agent: req.get('User-Agent'),
+          updated_date: now,
+        },
+      },
+      { upsert: true }
+    );
+  }
+
+  async close(req) {
+    if (!req.sessionID || !req.user?._id) return;
+    const db = this.getDatabase(req);
+    if (!db) return;
+    const now = new Date();
+    await db
+      .collection(this.collectionName)
+      .updateMany(
+        { user_id: req.user._id, session_id: req.sessionID, is_active: true, logout_time: null },
+        { $set: { logout_time: now, is_active: false, updated_date: now } }
+      );
+  }
+
   /**
    * Get user's active session data
    */
@@ -45,20 +92,23 @@ class SessionFilterUtil {
       return null;
     }
 
-    const dbName = process.env.MONGODB_URI?.split('/')?.pop()?.split('?')[0] || 'PosnicPro';
-
     try {
       const userSessionsCollection = db.collection(this.collectionName);
 
       // Find active session for this user
       const sessionData = await userSessionsCollection.findOne({
         user_id: req.user._id,
+        session_id: req.sessionID || { $exists: false },
         logout_time: null,
         is_active: true,
       });
 
       if (sessionData) {
-        return sessionData;
+        return {
+          _id: sessionData._id,
+          user_id: sessionData.user_id,
+          login_time: sessionData.login_time,
+        };
       } else {
         console.log('⚠️ No active session found for user:', req.user._id);
         return null;
@@ -67,6 +117,16 @@ class SessionFilterUtil {
       console.error('❌ Error fetching user session data:', error.message);
       return null;
     }
+  }
+
+  async reportSession(req) {
+    const data = await this.getUserSessionData(req);
+    if (req.sessionID && (!data?.login_time || !Number.isFinite(+new Date(data.login_time)))) {
+      throw Object.assign(new Error('Sign in again to view reports for this session.'), {
+        statusCode: 403,
+      });
+    }
+    return data;
   }
 
   /**
@@ -83,7 +143,7 @@ class SessionFilterUtil {
     }
 
     // Get user's session data
-    const sessionData = await this.getUserSessionData(req);
+    const sessionData = await this.reportSession(req);
 
     if (!sessionData || !sessionData.login_time) {
       console.log('⚠️ No session data available - using original date range');
@@ -132,7 +192,7 @@ class SessionFilterUtil {
     }
 
     // Get user's session data
-    const sessionData = await this.getUserSessionData(req);
+    const sessionData = await this.reportSession(req);
 
     if (!sessionData || !sessionData.login_time) {
       console.log('⚠️ No session data available - pipeline unchanged');
@@ -189,7 +249,7 @@ class SessionFilterUtil {
     }
 
     // Get user's session data
-    const sessionData = await this.getUserSessionData(req);
+    const sessionData = await this.reportSession(req);
 
     if (!sessionData || !sessionData.login_time) {
       console.log('⚠️ No session data available - sales filters unchanged');

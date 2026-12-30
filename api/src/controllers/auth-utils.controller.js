@@ -121,12 +121,7 @@ const createAndSendToken = async (user, statusCode, res, req) => {
   console.log('req.db exists:', !!req?.db);
   console.log('req.app.locals.mongoClient exists:', !!req?.app?.locals?.mongoClient);
 
-  let db = req?.db;
-  if (!db && req?.app?.locals?.mongoClient) {
-    const mongoClient = req.app.locals.mongoClient;
-    const dbName = process.env.MONGODB_URI?.split('/')?.pop()?.split('?')[0] || 'posnicpro';
-    db = mongoClient.db(dbName);
-  }
+  const db = require('../utils/session-filter.util').getDatabase(req);
 
   if (!db) {
     console.log('💡 Fix: Add to app.js -> app.locals.mongoClient = mongoClient;');
@@ -155,13 +150,13 @@ const createAndSendToken = async (user, statusCode, res, req) => {
         created_date: loginTime,
       };
 
-      console.log('Session data prepared:', JSON.stringify(sessionData, null, 2));
+      console.log('Session data prepared');
 
       const userSessionsCollection = db.collection('user_sessions');
 
       // Mark previous sessions inactive
       const updateResult = await userSessionsCollection.updateMany(
-        { user_id: sessionData.user_id, is_active: true },
+        { user_id: sessionData.user_id, session_id: sessionId, is_active: true },
         { $set: { is_active: false } }
       );
       console.log('Previous sessions marked inactive:', updateResult.modifiedCount);
@@ -169,6 +164,7 @@ const createAndSendToken = async (user, statusCode, res, req) => {
       // Check existing session
       const existingSession = await userSessionsCollection.findOne({
         user_id: sessionData.user_id,
+        session_id: sessionId,
         logout_time: null,
       });
 
@@ -219,7 +215,7 @@ const createAndSendToken = async (user, statusCode, res, req) => {
       });
 
       if (createdRecord) {
-        console.log(JSON.stringify(createdRecord, null, 2));
+        console.log('Session record verified');
       } else {
       }
 
