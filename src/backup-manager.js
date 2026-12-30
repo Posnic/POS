@@ -241,11 +241,11 @@ class BackupManager {
       console.log(`[BackupManager] Starting backup → ${backupFolder}`);
       
       // Connect to MongoDB and dump all collections
-      const { collections, totalDocs, totalSize, dataHash } = await this._dumpDatabase(backupFolder);
+      const { collections, totalDocs, totalSize, dataHash } = await this._dumpDatabase(backupFolder, options._ownerCopy === true);
       if (collections.some(c => c.error)) throw new Error('Backup incomplete: one or more collections could not be exported');
       
       // Deduplication: if hash matches last backup, skip
-      if (!options.force && config.lastBackupHash && config.lastBackupHash === dataHash &&
+      if (!options.force && !options._ownerCopy && config.lastBackupHash && config.lastBackupHash === dataHash &&
           this._hasIntactCopy(config.path, dataHash, collections)) {
         console.log('[BackupManager] No data changes since last backup - skipping');
         // Remove the just-created folder since it's a duplicate
@@ -291,6 +291,16 @@ class BackupManager {
       )) throw new Error('Backup verification failed. The previous copies have been retained.');
       fs.renameSync(pending, path.join(backupFolder, 'manifest.json'));
 
+      // Only this invocation's in-memory manifest may authorise an export.
+      // A rejected export must not invalidate the verified local recovery copy.
+      let portable;
+      if (options._ownerCopy === true && options._portable) {
+        try {
+          portable = await require('./portable-backup').seal(manifestText,
+            name => this._readBackupFile(backupFolder, name, config.path), options._portable);
+        } catch { /* The owner receives no file if verification or sealing failed. */ }
+      }
+
       // Update config
       this._saveConfig({
         status: 'success',
@@ -321,13 +331,15 @@ class BackupManager {
         console.warn('[BackupManager] Copy retained without automatic expiry');
       }
 
-      this._cleanupOldBackups(config.path, config.retentionDays);
+      if (!options._ownerCopy) this._cleanupOldBackups(config.path, config.retentionDays);
       
       console.log(`[BackupManager] ✅ Backup complete: ${collections.length} collections, ${totalDocs} docs, ${(totalSize / 1024 / 1024).toFixed(2)} MB`);
       
       return {
         success: true,
         path: backupFolder,
+        ...(options._ownerCopy === true ? { verifiedAtCreation: true } : {}),
+        ...(portable ? { portable } : {}),
         collections: collections.length,
         totalDocuments: totalDocs,
         size: totalSize,
@@ -354,15 +366,33 @@ class BackupManager {
     }
   }
 
-  /**
-   * Dump all MongoDB collections to backup folder
-   * @returns {Promise<{collections, totalDocs, totalSize, dataHash}>}
-   */
+  // Standalone Mongo has no cross-collection snapshot. Before acknowledging
+  // a managed copy, reject observable drift without blocking till writes.
+  async _checkCopySource(db, collections) {
+    const { EJSON } = require('bson');
+    const changed = () => {
+      throw new Error('Data changed during the backup. Try again when tills are quiet.');
+    };
+    for (const item of collections) {
+      const docs = await db.collection(item.name).find({}).toArray();
+      if (docs.length !== item.documents) changed();
+      const bytes = EJSON.stringify(docs, { relaxed: false }, 2);
+      if (crypto.createHash('sha256').update(bytes).digest('hex') !== item.hash) changed();
+    }
+    const names = (await db.listCollections().toArray())
+      .filter(c => this._includedCollection(c)).map(c => c.name);
+    if (names.length !== collections.length || collections.some(c => !names.includes(c.name))) changed();
+  }
+
   _includedCollection(c) {
     return !restoreStage.test(c.name) && !c.name.startsWith('system.') && !localAccess.has(c.name) && c.type === 'collection';
   }
 
-  async _dumpDatabase(backupFolder) {
+  /**
+   * Dump all MongoDB collections to backup folder
+   * @returns {Promise<{collections, totalDocs, totalSize, dataHash}>}
+   */
+  async _dumpDatabase(backupFolder, checkSource = false) {
     const { MongoClient } = require('mongodb');
     const uri = this.getMongoUri();
     
@@ -435,6 +465,10 @@ class BackupManager {
         }
       }
       
+      if (checkSource && !collectionsInfo.some(c => c.error)) {
+        await this._checkCopySource(db, collectionsInfo);
+      }
+
       // Combined hash for whole database (for dedup check)
       const dataHash = crypto
         .createHash('sha256')
