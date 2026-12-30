@@ -15,9 +15,10 @@ PosnicPro.lowstockitems = {
         $('#image_sidebar_lowstock').show();
     },
     showDataTablePage: function (module, options) {
-        var mode = options && options.at === true ? 'at' : options && options.below === true ? 'below' : undefined;
+        var mode = options && options.positive === true ? 'positive' : options && options.at === true ? 'at' : options && options.below === true ? 'below' : undefined;
         PosnicPro.lowstockitems._reorder = mode;
-        $('#lowstock_comparison').text(mode === 'at' ? '=' : '<');
+        $('#lowstock_positive').prop('hidden', mode !== 'positive');
+        $('#lowstock_comparison').text(mode === 'positive' ? '≤' : mode === 'at' ? '=' : '<');
         $('#lowstock_below').prop('hidden', !mode);
         PosnicPro.lowstockitems._chrome();
         PosnicPro.lowstockitems.renderRestock();

@@ -3156,7 +3156,10 @@ class ItemRepository extends BaseModel {
         },
         {
           $match: {
-            available_quantity: { $gte: -Number.MAX_VALUE, $lte: Number.MAX_VALUE },
+            available_quantity:
+              scoped && context.positiveStock === true
+                ? { $gt: 0, $lte: Number.MAX_VALUE }
+                : { $gte: -Number.MAX_VALUE, $lte: Number.MAX_VALUE },
             $expr: { [comparison]: ['$available_quantity', threshold] },
           },
         },

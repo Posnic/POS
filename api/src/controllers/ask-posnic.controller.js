@@ -5267,7 +5267,12 @@ class AskPosnicController {
       }
       if (usesInventoryReport(intent, reportComponents) && !planningIntents.includes(intent))
         require('../services/ai-assist-catalog').right(req, 'item', 'read');
-      async function outletLowStock(belowReorderPoint = false, atReorderPoint = false, ids) {
+      async function outletLowStock(
+        belowReorderPoint = false,
+        atReorderPoint = false,
+        ids,
+        positiveStock = false
+      ) {
         const ItemService = require('../services/item.service');
         const result = await new ItemService().getLowStockItems(
           { limit: 50 },
@@ -5277,6 +5282,7 @@ class AskPosnicController {
             assistStockPreview: true,
             belowReorderPoint,
             atReorderPoint,
+            positiveStock,
           }
         );
         if (!result?.status) throw new Error('Could not read current outlet stock.');
@@ -5289,6 +5295,7 @@ class AskPosnicController {
               items: result.data.list,
               belowReorderPoint,
               atReorderPoint,
+              positiveStock,
             },
           },
           period
@@ -5298,7 +5305,7 @@ class AskPosnicController {
         const stockIds = [];
         const snapshot = stockFollowup?.stockComparison || stockLanguage.snapshot(question);
         const data = {
-          ...(await outletLowStock(snapshot?.below, snapshot?.exact, stockIds)),
+          ...(await outletLowStock(snapshot?.below, snapshot?.exact, stockIds, snapshot?.positive)),
           intent,
           mode: 'direct',
           conversation_id: conversationId,
@@ -5312,12 +5319,21 @@ class AskPosnicController {
         require('../services/ai-assist-inventory-guide').localizeCount(
           data,
           locale,
-          snapshot?.exact ? 'exact' : snapshot?.below ? 'below' : 'low',
+          snapshot?.positive
+            ? 'positive'
+            : snapshot?.exact
+              ? 'exact'
+              : snapshot?.below
+                ? 'below'
+                : 'low',
           data.presentation.stats[0][1]
         );
         await platform.saveMessage(req, conversationId, 'assistant', {
           ...data,
-          scope: { ...data.scope, restock_all: !snapshot?.below && !snapshot?.exact },
+          scope: {
+            ...data.scope,
+            restock_all: !snapshot?.below && !snapshot?.exact && !snapshot?.positive,
+          },
           stock_item_ids: stockIds,
         });
         await platform.audit(req, 'question', { intent, report: data.source });

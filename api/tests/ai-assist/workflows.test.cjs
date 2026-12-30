@@ -84955,6 +84955,77 @@ test('stock dialogue rechecks permissions, distinguishes duplicate names and pre
     assert.equal(stock.refinement(q), undefined);
 });
 
+test('low stock filters select positive balances before pagination and recheck permissions on refresh',async t=>{
+ const users=db.collection('users'),key={_id:cashier},prior=await users.findOne(key);
+ t.after(()=>users.updateOne(key,{$set:{access:prior.access}}));
+ await setMode('read');
+ await users.updateOne(key,{$set:{'access.item.read':true}});
+ const auth={bearer:staffToken};
+ for(let i=0;i<51;i++)await item('NONE'+i,{name:'Empty '+i,available_quantity:0,reorder_point:3});
+ await item('A',{name:'Rice',available_quantity:0.5,reorder_point:2});
+ await item('B',{name:'Coffee',available_quantity:4,reorder_point:4});
+ await item('C',{name:'Enough',available_quantity:6,reorder_point:4});
+ await item('D',{name:'Other',available_quantity:1,reorder_point:4,branch_id:otherBranch});
+ await item('E',{name:'Other licence',available_quantity:1,reorder_point:4,license:new ObjectId()});
+ await item('F',{name:'Deficit',available_quantity:-1,reorder_point:4});
+ const start=await post('ask',{question:'How many items are low on stock?'},auth);
+ assert.equal(start.presentation.stats[0][1],54);
+ const follow=(question,opts=auth)=>post('ask',{question,conversation_id:start.conversation_id},opts);
+ const filtered=await follow('hide out of stock items');
+ assert.equal(filtered.link,'#/lowstockitems/filter/positive');
+ assert.deepEqual(filtered.presentation.rows,[['Rice',0.5,2],['Coffee',4,4]]);
+ assert.equal(filtered.presentation.stats[0][1],2);
+ assert.ok(filtered.answer.split('\n').length<=3);
+ const native=await call('/api/items/itemLowStockTable?reorder=positive&notificationrange=9&limit=1&page=2');
+ assert.equal(native.total,2);
+ assert.deepEqual(native.list.map(i=>i.name),['Coffee']);
+ await db.collection('items').updateOne({...scope,itemid:'A'},{$set:{available_quantity:0}});
+ const refresh=await follow('Which ones?');
+ assert.equal(refresh.link,filtered.link);
+ for(const prompt of ['Show low stock items with stock left','How many low-stock products are still in stock?']){
+   const direct=await ask(prompt);
+   assert.equal(direct.link,filtered.link,prompt+' '+direct.answer);
+   assert.deepEqual(direct.presentation.rows,[['Coffee',4,4]]);
+ }
+ assert.deepEqual(refresh.presentation.rows,[['Coffee',4,4]]);
+ await db.collection('items').updateOne({...scope,itemid:'B'},{$set:{available_quantity:7}});
+ const empty=await follow('show them');
+ assert.deepEqual(empty.presentation.rows,[]);
+ assert.match(empty.answer,/No low-stock items/);
+ await users.updateOne(key,{$set:{'access.item.read':false}});
+ await follow('show them',{...auth,status:403});
+ assert.equal(await db.collection('purchase_orders').countDocuments({}),0);
+});
+test('low stock filters interpret current outlet quantities without creating a restock order',async()=>{
+ await setMode('ask');
+ for(const [name,qty] of [['Soap',0],['Milk',-1],['Rice',2],['Coffee',4],['Pen',9]])
+   await item(name.toUpperCase(),{name,available_quantity:qty,reorder_point:4});
+ for(const [question,names] of [
+  ['only show out of stock',['Milk','Soap']],['which ones are completely out?',['Milk','Soap']],
+  ['which ones are below zero?',['Milk']],['show only items at their reorder point',['Coffee']],
+  ['how many of them are still in stock?',['Rice','Coffee']],['only show those with stock left',['Rice','Coffee']],
+  ['exclude zero and negative stock',['Rice','Coffee']]
+ ]){
+  const start=await ask('Which products are running out of stock?');
+  const follow=q=>post('ask',{question:q,conversation_id:start.conversation_id});
+  const r=await follow(question);
+  assert.deepEqual(r.presentation?.rows.map(row=>row[0]),names,question);
+  assert.ok(!r.action&&!r.proposal);
+  if(r.link==='#/lowstockitems/filter/positive'){
+    const order=await follow('order them all');
+    assert.ok(!order.proposal&&!order.action,order.answer);
+  }
+ }
+ const stock=require('../../src/services/ai-assist-stock-snapshot');
+ const positive=stock.refinement('hide out of stock items');
+ for(const link of ['#/lowstockitems/filter/at','#/lowstockitems/filter/below'])
+   assert.equal(stock.resolveRefinement(positive,{intent:'low_stock',scope:{branch_id:'A'},link},'A'),undefined);
+ for(const question of ['only show out of stock tomorrow','hide out of stock items in Chennai','exclude zero and negative stock and reorder','which ones are below zero yesterday?'])
+   assert.equal(stock.refinement(question),undefined);
+ assert.equal(await db.collection('purchase_orders').countDocuments({}),0);
+});
+
+
 test('stock refinements reject stale context, mixed requests and unspecified subsets',()=>{
   const stock=require('../../src/services/ai-assist-stock-snapshot');
   const previous={intent:'low_stock',scope:{branch_id:'A'},link:'#/lowstockitems'};

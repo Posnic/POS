@@ -1323,11 +1323,21 @@ function answerOverview(intent, overview, period, currency) {
     const below = lowStockSummary.belowReorderPoint;
     const exact = lowStockSummary.atReorderPoint;
     const comparison = exact ? 'exactly at' : 'below';
-    const title = exact ? 'At reorder point' : 'Below reorder point';
+    const positive = lowStockSummary.positiveStock;
+    const title = positive
+      ? 'Low stock with units left'
+      : exact
+        ? 'At reorder point'
+        : 'Below reorder point';
     const thresholds =
       lowStock.length > 0 && lowStock.every((item) => Number.isFinite(item.threshold));
-    const summary =
-      below || exact
+    const summary = positive
+      ? count === 0
+        ? 'No low-stock items have stock left.'
+        : count +
+          (count === 1 ? ' low-stock item is' : ' low-stock items are') +
+          ' still available.'
+      : below || exact
         ? (count
             ? count +
               ' product' +
@@ -1371,19 +1381,21 @@ function answerOverview(intent, overview, period, currency) {
         ...lines,
       ].join('\n'),
       metrics: preview,
-      link: exact
-        ? '#/lowstockitems/filter/at'
-        : below
-          ? '#/lowstockitems/filter/below'
-          : '#/lowstockitems',
+      link: positive
+        ? '#/lowstockitems/filter/positive'
+        : exact
+          ? '#/lowstockitems/filter/at'
+          : below
+            ? '#/lowstockitems/filter/below'
+            : '#/lowstockitems',
       presentation: {
         version: 1,
-        title: below || exact ? title : 'Items requiring attention',
+        title: positive || below || exact ? title : 'Items requiring attention',
         columns: thresholds ? ['Product', 'On hand', 'Reorder point'] : ['Product', 'On hand'],
         rows: preview.map((row, i) =>
           thresholds ? [row.label, row.value, lowStock[i].threshold] : [row.label, row.value]
         ),
-        stats: [[below || exact ? title : 'Low-stock products', count]],
+        stats: [[positive || below || exact ? title : 'Low-stock products', count]],
       },
       source: 'Live inventory',
     };
