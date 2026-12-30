@@ -91905,3 +91905,25 @@ test('undated shift and refund reports separate a sale from returns on another r
   assert.equal(report.period,'today');
   assert.deepEqual(report.presentation.rows.map(r=>r[2]).sort(),['B100 / R1','B100 / R2']);
 });
+test('counter tax shorthand applies the configured rate and keeps explicit rates in review',async()=>{
+ const {items,standard}=await taxCorrectionFixture();
+ for(const [question,name] of [
+  ['add coke 40rs excl gst','coke'],
+  ['add Tea for 40 excl. tax','Tea'],
+  ['add Lime to items 40 rs pls add tax','Lime'],
+  ['create item Mint at 40 please add GST','Mint']
+ ]){
+  const result=await ask(question);
+  assert.equal(result.intent,'catalog_created',question+' '+result.answer);
+  assert.match(result.answer,/40 plus 18% default tax/);
+  const saved=await items.findOne({...scope,name});
+  assert.deepEqual([saved.selling_price,saved.tax,saved.tax_type,String(saved.tax_id)],[40,18,'exclusive',String(standard)]);
+  const lookup=await post('ask',{question:'we have '+name+' already ?',conversation_id:result.conversation_id});
+  assert.match(lookup.answer,/already exists/);
+ }
+ const review=await ask('add Soda 40rs excl 5% gst');
+ assert.match(review.answer,/40 plus Reduced GST \(5%\)/);
+ assert.ok(review.proposal);
+ assert.equal(await items.countDocuments(scope),4);
+ assert.equal(await db.collection('sales').countDocuments(scope),0);
+});

@@ -526,7 +526,7 @@ function parse(question) {
   const taxSuffix = pricedText
     .trimEnd()
     .match(
-      /(?:\s+(including|incl\.?|inclusive of|inclusive|with|plus|before|exclusive of|excluding)\s+|\s*(\+)\s*)((?:the )?default\s+)?(?:(\d+(?:\.\d+)?)\s*(?:%|per\s*cent\b)\s*)?(?:tax|gst)(?:\s+(\d+(?:\.\d+)?)\s*(?:%|per\s*cent\b))?[.!]?$/i
+      /(?:\s+(including|incl\.?|inclusive of|inclusive|with|plus|before|excl\.?|exclusive of|excluding|(?:pls|please)\s+add)\s+|\s*(\+)\s*)((?:the )?default\s+)?(?:(\d+(?:\.\d+)?)\s*(?:%|per\s*cent\b)\s*)?(?:tax|gst)(?:\s+(\d+(?:\.\d+)?)\s*(?:%|per\s*cent\b))?[.!]?$/i
     );
   const defaultRequested = useDefault || Boolean(taxSuffix?.[3]);
   const explicitRate = taxSuffix?.[4] || taxSuffix?.[5];
@@ -546,7 +546,7 @@ function parse(question) {
   if (tax && !hasItemPrice && !containsPrice(tax[1]))
     return { kind: 'tax', name: tax[1].trim(), amount: Number(tax[2]) };
   const exclusive =
-    taxSuffix && /^(?:plus|before|exclusive of|excluding|\+)$/i.test(taxSuffix[1] || taxSuffix[2]);
+    taxSuffix && /^(?:plus|before|excl\.?|exclusive of|excluding|(?:pls|please)\s+add|\+)$/i.test(taxSuffix[1] || taxSuffix[2]);
   let itemText = taxSuffix ? pricedText.slice(0, taxSuffix.index) : pricedText;
   if (/^(?:add|create) /i.test(itemText))
     itemText = itemText
