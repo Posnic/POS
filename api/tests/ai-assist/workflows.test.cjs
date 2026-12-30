@@ -77649,7 +77649,10 @@ if(process.env.INVOICE_BROWSER_DIR)for(const width of [390,768,1280]){
   assert.deepEqual(preserved,[['2x4','Tile 12x24','1500'],['INR123','Tape 2 x 4 roll','35'],['Rs99','Cable 3x2','5'],['X8','Tile 12x24','10']]);
   await invoiceButton('Cancel');
   await page.evaluate(()=>{window.jQuery('.assist-local-file').last().data('scanPage',window.realInvoiceScan);});
-  await click('Import invoice products');
+  const followup=width===1280?'Read this supplier invoice and add products':
+    width===768?'Bring in products from supplier bill photo':'Add items from invoice pic';
+  await page.type('#ai-assist-chat textarea',followup);
+  await page.keyboard.press('Enter');
   await panel.waitForSelector('.invoice-product',{visible:true});
   assert.equal(await page.evaluate(()=>window.events.length),1);
 

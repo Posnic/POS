@@ -10828,11 +10828,15 @@ $(function () {
         if(!currentChatSession()||pendingCash?.awaitingResolution())return;
         const named=namedDocument(question,cards);
         if(named?.card)attachment=named.card;
-        const importPhoto=/\b(?:import|add|create|extract)\b/i.test(question)&&
+        const invoiceAttached=attachment?.isConnected&&$(attachment).data('openInvoice');
+        const importPhoto=(/\b(?:import|add|create|extract)\b/i.test(question)||
+            invoiceAttached&&/\b(?:bring in|load)\b/i.test(question))&&
             /\b(?:items?|products?|skus?)\b/i.test(question)&&
-            /\b(?:invoice|bill|receipt)\b/i.test(question)&&
-            (/\b(?:photo|image|picture|scan|attached|uploaded)\b/i.test(question)||attachment&&/\bfrom\b/i.test(question))&&
-            !/\b(?:how|never|not|don't|without|cancel)\b/i.test(question);
+            /\b(?:invoices?|bills?|receipts?)\b/i.test(question)&&
+            (/\b(?:photo|image|picture|scan|attached|uploaded)\b/i.test(question)||
+                attachment&&/\bfrom\b/i.test(question)||
+                invoiceAttached&&/\b(?:pics?|photos|pictures|images|scanned|read|extract)\b/i.test(question))&&
+            !/\b(?:how|never|not|don['’]t|without|cancel|pdfs?|xlsx|csv|excel|spreadsheet|gallery)\b/i.test(question);
         const local=importPhoto||named||fileQuestion(question)&&(attachment||/\b(above|attached|uploaded|this|that)\b|\bpage\s+\d+\b|\b(?:the|my) (?:pdf|file|document|spreadsheet)\b/i.test(question));
         feed.find('.assist-wallet-refresh,.assist-profile-switch,.assist-price-setup,.assist-period-selection,.assist-supplier-choices,.assist-purchase-choices,.assist-basket-choices').remove();
         feed.find('[data-quote-percentage]').remove();
