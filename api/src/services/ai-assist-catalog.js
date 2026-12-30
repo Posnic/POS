@@ -194,6 +194,7 @@ function manualCreation(req, op) {
     inclusive,
     exclusive,
     taxChoice,
+    ...(op.sellingUnit ? { sellingUnit: op.sellingUnit } : {}),
     separateCost: !!op.manualCostGuide || op.purchaseCost !== undefined || !!op.separateCost,
   };
 }
@@ -245,6 +246,7 @@ async function reviseCreation(req, question) {
         op.name +
         '”.\nIf new, enter ' +
         price +
+        priceUnit(op) +
         basis +
         rate +
         '.' +
@@ -281,6 +283,13 @@ function correctCreation(original, field, value, tax) {
     name: original.name,
     currency: original.currency,
     amount: original.amount,
+    ...(original.sellingUnit
+      ? {
+          sellingUnit: original.sellingUnit,
+          unitId: original.unitId,
+          unitValue: original.unitValue,
+        }
+      : {}),
     ...(original.purchaseCost !== undefined ? { purchaseCost: original.purchaseCost } : {}),
     inclusive: original.inclusive,
     exclusive: original.exclusive,
@@ -292,6 +301,7 @@ function correctCreation(original, field, value, tax) {
   } else {
     const price = parse('add item ' + original.name + ' price ' + value);
     if (price?.kind !== 'create' || price.name !== original.name || price.setup) return;
+    if (price.sellingUnit && price.sellingUnit !== original.sellingUnit) return;
     if (price.currency && original.currency && price.currency !== original.currency)
       fail('Use the outlet currency for both prices.');
     if (/cost|purchase|buying/.test(field)) {
@@ -311,6 +321,32 @@ function correctCreation(original, field, value, tax) {
   return op;
 }
 
+function priceUnit(op) {
+  return op.sellingUnit ? ' per ' + op.sellingUnit : '';
+}
+
+// Resolve the outlet's own unit record. Never equate a pack to a piece,
+// or convert between different weight or volume denominations.
+async function outletUnit(db, scope, requested) {
+  const aliases = require('./ask-posnic-sale-draft.service').sellingUnit(requested) || [requested];
+  const units = await db
+    .collection('unit')
+    .find(
+      {
+        ...scope,
+        is_deleted: { $ne: true },
+        is_active: { $ne: false },
+        del_status: { $nin: [1, '1', true] },
+        value: { $in: aliases },
+      },
+      { projection: { value: 1 } }
+    )
+    .collation({ locale: 'en', strength: 2 })
+    .limit(2)
+    .toArray();
+  return units.length === 1 && typeof units[0].value === 'string' ? units[0] : null;
+}
+
 function creationRequest(op, currency) {
   const basis = op.exclusive ? ' plus ' : op.inclusive ? ' including ' : '';
   const tax = basis ? basis + (op.useDefaultTax ? '' : op.taxRate + '% ') + 'tax' : '';
@@ -323,6 +359,7 @@ function creationRequest(op, currency) {
     currency +
     ' ' +
     op.amount +
+    priceUnit(op) +
     tax
   );
 }
@@ -553,6 +590,7 @@ function parse(question) {
   let itemText = taxSuffix ? pricedText.slice(0, taxSuffix.index) : pricedText;
   // "Each" can also describe a checkout line. Require a catalog target
   // before dropping the qualifier, and never discard a weight or pack unit.
+  let sellingUnit;
   const perItem =
     /(\d(?:\s*(?:rs\.?|inr|rupees?|usd|eur|gbp|[₹$€£]))?) (?:each|per (?:piece|item|unit|kg|kilo|kilogram|g|gram|litre|liter|l|ml|pack|cup|box|bottle))[.!]?$/i;
   if (/^(?:add|create) /i.test(itemText) && perItem.test(itemText)) {
@@ -562,13 +600,7 @@ function parse(question) {
       /^(?:add|create) (?:(?:a new|a|an|the|new) )?(?:item|product) | (?:to|into) (?:the |my |our )?(?:items?|products?|catalog(?:ue)?)(?: list)?\b/i.test(
         itemText
       );
-    if (explicitItem && / per (?!piece\b|item\b|unit\b)[a-z]+[.!]?$/i.test(itemText))
-      return {
-        kind: 'create',
-        setup: true,
-        unitPrompt:
-          'Nothing was added. Open Inventory → Items and select the selling unit before entering the price per unit.',
-      };
+    sellingUnit = / per (?!piece\b|item\b|unit\b)([a-z]+)[.!]?$/i.exec(itemText)?.[1].toLowerCase();
     if (
       !explicitItem ||
       /^(?:add|create) (?:(?:a new|a|an|the|new) )?(?:(?:item|product) )?\d+\s/i.test(itemText)
@@ -693,6 +725,7 @@ function parse(question) {
   return {
     kind,
     name,
+    ...(sellingUnit ? { sellingUnit } : {}),
     ...(taxSuffix
       ? {
           ...(defaultRequested && /^with$/i.test(taxSuffix[1])
@@ -1204,6 +1237,8 @@ async function lookup(db, req, op, allowChoice = false) {
         selling_price: 1,
         company_price: 1,
         mrp_price: 1,
+        unit: 1,
+        unit_id: 1,
         branch_access: 1,
         cost_price: 1,
         purchase_price: 1,
@@ -1287,9 +1322,11 @@ function existingItem(req, item, branch, currency, op, conversation_id) {
     (price == null ? '' : ' Its selling price is ' + currency + ' ' + price + '.') +
     (item.active === false
       ? ' This item is outside the active catalog. Open Items and check its status.'
-      : price == null || Number(price) !== op.amount
-        ? ' To change it, ask “Edit ' + item.name + ' to ' + currency + ' ' + op.amount + '”.'
-        : '');
+      : op.sellingUnit && (item.unit !== op.unitValue || String(item.unit_id) !== op.unitId)
+        ? ' This item has a different selling unit. Check it in Items before changing the price.'
+        : price == null || Number(price) !== op.amount
+          ? ' To change it, ask “Edit ' + item.name + ' to ' + currency + ' ' + op.amount + '”.'
+          : '');
   return {
     intent: 'catalog_existing',
     ...(item.active === true ? { catalog_kind: 'create' } : {}),
@@ -1468,6 +1505,9 @@ function reviewDetails(op, branch, item, currency) {
         ...common,
         currency,
         amount: op.amount,
+        ...(op.sellingUnit
+          ? { name: op.name + ' · per ' + op.sellingUnit, sellingUnit: op.sellingUnit }
+          : {}),
         stock: 0,
         ...(op.purchaseCost !== undefined ? { purchaseCost: op.purchaseCost } : {}),
         ...(op.exclusive
@@ -1797,6 +1837,21 @@ async function priceInput(req, db, question, op) {
 async function propose(req, question, op, replaces) {
   const preferences = await authorize(req, op.kind);
   const db = await Base.getDb();
+  if (op.kind === 'create' && op.sellingUnit && !op.setup) {
+    const unit = await outletUnit(db, outlet(req), op.sellingUnit);
+    if (!unit || (op.unitId && (op.unitId !== String(unit._id) || op.unitValue !== unit.value))) {
+      if (replaces) fail('Check the selling unit in Items. The previous review is unchanged.');
+      op = {
+        kind: 'create',
+        setup: true,
+        unitPrompt:
+          'Nothing was added. Open Inventory → Items and check the selling unit for “' +
+          op.sellingUnit +
+          '” before setting the price.',
+      };
+    } else op = { ...op, unitId: String(unit._id), unitValue: unit.value };
+  }
+
   if (op.kind === 'create' && op.purchaseCost !== undefined) {
     await authorize(req, 'cost');
     if (!Number.isFinite(op.purchaseCost) || op.purchaseCost < 0 || op.purchaseCost > op.amount)
@@ -2168,6 +2223,7 @@ async function propose(req, question, op, replaces) {
         currency +
         ' ' +
         op.amount +
+        priceUnit(op) +
         (op.exclusive ? ' plus tax' : ' including tax');
       const data = {
         intent: 'catalog_review',
@@ -2312,6 +2368,7 @@ async function propose(req, question, op, replaces) {
                     currency +
                     ' ' +
                     op.amount +
+                    priceUnit(op) +
                     (op.inclusive || op.exclusive
                       ? (op.exclusive ? ' plus ' : ' including ') + taxLabel(op)
                       : '') +
@@ -3198,6 +3255,13 @@ async function applyReview(req, id, automatic) {
     const model = require('../controllers/settings.controller').createModelWithContext(req);
     result = await model.addTaxModel({ tax_name: op.name, tax_value: String(op.amount) });
   } else if (op.kind === 'create') {
+    if (op.sellingUnit) {
+      const unit = await outletUnit(db, scope, op.sellingUnit);
+      if (!unit || String(unit._id) !== op.unitId || unit.value !== op.unitValue) {
+        await rows.updateOne(filter, { $set: { state: 'invalidated' } });
+        fail('The selling unit changed. Request a fresh item review.');
+      }
+    }
     // A preview without tax is stale if the outlet has since set its first default.
     if (!op.inclusive && !op.exclusive && current.defaultTax) {
       await rows.updateOne(filter, { $set: { state: 'invalidated' } });
@@ -3225,6 +3289,7 @@ async function applyReview(req, id, automatic) {
       data: {
         name: op.name,
         selling_price: op.amount,
+        ...(op.sellingUnit ? { unit: op.unitValue, unit_id: op.unitId } : {}),
         ...(op.purchaseCost !== undefined ? { company_price: op.purchaseCost } : {}),
         ...(op.inclusive || op.exclusive
           ? {
@@ -3300,10 +3365,13 @@ async function applyReview(req, id, automatic) {
             op.currency +
             ' ' +
             op.amount +
+            priceUnit(op) +
             (op.exclusive ? ' plus ' : ' including ') +
             op.taxRate +
             (op.useDefaultTax ? '% default tax.' : '% tax.')
-          : op.name + ' created.',
+          : op.sellingUnit
+            ? op.name + ' created at ' + op.currency + ' ' + op.amount + priceUnit(op) + '.'
+            : op.name + ' created.',
     ...(itemId ? { itemId, catalog_branch: String(scope.branch_id) } : {}),
     ...(op.kind === 'tax' ? { taxId: result.data } : {}),
   };

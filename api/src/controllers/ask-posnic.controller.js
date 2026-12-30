@@ -3707,11 +3707,12 @@ class AskPosnicController {
           answer =
             'No product was changed. Open Inventory → Items and check the exact SKU before changing availability. ' +
             answer;
-        const manualPrice = op?.useOutletCurrency
-          ? op.amount + ' in shop currency'
-          : op?.currency
-            ? op.currency + ' ' + op.amount
-            : '';
+        const manualPrice =
+          (op?.useOutletCurrency
+            ? op.amount + ' in shop currency'
+            : op?.currency
+              ? op.currency + ' ' + op.amount
+              : '') + (op?.sellingUnit ? ' per ' + op.sellingUnit : '');
         if (
           state === 'community' &&
           op?.kind === 'create' &&

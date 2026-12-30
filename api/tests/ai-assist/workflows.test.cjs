@@ -6271,6 +6271,99 @@ test('counter creation adds a purchase cost to a pending sales price without ope
    assert.equal(await db.collection(name).countDocuments({}),0,name);
 });
 
+test('counter creation links measured and packaged prices to the configured outlet unit',async t=>{
+ const {items}=await taxCorrectionFixture();
+ const units=db.collection('unit');
+ const values=['kg','pack','cup','g','litre'];
+ const rows=values.map(value=>({...scope,_id:new ObjectId(),name:value,value}));
+ const other={...rows[0],_id:new ObjectId(),branch_id:new ObjectId()};
+ const fixtures=[...rows,other];
+ t.after(()=>units.deleteMany({_id:{$in:fixtures.map(x=>x._id)}}));
+ await units.insertMany(fixtures);
+ for(const [question,name,amount,unit,basis] of [
+   ['create new item Grapes at 70 per kilogram plus tax','Grapes',70,'kg','exclusive'],
+   ['add new product Butter 200g for 80 per pack including GST','Butter 200g',80,'pack','inclusive'],
+   ['create item Chai price 10rs per cup plus tax','Chai',10,'cup','exclusive'],
+   ['add item Salt price 30 per gram','Salt',30,'g','inclusive'],
+   ['add item Milk price 45.50 per liter plus tax','Milk',45.5,'litre','exclusive']
+ ]){
+   const reply=await ask(question);
+   assert.equal(reply.intent,'catalog_created',reply.answer);
+   assert.match(reply.answer,/ per \w+ (including|plus) 18% default tax/);
+   const item=await items.findOne({...scope,name});
+   assert.deepEqual([item?.selling_price,item?.unit,String(item?.unit_id),item?.tax,item?.tax_type],
+     [amount,unit,String(rows.find(x=>x.value===unit)._id),18,basis],question);
+ }
+ const duplicate=await ask('add item Grapes at 10 per pack plus tax');
+ assert.equal(duplicate.intent,'catalog_existing');
+ assert.match(duplicate.answer,/different selling unit/);
+ assert.doesNotMatch(duplicate.answer,/Edit Grapes/);
+ assert.equal((await items.findOne({...scope,name:'Grapes'})).selling_price,70);
+ assert.equal(await items.countDocuments(scope),5);
+});
+
+test('counter creation carries the saved selling units and tax into a mixed cash review',async t=>{
+ await taxCorrectionFixture();
+ const customer=new ObjectId(), customers=db.collection('customers'), branches=db.collection('branches');
+ const original=await branches.findOne({_id:branch});
+ const units=db.collection('unit');
+ const rows=['kg','pack'].map(value=>({...scope,_id:new ObjectId(),value,name:value}));
+ t.after(async()=>{
+   await units.deleteMany({_id:{$in:rows.map(row=>row._id)}});
+   await customers.deleteOne({...scope,_id:customer});
+   const set={},unset={};
+   for(const key of ['default_customer','roundOff','register','stock_management']){
+     if(Object.hasOwn(original,key))set[key]=original[key];else unset[key]='';
+   }
+   await branches.updateOne({_id:branch},{$set:set,$unset:unset});
+ });
+ await customers.insertOne({...scope,_id:customer,name:'Walk-in'});
+ await branches.updateOne({_id:branch},{$set:{default_customer:customer,roundOff:false,register:[],stock_management:true}});
+ await units.insertMany(rows);
+ await ask('add item Grapes price 70 per kg plus tax');
+ await ask('add item Butter price 80 per pack including gst');
+ const single=await ask('sell 1.5 kg Grapes for cash');
+ assert.equal(single.receipt_summary.total,123.9);
+ const combined=await ask('Grapes two kg, Butter two packs, cash');
+ assert.ok(combined.cash_review);
+ assert.equal(combined.receipt_summary.total,325.2);
+ assert.deepEqual(combined.receipt_summary.lines.map(l=>[l.item_name,l.qty,l.unit]),[['Grapes',2,'kg'],['Butter',2,'pack']]);
+ await post('ask',{question:'sell 2 packs Grapes for cash'},{status:400});
+ assert.equal(await db.collection('sales').countDocuments(scope),0);
+});
+
+test('counter creation rechecks units at confirmation and preserves them across price corrections',async t=>{
+ const {items}=await taxCorrectionFixture();
+ await setMode('ask');
+ const units=db.collection('unit');
+ const ids=[new ObjectId(),new ObjectId()];
+ t.after(()=>units.deleteMany({_id:{$in:ids}}));
+ const add=(i,value)=>units.insertOne({...scope,_id:ids[i],value,name:value});
+ await add(0,'kg');
+ const start=await ask('add item Rice price 55 per kg plus tax');
+ assert.ok(start.proposal,start.answer);
+ assert.equal(start.review_details.sellingUnit,'kg');
+ const update=await post('ask',{conversation_id:start.conversation_id,question:'change price to 58'});
+ assert.equal(update.supersedes,start.proposal);
+ assert.match(update.edit_request,/58 per kg plus tax/);
+ assert.match(update.answer,/58 per kg plus/);
+ await add(1,'kilogram');
+ const ambiguous=await ask('add item Wheat price 60 per kg plus tax');
+ assert.ok(!ambiguous.proposal);
+ assert.match(ambiguous.answer,/selling unit/);
+ await units.updateOne({_id:ids[0]},{$set:{value:'g'}});
+ await post('ask',{conversation_id:start.conversation_id,question:'change price to 59'},{status:400});
+ await post('reviews/'+update.proposal+'/confirm',{},{status:400});
+ assert.equal(await items.countDocuments(scope),0);
+ const fresh=await ask('add item Rice price 58 per kg plus tax');
+ const confirm=()=>post('reviews/'+fresh.proposal+'/confirm');
+ await confirm();
+ await confirm();
+ const saved=await items.findOne({...scope,name:'Rice'});
+ assert.deepEqual([saved.unit,String(saved.unit_id),saved.selling_price],['kilogram',String(ids[1]),58]);
+ assert.equal(await items.countDocuments(scope),1);
+});
+
 test('counter creation accepts explicit prices each without guessing between a sale and a catalog entry',async()=>{
  const {items}=await taxCorrectionFixture();
  const counts=()=>Promise.all(['items','sales','assist_proposals'].map(k=>db.collection(k).countDocuments({})));
