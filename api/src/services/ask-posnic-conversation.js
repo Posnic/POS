@@ -304,6 +304,37 @@ function paymentChange(question) {
   return { method: match[1], period };
 }
 
+function manualPayment(question) {
+  const text = question
+    .trim()
+    .toLowerCase()
+    .replace(/[?!.]+$/, '')
+    .trim()
+    .replace(/\s+/g, ' ')
+    .replace(/^(?:show(?: me)? |what (?:are|were) (?:the )?)/, '');
+  const match =
+    /^(?:(?:total )?(cash|card|upi)(?:-only)? sales|(gross|net) (cash|card|upi) payments) (today|yesterday)$/.exec(
+      text
+    );
+  if (match) return { method: match[1] || match[3], basis: match[2] || 'receipts', day: match[4] };
+  const bills = /^(?:how many (?:bills|receipts)|bill count) (today|yesterday)$/.exec(text);
+  if (bills) return { basis: 'receipts', count: true, day: bills[1] };
+}
+
+function manualPaymentChange(change, saved) {
+  if (change?.modes) return { modes: change.modes, basis: 'mix' };
+  if (change?.method)
+    return {
+      method: change.method,
+      basis: saved?.basis === 'mix' ? 'receipts' : saved?.basis || 'receipts',
+      count: !!saved?.count,
+    };
+  if (change?.split && saved?.method && !saved.count)
+    return { ...saved, basis: saved.basis === 'gross' ? 'gross' : 'net' };
+  if (change?.amount && saved?.count) return { ...saved, count: false };
+  if (change?.count && saved?.basis === 'receipts') return { ...saved, count: true };
+}
+
 function receiptChange(question, previous) {
   if (
     !['sales', 'recorded_total', 'tender_collections'].includes(previous?.intent) ||
@@ -1635,6 +1666,15 @@ module.exports = {
   earningsQuestion,
   datedEarnings,
   explicitReportPeriod,
+  manualPayment,
+  manualPaymentChange,
+  manualMeasureChange: (question) =>
+    countOnly.test(question.trim())
+      ? { count: true }
+      : amountOnly.test(question.trim())
+        ? { amount: true }
+        : null,
+  paymentChange,
   salesGuidePeriod,
   payableGuide,
   taxGuide,

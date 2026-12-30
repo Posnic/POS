@@ -88485,6 +88485,34 @@ test('spoken outlet sales preserve amounts, separate tender types and leave empl
   await post('ask',{question:'sales today by cash'},{bearer:staffToken,status:403});
 });
 
+test('Community explains payment portions and counts without exposing live figures or reusing unrelated dates',async()=>{
+  cloud=false;
+  let previous;
+  for(const [question,expected] of [
+    ['sales today by cash',/Payment Report for today.*\nTotal paid cash-only.*Skip split/],
+    ['include split payments',/Payment Report for today.*\nInclude the cash portion.*after returns/],
+    ['what about card?',/Include the card portion.*after returns/],
+    ['same for yesterday',/yesterday.*\nInclude the card portion/],
+    ['today by cash?',/today.*\nInclude the cash portion/],
+    ['gross cash payments today',/cash portion.*before refunds/],
+    ['what about cash and card?',/Cash and Card portions once/],
+    ['How many bills today?',/Count each recorded bill once/],
+    ['yesterday by cash?',/yesterday.*\nCount paid cash-only/],
+    ['card today?',/today.*\nCount paid card-only/],
+    ['how much?',/Total paid card-only bills after returns/],
+    ['Was the last sale refunded?',/Verify repayment separately/],
+    ['how to find low stock ?',/Open Low Stock/],
+  ]){
+    const reply=previous?await post('ask',{question,conversation_id:previous.conversation_id}):await ask(question);
+    assert.match(reply.answer,expected,question+' '+reply.answer);
+    assert.equal(reply.answer.split('\n').length,2);
+    assert.ok(!reply.metrics&&!reply.presentation&&!reply.manual_sales_day&&!reply.action);
+    previous=reply;
+  }
+  assert.doesNotMatch((await post('ask',{question:'card today?',conversation_id:previous.conversation_id})).answer,/card-only bills/);
+  assert.doesNotMatch(JSON.stringify(await call(assistant+'history/'+previous.conversation_id)),/manual_sales_day/);
+});
+
 test('Community keeps the selected sales report through date changes and stops at a new topic',async()=>{
   cloud=false;
   const first=await ask('what is the sales today ?');

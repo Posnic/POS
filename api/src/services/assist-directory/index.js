@@ -512,6 +512,39 @@ function mobileReport(question, user, destination = directionDestination(questio
   if (!user || !access || !guide?.mobileReport) return null;
   return canNavigate(user, guide.page) ? guide.mobileReport : null;
 }
+function paymentDirections(user, features, day, payment) {
+  const { method, basis, modes } = payment;
+  const dates = ['today', 'yesterday'].includes(day)
+    ? day
+    : day.startsWith('last_')
+      ? day.replace('_', ' ')
+      : 'this ' + day;
+  const name = method === 'upi' ? 'UPI' : method;
+  const only = basis === 'receipts';
+  const salesReport = only && !method;
+  const detail = only
+    ? !method
+      ? payment.count
+        ? 'Count each recorded bill once, even if the payment was split.'
+        : 'Check the total after returns for this branch.'
+      : payment.count
+        ? 'Count paid ' + name + '-only bills. Skip split payments.'
+        : 'Total paid ' + name + '-only bills after returns. Skip split payments.'
+    : modes
+      ? 'Add the ' + modes.join(' and ') + ' portions once, including split payments.'
+      : 'Include the ' +
+        name +
+        ' portion of split payments ' +
+        (basis === 'gross' ? 'before refunds.' : 'after returns.');
+  return permittedDirections(
+    user,
+    salesReport ? 'salereport' : 'paymentreport',
+    'Open ' + (salesReport ? 'Sales Report' : 'Payment Report') + ' for ' + dates + '.\n' + detail,
+    null,
+    features
+  );
+}
+
 function counterDirections(user, features, day, byEmployee) {
   if (!/^(?:today|yesterday|(?:last_)?(?:week|month|year))$/.test(day)) return null;
   const page = byEmployee
@@ -1013,6 +1046,7 @@ function needsDirections(question) {
   );
 }
 module.exports = {
+  paymentDirections,
   counterDirections,
   saleHistoryGuide,
   approvalGuide,

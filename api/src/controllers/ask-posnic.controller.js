@@ -1198,29 +1198,37 @@ class AskPosnicController {
       if (accessReply) return res.json({ type: 'success', data: accessReply });
       if (req.assistAccess?.state === 'community' && !req.assistAccess.cloud) {
         const branch = String(req.tenantContext.branchId);
-        let day = shorthand?.salesDay || shorthand?.employeeDay;
-        const selected =
-          !req.body?.period &&
-          preferences.store_conversations &&
-          req.body.conversation_id &&
-          conversation.salesGuidePeriod(question);
+        const requestedPayment = !req.body?.period && conversation.manualPayment(question);
+        let payment = requestedPayment;
+        let day = payment?.day || shorthand?.salesDay || shorthand?.employeeDay;
         if (
-          (shorthand?.group || selected) &&
+          !day &&
+          !req.body?.period &&
           preferences.store_conversations &&
           req.body.conversation_id
         ) {
-          const prior = await platform.previousAnswer(req, req.body.conversation_id, {
-            requireLastMessage: true,
-          });
-          if (prior?.manual_sales_day?.branch === branch)
-            day = selected || prior.manual_sales_day.day;
+          const selected = conversation.salesGuidePeriod(question);
+          const change =
+            conversation.paymentChange(question) || conversation.manualMeasureChange(question);
+          if (selected || change || shorthand?.group) {
+            const prior = await platform.previousAnswer(req, req.body.conversation_id, {
+              requireLastMessage: true,
+            });
+            const saved = prior?.manual_sales_day;
+            if (saved?.branch === branch) {
+              payment = selected
+                ? saved.payment
+                : conversation.manualPaymentChange(change, saved.payment);
+              if (payment || selected || (shorthand?.group && !saved.payment))
+                day = change?.period || selected || saved.day;
+            }
+          }
         }
-        const answer = require('../services/assist-directory').counterDirections(
-          req.user,
-          req.assistFeatureValues,
-          day,
-          !!(shorthand?.employeeDay || shorthand?.group)
-        );
+        const directory = require('../services/assist-directory');
+        const grouped = !!(shorthand?.employeeDay || shorthand?.group);
+        const answer = payment
+          ? directory.paymentDirections(req.user, req.assistFeatureValues, day, payment)
+          : directory.counterDirections(req.user, req.assistFeatureValues, day, grouped);
         if (answer) {
           const conversation_id = await platform.saveMessage(
             req,
@@ -1228,12 +1236,20 @@ class AskPosnicController {
             'user',
             { question: originalQuestion }
           );
-          const data = { intent: 'help', mode: 'directory', answer, conversation_id };
+          const data = {
+            intent: 'help',
+            mode: 'directory',
+            answer,
+            conversation_id,
+            ...(requestedPayment && { cloud_offer: 'signup' }),
+          };
           await platform.saveMessage(
             req,
             conversation_id,
             'assistant',
-            shorthand?.salesDay || selected ? { ...data, manual_sales_day: { branch, day } } : data
+            grouped
+              ? data
+              : { ...data, manual_sales_day: { branch, day, ...(payment ? { payment } : {}) } }
           );
           return res.json({ type: 'success', data });
         }
