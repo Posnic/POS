@@ -28,7 +28,7 @@ function parse(input, allowChoice = false) {
       text
     );
   const price =
-    /^(?:how much(?: (?:is|are|for) (.+?)| would (.+?) be)?|what would (.+?) cost|what would the price be|what(?:'s| is) (?:the |its )?price(?: (?:of|for) (.+?))?) (before|without|excluding|with|at|plus) (.+)$/i.exec(
+    /^(?:how much(?: (?:is|are|for) (.+)| would (.+?) be)?|what would (.+?) cost|what would the price be|what(?:'s| is) (?:the |its )?price(?: (?:of|for) (.+?))?) (before|without|excluding|with|at|plus) (.+)$/i.exec(
       text
     );
   if (hypothetical)

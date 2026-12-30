@@ -92,6 +92,11 @@ const separator = new RegExp(
   '(?:,\\s*(?:and\\s+)?|\\s+and\\s+)(?=' + quantity + '(?:\\s*[x×])?\\s+)',
   'i'
 );
+const quoteSeparator = new RegExp(
+  '(?:,\\s*(?:and\\s+)?|\\s+(?:and|&|\\+|plus)\\s+)(?=' + quantity + '(?:\\s*[x×])?\\s+)',
+  'i'
+);
+const quoteBoundary = new RegExp('\\s+(?=(?:' + numeric + '|' + spokenQuantity + ')\\s+)', 'ig');
 const basketSeparator = new RegExp(
   '(?:[,;]\\s*(?:and\\s+)?|\\s+and\\s+)(?=(?:' +
     numeric +
@@ -132,6 +137,7 @@ async function chatLines(
     forSale = false,
     channel,
     lookupItem,
+    quoteOnly = false,
     shortPlurals = false,
     defaultQty = 1,
   } = {}
@@ -250,7 +256,9 @@ async function chatLines(
     const first = counted.exec(row);
     if (!first || row.length > 200 || /,|\s+and\s+/i.test(row)) return;
     const starts = [0];
-    const boundary = new RegExp('\\s+(?=(?:' + spokenQuantity + ')\\s+)', 'ig');
+    const boundary = quoteOnly
+      ? quoteBoundary
+      : new RegExp('\\s+(?=(?:' + spokenQuantity + ')\\s+)', 'ig');
     for (const hit of row.matchAll(boundary)) {
       if (hit.index > row.length - first[3].length) starts.push(hit.index + hit[0].length);
     }
@@ -276,7 +284,7 @@ async function chatLines(
   for (const input of text.trim().split(/\r?\n/)) {
     const row = input.trim();
     if (!row) continue;
-    let parts = row.split(separator);
+    let parts = row.split(quoteOnly ? quoteSeparator : separator);
     if (forSale && channel === 'pos' && parts.length === 1 && !lines.length)
       parts = (await spokenBasket(row)) ?? parts;
     if (forSale && channel === 'pos' && !lookupItem && parts.length > 1 && parts.length <= 30) {
@@ -449,6 +457,10 @@ module.exports = {
   checkoutLines,
   cartQuantity,
   chatLines,
+  isCountedQuote(text) {
+    const first = counted.exec(text);
+    return !!first && (quoteSeparator.test(text) || first[3].search(quoteBoundary) > 0);
+  },
   spokenNumber,
   // A new receipt needs a leading quantity on every line. Unlike an edit,
   // a trailing number may be part of the product name.

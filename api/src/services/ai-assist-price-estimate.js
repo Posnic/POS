@@ -10,6 +10,7 @@ const platform = require('./ask-posnic-platform.service');
 const { allowed } = require('./ai-assist-operator');
 const {
   chatLines,
+  isCountedQuote,
   checkoutLines,
   countedItem,
   standaloneQuantity,
@@ -64,6 +65,35 @@ function taxPriceQuestion(text) {
   )
     return;
   return 'How much for ' + name + ' including tax';
+}
+
+// Normalize the question around a counted basket. Leave product names
+// intact until the catalog has had a chance to match the entire line.
+function countedQuote(text) {
+  if (
+    text.length > 350 ||
+    /[;\r\n]|\b(?:or|then|refund|send|charge|create|record|change|update|profit|margin)\b/i.test(
+      text
+    )
+  )
+    return;
+  const clean = text.replace(/\s+(?:please|pls)$/i, '');
+  const lead =
+    /^(?:how much (?:to pay for|for|is|are)|(?:what(?:['’]?s| is) the )?(?:total|price|cost) (?:for|of))\s+(.+)$/i.exec(
+      clean
+    );
+  const tail =
+    !lead &&
+    /^(?:(?:customer wants|if (?:i|we) sell) )?(.+?)\s+(?:total|how much(?: in total| will (?:the )?customer pay)?)$/i.exec(
+      clean
+    );
+  let lines = (lead || tail)?.[1];
+  if (!lines || !isCountedQuote(lines)) return;
+  lines = lines.replace(
+    /\s+(?:less (\d{1,3}(?:\.\d{1,2})?%)|after (\d{1,3}(?:\.\d{1,2})?%) (?:off|discount))$/i,
+    ' with $1$2 discount'
+  );
+  return 'How much for ' + lines;
 }
 
 function basket(question) {
@@ -3007,6 +3037,8 @@ async function fromChat(req, question, prefs, selected, previousTurn) {
     .trim();
   const originalText = text;
   const readPrice = !selected && !req.body.cart_review && !req.body.checkout_draft;
+  const quoted = readPrice && countedQuote(text);
+  if (quoted) text = quoted;
   const rowRead =
     readPrice &&
     req.assistAccess.cloud &&
@@ -3195,6 +3227,7 @@ async function fromChat(req, question, prefs, selected, previousTurn) {
         : await manualPriceFollowUp(req, text));
     const manualPrice =
       guide ||
+      quoted ||
       (readPrice && productPrice.payableFollowUp(text)) ||
       (readPrice && comparison?.mode === 'discount') ||
       (readPrice &&
@@ -3395,7 +3428,7 @@ async function fromChat(req, question, prefs, selected, previousTurn) {
       : onHand ||
         (availability || alternatives)?.[1].replace(/\s+in stock$/i, '') ||
         estimate ||
-        basket(detail || taxQuestion || question);
+        basket(detail || taxQuestion || quoted || question);
   if (!query && !follow && !combinedQuote) return null;
   const explicitBasket =
     /^(?:check|show) (?:stock )?availability (?:of|for) \d+(?:\.\d+)?\s+/i.test(text);
@@ -3526,6 +3559,7 @@ async function fromChat(req, question, prefs, selected, previousTurn) {
             forSale: true,
             deferChoices: true,
             channel: 'pos',
+            quoteOnly: Boolean(quoted),
             shortPlurals: Boolean(target || estimate),
           });
   const stockLanguage = local?.language || selected?.stockLanguage;

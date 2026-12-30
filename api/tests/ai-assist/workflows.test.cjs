@@ -91540,6 +91540,63 @@ async function mixedProfitFixture(){
  return {quote,id,second,items};
 }
 
+test('Counted quotes total mixed products without posting a sale or changing stock',async()=>{
+ const {id,items,second}=await mixedProfitFixture();
+ for(const [amount,questions] of [
+  ['169.40',[
+   'how much for 2 coke & 3 pepsi',
+   '2 coke + 3 pepsi total?',
+   'total for two coke and three pepsi?',
+   'price for 2 coke and 3 pepsi pls',
+   'how much is 2 coke and 3 pepsi with gst?',
+   'customer wants 2 coke and 3 pepsi how much?',
+   '2 coke 3 pepsi how much?',
+   '2 coke and 3 pepsi how much in total?',
+   'how much for two coke plus three pepsi?',
+   'how much to pay for 2 coke, 3 pepsi?',
+   'what is the price of 2 coke and 3 pepsi?',
+   'if i sell 2 coke and 3 pepsi how much will customer pay',
+   'what is the price of 2 coke & 3 pepsi?',
+  ]],
+  ['152.46',[
+   'how much for 2 coke and 3 pepsi less 10%?',
+   '2 coke + 3 pepsi with 10% off how much?',
+   'how much for 2 coke and 3 pepsi after 10% discount?',
+   'how much for 2 coke plus 3 pepsi with 10% off',
+  ]],
+  ['216.60',['how much for 2 coke + 3 pepsi + 1 coke']],
+ ])for(const question of questions){
+  const r=await ask(question);
+  assert.equal(r.intent,'price_estimate',question);
+  assert.ok(r.answer.includes('INR '+amount+'.'),r.answer);
+  assert.ok(r.answer.split('\n').length<=2);
+  assert.ok(!r.proposal&&!r.cash_review&&!r.action);
+ }
+ for(const question of ['how much for 2 coke or 3 pepsi','how much for 2 coke + 3 missing','how much for 2 coke and 3 pepsi less 105%']){
+  const r=await ask(question);
+  assert.equal(r.intent,'price_estimate_help',r.answer);
+  assert.ok(!r.proposal&&!r.cash_review&&!r.action);
+ }
+ await item('P77',{name:'Coke & 3 Pepsi',selling_price:65,tax:0,available_quantity:8});
+ const combo=await ask('how much for 2 Coke & 3 Pepsi');
+ assert.match(combo.answer,/INR 130\.00/);
+ assert.equal(await db.collection('sales').countDocuments(scope),0);
+ assert.equal((await items.findOne({_id:id})).available_quantity,10);
+ assert.equal((await items.findOne({_id:second})).available_quantity,8);
+});
+
+for(const state of ['community','unknown'])test('Counted quotes give manual guidance in '+state,async()=>{
+ await mixedProfitFixture();
+ cloud=false;subscriptionState=state;
+ for(const question of ['2 coke + 3 pepsi total?','total for two coke plus three pepsi?']){
+  const r=await ask(question);
+  assert.equal(r.intent,'help');
+  assert.match(r.answer,/each quantity and check the total with tax\.\nRemove items/);
+  assert.doesNotMatch(r.answer,/INR|169|152/);
+  assert.ok(!r.proposal&&!r.cash_review&&!r.action);
+ }
+});
+
 test('Fresh quotes retain requested discounts but discard payment choices and recheck access',async()=>{
  const {quote,id,second,items}=await mixedProfitFixture();
  const single=await ask('How much for 3 Coke with 5% discount?');
