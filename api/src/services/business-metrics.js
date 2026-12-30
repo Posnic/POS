@@ -67,6 +67,15 @@ const id = (value) =>
   value && /^[a-f\d]{24}$/i.test(String(value))
     ? String(value).toLowerCase()
     : fail('invalid_scope');
+function excludedSale(sale) {
+  return (
+    sale.training === true ||
+    sale.training === 'true' ||
+    sale.is_training === true ||
+    sale.deleted === true ||
+    sale.is_deleted === true
+  );
+}
 function saleContribution(sale, branch) {
   const saleId = id(sale._id),
     branchId = id(branch.id),
@@ -83,14 +92,7 @@ function saleContribution(sale, branch) {
     currencyDigits: branch.currencyDigits,
     entries: [],
   };
-  if (
-    sale.training === true ||
-    sale.training === 'true' ||
-    sale.is_training === true ||
-    sale.deleted === true ||
-    sale.is_deleted === true
-  )
-    return base;
+  if (excludedSale(sale)) return base;
   const process = sale.sale_process;
   if (['Hold', 'Cancel', 'cancel', 'Cancelled', 'cancelled', 'Void', 'Draft'].includes(process))
     return base;
@@ -136,4 +138,11 @@ function saleContribution(sale, branch) {
   base.entries = [...entries.values()].sort((a, b) => a.businessDate.localeCompare(b.businessDate));
   return base;
 }
-module.exports = { METRIC_VERSION, MetricError, minorUnits, businessDate, saleContribution };
+module.exports = {
+  METRIC_VERSION,
+  MetricError,
+  minorUnits,
+  businessDate,
+  excludedSale,
+  saleContribution,
+};
