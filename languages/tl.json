@@ -47,6 +47,15 @@
   "lang_lv__count_confirmed": "Naka-save ({count})",
   "lang_lv_issues_to_review_count": "Problema ({count})",
   "lang_lv_apply_count_changes": "Ilapat ang mga pagbabago ({count})",
+  "lang_register_closed_by": "Isinara ni",
+  "lang_register_print_unknown": "Suriin ang naka-save na ulat ng kaha bago mag-print.",
+  "lang_register_session": "Sesyon",
+  "lang_register_close_reason": "Dahilan ng pagkakaiba sa cash",
+  "lang_register_close_unconfirmed": "Hindi nakumpirma ang pagsasara. Suriin ang kaha bago subukang muli.",
+  "lang_register_count_precision": "Maglagay ng halagang zero o higit pa. Pinakamaraming puwesto ng desimal",
+  "lang_register_count_unconfirmed": "Hindi nakumpirma ang bilang. I-reload ang kaha at suriin ang naitalang halaga.",
+  "lang_verify_cash_entry": "Suriin ang mga transaksyon sa cash bago subukang muli.",
+  "lang_read_only": "Basahin lamang",
   "lang_invoice_caption": "Salamat sa pagbili! Narito ang iyong invoice.",
   "lang_invoice_attachment": "Kalakip na PDF",
   "lang_invoice_pdf_link": "Link para i-download ang PDF",
@@ -5711,5 +5720,7 @@
   "lang_purchase_stock_hint": "Alisin ang tsek kung naidagdag mo na ang mga item na ito sa Quick Stock o Imbentaryo.",
   "lang_purchase_stock_separate": "Hiwalay na naitala ang stock",
   "lang_sl_label_position": "Label {current} sa {total}",
-  "lang_sl_pending": "Nakabinbin ang pag-print. Suriin ang printer at pila bago mag-print muli."
+  "lang_sl_pending": "Nakabinbin ang pag-print. Suriin ang printer at pila bago mag-print muli.",
+  "lang_currency_not_recorded": "Hindi naitala ang salapi",
+  "lang_register_currency_conflict": "Magkaiba o kulang ang impormasyon ng salapi sa mga shift na ito. Tingnan nang hiwalay ang bawat shift o pumili ng mas maikling panahon."
 }

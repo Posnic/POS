@@ -47,6 +47,15 @@
   "lang_lv__count_confirmed": "Sačuvano ({count})",
   "lang_lv_issues_to_review_count": "Problem ({count})",
   "lang_lv_apply_count_changes": "Primijeni promjene ({count})",
+  "lang_register_closed_by": "Zatvorio/la",
+  "lang_register_print_unknown": "Prije ispisa provjerite spremljeno izvješće blagajne.",
+  "lang_register_session": "Sjednica",
+  "lang_register_close_reason": "Razlog razlike u gotovini",
+  "lang_register_close_unconfirmed": "Zatvaranje nije potvrđeno. Provjerite blagajnu prije novog pokušaja.",
+  "lang_register_count_precision": "Unesite nenegativan iznos. Najveći broj decimalnih mjesta",
+  "lang_register_count_unconfirmed": "Brojanje nije potvrđeno. Ponovno učitajte blagajnu i provjerite spremljeni iznos.",
+  "lang_verify_cash_entry": "Prije novog pokušaja provjerite promet gotovine.",
+  "lang_read_only": "Samo za čitanje",
   "lang_invoice_caption": "Hvala na kupnji! Ovo je vaš račun.",
   "lang_invoice_attachment": "PDF privitak",
   "lang_invoice_pdf_link": "Poveznica za preuzimanje PDF-a",
@@ -5711,5 +5720,7 @@
   "lang_purchase_stock_hint": "Uklonite kvačicu ako ste ove artikle već dodali putem Quick Stock ili u zalihama.",
   "lang_purchase_stock_separate": "Zalihe su evidentirane zasebno",
   "lang_sl_label_position": "Naljepnica {current} od {total}",
-  "lang_sl_pending": "Ispis je na čekanju. Prije ponovnog ispisa provjerite pisač i red čekanja."
+  "lang_sl_pending": "Ispis je na čekanju. Prije ponovnog ispisa provjerite pisač i red čekanja.",
+  "lang_currency_not_recorded": "Valuta nije evidentirana",
+  "lang_register_currency_conflict": "Valute ovih smjena razlikuju se ili nedostaju. Pregledajte svaku smjenu zasebno ili odaberite kraće razdoblje."
 }

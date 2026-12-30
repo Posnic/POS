@@ -47,6 +47,15 @@
   "lang_lv__count_confirmed": "Salvo ({count})",
   "lang_lv_issues_to_review_count": "Problema ({count})",
   "lang_lv_apply_count_changes": "Aplicar alterações ({count})",
+  "lang_register_closed_by": "Fechado por",
+  "lang_register_print_unknown": "Confira o relatório de caixa salvo antes de imprimir.",
+  "lang_register_session": "Serviço",
+  "lang_register_close_reason": "Motivo da diferença de caixa",
+  "lang_register_close_unconfirmed": "Fecho não confirmado. Verifique a caixa antes de tentar novamente.",
+  "lang_register_count_precision": "Introduza um valor não negativo. Número máximo de casas decimais",
+  "lang_register_count_unconfirmed": "Contagem não confirmada. Recarregue a caixa e verifique o montante guardado.",
+  "lang_verify_cash_entry": "Confira as movimentações em dinheiro antes de tentar novamente.",
+  "lang_read_only": "Somente para leitura",
   "lang_invoice_caption": "Agradecemos a sua compra! Aqui está a sua fatura.",
   "lang_invoice_attachment": "PDF em anexo",
   "lang_invoice_pdf_link": "Link para baixar o PDF",
@@ -5792,5 +5801,7 @@
   "lang_purchase_stock_hint": "Desmarque se já adicionou estes itens em Quick Stock ou no Inventário.",
   "lang_purchase_stock_separate": "Estoque registrado separadamente",
   "lang_sl_label_position": "Etiqueta {current} de {total}",
-  "lang_sl_pending": "Impressão pendente. Verifique a impressora e a fila antes de imprimir novamente."
+  "lang_sl_pending": "Impressão pendente. Verifique a impressora e a fila antes de imprimir novamente.",
+  "lang_currency_not_recorded": "Moeda não registada",
+  "lang_register_currency_conflict": "As moedas destes turnos são diferentes ou não estão registadas. Consulte cada turno em separado ou escolha um período mais curto."
 }

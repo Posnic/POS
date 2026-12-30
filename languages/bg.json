@@ -47,6 +47,15 @@
   "lang_lv__count_confirmed": "Запазено ({count})",
   "lang_lv_issues_to_review_count": "Проблем ({count})",
   "lang_lv_apply_count_changes": "Прилагане на промените ({count})",
+  "lang_register_closed_by": "Затворил",
+  "lang_register_print_unknown": "Проверете записания касов отчет преди печат.",
+  "lang_register_session": "Сесия",
+  "lang_register_close_reason": "Причина за касовата разлика",
+  "lang_register_close_unconfirmed": "Затварянето не е потвърдено. Проверете касата преди нов опит.",
+  "lang_register_count_precision": "Въведете неотрицателна сума. Максимум знаци след десетичната запетая",
+  "lang_register_count_unconfirmed": "Броенето не е потвърдено. Презаредете касата и проверете записаната сума.",
+  "lang_verify_cash_entry": "Проверете касовите движения, преди да опитате отново.",
+  "lang_read_only": "Само за четене",
   "lang_invoice_caption": "Благодарим за покупката! Ето вашата фактура.",
   "lang_invoice_attachment": "Прикачен PDF",
   "lang_invoice_pdf_link": "Връзка за изтегляне на PDF",
@@ -5711,5 +5720,7 @@
   "lang_purchase_stock_hint": "Махнете отметката, ако вече сте добавили тези артикули чрез Quick Stock или в склада.",
   "lang_purchase_stock_separate": "Наличността е записана отделно",
   "lang_sl_label_position": "Етикет {current} от {total}",
-  "lang_sl_pending": "Заявката за печат изчаква. Проверете принтера и опашката, преди да печатате отново."
+  "lang_sl_pending": "Заявката за печат изчаква. Проверете принтера и опашката, преди да печатате отново.",
+  "lang_currency_not_recorded": "Валутата не е записана",
+  "lang_register_currency_conflict": "Валутите на тези смени се различават или липсват. Прегледайте смените поотделно или изберете по-кратък период."
 }

@@ -47,6 +47,15 @@
   "lang_lv__count_confirmed": "Saglabāts ({count})",
   "lang_lv_issues_to_review_count": "Problēma ({count})",
   "lang_lv_apply_count_changes": "Lietot izmaiņas ({count})",
+  "lang_register_closed_by": "Slēdza",
+  "lang_register_print_unknown": "Pirms drukāšanas pārbaudiet saglabāto kases pārskatu.",
+  "lang_register_session": "Sesija",
+  "lang_register_close_reason": "Skaidras naudas starpības iemesls",
+  "lang_register_close_unconfirmed": "Slēgšana nav apstiprināta. Pirms nākamā mēģinājuma pārbaudiet kasi.",
+  "lang_register_count_precision": "Ievadiet nenegatīvu summu. Maksimālais ciparu skaits aiz komata",
+  "lang_register_count_unconfirmed": "Skaitīšana nav apstiprināta. Pārlādējiet kasi un pārbaudiet saglabāto summu.",
+  "lang_verify_cash_entry": "Pirms atkārtota mēģinājuma pārbaudiet skaidras naudas kustību.",
+  "lang_read_only": "Tikai lasīt",
   "lang_invoice_caption": "Paldies par pirkumu! Šeit ir jūsu rēķins.",
   "lang_invoice_attachment": "PDF pielikums",
   "lang_invoice_pdf_link": "PDF lejupielādes saite",
@@ -5711,5 +5720,7 @@
   "lang_purchase_stock_hint": "Noņemiet atzīmi, ja šīs preces jau pievienojāt sadaļā Quick Stock vai krājumos.",
   "lang_purchase_stock_separate": "Krājumi reģistrēti atsevišķi",
   "lang_sl_label_position": "Etiķete {current} no {total}",
-  "lang_sl_pending": "Drukas darbs gaida. Pirms atkārtotas drukāšanas pārbaudiet printeri un drukas rindu."
+  "lang_sl_pending": "Drukas darbs gaida. Pirms atkārtotas drukāšanas pārbaudiet printeri un drukas rindu.",
+  "lang_currency_not_recorded": "Valūta nav reģistrēta",
+  "lang_register_currency_conflict": "Šo maiņu valūtas atšķiras vai nav norādītas. Apskatiet katru maiņu atsevišķi vai izvēlieties īsāku periodu."
 }

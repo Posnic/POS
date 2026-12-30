@@ -181,6 +181,13 @@ const toNumberSafe = (value, fallback = 0) => {
 
 const roundQty = (value) => Math.round(toNumberSafe(value, 0) * 1000) / 1000;
 
+function recordedReturnLineTotal(line) {
+  const value = line.total_amount ?? line.total ?? line.items_total;
+  return value != null && String(value).trim() !== '' && Number.isFinite(Number(value))
+    ? Number(value)
+    : toNumberSafe(line.item_quantity) * toNumberSafe(line.item_price);
+}
+
 const normalizeReturnItemKey = (item = {}) =>
   String(item.line_id || item.item_id || item.item || item.id || item._id || '');
 
@@ -4825,8 +4832,27 @@ class SalesRepository {
     }
   }
 
-  async returnSalesOrder(payload = {}, { SaleModel, deviceId } = {}) {
+  async returnSalesOrder(
+    payload = {},
+    {
+      SaleModel,
+      deviceId,
+      preview: review = false,
+      mobileReviewId,
+      reviewDevice,
+      expectedRefund,
+      expectedVersion,
+      reviewExpires,
+      beforeRefund,
+    } = {}
+  ) {
+    const preview = review || payload?.preview;
+    if (preview && preview !== true && preview !== 'true') {
+      return { status: false, statusCode: 400, message: 'Invalid refund preview request' };
+    }
     let returnLockContext = null;
+    const incompleteRefund =
+      'This receipt has an unfinished refund. Check its stock movements and register totals before issuing another refund.';
     const releaseReturnLock = async () => {
       if (!returnLockContext) return;
       const { salesCollection, saleObjectId, licenseFilter, signature, token } = returnLockContext;
@@ -4902,6 +4928,9 @@ class SalesRepository {
         };
       }
 
+      if (saleDocument.refund_reconciliation_pending)
+        return { status: false, statusCode: 409, data: null, message: incompleteRefund };
+
       const branchId =
         saleDocument.branch_id || saleDocument.branch || BaseModel.currentBranch || null;
 
@@ -4926,14 +4955,25 @@ class SalesRepository {
 
       const licenseId = saleDocument.license || BaseModel.license || null;
 
-      const items = require('../utils/order-line').reconcile(
-        Array.isArray(payload.items) ? payload.items : [],
-        saleDocument.items || []
-      );
-      const returnItems = require('../utils/order-line').reconcile(
-        Array.isArray(payload.items_return) ? payload.items_return : [],
-        saleDocument.items || []
-      );
+      let items, returnItems;
+      try {
+        const { reconcile } = require('../utils/order-line');
+        const saved = saleDocument.items || [];
+        items = reconcile(Array.isArray(payload.items) ? payload.items : [], saved);
+        returnItems = reconcile(
+          Array.isArray(payload.items_return) ? payload.items_return : [],
+          saved
+        );
+      } catch (error) {
+        if (
+          error.message !== 'invalid_order_line' &&
+          error.message !== 'order_line_product_changed'
+        ) {
+          throw error;
+        }
+        // Existing server message key. The till translates this exact text.
+        return { status: false, statusCode: 409, data: null, message: 'Invalid item' };
+      }
       const now = new Date();
 
       if (!returnItems.length) {
@@ -4949,7 +4989,39 @@ class SalesRepository {
         ? saleDocument.return_refund_transactions
         : [];
 
-      if (existingReturnTransactions.some((entry) => entry?.signature === returnSignature)) {
+      // The same unit can be refunded on separate visits. A retry must still
+      // refer to the exact history the cashier saw when opening the receipt.
+      const expectedCount = payload.expected_return_count;
+      const versioned = expectedCount !== undefined;
+      const priorCount = Array.isArray(saleDocument.items_return)
+        ? saleDocument.items_return.length
+        : 0;
+      if (versioned && (!Number.isSafeInteger(expectedCount) || expectedCount !== priorCount)) {
+        return {
+          status: false,
+          statusCode: 409,
+          data: null,
+          message: 'Return history changed. Reopen the receipt and review the remaining items.',
+        };
+      }
+
+      // Older tills sent zero discounts as price, percent or no type. Keep
+      // writing the original signature and recognize all three stored forms.
+      const legacySignatures = new Set([returnSignature]);
+      if (!versioned && Number(payload.extra_discount ?? 0) === 0) {
+        for (const type of ['price', 'percent', '']) {
+          legacySignatures.add(
+            buildReturnSignature(saleObjectId, returnItems, {
+              ...payload,
+              extra_discount_type: type,
+            })
+          );
+        }
+      }
+      if (
+        !versioned &&
+        existingReturnTransactions.some((entry) => legacySignatures.has(entry?.signature))
+      ) {
         return {
           status: false,
           statusCode: 409,
@@ -4970,65 +5042,146 @@ class SalesRepository {
         record: saleDocument,
       });
 
-      const lockExpiry = new Date(now.getTime() - 2 * 60 * 1000);
-      const lockToken = new MongooseObjectId().toHexString();
-      const lockResult = await salesCollection.updateOne(
-        {
-          _id: saleObjectId,
-          ...licenseFilter,
-          payment_correction_pending: { $exists: false },
-          $and: [
-            {
-              $or: [
-                { return_refund_lock: { $exists: false } },
-                { 'return_refund_lock.locked_at': { $lt: lockExpiry } },
-                { 'return_refund_lock.signature': returnSignature },
-              ],
-            },
-            {
-              $or: [
-                { return_refund_transactions: { $exists: false } },
-                {
-                  return_refund_transactions: {
-                    $not: { $elemMatch: { signature: returnSignature } },
-                  },
-                },
-              ],
-            },
-          ],
-        },
-        {
-          $set: {
-            return_refund_lock: {
-              token: lockToken,
-              signature: returnSignature,
-              locked_at: now,
-              locked_by: BaseModel.loggedUser || null,
-              locked_by_name: BaseModel.loggedUserName || 'System',
-            },
-          },
+      // Only trusted caller options can turn a claimed handset review into a refund.
+      const reviewed = [
+        mobileReviewId,
+        expectedRefund,
+        expectedVersion,
+        reviewExpires,
+        beforeRefund,
+      ].some((value) => value !== undefined);
+      const changed = () =>
+        Object.assign(new Error('Review the return again before confirming.'), {
+          status: 409,
+        });
+      const checkReview = async () => {
+        if (
+          preview ||
+          !versioned ||
+          typeof mobileReviewId !== 'string' ||
+          !/^[a-f0-9]{24}$/.test(mobileReviewId) ||
+          !reviewDevice ||
+          !Number.isFinite(expectedRefund) ||
+          expectedRefund <= 0 ||
+          !(reviewExpires instanceof Date && reviewExpires.getTime() > Date.now()) ||
+          typeof beforeRefund !== 'function' ||
+          !BaseModel.loggedUser ||
+          !BaseModel.license ||
+          !BaseModel.currentBranch ||
+          !branchSettings ||
+          // A damaged unit cannot follow the ordinary sellable-stock restoration path.
+          returnItems.some((line) => line.refund_condition === 'damaged') ||
+          String(saleDocument.user_id) !== String(BaseModel.loggedUser) ||
+          require('../utils/refund-version').version(saleDocument) !== expectedVersion ||
+          !['paid', 'completed'].includes(String(saleDocument.payment_status).toLowerCase())
+        ) {
+          throw changed();
         }
-      );
-
-      if (!lockResult.modifiedCount) {
-        return {
-          status: false,
-          statusCode: 409,
-          data: null,
-          message: 'Refund is already processing or already completed for this sale',
+        if ((await beforeRefund()) === false) {
+          throw Object.assign(new Error('Refund access changed.'), { statusCode: 403 });
+        }
+        // The approval token is supplied after claiming the immutable selection.
+        const selection = { ...payload };
+        delete selection.approval_token;
+        // Bind every review lookup to the persisted receipt and authenticated scope.
+        const receiptId = (saved, active) => {
+          const hex = String(saved);
+          if (!/^[a-f0-9]{24}$/.test(hex) || hex !== String(active)) throw changed();
+          return new MongooseObjectId(hex);
         };
-      }
-
-      returnLockContext = {
-        salesCollection,
-        saleObjectId,
-        licenseFilter,
-        signature: returnSignature,
-        token: lockToken,
+        const claimed = await db.collection('mobile_return_reviews').findOne({
+          _id: new MongooseObjectId(mobileReviewId),
+          license: receiptId(saleDocument.license, BaseModel.license),
+          branchId: receiptId(saleDocument.branch_id, BaseModel.currentBranch),
+          userId: receiptId(saleDocument.user_id, BaseModel.loggedUser),
+          state: 'processing',
+          expires: { $gt: new Date() },
+        });
+        // Compare the submitted selection as data, outside the database filter.
+        const { isDeepStrictEqual } = require('node:util');
+        if (
+          !claimed ||
+          !isDeepStrictEqual(claimed.device, reviewDevice) ||
+          claimed.amount !== expectedRefund ||
+          claimed.version !== expectedVersion ||
+          !isDeepStrictEqual(claimed.expires, reviewExpires) ||
+          !isDeepStrictEqual(claimed.payload, selection)
+        ) {
+          throw changed();
+        }
       };
+      if (reviewed) await checkReview();
+      const reviewGuards = reviewed
+        ? [
+            require('../utils/refund-version').writeFilter(saleDocument),
+            {
+              user_id: saleDocument.user_id,
+              'return_refund_transactions.mobile_review_id': { $ne: mobileReviewId },
+              $expr: { $gt: [reviewExpires, '$$NOW'] },
+            },
+          ]
+        : [];
 
-      saleDocument =
-        (await salesCollection.findOne({ _id: saleObjectId, ...licenseFilter })) || saleDocument;
+      const lockExpiry = new Date(now.getTime() - 2 * 60 * 1000);
+      // Match again when acquiring the lock and when posting the refund.
+      // Receipts created before the first return may lack items_return.
+      const historyGuard = versioned
+        ? priorCount === 0
+          ? { $or: [{ items_return: { $exists: false } }, { items_return: { $size: 0 } }] }
+          : { items_return: { $size: priorCount } }
+        : { 'return_refund_transactions.signature': { $nin: [...legacySignatures] } };
+      const lockToken = new MongooseObjectId().toHexString();
+      if (!preview) {
+        const lockResult = await salesCollection.updateOne(
+          {
+            _id: saleObjectId,
+            ...licenseFilter,
+            payment_correction_pending: { $exists: false },
+            refund_reconciliation_pending: { $exists: false },
+            $and: [
+              {
+                $or: [
+                  { return_refund_lock: { $exists: false } },
+                  { 'return_refund_lock.locked_at': { $lt: lockExpiry } },
+                ],
+              },
+              historyGuard,
+              ...reviewGuards,
+            ],
+          },
+          {
+            $set: {
+              return_refund_lock: {
+                token: lockToken,
+                signature: returnSignature,
+                locked_at: now,
+                locked_by: BaseModel.loggedUser || null,
+                locked_by_name: BaseModel.loggedUserName || 'System',
+              },
+            },
+          }
+        );
+
+        if (!lockResult.modifiedCount) {
+          return {
+            status: false,
+            statusCode: 409,
+            data: null,
+            message: 'Refund is already processing or already completed for this sale',
+          };
+        }
+
+        returnLockContext = {
+          salesCollection,
+          saleObjectId,
+          licenseFilter,
+          signature: returnSignature,
+          token: lockToken,
+        };
+
+        saleDocument =
+          (await salesCollection.findOne({ _id: saleObjectId, ...licenseFilter })) || saleDocument;
+      }
 
       const remainingQtyByItem = new Map();
       for (const item of Array.isArray(saleDocument.items) ? saleDocument.items : []) {
@@ -5111,118 +5264,61 @@ class SalesRepository {
             normalizeReturnItemKey(line) === normalizeReturnItemKey(item)
         );
 
+      const { currencyDigits } = require('../utils/currency').snapshot(saleDocument);
+      // Never subtract one selection from two indistinguishable receipt rows.
+      for (const key of incomingReturnQtyByItem.keys()) {
+        if (
+          originalSaleItems.filter((line) => normalizeReturnItemKey(line) === key).length !== 1 ||
+          returnItems.filter((line) => normalizeReturnItemKey(line) === key).length !== 1
+        ) {
+          throw Object.assign(new Error('Review the receipt lines before returning this item.'), {
+            status: 409,
+          });
+        }
+      }
+      // The receipt owns its remaining lines, including historical prices, tax and
+      // units. A partial return subtracts only the recorded share being refunded.
       const itemsSale = [];
-
-      for (const item of items) {
-        const rawItemId = item.item_id || item.item || item.id;
-        if (!rawItemId || !MongooseObjectId.isValid(String(rawItemId))) {
+      // Keep the paid line's tax amounts conserved across successive returns.
+      function allocatedTax(line, quantity, remaining = false) {
+        const result = {};
+        for (const key of ['tax_amount', 'igst_tax', 'cgst_tax', 'sgst_tax']) {
+          if (line?.[key] == null) continue;
+          const value = toNumberSafe(line[key]);
+          const precision = key === 'tax_amount' ? currencyDigits : 4;
+          const share = round((value * quantity) / Number(line.item_quantity), precision);
+          result[key] = remaining ? round(value - share, precision) : share;
+        }
+        return result;
+      }
+      for (const line of originalSaleItems) {
+        const returnedQty = incomingReturnQtyByItem.get(normalizeReturnItemKey(line)) || 0;
+        if (!returnedQty) {
+          itemsSale.push({ ...line, total_amount: recordedReturnLineTotal(line) });
           continue;
         }
-
-        const itemObjectId = new MongooseObjectId(String(rawItemId));
-        const itemFilter = {
-          _id: itemObjectId,
-          ...(licenseId ? { license: licenseId } : {}),
-        };
-
-        const amountLine = savedAmount(item);
-        const itemDoc = amountLine || (await itemsCollection.findOne(itemFilter));
-        if (!itemDoc) {
-          continue;
-        }
-
-        const qty = toNumberSafe(item.item_quantity, 0);
-        if (!qty || qty <= 0) {
-          continue;
-        }
-
-        const price = toNumberSafe(item.item_price, 0);
-        const totalAmount = toNumberSafe(item.total_amount, qty * price);
-        const costLine = originalSaleItems.find(
-          (line) => normalizeReturnItemKey(line) === normalizeReturnItemKey(item)
-        );
-        const originalQty = toNumberSafe(costLine?.item_quantity, 0);
-        const companyPrice =
-          originalQty > 0 && Number.isFinite(Number(costLine?.company_price_total))
-            ? (qty * Number(costLine.company_price_total)) / originalQty
-            : require('../helpers/selling-units').stockQuantity(costLine || item, qty) *
-              toNumberSafe(itemDoc.company_price, 0);
-
-        const taxType =
-          item.tax_type === 'Exc' || item.tax_type === 'exclusive' ? 'exclusive' : 'inclusive';
-
-        let taxRaw = item.tax;
-        if (typeof taxRaw === 'string') {
-          // The hyphen is last in the class, so it is a literal and needs no escape.
-          const cleaned = taxRaw.replace(/[^0-9.-]/g, '');
-          taxRaw = cleaned;
-        }
-
-        let taxValue = toNumberSafe(taxRaw, 0);
-        if (!taxValue && typeof itemDoc.tax === 'number') {
-          taxValue = toNumberSafe(itemDoc.tax, 0);
-        }
-
-        const igst = toNumberSafe(item.igst_tax, 0);
-        const cgst = toNumberSafe(item.cgst_tax, 0);
-        const sgst = toNumberSafe(item.sgst_tax, 0);
-
-        const taxAmount = igst > 0 ? igst : cgst > 0 ? cgst * 2 : 0;
-
-        const discountAmount = toNumberSafe(item.item_discount, 0);
-        const discountPercentage =
-          discountAmount > 0 ? 0 : toNumberSafe(item.item_discount_percentage, 0);
-
-        const availableQty = toNumberSafe(item.item_available_quantity, 0);
-
+        const originalQty = toNumberSafe(line.item_quantity);
+        const remainingQty = roundQty(originalQty - returnedQty);
+        if (remainingQty <= 0) continue;
+        const gross = recordedReturnLineTotal(line);
+        const returnedGross = round((gross * returnedQty) / originalQty, currencyDigits);
         itemsSale.push({
-          item_status: 'Add',
-          return: false,
-          item_name: amountLine ? amountLine.item_name : item.item_name,
-          ...itemText.snapshot(item.translations ? item : itemDoc),
-          item_sku: itemDoc.itemid || itemDoc.sku || '',
-          item_price: price,
-          item_discount: discountAmount,
-          item_discount_percentage: discountPercentage,
-          item_quantity: qty,
-          item_available_quantity: availableQty,
-          ...require('../utils/order-line').identity(item),
-          item_id: rawItemId,
-          total_amount: totalAmount,
-          barcode_id: itemDoc.barcode_id,
-          company_price_total: companyPrice,
-          category_id: itemDoc.category_id,
-          category_name: itemDoc.category_name,
-          supplier_id: itemDoc.supplier_id,
-          supplier_name: itemDoc.supplier_name,
-          tax: taxValue,
-          tax_name: itemDoc.tax_name,
-          tax_amount: taxAmount,
-          tax_type: taxType,
-          igst_tax: igst,
-          cgst_tax: cgst,
-          sgst_tax: sgst,
-          tax_fields: itemDoc.tax_fields,
-          item_unit:
-            (
-              originalSaleItems.find(
-                (line) =>
-                  normalizeReturnItemKey(line) === normalizeReturnItemKey(item) &&
-                  String(line.item_id || line.item) === String(rawItemId)
-              ) || {}
-            ).item_unit ||
-            item.item_unit ||
-            'qty',
-          unit_conversion: (
-            originalSaleItems.find(
-              (line) =>
-                normalizeReturnItemKey(line) === normalizeReturnItemKey(item) &&
-                String(line.item_id || line.item) === String(rawItemId)
-            ) || {}
-          ).unit_conversion,
+          ...line,
+          item_quantity: remainingQty,
+          ...allocatedTax(line, returnedQty, true),
+          total_amount: round(gross - returnedGross, currencyDigits),
+          ...(line.company_price_total != null
+            ? {
+                company_price_total:
+                  (toNumberSafe(line.company_price_total) * remainingQty) / originalQty,
+              }
+            : {}),
         });
       }
 
+      const returnObjId = new MongooseObjectId();
+      const returnId = 'RFS' + returnObjId.toHexString();
+      const effects = [];
       const itemsReturn = [];
       let itemsTotalAmount = 0;
 
@@ -5231,46 +5327,43 @@ class SalesRepository {
 
       for (const item of returnItems) {
         const rawItemId = item.item_id || item.item || item.id;
-        if (!rawItemId || !MongooseObjectId.isValid(String(rawItemId))) {
-          continue;
+        const originalLine = originalSaleItems.find(
+          (line) => normalizeReturnItemKey(line) === normalizeReturnItemKey(item)
+        );
+        if (
+          !MongooseObjectId.isValid(String(rawItemId)) ||
+          String(originalLine?.item_id || originalLine?.item || originalLine?.itemId) !==
+            String(rawItemId)
+        ) {
+          throw Object.assign(new Error('The return item does not match the receipt.'), {
+            status: 409,
+          });
         }
-
-        const itemObjectId = new MongooseObjectId(String(rawItemId));
-        const itemFilter = {
-          _id: itemObjectId,
-          ...(licenseId ? { license: licenseId } : {}),
-        };
-
         const amountLine = savedAmount(item);
-        const itemDoc = amountLine || (await itemsCollection.findOne(itemFilter));
+        const itemDoc =
+          amountLine ||
+          (await itemsCollection.findOne({
+            _id: new MongooseObjectId(String(rawItemId)),
+            ...(licenseId ? { license: licenseId } : {}),
+          }));
         if (!itemDoc) {
-          continue;
+          throw Object.assign(new Error('The return item is unavailable.'), { status: 409 });
         }
 
         const qty = toNumberSafe(item.item_quantity, 0);
-        const price = toNumberSafe(item.item_price, 0);
-        const totalAmount = toNumberSafe(item.total_amount, qty * price);
-
-        const costLine = originalSaleItems.find(
-          (line) => normalizeReturnItemKey(line) === normalizeReturnItemKey(item)
-        );
-        const originalQty = toNumberSafe(costLine?.item_quantity, 0);
+        const originalQty = toNumberSafe(originalLine?.item_quantity);
+        const price = toNumberSafe(originalLine?.item_price ?? item.item_price);
+        // Paid line totals include line-level discounts and tax. Allocate the
+        // remaining recorded value in proportion to the quantity coming back.
+        const totalAmount =
+          originalQty > 0
+            ? round((recordedReturnLineTotal(originalLine) * qty) / originalQty, currencyDigits)
+            : toNumberSafe(item.total_amount ?? qty * price);
         const companyPrice =
-          originalQty > 0 && Number.isFinite(Number(costLine?.company_price_total))
-            ? (qty * Number(costLine.company_price_total)) / originalQty
-            : require('../helpers/selling-units').stockQuantity(costLine || item, qty) *
+          originalQty > 0 && Number.isFinite(Number(originalLine?.company_price_total))
+            ? (qty * Number(originalLine.company_price_total)) / originalQty
+            : require('../helpers/selling-units').stockQuantity(originalLine || item, qty) *
               toNumberSafe(itemDoc.company_price, 0);
-
-        const originalLine =
-          originalSaleItems.find((line) => {
-            if (!line || typeof line !== 'object') return false;
-            const srcId = line.item_id || line.item || line.itemId;
-            return (
-              srcId &&
-              String(srcId) === String(rawItemId) &&
-              normalizeReturnItemKey(line) === normalizeReturnItemKey(item)
-            );
-          }) || null;
 
         const discountAmountRaw = toNumberSafe(originalLine && originalLine.item_discount, 0);
         const discountPercentageRaw = toNumberSafe(
@@ -5280,38 +5373,28 @@ class SalesRepository {
         const discountAmount = discountAmountRaw > 0 ? discountAmountRaw : 0;
         const discountPercentage = discountAmountRaw === 0 ? discountPercentageRaw : 0;
 
-        const taxType =
-          item.tax_type === 'Exc' || item.tax_type === 'exclusive' ? 'exclusive' : 'inclusive';
-
-        const taxSource = originalLine
-          ? (originalLine.tax ?? originalLine.tax_rate ?? originalLine.item_tax_rate)
-          : undefined;
-
-        const payloadIgst = toNumberSafe(item.igst_tax, 0);
-        const payloadCgst = toNumberSafe(item.cgst_tax, 0);
-        const payloadSgst = toNumberSafe(item.sgst_tax, 0);
-
-        const baseIgst = toNumberSafe(originalLine && originalLine.igst_tax, 0);
-        const baseCgst = toNumberSafe(originalLine && originalLine.cgst_tax, 0);
-        const baseSgst = toNumberSafe(originalLine && originalLine.sgst_tax, 0);
-
-        const igst = payloadIgst > 0 ? payloadIgst : baseIgst;
-        const cgst = payloadCgst > 0 ? payloadCgst : baseCgst;
-        const sgst = payloadSgst > 0 ? payloadSgst : baseSgst;
-
-        const taxAmount =
-          igst > 0
-            ? igst
-            : cgst > 0
-              ? cgst * 2
-              : toNumberSafe(originalLine && originalLine.tax_amount, 0);
+        const storedTaxType = originalLine?.tax_type ?? item.tax_type;
+        const taxType = ['exc', 'exclusive'].includes(String(storedTaxType).toLowerCase())
+          ? 'exclusive'
+          : 'inclusive';
+        const taxSource =
+          originalLine?.tax ?? originalLine?.tax_rate ?? originalLine?.item_tax_rate;
+        const components = allocatedTax(originalLine, qty);
+        const igst = components.igst_tax || 0,
+          cgst = components.cgst_tax || 0,
+          sgst = components.sgst_tax || 0;
+        const taxAmount = components.tax_amount ?? (igst || cgst + sgst);
         const taxValue = toNumberSafe(taxSource, 0);
 
-        const returnPrefixId = `RFS${formatDate(now, {
-          year: '2-digit',
-          month: '2-digit',
-          day: '2-digit',
-        }).replace(/[^0-9]/g, '')}${Math.floor(Math.random() * 1e4)}`;
+        if (preview) {
+          const damaged = item.refund_condition === 'damaged';
+          const tracked = itemDoc.track_inventory === true || itemDoc.track_inventory === 'true';
+          const restock =
+            tracked && !damaged
+              ? require('../helpers/selling-units').stockQuantity(originalLine || item, qty)
+              : 0;
+          effects.push({ key: normalizeReturnItemKey(item), tracked, restock, damaged });
+        }
 
         itemsReturn.push({
           unit_conversion: originalLine && originalLine.unit_conversion,
@@ -5340,7 +5423,7 @@ class SalesRepository {
           tax_name: itemDoc.tax_name,
           tax_amount: taxAmount,
           tax_type: taxType,
-          return_id: returnPrefixId,
+          return_id: returnId,
           return_date: now,
           igst_tax: igst,
           cgst_tax: cgst,
@@ -5352,29 +5435,203 @@ class SalesRepository {
         itemsTotalAmount += totalAmount;
       }
 
-      const extraDiscountRaw =
-        payload.extra_discount !== undefined && payload.extra_discount !== null
-          ? Number(payload.extra_discount)
-          : 0;
-      let extraDiscount = Number.isFinite(extraDiscountRaw) ? extraDiscountRaw : 0;
-
-      let itemsTotMinusExtraDisc = itemsTotalAmount - extraDiscount;
-
-      if (payload.extra_discount_type === 'percent') {
-        const discAmt = (itemsTotalAmount * extraDiscount) / 100;
-        itemsTotMinusExtraDisc = itemsTotalAmount - discAmt;
-        extraDiscount = discAmt;
+      const invoiceDiscountType = String(saleDocument.extra_discount_type || '')
+        .trim()
+        .toLowerCase();
+      const invoicePercentage = ['percent', 'percentage'].includes(invoiceDiscountType);
+      const invoiceAmount = ['amount', 'flat', 'price', 'fixed'].includes(invoiceDiscountType);
+      const returnDiscountType = invoicePercentage
+        ? 'percent'
+        : invoiceAmount
+          ? 'amount'
+          : payload.extra_discount_type;
+      const discountValue = toNumberSafe(
+        invoicePercentage || invoiceAmount ? saleDocument.extra_discount : payload.extra_discount,
+        0
+      );
+      let extraDiscount =
+        returnDiscountType === 'percent' ? (itemsTotalAmount * discountValue) / 100 : discountValue;
+      let originalBillDiscount;
+      if ((invoiceAmount || invoicePercentage) && discountValue > 0) {
+        const lineTotal = (sum, line) => sum + recordedReturnLineTotal(line);
+        let previouslyReturned = 0;
+        let allocatedDiscount = 0;
+        for (const block of saleDocument.items_return || []) {
+          const history = block?.returnArray;
+          previouslyReturned += (history?.returnValue || []).reduce(lineTotal, 0);
+          allocatedDiscount += toNumberSafe(history?.extraDiscount, 0);
+        }
+        const originalTotal = previouslyReturned + saleDocument.items.reduce(lineTotal, 0);
+        const percentageDiscountAt = (gross) => {
+          // Checkout rounds the payable amount. At a half cent, rounding the discount differs.
+          const net = require('../services/sale-header').round2(
+            gross - gross * (discountValue / 100),
+            currencyDigits
+          );
+          return round(gross - net, currencyDigits);
+        };
+        originalBillDiscount = invoicePercentage
+          ? percentageDiscountAt(originalTotal)
+          : discountValue;
+        // Allocate against cumulative gross value, then carry the remaining cents on the receipt.
+        const returnedGross = previouslyReturned + itemsTotalAmount;
+        const cumulativeDiscount = invoicePercentage
+          ? percentageDiscountAt(returnedGross)
+          : originalTotal > 0
+            ? round((discountValue * returnedGross) / originalTotal, currencyDigits)
+            : 0;
+        extraDiscount = Math.max(
+          0,
+          Math.min(itemsTotalAmount, round(cumulativeDiscount - allocatedDiscount, currencyDigits))
+        );
       }
-
+      const itemsTotMinusExtraDisc = itemsTotalAmount - extraDiscount;
+      const promotionValue =
+        toNumberSafe(saleDocument.coupon_discount_value, 0) +
+        toNumberSafe(saleDocument.loyalty_redeem_value, 0);
+      let remainingPaidTotal;
       const roundOffCheck = payload.round_off_check === true;
-      const roundOffValue = roundOffCheck
-        ? round(itemsTotMinusExtraDisc) - itemsTotMinusExtraDisc
-        : 0;
-      const returnItemsTotalAmount = roundOffCheck
+      let returnItemsTotalAmount = roundOffCheck
         ? round(itemsTotMinusExtraDisc)
         : itemsTotMinusExtraDisc;
+      const sumLines = (lines) =>
+        lines.reduce((sum, line) => sum + recordedReturnLineTotal(line), 0);
+      const history = (saleDocument.items_return || []).map((block) => block?.returnArray);
+      const priorGross = history.reduce(
+        (sum, entry) => sum + sumLines(entry?.returnValue || []),
+        0
+      );
+      const originalGross = priorGross + sumLines(originalSaleItems);
+      const netMerchandise = round(
+        originalGross -
+          (originalBillDiscount || 0) -
+          promotionValue +
+          toNumberSafe(saleDocument.sales_round_off, 0),
+        currencyDigits
+      );
+      const recordedTotal = toNumberSafe(saleDocument.sales_total, 0);
+      // Older checkouts omitted promotional fields. When the saved tender
+      // independently confirms a lower total, honour that payment on returns.
+      const tender = saleDocument.multi_payment;
+      const hasTender =
+        tender &&
+        !Array.isArray(tender) &&
+        typeof tender === 'object' &&
+        Object.keys(tender).length > 0;
+      const tenderTotal =
+        hasTender &&
+        round(
+          Object.values(tender).reduce((sum, amount) => sum + toNumberSafe(amount, 0), 0),
+          currencyDigits
+        );
+      const hasVerifiedLowerPayment =
+        saleDocument.sales_total != null &&
+        hasTender &&
+        tenderTotal === recordedTotal &&
+        recordedTotal < netMerchandise;
+      // A rounded checkout can be above or below the sum of its lines.
+      // Allocate that difference across returns using the original receipt.
+      // Weighed lines retain fractions of a minor unit. Reconstructing a
+      // percentage discount from rounded return lines can differ by one unit.
+      const cashMatches =
+        Number.isFinite(saleDocument.cash_received) &&
+        Number.isFinite(saleDocument.change_due) &&
+        round(saleDocument.cash_received - saleDocument.change_due, currencyDigits) ===
+          recordedTotal;
+      const roundingDelta = round(Math.abs(recordedTotal - netMerchandise), currencyDigits);
+      const reconciledCash =
+        cashMatches &&
+        roundingDelta <= 1 / 10 ** currencyDigits &&
+        !saleDocument.delivery_fee &&
+        !saleDocument.charges?.length &&
+        !promotionValue;
+      const receiptRounding = toNumberSafe(saleDocument.sales_round_off, 0);
+      const roundedReceipt =
+        saleDocument.sales_total != null &&
+        ((receiptRounding !== 0 && recordedTotal === netMerchandise) ||
+          (reconciledCash && (roundingDelta > 0 || receiptRounding !== 0)));
+      if (promotionValue > 0 || hasVerifiedLowerPayment || roundedReceipt) {
+        // Split the paid merchandise amount cumulatively so that separate
+        // visits cannot create extra cash or lose a cent.
+        const priorPaid = history.reduce(
+          (sum, entry) => sum + toNumberSafe(entry?.itemsTotalAmount, 0),
+          0
+        );
+        const paid = Math.max(
+          0,
+          reconciledCash ? recordedTotal : Math.min(netMerchandise, recordedTotal)
+        );
+        const share =
+          originalGross > 0 ? Math.min(1, (priorGross + itemsTotalAmount) / originalGross) : 0;
+        returnItemsTotalAmount = Math.max(
+          0,
+          round(round(paid * share, currencyDigits) - priorPaid, currencyDigits)
+        );
+        remainingPaidTotal = Math.max(
+          0,
+          round(paid - priorPaid - returnItemsTotalAmount, currencyDigits)
+        );
+      } else if (
+        recordedTotal > 0 &&
+        ['paid', 'completed'].includes(String(saleDocument.payment_status).toLowerCase()) &&
+        netMerchandise === recordedTotal &&
+        (cashMatches || (hasTender && tenderTotal === recordedTotal)) &&
+        !saleDocument.delivery_fee &&
+        !saleDocument.charges?.length &&
+        !roundOffCheck &&
+        history.every(
+          (entry) => Number.isFinite(entry?.itemsTotalAmount) && entry.itemsTotalAmount >= 0
+        )
+      ) {
+        // Rounding the remaining lines again can disagree with the drawer.
+        // Use confirmed refunds for the balance. Only carry a single unit
+        // of rounding into the final refund on a paid merchandise receipt.
+        const refunded = history.reduce((sum, entry) => sum + entry.itemsTotalAmount, 0);
+        const available = Math.max(0, round(recordedTotal - refunded, currencyDigits));
+        const proposed = Math.max(0, round(returnItemsTotalAmount, currencyDigits));
+        const residue = round(available - proposed, currencyDigits);
+        returnItemsTotalAmount =
+          itemsTotalAmount > 0 &&
+          sumLines(itemsSale) === 0 &&
+          Math.abs(residue) <= 1 / 10 ** currencyDigits
+            ? available
+            : Math.min(available, proposed);
+        remainingPaidTotal = round(available - returnItemsTotalAmount, currencyDigits);
+      }
+      const roundOffValue =
+        promotionValue > 0 || hasVerifiedLowerPayment
+          ? 0
+          : round(returnItemsTotalAmount - itemsTotMinusExtraDisc, currencyDigits);
 
-      const returnObjId = new MongooseObjectId();
+      if (preview) {
+        return {
+          status: true,
+          data: {
+            currencyDigits,
+            return_amount: round(returnItemsTotalAmount, currencyDigits),
+            expected_return_count: priorCount,
+            receipt_version: require('../utils/refund-version').version(saleDocument),
+            // Use the same line identity and precision as the over-return check.
+            stock_effects: effects,
+            line_balances: Array.from(remainingQtyByItem, ([key, remaining]) => {
+              const returned = previouslyReturnedQtyByItem.get(key) || 0;
+              return { key, remaining, returned, purchased: roundQty(remaining + returned) };
+            }),
+            items: itemsReturn.map((line) => ({
+              name: line.item_name,
+              quantity: line.item_quantity,
+            })),
+          },
+        };
+      }
+
+      if (
+        reviewed &&
+        (currencyDigits !== 2 || round(returnItemsTotalAmount, currencyDigits) !== expectedRefund)
+      ) {
+        throw changed();
+      }
+
       const returnRegisterId =
         await require('../services/business-return-register').verifiedReturnRegister(db, {
           sessionId: payload.return_register_id,
@@ -5385,64 +5642,108 @@ class SalesRepository {
           at: now,
         });
 
+      if (
+        !returnRegisterId &&
+        branchSettings?.cash_register_enable !== false &&
+        branchSettings?.register?.length
+      )
+        throw Object.assign(new Error('Resume your register before recording this refund'), {
+          status: 409,
+        });
       const itemsReturnData = {
         returnArray: {
           returnObjId,
-          returnId: `RFS${formatDate(now, {
-            year: '2-digit',
-            month: '2-digit',
-            day: '2-digit',
-          }).replace(/[^0-9]/g, '')}${Math.floor(Math.random() * 1e4)}`,
+          returnId,
           returnDate: now,
           ...(returnRegisterId ? { cashregister_id: returnRegisterId } : {}),
           returnValue: itemsReturn,
-          roundOff: round(roundOffValue, 2),
-          itemsTotalAmount: round(returnItemsTotalAmount, 2),
-          extraDiscount: round(Math.abs(extraDiscount), 2),
-          extraDiscountType: payload.extra_discount_type,
+          roundOff: round(roundOffValue, currencyDigits),
+          itemsTotalAmount: round(returnItemsTotalAmount, currencyDigits),
+          extraDiscount: round(Math.abs(extraDiscount), currencyDigits),
+          extraDiscountType: returnDiscountType,
         },
       };
 
-      const pushReturnResult = await salesCollection.updateOne(
-        {
-          _id: saleObjectId,
-          ...licenseFilter,
-          'return_refund_lock.token': lockToken,
-        },
-        require('../services/business-item-origin').withOriginalItemFacts(
-          saleDocument,
+      if (reviewed) {
+        // Handset confirmation is restricted to outlets without an active till requirement.
+        if (returnRegisterId) throw changed();
+        await checkReview();
+      }
+      const drawer =
+        returnRegisterId &&
+        (await require('../services/business-return-register').reserveRefund(
+          db,
           {
-            ...(saleDocument.salesperson_credit &&
-            !saleDocument.salesperson_origin &&
-            !saleDocument.items_return?.length
-              ? {
-                  $set: {
-                    salesperson_origin: require('../services/sales-team-report').original(
-                      saleDocument
-                    ),
-                  },
-                }
-              : {}),
-            $push: {
-              items_return: itemsReturnData,
-              return_refund_transactions: {
-                signature: returnSignature,
-                return_obj_id: returnObjId,
-                return_id: itemsReturnData.returnArray.returnId,
-                amount: round(returnItemsTotalAmount, 2),
-                item_count: itemsReturn.length,
-                created_at: now,
-                ...(returnRegisterId ? { cashregister_id: returnRegisterId } : {}),
-                created_by: BaseModel.loggedUser || null,
-                created_by_name: BaseModel.loggedUserName || 'System',
+            id: returnRegisterId,
+            actor: BaseModel.loggedUser,
+            device: deviceId,
+            invoice: saleDocument,
+            lockToken,
+            returnObjId,
+            returnId,
+            amount: itemsReturnData.returnArray.itemsTotalAmount,
+            digits: currencyDigits,
+            at: now,
+          },
+          {}
+        ));
+      // The invoice and the inventory marker must become visible together.
+      // A lost reply may mean this write committed. Never advise a blind retry.
+      const pushReturnResult = await salesCollection
+        .updateOne(
+          {
+            _id: saleObjectId,
+            ...licenseFilter,
+            'return_refund_lock.token': lockToken,
+            ...historyGuard,
+            ...(reviewed ? { $and: reviewGuards } : {}),
+          },
+          require('../services/business-item-origin').withOriginalItemFacts(
+            saleDocument,
+            {
+              $set: {
+                refund_reconciliation_pending: { return_id: returnId, started_at: now },
+                ...(saleDocument.salesperson_credit &&
+                !saleDocument.salesperson_origin &&
+                !saleDocument.items_return?.length
+                  ? {
+                      salesperson_origin: require('../services/sales-team-report').original(
+                        saleDocument
+                      ),
+                    }
+                  : {}),
+              },
+              $push: {
+                items_return: itemsReturnData,
+                return_refund_transactions: {
+                  ...(reviewed ? { mobile_review_id: mobileReviewId } : {}),
+                  signature: returnSignature,
+                  return_obj_id: returnObjId,
+                  return_id: itemsReturnData.returnArray.returnId,
+                  amount: round(returnItemsTotalAmount, currencyDigits),
+                  item_count: itemsReturn.length,
+                  created_at: now,
+                  ...(returnRegisterId ? { cashregister_id: returnRegisterId } : {}),
+                  created_by: BaseModel.loggedUser || null,
+                  created_by_name: BaseModel.loggedUserName || 'System',
+                },
               },
             },
-          },
-          now
+            now
+          )
         )
-      );
+        .catch((cause) => {
+          throw Object.assign(
+            new Error(
+              'Refund could not be confirmed. Check the receipt and register before retrying.',
+              { cause }
+            ),
+            { status: 409 }
+          );
+        });
 
       if (!pushReturnResult.modifiedCount) {
+        if (drawer) await drawer.cancel();
         await releaseReturnLock();
         return {
           status: false,
@@ -5494,7 +5795,12 @@ class SalesRepository {
           if (itemDoc.track_inventory === true || itemDoc.track_inventory === 'true') {
             const countStr = String(itemQty);
 
-            await stockLogsRepository.createStockLog({
+            const restored = await itemsCollection.updateOne(
+              { ...itemFilter, available_quantity: itemDoc.available_quantity ?? null },
+              { $set: { available_quantity: closingBalance, updated_date: now } }
+            );
+            if (!restored.matchedCount) throw new Error(incompleteRefund);
+            const logged = await stockLogsRepository.createStockLog({
               stocklog: true,
               branch_id: branchId,
               view_item_id: itemObjectId,
@@ -5512,16 +5818,11 @@ class SalesRepository {
               changed_by: BaseModel.loggedUserName || 'System',
             });
 
-            await itemsCollection.updateOne(itemFilter, {
-              $set: {
-                available_quantity: closingBalance,
-                updated_date: now,
-              },
-            });
+            if (!logged?.status) throw new Error(incompleteRefund);
           }
         }
       } catch (e) {
-        console.error('Error updating stock for return sale:', e);
+        throw Object.assign(new Error(incompleteRefund, { cause: e }), { status: 409 });
       }
 
       try {
@@ -5729,7 +6030,7 @@ class SalesRepository {
           : sale_total_amount;
 
         let extraDiscSubReturnExtradisc = extra_discount - return_extra_discount;
-        if (payload.extra_discount_type === 'percent') {
+        if (returnDiscountType === 'percent') {
           extraDiscSubReturnExtradisc = sale_total_amount * (extra_discount / 100);
         }
 
@@ -5765,14 +6066,16 @@ class SalesRepository {
           updated_by_id: BaseModel.loggedUser,
           items: finalItemsArray,
           number_of_items: finalNumberOfItems,
-          tax: round(sale_tax_amount, 2),
-          discount: round(sale_discount_amount, 2),
-          items_total: round(updatedItemsTotalAmount - extraDiscSubReturnExtradisc, 2),
+          tax: round(sale_tax_amount, currencyDigits),
+          discount: round(sale_discount_amount, currencyDigits),
+          items_total:
+            remainingPaidTotal ??
+            round(updatedItemsTotalAmount - extraDiscSubReturnExtradisc, currencyDigits),
           items_subtotal: sale_subtotal_amount,
-          return_tax: round(return_sale_tax_amount, 2),
-          return_discount: round(return_sale_discount_amount, 2),
-          items_return_total: round(return_sale_amount, 2),
-          return_round_off: round(return_round_off, 2),
+          return_tax: round(return_sale_tax_amount, currencyDigits),
+          return_discount: round(return_sale_discount_amount, currencyDigits),
+          items_return_total: round(return_sale_amount, currencyDigits),
+          return_round_off: round(return_round_off, currencyDigits),
           items_return_subtotal: return_sale_subtotal_amount,
           sales_description:
             salesDescriptionFromPayload &&
@@ -5798,43 +6101,42 @@ class SalesRepository {
             salesDescriptionFromPayload.trim() !== ''
               ? salesDescriptionFromPayload
               : saleDocument.notes || saleDocument.sales_description || '',
-          round_off: round(updatedRoundOffValue, 2),
-          sale_extra_discount: round(Math.abs(extraDiscSubReturnExtradisc), 2),
-          return_extra_discount: round(Math.abs(return_extra_discount), 2),
+          round_off: round(updatedRoundOffValue, currencyDigits),
+          sale_extra_discount: round(Math.abs(extraDiscSubReturnExtradisc), currencyDigits),
+          return_extra_discount: round(Math.abs(return_extra_discount), currencyDigits),
           total_companyprice: sale_company_amount,
         };
 
-        await salesCollection.updateOne(
+        const settled = await salesCollection.updateOne(
           {
             _id: saleObjectId,
             ...licenseFilter,
             'return_refund_lock.token': lockToken,
+            'return_refund_transactions.return_obj_id': returnObjId,
+            'refund_reconciliation_pending.return_id': returnId,
           },
           {
-            $set: updateData,
+            $unset: { refund_reconciliation_pending: 1 },
+            $set: {
+              ...updateData,
+              ...(drawer
+                ? {
+                    'return_refund_transactions.$.drawer_settlement': drawer.settlement(updateData),
+                  }
+                : {}),
+            },
           }
         );
-
-        try {
-          const cashregisterCollection = db.collection('cashregister');
-          await cashregisterCollection.updateOne(
-            {
-              'register_sales.sales_id': saleObjectId,
-              ...licenseFilter,
-            },
-            {
-              $set: {
-                'register_sales.$.sale_process': updatedSaleProcess,
-                'register_sales.$.register_amount': sale_total_amount,
-                'register_sales.$.registerItems_return_total': return_sale_amount,
-              },
-            }
-          );
-        } catch (err) {
-          console.error('Error updating cashregister for return sale:', err);
-        }
+        if (!settled.matchedCount) throw new Error('Refund totals were not saved.');
+        if (drawer) await drawer.finish(updateData);
       } catch (aggErr) {
-        console.error('Error updating sale aggregates for return:', aggErr);
+        throw Object.assign(
+          new Error(
+            'Refund recorded. Do not refund again. Check the receipt and review the register before closing.',
+            { cause: aggErr }
+          ),
+          { status: 409 }
+        );
       }
 
       const printFlag =
@@ -5865,7 +6167,7 @@ class SalesRepository {
           print: printFlag,
           sale_id: String(returnObjId || saleObjectId),
           return_id: itemsReturnData.returnArray.returnId,
-          return_amount: round(returnItemsTotalAmount, 2),
+          return_amount: round(returnItemsTotalAmount, currencyDigits),
           returned_items: itemsReturn.map((item) => ({
             item_id: item.item_id,
             item_name: item.item_name,
@@ -5886,7 +6188,11 @@ class SalesRepository {
       await releaseReturnLock();
       return {
         status: false,
-        ...(error.status === 409 ? { statusCode: 409 } : {}),
+        ...(error.statusCode === 403 || error.status === 403
+          ? { statusCode: 403 }
+          : error.status === 409 || error.statusCode === 409
+            ? { statusCode: 409 }
+            : {}),
         data: null,
         message: error.message,
       };
@@ -6395,7 +6701,13 @@ class SalesRepository {
         .aggregate([
           { $unwind: '$items_return' },
           { $unwind: '$items_return.returnArray' },
-          { $unwind: '$items_return.returnArray.returnValue' },
+          // A shared receipt reference must not collapse identical tax rows.
+          {
+            $unwind: {
+              path: '$items_return.returnArray.returnValue',
+              includeArrayIndex: 'returnLine',
+            },
+          },
           { $match: filters },
           {
             $group: {
@@ -6406,7 +6718,13 @@ class SalesRepository {
                 // the credit-note rows printed a placeholder GSTIN; carry
                 // the real one so the 9B table shows the actual customer
                 return_customer_gst_number: '$customer_gst_number',
-                return_id: '$items_return.returnArray.returnValue.return_id',
+                returnLine: '$returnLine',
+                return_id: {
+                  $ifNull: [
+                    '$items_return.returnArray.returnId',
+                    '$items_return.returnArray.returnValue.return_id',
+                  ],
+                },
                 return_date: '$items_return.returnArray.returnValue.return_date',
                 return_tax: '$items_return.returnArray.returnValue.tax',
                 return_subtotal: '$items_return_subtotal',
@@ -14277,11 +14595,13 @@ class SalesRepository {
 
     /* The branch's own licence first: see nextSalesNumberForBranch. The
        ambient one is a fallback for a branch this process cannot read. */
-    const n = await this.nextSalesNumberForBranch(
-      branchId,
-      (branchDoc && branchDoc.license) || BaseModel.license,
-      { reseed, period, numberingContext }
-    );
+    const license = branchDoc?.license || numberingContext?.license || BaseModel.license;
+    const n = await this.nextSalesNumberForBranch(branchId, license, {
+      reseed,
+      period,
+      numberingContext,
+      seriesPrefix: prefix,
+    });
     return this.buildDocNumber('S', branchId, n, {
       fallbackPrefix: prefix,
       period: period.label,
@@ -14350,7 +14670,7 @@ class SalesRepository {
   async nextSalesNumberForBranch(
     branchIdRaw,
     licenseRaw,
-    { reseed = false, period = null, numberingContext } = {}
+    { reseed = false, period = null, numberingContext, seriesPrefix } = {}
   ) {
     const db = numberingContext?.db || (await BaseModel.getDb());
     const counters = db.collection('counters');
@@ -14457,10 +14777,32 @@ class SalesRepository {
      * ever raises, so a number allocated concurrently cannot be undone by it.
      */
     if (reseed) {
-      const behind = await this.maxIssuedSalesNumber(branchIdRaw, license, {
-        periodLabel: (period && period.label) || '',
-        numberingContext,
-      });
+      // The unique index covers the shop, even when a sibling branch uses
+      // the same till tag. Match the current counter's format: the sequence
+      // can outgrow its padding or force a shorter prefix at a digit boundary.
+      let seriesFloor = 0;
+      if (license && seriesPrefix !== undefined) {
+        const sequence =
+          (existing?.period_key ?? '') === wantedPeriod &&
+          Number.isSafeInteger(existing?.seq) &&
+          existing.seq > 0
+            ? existing.seq
+            : 1;
+        const sample = await this.buildDocNumber('S', branchIdRaw, sequence, {
+          fallbackPrefix: seriesPrefix,
+          period: period?.label || '',
+          numberingContext,
+        });
+        seriesFloor = await this.lastIssuedInSeries(db, license, sample, sequence);
+      }
+      // A known series needs only the indexed lookup above. Retain the
+      // branch recovery path for older or differently formatted numbers.
+      const behind =
+        seriesFloor ||
+        (await this.maxIssuedSalesNumber(branchIdRaw, license, {
+          periodLabel: (period && period.label) || '',
+          numberingContext,
+        }));
       if (behind > 0) {
         /*
          * The period is stamped here too, so catching up cannot leave the row
@@ -14807,8 +15149,10 @@ class SalesRepository {
 
   isDuplicateSalesIdError(err) {
     if (!err || (err.code !== 11000 && err.code !== 11001)) return false;
-    const where = `${err.message || ''} ${JSON.stringify(err.keyPattern || err.keyValue || {})}`;
-    return /sales_id/i.test(where);
+    // Values can contain the text "sales_id" even on a different index.
+    const keys = err.keyPattern || err.keyValue;
+    if (keys && Object.keys(keys).length) return Object.hasOwn(keys, 'sales_id');
+    return /sales_id/i.test(err.message || '');
   }
 
   /*
@@ -14817,7 +15161,10 @@ class SalesRepository {
    * freshly allocated bill number. Only a bill-number clash is retried; every
    * other error is thrown straight through, unchanged.
    */
-  async createSaleUnique(data, nextId, { attempts = 6 } = {}) {
+  async createSaleUnique(data, nextId, { attempts = 6, beforeInsert } = {}) {
+    // Acquire once, even if a duplicate bill number requires another attempt.
+    if (beforeInsert && !(await beforeInsert().catch(() => false)))
+      throw Object.assign(new Error('Checkout interrupted.'), { reservationInterrupted: true });
     for (let i = 0; ; i++) {
       try {
         return await this.create(data);
@@ -14874,6 +15221,32 @@ class SalesRepository {
         if (document.sale_no) document.sale_no = fresh;
       }
     }
+  }
+
+  async lastIssuedInSeries(db, license, sample, sequence) {
+    // The formatter pads to six digits, or four for a long head. Untagged
+    // legacy prefixes can end in digits, so strip only the known padding.
+    const suffix = [6, 4]
+      .map((padding) => String(sequence).padStart(padding, '0'))
+      .find((digits) => sample.endsWith(digits));
+    if (!suffix) return 0;
+    const width = suffix.length;
+    const head = sample.slice(0, -width);
+    // Range bounds are literal strings. Read the licence/number index backwards
+    // and ignore malformed legacy numbers between the two endpoints.
+    const rows = db.collection('sales').find(
+      {
+        license: { $eq: license },
+        sales_id: { $gte: head + '0'.repeat(width), $lte: head + '9'.repeat(width) },
+      },
+      { projection: { _id: 0, sales_id: 1 }, sort: { sales_id: -1 }, batchSize: 8 }
+    );
+    for await (const { sales_id: number } of rows) {
+      if (typeof number !== 'string' || !number.startsWith(head)) continue;
+      const tail = number.slice(head.length);
+      if (tail.length === width && /^[0-9]+$/.test(tail)) return Number(tail);
+    }
+    return 0;
   }
 
   async maxIssuedSalesNumber(branchIdRaw, licenseRaw, { periodLabel = '', numberingContext } = {}) {

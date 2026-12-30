@@ -65,6 +65,9 @@ describe('a settings save', () => {
     }));
     const writes = [
       ...CODE.matchAll(/await collection\.updateOne\(filter, \{ \$set: updateData \}\)/g),
+      ...CODE.matchAll(
+        /await collection\.findOneAndUpdate\(\s*filter,\s*\{ \$set: updateData \},/g
+      ),
     ];
 
     const unstamped = [];

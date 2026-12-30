@@ -1,3 +1,4 @@
+const { localRegister } = require('../utils/register-authority');
 const accountAuthority = require('../utils/account-authority');
 const uploadsRoot = require('../utils/uploads-path');
 const { loginCookieDays } = require('../utils/token-lifetime');
@@ -455,6 +456,7 @@ class UsersController extends BaseController {
         const cashregisterCollection = db.collection('cashregister');
 
         const openRegister = await cashregisterCollection.findOne({
+          ...localRegister,
           current_user_id: user._id,
           branch_id: branchId,
           register_status: 'Opened',

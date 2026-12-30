@@ -47,6 +47,15 @@
   "lang_lv__count_confirmed": "Đã lưu ({count})",
   "lang_lv_issues_to_review_count": "Vấn đề ({count})",
   "lang_lv_apply_count_changes": "Áp dụng thay đổi ({count})",
+  "lang_register_closed_by": "Người đóng",
+  "lang_register_print_unknown": "Kiểm tra báo cáo máy tính tiền đã lưu trước khi in.",
+  "lang_register_session": "Phiên họp",
+  "lang_register_close_reason": "Lý do chênh lệch tiền mặt",
+  "lang_register_close_unconfirmed": "Chưa xác nhận đóng quầy. Hãy kiểm tra quầy thu ngân trước khi thử lại.",
+  "lang_register_count_precision": "Nhập số tiền không âm. Số chữ số thập phân tối đa",
+  "lang_register_count_unconfirmed": "Chưa xác nhận kiểm đếm. Tải lại quầy thu ngân và kiểm tra số tiền đã lưu.",
+  "lang_verify_cash_entry": "Kiểm tra các giao dịch tiền mặt trước khi thử lại.",
+  "lang_read_only": "Chỉ đọc",
   "lang_invoice_caption": "Cảm ơn bạn đã mua hàng! Đây là hóa đơn của bạn.",
   "lang_invoice_attachment": "Tệp PDF đính kèm",
   "lang_invoice_pdf_link": "Liên kết tải PDF",
@@ -5714,5 +5723,7 @@
   "lang_purchase_stock_hint": "Bỏ chọn nếu bạn đã thêm các mặt hàng này trong Quick Stock hoặc Kho hàng.",
   "lang_purchase_stock_separate": "Đã ghi nhận tồn kho riêng",
   "lang_sl_label_position": "Nhãn {current} trên {total}",
-  "lang_sl_pending": "Lệnh in đang chờ. Kiểm tra máy in và hàng đợi trước khi in lại."
+  "lang_sl_pending": "Lệnh in đang chờ. Kiểm tra máy in và hàng đợi trước khi in lại.",
+  "lang_currency_not_recorded": "Chưa ghi nhận loại tiền",
+  "lang_register_currency_conflict": "Các ca này dùng loại tiền khác nhau hoặc thiếu thông tin tiền tệ. Xem riêng từng ca hoặc chọn khoảng thời gian ngắn hơn."
 }
