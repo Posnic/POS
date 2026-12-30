@@ -6533,8 +6533,15 @@ PosnicPro.features = {
         }
         if (hasWanted) {
             el.val(wanted);
+        } else if (selector === '#feature_intro_currency') {
+            // An ISO code can be stored instead of the full currency label.
+            // A symbol alone cannot distinguish USD from CAD, for example.
+            var match = el.find('option').filter(function () {
+                return /^[A-Z]{3}$/.test(wanted) && $(this).attr('data-currency-text') === wanted;
+            }).first();
+            el.val(match.length ? match.val() : null);
         }
-        if (!el.val() && el.find('option').length) {
+        if (selector !== '#feature_intro_currency' && !el.val() && el.find('option').length) {
             el.prop('selectedIndex', 0);
         }
         PosnicPro.features.enhanceIntroSelect(selector);
@@ -6601,7 +6608,7 @@ PosnicPro.features = {
     },
 
     loadIntroCurrencies: function () {
-        var selected = PosnicPro.features._value($('#currency_setting').val(), PosnicPro.local.get('currency_setting'));
+        var selected = PosnicPro.features._value(PosnicPro.local.get('currency_setting'), $('#currency_setting').val());
         if (PosnicPro.features.copyIntroOptions('#currency_setting', '#feature_intro_currency', selected)) {
             return;
         }
@@ -6651,9 +6658,14 @@ PosnicPro.features = {
         PosnicPro.features.loadIntroCurrencies();
         PosnicPro.features.loadIntroTimezones();
         PosnicPro.features.loadIntroDates();
-        window.setTimeout(function () {
-            PosnicPro.features._introLocaleSnapshot = JSON.stringify(PosnicPro.features.readIntroLocale());
-        }, 0);
+        // Reference lists finish asynchronously. A populated option is not an edit.
+        PosnicPro.features._introLocaleEdited = false;
+        PosnicPro.features._introCurrencyEdited = false;
+        $('#feature_intro_country, #feature_intro_state, #feature_intro_currency, #feature_intro_timezone, #feature_intro_date')
+            .off('change.introLocale').on('change.introLocale', function () {
+                PosnicPro.features._introLocaleEdited = true;
+                if (this.id === 'feature_intro_currency') PosnicPro.features._introCurrencyEdited = true;
+            });
     },
 
     readIntroLocale: function () {
@@ -6730,11 +6742,16 @@ PosnicPro.features = {
         PosnicPro.features.saveIntroLocaleFields(done, fail);
     },
     saveIntroLocaleFields: function (done, fail) {
-        var locale = PosnicPro.features.readIntroLocale();
-        var snapshot = JSON.stringify(locale);
-        if (snapshot === PosnicPro.features._introLocaleSnapshot) {
+        if (!PosnicPro.features._introLocaleEdited) {
             done();
             return;
+        }
+        var locale = PosnicPro.features.readIntroLocale();
+        if (!PosnicPro.features._introCurrencyEdited) {
+            delete locale.currency_setting;
+            delete locale.currencyText;
+            delete locale.currencyTextname;
+            delete locale.currency_type;
         }
         PosnicPro.put({
             url: 'setting/starterLocale',
@@ -6742,7 +6759,8 @@ PosnicPro.features = {
         }, function (response) {
             if (response.type === 'success') {
                 PosnicPro.features.applyIntroLocale(response.data, locale);
-                PosnicPro.features._introLocaleSnapshot = snapshot;
+                PosnicPro.features._introLocaleEdited = false;
+                PosnicPro.features._introCurrencyEdited = false;
                 done();
             } else {
                 fail(response.message || 'Could not save starter settings');

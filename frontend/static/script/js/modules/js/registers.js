@@ -1421,6 +1421,11 @@ $(document).on('click', '#confirm_delete_cashinout', function() {
     const register = PosnicPro.registers;
     if (!correction || button.prop('disabled')) return;
     button.removeData('correction');
+    if (!correction.register_id || !$('#reg_upd_id').val()) {
+        $('#delete_cashinout_modal').modal('hide');
+        PosnicPro.alert('error', PosnicPro.i18n.t('lang_register_not_found_please_reload_the_page', 'Register not found. Please reload the page.'));
+        return;
+    }
     if (!register.reportReady || correction.register_id !== $('#reg_upd_id').val() ||
             register.reportBranch !== PosnicPro.local.get('branch_id_set')) {
         $('#delete_cashinout_modal').modal('hide');
