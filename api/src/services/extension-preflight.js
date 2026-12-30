@@ -42,7 +42,7 @@ function preflight({ root, publicKey }) {
         if (descriptor.id !== name || descriptor.version !== version)
           throw Error('Identity changed');
         assertApprovedPackage(root, { id: name, version, packageDigest }, { readOnly: true });
-        checks.push({ ...check, status: 'approved' });
+        checks.push({ ...check, packageDigest, status: 'approved' });
       } catch (error) {
         const status = [
           'extension_review_required',

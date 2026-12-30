@@ -1622,12 +1622,40 @@ async function runJourney(t, paired = false) {
           { userId: String(actor), permissions: ['manage'] },
           true
         );
-        await pendingState.updateOne(key, { $set: { pending: { test: true } } });
+        const pinnedOperation = { extensionVersion: version, packageDigest: '0173e2a4bc590d6f'.repeat(4), command: { private: 'PRIVATE_ORDER' } };
+        await pendingState.updateOne(key, { $set: { pending: pinnedOperation } });
         await required.getByRole('button', { name: 'Open recovery for ' + id }).click();
         const busyPanel = page.getByRole('group', { name: 'Recovery for ' + id });
         await busyPanel.getByText(/Unfinished operation/).waitFor();
         assert.equal(await busyPanel.getByRole('button').count(), 1);
-        assert.deepEqual((await pendingState.findOne(key)).pending, { test: true });
+        await busyPanel.getByText(/The installed package differs/).waitFor();
+        await busyPanel.getByText(pinnedOperation.packageDigest, { exact: true }).waitFor();
+        assert.doesNotMatch(await busyPanel.innerText(), /PRIVATE_ORDER/);
+        assert.deepEqual((await pendingState.findOne(key)).pending, pinnedOperation);
+        if (process.env.PRINT_EVIDENCE_DIR) await busyPanel.screenshot({
+          path: path.join(process.env.PRINT_EVIDENCE_DIR, 'Dashboard-required-package.png'),
+        });
+        await page.evaluate(() => {
+          document.documentElement.dir = 'rtl';
+          window.PosnicPro.i18n.t = (key, fallback) => key === 'lang_extension_recovery_required_version'
+            ? 'الإصدار المطلوب لاستئناف العملية المحفوظة' : fallback;
+        });
+        await busyPanel.getByRole('button', { name: 'Refresh status' }).press('Enter');
+        await busyPanel.getByText(/الإصدار المطلوب/).waitFor();
+        const digestText = busyPanel.getByText(pinnedOperation.packageDigest, { exact: true });
+        assert.equal(await digestText.evaluate(node => getComputedStyle(node).direction), 'ltr');
+        if (!process.env.POSNIC_TEST_EXTENSION_ELECTRON) {
+          const size = page.viewportSize();
+          await page.setViewportSize({ width: 320, height: 680 });
+          assert.ok(await busyPanel.evaluate(node => node.scrollWidth <= node.clientWidth));
+          assert.ok(await digestText.evaluate(node => node.scrollWidth <= node.clientWidth));
+          await page.setViewportSize(size);
+        }
+        await page.evaluate(() => {
+          document.documentElement.removeAttribute('dir');
+          window.PosnicPro.i18n.t = (key, fallback) => fallback;
+        });
+        t.diagnostic('Dashboard showed the original manifest digest and withheld actions on the mismatched mandatory package.');
         await pendingState.updateOne(key, { $unset: { pending: 1 } });
         await busyPanel.getByRole('button', { name: 'Refresh status' }).click();
         await busyPanel.getByRole('button', { name: 'Disable and retain data' }).waitFor();

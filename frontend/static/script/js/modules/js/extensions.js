@@ -736,10 +736,42 @@
           panel.append(button);
         }
         if (item.busy) {
-          message.textContent += " · Unfinished operation. Check the original transaction before retrying.";
+          const required = item.requiredPackage;
+          const label = (key, fallback) => PosnicPro.i18n?.t?.(key, fallback) || fallback;
+          message.textContent += " · " + (required?.mismatch
+            ? label("lang_extension_recovery_hold", "Unfinished operation. Do not repeat the transaction.")
+            : label("lang_extension_recovery_unfinished", "Unfinished operation. Check the original transaction before retrying."));
+          if (required) {
+            const detail = document.createElement("div");
+            detail.className = "mb-3";
+            if (required.mismatch) {
+              const warning = document.createElement("strong");
+              warning.className = "d-block";
+              warning.textContent = label("lang_extension_recovery_mismatch", "The installed package differs. Restore the original approved package before resuming.");
+              detail.append(warning);
+            }
+            const version = document.createElement("bdi");
+            version.dir = "ltr";
+            version.textContent = required.version;
+            detail.append(label("lang_extension_recovery_required_version", "Required version"), " ", version);
+            const identity = document.createElement("small");
+            identity.className = "d-block";
+            if (required.packageDigest) {
+              const hash = document.createElement("bdi");
+              hash.dir = "ltr";
+              hash.className = "d-block text-monospace";
+              hash.textContent = required.packageDigest;
+              identity.append(label("lang_extension_recovery_digest", "Manifest SHA-256"), " ", hash);
+            } else {
+              identity.textContent = label("lang_extension_recovery_legacy", "Only the version was saved. Verify the original package before resuming.");
+            }
+            detail.style.overflowWrap = "anywhere";
+            detail.append(identity);
+            panel.append(detail);
+          }
           var refresh = document.createElement("button");
           refresh.className = "btn btn-light mr-2 mb-2";
-          refresh.textContent = "Refresh status";
+          refresh.textContent = label("lang_extension_recovery_refresh", "Refresh status");
           refresh.onclick = function () {
             current();
             return PosnicPro.extensions.showDataTablePage("recovery", null, item.id);

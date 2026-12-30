@@ -352,6 +352,10 @@ The host checks the signed package and active version before calling a worker an
 
 New pending commands from signed installations also record the package digest. If the same version was repackaged, restore the original approved build before resuming the saved command. Older commands without this field retain the version check. Keep the original operation reference and pending record intact.
 
+In **Extensions → Recovery** or the separate recovery page, find the affected extension and branch. Compare **Required version** and **Manifest SHA-256** with the approved entry’s `version` and `packageDigest` in the [offline inspection report](#before-upgrading-a-host-with-existing-extensions). The digest identifies the signed manifest. The ZIP checksum is a separate value. Recovery compares the command with the branch installation record, even when the package volume is offline. It cannot confirm the files on disk.
+
+If either value differs, the original approval has expired or the package is unavailable, leave the transaction pending and contact the operator responsible for approved package recovery. A matching previous version does not permit switching with unfinished work. Never replace files, edit a pointer, clear a pending record or bypass a withdrawal to resume a transaction.
+
 Discarding a reply cannot undo an operation already accepted by a payment or accounting provider. Check the original transaction reference and reconcile its status before repeating a sale, refund or accounting entry.
 
 ### Recover an interrupted cash sale

@@ -20,7 +20,7 @@ header,article,footer{display:flex;align-items:center;gap:12px;flex-wrap:wrap}
 header{color:#3657bd;font-weight:700}header span{font-weight:400;color:#53637a}
 h1{font-size:30px;margin:24px 0 6px}p{color:#53637a;margin:8px 0 22px}
 article{padding:20px;background:white;border:1px solid #dce2ed;border-radius:12px;margin:12px 0}
-article div{flex:1;min-width:150px}small{display:block;margin-top:4px;color:#53637a}
+small bdi.digest{font-family:monospace;direction:ltr;display:block}.mismatch{font-weight:600;color:#8c3414}article div{flex:1;min-width:150px}small{display:block;margin-top:4px;color:#53637a}
 button,a{color:#294fb5;font:600 15px system-ui}button{background:white;border:1px solid #bdc9df;border-radius:8px;min-height:44px;padding:8px 16px;cursor:pointer}
 .danger{color:white;background:#b42318;border-color:#b42318}footer{margin-top:26px}
 </style>
@@ -52,7 +52,28 @@ function show(data,token) {
     const info = element('div','');
     info.append(element('strong',item.id), element('small', 'Version ' + item.version + (item.enabled ? ' · Enabled' : ' · Disabled')));
     row.append(info);
-    if (item.busy) info.append(element('small', 'Unfinished operation. Check the original transaction before retrying. Refresh after it is resolved.'));
+    if (item.busy) {
+      const required = item.requiredPackage;
+      info.append(element('small', required?.mismatch ? 'Unfinished operation. Do not repeat the transaction.' : 'Unfinished operation. Check the original transaction before retrying. Refresh after it is resolved.'));
+      if (required) {
+        if (required.mismatch) {
+          const warning = element('small', 'The installed package differs. Restore the original approved package before resuming.');
+          warning.className = 'mismatch';
+          info.append(warning);
+        }
+        const version = element('small', 'Required version ');
+        version.append(element('bdi', required.version));
+        info.append(version);
+        const identity = element('small', 'Manifest SHA-256 ');
+        if (required.packageDigest) {
+          const hash = element('bdi', required.packageDigest);
+          hash.className = 'digest';
+          identity.append(hash);
+        }
+        else identity.textContent = 'Only the version was saved. Verify the original package before resuming.';
+        info.append(identity);
+      }
+    }
     else if (item.enabled) row.append(button('Disable', () => {
       const confirm = button('Confirm disable', () => request({id:item.id,action:'disable',confirmation:item.confirmation},token));
       confirm.className = 'danger';

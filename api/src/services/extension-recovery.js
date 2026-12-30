@@ -36,6 +36,26 @@ function confirmation(scope, actor, row, lifecycle) {
     )
     .digest('hex');
 }
+// Project only package identity. The pending plan can contain payment and
+// customer data and must never be included in either recovery inventory.
+function requiredPackage(state, row) {
+  const { requiredVersion: version, requiredDigest: digest, digestType } = state;
+  if (
+    typeof version !== 'string' ||
+    version.length > 100 ||
+    !/^\d+\.\d+\.\d+(?:-[a-z0-9.-]+)?$/.test(version)
+  )
+    return {};
+  const legacy = digestType === 'missing';
+  if (!legacy && (typeof digest !== 'string' || !/^[a-f0-9]{64}$/.test(digest))) return {};
+  return {
+    requiredPackage: {
+      version,
+      ...(!legacy && { packageDigest: digest }),
+      mismatch: version !== row.version || (!legacy && digest !== row.packageDigest),
+    },
+  };
+}
 async function list(db, scope, actor) {
   const rows = await db
     .collection('extension_installations')
@@ -44,17 +64,25 @@ async function list(db, scope, actor) {
   const states = await db
     .collection('extension_namespaces')
     .find({ license: scope.license, branch_id: scope.branchId })
-    .project({ extensionId: 1, lifecycle: 1, busy: { $toBool: '$pending' } })
+    .project({
+      extensionId: 1,
+      lifecycle: 1,
+      busy: { $toBool: '$pending' },
+      requiredVersion: '$pending.extensionVersion',
+      requiredDigest: '$pending.packageDigest',
+      digestType: { $type: '$pending.packageDigest' },
+    })
     .toArray();
   return rows.flatMap((row) => {
-    const { lifecycle, busy } = states.find((entry) => entry.extensionId === row.extensionId) || {};
+    const state = states.find((entry) => entry.extensionId === row.extensionId) || {};
+    const { lifecycle, busy } = state;
     if (lifecycle?.installed === false) return [];
     return [
       {
         id: row.extensionId,
         version: row.version,
         enabled: lifecycle?.enabled !== false,
-        ...(busy ? { busy: true } : {}),
+        ...(busy ? { busy: true, ...requiredPackage(state, row) } : {}),
         ...(actor && !busy ? { confirmation: confirmation(scope, actor, row, lifecycle) } : {}),
       },
     ];

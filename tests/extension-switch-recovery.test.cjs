@@ -186,10 +186,15 @@ test('preflight checks both saved versions without running code or exposing queu
     fs.writeFileSync(path.join(directory, slot), version);
   }
   const scan = () => preflight(config);
-  assert.equal(scan().ready, true);
+  const approved = scan();
+  assert.equal(approved.ready, true);
+  assert.deepEqual(approved.checks.map(({ slot, packageDigest }) => [slot, packageDigest]), [
+    ['current', releases[1].packageDigest], ['previous', releases[0].packageDigest],
+  ]);
   delete releases[0].execution;
   assert.equal(scan().ready, false);
   assert.equal(scan().checks[1].status, 'extension_execution_review_required');
+  assert.equal('packageDigest' in scan().checks[1], false);
   releases[0].status = 'blocked';
   assert.deepEqual(scan().checks.map(row => row.status), ['approved', 'extension_release_withdrawn']);
   releases.pop();
