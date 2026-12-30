@@ -55,6 +55,7 @@ jest.mock('../../../src/models/base.model', () => {
   function MockBaseModel(c) {
     this.collectionName = c;
   }
+  MockBaseModel.prototype.getCollection = jest.fn();
   MockBaseModel.prototype.toObjectId = jest.fn((id) => id);
   MockBaseModel.prototype.findOne = jest.fn(async function (query) {
     const collection = await this.getCollection(this.collectionName);
@@ -118,6 +119,7 @@ describe('ItemRepository', () => {
       aggregate: jest.fn().mockReturnValue(mkAgg([])),
     };
     repo = new ItemRepository();
+    BaseModel.prototype.getCollection.mockResolvedValue(col);
     repo.getCollection = jest.fn().mockResolvedValue(col);
   });
 
