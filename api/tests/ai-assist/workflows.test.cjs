@@ -43344,6 +43344,17 @@ test('customer invoice filters combine product and settlement in either order wi
  const chosen=pending.suggestions.find(q=>q.includes('8293'));
  assert.ok(chosen&&!chosen.includes('55578293'));
  check(await next(pending,chosen),'TEA-DUE');
+ for(const prompts of [['only unpaid invoices with Tea today'],['only unpaid','the ones with Tea','what about today?'],['only unpaid invoices with Tea','today instead']]){
+   let retry=await start();
+   for(const prompt of prompts){
+     retry=await next(retry,prompt);
+     assert.ok(!retry.recent_sales && !retry.action && !retry.proposal);
+     assert.match(retry.answer,/More than one customer/,prompt+" → "+retry.answer);
+   }
+   const pick=retry.suggestions.find(q=>q.includes('8293'));
+   assert.ok(pick);
+   check(await next(retry,pick),'TEA-TODAY');
+ }
  assert.deepEqual(await sales.find().sort({_id:1}).toArray(),before);
 });
 

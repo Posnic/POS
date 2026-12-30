@@ -812,18 +812,33 @@ function refineCustomerInvoices(edit, previous) {
   };
 }
 
+function invoiceDateReply(question) {
+  return /^(?:(?:what|how) about |and |for )?(today|yesterday|(?:last|this) (?:week|month|year))(?: instead)?[?!.]*$/i.exec(
+    question.trim()
+  );
+}
+
 function invoiceCorrection(question, previous, branch) {
   const retry = previous?.invoice_retry;
   if (previous?.intent !== 'customer_revenue' || !retry || retry.branch !== String(branch))
     return null;
-  const edit = invoiceRefinement(question);
-  if (edit && !edit.name && (edit.selector || edit.tender)) {
+  const dateOnly = invoiceDateReply(question);
+  const edit = dateOnly ? { period: dateOnly[1] } : invoiceRefinement(question);
+  if (edit && !edit.name && (edit.selector || edit.tender || edit.period)) {
     // A filter is not a correction to the spelling of the customer's name.
     // Repeat the scoped lookup so a duplicate still needs a fresh selection.
-    if (!retry.lookupName || edit.period || retry.profile) return null;
+    if (!retry.lookupName || retry.profile) return null;
     const { selector, unsupported } = invoiceFilters(edit, retry.selector, retry.tender);
     if (unsupported) return { unsupported: true };
-    return { ...retry, name: retry.lookupName, selector, tender: edit.tender || retry.tender };
+    return {
+      ...retry,
+      name: retry.lookupName,
+      selector,
+      tender: edit.tender || retry.tender,
+      ...(edit.period
+        ? { newPeriod: require('./ask-posnic.service').periodFrom(edit.period) }
+        : {}),
+    };
   }
   const value = question
     .trim()
@@ -3430,6 +3445,7 @@ module.exports = {
   invoiceWording,
   customerReceiptReply,
   invoiceSearch,
+  invoiceDateReply,
   invoiceCorrection,
   invoiceRefinement,
   refineCustomerInvoices,

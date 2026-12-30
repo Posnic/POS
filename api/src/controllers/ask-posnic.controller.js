@@ -1842,7 +1842,8 @@ class AskPosnicController {
         req.body?.conversation_id &&
         (reminderRequest?.follow ||
           ageReply ||
-          (invoiceEdit && preferences.store_conversations) ||
+          (preferences.store_conversations &&
+            (invoiceEdit || (req.assistAccess.cloud && routing.invoiceDateReply(question)))) ||
           cost !== null ||
           purchase ||
           quantityReply ||
@@ -2518,7 +2519,13 @@ class AskPosnicController {
           preferences.store_conversations && priorAnswer,
           String(req.tenantContext.branchId)
         );
+      const pendingInvoice =
+        req.assistAccess.cloud &&
+        preferences.store_conversations &&
+        previousTurn?.invoice_retry &&
+        routing.invoiceCorrection(question, previousTurn, req.tenantContext.branchId);
       const followup =
+        (pendingInvoice?.newPeriod && { period: pendingInvoice.newPeriod }) ||
         datedIncome ||
         spending.switchReport(expenseChange, priorAnswer, req.tenantContext.branchId) ||
         customerTrends.followUp(segment, priorAnswer, req.tenantContext.branchId) ||
@@ -3778,12 +3785,7 @@ class AskPosnicController {
           (['recent_sales', 'customer_revenue'].includes(followup.intent) &&
             previous?.scope?.branch_id === String(req.tenantContext.branchId) &&
             previous.scope.invoice_selector);
-      const correction =
-        !profile &&
-        !lookup &&
-        !followup.intent &&
-        req.assistAccess.cloud &&
-        routing.invoiceCorrection(question, previousTurn, req.tenantContext.branchId);
+      const correction = !profile && !lookup && !followup.intent && pendingInvoice;
       if (correction?.unsupported)
         return res.status(400).json({
           type: 'error',
@@ -5753,7 +5755,8 @@ class AskPosnicController {
             .status(403)
             .json({ type: 'error', message: 'Your role cannot view sales totals.' });
         let recentRange;
-        if (refinement && !followup.reuseReportWindow)
+        if (correction?.newPeriod) period = correction.newPeriod;
+        if (correction?.newPeriod || (refinement && !followup.reuseReportWindow))
           recentRange = {
             ...assistant.dateRange(period, model.timeZone),
             period,
@@ -5789,7 +5792,7 @@ class AskPosnicController {
             period: 'all_time',
             label: 'all time',
           };
-        if (correction)
+        if (correction && !correction.newPeriod)
           recentRange = {
             start_date: correction.from ? new Date(correction.from) : null,
             end_date: new Date(correction.to),
