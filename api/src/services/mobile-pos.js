@@ -1535,7 +1535,9 @@ async function receipts(req) {
         ? { exchangeFor: row.exchangeFor, exchangeReturn: row.exchangeReturn }
         : {}),
       ...(pending.has(row._id) ? { pendingRefund: pending.get(row._id) } : {}),
-      ...(canReturn(row) && require('./mobile-returns').eligible(req.user, c.branch)
+      ...(!pending.has(row._id) &&
+      canReturn(row) &&
+      require('./mobile-returns').eligible(req.user, c.branch)
         ? {
             canExchange: true,
             returnJournal: row._id,

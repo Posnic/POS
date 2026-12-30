@@ -3717,6 +3717,8 @@ test('handset receipts flag an interrupted damaged cash refund without offering 
     digital: 0,
   });
   assert.equal(first.returnJournal, undefined);
+  assert.equal(first.canExchange, undefined);
+  assert.equal(first.returnIds, undefined);
   assert.deepEqual(first, second);
   assert.deepEqual(await read(''), plain);
   assert.ok(before === (await snapshotDb()));
