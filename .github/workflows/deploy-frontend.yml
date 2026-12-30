@@ -10,7 +10,7 @@ on:
 
 concurrency:
   group: deploy-frontend
-  cancel-in-progress: true
+  cancel-in-progress: false
 
 # Least privilege for GITHUB_TOKEN.
 #
@@ -101,6 +101,12 @@ jobs:
       # The CDN workflow learned this on day one; this one learns it now.
       # The mirror principle survives via the retention step below: newest 3
       # per bundle family stay, older ones go.
+      - name: Recheck main immediately before publication
+        shell: bash
+        run: |
+          set -euo pipefail
+          test "$(git rev-parse HEAD)" = "$GITHUB_SHA"
+          test "$(git ls-remote --exit-code origin refs/heads/main | cut -f1)" = "$GITHUB_SHA"
       - name: Sync to the tenant instance
         run: |
           rsync -az --delete \

@@ -16,6 +16,10 @@ on:
         required: true
         type: string
 
+concurrency:
+  group: deploy-api-${{ github.event_name }}
+  cancel-in-progress: false
+
 # Least privilege for GITHUB_TOKEN.
 #
 # Without this the token takes the repository default, which on a public repo
@@ -52,6 +56,12 @@ jobs:
       # own env file from apps/tenants/env/, which is outside this directory
       # and so is never touched. The old destination (~/apps/api) matched
       # nothing on the server, so this workflow used to deploy into thin air.
+      - name: Recheck main immediately before publication
+        shell: bash
+        run: |
+          set -euo pipefail
+          test "$(git rev-parse HEAD)" = "$GITHUB_SHA"
+          test "$(git ls-remote --exit-code origin refs/heads/main | cut -f1)" = "$GITHUB_SHA"
       - name: Sync api folder
         run: |
           rsync -az --delete \

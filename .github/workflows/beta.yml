@@ -17,7 +17,7 @@ on:
 
 concurrency:
   group: beta-build-${{ github.event_name }}
-  cancel-in-progress: true
+  cancel-in-progress: ${{ github.event_name == 'push' }}
 
 permissions:
   contents: write
@@ -278,6 +278,12 @@ jobs:
         with:
           subject-checksums: release/SHA256SUMS.txt
 
+      - name: Recheck main immediately before publication
+        shell: bash
+        run: |
+          set -euo pipefail
+          test "$(git rev-parse HEAD)" = "$GITHUB_SHA"
+          test "$(git ls-remote --exit-code origin refs/heads/main | cut -f1)" = "$GITHUB_SHA"
       - uses: softprops/action-gh-release@v3
         with:
           tag_name: ${{ needs.version.outputs.tag }}
@@ -302,7 +308,7 @@ jobs:
             be broken in ways an ordinary build is not. Do not put it on a till
             that takes real money.
 
-            You are seeing this because *Updates â†’ Which builds* is set to
+            You are seeing this because *Updates → Which builds* is set to
             **Test builds (from main)** on this machine. Set it back to
             **Stable releases only** to stop receiving them.
 

@@ -10,7 +10,7 @@ on:
 
 concurrency:
   group: cdn-frontend
-  cancel-in-progress: true
+  cancel-in-progress: false
 
 # Least privilege for GITHUB_TOKEN.
 #
@@ -69,6 +69,12 @@ jobs:
       # still references the previous hashes. Static art gets a week (SW
       # roadmap W2): it changes only with releases, and art that must change
       # immediately changes NAME.
+      - name: Recheck main immediately before publication
+        shell: bash
+        run: |
+          set -euo pipefail
+          test "$(git rev-parse HEAD)" = "$GITHUB_SHA"
+          test "$(git ls-remote --exit-code origin refs/heads/main | cut -f1)" = "$GITHUB_SHA"
       - name: Sync to S3
         run: |
           aws s3 sync builds/cdn-frontend/ s3://posnic-frontend \
