@@ -62614,6 +62614,70 @@ test('Community transfer questions explain Cloud without creating a review',asyn
   assert.equal(await pending.countDocuments({}),before);
 });
 
+async function warehouseTransferFixture(t){
+ await setMode('ask');
+
+ const destination=new ObjectId(),branches=db.collection('branches'),items=db.collection('items');
+ await branches.updateOne({_id:branch},{$set:{branch_name:'Warehouse',stock_management_log:true}});
+ await branches.insertOne({_id:destination,license,branch_name:'Branch 2',stock_management_log:true});
+ t.after(()=>branches.deleteOne({_id:destination}));
+ await db.collection('users').updateOne({_id:owner},{$push:{branch_access:{branch_id:destination}}});
+ const a=await item('T-04',{name:'Iced Tea',unit:'packs',available_quantity:100});
+ const b=await item('T-04',{name:'Iced Tea',unit:'packs',branch_id:destination,available_quantity:10});
+ const inspect=async()=>({
+  balances:await Promise.all([a,b].map(async _id=>(await items.findOne({_id})).available_quantity)),
+  events:(await db.collection('stocklogs').find({view_item_id:{$in:[a,b]}}).toArray()).map(x=>[String(x.view_item_id)===String(a)?'Warehouse':'Branch 2',x.opening_balance,x.closing_balance]).sort(),
+  bills:await db.collection('sales').countDocuments(scope)
+ });
+ const before=await inspect();
+
+ const question='Transfer 50 units from the warehouse to branch 2.';
+ const reply=async questionText=>post('ask',{question:questionText,conversation_id:(await ask(question)).conversation_id});
+ const check=async(r,sku='T-04')=>{
+   assert.ok(r.transfer_review,r.answer);
+   const {plan}=r.transfer_snapshot;
+   assert.deepEqual([plan.sku,plan.quantity,plan.source.outlet,plan.destination.outlet],[sku,50,'Warehouse','Branch 2']);
+   await post('transfers/'+r.transfer_review+'/cancel');
+   assert.deepEqual(await inspect(),before);
+ };
+ return {reply,check,inspect,before,destination};
+}
+
+test('warehouse transfer cancellation, product replies and insufficient stock preserve both balances',async t=>{
+ const {reply,check}=await warehouseTransferFixture(t);
+ for(const phrase of ['please cancel','cancel transfer','Please cancel the transfer','stop it','never mind']){
+   const stopped=await reply(phrase);
+   assert.match(stopped.answer,/cancelled.*no stock moved/i);
+   assert.equal((await post('ask',{question:'T-04',conversation_id:stopped.conversation_id})).transfer_review,undefined);
+ }
+ assert.match((await reply('use SKU t-04')).answer,/No exact SKU/);
+ assert.match((await ask('transfer 500 units of SKU T-04 from Warehouse to Branch 2')).answer,/not have enough stock.*No stock moved/);
+ for(const phrase of ['use SKU T-04','the sku is T-04','SKU: T-04','SKU T-04 please','It is Iced Tea',"It's Iced Tea",'Iced Tea please','the product is Iced Tea','use Iced Tea','Iced Tea','T-04'])
+   await check(await reply(phrase));
+});
+
+test('warehouse transfers preserve both outlets across reversed wording and product name conflicts',async t=>{
+ const {reply,check,inspect,before,destination}=await warehouseTransferFixture(t);
+ for(const route of ['from Warehouse to Branch 2','to Branch 2 from Warehouse']){
+   await check(await ask('transfer 50 units '+route+' of SKU T-04'));
+   await check(await ask('move 50 packs of Iced Tea '+route));
+ }
+ for(const [sku,name] of [['GO','Tea to Go'],['IN','Tea from India']]){
+   for(const branch_id of [branch,destination])await item(sku,{name,unit:'packs',branch_id,available_quantity:100});
+   for(const route of ['from Warehouse to Branch 2','to Branch 2 from Warehouse'])
+     await check(await ask('move 50 packs of '+name+' '+route),sku);
+ }
+ const draft=await reply('Use Iced Tea');
+ assert.ok(draft.transfer_review);
+ await item('LONG',{name:'Use Iced Tea',unit:'packs',available_quantity:100});
+ const conflict=await reply('Use Iced Tea');
+ assert.equal(conflict.transfer_review,undefined);
+ assert.match(conflict.answer,/exact SKU/);
+ if(process.env.ASSIST_REFUND_REPLICA==='1')
+   await post('transfers/'+draft.transfer_review+'/confirm',{transfer_snapshot:draft.transfer_snapshot},{status:409});
+ assert.deepEqual(await inspect(),before);
+});
+
 test('stock transfer product replies preserve the route only until review, cancellation or expiry',async t=>{
  await setMode('ask');
  const destination=new ObjectId(),users=db.collection('users'),items=db.collection('items');

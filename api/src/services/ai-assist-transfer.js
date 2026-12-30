@@ -42,12 +42,26 @@ async function remember(req, question, data, transfer_input) {
 }
 
 function productReply(text) {
-  const value = text.trim();
-  if (/^(?:cancel|stop|never mind|nevermind|no)[.!]?$/i.test(value)) return { cancel: true };
-  const sku = /^sku(?:\s*:\s*|\s+)([\p{L}\p{N}._/-]{1,100})$/iu.exec(value);
+  const raw = text.trim();
+  if (
+    /^(?:please\s+)?(?:cancel|stop|never mind|nevermind|no)(?:\s+(?:(?:this|the|that)\s+)?(?:stock\s+)?transfer|\s+it)?(?:,?\s+please)?[.!]?$/i.test(
+      raw
+    )
+  )
+    return { cancel: true };
+  // Interpret these introductions only while the last turn is waiting for
+  // a product. Keep the original case for an exact SKU lookup.
+  const value = raw
+    .replace(
+      /^(?:please\s+)?(?:use|it is|it['’]s|(?:the\s+)?(?:item|product)(?:\s+name)?\s+is)\s+/i,
+      ''
+    )
+    .replace(/,?\s+please[.!]?$/i, '')
+    .trim();
+  const sku = /^(?:the\s+)?sku(?:\s*:\s*|\s+is\s+|\s+)([\p{L}\p{N}._/-]{1,100})$/iu.exec(value);
   if (sku) return { field: 'itemid', product: sku[1] };
   if (
-    /^(?:yes|ok|okay|confirm|approve|transfer|move|shift|sku|today|yesterday|thanks|please|do|is|are|i|use|from|to)\b/i.test(
+    /^(?:yes|ok|okay|confirm|approve|cancel|stop|transfer|move|shift|sku|today|yesterday|thanks|please|do|is|are|i|use|from|to)\b/i.test(
       value
     )
   )
@@ -59,7 +73,12 @@ function productReply(text) {
   )
     return null;
   return /^[\p{L}\p{N}][\p{L}\p{M}\p{N} &.'’(),_/-]{0,159}$/u.test(value)
-    ? { field: 'name', product: value, matchCode: true }
+    ? {
+        field: 'name',
+        product: value,
+        matchCode: true,
+        ...(raw === value ? {} : { replyText: raw }),
+      }
     : null;
 }
 
@@ -81,11 +100,19 @@ async function resume(req, text, previous, reply) {
 }
 
 async function fromChat(req, text, preferences) {
-  const m =
-    /^(?:(?:please|can you|could you)\s+)*(?:transfer|move|shift)\s+(\d+)\s+(.+?)\s+from\s+(?:the\s+)?(.+?)\s+to\s+(?:the\s+)?(.+?)[.?!]?$/i.exec(
+  const command =
+    /^(?:(?:please|can you|could you)\s+)*(?:transfer|move|shift)\s+(\d+)\s+(.+?)[.?!]?$/i.exec(
       text.trim()
     );
-  if (!m) return null;
+  if (!command) return null;
+  // Match the complete route in either order. A product name may itself
+  // contain "to" or "from", so keep everything before the last complete pair.
+  const forward = /^(.+)\s+from\s+(?:the\s+)?(.+?)\s+to\s+(?:the\s+)?(.+)$/i.exec(command[2]);
+  const reverse = /^(.+)\s+to\s+(?:the\s+)?(.+?)\s+from\s+(?:the\s+)?(.+)$/i.exec(command[2]);
+  const route = forward && (!reverse || forward[1].length >= reverse[1].length) ? forward : reverse;
+  if (!route) return null;
+  const [, goods, first, second] = route;
+  let [from, to] = route === forward ? [first, second] : [second, first];
   if (
     preferences &&
     !req.assistAccess.cloud &&
@@ -99,15 +126,23 @@ async function fromChat(req, text, preferences) {
     });
   }
   const auth = await context(req);
-  const prefix = m[2].match(
+  const prefix = goods.match(
     /^(?:(packs?|pieces?|bottles?|bags?|cartons?)|units?|items?|stock)(?:\s+of(?=\s|$))?(?:\s+|$)/i
   );
   const unit = prefix?.[1];
-  const description = m[2].slice(prefix?.[0].length || 0).trim();
+  let description = goods.slice(prefix?.[0].length || 0).trim();
+  if (!description && prefix) {
+    const suffix = /^(.+?)\s+of\s+sku\s+([\p{L}\p{N}._/-]{1,100})$/iu.exec(second);
+    if (suffix) {
+      if (route === forward) to = suffix[1];
+      else from = suffix[1];
+      description = 'SKU ' + suffix[2];
+    }
+  }
   const field = /^sku\s+/i.test(description) ? 'itemid' : 'name';
   const product = description.replace(/^sku\s+/i, '').trim();
-  const fullName = prefix && field === 'name' ? m[2].trim() : undefined;
-  const order = { unit, quantity: Number(m[1]), from: m[3], to: m[4] };
+  const fullName = prefix && field === 'name' ? goods.trim() : undefined;
+  const order = { unit, quantity: Number(command[1]), from, to };
   if (!product) {
     const intent = 'stock_transfer';
     if (!Number.isSafeInteger(order.quantity) || order.quantity <= 0)
