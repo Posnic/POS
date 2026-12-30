@@ -1423,7 +1423,7 @@ async function connectVerifiedCloudDevice(activation, base, recovering) {
     throw error;
   }
 
-  if (!syncAgentManager) syncAgentManager = new SyncAgentManager({ app });
+  if (!syncAgentManager) syncAgentManager = new SyncAgentManager({ app, backup: runOwnerBackup });
   syncAgentManager.stop();
   syncAgentManager.stopped = false;
   try {
@@ -4022,6 +4022,20 @@ const BackupManager = require('./backup-manager');
 
 let backupManager = null;
 
+function runOwnerBackup(request) {
+  if (!process.env.POSNIC_MANAGED_PROFILE) return { success: false };
+  let portable;
+  if (request) {
+    const binding = JSON.parse(fs.readFileSync(process.env.POSNIC_MANAGED_PROFILE, 'utf8'));
+    require('./replica-enrolment').verifySyncProfile(process.env.POSNIC_MANAGED_PROFILE, JSON.parse(fs.readFileSync(CLOUD_CONFIG_FILE,'utf8')));
+    if (!binding.managed || !binding.tenantDb || binding.tenantDb !== process.env.POSNIC_PORTABLE_BACKUP_DB ||
+        binding.deviceId !== request.deviceId || binding.devicePolicy?.revision !== request.revision ||
+        binding.devicePolicy.mode !== 'selected') return { success: false };
+    portable = { publicKey: request.publicKey, branches: binding.devicePolicy.offline };
+  }
+  return getBackupManager().runBackup({ force: true, _manual: true, _ownerCopy: true, _portable: portable });
+}
+
 function getBackupManager() {
   if (!backupManager) {
     backupManager = new BackupManager({
@@ -5730,7 +5744,7 @@ function startServer() {
       // start() is async since the self-update apply step (U3.5); a rejection
       // must not become an unhandled one.
       try {
-        syncAgentManager = new SyncAgentManager({ app });
+        syncAgentManager = new SyncAgentManager({ app, backup: runOwnerBackup });
         if (!fs.existsSync(path.join(app.getPath('userData'), '.setup-review'))) Promise.resolve(syncAgentManager.start()).catch((e) =>
           console.warn('[SyncAgent] failed to start:', e.message)
         );
