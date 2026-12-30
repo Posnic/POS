@@ -2019,6 +2019,14 @@ async function propose(req, question, ref, prefs) {
         ref.field === 'tax'
           ? 'Which receipt should I check? Ask “Tax on receipt” followed by its number.'
           : 'Which receipt should I print? Enter its number, for example “Print receipt BETA-1042”.';
+      if (ref.position !== undefined)
+        result.answer =
+          'I couldn’t verify row ' +
+          ref.position +
+          ' in the last sales list.\n' +
+          (ref.field === 'tax'
+            ? 'Ask “Tax on receipt” followed by its number.'
+            : 'Ask “Print receipt” followed by its number.');
     } else {
       if (ref.latestInOutlet) throughNow(filter);
       const cursor = db.collection('sales').find(filter, {

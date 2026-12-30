@@ -14483,6 +14483,10 @@ test('receipt list follow-ups preserve displayed identity across new sales and r
     assert.equal(res.intent,'receipt_help',res.answer);
     assert.equal(res.receipt_context,undefined);
     assert.equal(res.receipt_print,undefined);
+    if (/^(Tax|GST|VAT|Print)/.test(question)) {
+      assert.match(res.answer,/verify row [567] in the last sales list/);
+      assert.equal(res.answer.split('\n').length,2);
+    }
   }
   const expired=await list();
   await db.collection('ask_posnic_conversations').updateOne({_id:new ObjectId(expired.conversation_id)},
