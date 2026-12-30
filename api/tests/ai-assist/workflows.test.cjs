@@ -68001,6 +68001,8 @@ test('profit drivers reconcile rising revenue, returns and higher costs without 
 });
 
 async function presentationFixture(t){
+  // Seed and read month boundaries in the same outlet zone, regardless of earlier tests.
+  await useReportTestZone(t,'Asia/Kolkata');
   const customer=(await db.collection('customers').insertOne({...scope,name:'Walk-in'})).insertedId;
   await db.collection('branches').updateOne({_id:branch},{$set:{default_customer:customer,currency:'INR',roundOff:false,cash_register_enable:false}});
   const pepsi=await item('PEPSI',{name:'Pepsi',selling_price:40,available_quantity:30});

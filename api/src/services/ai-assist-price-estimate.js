@@ -3034,6 +3034,9 @@ async function fromChat(req, question, prefs, selected, previousTurn) {
   let fragment =
     readPrice &&
     req.body.conversation_id &&
+    // Let the existing catalogue lookup try a numeric SKU before interpreting
+    // it as a quantity. Preserve full unit and tax details for payable questions.
+    !(productPrice.possibleCount(originalText) && /\bprice for\b/i.test(originalText)) &&
     ((taxQuestion && shortProductRead(originalText)) || shortProductRead(text));
   // A tax follow-up can also refer to a report. Only reuse a current product
   // or verified basket. The quote reader reloads prices and checks access.
@@ -3121,7 +3124,11 @@ async function fromChat(req, question, prefs, selected, previousTurn) {
   let detail =
     readPrice &&
     (simulation?.prompt ||
-      (fragment?.unit || fragment?.breakdown ? text : productPrice.productPriceQuestion(text)));
+      (fragment?.unit ||
+      fragment?.breakdown ||
+      (fragment?.qty && productPrice.productPriceQuestion(originalText))
+        ? text
+        : productPrice.productPriceQuestion(text)));
   if (detail) text = detail;
   const why =
     readPrice &&
