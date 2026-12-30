@@ -41734,6 +41734,32 @@ test('spoken invoice amounts keep paise, currency and tender through review with
   assert.equal(mismatch.invoice_payment_review,undefined);
   assert.match(mismatch.answer,/currency/i);
   await sales.updateOne({_id:saleId},{$set:{currencyCode:'INR'}});
+  for(const [prompt,amount] of [
+    ['I need to record a payment of seventy-five rupees against invoice INV-SPEECH.',7500],
+    ["Let me log the thirty-two rupees received, for invoice INV-SPEECH, yes that's right.",3200],
+    ['मुझे इनवॉय INV-SPEECH पर 56 रुपये प्राप्ति दर्ज करनी है।',5600],
+    ['இன்வாய் INV-SPEECH க்கு 65 ரூபாய் பெற்றதை பதிவு செய்ய வேண்டும்.',6500]
+  ]){
+    const pending=await speak(prompt);
+    assert.ok(pending.invoice_payment_draft,prompt+' '+pending.answer);
+    assert.equal(pending.invoice_payment_review,undefined);
+    assert.ok(pending.suggestions?.length,pending.answer);
+    const selected=await speak('Cash',pending);
+    assert.equal(selected.collection?.amount,amount,selected.answer);
+    assert.equal(selected.collection.method,'Cash');
+    assert.equal((await invoices.findOne({_id:invoiceId})).balance,120);
+    assert.equal(await ledger.countDocuments({}),0);
+  }
+  for(const prompt of [
+    'I do not want to record a payment of seventy-five rupees against invoice INV-SPEECH.',
+    'Let me log thirty or fifty rupees received, for invoice INV-SPEECH.',
+    'मुझे इनवॉय INV-SPEECH पर 56 रुपये प्राप्ति दर्ज नहीं करनी है।',
+    'இன்வாய் INV-SPEECH க்கு 65 ரூபாய் பெற்றதை பதிவு செய்ய வேண்டாம்.'
+  ]){
+    const stopped=await speak(prompt);
+    assert.equal(stopped.invoice_payment_review,undefined,prompt);
+    assert.equal(stopped.invoice_payment_draft,undefined,prompt);
+  }
   const first=await speak('Record a payment against invoice INV-SPEECH');
   const method=await speak('thirty five rupees and seventy five paise',first);
   assert.match(method.answer,/35.75/);
