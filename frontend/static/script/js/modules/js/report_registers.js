@@ -152,7 +152,12 @@ PosnicPro.registerreport = {
                             $('<td scope="row">').text(row_no).appendTo(line);
                             var details = $('<a>').attr('href', '#/registerreport/' + row.id + '/details')
                                 .append($('<i class="table_model_item">').text(row.register_name));
-                            $('<td>').append(details).appendTo(line);
+                            var nameCell = $('<td>').append(details).appendTo(line);
+                            if (!row.currencyCode) {
+                                $('<small class="d-block text-muted">')
+                                    .text(' (' + report.historyCurrency(row) + ')').appendTo(nameCell);
+                            }
+                            var prefix = row.currencyCode ? row.currencyCode + ' ' : '';
                             $('<td>').text(openDate).appendTo(line);
                             $('<td>').text(closeDate).appendTo(line);
                             var card = (row.tenders || []).find(function (item) { return item.method === 'card'; });
@@ -160,7 +165,7 @@ PosnicPro.registerreport = {
                                 .forEach(function (amount) {
                                     var cell = $('<td class="text-right text-nowrap">').appendTo(line);
                                     if (amount == null) cell.text('—');
-                                    else cell.text(report.historyCurrency(row) + ' ' + Number(amount).toFixed(row.digits ?? 2));
+                                    else cell.text(prefix + Number(amount).toFixed(row.digits ?? 2));
                                 });
                             table.children('tbody').append(line);
                         }
