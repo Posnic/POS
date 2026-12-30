@@ -217,6 +217,16 @@ test('owner golden day, separation, journal, replay and concurrent dispatch', as
   await db.collection('owner_variants').replaceOne({ license }, original);
   assert.equal((await post('receive', { ...damage, version: 4 })).status, 'disputed');
   await post('writeoff', { id: winner.id, version: 5, reason: 'verified breakage' }, 1);
+  const late = { id: winner.id, version: 5, reason: 'second counter' };
+  await assert.rejects(post('writeoff', late), { status: 409 });
+  await assert.rejects(post('approve', { id: winner.id, version: 1 }), { status: 403 });
+  const grantKey = { license, userId: users[1]._id, branchId: to };
+  const grantsForDamage = db.collection('owner_grants');
+  await grantsForDamage.updateOne(grantKey, { $pull: { actions: 'writeoff' } });
+  await assert.rejects(post('writeoff', late, 1), { status: 403 });
+  await grantsForDamage.updateOne(grantKey, { $addToSet: { actions: 'writeoff' } });
+  await assert.rejects(post('writeoff', { ...late, version: 6 }), { status: 403 });
+  await assert.rejects(post('writeoff', { ...late, id: String(new ObjectId()) }), { status: 403 });
   assert.deepEqual(await balances(), [0, 9]);
   assert.equal((await call('history', { id: winner.id })).events.length, 6);
   await db
@@ -298,6 +308,7 @@ test('owner golden day, separation, journal, replay and concurrent dispatch', as
     await assert.rejects(call('movements', { ...lookup, cursor }), { status: 422 });
   }
   await db.collection('owner_grants').deleteMany({ branchId: from });
+  await assert.rejects(post('writeoff', late), { status: 403 });
   await assert.rejects(call('movements', { ...lookup, cursor: first.nextCursor }), { status: 403 });
   await assert.rejects(call('detail', { id }), { status: 403 });
   await assert.rejects(call('stock', { branchId: from, q: 'TEA' }), { status: 403 });
