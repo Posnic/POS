@@ -16355,7 +16355,7 @@ test('short page directions follow the current operator grants on every turn',as
   }
   await grant({'access.item.read':true});
   const view=await askStaff('how to find low stock ?');
-  assert.match(view.answer,/Open Low Stock/);
+  assert.match(view.answer,/^Open Low Stock.*at or below their alert level/);
   assert.doesNotMatch(view.answer,/Restock/);
   for(const permission of ['access.item.write','access.receiving.write']){
     await grant({[permission]:true});
@@ -16364,7 +16364,7 @@ test('short page directions follow the current operator grants on every turn',as
   }
   await grant({'access.item.read':false});
   assert.doesNotMatch((await askStaff('Where is low stock?')).answer,/Open |Restock/);
-  assert.match((await ask('how to find low stock ?')).answer,/Restock/);
+  assert.match((await ask('how to find low stock ?')).answer,/^Open Low Stock.*alert level\.\nTo reorder, select Restock/);
 });
 test('spoken stock thresholds keep strict and inclusive rows separate from restocking help',async()=>{
   await item('T-01',{name:'Tea',available_quantity:4,reorder_point:10});

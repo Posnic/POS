@@ -404,10 +404,10 @@
       "guide": "Use “Show low stock” for this branch’s list."
     },
     "actionAccess": [["item", "write"], ["receiving", "write"]],
-    "readOnlyGuide": "Open Low Stock for this branch.",
+    "readOnlyGuide": "Open Low Stock for this branch to see items at or below their alert level.",
     "operation": "get_items_itemLowStockTable",
     "aliases": ["low stock", "low stock items", "low stock report", "low stock list", "low stock alerts", "items low on stock", "items running low"],
-    "guide": "Open Low Stock for this branch.\nSelect Restock beside the item."
+    "guide": "Open Low Stock for this branch to see items at or below their alert level.\nTo reorder, select Restock beside an item."
   },
   {
     "page": "lowstockitems",
