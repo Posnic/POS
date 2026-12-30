@@ -17,9 +17,9 @@ async function download(url, limit, fetcher = fetch, authorization) {
     const base = new URL(httpsUrl(authorization.url));
     const destination = new URL(target);
     const catalogue = '/v1/extension-releases/catalogue';
-    const bundle = /^\/v1\/extension-releases\/[a-z][a-z0-9.-]{2,99}\/[a-f0-9]{64}\/bundle$/;
+    const releaseRoute = /^\/v1\/extension-releases\/[a-z][a-z0-9.-]{2,99}\/[a-f0-9]{64}\/(?:bundle|recovery)$/;
     if (base.pathname !== catalogue || base.search || destination.origin !== base.origin ||
-        destination.search || (destination.pathname !== catalogue && !bundle.test(destination.pathname)))
+        destination.search || (destination.pathname !== catalogue && !releaseRoute.test(destination.pathname)))
       fail('Private extension download must use the authorized cloud connection.');
     const token = authorization.token;
     if (typeof token !== 'string' || !/^[A-Za-z0-9._~+\/-]{1,512}={0,2}$/.test(token))

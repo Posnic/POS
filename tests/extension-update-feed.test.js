@@ -68,7 +68,11 @@ test('device token is sent only to the authenticated gateway release route; redi
   for (const suffix of ['other','catalogue?shop=other','example.test/short/bundle',bundle+'/extra',bundle+'?redirect=1'])
     await assert.rejects(feed.download(prefix+suffix,20,fetcher,authorization),/authorized/);
   await feed.download(prefix+bundle,20,fetcher,authorization);
-  assert.equal(called,2);
+  const recovery = prefix + bundle.replace('/bundle','/recovery');
+  await feed.download(recovery,20,fetcher,authorization);
+  for (const invalid of [recovery+'?shop=other',recovery+'/extra',recovery.replace('cloud.', 'other.')])
+    await assert.rejects(feed.download(invalid,20,fetcher,authorization),/authorized/);
+  assert.equal(called,3);
 });
 test('private source follows the selected shop profile and does not fall back on bad credentials',t=>{
   const root=fs.mkdtempSync(path.join(os.tmpdir(),'posnic-private-feed-'));

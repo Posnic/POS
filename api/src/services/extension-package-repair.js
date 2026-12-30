@@ -128,11 +128,12 @@ async function pairedArchive(db, identity, publicKey, check) {
         current.publicKey === source.publicKey
     );
   };
-  const listing = async () => {
+  const listing = async (url = source.url) => {
     pairing();
     const signal = AbortSignal.timeout(5000);
     const { envelope } = await feed.read({
       ...source,
+      url,
       publicKey,
       fetcher: (url, options) => fetch(url, { ...options, signal }),
     });
@@ -156,8 +157,32 @@ async function pairedArchive(db, identity, publicKey, check) {
     requireMatch(!receipt.privateMarketplace || entry.marketplace === true);
     return entry;
   };
-  const catalogue = await listing();
-  const entry = inspect(catalogue);
+  let catalogue = await listing();
+  let recoveryUrl, pinned;
+  const head = feed.verify(catalogue, publicKey).extensions.find((item) => item.id === id);
+  if (head && semver.gt(head.version, version)) {
+    // Only a local grant can name the retained ZIP. Never follow an alternate
+    // location supplied by a catalogue or substitute a newer package.
+    const saved = await db.collection('extension_installations').findOne(
+      {
+        extensionId: id,
+        version,
+        packageDigest: identity.packageDigest,
+        enabled: true,
+        'accessConsent.archiveReview.status': 'approved',
+      },
+      { projection: { 'accessConsent.archiveReview.sha256': 1 } }
+    );
+    pinned = saved?.accessConsent?.archiveReview?.sha256;
+    requireMatch(
+      typeof pinned === 'string' && /^[a-f0-9]{64}$/.test(pinned) && pinned !== head.sha256
+    );
+    await checkDelivery(db, identity, pinned, check(pinned));
+    recoveryUrl = new URL('/v1/extension-releases/' + id + '/' + pinned + '/recovery', source.url)
+      .href;
+    catalogue = await listing(recoveryUrl);
+  }
+  const entry = inspect(catalogue, pinned);
   // Compare the selected ZIP with local grants before transferring private bytes.
   // The full permission policy can only be checked after the signed ZIP is read.
   await checkDelivery(db, identity, entry.sha256, check(entry.sha256));
@@ -168,7 +193,7 @@ async function pairedArchive(db, identity, publicKey, check) {
   return {
     bytes,
     async renew() {
-      const envelope = await listing();
+      const envelope = await listing(recoveryUrl);
       const confirm = () => {
         pairing();
         inspect(envelope, entry.sha256);
