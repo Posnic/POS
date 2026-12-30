@@ -62,6 +62,7 @@ test('branch Save accepts plus-address email, sends the target and phone, and re
   assert.equal(payload.store_telephone, '+919008427482');
   assert.equal(payload.number_format, 'international');
   assert.equal(payload.target_branch_id, 'edited-branch');
+  assert.equal(Object.hasOwn(payload, 'register'), false, 'unloaded registers must be omitted');
   assert.equal(payload.setting_state, 'Tamil Nadu');
   assert.equal($('.record-form-panel').filter((i, node) => !node.hidden).length, 1);
   dom.window.close();
@@ -132,4 +133,47 @@ test('state option refresh preserves the saved phone with the real phone widget'
   assert.equal($('#setting_state').val(), 'Tamil Nadu');
   assert.equal(phone.isValidNumber(), true);
   phone.destroy(); dom.window.close();
+});
+
+test('a late active-till response cannot replace another branch identity in the open editor', () => {
+  const {dom,w,$}=fixture();
+  try {
+    const app=w.PosnicPro;
+    let receive;
+    app.get=(_,done)=>{receive=done;};
+    app.local.set=()=>{};
+    app.settings.applyCountryFields=()=>{};
+    app.settings.loadSelectSettingState=()=>assert.fail('must not reset editor state');
+    method(w,settings,'viewSettings','resetEditButton')('session-branch');
+    Object.defineProperty($('#branchedit_new')[0],'offsetWidth',{value:800});
+    const initial=$('#setting_add').serialize();
+    // Stop at the first unrelated mail setting after the identity fields.
+    const boundary=new Error('mail settings');
+    const data={register:[],branch_name:'Active shop',store_email:'active@example.invalid',
+      store_telephone:'1111111111',store_address:'Active street',get smtp_username(){throw boundary;}};
+    assert.throws(()=>receive({type:'success',data}),err=>err===boundary);
+    assert.equal($('#setting_add').serialize(),initial);
+  } finally {
+    dom.window.close();
+  }
+});
+
+test('renaming, removing and adding drawers sends stable IDs and the original list', async () => {
+  const { dom, w, $, calls } = fixture();
+  const add = method(w, branches, 'beAddRegisterRow', 'showDelete');
+  const before = [['first', 'East'], ['second', 'West']];
+  $('#be_register_rows').empty().data('before', before);
+  add('East', 'first');
+  add('West', 'second');
+  $('.be-register').first().val('Front');
+  $('.be-register-row button').last().trigger('click');
+  add('New');
+  $('#setting_add button[type=submit]')[0].click();
+  await tick();
+  assert.equal(calls.length, 1);
+  const payload = JSON.parse(calls[0].data);
+  assert.deepEqual(payload.register, ['Front', 'New']);
+  assert.deepEqual(payload.register_ids, ['first', null]);
+  assert.deepEqual(payload.register_before, before);
+  dom.window.close();
 });
