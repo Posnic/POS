@@ -4,6 +4,8 @@ const { isDeepStrictEqual } = require('node:util');
 const { readBusinessOverview } = require('./business-reports');
 const { dayRanges } = require('./business-cloud-reports');
 const { activeCatalog } = require('./ask-posnic-catalog');
+const { quantity } = require('./business-stock-facts');
+
 const ItemRepository = require('../repositories/item.repository');
 const { scope } = require('./stock-transfer');
 const oid = (id) => new ObjectId(id);
@@ -14,6 +16,23 @@ function check(ok, status = 403, code = 'forbidden') {
 const conflict = (ok) => check(ok, 409, 'conflict');
 const input = (ok) => check(ok, 422, 'unsupported');
 const integer = (q) => Number.isSafeInteger(q) && q >= 0;
+
+function measuredUnits(value, signed = false) {
+  try {
+    return quantity(value, signed);
+  } catch {
+    return null;
+  }
+}
+
+// Never round a fraction of a minor currency unit into a book value.
+function measuredValue(milli, cost) {
+  if (!integer(milli) || !integer(cost)) return null;
+  const product = BigInt(milli) * BigInt(cost);
+  if (product % 1000n !== 0n) return null;
+  const amount = Number(product / 1000n);
+  return integer(amount) ? amount : null;
+}
 async function owner(db, identity, context, action, body = {}, verify = async () => {}) {
   const user = identity.user,
     license = user.license,
@@ -355,6 +374,8 @@ async function owner(db, identity, context, action, body = {}, verify = async ()
       };
     }
     input(typeof body.q === 'string' && body.q.trim() && body.q.length <= 80);
+    input(body.quantityScale === undefined || body.quantityScale === '1000');
+    const measured = body.quantityScale === '1000';
     const q = String(body.q).trim(),
       items = await db
         .collection('items')
@@ -362,6 +383,15 @@ async function owner(db, identity, context, action, body = {}, verify = async ()
         .limit(51)
         .maxTimeMS(900)
         .toArray();
+    const defaults =
+      measured && items.some((item) => item.reorder_point == null)
+        ? await db
+            .collection('branches')
+            .findOne(
+              { _id: oid(id), license },
+              { projection: { notification_range: 1 }, maxTimeMS: 250 }
+            )
+        : null;
     const permitted = rights
       .filter(
         (g) =>
@@ -419,11 +449,23 @@ async function owner(db, identity, context, action, body = {}, verify = async ()
           integer(p.available_quantity) && !p.pending_stock_journals?.length
             ? p.available_quantity
             : null;
-        const cost =
-          grant(id, 'cost') &&
-          integer(v?.costMinor) &&
-          onHand !== null &&
-          integer(onHand * v.costMinor);
+        const availableMilli =
+          measured &&
+          (p.pending_stock_journals == null ||
+            (Array.isArray(p.pending_stock_journals) && p.pending_stock_journals.length === 0))
+            ? measuredUnits(p.available_quantity, true)
+            : null;
+        const thresholdMilli = measured
+          ? measuredUnits(p.reorder_point ?? defaults?.notification_range)
+          : null;
+        const valueMinor =
+          !grant(id, 'cost') || !integer(v?.costMinor)
+            ? null
+            : measured
+              ? measuredValue(availableMilli, v.costMinor)
+              : onHand !== null && integer(onHand * v.costMinor)
+                ? onHand * v.costMinor
+                : null;
         return {
           itemId: String(p._id),
           variantId: v ? String(v._id) : null,
@@ -434,16 +476,20 @@ async function owner(db, identity, context, action, body = {}, verify = async ()
           onHand,
           incoming: v && integer(incoming) ? incoming : null,
           observedAt: p.updated_date ?? null,
-          ...(cost
+          ...(valueMinor !== null
+            ? { basis: 'approved standard', unitCostMinor: v.costMinor, valueMinor }
+            : {}),
+          ...(measured
             ? {
-                basis: 'approved standard',
-                unitCostMinor: v.costMinor,
-                valueMinor: onHand * v.costMinor,
+                availableMilli,
+                thresholdMilli,
+                ...(availableMilli !== null && thresholdMilli !== null
+                  ? { low: availableMilli <= thresholdMilli }
+                  : {}),
               }
-            : {}),
-          ...(integer(p.reorder_point) && onHand !== null
-            ? { threshold: p.reorder_point, low: onHand <= p.reorder_point }
-            : {}),
+            : integer(p.reorder_point) && onHand !== null
+              ? { threshold: p.reorder_point, low: onHand <= p.reorder_point }
+              : {}),
         };
       }),
     };
