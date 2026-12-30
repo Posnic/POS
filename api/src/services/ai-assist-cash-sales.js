@@ -13,6 +13,7 @@ const {
   chatLines,
   checkoutLines,
   spokenNumber,
+  startsWithMeasure,
   startsWithQuantity,
   hasTrailingSpokenQuantity,
   cartQuantity,
@@ -395,7 +396,9 @@ function parse(question) {
   // A counted addition can start a review. Existing cart edits are handled
   // first by reviseFromChat. Never interpret stock movements as a checkout.
   const countedSale = question.match(/^(?:please )?sell\s+(\S+)\s+(.+)$/i);
-  const spokenSale = countedSale && spokenNumber(countedSale[1]);
+  const spokenSale =
+    countedSale &&
+    (spokenNumber(countedSale[1]) || startsWithMeasure(countedSale[1] + ' ' + countedSale[2]));
   if (!method && !tender && (spokenSale || /^(?:please )?add\s/i.test(question))) {
     const line = cartEdit(spokenSale ? 'add ' + countedSale[1] + ' ' + countedSale[2] : question);
     if (
@@ -1574,6 +1577,15 @@ async function saveReview(req, question, review, tender) {
   return { ...data, cash_review, receipt_summary };
 }
 function cartEdit(question) {
+  const weight =
+    /^(?:actually[, ]+)?(?:it|that|this) (?:weighed|weighs|weighs in at) (\d{1,12}(?:\.\d{1,12})?|\.\d{1,12})\s*(kg|kilos?|kilograms?|g|grams?)?(?: actually)?[.!]?$/i.exec(
+      question.trim()
+    );
+  if (weight) {
+    // The scale reading replaces one quantity in the displayed selling unit.
+    const count = /\.\d{4}/.test(weight[1]) ? 0 : Number(weight[1]);
+    return { text: 'it', count, weight: true, unit: weight[2] && drafts.sellingUnit(weight[2])[0] };
+  }
   // A correction with a selling unit applies to one reviewed line only.
   const corrected =
     /^(?:actually[, ]+|(?:please )?make (?:it|that) )(.+?)\s+([a-z]+)(?: instead)?[.!]?$/i.exec(
@@ -1665,6 +1677,9 @@ function basketQuestion(question) {
     )
   )
     return 'total';
+  const rate = /^(?:(?:what is|what's) (?:the )?)?(?:rate|price) per ([a-z]+)$/.exec(q);
+  const unit = rate && drafts.sellingUnit(rate[1])?.[0];
+  if (unit) return { rate: unit };
   if (
     /^how many (?:items|products|lines)(?: (?:are )?(?:in|on) (?:my|the|this) (?:cart|bill|basket))?$/.test(
       q
@@ -1768,7 +1783,29 @@ async function cartPresence(req, question) {
           : '') +
         lines.length +
         (lines.length === 1 ? ' line' : ' lines');
-      answer = summary === 'total' ? total : count + ' — ' + entries + '.\n' + total;
+      if (summary.rate) {
+        const matches = lines.filter(
+          (line) => drafts.sellingUnit(line.unit || '')?.[0] === summary.rate
+        );
+        answer =
+          matches.length > 3
+            ? 'Several items use this unit. Check the unit prices on this bill.'
+            : matches.length
+              ? matches
+                  .map(
+                    (line) =>
+                      line.item_name +
+                      ' — ' +
+                      bill.currency +
+                      ' ' +
+                      line.unit_price.toFixed(digits) +
+                      ' per ' +
+                      summary.rate +
+                      ' on this bill.'
+                  )
+                  .join('\n')
+              : 'No item on this bill is sold per ' + summary.rate + '.';
+      } else answer = summary === 'total' ? total : count + ' — ' + entries + '.\n' + total;
     } else {
       const keys = await cartKeys(req, lines);
       const find = (name) => lines.filter((_, i) => keys[i].includes(name.toLowerCase()));
@@ -1860,7 +1897,8 @@ async function editCartLines(req, bill, change, allowEmpty = false) {
       fail('Which item should change? Give its exact name or code and the new quantity.');
     const line = implicit ? lines[0] : matches.length === 1 ? matches[0] : null;
     if (!line) fail('Choose an item on this bill by its exact name or code.');
-    if (change.unit && drafts.sellingUnit(line.unit || '')?.[0] !== change.unit)
+    const unit = drafts.sellingUnit(line.unit || '')?.[0];
+    if ((change.weight && unit !== 'kg' && unit !== 'g') || (change.unit && unit !== change.unit))
       fail('Check the selling unit on the bill. The quantity is unchanged.');
     const units = Math.round(change.count * 1000);
     const next = change.direction ? Math.round(line.qty * 1000) + change.direction * units : units;

@@ -12393,6 +12393,48 @@ test('checkout review language follows the request, edits and latest saved prefe
   if(process.env.ASSIST_REVIEW_LANGUAGE)fs.writeFileSync(process.env.ASSIST_REVIEW_LANGUAGE,JSON.stringify({question,records},null,2));
 });
 
+test('weighed corrections and rate questions use the displayed bill without posting a sale',async()=>{
+  await setMode('ask');
+  const customer=(await db.collection('customers').insertOne({...scope,name:'Walk-in'})).insertedId;
+  await db.collection('branches').updateOne({_id:branch},{$set:{default_customer:customer,currency:'INR',roundOff:false,cash_register_enable:false}});
+  const rice=await item('R-KG',{name:'Rice',unit:'kg',selling_price:80});
+  await item('B-KG',{name:'Beans',unit:'kg',selling_price:100});
+  await item('P1',{name:'Snack',unit:'packet',selling_price:40});
+  const state=async()=>[(await db.collection('items').findOne({_id:rice})).available_quantity,await db.collection('sales').countDocuments(scope)];
+  const next=(r,question,status=200)=>post('ask',{question,conversation_id:r.conversation_id,cart_review:r.cash_review+':'+(r.revision||0)},{status});
+  const packet=await ask('Sell one Snack for cash');
+  await next(packet,'It weighs 2',400);
+  const mixed=await ask('Sell one kg of Rice and one kg of Beans for cash');
+  await next(mixed,'It weighed 0.485 actually',400);
+  const rates=await next(mixed,'Price per kilo?');
+  assert.match(rates.answer,/Rice.*80\.00 per kg/);
+  assert.match(rates.answer,/Beans.*100\.00 per kg/);
+  const initial=await ask('Sell half a kilo of Rice');
+  assert.equal(initial.receipt_summary.total,40);
+  assert.match((await next(mixed,'Rate per kg?')).answer,/Beans/);
+  const changed=await next(initial,'It weighed 0.485 actually');
+  assert.equal(changed.cash_review,initial.cash_review,changed.answer);
+  assert.equal(changed.revision,1);
+  assert.equal(changed.receipt_summary.total,38.8);
+  assert.equal(changed.receipt_summary.lines[0].qty,0.485);
+  await next(initial,'Rate per kg?',409);
+  const rate=await next(changed,'Rate per kg?');
+  assert.match(rate.answer,/Rice.*80\.00 per kg/);
+  assert.ok(!rate.cash_review&&!rate.action&&!rate.proposal);
+  await next(changed,'It weighs 485 grams',400);
+  await next(changed,'It weighs 0.4855 kg',400);
+  await next(changed,'It weighs 0 kg',400);
+  const again=await next(changed,'Actually it weighs 0.49 kilograms');
+  assert.equal(again.receipt_summary.total,39.2);
+  assert.equal(again.revision,2);
+  assert.deepEqual(await state(),[10,0]);
+  const route='cash-sales/'+again.cash_review+'/confirm';
+  await post(route,{revision:1},{status:403});
+  await post(route,{revision:again.revision});
+  assert.ok((await post(route,{revision:again.revision})).duplicate);
+  assert.deepEqual(await state(),[9.51,1]);
+});
+
 test('spoken measures select the selling unit and reconcile fractional cash receipts',async()=>{
   const customer=(await db.collection('customers').insertOne({...scope,name:'Walk-in'})).insertedId;
   await db.collection('branches').updateOne({_id:branch},{$set:{default_customer:customer,currency:'INR',roundOff:false,cash_register_enable:false}});
