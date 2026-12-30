@@ -44,6 +44,150 @@ after(async () => {
   await mongo?.stop();
 });
 
+function counterRequest(config, session) {
+  return {
+    idempotencyKey: 'counter-exact-001',
+    register_id: session ? String(session) : '',
+    sale_process: 'Add',
+    quick_sale: {
+      branch: config.branch,
+      currency: 'INR',
+      digits: 2,
+      tax: '',
+      method: 'Cash',
+      name: '',
+    },
+    sales_total: 12.5,
+    payment_mode: 'Cash',
+    multi_payment: { Cash: 12.5 },
+    cash_received: 12.5,
+    items: [
+      {
+        item_id: config.id,
+        item_name: 'Delivery',
+        item_unit: 'qty',
+        item_quantity: 1,
+        item_status: 'instant',
+        sale_inline_item_price: 12.5,
+        item_price_total: 12.5,
+        tax: 0,
+        tax_type: 'inclusive',
+      },
+    ],
+  };
+}
+
+test('Quick Sale rejects partial payments only after checking the original submission', async (t) => {
+  const branch = await db.collection('branches').findOne({ _id: BaseModel.currentBranch });
+  const settings = {
+    currencyCode: 'INR',
+    currencyDigits: 2,
+    module_tax_enable: false,
+    cash_register_enable: false,
+    quick_sale_method: 'Cash',
+  };
+  await db.collection('branches').updateOne({ _id: branch._id }, { $set: settings });
+  const config = await require('../src/services/quick-sale').configuration(db, {
+    ...branch,
+    ...settings,
+  });
+  const request = counterRequest(config);
+  const actor = new ObjectId(context.userId);
+  const count = () => db.collection('sales').countDocuments({ license: branch.license });
+  // The cashier journal releases only a proven refusal for this exact request.
+  const controller = require('../src/controllers/sales.controller');
+  const { runWithRequestContext } = require('../src/utils/request-context');
+  const checkout = async (change, headers = {}) => {
+    const body = structuredClone({ ...request, ...change });
+    const req = {
+      user: {
+        _id: actor,
+        license: branch.license,
+        branch_id: branch._id,
+        usertype: 'cashier',
+        access: { sales: { write: true } },
+      },
+      headers: {
+        'idempotency-key': body.idempotencyKey,
+        'x-device-id': 'qa-controller',
+        ...headers,
+      },
+      body,
+    };
+    const res = {
+      status(code) {
+        this.code = code;
+        return this;
+      },
+      json(value) {
+        return { code: this.code, ...value };
+      },
+    };
+    return runWithRequestContext(
+      { license: branch.license, currentBranch: branch._id, loggedUser: actor },
+      () =>
+        controller.create(req, res, (error) => {
+          throw error;
+        })
+    );
+  };
+  const partial = { partial_check: true, partial_balance: 5 };
+  const refused = await checkout(partial);
+  assert.equal(refused.code, 400, JSON.stringify(refused));
+  assert.deepEqual(refused.data, {
+    submission_outcome: 'not_saved',
+    request_id: request.idempotencyKey,
+  });
+  const bodyOnly = await checkout(
+    { ...partial, partial_check: 'true', customer_id: String(new ObjectId()) },
+    { 'idempotency-key': undefined }
+  );
+  assert.equal(bodyOnly.code, 400);
+  assert.deepEqual(bodyOnly.data, refused.data);
+  const noId = await checkout({ ...partial, idempotencyKey: undefined });
+  assert.equal(noId.code, 400);
+  assert.equal(noId.data, null);
+  const unreadable = t.mock.method(
+    require('../src/services/desktop-submission'),
+    'lookup',
+    async () => {
+      throw new Error('Receipt lookup unavailable');
+    }
+  );
+  try {
+    const uncertain = await checkout(partial);
+    assert.equal(uncertain.code, 400);
+    assert.equal(uncertain.data, null);
+    assert.equal(unreadable.mock.callCount(), 1);
+  } finally {
+    unreadable.mock.restore();
+  }
+  const mismatched = await checkout(partial, { 'idempotency-key': 'another-payment-002' });
+  assert.equal(mismatched.code, 409);
+  assert.equal(mismatched.data, null);
+  const unpaid = await checkout({ unpaid: 'true', idempotencyKey: 'counter-unpaid-002' });
+  assert.equal(unpaid.code, 400);
+  assert.deepEqual(unpaid.data, {
+    submission_outcome: 'not_saved',
+    request_id: 'counter-unpaid-002',
+  });
+  const ordinary = await checkout({ ...partial, quick_sale: undefined });
+  assert.equal(ordinary.code, 400);
+  assert.equal(ordinary.data, null);
+  assert.equal(await count(), 0);
+  const first = await checkout({});
+  assert.equal(first.code, 200, JSON.stringify(first));
+  const changedRetry = await checkout(partial);
+  assert.equal(changedRetry.code, 400);
+  assert.match(changedRetry.message, /Resolve the previous submission/);
+  assert.notEqual(changedRetry.data?.submission_outcome, 'not_saved');
+  const sameRetry = await checkout({});
+  assert.equal(sameRetry.code, 200, JSON.stringify(sameRetry));
+  assert.equal(sameRetry.data.duplicate, true);
+  assert.equal(String(sameRetry.data.sales_id), String(first.data.sales_id));
+  assert.equal(await count(), 1);
+});
+
 test('Quick Sale rejects credit and partial tenders before writes, then records exact payments once', async () => {
   const quick = require('../src/services/quick-sale');
   const branch = await db.collection('branches').findOne({ _id: BaseModel.currentBranch });
@@ -92,36 +236,7 @@ test('Quick Sale rejects credit and partial tenders before writes, then records 
     quickSaleAllowed: true,
     branchSettings: branch,
   };
-  const request = {
-    idempotencyKey: 'counter-exact-001',
-    register_id: String(session),
-    sale_process: 'Add',
-    quick_sale: {
-      branch: config.branch,
-      currency: 'INR',
-      digits: 2,
-      tax: '',
-      method: 'Cash',
-      name: '',
-    },
-    sales_total: 12.5,
-    payment_mode: 'Cash',
-    multi_payment: { Cash: 12.5 },
-    cash_received: 12.5,
-    items: [
-      {
-        item_id: config.id,
-        item_name: 'Delivery',
-        item_unit: 'qty',
-        item_quantity: 1,
-        item_status: 'instant',
-        sale_inline_item_price: 12.5,
-        item_price_total: 12.5,
-        tax: 0,
-        tax_type: 'inclusive',
-      },
-    ],
-  };
+  const request = counterRequest(config, session);
   const submit = (change = {}, opts = {}) =>
     sales.processSale(structuredClone({ ...request, ...change }), '', 'Add', { ...ctx, ...opts });
   const state = () =>
