@@ -166,3 +166,38 @@ test('inventory and supplier concepts rank contrasts within the permitted regist
   }
   expect(metricAlternatives('Sales today for 0 customers', keys)).toEqual([]);
 });
+test('a wide native catalogue keeps every authorized report available for unranked questions and follow-ups', () => {
+  const { fitNativeReports } = require('../../../src/services/ai-assist-report-ranking');
+  const data = payload('இன்றைய விற்பனையை கட்டண வகைப்படி பிரித்துக் காட்டவும்');
+  const options = data.tools[0].toolSpec.inputSchema.json.properties.report.enum;
+  const descriptions = Object.fromEntries(
+    options.map((key) => [key, key + ' details '.repeat(100)])
+  );
+  const prior = { intent: 'recorded_total', period: 'yesterday', filters: { payment: 'cash' } };
+  const body = { ...JSON.parse(data.prompt), reports: descriptions, lastReport: prior };
+  const request = { ...data, prompt: JSON.stringify(body) };
+  const original = JSON.stringify(request);
+  const limit = 3200;
+  expect(request.prompt.length).toBeGreaterThan(limit);
+  const result = fitNativeReports(request, limit);
+  expect(result.prompt.length).toBeLessThanOrEqual(limit);
+  const after = JSON.parse(result.prompt);
+  expect(after.question).toEqual(body.question);
+  expect(after.lastReport).toEqual(prior);
+  expect(after.reports.total).toEqual(descriptions.total);
+  expect(result.tools).toBe(request.tools);
+  expect(JSON.stringify(request)).toEqual(original);
+  for (const [key, description] of Object.entries(after.reports))
+    expect(description).toBe(descriptions[key]);
+  expect(fitNativeReports(result, limit)).toBe(result);
+  const incomplete = {
+    ...request,
+    prompt: JSON.stringify({ ...body, reports: { ...descriptions, missing: 'Unlisted' } }),
+  };
+  expect(fitNativeReports(incomplete, limit)).toBe(incomplete);
+  const oversized = {
+    ...request,
+    prompt: JSON.stringify({ ...body, question: 'x'.repeat(limit) }),
+  };
+  expect(fitNativeReports(oversized, limit).prompt.length).toBeGreaterThan(limit);
+});

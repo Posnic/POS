@@ -236,6 +236,60 @@ function focusReports(input) {
     system: input.system + ' ' + guidance + ' ' + distinctions,
   };
 }
+// Native tools carry the complete list. Trim only whole duplicate descriptions,
+// never the question, prior context, filters or schemas. Leave an oversized
+// non-catalogue request for the service to refuse before inference.
+function fitNativeReports(input, limit) {
+  if (!input.prompt || input.prompt.length <= limit) return input;
+  const spec = input.tools?.find((t) => t?.toolSpec?.name === 'report')?.toolSpec;
+  const allowed = spec?.inputSchema?.json?.properties?.report?.enum;
+  if (!Array.isArray(allowed)) return input;
+  let body;
+  try {
+    body = JSON.parse(input.prompt);
+  } catch {
+    return input;
+  }
+  const descriptions = body?.reports;
+  if (
+    typeof body?.question !== 'string' ||
+    !descriptions ||
+    typeof descriptions !== 'object' ||
+    Array.isArray(descriptions) ||
+    !Object.entries(descriptions).every(
+      ([key, value]) => allowed.includes(key) && typeof value === 'string'
+    )
+  )
+    return input;
+  const request = { ...body };
+  fitDescriptions(request, body, descriptions, limit);
+  return { ...input, prompt: JSON.stringify(request) };
+}
+function fitDescriptions(request, body, descriptions, limit) {
+  // Preserve every legal key in the schema. Spend remaining space on the
+  // previously selected report and relevant definitions before other text.
+  const ranked = rankReports(descriptions, body.question);
+  const keys = new Set([...ranked, ...Object.keys(descriptions)]);
+  const { reportCapabilities } = require('./ai-assist-report-capabilities');
+  const prior = body.lastReport?.intent;
+  const ordered = prior
+    ? [...keys].sort(
+        (a, b) =>
+          Number(reportCapabilities[b]?.intent === prior) -
+          Number(reportCapabilities[a]?.intent === prior)
+      )
+    : [...keys];
+  request.reports = {};
+  let room = limit - JSON.stringify(request).length;
+  for (const key of ordered) {
+    const length = JSON.stringify({ [key]: descriptions[key] }).length - 1;
+    if (length <= room) {
+      request.reports[key] = descriptions[key];
+      room -= length;
+    }
+  }
+}
+
 // Providers without native tool calling need the same per-turn contract.
 // Keep runtime values (including an operator name in a schema enum) in the
 // user message. Never put them in system instructions or rebuild permissions.
@@ -260,28 +314,7 @@ function textPlannerRequest(input, limit) {
   const descriptions = body.reports;
   let prompt = JSON.stringify(request);
   if (prompt.length > limit && descriptions && tools.report?.input.properties.report?.enum) {
-    // Preserve every legal key in the schema. Spend remaining space on the
-    // previously selected report and relevant definitions before other text.
-    const ranked = rankReports(descriptions, body.question);
-    const keys = new Set([...ranked, ...Object.keys(descriptions)]);
-    const { reportCapabilities } = require('./ai-assist-report-capabilities');
-    const prior = body.lastReport?.intent;
-    const ordered = prior
-      ? [...keys].sort(
-          (a, b) =>
-            Number(reportCapabilities[b]?.intent === prior) -
-            Number(reportCapabilities[a]?.intent === prior)
-        )
-      : [...keys];
-    request.reports = {};
-    let room = limit - JSON.stringify(request).length;
-    for (const key of ordered) {
-      const length = JSON.stringify({ [key]: descriptions[key] }).length - 1;
-      if (length <= room) {
-        request.reports[key] = descriptions[key];
-        room -= length;
-      }
-    }
+    fitDescriptions(request, body, descriptions, limit);
     prompt = JSON.stringify(request);
   }
   const system =
@@ -294,4 +327,4 @@ function textPlannerRequest(input, limit) {
     ' Use the exact tool name and its input schema. Respond with one JSON object {"toolUse":{"name":"...","input":{...}}}. Do not combine calls. Include every supplied field even when optional in the schema. Never invent missing values. For ambiguity choose clarify. Output JSON only, without explanations.';
   return { ...input, prompt, system };
 }
-module.exports = { rankReports, focusReports, textPlannerRequest };
+module.exports = { rankReports, focusReports, fitNativeReports, textPlannerRequest };
