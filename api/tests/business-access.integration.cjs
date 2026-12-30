@@ -2172,6 +2172,13 @@ test('receipts opt-in, tied dates, branch restrictions, details and returned sto
     ['cancelled', 'rejected', 'accepted', 'pending']
   );
   assert.equal(list.rows.at(-1).orderTotalMinor, 50000);
+  const orderKey = { _id: placed.insertedIds[0] };
+  await db.collection('sales').updateOne(orderKey, { $set: { currencyCode: 'USD' } });
+  await assert.rejects(
+    read({ receiptFacts: undefined, orders: 'only' }, String(orderKey._id)),
+    { status: 503 }
+  );
+  await db.collection('sales').updateOne(orderKey, { $unset: { currencyCode: 1 } });
   assert.deepEqual((await get(url)).rows, before.rows);
   const one = 'sales/' + placed.insertedIds[0] + range;
   await get(one, 404);
