@@ -166,6 +166,13 @@ beforeEach(() => {
 // setRequestContext — branch fetch from DB when user.branch_name is absent
 // =============================================================================
 
+test('each request gets a separate register model and service', () => {
+  const left = ctrl.forRequest();
+  const right = ctrl.forRequest();
+  expect(left.registerModel).not.toBe(right.registerModel);
+  expect(left.service).not.toBe(right.service);
+});
+
 describe('setRequestContext (internal helper)', () => {
   test('fetches branch_name from branchesService when user has no branch_name', async () => {
     ctrl.service.getDataChanges = jest.fn().mockResolvedValue({ status: true, data: [] });
@@ -330,6 +337,22 @@ describe('getcashField', () => {
 // =============================================================================
 
 describe('registerReportTable', () => {
+  test.each([
+    ['America/New_York', '2026/11/01', '2026-11-01T04:00:00Z', '2026-11-02T04:59:59.999Z'],
+    ['America/New_York', '2026/03/08', '2026-03-08T05:00:00Z', '2026-03-09T03:59:59.999Z'],
+    ['Asia/Kolkata', '2026/03/08', '2026-03-07T18:30:00Z', '2026-03-08T18:29:59.999Z'],
+    ['UTC', '2026/03/08', '2026-03-08T00:00:00Z', '2026-03-08T23:59:59.999Z'],
+  ])('resolve the entire outlet day in %s on %s', async (zone, day, first, last) => {
+    branchesService.getBranchById.mockResolvedValueOnce({ time_zone: zone });
+    sessionFilterUtil.applySessionFilter.mockImplementationOnce(async (_, range) => range);
+    const result = await ctrl.reportRange(
+      mockReq({
+        query: { starting_date: day + ' 12:00 AM ', ending_date: ' ' + day + ' 11:59 PM' },
+      })
+    );
+    expect(result).toEqual({ starting_date: new Date(first), ending_date: new Date(last) });
+  });
+
   const successResult = {
     status: true,
     list: [{ _id: VALID_REG_ID, register_name: 'POS-1', updated_date: new Date() }],
@@ -731,6 +754,16 @@ describe('deleteCashInOut', () => {
 // =============================================================================
 
 describe('registerClose', () => {
+  test('refuses a restricted cashier close before calling the repository', async () => {
+    ctrl.service.registercloseUpdate = jest.fn();
+    const user = adminUser({ usertype: 'cashier', access: { pos: { register_close: false } } });
+    const req = mockReq({ user, body: { cash_register_id: VALID_REG_ID } });
+    const res = mockRes();
+    await ctrl.registerClose(req, res);
+    expect(res.status).toHaveBeenCalledWith(403);
+    expect(ctrl.service.registercloseUpdate).not.toHaveBeenCalled();
+  });
+
   const closeBody = { _id: VALID_REG_ID, closing_float: 600.0 };
 
   test('returns 200 when register is closed successfully', async () => {
@@ -1029,8 +1062,8 @@ describe('getRegisterReportDetails', () => {
     await ctrl.getRegisterReportDetails(req, res);
     expect(res.status).toHaveBeenCalledWith(200);
     expect(ctrl.service.getRegisterReportDetailsPage).toHaveBeenCalledWith({
-      starting_date: '2025-01-01',
-      ending_date: '2025-12-31',
+      starting_date: new Date('2025-01-01'),
+      ending_date: new Date('2025-12-31'),
       register_id: VALID_REG_ID,
       see_all: true, // admin requester: managers see every session
     });
@@ -1087,8 +1120,8 @@ describe('getRegisterReportPdfDetails', () => {
     await ctrl.getRegisterReportPdfDetails(req, res);
     expect(res.status).toHaveBeenCalledWith(200);
     expect(ctrl.service.getRegisterReportPdfDetails).toHaveBeenCalledWith({
-      starting_date: '2025-01-01',
-      ending_date: '2025-12-31',
+      starting_date: new Date('2025-01-01'),
+      ending_date: new Date('2025-12-31'),
       register_id: VALID_REG_ID,
       see_all: true, // admin requester: managers see every session
     });
@@ -1285,5 +1318,30 @@ describe('response format integrity (PHP-compatible { type, message, data })', (
     const payload = res.json.mock.calls[0][0];
     expect(payload).toMatchObject({ type: 'error', message: expect.any(String) });
     expect(payload).not.toHaveProperty('success');
+  });
+});
+
+describe('drawer action permissions', () => {
+  test.each([
+    ['registerInDetail', 'registerInOutDetail'],
+    ['deleteCashInOut', 'deleteCashInOut'],
+  ])('rejects %s before a restricted movement', async (action, service) => {
+    const user = adminUser({ usertype: 'cashier', access: { pos: { cash_in_out: false } } });
+    ctrl.service[service] = jest.fn();
+    const res = mockRes();
+    await ctrl[action](mockReq({ user, body: {} }), res);
+    expect(res.status).toHaveBeenCalledWith(403);
+    expect(ctrl.service[service]).not.toHaveBeenCalled();
+  });
+
+  test('uses the signed-in role when deciding whether a new shift may start', async () => {
+    const user = adminUser({ usertype: 'cashier', access: { pos: { register_open: false } } });
+    ctrl.service.registeraddInsert = jest
+      .fn()
+      .mockResolvedValue({ status: false, statusCode: 403 });
+    await ctrl.registerAdd(mockReq({ user, body: { may_open: true } }), mockRes());
+    expect(ctrl.service.registeraddInsert).toHaveBeenCalledWith(
+      expect.objectContaining({ may_open: false })
+    );
   });
 });

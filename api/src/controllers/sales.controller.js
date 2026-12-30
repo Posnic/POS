@@ -755,6 +755,7 @@ class SalesController extends BaseController {
       roundOff: true,
       branchSettings: {},
       branchState: '',
+      counterCheckout: true,
       salesTeamCounter: true,
       seatingProtocol: true,
     });
@@ -890,6 +891,7 @@ class SalesController extends BaseController {
       }
 
       if (result.status !== true) {
+        if (result.stockUncertain) return this.error(res, result.message, 503);
         if (result.accessRejected) return this.error(res, result.message, 403);
         if (decisionOptions && result.decisionError) {
           return res
@@ -915,10 +917,7 @@ class SalesController extends BaseController {
         return this.error(res, result.message || ERROR_MESSAGES.SALES_NOT_ADDED, 400, result.data);
       }
 
-      const message =
-        processValue === 'Hold'
-          ? 'Sales has been successfully hold'
-          : result.message || successMessage;
+      const message = processValue === 'Hold' ? successMessage : result.message || successMessage;
 
       const auditSaleId =
         result.data?.sale_number ||
@@ -1044,6 +1043,7 @@ class SalesController extends BaseController {
       // Delegate Edit business logic to salesService.processSale (PHP
       // salesInsertUpdate parity for $process = 'Edit').
       // Enrich the context with branch-specific settings via the service
+      context.counterCheckout = true;
       context = await salesService.enrichSaleContext(context);
       context.salesTeamCounter = true;
       context.allowCounterPriceOverride = this.canOverrideCounterPrice(req, payload);

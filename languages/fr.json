@@ -1,4 +1,13 @@
 {
+  "lang_register_closed_by": "Fermée par",
+  "lang_register_print_unknown": "Vérifiez le rapport de caisse enregistré avant d’imprimer.",
+  "lang_register_session": "Service",
+  "lang_register_close_reason": "Motif de l’écart de caisse",
+  "lang_register_close_unconfirmed": "Clôture non confirmée. Vérifiez la caisse avant de réessayer.",
+  "lang_register_count_precision": "Saisissez un montant positif ou nul. Nombre maximal de décimales",
+  "lang_register_count_unconfirmed": "Comptage non confirmé. Rechargez la caisse et vérifiez le montant enregistré.",
+  "lang_verify_cash_entry": "Vérifiez les mouvements d’espèces avant de réessayer.",
+  "lang_read_only": "Lecture seule",
   "lang_invoice_caption": "Merci pour votre achat ! Voici votre facture.",
   "lang_invoice_attachment": "PDF en pièce jointe",
   "lang_invoice_pdf_link": "Lien de téléchargement du PDF",

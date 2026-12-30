@@ -1484,6 +1484,11 @@ PosnicPro = {
             if (!spec && (!f.when || $(f.when).hasClass('active'))) { spec = f; }
         });
         if (!spec) { fallback(); return; }
+        var register = spec.table === '#view_registerreport' ? PosnicPro.registerreport : null;
+        function unavailable() {
+            PosnicPro.alert('error', PosnicPro.i18n.t('lang_could_not_load_every_report_row_for_export', 'Could not load every report row for export. Please try again.'));
+        }
+        if (register && !register.listReady?.()) { unavailable(); return; }
         var $table = $(spec.table);
         var $per = $(spec.per);
         var total = parseInt($table.data('total'), 10) || 0;
@@ -1510,16 +1515,19 @@ PosnicPro = {
         };
         var failsafe = setTimeout(restore, 25000);
         loader.call(owner);
+        // Register exports must finish against the same selection and response.
+        var registerRequest = register && register.listRequest;
         var waited = 0;
         var t = setInterval(function () {
             waited += 300;
             var busy = $(cfg.root).find('.loadingSpinner').length > 0;
             var n = $table.children('tbody').children('tr').not('.explode').length;
-            if (waited > 20000) {
+            if (waited > 20000 || (register && (register.listRequest !== registerRequest ||
+                (!busy && !register.listReady?.())))) {
                 clearInterval(t);
                 clearTimeout(failsafe);
                 restore();
-                PosnicPro.alert('error', PosnicPro.i18n.t('lang_could_not_load_every_report_row_for_export', 'Could not load every report row for export. Please try again.'));
+                unavailable();
                 return;
             }
             if (!busy && n >= total) {
@@ -4264,7 +4272,7 @@ PosnicPro = {
             'paymentsalesreport': '<tr><th>#</th><th><lang class="lang_id_title">Id</lang></th><th><lang class="lang_date_title">Date</lang></th><th><lang class="lang_newcustomer_title">Customer</lang></th><th><lang class="lang_paymentmode">Payment Mode</lang></th><th><lang class="lang_paymentdescription_title">Payment Note</lang></th><th class="text-right"><lang class="lang_price_title">Price</lang></th></tr>',
             'paymentreceivingreport': '<tr><th>#</th><th><lang class="lang_id_title">Id</lang></th><th><lang class="lang_date_title">Date</lang></th><th><lang class="lang_newsupplier_title">Supplier</lang></th><th><lang class="lang_paymentmode">Payment Mode</lang></th><th><lang class="lang_paymentdescription_title">Payment Note</lang></th><th class="text-right"><lang class="lang_price_title">Price</lang></th></tr>',
             'taxsalesreport': '<tr><th>#</th><th><lang class="lang_tax_name">Tax Name</lang></th><th class="text-right"><lang class="lang_amount_title">Amount</lang></th></tr>',
-            'registerreport': '<tr><th>#</th><th><lang class="lang_name_title">Name</lang></th><th><lang class="lang_time_opened">Time opened</lang></th><th><lang class="lang_time_closed">Time closed</lang></th><th class="text-right"><lang class="lang_float_amount">Float Amount</lang></th><th class="text-right"><lang class="lang_registeramount_title">Register amount</lang></th></tr>',
+            'registerreport': '<tr><th>#</th><th><lang class="lang_name_title">Name</lang></th><th><lang class="lang_time_opened">Time opened</lang></th><th><lang class="lang_time_closed">Time closed</lang></th><th class="text-right"><lang class="lang_float_amount">Float Amount</lang></th><th class="text-right"><lang class="lang_registeramount_title">Register amount</lang></th><th class="text-right"><lang class="lang_counted">Counted</lang></th><th class="text-right"><lang class="lang_differ">Difference</lang></th><th class="text-right"><lang class="lang_card">Card</lang></th></tr>',
             'pendingreport': '<tr><th>#</th><th><lang class="lang_id_title">Id</lang></th><th><lang class="lang_date_title">Date</lang></th><th class="text-center"><lang class="lang_no_of_product">No. of product</lang></th><th class="text-right"><lang class="lang_total_title">Total</lang></th><th class="text-right"><lang class="lang_partial">Partial</lang></th><th class="text-right"><lang class="lang_due">Due</lang></th></tr>',
             'returnreport': '<tr><th>#</th><th><lang class="lang_sales_id">Sales Id</lang></th><th><lang class="lang_date_title">Date</lang></th><th><lang class="lang_customer_name">Customer name</lang></th><th><lang class="lang_paymentmethod">Payment Method</lang></th><th><lang class="lang_no_of_item_2">No. of Item </lang></th><th class="text-right"><lang class="lang_return_amount">Return Amount</lang></th></tr>',
             'returnreceivingreport': '<tr><th>#</th><th><lang class="lang_receiving_id">Receiving Id</lang></th><th><lang class="lang_date_title">Date</lang></th><th><lang class="lang_supplier_name_2">Supplier name</lang></th><th><lang class="lang_paymentmethod">Payment Method</lang></th><th><lang class="lang_no_of_item_2">No. of Item </lang></th><th class="text-right"><lang class="lang_return_amount">Return Amount</lang></th></tr>',

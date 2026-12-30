@@ -1,4 +1,13 @@
 {
+  "lang_register_closed_by": "Ditutup oleh",
+  "lang_register_print_unknown": "Periksa laporan kas tersimpan sebelum mencetak.",
+  "lang_register_session": "Sesi",
+  "lang_register_close_reason": "Alasan selisih kas",
+  "lang_register_close_unconfirmed": "Penutupan belum dikonfirmasi. Periksa kasir sebelum mencoba lagi.",
+  "lang_register_count_precision": "Masukkan jumlah nol atau lebih. Jumlah maksimum angka desimal",
+  "lang_register_count_unconfirmed": "Penghitungan belum dikonfirmasi. Muat ulang kasir dan periksa jumlah tersimpan.",
+  "lang_verify_cash_entry": "Periksa mutasi kas sebelum mencoba lagi.",
+  "lang_read_only": "Baca saja",
   "lang_invoice_caption": "Terima kasih telah berbelanja! Berikut faktur Anda.",
   "lang_invoice_attachment": "Lampiran PDF",
   "lang_invoice_pdf_link": "Tautan unduhan PDF",

@@ -1,4 +1,13 @@
 {
+  "lang_register_closed_by": "Dúnta ag",
+  "lang_register_print_unknown": "Seiceáil tuairisc shábháilte na scipéid roimh phriontáil.",
+  "lang_register_session": "Seisiún",
+  "lang_register_close_reason": "Cúis na difríochta airgid",
+  "lang_register_close_unconfirmed": "Níor deimhníodh an dúnadh. Seiceáil an scipéad airgid sula ndéanfaidh tú iarracht eile.",
+  "lang_register_count_precision": "Cuir isteach suim nach bhfuil diúltach. Uaslíon na n-ionad deachúlach",
+  "lang_register_count_unconfirmed": "Níor deimhníodh an comhaireamh. Athlódáil an scipéad airgid agus seiceáil an tsuim a sábháladh.",
+  "lang_verify_cash_entry": "Seiceáil gluaiseachtaí airgid roimh iarracht eile.",
+  "lang_read_only": "Léigh amháin",
   "lang_invoice_caption": "Go raibh maith agat as do cheannach! Seo do shonrasc.",
   "lang_invoice_attachment": "Ceangaltán PDF",
   "lang_invoice_pdf_link": "Nasc íoslódála PDF",

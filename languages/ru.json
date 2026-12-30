@@ -1,4 +1,13 @@
 {
+  "lang_register_closed_by": "Кассу закрыл(а)",
+  "lang_register_print_unknown": "Перед печатью проверьте сохранённый кассовый отчёт.",
+  "lang_register_session": "Сеанс",
+  "lang_register_close_reason": "Причина расхождения наличных",
+  "lang_register_close_unconfirmed": "Закрытие не подтверждено. Перед повторной попыткой проверьте кассу.",
+  "lang_register_count_precision": "Введите неотрицательную сумму. Максимум знаков после запятой",
+  "lang_register_count_unconfirmed": "Подсчёт не подтверждён. Обновите данные кассы и проверьте сохранённую сумму.",
+  "lang_verify_cash_entry": "Перед повторной попыткой проверьте движение наличных.",
+  "lang_read_only": "Только для чтения",
   "lang_invoice_caption": "Спасибо за покупку! Вот ваш счёт.",
   "lang_invoice_attachment": "Вложение PDF",
   "lang_invoice_pdf_link": "Ссылка для скачивания PDF",

@@ -1,4 +1,13 @@
 {
+  "lang_register_closed_by": "Mbyllur nga",
+  "lang_register_print_unknown": "Kontrolloni raportin e ruajtur të arkës para printimit.",
+  "lang_register_session": "Seanca",
+  "lang_register_close_reason": "Arsyeja e diferencës në para",
+  "lang_register_close_unconfirmed": "Mbyllja nuk u konfirmua. Kontrolloni arkën para se të provoni përsëri.",
+  "lang_register_count_precision": "Vendosni një shumë jo negative. Numri maksimal i shifrave dhjetore",
+  "lang_register_count_unconfirmed": "Numërimi nuk u konfirmua. Ringarkoni arkën dhe kontrolloni shumën e ruajtur.",
+  "lang_verify_cash_entry": "Kontrolloni lëvizjet e parave para se të provoni përsëri.",
+  "lang_read_only": "Vetëm lexoni",
   "lang_invoice_caption": "Faleminderit për blerjen! Ja fatura juaj.",
   "lang_invoice_attachment": "PDF i bashkëngjitur",
   "lang_invoice_pdf_link": "Lidhja për shkarkimin e PDF-së",

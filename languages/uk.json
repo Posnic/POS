@@ -1,4 +1,13 @@
 {
+  "lang_register_closed_by": "Касу закрив(-ла)",
+  "lang_register_print_unknown": "Перед друком перевірте збережений звіт каси.",
+  "lang_register_session": "Сесія",
+  "lang_register_close_reason": "Причина розбіжності в готівці",
+  "lang_register_close_unconfirmed": "Закриття не підтверджено. Перед повторною спробою перевірте касу.",
+  "lang_register_count_precision": "Введіть невід’ємну суму. Максимальна кількість знаків після коми",
+  "lang_register_count_unconfirmed": "Підрахунок не підтверджено. Оновіть дані каси й перевірте збережену суму.",
+  "lang_verify_cash_entry": "Перед повторною спробою перевірте рух готівки.",
+  "lang_read_only": "Тільки для читання",
   "lang_invoice_caption": "Дякуємо за покупку! Ось ваш рахунок.",
   "lang_invoice_attachment": "Вкладення PDF",
   "lang_invoice_pdf_link": "Посилання для завантаження PDF",

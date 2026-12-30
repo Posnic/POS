@@ -4827,6 +4827,8 @@ class SalesRepository {
 
   async returnSalesOrder(payload = {}, { SaleModel, deviceId } = {}) {
     let returnLockContext = null;
+    const incompleteRefund =
+      'This receipt has an unfinished refund. Check its stock movements and register totals before issuing another refund.';
     const releaseReturnLock = async () => {
       if (!returnLockContext) return;
       const { salesCollection, saleObjectId, licenseFilter, signature, token } = returnLockContext;
@@ -4901,6 +4903,9 @@ class SalesRepository {
           message: 'Sale not found',
         };
       }
+
+      if (saleDocument.refund_reconciliation_pending)
+        return { status: false, statusCode: 409, data: null, message: incompleteRefund };
 
       const branchId =
         saleDocument.branch_id || saleDocument.branch || BaseModel.currentBranch || null;
@@ -4977,12 +4982,12 @@ class SalesRepository {
           _id: saleObjectId,
           ...licenseFilter,
           payment_correction_pending: { $exists: false },
+          refund_reconciliation_pending: { $exists: false },
           $and: [
             {
               $or: [
                 { return_refund_lock: { $exists: false } },
                 { 'return_refund_lock.locked_at': { $lt: lockExpiry } },
-                { 'return_refund_lock.signature': returnSignature },
               ],
             },
             {
@@ -5361,6 +5366,7 @@ class SalesRepository {
         ? round(itemsTotMinusExtraDisc)
         : itemsTotMinusExtraDisc;
 
+      const { currencyDigits } = require('../utils/currency').snapshot(saleDocument);
       const returnObjId = new MongooseObjectId();
       const returnRegisterId =
         await require('../services/business-return-register').verifiedReturnRegister(db, {
@@ -5372,6 +5378,14 @@ class SalesRepository {
           at: now,
         });
 
+      if (
+        !returnRegisterId &&
+        branchSettings?.cash_register_enable !== false &&
+        branchSettings?.register?.length
+      )
+        throw Object.assign(new Error('Resume your register before recording this refund'), {
+          status: 409,
+        });
       const itemsReturnData = {
         returnArray: {
           returnObjId,
@@ -5383,53 +5397,86 @@ class SalesRepository {
           returnDate: now,
           ...(returnRegisterId ? { cashregister_id: returnRegisterId } : {}),
           returnValue: itemsReturn,
-          roundOff: round(roundOffValue, 2),
-          itemsTotalAmount: round(returnItemsTotalAmount, 2),
-          extraDiscount: round(Math.abs(extraDiscount), 2),
+          roundOff: round(roundOffValue, currencyDigits),
+          itemsTotalAmount: round(returnItemsTotalAmount, currencyDigits),
+          extraDiscount: round(Math.abs(extraDiscount), currencyDigits),
           extraDiscountType: payload.extra_discount_type,
         },
       };
 
-      const pushReturnResult = await salesCollection.updateOne(
-        {
-          _id: saleObjectId,
-          ...licenseFilter,
-          'return_refund_lock.token': lockToken,
-        },
-        require('../services/business-item-origin').withOriginalItemFacts(
-          saleDocument,
+      const returnId = itemsReturnData.returnArray.returnId;
+      const drawer =
+        returnRegisterId &&
+        (await require('../services/business-return-register').reserveRefund(
+          db,
           {
-            ...(saleDocument.salesperson_credit &&
-            !saleDocument.salesperson_origin &&
-            !saleDocument.items_return?.length
-              ? {
-                  $set: {
-                    salesperson_origin: require('../services/sales-team-report').original(
-                      saleDocument
-                    ),
-                  },
-                }
-              : {}),
-            $push: {
-              items_return: itemsReturnData,
-              return_refund_transactions: {
-                signature: returnSignature,
-                return_obj_id: returnObjId,
-                return_id: itemsReturnData.returnArray.returnId,
-                amount: round(returnItemsTotalAmount, 2),
-                item_count: itemsReturn.length,
-                created_at: now,
-                ...(returnRegisterId ? { cashregister_id: returnRegisterId } : {}),
-                created_by: BaseModel.loggedUser || null,
-                created_by_name: BaseModel.loggedUserName || 'System',
+            id: returnRegisterId,
+            actor: BaseModel.loggedUser,
+            device: deviceId,
+            invoice: saleDocument,
+            lockToken,
+            returnObjId,
+            returnId,
+            amount: itemsReturnData.returnArray.itemsTotalAmount,
+            digits: currencyDigits,
+            at: now,
+          },
+          {}
+        ));
+      // The invoice and the inventory marker must become visible together.
+      // A lost reply may mean this write committed. Never advise a blind retry.
+      const pushReturnResult = await salesCollection
+        .updateOne(
+          {
+            _id: saleObjectId,
+            ...licenseFilter,
+            'return_refund_lock.token': lockToken,
+          },
+          require('../services/business-item-origin').withOriginalItemFacts(
+            saleDocument,
+            {
+              $set: {
+                refund_reconciliation_pending: { return_id: returnId, started_at: now },
+                ...(saleDocument.salesperson_credit &&
+                !saleDocument.salesperson_origin &&
+                !saleDocument.items_return?.length
+                  ? {
+                      salesperson_origin: require('../services/sales-team-report').original(
+                        saleDocument
+                      ),
+                    }
+                  : {}),
+              },
+              $push: {
+                items_return: itemsReturnData,
+                return_refund_transactions: {
+                  signature: returnSignature,
+                  return_obj_id: returnObjId,
+                  return_id: itemsReturnData.returnArray.returnId,
+                  amount: round(returnItemsTotalAmount, currencyDigits),
+                  item_count: itemsReturn.length,
+                  created_at: now,
+                  ...(returnRegisterId ? { cashregister_id: returnRegisterId } : {}),
+                  created_by: BaseModel.loggedUser || null,
+                  created_by_name: BaseModel.loggedUserName || 'System',
+                },
               },
             },
-          },
-          now
+            now
+          )
         )
-      );
+        .catch((cause) => {
+          throw Object.assign(
+            new Error(
+              'Refund could not be confirmed. Check the receipt and register before retrying.',
+              { cause }
+            ),
+            { status: 409 }
+          );
+        });
 
       if (!pushReturnResult.modifiedCount) {
+        if (drawer) await drawer.cancel();
         await releaseReturnLock();
         return {
           status: false,
@@ -5480,7 +5527,12 @@ class SalesRepository {
           if (itemDoc.track_inventory === true || itemDoc.track_inventory === 'true') {
             const countStr = String(itemQty);
 
-            await stockLogsRepository.createStockLog({
+            const restored = await itemsCollection.updateOne(
+              { ...itemFilter, available_quantity: itemDoc.available_quantity ?? null },
+              { $set: { available_quantity: closingBalance, updated_date: now } }
+            );
+            if (!restored.matchedCount) throw new Error(incompleteRefund);
+            const logged = await stockLogsRepository.createStockLog({
               stocklog: true,
               branch_id: branchId,
               view_item_id: itemObjectId,
@@ -5498,16 +5550,11 @@ class SalesRepository {
               changed_by: BaseModel.loggedUserName || 'System',
             });
 
-            await itemsCollection.updateOne(itemFilter, {
-              $set: {
-                available_quantity: closingBalance,
-                updated_date: now,
-              },
-            });
+            if (!logged?.status) throw new Error(incompleteRefund);
           }
         }
       } catch (e) {
-        console.error('Error updating stock for return sale:', e);
+        throw Object.assign(new Error(incompleteRefund, { cause: e }), { status: 409 });
       }
 
       try {
@@ -5757,7 +5804,7 @@ class SalesRepository {
           items_subtotal: sale_subtotal_amount,
           return_tax: round(return_sale_tax_amount, 2),
           return_discount: round(return_sale_discount_amount, 2),
-          items_return_total: round(return_sale_amount, 2),
+          items_return_total: round(return_sale_amount, currencyDigits),
           return_round_off: round(return_round_off, 2),
           items_return_subtotal: return_sale_subtotal_amount,
           sales_description:
@@ -5790,37 +5837,36 @@ class SalesRepository {
           total_companyprice: sale_company_amount,
         };
 
-        await salesCollection.updateOne(
+        const settled = await salesCollection.updateOne(
           {
             _id: saleObjectId,
             ...licenseFilter,
             'return_refund_lock.token': lockToken,
+            'return_refund_transactions.return_obj_id': returnObjId,
+            'refund_reconciliation_pending.return_id': returnId,
           },
           {
-            $set: updateData,
+            $unset: { refund_reconciliation_pending: 1 },
+            $set: {
+              ...updateData,
+              ...(drawer
+                ? {
+                    'return_refund_transactions.$.drawer_settlement': drawer.settlement(updateData),
+                  }
+                : {}),
+            },
           }
         );
-
-        try {
-          const cashregisterCollection = db.collection('cashregister');
-          await cashregisterCollection.updateOne(
-            {
-              'register_sales.sales_id': saleObjectId,
-              ...licenseFilter,
-            },
-            {
-              $set: {
-                'register_sales.$.sale_process': updatedSaleProcess,
-                'register_sales.$.register_amount': sale_total_amount,
-                'register_sales.$.registerItems_return_total': return_sale_amount,
-              },
-            }
-          );
-        } catch (err) {
-          console.error('Error updating cashregister for return sale:', err);
-        }
+        if (!settled.matchedCount) throw new Error('Refund totals were not saved.');
+        if (drawer) await drawer.finish(updateData);
       } catch (aggErr) {
-        console.error('Error updating sale aggregates for return:', aggErr);
+        throw Object.assign(
+          new Error(
+            'Refund recorded. Do not refund again. Check the receipt and review the register before closing.',
+            { cause: aggErr }
+          ),
+          { status: 409 }
+        );
       }
 
       const printFlag =
@@ -14263,11 +14309,13 @@ class SalesRepository {
 
     /* The branch's own licence first: see nextSalesNumberForBranch. The
        ambient one is a fallback for a branch this process cannot read. */
-    const n = await this.nextSalesNumberForBranch(
-      branchId,
-      (branchDoc && branchDoc.license) || BaseModel.license,
-      { reseed, period, numberingContext }
-    );
+    const license = branchDoc?.license || numberingContext?.license || BaseModel.license;
+    const n = await this.nextSalesNumberForBranch(branchId, license, {
+      reseed,
+      period,
+      numberingContext,
+      seriesPrefix: prefix,
+    });
     return this.buildDocNumber('S', branchId, n, {
       fallbackPrefix: prefix,
       period: period.label,
@@ -14336,7 +14384,7 @@ class SalesRepository {
   async nextSalesNumberForBranch(
     branchIdRaw,
     licenseRaw,
-    { reseed = false, period = null, numberingContext } = {}
+    { reseed = false, period = null, numberingContext, seriesPrefix } = {}
   ) {
     const db = numberingContext?.db || (await BaseModel.getDb());
     const counters = db.collection('counters');
@@ -14443,10 +14491,32 @@ class SalesRepository {
      * ever raises, so a number allocated concurrently cannot be undone by it.
      */
     if (reseed) {
-      const behind = await this.maxIssuedSalesNumber(branchIdRaw, license, {
-        periodLabel: (period && period.label) || '',
-        numberingContext,
-      });
+      // The unique index covers the shop, even when a sibling branch uses
+      // the same till tag. Match the current counter's format: the sequence
+      // can outgrow its padding or force a shorter prefix at a digit boundary.
+      let seriesFloor = 0;
+      if (license && seriesPrefix !== undefined) {
+        const sequence =
+          (existing?.period_key ?? '') === wantedPeriod &&
+          Number.isSafeInteger(existing?.seq) &&
+          existing.seq > 0
+            ? existing.seq
+            : 1;
+        const sample = await this.buildDocNumber('S', branchIdRaw, sequence, {
+          fallbackPrefix: seriesPrefix,
+          period: period?.label || '',
+          numberingContext,
+        });
+        seriesFloor = await this.lastIssuedInSeries(db, license, sample, sequence);
+      }
+      // A known series needs only the indexed lookup above. Retain the
+      // branch recovery path for older or differently formatted numbers.
+      const behind =
+        seriesFloor ||
+        (await this.maxIssuedSalesNumber(branchIdRaw, license, {
+          periodLabel: (period && period.label) || '',
+          numberingContext,
+        }));
       if (behind > 0) {
         /*
          * The period is stamped here too, so catching up cannot leave the row
@@ -14793,8 +14863,10 @@ class SalesRepository {
 
   isDuplicateSalesIdError(err) {
     if (!err || (err.code !== 11000 && err.code !== 11001)) return false;
-    const where = `${err.message || ''} ${JSON.stringify(err.keyPattern || err.keyValue || {})}`;
-    return /sales_id/i.test(where);
+    // Values can contain the text "sales_id" even on a different index.
+    const keys = err.keyPattern || err.keyValue;
+    if (keys && Object.keys(keys).length) return Object.hasOwn(keys, 'sales_id');
+    return /sales_id/i.test(err.message || '');
   }
 
   /*
@@ -14803,7 +14875,10 @@ class SalesRepository {
    * freshly allocated bill number. Only a bill-number clash is retried; every
    * other error is thrown straight through, unchanged.
    */
-  async createSaleUnique(data, nextId, { attempts = 6 } = {}) {
+  async createSaleUnique(data, nextId, { attempts = 6, beforeInsert } = {}) {
+    // Acquire once, even if a duplicate bill number requires another attempt.
+    if (beforeInsert && !(await beforeInsert().catch(() => false)))
+      throw Object.assign(new Error('Checkout interrupted.'), { reservationInterrupted: true });
     for (let i = 0; ; i++) {
       try {
         return await this.create(data);
@@ -14860,6 +14935,32 @@ class SalesRepository {
         if (document.sale_no) document.sale_no = fresh;
       }
     }
+  }
+
+  async lastIssuedInSeries(db, license, sample, sequence) {
+    // The formatter pads to six digits, or four for a long head. Untagged
+    // legacy prefixes can end in digits, so strip only the known padding.
+    const suffix = [6, 4]
+      .map((padding) => String(sequence).padStart(padding, '0'))
+      .find((digits) => sample.endsWith(digits));
+    if (!suffix) return 0;
+    const width = suffix.length;
+    const head = sample.slice(0, -width);
+    // Range bounds are literal strings. Read the licence/number index backwards
+    // and ignore malformed legacy numbers between the two endpoints.
+    const rows = db.collection('sales').find(
+      {
+        license: { $eq: license },
+        sales_id: { $gte: head + '0'.repeat(width), $lte: head + '9'.repeat(width) },
+      },
+      { projection: { _id: 0, sales_id: 1 }, sort: { sales_id: -1 }, batchSize: 8 }
+    );
+    for await (const { sales_id: number } of rows) {
+      if (typeof number !== 'string' || !number.startsWith(head)) continue;
+      const tail = number.slice(head.length);
+      if (tail.length === width && /^[0-9]+$/.test(tail)) return Number(tail);
+    }
+    return 0;
   }
 
   async maxIssuedSalesNumber(branchIdRaw, licenseRaw, { periodLabel = '', numberingContext } = {}) {

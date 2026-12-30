@@ -1,4 +1,13 @@
 {
+  "lang_register_closed_by": "Затворил",
+  "lang_register_print_unknown": "Проверете записания касов отчет преди печат.",
+  "lang_register_session": "Сесия",
+  "lang_register_close_reason": "Причина за касовата разлика",
+  "lang_register_close_unconfirmed": "Затварянето не е потвърдено. Проверете касата преди нов опит.",
+  "lang_register_count_precision": "Въведете неотрицателна сума. Максимум знаци след десетичната запетая",
+  "lang_register_count_unconfirmed": "Броенето не е потвърдено. Презаредете касата и проверете записаната сума.",
+  "lang_verify_cash_entry": "Проверете касовите движения, преди да опитате отново.",
+  "lang_read_only": "Само за четене",
   "lang_invoice_caption": "Благодарим за покупката! Ето вашата фактура.",
   "lang_invoice_attachment": "Прикачен PDF",
   "lang_invoice_pdf_link": "Връзка за изтегляне на PDF",

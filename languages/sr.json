@@ -1,4 +1,13 @@
 {
+  "lang_register_closed_by": "Затворио/ла",
+  "lang_register_print_unknown": "Проверите сачувани извештај касе пре штампања.",
+  "lang_register_session": "Sesija",
+  "lang_register_close_reason": "Разлог разлике у готовини",
+  "lang_register_close_unconfirmed": "Затварање није потврђено. Проверите касу пре новог покушаја.",
+  "lang_register_count_precision": "Унесите ненегативан износ. Највећи број децималних места",
+  "lang_register_count_unconfirmed": "Бројање није потврђено. Поново учитајте касу и проверите сачувани износ.",
+  "lang_verify_cash_entry": "Проверите токове готовине пре следећег покушаја.",
+  "lang_read_only": "Samo za čitanje",
   "lang_invoice_caption": "Хвала на куповини! Ево вашег рачуна.",
   "lang_invoice_attachment": "PDF прилог",
   "lang_invoice_pdf_link": "Веза за преузимање PDF-а",

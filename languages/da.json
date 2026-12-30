@@ -1,4 +1,13 @@
 {
+  "lang_register_closed_by": "Lukket af",
+  "lang_register_print_unknown": "Tjek den gemte kasserapport før udskrivning.",
+  "lang_register_session": "Session",
+  "lang_register_close_reason": "Årsag til kassedifference",
+  "lang_register_close_unconfirmed": "Lukning er ikke bekræftet. Tjek kassen, før du prøver igen.",
+  "lang_register_count_precision": "Indtast et beløb på nul eller mere. Maksimalt antal decimaler",
+  "lang_register_count_unconfirmed": "Optællingen er ikke bekræftet. Genindlæs kassen, og tjek det gemte beløb.",
+  "lang_verify_cash_entry": "Tjek kontantbevægelserne, før du prøver igen.",
+  "lang_read_only": "Kun læse",
   "lang_invoice_caption": "Tak for dit køb! Her er din faktura.",
   "lang_invoice_attachment": "Vedhæftet PDF",
   "lang_invoice_pdf_link": "Link til download af PDF",

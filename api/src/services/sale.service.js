@@ -146,6 +146,7 @@ const getBranchById = async (id) => {
 const enrichSaleContext = async (context = {}) => {
   const updated = { ...context };
   const rawBranchId = updated.branchId;
+  if (updated.counterCheckout) updated.outletUnavailable = true;
 
   if (!rawBranchId) {
     return updated;
@@ -161,6 +162,7 @@ const enrichSaleContext = async (context = {}) => {
 
     updated.roundOff = branchDoc.roundOff === true;
     updated.branchSettings = branchDoc;
+    if (updated.counterCheckout) updated.outletUnavailable = false;
     console.log(branchDoc.stock_management);
     // Use database stock_management setting
     updated.stockManagement = branchDoc.stock_management !== false;
@@ -213,6 +215,7 @@ const processSale = async (
   const decisionContext = context;
   let finishCaptainEdit;
   let finishCapacityEdit;
+  let committedRegisterNumber;
   try {
     let extensionStock = null;
     let extensionSubmission = null;
@@ -330,12 +333,31 @@ const processSale = async (
     const customerRepository = new CustomerRepository();
     const registerRepository = new RegisterRepository();
 
+    // The browser can retain a session from before the outlet disabled tills.
+    // Resolve the order before locking that session. Paid edits keep their original checks.
+    const existingSale = id !== '' ? await salesRepository.getById(id) : null;
+    const paymentBranch = existingSale
+      ? await getBranchById(existingSale.branch_id || context.branchId)
+      : null;
+    const pendingCounterOrder =
+      context.counterCheckout &&
+      existingSale?.payment_status === 'Unpaid' &&
+      ['Hold', 'KOT', 'Add', 'Edit'].includes(existingSale.sale_process);
+    if (
+      (pendingCounterOrder && paymentBranch?.cash_register_enable === false) ||
+      (context.counterCheckout &&
+        id === '' &&
+        ['Add', 'Hold'].includes(process) &&
+        context.branchSettings?.cash_register_enable === false)
+    ) {
+      data = { ...data, register_id: '' };
+    }
     if (data.register_id) {
       const registerSession = await registerRepository.validateSessionOwner(
         data.register_id,
         context.userId,
         context.deviceId,
-        ...(preview || preparePaidEdit ? [{ acquire: false }] : [])
+        { acquire: !(preview || preparePaidEdit), branchId, licenseId }
       );
       if (!registerSession.status) {
         return {
@@ -386,10 +408,56 @@ const processSale = async (
     const oldItemsData = {};
 
     // Fetch Existing Sale if Edit
-    let existingSale = null;
     if (id !== '') {
-      existingSale = await salesRepository.getById(id);
       if (existingSale) {
+        if (pendingCounterOrder) {
+          const message = await registerRepository.checkParkedAttempt({
+            saleId: id,
+            registerId: existingSale.get?.('parked_checkout_locks')?.length
+              ? null
+              : data.register_id,
+            branchId,
+            licenseId,
+            userId,
+            deviceId: context.deviceId,
+            readOnly: preview || preparePaidEdit,
+          });
+          if (message) return { status: false, message };
+        }
+        if (
+          existingSale.parked_checkout_attempt &&
+          existingSale.payment_status !== 'Unpaid' &&
+          !preparePaidEdit
+        ) {
+          if (
+            !preview &&
+            ['Paid', 'Partialy Paid'].includes(existingSale.payment_status) &&
+            String(existingSale.cashregister_id || '') === String(data.register_id || '')
+          ) {
+            try {
+              await registerRepository.reconcileParkedPayment({
+                saleId: id,
+                attempt: existingSale.parked_checkout_attempt,
+                registerId: data.register_id,
+                branchId,
+                licenseId,
+                userId,
+                deviceId: context.deviceId,
+              });
+            } catch {
+              return {
+                status: false,
+                message:
+                  'Payment was saved. Do not collect again. Check the register and stock before closing.',
+              };
+            }
+          }
+          return {
+            status: false,
+            message:
+              'Payment was saved. Review the receipt and use payment correction for changes.',
+          };
+        }
         if (existingSale.payment_correction_pending)
           return { status: false, message: 'Finish the pending payment correction first.' };
         if (existingSale.extension_stock_operation)
@@ -398,7 +466,6 @@ const processSale = async (
           return { status: false, message: 'Review the paid bill correction before saving.' };
         if (existingSale.captain_payment_plan && !preparePaidEdit)
           await require('./captain-payment-guard').mutable(await BaseModel.getDb(), existingSale);
-        const paymentBranch = await getBranchById(existingSale.branch_id || context.branchId);
         if (
           !preparePaidEdit &&
           (require('../utils/captain-payment-enabled')(paymentBranch) ||
@@ -1162,6 +1229,35 @@ const processSale = async (
       itemsTotalForDoc,
     } = calculateSaleHeader(data, sale_tot_amount, context);
 
+    const currencyPolicy = require('../utils/currency').policy(context.branchSettings || {});
+    const cashTender = {};
+    let receivedMinor;
+    if (
+      context.counterCheckout &&
+      process === 'Add' &&
+      id === '' &&
+      data.cash_received != null &&
+      String(data.payment_mode).toLowerCase() === 'cash' &&
+      Object.keys(data.multi_payment || {}).every((mode) => mode.toLowerCase() === 'cash') &&
+      String(data.wallet_check) !== 'true' &&
+      String(data.partial_check) !== 'true' &&
+      String(data.unpaid) !== 'true' &&
+      data.sale_method !== 'Table-Order'
+    ) {
+      try {
+        receivedMinor = require('../utils/currency').toMinor(data.cash_received, currencyPolicy);
+      } catch {
+        return { status: false, message: 'Check the cash received amount.' };
+      }
+    }
+    if (receivedMinor !== undefined) {
+      const change = receivedMinor - Math.round(salesTotalForDoc * currencyPolicy.factor);
+      if (change < 0)
+        return { status: false, message: 'Cash received is below the current sale total.' };
+      cashTender.cash_received = receivedMinor / currencyPolicy.factor;
+      cashTender.change_due = change / currencyPolicy.factor;
+    }
+
     // PHP-like helper functions for exact logic parity
     const isset = (value) => value !== undefined && value !== null;
     const empty = (value) => !value || (typeof value === 'string' && value.trim() === '');
@@ -1284,6 +1380,34 @@ const processSale = async (
      */
     const settlingTheBill =
       Boolean(existingSale) && (paymentStatus === 'Paid' || paymentStatus === 'Partialy Paid');
+    if (settlingTheBill && pendingCounterOrder) {
+      if (!paymentBranch || context.outletUnavailable) {
+        return {
+          status: false,
+          billRejected: true,
+          message: 'Could not verify outlet settings. Check the connection and retry.',
+        };
+      }
+      if (
+        require('node:process').env.POSNIC_MANAGED_PROFILE &&
+        (!data.register_id || paymentBranch.cash_register_enable === false)
+      ) {
+        return {
+          status: false,
+          message: 'Select an assigned register for this computer before checkout.',
+        };
+      }
+      if (
+        !data.register_id &&
+        paymentBranch.cash_register_enable !== false &&
+        (existingSale.cashregister_id || paymentBranch.register?.length)
+      ) {
+        return {
+          status: false,
+          message: 'Open or resume a register at this outlet before taking payment.',
+        };
+      }
+    }
     if (saleMethod === 'Table-Order') {
       saleProcess = 'KOT';
       wasKotProceeded = true;
@@ -1298,6 +1422,30 @@ const processSale = async (
     } else if (existingSale && existingSale.sale_process === 'KOT' && !data.sale_process) {
       // Preserve existing KOT status if not explicitly changed
       saleProcess = 'KOT';
+    }
+
+    // A stale chooser or a removed register assignment must not turn an
+    // enabled outlet into a register-free checkout. Quotes and unpaid orders
+    // do not post a tender.
+    const counter = context.counterCheckout && id === '' && process === 'Add';
+    const counterBranch = context.branchSettings;
+    if (
+      counter &&
+      !preview &&
+      (paymentStatus === 'Paid' || paymentStatus === 'Partialy Paid') &&
+      (context.outletUnavailable ||
+        (counterBranch?.cash_register_enable !== false &&
+          counterBranch?.register?.length &&
+          !data.register_id))
+    ) {
+      return {
+        status: false,
+        accessRejected: true,
+        data: { code: 'register_unavailable' },
+        message: context.outletUnavailable
+          ? 'Could not verify outlet settings. Check the connection and retry.'
+          : 'Open or resume a register at this outlet before taking payment.',
+      };
     }
 
     // A full payment must cover the server-calculated bill, including tax;
@@ -1477,6 +1625,13 @@ const processSale = async (
       payment_description: (data.payment_description || '').trim(),
       discount_description: (data.discount_description || '').trim(),
       // Use full precision values to mirror PHP's stored doubles
+      ...(id === '' && context.counterCheckout
+        ? {
+            currencyDigits: currencyPolicy.currencyDigits,
+            currencyCode: currencyPolicy.currencyCode,
+          }
+        : {}),
+      ...cashTender,
       total: salesTotalForDoc,
       sales_total: salesTotalForDoc,
       sales_round_off: roundOffForDoc,
@@ -1709,6 +1864,28 @@ const processSale = async (
     // Reserve tracked stock atomically before creating the sale. A normal
     // read-then-update allows two counters to sell the same final quantity.
     const stockReservations = new Map();
+    const releaseStock = async () => {
+      let complete = true;
+      for (const { itemId, quantity } of stockReservations.values()) {
+        // An unconfirmed write may already have committed. Continue with the
+        // other products without retrying this increment or reusing the map.
+        try {
+          const result = await itemRepository.updateStock(itemId, quantity);
+          if (result?.matchedCount !== 1) complete = false;
+        } catch {
+          complete = false;
+        }
+      }
+      stockReservations.clear();
+      return complete;
+    };
+    const uncertainRelease = () => ({
+      status: false,
+      stockUncertain: true,
+      data: null,
+      message:
+        'Stock release could not be verified. Check inventory and Sales History before retrying.',
+    });
     if (id === '' && !extensionStock) {
       const stockRequests = new Map();
       for (const item of items) {
@@ -1727,14 +1904,17 @@ const processSale = async (
       }
 
       for (const request of stockRequests.values()) {
-        const reserved = await itemRepository.deductStockIfAvailable(
-          request.doc._id,
-          request.quantity
-        );
+        let reserved;
+        try {
+          reserved = await itemRepository.deductStockIfAvailable(request.doc._id, request.quantity);
+        } catch {
+          // The failed call may have debited the latest product. Only the
+          // earlier deductions are confirmed and eligible for compensation.
+          await releaseStock();
+          return uncertainRelease();
+        }
         if (!reserved) {
-          for (const reservation of stockReservations.values()) {
-            await itemRepository.updateStock(reservation.itemId, reservation.quantity);
-          }
+          if (!(await releaseStock())) return uncertainRelease();
           const latest = await itemRepository.findItemById(request.doc._id);
           return {
             status: false,
@@ -1764,6 +1944,21 @@ const processSale = async (
     // have been validated. Return the exact core document before any sale write.
     // The payment coordinator persists it before asking a terminal to charge.
     if (prepareAllocated) return { status: true, data: decisionPricing, document: finalSaleData };
+    let checkout;
+    let settlement;
+    const registerEntry = data.register_id
+      ? {
+          date: mongo_date,
+          register_amount: paymentStatus === 'Partialy Paid' ? paidAmount : salesTotalForDoc,
+          register_discount: parseFloat(sale_discount_amount),
+          register_tax: parseFloat(sale_tax_amount),
+          registerItems_return_total: 0,
+          register_paymentmode:
+            paymentStatus === 'Unpaid' || process === 'Hold' ? 'Pending' : data.payment_mode,
+          multi_payment:
+            paymentStatus === 'Unpaid' || process === 'Hold' ? [] : data.multi_payment || [],
+        }
+      : null;
     let result;
     if (id === '') {
       // ADD: create a new Sale document so that the pre-save hook can
@@ -1794,8 +1989,7 @@ const processSale = async (
             finalSaleData
           );
           if (seatingAttempt?.existing) {
-            for (const reservation of stockReservations.values())
-              await itemRepository.updateStock(reservation.itemId, reservation.quantity);
+            if (!(await releaseStock())) return uncertainRelease();
             return await savedAnswer(
               seatingAttempt.existing._id,
               seatingAttempt.existing.sales_id,
@@ -1805,14 +1999,68 @@ const processSale = async (
         }
         // If the unique bill-number index catches a one-in-a-million clash,
         // take the next number and retry rather than fail the sale.
-        result = await salesRepository.createSaleUnique(finalSaleData, async () => {
-          const pv = context.salesPrefix || 'INV';
-          return salesRepository.generateSalesIdForBranch(branchId, { fallbackPrefix: pv });
-        });
-      } catch (error) {
-        for (const reservation of stockReservations.values()) {
-          await itemRepository.updateStock(reservation.itemId, reservation.quantity);
+        if (registerEntry) {
+          // Only a new, ordinary cash bill can be released without a separate coordinator.
+          const recoverable =
+            !finalSaleData._id &&
+            !beforeStockCommit &&
+            !beforeCommit &&
+            !extensionStock &&
+            !useSeating &&
+            paymentStatus === 'Paid' &&
+            registerEntry.register_paymentmode === 'Cash' &&
+            Object.keys(registerEntry.multi_payment).every((key) => key === 'Cash') &&
+            [...stockReservations.values()].every(({ quantity }) => {
+              const n = quantity * 1000;
+              return (
+                Number.isSafeInteger(Math.round(n)) &&
+                Math.round(n) > 0 &&
+                Math.abs(n - Math.round(n)) <= 1e-6
+              );
+            });
+          finalSaleData._id = finalSaleData._id || new ObjectId();
+          checkout = await registerRepository.reserveCheckout({
+            registerId: data.register_id,
+            branchId,
+            licenseId,
+            userId,
+            deviceId: context.deviceId,
+            sale: finalSaleData._id,
+            entry: registerEntry,
+            reservedStock: recoverable ? Array.from(stockReservations.values()) : undefined,
+          });
+          if (!checkout)
+            throw new Error('Register changed before payment. Refresh the register and try again.');
         }
+        result = await salesRepository.createSaleUnique(
+          finalSaleData,
+          async () => {
+            return salesRepository.generateSalesIdForBranch(branchId, {
+              fallbackPrefix: context.salesPrefix ?? 'S',
+              reseed: true,
+            });
+          },
+          { beforeInsert: checkout?.beginInsert }
+        );
+      } catch (error) {
+        // A failed reply may follow a durable reservation. Recovery owns these debits.
+        if (error.checkoutUncertain || (checkout?.beginInsert && error.reservationInterrupted))
+          return uncertainRelease();
+        if (checkout) {
+          if (error.code === 11000 || error.code === 121 || error.name === 'ValidationError') {
+            await checkout.cancel();
+          } else {
+            // The database may have saved the bill before the reply was lost.
+            // Keep the stock and drawer reservation together until reconciliation.
+            return {
+              status: false,
+              stockUncertain: true,
+              data: null,
+              message: 'Check Sales History and the register before retrying this payment.',
+            };
+          }
+        }
+        if (!(await releaseStock())) return uncertainRelease();
         if (submissionDb && error.code === 11000) {
           const existing = await require('./desktop-submission').lookup(
             submissionDb,
@@ -1909,13 +2157,66 @@ const processSale = async (
         }
       }
       doc.set(updateData);
+      if (settlingTheBill && pendingCounterOrder && data.register_id) {
+        settlement = await registerRepository.beginParkedCheckout({
+          registerId: data.register_id,
+          branchId,
+          licenseId,
+          userId,
+          deviceId: context.deviceId,
+          saleId: id,
+          previous: existingSale.parked_checkout_attempt,
+          sourceProcess: existingSale.sale_process,
+          sourceRegisterId: existingSale.cashregister_id,
+          partial: paymentStatus === 'Partialy Paid',
+          editToken: finishCaptainEdit?.token,
+          stock: await require('./parked-sale-stock').plan(
+            await BaseModel.getDb(),
+            { branch_id: branchId, license: licenseId },
+            changes_items,
+            {
+              enabled: Boolean(context.stockManagement),
+              reference: existingSale.sales_id,
+              userId,
+              userName,
+            }
+          ),
+          entry: {
+            sales_id: new ObjectId(id),
+            sale_no: existingSale.sales_id,
+            date: mongo_date,
+            register_amount: registerEntry.register_amount,
+            register_discount: sale_discount_amount,
+            register_tax: sale_tax_amount,
+            registerItems_return_total: 0,
+            register_paymentmode: updateData.payment_mode,
+            multi_payment: data.multi_payment || [],
+          },
+        });
+        doc.$where.parked_checkout_attempt = existingSale.parked_checkout_attempt || null;
+        doc.set('parked_checkout_attempt', settlement.attempt);
+      }
       result = await salesRepository.save(doc);
     }
 
     const saleId = id === '' ? result._id : new ObjectId(id);
     // For new sales use generated prefixId; for edits, keep the existing sales_id if available
     const salePrefixedId =
-      id === '' ? prefixId : existingSale && existingSale.sales_id ? existingSale.sales_id : '';
+      id === ''
+        ? result.sales_id || finalSaleData.sales_id || prefixId
+        : existingSale && existingSale.sales_id
+          ? existingSale.sales_id
+          : '';
+    if (checkout) {
+      committedRegisterNumber = salePrefixedId;
+      try {
+        await checkout.finish(salePrefixedId);
+      } catch {
+        // The persisted reservation is recoverable from the invoice on close.
+        // Continue publishing stock and other saved-sale effects.
+        console.warn('Register publication pending reconciliation.');
+      }
+    }
 
     // The till saves through this service; handset orders notify from the
     // repository. Wake the same kitchen queue as soon as this write commits,
@@ -2002,7 +2303,7 @@ const processSale = async (
           }
         }
       }
-    } else {
+    } else if (!settlement) {
       // EDIT
       // PHP Logic: loop through new items, calculate diff against old items carried in logic?
       // Actually PHP loop says `foreach (($data['items']) as $items_update)`
@@ -2070,37 +2371,25 @@ const processSale = async (
         }
       }
     }
-    // Update Register (PHP lines 713 (Add), 781 (Edit))
-    if (data.register_id) {
-      const registerData = {
-        // Internal Mongo ObjectId reference for cleanup / linkage
-        sales_id: saleId,
-        // Human-readable sale number for UI (e.g. SDS000123)
-        sale_no: salePrefixedId,
-        date: mongo_date,
-        register_amount: parseFloat(finalSaleTotAmount),
-        register_discount: parseFloat(sale_discount_amount),
-        register_tax: parseFloat(sale_tax_amount),
-        registerItems_return_total: 0.0,
-        register_paymentmode: data.payment_mode,
-        multi_payment: data.multi_payment || [],
-      };
-
-      if (id === '') {
-        // ADD: push new register_sales entry
-        await registerRepository.addSaleRegisterEntry({
-          registerId: data.register_id,
-          licenseId,
-          registerData,
-        });
-      } else {
-        // EDIT: update existing register_sales entry for this sale
-        await registerRepository.updateSaleRegisterEntry({
-          saleId: id,
-          licenseId,
-          registerData,
-        });
+    if (settlement) {
+      try {
+        await settlement.finish();
+      } catch {
+        return {
+          status: false,
+          stockUncertain: true,
+          savedNumber: salePrefixedId,
+          message:
+            'Payment saved. Do not collect again. Refresh the register and verify the receipt before closing.',
+        };
       }
+    }
+    if (registerEntry && !settlement && id !== '') {
+      await registerRepository.updateSaleRegisterEntry({
+        saleId: id,
+        licenseId,
+        registerData: { ...registerEntry, sales_id: saleId, sale_no: salePrefixedId },
+      });
     }
 
     // Handle Partial Payment Transaction (PHP lines 822-876, 877-934)
@@ -2293,6 +2582,14 @@ const processSale = async (
     return answer;
   } catch (error) {
     console.error('processSale Error:', error);
+    if (committedRegisterNumber)
+      return {
+        status: false,
+        stockUncertain: true,
+        savedNumber: committedRegisterNumber,
+        data: null,
+        message: 'Bill saved. Do not collect again. Check Sales History, stock and the register.',
+      };
     if (error.name === 'DocumentNotFoundError') {
       return {
         status: false,

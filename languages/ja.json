@@ -1,4 +1,13 @@
 {
+  "lang_register_closed_by": "締め担当者",
+  "lang_register_print_unknown": "印刷前に保存済みのレジレポートを確認してください。",
+  "lang_register_session": "セッション",
+  "lang_register_close_reason": "現金差額の理由",
+  "lang_register_close_unconfirmed": "締め処理を確認できませんでした。再試行する前にレジを確認してください。",
+  "lang_register_count_precision": "0 以上の金額を入力してください。小数点以下の最大桁数",
+  "lang_register_count_unconfirmed": "集計を確認できませんでした。レジを再読み込みして、保存された金額を確認してください。",
+  "lang_verify_cash_entry": "再試行の前に現金の入出金を確認してください。",
+  "lang_read_only": "[読み取り専用]",
   "lang_invoice_caption": "お買い上げありがとうございます。こちらが請求書です。",
   "lang_invoice_attachment": "PDF添付ファイル",
   "lang_invoice_pdf_link": "PDFダウンロードリンク",

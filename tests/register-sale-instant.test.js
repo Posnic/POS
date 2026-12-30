@@ -74,3 +74,29 @@ test('a locked date uses checkout time even when the cart was opened earlier', (
   const now = '2026-12-26T03:10:45.231Z';
   assert.deepEqual(dates('2026/12/25 09:14 PM', 'America/New_York', now, false, true), Array(4).fill(now));
 });
+
+test('retry keeps the journalled instant while edits still need reconciliation', () => {
+  const start = sales.indexOf('    saveSubmission: function');
+  const end = sales.indexOf('    submissionJournal: function', start);
+  const storage = new Map();
+  const journal = require('../frontend/static/script/js/modules/js/order-journal').create({
+    getItem: key => storage.get(key), setItem: (key, value) => storage.set(key, value)
+  }, () => ({ server: 'shop', branch: 'outlet', user: 'staff' }));
+  let picker = '2026/12/28 11:00 AM';
+  const context = { API_URL: 'shop', PosnicPro: { sales: {}, local: { get: key => key } },
+    $: () => ({ val: () => picker }) };
+  const counter = vm.runInNewContext('({' + sales.slice(start, end) + '})', context);
+  context.PosnicPro.sales = counter;
+  counter.submissionJournal = () => journal;
+  const submit = (date, total = 7, idempotencyKey = 'one') => {
+    const params = { data: JSON.stringify({ idempotencyKey, date, total }) };
+    counter.saveSubmission(params);
+    return JSON.parse(params.data).date;
+  };
+  assert.equal(submit('2026-12-28T11:00:01Z'), '2026-12-28T11:00:01Z');
+  assert.equal(submit('2026-12-28T11:00:07Z'), '2026-12-28T11:00:01Z');
+  assert.throws(() => submit('2026-12-28T11:00:08Z', 8), /Resolve the previous/);
+  picker = '2026/12/28 11:01 AM';
+  assert.throws(() => submit('2026-12-28T11:01:00Z'), /Resolve the previous/);
+  assert.equal(submit('2026-12-28T11:01:00Z', 7, 'two'), '2026-12-28T11:01:00Z');
+});

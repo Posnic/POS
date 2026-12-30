@@ -1,4 +1,13 @@
 {
+  "lang_register_closed_by": "Għalaqha",
+  "lang_register_print_unknown": "Iċċekkja r-rapport tal-kaxxa ssejvjat qabel tipprintja.",
+  "lang_register_session": "Sessjoni",
+  "lang_register_close_reason": "Raġuni għad-differenza fil-flus kontanti",
+  "lang_register_close_unconfirmed": "L-għeluq ma ġiex ikkonfermat. Iċċekkja l-kaxxa qabel terġa’ tipprova.",
+  "lang_register_count_precision": "Daħħal ammont mhux negattiv. Numru massimu ta’ postijiet deċimali",
+  "lang_register_count_unconfirmed": "L-għadd ma ġiex ikkonfermat. Erġa’ tella’ l-kaxxa u ċċekkja l-ammont issejvjat.",
+  "lang_verify_cash_entry": "Iċċekkja l-movimenti tal-flus kontanti qabel terġa’ tipprova.",
+  "lang_read_only": "Aqra biss",
   "lang_invoice_caption": "Grazzi tax-xiri tiegħek! Hawn il-fattura tiegħek.",
   "lang_invoice_attachment": "PDF mehmuż",
   "lang_invoice_pdf_link": "Link biex tniżżel il-PDF",

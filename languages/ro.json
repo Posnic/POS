@@ -1,4 +1,13 @@
 {
+  "lang_register_closed_by": "Închisă de",
+  "lang_register_print_unknown": "Verifică raportul de casă salvat înainte de tipărire.",
+  "lang_register_session": "Sesiune",
+  "lang_register_close_reason": "Motivul diferenței de numerar",
+  "lang_register_close_unconfirmed": "Închiderea nu a fost confirmată. Verificați casa înainte de a încerca din nou.",
+  "lang_register_count_precision": "Introduceți o sumă nenegativă. Număr maxim de zecimale",
+  "lang_register_count_unconfirmed": "Numărătoarea nu a fost confirmată. Reîncărcați casa și verificați suma salvată.",
+  "lang_verify_cash_entry": "Verifică mișcările de numerar înainte de a încerca din nou.",
+  "lang_read_only": "Numai citire",
   "lang_invoice_caption": "Vă mulțumim pentru cumpărături! Iată factura dvs.",
   "lang_invoice_attachment": "PDF atașat",
   "lang_invoice_pdf_link": "Link de descărcare PDF",

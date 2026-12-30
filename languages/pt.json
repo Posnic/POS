@@ -1,4 +1,13 @@
 {
+  "lang_register_closed_by": "Fechado por",
+  "lang_register_print_unknown": "Confira o relatório de caixa salvo antes de imprimir.",
+  "lang_register_session": "Serviço",
+  "lang_register_close_reason": "Motivo da diferença de caixa",
+  "lang_register_close_unconfirmed": "Fecho não confirmado. Verifique a caixa antes de tentar novamente.",
+  "lang_register_count_precision": "Introduza um valor não negativo. Número máximo de casas decimais",
+  "lang_register_count_unconfirmed": "Contagem não confirmada. Recarregue a caixa e verifique o montante guardado.",
+  "lang_verify_cash_entry": "Confira as movimentações em dinheiro antes de tentar novamente.",
+  "lang_read_only": "Somente para leitura",
   "lang_invoice_caption": "Agradecemos a sua compra! Aqui está a sua fatura.",
   "lang_invoice_attachment": "PDF em anexo",
   "lang_invoice_pdf_link": "Link para baixar o PDF",

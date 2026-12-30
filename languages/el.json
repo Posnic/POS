@@ -1,4 +1,13 @@
 {
+  "lang_register_closed_by": "Έκλεισε από",
+  "lang_register_print_unknown": "Ελέγξτε την αποθηκευμένη αναφορά ταμείου πριν την εκτύπωση.",
+  "lang_register_session": "Συνεδρία",
+  "lang_register_close_reason": "Αιτία διαφοράς μετρητών",
+  "lang_register_close_unconfirmed": "Το κλείσιμο δεν επιβεβαιώθηκε. Ελέγξτε το ταμείο πριν δοκιμάσετε ξανά.",
+  "lang_register_count_precision": "Εισαγάγετε μη αρνητικό ποσό. Μέγιστος αριθμός δεκαδικών ψηφίων",
+  "lang_register_count_unconfirmed": "Η καταμέτρηση δεν επιβεβαιώθηκε. Φορτώστε ξανά το ταμείο και ελέγξτε το αποθηκευμένο ποσό.",
+  "lang_verify_cash_entry": "Ελέγξτε τις κινήσεις μετρητών πριν ξαναδοκιμάσετε.",
+  "lang_read_only": "Μόνο για ανάγνωση",
   "lang_invoice_caption": "Ευχαριστούμε για την αγορά σας! Εδώ είναι το τιμολόγιό σας.",
   "lang_invoice_attachment": "Συνημμένο PDF",
   "lang_invoice_pdf_link": "Σύνδεσμος λήψης PDF",

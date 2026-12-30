@@ -1,4 +1,13 @@
 {
+  "lang_register_closed_by": "Stengt av",
+  "lang_register_print_unknown": "Sjekk den lagrede kasserapporten før utskrift.",
+  "lang_register_session": "Sesjon",
+  "lang_register_close_reason": "Årsak til kassedifferanse",
+  "lang_register_close_unconfirmed": "Stenging er ikke bekreftet. Sjekk kassen før du prøver igjen.",
+  "lang_register_count_precision": "Skriv inn et beløp på null eller mer. Maksimalt antall desimaler",
+  "lang_register_count_unconfirmed": "Opptellingen er ikke bekreftet. Last inn kassen på nytt og sjekk det lagrede beløpet.",
+  "lang_verify_cash_entry": "Sjekk kontantbevegelsene før du prøver igjen.",
+  "lang_read_only": "Les bare",
   "lang_invoice_caption": "Takk for kjøpet! Her er fakturaen din.",
   "lang_invoice_attachment": "PDF-vedlegg",
   "lang_invoice_pdf_link": "Nedlastingslenke for PDF",

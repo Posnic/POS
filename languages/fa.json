@@ -1,4 +1,13 @@
 {
+  "lang_register_closed_by": "بسته‌شده توسط",
+  "lang_register_print_unknown": "پیش از چاپ گزارش ذخیره‌شده صندوق را بررسی کنید.",
+  "lang_register_session": "جلسه",
+  "lang_register_close_reason": "دلیل مغایرت نقدی",
+  "lang_register_close_unconfirmed": "بسته شدن تأیید نشد. پیش از تلاش دوباره صندوق را بررسی کنید.",
+  "lang_register_count_precision": "مبلغ صفر یا بیشتر وارد کنید. حداکثر تعداد رقم اعشار",
+  "lang_register_count_unconfirmed": "شمارش تأیید نشد. صندوق را دوباره بارگیری کنید و مبلغ ذخیره‌شده را بررسی کنید.",
+  "lang_verify_cash_entry": "پیش از تلاش دوباره گردش نقدی را بررسی کنید.",
+  "lang_read_only": "فقط بخوانید",
   "lang_invoice_caption": "از خرید شما متشکریم! این هم فاکتور شما.",
   "lang_invoice_attachment": "پیوست PDF",
   "lang_invoice_pdf_link": "پیوند دانلود PDF",
