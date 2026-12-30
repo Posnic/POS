@@ -355,11 +355,13 @@ function refinement(question) {
     return { directions: true };
   if (/^(?:yes|yes please|yes, please|sure|ok|okay)$/.test(text)) return { offer: true };
   if (
-    /^(?:(?:which|what) ones(?: are they)?|show (?:me )?(?:them|those|the list)|list them|how many(?: are there)?)$/.test(
+    /^(?:(?:which|what) ones(?: are they)?|(?:show (?:me )?(?:them|those|the list)|list (?:them|those))(?: here)?|how many(?: are there)?)(?: please)?$/.test(
       text
     )
   )
-    return { repeat: true, explicitList: /^(?:show|list) /.test(text) };
+    return { repeat: true, explicitList: true };
+  if (/^(?:which|what) ones are (?:running )?low(?: (?:now|right now))?$/.test(text))
+    return { repeat: true, explicitList: true, lowOnly: true };
   if (
     /^(?:show me|show (?:me )?(?:the )?(?:items|products|list)|let me see(?: them)?|list them all)(?: please)?$/.test(
       text
@@ -375,6 +377,8 @@ function refinement(question) {
   // Only refine the complete watchlist. A relative filter must never
   // silently expand an already filtered list into the whole catalog.
   const subset = text
+    .replace(/^(?:only|just) (?=(?:those|ones|products|items) )/, '')
+    .replace(/^any (?:that|which) are /, 'which ones are ')
     .replace(/^(?:only|just) (show|list)(?: me)? /, '$1 only ')
     .replace(/^(?:show|list)(?: me)? (?:only|just) (?:the )?/, '')
     .replace(
@@ -445,6 +449,7 @@ function resolveRefinement(request, previous, branch) {
     ['zeroStock', 'negativeStock', 'depletedStock'].some(
       (key) => reportCapabilities[key].intent === previous.intent
     );
+  if (request.lowOnly && !watchlist) return;
   if (request.directions) return;
   if (request.subset && !guide && !(watchlist && previous.link === '#/lowstockitems')) return;
   if (!guide && !watchlist && !balance) return;
@@ -500,7 +505,10 @@ function catalogBalance(input) {
   if (stock) return { report: 'negativeStock' };
   if (/^(?:what have we|what (?:items|products|skus) have we) run out of$/.test(body))
     return { report: 'depletedStock' };
-  if (/^(?:stock low|low stock) list$/.test(body)) return { below: false };
+  if (
+    /^(?:(?:stock low|low stock) list|(?:which|what) (?:items|products|skus) are low)$/.test(body)
+  )
+    return { below: false };
   const match =
     /^(?:what(?:'s| is)|anything|(?:what |which )?(?:products|items|goods|skus)) (?:(?:that |which )?(?:are|have|with|showing) )?(.+)$/.exec(
       body

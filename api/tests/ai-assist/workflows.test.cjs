@@ -85906,6 +85906,37 @@ test('Community inventory help follows the prior comparison without returning an
   }
 });
 
+test('low stock directions resolve short questions against fresh outlet balances',async()=>{
+ const tea=await item('T1',{name:'Tea',available_quantity:1.25,reorder_point:2});
+ await item('B1',{name:'Bread',available_quantity:0,reorder_point:4});
+ await item('C1',{name:'Coffee',available_quantity:3,reorder_point:3});
+ await item('OT',{name:'Other shop',available_quantity:-9,reorder_point:10,branch_access:[{branch_id:otherBranch}]});
+ const names=r=>r.presentation.rows.map(row=>row[0]).sort();
+ const guide=()=>ask('how to find low stock ?');
+ const follow=(a,question)=>post('ask',{question,conversation_id:a.conversation_id});
+ const all=['Bread','Coffee','Tea'];
+ assert.deepEqual(names(await ask('which items are low now?')),all);
+ for(const q of ['which ones?','which ones are low?','which items are low now?','list them here','how many are there?','any that are completely out?','only those with stock left']){
+  const start=await guide();
+  assert.match(start.answer,/^Open Low Stock.*\nTo reorder/);
+  const r=await follow(start,q);
+  assert.equal(r.intent,q.startsWith('any')?'out_of_stock':'low_stock',q);
+  assert.deepEqual(names(r),q.startsWith('any')?['Bread']:q.startsWith('only')?['Coffee','Tea']:all,q);
+  assert.ok(r.answer.split('\n').length<=3);
+  assert.ok(!r.proposal&&!r.action&&!r.cash_review);
+ }
+ const current=await guide();
+ await db.collection('items').updateOne({_id:tea},{$set:{available_quantity:8}});
+ assert.deepEqual(names(await follow(current,'which ones?')),['Bread','Coffee']);
+ const switched=await follow(current,'what is the sales today ?');
+ assert.notEqual((await follow(switched,'which ones?')).intent,'low_stock');
+ assert.notEqual((await follow(await guide(),'which items are low at the other outlet?')).intent,'low_stock');
+ const staff=await post('ask',{question:'how to find low stock ?'},{bearer:staffToken});
+ await db.collection('users').updateOne({_id:cashier},{$set:{'access.item.read':false}});
+ await post('ask',{question:'which ones?',conversation_id:staff.conversation_id},{bearer:staffToken,status:403});
+ assert.equal(await db.collection('purchase_orders').countDocuments(scope),0);
+});
+
 test('stock dialogue goes from directions to a fresh list and depleted items without placing an order', async () => {
   await setMode('ask');
   const id = await item('COLA', { name: 'Coke', available_quantity: 2, reorder_point: 5 });
