@@ -16405,7 +16405,7 @@ if(process.env.ASSIST_REVISION_DIR)test('short page directions leave the destina
   const {openTill}=require('./responsive-checkout.cjs');
   const browser=await require('puppeteer').launch({headless:true,pipe:true,executablePath:process.env.ASSIST_BROWSER_BIN});
   t.after(()=>browser.close());
-  for(const width of [390,768,1366]){
+  for(const width of [320,390,768,1366]){
     const page=await browser.newPage();
     const errors=await openTill(page,url,{width,height:840},{headers:{authorization:'Bearer '+token,'x-branch-id':String(branch)}});
     await page.evaluate(()=>{window.PosnicPro.userACL={item:{read:true}};});
@@ -16435,11 +16435,18 @@ if(process.env.ASSIST_REVISION_DIR)test('short page directions leave the destina
     await page.waitForFunction(()=>location.hash==='#/invoices'&&document.querySelector('#ai-assist-chat').hidden);
     await page.click('#ai-assist-launch');
     await page.waitForSelector(invoices,{visible:true});
-    await page.type(chat+' textarea','how to find low stock in my shop ?');
+    if(width===320)await page.evaluate(()=>document.documentElement.dir='rtl');
+    await page.type(chat+' textarea',width===320?'أين أجد المخزون المنخفض؟':'how to find low stock in my shop ?');
+    if(width===320)assert.equal(await page.$eval(chat+' textarea',el=>getComputedStyle(el).direction),'rtl');
     await page.keyboard.press('Enter');
     await page.waitForSelector(link,{visible:true});
     await page.waitForFunction(()=>!document.querySelector('#ai-assist-chat form[aria-busy=true]'));
     assert.ok(await page.$eval(chat,el=>el.scrollWidth<=el.clientWidth+1));
+    if(width===320){
+      const directions=await page.evaluate(()=>Array.from(document.querySelectorAll('.assist-feed .assist-user,.assist-feed .assist-answer'),el=>getComputedStyle(el).direction));
+      assert.deepEqual(directions.slice(-2),['rtl','rtl']);
+      assert.equal(directions[0],'ltr');
+    }
     await page.screenshot({path:path.join(process.env.ASSIST_REVISION_DIR,'stock-'+width+'.png')});
     await page.click(link);
     await page.waitForFunction(()=>location.hash==='#/lowstockitems'&&document.querySelector('#ai-assist-chat').hidden);
@@ -16448,6 +16455,28 @@ if(process.env.ASSIST_REVISION_DIR)test('short page directions leave the destina
     assert.deepEqual(errors,[]);
     await page.close();
   }
+});
+
+test('Arabic low stock directions respect outlet access and separate help from data requests',async()=>{
+  const directory=require('../../src/services/assist-directory');
+  const question='أين أجد المخزون المنخفض؟';
+  for(const q of [question,'كيف أتحقق من المخزون المنخفض؟','وين أشوف الأصناف التي أوشكت على النفاد؟']){
+    const result=await ask(q);
+    assert.equal(result.intent,'help');
+    assert.match(result.answer,/افتح المخزون المنخفض.*Low Stock/);
+    assert.match(result.answer,/Restock/);
+    assert.equal(result.answer.split('\n').length,2);
+    assert.ok(!result.action&&!result.proposal);
+  }
+  const req={user:{access:{item:{read:true,write:false},receiving:{write:false}}}};
+  const view=await directory.answer(req,question);
+  assert.match(view,/Low Stock/);
+  assert.doesNotMatch(view,/Restock/);
+  req.user.access.item.read=false;
+  assert.equal(await directory.answer(req,question),directory.pageDirections('How to find low stock?',req.user));
+  assert.equal(await directory.answer(req,'اعرض المخزون المنخفض الآن'),null);
+  cloud=false;subscriptionState='community';
+  assert.match((await ask(question)).answer,/افتح المخزون المنخفض/);
 });
 
 test('short page directions never paste unrelated raw document chunks',async()=>{

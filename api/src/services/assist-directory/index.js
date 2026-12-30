@@ -758,8 +758,34 @@ function saleRegisterGuide(question) {
   );
 }
 
+function arabicLowStockHelp(question) {
+  const text = String(question)
+    .normalize('NFKC')
+    .replace(/[\u0640\p{M}]/gu, '')
+    .replace(/[أإآ]/gu, 'ا')
+    .replace(/\s+/gu, ' ')
+    .trim()
+    .replace(/[؟?!.]+$/u, '')
+    .trim();
+  return /^(?:من فضلك )?(?:(?:اين|وين) (?:يمكنني ان |اقدر )?(?:اجد|الاقي|اشوف|ارى|افتح)|كيف (?:يمكنني |اقدر )?(?:اعرف|اتحقق من|اراجع|اشوف|اجد|ارى|افتح)) (?:صفحة |قائمة |تقرير )?(?:المخزون (?:المنخفض|القليل)|الاصناف (?:التي اوشكت على النفاد|منخفضة المخزون)|المنتجات منخفضة المخزون|low stock)$/iu.test(
+    text
+  );
+}
+
 async function answer(req, question, extensions = visibleExtensions) {
   if (privateCredentialQuestion(question)) return null;
+  if (arabicLowStockHelp(question)) {
+    const workflow = workflows.find((w) => w.aliases.includes('low stock'));
+    if (!workflow) return null;
+    const readOnlyGuide = 'افتح المخزون المنخفض (Low Stock) للفرع الحالي.';
+    return permittedDirections(
+      req.user,
+      workflow.page,
+      readOnlyGuide + '\nللطلب، اختر Restock بجانب الصنف.',
+      { ...workflow, readOnlyGuide },
+      req.assistFeatureValues
+    );
+  }
   // Match configuration instructions only when the entire task is covered.
   // A request to print a specific bill still belongs to the receipt workflow.
   const settings = matchedGuide(
