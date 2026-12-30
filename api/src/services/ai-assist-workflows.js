@@ -579,7 +579,7 @@ async function answer(req, question, prefs) {
     data.intent = 'help';
     data.answer =
       languages.saleAnswer(language) ||
-      '1. Open Sales → New Sale. Scan the barcode or search for the item by name or SKU.\n2. Add the item to the cart. Check the quantity, price and total. Choose a customer if needed.\n3. Open payment and select how the customer paid. For cash, choose Cash and enter the amount received.\n4. Complete the sale and print the receipt if requested. You can find the saved bill in Sales History.';
+      'Open New Sale. Scan the barcode or find the item. Check the quantity and total.\nChoose Pay and the payment method. For cash, enter the amount received. Complete the sale and print the receipt if needed.';
     if (mobile) {
       const locale =
         typeof req.body.client.locale === 'string'
@@ -603,7 +603,7 @@ async function answer(req, question, prefs) {
     }
     if (!req.assistAccess.cloud)
       data.answer +=
-        '\n\n' +
+        (language === 'en' && !mobile ? '\n' : '\n\n') +
         (mobile && language === 'en'
           ? 'Tip: In Cloud AI Assist you can type a sale, dictate it, or attach a written order for review.'
           : languages.saleTip(language));

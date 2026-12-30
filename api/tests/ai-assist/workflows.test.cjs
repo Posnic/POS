@@ -5023,11 +5023,67 @@ test('reviewed response cases match their expected workflow and answer',async t=
     });
   }
 });
+test('retail checkout directions give short steps instead of starting a transaction in either edition',async()=>{
+  await setMode('ask');
+  await item('CL',{name:'Cola'});
+  const snapshot=()=>Promise.all(['sales','items','stocklogs','assist_proposals','ask_posnic_action_drafts']
+    .map(c=>db.collection(c).find({}).sort({_id:1}).toArray()));
+  const before=await snapshot();
+  for(const edition of [false,true]){
+    cloud=edition;
+    for(const [question,match] of [
+      ['where to create a sale',/New Sale.*\n.*Pay/],
+      ['how to do billing?',/New Sale/],
+      ['How to pay by card?',/card terminal/],
+      ['How do I accept UPI?',/merchant account/],
+      ['How to split between cash and UPI?',/Accept Split Payments/],
+      ['how do I take cash payment?',/Cash.*Tender.*\n.*Return balance/],
+      ['how do I record a sale by card?',/Pay → Card.*\n.*terminal/],
+      ['how can I make a UPI sale?',/Pay → UPI.*\n.*merchant account/],
+      ['how do I split the payment between cash and UPI?',/add up.*\n.*Accept Split Payments/],
+      ['how do I park a sale?',/Park Sale.*\n.*Parked/],
+      ['how do I record a sale without taking payment?',/Park Sale.*\n.*credit sale/],
+      ['how do I sell on credit?',/pay later.*\n.*Pay amount.*Due/],
+      ['how to sell when stock is zero?',/stock was received.*\n.*alternative/],
+    ]){
+      const r=await ask(question);
+      assert.equal(r.intent,'help',question);
+      assert.match(r.answer,match,question+' '+r.answer);
+      assert.ok(r.answer.split('\n').length<=3);
+      assert.ok(!r.proposal&&!r.action&&!r.cash_review&&!r.sale_review);
+    }
+    assert.deepEqual(await snapshot(),before);
+  }
+  const draft=await ask('make a cash sale for 2 Cola');
+  assert.equal(draft.intent,'sale_checkout_action');
+  assert.equal(await db.collection('sales').countDocuments(scope),0);
+});
+
+test('retail checkout directions respect cashier access and separate payments from reporting',async()=>{
+  const question='How do I check payment history?';
+  const auth={bearer:staffToken};
+  const staff=q=>post('ask',{question:q},auth);
+  const users=db.collection('users');
+  await users.updateOne({_id:cashier},{$set:{'access.report.read':false,'access.sales.write':false}});
+  assert.match((await staff(question)).answer,/admin.*access to payment reports/);
+  assert.match((await staff('How do I park a sale?')).answer,/admin.*access/);
+  await users.updateOne({_id:cashier},{$set:{'access.report.read':true,'access.sales.write':true}});
+  assert.match((await staff(question)).answer,/Reports → Money.*\n.*Sale Payment Transactions/);
+  assert.match((await staff('How do I park a sale?')).answer,/Park Sale.*\n.*Parked/);
+  const help=require('../../src/services/assist-directory');
+  for(const q of ['Take payment by card','How do I split payment for invoice 103?',
+    'Where can I check supplier payment history?','How do I take a card payment and issue a refund?']){
+    const answer=await help.answer({body:{},user:await users.findOne({_id:cashier})},q);
+    assert.doesNotMatch(answer||'',/card terminal|Accept Split Payments|Sale Payment Transactions/,q);
+  }
+});
+
 test('sales instructions explain checkout directly in both editions without preparing a transaction',async()=>{
   for(const edition of [false,true]){
     cloud=edition;
     for(const prompt of ['how to add sales', 'How do I record a cash sale?', 'How can I sell Coke 300 ml for cash?', 'How should we ring up two teas?']){
       const reply=await ask(prompt);
+      assert.ok(reply.answer.split('\n').length<=3,reply.answer);
       assert.match(reply.answer,/scan the barcode/i);
       assert.match(reply.answer,/amount received/i);
       assert.match(reply.answer,/print the receipt/i);

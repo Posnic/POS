@@ -278,6 +278,59 @@
     "guide": "Open Core Settings → Print → Sales receipts.\nChoose Paper size to match the loaded roll or sheet, then save."
   },
   {
+    "page": "paymentreport",
+    "aliases": ["sale payment history"],
+    "operation": "get_sales_paymentSalesTranscationReportTable",
+    "actionAccess": [["report", "read"]],
+    "readOnlyGuide": "Ask your shop admin for access to payment reports.",
+    "guide": "Open Reports → Money and select the branch and dates.\nChoose Apply and check Sale Payment Transactions."
+  },
+  {
+    "page": "sales/new",
+    "aliases": ["retail sale entry"],
+    "guide": "Open Sales → New Sale. Select the customer if needed and add the items.\nCheck the total, choose Pay and confirm the payment before completing the sale."
+  },
+  {
+    "page": "sales/new",
+    "aliases": ["park and resume checkout"],
+    "guide": "In New Sale, choose Park Sale to save the cart without payment.\nTo resume, open Parked and select the bill."
+  },
+  {
+    "page": "sales/new",
+    "aliases": ["unpaid checkout options"],
+    "guide": "To finish later, choose Park Sale in New Sale.\nFor a credit sale, select a customer allowed to pay later and check the amount due before saving."
+  },
+  {
+    "page": "sales/new",
+    "aliases": ["credit checkout directions"],
+    "guide": "In New Sale, select a customer allowed to pay later and add the items.\nOpen Pay, enter 0 in Pay amount and check that Due shows the full total before saving."
+  },
+  {
+    "page": "sales/new",
+    "aliases": ["empty stock checkout"],
+    "guide": "Check the product and outlet in Items. If stock was received, record the receipt first.\nOtherwise, offer an available alternative or wait for stock."
+  },
+  {
+    "page": "sales/new",
+    "aliases": ["split checkout directions"],
+    "guide": "In New Sale → Pay, enter the amount received for each payment method. Check that the amounts add up before completing the sale.\nIf only one method is available, check Accept Split Payments in Core Settings → Payments."
+  },
+  {
+    "page": "sales/new",
+    "aliases": ["cash checkout directions"],
+    "guide": "Open New Sale → Pay and choose Cash. Enter the amount received under Tender.\nCheck Return balance, give any change and complete the sale."
+  },
+  {
+    "page": "sales/new",
+    "aliases": ["card checkout directions"],
+    "guide": "In New Sale, check the total and choose Pay → Card.\nConfirm the payment on the card terminal before completing the sale."
+  },
+  {
+    "page": "sales/new",
+    "aliases": ["upi checkout directions"],
+    "guide": "In New Sale, check the total and choose Pay → UPI.\nVerify the payment in your merchant account before completing the sale."
+  },
+  {
     "page": "sales/new",
     "aliases": ["walk in billing"],
     "guide": "Yes. For a paid sale, use the outlet’s default Walk-in customer in New Sale.\nChoose a saved customer if they will owe a balance."

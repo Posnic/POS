@@ -137,6 +137,70 @@ function branchDirections(topic) {
 
 // General checkout instructions only. Keep identified bills, vendor payments
 // and commands in their own lookup, payment and printing workflows.
+// Match a whole request for retail instructions. Keep real baskets, named
+// invoices, amounts and mixed instructions with their transaction handlers.
+function retailCheckoutDirections(topic) {
+  const request =
+    /^(?:how (?:to|(?:do|can|should) (?:i|we))|where (?:do|can) (?:i|we)|steps to) (.+)$/.exec(
+      topic
+    )?.[1];
+  if (!request) return;
+  if (
+    /^(?:check|find|view|see|open) (?:the )?(?:sale |sales )?payment (?:history|transactions|report)$/.test(
+      request
+    )
+  )
+    return 'sale payment history';
+  if (
+    /^(?:do (?:the )?billing|bill (?:a |the )?customer)$/.test(request) ||
+    (topic.startsWith('where ') &&
+      /^(?:make|create|add|start|record|enter) (?:a )?(?:new )?(?:sale|bill|sales invoice)$/.test(
+        request
+      ))
+  )
+    return 'retail sale entry';
+  if (
+    /^(?:park|hold|pause|resume|retrieve) (?:a |the )?(?:parked |held )?(?:sale|bill|cart|transaction)$/.test(
+      request
+    )
+  )
+    return 'park and resume checkout';
+  if (
+    /^(?:sell|(?:record|create|make|complete) (?:a )?(?:sale|bill)) without (?:taking |collecting )?payment$/.test(
+      request
+    )
+  )
+    return 'unpaid checkout options';
+  if (
+    /^(?:sell on credit|(?:make|create|record|enter) (?:a )?(?:credit sale|sale on credit))$/.test(
+      request
+    )
+  )
+    return 'credit checkout directions';
+  if (
+    /^(?:sell|(?:record|make|create) (?:a )?sale) (?:when|if|with) (?:stock is zero|no stock|zero stock|an? (?:item|product) is out of stock)$/.test(
+      request
+    )
+  )
+    return 'empty stock checkout';
+  if (
+    /^(?:split(?: (?:the |a )?(?:payment|tender)|(?= between ))|(?:do|take|accept|record|process|make) (?:a )?split (?:payment|sale))(?: (?:by|between|using|with) (?:cash|card|upi)(?: and (?:cash|card|upi)){1,2})?$/.test(
+      request
+    )
+  )
+    return 'split checkout directions';
+  const tender =
+    /^(?:pay (?:via|by|with|in)|accept|take) (cash|card|upi)$/.exec(request) ||
+    /^(?:take|accept|record|process|enter) (?:a |the )?(?:(cash|card|upi) payment|payment (?:via|by|with|in) (cash|card|upi))$/.exec(
+      request
+    ) ||
+    /^(?:make|record|create|complete|enter|process) (?:a |an )?(?:(card|upi) sale|(?:sale|bill) (?:by|via|with|using) (card|upi))$/.exec(
+      request
+    );
+  const method = tender?.[1] || tender?.[2];
+  return method && method + ' checkout directions';
+}
+
 function checkoutDirections(topic) {
   if (
     /\d/.test(topic) ||
@@ -716,7 +780,12 @@ async function answer(req, question, extensions = visibleExtensions) {
   }
   const attendance = attendanceControl(question);
   if (attendance) return attendanceDirections(req, attendance);
-  const destination = workflowDirections(directionQuestion(question));
+  const helpTopic = directionQuestion(question);
+  if (!req.assistAccess?.restaurant && req.body?.client?.surface !== 'mobile') {
+    const retail = retailCheckoutDirections(helpTopic);
+    if (retail) return pageDirections(question, req.user, req.assistFeatureValues, retail);
+  }
+  const destination = workflowDirections(helpTopic);
   const trackingGuide =
     destination && helpWorkflows.find((w) => w.requiresTracking && w.aliases.includes(destination));
   if (trackingGuide) {
