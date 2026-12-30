@@ -6442,5 +6442,8 @@
   "lang_sl_pending": "A nyomtatási feladat várakozik. Újbóli nyomtatás előtt ellenőrizze a nyomtatót és a nyomtatási sort.",
   "lang_po_converted_copy": "Legfeljebb 20 oldalas PDF-fájlok. Csak az átalakított példányt mentjük. Őrizze meg az eredetit.",
   "lang_purchase_stock_hint": "Törölje a jelölést, ha ezeket a tételeket már hozzáadta a Quick Stock vagy a Készlet menüben.",
-  "lang_purchase_stock_separate": "Készlet külön rögzítve"
+  "lang_purchase_stock_separate": "Készlet külön rögzítve",
+  "lang_register_close_unconfirmed": "A zárás nincs megerősítve. Újabb kísérlet előtt ellenőrizze a pénztárat.",
+  "lang_register_count_precision": "Adjon meg nemnegatív összeget. A tizedesjegyek maximális száma",
+  "lang_register_count_unconfirmed": "A számlálás nincs megerősítve. Töltse be újra a pénztárat, és ellenőrizze a mentett összeget."
 }

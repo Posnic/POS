@@ -6442,5 +6442,8 @@
   "lang_sl_pending": "Štampanje je na čekanju. Provjerite štampač i red za štampanje prije ponovnog štampanja.",
   "lang_po_converted_copy": "PDF datoteke do 20 stranica. Čuva se samo konvertovana kopija. Sačuvajte original.",
   "lang_purchase_stock_hint": "Uklonite kvačicu ako ste ove artikle već dodali putem Quick Stock ili u zalihama.",
-  "lang_purchase_stock_separate": "Zalihe su evidentirane zasebno"
+  "lang_purchase_stock_separate": "Zalihe su evidentirane zasebno",
+  "lang_register_close_unconfirmed": "Zatvaranje nije potvrđeno. Provjerite kasu prije ponovnog pokušaja.",
+  "lang_register_count_precision": "Unesite iznos koji nije negativan. Najviše decimalnih mjesta",
+  "lang_register_count_unconfirmed": "Brojanje nije potvrđeno. Ponovo učitajte kasu i provjerite sačuvani iznos."
 }

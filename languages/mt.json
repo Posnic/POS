@@ -6442,5 +6442,8 @@
   "lang_sl_pending": "L-istampar għadu pendenti. Iċċekkja l-istampatur u l-kju qabel terġa’ tipprintja.",
   "lang_po_converted_copy": "Fajls PDF sa 20 paġna. Tinżamm biss kopja maqluba għal format ieħor. Żomm l-oriġinal.",
   "lang_purchase_stock_hint": "Neħħi l-marka jekk diġà żidt dawn l-oġġetti fi Quick Stock jew fl-Inventarju.",
-  "lang_purchase_stock_separate": "L-istokk ġie rreġistrat separatament"
+  "lang_purchase_stock_separate": "L-istokk ġie rreġistrat separatament",
+  "lang_register_close_unconfirmed": "L-għeluq ma ġiex ikkonfermat. Iċċekkja l-kaxxa qabel terġa’ tipprova.",
+  "lang_register_count_precision": "Daħħal ammont mhux negattiv. Numru massimu ta’ postijiet deċimali",
+  "lang_register_count_unconfirmed": "L-għadd ma ġiex ikkonfermat. Erġa’ tella’ l-kaxxa u ċċekkja l-ammont issejvjat."
 }

@@ -1,5 +1,5 @@
-const { isReplica } = require('../utils/register-authority');
 const registerLinkId = require('../utils/register-link');
+const { isReplica } = require('../utils/register-authority');
 const accountAuthority = require('../utils/account-authority');
 const { searchPattern } = require('../utils/safe-search');
 const { Schema, Types } = require('mongoose');
@@ -697,38 +697,50 @@ class BranchModel {
 
       // Resolve links before choosing a session. An empty assignment list
       // means unrestricted. Never restore a removed or unassigned register.
+      const managed = Boolean(process.env.POSNIC_MANAGED_PROFILE);
       let offered = registerData;
       if (
+        managed &&
+        (!user?._id ||
+          !user.license ||
+          branch.disabled === true ||
+          branch.activate === false ||
+          branch.isActive === false ||
+          branch.is_active === false)
+      ) {
+        offered = [];
+      } else if (
         user?._id &&
         user.license &&
-        (process.env.POSNIC_MANAGED_PROFILE ||
-          !accountAuthority.storeManagerType(String(user.usertype || '').toLowerCase()))
+        (managed || !accountAuthority.storeManagerType(String(user.usertype || '').toLowerCase()))
       ) {
-        const actor = await this.model.db
-          .collection('users')
-          .findOne(
-            { _id: new Types.ObjectId(user._id), license: new Types.ObjectId(user.license) },
-            { projection: { registers: 1 } }
-          );
-        if (
-          process.env.POSNIC_MANAGED_PROFILE &&
-          (!actor || (actor.registers != null && !Array.isArray(actor.registers)))
-        ) {
+        const actor = await this.model.db.collection('users').findOne(
+          {
+            _id: new Types.ObjectId(user._id),
+            license: new Types.ObjectId(user.license),
+            ...(managed
+              ? {
+                  ...require('../utils/tenant-context').activeAssignment(user.license),
+                  activate: true,
+                  'branch_access.branch_id': { $in: [branch._id, String(branch._id)] },
+                }
+              : {}),
+          },
+          { projection: { registers: 1 } }
+        );
+        if (!actor || (actor.registers != null && !Array.isArray(actor.registers))) {
           offered = [];
-        } else if (Array.isArray(actor?.registers) && actor.registers.length) {
+        } else if (actor.registers?.length) {
           const allowed = new Set(actor.registers.map(registerLinkId));
           offered = registerData.filter((row) => allowed.has(row.register_id));
         }
       }
-      if (process.env.POSNIC_MANAGED_PROFILE) {
-        offered =
-          user?._id && user.license
-            ? await require('../utils/managed-profile').assignedRegisters(
-                this.model.db,
-                branchId,
-                offered
-              )
-            : [];
+      if (managed && offered.length) {
+        offered = await require('../utils/managed-profile').assignedRegisters(
+          this.model.db,
+          branchId,
+          offered
+        );
       }
       const enabled = branch.cash_register_enable !== false;
       const mine = enabled ? offered.filter((row) => row.resume_session_id) : [];

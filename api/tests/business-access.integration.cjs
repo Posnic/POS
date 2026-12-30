@@ -2306,6 +2306,44 @@ test('website read grant is pinned, cannot rotate, write or outlive administrato
     read.branchIds
   );
   assert.equal(shops[0].actions.includes('transfers'), false);
+  const comparison = {
+    version: 'cash-sale-v1', businessId: String(f.license), branchId: read.branchIds[0],
+    saleId: String(new ObjectId()), itemId: String(new ObjectId()), movementId: String(new ObjectId()),
+    drawerId: String(new ObjectId()), saleAt: Date.now(), drawerAt: Date.now() - 60000,
+    number: 'QUICK-11', currency: 'INR', digits: 2, units: 3,
+    billedMinor: 41400, taxMinor: 1400, expectedMinor: 42400, countedMinor: 42200,
+  };
+  const compare = (body, suffix = '') =>
+    fetch(base + '/api/business/v1/owner/v1/recovery/compare' + suffix, {
+      method: 'POST',
+      headers: {
+        'x-forwarded-proto': 'https',
+        'x-forwarded-for': '192.0.2.38',
+        authorization: 'Bearer ' + value.token,
+        'content-type': 'application/json',
+      },
+      body: JSON.stringify(body),
+    });
+  const previous = process.env.POSNIC_OWNER_RECOVERY_COMPARE;
+  try {
+    delete process.env.POSNIC_OWNER_RECOVERY_COMPARE;
+    assert.equal((await compare(comparison)).status, 403);
+    process.env.POSNIC_OWNER_RECOVERY_COMPARE = '1';
+    const result = await compare(comparison);
+    assert.equal(result.status, 200);
+    assert.equal(result.headers.get('cache-control'), 'no-store');
+    assert.deepEqual(await result.json(), {
+      receipt: 'missing', shift: 'missing', stock: 'missing', reviewRequired: true,
+    });
+    assert.equal((await compare({ ...comparison, branchId: String(new ObjectId()) })).status, 403);
+    assert.equal((await compare({ ...comparison, copy: {} })).status, 422);
+    assert.equal((await compare({ ...comparison, extra: 'unexpected' })).status, 422);
+    assert.equal((await compare(comparison, '?extra=1')).status, 422);
+    assert.equal((await http('owner/v1/transfers', 'POST')).status, 403);
+  } finally {
+    if (previous === undefined) delete process.env.POSNIC_OWNER_RECOVERY_COMPARE;
+    else process.env.POSNIC_OWNER_RECOVERY_COMPARE = previous;
+  }
   assert.equal((await http('owner/v1/stock?branchId=' + new ObjectId() + '&q=tea')).status, 403);
   for (const path of [
     'owner/v1/transfers',

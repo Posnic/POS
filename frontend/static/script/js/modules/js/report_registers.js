@@ -359,7 +359,8 @@ PosnicPro.registerproductreport = {
                 busy.remove();
                 if (!current()) return;
                 if (response?.type === 'success' && response.data) {
-                    var currency = PosnicPro.local.get('currencySign');
+                    const historyCode = PosnicPro.registerreport.historyCurrency(response.data.common_details || {});
+                    const currency = $('<span>').text(historyCode).html();
                     $('.clear_register_text').html('');
                     $('.clear_register_value').html(currency + '&nbsp;<span class="number">0.00</span>');
                     const commonData = response.data.common_details;
@@ -428,7 +429,7 @@ PosnicPro.registerproductreport = {
                     let difference = commonData.difference;
                     $("#register_report_expected").html(currency + '&nbsp;<span class="number">' + expectedval_data + '</span>');
                     $("#register_report_actual").html(counted_amount == null ? "—" : currency + '&nbsp;<span class="number">' + counted_amount + '</span>');
-                    $("#register_report_difference").text(difference == null ? "—" : currency + " " + difference.toFixed(commonData.digits));
+                    $("#register_report_difference").text(difference == null ? "—" : historyCode + " " + difference.toFixed(commonData.digits));
                     $("#register_report_transaction").html(count);
                     $("#register_report_totalamount").html(currency + '&nbsp;<span class="number">' + total + '</span>');
                     $("#register_report_recived").html(currency + '&nbsp;<span class="number">' + recive_payement + '</span>');
@@ -444,6 +445,7 @@ PosnicPro.registerproductreport = {
                             "registerName": register_name,
                             "openDate": opendate,
                             "closeDate": closedate,
+                            "currency": historyCode,
                             "startingAmount": opening,
                             "cashIn": cashin,
                             "cashOut": cashout,

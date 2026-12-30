@@ -359,9 +359,11 @@ class RegisterRepository {
 
       // A history page can span a change of currency or contain pre-upgrade
       // shifts with no stored currency. Keep each row, never sum unlike units.
-      const mixed = list.some(
-        (row) => row.currencyCode !== list[0].currencyCode || row.digits !== list[0].digits
-      );
+      const mixed =
+        (list.length > 1 && !list[0].currencyCode) ||
+        list.some(
+          (row) => row.currencyCode !== list[0].currencyCode || row.digits !== list[0].digits
+        );
       const paymentData = mixed ? [] : rangeSummary(registers).sale_details;
       if (
         !mixed &&
@@ -973,8 +975,8 @@ class RegisterRepository {
           message: SUCCESS_MESSAGES.REGISTER_CASHDETAIL_UPDATED,
         };
       }
-      const available = tally(row, money).get('cash') + incoming;
-      if (outgoing && outgoing > available)
+      const available = BigInt(tally(row, money).get('cash')) + BigInt(incoming);
+      if (outgoing && BigInt(outgoing) > available)
         return {
           status: false,
           statusCode: 409,
@@ -983,6 +985,7 @@ class RegisterRepository {
       // Compare both journals so racing paid-outs cannot spend the same cash.
       for (const field of [
         'cashInOutDetail',
+        'cashMovementRevision',
         'invoice_collections',
         'cashin_amount',
         'cashout_amount',
@@ -1022,7 +1025,11 @@ class RegisterRepository {
         ...this.activeTillFilter(data),
       };
       const row = await collection.findOne(filter);
-      const index = Number(data.index);
+      const index =
+        typeof data.index === 'number' ||
+        (typeof data.index === 'string' && /^\d+$/.test(data.index))
+          ? Number(data.index)
+          : NaN;
       const entries = row?.cashInOutDetail;
       const original = entries?.[index];
       const reason = typeof data.reason === 'string' ? data.reason.trim() : '';
@@ -1030,6 +1037,8 @@ class RegisterRepository {
         !Number.isSafeInteger(index) ||
         index < 0 ||
         !original ||
+        (data.movement_id != null && original.movement_id !== data.movement_id) ||
+        (data.movement_revision ?? 0) !== (row.cashMovementRevision ?? 0) ||
         original.legacy_summary ||
         original.reversal_of != null ||
         entries.some((entry) => entry?.reversal_of === index) ||
@@ -1218,6 +1227,7 @@ class RegisterRepository {
           'register_sales',
           'invoice_collections',
           'cashInOutDetail',
+          'cashMovementRevision',
           'cashin_amount',
           'cashout_amount',
           'opening_float',
@@ -1361,7 +1371,7 @@ class RegisterRepository {
           register_status: REGISTER_STATUS.OPENED,
         },
         {
-          projection: fields,
+          projection: { ...fields, cashMovementRevision: 1, cashin_amount: 1, cashout_amount: 1 },
           sort: { date: -1 },
         }
       );

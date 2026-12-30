@@ -1711,7 +1711,8 @@
     "src/repositories/invoice.repository.js"
   ],
   "Invalid item": [
-    "src/repositories/item.repository.js"
+    "src/repositories/item.repository.js",
+    "src/repositories/sale.repository.js"
   ],
   "Invalid knowledge page.": [
     "src/controllers/ask-posnic.controller.js"
@@ -4658,5 +4659,20 @@
   ],
   "¿A qué hora abrió hoy esta tienda? Indica la hora local (por ejemplo, 08:00) o elige Hoy para consultar el día completo.": [
     "src/services/ask-posnic-routing.js"
+  ],
+  "Bill saved. Do not collect again. Check Sales History, stock and the register.": [
+    "src/services/sale.service.js"
+  ],
+  "Enter a reason of up to 500 characters before closing another till.": [
+    "src/repositories/register.repository.js"
+  ],
+  "Invalid refund preview request": [
+    "src/repositories/sale.repository.js"
+  ],
+  "Refresh the register and verify totals before closing.": [
+    "src/repositories/register.repository.js"
+  ],
+  "Register changed. Refresh and review the cash count before closing.": [
+    "src/repositories/register.repository.js"
   ]
 }

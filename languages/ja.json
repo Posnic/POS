@@ -6445,5 +6445,8 @@
   "lang_sl_pending": "印刷待ちです。再印刷する前にプリンターと印刷キューを確認してください。",
   "lang_po_converted_copy": "PDFは20ページまでです。変換後のコピーのみが保存されます。元のファイルは保管してください。",
   "lang_purchase_stock_hint": "Quick Stock または在庫管理でこれらの商品を追加済みの場合はチェックを外してください。",
-  "lang_purchase_stock_separate": "在庫は別途記録済みです"
+  "lang_purchase_stock_separate": "在庫は別途記録済みです",
+  "lang_register_close_unconfirmed": "締め処理を確認できませんでした。再試行する前にレジを確認してください。",
+  "lang_register_count_precision": "0 以上の金額を入力してください。小数点以下の最大桁数",
+  "lang_register_count_unconfirmed": "集計を確認できませんでした。レジを再読み込みして、保存された金額を確認してください。"
 }

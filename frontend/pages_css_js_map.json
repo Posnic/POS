@@ -234,6 +234,7 @@
             "static/style/plugins/select2/select2.css",
             "static/style/css/jquery.toast.min.css",
             "static/style/css/bootstrap.min.css",
+            "static/style/plugins/select2/select2.css",
             "static/style/css/icons.min.css",
             "static/style/css/modules/font.css",
             "static/style/scss/style.scss",
@@ -382,6 +383,7 @@
         "css": [
             "static/style/plugins/select2/select2.css",
             "static/style/css/bootstrap.min.css",
+            "static/style/plugins/select2/select2.css",
             "static/style/css/jquery.toast.min.css",
             "static/style/css/modules/font.css",
             "static/style/scss/style.scss",

@@ -183,4 +183,4 @@ async function retire(db, scope, stock) {
   await db.collection('items').bulkWrite(requests, { ordered: false });
 }
 
-module.exports = { plan, reserve, finish, retire };
+module.exports = { itemScope, plan, reserve, finish, retire };

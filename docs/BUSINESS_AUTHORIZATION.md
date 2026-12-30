@@ -21,6 +21,33 @@ Only `admin` and `super_admin` in the canonical usertype (or legacy role when us
 
 Context validates configured currency and timezone instead of silently guessing them. More than 100 branch memberships require configuration/support before authorization. TTL indexes remove expired authorization/session records; expiry is also checked on every operation, independently of TTL cleanup.
 
+## Recovered cash receipt comparison
+
+The account service may call `POST /api/business/v1/owner/v1/recovery/compare`
+over HTTPS with its managed read-only Business bearer session. The service is
+disabled unless `POSNIC_OWNER_RECOVERY_COMPARE=1`. The installation owner
+needs overview, tender and stock access to the selected branch. Keep the
+backup itself on the originating machine. Send only a JSON object with
+these 17 fields and no query parameters.
+
+| Fields | Value |
+| --- | --- |
+| `version` | `cash-sale-v1` |
+| `businessId`, `branchId`, `saleId`, `drawerId`, `movementId`, `itemId` | 24 lowercase hexadecimal characters per ID |
+| `currency`, `digits` | Three uppercase letters and 0–3 decimal places matching the branch |
+| `number` | Receipt reference of 1–128 ASCII letters, digits, underscores, periods, slashes or hyphens |
+| `saleAt`, `drawerAt` | Positive integer epoch milliseconds for the sale and drawer record. The drawer timestamp cannot follow the sale. |
+| `units` | Positive whole units of one non-variant item |
+| `billedMinor`, `taxMinor`, `expectedMinor`, `countedMinor` | Nonnegative integer minor units |
+
+Only paid cash receipts without returns qualify. The result reports
+`receipt`, `shift` and `stock` independently as `matched`, `missing` or
+`conflict`, with `reviewRequired` always true. The service reads sales,
+closed registers and stock logs from the authorized business database.
+There are no new sync collections, writes or automatic replays. A missing
+record may still be offline. Review on the originating till before acting.
+A disabled feature or denied scope returns 403. Unsupported data returns 422.
+
 ## Validation and remaining integration
 
 `node --test tests/business-access.integration.cjs` runs locally against a disposable MongoDB instance and real HTTP routes. It covers proof binding, concurrent exchange/rotation, hashed token storage, POS isolation, current ACL/branch changes, cross-license access, expiry, revocation and browser consent protection. No additional CI job or trigger is required.

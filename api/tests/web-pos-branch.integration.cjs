@@ -18,6 +18,10 @@ test('only an explicit allowed switch moves a registered Web POS till', async (t
   });
   await mongoose.connect(mongo.getUri('session_branch_test'));
   const { db } = mongoose.connection;
+  // Controllers also use the native driver. Keep both paths on this disposable database.
+  const base = require('../src/models/base.model');
+  base.mongoClient = mongoose.connection.getClient();
+  base.database = db;
   const license = new ObjectId();
   const id = new ObjectId();
   const [home, north, south] = Array.from({ length: 3 }, () => new ObjectId());
@@ -99,6 +103,14 @@ test('only an explicit allowed switch moves a registered Web POS till', async (t
     assert.equal(res.code, 403);
     assert.equal((await rows.findOne(filter)).branch, String(north));
     assert.equal(req.session.register_id, 'north-register');
+    // Browser registration alone must isolate the working outlet even when
+    // the separate managed-branch rollout is disabled.
+    delete process.env.POSNIC_SESSION_BRANCH_LICENSE;
+    req.body = { branch_no: String(south) };
+    await controller.changeBranch(req, res);
+    assert.equal(res.code, 200);
+    assert.equal((await rows.findOne(filter)).branch, String(south));
+    assert.equal(String((await users.findOne({ _id: id })).branch_id), String(home));
     req.body = { branch_no: String(home) };
     await controller.changeBranch(req, res);
     assert.equal(res.code, 200, res.body?.message);

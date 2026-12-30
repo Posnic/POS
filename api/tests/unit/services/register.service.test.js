@@ -582,6 +582,41 @@ describe('RegisterService', () => {
   describe('getRegisterReportPdfDetails', () => {
     const INPUT_DATA = { register_id: REGISTER_ID };
 
+    test.each([
+      [136.5, -1.5],
+      [138, 0],
+      [null, null],
+    ])('uses the cash snapshot for a split shift counted at %s', async (counted, variance) => {
+      repo.getRegisterReportDetailsPage.mockResolvedValue({
+        status: true,
+        data: {
+          common_details: {
+            opening_float: 100,
+            expected_cash: 138,
+            counted_amount: counted,
+            difference: variance,
+            transactions: 3,
+            refunds: 7,
+          },
+          cash_details: [{ cashin_amount: 5, cashout_amount: 12 }],
+          sale_details: [
+            { payment_mode: 'Cash', sale_total: 45 },
+            { payment_mode: 'CreditCard', sale_total: 30 },
+          ],
+        },
+      });
+
+      const result = await service.getRegisterReportPdfDetails(INPUT_DATA);
+      expect(result.data.calculated).toMatchObject({
+        expectedval_data: 138,
+        counted_amount: counted,
+        difference: variance,
+        register_report_CreditCard: 30,
+        count: 3,
+        refund: 7,
+      });
+    });
+
     // ── Early-return when upstream fails ─────────────────────────────────────
     test('returns upstream result immediately when status is false', async () => {
       const failResult = { status: false, data: null, message: 'not found' };

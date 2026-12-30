@@ -6445,5 +6445,8 @@
   "lang_sl_pending": "列印工作正在等候。請先檢查印表機和列印佇列，再重新列印。",
   "lang_po_converted_copy": "PDF 檔案最多 20 頁。系統僅儲存轉換後的副本。請保留原始檔案。",
   "lang_purchase_stock_hint": "如果已透過 Quick Stock 或庫存管理新增這些品項，請取消勾選。",
-  "lang_purchase_stock_separate": "庫存已另外記錄"
+  "lang_purchase_stock_separate": "庫存已另外記錄",
+  "lang_register_close_unconfirmed": "尚未確認關帳。請先檢查收銀機再重試。",
+  "lang_register_count_precision": "請輸入非負金額。最大小數位數",
+  "lang_register_count_unconfirmed": "尚未確認清點結果。請重新載入收銀機並核對已儲存的金額。"
 }
