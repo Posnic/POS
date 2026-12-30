@@ -47,6 +47,15 @@
   "lang_lv__count_confirmed": "محفوظ ({count})",
   "lang_lv_issues_to_review_count": "مسئلہ ({count})",
   "lang_lv_apply_count_changes": "تبدیلیاں لاگو کریں ({count})",
+  "lang_register_closed_by": "بند کرنے والا",
+  "lang_register_print_unknown": "پرنٹ کرنے سے پہلے رجسٹر کی محفوظ رپورٹ دیکھیں۔",
+  "lang_register_session": "سیشن",
+  "lang_register_close_reason": "نقد رقم میں فرق کی وجہ",
+  "lang_register_close_unconfirmed": "بند ہونے کی تصدیق نہیں ہوئی۔ دوبارہ کوشش سے پہلے کیش رجسٹر دیکھیں۔",
+  "lang_register_count_precision": "صفر یا زیادہ رقم درج کریں۔ اعشاریے کے بعد زیادہ سے زیادہ ہندسے",
+  "lang_register_count_unconfirmed": "گنتی کی تصدیق نہیں ہوئی۔ کیش رجسٹر دوبارہ لوڈ کریں اور محفوظ رقم دیکھیں۔",
+  "lang_verify_cash_entry": "دوبارہ کوشش سے پہلے نقد لین دین دیکھیں۔",
+  "lang_read_only": "صرف پڑھیں",
   "lang_invoice_caption": "خریداری کا شکریہ! یہ رہا آپ کا بل۔",
   "lang_invoice_attachment": "منسلک PDF",
   "lang_invoice_pdf_link": "PDF ڈاؤن لوڈ لنک",
@@ -5714,5 +5723,7 @@
   "lang_purchase_stock_hint": "اگر یہ اشیا پہلے ہی Quick Stock یا انوینٹری میں شامل کر چکے ہیں تو نشان ہٹا دیں۔",
   "lang_purchase_stock_separate": "اسٹاک الگ درج کیا گیا",
   "lang_sl_label_position": "{total} میں سے لیبل {current}",
-  "lang_sl_pending": "پرنٹ کا کام زیر التوا ہے۔ دوبارہ پرنٹ کرنے سے پہلے پرنٹر اور پرنٹ کی قطار دیکھیں۔"
+  "lang_sl_pending": "پرنٹ کا کام زیر التوا ہے۔ دوبارہ پرنٹ کرنے سے پہلے پرنٹر اور پرنٹ کی قطار دیکھیں۔",
+  "lang_currency_not_recorded": "کرنسی درج نہیں ہے",
+  "lang_register_currency_conflict": "ان شفٹوں کی کرنسی مختلف ہے یا اس کی تفصیل موجود نہیں۔ ہر شفٹ الگ دیکھیں یا مختصر مدت منتخب کریں۔"
 }

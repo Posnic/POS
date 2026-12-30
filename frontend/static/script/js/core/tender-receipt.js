@@ -35,6 +35,16 @@
         return parseFloat(String(value == null ? '' : value).replace(/,/g, '')) || 0;
     }
 
+    function previewTime(sale) {
+        var zone = PosnicPro.timeZone && PosnicPro.timeZone();
+        if (!zone || !moment.tz || !moment.tz.zone(zone)) return moment();
+        var value = sale.checkoutDate && sale.checkoutDate();
+        // The edit picker keeps terminal wall time. New checkouts supply an instant.
+        var stamp = $('#time-format').hasClass('commonEditDate')
+            ? moment(value, ['YYYY/MM/DD hh:mm A', 'YYYY/MM/DD h:mm A'], 'en', true)
+            : moment(value, moment.ISO_8601, true);
+        return (stamp.isValid() ? stamp : moment()).tz(zone);
+    }
     function cartData(branch) {
         var sale = PosnicPro.sales;
         var saved = sale.paymentOnlyMode && sale.EditRecentSaleParams;
@@ -78,7 +88,7 @@
         return $.extend({}, branch, {
             items: items, items_return: [], sales_id: '',
             receipt_date_order: PosnicPro.local.get('client_dateformat') === 'mm/dd/yyyy' ? 'mdy' : 'dmy',
-            created_date: moment().format((PosnicPro.local.get('client_dateformat') === 'mm/dd/yyyy'
+            created_date: previewTime(sale).format((PosnicPro.local.get('client_dateformat') === 'mm/dd/yyyy'
                 ? 'MM/DD/YYYY' : 'DD/MM/YYYY') + ' h:mm A'),
             customer_name: $('#sales_new_customer_name').val() || '',
             customer_phone: $('#sales_new_customer_phone').val() || '',

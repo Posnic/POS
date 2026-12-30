@@ -47,6 +47,15 @@
   "lang_lv__count_confirmed": "Disimpan ({count})",
   "lang_lv_issues_to_review_count": "Masalah ({count})",
   "lang_lv_apply_count_changes": "Gunakan perubahan ({count})",
+  "lang_register_closed_by": "Ditutup oleh",
+  "lang_register_print_unknown": "Semak laporan daftar tunai yang disimpan sebelum mencetak.",
+  "lang_register_session": "sesi",
+  "lang_register_close_reason": "Sebab perbezaan tunai",
+  "lang_register_close_unconfirmed": "Penutupan belum disahkan. Semak daftar tunai sebelum mencuba lagi.",
+  "lang_register_count_precision": "Masukkan jumlah sifar atau lebih. Bilangan maksimum tempat perpuluhan",
+  "lang_register_count_unconfirmed": "Kiraan belum disahkan. Muat semula daftar tunai dan semak jumlah yang disimpan.",
+  "lang_verify_cash_entry": "Semak pergerakan tunai sebelum mencuba lagi.",
+  "lang_read_only": "Baca sahaja",
   "lang_invoice_caption": "Terima kasih atas pembelian anda! Ini invois anda.",
   "lang_invoice_attachment": "Lampiran PDF",
   "lang_invoice_pdf_link": "Pautan muat turun PDF",
@@ -5714,5 +5723,7 @@
   "lang_purchase_stock_hint": "Nyahtanda jika item ini sudah ditambahkan dalam Quick Stock atau Inventori.",
   "lang_purchase_stock_separate": "Stok direkodkan secara berasingan",
   "lang_sl_label_position": "Label {current} daripada {total}",
-  "lang_sl_pending": "Cetakan belum selesai. Semak pencetak dan baris gilir sebelum mencetak semula."
+  "lang_sl_pending": "Cetakan belum selesai. Semak pencetak dan baris gilir sebelum mencetak semula.",
+  "lang_currency_not_recorded": "Mata wang tidak direkodkan",
+  "lang_register_currency_conflict": "Mata wang syif ini berbeza atau tidak direkodkan. Lihat setiap syif secara berasingan atau pilih tempoh yang lebih singkat."
 }

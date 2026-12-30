@@ -51,7 +51,24 @@ PosnicPro.sales = {
     },
     resetOrderRequest: function () {
         PosnicPro.sales._orderRequestId = null;
+        PosnicPro.sales._submissionClock = null;
         if (PosnicPro.sales.lineEdit) PosnicPro.sales.lineEdit._priceApprovalToken = null;
+    },
+    saveSubmission: function (params) {
+        var payload = JSON.parse(params.data);
+        var scope = JSON.stringify([API_URL, PosnicPro.local.get('branch_id_set'),
+            PosnicPro.local.get('userid'), payload.idempotencyKey]);
+        var picker = $('#time-format').val();
+        var clock = PosnicPro.sales._submissionClock;
+        // A live timestamp changes on every click. Keep the first instant for
+        // this request only. The journal still compares every submitted field.
+        if (clock && clock.scope === scope && picker === clock.picker) {
+            payload.date = clock.date;
+            params.data = JSON.stringify(payload);
+        }
+        var entry = PosnicPro.sales.submissionJournal().save(payload);
+        PosnicPro.sales._submissionClock = { scope: scope, picker: picker, date: payload.date };
+        return entry;
     },
     submissionJournal: function () {
         return window.PosnicOrderJournal.create(window.localStorage, function () {
@@ -4623,7 +4640,12 @@ PosnicPro.sales.addSale = {
             if (PosnicPro.local.get('enable_multi_payment') === 'enable') {
                 payment_mode_val = modes;
             } else if ($('.payment_mode').val() === '' && PosnicPro.local.get('table_options') === 'enable') {
-                payment_mode_val = '';
+                // Rendering additional methods can clear the radio values on a new bill.
+                // A paid counter order still has a selected tender. Keep kitchen tickets
+                // and explicitly unpaid orders pending until their actual settlement.
+                payment_mode_val = PosnicPro.sales.saleProcess !== 'KOT' && $('#unpaid_payment_toggle').is(':checked')
+                    ? ($('#payment_id .payment_mode:checked').attr('id') || '')
+                    : '';
             } else if ($('.payment_mode').val() === '') {
                 payment_mode_val = 'Cash';
             } else {
@@ -4716,7 +4738,7 @@ PosnicPro.sales.addSale = {
             PosnicPro.sales.guardDiscountApproval(params, function () {
             var savedSubmission;
             try {
-                savedSubmission = PosnicPro.sales.submissionJournal().save(JSON.parse(params.data));
+                savedSubmission = PosnicPro.sales.saveSubmission(params);
                 if (PosnicPro.orderRecovery) PosnicPro.orderRecovery.refresh();
                 if (savedSubmission.state === 'confirmed') {
                     throw new Error(PosnicPro.i18n.t('lang_submission_already_saved', 'This order was already saved. Refresh the sales list.'));
@@ -5128,6 +5150,7 @@ PosnicPro.sales.editSale = {
             SalesDocumentId = (PosnicPro.sales.salesExchange === true) ? PosnicPro.sales.refundSaleId : SalesDocumentId;
             var data = {
                 sale_process: process_status,
+                expected_return_count: PosnicPro.sales.EditRecentSaleParams.expected_return_count,
                 return_register_id: PosnicPro.sales.saleRegisterId(),
                 date: PosnicPro.sales.checkoutDate(),
                 sales_id: SalesDocumentId,
@@ -9095,6 +9118,8 @@ PosnicPro.sales.recentMenu = {
         });
         if (PosnicPro.sales.renderCharges) PosnicPro.sales.renderCharges();
         PosnicPro.sales.EditRecentSaleParams = {
+            expected_return_count: sale === 'return' && Array.isArray(result.items_return)
+                ? result.items_return.length : undefined,
             recorded_bill: Object.freeze({ sales_total: result.sales_total, updated_date: result.order_revision }),
             captain_payment_plan: result.captain_payment_plan,
             paid_bill_corrected: !!(result.paid_bill_corrections && result.paid_bill_corrections.length),
@@ -14325,7 +14350,9 @@ console.log('Weight machine integration loaded in sales.js');
 
 // Function to open register from sales page modal
 PosnicPro.sales.openRegisterFromSales = function () {
-    let registerName = $('#sales_choose_register_model').find(":selected").text();
+    const option = $('#sales_choose_register_model option:selected')[0];
+    if (!option || option.disabled) return false;
+    let registerName = option.dataset.name || option.text;
     let registerId = $('#sales_choose_register_model option:selected').val();
     
     if (!registerId) {
@@ -14336,6 +14363,7 @@ PosnicPro.sales.openRegisterFromSales = function () {
     let registerNameType = {
         register_name: registerName,
         register_Id: registerId,
+        resume_session_id: option.dataset.session || undefined,
         opening_float: $('#sales_opening_float').val()
     };
     

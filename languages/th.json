@@ -47,6 +47,15 @@
   "lang_lv__count_confirmed": "บันทึกไว้ ({count})",
   "lang_lv_issues_to_review_count": "ปัญหา ({count})",
   "lang_lv_apply_count_changes": "ใช้การเปลี่ยนแปลง ({count})",
+  "lang_register_closed_by": "ปิดโดย",
+  "lang_register_print_unknown": "ตรวจสอบรายงานเครื่องบันทึกเงินสดที่บันทึกไว้ก่อนพิมพ์",
+  "lang_register_session": "ช่วงบริการ",
+  "lang_register_close_reason": "เหตุผลที่เงินสดไม่ตรงกัน",
+  "lang_register_close_unconfirmed": "ยังไม่ได้รับการยืนยันการปิดกะ โปรดตรวจสอบเครื่องคิดเงินก่อนลองอีกครั้ง",
+  "lang_register_count_precision": "ป้อนจำนวนเงินตั้งแต่ศูนย์ขึ้นไป จำนวนตำแหน่งทศนิยมสูงสุด",
+  "lang_register_count_unconfirmed": "ยังไม่ได้รับการยืนยันยอดนับ โหลดเครื่องคิดเงินใหม่และตรวจสอบยอดที่บันทึกไว้",
+  "lang_verify_cash_entry": "ตรวจสอบรายการเงินสดก่อนลองอีกครั้ง",
+  "lang_read_only": "อ่านอย่างเดียว",
   "lang_invoice_caption": "ขอบคุณที่อุดหนุน! นี่คือใบแจ้งหนี้ของคุณ",
   "lang_invoice_attachment": "ไฟล์ PDF แนบ",
   "lang_invoice_pdf_link": "ลิงก์ดาวน์โหลด PDF",
@@ -5792,5 +5801,7 @@
   "lang_purchase_stock_hint": "เอาเครื่องหมายถูกออกหากเพิ่มรายการเหล่านี้ใน Quick Stock หรือคลังสินค้าแล้ว",
   "lang_purchase_stock_separate": "บันทึกสต็อกแยกแล้ว",
   "lang_sl_label_position": "ป้ายที่ {current} จาก {total}",
-  "lang_sl_pending": "งานพิมพ์รอดำเนินการ ตรวจสอบเครื่องพิมพ์และคิวก่อนพิมพ์อีกครั้ง"
+  "lang_sl_pending": "งานพิมพ์รอดำเนินการ ตรวจสอบเครื่องพิมพ์และคิวก่อนพิมพ์อีกครั้ง",
+  "lang_currency_not_recorded": "ไม่ได้บันทึกสกุลเงิน",
+  "lang_register_currency_conflict": "กะเหล่านี้ใช้สกุลเงินต่างกันหรือไม่มีข้อมูลสกุลเงิน ดูแต่ละกะแยกกันหรือเลือกช่วงวันที่สั้นลง"
 }
