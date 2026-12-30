@@ -1192,7 +1192,8 @@
     "src/repositories/invoice.repository.js"
   ],
   "Invalid item": [
-    "src/repositories/item.repository.js"
+    "src/repositories/item.repository.js",
+    "src/repositories/sale.repository.js"
   ],
   "Invalid loyalty tier": [
     "src/services/customer.service.js"
@@ -1214,6 +1215,9 @@
   ],
   "Invalid receiving ID": [
     "src/models/receiving.model.js"
+  ],
+  "Invalid refund preview request": [
+    "src/repositories/sale.repository.js"
   ],
   "Invalid return id": [
     "src/models/receiving.model.js",
@@ -2057,6 +2061,9 @@
   ],
   "Request body is too complex or invalid": [
     "src/middleware/no-mongo-operators.js"
+  ],
+  "Return history changed. Reopen the receipt and review the remaining items.": [
+    "src/repositories/sale.repository.js"
   ],
   "Return id is required": [
     "src/repositories/sale.repository.js"
