@@ -233,7 +233,7 @@ test('register export stops when another till replaces the full-page request',t=
   assert.equal(downloads,1);
 });
 
-test('range CSV preserves a signed cash shortage independently of card receipts', t => {
+test('range CSV preserves a signed cash shortage independently of card receipts', async t => {
   const {w,$,requests}=fixture(t);
   $('body').append(read('modules/registerReport.html'));
   $('#register_report_value').html('<option value="a" data-register-id="till" selected>Till</option>').val('a');
@@ -263,7 +263,8 @@ test('range CSV preserves a signed cash shortage independently of card receipts'
   const converter=core.slice(core.indexOf('    JSONToCSVConvertor: function'),core.indexOf('    /*Import files*/',core.indexOf('    JSONToCSVConvertor: function')));
   w.eval('Object.assign(PosnicPro,{'+converter+'});');
   let download;
-  w.HTMLAnchorElement.prototype.click=function(){download=decodeURI(this.getAttribute('href'));};
+  w.Blob=Blob;
+  w.PosnicPro.reportExport={_download(blob){download=blob;}};
   for (const [currencyCode,digits,scale] of [['JPY',0,1],['GBP',2,100],['KWD',3,1000]]) {
     w.PosnicPro.registerproductreport.registerproductreportTable('CSV');
     requests.at(-1).ok({type:'success',data:{
@@ -272,8 +273,8 @@ test('range CSV preserves a signed cash shortage independently of card receipts'
       sale_details:[{payment_mode:'Cash',sale_total:10/scale},{payment_mode:'CreditCard',sale_total:20/scale},
         {payment_mode:'Pending',sale_total:5/scale}],
     }});
-    const [header,values]=download.slice('data:text/csv;charset=utf-8,'.length).split('\r\n');
-    const cell=name=>values.split(',')[header.split(',').indexOf(name)];
+    const [header,values]=(await download.text()).split('\r\n');
+    const cell=name=>values.split(',')[header.split(',').indexOf(JSON.stringify(name))];
     assert.deepEqual(['currency','totalSale','paymentReceived','netSale'].map(cell),
       [JSON.stringify(currencyCode),String(33/scale),String(31/scale),String(30/scale)]);
   }
