@@ -257,7 +257,8 @@ const processSale = async (
     )
       return { status: false, message: 'Unsupported decision preview' };
     // Name-only checkout keeps a bill snapshot without inventing a customer account.
-    if (!data.customer_id && [true, 'true'].includes(data.partial_check))
+    // Quick Sale checks the whole manual tender after the original request lookup.
+    if (!data.quick_sale && !data.customer_id && [true, 'true'].includes(data.partial_check))
       return { status: false, message: 'Choose a saved customer for customer credit.' };
     // 1. Basic Validation
     if ((parseFloat(data.sales_total) || 0) < 0) {
@@ -322,6 +323,56 @@ const processSale = async (
       if (existing) return await savedAnswer(existing._id, existing.sales_id, true);
     }
 
+    const missingItemOutcome =
+      !preview && id === '' && typeof data.idempotencyKey === 'string' && data.idempotencyKey.trim()
+        ? { submission_outcome: 'not_saved', request_id: data.idempotencyKey }
+        : null;
+    let quickDocument;
+    if (data.quick_sale) {
+      const counterBranch = context.branchSettings;
+      const refuse = (message) => ({ status: false, data: missingItemOutcome, message });
+      if (
+        !context.counterCheckout ||
+        id !== '' ||
+        process !== 'Add' ||
+        extensionStock ||
+        context.outletUnavailable ||
+        !context.quickSaleAllowed ||
+        !counterBranch?._id ||
+        String(counterBranch._id) !== String(branchId) ||
+        String(counterBranch.license) !== String(licenseId)
+      )
+        return refuse('Quick sale is not permitted.');
+      const quick = require('./quick-sale');
+      const db = await BaseModel.getDb();
+      const config = await quick.configuration(db, counterBranch);
+      const error = quick.validate(config, data);
+      if (error) return refuse(error);
+      if (
+        counterBranch.cash_register_enable !== false &&
+        counterBranch.register?.length &&
+        !data.register_id
+      )
+        return refuse('Open or resume a register at this outlet before taking payment.');
+      // Ignore an old till selection only for a newly submitted Quick Sale at a disabled outlet.
+      if (counterBranch.cash_register_enable === false && data.register_id)
+        data = { ...data, register_id: '' };
+      if (data.register_id) {
+        const session =
+          typeof data.register_id === 'string' &&
+          ObjectId.isValid(data.register_id) &&
+          (await db
+            .collection('cashregister')
+            .findOne(
+              { _id: new ObjectId(data.register_id), branch_id: branchId, license: licenseId },
+              { projection: { _id: 1 } }
+            ));
+        if (!session)
+          return refuse('Open or resume a register at this outlet before taking payment.');
+      }
+      quickDocument = quick.documentFor(counterBranch, data.items[0], config.tax);
+    }
+
     // 2. Check Plan / Max Sales (Skipped for now, assuming valid plan)
     // In strict PHP parity, we would check collection count.
 
@@ -340,7 +391,7 @@ const processSale = async (
       if (!registerSession.status) {
         return {
           status: false,
-          data: null,
+          data: quickDocument ? missingItemOutcome : null,
           message:
             registerSession.message ||
             'This cash register session is locked by another user or device.',
@@ -501,7 +552,23 @@ const processSale = async (
       const itemId = item.item_id;
 
       // Fetch Item from DB via repository
-      const document = await itemRepository.findItemById(itemId);
+      // The saved receipt (never a submitted status flag) authorizes edits
+      // to a non-catalogue amount. Keep its original label, tax and price.
+      const savedQuick = existingSale?.items?.find(
+        (line) =>
+          String(line.item_id) === itemId &&
+          line.item_status === 'instant' &&
+          itemId === require('./quick-sale').identity(licenseId)
+      );
+      const document =
+        quickDocument ||
+        (savedQuick
+          ? require('./quick-sale').documentFor(pricingBranch, savedQuick, {
+              name: savedQuick.tax_name,
+              value: savedQuick.tax,
+              fields: savedQuick.tax_fields,
+            })
+          : await itemRepository.findItemById(itemId));
 
       if (!document) {
         return {
@@ -1123,6 +1190,15 @@ const processSale = async (
         : null;
     if (preview) return { status: true, data: decisionPricing };
 
+    // Reject a changed payable before allocating a receipt number or checking cash change.
+    const quickHeader = quickDocument ? calculateSaleHeader(data, sale_tot_amount, context) : null;
+    if (quickHeader && quickHeader.salesTotalForDoc !== submittedPayload.sales_total)
+      return {
+        status: false,
+        data: missingItemOutcome,
+        message: 'Review the rounded bill total in checkout.',
+      };
+
     // Generate Sales ID if New.
     //
     // Allocated from the atomic per-branch counter rather than by reading the
@@ -1160,7 +1236,7 @@ const processSale = async (
       salesTotalForDoc,
       roundOffForDoc,
       itemsTotalForDoc,
-    } = calculateSaleHeader(data, sale_tot_amount, context);
+    } = quickHeader ?? calculateSaleHeader(data, sale_tot_amount, context);
 
     // PHP-like helper functions for exact logic parity
     const isset = (value) => value !== undefined && value !== null;
@@ -1342,6 +1418,9 @@ const processSale = async (
       }
     }
 
+    if (quickDocument && (paymentStatus !== 'Paid' || paidAmount !== submittedPayload.sales_total))
+      return { status: false, data: missingItemOutcome, message: 'Review payment in checkout.' };
+
     // Customer
     // In Node we don't fetch and store full customer object redundantly usually, but PHP does.
     // We will stick to schema which has separate fields for customer_*
@@ -1362,6 +1441,11 @@ const processSale = async (
       branch_name: context.branchName || '',
       printing_address: context.printingAddress || '',
       sales_id: prefixId,
+      ...(quickDocument && {
+        currencyCode: data.quick_sale.currency,
+        currencyDigits: data.quick_sale.digits,
+        ...(data.payment_mode === 'Cash' && { cash_received: data.cash_received, change_due: 0 }),
+      }),
       billing_transaction_id: data.billing_transaction_id || undefined,
       wallet_amount: 0.0,
       created_date: mongo_date,
@@ -1680,7 +1764,7 @@ const processSale = async (
     }
 
     // Inventory Verification BEFORE Insert (PHP lines 653-690)
-    if (id === '' && !extensionStock) {
+    if (id === '' && !extensionStock && !quickDocument) {
       const insufficientItems = [];
       for (const item of items) {
         const doc = await itemRepository.findItemById(item.item_id);
@@ -1712,6 +1796,7 @@ const processSale = async (
     if (id === '' && !extensionStock) {
       const stockRequests = new Map();
       for (const item of items) {
+        if (quickDocument) continue;
         const doc = await itemRepository.findItemById(item.item_id);
         const qty = require('../helpers/selling-units').stockQuantity(
           itemsale.find((line) => orderLine.key(line) === orderLine.key(item)),
@@ -1948,6 +2033,7 @@ const processSale = async (
       // ADD
 
       for (const item of items) {
+        if (quickDocument) continue;
         const doc = await itemRepository.findItemById(item.item_id);
         if (!doc) continue;
 

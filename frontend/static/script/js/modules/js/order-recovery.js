@@ -41,14 +41,28 @@
                     if (!current(entry) || busy.has(key)) return;
                     PosnicPro.sales.submissionJournal().save(JSON.parse(params.data));
                     busy.add(key); render();
+                    var settled = false;
                     PosnicPro.post(params, function (response) {
+                        if (settled) return;
+                        settled = true;
+                        var receipt;
                         try {
                             if (response.type !== 'success') throw new Error(response.message || t('lang_submission_save_failed','Could not save the order.'));
                             PosnicPro.sales.submissionJournal().confirm(entry, response);
+                            if (entry.payload.quick_sale) {
+                                receipt = node('p');
+                                receipt.setAttribute('role', 'status');
+                                PosnicPro.sales.quickSale.receipt(response.data, entry.payload, receipt);
+                            }
                             PosnicPro.alert('success', response.message || t('lang_submission_saved','Order saved'));
                         } catch (error) { PosnicPro.alert('error', error.message); }
-                        finally { busy.delete(key); render(); refresh(); }
+                        finally {
+                            busy.delete(key); render(); refresh();
+                            if (receipt && dialog && dialog.open) dialog.lastElementChild.before(receipt);
+                        }
                     }, function (xhr) {
+                        if (settled) return;
+                        settled = true;
                         try {
                             var response = xhr && xhr.responseJSON;
                             if (!response && xhr && xhr.responseText) response = JSON.parse(xhr.responseText);

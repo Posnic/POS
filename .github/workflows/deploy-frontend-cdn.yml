@@ -1,28 +1,16 @@
-# Sync the POS frontend's static assets to the posnic-frontend S3 bucket
-# whenever frontend/ changes on main. Pages and /public/* stay with the
-# tenant app origin; only pure assets (/static, /fonts, /images, /style,
-# /script) are CDN-served. See scripts/build-cdn-frontend.js.
-# Needs (repo Settings > Secrets and variables > Actions):
-#   variable CDN_DEPLOY_ENABLED = true
-#   secrets  CDN_AWS_ACCESS_KEY_ID / CDN_AWS_SECRET_ACCESS_KEY
-#            (IAM user with s3 sync rights on posnic-frontend
-#             + cloudfront:CreateInvalidation; dedicated to this
-#             workflow so it can never be confused with the
-#             pos-media-app image-upload key)
 name: Deploy frontend assets to CDN
 
 on:
-  push:
-    branches: [main]
-    paths:
-      - "frontend/**"
-      - "scripts/build-cdn-frontend.js"
-      - ".github/workflows/deploy-frontend-cdn.yml"
   workflow_dispatch:
+    inputs:
+      approved_sha:
+        description: Full reviewed main commit SHA
+        required: true
+        type: string
 
 concurrency:
   group: cdn-frontend
-  cancel-in-progress: true
+  cancel-in-progress: false
 
 # Least privilege for GITHUB_TOKEN.
 #
@@ -34,10 +22,22 @@ permissions:
   contents: read
 jobs:
   deploy:
-    if: vars.CDN_DEPLOY_ENABLED == 'true'
+    environment: posnic-production-approval
+    if: github.event_name == 'workflow_dispatch' && github.ref == 'refs/heads/main' && inputs.approved_sha == github.sha && vars.CDN_DEPLOY_ENABLED == 'true'
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v7
+        with:
+          ref: ${{ github.sha }}
+      - name: Verify the approved main revision
+        shell: bash
+        env:
+          APPROVED_SHA: ${{ inputs.approved_sha }}
+        run: |
+          set -euo pipefail
+          test "$(git rev-parse HEAD)" = "$GITHUB_SHA"
+          test "$APPROVED_SHA" = "$GITHUB_SHA"
+          test "$(git ls-remote --exit-code origin refs/heads/main | cut -f1)" = "$GITHUB_SHA"
 
       - uses: actions/setup-node@v7
         with:
@@ -69,6 +69,12 @@ jobs:
       # still references the previous hashes. Static art gets a week (SW
       # roadmap W2): it changes only with releases, and art that must change
       # immediately changes NAME.
+      - name: Recheck main immediately before publication
+        shell: bash
+        run: |
+          set -euo pipefail
+          test "$(git rev-parse HEAD)" = "$GITHUB_SHA"
+          test "$(git ls-remote --exit-code origin refs/heads/main | cut -f1)" = "$GITHUB_SHA"
       - name: Sync to S3
         run: |
           aws s3 sync builds/cdn-frontend/ s3://posnic-frontend \
