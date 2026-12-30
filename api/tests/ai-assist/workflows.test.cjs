@@ -29,6 +29,8 @@ before(async()=>{
   global.fetch=async (target,options)=>{
     const u=new URL(target);
     assert.equal(u.origin,'https://assist.invalid');
+    if(u.pathname.endsWith('/knowledge') && JSON.parse(options.body).question==='What is a spring catalogue?')
+      return Response.json({faq:{title:'What is a spring catalogue?',answer:'A spring catalogue lists seasonal goods.\n\n'+'Example entry | Shelf code\n'.repeat(15)+'\nOnly managers may publish it.',revision:7}});
     if(u.pathname.endsWith('/knowledge') && JSON.parse(options.body).question==='What is a winter catalogue?')
       return Response.json({faq:{title:'What is a winter catalogue?',answer:'A winter catalogue contains the seasonal items for the outlet.',revision:3}});
     if(u.pathname.endsWith('/knowledge') && JSON.parse(options.body).question==='How do I find seasonal shelves?')
@@ -4963,6 +4965,37 @@ test('grounded chat lists only verified sources and invalidates a retired passag
   assert.deepEqual(changed.citations,[]);
   assert.ok(!changed.answer.includes(text));
 });
+test('approved source reader keeps the end of long answers out of the preview but available in full',async t=>{
+ const docs=db.collection('ask_posnic_documents'),group=new ObjectId();
+ t.after(()=>docs.deleteMany({group}));
+ const title='What is a monsoon catalogue?';
+ const content='A monsoon catalogue lists seasonal goods.\n\n'+'Printing records appear on the stationery page. '.repeat(50)+'\n\nOnly supervisors may publish this catalogue.';
+ const {insertedId}=await docs.insertOne({group,license:String(license),title,kind:'faq',status:'published',visibility:'customer',content,revision:1,chunks:require('../../src/services/ask-posnic-retrieval').chunks(content)});
+ const r=await ask(title);
+ assert.equal(r.mode,'exact_faq');
+ assert.equal(r.verified,true);
+ assert.equal(r.citations.length,1);
+ assert.ok(!r.reference_text);
+ assert.match(r.answer,/^A monsoon catalogue lists seasonal goods\.\nOnly supervisors may publish this catalogue\.$/);
+ assert.ok(r.answer.length<=210);
+ const c=r.citations[0];
+ const url=assistant+'documents/'+c.document_id+'?'+new URLSearchParams({revision:c.revision,chunk:c.chunk,source_version:c.source_version});
+ assert.equal((await call(url)).content,content);
+ await docs.updateOne({_id:insertedId},{$set:{status:'draft'}});
+ await call(url,{status:404});
+});
+test('Community approved source reader keeps hosted FAQ tables in a single plain text reference',async()=>{
+ cloud=false;subscriptionState='community';
+ const r=await ask('What is a spring catalogue?');
+ assert.equal(r.mode,'exact_faq');
+ assert.equal(r.citations.length,1);
+ assert.equal(r.citations[0].central,true);
+ assert.ok(r.answer.length<=210&&r.answer.split('\n').length<=3);
+ assert.doesNotMatch(r.answer,/Shelf code|Relevant passages/);
+ assert.match(r.answer,/Only managers may publish it/);
+ assert.equal(r.reference_text,'A spring catalogue lists seasonal goods.\n\n'+'Example entry | Shelf code\n'.repeat(15)+'\nOnly managers may publish it.');
+});
+
 test('Community receives the published FAQ answer inside chat', async()=>{
   cloud=false;
   const response=await ask('What is a winter catalogue?');

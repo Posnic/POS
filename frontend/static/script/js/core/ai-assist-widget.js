@@ -4105,7 +4105,7 @@ $(function () {
         refreshApprovalButtons();
     }
 
-    function openSource(opener, citation) {
+    function openSource(opener, citation, publishedText) {
         if(reportWorkspace || !opener.isConnected)return;
         const dialog=$('<dialog class="assist-source-reader">').attr('aria-label',citation.title).appendTo(panel);
         const top=$('<div class="assist-source-heading">').appendTo(dialog);
@@ -4126,6 +4126,10 @@ $(function () {
         dialog.on('cancel',e=>{e.preventDefault();finish();}).on('close',()=>finish())
             .on('keydown',e=>e.stopPropagation());
         dialog[0].showModal();
+        if(publishedText){
+            $('<p dir="auto">').text(publishedText).appendTo(body);
+            return;
+        }
         async function load(){
             if(body.find('button').length)close.trigger('focus');
             body.empty().attr('aria-busy','true');
@@ -4420,18 +4424,20 @@ $(function () {
             const readable=/^[a-f0-9]{24}$/.test(citation.document_id) &&
                 /^[a-f0-9]{64}$/.test(citation.source_version) && Number.isSafeInteger(citation.chunk);
             const key=readable?citation.document_id:title.toLowerCase();
-            if(!titles.has(key))titles.set(key,{title,citation,readable});
+            const publishedText=!readable && citations.length===1 && citation.central===true &&
+                typeof reply.reference_text==='string' && reply.reference_text;
+            if(!titles.has(key))titles.set(key,{title,citation,readable,publishedText});
         }
         if(!titles.size)return;
         const sources=$('<div class="assist-references">').appendTo(feed);
         $('<span>').text(i18n.t('lang_reference_title','Reference')).appendTo(sources);
-        for(const {title,citation,readable} of titles.values()){
-            if(!readable){
+        for(const {title,citation,readable,publishedText} of titles.values()){
+            if(!readable && !publishedText){
                 $('<span dir="auto">').text(title).appendTo(sources);
                 continue;
             }
             const button=$('<button type="button" aria-haspopup="dialog">').html(icon('folder'))
-                .on('click',function(){openSource(this,citation);}).appendTo(sources);
+                .on('click',function(){openSource(this,citation,publishedText);}).appendTo(sources);
             $('<span dir="auto">').text(title).appendTo(button);
         }
     }

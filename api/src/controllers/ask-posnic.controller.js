@@ -53,7 +53,7 @@ const health = require('../services/ai-assist-business-health');
 const opportunities = require('../services/ai-assist-profit-opportunities');
 const businessReview = require('../services/ai-assist-business-review');
 const reorder = require('../services/ask-posnic-reorder.service');
-const { excerptAnswer } = require('../services/ask-posnic-retrieval');
+const { approvedReply } = require('../services/ai-assist-concise-source');
 
 const {
   reportHistoryAllowed,
@@ -5082,7 +5082,7 @@ class AskPosnicController {
           (matches[0]?.exact || matches[0]?.manual) &&
           ['auto', 'en'].includes(preferences.response_language || 'auto')
         ) {
-          answer = excerptAnswer(matches);
+          answer = approvedReply(matches[0].text);
           mode = matches[0].exact ? 'exact_faq' : 'retrieval';
         } else if (matches.length) {
           const context = {
@@ -5174,6 +5174,9 @@ class AskPosnicController {
           metrics: [],
           mode,
           conversation_id: conversationId,
+          ...(hostedKnowledge?.reference_text
+            ? { reference_text: hostedKnowledge.reference_text }
+            : {}),
           verified: Boolean(matches.length || hostedKnowledge || help),
           source: matches.length
             ? matches[0].title

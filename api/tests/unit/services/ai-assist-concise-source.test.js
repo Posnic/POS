@@ -40,3 +40,30 @@ test('leaves explicitly approved FAQ and manual replies intact', () => {
     expect(brief(m)).toEqual({ answer: m.text, match: m });
   }
 });
+
+test('long manual sections keep the menu and leave tables in the reference', () => {
+  const { hostedReply } = require('../../../src/services/ai-assist-concise-source');
+  const text = 'Menu: Reports → Sales\n\nSales by outlet\nDate | Quantity\n2025 | 123';
+  const reply = hostedReply(text);
+  expect(reply.answer).toBe('Menu: Reports → Sales\nOpen the reference for full details.');
+  expect(reply.reference_text).toBe(text);
+  expect(brief(source(text, { manual: true })).answer).toBe(reply.answer);
+});
+test('never isolate a restriction from its exception or quote a raw passage dump', () => {
+  const { hostedReply } = require('../../../src/services/ai-assist-concise-source');
+  for (const text of [
+    'Relevant passages from the approved sources:\n\n[1] Sales | Qty',
+    'Exceptions apply.\n\n' +
+      'For example, see the front desk. '.repeat(9) +
+      '\nOnly staff can use this.',
+    'Receipt details\n\n' +
+      'Notes about receipt layout. '.repeat(12) +
+      '\nOnly supervisors may edit it.\nUnless the register is closed.',
+    'A requirement. '.repeat(30) + '\nNever print unless approved.',
+  ]) {
+    expect(hostedReply(text)).toEqual({
+      answer: 'Open the reference for full details.',
+      reference_text: text,
+    });
+  }
+});
