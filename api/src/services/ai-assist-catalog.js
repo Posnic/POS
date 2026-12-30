@@ -551,6 +551,36 @@ function parse(question) {
       taxSuffix[1] || taxSuffix[2]
     );
   let itemText = taxSuffix ? pricedText.slice(0, taxSuffix.index) : pricedText;
+  // "Each" can also describe a checkout line. Require a catalog target
+  // before dropping the qualifier, and never discard a weight or pack unit.
+  const perItem =
+    /(\d(?:\s*(?:rs\.?|inr|rupees?|usd|eur|gbp|[₹$€£]))?) (?:each|per (?:piece|item|unit|kg|kilo|kilogram|g|gram|litre|liter|l|ml|pack|cup|box|bottle))[.!]?$/i;
+  if (/^(?:add|create) /i.test(itemText) && perItem.test(itemText)) {
+    if (/\b(?:cart|bill|order|sale|invoice|basket|ticket|kot|checkout)\b/i.test(itemText))
+      return null;
+    const explicitItem =
+      /^(?:add|create) (?:(?:a new|a|an|the|new) )?(?:item|product) | (?:to|into) (?:the |my |our )?(?:items?|products?|catalog(?:ue)?)(?: list)?\b/i.test(
+        itemText
+      );
+    if (explicitItem && / per (?!piece\b|item\b|unit\b)[a-z]+[.!]?$/i.test(itemText))
+      return {
+        kind: 'create',
+        setup: true,
+        unitPrompt:
+          'Nothing was added. Open Inventory → Items and select the selling unit before entering the price per unit.',
+      };
+    if (
+      !explicitItem ||
+      /^(?:add|create) (?:(?:a new|a|an|the|new) )?(?:(?:item|product) )?\d+\s/i.test(itemText)
+    )
+      return {
+        kind: 'create',
+        setup: true,
+        unitPrompt:
+          'Nothing was added. To create a product, say “add item” followed by its name and price.\nFor a sale, open New Sale and enter the quantity.',
+      };
+    itemText = itemText.replace(perItem, '$1');
+  }
   // Only interpret a terminal rate followed by money as a catalog price.
   // Qualifiers like "tax rate" and "dealer rate" don't specify a shelf price.
   if (/^(?:add|create) /i.test(itemText)) {
@@ -1822,15 +1852,17 @@ async function propose(req, question, op, replaces) {
   }
   if (op.setup && !op.individual) {
     const prompts = {
-      create: op.stockQuantity
-        ? 'Nothing was added. Give the item name and selling price first.\nRecord the opening quantity separately in Items.'
-        : op.nonSellingPrice
-          ? 'Nothing was added. Give the item name and selling price first.\nSet the purchase cost separately in Items.'
-          : op.missingPrice
-            ? 'What is the selling price per item? Include “at” before the price so it is clear which number is the price.'
-            : op.conflictingTax
-              ? 'Nothing was added. Give one item price and one tax rate, or say “plus tax” to use the outlet default.'
-              : 'Nothing was added. I found more than one price. Send one item and its selling price per message.',
+      create:
+        op.unitPrompt ||
+        (op.stockQuantity
+          ? 'Nothing was added. Give the item name and selling price first.\nRecord the opening quantity separately in Items.'
+          : op.nonSellingPrice
+            ? 'Nothing was added. Give the item name and selling price first.\nSet the purchase cost separately in Items.'
+            : op.missingPrice
+              ? 'What is the selling price per item? Include “at” before the price so it is clear which number is the price.'
+              : op.conflictingTax
+                ? 'Nothing was added. Give one item price and one tax rate, or say “plus tax” to use the outlet default.'
+                : 'Nothing was added. I found more than one price. Send one item and its selling price per message.'),
       group_pricing:
         'Choose the customer group and its ongoing discount. Only members of that group will receive the price list.',
       seasonal_coupon:

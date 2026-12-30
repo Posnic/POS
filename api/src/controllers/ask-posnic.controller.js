@@ -3722,6 +3722,7 @@ class AskPosnicController {
             (op.stockQuantity
               ? 'Enter opening stock separately from the selling price.'
               : 'Enter the purchase cost under Price & Stock, separately from the selling price.');
+        if (op?.kind === 'create' && op.unitPrompt) answer = op.unitPrompt;
         if (op?.kind === 'create' && op.missingPrice)
           answer =
             'Nothing was added. In Items, enter the selling price separately from the pack size. Check the tax before saving.';

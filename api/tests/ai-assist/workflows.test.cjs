@@ -5823,7 +5823,7 @@ for(const scenario of ['before-audit','lost-ack','after-expiry','concurrent'])te
     JSON.stringify({scenario,question,review:review.answer,proposal:review.proposal,saved,before,staged,pending,after},null,2));
 });
 
-test('customer onboarding asks for real contact details and reviews each follow-up before saving',async()=>{
+test('customer onboarding asks for real contact details and reviews each follow-up before saving',async t=>{
   const question='Create a new customer.';
   const customers=db.collection('customers');
   const before=await customers.find(scope).sort({_id:1}).toArray();
@@ -5847,6 +5847,9 @@ test('customer onboarding asks for real contact details and reviews each follow-
   assert.deepEqual(await customers.find(scope).sort({_id:1}).toArray(),before);
   const confirm=()=>post('reviews/'+complete.proposal+'/confirm');
   const saved=await confirm();
+  // The read-grant fixture reuses this phone. Remove only this case's confirmed customer.
+  const createdId=new ObjectId(saved.customerId);
+  t.after(()=>customers.deleteOne({...scope,_id:createdId,phone:'2025550186'}));
   assert.equal((await confirm()).customerId,saved.customerId);
   const records=await customers.find({...scope,phone:'2025550186'}).toArray();
   assert.equal(records.length,1);
@@ -6266,6 +6269,48 @@ test('counter creation adds a purchase cost to a pending sales price without ope
  assert.deepEqual([item.company_price,item.selling_price,item.tax],[23,40,18]);
  for(const name of ['receivings','purchase_orders','stocklogs','sales','transaction'])
    assert.equal(await db.collection(name).countDocuments({}),0,name);
+});
+
+test('counter creation accepts explicit prices each without guessing between a sale and a catalog entry',async()=>{
+ const {items}=await taxCorrectionFixture();
+ const counts=()=>Promise.all(['items','sales','assist_proposals'].map(k=>db.collection(k).countDocuments({})));
+ const before=await counts();
+ for(const question of ['add Lime Soda for 45 each plus tax','add Cheese at 50rs per piece plus tax','add 2 Teas at 15 each plus tax','add item 2 Pens at ₹20 each']){
+   const r=await ask(question);
+   assert.match(r.answer,/add item.*\n.*New Sale/);
+   assert.ok(!r.proposal&&!r.action);
+ }
+ for(const question of ['create new item Grapes at 70 per kg plus tax','add new product Butter 200g for 80 per pack including GST']){
+   const r=await ask(question);
+   assert.match(r.answer,/selling unit/);
+ }
+ for(const question of ['add item Salt cost rate 30rs each','add item Pie 2 pieces for 50 each plus tax','add Coffee at ₹40 each to cart']){
+   const r=await ask(question);
+   assert.notEqual(r.intent,'catalog_created');
+ }
+ assert.deepEqual(await counts(),before);
+ for(const [question,name,price,tax,basis] of [
+   ['create item Cola at ₹42 each plus gst','Cola',42,18,'exclusive'],
+   ['add Pepsi to the items price 25rs each plus tax','Pepsi',25,18,'exclusive'],
+   ['add item Cake price 45 per piece','Cake',45,18,'inclusive'],
+   ['add item Bun for 12.50 per unit including 5% GST','Bun',12.5,5,'inclusive']
+ ]){
+   const r=await ask(question);
+   assert.equal(r.intent,'catalog_created',r.answer);
+   const row=await items.findOne({...scope,name});
+   assert.deepEqual([row?.selling_price,row?.tax,row?.tax_type],[price,tax,basis],question);
+ }
+ assert.deepEqual(await counts(),[before[0]+4,before[1],before[2]+4]);
+ assert.deepEqual(await db.collection('assist_proposals').distinct('state'),['done']);
+});
+
+test('counter creation gives Community manual guidance for per-piece prices without writing',async()=>{
+ cloud=false;subscriptionState='community';
+ const r=await ask('add Cheese at 50rs per piece plus tax');
+ assert.match(r.answer,/add item.*\n.*New Sale/);
+ const item=await ask('add item Cheese at 50rs per piece plus tax');
+ assert.match(item.answer,/Nothing was added.*Cheese.*50.*exclusive tax/);
+ assert.equal(await db.collection('items').countDocuments(scope),0);
 });
 
 test('counter creation keeps rate labels out of item names and respects the default tax basis',async()=>{
