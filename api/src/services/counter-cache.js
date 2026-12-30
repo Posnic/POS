@@ -69,18 +69,21 @@ module.exports = async function cached(sync, req, bound, key, session, actor) {
     return { queued: saved.modifiedCount === 1 };
   }
   if (req.query?.session !== undefined && req.query.session !== session) return null;
+  const unanswered = (m) => !m.queued && !m.closedAt && !m.acknowledgedAt;
   if (req.query?.pending === '1')
     return {
       session,
-      pending: messages.filter((m) => !m.queued && !m.closedAt && !m.acknowledgedAt).length,
+      pending: messages.filter(unanswered).length,
     };
   const before = req.query?.before;
   if (before !== undefined && (typeof before !== 'string' || !/^[a-f0-9]{24}$/.test(before)))
     return null;
-  const page = before ? messages.filter((m) => m.id < before) : messages;
+  const selected = req.query?.unanswered === '1' ? messages.filter(unanswered) : messages;
+  const page = before ? selected.filter((m) => m.id < before) : selected;
   return {
     session,
     asOf: at,
+    canFilter: true,
     next: page.length > 20 ? page[19].id : null,
     messages: page.slice(0, 20),
   };

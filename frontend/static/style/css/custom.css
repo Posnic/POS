@@ -2906,6 +2906,22 @@ body.customer-editor-open > :is(#ai-assist-launch, #posnic-desktop-fab) {
     overflow-wrap: anywhere;
     cursor: pointer;
 }
+.counter-inbox .counter-filters {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 4px;
+    margin-block-end: 6px;
+}
+.counter-inbox .counter-filters button {
+    flex: 1 1 auto;
+    min-inline-size: 44px;
+    color: inherit;
+}
+.counter-inbox .counter-filters [aria-pressed="true"] {
+    background: rgba(95, 135, 170, .15);
+    font-weight: 600;
+    box-shadow: inset 0 -2px currentColor;
+}
 .counter-inbox .counter-acknowledge {
     justify-self: start;
     color: #087368;
