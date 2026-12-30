@@ -1892,6 +1892,7 @@
     "src/models/user.model.js"
   ],
   "Please sign in again.": [
+    "src/middleware/auth.js",
     "src/routes/auth-utils.routes.js"
   ],
   "Please wait a minute before sending another message.": [
