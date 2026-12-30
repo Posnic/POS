@@ -2506,11 +2506,12 @@ function itemTaxQuestion(question) {
 
 async function manualPriceFollowUp(req, text) {
   if (!req.body.conversation_id) return;
+  const tax = productPrice.contextualTax(text) || productPrice.taxFollowUp(text);
   const count = /^(?:and for|what about|how about) (.+)$/i.exec(text);
   const qty = count && standaloneQuantity(count[1].toLowerCase());
   const change = /^(?:(?:what|how) about|and) ([\p{L}\d][\p{L}\d .'-]{0,79})$/iu.exec(text);
   if (qty != null && !validQuantity(qty)) return;
-  if (!validQuantity(qty)) {
+  if (!tax && !validQuantity(qty)) {
     if (
       !change ||
       /\b(?:for|it|this|that|last|next|month|week|year|gst|expenses?|purchases?|staff|ytd|then|also|or)\b/i.test(
@@ -2525,6 +2526,10 @@ async function manualPriceFollowUp(req, text) {
     requireLastMessage: true,
   });
   if (prior?.intent !== 'help' || prior.manualPriceGuide !== true) return;
+  if (tax) {
+    if (prior.manualPriceBranch !== String(req.tenantContext.branchId)) return;
+    return 'Open Inventory → Items and check the product’s tax rate.\nIn an empty New Sale, enter the quantity to see the tax amount, then remove the item.';
+  }
   return validQuantity(qty)
     ? manualQuantityGuide(qty)
     : 'In an empty New Sale, search for the other item and check its total with tax.\nRemove it when you finish checking.';
@@ -3557,6 +3562,7 @@ async function fromChat(req, question, prefs, selected, previousTurn, comparison
           ? {
               ...data,
               manualPriceGuide,
+              manualPriceBranch: String(req.tenantContext.branchId),
               ...(itemTaxQuestion(originalText)
                 ? { manualTaxBranch: String(req.tenantContext.branchId) }
                 : {}),

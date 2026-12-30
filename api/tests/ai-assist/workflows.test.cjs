@@ -92946,6 +92946,23 @@ for(const state of ['community','unknown'])test('counter tax corrections give ma
  assert.equal(await items.countDocuments(scope),0);
 });
 
+for(const state of ['community','unknown'])test('short GST questions after price guidance stay manual in '+state,async()=>{
+ const {items}=await taxCorrectionFixture();
+ cloud=false;subscriptionState=state;
+ const first=await ask('what is final rate for coke');
+ const chat=question=>post('ask',{question,conversation_id:first.conversation_id});
+ for(const question of ['how much gst','and the tax?']){
+   const reply=await chat(question);
+   assert.match(reply.answer,/Inventory → Items.*tax rate\.\n.*quantity.*tax amount/);
+   assert.doesNotMatch(reply.answer,/18%|47\.20|Standard GST/);
+   assert.ok(!reply.action&&!reply.proposal&&!reply.cash_review);
+ }
+ await chat('how to find low stock ?');
+ assert.doesNotMatch((await chat('how much gst')).answer,/product’s tax rate/);
+ assert.equal(await items.countDocuments(scope),0);
+ assert.equal(await db.collection('sales').countDocuments(scope),0);
+});
+
 test('short GST questions follow the saved item and the whole quote without changing tax or posting sales',async()=>{
  const {read,items,standard}=await taxCorrectionFixture();
  const first=await ask('what is the sales today ?');
