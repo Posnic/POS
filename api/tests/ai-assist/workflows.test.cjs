@@ -62551,6 +62551,52 @@ test('branch stock limits comparisons and transfer advice to usable assigned out
   assert.equal(history.messages.at(-1).payload.intent,'restricted');
 });
 
+if(process.env.ASSIST_REFUND_REPLICA==='1')test('transfer advice rechecks incoming orders before approval and keeps completed transfers replayable',async t=>{
+ await setMode('ask');
+ const second=new ObjectId(),branches=db.collection('branches'),items=db.collection('items');
+ await branches.insertOne({_id:second,branch_name:'River',license});
+ t.after(()=>branches.deleteOne({_id:second}));
+ const users=db.collection('users');
+ await users.updateOne({_id:owner},{$set:{branch_access:[{branch_id:branch},{branch_id:second}],'access.report.read':true,'access.receiving.read':true}});
+ const add=(sku,branch_id,available_quantity,reorder_point)=>item(sku,{branch_id,available_quantity,reorder_point,unit:'pieces',created_date:new Date('2000-01-01')});
+ const source=await add('TEA',branch,25,5);
+ const target=await add('TEA',second,1,13);
+ const advice=()=>ask('Recommend transferring excess stock between branches.');
+ const follow=(previous,question,options)=>post('ask',{conversation_id:previous.conversation_id,question},options);
+ const balances=async()=>Promise.all([source,target].map(async _id=>(await items.findOne({_id})).available_quantity));
+ const review=await follow(await advice(),'transfer that');
+ assert.equal(review.transfer_snapshot.plan.quantity,12);
+ const route='transfers/'+review.transfer_review+'/confirm',body={transfer_snapshot:review.transfer_snapshot};
+ const orders=db.collection('purchase_orders');
+ await items.updateOne({_id:target},{$set:{available_quantity:13}});
+ assert.notEqual((await post(route,body,{status:409,envelope:true})).code,'ASSIST_TRANSFER_CHANGED');
+ assert.deepEqual(await balances(),[25,13]);
+ await items.updateOne({_id:target},{$set:{available_quantity:1}});
+ await users.updateOne({_id:owner},{$set:{'access.receiving.read':false}});
+ await post(route,body,{status:403});
+ await users.updateOne({_id:owner},{$set:{'access.receiving.read':true}});
+ const {insertedId}=await orders.insertOne({...scope,branch_id:second,status:'partial',items:[{item_id:target,qty_ordered:14,qty_received:2}]});
+ assert.deepEqual((await advice()).presentation.rows,[]);
+ assert.equal((await post(route,body,{status:409,envelope:true})).code,'ASSIST_TRANSFER_CHANGED');
+ assert.deepEqual(await balances(),[25,1]);
+ assert.equal(await db.collection('stock_transfers').countDocuments({_id:new ObjectId(review.transfer_review)}),0);
+ assert.equal(await db.collection('stocklogs').countDocuments({view_item_id:{$in:[source,target]}}),0);
+ const pending=await db.collection('stock_transfer_reviews').findOne({_id:new ObjectId(review.transfer_review)});
+ assert.equal(pending.completed,undefined);
+ await orders.updateOne({_id:insertedId},{$set:{'items.0.qty_received':10}});
+ assert.equal((await advice()).presentation.rows[0][3],'8 pieces');
+ assert.equal((await post(route,body,{status:409,envelope:true})).code,'ASSIST_TRANSFER_CHANGED');
+ assert.deepEqual(await balances(),[25,1]);
+ await orders.updateOne({_id:insertedId},{$set:{status:'cancelled'}});
+ assert.equal((await post(route,body)).replay,false);
+ assert.deepEqual(await balances(),[13,13]);
+ assert.deepEqual((await advice()).presentation.rows,[]);
+ assert.equal((await post(route,body)).replay,true);
+ assert.deepEqual(await balances(),[13,13]);
+ assert.equal(await db.collection('stocklogs').countDocuments({view_item_id:{$in:[source,target]}}),2);
+});
+
+
 test('transfer advice resolves only the preceding recommendation and rechecks quantities, access and products',async t=>{
  await setMode('ask');
  const second=new ObjectId(),branches=db.collection('branches'),items=db.collection('items');

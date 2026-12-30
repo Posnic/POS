@@ -1,4 +1,5 @@
 'use strict';
+const { isDeepStrictEqual } = require('node:util');
 const { ObjectId } = require('mongodb');
 const transfers = require('./stock-transfer');
 const access = require('./ai-assist-access');
@@ -70,13 +71,13 @@ async function suggested(req, text, previous, reply, zone) {
     throw Object.assign(new Error('Check your assigned outlets and inventory access.'), {
       statusCode: 403,
     });
-  const same = require('node:util').isDeepStrictEqual;
   const row = previous.presentation?.rows?.[index];
   const valid =
     choice &&
     row &&
     current.scope.transfer_choices?.some(
-      (candidate, i) => same(candidate, choice) && same(current.presentation.rows[i], row)
+      (candidate, i) =>
+        isDeepStrictEqual(candidate, choice) && isDeepStrictEqual(current.presentation.rows[i], row)
     );
   const matches =
     reply.quantity === undefined ||
@@ -288,6 +289,23 @@ async function review({ ctx, verify }, order) {
   }
 }
 
+async function recommendationCurrent(req, choice) {
+  const stock = require('./ai-assist-branch-stock');
+  const platform = require('./ask-posnic-platform.service');
+  const dashboard = require('../controllers/dashboard.controller');
+  const preferences = await platform.getPreferences(req);
+  if (
+    !req.assistAccess.cloud ||
+    !dashboard.canSeeFinancials(req.user) ||
+    !platform.capabilityAllowed(preferences, 'insights', req.user) ||
+    !stock.canRead(req.user, true)
+  )
+    throw Object.assign(new Error('Check inventory and report access.'), { statusCode: 403 });
+  const model = await dashboard.ensureContext(req);
+  const current = await stock.read(req, 'transfer_advice', model.timeZone);
+  return current.scope.transfer_choices?.some((candidate) => isDeepStrictEqual(candidate, choice));
+}
+
 async function decide(req, res) {
   try {
     if (!['cancel', 'confirm'].includes(req.params.action)) return res.sendStatus(404);
@@ -298,7 +316,8 @@ async function decide(req, res) {
       req.params.id,
       cancel,
       req.body?.transfer_snapshot,
-      verify
+      verify,
+      (choice) => recommendationCurrent(req, choice)
     );
     const answer = cancel
       ? 'Transfer cancelled. No stock moved.'
@@ -321,6 +340,7 @@ async function decide(req, res) {
   } catch (e) {
     return res.status(e.statusCode || 500).json({
       type: 'error',
+      ...(e.code === 'ASSIST_TRANSFER_CHANGED' ? { code: e.code } : {}),
       message: e.statusCode ? e.message : 'Check the stock log before retrying this transfer.',
     });
   }

@@ -229,7 +229,7 @@ async function preview(ctx, order, verify) {
   return { id: String(insertedId), plan };
 }
 
-async function decide(ctx, id, cancel, snapshot, verify) {
+async function decide(ctx, id, cancel, snapshot, verify, verifyRecommendation) {
   if (!ObjectId.isValid(id)) fail('Invalid transfer.');
   const db = await Base.getDb();
   const drafts = db.collection('stock_transfer_reviews');
@@ -272,6 +272,15 @@ async function decide(ctx, id, cancel, snapshot, verify) {
       options
     );
     if (!claim.modifiedCount) fail('Transfer unavailable.');
+    // Claim first so a concurrent confirmation resolves to the original receipt.
+    // An incoming order can remove the shortage without changing either balance.
+    if (draft.order.recommendation) {
+      if (!verifyRecommendation || !(await verifyRecommendation(draft.order.recommendation)))
+        throw Object.assign(new Error('No stock moved. Ask for a new suggestion.'), {
+          statusCode: 409,
+          code: 'ASSIST_TRANSFER_CHANGED',
+        });
+    }
     await new ItemRepository().transferStock(db, plan, id, ctx, options);
     await db
       .collection('stock_transfers')

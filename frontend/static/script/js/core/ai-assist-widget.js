@@ -8221,6 +8221,8 @@ $(function () {
                 if(!active())return finish('Outlet changed','Request a new preview from the sending outlet.');
                 if(error.status===403||error.status===409){
                     status.attr('data-error','true');
+                    if(error.status===409&&error.code==='ASSIST_TRANSFER_CHANGED')
+                        return finish('Recommendation changed',error.message);
                     const title=error.status===403?'Transfer access changed':'Transfer needs review';
                     return finish(title,error.message+' Check the stock log before retrying. Reference '+id);
                 }
