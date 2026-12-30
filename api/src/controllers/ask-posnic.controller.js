@@ -1134,31 +1134,18 @@ class AskPosnicController {
       }
 
       const preferences = await platform.getPreferences(req);
-      const daily = require('../services/ai-assist-daily-measure');
-      const shorthand = !req.body?.period && daily.counterReport(originalQuestion);
-      let question = shorthand?.question || originalQuestion;
-      if (shorthand?.group && preferences.store_conversations && req.body.conversation_id) {
-        const prior = await platform.previousAnswer(req, req.body.conversation_id, {
-          requireLastMessage: true,
-        });
-        question = daily.cashierBreakdown(prior, req.tenantContext.branchId) || originalQuestion;
-      }
+      const canUseInsights =
+        req.assistAccess?.cloud && platform.capabilityAllowed(preferences, 'insights', req.user);
       // Apply current permissions to earlier cards even when this turn is
       // unrelated. Keep the restriction outside the saved answer and archive.
       const restriction = require('../services/ai-assist-catalog-review').catalogRestriction(
         req,
         preferences
       );
-      const visible = ranking.visibleRankings(
-        req.user,
-        req.assistAccess?.cloud && platform.capabilityAllowed(preferences, 'insights', req.user)
-      );
+      const visible = ranking.visibleRankings(req.user, canUseInsights);
       // Resolve visibility from current server permissions. The client only
       // specifies whether it needs the resulting list for open cards.
-      const assignedOutlets =
-        req.assistAccess?.cloud && platform.capabilityAllowed(preferences, 'insights', req.user)
-          ? await outletInsights.historyAccess(req)
-          : new Set();
+      const assignedOutlets = canUseInsights ? await outletInsights.historyAccess(req) : new Set();
       const visibleOutlets = req.body.recheck_outlets === true ? [...assignedOutlets] : undefined;
       if (restriction || visible || visibleOutlets) {
         const send = res.json;
@@ -1176,6 +1163,26 @@ class AskPosnicController {
         req,
         preferences
       );
+      const daily = require('../services/ai-assist-daily-measure');
+      const shorthand = !req.body?.period && daily.counterReport(originalQuestion);
+      let question = shorthand?.question || originalQuestion;
+      if (
+        shorthand?.group &&
+        req.assistAccess?.cloud &&
+        preferences.store_conversations &&
+        req.body.conversation_id
+      ) {
+        // Apply the same current grants as a fresh team-sales report before reading history.
+        if (!canUseInsights || !employeeDirectory.canCompare(req))
+          return res.status(403).json({
+            type: 'error',
+            message: 'Employee and financial report access is required to compare cashier sales.',
+          });
+        const prior = await platform.previousAnswer(req, req.body.conversation_id, {
+          requireLastMessage: true,
+        });
+        question = daily.cashierBreakdown(prior, req.tenantContext.branchId) || originalQuestion;
+      }
       if (req.body.basket_selection !== undefined)
         return await require('../services/ai-assist-price-estimate').selection(
           req,
@@ -1189,6 +1196,38 @@ class AskPosnicController {
         preferences
       );
       if (accessReply) return res.json({ type: 'success', data: accessReply });
+      if (shorthand && req.assistAccess?.state === 'community' && !req.assistAccess.cloud) {
+        const branch = String(req.tenantContext.branchId);
+        let day = shorthand.salesDay || shorthand.employeeDay;
+        if (shorthand.group && preferences.store_conversations && req.body.conversation_id) {
+          const prior = await platform.previousAnswer(req, req.body.conversation_id, {
+            requireLastMessage: true,
+          });
+          if (prior?.manual_sales_day?.branch === branch) day = prior.manual_sales_day.day;
+        }
+        const answer = require('../services/assist-directory').counterDirections(
+          req.user,
+          req.assistFeatureValues,
+          day,
+          !shorthand.salesDay
+        );
+        if (answer) {
+          const conversation_id = await platform.saveMessage(
+            req,
+            req.body.conversation_id,
+            'user',
+            { question: originalQuestion }
+          );
+          const data = { intent: 'help', mode: 'directory', answer, conversation_id };
+          await platform.saveMessage(
+            req,
+            conversation_id,
+            'assistant',
+            shorthand.salesDay ? { ...data, manual_sales_day: { branch, day } } : data
+          );
+          return res.json({ type: 'success', data });
+        }
+      }
       const directoryService = require('../services/ai-assist-directory-query');
       let directoryQuery = directoryService.request(question);
       if (!directoryQuery && req.body.conversation_id && preferences.store_conversations) {
@@ -8165,6 +8204,7 @@ class AskPosnicController {
           message.payload.product_field ||
           message.payload.quoted_price ||
           message.payload.manual_cash_branch ||
+          message.payload.manual_sales_day ||
           message.payload.basket_context ||
           message.payload.stock_item_ids ||
           message.payload.invoice_payment_source
@@ -8182,6 +8222,7 @@ class AskPosnicController {
           }
           delete payload.quote_profit;
           delete payload.manual_cash_branch;
+          delete payload.manual_sales_day;
           delete payload.awaiting_cash_quantity;
           delete payload.basket_context;
           delete payload.stock_item_ids;

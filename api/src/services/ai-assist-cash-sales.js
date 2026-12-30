@@ -1504,24 +1504,13 @@ async function propose(
         error.picker.lines.length === 1
       ) {
         const { quantity, query } = error.picker;
-        let choices = error.picker.choices;
         const unit = measuredSale?.units?.[0];
         // Search by product, keeping the requested measure as a filter. Never
         // turn a loose weight into a count of packaged items.
         const label = unit ? measuredSale.query.replace(/^\S+\s+(?:of\s+)?/i, '').trim() : query;
-        if (unit) {
-          if (!choices.length) {
-            const model = await dashboard.ensureContext(req);
-            choices = await drafts.searchChoices(
-              model,
-              await model.getCollection('items'),
-              label,
-              'pos'
-            );
-          }
-          choices = choices.filter((row) => drafts.sellingUnit(row.unit || '')?.[0] === unit);
-          await verifyChoices();
-        }
+        const choices = unit
+          ? error.picker.choices.filter((row) => drafts.sellingUnit(row.unit || '')?.[0] === unit)
+          : error.picker.choices;
         const sizes = choices.map(({ id, name }) =>
           unit ? { id, name } : { id, name, size: packSize(name) }
         );
@@ -1561,6 +1550,7 @@ async function propose(
               until: Date.now() + 300000,
             },
           });
+          await verifyChoices();
           return { ...data, item_picker: { ...error.picker, choices } };
         }
       }

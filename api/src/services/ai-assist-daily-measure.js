@@ -775,13 +775,13 @@ function counterReport(question) {
   const metric = words.slice(first ? 1 : 0, last ? -1 : undefined).join(' ');
   if (!/\b(?:tdy|tday|yday|yest|totl|ttl|sls|pls|plz|avg|cnt)\b/i.test(question)) return null;
   if (/^(?:(?:total|totl|ttl) (?:sales|sls)|(?:sales|sls)(?: (?:total|totl|ttl))?)$/.test(metric))
-    return { question: 'Show total sales ' + period };
+    return { question: 'Show total sales ' + period, salesDay: period };
   if (/^(?:avg|average) (?:bill|ticket)(?: value)?$/.test(metric))
     return { question: 'Show average bill ' + period };
   if (/^(?:(?:bill|receipt) (?:count|cnt)|how many (?:bills|receipts))$/.test(metric))
     return { question: 'How many bills ' + period + '?' };
   if (/^(?:sales|sls) by (?:cashier|employee|staff)$/.test(metric))
-    return { question: 'Show sales by employee ' + period };
+    return { question: 'Show sales by employee ' + period, employeeDay: period };
   return null;
 }
 

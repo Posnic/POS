@@ -107,10 +107,13 @@ async function searchChoices(model, items, text, channel) {
   return (await searchPage(model, items, text, channel)).choices;
 }
 
-async function searchPage(model, items, text, channel, after, supplierId) {
+async function searchPage(model, items, text, channel, after, supplierId, measuredUnits) {
   // Apply supplier scope before exact-code priority, pagination and cursor checks.
   // Older item records store their supplier reference as a string.
   const scope = supplierId ? { supplier_id: { $in: [supplierId, new ObjectId(supplierId)] } } : {};
+  // The aliases come from packageQuery's fixed selling-unit vocabulary.
+  // Restrict candidates before pagination so packaged variants cannot hide loose stock.
+  if (measuredUnits) scope.unit = new RegExp('^(?:' + measuredUnits.join('|') + ')$', 'i');
   const find = (filter, limit = 9) =>
     catalogMatches(
       items
@@ -425,6 +428,19 @@ async function resolveItems(model, linesText, channel, picker = false) {
       if (picker && error.itemChoices) {
         if (!error.itemChoices.length) {
           error.itemChoices = await searchChoices(model, items, row.query, channel);
+          const pack = channel === 'pos' && packageQuery(row.query);
+          if (!error.itemChoices.length && pack && ['kg', 'l'].includes(pack.units[0])) {
+            const page = await searchPage(
+              model,
+              items,
+              pack.label,
+              channel,
+              undefined,
+              undefined,
+              pack.units
+            );
+            error.itemChoices = page.choices;
+          }
           if (error.itemChoices.length)
             error.message =
               'No exact match for "' +

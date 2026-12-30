@@ -12534,6 +12534,23 @@ test('checkout review language follows the request, edits and latest saved prefe
   if(process.env.ASSIST_REVIEW_LANGUAGE)fs.writeFileSync(process.env.ASSIST_REVIEW_LANGUAGE,JSON.stringify({question,records},null,2));
 });
 
+test('measured checkout finds loose stock beyond the first page of packaged variants',async()=>{
+  await setMode('ask');
+  const customer=(await db.collection('customers').insertOne({...scope,name:'Walk-in'})).insertedId;
+  await db.collection('branches').updateOne({_id:branch},{$set:{default_customer:customer,currency:'INR',cash_register_enable:false}});
+  for(let i=0;i<12;i++)await item('PACK'+i,{name:'A Rice Pouch '+i,unit:'packet',selling_price:30});
+  const rice=await item('BULK',{name:'Z Rice Loose',unit:'kilogram',selling_price:100});
+  await item('ELSE',{name:'Rice Loose',unit:'kg',selling_price:40,branch_id:otherBranch});
+  const choice=await post('ask',{question:'Sell half a kilo of rice',client:{surface:'web'}});
+  assert.equal(choice.intent,'sale_item_search',choice.answer);
+  assert.deepEqual(choice.item_picker.choices.map(c=>c.id),[String(rice)]);
+  assert.match(choice.answer,/0\.5 kg/);
+  const review=await post('ask',{question:'Z Rice Loose',conversation_id:choice.conversation_id});
+  assert.equal(review.receipt_summary.total,50);
+  assert.equal(await db.collection('sales').countDocuments(scope),0);
+  assert.equal((await db.collection('items').findOne({_id:rice})).available_quantity,10);
+});
+
 test('measured checkout keeps the selected variety, rate and shop rounding across five turns',async()=>{
   await setMode('ask');
   const customer=(await db.collection('customers').insertOne({...scope,name:'Walk-in'})).insertedId;
@@ -88222,6 +88239,22 @@ if(process.env.ASSIST_REVISION_DIR)test('short daily total choices retain yester
   }
 });
 
+test('Community counter directions keep the requested sales day only for the next cashier question',async()=>{
+  cloud=false;
+  const first=await ask('Yday totl sls pls');
+  const follow=question=>post('ask',{question,conversation_id:first.conversation_id});
+  assert.match(first.answer,/Sales Report.*\n.*Yesterday/);
+  const grouped=await follow('By cashier plz');
+  assert.match(grouped.answer,/Sales by employee.*\n.*Yesterday/);
+  assert.equal(grouped.answer.split('\n').length,2);
+  assert.ok(!grouped.presentation&&!grouped.action&&!grouped.proposal);
+  assert.doesNotMatch(JSON.stringify(await call(assistant+'history/'+first.conversation_id)),/manual_sales_day/);
+  await follow('tdy sls');
+  await follow('how to find low stock?');
+  assert.doesNotMatch((await follow('By cashier plz')).answer,/Choose Today|Choose Yesterday/);
+  assert.match((await ask('tdy sls by cashier')).answer,/Sales by employee.*\n.*Today/);
+});
+
 test('daily counter shorthand preserves the outlet day, original chat and cashier permissions',async t=>{
   await useDailyReportClock(t);
   const day=require('moment-timezone').tz('Asia/Kolkata').startOf('day');
@@ -88261,7 +88294,11 @@ test('daily counter shorthand preserves the outlet day, original chat and cashie
   assert.equal(daily.cashierBreakdown(original,otherBranch),null);
   assert.equal(daily.cashierBreakdown({...original,scope:{...original.scope,from:day.clone().subtract(2,'days').toDate()}},branch),null);
   await grant(false);
+  const history=t.mock.method(require('../../src/services/ask-posnic-platform.service'),'previousAnswer');
   await byCashier(original,403);
+  assert.equal(history.mock.callCount(),0);
+  await grant(true);
+  assert.equal((await byCashier(original)).intent,'employee_performance');
   assert.deepEqual(await snapshot(),before);
 });
 

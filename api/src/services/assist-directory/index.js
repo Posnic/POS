@@ -512,6 +512,22 @@ function mobileReport(question, user, destination = directionDestination(questio
   if (!user || !access || !guide?.mobileReport) return null;
   return canNavigate(user, guide.page) ? guide.mobileReport : null;
 }
+function counterDirections(user, features, day, byEmployee) {
+  if (!['today', 'yesterday'].includes(day)) return null;
+  const label = day === 'today' ? 'Today' : 'Yesterday';
+  return permittedDirections(
+    user,
+    byEmployee ? 'userreport' : 'salereport',
+    byEmployee
+      ? 'Open Employee Reports → Sales by employee.\nChoose ' + label + ' for the same branch.'
+      : 'Open Sales Report and select Filter.\nChoose ' +
+          label +
+          ' for this branch, then select Apply.',
+    null,
+    features
+  );
+}
+
 function pageDirections(question, user, features, destination = directionDestination(question)) {
   if (destination) {
     const guide = workflows.find((w) => w.aliases.includes(destination));
@@ -988,6 +1004,7 @@ function needsDirections(question) {
   );
 }
 module.exports = {
+  counterDirections,
   saleHistoryGuide,
   approvalGuide,
   purchaseDirections,
