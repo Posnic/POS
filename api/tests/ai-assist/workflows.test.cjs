@@ -88864,6 +88864,11 @@ test('supplier invoice product photos guide a review without changing inventory'
   }
   const photo=await ask('Add a product photo');
   assert.equal(photo.tool,'photo');
+  cloud=false;subscriptionState='community';
+  const manual=await ask('Add items from invoice pic');
+  assert.match(manual.answer,/Inventory → Items.*SKU.*\nReceive.*stock.*Cloud/);
+  assert.equal(manual.answer.split('\n').length,2);
+  assert.ok(!manual.tool&&!manual.action&&!manual.proposal);
   assert.deepEqual(await items.find(scope).sort({_id:1}).toArray(),before);
 });
 

@@ -712,16 +712,19 @@ async function answer(req, question, prefs) {
       delete data.tool;
     }
     if (!req.assistAccess.cloud) {
-      data.answer = scannedOrderHelp
-        ? 'Read the quantities from the order and enter the items in ' +
-          (req.assistAccess.restaurant
-            ? 'KOT for a restaurant order'
-            : 'New Sale for a retail sale') +
-          ' or Purchase Orders for a supplier invoice. Check each quantity and price before saving.'
-        : data.tool === 'sheet'
-          ? 'Inventory → Items → Import → Download CSV Sample.\nCheck stock and prices before importing the CSV. Matches can overwrite both.'
-          : 'To work with a file in chat, choose it from your device using + in Cloud.';
-      if (data.tool !== 'sheet') data.answer += ' Chat attachments are available with Cloud.';
+      data.answer = invoicePhoto
+        ? 'In Inventory → Items, check each invoice SKU and add missing items.\nReceive the delivery separately to update stock. Invoice photos require Cloud.'
+        : scannedOrderHelp
+          ? 'Read the quantities from the order and enter the items in ' +
+            (req.assistAccess.restaurant
+              ? 'KOT for a restaurant order'
+              : 'New Sale for a retail sale') +
+            ' or Purchase Orders for a supplier invoice. Check each quantity and price before saving.'
+          : data.tool === 'sheet'
+            ? 'Inventory → Items → Import → Download CSV Sample.\nCheck stock and prices before importing the CSV. Matches can overwrite both.'
+            : 'To work with a file in chat, choose it from your device using + in Cloud.';
+      if (!invoicePhoto && data.tool !== 'sheet')
+        data.answer += ' Chat attachments are available with Cloud.';
       delete data.tool;
       if (req.assistAccess.state === 'community') data.cloud_offer = 'signup';
       if (req.assistAccess.state === 'expired') data.cloud_offer = 'renew';
