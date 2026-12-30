@@ -60351,7 +60351,41 @@ test('scheduled reversal reviews deliver once, suppress quiet days and reject st
   if(process.env.REV_PROOF)fs.writeFileSync(process.env.REV_PROOF,JSON.stringify({question,draft,clarify,scope,receipts,saved,sent,deliveries,quiet,failures},null,2));
 });
 
+test('repeated invoice cancellations count distinct bills by visible operator across outlet days',async t=>{
+  await useReportTestZone(t,'Asia/Kolkata');
+  const users=db.collection('users'),invoices=db.collection('invoices');
+  const original=await users.findOne({_id:owner});
+  await users.updateOne({_id:owner},{$set:{'access.report.read':true,'access.user.read':true,'access.sales.read':true}});
+  t.after(async()=>{await users.updateOne({_id:owner},{$set:{access:original.access}});});
+  const local=require('moment-timezone').tz('Asia/Kolkata').subtract(1,'month').startOf('month').hour(12);
+  const inv=(invoice_id,day,cancelled_by,extra={})=>({...scope,invoice_id,cancelled_by,created_by:owner,
+    cancelled_date:local.clone().add(day,'days').toDate(),status:'cancelled',total:40,currencyCode:'INR',currencyDigits:2,...extra});
+  const hidden=new ObjectId();
+  const docs=[inv('R1',1,cashier),inv('R2',2,String(cashier)),inv('R3',3,owner),inv('R4',4,hidden),inv('R5',5,hidden),
+    inv('R6',6,cashier,{branch_id:otherBranch}),inv('R7',7,cashier,{license:new ObjectId()}),inv('R8',8,cashier,{training:true}),
+    inv('R9',9,cashier,{status:'draft'}),inv('R10',10,cashier,{is_deleted:true}),inv('R11',11,null),inv('R12',12,null),inv('R3',13,owner)];
+  await invoices.insertMany(docs);
+  t.after(()=>invoices.deleteMany({_id:{$in:docs.map(d=>d._id)}}));
+  const question='Identify repeated invoice cancellations last month';
+  const reply=await ask(question);
+  assert.equal(reply.intent,'cancellation_patterns');
+  assert.deepEqual(reply.presentation.rows.map(row=>row.slice(2,5)),[
+    ['R2','2 invoices by this operator','cashier'],['R1','2 invoices by this operator','cashier']
+  ]);
+  assert.deepEqual(reply.employee_ids,[String(cashier)]);
+  assert.match(reply.answer,/2 of 8/);
+  const history=()=>call(assistant+'history/'+reply.conversation_id);
+  assert.match(JSON.stringify(await history()),/R2/);
+  if(process.env.OPS_WEB)await require('./operations-web.cjs')(t,{url,token,branch,cases:{'operator-repeat':{question,reply}}});
+  await users.updateOne({_id:owner},{$set:{'access.user.read':false}});
+  await post('ask',{question},{status:403});
+  assert.doesNotMatch(JSON.stringify(await history()),/R2|cashier/);
+  await post('ask',{question},{bearer:staffToken,status:403});
+  assert.equal(await invoices.countDocuments({_id:{$in:docs.map(d=>d._id)}}),docs.length);
+});
+
 test('refund patterns reconcile distinct events by receipt and local cancellation date',async t=>{
+  await useReportTestZone(t,'Asia/Kolkata');
   const users=db.collection('users');
   await users.updateOne({_id:owner},{$set:{'access.report.read':true,'access.user.read':true,'access.sales.read':true}});
   const local=require('moment-timezone').tz('Asia/Kolkata').subtract(1,'month').startOf('month');
