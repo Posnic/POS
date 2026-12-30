@@ -22188,6 +22188,16 @@ test('inclusive tender wording keeps all receipts while a named pair sums only i
   const pair=await ask('Hey, just catching up—how much did we pull in total yesterday, cash and cards both?');
   assert.equal(pair.intent,'payment_mix');
   assert.match(pair.answer,/Cash \+ Card combined · INR 46\.00\. All methods · INR 81\.00/);
+  assert.equal(pair.scope.timezone,'Asia/Kolkata');
+  const outlets=db.collection('branches');
+  const original=await outlets.findOne({_id:branch},{projection:{time_zone:1}});
+  await outlets.updateOne({_id:branch},{$set:{time_zone:'UTC'}});
+  t.after(()=>outlets.updateOne({_id:branch},Object.hasOwn(original,'time_zone')?
+    {$set:{time_zone:original.time_zone}}:{$unset:{time_zone:''}}));
+  const utc=await ask('How much did we pull in total yesterday, cash and cards both?');
+  assert.equal(utc.intent,'payment_mix');
+  assert.equal(utc.scope.timezone,'UTC');
+  assert.equal(utc.scope.from,moment.utc().subtract(1,'day').startOf('day').toISOString());
   for(const suffix of ['except UPI','for Sam','before noon','at East','excluding refunds','by payment method']){
     assert.equal(language.combinedSales('Total sales today, cash and all other payments included '+suffix),false,suffix);
   }

@@ -21,7 +21,7 @@ class DashboardController extends BaseController {
     this.debugSessionFilter = this.debugSessionFilter.bind(this);
   }
 
-  setRequestContext(req) {
+  setRequestContext(req, reportingFallback) {
     const model = req.dashboardModel || this.model || new DashboardModel();
     req.dashboardModel = model;
     const pickFirst = (...candidates) => {
@@ -86,6 +86,7 @@ class DashboardController extends BaseController {
       req.tenantContext?.timeZone ||
       req.user?.settings?.time_zone ||
       process.env.DEFAULT_TIMEZONE ||
+      reportingFallback ||
       process.env.TZ ||
       'UTC';
 
@@ -101,8 +102,8 @@ class DashboardController extends BaseController {
     return model;
   }
 
-  async ensureContext(req) {
-    const model = this.setRequestContext(req);
+  async ensureContext(req, reportingFallback) {
+    const model = this.setRequestContext(req, reportingFallback);
 
     if (model.branchId) {
       if (model.licenseId) {

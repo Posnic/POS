@@ -5371,7 +5371,11 @@ class AskPosnicController {
         return res.json({ type: 'success', message: 'Answer', data });
       }
 
-      const model = await dashboardController.ensureContext(req);
+      // Match recorded sales on legacy outlets without a configured business day.
+      const model = await dashboardController.ensureContext(
+        req,
+        intent === 'payment_mix' ? require('../utils/date-preference').DEFAULT_TIMEZONE : undefined
+      );
       if (branchStock.intents.includes(intent)) {
         if (!req.assistAccess.cloud)
           return res.status(403).json({ type: 'error', message: 'Cloud access is required.' });
