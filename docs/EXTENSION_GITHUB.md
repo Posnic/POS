@@ -116,6 +116,10 @@ A withdrawn version can be **Blocked** while its branch setting is still on. In 
 
 When another package in the selection is already installed, Posnic checks its branch installation, exact source pin, loaded package and execution approval again during verification. If the installation changes or approval is lost, Posnic clears the stale selection. Choose **Refresh releases** to review the new list using the current GitHub connection. A previously downloaded lock describes an earlier selection and still requires current approval when used.
 
+For new GitHub requests that reuse installed packages, the branch approval records a fingerprint of the exact target and those reused versions. At restart, before switching the target version, Posnic checks the branch records, source pins, current versions, signed files, permissions and release decisions again. A changed selection holds the installation. Check the affected packages in **Your extensions** and **Recovery**. If the change was intentional, cancel the pending request and review a fresh selection. Keep withdrawn or damaged versions disabled. No rollback of shop records is required.
+
+Each package still activates separately. The check covers packages marked as already installed when the manager reviewed this request. It does not turn a repository lock into an all-or-nothing installation, continuously enforce dependencies after startup or add a fingerprint to requests queued by earlier versions.
+
 ### Reuse a saved version lock
 
 1. Open **Extensions → Install or update → Connect a GitHub repository**. For an existing installation, choose **Check updates** for that extension. For a new installation, enter the repository URL.

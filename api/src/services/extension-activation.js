@@ -375,11 +375,25 @@ async function activateStagedVersion({
       const pins = await Promise.all(
         sources.map((scope) => queue.readSource(db, scope, id, verified.packageDigest, true))
       );
+      const selections = [];
+      for (const { row, grant } of pending)
+        if (grant.selectionDigest)
+          selections.push(
+            await require('./extension-github').checkSelection(
+              db,
+              { license: row.license, branchId: row.branch_id },
+              targetDescriptor,
+              grant.selectionDigest,
+              { root, publicKey },
+              true
+            )
+          );
       // A replica refresh during policy or source verification can move a
       // branch. Check all new grants together before writing the journal.
       const grants = pending.map(({ row }) => ({ license: row.license, branchId: row.branch_id }));
       if (!(await scopesCurrent(db, normalized.concat(grants))))
         fail('extension_assignment_changed');
+      for (const validateSelection of selections) validateSelection();
       if (pins.length) {
         const decisions = review.approvals();
         for (const source of pins) queue.assertSource(id, source, decisions);

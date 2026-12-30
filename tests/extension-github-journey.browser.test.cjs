@@ -597,6 +597,48 @@ async function runJourney(t, paired = false) {
       await page.getByText(/is ready to install/).waitFor();
       assert.equal(queue.read(root).id, expected);
       await started?.release();
+      started = undefined;
+      if (expected === secondId) {
+        const queued = queue.read(root);
+        const held = async () => {
+          assert.equal(await queue.reviewPending(db, root, queued), 'review-required');
+          await assert.rejects(queue.apply({ ...config, db }), /selection changed/i);
+          assert.deepEqual(queue.read(root), queued);
+          assert.equal(fs.existsSync(path.join(root, secondId, 'current')), false);
+          assert.equal(fs.readFileSync(path.join(root, id, 'current'), 'utf8').trim(), first.version);
+          assert.deepEqual((await namespaces.findOne(key)).data, data);
+        };
+        await namespaces.updateOne(key, { $set: { 'lifecycle.installed': false } });
+        await held();
+        await namespaces.updateOne(key, { $set: { 'lifecycle.installed': true } });
+        await installations.updateOne(key, { $set: { enabled: false } });
+        await held();
+        await installations.updateOne(key, { $set: { enabled: true, 'accessConsent.revoked': true } });
+        await held();
+        await installations.updateOne(key, { $set: { 'accessConsent.revoked': false } });
+        const pins = db.collection('extension_release_pins');
+        const filter = { ...key, extensionId: secondId, packageDigest: queued.packageDigest };
+        const savedSource = (await pins.findOne(filter)).source;
+        await pins.updateOne(filter, { $unset: { 'source.reused': '' } });
+        await held();
+        const alternate = { ...releases[2], tag: 'alternate-1.0.1', assetId: 99 };
+        publish([releases[0], releases[1], alternate]);
+        await pins.updateOne(filter, { $set: { source: { ...savedSource, tag: alternate.tag, assetId: alternate.assetId } } });
+        await held();
+        publish(releases);
+        await pins.updateOne(filter, { $set: { source: savedSource } });
+        const file = path.join(root, id, 'versions', first.version, 'extension.json');
+        const original = fs.readFileSync(file);
+        fs.appendFileSync(file, ' ');
+        await assert.rejects(queue.apply({ ...config, db }), /selection changed/i);
+        assert.deepEqual(queue.read(root), queued);
+        assert.equal(fs.existsSync(path.join(root, secondId, 'current')), false);
+        fs.writeFileSync(file, original);
+        publish([releases[0], { ...releases[1], status: 'blocked' }, releases[2]]);
+        await held();
+        publish(releases);
+        assert.equal(await queue.reviewPending(db, root, queued), undefined);
+      }
       started = await loader.initializeInstalledExtensions({ ...config, db });
       assert.deepEqual(started.failures, []);
       assert.deepEqual(started.loaded.sort(), loaded.slice().sort());

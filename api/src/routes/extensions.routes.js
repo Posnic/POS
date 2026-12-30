@@ -786,6 +786,18 @@ function createRouter({
               ? undefined
               : review.checkReceipt(options.root, descriptor, req.body.archiveReview);
           review.assertApprovedPackage(options.root, descriptor);
+          const selectionDigest =
+            !rollbackFrom && reviewedSource && req.body.archiveReview === undefined
+              ? await require('../services/extension-github').checkSelection(
+                  req.db,
+                  req.installScope,
+                  descriptor,
+                  req.body.selectionDigest,
+                  options
+                )
+              : undefined;
+          if (req.body.selectionDigest !== selectionDigest)
+            access.fail('Refresh releases and review access again.', 409);
           await extensionAccess.save(
             req.db,
             req.installScope,
@@ -796,6 +808,7 @@ function createRouter({
               pending: true,
               beforeWrite: managerGuard(req, req.installScope),
               sharedPlan: impact?.plan,
+              selectionDigest,
               reviewedSource,
               assignment,
               archiveReview,

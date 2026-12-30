@@ -202,6 +202,7 @@ async function reviewPending(db, root, request) {
             'pendingAccessConsent.revision': 1,
             'pendingAccessConsent.revoked': 1,
             'pendingAccessConsent.reviewedSource': 1,
+            'pendingAccessConsent.selectionDigest': 1,
             'pendingAccessConsent.assignment': 1,
             'pendingAccessConsent.archiveReview': 1,
           },
@@ -242,6 +243,14 @@ async function reviewPending(db, root, request) {
           id,
           packageDigest,
           true
+        );
+      if (row.pendingAccessConsent?.selectionDigest)
+        await require('./extension-github').checkSelection(
+          db,
+          { license: row.license, branchId: row.branch_id },
+          request,
+          row.pendingAccessConsent.selectionDigest,
+          { root }
         );
       if (row.pendingAccessConsent?.assignment)
         await require('./extension-device-policy').assertAssignment(

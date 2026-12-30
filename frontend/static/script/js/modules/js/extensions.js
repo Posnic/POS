@@ -2163,6 +2163,7 @@
             sharedPlan: staged.shared && staged.shared.plan,
             recommendation: staged.recommendation,
             archiveReview: staged.archiveReview,
+            selectionDigest: staged.selectionDigest,
             assignment: staged.assignment,
             id: staged.id,
             version: staged.version,

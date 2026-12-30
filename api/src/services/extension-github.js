@@ -146,6 +146,126 @@ async function installedSources(db, scope, { includePin = false } = {}) {
   }
   return sources.sort((a, b) => a.id.localeCompare(b.id));
 }
+// A resumed repository install depends on the exact packages reused at
+// review. Keep only a digest in the branch consent and its audit history.
+function selectionDigest(asset, packageDigest, locks) {
+  return crypto
+    .createHash('sha256')
+    .update(JSON.stringify([dependencies.lock(asset, packageDigest), locks]))
+    .digest('hex');
+}
+async function checkSelection(db, scope, target, expected, config, deferUntilCommit = false) {
+  const access = require('./extension-access');
+  const { id, packageDigest } = target;
+  function changed() {
+    throw Object.assign(
+      new Error('Repository selection changed. Refresh releases and review access again.'),
+      {
+        code: 'extension_github_selection_changed',
+        status: 409,
+      }
+    );
+  }
+  try {
+    const filter = access.key(scope, target);
+    const pin = await db.collection('extension_release_pins').findOne({ ...filter, packageDigest });
+    const locks = pin?.source?.reused;
+    if (locks === undefined && expected === undefined) return;
+    if (!locks || expected !== selectionDigest(pin.source, packageDigest, locks)) changed();
+    const entries = dependencies.parse(locks);
+    if (
+      entries.some(
+        (item) => item.id === id || !item.packageDigest || item.repository !== pin.source.repository
+      )
+    )
+      changed();
+    const branch = { license: filter.license, branch_id: filter.branch_id };
+    const installed = await installedSources(
+      db,
+      { license: filter.license, branchId: filter.branch_id },
+      { includePin: true }
+    );
+    const rows = await db
+      .collection('extension_installations')
+      .find(
+        { ...branch, extensionId: { $in: entries.map((item) => item.id) }, enabled: true },
+        {
+          projection: {
+            extensionId: 1,
+            enabled: 1,
+            packageDigest: 1,
+            accessConsent: 1,
+            quarantinedDigests: 1,
+          },
+        }
+      )
+      .limit(entries.length + 1)
+      .toArray();
+    if (rows.length !== entries.length) changed();
+    function validate() {
+      try {
+        const path = require('node:path');
+        const fs = require('node:fs');
+        const decisions = review.approvals();
+        for (const item of entries) {
+          const row = rows.find((r) => r.extensionId === item.id);
+          if (
+            !row ||
+            row.packageDigest !== item.packageDigest ||
+            review.quarantined(config.root, row, item) ||
+            !installedMatch(installed, item, item.packageDigest)
+          )
+            changed();
+          const directory = path.join(config.root, item.id);
+          if (
+            fs.lstatSync(directory).isSymbolicLink() ||
+            fs.lstatSync(path.join(directory, 'versions')).isSymbolicLink() ||
+            fs.existsSync(path.join(directory, 'activation.pending.json'))
+          )
+            changed();
+          const pointer = require('../../../src/extension-file').readExtensionFile(
+            path.join(directory, 'current'),
+            100
+          );
+          if (pointer.toString('utf8').trim() !== item.version) changed();
+          if (deferUntilCommit) {
+            const verified = require('./extension-package-loader').loadVerifiedDirectory(
+              path.join(directory, 'versions', item.version),
+              config.publicKey
+            );
+            if (
+              verified.packageDigest !== item.packageDigest ||
+              verified.descriptor.id !== item.id ||
+              verified.descriptor.version !== item.version ||
+              (verified.descriptor.accessPolicy &&
+                !access.valid(
+                  { ...verified.descriptor, packageDigest: item.packageDigest },
+                  row.accessConsent
+                ))
+            )
+              changed();
+          }
+          if (row.accessConsent && access.approvedDigest(row) !== item.packageDigest) changed();
+          const decision = review.verdict(decisions, item);
+          if (
+            decision.status !== 'approved' ||
+            decision.id !== item.id ||
+            decision.version !== item.version
+          )
+            changed();
+          review.assertApprovedPackage(config.root, item);
+        }
+      } catch {
+        changed();
+      }
+    }
+    if (deferUntilCommit) return validate;
+    validate();
+    return expected;
+  } catch {
+    changed();
+  }
+}
 function createSource({
   clientId = process.env.POSNIC_EXTENSIONS_GITHUB_CLIENT_ID,
   appSlug = process.env.POSNIC_EXTENSIONS_GITHUB_APP_SLUG,
@@ -712,6 +832,14 @@ function createSource({
       await checkInstalledSelection();
       recheck();
       const lockfile = dependencies.lock(asset, verified.packageDigest);
+      const reusedLocks = reused.length
+        ? {
+            schemaVersion: 1,
+            extensions: Object.fromEntries(
+              reused.map((item) => [item.id, item.installedLock.extensions[item.id]])
+            ),
+          }
+        : undefined;
       const staged = await stageExtensionArchive(bytes, config);
       await current(s.update, s.repo);
       await confirmLogin(key, s, revalidate);
@@ -722,8 +850,13 @@ function createSource({
         version: staged.version,
         packageDigest: staged.packageDigest,
         accessReview: staged.accessReview,
+        ...(reusedLocks && {
+          selectionDigest: selectionDigest(asset, staged.packageDigest, reusedLocks),
+        }),
         source: Object.fromEntries(
-          Object.entries(asset).filter(([key]) => !['installedVersion', 'change'].includes(key))
+          Object.entries(reusedLocks ? { ...asset, reused: reusedLocks } : asset).filter(
+            ([key]) => !['installedVersion', 'change'].includes(key)
+          )
         ),
         lockfile,
       };
@@ -786,4 +919,4 @@ function createSource({
     },
   };
 }
-module.exports = { createSource, installedSources };
+module.exports = { createSource, installedSources, checkSelection };
