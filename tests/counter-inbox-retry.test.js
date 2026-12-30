@@ -250,3 +250,45 @@ test('keyboard paging keeps focus through retry without taking it back from chec
   answer(3,'Oldest');
   assert.equal(active(),scanner);
 });
+test('New keeps the register and filter through retry, pagination and a return to All', t => {
+  const { $, calls } = inbox(t);
+  const show = (index, messages, next = null) => calls[index].ok({data:{
+    canFilter:true,session:'shift',next,
+    messages:messages.map(text=>({id:text,text,createdAt:Date.now()})),
+  }});
+  show(0,['First']);
+  const press = label => $('button').filter((_,b)=>b.textContent===label)[0].click();
+  press('New');
+  calls[1].fail({status:503});
+  press('Retry');
+  assert.deepEqual({...calls[2].args.data},{session:'shift',unanswered:'1'});
+  show(2,['Unread'],'cursor');
+  press('Load more');
+  assert.deepEqual({...calls[3].args.data},{session:'shift',unanswered:'1',before:'cursor'});
+  show(3,['Earlier']);
+  assert.equal($('.counter-note').length,2);
+  press('All');
+  assert.deepEqual({...calls[4].args.data},{session:'shift'});
+  show(4,['First']);
+  press('New');
+  show(5,[]);
+  assert.equal($('.counter-note').length,0);
+  assert.equal($('.counter-filters [aria-pressed=true]').text(),'New');
+  press('All');
+  show(6,['First']);
+  assert.equal($('.counter-note p').text(),'First');
+  assert.equal(calls.length,7);
+});
+
+test('an older server or a replacement shift cannot supply a filtered page', t => {
+  const { $, calls, answer } = inbox(t);
+  answer(0,'Legacy');
+  assert.equal($('.counter-filters').length,0);
+  for (const [shift,canFilter] of [['old',false],['new',true]]) {
+    $('#bell').trigger('hidden.bs.dropdown').trigger('shown.bs.dropdown');
+    calls.at(-1).ok({data:{session:'old',canFilter:true,messages:[{text:'Current'}]}});
+    $('.counter-filters button:last')[0].click();
+    calls.at(-1).ok({data:{session:shift,canFilter,messages:[{text:'Unconfirmed'}]}});
+    assert.equal($('section').text(),'');
+  }
+});
