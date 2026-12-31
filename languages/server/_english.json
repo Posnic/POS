@@ -1756,6 +1756,9 @@
   "Order cancelled": [
     "src/repositories/sale.repository.js"
   ],
+  "Order changed. Refresh before deciding.": [
+    "src/services/apply-order-decision.js"
+  ],
   "Order changed. Refresh before marking items served.": [
     "src/repositories/sale.repository.js"
   ],

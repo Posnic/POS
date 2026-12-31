@@ -10772,80 +10772,16 @@ class SalesRepository {
         };
       }
 
-      const move = orderApproval.transition(sale.order_state, decision);
-      if (!move.allowed) {
-        return {
-          status: false,
-          message: move.reason || 'That order cannot be changed',
-          data: { state: move.state },
-        };
-      }
-
-      const written = await salesCollection.updateOne(
-        { _id: { $eq: _id }, ...tenantFilter },
-        {
-          $set: {
-            order_state: move.state,
-            order_state_at: new Date(),
-            order_state_by: BaseModel.loggedUserName || '',
-            order_state_reason: String(reason || '').slice(0, 300),
-          },
-        }
-      );
-
-      if (move.printKitchenTicket) {
-        /* The printer is in this process. Telling it now rather than letting it
-           find the ticket on its next poll is the whole point of accepting an
-           order by hand: the customer is already waiting. */
-        notifyKotReady({
-          branchId: String(sale.branch_id || BaseModel.currentBranch || ''),
-          saleId: String(saleId),
-          reason: 'approved',
-        });
-      }
-
-      /*
-       * AND THE ALARM STOPS, WHEREVER THE ANSWER CAME FROM.
-       *
-       * An order arriving for approval raises the repeating, escalating alarm
-       * (see helpers/order-attention.js), and the only thing that ever
-       * silenced it from a person's decision was the Online orders PAGE
-       * telling the main process by hand. So an order accepted anywhere else
-       * left the till nagging about an order that had been dealt with:
-       *
-       *   - from the request dock, on any other screen in the till
-       *   - from the captain handset, which never talks to that main process
-       *     at all, and which is exactly what a restaurant answers orders on
-       *
-       * Said from here because this is the one door all three go through, and
-       * the alarm belongs to the order rather than to the screen that
-       * answered it.
-       *
-       * ONLY WHEN THE WRITE MATCHED. This method narrows by whatever tenant
-       * the process was last serving, and reports what it ASKED for rather
-       * than what changed - so on a mismatch it answers success while nothing
-       * moved. Announcing that would stop the alarm for an order still
-       * sitting there, which is the exact failure this whole area exists to
-       * prevent. unanswered-orders.js was reading the order back by hand to
-       * guard against it; matchedCount is the signal it was missing.
-       */
-      if (written && written.matchedCount) {
-        notifyOrderResolved({
-          branchId: String(sale.branch_id || BaseModel.currentBranch || ''),
-          saleId: String(saleId),
-          state: move.state,
-          /* A person unless somebody says otherwise. The shop's own rule says
-             otherwise, and the difference is worth keeping in a log. */
-          by: by ? String(by) : 'person',
-        });
-      }
-
-      return {
-        status: true,
-        message:
-          move.state === orderApproval.ORDER_STATE.ACCEPTED ? 'Order accepted' : 'Order rejected',
-        data: { sale_id: String(saleId), state: move.state, printed: move.printKitchenTicket },
-      };
+      return await require('../services/apply-order-decision').applyOrderDecision({
+        sales: salesCollection,
+        filter: { _id: { $eq: _id }, ...tenantFilter },
+        state: sale.order_state,
+        branchId: String(sale.branch_id || BaseModel.currentBranch || ''),
+        actor: BaseModel.loggedUserName,
+        decision,
+        reason,
+        by,
+      });
     } catch (error) {
       console.error('Error in decideOnOrder:', error);
       return { status: false, message: error.message, data: null };
