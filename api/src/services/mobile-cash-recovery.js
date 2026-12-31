@@ -93,11 +93,30 @@ async function status(req) {
   return { journal, returnId, amount };
 }
 
+// Legacy cash-only reviews predate the recovery plan. If one exists,
+// require an exact cash allocation before offering or acknowledging status.
+function cashPlanMatches(row) {
+  if (!Object.hasOwn(row, 'recovery')) return true;
+  const amount = Math.round(row.amount * 100);
+  return isDeepStrictEqual(row.recovery, {
+    review: String(row._id),
+    amount,
+    cash: amount,
+    digital: 0,
+  });
+}
+
 async function reconcile(req, c, review, expected) {
   const filter = { ...identity(c), device: req.handsetDevice, _id: new ObjectId(review) };
   const reviews = req.db.collection('mobile_return_reviews');
   const row = await reviews.findOne(filter);
-  if (!row || row.transfer || row.replacement || !['processing', 'complete'].includes(row.state))
+  if (
+    !row ||
+    !cashPlanMatches(row) ||
+    row.transfer ||
+    row.replacement ||
+    !['processing', 'complete'].includes(row.state)
+  )
     blocked();
   // Checking an existing posting never grants the right to create another.
   // A catalogue grant may have expired while the handset was disconnected.
@@ -136,6 +155,7 @@ async function reconcile(req, c, review, expected) {
     journal: row.journal,
     amount: row.amount,
     version: row.version,
+    recovery: Object.hasOwn(row, 'recovery') ? { $eq: row.recovery } : { $exists: false },
     payload: archived ? { $exists: false } : { $eq: row.payload },
     transfer: null,
     replacement: null,
@@ -149,23 +169,31 @@ async function reconcile(req, c, review, expected) {
   if (!isDeepStrictEqual(persisted?.outcome, outcome)) blocked();
   return outcome;
 }
+// The original posting must explicitly record zero restock for damaged units.
+function stockProof(line) {
+  return line.refund_condition === 'damaged'
+    ? line.restocked_quantity === 0
+    : line.refund_condition == null && !Object.hasOwn(line, 'restocked_quantity');
+}
 // Compare persisted line identities, never array positions or display names.
 // Archived completed reviews may no longer have a draft. A processing review must.
 function sameSelection(expected, posted) {
   if (!Array.isArray(expected) || expected.length !== posted.length) return false;
   const keys = new Map();
   for (const line of expected) {
-    if (!line || line.refund_condition === 'damaged') return false;
+    if (!line) return false;
     const key = orderLine.key(line);
     if (!key || keys.has(key)) return false;
     keys.set(key, line);
   }
   for (const line of posted) {
-    if (!line || line.refund_condition === 'damaged') return false;
+    if (!line) return false;
     const key = orderLine.key(line);
     const selected = keys.get(key);
     if (
       !selected ||
+      !stockProof(line) ||
+      (selected.refund_condition ?? null) !== (line.refund_condition ?? null) ||
       orderLine.id(selected) !== orderLine.id(line) ||
       !orderLine.product(line) ||
       orderLine.product(selected) !== orderLine.product(line) ||
@@ -206,7 +234,7 @@ function archivedSelection(entry, bill, posted) {
     const sold = quantities.get(product);
     if (
       orderLine.id(line) ||
-      line.refund_condition === 'damaged' ||
+      !stockProof(line) ||
       !Number.isSafeInteger(sold) ||
       !Number.isSafeInteger(line.item_quantity) ||
       line.item_quantity <= 0 ||
@@ -330,4 +358,4 @@ async function offerRecovery(req, c, page, pending) {
     }
   }
 }
-module.exports = { offerRecovery, confirm, status };
+module.exports = { offerRecovery, confirm, status, cashPlanMatches };
