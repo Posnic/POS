@@ -95778,3 +95778,60 @@ test('community comparison follow-ups give short stock guidance without claiming
  assert.equal(low.answer.split('\n').length,2);
  assert.ok(!low.presentation&&!low.basket_context&&!low.proposal);
 });
+
+test('monitoring conversation follows alert filters without leaking destinations or changing schedules',async()=>{
+ const col=db.collection('ask_posnic_schedules');
+ const personal={license:String(license),user_id:String(owner),branch_id:String(branch),frequency:'daily',
+   enabled:true,report:'low_stock',stock_alert:true,created_at:new Date(0),destination:'private@example.invalid'};
+ await col.insertMany([personal,{...personal,report:'stockout_alert',enabled:false},
+   {...personal,report:'sales',stock_alert:false,enabled:false},
+   {...personal,user_id:String(cashier),enabled:false},{...personal,branch_id:String(otherBranch),enabled:false}]);
+ const before=await col.find().sort({_id:1}).toArray();
+ const first=await ask('Which alerts are active?');
+ assert.equal(first.answer,'You have 1 enabled alert at this outlet.');
+ assert.ok(first.conversation_id,'Missing conversation after listing alerts');
+ const follow=question=>post('ask',{question,conversation_id:first.conversation_id});
+ const paused=await follow('What about paused ones?');
+ assert.equal(paused.answer,'You have 1 paused alert at this outlet.');
+ assert.match(paused.presentation.rows[0][0],/^Stockout alert/);
+ assert.doesNotMatch(JSON.stringify(paused),/@|destination|request_id|revision/);
+ assert.deepEqual(await col.find().sort({_id:1}).toArray(),before);
+ await col.updateOne({...personal},{$set:{enabled:false}});
+ assert.equal((await follow('And active ones?')).answer,'You have no enabled alerts at this outlet.');
+ assert.equal((await follow('Which ones are off?')).answer,'You have 2 paused alerts at this outlet.');
+ await follow('What is the sales today?');
+ assert.notEqual((await follow('What about paused ones?')).intent,'schedule_management');
+});
+
+test('monitoring conversation keeps scheduled reports distinct from alerts and hides activity in history',async()=>{
+ const col=db.collection('ask_posnic_schedules');
+ const personal={license:String(license),user_id:String(owner),branch_id:String(branch),frequency:'daily',
+   enabled:false,created_at:new Date(0),destination:'private@example.invalid'};
+ await col.insertMany([{...personal,report:'sales'},{...personal,report:'stockout_alert'}]);
+ const first=await ask('Show my schedules');
+ const reply=await post('ask',{question:'Which ones are paused?',conversation_id:first.conversation_id});
+ assert.equal(reply.answer,'You have 2 paused schedules at this outlet.');
+ assert.equal(reply.presentation.rows.length,2);
+ const doc=await db.collection('ask_posnic_conversations').findOne({_id:new ObjectId(first.conversation_id)});
+ assert.doesNotMatch(JSON.stringify(doc.messages),/private@example|Stockout alert|2 paused schedules|presentation/);
+ assert.equal(await col.countDocuments({enabled:true}),0);
+});
+
+test('monitoring conversation keeps Community on manual guidance for paused alerts',async()=>{
+ cloud=false;subscriptionState='community';
+ const first=await ask('Which alerts are active?');
+ const reply=await post('ask',{question:'What about paused ones?',conversation_id:first.conversation_id});
+ assert.match(reply.answer,/Schedules.*\n.*can’t verify/);
+ assert.ok(!reply.presentation&&!reply.schedule_setup&&!reply.scheduleListType);
+});
+
+test('monitoring conversation cannot restore a filter with history disabled',async t=>{
+ const prefs=db.collection('ask_posnic_preferences'),key={license:String(license)};
+ const old=await prefs.findOneAndUpdate(key,{$set:{store_conversations:false}},{upsert:true});
+ t.after(()=>old?prefs.replaceOne(key,old):prefs.deleteOne(key));
+ const conversation_id=String(new ObjectId());
+ const follow=question=>post('ask',{question,conversation_id});
+ assert.equal((await follow('Which alerts are active?')).intent,'schedule_management');
+ assert.notEqual((await follow('What about paused ones?')).intent,'schedule_management');
+ assert.equal(await db.collection('ask_posnic_conversations').countDocuments({_id:new ObjectId(conversation_id)}),0);
+});

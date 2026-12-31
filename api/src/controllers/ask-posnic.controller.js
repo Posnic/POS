@@ -1385,13 +1385,43 @@ class AskPosnicController {
         if (data) return res.json({ type: 'success', data });
       }
       const checkSchedules = req.assistAccess.cloud && !requestedViews && !directions;
+      let listQuestion = question;
+      const stateFilter =
+        !requestedViews &&
+        !directions &&
+        req.body.conversation_id &&
+        !req.body.checkout_draft &&
+        !req.body.cart_review &&
+        schedules.listFollowUp(question);
+      if (stateFilter) {
+        const prior = await platform.previousAnswer(req, req.body.conversation_id, {
+          requireLastMessage: true,
+        });
+        if (
+          prior?.intent === 'help' &&
+          prior.scheduleListCloud === !!req.assistAccess.cloud &&
+          prior.scheduleListBranch === String(req.tenantContext.branchId) &&
+          ['alerts', 'schedules'].includes(prior.scheduleListType)
+        )
+          listQuestion = stateFilter + ' ' + prior.scheduleListType;
+      }
+      const listFilter = schedules.scheduleListFilter(listQuestion);
+      const listContext =
+        !requestedViews &&
+        !directions &&
+        !req.body.checkout_draft &&
+        !req.body.cart_review &&
+        (listFilter || /^(?:show|list) (?:me )?my schedules[?.!]*$/i.test(listQuestion.trim()))
+          ? {
+              scheduleListBranch: String(req.tenantContext.branchId),
+              scheduleListType: listFilter?.alerts ? 'alerts' : 'schedules',
+              scheduleListCloud: !!req.assistAccess.cloud,
+            }
+          : null;
       if (!req.assistAccess.cloud && !req.body.checkout_draft && !directions) {
         const instruction =
           schedules.managementDirections(question) ||
-          (!requestedViews &&
-          !req.body.cart_review &&
-          (schedules.scheduleListFilter(question) ||
-            /^(?:show|list) (?:me )?my schedules[?.!]*$/i.test(question.trim()))
+          (listContext
             ? 'Check the state and next run for this outlet. I can’t verify saved schedules here.'
             : undefined);
         if (instruction) {
@@ -1402,7 +1432,7 @@ class AskPosnicController {
           data.conversation_id = await platform.saveMessage(req, req.body.conversation_id, 'user', {
             question,
           });
-          await platform.saveMessage(req, data.conversation_id, 'assistant', data);
+          await platform.saveMessage(req, data.conversation_id, 'assistant', { ...data, ...listContext });
           return res.json({ type: 'success', data });
         }
         const recurringPurchases =
@@ -1528,16 +1558,26 @@ class AskPosnicController {
         );
         return res.json({ type: 'success', data: { ...data, conversation_id } });
       }
-      if (checkSchedules && schedules.managementRequest(question)) {
+      if (checkSchedules && schedules.managementRequest(listQuestion)) {
         if (!isOwner(req))
           return res
             .status(403)
             .json({ type: 'error', message: 'Ask a shop owner to manage saved reports.' });
         await require('../services/ai-assist-access').requireMode(req, 'settings');
-        return res.json({
-          type: 'success',
-          data: await schedules.managementSummary(await scheduleDisplayContext(req), question),
-        });
+        const data = await schedules.managementSummary(await scheduleDisplayContext(req), listQuestion);
+        if (listContext) {
+          const conversation = await platform.saveMessage(req, req.body.conversation_id, 'user', {
+            question,
+          });
+          // Keep the topic only. Never replay saved activity or recipient details.
+          await platform.saveMessage(req, conversation, 'assistant', {
+            intent: 'help',
+            answer: 'Open AI Assist → Schedules to check the current status.',
+            ...listContext,
+          });
+          data.conversation_id = conversation;
+        }
+        return res.json({ type: 'success', data });
       }
       const revised =
         checkSchedules &&
@@ -8619,6 +8659,7 @@ class AskPosnicController {
           message.payload.manual_cash_branch ||
           message.payload.manual_sales_day ||
           message.payload.basket_context ||
+          message.payload.scheduleListType ||
           message.payload.comparison_ids ||
           message.payload.stock_item_ids ||
           message.payload.invoice_payment_source
@@ -8640,6 +8681,9 @@ class AskPosnicController {
           delete payload.manual_sales_day;
           delete payload.awaiting_cash_quantity;
           delete payload.basket_context;
+          delete payload.scheduleListType;
+          delete payload.scheduleListCloud;
+          delete payload.scheduleListBranch;
           delete payload.comparison_ids;
           delete payload.stock_item_ids;
           delete payload.invoice_payment_source;

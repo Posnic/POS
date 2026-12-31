@@ -431,6 +431,15 @@ function scheduleListFilter(question) {
   };
 }
 
+function listFollowUp(question) {
+  const text = question.trim().toLowerCase().replace(/[?.!]+$/, '').trim().replace(/\s+/g, ' ');
+  const match =
+    /^(?:(?:what about|how about|and|show(?: me)?) (?:the )?(active|enabled|paused|disabled) ones|which (?:ones )?are (active|enabled|paused|disabled|on|off))$/.exec(
+      text
+    );
+  if (match) return /^(?:active|enabled|on)$/.test(match[1] || match[2]) ? 'active' : 'paused';
+}
+
 function managementRequest(question) {
   if (scheduleListFilter(question)) return true;
   const text = question.toLowerCase().replace(/\s+/g, ' ').trim();
@@ -2560,6 +2569,7 @@ module.exports = {
   managementRequest,
   managementDirections,
   scheduleListFilter,
+  listFollowUp,
   managementSummary,
   reminderQuestion,
   reminderFollowUp,
