@@ -33869,6 +33869,31 @@ if(process.env.CUSTOMER_RECOVERY_DIR)for(const width of [390,768,1440])test(
   fs.writeFileSync(path.join(dir,'Customer-'+width+'.json'),JSON.stringify({width,states,trace,count},null,2));
 });
 
+if(process.env.ASSIST_BINDING_PROOF)test('Purchase cost corrections leave only the latest approval in the chat',async t=>{
+  const id=await item('BOT-5',{name:'Coke',selling_price:40,company_price:25});
+  const browser=await require('puppeteer').launch({headless:true,pipe:true,executablePath:process.env.ASSIST_BROWSER_BIN});
+  t.after(()=>browser.close());
+  const page=await browser.newPage();
+  const errors=await require('./responsive-checkout.cjs').openTill(page,url,{width:390,height:844},{headers:{authorization:'Bearer '+token,'x-branch-id':String(branch),'content-type':'application/json'}});
+  const panel='#ai-assist-chat',decision=panel+' [data-catalog-review]';
+  for(const question of ['Set Coke cost 30rs','make it 28 instead','increase it by 5% instead']){
+    const pending=page.waitForResponse(r=>r.url().endsWith('/ask-posnic/ask'));
+    await page.type(panel+' form textarea',question);
+    await page.keyboard.press('Enter');
+    const {data}=await (await pending).json();
+    assert.equal(data.catalog_kind,'cost');
+    await page.waitForSelector(decision+'[data-catalog-review="'+data.proposal+'"] button[data-pending-change]',{visible:true});
+    assert.equal((await page.$$(decision)).length,1);
+    assert.equal((await db.collection('items').findOne({_id:id})).company_price,25);
+  }
+  const approval=page.waitForResponse(r=>r.url().endsWith('/confirm'));
+  await page.click(decision+' button[data-pending-change]');
+  assert.equal((await approval).status(),200);
+  const row=await db.collection('items').findOne({_id:id});
+  assert.deepEqual([row.company_price,row.selling_price,row.available_quantity],[26.25,40,10]);
+  assert.deepEqual(errors,[]);
+});
+
 if(process.env.ASSIST_BINDING_PROOF)test('approval matches the original review even with two pending items in one outlet',async t=>{
   await setMode('ask');
   const dir=process.env.ASSIST_BINDING_PROOF;

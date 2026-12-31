@@ -11786,7 +11786,11 @@ $(function () {
                 if(['create','price','cost'].includes(r.catalog_kind) && /^[a-f0-9]{24}$/i.test(r.supersedes)){
                     feed.find('[data-catalog-review]').filter(function(){
                         return this.dataset.catalogReview===r.supersedes;
-                    }).closest('.assist-approval-card').remove();
+                    }).each(function(){
+                        // Cost tables have standalone controls, while selling prices use a card.
+                        const card=$(this).closest('.assist-approval-card');
+                        (card.length?card:$(this)).remove();
+                    });
                 }
                 if(r.catalog_kind==='quantity_coupon'){
                     if(/^[a-f0-9]{24}$/i.test(r.supersedes)){
