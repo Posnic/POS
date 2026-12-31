@@ -2579,6 +2579,9 @@
   "The outlet total differs from the displayed bill. Review prices and charges before saving.": [
     "src/services/sale.service.js"
   ],
+  "The parked sale changed. Refresh sales.": [
+    "src/repositories/sale.repository.js"
+  ],
   "The sale behind this invoice was not found": [
     "src/services/invoice-sync.js"
   ],
