@@ -862,24 +862,34 @@ test(
       await page.screenshot({
         path: path.join(output, 'mobile-pos-live-sale.png'),
       });
-      await db.collection('mobile_cloud_capabilities').insertOne({
-        _id: 'delivery:' + String(branch.license),
-        protocol: 1,
-        authority: 'test-gateway',
+      // Auto-sync can read the proof as soon as delivery becomes available.
+      // Listen before publishing it. A second sync skips acknowledged receipts.
+      const receivedAt = new Date().toISOString();
+      const delivery = page.waitForResponse(async (response) => {
+        if (!response.url().endsWith('/mobile/v1/delivery-status') || !response.ok()) return false;
+        const data = await response.json();
+        return data.receipts?.some((r) => r.id === cloudIntent.sale.id);
       });
       await db.collection('mobile_cloud_receipts').insertOne({
         _id: 'mobile:' + cloudIntent._id,
         saleId: String(cloudIntent.serverId),
         branchId: String(branch._id),
         authority: 'test-gateway',
-        receivedAt: new Date().toISOString(),
+        receivedAt,
+      });
+      await db.collection('mobile_cloud_capabilities').insertOne({
+        _id: 'delivery:' + String(branch.license),
+        protocol: 1,
+        authority: 'test-gateway',
       });
       await page.getByRole('button', { name: 'Connection & sync', exact: true }).click();
-      const delivery = page.waitForResponse((response) =>
-        response.url().endsWith('/mobile/v1/delivery-status')
-      );
       await page.getByRole('button', { name: 'Sync now', exact: true }).click();
-      assert.equal((await (await delivery).json()).receipts.length, 1);
+      const proof = await (await delivery).json();
+      assert.equal(proof.branchId, String(branch._id));
+      assert.deepEqual(proof.receipts, [
+        { id: cloudIntent.sale.id, serverId: String(cloudIntent.serverId), receivedAt },
+      ]);
+      assert.equal(await db.collection('sales').countDocuments(), before + 1);
       await expect(page.getByText('Received in cloud', { exact: true })).toBeVisible();
       await page.screenshot({
         path: path.join(output, 'mobile-cloud-delivery.png'),
