@@ -152,6 +152,7 @@ export function mountExchange(root,{on,t,money,locale,digits,client,approve,fini
     const label=item=>item.name+(item.selectedUnit?' · '+item.selectedUnit:'');
     function entry({item,count,lineId}){
         return {item_id:item.id,item_name:item.name,item_quantity:count,
+            ...(item.pickPack?{counter_pack:{base:item.baseUnit,factor:item.factor}}:{}),
             ...(lineId?{item_unit:item.selectedUnit,line_id:lineId}:{})};
     }
     async function weigh(item,before=0){
@@ -211,7 +212,7 @@ export function mountExchange(root,{on,t,money,locale,digits,client,approve,fini
             alert.textContent=t('lang_exchange_stock','No more available');
             return;
         }
-        if(count>0)lines.set(key,{item,count,lineId:previous?.lineId??(item.selectedUnit?'unit_'+crypto.randomUUID():undefined)});
+        if(count>0)lines.set(key,{item,count,lineId:previous?.lineId??(item.selectedUnit?(item.pickPack?'pack_':'unit_')+crypto.randomUUID():undefined)});
         else lines.delete(key);
         sequence++;
         search.value=status.textContent=alert.textContent='';
@@ -387,7 +388,11 @@ export function mountExchange(root,{on,t,money,locale,digits,client,approve,fini
             heading.textContent=t('lang_exchange_review','Review exchange');
             summary.replaceChildren();
             add(summary,'h3',t('lang_modern_return_items','Return items'));
-            for(const item of info.selected)row(summary,item.quantity.toLocaleString(locale)+' × '+item.name,money(item.amount));
+            const readOnly=info.reviewOnly===true||typeof client.exchange!=='function';
+            for(const item of info.selected){
+                const quantity=item.quantity.toLocaleString(locale)+(item.unit?' '+item.unit:'');
+                row(summary,quantity+' × '+item.name,Number.isFinite(item.amount)?money(item.amount):'');
+            }
             if(original.discount)row(summary,t('lang_discount_title','Discount'),money(-original.discount));
             if(original.roundOff)row(summary,t('lang_round_off','Round off'),money(original.roundOff));
             row(summary,credit,money(info.credit)).className='subtotal';
@@ -404,8 +409,10 @@ export function mountExchange(root,{on,t,money,locale,digits,client,approve,fini
             if(info.split){
                 breakdown(info.split.payment);
                 differences();
-            }else row(summary,(card()?cardLabel:amountLabel)[info.direction],money(info.difference)).className='difference';
-            if(card())terminalChecks(info);
+            }else row(summary,(card()?cardLabel:readOnly?recordedLabel:amountLabel)[info.direction],money(info.difference)).className='difference';
+            next.hidden=readOnly;
+            proposed(readOnly);
+            if(card()&&!readOnly)terminalChecks(info);
             back.textContent=t('lang_back','Back');
             next.textContent=card()?t('lang_exchange_card_record','Record card exchange'):confirm;
             reveal();
@@ -418,6 +425,7 @@ export function mountExchange(root,{on,t,money,locale,digits,client,approve,fini
         }
     }
     async function settle(credentials,check=false){
+        if(price?.exchangeReview?.reviewOnly===true||typeof client.exchange!=='function')return;
         if(busy||state!==(check?'unknown':'review')||(!check&&card()&&!verified()))return;
         lock(true);
         alert.textContent='';
@@ -549,7 +557,7 @@ export function mountExchange(root,{on,t,money,locale,digits,client,approve,fini
             return approve(label,refundApproval=>settle({refundApproval,...(detail.terminal?{terminalReview:detail.terminal}:{})},'return-only'),detail.return_object_id,t('lang_exchange_keep','Keep return only'));
         }
         if(state==='unknown')return settle({},next.dataset.recovery||true);
-        if(state!=='review')return;
+        if(state!=='review'||next.hidden)return;
         if(card()&&!verified())return;
         const description=reference(original.number)+' · '+(split()?
             [cashName+' '+money(split().refund.Cash)+' → '+money(split().payment.Cash),

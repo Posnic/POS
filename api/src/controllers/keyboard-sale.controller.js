@@ -175,6 +175,9 @@ async function tableOrders(req, res, scope) {
 async function keyboardSale(req, res, next, operation) {
   try {
     if (!isDemoMode()) return res.sendStatus(404);
+    const exchange = req.body?.exchangeReturn;
+    if (exchange !== undefined && (operation !== 'sale' || req.method !== 'POST'))
+      return res.sendStatus(400);
     if (!sales.checkPermission('sales', 'write', req.user)) return res.sendStatus(403);
     await sales.ensureContext(req);
     const scope = await sales.buildSaleContext(req);
@@ -1100,7 +1103,7 @@ async function keyboardSale(req, res, next, operation) {
       const context = {
         ...scope,
         checkMeasurement: !reviewedQuote,
-        reviewDocumentUnits: cartDocument,
+        reviewDocumentUnits: cartDocument || exchange !== undefined,
       };
       if (!reviewedQuote && items.some((line) => line.counter_quick !== undefined))
         context.quickSaleAllowed = require('../services/quick-sale').allowed(req.user);
@@ -1458,6 +1461,36 @@ async function keyboardSale(req, res, next, operation) {
         message: 'Outlet currency changed. Payment paused.',
       });
     }
+    if (exchange !== undefined) {
+      if (!canReturn) return res.sendStatus(403);
+      if (
+        req.body.expectedBranch !== String(branchId) ||
+        req.body.expectedUser !== String(scope.userId) ||
+        !req.body.counter_money ||
+        req.body.customer_id ||
+        !validId(exchange?.id) ||
+        !Array.isArray(exchange.lines) ||
+        exchange.method !== 'Cash' ||
+        Object.keys(exchange).some(
+          (key) => !['id', 'revision', 'lines', 'count', 'method'].includes(key)
+        ) ||
+        Object.keys(req.body).some(
+          (key) =>
+            ![
+              'expectedBranch',
+              'expectedUser',
+              'register_id',
+              'counter_money',
+              'customer_id',
+              'items',
+              'extra_discount',
+              'extra_discount_type',
+              'exchangeReturn',
+            ].includes(key)
+        )
+      )
+        return res.sendStatus(409);
+    }
     if (operation === 'sale' && req.body.fromQuotation) {
       const review = require('../services/quote-review');
       const access = quoteAccess();
@@ -1514,6 +1547,7 @@ async function keyboardSale(req, res, next, operation) {
     // Receipt-only lines are checked against the branch and operator in processSale.
     // Never relax the catalogue filter for an ordinary item or barcode search.
     const catalogue = items.filter((line) => line.counter_quick === undefined);
+    if (exchange !== undefined && catalogue.length !== items.length) return res.sendStatus(422);
     const ids = catalogue.map((line) => new ObjectId(line.item_id));
     // One scoped catalogue read. Only an actual weighed item may use a
     // fractional quantity, and only in its current base unit.
@@ -1521,7 +1555,18 @@ async function keyboardSale(req, res, next, operation) {
       .collection('items')
       .find(
         { ...filter, _id: { $in: ids } },
-        { projection: { item_weight_machine_based: 1, unit: 1, selling_units: 1 } }
+        {
+          projection: {
+            item_weight_machine_based: 1,
+            unit: 1,
+            selling_units: 1,
+            ...(exchange !== undefined && {
+              available_quantity: 1,
+              track_inventory: 1,
+              negative_stock: 1,
+            }),
+          },
+        }
       )
       .toArray();
     const byId = new Map(products.map((item) => [String(item._id), item]));
@@ -1592,6 +1637,29 @@ async function keyboardSale(req, res, next, operation) {
         ...(result.couponIssue === 'expired' ? { couponIssue: 'expired' } : {}),
         ...(canFind && result.couponIssue === 'customer' ? { couponIssue: 'customer' } : {}),
       });
+    if (exchange !== undefined) {
+      if (!require('../services/till-exchange-review').available(items, byId, branch))
+        return res.sendStatus(409);
+      return await require('../services/till-cash-return')(req, res, {
+        branch,
+        db,
+        license,
+        branchId,
+        register,
+        deviceId: scope.deviceId,
+        operation: 'review',
+        settledCounterCash,
+        validId,
+        canFind,
+        selection: {
+          ...exchange,
+          expectedUser: String(scope.userId),
+          currency: currencyCode,
+          digits: money.currencyDigits,
+        },
+        replacement: result.data,
+      });
+    }
     if (cartDocument) {
       const quotes = require('../helpers/counter-quotes');
       const Customer = require('../repositories/customer.repository');

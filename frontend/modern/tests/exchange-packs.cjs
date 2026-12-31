@@ -26,9 +26,10 @@ async function run(){
             const on=(el,type,listener)=>el.addEventListener(type,listener);
             const options={on,locale:'en',money:String,t:(_,fallback)=>fallback,digits:2};
             const choose=mountUnits(root,options);
-            const item={id:'tea',name:'Tea',available:1,baseUnit:'kg',price:30,
+            const item={id:'tea',pickPack:true,name:'Tea',available:1,baseUnit:'kg',price:30,
                 units:[{unit:'Box',factor:1/3,price:10,whole_units:true}]};
-            const exchange=mountExchange(root,{...options,client:{replacements:async()=>[item]},
+            const exchange=mountExchange(root,{...options,client:{replacements:async()=>[item],
+                previewExchange:async(_,draft)=>{window.draft=draft;throw Error('Stop before settlement');}},
                 pickUnit:(product,stock,countFor)=>choose(product,false,stock,countFor)});
             exchange.open({id:'original'},{number:'T-1',amount:10});
         });
@@ -52,6 +53,13 @@ async function run(){
         await wait(plus+':enabled');
         await page.click(plus);
         assert.ok(await page.$(plus+':disabled'));
+        await page.click('#exchange .primary');
+        await page.waitForFunction(()=>window.draft);
+        const [line]=await page.evaluate(()=>window.draft.items);
+        assert.equal(line.item_quantity,3);
+        assert.equal(line.item_unit,'Box');
+        assert.match(line.line_id,/^pack_/);
+        assert.deepEqual(line.counter_pack,{base:'kg',factor:1/3});
         console.log('Replacement picker passed, three boxes consume exactly one kilogram');
     }finally{await browser.close();}
 }

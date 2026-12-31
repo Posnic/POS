@@ -138,6 +138,153 @@ module.exports=async function cashReturn(page,{db},session){
     const reviewed=await page.evaluate(scope=>new Promise((resolve,reject)=>window.PosnicPro.post({
         url:'sales/keyboard-return-review',data:JSON.stringify(scope)
     },resolve,()=>reject(Error('Return lookup failed')))),{...scope,id:String(sale._id)});
+    if(process.argv.includes('--exchange-review')){
+        const products=db.collection('items');
+        const roll=await products.findOne({name:'Cinnamon Roll'});
+        const original={id:reviewed.id,revision:reviewed.revision,count:0,method:'Cash',
+            lines:[{key:reviewed.lines[0].key,quantity:1}]};
+        const item={item_id:String(roll._id),item_quantity:1};
+        const draft={register_id:scope.register_id,expectedBranch:session.branch,expectedUser:session.user,
+            counter_money:{currency:session.currency,digits:session.digits},customer_id:'',
+            extra_discount:0,extra_discount_type:'price',items:[item],exchangeReturn:original};
+        const preview=overrides=>page.evaluate(data=>new Promise(resolve=>window.PosnicPro.post({
+            url:'sales/keyboard-preview',data:JSON.stringify(data),quietStatuses:[400,403,404,409,422]
+        },result=>resolve({status:200,review:result.exchangeReview}),xhr=>resolve({status:xhr.status}))),{...draft,...overrides});
+        const snapshot=()=>Promise.all(['sales','stocklogs','cashregister','items','loyalty_ledger'].map(
+            collection=>db.collection(collection).find().sort({_id:1}).toArray()));
+        const beforeReview=await snapshot();
+        const initial=await preview({});
+        console.log('STATE exchange price',initial.status,initial.review?.direction,initial.review?.difference);
+        assert.equal(initial.status,200);
+        const priced=initial.review;
+        assert.equal(priced?.reviewOnly,true);
+        assert.deepEqual([priced.id,priced.number,priced.credit,priced.price,priced.direction,priced.difference],
+            [original.id,sale.sales_id,40,60,'collect',20]);
+        assert.ok(priced.revision && priced.selected.length===1);
+        assert.deepEqual((await preview({})).review,priced);
+        for(const [discount,direction,delta] of [[20,'even',0],[25,'refund',5]]){
+            const revised=(await preview({extra_discount:discount})).review;
+            assert.equal(revised.direction,direction);
+            assert.equal(revised.difference,delta);
+            assert.notEqual(revised.revision,priced.revision);
+        }
+        for(const bad of [{...original,revision:'changed'},{...original,count:1},
+            {...original,lines:[...original.lines,...original.lines]},{...original,method:'Card'},
+            {...original,finishWallet:'unexpected'}]){
+            assert.ok([400,409,422].includes((await preview({exchangeReturn:bad})).status));
+        }
+        for(const bad of [{expectedUser:'other'},{expectedBranch:'other'},{counter_money:{currency:'USD',digits:2}},
+            {items:[{...item,item_quantity:roll.available_quantity+1}]},{customer_id:'000000000000000000000123'}]){
+            assert.ok([400,409,422].includes((await preview(bad)).status));
+        }
+        assert.equal(priced.currencyCode,session.currency);
+        assert.equal(priced.currencyDigits,session.digits);
+        assert.equal(await request(write,{...scope,exchangeReturn:original}),400);
+        const users=db.collection('users');
+        const operator=await users.findOne({_id:sale.user_id});
+        const product={_id:roll._id};
+        try{
+            await users.updateOne({_id:sale.user_id},{$set:{usertype:'cashier',
+                access:{sales:{read:true,write:true},pos:{refund:false}}}});
+            assert.equal((await preview({})).status,403);
+        }finally{
+            await users.updateOne({_id:sale.user_id},{$set:{usertype:operator.usertype,access:operator.access}});
+        }
+        try{
+            await products.updateOne(product,{$set:{selling_price:71}});
+            const repriced=await preview({});
+            assert.equal(repriced.review.price,71);
+            assert.equal(repriced.review.difference,31);
+            assert.notEqual(repriced.review.revision,priced.revision);
+            await products.updateOne(product,{$set:{available_quantity:0}});
+            assert.equal((await preview({})).status,409);
+        }finally{
+            await products.updateOne(product,{$set:{selling_price:roll.selling_price,available_quantity:roll.available_quantity}});
+        }
+        const pack=(unit,factor,count)=>({...item,item_quantity:count,item_unit:unit,line_id:'pack_'+unit,
+            counter_pack:{base:'kg',factor}});
+        const box=pack('box',1/3,3);
+        const kilo=pack('kg',1,1);
+        try{
+            await products.updateOne(product,{$set:{unit:'kg',available_quantity:2,
+                selling_units:[{unit:'box',factor:1/3,price:20,whole_units:true}]}});
+            const combined=await preview({items:[box,kilo]});
+            assert.equal(combined.status,200);
+            assert.equal(combined.review.price,120);
+            await products.updateOne(product,{$set:{available_quantity:1.999999999}});
+            assert.equal((await preview({items:[box,kilo]})).status,409);
+            assert.equal((await preview({items:[box]})).status,200);
+            assert.equal((await preview({items:[pack('box',0.5,3)]})).status,422);
+        }finally{
+            await products.replaceOne(product,roll);
+        }
+        const source={_id:sale._id};
+        try{
+            // The receipt version deliberately ignores unrelated timestamp changes.
+            await sales.updateOne(source,{$set:{updated_date:new Date(+sale.updated_date+1000)}});
+            assert.deepEqual((await preview({})).review,priced);
+            await sales.updateOne(source,{$set:{extra_discount:1}});
+            assert.equal((await preview({})).status,409);
+        }finally{
+            await sales.replaceOne(source,sale);
+        }
+        assert.deepEqual((await preview({})).review,priced);
+        console.log('PASS role, source version, replacement price and stock changes');
+        // A read-only server response must suppress even a configured settlement callback.
+        const reviewOnly=await page.evaluate(async({scope,selection,session,product})=>{
+            const {mountExchange}=await import('/public/script/modern/exchange.mjs');
+            const root=document.querySelector('.modern-sale');
+            const post=(url,data)=>new Promise((resolve,reject)=>window.PosnicPro.post({url,data:JSON.stringify(data),
+                quietStatuses:[409,422]},resolve,()=>reject(Error('Review failed'))));
+            const money=new Intl.NumberFormat('en-IN',{style:'currency',currency:session.currency});
+            const sale=await post('sales/keyboard-return-review',{...scope,...selection});
+            const exchange=mountExchange(root,{
+                on:(element,type,fn)=>element.addEventListener(type,fn),
+                t:(_,label)=>label,money:value=>money.format(value),locale:'en',digits:session.digits,
+                client:{
+                    exchange:async()=>{window.attemptedExchange=true;},
+                    replacements:async term=>product.name.toLowerCase().includes(term.toLowerCase())?[product]:[],
+                    previewExchange:(exchangeReturn,draft)=>post('sales/keyboard-preview',{
+                        ...draft,exchangeReturn,expectedUser:session.user,expectedBranch:session.branch,
+                        register_id:session.registerId,counter_money:{currency:session.currency,digits:session.digits}
+                    })
+                }
+            });
+            exchange.open(selection,sale);
+            return exchange.dialog.open;
+        },{scope,selection:original,session:{currency:session.currency,digits:session.digits,user:session.user,
+            branch:session.branch,registerId:session.registerId},
+            product:{id:item.item_id,name:roll.name,price:roll.selling_price,available:roll.available_quantity,units:[]}});
+        assert.ok(reviewOnly);
+        await wait('#exchange input[type=search]:focus');
+        await page.keyboard.type('Cinn');
+        await wait('#exchange .matches button:enabled');
+        await key('Enter');
+        await wait('#exchange .matches button:focus');
+        await key('Enter');
+        await wait('#exchange .replacements button');
+        await page.focus('#exchange .primary');
+        await key('Enter');
+        await wait('#exchange .difference');
+        const summary=await page.$eval('#exchange .summary',el=>el.innerText);
+        console.log('STATE comparison',summary.replace(/\s+/g,' '));
+        assert.ok(summary.includes('Croissant')&&summary.includes('Cinnamon Roll')&&summary.includes('₹20.00'));
+        assert.doesNotMatch(summary,/NaN|undefined/);
+        assert.match(summary,/Proposed amounts only/);
+        assert.match(summary,/Net cash in/);
+        assert.equal(await page.$eval('#exchange .primary',b=>b.hidden),true);
+        await page.$eval('#exchange .primary',b=>b.click());
+        assert.equal(await page.evaluate(()=>!!window.attemptedExchange),false);
+        await capture('review-only');
+        await page.focus('#exchange footer button:first-child');
+        await key('Enter');
+        await wait('#exchange input[type=search]:focus');
+        await key('Escape');
+        await page.waitForFunction(()=>!document.querySelector('#exchange').open);
+        assert.deepEqual(await snapshot(),beforeReview);
+        console.log('PASS exchange collect even refund and stale checks without writes');
+        return;
+    }
     const fraction={...scope,id:reviewed.id,revision:reviewed.revision,count:0,
         lines:[{key:reviewed.lines[0].key,quantity:0.5}]};
     const fractionStatus=await request(read,fraction);

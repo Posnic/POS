@@ -92,7 +92,7 @@ async function walletReview(db, sale, digits) {
 // Exact lookup only. Return a small cashier view, never the customer or payment record.
 module.exports = async function tillCashReturn(req, res, context) {
   const { db, license, branchId, register, operation, validId } = context;
-  const input = req.body;
+  const input = context.selection || req.body;
   const byNumber =
     typeof input.number === 'string' &&
     input.number.length > 0 &&
@@ -111,6 +111,8 @@ module.exports = async function tillCashReturn(req, res, context) {
     .toArray();
   if (matches.length !== 1) return res.sendStatus(404);
   const sale = matches[0];
+  if (context.selection && (operation !== 'review' || sale.customer_id || sale.wallet_amount))
+    return res.sendStatus(409);
   // The till formats every amount, including read-only history, in the active
   // branch currency. Never relabel a previous currency or guess its precision.
   if (
@@ -427,6 +429,12 @@ module.exports = async function tillCashReturn(req, res, context) {
     !(quote.return_amount > 0)
   )
     return res.sendStatus(409);
+  if (context.selection) {
+    if (!cash || allocate) return res.sendStatus(409);
+    const exchangeReview = require('./till-exchange-review').review(context, info, quote);
+    if (!exchangeReview) return res.sendStatus(409);
+    return res.json({ ...context.replacement, exchangeReview });
+  }
   const allocation = allocate && allocate(quote.return_amount);
   if (operation === 'review') {
     return res.json({

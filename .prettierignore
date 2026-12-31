@@ -24,6 +24,7 @@ frontend/*.html
 # touches over 7,500 lines for a small customer picker change.
 frontend/modern/new-sale.mjs
 frontend/modern/refund.mjs
+frontend/modern/exchange.mjs
 frontend/modern/sale.css
 frontend/modern/customer.mjs
 
