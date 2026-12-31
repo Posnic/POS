@@ -246,8 +246,10 @@
       </form>
       <section id="attention-section" hidden>
         <h2>Sales needing attention</h2>
-        <div id="attention"></div>
-        <button id="recover" type="button">Resume interrupted sync</button>
+        <p id="attention-result" role="status"></p>
+        <div id="attention" tabindex="0" role="region" aria-label="Sales needing attention"></div>
+        <button id="attention-more" type="button" hidden>Show more sales</button>
+        <button id="recover" type="button" hidden>Resume interrupted sync</button>
       </section>
       <section id="device-links">
         <h2>Devices and payments</h2>

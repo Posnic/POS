@@ -2,6 +2,7 @@
 const { isDeepStrictEqual } = require('node:util');
 const { ObjectId } = require('mongodb');
 const mobile = require('./mobile-pos');
+const orderLine = require('../utils/order-line');
 const { allowed, fail } = mobile;
 
 const blocked = () => fail('Check the refund at the original till before retrying.', 409);
@@ -132,7 +133,7 @@ async function reconcile(req, c, review, expected) {
       plan.cash !== amount)
   )
     blocked();
-  const outcome = recordedRefund(bill, c, review, amount);
+  const outcome = recordedRefund(bill, c, review, amount, archived ? null : row.payload);
   if (
     !outcome ||
     (expected &&
@@ -160,7 +161,36 @@ async function reconcile(req, c, review, expected) {
   if (!isDeepStrictEqual(persisted?.outcome, outcome)) blocked();
   return outcome;
 }
-function recordedRefund(bill, c, review, amount) {
+// Compare persisted line identities, never array positions or display names.
+// Archived completed reviews may no longer have a draft. A processing review must.
+function sameSelection(expected, posted) {
+  if (!Array.isArray(expected) || expected.length !== posted.length) return false;
+  const keys = new Map();
+  for (const line of expected) {
+    if (!line || line.refund_condition === 'damaged') return false;
+    const key = orderLine.key(line);
+    if (!key || keys.has(key)) return false;
+    keys.set(key, line);
+  }
+  for (const line of posted) {
+    if (!line || line.refund_condition === 'damaged') return false;
+    const key = orderLine.key(line);
+    const selected = keys.get(key);
+    if (
+      !selected ||
+      orderLine.id(selected) !== orderLine.id(line) ||
+      !orderLine.product(line) ||
+      orderLine.product(selected) !== orderLine.product(line) ||
+      !Number.isFinite(line.item_quantity) ||
+      line.item_quantity <= 0 ||
+      selected.item_quantity !== line.item_quantity
+    )
+      return false;
+    keys.delete(key);
+  }
+  return keys.size === 0;
+}
+function recordedRefund(bill, c, review, amount, payload) {
   const transactions = bill?.return_refund_transactions;
   if (!Array.isArray(transactions) || !Array.isArray(bill.items_return)) return null;
   const matches = transactions.filter((x) => x?.mobile_review_id === review);
@@ -187,6 +217,14 @@ function recordedRefund(bill, c, review, amount) {
     detail.returnValue.length !== tx.item_count
   )
     return null;
+  if (payload !== null) {
+    try {
+      if (!sameSelection(payload?.items_return, detail.returnValue)) return null;
+    } catch {
+      // A malformed stored line ID must not break the rest of the receipt list.
+      return null;
+    }
+  }
   return { review, amount, returnId: String(tx.return_id) };
 }
 
@@ -228,7 +266,13 @@ async function offerRecovery(req, c, page, pending) {
           outcome.amount !== amount
         )
           continue;
-        const proof = recordedRefund(bill, c, outcome.review, amount);
+        const proof = recordedRefund(
+          bill,
+          c,
+          outcome.review,
+          amount,
+          saved.payloadType === 'missing' ? null : saved.payload
+        );
         if (proof && isDeepStrictEqual(proof, outcome))
           history.push({ returnId: proof.returnId, amount: proof.amount });
       }
@@ -238,7 +282,7 @@ async function offerRecovery(req, c, page, pending) {
       }
     }
     if (!claim || !withinLimit(req, claim.amount / 100)) continue;
-    const proof = recordedRefund(bill, c, claim.review, claim.amount);
+    const proof = recordedRefund(bill, c, claim.review, claim.amount, row.cashSelection);
     if (!proof) continue;
     const ids = bill.items_return.map((r) => r?.returnArray?.returnId);
     if (ids.every(Boolean)) {
