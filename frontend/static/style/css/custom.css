@@ -8020,6 +8020,8 @@ tr.s-doc-purchase-row:hover td { background: rgba(9, 105, 218, 0.05); }
 #sales_new #sale_pay_error:not([hidden]) { display:block; clear:both; font-size:13px; line-height:1.3; }
 #sales_new #extraDisc[data-rate-label] { font-size:0 !important; }
 #sales_new #extraDisc[data-rate-label]::before { content:attr(data-rate-label); font-size:1rem; }
+#sales_new .discount-input .editable-controls { display:flex; flex-direction:column; align-items:flex-end; }
+#sales_new .discount-input .editable-error-block { color:var(--bs-danger, #b42318); font-size:13px; max-width:8rem; white-space:normal; }
 
 /* Compact carts have no visible column header. Align the first name with Products
    beside the search field (38px), its gap (12px) and the tab text inset (2px). */
