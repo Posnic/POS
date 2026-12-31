@@ -506,6 +506,18 @@ function catalogBalance(input) {
     .replace(/ (?:right now|now|currently)$/, '')
     .replace(/ (?:in|at) (?:my|this) (?:outlet|store|branch)$/, '');
   const body = text.replace(/^(?:do we have |are there |is there )?(?:any |all |the )?/, '');
+  if (
+    /^(?:what (?:has run out|has finished|is completely finished)|what's (?:completely )?finished|(?:which|what) (?:items|products|goods) (?:are (?:completely )?finished|got finished|have run out))$/.test(
+      body
+    )
+  )
+    return { report: 'depletedStock' };
+  if (
+    /^(?:what all is running out|what(?:'s| is) getting over|(?:what|which) (?:items|products) are getting over)$/.test(
+      body
+    )
+  )
+    return { below: false };
   const bare = body.replace(/^(?:(?:what|which) |what's )?/, '');
   const stock =
     /^(?:stock|inventory) (?:is )?(?:below|less than|under) (?:zero|0)$|^(?:stock|inventory) in (?:minus|negative)$/.test(

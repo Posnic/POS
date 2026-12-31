@@ -142,6 +142,12 @@ function outletForecast(question) {
     .replace(/\s+/g, ' ')
     .replace(/^(?:please |(?:can|could) you )/, '')
     .replace(/^(?:recommend|suggest|estimate|calculate|work out|tell me) /, '');
+  if (
+    /^(?:(?:what|which (?:items|products)|what (?:items|products)) (?:should (?:i|we)|do (?:i|we) (?:have|need) to) (?:order|buy|purchase|reorder)(?: for (?:my|our|the|this) (?:shop|store|outlet))?|what needs (?:ordering|buying)|(?:items|products) to (?:order|buy)|how much (?:stock|inventory) (?:should (?:i|we)|do (?:i|we) need to) (?:order|buy|purchase|reorder))(?: today| now| for (?:the )?next week)?$/.test(
+      text
+    )
+  )
+    return true;
   const request =
     /^how (?:many(?: units| items)?|much(?: stock| inventory)?) (?:to|should (?:i|we)) (?:buy|order|reorder|restock|purchase) (?:based on|depending on|using|given|according to) (.+)$/.exec(
       text
@@ -198,10 +204,13 @@ function productRequest(question) {
       ''
     );
   const match =
+    /^(.+?) (?:is |is running |running )low[, ]+how (?:many|much)(?: (?:should (?:i|we)|do (?:i|we) need to|to)) (?:order|reorder|restock|buy|purchase)$/i.exec(
+      text
+    ) ||
     /^how (?:many(?: units)?|much)(?: stock)? (?:should (?:we|i)|do (?:we|i) need to) (?:order|reorder|restock|buy|purchase) (?:of |for )?(.+)$/i.exec(
       text
     ) ||
-    /^how (?:many|much) (?:units? of |of )?(.+?) (?:should (?:we|i)|do (?:we|i) need to) (?:order|reorder|restock|buy|purchase)$/i.exec(
+    /^how (?:many|much) (?:units? of |of )?(.+?) (?:should (?:we|i)|do (?:we|i) need to|to) (?:order|reorder|restock|buy|purchase)$/i.exec(
       text
     ) ||
     /^(?:should (?:we|i) (?:reorder|restock)|(?:what(?:'s| is)|recommend|suggest|show(?: me)?|estimate) (?:the )?(?:reorder|replenishment|purchase|restocking) quantit(?:y|ies) (?:of|for)) (.+)$/i.exec(

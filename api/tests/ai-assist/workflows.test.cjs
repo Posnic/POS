@@ -91486,6 +91486,51 @@ test('unit profit never guesses between products or reuses stale or hypothetical
  assert.equal((await ask('What is my profit today?')).intent,'profit');
  assert.equal(await db.collection('sales').countDocuments(scope),0);
 });
+test('Shop buying questions suggest only the current outlet shortfall and create no purchase order',async()=>{
+ await item('A-1',{name:'Tea',available_quantity:1,reorder_point:6,unit:'Pack'});
+ await item('B-2',{name:'Coffee',available_quantity:9,reorder_point:3});
+ await item('C-3',{name:'Foreign',available_quantity:0,reorder_point:60,branch_id:otherBranch});
+ for(const question of ['What needs ordering today?','What should I buy for my shop?','What items should I order for next week?','Suggest items to order']){
+ const r=await ask(question);
+ assert.equal(r.intent,'reorder_suggestions',question);
+ assert.match(r.answer,/Tea.*5/);
+ assert.doesNotMatch(r.answer,/Coffee|Foreign/);
+ }
+ assert.equal(await db.collection('purchase_orders').countDocuments(scope),0);
+});
+
+test('A named reorder recommendation subtracts only the outstanding part of incoming stock',async()=>{
+ const id=await item('COLA',{name:'Coke',available_quantity:2,reorder_point:10,unit:'Bottle'});
+ await item('D-2',{name:'Diet Coke',available_quantity:0,reorder_point:5});
+ const orders=db.collection('purchase_orders');
+ const po={...scope,status:'partial',items:[{item_id:id,qty_ordered:8,qty_received:5}]};
+ await orders.insertMany([po,{...po,branch_id:otherBranch},{...po,status:'draft'}]);
+ const before=await orders.find({}).sort({_id:1}).toArray();
+ for(const question of ['Coke is low how many should I order?','Coke is running low, how much to buy?','How much Coke to reorder?','How much Coke do I need to buy?']){
+ const result=await ask(question);
+ assert.equal(result.intent,'reorder_suggestions',question);
+ assert.match(result.answer,/Coke.*Order 5 Bottle.*7 days.*10.*2 on hand.*3 incoming/s);
+ assert.doesNotMatch(result.answer,/Diet Coke/);
+ }
+ assert.deepEqual(await orders.find({}).sort({_id:1}).toArray(),before);
+});
+
+test('Finished products exclude positive balances that are only running low',async()=>{
+ await item('SOL',{name:'Soda',available_quantity:0,reorder_point:4});
+ await item('NEAR',{name:'Milk',available_quantity:1,reorder_point:4});
+ await item('OFF',{name:'Service',available_quantity:0,track_inventory:false});
+ for(const q of ['What is completely finished?','Which items got finished?','What has run out?']){
+ const r=await ask(q);
+ assert.equal(r.intent,'out_of_stock');
+ assert.match(r.answer,/1 product is out of stock/);
+ }
+ const low=await ask('What all is running out?');
+ assert.equal(low.intent,'low_stock');
+ assert.match(low.answer,/2 low-stock items/);
+ assert.match(low.answer,/Milk/);
+ assert.doesNotMatch(low.answer,/Service/);
+});
+
 test('Prospective profit excludes tax, checks the current outlet and never completes the proposed sale',async()=>{
  const {items,id}=await discountedQuoteFixture();
  await item('OTHER',{name:'Coke',branch_id:otherBranch,company_price:100});
