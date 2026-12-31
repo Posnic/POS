@@ -48733,6 +48733,12 @@ test('Current inventory separates empty, negative and untracked balances and kee
  assert.equal(guide.cloud_offer,'signup');
  assert.match(guide.answer,/Open Inventory → Items.*\nCheck/);
  assert.doesNotMatch(guide.answer,/2 catalog items/);
+ for(const [question,label] of [['which ones are low','Low stock'],['which ones are out of stock','Out of stock'],['which ones are still in stock','In stock']]){
+   const manual=await post('ask',{question,conversation_id:guide.conversation_id});
+   assert.ok(manual.answer.includes('“'+label+'” under Stock level.'),manual.answer);
+   assert.equal(manual.answer.split('\n').length,2);
+   assert.doesNotMatch(manual.answer,/IN-NEG|IN-SVC|2 catalog items/);
+ }
 });
 
 test('Current inventory includes an item saved by Assist with default tax',async()=>{

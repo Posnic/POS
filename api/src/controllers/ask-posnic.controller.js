@@ -2834,9 +2834,8 @@ class AskPosnicController {
               ...workflows.cloudPrompt(req.assistAccess.state, 'check current inventory in chat'),
             };
         if (data.cloud_offer === 'signup' || (!req.assistAccess.cloud && unverifiedCloud)) {
-          data.answer = require('../services/ai-assist-operator').allowed(req.user, 'item', 'read')
-            ? 'Open Inventory → Items for this branch.\nCheck the low-stock and out-of-stock counts above the list.'
-            : 'Ask your shop admin for access to Items.';
+          data.answer = inventory.guide(req.user, stockLevel);
+          data.inventoryBranch = String(req.tenantContext.branchId);
         }
         data.conversation_id = await platform.saveMessage(req, req.body.conversation_id, 'user', {
           question,

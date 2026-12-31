@@ -28,8 +28,7 @@ function matches(question) {
 }
 
 async function refinement(req, preferences, question) {
-  if (!preferences.store_conversations || !req.assistAccess.cloud || !req.body.conversation_id)
-    return;
+  if (!preferences.store_conversations || !req.body.conversation_id) return;
   const text = question
     .trim()
     .toLowerCase()
@@ -115,4 +114,14 @@ async function answer(req, preferences, level) {
       : 'The item catalog for this outlet is empty.',
   };
 }
-module.exports = { matches, answer, refinement };
+function guide(user, level) {
+  if (!allowed(user, 'item', 'read')) return 'Ask your shop admin for access to Items.';
+  const filter = { low: 'Low stock', out: 'Out of stock', in: 'In stock' }[level];
+  return (
+    'Open Inventory → Items for this branch.\n' +
+    (filter
+      ? 'Open filters and choose “' + filter + '” under Stock level.'
+      : 'Check the low-stock and out-of-stock counts above the list.')
+  );
+}
+module.exports = { matches, answer, refinement, guide };
