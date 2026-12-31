@@ -7,6 +7,12 @@ const { assertSameShop } = require('../src/cloud-shop-identity');
 const details = { intent: 'login', deviceName: 'Counter', machineId: 'm'.repeat(32) };
 
 test('custom authorization uses only its selected server and does not replace the default', async t => {
+  const previous = process.env.POSNIC_MANAGED_SERVER;
+  t.after(() => {
+    if (previous === undefined) delete process.env.POSNIC_MANAGED_SERVER;
+    else process.env.POSNIC_MANAGED_SERVER = previous;
+  });
+  delete process.env.POSNIC_MANAGED_SERVER;
   const urls = [];
   let initial;
   const client = new BrowserCloudAuth({
@@ -29,7 +35,7 @@ test('custom authorization uses only its selected server and does not replace th
   await client.authorize({ ...details, website: 'https://customer.example', emptyReplica:true });
   assert.equal(initial.replicaProtocol,1);
   assert.equal(initial.replicaState,'empty');
-  assert.equal(initial.serverProtocol,1);
+  assert.equal(Object.hasOwn(initial,'serverProtocol'),false);
   await client.authorize(details);
   assert.equal(Object.hasOwn(initial,'replicaProtocol'),false);
   assert.equal(Object.hasOwn(initial,'serverProtocol'),false);
@@ -172,4 +178,21 @@ test('signup returns through the same approval callback as login', async t => {
   assert.equal(f.initial.intent, 'signup');
   assert.equal((await f.callback()).status, 200);
   assert.equal((await done).deviceId, 'test-device');
+});
+
+test('only a configured server with an empty profile offers server enrolment', async t => {
+  const previous = process.env.POSNIC_MANAGED_SERVER;
+  t.after(() => {
+    if (previous === undefined) delete process.env.POSNIC_MANAGED_SERVER;
+    else process.env.POSNIC_MANAGED_SERVER = previous;
+  });
+  process.env.POSNIC_MANAGED_SERVER = '1';
+  for (const emptyReplica of [true, false]) {
+    const f = fixture(t);
+    const done = f.client.authorize({ ...details, emptyReplica });
+    await f.opening;
+    assert.equal(f.initial.serverProtocol, emptyReplica ? 1 : undefined);
+    assert.equal((await f.callback()).status, 200);
+    await done;
+  }
 });

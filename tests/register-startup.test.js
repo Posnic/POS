@@ -68,7 +68,7 @@ function registerScreen({ moduleOn = true, branchHasNoRegisters = 'false' } = {}
       local: { get: (key) => state.get(key), set: (key, value) => state.set(key, value) },
       shiftWidget: { _setting: (key) => key === 'cash_register_enable' ? moduleOn : false },
       i18n: { t: (_, fallback) => fallback }, alert() {},
-      get: (params, callback) => requests.push({ params, callback }),
+      get: (params, callback, failure) => requests.push({ params, callback, failure }),
     },
     db: { currentregister: { put: (record) => { indexed.push(record); return Promise.resolve(); } } },
     window: { location: '' },
@@ -139,6 +139,57 @@ test('shops with Cash Register off still go straight to selling', () => {
   screen.context.PosnicPro.sales.setSaleDefaults();
   assert.equal(screen.requests.length, 0);
   assert.equal(screen.shown.length, 0);
+});
+
+test('branch login checks the new till even with a previous drawer in storage', async () => {
+  for (const cached of ['closed', 'open', 'close', undefined]) {
+    const screen = registerScreen();
+    const { context, requests } = screen;
+    const section = (start, end) => users.slice(users.indexOf('    ' + start + ': function'), users.indexOf('    ' + end + ': function'));
+    const source = section('selectedUserBranchDisplay', 'userVerify') +
+      section('selectedRegisterActiveBranchUser', 'loginregisterSelectFormSubmit');
+    vm.runInNewContext('Object.assign(PosnicPro.users, {' + source + '});', context);
+    context.PosnicPro.users.createCookie = () => {};
+    for (const name of ['customerDisplay', 'currentbranch', 'saleAutoFocus', 'recevingAutoFocus']) {
+      context.db[name] = { put() {} };
+    }
+    context.db.currentregister.get = async () => cached && { register_status: cached, register_id: 'other-drawer' };
+    context.PosnicPro.users.selectedUserBranchDisplay('branch-2');
+    assert.equal(requests[0].params.url, 'users/userDefaultBranchSet');
+    requests[0].callback({ data: { branch_id: 'branch-2' } });
+    await new Promise(resolve => setImmediate(resolve));
+    assert.equal(context.window.location, '', cached);
+    assert.equal(requests.length, 2);
+    assert.equal(requests[1].params.url, 'branches/userRegisterBranchSelect');
+    assert.equal(requests[1].params.data.id, 'branch-2');
+    const available = [{ register_id: 'another', register_name: 'North' }];
+    requests[1].callback({ type: 'success', data: { cash_register_enable: true, register_data: available } });
+    assert.equal(context.window.location, '');
+    assert.equal(context.offered, available);
+    assert.equal(screen.state.get('userRegisterStatus'), 'Closed');
+  }
+});
+
+test('register lookup recovers once after failed login setup and ignores a late branch reply', () => {
+  for (const scenario of ['offline', 'missing', 'changed', 'disabled']) {
+    const screen = registerScreen();
+    const { context, requests, state } = screen;
+    const source = users.slice(users.indexOf('    selectedRegisterActiveBranchUser: function'), users.indexOf('    loginregisterSelectFormSubmit: function'));
+    vm.runInNewContext('Object.assign(PosnicPro.users, {' + source + '});', context);
+    context.PosnicPro.users.createCookie = () => {};
+    let recoveries = 0;
+    context.PosnicPro.users.selectedRegisterActiveBranchUser('branch-1', () => recoveries++);
+    if (scenario === 'changed') {
+      state.set('branch_id_set', 'branch-2');
+      requests[0].callback({ type: 'success', data: openRegister(false) });
+      assert.equal(screen.indexed.length, 0);
+    } else if (scenario === 'offline') requests[0].failure({ status: 503, responseText: 'Service unavailable' });
+    else if (scenario === 'missing') requests[0].callback({ type: 'success', data: {} });
+    else requests[0].callback({ type: 'success', data: { cash_register_enable: false } });
+    assert.equal(recoveries, ['offline', 'missing'].includes(scenario) ? 1 : 0);
+    assert.equal(requests.length, 1);
+    assert.equal(context.window.location, scenario === 'disabled' ? 'dashboard.html#/dashboard' : '');
+  }
 });
 
 test('login restores only a verified lock and offers selection for a stale one', () => {

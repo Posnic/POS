@@ -140,11 +140,41 @@ function start(db, localServer) {
     cert: fs.readFileSync(env.POSNIC_LAN_TLS_CERT),
     ca: fs.readFileSync(env.POSNIC_LAN_TLS_CA),
   });
-  listener.on('error', () => console.warn('The encrypted terminal listener is unavailable.'));
-  localServer.once('close', () => {
+  // A previous desktop process may still be releasing the configured port.
+  // Retry only transient bind failures, never a different address or protocol.
+  const delays = [1000, 3000, 10000];
+  let retry;
+  let stopped = false;
+  const stop = () => {
+    stopped = true;
+    clearTimeout(retry);
     listener.close();
     listener.closeAllConnections();
+  };
+  listener.on('error', (error) => {
+    if (stopped) return;
+    if (
+      !listener.listening &&
+      delays.length &&
+      (error.code === 'EADDRINUSE' || error.code === 'EADDRNOTAVAIL')
+    ) {
+      clearTimeout(retry);
+      retry = setTimeout(() => listener.listen(port, host), delays.shift());
+      retry.unref();
+      return;
+    }
+    console.warn('The encrypted terminal listener is unavailable.');
+    if (!listener.listening) stop();
   });
+  listener.once('listening', () => {
+    if (stopped) stop();
+  });
+  listener.once('close', () => {
+    stopped = true;
+    clearTimeout(retry);
+    localServer.off('close', stop);
+  });
+  localServer.once('close', stop);
   listener.listen(port, host);
   return listener;
 }

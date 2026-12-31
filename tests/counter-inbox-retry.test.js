@@ -292,3 +292,19 @@ test('an older server or a replacement shift cannot supply a filtered page', t =
     assert.equal($('section').text(),'');
   }
 });
+
+test('only revealed counter rows confirm delivery and an interrupted receipt never replies', t => {
+  const { $, calls } = inbox(t);
+  const messages = Array.from({ length: 6 }, (_, index) => ({
+    text: 'Memo ' + index, id: String(index), createdAt: Date.now(), confirmDelivery: index !== 1,
+  }));
+  calls[0].ok({ data: { session: 'shift', messages } });
+  const payload = i => JSON.parse(calls[i].args.data);
+  assert.deepEqual(payload(1), { session: 'shift', action: 'deliver', ids: ['0', '2'] });
+  calls[1].fail({ status: 503 });
+  assert.equal($('.counter-note.is-new').length, 6);
+  $('button:contains("Load more")').trigger('click');
+  assert.deepEqual(payload(2).ids, ['3', '4', '5']);
+  calls[2].fail({ status: 403 });
+  assert.equal($('.counter-note').length, 0);
+});

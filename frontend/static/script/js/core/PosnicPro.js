@@ -2137,6 +2137,20 @@ PosnicPro = {
                             if (!message.closedAt) action(PosnicPro.i18n.t('lang_close', 'Close'),'close');
                         }
                     });
+                    // Only confirm rows revealed by this inbox. A failed receipt can
+                    // wait for the next open without interrupting the cashier.
+                    function confirmDelivery(messages) {
+                        if (version !== generation || document.hidden || currentSession !== data.session) return;
+                        var ids = messages.filter(function (message) {
+                            return message.confirmDelivery === true;
+                        }).map(function (message) { return message.id; });
+                        if (!ids.length) return;
+                        PosnicPro.request({url:'registers/counterMessages',method:'POST',quietStatuses:quiet,timeout:5000,
+                            data:JSON.stringify({session:data.session,action:'deliver',ids:ids})}, function () {}, function (xhr) {
+                            if (version === generation && xhr && !isTemporary(xhr)) denyInbox();
+                        });
+                    }
+                    confirmDelivery(before ? data.messages : data.messages.slice(0, 3));
                     function olderPage() {
                         if (data.next) pageButton(PosnicPro.i18n.t('lang_load_more', 'Load more'), data.next);
                     }
@@ -2148,6 +2162,7 @@ PosnicPro = {
                             if (version !== generation) return;
                             var hidden = counterBox.children('.counter-note[hidden]').prop('hidden', false);
                             more.remove();
+                            confirmDelivery(data.messages.slice(3));
                             olderPage();
                             if (event.detail === 0) hidden.first().attr('tabindex', '-1').trigger('focus');
                         });

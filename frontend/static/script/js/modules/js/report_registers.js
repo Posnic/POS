@@ -392,17 +392,20 @@ PosnicPro.registerproductreport = {
                         $("#register_report_cashout").html(currency + '&nbsp;<span class="number">' + cashData[i].cashout_amount + '</span>');
                     }
                     var saleData = response.data.sale_details;
-                    var refund = 0;
-                    var count = 0;
-                    var total = 0;
-                    var pendingtotal = 0;
+                    // Keep tender arithmetic in the saved currency's minor units for both screen and CSV.
+                    const scale = 10 ** (commonData.digits ?? 2);
+                    const units = value => Math.round(Number(value) * scale);
+                    let refundUnits = 0;
+                    let count = 0;
+                    let totalUnits = 0;
+                    let pendingUnits = 0;
                     let cash = 0;
                     let card = 0;
                     let cheque = 0;
                     for (var j = 0; j < saleData.length; j++) {
-                        refund += saleData[j].return_total || 0;
+                        refundUnits += units(saleData[j].return_total || 0);
                         count += saleData[j].count || 0;
-                        total += saleData[j].sale_total;
+                        totalUnits += units(saleData[j].sale_total);
                         if (saleData[j].payment_mode === 'Cash') {
                             cash = saleData[j].sale_total;
                             $("#register_report_cash").html(currency + '&nbsp;<span class="number">' + saleData[j].sale_total + '</span>');
@@ -414,16 +417,17 @@ PosnicPro.registerproductreport = {
                             $("#register_report_card").html(currency + '&nbsp;<span class="number">' + saleData[j].sale_total + '</span>');
                         }
                         if (saleData[j].payment_mode === 'Pending') {
-                            let pending_data = saleData[j].sale_total;
-                            pendingtotal += saleData[j].sale_total;
+                            pendingUnits += units(saleData[j].sale_total);
                         }
 
                     }
-                    refund = commonData.refunds ?? refund;
+                    if (commonData.refunds != null) refundUnits = units(commonData.refunds);
                     count = commonData.transactions ?? count;
-                    let payment_report = parseFloat(total) + parseFloat(refund);
-                    let recive_payement = parseFloat(payment_report) - parseFloat(pendingtotal);
-                    total -= commonData.collections || 0;
+                    const refund = refundUnits / scale;
+                    const total = (totalUnits - units(commonData.collections || 0)) / scale;
+                    const netUnits = totalUnits - pendingUnits;
+                    const paymentReceived = (netUnits + refundUnits) / scale;
+                    const netsale = netUnits / scale;
                     let expectedval_data = commonData.expected_cash;
                     let counted_amount = commonData.counted_amount;
                     let difference = commonData.difference;
@@ -432,9 +436,9 @@ PosnicPro.registerproductreport = {
                     $("#register_report_difference").text(difference == null ? "—" : historyCode + " " + difference.toFixed(commonData.digits));
                     $("#register_report_transaction").html(count);
                     $("#register_report_totalamount").html(currency + '&nbsp;<span class="number">' + total + '</span>');
-                    $("#register_report_recived").html(currency + '&nbsp;<span class="number">' + recive_payement + '</span>');
+                    $("#register_report_recived").html(currency + '&nbsp;<span class="number">' + paymentReceived + '</span>');
                     $("#register_report_refunds").html(currency + '&nbsp;<span class="number">' + refund + '</span>');
-                    let netsale = parseFloat(recive_payement) - parseFloat(refund);
+
                     $("#register_report_netsale").html(currency + '&nbsp;<span class="number">' + netsale + '</span>');
                     $('.register_details span.number').number(true, commonData.digits ?? 2);
 
@@ -457,7 +461,7 @@ PosnicPro.registerproductreport = {
                             "card": card,
                             "no.of.transaction": count,
                             "totalSale": total,
-                            "paymentReceived": recive_payement,
+                            "paymentReceived": paymentReceived,
                             "refund": refund,
                             "netSale": netsale
                         });
