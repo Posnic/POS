@@ -131,6 +131,9 @@ test('pending review keeps the original monetary context outside the retry paylo
  a.recovery.show();
  const sections=document.querySelectorAll('dialog section');
  assert.doesNotMatch(sections[0].textContent,/€|KWD/);
+ assert.equal(sections[0].querySelector('[data-t=lang_total] + bdi').textContent,'200');
+ assert.match(sections[0].textContent,/Currency: Unavailable/);
+ assert.doesNotMatch(sections[1].textContent,/Unavailable/);
  assert.equal(sections[1].querySelector('bdi').textContent,new Intl.NumberFormat('ar',
   {style:'currency',currency:'KWD',minimumFractionDigits:3,maximumFractionDigits:3}).format(1245.125));
  const when=sections[1].querySelector('time');

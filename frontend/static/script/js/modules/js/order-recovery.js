@@ -123,11 +123,14 @@
         }
         return time;
     }
+    // Older requests have no currency snapshot. Never guess from the current branch.
+    function hasCurrency(money) {
+        return money && Number.isInteger(money.digits) && money.digits>=0 && money.digits<=6 &&
+            typeof money.currency==='string' && /^[A-Z]{3}$/.test(money.currency);
+    }
     function amount(entry, locale, value) {
         var raw=String(value), money=entry.money;
-        // Older requests have no currency snapshot. Never guess from the current branch.
-        if (!money || !Number.isInteger(money.digits) || money.digits<0 || money.digits>6 ||
-            typeof money.currency!=='string' || !/^[A-Z]{3}$/.test(money.currency) || !/^-?\d+(\.\d+)?$/.test(raw)) return raw;
+        if (!hasCurrency(money) || !/^-?\d+(\.\d+)?$/.test(raw)) return raw;
         var fraction=raw.split('.')[1] || '';
         if (/[1-9]/.test(fraction.slice(money.digits)) || raw.replace(/[-.]/g,'').length>15) {
             return money.currency+' '+raw;
@@ -323,6 +326,10 @@
                 var total=node('p');
                 total.append(text('lang_total','Total','span'),': ');
                 total.appendChild(node('bdi',amount(entry,locale,entry.payload.sales_total)));
+                if (!hasCurrency(entry.money)) {
+                    total.append(' · ',text('lang_currency','Currency','span'),': ',
+                        text('lang_about_unavailable','Unavailable','span'));
+                }
                 section.appendChild(total);
                 if (entry.hidden) {
                     section.appendChild(visibilityButton(entry));
