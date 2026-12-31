@@ -27,8 +27,27 @@ before(async () => {
   client = await MongoClient.connect(mongo.getUri());
 });
 after(async () => {
-  await client?.close();
-  await mongo?.stop();
+  try {
+    // Windows can take longer than the harness timeout to release thousands
+    // of WiredTiger files. Ask this fixture's standalone server to flush first.
+    const child = mongo?.instanceInfo?.instance?.mongodProcess;
+    if (process.platform === 'win32' && client && child && child.exitCode === null) {
+      const closed = require('node:events').once(child, 'close', {
+        signal: AbortSignal.timeout(120000),
+      });
+      const [, [code]] = await Promise.all([
+        client.db('admin').command({ shutdown: 1 }).catch((error) => {
+          // Successful shutdown closes the connection before sending a reply.
+          if (error.name !== 'MongoNetworkError') throw error;
+        }),
+        closed,
+      ]);
+      assert.equal(code, 0);
+    }
+  } finally {
+    await client?.close();
+    await mongo?.stop();
+  }
 });
 async function fixture(count = 103) {
   const db = client.db('snapshot_' + new ObjectId());
