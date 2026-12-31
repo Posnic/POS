@@ -2446,7 +2446,12 @@ test(
     const stock = async () =>
       (await db.collection('items').findOne({ _id: item._id })).available_quantity;
     const before = await stock();
+    // The offline journey changes the shelf price. Keep this four-tender
+    // fixture at 10 plus tax and restore only the price, never the stock.
+    const items = db.collection('items');
+    const shelf = await items.findOne({ _id: item._id });
     try {
+      await items.updateOne({ _id: item._id }, { $set: { selling_price: 10 } });
       await methods.insertMany(
         ['Cash', 'Card', 'Bank Transfer'].map((payment_field, i) => ({
           _id: ids[i],
@@ -2570,6 +2575,7 @@ test(
       ]);
       await capture('reconciled');
     } finally {
+      await items.updateOne({ _id: item._id }, { $set: { selling_price: shelf.selling_price } });
       await browser.close();
       await methods.deleteMany({ _id: { $in: ids } });
       await branches.replaceOne(scope, old);
