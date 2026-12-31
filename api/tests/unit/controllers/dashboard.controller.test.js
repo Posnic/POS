@@ -379,6 +379,35 @@ describe('getDashboardPaymentModeData', () => {
 // ─── getPendingActivities ──────────────────────────────────────────────────────
 
 describe('getPendingActivities', () => {
+  test.each([
+    { customer: { read: true } },
+    { dashboard: { financials: true } },
+    { dashboard: { financials: true }, customer: { read: true }, customers: { read: false } },
+  ])('omits balances without both financial and customer access %j', async (access) => {
+    const res = mockRes();
+    await controller.getPendingActivities(
+      mockReq({ user: { ...adminUser(), usertype: 'cashier', access } }),
+      res
+    );
+    expect(res.status).toHaveBeenCalledWith(200);
+    expect(res.json).toHaveBeenCalledWith(
+      expect.objectContaining({ data: [], financials: false, canViewReport: false })
+    );
+    expect(mdl.getPendingActivitiesModel).not.toHaveBeenCalled();
+  });
+
+  test.each([true, false])('summary keeps full report permission separate (%s)', async (read) => {
+    const access = { dashboard: { financials: true }, customer: { read: true }, report: { read } };
+    const data = [{ name: 'Example', due: 5 }];
+    mdl.getPendingActivitiesModel.mockResolvedValue({ status: true, data });
+    const res = mockRes();
+    await controller.getPendingActivities(
+      mockReq({ user: { ...adminUser(), usertype: 'cashier', access } }),
+      res
+    );
+    expect(res.json).toHaveBeenCalledWith(expect.objectContaining({ data, canViewReport: read }));
+  });
+
   test('returns 200 with pending activities list when model succeeds', async () => {
     const activities = [{ id: 'c1', name: 'Customer A', due: 500, pending: 200 }];
     mdl.getPendingActivitiesModel.mockResolvedValue({
@@ -394,6 +423,7 @@ describe('getPendingActivities', () => {
     expect(res.json).toHaveBeenCalledWith({
       type: 'success',
       message: 'Pending activities retrieved successfully',
+      canViewReport: false,
       data: activities,
     });
   });

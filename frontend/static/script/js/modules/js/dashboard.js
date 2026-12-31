@@ -373,6 +373,12 @@ PosnicPro.dashboard = {
                 var data = response.data;
                 $("#lstRecentActivities").text('');
                 $("#OutstandingCustomersView").html('');
+                const popup = $('#outstandingCustomersModal');
+                popup.find('.modal-footer').prop('hidden', response.canViewReport !== true);
+                if (response.financials === false) {
+                    popup.modal('hide');
+                    return;
+                }
                 if (Array.isArray(data) && data.length) {
                     var html = "";
                     var OutstandingCustomersView = "";

@@ -55,6 +55,34 @@ module.exports = async function outstandingCustomers(page, db) {
   page.on('request',record);
   try {
     await page.waitForFunction(()=>window.PosnicPro?.dashboard?.outstandingCustomerViewAllClick && location.hash==='#/dashboard');
+    const restricted=process.argv.includes('--restricted');
+    if(restricted || process.argv.includes('--summary-only')){
+      const reply=page.waitForResponse(r=>new URL(r.url()).pathname==='/dashboard/getPendingActivities');
+      await page.evaluate(()=>{
+        PosnicPro.local.remove('outstandingModalShown');
+        document.querySelector('#OutstandingCustomersView').textContent='Previous result';
+        PosnicPro.dashboard.getDashboardPendingActivities('today');
+      });
+      const result=await (await reply).json();
+      assert.equal(result.canViewReport,false);
+      await page.waitForFunction(()=>!document.querySelector('#OutstandingCustomersView').textContent.includes('Previous result'),{timeout:5000});
+      if(restricted){
+        assert.equal(result.financials,false);
+        assert.deepEqual(result.data,[]);
+        assert.equal(await page.$('#outstandingCustomersModal.show'),null);
+        assert.equal(await page.$eval('#OutstandingCustomersView',el=>el.textContent),'');
+      }else{
+        assert.equal(result.data.length,4);
+        await wait('#outstandingCustomersModal.show .customer-card');
+        assert.equal(await page.$eval(trigger,el=>el.getClientRects().length),0);
+        assert.equal(await page.$eval('#OutstandingCustomersView',el=>el.children.length),4);
+        if(process.env.BOARD)await page.screenshot({path:process.env.BOARD+'/summary.png'});
+      }
+      assert.deepEqual(requests,[]);
+      assert.deepEqual(await snapshot(),before);
+      console.log('PASS outstanding visibility',restricted?'restricted cashier':'summary only');
+      return;
+    }
     // Keep the first open unresolved until after the cashier dismisses the dialog.
     await page.evaluate(()=>{
       const lazy=PosnicPro.lazy, original=lazy.load;

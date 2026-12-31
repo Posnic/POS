@@ -1,5 +1,10 @@
 const moment = require('moment-timezone');
-const { moduleAccessAllowed, canSeeFinancials } = require('../utils/access-resolver');
+const {
+  moduleAccessAllowed,
+  canSeeFinancials,
+  canSeeCustomerDues,
+  canViewOutstandingReport,
+} = require('../utils/access-resolver');
 const BaseController = require('./base.controller');
 const DashboardModel = require('../models/dashboard.model');
 const Branch = require('../models/branch.model');
@@ -276,6 +281,14 @@ class DashboardController extends BaseController {
    */
   async getPendingActivities(req, res) {
     try {
+      if (!canSeeCustomerDues(req.user)) {
+        return res.status(200).json({
+          type: 'success',
+          data: [],
+          financials: false,
+          canViewReport: false,
+        });
+      }
       const { filter = 'today' } = req.query;
       await this.ensureContext(req);
       const timeZone = req.dashboardModel.timeZone;
@@ -296,6 +309,7 @@ class DashboardController extends BaseController {
         return res.status(200).json({
           type: 'success',
           message: 'Pending activities retrieved successfully',
+          canViewReport: canViewOutstandingReport(req.user),
           data: result.data,
         });
       }

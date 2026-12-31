@@ -1445,6 +1445,48 @@ describe('CustomerController — customerGraphicalReports', () => {
 // ─── customerOutstandingReportTable ───────────────────────────────────────────
 
 describe('CustomerController — customerOutstandingReportTable', () => {
+  const staff = (access = {}) => ({
+    ...adminUser,
+    role: 'cashier',
+    usertype: 'cashier',
+    branch_access: [{ branch_id: BRANCH_ID }],
+    access: {
+      customer: { read: true },
+      dashboard: { financials: true },
+      report: { read: true },
+      ...access,
+    },
+  });
+  it.each([
+    [{ customer: { read: false } }, [BRANCH_ID]],
+    [{ dashboard: { financials: false } }, [BRANCH_ID]],
+    [{ customers: { read: false } }, [BRANCH_ID]],
+    [{}, [BRANCH_ID, VALID_ID]],
+  ])(
+    'keeps the report within customer, financial and outlet grants %j %j',
+    async (access, branch) => {
+      const res = mockResponse();
+      await ctrl.customerOutstandingReportTable(
+        mockRequest({ user: staff(access), query: { branch } }),
+        res
+      );
+      expect(res.status).toHaveBeenCalledWith(403);
+      expect(service.getCustomerOutstandingReport).not.toHaveBeenCalled();
+    }
+  );
+  it('uses the selected assigned outlet for a permitted cashier', async () => {
+    const res = mockResponse();
+    service.getCustomerOutstandingReport.mockResolvedValue({ status: true, data: { list: [] } });
+    await ctrl.customerOutstandingReportTable(
+      mockRequest({ user: staff(), query: { 'branch[]': BRANCH_ID } }),
+      res
+    );
+    expect(res.status).toHaveBeenCalledWith(200);
+    expect(service.getCustomerOutstandingReport).toHaveBeenCalledWith(
+      expect.objectContaining({ branchIds: [BRANCH_ID] })
+    );
+  });
+
   it('returns 403 when user lacks report read permission', async () => {
     const req = mockRequest({
       query: {},

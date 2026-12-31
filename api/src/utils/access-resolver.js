@@ -125,6 +125,15 @@ function canSeeFinancials(user) {
   return ownsShop || user.access?.dashboard?.financials === true;
 }
 
+// A named customer balance needs both permissions, even in a dashboard preview.
+function canSeeCustomerDues(user) {
+  return canSeeFinancials(user) && canChooseOrderCustomer(user);
+}
+
+function canViewOutstandingReport(user) {
+  return canSeeCustomerDues(user) && resolveAccess(user).report?.read === true;
+}
+
 function reportPermissionError(user, report) {
   const reversals = require('../services/ai-assist-reversal-review');
   if (
@@ -233,6 +242,8 @@ module.exports = {
   canConfigureCheckoutFields,
   moduleAccessAllowed,
   canChooseOrderCustomer,
+  canSeeCustomerDues,
+  canViewOutstandingReport,
   resolveAccess,
   mergeAccess,
   sanitizePosInput,

@@ -46,9 +46,8 @@ function contactView(row) {
 // outstanding ledger entries establish a debt. Query one visible page at a time.
 async function withDues(req, rows) {
   if (req.query?.includeDues !== '1' || !rows.length) return rows;
-  const { canSeeFinancials, moduleAccessAllowed } = require('../utils/access-resolver');
-  if (!canSeeFinancials(req.user) || !moduleAccessAllowed(req.user, 'customer', 'read'))
-    return rows;
+  const { canSeeCustomerDues } = require('../utils/access-resolver');
+  if (!canSeeCustomerDues(req.user)) return rows;
   const branchId =
     req.tenantContext?.branchId ||
     req.session?.selectedBranchId ||
@@ -1933,9 +1932,14 @@ class CustomerController extends BaseController {
       const endingDate = req.query.ending_date;
       const customerId = req.query.field_input || '';
 
-      // Check user access
-      const userAccess = this.user?.access?.report?.read ?? false;
-      if (!userAccess) {
+      const { canViewOutstandingReport } = require('../utils/access-resolver');
+      const { assignedBranches, includesBranch } = require('../utils/assigned-branches');
+      const selected = Array.isArray(branchIds) ? branchIds : [branchIds];
+      const allowed = assignedBranches(req.user, req.tenantContext);
+      if (
+        !canViewOutstandingReport(req.user) ||
+        selected.some((id) => !ObjectId.isValid(id) || !includesBranch(allowed, id))
+      ) {
         return res.status(403).json({
           type: 'error',
           message: 'Unauthorized',
@@ -1944,7 +1948,7 @@ class CustomerController extends BaseController {
       }
 
       const result = await this.service.getCustomerOutstandingReport({
-        branchIds: Array.isArray(branchIds) ? branchIds : [branchIds],
+        branchIds: selected,
         startingDate,
         endingDate,
         customerId,
