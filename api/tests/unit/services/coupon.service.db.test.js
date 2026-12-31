@@ -42,6 +42,7 @@ function makeCollection(seed = []) {
   });
   return {
     _docs: docs,
+    createIndex: jest.fn(),
     async findOne(q) {
       return docs.find((d) => matches(d, q)) || null;
     },

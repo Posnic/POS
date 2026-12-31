@@ -75,7 +75,9 @@ function review(sale, ctx, lines, branch) {
     return null;
   const snapshot = fields.map((key) => sale[key]);
   const revision = createHash('sha256')
-    .update(JSON.stringify([ctx.accountId, sale._id, branch.currency, branch.currencyDigits, snapshot]))
+    .update(
+      JSON.stringify([ctx.accountId, sale._id, branch.currency, branch.currencyDigits, snapshot])
+    )
     .digest('hex');
   return { revision };
 }

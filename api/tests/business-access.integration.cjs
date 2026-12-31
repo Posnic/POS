@@ -2532,7 +2532,26 @@ test('Business branch offers start paused, preserve scoped redemptions and rejec
   assert.equal(live.active, true);
   assert.equal(service.computeDiscount(await col.findOne(selector), 100).discount, 4);
   await post(transition(offer, 'activate'), 409);
-  await col.updateOne(selector, { $inc: { times_used: 1 } });
+  const Base = require('../src/models/base.model');
+  const original = Base.getDb, prior = Base.license;
+  try {
+    Base.license = f.branch.license;
+    Base.getDb = async () => db;
+    const till = new service(), saleId = new ObjectId();
+    const redeem = () => till.apply(draft.code, { saleId, discount: 4, ctx: { branchId } });
+    const attempts = await Promise.all(Array.from({ length: 8 }, redeem));
+    assert.equal(attempts.filter((r) => r.data.discount === 4).length, 1);
+    assert.equal(attempts.filter((r) => r.data.duplicate).length, 7);
+    assert.equal(await db.collection('coupon_redemptions').countDocuments({ sale_id: saleId }), 1);
+    assert.equal((await col.findOne(selector)).times_used, 1);
+    const returns = await Promise.all(Array.from({ length: 8 }, () => till.reverse(saleId)));
+    assert.equal(returns.reduce((sum, r) => sum + r.data.reversed, 0), 1);
+    assert.equal((await col.findOne(selector)).times_used, 0);
+    assert.equal((await redeem()).data.discount, 4);
+  } finally {
+    Base.license = prior;
+    Base.getDb = original;
+  }
   await post(transition(live, 'pause'), 409);
   const latest = (await visit(list)).rows[0];
   const paused = (await post(transition(latest, 'pause'))).offer;

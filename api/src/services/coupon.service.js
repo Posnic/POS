@@ -246,41 +246,58 @@ class CouponService {
     if (!(disc > 0)) return { status: true, data: { discount: 0 }, message: 'Nothing to apply' };
     const db = await BaseModel.getDb();
     const redemptions = db.collection('coupon_redemptions');
-    if (saleId) {
-      const existing = await redemptions.findOne({
-        sale_id: oid(saleId),
-        license: BaseModel.license,
-        voided: { $ne: true },
-      });
-      if (existing) {
-        return { status: true, data: { discount: 0, duplicate: true }, message: 'Already applied' };
-      }
-    }
     const coupon = await this.getByCode(code);
     if (!coupon || !inBranch(coupon, ctx.branchId))
       return { status: false, message: MESSAGES.INVALID_CODE };
     const now = new Date();
-    await redemptions.insertOne({
-      coupon_id: coupon._id,
-      code: coupon.code,
-      customer_id: customerId ? oid(customerId) : null,
-      customer_name: customerName || '',
-      sale_id: saleId ? oid(saleId) : null,
-      reference: reference || '',
-      discount: disc,
-      bill_total: round2(billTotal || 0),
-      currency: coupon.currency || ctx.currency || '',
-      voided: false,
-      branch_id: ctx.branchId ? oid(ctx.branchId) : coupon.branch_id || null,
-      date: now,
-      created_date: now,
-      changed_by: ctx.userName || '',
-      changed_by_id: ctx.userId ? oid(ctx.userId) : null,
-      license: BaseModel.license,
-    });
+    const active = { sale_id: oid(saleId), license: BaseModel.license, voided: { $ne: true } };
+    const duplicate = {
+      status: true,
+      data: { discount: 0, duplicate: true },
+      message: 'Already applied',
+    };
+    if (saleId) {
+      if (await redemptions.findOne(active)) return duplicate;
+      // Constrain only new rows. Historical voids and legacy duplicates stay intact.
+      await redemptions.createIndex(
+        { license: 1, sale_id: 1 },
+        {
+          unique: true,
+          name: 'one_active_redemption',
+          partialFilterExpression: { saleBound: true, voided: false },
+        }
+      );
+    }
+    try {
+      await redemptions.insertOne({
+        ...(saleId ? { saleBound: true } : {}),
+        coupon_id: coupon._id,
+        code: coupon.code,
+        customer_id: customerId ? oid(customerId) : null,
+        customer_name: customerName || '',
+        sale_id: saleId ? oid(saleId) : null,
+        reference: reference || '',
+        discount: disc,
+        bill_total: round2(billTotal || 0),
+        currency: coupon.currency || ctx.currency || '',
+        voided: false,
+        branch_id: ctx.branchId ? oid(ctx.branchId) : coupon.branch_id || null,
+        date: now,
+        created_date: now,
+        changed_by: ctx.userName || '',
+        changed_by_id: ctx.userId ? oid(ctx.userId) : null,
+        license: BaseModel.license,
+      });
+    } catch (error) {
+      if (saleId && error.code === 11000 && (await redemptions.findOne(active))) return duplicate;
+      throw error;
+    }
     await db
       .collection('coupons')
-      .updateOne({ _id: coupon._id }, { $inc: { times_used: 1 }, $set: { updated_date: now } });
+      .updateOne(
+        { _id: coupon._id, license: BaseModel.license },
+        { $inc: { times_used: 1 }, $set: { updated_date: now } }
+      );
     return { status: true, data: { discount: disc, code: coupon.code }, message: MESSAGES.APPLIED };
   }
 
@@ -295,11 +312,18 @@ class CouponService {
     const now = new Date();
     let reversed = 0;
     for (const row of rows) {
-      await redemptions.updateOne({ _id: row._id }, { $set: { voided: true, voided_date: now } });
+      const changed = await redemptions.updateOne(
+        { _id: row._id, license: BaseModel.license, voided: { $ne: true } },
+        { $set: { voided: true, voided_date: now } }
+      );
+      if (!changed.modifiedCount) continue;
       if (row.coupon_id) {
         await db
           .collection('coupons')
-          .updateOne({ _id: row.coupon_id }, { $inc: { times_used: -1 } });
+          .updateOne(
+            { _id: row.coupon_id, license: BaseModel.license },
+            { $inc: { times_used: -1 } }
+          );
       }
       reversed += 1;
     }
