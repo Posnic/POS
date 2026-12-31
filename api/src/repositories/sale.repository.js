@@ -361,7 +361,30 @@ class SalesRepository {
     } catch (error) {
       // An exchange has two linked receipts. Single-sale recovery cannot
       // authorize a second posting or infer that the pair completed.
-      if (exchangeOrigin) throw error;
+      if (exchangeOrigin) {
+        // Only the still-running, sole writer can finish its own remaining
+        // steps. A retry after restart has no such in-memory reservation.
+        if (
+          !doc.assist_posting_pending ||
+          !/^exchange-[a-f0-9]{24}$/.test(doc.billing_transaction_id || '') ||
+          !/Network|Timeout|WriteConcern/.test(error.name)
+        )
+          throw error;
+        const snapshot = doc.toObject({
+          virtuals: false,
+          getters: false,
+          transform: false,
+          depopulate: true,
+        });
+        const saved = await Model.collection.findOne(
+          Object.fromEntries(
+            Object.entries(snapshot).map(([field, value]) => [field, { $eq: value }])
+          ),
+          { readPreference: 'primary', readConcern: { level: 'majority' } }
+        );
+        if (!saved) throw error;
+        return Model.hydrate(saved);
+      }
       // Only reconcile a fresh checkout attempt. A competing receipt with the
       // same transaction key must never run this attempt's stock posting.
       if (
@@ -6139,6 +6162,7 @@ class SalesRepository {
             changed_by_userid: BaseModel.loggedUser,
             changed_by: BaseModel.loggedUserName || 'System',
           };
+          cashExchange?.capture?.(returnId, stockLog);
           // An acknowledgement can be lost after the stock log is inserted.
           // Retry only the idempotent log upsert. The item balance already changed.
           const writeLog = () =>

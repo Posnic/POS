@@ -234,6 +234,7 @@ const processSaleWithWalletAccess = async (
     beforeStockCommit,
     verifyAssistCheckout,
     creditReservation,
+    exchange,
     prepareAllocated = false,
     preparePaidEdit = false,
   } = {}
@@ -1650,6 +1651,7 @@ const processSaleWithWalletAccess = async (
       reviewedZero ||
       beforeCommit ||
       beforeStockCommit ||
+      exchange ||
       prepareAllocated
         ? {
             header: calculateSaleHeader(data, sale_tot_amount, context),
@@ -1661,7 +1663,7 @@ const processSaleWithWalletAccess = async (
               itemId: String(item.item_id),
               name: item.item_name,
               // Bind a counted unit change between review and settlement to the decision.
-              ...(quoteCheckout || (preview && context.reviewDocumentUnits)
+              ...(quoteCheckout || ((preview || exchange) && context.reviewDocumentUnits)
                 ? { unit: item.item_unit }
                 : {}),
               quantity: item.item_quantity,
@@ -2731,7 +2733,8 @@ const processSaleWithWalletAccess = async (
     // Reserve tracked stock atomically before creating the sale. A normal
     // read-then-update allows two counters to sell the same final quantity.
     const assistPosting =
-      id === '' && /^assist-(cash|hold)-[a-f0-9]{24}$/.test(data.billing_transaction_id || '');
+      id === '' &&
+      (!!exchange || /^assist-(cash|hold)-[a-f0-9]{24}$/.test(data.billing_transaction_id || ''));
     if (assistPosting) finalSaleData.assist_posting_pending = true;
     let postingIncomplete = false;
     const missingMovements = [];
@@ -2944,7 +2947,15 @@ const processSaleWithWalletAccess = async (
           }
           beforeInsert = creditReservation.beginInsert;
         }
-        let reservedSaleId = quoteClaim?.saleId;
+        if (
+          exchange &&
+          (quoteClaim ||
+            parking ||
+            !data.register_id ||
+            !exchange.verify(decisionPricing, finalSaleData))
+        )
+          throw Object.assign(Error('Exchange changed before payment.'), { registerChanged: true });
+        let reservedSaleId = exchange?.replacement ?? quoteClaim?.saleId;
         if (data.register_id && !parking) {
           reservedSaleId ??= finalSaleData._id || new ObjectId();
           checkout = await registerRepository.reserveCheckout({
@@ -2971,6 +2982,11 @@ const processSaleWithWalletAccess = async (
               pointsRejected: true,
             });
         }
+        const exchangeOrigin = exchange && (await exchange.bind());
+        if (exchange && !exchangeOrigin)
+          throw Object.assign(Error('Review both receipts before continuing.'), {
+            reservationInterrupted: true,
+          });
         if (quoteClaim) preserveQuote = true;
         result = await salesRepository.createSaleUnique(
           finalSaleData,
@@ -2980,7 +2996,7 @@ const processSaleWithWalletAccess = async (
               reseed: true,
             });
           },
-          { beforeInsert, reservedSaleId }
+          { beforeInsert, reservedSaleId, ...(exchangeOrigin ? { exchangeOrigin } : {}) }
         );
         if (quoteClaim) {
           // A failed stamp after a successful insert cannot undo a sale.
@@ -3016,7 +3032,8 @@ const processSaleWithWalletAccess = async (
             };
           }
         }
-        if (error.reservationInterrupted) return { status: false, reservationInterrupted: true };
+        if (error.reservationInterrupted && !exchange)
+          return { status: false, reservationInterrupted: true };
         if (error.checkoutUncertain)
           return {
             status: false,
@@ -3032,6 +3049,8 @@ const processSaleWithWalletAccess = async (
               message:
                 'Stock release could not be verified. Check inventory and Sales History before retrying.',
             };
+          if (exchange && error.reservationInterrupted)
+            return { status: false, reservationInterrupted: true };
           if (error.name === 'MongoServerError' && error.code === 121)
             return {
               status: false,
@@ -3331,6 +3350,7 @@ const processSaleWithWalletAccess = async (
               reference: salePrefixedId || prefixId,
               changed_by: userName || 'System',
             };
+            exchange?.capture(movement);
             const stockLogResult = await stockLogsRepository.createStockLog(movement);
 
             if (!stockLogResult.status) {
@@ -3581,6 +3601,7 @@ const processSaleWithWalletAccess = async (
           repair: { saleId, movements: missingMovements },
           message: 'Bill saved. Restore the missing stock history without taking payment again.',
         };
+      if (exchange && !postingIncomplete) postingIncomplete = !(await exchange.seal());
       if (!postingIncomplete) {
         const checkoutDb = await BaseModel.getDb();
         const sales = checkoutDb.collection('sales');

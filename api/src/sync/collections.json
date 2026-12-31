@@ -122,6 +122,7 @@
     "ai_assist_feedback_receipts": "Delivery receipts belong to the originating assistant exchange.",
     "assist_shop_models": "Encrypted provider credentials belong to the API installation that owns the encryption key.",
     "assist_shop_model_preferences": "Model visibility and defaults refer to credentials on the same installation.",
+    "sale_exchange_commands": "Cash exchange reservations and retries belong to the originating installation. Only the linked sales travel with the branch. Never replay the stock or register command on another till.",
     "assist_access": "Operator approval modes belong to the current session.",
     "assist_invoice_approvals": "Expiring approval identifiers for history-free invoice payments stay on the issuing server.",
     "assist_cash_reviews": "An expiring review belongs to the till that verifies and commits the payment.",

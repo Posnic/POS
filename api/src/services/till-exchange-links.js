@@ -254,7 +254,7 @@ function returnLink(sale, plan, fact) {
 }
 
 // Recover evidence only. A missing or ambiguous posting must never cause a new refund.
-async function readCashReturn(db, plan) {
+async function readCashReturn(db, plan, { completed = false } = {}) {
   const { ObjectId } = require('mongodb');
   const { license, branch_id, source, register, request, replacement, actor } = plan;
   if (![license, branch_id, source, register, request, replacement, actor].every(objectId))
@@ -310,6 +310,7 @@ async function readCashReturn(db, plan) {
     returnId: row.returnId,
     returnObjectId: row.returnObjId,
   });
+  if (expected) expected.completed = completed;
   if (!expected || Object.keys(expected).some((key) => row.exchange[key] !== expected[key]))
     return null;
   const drawer = await db.collection('cashregister').findOne(
