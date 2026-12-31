@@ -91486,6 +91486,78 @@ test('unit profit never guesses between products or reuses stale or hypothetical
  assert.equal((await ask('What is my profit today?')).intent,'profit');
  assert.equal(await db.collection('sales').countDocuments(scope),0);
 });
+test('Prospective profit excludes tax, checks the current outlet and never completes the proposed sale',async()=>{
+ const {items,id}=await discountedQuoteFixture();
+ await item('OTHER',{name:'Coke',branch_id:otherBranch,company_price:100});
+ const before=await items.findOne({_id:id});
+ const question='How much profit if I sell 5 Coke?';
+ await post('ask',{question},{bearer:staffToken,status:403});
+ const r=await ask(question);
+ assert.equal(r.intent,'price_estimate');
+ assert.match(r.answer,/5 × Coke.*gross profit INR 75\.00.*Margin 37\.50%.*\nSales excluding tax INR 200\.00 less current cost INR 125\.00/);
+ assert.ok(!r.cash_review&&!r.action);
+ assert.deepEqual(await items.findOne({_id:id}),before);
+ assert.equal(await db.collection('sales').countDocuments(scope),0);
+});
+
+test('A direct discounted margin estimate carries the saved discount into a per-unit follow-up',async()=>{
+ await discountedQuoteFixture();
+ const r=await ask('How much profit if I sell three Coke at 10% discount?');
+ assert.match(r.answer,/3 × Coke.*10% off.*30\.84.*29\.14%/);
+ const unit=await post('ask',{question:'profit per unit?',conversation_id:r.conversation_id});
+ assert.match(unit.answer,/1 × Coke.*10\.28.*29\.14%/);
+ assert.equal(await db.collection('sales').countDocuments(scope),0);
+});
+
+test('Current margin refreshes acquisition cost without reporting the outlet net margin',async()=>{
+ const {id,items}=await discountedQuoteFixture();
+ const first=await ask('What is my margin on Coke?');
+ assert.match(first.answer,/gross profit INR 15\.00.*37\.50%/);
+ await items.updateOne({_id:id},{$set:{company_price:50}});
+ const next=await ask('How much do we make on each Coke?');
+ assert.match(next.answer,/gross profit INR -10\.00.*-25\.00%/);
+ await items.updateOne({_id:id},{$unset:{company_price:''}});
+ assert.match((await ask('How much do we make on each Coke?')).answer,/recorded purchase cost/);
+});
+
+test('Named earnings estimates handle fractional quantities and avoid ambiguous SKU guesses',async()=>{
+ await item('L1',{name:'Milk',selling_price:50,company_price:20.25,unit:'Litre'});
+ const first=await ask('How much would I earn if I sell 2.5 Milk?');
+ assert.match(first.answer,/2\.5 × Milk.*74\.37.*\n.*125\.00.*50\.63/);
+ await item('L2',{name:'Milk',selling_price:55});
+ const ambiguous=await ask('How much would I earn if I sell 2.5 Milk?');
+ assert.match(ambiguous.answer,/exact name or SKU/);
+ assert.doesNotMatch(ambiguous.answer,/74\.37/);
+});
+
+test('Historical product margin and profit remain based on receipt costs rather than current price',async()=>{
+ const tea=await item('T-4',{name:'Tea',selling_price:21,company_price:19});
+ const cup=await item('CU-5',{name:'Cup'});
+ await db.collection('sales').insertOne({...scope,date:new Date(),sale_process:'Add',payment_status:'Paid',currencyCode:'INR',currencyDigits:2,
+ sales_total:550,items_total:550,items:[{item_id:tea,item_name:'Tea',item_quantity:1,total_amount:50,company_price_total:20,tax_amount:0},
+ {item_id:cup,item_name:'Cup',item_quantity:1,total_amount:500,company_price_total:100,tax_amount:0}]});
+ const report=await ask('How much profit on Tea today?');
+ assert.equal(report.intent,'product_profit');
+ assert.match(report.answer,/30\.00/);
+ assert.doesNotMatch(report.answer,/430\.00/);
+ const margin=await ask('What is our margin on Tea today?');
+ assert.equal(margin.intent,'product_margin');
+ assert.match(margin.answer,/60(?:\.0+)?%/);
+ assert.match((await ask('How much profit on Tea yesterday?')).answer,/No qualifying sales.*yesterday/);
+ assert.equal((await ask('Profit on Tea')).intent,'product_profit');
+});
+
+test('Invalid discounts do not resolve to an unrelated net profit figure',async()=>{
+ await discountedQuoteFixture();
+ for(const question of ['How much profit if I sell 2 Coke at 101% discount?','How much profit if I sell Coke at 10 each?']){
+ const r=await ask(question);
+ assert.equal(r.intent,'help');
+ assert.match(r.answer,/No sale was created/);
+ assert.doesNotMatch(r.answer,/Net profit|INR/);
+ }
+ assert.equal(await db.collection('sales').countDocuments(scope),0);
+});
+
 test('quoted profit uses the discounted tax-exclusive proceeds and keeps checkout in review',async()=>{
  const {start,id,items}=await discountedQuoteFixture();
  const chat=await start('How much for 3 Coke with 10% discount?');

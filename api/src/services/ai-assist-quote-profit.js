@@ -30,8 +30,73 @@ function perUnit(text) {
   if (units) return { units };
 }
 
+// A prospective sale uses current catalogue prices and costs. Keep dated
+// sales, aggregate margins and references to prior quotes on their own paths.
+function namedEstimate(question) {
+  const text = question
+    .trim()
+    .replace(/[?.!]+$/, '')
+    .trim()
+    .replace(/\s+/g, ' ')
+    .replace(/^(?:please |can you tell me )/i, '');
+  const prospective =
+    /^(?:(?:how much|what) (?:gross )?profit(?: (?:will|would|do) (?:we|i) (?:make|get|earn))?|how much (?:will|would|do) (?:we|i) (?:make|get|earn)) if (?:we|i) sell (.+)$/i.exec(
+      text
+    );
+  const named =
+    /^(?:(?:(?:what(?:['’]s| is| would be) (?:the |our |my )?|how much )?(?:gross )?(?:profit margin|profit|margin) (?:on|for)|how much (?:do|will|would) (?:i|we) (?:make|earn) (?:on|from)) (.+))$/i.exec(
+      text
+    );
+  const raw = (prospective || named)?.[1];
+  const discount =
+    raw &&
+    / (?:at|with|after) (?:a )?(\d{1,3}(?:\.\d{1,2})?)\s*%(?: (?:off|discount))?$/i.exec(raw);
+  const rate = discount ? Number(discount[1]) : 0;
+  const subject = discount ? raw.slice(0, discount.index) : raw;
+  const unsupported = prospective || discount ? { invalid: true } : undefined;
+  if (rate > 100) return unsupported;
+  if (
+    !subject ||
+    subject.length > 140 ||
+    /[,;:+=@%₹$]|\b(?:today|yesterday|last|this|that|those|these|it|them|each of|per|month|week|year|quarter|days?|hours?|sales?|orders?|customers?|invoices?|bills?|categories|category|outlets?|branches|branch|all|items?|products?|service|total|average|report|staff|employees?|before|after|tax|discount|sold|since|between|and|or|then|with|including|excluding|at|during|from|by|in|to|on|for|our|my|the|net|cost|turnover|revenue|margin|profit)\b/i.test(
+      subject
+    )
+  )
+    return unsupported;
+  const count =
+    /^(\d{1,8}(?:\.\d{1,3})?|each|one|two|three|four|five|six|seven|eight|nine|ten) (.+)$/i.exec(
+      subject
+    );
+  // Plain report questions such as "Profit on Tea" already have a recorded-sales meaning.
+  if (
+    !prospective &&
+    !count &&
+    !discount &&
+    require('./ai-assist-report-language').namedMeasure(text)
+  )
+    return;
+  const name = count ? count[2] : subject;
+  if (!/^[\p{L}\p{N}][\p{L}\p{N} .&'’/-]*$/u.test(name) || !/\p{L}/u.test(name)) return unsupported;
+  const qty = !count
+    ? 1
+    : ({
+        each: 1,
+        one: 1,
+        two: 2,
+        three: 3,
+        four: 4,
+        five: 5,
+        six: 6,
+        seven: 7,
+        eight: 8,
+        nine: 9,
+        ten: 10,
+      }[count[1].toLowerCase()] ?? Number(count[1]));
+  return { name, qty, subject, rate };
+}
+
 function requested(text) {
-  if (perUnit(text)) return true;
+  if (perUnit(text) || namedEstimate(text)) return true;
   return /^(?:(?:what(?:['’]?s| is| would be) (?:my |our |the )?|how much )?(?:gross )?(?:profit|margin|profit margin) (?:on|for|from|in) (?:that|this|it|them|these|those)(?: quote| price| basket)?|how much (?:would|will|do) (?:i|we) (?:make|earn) (?:on|from) (?:that|this|it|them))$/i.test(
     text
   );
@@ -49,22 +114,32 @@ function permitted(req, prefs) {
 }
 
 async function answer(req, question, prefs) {
+  const direct =
+    !req.body.cart_review &&
+    !req.body.checkout_draft &&
+    !perUnit(question) &&
+    namedEstimate(question);
   const previous =
+    !direct &&
     req.body.conversation_id &&
     !req.body.cart_review &&
     !req.body.checkout_draft &&
     (await platform.previousAnswer(req, req.body.conversation_id, { requireLastMessage: true }));
   const unit = perUnit(question);
-  const product = require('./ai-assist-product-context').productForRead(req, previous);
+  let product = require('./ai-assist-product-context').productForRead(req, previous);
   const quote =
     previous?.intent === 'price_estimate' &&
     !previous.taxReviewId &&
     !previous.priceReviewId &&
     product;
   const basket = require('./ai-assist-product-context').quotedBasket(req, previous);
-  const fresh = unit && product && previous.intent !== 'price_estimate';
-  const refs = fresh ? [{ id: product, qty: 1 }] : basket || (quote && previous.basket_context);
-  const ref = refs?.[0];
+  const fresh = !!direct || (unit && product && previous.intent !== 'price_estimate');
+  let refs = direct
+    ? null
+    : fresh
+      ? [{ id: product, qty: 1 }]
+      : basket || (quote && previous.basket_context);
+  let ref = refs?.[0];
   const basis = basket
     ? previous.quote_basis.lines
     : ref?.quote
@@ -92,6 +167,47 @@ async function answer(req, question, prefs) {
       new Error('Item, sales and financial access are required for estimated profit.'),
       { statusCode: 403 }
     );
+  let model;
+  if (direct) {
+    model = await require('../controllers/dashboard.controller').ensureContext(req);
+    const drafts = require('./ask-posnic-sale-draft.service');
+    if (direct.invalid)
+      return help(
+        'Give one product, the quantity and an optional discount from 0% to 100%. No sale was created.'
+      );
+    if (!(direct.qty > 0)) return help('Choose a positive quantity to estimate gross profit.');
+    // Prefer an exact product such as "7 Up" over a quantity and a shorter name.
+    const exact =
+      direct.name !== direct.subject &&
+      (await req.db
+        .collection('items')
+        .findOne(
+          model.getContextMatch({
+            ...sellableCatalog('pos'),
+            $or: [{ name: direct.subject }, { itemid: direct.subject }],
+          }),
+          { projection: { _id: 1 }, collation: { locale: 'en', strength: 2 } }
+        ));
+    try {
+      const found = await drafts.resolveItems(
+        model,
+        '1 x ' + (exact ? direct.subject : direct.name),
+        'pos',
+        true
+      );
+      if (found.length !== 1)
+        return help('Which product should I use? Give its exact name or SKU.');
+      product = String(found[0].item._id);
+      ref = { id: product, qty: exact ? 1 : direct.qty };
+      refs = [ref];
+    } catch (error) {
+      if (error.picker || error.itemChoices)
+        return help(
+          'I couldn’t match one product here. Give its exact name or SKU to estimate profit.'
+        );
+      throw error;
+    }
+  }
   if (ref?.quote && ref.quote.mode !== 'discount')
     return help(
       'That price used a hypothetical tax. Ask for the item price with its saved tax first.'
@@ -103,7 +219,7 @@ async function answer(req, question, prefs) {
     (!basket && !/^[a-f0-9]{24}$/.test(product))
   )
     return help('Which item and quantity should I use? Ask for a price quote first.');
-  const model = await require('../controllers/dashboard.controller').ensureContext(req);
+  model ||= await require('../controllers/dashboard.controller').ensureContext(req);
   const branch = await req.db.collection('branches').findOne(
     { _id: req.tenantContext.branchId, license: req.tenantContext.licenseId },
     {
@@ -145,7 +261,7 @@ async function answer(req, question, prefs) {
   const { currency, header, tax } = priceBasket(
     branch,
     lines,
-    basket ? previous.quote_basis.rate : (ref.quote?.rate ?? 0)
+    direct ? direct.rate : basket ? previous.quote_basis.rate : (ref.quote?.rate ?? 0)
   );
   if (
     lines.length !== refs.length ||
@@ -200,6 +316,7 @@ async function answer(req, question, prefs) {
           ' × ' +
           lines[0].item_name +
           (unit && lines[0].unit ? ' (' + lines[0].unit + ')' : '')) +
+      (direct?.rate ? ' · ' + direct.rate + '% off' : '') +
       ' · Estimated gross profit ' +
       format(profit) +
       ' · Margin ' +
@@ -217,7 +334,20 @@ async function answer(req, question, prefs) {
     ...data,
     quote_profit: true,
     // Keep the original quoted count intact for subsequent checkout.
-    basket_context: fresh ? refs : previous.basket_context,
+    basket_context: direct?.rate
+      ? [
+          {
+            ...ref,
+            quote: {
+              mode: 'discount',
+              rate: direct.rate,
+              basis: quoteBasis(branch, lines[0], currency),
+            },
+          },
+        ]
+      : fresh
+        ? refs
+        : previous.basket_context,
     ...(fresh
       ? { quote_basis: quoteBasis(branch, lines[0], currency) }
       : previous.quote_basis

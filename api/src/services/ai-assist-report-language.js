@@ -1172,6 +1172,16 @@ function promotionSubject(term) {
 // Use the same date vocabulary as the quantity ranking. A named product
 // is a receipt filter, never a request for the entire outlet's turnover.
 function namedMeasure(question) {
+  if (/\b(?:today|yesterday|(?:this|last) (?:week|month|year))[?.!]*$/i.test(question.trim())) {
+    question = question
+      .trim()
+      .replace(/ for the (last (?:week|month|year))(?=[?.!]*$)/i, ' $1')
+      .replace(/^how much ((?:gross )?profit (?:on|for|from) )/i, '$1')
+      .replace(
+        /^what(?:['’]s| is| was) (?:my|our) ((?:gross )?(?:profit )?(?:margin|profit) (?:on|for) )/i,
+        '$1'
+      );
+  }
   const profit = namedProfit(question);
   if (profit) return { ...profit, intent: 'product_profit' };
   const text = question
