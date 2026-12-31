@@ -325,7 +325,10 @@ router.get(
               ...row,
               policyReview: true,
               state: 'pending',
-              issues: ['Check this payment at the original till before retrying.', ...(row.issues || [])],
+              issues: [
+                'Check this payment at the original till before retrying.',
+                ...(row.issues || []),
+              ],
             }
           : row
       ),
@@ -499,16 +502,14 @@ router.post(
       const key = mobile.hash(
         [String(c.license), String(c.branchId), req.handsetDevice, saleId].join(':')
       );
-      const intent = await req.db
-        .collection('mobile_sales')
-        .findOne({
-          _id: key,
-          state: 'complete',
-          userId: c.userId,
-          license: c.license,
-          branchId: c.branchId,
-          policyReview: { $exists: false },
-        });
+      const intent = await req.db.collection('mobile_sales').findOne({
+        _id: key,
+        state: 'complete',
+        userId: c.userId,
+        license: c.license,
+        branchId: c.branchId,
+        policyReview: { $exists: false },
+      });
       if (!intent) mobile.fail('Sync this sale before sending its receipt to the till.', 409);
       const sale = await req.db
         .collection('sales')
