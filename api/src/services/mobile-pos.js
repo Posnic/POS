@@ -855,7 +855,8 @@ async function finish(db, intent, c, deps = {}) {
     { $set: { state: 'complete', completed: new Date() } }
   );
   if (!result.matchedCount) {
-    if (await journal.findOne({ ...identity, state: 'complete' }, { projection: { _id: 1 } })) return;
+    if (await journal.findOne({ ...identity, state: 'complete' }, { projection: { _id: 1 } }))
+      return;
     fail('Check this payment at the till.', 409);
   }
   try {
@@ -1082,6 +1083,8 @@ async function receipts(req) {
       ...(row.returnIds
         ? { returnJournal: row._id, returnIds: row.returnIds, canExchange: false }
         : {}),
+      ...(row.cashStatus ? { cashStatus: row.cashStatus } : {}),
+      ...(row.recordedCash ? { recordedCash: row.recordedCash } : {}),
       ...(row.recordedIds ? { returnIds: row.recordedIds } : {}),
       ...(pending.has(row._id) ? { pendingRefund: pending.get(row._id) } : {}),
       receipt: row.sale.receipt,

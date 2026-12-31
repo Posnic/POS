@@ -1866,6 +1866,33 @@ test('authenticated handset only reconciles a committed cash refund once after a
   assert.equal(recoverable.returnJournal, journal._id);
   assert.equal(recoverable.pendingRefund.review, review);
   assert.equal(recoverable.lines[0].returnKey, undefined);
+  assert.equal(legacy.data.receipts[0].cashStatus, undefined);
+  const reference = recorded.return_refund_transactions[0].return_id;
+  assert.deepEqual(recoverable.cashStatus, { returnId: reference, amount: 1050 });
+  const check = (fields = {}) => call('/mobile/v1/returns/status', {
+    journal: journal._id, returnId: reference, amount: 1050, ...fields,
+  });
+  for (const fields of [
+    { amount: 1049 }, { amount: '1050' }, { journal: '0'.repeat(64) },
+    { returnId: 'RFS' + new ObjectId() }, { review }, { destination: 'original' }, { replacement: {} },
+  ]) assert.equal((await check(fields)).status, 409);
+  assert.deepEqual(await reviews.findOne({ _id: claim._id }), claim);
+  const cashier = await users.findOne({ _id: user._id });
+  for (const restriction of [{ 'access.pos.refund_max_amount': 10 }, { 'access.pos.refund': false }]) {
+    await users.updateOne({ _id: user._id }, { $set: { usertype: 'custom', ...restriction } });
+    assert.equal((await status()).cashStatus, undefined);
+    assert.equal((await check()).status, 403);
+    assert.deepEqual(await reviews.findOne({ _id: claim._id }), claim);
+    await users.replaceOne({ _id: user._id }, cashier);
+  }
+  const handsets = require('../src/utils/handsets');
+  assert.equal(await handsets.setRevoked(db, device.device_id, true, 'QA'), true);
+  try {
+    assert.equal((await check()).status, 403);
+    assert.deepEqual(await reviews.findOne({ _id: claim._id }), claim);
+  } finally {
+    assert.equal(await handsets.setRevoked(db, device.device_id, false, 'QA'), true);
+  }
   for (const extra of [
     { replacement: {} },
     { exchange: 'EX' },
@@ -1876,6 +1903,7 @@ test('authenticated handset only reconciles a committed cash refund once after a
   }
   await branches.updateOne({ _id: branch._id }, { $set: { cash_register_enable: true } });
   assert.equal((await confirm()).status, 403);
+  assert.equal((await check()).status, 403);
   assert.equal((await status()).returnJournal, undefined);
   await branches.updateOne({ _id: branch._id }, { $set: { cash_register_enable: false } });
   for (const fields of [
@@ -1890,6 +1918,7 @@ test('authenticated handset only reconciles a committed cash refund once after a
     { amount: 11 },
   ]) {
     await reviews.replaceOne({ _id: claim._id }, { ...claim, ...fields });
+    assert.equal((await check()).status, 409);
     assert.equal((await confirm()).status, 409);
   }
   await reviews.replaceOne({ _id: claim._id }, claim);
@@ -1898,6 +1927,7 @@ test('authenticated handset only reconciles a committed cash refund once after a
     { 'items_return.0.returnArray.itemsTotalAmount': 10 },
     { 'items_return.0.returnArray.returnObjId': new ObjectId() },
     { 'return_refund_transactions.0.created_by': new ObjectId() },
+    { payment_correction_pending: { started_at: new Date() } },
     { refund_reconciliation_pending: { started_at: new Date() } },
     { return_refund_lock: { locked_at: new Date() } },
     { 'return_refund_transactions.0.mobile_review_id': String(new ObjectId()) },
@@ -1912,10 +1942,17 @@ test('authenticated handset only reconciles a committed cash refund once after a
     const changed = await bills.findOne(key);
     assert.equal((await status()).returnJournal, undefined);
     assert.equal((await confirm()).status, 409);
+    assert.equal((await check()).status, 409);
     assert.deepEqual(await bills.findOne(key), changed);
     assert.equal((await reviews.findOne({ _id: claim._id })).state, 'processing');
     await bills.replaceOne(key, recorded);
   }
+  const [verified, again] = await Promise.all([check(), check()]);
+  assert.equal(verified.status, 200);
+  assert.deepEqual(verified, again);
+  assert.deepEqual(verified.data, { journal: journal._id, returnId: reference, amount: 1050 });
+  assert.equal((await reviews.findOne({ _id: claim._id })).state,'complete');
+  assert.deepEqual(await check(),verified);
   const [first, retry] = await Promise.all([confirm(), confirm()]);
   assert.deepEqual(first, retry);
   assert.deepEqual(await bills.findOne(key), recorded);
@@ -1927,6 +1964,8 @@ test('authenticated handset only reconciles a committed cash refund once after a
   assert.equal(reopened.pendingRefund, undefined);
   assert.equal(reopened.lines[0].returnKey, undefined);
   assert.deepEqual(reopened.returnIds, [first.data.returnId]);
+  assert.deepEqual(reopened.recordedCash, [recoverable.cashStatus]);
+  assert.equal(reopened.cashStatus, undefined);
   assert.deepEqual((await findBill())[0].returnIds, reopened.returnIds);
   const oldClient = await call('/mobile/v1/receipts?q=QA-RETURN-052&digital=1');
   assert.equal(oldClient.data.receipts[0].returnIds, undefined);
