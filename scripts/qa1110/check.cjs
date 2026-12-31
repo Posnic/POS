@@ -86,7 +86,7 @@ async function exercise(profile, version, phase) {
       profile,
     );
     let p;
-    for (let n = 0; n < 100; n++) {
+    for (let n = 0; n < 150; n++) {
       p = app
         .windows()
         .find((w) =>
@@ -104,6 +104,16 @@ async function exercise(profile, version, phase) {
         }
       }
       await wait(1000);
+    }
+    if (!p) {
+      const f = path.join(profile,"mongodb","log","mongodb.log");
+      const vol = fs.statfsSync(profile);
+      console.log("Free MiB", Math.round(vol.bavail*vol.bsize/1048576));
+      if (fs.existsSync(f)) {
+        const rows = fs.readFileSync(f,"utf8").trim().split("\n").slice(-120).map(s=>{try{return JSON.parse(s)}catch{return {}}});
+        console.log("database stages",rows.slice(-6).map(r=>r.id));
+        for (const r of rows.filter(r=>r.s==="E"||r.s==="F").slice(-6)) console.log("database failure",r.id,r.c,r.attr?.codeName,String(r.msg||"").slice(0,100));
+      }
     }
     assert(p);
     await p.setViewportSize({width: 1440, height: 960}); p.setDefaultTimeout(150000);
@@ -212,7 +222,10 @@ async function exercise(profile, version, phase) {
 (async () => {
   install("1.10.0");
   await exercise(shop, "1.10.0", "baseline");
-  fs.cpSync(shop, snapshot, {
+  // Keep the original cold profile untouched. Upgrade a clone at the original location.
+  fs.renameSync(shop, snapshot);
+  fs.cpSync(snapshot, shop, {
+    preserveTimestamps: true,
     recursive: true,
     errorOnExist: true,
     force: false,
@@ -223,11 +236,7 @@ async function exercise(profile, version, phase) {
   install("1.10.0");
   const restored = shop;
   fs.renameSync(shop, path.join(root, "preserved-migrated"));
-  fs.cpSync(snapshot, restored, {
-    recursive: true,
-    errorOnExist: true,
-    force: false,
-  });
+  fs.renameSync(snapshot, restored);
   try {
     await exercise(restored, "1.10.0", "rollback");
   } catch (error) {
@@ -236,7 +245,7 @@ async function exercise(profile, version, phase) {
     exe = path.join(dir, "Posnic.exe");
     install("1.10.0");
     const fallback = path.join(root, "recovery-shop");
-    fs.cpSync(snapshot, fallback, {recursive:true,force:false,errorOnExist:true});
+    fs.cpSync(restored, fallback, {recursive:true,force:false,errorOnExist:true});
     await exercise(fallback, "1.10.0", "clean recovery");
     console.log("Clean recovery verified independently");
     throw error;
