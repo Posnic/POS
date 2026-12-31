@@ -157,6 +157,10 @@ module.exports = async function outstandingCustomers(page, db) {
           {...market,training:true,sales_total:700},{...market,deleted:true,sales_total:800},
           {...market,license:new ObjectId(),sales_total:900},
           {...market,branch_id:new ObjectId(),branch:west._id,sales_total:500}];
+        const exportDetails=process.argv.includes('--details-export');
+        if(exportDetails){
+          for(let n=1;n<=5;n++)sample.push({...base,customer_id:new ObjectId(),customer_name:'Visitor '+n,sales_total:n});
+        }
         await sales.insertMany(sample.map((sale,i)=>({...sale,bill_no:'DETAIL-'+i,sales_id:new ObjectId()})));
         const saved=()=>sales.find().sort({_id:1}).toArray();
         const original=await saved();
@@ -171,6 +175,96 @@ module.exports = async function outstandingCustomers(page, db) {
           return result.data.list;
         };
         const local=await readDetails(()=>page.click('#customer-tab-line'));
+        if(exportDetails){
+          assert.equal(local.length,5);
+          const fs=require('node:fs'),path=require('node:path');
+          const client=await page.createCDPSession();
+          const target=process.env.BOARD;
+          assert.ok(target);
+          const downloads=[];
+          client.on('Browser.downloadWillBegin',e=>downloads.push(e.suggestedFilename));
+          await client.send('Browser.setDownloadBehavior',{behavior:'allow',downloadPath:path.resolve(target),eventsEnabled:true});
+          const click=kind=>page.click('#customerreport_new .report-export-options button:nth-child('+({pdf:1,csv:2,xls:3,email:4}[kind])+')');
+          await wait('#view_customerreport tbody tr');
+          await readDetails(()=>page.click('button.next[data-id="customerreport"]'));
+          const atSecond=()=>page.waitForFunction(()=>$('#view_customerreport').data('current_page')===2 &&
+            $('#view_customerreport tbody tr').length===1 && $('#view_customerreport tbody').text().includes('Visitor 1'),{timeout:7000});
+          await atSecond();
+          await page.evaluate(()=>{
+            const get=PosnicPro.get;
+            PosnicPro.get=function(params,ok,fail){
+              if(params.url!=='sales/customerSalesReportTable')return get.apply(this,arguments);
+              PosnicPro.get=get;
+              return get.call(this,params,result=>{window.releaseDetails=()=>ok(result);},fail);
+            };
+          });
+          await click('csv');
+          await page.waitForFunction(()=>!!window.releaseDetails,{timeout:8000});
+          await readDetails(()=>pick('West Market'));
+          await page.waitForFunction(()=>$('#view_customerreport tbody').text().includes('West buyer'),{timeout:6000});
+          await page.evaluate(()=>window.releaseDetails());
+          await new Promise(done=>setTimeout(done,1200));
+          const current=await page.evaluate(()=>[$('#view_customerreport').data('current_page'),$('#view_customerreport tbody tr').length]);
+          console.log('STATE stale export',downloads.length,current);
+          assert.equal(downloads.length,0);
+          assert.deepEqual(current,[1,5]);
+          await page.click('#customer-report-filters footer button.btn-primary');
+          await readDetails(()=>page.click('button.next[data-id="customerreport"]'));
+          await page.waitForFunction(()=>$('#view_customerreport tbody tr').length===2);
+          // Keep the server count intact but interrupt the last row on its way to
+          // the exporter. An incomplete result must never be presented as complete.
+          await page.evaluate(()=>{
+            const get=PosnicPro.get,alert=PosnicPro.alert;
+            PosnicPro.get=function(params,ok,fail){
+              if(params.url!=='sales/customerSalesReportTable')return get.apply(this,arguments);
+              PosnicPro.get=get;
+              return get.call(this,params,result=>{
+                result.data.list.pop();
+                PosnicPro.alert=(level,message)=>{
+                  PosnicPro.alert=alert;
+                  window.exportError={level,message};
+                };
+                ok(result);
+              },fail);
+            };
+          });
+          await click('csv');
+          await page.waitForFunction(()=>!!window.exportError,{timeout:6000});
+          assert.equal(await page.evaluate(()=>window.exportError.level),'error');
+          assert.equal(await page.evaluate(()=>$('#customerreport_new .report-export-options button:enabled').length),4);
+          assert.equal(downloads.length,0);
+          console.log('PASS incomplete result refused and retry available');
+          for(const kind of ['csv','xls','pdf']){
+            const file=path.join(target,'customer-report.'+kind);
+            assert.ok(!fs.existsSync(file));
+            await click(kind);
+            for(let n=0;n<150&&!fs.existsSync(file);n++)await new Promise(done=>setTimeout(done,100));
+            const data=fs.readFileSync(file,'utf8');
+            if(kind==='pdf')assert.ok(data.startsWith('%PDF'));
+            else{
+              for(const name of ['West buyer','Bakery buyer','Visitor 1','Visitor 2','Visitor 3','Visitor 4','Visitor 5']){
+                assert.equal(data.split(name).length,2);
+              }
+              for(const label of ['Test Bakery','West Market','INR 140.00','INR 60.00','INR -20.00'])assert.ok(data.includes(label),label);
+            }
+            assert.deepEqual(await page.evaluate(()=>[$('#view_customerreport').data('current_page'),$('#view_customerreport tbody tr').length]),[2,2]);
+            console.log('STATE details file',kind,fs.statSync(file).size);
+          }
+          await page.evaluate(()=>{ $(document).one('shown.bs.modal','#report_email_modal',()=>{window.detailsEmailOpened=true;}); });
+          await click('email');
+          await page.waitForFunction(()=>window.detailsEmailOpened,{timeout:10000});
+          const attachment=await page.evaluate(()=>new Promise(resolve=>{
+            PosnicPro.reportExport._emailJob.builder(doc=>resolve(doc.output('arraybuffer').byteLength));
+          }));
+          assert.ok(attachment>1000);
+          await page.keyboard.press('Escape');
+          await page.waitForFunction(()=>!document.querySelector('.modal-backdrop,#report_email_modal.show'),{timeout:7000});
+          console.log('STATE details attachment built without sending',attachment);
+          assert.deepEqual(await saved(),original);
+          assert.deepEqual(await snapshot(),before);
+          console.log('PASS Details exports, unchanged pagination, stale download cancelled and no ledger writes');
+          return;
+        }
         assert.deepEqual(local.map(row=>row.customer_name),['Bakery buyer']);
         await wait('#view_customerreport tbody tr');
         const both=await readDetails(()=>pick('West Market'));

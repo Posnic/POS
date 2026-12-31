@@ -1216,7 +1216,7 @@ PosnicPro = {
         },
         _buildDoc: function (elId, meta, jsPDFCtor) {
             var ex = PosnicPro.reportExport;
-            var sections = meta.outstandingSections || ex.gather(elId);
+            var sections = meta.customerSections || ex.gather(elId);
             if (!sections) { PosnicPro.alert('warning', PosnicPro.i18n.t('lang_run_the_report_first_then_export_it', 'Run the report first, then export it.')); return null; }
             var doc = new jsPDFCtor({ unit: 'mm', format: 'a4', orientation: 'portrait' });
             var W = 210, M = 14, bottom = 283;
@@ -1231,7 +1231,7 @@ PosnicPro = {
             doc.setTextColor(26, 32, 44);
             doc.setFont('helvetica', 'bold'); doc.setFontSize(14);
             var shop = ex._pdfText(meta.shop || 'Report');
-            var shopLines = meta.outstandingSections ? doc.splitTextToSize(shop, (W - 2*M) / 2 - 2) : [shop];
+            var shopLines = meta.customerSections ? doc.splitTextToSize(shop, (W - 2*M) / 2 - 2) : [shop];
             doc.text(shopLines, M, y + 2);
             doc.setFont('helvetica', 'normal'); doc.setFontSize(8.5); doc.setTextColor(110, 118, 130);
             var sub = [meta.address, meta.phone].map(ex._pdfText).filter(function (value) {
@@ -1240,7 +1240,7 @@ PosnicPro = {
             for (var i = 0; i < sub.length; i++) { doc.text(sub[i], M, y + 7 + i * 4); }
             doc.setFont('helvetica', 'bold'); doc.setFontSize(13); doc.setTextColor(26, 32, 44);
             var reportTitle = ex._pdfText(meta.title || 'Report');
-            var titleLines = meta.outstandingSections ? doc.splitTextToSize(reportTitle, (W - 2*M) / 2 - 2) : [reportTitle];
+            var titleLines = meta.customerSections ? doc.splitTextToSize(reportTitle, (W - 2*M) / 2 - 2) : [reportTitle];
             doc.text(titleLines, W - M, y + 2, { align: 'right' });
             y += 10 + sub.length * 4 + (Math.max(shopLines.length,titleLines.length)-1)*6;
             doc.setDrawColor(45, 55, 72); doc.setLineWidth(0.5);
@@ -1291,8 +1291,8 @@ PosnicPro = {
                     return bodyRows > 0 && numCount[c] >= bodyRows * 0.6;
                 });
                 var wSum = maxW.reduce(function (a, b) { return a + b; }, 0);
-                var scaleW = wSum > tableW || sec.outstanding ? tableW / wSum : 1;
-                if (sec.outstanding) rightCol = maxW.map(function (_, c) { return c !== 1; });
+                var scaleW = wSum > tableW || meta.customerSections ? tableW / wSum : 1;
+                if (meta.customerSections) rightCol = maxW.map(function (_, c) { return c !== 1 && !(sec.details && c === 2); });
                 var colW = maxW.map(function (w) { return w * scaleW; });
                 // Leave long descriptions room and share one right edge for amounts.
                 if (metricValues) {
@@ -1394,7 +1394,7 @@ PosnicPro = {
             setTimeout(function () { URL.revokeObjectURL(a.href); a.remove(); }, 400);
         },
         csv: function (elId, meta) {
-            var sections = meta.outstandingSections || PosnicPro.reportExport.gather(elId);
+            var sections = meta.customerSections || PosnicPro.reportExport.gather(elId);
             if (!sections) { PosnicPro.alert('warning', PosnicPro.i18n.t('lang_run_the_report_first_then_export_it', 'Run the report first, then export it.')); return; }
             var esc = function (v) { return /[",\n]/.test(v) ? '"' + v.replace(/"/g, '""') + '"' : v; };
             var lines = [];
@@ -1459,7 +1459,7 @@ PosnicPro = {
             $('#report_email_modal').modal('show');
         },
         xls: function (elId, meta) {
-            var sections = meta.outstandingSections || PosnicPro.reportExport.gather(elId);
+            var sections = meta.customerSections || PosnicPro.reportExport.gather(elId);
             if (!sections) { PosnicPro.alert('warning', PosnicPro.i18n.t('lang_run_the_report_first_then_export_it', 'Run the report first, then export it.')); return; }
             var esc = function (v) { return $('<i>').text(v).html(); };
             var html = '<html><head><meta charset="utf-8"><style>td,th{border:1px solid #ccc;padding:4px 8px;font-family:Arial;font-size:12px;}th{background:#2d3748;color:#fff;}h3{font-family:Arial;}</style></head><body>';
@@ -1663,8 +1663,8 @@ PosnicPro = {
             filename: cfg.file
         };
         var ex = PosnicPro.reportExport;
-        if (cfg.root === '#customerreport_new' && $('#customer-outstanding-tab-line').hasClass('active')) {
-            PosnicPro.customeroutstandingreport.exportSnapshot(kind, meta);
+        if (cfg.root === '#customerreport_new') {
+            PosnicPro.customerroot.exportSnapshot(kind, meta);
             return false;
         }
         if (kind === 'email') {
