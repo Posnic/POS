@@ -6,6 +6,7 @@ function productPriceQuestion(input) {
   const text = input
     .replace(/\s+/g, ' ')
     .replace(/^please /i, '')
+    .replace(/^what (tax|gst|vat)(?: rate)? is (?:set )?(?:on|for) /i, 'what $1 is on ')
     .replace(/^what[’']?s /i, 'what is ');
   if (
     /^(?:how much|what) (?:will|does|would) (?:the )?customer pay(?: for (?:it|this|that))?$/i.test(
@@ -40,6 +41,7 @@ function productPriceQuestion(input) {
       text
     );
   const included =
+    /^is (?:tax|gst|vat) included in (.+?)(?:[’\x27]s)? (?:selling )?price$/i.exec(text) ||
     /^(?:does (?:the price of )?(.+?) include (?:tax|gst|vat)|is (?:the )?(?:tax|gst|vat) included (?:on|for|in the price of) (.+)|is (.+?) (?:inclusive|exclusive) of (?:tax|gst|vat))$/i.exec(
       text
     );

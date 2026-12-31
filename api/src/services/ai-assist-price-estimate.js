@@ -270,6 +270,7 @@ async function stockAlternatives(model, items, explicitlyRequested, today, short
 // Resolve a count without assuming a minimum selling quantity. Preserve
 // numbers in product names and keep historical and aggregate questions separate.
 function onHandItem(text) {
+  text = text.replace(/^do (?:we|you|i) track (?:stock|inventory) for (.+)$/i, 'stock for $1');
   const input = text
     .replace(/^(?:please\s+|(?:can|could) you\s+)+/i, '')
     .replace(/\s+/g, ' ')
@@ -703,6 +704,14 @@ function incomingRead(question) {
 }
 
 function thresholdRead(question) {
+  const short =
+    /^how (?:many|much) (.+?) short of (?:the |our )?(?:reorder (?:point|level)|alert level) (?:are we|am i)[?.!]*$/i.exec(
+      question.trim()
+    );
+  if (short) {
+    const target = thresholdTarget(short[1]);
+    if (target) return { ...target, reach: true };
+  }
   const text = question
     .trim()
     .replace(/[?.!]+$/, '')
@@ -736,6 +745,7 @@ function thresholdRead(question) {
       return { kind: 'stock', threshold: true, replenish: true };
   }
   const match =
+    /^compare (?:the )?stock(?: levels?)? (?:of|for) (.+? and .+)$/i.exec(text) ||
     /^(?:what(?:'s| is)|check|show(?: me)?|find|how (?:to|do i) (?:find|check)) (?:the )?(?:low[- ]stock(?: (?:alert(?: level)?|level|threshold))?|stock alert(?: level)?|reorder (?:level|point)) (?:of|for) (.+)$/i.exec(
       text
     ) ||
@@ -759,7 +769,7 @@ function thresholdRead(question) {
   const name = match[1].trim();
   // Resolve each named product through the same scoped stock read. Do not
   // turn a choice between products into an outlet-wide watchlist.
-  if (/\s+(?:or|and)\s+/i.test(name) && /^(?:is|are|am) /i.test(text)) {
+  if (/\s+(?:or|and)\s+/i.test(name) && /^(?:is|are|am|compare) /i.test(text)) {
     const names = name.split(/\s+(?:or|and)\s+/i);
     if (names.length !== 2 || !names.every((n) => /^[\p{L}\p{N}][\p{L}\p{N} .'-]{0,64}$/u.test(n)))
       return;
@@ -2124,7 +2134,7 @@ function productQuestion(text, question) {
         input
       )) ||
     (/\?\s*$/.test(question) && /^(.+?) is (?:already )?there$/i.exec(input)) ||
-    /^(?:(?:do )?(?:we|you|i) (?:already have (.+)|have (.+?) already)|have (?:we|you|i) (?:already got (.+)|got (.+) already)|do (?:we|you) (?:already )?(?:sell|carry|stock) (.+))$/i.exec(
+    /^(?:(?:do )?(?:we|you|i) (?:already have (.+)|have (.+?) already)|have (?:we|you|i) (?:already got (.+)|got (.+) already)|do (?:we|you) (?:already )?(?:sell|carry|stock) (.+?)(?: already)?)$/i.exec(
       input
     ) ||
     /^(?:does (.+?) (?:already )?exist|is (.+?) (?:already )?(?:there|listed|registered|in (?:the |our |my )?(?:items|products|(?:item|product) list|catalog(?:ue)?)))$/i.exec(
@@ -3109,6 +3119,7 @@ function conversationalDetails(text) {
 }
 
 function detailRequest(text) {
+  text = text.replace(/^who supplies (.+)$/i, 'assigned supplier for $1');
   if (/^(?:what|who)(?:'s| is) its supplier$/i.test(text)) text = 'assigned supplier';
   const parts =
     /^(?:(?:what(?:['’]?s| is| are)|show(?: me)?|check|tell me) )?(?:(?:the|its|this item's|that item's) )?(.+?)(?: (?:of|for) (.{1,100}))?$/i.exec(
@@ -3362,8 +3373,18 @@ async function fromChat(req, question, prefs, selected, previousTurn, comparison
     .trim()
     .replace(/[?.!]+$/, '')
     .trim();
-  const originalText = text;
   const readPrice = !selected && !req.body.cart_review && !req.body.checkout_draft;
+  // A counted cash question already contains both the basket and the tender.
+  // Resolve it as a new quote without reusing any earlier quantity or payment.
+  const cashQuestion =
+    readPrice &&
+    /^(?:if )?(?:the )?customer (?:gives|pays|hands over) (.{1,30}?) for ([1-9]\d{0,4} [\p{L}\p{N}][\p{L}\p{N} .'-]{0,80}?),? how much change(?: (?:is due|do i give))?$/iu.exec(
+      text
+    );
+  const quotedCash =
+    cashQuestion && changeQuestion('how much change from ' + cashQuestion[1].toLowerCase());
+  if (quotedCash) text = 'How much for ' + cashQuestion[2] + ' including tax';
+  const originalText = text;
   if (
     readPrice &&
     req.assistAccess.cloud &&
@@ -3399,7 +3420,8 @@ async function fromChat(req, question, prefs, selected, previousTurn, comparison
       /^(.+?) (?:rate|selling rate)(?: pls| please)?$/i.exec(text));
   const quoted =
     readPrice &&
-    (countedQuote(text) ||
+    ((quotedCash && text) ||
+      countedQuote(text) ||
       (counterPrice &&
       validStockName(counterPrice[1]) &&
       !/[,;+]|\b(?:how|what|show|set|give|update|change|buy|sell|pay|add|remove|edit|create|my|the|its|that|this|our|tax|exchange|interest|discount|conversion|growth|profit|margin|currency|gst|vat|return|purchase|buying|sales|daily|price|supplier|stock|and|or|then|today|yesterday)\b/i.test(
@@ -4418,17 +4440,13 @@ async function fromChat(req, question, prefs, selected, previousTurn, comparison
         else if (!comparison && draft.lines.length > 1)
           response.answer = response.summary = 'Tax ' + format(tax) + ' · Total ' + total + '.';
       }
-      if (fragment?.tender && response.intent === 'price_estimate') {
+      const cashTender = quotedCash || fragment?.tender;
+      if (cashTender && response.intent === 'price_estimate') {
         const payable =
           comparison?.mode === 'discount'
             ? priceBasket(branch, draft.lines, comparison.rate).header.salesTotalForDoc
             : header.salesTotalForDoc;
-        response.answer = response.summary = changeEstimate(
-          fragment.tender,
-          payable,
-          currency,
-          format
-        );
+        response.answer = response.summary = changeEstimate(cashTender, payable, currency, format);
       }
     }
   } catch (error) {

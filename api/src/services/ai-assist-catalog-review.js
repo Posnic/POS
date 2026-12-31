@@ -397,7 +397,7 @@ function parseGaps(question) {
       text
     );
   if (!request) return;
-  return parseFieldList(request[1]);
+  return parseFieldList(request[1].replace(/ (?:recorded|set)$/, ''));
 }
 function parseFieldList(text) {
   const list = text.replace(/, (and|or) /g, ' $1 ');
@@ -570,14 +570,14 @@ async function fromChat(req, question, preferences, intent) {
     /\b(?:items?|products?|skus?|stock|inventory|quantity on hand)\b/i.test(question)
   ) {
     const balance =
-      /^(?:(?:please|show|me|list|find|identify|which|what|are|there|the|all|any|currently)\s+)*(?:(?:items?|products?|skus?)\s+(?:(?:with|are|have|a|whose|stock|is|quantity|on hand|currently)\s+)*)?(negative|below zero|less than zero|zero|exactly zero)(?:\s+(?:stock|inventory|balances?|quantity|units?|on hand|items?|products?|skus?))*(?:\s+(?:today|now|at this outlet))?[?.!]*$/i.exec(
+      /^(?:(?:do (?:we|i) have|please|show|me|list|find|identify|which|what|are|there|the|all|any|currently)\s+)*(?:(?:items?|products?|skus?)\s+(?:(?:with|are|have|a|whose|stock|is|quantity|on hand|currently)\s+)*)?(negative|below zero|less than zero|zero|exactly zero)(?:\s+(?:stock|inventory|balances?|quantity|units?|on hand|items?|products?|skus?))*(?:\s+(?:today|now|at this outlet))?[?.!]*$/i.exec(
         question.trim()
       );
     if (balance) intent = /^(?:exactly )?zero$/i.test(balance[1]) ? 'zero_stock' : 'negative_stock';
   }
   if (
     !intent &&
-    /^(?:(?:please|show|me|list|find|which|what|are|the|all|any|currently)\s+)*(?:(?:out[ -]of[ -]stock|sold[ -]out|zero[ -]stock)(?:\s+(?:products?|items?|skus?))?|(?:items?|products?|skus?)\s+(?:(?:are|with|have|currently)\s+)*(?:out[ -]of[ -]stock|sold[ -]out|no stock|zero stock))(?:\s+(?:now|today|at this outlet))?[?.!]*$/i.test(
+    /^(?:(?:do (?:we|i) have|please|show|me|list|find|which|what|are|the|all|any|currently|of (?:our|my))\s+)*(?:(?:out[ -]of[ -]stock|sold[ -]out|zero[ -]stock)(?:\s+(?:products?|items?|skus?))?|(?:items?|products?|skus?)\s+(?:(?:are|with|have|currently)\s+)*(?:out[ -]of[ -]stock|sold[ -]out|no stock|zero stock))(?:\s+(?:now|today|at this outlet))?[?.!]*$/i.test(
       question.trim()
     )
   )

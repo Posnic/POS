@@ -95431,3 +95431,83 @@ test('six-row profit statements keep net profit inside each currency panel acros
     assert.ok(total.page===panel.page && total.y>panel.top && total.y+total.height<=panel.bottom);
   }
 });
+
+test('catalog membership ignores trailing already and separates a sold-out item from a missing one',async()=>{
+ await item('PCH',{name:'Peach Tea',available_quantity:0});
+ const reply=await ask('Do we sell Peach Tea already?');
+ assert.equal(reply.intent,'item_availability');
+ assert.match(reply.answer,/Peach Tea.*already exists/i);
+ assert.match(reply.answer,/0 on hand|out of stock/i);
+ const absent=await ask('Do we carry Pear Tea already?');
+ assert.match(absent.answer,/no exact match.*Pear Tea/i);
+ assert.doesNotMatch(absent.answer,/Pear Tea already/i);
+});
+
+test('spoken comparisons and named shortfalls preserve exact outlet balances',async()=>{
+ await item('PCH',{name:'Peach Tea',available_quantity:4,reorder_point:6});
+ await item('MNG',{name:'Mango Juice',available_quantity:18,reorder_point:5});
+ await item('OTHER',{name:'Peach Tea',branch_id:otherBranch,available_quantity:56});
+ const pair=await ask('Compare stock of Peach Tea and Mango Juice');
+ assert.match(pair.answer,/Peach Tea.*4 on hand.*Low stock.*Mango Juice.*18 on hand/is);
+ const gap=await ask('How many Peach Tea short of the reorder point are we?');
+ assert.match(gap.answer,/2 more to reach 6.*clears above 6/);
+ assert.ok(gap.answer.split('\n').length<=3);
+});
+
+test('tracking questions distinguish an untracked service from zero stock',async()=>{
+ await item('CLN',{name:'Bottle Cleaning',track_inventory:false,available_quantity:0});
+ const service=await ask('Do we track stock for Bottle Cleaning?');
+ assert.match(service.answer,/Bottle Cleaning.*not tracked/i);
+ assert.doesNotMatch(service.answer,/sold out|out of stock/i);
+});
+
+test('named supplier lookup reads the active supplier instead of an old product label',async()=>{
+ await db.collection('users').updateOne({_id:owner},{$set:{'access.supplier.read':true}});
+ const {insertedId:supplier_id}=await db.collection('suppliers').insertOne({...scope,name:'Orchard Wholesale'});
+ await item('PCH',{name:'Peach Tea',supplier_id,supplier_name:'Old Supplier'});
+ const q='Who supplies Peach Tea?';
+ const reply=await ask(q);
+ assert.match(reply.answer,/Peach Tea.*Assigned supplier: Orchard Wholesale/);
+ assert.doesNotMatch(reply.answer,/Old Supplier/);
+ await post('ask',{question:q},{bearer:staffToken,status:403});
+});
+
+test('outlet stock lists distinguish all sold-out items from negative balances',async()=>{
+ await item('BRY',{name:'Berry Soda',available_quantity:0});
+ await item('APP',{name:'Apple Syrup',available_quantity:-2});
+ await item('CLN',{name:'Bottle Cleaning',track_inventory:false,available_quantity:0});
+ const sold=await ask('Which of my products are out of stock?');
+ assert.deepEqual(sold.presentation.rows.map(r=>r.slice(1)),[['APP',-2],['BRY',0]]);
+ const negative=await ask('Do I have any products with negative stock?');
+ assert.deepEqual(negative.presentation.rows,[['Apple Syrup','APP',-2]]);
+});
+
+test('missing recorded purchase costs exclude valid costs and do not expose unrelated prices',async()=>{
+ await item('MNT',{name:'Mint Candy',company_price:null});
+ await item('LIM',{name:'Lime Soda',company_price:15});
+ const missing=await ask('Which items have no purchase cost recorded?');
+ assert.deepEqual(missing.presentation.rows,[['Mint Candy','MNT']]);
+});
+
+test('named tax basis and configured GST rate questions read the item without proposing edits',async()=>{
+ await item('PCH',{name:'Peach Tea',selling_price:40,tax_type:'exclusive',tax:18});
+ await item('MNG',{name:'Mango Juice',selling_price:55,tax_type:'inclusive',tax:10});
+ const rate=await ask('What GST rate is set on Peach Tea?');
+ assert.match(rate.answer,/40\.00 plus 18% tax.*7\.20.*47\.20/s);
+ const basis=await ask('Is tax included in Mango Juice price?');
+ assert.match(basis.answer,/55\.00 including 10% tax.*5\.00/s);
+ assert.equal(await db.collection('assist_proposals').countDocuments(),0);
+});
+
+test('cash tender and quantity in one question replace a prior quote without taking payment',async()=>{
+ const id=await item('MNG',{name:'Mango Juice',selling_price:55,tax_type:'inclusive',tax:10});
+ const earlier=await ask('How much for two Mango Juice?');
+ const next=question=>post('ask',{question,conversation_id:earlier.conversation_id});
+ const change=await next('If the customer gives 200 for 3 Mango Juice how much change?');
+ assert.match(change.answer,/Change INR 35\.00.*Total INR 165\.00/s);
+ assert.ok(!change.cash_review&&!change.proposal);
+ const short=await ask('Customer pays 90 for 2 Mango Juice, how much change?');
+ assert.match(short.answer,/Still due INR 20\.00.*Total INR 110\.00/s);
+ assert.equal(await db.collection('sales').countDocuments(),0);
+ assert.equal((await db.collection('items').findOne({_id:id})).available_quantity,10);
+});
