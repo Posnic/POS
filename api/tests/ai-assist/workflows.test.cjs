@@ -95335,3 +95335,21 @@ test('present unit costs require approval and historical purchases or unrelated 
  assert.equal(await db.collection('purchases').countDocuments(scope),0);
  assert.equal(await db.collection('sales').countDocuments(scope),0);
 });
+
+test('Community explains spoken cost and tax corrections after item lookup without claiming a live price',async()=>{
+ cloud=false;subscriptionState='community';
+ const first=await ask('we have coke already ?');
+ const next=question=>post('ask',{question,conversation_id:first.conversation_id});
+ const price=await next('actually it should be 45 plus tax');
+ assert.match(price.answer,/Nothing changed.*\n.*selling price to 45.*tax is added on top/);
+ assert.doesNotMatch(price.answer,/18%/);
+ assert.ok(!price.proposal);
+ await next('do we sell Coke?');
+ const cost=await next('I buy it for 30');
+ assert.match(cost.answer,/Nothing changed.*\n.*set Cost to 30/);
+ assert.ok(!cost.proposal);
+ await next('how do I find low stock?');
+ assert.doesNotMatch((await next('I buy it for 20')).answer,/set Cost to 20/);
+ assert.equal(await db.collection('assist_proposals').countDocuments(),0);
+ assert.equal(await db.collection('items').countDocuments(scope),0);
+});

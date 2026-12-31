@@ -3953,16 +3953,25 @@ class AskPosnicController {
               : op.inclusive
                 ? ' including tax.'
                 : '. Check the default tax.');
-        if (state === 'community' && ['price', 'cost'].includes(op?.kind))
-          answer =
-            'Nothing changed. Open Inventory → Items and edit the product.\n' +
-            (op.kind === 'cost'
-              ? op.previousItem && /^\d{1,8}(?:\.\d{1,4})?$/.test(op.value)
-                ? 'Under Price & Stock, set Cost to ' + op.value + ' in shop currency and save.'
-                : 'Under Price & Stock, update Cost and save.'
-              : op.previousItem && /^\d{1,8}(?:\.\d{1,4})?$/.test(op.value) && !op.plusTax
-                ? 'Set the selling price to ' + op.value + ' in shop currency and save.'
-                : 'Update the selling price and save.');
+        if (state === 'community' && ['price', 'cost'].includes(op?.kind)) {
+          const amount =
+            op.previousItem && /^\d{1,8}(?:\.\d{1,4})?$/.test(op.value) ? op.value : null;
+          let step;
+          if (op.kind === 'cost')
+            step = amount
+              ? 'Under Price & Stock, set Cost to ' + amount + ' in shop currency and save.'
+              : 'Under Price & Stock, update Cost and save.';
+          else if (op.plusTax)
+            step =
+              (amount
+                ? 'Set the selling price to ' + amount + ' in shop currency.'
+                : 'Update the selling price.') + ' Check that tax is added on top before saving.';
+          else
+            step = amount
+              ? 'Set the selling price to ' + amount + ' in shop currency and save.'
+              : 'Update the selling price and save.';
+          answer = 'Nothing changed. Open Inventory → Items and edit the product.\n' + step;
+        }
         if (['community', 'unknown'].includes(state) && op?.kind === 'item_tax')
           answer = require('../services/ai-assist-item-tax').guide(op);
         if (manualPair === 'gross' || manualPair === 'net') {

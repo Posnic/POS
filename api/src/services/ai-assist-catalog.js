@@ -1954,6 +1954,14 @@ async function relativePrice(req, question) {
   }
   const branch = String(req.tenantContext.branchId);
   const manual = !req.assistAccess.cloud && last.intent === 'help';
+  if (
+    manual &&
+    req.assistAccess.state === 'community' &&
+    spoken &&
+    last.manualPriceGuide &&
+    last.manualPriceBranch === branch
+  )
+    return spoken.op;
   const review =
     req.assistAccess.cloud && last.intent === 'catalog_review' && last.catalog_branch === branch;
   const cost =
