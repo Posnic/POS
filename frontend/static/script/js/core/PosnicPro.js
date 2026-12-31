@@ -2186,6 +2186,8 @@ PosnicPro = {
         var array = arrData;
         var fields = Object.keys(array[0]).filter(field => field !== '_id');
         var itemFile = ReportTitle === 'items';
+        // Register history and date-range exports also need CSV quoting for till names.
+        var registerFile = ReportTitle === 'register-reports' || ReportTitle === 'CSV';
         if (itemFile && fields.indexOf('stock_locations') < 0 &&
             array.some(function (row) { return Array.isArray(row.stock_locations) && row.stock_locations.length; })) {
             fields.push('stock_locations');
@@ -2197,14 +2199,14 @@ PosnicPro = {
         var csv = array.map(function (row) {
             var escaped = [];
             var line = fields.map(function (fieldname) {
-                if (itemFile) {
+                if (itemFile || registerFile) {
                     var value = row[fieldname];
                     if (value == null) return '';
                     if (fieldname === 'stock_locations' && Array.isArray(value)) value = value.join('\n');
                     if (typeof value === 'object') value = JSON.stringify(value);
                     // Quote formula-like text and double an existing escape for re-import.
                     if (typeof value === 'string' && /^'*\s*[=+@-]/.test(value) && !/^[+-]\d+(\.\d+)?$/.test(value)) {
-                        escaped.push(fieldname.toLowerCase());
+                        if (itemFile) escaped.push(fieldname.toLowerCase());
                         value = "'" + value;
                     }
                     return typeof value === 'string' ? '"' + value.replace(/"/g, '""') + '"' : value;
@@ -2228,7 +2230,7 @@ PosnicPro = {
         var fileName = ReportTitle.replace(/ /g, "_");
         //Initialize file format you want csv or xls
         var uri = 'data:text/csv;charset=utf-8,' + CSV;
-        excel = itemFile ? 'data:text/csv;charset=utf-8,' + encodeURIComponent(CSV) : encodeURI(uri);
+        var excel = itemFile || registerFile ? 'data:text/csv;charset=utf-8,' + encodeURIComponent(CSV) : encodeURI(uri);
         var link = document.createElement("a");
         link.setAttribute('href', excel);
         link.style = "visibility:hidden";

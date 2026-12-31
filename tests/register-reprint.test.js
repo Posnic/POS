@@ -263,7 +263,7 @@ test('range CSV preserves a signed cash shortage independently of card receipts'
   const converter=core.slice(core.indexOf('    JSONToCSVConvertor: function'),core.indexOf('    /*Import files*/',core.indexOf('    JSONToCSVConvertor: function')));
   w.eval('Object.assign(PosnicPro,{'+converter+'});');
   let download;
-  w.HTMLAnchorElement.prototype.click=function(){download=decodeURI(this.getAttribute('href'));};
+  w.HTMLAnchorElement.prototype.click=function(){download=decodeURIComponent(this.getAttribute('href'));};
   for (const [currencyCode,digits,scale] of [['JPY',0,1],['GBP',2,100],['KWD',3,1000]]) {
     w.PosnicPro.registerproductreport.registerproductreportTable('CSV');
     requests.at(-1).ok({type:'success',data:{
@@ -276,6 +276,27 @@ test('range CSV preserves a signed cash shortage independently of card receipts'
     const cell=name=>values.split(',')[header.split(',').indexOf(name)];
     assert.deepEqual(['currency','totalSale','paymentReceived','netSale'].map(cell),
       [JSON.stringify(currencyCode),String(33/scale),String(31/scale),String(30/scale)]);
+  }
+});
+
+test('register downloads preserve quoted names and amounts after a hash', t => {
+  const {w}=fixture(t);
+  const core=read('static/script/js/core/PosnicPro.js');
+  const start=core.indexOf('    JSONToCSVConvertor: function');
+  w.eval('Object.assign(PosnicPro,{'+core.slice(start,core.indexOf('    /*Import files*/',start))+'});');
+  let saved;
+  w.HTMLAnchorElement.prototype.click=function(){
+    const url=new URL(this.href);
+    assert.equal(url.hash,'');
+    saved=decodeURIComponent(url.pathname.slice(url.pathname.indexOf(',')+1));
+  };
+  for(const title of ['register-reports','CSV']){
+    saved=null;
+    w.PosnicPro.JSONToCSVConvertor([
+      {name:'Counter #2, "East"',difference:-1.5},
+      {name:'North #3',difference:0}
+    ],title,true);
+    assert.equal(saved,'name,difference\r\n"Counter #2, ""East""",-1.5\r\n"North #3",0');
   }
 });
 
