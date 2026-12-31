@@ -1,4 +1,5 @@
 'use strict';
+const { isDeepStrictEqual } = require('node:util');
 const { ObjectId } = require('mongodb');
 const mobile = require('./mobile-pos');
 const { allowed, fail } = mobile;
@@ -65,9 +66,12 @@ async function confirm(req) {
   const entry = await req.db
     .collection('mobile_sales')
     .findOne({ ...identity(c), _id: row.journal });
+  // A completed cash review can outlive its draft. Missing is distinct
+  // from a malformed selection, and never qualifies a processing claim.
+  const archived = row.state === 'complete' && !Object.hasOwn(row, 'payload');
   if (
     !handsetOwns(req, c, entry) ||
-    String(entry.serverId) !== row.payload?.sales_id ||
+    (!archived && String(entry.serverId) !== row.payload?.sales_id) ||
     typeof row.amount !== 'number' ||
     Math.round(row.amount * 100) / 100 !== row.amount
   )
@@ -86,7 +90,7 @@ async function confirm(req) {
     journal: row.journal,
     amount: row.amount,
     version: row.version,
-    payload: { $eq: row.payload },
+    payload: archived ? { $exists: false } : { $eq: row.payload },
     transfer: null,
     replacement: null,
   };
@@ -95,16 +99,8 @@ async function confirm(req) {
       { ...exact, state: 'processing' },
       { $set: { state: 'complete', outcome } }
     );
-  if (
-    !(await reviews.findOne({
-      ...exact,
-      state: 'complete',
-      'outcome.review': review,
-      'outcome.amount': amount,
-      'outcome.returnId': outcome.returnId,
-    }))
-  )
-    blocked();
+  const persisted = await reviews.findOne({ ...exact, state: 'complete' });
+  if (!isDeepStrictEqual(persisted?.outcome, outcome)) blocked();
   return outcome;
 }
 function recordedRefund(bill, c, review, amount) {
@@ -170,13 +166,13 @@ async function offerRecovery(req, c, page, pending) {
           amount <= 0 ||
           amount > row.sale.total ||
           amount / 100 !== saved.amount ||
-          saved.payload?.sales_id !== String(row.serverId) ||
+          (saved.payloadType !== 'missing' && saved.payload?.sales_id !== String(row.serverId)) ||
           outcome?.review !== String(saved._id) ||
           outcome.amount !== amount
         )
           continue;
         const proof = recordedRefund(bill, c, outcome.review, amount);
-        if (proof && proof.returnId === outcome.returnId) ids.push(proof.returnId);
+        if (proof && isDeepStrictEqual(proof, outcome)) ids.push(proof.returnId);
       }
       if (ids.length) row.recordedIds = ids;
       continue;
