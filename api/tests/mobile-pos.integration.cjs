@@ -1918,6 +1918,31 @@ test('authenticated handset only reconciles a committed cash refund once after a
   await db.collection('mobile_sales').updateOne({ _id: journal._id }, { $unset: { drawer: 1 } });
   assert.deepEqual((await status()).returnIds, reopened.returnIds);
   const complete = await reviews.findOne({ _id: claim._id });
+  // Earlier servers finalized cash refunds by retiring the draft selection.
+  // Only the exact saved outcome and matching journal/ledger may prove a replay.
+  await reviews.updateOne({ _id: claim._id }, { $unset: { payload: 1 } });
+  const archived = await reviews.findOne({ _id: claim._id });
+  assert.deepEqual((await status()).returnIds, reopened.returnIds);
+  assert.deepEqual((await confirm()).data, first.data);
+  assert.deepEqual(await reviews.findOne({ _id: claim._id }), archived);
+  for (const fields of [
+    { state: 'processing' },
+    { payload: null },
+    { payload: {} },
+    { payload: { sales_id: String(new ObjectId()) } },
+    { 'outcome.review': String(new ObjectId()) },
+    { 'outcome.amount': 1049 },
+    { 'outcome.returnId': 'wrong' },
+    { 'outcome.digital': 1050 },
+    { 'outcome.status': 'pending' },
+    { journal: '0'.repeat(64) },
+  ]) {
+    await reviews.updateOne({ _id: claim._id }, { $set: fields });
+    assert.equal((await status()).returnIds, undefined);
+    assert.equal((await confirm()).status, 409);
+    await reviews.replaceOne({ _id: claim._id }, archived);
+  }
+  await reviews.replaceOne({ _id: claim._id }, complete);
   for (const patch of [
     { device: 'another-phone' },
     { branchId: new ObjectId() },
