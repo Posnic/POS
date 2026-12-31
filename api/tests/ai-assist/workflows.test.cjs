@@ -38073,6 +38073,34 @@ test('original bill request opens a two-product checkout basket without assuming
   const chips = await item('C3',{name:'Chips',selling_price:20,unit:'packet'});
   await item('BULK',{name:'Chips',selling_price:80,unit:'kg'});
   await db.collection('ask_posnic_preferences').updateOne({license:String(license)},{$addToSet:{allowed_actions:{$each:['sale_checkout','sale_draft']}}},{upsert:true});
+  for(const request of [
+    'bill 5 Pepsi and 3 packets of chips', 'Bill me for five Pepsi and three packets of chips.',
+    'can u bill 5 Pepsi and 3 packets of chips?', 'bill for 5 Pepsi + 3 packets of chips',
+    'need a bill for five Pepsi and three packets of chips', '5 Pepsi and 3 packets of chips bill pls'
+  ]){
+    const reply=await ask(request);
+    assert.equal(reply.action?.type,'sale_checkout',request+' '+reply.answer);
+    const cart=await post('checkout/preview',{lines_text:reply.action.lines_text});
+    assert.deepEqual(cart.payload.lines.map(l=>[l.item_id,l.qty]),[[String(pepsi),5],[String(chips),3]]);
+    assert.equal(cart.payload.total,260);
+  }
+  for(const request of ['what do 5 Pepsi and 3 packets of chips cost?', 'what would five Pepsi and three packets of chips cost?']){
+    const quote=await ask(request);
+    assert.equal(quote.intent,'price_estimate',request);
+    assert.match(quote.answer,/260\.00/);
+    assert.ok(!quote.action&&!quote.cash_review);
+  }
+  for(const request of ['make bill 5 Pepsi 3 packets of chips','5 Pepsi 3 packets of chips bill pls']){
+    const reply=await ask(request);
+    assert.match(reply.answer,/Separate the items/);
+    assert.ok(!reply.action&&!reply.cash_review);
+  }
+  for(const request of ['bill 1234','bill 1234 and 1235','bill 5 Pepsi and 3 packets of chips status',
+    'bill 5 Pepsi and 3 packets of chips how much','bill 5 Pepsi and 3 packets of chips then pay cash',
+    'bill 5 Pepsi and 3 packets of chips or 4 packets of chips','bill 5 Pepsi and 3 packets of chips yesterday']){
+    assert.notEqual((await ask(request)).action?.type,'sale_checkout',request);
+  }
+  assert.equal(await db.collection('sales').countDocuments(scope),0);
   const spoken=await ask('Make a receipt for five Pepsi and three packets of chips.');
   assert.equal(spoken.action?.type,'sale_checkout');
   const preview=await post('checkout/preview',{lines_text:spoken.action.lines_text});

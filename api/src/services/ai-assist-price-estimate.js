@@ -89,7 +89,8 @@ function countedQuote(text) {
     /^(?:(?:customer wants|if (?:i|we) sell) )?(.+?)\s+(?:total|price|how much(?: in total| (?:with|including) (?:tax|gst)| will (?:the )?customer pay)?)$/i.exec(
       clean
     );
-  let lines = (lead || tail)?.[1];
+  const cost = /^what (?:do|would|will) (.+?) cost$/i.exec(clean);
+  let lines = (lead || tail || cost)?.[1];
   if (!lines || !isCountedQuote(lines)) return;
   lines = lines.replace(
     /\s+(?:less (\d{1,3}(?:\.\d{1,2})?%)|after (\d{1,3}(?:\.\d{1,2})?%) (?:off|discount))$/i,

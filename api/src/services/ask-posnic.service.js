@@ -1124,6 +1124,11 @@ function intentFrom(question) {
     return 'purchase_order_action';
   if (/prepare|create|make/.test(text) && /campaign|promotion message|marketing message/.test(text))
     return 'campaign_action';
+  if (
+    /\bbill\b/.test(text) &&
+    require('./ask-posnic-sale-request').linesFromQuestion(text, { shortOnly: true })
+  )
+    return 'sale_checkout_action';
   // A receipt can also mean an existing payment. Only open a new
   // checkout preview for a complete, explicitly counted basket.
   if (

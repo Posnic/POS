@@ -100,7 +100,7 @@ const quoteSeparator = new RegExp(
 );
 const quoteBoundary = new RegExp('\\s+(?=(?:' + numeric + '|' + spokenQuantity + ')\\s+)', 'ig');
 const basketSeparator = new RegExp(
-  '(?:[,;]\\s*(?:and\\s+)?|\\s+and\\s+)(?=(?:' +
+  '(?:[,;]\\s*(?:and\\s+)?|\\s+(?:and|[+&])\\s+)(?=(?:' +
     numeric +
     '|' +
     spokenQuantity +

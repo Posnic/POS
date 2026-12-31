@@ -1607,6 +1607,15 @@ function fallback(question, reason) {
         'I have not changed or sent anything. Tell me which record or workflow you mean. I can explain the steps or show the supported actions for you to review.',
       suggestions: ['What can you do?', 'How do I return a sale?'],
     };
+  if (
+    /\bbill\b/i.test(question) &&
+    require('./ask-posnic-sale-request').needsItemSeparator(question)
+  )
+    return {
+      answer:
+        'Separate the items with “and” so I can tell where each product name ends.\nFor example, “Bill 2 apples and 3 oranges”.',
+      suggestions: [],
+    };
   if (/\b(?:stock|product|item|inventory)\b/i.test(question))
     return {
       answer:
