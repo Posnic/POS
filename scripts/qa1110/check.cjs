@@ -222,31 +222,27 @@ async function exercise(profile, version, phase) {
 (async () => {
   install("1.10.0");
   await exercise(shop, "1.10.0", "baseline");
-  // Use a cold Windows snapshot with file security and timestamps retained.
-  // A plain Node copy inherits the destination ACL and breaks profile startup.
-  const backup = cp.spawnSync("robocopy.exe",[shop,snapshot,"/E","/COPY:DATS","/DCOPY:DAT","/XJ","/R:1","/W:1","/NFL","/NDL","/NP"],{encoding:"utf8"});
-  console.log("Windows cold snapshot status",backup.status);
-  assert(backup.status === 1, "The empty snapshot target must receive all files");
+  // Restore only a stopped database on the same installation and account.
+  // Keep the original profile, protected files and OS ownership intact.
+  const db = path.join(shop,"mongodb","data");
+  const assertCold = () => {
+    cp.execFileSync("pwsh", ["-NoProfile", "-Command",
+      "if (Get-Process -Name mongod,Posnic -ErrorAction SilentlyContinue) {throw 'Close the test shop first'}"]);
+    const lock = path.join(db,"mongod.lock");
+    assert(!fs.existsSync(lock) || !fs.readFileSync(lock,"utf8").trim(),"Database shutdown incomplete");
+  };
+  assertCold();
+  assert(fs.existsSync(path.join(db,"WiredTiger")));
+  fs.cpSync(db,snapshot,{recursive:true,force:false,errorOnExist:true,preserveTimestamps:true});
+  console.log("Cold database snapshot saved");
   install("1.11.1");
   await exercise(shop, "1.11.1", "upgrade");
-  // Never open the migrated database with the older executable.
+  assertCold();
   install("1.10.0");
-  const restored = shop;
-  fs.renameSync(shop, path.join(root, "preserved-migrated"));
-  fs.renameSync(snapshot, restored);
-  try {
-    await exercise(restored, "1.10.0", "rollback");
-  } catch (error) {
-    console.log("In-place rollback failed", error.name);
-    dir = path.join(root, "clean-recovery");
-    exe = path.join(dir, "Posnic.exe");
-    install("1.10.0");
-    const fallback = path.join(root, "recovery-shop");
-    fs.cpSync(restored, fallback, {recursive:true,force:false,errorOnExist:true});
-    await exercise(fallback, "1.10.0", "clean recovery");
-    console.log("Clean recovery verified independently");
-    throw error;
-  }
+  assertCold();
+  fs.renameSync(db, path.join(root, "preserved-migrated-db"));
+  fs.renameSync(snapshot,db);
+  await exercise(shop, "1.10.0", "rollback");
   console.log("Overlay and snapshot rollback passed");
 })().catch((e) => {
   console.error(
