@@ -5,7 +5,7 @@ import { mountExchange } from './exchange.mjs';
 import { decimalValue, quantityValue } from './weight.mjs';
 import { mountApproval } from './approval.mjs';
 
-export function mountRefund(root,{on,t,money,locale,digits=2,client,receipt,refresh,recorded,resumeScan,pointsChanged,exchanged,pickUnit,measure}) {
+export function mountRefund(root,{on,t,money,locale,digits=2,client,receipt,refresh,recorded,unconfirmed,resumeScan,pointsChanged,exchanged,pickUnit,measure}) {
     const words=refundLabels(t);
     const number=new Intl.NumberFormat(locale,{useGrouping:false,maximumFractionDigits:3}).format;
     const dialog=document.createElement('dialog');
@@ -512,8 +512,10 @@ export function mountRefund(root,{on,t,money,locale,digits=2,client,receipt,refr
         } catch(error) {
             if([403,404,409,422].includes(error.status))
                 show('error',returnMessage(error,words.returnRefused),t('lang_retry','Retry'));
-            else show('unknown',unknownMessage(),
-                words.checkRefund);
+            else {
+                show('unknown',unknownMessage(),words.checkRefund);
+                unconfirmed?.(saved,words.checkRefund);
+            }
         } finally { lock(false); back.focus(); }
     }
     function earlierDone(amount){

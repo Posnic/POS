@@ -298,15 +298,23 @@ module.exports=async function cashReturn(page,{db},session){
             console.log('STATE missing request required new quantity and explicit confirmation');
         }
         if(i===1){
-            // Drop only the second response after the real server has committed.
+            // Corrupt or drop the second reply only after the real server has committed.
             // Also fail the first history read. Neither action may repeat the POST.
-            await page.evaluate(()=>{
+            const mismatch=process.argv.includes('--refund-mismatch')?'amount':
+                process.argv.includes('--refund-wrong-id')?'request':null;
+            await page.evaluate(mismatch=>{
                 const post=window.PosnicPro.post;
                 let dropped=false;
                 window.PosnicPro.post=function(params,done,fail){
                     if(params.url==='sales/keyboard-return' && !dropped){
                         dropped=true;
-                        return post.call(this,params,()=>fail({status:0}),fail);
+                        return post.call(this,params,response=>{
+                            if(!mismatch)return fail({status:0});
+                            window.originalRefund=response.data;
+                            const changed=mismatch==='amount'?{return_amount:response.data.return_amount+1}:
+                                {till_request_id:'000000000000000000000123'};
+                            done({...response,data:{...response.data,...changed}});
+                        },fail);
                     }
                     if(dropped && params.url==='sales/keyboard-return-review'){
                         window.PosnicPro.post=post;
@@ -314,10 +322,24 @@ module.exports=async function cashReturn(page,{db},session){
                     }
                     return post.call(this,params,done,fail);
                 };
-            });
+            },mismatch);
         }
         await key('Enter');
         if(i===1){
+            if(process.argv.includes('--refund-mismatch')||process.argv.includes('--refund-wrong-id')){
+                await page.waitForFunction(()=>window.originalRefund &&
+                    document.querySelector('#refund').getAttribute('aria-busy')==='false',{timeout:10000});
+                await capture('mismatch');
+                const result=await page.evaluate(()=>[window.originalRefund.return_amount,
+                    document.querySelector('#refund .primary').hidden,
+                    document.querySelector('#refund .primary').textContent,
+                    Object.keys(localStorage).some(key=>key.startsWith('posnic.till.return.v1.')),
+                    window.originalRefund.till_request_id]);
+                assert.equal(await page.evaluate(label=>Array.from(document.querySelectorAll('.receipt-number'))
+                    .some(x=>x.parentElement.textContent.includes(label)),labels.lang_modern_refund_recorded),false);
+                console.log('STATE mismatched confirmation',...result.slice(0,4));
+                assert.deepEqual(result,[40,false,labels.lang_modern_check_refund,true,attempts.at(-1).requestId]);
+            }
             const unsettled=()=>page.waitForFunction(label=>document.querySelector('#refund .primary').textContent===label &&
                 document.querySelector('#refund').getAttribute('aria-busy')==='false',{timeout:10000},labels.lang_modern_check_refund);
             await unsettled();
@@ -345,7 +367,7 @@ module.exports=async function cashReturn(page,{db},session){
         assert.ok(await page.$eval('#refund section',(el,id)=>el.textContent.includes(id),transaction.return_id));
         if(i===1){
             await capture('recovered');
-            console.log('STATE second identical refund recovered by exact reference after lost reply, failed read and reload');
+            console.log('STATE second identical refund recovered by exact reference after uncertain reply, failed read and reload');
         }
         assert.equal(current.items_return.length,i+1);
         assert.equal(current.items_return_total,40*(i+1));

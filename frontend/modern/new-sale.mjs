@@ -239,6 +239,15 @@ export function mountSale(root, { stockEntry, quickSale, loadSaleGuides, loadBas
         pickUnit:(item,stock,countFor)=>chooseUnit(item,false,stock,countFor),
         measure:(item,before,options)=>weigh(item,before,options),refresh:refreshPrices,
         resumeScan(){if(!cart.size && !pending && !scanning)search.focus();},
+        unconfirmed(sale,message){
+            // A previous partial refund on this same bill is not confirmation of this one.
+            if(cart.size || !refundClient.cashOnly)return;
+            for(const target of [status,get('#receipt-status')]){
+                if(target.querySelector('.receipt-number')?.textContent!=='#'+sale.sale_number)continue;
+                target.textContent=message;
+                appendNumber(sale.sale_number,target);
+            }
+        },
         recorded(sale,result){
             if(cart.size || !refundClient.cashOnly)return;
             for(const target of [status,get('#receipt-status')]){

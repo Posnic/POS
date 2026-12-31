@@ -822,7 +822,18 @@ async function start(client) {
       }),
     );
     try {
-      return await refundRequest(input, true);
+      const receipt = await refundRequest(input, true);
+      // The returned sale_id identifies the return, not the original sale.
+      // Keep the pending marker for read-only reconciliation on any mismatch.
+      if (
+        receipt?.till_request_id !== requestId ||
+        receipt.return_amount !== confirm ||
+        receipt.currencyDigits !== session.digits ||
+        !/^[a-f0-9]{24}$/.test(receipt.sale_id) ||
+        receipt.return_id !== "RFS" + receipt.sale_id
+      )
+        throw Error("Check refund history.");
+      return receipt;
     } catch (error) {
       if ([403, 404, 409, 422].includes(error.status))
         acknowledge(id, requestId);

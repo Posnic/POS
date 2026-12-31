@@ -6545,6 +6545,7 @@ class SalesRepository {
       const refundData = {
         print: printFlag,
         sale_id: String(returnObjId || saleObjectId),
+        ...(tillReturnRequestId ? { till_request_id: tillReturnRequestId } : {}),
         return_id: itemsReturnData.returnArray.returnId,
         currencyDigits,
         return_amount: round(returnItemsTotalAmount, currencyDigits),
