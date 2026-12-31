@@ -164,6 +164,53 @@ async function returned({
   };
 }
 
+test('unfinished exchanges cannot be refunded from either receipt', async () => {
+  for (const storedExtra of [
+    { exchange_origin: { completed: false } },
+    { items_return: [{ returnArray: { exchange: { replacement_id: String(new ObjectId()) } } }] },
+  ]) {
+    const { result, stored, item } = await returned({ storedExtra, expectFailure: true });
+    assert.equal(result.statusCode, 409);
+    assert.equal(stored.items_return_total, 0);
+    assert.equal(stored.return_refund_lock, undefined);
+    assert.equal(stored.return_refund_transactions, undefined);
+    assert.equal(item.available_quantity, 10);
+  }
+});
+
+for (const stage of [1, 2]) {
+  test('late exchange blocks refund at access check ' + stage, async () => {
+    let checks = 0;
+    const { stored, item, result } = await returned({
+      expectFailure: true,
+      async submit(payload, options) {
+        const review = await repository.returnSalesOrder(payload, { ...options, preview: true });
+        assert.equal(review.status, true);
+        return repository.returnSalesOrder(payload, {
+          ...options,
+          expectedVersion: review.data.receipt_version,
+          expectedRefund: review.data.return_amount,
+          async beforeRefund() {
+            if (++checks !== stage) return;
+            const changed = await db.collection('sales').updateOne(
+              { _id: new ObjectId(payload.sales_id), return_refund_lock: { $exists: stage === 2 } },
+              { $set: { exchange_origin: { completed: false } } }
+            );
+            assert.equal(changed.modifiedCount, 1);
+          },
+        });
+      },
+    });
+    assert.equal(checks, stage);
+    assert.equal(result.statusCode, 409);
+    assert.equal(stored.exchange_origin.completed, false);
+    assert.equal(stored.return_refund_lock, undefined);
+    assert.deepEqual(stored.items_return, []);
+    assert.equal(stored.return_refund_transactions, undefined);
+    assert.equal(item.available_quantity, 10);
+  });
+}
+
 test('wallet refund refuses a changed drawer tender before reserving the register', async () => {
   const { reserveRefund } = require('../src/services/business-return-register');
   const invoice = { _id: new ObjectId(), license: new ObjectId(), branch_id: new ObjectId(),

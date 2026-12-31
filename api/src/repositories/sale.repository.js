@@ -333,16 +333,35 @@ class SalesRepository {
     );
   }
 
-  async create(data, { SaleModel, reservedSaleId } = {}) {
+  async create(data, { SaleModel, reservedSaleId, exchangeOrigin } = {}) {
+    if (
+      Object.keys(data).some(
+        (key) => key === 'exchange_origin' || key.startsWith('exchange_origin.')
+      ) ||
+      (exchangeOrigin && Object.hasOwn(data, '_id'))
+    )
+      throw Error('Invalid exchange reference.');
     const Model = this.getModel(SaleModel);
     const doc = new Model({
       ...(reservedSaleId ? { _id: reservedSaleId } : {}),
       ...data,
+      ...(exchangeOrigin
+        ? {
+            exchange_origin: require('../services/till-exchange-links').initial(
+              exchangeOrigin,
+              data,
+              reservedSaleId
+            ),
+          }
+        : {}),
       origin: require('../utils/sale-origin').stamp(data),
     });
     try {
       await doc.save();
     } catch (error) {
+      // An exchange has two linked receipts. Single-sale recovery cannot
+      // authorize a second posting or infer that the pair completed.
+      if (exchangeOrigin) throw error;
       // Only reconcile a fresh checkout attempt. A competing receipt with the
       // same transaction key must never run this attempt's stock posting.
       if (
@@ -5117,7 +5136,8 @@ class SalesRepository {
         };
       }
 
-      if (saleDocument.refund_reconciliation_pending) {
+      const links = require('../services/till-exchange-links');
+      if (saleDocument.refund_reconciliation_pending || links.pending(saleDocument)) {
         return { status: false, statusCode: 409, data: null, message: incompleteRefund };
       }
       if (saleDocument.external_sale)
@@ -5242,6 +5262,7 @@ class SalesRepository {
             require('../utils/refund-version').writeFilter(saleDocument),
           ]
         : [];
+      reviewedSale.push(links.clearForRefund());
       if (walletReview !== undefined) {
         reviewedSale.push({
           return_refund_transactions: Object.hasOwn(saleDocument, 'return_refund_transactions')
@@ -16014,7 +16035,12 @@ class SalesRepository {
    * freshly allocated bill number. Only a bill-number clash is retried; every
    * other error is thrown straight through, unchanged.
    */
-  async createSaleUnique(data, nextId, { attempts = 6, beforeInsert, reservedSaleId } = {}) {
+  async createSaleUnique(
+    data,
+    nextId,
+    { attempts = 6, beforeInsert, reservedSaleId, exchangeOrigin } = {}
+  ) {
+    if (exchangeOrigin && !reservedSaleId) throw Error('Missing exchange reservation.');
     // Cross this boundary once, even if assigning a unique bill number retries.
     if (beforeInsert) {
       const owned = await beforeInsert().catch(() => false);
@@ -16026,7 +16052,10 @@ class SalesRepository {
     for (let i = 0; ; i++) {
       try {
         return reservedSaleId
-          ? await this.create(data, { reservedSaleId })
+          ? await this.create(data, {
+              reservedSaleId,
+              ...(exchangeOrigin ? { exchangeOrigin } : {}),
+            })
           : await this.create(data);
       } catch (err) {
         if (i >= attempts - 1 || !this.isDuplicateSalesIdError(err)) throw err;

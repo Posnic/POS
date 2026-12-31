@@ -625,6 +625,25 @@ const saleSchema = new mongoose.Schema(
       type: Array,
       default: [],
     },
+    // Filled from the internal exchange reservation, never the checkout body.
+    exchange_origin: {
+      type: new mongoose.Schema(
+        {
+          sale_id: { type: String, required: true },
+          number: { type: String, required: true },
+          return_id: { type: String, required: true },
+          return_object_id: { type: String, required: true },
+          price: { type: Number, required: true },
+          credit: { type: Number, required: true },
+          direction: { type: String, enum: ['collect', 'refund', 'even'], required: true },
+          difference: { type: Number, required: true },
+          completed: Boolean,
+        },
+        { _id: false, strict: 'throw' }
+      ),
+      immutable: true,
+      select: false,
+    },
     // Return / aggregate fields
     items_return: {
       type: Array,

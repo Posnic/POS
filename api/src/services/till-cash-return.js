@@ -303,6 +303,7 @@ module.exports = async function tillCashReturn(req, res, context) {
     !points &&
     !(sale.customer_id && (sale.coupon_code || sale.coupon_discount_value)) &&
     !sale.refund_reconciliation_pending &&
+    !require('./till-exchange-links').pending(sale) &&
     !sale.return_refund_lock &&
     !sale.payment_correction_pending &&
     !sale.register_review_required &&
