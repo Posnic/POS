@@ -225,7 +225,7 @@ test('browser cache reset retains original pending payments and kitchen drafts w
 
 
 test('recovery retains scoped transaction references, documents and drafts but removes session data', async () => {
-  const keep = ['posnic.order-journal.v1:scope:id', 'posnic.parked.cash.v1.branch.user.register.INR.2.sale',
+  const keep = ['posnic.invoice.pending.v1:scope', 'posnic.order-journal.v1:scope:id', 'posnic.parked.cash.v1.branch.user.register.INR.2.sale',
     'posnic.till.return.v1.branch.user.register.sale', 'posnic.quick-stock.pending.shop.branch.user',
     'posnic.item-v2.draft:scope', 'posnic.payment:scope', 'posnic.kot-v2.draft:scope'];
   const tab = ['posnic.counter.invoice.v1.branch.user.register', 'posnic.counter.quote.v1.branch.user.register'];

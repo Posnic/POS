@@ -1313,6 +1313,37 @@ exports.exercise = async (
               assert.equal((await sales.findOne(record)).invoice_payment_receipts.length, 1);
               console.log('STATE unmatched status refused without collecting');
               await snap('check-reopened');
+              if (process.argv.includes('--invoice-layout-switch')) {
+                const classic = new URL('dashboard.html#/invoices/' + result.id, page.url()).href;
+                console.log('STATE saved route matches invoice', page.url() === classic);
+                const invoiceNumber = await page.evaluate(() => window.PosnicPro.invoices._current.invoice_id);
+                await page.goto(new URL('keyboard-sale.html', classic).href);
+                await wait('.kb-extra summary');
+                await page.click('.kb-extra summary');
+                await page.click('#saved-invoices');
+                await wait('#invoice-query:focus');
+                await page.keyboard.sendCharacter(invoiceNumber);
+                const row = '#invoice-browser button[data-id="' + result.id + '"]';
+                await wait(row);
+                await page.click(row);
+                await wait('#invoice-resume:focus');
+                assert.equal(await page.$('#invoice-receive'), null);
+                await snap('counter-check');
+                await page.goto(classic);
+                try {
+                  await page.waitForSelector('#ie_pay_open', { visible: true, timeout: 20000 });
+                } catch (error) {
+                  await snap('classic-return-error');
+                  console.log('STATE return route matches', page.url() === classic,
+                    await page.evaluate(() => [!!window.PosnicPro?.invoices, !!window.hasher?.isActive(),
+                      !!document.querySelector('#ie_pay_open'), !!document.querySelector('.keyboard-sale')]));
+                  throw error;
+                }
+                await page.focus('#ie_pay_open');
+                await press('Enter');
+                await wait('#ie_pay_confirm:focus');
+                console.log('STATE Classic to counter and back kept the pending payment isolated');
+              }
               const checked = page.waitForResponse(r => new URL(r.url()).pathname.endsWith('/payment-status'));
               await press('Enter');
               const reply = await checked;

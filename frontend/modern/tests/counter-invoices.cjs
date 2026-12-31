@@ -506,11 +506,85 @@ async function exerciseDraft(page,db,session,snap,wait,press,api){
             await press('Tab');
             await wait('#invoice-reference:focus');
             await page.keyboard.type('TEST-10');
+            const loseReply=()=>page.evaluate(()=>{
+                const client=window.PosnicPro,post=client.post;
+                client.post=function(options,done,fail){
+                    if(options.url!=='sales/keyboard-invoice')return post.apply(this,arguments);
+                    client.post=post;
+                    return post.call(this,options,()=>fail({status:0}),fail);
+                };
+            });
+            const restart=process.argv.includes('--invoice-reload');
+            if(restart)await loseReply();
             const payment=await confirmPayment();
             assert.equal(payment.method,firstMethod);
             assert.equal(payment.reference,'TEST-10');
             assert.equal(payment.action,'payment');
             assert.equal(payment.amount,10);
+            if(restart){
+                await wait('#invoice-retry:focus');
+                if(process.argv.includes('--invoice-layout-switch')){
+                    const counter=page.url();
+                    await page.goto(new URL('dashboard.html#/invoices/'+doc._id,counter).href);
+                    await wait('#ie_pay_open');
+                    assert.match(await page.$eval('#ie_pay_open',el=>el.textContent),/Check payment status/i);
+                    await page.focus('#ie_pay_open');
+                    await press('Enter');
+                    await wait('#ie_pay_confirm:focus');
+                    assert.equal(await page.$eval('#ie_pay_amount',el=>el.disabled && !el.getClientRects().length),true);
+                    await snap('classic-check');
+                    await page.goto(counter);
+                    console.log('STATE Classic kept counter receipt status-only across navigation');
+                }else await page.reload({waitUntil:'domcontentloaded'});
+                await wait(layout==='grid'?'.coupon-more summary':'.kb-extra summary');
+                if(layout==='keyboard'){
+                    await press('F2');
+                    await page.keyboard.down('Alt');
+                    try{await press('a');}finally{await page.keyboard.up('Alt');}
+                    await wait('.kb-extra[open] .kb-menu button:focus');
+                    const count=await page.$$eval('.kb-menu button',buttons=>buttons.length);
+                    for(let i=0;i<count && !await page.$('#saved-invoices:focus');i++)await press('Tab');
+                    assert.ok(await page.$('#saved-invoices:focus'),'Saved invoices reachable from More');
+                    await press('Enter');
+                }else if(layout==='grid'){
+                    await page.tap('.coupon-more summary');
+                    await page.tap('#saved-invoices');
+                }else{
+                    await page.click('.kb-extra summary');
+                    await page.click('#saved-invoices');
+                }
+                await wait('#invoice-query:focus');
+                await page.keyboard.sendCharacter(doc.invoice_id);
+                const row='#invoice-browser button[data-id="'+doc._id+'"]';
+                await wait(row);
+                if(layout==='grid')await page.tap(row);
+                else{
+                    await press('ArrowDown');
+                    await wait(row+':focus');
+                    await press('Enter');
+                }
+                await wait('#invoice-receive, #invoice-resume');
+                await snap('payment-reload');
+                assert.equal(await page.$eval('.invoice-payment button',el=>el.id),'invoice-resume');
+                assert.equal(await page.$('#invoice-receive'),null);
+                await wait('#invoice-resume:focus');
+                assert.ok(await page.$eval('#invoice-resume',button=>{
+                    const box=button.getBoundingClientRect(),warning=button.parentElement.querySelector('strong').getBoundingClientRect();
+                    return box.height>=44 && warning.top>=0 &&
+                        button.contains(document.elementFromPoint(box.x+box.width/2,box.y+box.height/2));
+                }), 'Payment check must be reachable without scrolling');
+                const verify=request();
+                await activate('#invoice-resume');
+                const check=JSON.parse((await verify).postData());
+                assert.equal(check.action,'check-payment');
+                assert.equal(check.request_id,payment.request_id);
+                assert.equal(check.amount,undefined);
+                assert.equal(check.reference,undefined);
+                await wait('#invoice-browser h2:focus');
+                assert.equal((await db.collection('sales').findOne({_id:doc._id})).invoice_payment_receipts.length,1);
+                assert.equal(await page.evaluate(()=>Object.keys(localStorage).some(key=>key.startsWith('posnic.invoice.pending.v1:'))),false);
+                console.log('STATE reloaded partial payment, status only and one receipt',layout);
+            }
             await wait('#invoice-receive');
             await snap('partial');
             assert.equal((await ledger.findOne({_id:doc._id})).balance,due-10);
@@ -524,14 +598,7 @@ async function exerciseDraft(page,db,session,snap,wait,press,api){
             assert.equal((await sales.findOne({_id:doc._id})).invoice_payment_pending,undefined);
             await startPayment();
             assert.equal(await page.$eval('#invoice-browser [role=status]',el=>el.textContent),'');
-            await page.evaluate(()=>{
-                const client=window.PosnicPro,post=client.post;
-                client.post=function(options,done,fail){
-                    if(options.url!=='sales/keyboard-invoice')return post.apply(this,arguments);
-                    client.post=post;
-                    return post.call(this,options,()=>fail({status:0}),fail);
-                };
-            });
+            await loseReply();
             const final=await confirmPayment();
             await wait('#invoice-retry:focus');
             const retry=request();
@@ -568,6 +635,13 @@ async function exerciseDraft(page,db,session,snap,wait,press,api){
         assert.equal(await db.collection('sales').countDocuments(),1);
         assert.equal(await db.collection('stocklogs').countDocuments(),1);
         await press('Escape');
+        if(process.argv.includes('--invoice-reload') && process.argv.includes('--invoice-payment')){
+            // A reopened bill belongs to the list, not the original direct issue dialog.
+            await wait('#invoice-browser .qb-rows button:focus');
+            await press('Escape');
+            await wait(layout==='grid'?'.coupon-more summary:focus':'.kb-extra summary:focus');
+            await press('F2');
+        }
         await wait('#product-query:focus');
         console.log('STATE named invoice cancel, credit refusal, retry, unpaid, seller, stock, focus passed');
         if(process.argv.includes('--shift-roundtrip')&&process.argv.includes('--invoice-payment')){

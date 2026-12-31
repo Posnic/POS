@@ -71,3 +71,18 @@ node frontend/modern/tests/sandbox.cjs --counter-invoices --invoice-draft --sell
 The minute run opens a drawer with INR 100 before starting the clock. Ordinary sales must make zero summary requests. After the timed run, Alt+G checks the register against the 60 stored sales and INR 3,100 expected cash. The fixture then simulates losing the device lock and checks refusal. This does not count as closing the register.
 
 The invoice run checks that an unfinished basket and a failed refresh both hide Register Details. From an empty till, open the summary, use Shift+Tab from Back to sale and press Enter on Register Details. The existing register page handles denomination counts, differences and confirmation. Verify the drawer total includes only the cash portion of invoice payments. The test intercepts the print request at the report boundary.
+
+## Interrupted invoice collections
+
+Run the first case with keyboard input. Repeat with the Touch and Modern commands to check a switch to Classic during recovery. The last case starts in Classic.
+
+~~~sh
+node frontend/modern/tests/sandbox.cjs --counter-invoices --invoice-draft --invoice-issue --seller --invoice-payment --upi --invoice-reload
+node frontend/modern/tests/sandbox.cjs --counter-invoices --invoice-draft --invoice-issue --issue-touch --seller --invoice-payment --upi --shift-roundtrip --shift-sales --invoice-reload --invoice-layout-switch
+node frontend/modern/tests/sandbox.cjs --counter-invoices --invoice-draft --invoice-issue --issue-modern --seller --invoice-payment --upi --shift-roundtrip --shift-sales --invoice-reload --invoice-layout-switch
+node frontend/modern/tests/sandbox.cjs --invoice-rounding --manual-rounding --shift-roundtrip --shift-sales --classic-keys --legacy-quote --quote-currency-retry --classic-quote-only --basket-quote-recovery --quote-charges --basket-quote-money --basket-quote-discount --basket-quote-tax --classic-issue-ui --invoice-widths --revise-packing --start-whole --classic-collect --lost-invoice-payment --invoice-layout-switch
+~~~
+
+Suppress the reply after a committed partial payment. Reopen the same invoice and check that the status action receives focus and there is no collection action. Verify the status request carries the original request ID without an amount or payment reference. The partial payment must have one receipt. After paying the rest, compare each drawer entry to its request, check the balance and verify that no lock remains. Escape from a bill opened through search returns to its list before closing. A direct issue dialog returns directly to scanning.
+
+The pending record is local to this browser profile, server, branch, user and invoice. Never replicate the record or replay the payment. A different device, a different cashier and a cold restart with an installed desktop package require separate checks.

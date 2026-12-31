@@ -27,6 +27,7 @@ for (const [mode, rate, visiblePrice, total, tax] of [
       w.PosnicPro.local = { get: () => '' };
       const sales = fs.readFileSync('frontend/static/script/js/modules/js/sales.js', 'utf8');
       w.eval(sales.slice(sales.indexOf('PosnicPro.saleDocument = {'), sales.indexOf('PosnicPro.quotes = {')));
+      w.eval(fs.readFileSync('frontend/static/script/js/modules/js/order-journal.js', 'utf8'));
       w.eval(fs.readFileSync('frontend/static/script/js/modules/js/invoices.js', 'utf8'));
       w.PosnicPro.invoices.saveFromSale();
       assert.equal(request.url, 'invoices');
@@ -57,6 +58,7 @@ test('Invoice retries keep a single key until explicit restart and never clear a
     };
     const sales = fs.readFileSync('frontend/static/script/js/modules/js/sales.js', 'utf8');
     w.eval(sales.slice(sales.indexOf('PosnicPro.saleDocument = {'), sales.indexOf('PosnicPro.quotes = {')));
+    w.eval(fs.readFileSync('frontend/static/script/js/modules/js/order-journal.js', 'utf8'));
     w.eval(fs.readFileSync('frontend/static/script/js/modules/js/invoices.js', 'utf8'));
     const save = w.PosnicPro.invoices.saveFromSale;
     const success = { type: 'success', data: { id: '123', invoice_id: 'INV-123' } };
@@ -94,6 +96,7 @@ test('Classic issue prevents repeated confirmation and keeps errors on the origi
     w.confirm = () => true;
     w.PosnicPro = { i18n: { t: (_, fallback) => fallback }, alert() {},
       post: (r, ok, fail) => calls.push({ ok, fail }) };
+    w.eval(fs.readFileSync('frontend/static/script/js/modules/js/order-journal.js', 'utf8'));
     w.eval(fs.readFileSync('frontend/static/script/js/modules/js/invoices.js', 'utf8'));
     const invoices = w.PosnicPro.invoices;
     invoices.showDetails = id => effects.push(id);
@@ -134,6 +137,7 @@ test('Classic payment status never re-submits money or crosses an outlet switch'
     w.PosnicPro = { i18n: { t: (_, fallback) => fallback },
       local: { get: field => field === 'branch_id_set' ? branch : 'test' },
       post: (r, ok, fail) => calls.push({ url: r.url, body: JSON.parse(r.data), ok, fail }) };
+    w.eval(fs.readFileSync('frontend/static/script/js/modules/js/order-journal.js', 'utf8'));
     w.eval(fs.readFileSync('frontend/static/script/js/modules/js/invoices.js', 'utf8'));
     const invoices = w.PosnicPro.invoices;
     invoices._current = { _id: '1', balance: 188, total: 188, sale_id: 'sale' };
@@ -194,6 +198,7 @@ for (const change of ['branch', 'user', 'register', 'next invoice', 'A-B-A', 'wr
         get: (r, ok, fail) => reads.push({ r, ok, fail }), ACLForModule() {},
         alert: (_, text) => alerts.push(text),
         post: (r, ok, fail) => writes.push({ r, ok, fail }) };
+      w.eval(fs.readFileSync('frontend/static/script/js/modules/js/order-journal.js', 'utf8'));
       w.eval(fs.readFileSync('frontend/static/script/js/modules/js/invoices.js', 'utf8'));
       const invoices = w.PosnicPro.invoices;
       Object.assign(invoices, { _inSplit: () => true, _sheet: inv => inv.customer_name,
@@ -263,6 +268,7 @@ test('Classic invoice restart before reply restores only an owner-scoped status 
     function reopen() {
       w.PosnicPro = { i18n: { t: (_, fallback) => fallback }, local: { get: k => fields[k] },
         post: (options, ok, fail) => calls.push({ options, ok, fail }), alert() {} };
+      w.eval(fs.readFileSync('frontend/static/script/js/modules/js/order-journal.js', 'utf8'));
       w.eval(fs.readFileSync('frontend/static/script/js/modules/js/invoices.js', 'utf8'));
       const ui = w.PosnicPro.invoices;
       ui._esc = String;

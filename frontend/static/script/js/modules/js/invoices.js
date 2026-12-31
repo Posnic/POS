@@ -1140,27 +1140,8 @@ PosnicPro.invoices = {
     /* Record payment: the strip asks how much (the balance, or less), how,
        and with what reference; the sale behind the invoice is paid down and
        the document follows. On a draft the server issues it first. */
-    // Local recovery pointer only. Never persist tender details or replay the collection.
     _paymentPointer: function (scope) {
-        var name = 'posnic.invoice.pending.v1:' + scope;
-        return {
-            read: function () {
-                var raw = window.localStorage.getItem(name);
-                if (raw === null) return null;
-                var saved = JSON.parse(raw);
-                if (typeof saved?.request_id !== 'string' || !/^counter-\d+(-\d+){3}$/.test(saved.request_id) ||
-                    typeof saved.register_id !== 'string') throw new Error('Invalid invoice payment pointer');
-                return saved;
-            },
-            save: function (attempt) {
-                var raw = JSON.stringify({ request_id: attempt.key, register_id: attempt.session });
-                window.localStorage.setItem(name, raw);
-                if (window.localStorage.getItem(name) !== raw) throw new Error('Invoice payment pointer unavailable');
-            },
-            clear: function (attempt) {
-                if (this.read()?.request_id === attempt.key) window.localStorage.removeItem(name);
-            }
-        };
+        return window.PosnicOrderJournal.invoicePointer(window.localStorage, scope);
     },
     _paymentState: function (attempt) {
         $('#invoice-payment-error').remove();

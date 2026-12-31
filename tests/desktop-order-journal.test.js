@@ -1,6 +1,6 @@
 const test=require('node:test');
 const assert=require('node:assert/strict');
-const {create}=require('../frontend/static/script/js/modules/js/order-journal');
+const {create,invoicePointer}=require('../frontend/static/script/js/modules/js/order-journal');
 function setup(){
  const data=new Map();let scope={server:'https://shop/api',branch:'branch-1',user:'staff-1'};
  const storage={get length(){return data.size;},key:i=>[...data.keys()][i],getItem:k=>data.get(k)||null,setItem:(k,v)=>data.set(k,v),removeItem:k=>data.delete(k)};
@@ -117,5 +117,31 @@ test('unpaid, credit, table, zero and non-counter orders cannot replace a tab sh
   tab.setItem('posnic.recovered-receipt.v1','old');
   j.rememberReceipt(tab,entry,data);
   assert.equal(tab.length,0);
+ }
+});
+
+
+test('invoice status references work in both layouts without exposing or overwriting a pending tender',()=>{
+ const {storage,data,open}=setup();
+ const scope=JSON.stringify(['https://example.invalid/','b','u','invoice']);
+ const first={key:'counter-12-13-14-15',session:'till',amount:75,reference:'not for disk'};
+ const second={key:'bbab8919-032e-45da-bfd5-de6cc706a07c',session:'till'};
+ const journal=invoicePointer(storage,scope);
+ journal.save(first);
+ assert.deepEqual(JSON.parse([...data.values()][0]),{request_id:first.key,register_id:'till'});
+ assert.deepEqual(open().pending(),[]);
+ assert.equal(invoicePointer(storage,scope+'-other').read(),null);
+ assert.throws(()=>journal.save(second));
+ assert.equal(journal.read().request_id,first.key);
+ journal.clear(first);
+ journal.save(second);
+ journal.clear(first);
+ journal.clear({...second,session:'unrelated'});
+ assert.deepEqual(invoicePointer(storage,scope).read(),{request_id:second.key,register_id:'till'});
+ journal.clear(second);
+ assert.equal(data.size,0);
+ for(const attempt of [{key:'',session:''},{key:'customer name',session:'1'},{key:first.key,session:42}]){
+  assert.throws(()=>journal.save(attempt));
+  assert.equal(data.size,0);
  }
 });

@@ -128,6 +128,36 @@
         }
         return { rememberReceipt:rememberReceipt, takeReceipt:takeReceipt, save: save, saveHold: saveHold, pending: pending, setHidden: setHidden, confirm: confirm, reject: reject };
     }
-    if (typeof module === 'object' && module.exports) module.exports = { create: create };
-    else root.PosnicOrderJournal = { create: create };
+    // Local recovery pointer only. Never persist tender details or replay the collection.
+    function invoicePointer(storage, scope) {
+        var name = 'posnic.invoice.pending.v1:' + scope;
+        function validate(saved) {
+            var id = saved?.request_id;
+            if (typeof id !== 'string' || id.length > 96 ||
+                !/^(?:counter-\d+(-\d+){3}|[0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12})$/i.test(id) ||
+                typeof saved.register_id !== 'string') throw new Error('Invalid invoice payment pointer');
+            return saved;
+        }
+        function read() {
+            var raw = storage.getItem(name);
+            return raw === null ? null : validate(JSON.parse(raw));
+        }
+        return {
+            read: read,
+            save: function (attempt) {
+                var raw = JSON.stringify(validate({ request_id: attempt.key, register_id: attempt.session }));
+                if (read()) throw new Error('Invoice payment awaiting confirmation');
+                storage.setItem(name, raw);
+                if (storage.getItem(name) !== raw) throw new Error('Invoice payment pointer unavailable');
+            },
+            clear: function (attempt) {
+                var saved = read();
+                if (saved && saved.request_id === attempt.key && saved.register_id === attempt.session) {
+                    storage.removeItem(name);
+                }
+            }
+        };
+    }
+    if (typeof module === 'object' && module.exports) module.exports = { create: create, invoicePointer: invoicePointer };
+    else root.PosnicOrderJournal = { create: create, invoicePointer: invoicePointer };
 })(typeof window === 'undefined' ? globalThis : window);

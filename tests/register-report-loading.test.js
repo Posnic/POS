@@ -91,6 +91,7 @@ test('invoice counter checks the original receipt across drawer changes before t
   s.$('body').append(read('frontend/modules/invoices.html'));
   w.PosnicPro.post = (...args) => s.writes.push(args);
   w.PosnicPro.alert = () => {};
+  w.eval(read('frontend/static/script/js/modules/js/order-journal.js'));
   w.eval(invoice);
   const ui = w.PosnicPro.invoices;
   ui._current = {_id:'invoice',balance:50,payment_revision:2};
