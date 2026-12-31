@@ -65415,6 +65415,47 @@ test('stockout watch rechecks quiet and changed pages, distinguishes shared stoc
     newWatch:edited.stock_checked_until,editedAt:edited.updated_at},null,2));
 });
 
+test('named stockout watch checks only the approved SKU and catches replenishment between checks',async t=>{
+  const runner=require('../../src/services/ask-posnic-runner.service');
+  const col=db.collection('ask_posnic_schedules');
+  await db.collection('users').updateOne({_id:owner},{$set:{'access.report.read':true,'access.branch.write':true,'access.item.read':true}});
+  await db.collection('branch_features').updateOne(scope,{$set:{ask_posnic_enabled:true,module_ai_assist_enable:true}},{upsert:true});
+  const branches=db.collection('branches'),old=await branches.findOne({_id:branch});
+  t.after(()=>branches.updateOne({_id:branch},old.stock_management===undefined?{$unset:{stock_management:1}}:{$set:{stock_management:old.stock_management}}));
+  await branches.updateOne({_id:branch},{$set:{stock_management:true}});
+  const coke=await item('C-1',{name:'Coke',available_quantity:8});
+  const tea=await item('T-2',{name:'Tea',available_quantity:3});
+  const draft=await ask('Tell me when Coke runs out');
+  for(const r of [draft,await ask('Alert me when Coke is out of stock'),await ask('Notify me whenever Coke sells out'),await ask('Ping me when Coke stock hits zero')]){
+    assert.equal(r.schedule_setup?.report,'stockout_alert',r.answer);
+    assert.equal(r.schedule_setup.frequency,'watch');
+    assert.equal(r.schedule_setup.stock_target.id,String(coke));
+    assert.match(r.answer,/Coke.*C-1/);
+  }
+  assert.equal(await col.countDocuments({}),0);
+  const input={...draft.schedule_setup,request_id:draft.schedule_request_id,timezone:'Asia/Kolkata',destination:'inventory@example.invalid'};
+  await post('schedules',{...input,stock_target:{...input.stock_target,below:3}},{status:400});
+  const saved=await post('schedules',input,{status:201});
+  assert.equal(saved.stock_target.id,String(coke));
+  const at=new Date(saved.next_run_at);
+  const event=(id,delta,opening_balance,closing_balance)=>({...scope,view_item_id:id,stocklog:true,date:new Date(+at-delta),opening_balance,closing_balance});
+  await db.collection('stocklogs').insertMany([event(tea,8000,2,0),event(String(coke),6000,1,0),event(coke,4000,0,8)]);
+  const rows=[];
+  const args={db,context:{licenseId:String(license),branchId:String(branch)},at,send:async(row,data)=>{
+    rows.push(...data.tables[0].rows);
+    return {status:'sent',provider:'smtp',reference:'isolated-stock-capture'};
+  }};
+  assert.equal((await runner.sweep(args))[0].status,'sent');
+  assert.deepEqual(rows.map(r=>[r[0],r[3]]),[['Coke · C-1','Restocked']]);
+  await db.collection('items').updateOne({_id:coke},{$set:{track_inventory:false}});
+  assert.equal((await runner.sweep({...args,at:new Date(+at+60000)}))[0].status,'failed');
+  assert.equal(rows.length,1);
+  await item('C-2',{name:'Coke',available_quantity:3});
+  const duplicate=await ask('Tell me when Coke runs out');
+  assert(!duplicate.schedule_setup);
+  assert.match(duplicate.answer,/exact SKU/);
+});
+
 test('stockout watch catches replenished items, retries missed checks and never repeats a boundary event',async t=>{
   const runner=require('../../src/services/ask-posnic-runner.service');
   const documents=require('../../src/services/report-document.service');
@@ -78445,6 +78486,11 @@ test('payment reminder questions use fresh personal status without sending, retr
 
 test('Community keeps stock alert guidance through quantity and clock corrections only for the latest request',async()=>{
  cloud=false;subscriptionState='community';
+ for(const q of ['Ping me when Coke stock hits zero','Notify me whenever Coke sells out']){
+  const result=await ask(q);
+  assert.match(result.answer,/Product alerts require Posnic Cloud.*Nothing was scheduled or sent.*\nOpen Items/);
+  assert.ok(!result.schedule_setup);
+ }
  const first=await ask('Tell me when Coke drops below 5');
  assert.match(first.answer,/Product alerts require Posnic Cloud/);
  const follow=question=>post('ask',{question,conversation_id:first.conversation_id});
@@ -78687,7 +78733,7 @@ async function openScheduleFixture(page){
 }
 
 if(process.env.SCHEDULE_BROWSER_DIR)for(const width of [390,768,1280]){
- test('Named product watch survives schedule editor save and edit at '+width,async t=>{
+ for(const stockout of [false,true])test('Named product watch '+(stockout?'stockout':'threshold')+' survives schedule editor save and edit at '+width,async t=>{
   const dir=process.env.SCHEDULE_BROWSER_DIR;
   const browser=await require('puppeteer').launch({headless:true,executablePath:process.env.ASSIST_BROWSER_BIN||undefined,pipe:true});
   t.after(()=>browser.close());
@@ -78702,10 +78748,17 @@ if(process.env.SCHEDULE_BROWSER_DIR)for(const width of [390,768,1280]){
   await item('C-1',{name:'Coke',available_quantity:6});
   const col=db.collection('ask_posnic_schedules');
   await openScheduleFixture(page);
-  const initial=await ask('Tell me when Coke drops below 5');
-  const review=width===768?await post('ask',{question:'3 or less',conversation_id:initial.conversation_id}):initial;
+  const report=stockout?'stockout_alert':'low_stock';
+  if(stockout){
+    const denied=await ask('Tell me when Coke runs out');
+    assert.equal(denied.schedule_setup,undefined);
+    assert.match(denied.answer,/permissions/);
+    await db.collection('users').updateOne({_id:owner},{$set:{'access.report.read':true,'access.branch.write':true,'access.item.read':true}});
+  }
+  const initial=await ask(stockout?'Tell me when Coke runs out':'Tell me when Coke drops below 5');
+  const review=!stockout&&width===768?await post('ask',{question:'3 or less',conversation_id:initial.conversation_id}):initial;
   assert.ok(review.schedule_setup?.stock_target,review.answer);
-  const label=width===768?'Coke (C-1) at or below 3':'Coke (C-1) below 5';
+  const label=stockout?'Coke (C-1) at or below 0':width===768?'Coke (C-1) at or below 3':'Coke (C-1) below 5';
   await page.evaluate(reply=>{
     PosnicPro.askposnic.openScheduleDraft({...reply.schedule_setup,schedule_request_id:reply.schedule_request_id});
     $('#ask_schedule_destination').val('monitor@example.invalid');
@@ -78713,21 +78766,27 @@ if(process.env.SCHEDULE_BROWSER_DIR)for(const width of [390,768,1280]){
   async function check(stage){
    await page.waitForSelector('#ask_schedule_editor[open] .assist-target',{visible:true});
    assert.equal(await page.$eval('.assist-target',el=>el.innerText),label);
+   if(stockout)assert.ok(await page.$eval('#ask_schedule_frequency',el=>{
+     const context=document.createElement('canvas').getContext('2d');
+     context.font=getComputedStyle(el).font;
+     return el.value==='watch'&&el.clientWidth>=context.measureText(el.selectedOptions[0].textContent).width+40;
+   }));
    assert.ok(await page.$eval('#ask_schedule_report',el=>el.disabled));
    assert.ok(await page.$eval('#ask_schedule_editor',el=>el.scrollWidth<=el.clientWidth+1&&!el.innerText.includes('Checks all tracked items')&&!el.innerText.includes('Only alert me when the low-stock list changes')));
    await page.$eval('.assist-target',el=>el.scrollIntoView({block:'center'}));
-   await page.screenshot({path:path.join(dir,'Target-'+stage+'-'+width+'.png')});
+   await page.screenshot({path:path.join(dir,'Target-'+report+'-'+stage+'-'+width+'.png')});
    await page.click('#ask_schedule_editor [type=submit]');
    await page.waitForFunction(target=>!document.querySelector('#ask_schedule_editor[open]')&&document.body.innerText.includes(target),{},label);
-   assert.deepEqual((await col.findOne({report:'low_stock'})).stock_target,review.schedule_setup.stock_target);
+   assert.deepEqual((await col.findOne({report})).stock_target,review.schedule_setup.stock_target);
   }
   await check('preview');
   await page.click('.assist-schedule-row button[aria-label^="Edit"]');
   await page.waitForSelector('#ask_schedule_editor[open]');
-  await page.$eval('#ask_schedule_time',el=>{el.value='12:30';});
+  if(!stockout)await page.$eval('#ask_schedule_time',el=>{el.value='12:30';});
   await check('edit');
-  assert.equal((await col.findOne({report:'low_stock'})).hour,12);
-  assert.equal(await col.countDocuments({report:'low_stock'}),1);
+  if(stockout)assert.equal((await col.findOne({report})).frequency,'watch');
+  else assert.equal((await col.findOne({report})).hour,12);
+  assert.equal(await col.countDocuments({report}),1);
   assert.deepEqual(errors,[]);
  });
 }

@@ -1,6 +1,7 @@
 'use strict';
 
 const moment = require('moment-timezone');
+const { ObjectId } = require('mongodb');
 const { activeCatalog } = require('./ask-posnic-catalog');
 
 // Read only completed ledger intervals. An item can sell out and be replenished
@@ -18,6 +19,16 @@ async function stockoutReport(model, schedule, at, branch) {
     deleted: { $ne: true },
     is_deleted: { $ne: true },
   });
+  if (schedule.stock_target !== undefined) {
+    const spec = schedule.stock_target;
+    if (!spec?.id || spec.below !== 0 || spec.inclusive !== true)
+      throw new Error('Review the selected product alert.');
+    const { target } = await require('./ai-assist-product-watch').read(
+      { licenseId: schedule.license, branchId: schedule.branch_id },
+      spec
+    );
+    filter.view_item_id = { $in: [new ObjectId(target.id), target.id] };
+  }
   const demo = await require('./demo-data').filter({
     branchId: model.branchId,
     licenseId: model.licenseId,

@@ -1200,7 +1200,7 @@ PosnicPro.askposnic = {
             if (privateReview && !reversal && !['business_alerts','business_health','staff_signals','business_review','replenishment','branch_performance'].includes(this.value)) $('#ask_schedule_monitor_note').prop('hidden',false).text(
                 (this.value === 'payment_reminders' ? PosnicPro.i18n.t('lang_review_drafts_for_overdue_balances', 'Review drafts for overdue balances.') : PosnicPro.i18n.t('lang_review_open_invoices_and_past_due_amounts', 'Review open invoices and past-due amounts by customer.')) +
                 ' Uses current balances at run time. Sent only to your account email. No customers are contacted.');
-            $('#ask_schedule_stock_mode').prop('hidden',this.value!=='low_stock');
+            $('#ask_schedule_stock_mode').prop('hidden',this.value!=='low_stock' && !(stockout && $('#ask_posnic_schedule_form').data('stock-target')));
             $('#ask_schedule_stock_alert').prop('disabled',this.value!=='low_stock');
             $('#ask_schedule_expiry_window').prop('hidden', !expiry);
             $('#ask_schedule_expiry_days, #ask_schedule_expiry_alert').prop('disabled', !expiry);

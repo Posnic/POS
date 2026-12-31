@@ -1498,6 +1498,7 @@ class AskPosnicController {
             schedules.recurringReview(question) ||
             schedules.dailyReportRequest(question) ||
             schedules.alertCondition(question) ||
+            require('../services/ai-assist-product-watch').stockoutTarget(question) ||
             schedules.statementSchedule(question) ||
             /\b(?:schedule|send|forward me|email|notify|alert|monitor|remind|automatically)\b/i.test(
               question
@@ -1769,6 +1770,10 @@ class AskPosnicController {
                   '. Choose a recipient and save to start delivery.';
         const review = monitor
           ? monitor.label +
+            (scheduleDraft.report === 'stockout_alert' && scheduleDraft.stock_target?.id
+              ? ' · ' +
+                require('../services/ai-assist-product-watch').label(scheduleDraft.stock_target)
+              : '') +
             ' · ' +
             (scheduleDraft.frequency === 'watch'
               ? 'checks about once a minute'

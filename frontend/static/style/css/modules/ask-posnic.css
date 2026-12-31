@@ -2168,6 +2168,7 @@ body:has(> #ai-assist-chat:not([hidden])) > #posnic-desktop-fab{display:none}
   align-items:start;
 }
 #ask_posnic_schedule_form .form-group { margin:0; min-width:0; }
+#ask_posnic_schedule_form .form-group:has(#ask_schedule_frequency option[value="watch"]:checked) { grid-column:1/-1; }
 #ask_posnic_schedule_form label { font-size:.875rem; font-weight:600; margin-bottom:6px; }
 #ask_posnic_schedule_form .form-control { min-height:42px; border-radius:8px; }
 #ask_posnic_schedule_form .form-group:has(#ask_schedule_report,#ask_schedule_destination,#ask_schedule_exceptions,#ask_schedule_stock_alert,#ask_schedule_expiry_days,#ask_schedule_decline_percent,#ask_schedule_proposal_limit),

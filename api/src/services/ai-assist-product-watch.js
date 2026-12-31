@@ -40,6 +40,31 @@ function thresholdReply(question) {
   };
 }
 
+function stockoutTarget(question) {
+  const match =
+    /^(?:please )?(?:tell me|alert me|let me know|notify me|warn me|ping me) (?:when|if|whenever) (.{1,100}?) (?:runs? out(?: of stock)?|sells? out|(?:is|goes?) out of stock|is sold out|stock (?:hits?|reaches?|falls to) (?:zero|0))[.!?]*$/i.exec(
+      question.trim().replace(/\s+/g, ' ')
+    );
+  if (!match) return;
+  const term = match[1].trim();
+  if (
+    /^(?:(?:any|all|a|an|the|my|our|some|one|one of my|one of our) )?(?:items?|products?|skus?|stock|inventory|anything|everything|something)$/i.test(
+      term
+    )
+  )
+    return;
+  if (
+    /^(?:it|that|this|they|these|those)$/i.test(term) ||
+    /\b(?:and|or|except|excluding|only)\b/i.test(term)
+  )
+    return { clarification: 'Which one product should I watch? Give its name or exact SKU.' };
+  return {
+    report: 'stockout_alert',
+    frequency: 'watch',
+    stock_target: { term, below: 0, inclusive: true },
+  };
+}
+
 function parse(question) {
   const text = question
     .trim()
@@ -149,4 +174,4 @@ function label(target) {
     (target.unit ? ' ' + target.unit : '')
   );
 }
-module.exports = { parse, read, label, thresholdReply };
+module.exports = { parse, read, label, thresholdReply, stockoutTarget };

@@ -1117,6 +1117,8 @@ function proposalBudget(question) {
 }
 
 function setupFromQuestion(question) {
+  const namedStockout = require('./ai-assist-product-watch').stockoutTarget(question);
+  if (namedStockout) return namedStockout;
   const watch = require('./ai-assist-product-watch').parse(question);
   if (watch) {
     if (watch.clarification) return watch;
@@ -1836,8 +1838,12 @@ async function save(context, input, resume) {
   let target;
   if (input.stock_target !== undefined) {
     if (
-      input.report !== 'low_stock' ||
-      input.stock_alert !== true ||
+      !(
+        (input.report === 'low_stock' && input.stock_alert === true) ||
+        (input.report === 'stockout_alert' &&
+          input.stock_target?.below === 0 &&
+          input.stock_target?.inclusive === true)
+      ) ||
       !input.stock_target?.id ||
       context.source === 'messaging'
     )
