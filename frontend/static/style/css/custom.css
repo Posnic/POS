@@ -8062,14 +8062,17 @@ tr.s-doc-purchase-row:hover td { background: rgba(9, 105, 218, 0.05); }
         & .cart-qty { flex-basis:46px; min-width:46px; width:46px; }
     }
 }
-#sales_new .sale-header .pos-compact-action { min-height:38px; }
+@media (pointer:fine) {
+    #sales_new .sale-header .sale-header-actions .pos-compact-action { min-height:38px; }
+}
+#sales_new #paymentdisplay :is(#return_discount, #return_tax) { line-height:1.4; }
+#sales_new #sales_gst_breakdown:empty { margin:0; }
 #sales_new .sale-header .page-title { padding-inline:0; }
 @media (min-width:768px) and (max-width:1150px) {
-    #sales_new #paymentdisplay :is(#return_discount, #return_tax) { text-align:end; line-height:1.4; }
+    #sales_new #paymentdisplay :is(#return_discount, #return_tax) { text-align:end; }
     #sales_new #paymentdisplay :is(#return_discount, #return_tax) > .pull-right { display:block; float:none !important; }
     #sales_new #return_tax .sale-tax-summary { display:block; }
     #sales_new #return_tax .sale-tax-values { display:block; text-align:end; }
-    #sales_new #sales_gst_breakdown:empty { margin:0; }
     #sales_new .sale-header-main { display:contents; }
     #sales_new .sale-header-actions { order:1; flex-basis:100%; }
 }
