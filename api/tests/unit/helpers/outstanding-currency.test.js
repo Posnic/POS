@@ -386,3 +386,24 @@ test('CSV can exceed one BSON document without dropping entries', async () => {
     16 * 1024 * 1024
   );
 }, 30000);
+async function checkout() {
+  return ledger.aggregate(outstandingCustomers(scope, usd, { totalsOnly: true })).toArray();
+}
+test('checkout reads the same due before and after ledger arrival without returning customer or invoice details', async () => {
+  await sales.insertOne({ ...receipt, sales_id: 'INV-073', sales_total: 25 });
+  const expected = [{ totalAmountDue: 0, totalPendingAmount: 9, dueReview: false }];
+  expect(await checkout()).toEqual(expected);
+  await ledger.insertOne({ ...debt });
+  expect(await checkout()).toEqual(expected);
+  await ledger.insertOne({ ...debt });
+  expect((await checkout())[0].dueReview).toBe(true);
+});
+test('checkout retains wallet-only credit and excludes other outlets', async () => {
+  await ledger.insertOne({ ...scope, ...usd, type: 'in', wallet_unit_v1: true, amount: 5 });
+  await sales.insertOne({ ...receipt, branch_id: new ObjectId() });
+  expect(await checkout()).toEqual([
+    { totalAmountDue: 5, totalPendingAmount: 0, dueReview: false },
+  ]);
+  await sales.insertOne({ ...receipt, _id: new ObjectId(), currencyCode: 'INR' });
+  expect((await checkout())[0].dueReview).toBe(true);
+});

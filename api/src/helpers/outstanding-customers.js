@@ -4,7 +4,8 @@ const { postedSales } = require('./reportable-sales');
 
 // Use the same outstanding balances and stable ordering on the dashboard
 // and in the full report. Callers supply their own authorized scope.
-module.exports = function outstandingCustomers(match, unit, history) {
+module.exports = function outstandingCustomers(match, unit, options) {
+  const history = options?.totalsOnly ? null : options;
   const digits = unit?.currencyDigits ?? 2;
   // Match the recorded denomination before adding any values. A missing
   // stamp on a wallet deposit cannot be repaired from the current outlet.
@@ -110,7 +111,7 @@ module.exports = function outstandingCustomers(match, unit, history) {
           {
             $match: {
               $and: [
-                history?.saleMatch || match,
+                options?.saleMatch || match,
                 postedSales(['Add', 'Edit', 'PartialReturn']),
                 {
                   _id: { $type: 'objectId' },
@@ -286,6 +287,20 @@ module.exports = function outstandingCustomers(match, unit, history) {
       },
     },
   ];
+  // The till needs even a zero-due wallet, but no ledger rows or invoice details.
+  if (options?.totalsOnly)
+    return [
+      ...source,
+      ...summary,
+      {
+        $project: {
+          _id: 0,
+          totalAmountDue: 1,
+          totalPendingAmount: 1,
+          dueReview: 1,
+        },
+      },
+    ];
   // One read keeps the page, count and totals consistent when a delayed
   // ledger entry arrives. Only an authorized customer report uses this path.
   if (history) {

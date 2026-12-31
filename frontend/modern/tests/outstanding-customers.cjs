@@ -173,12 +173,27 @@ module.exports = async function outstandingCustomers(page, db) {
         assert.match(csv[1],/,"INV-073","[^"]+",,16,9,25$/);
         console.log('STATE invoice history and downloaded CSV',stage,result.due);
       };
+      const account=async()=>{
+        const read=page.waitForResponse(r=>new URL(r.url()).pathname==='/customers/transactionDetails' && new URL(r.url()).searchParams.get('history')==='checkout',{timeout:6500});
+        await page.evaluate((customer_id,branch)=>{
+          PosnicPro.get({url:'customers/transactionDetails',data:{history:'checkout',customer_id,branch:[branch]}},()=>{},()=>{});
+        },String(delayedDebt.customer_id),String(branch._id));
+        const res=await read;
+        const result=await res.json();
+        console.log('STATE checkout read',res.status(),result.data?.wallet,result.data?.pending);
+        assert.equal(res.status(),200);
+        assert.equal(result.data.wallet,0);
+        assert.equal(result.data.pending,9);
+        assert.equal(result.data.table,undefined);
+      };
       await check('before');
+      await account();
       assert.deepEqual(await snapshot(),before);
       await ledger.insertOne(delayedDebt);
       const after=await snapshot();
       await page.evaluate(()=>PosnicPro.transactiondetails.transactiondetailsTable());
       await check('after');
+      await account();
       assert.deepEqual(await snapshot(),after);
       if(process.argv.includes('--history-growth')){
         // The cashier still sees one entry when other receipts arrive.

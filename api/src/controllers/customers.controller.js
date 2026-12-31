@@ -1310,7 +1310,23 @@ class CustomerController extends BaseController {
             difference.canReview = true;
           return currencyConflict(res, difference);
         }
-        if (invoiceScope) {
+        if (checkout) {
+          const outstanding = require('../helpers/outstanding-customers');
+          const totals = await transactionCollection
+            .aggregate(
+              outstanding(checkoutScope, outlet, {
+                totalsOnly: true,
+                saleMatch: {
+                  ...checkoutScope,
+                  license: { $in: [checkoutScope.license, String(checkoutScope.license)] },
+                  branch_id: { $in: [checkoutScope.branch_id, String(checkoutScope.branch_id)] },
+                },
+              })
+            )
+            .toArray();
+          if (totals.some((row) => row.dueReview)) return currencyConflict(res);
+          invoicePage = { totals, rows: [] };
+        } else if (invoiceScope) {
           const outstanding = require('../helpers/outstanding-customers');
           const exportAll = history === 'csv';
           const result = await transactionCollection
@@ -1391,7 +1407,7 @@ class CustomerController extends BaseController {
         ? invoicePage.totals
         : await transactionCollection
             .aggregate([
-              { $match: checkoutScope || filters },
+              { $match: filters },
               {
                 $group: {
                   _id: null,
