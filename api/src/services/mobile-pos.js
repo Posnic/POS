@@ -1399,11 +1399,16 @@ async function receipts(req) {
     {
       $lookup: {
         from: 'sales',
-        let: { serverId: '$serverId' },
+        let: { serverId: '$serverId', link: { $concat: ['mobile:', '$_id'] } },
         pipeline: [
           {
             $match: {
-              $expr: { $eq: ['$_id', '$$serverId'] },
+              $expr: {
+                $and: [
+                  { $eq: ['$_id', '$$serverId'] },
+                  { $eq: ['$billing_transaction_id', '$$link'] },
+                ],
+              },
               license: c.license,
               branch_id: c.branchId,
               user_id: c.userId,

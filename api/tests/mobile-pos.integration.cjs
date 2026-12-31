@@ -3906,6 +3906,26 @@ test('authenticated handset only reconciles a committed cash refund once after a
   const status = async () =>
     (await call('/mobile/v1/receipts?q=QA-RETURN-052&digital=1&cashRecovery=1')).data.receipts[0];
   const recoverable = await status();
+  const findBill = async () =>
+    (await call('/mobile/v1/receipts?digital=1&cashRecovery=1&q=' +
+      encodeURIComponent(recorded.sales_id.toLowerCase()))).data.receipts;
+  const [cash] = await findBill();
+  assert.equal(cash?.receipt, paid.receipt);
+  assert.equal(cash.billNumber, recorded.sales_id);
+  assert.equal(cash.received, 2500);
+  assert.equal(cash.change, 400);
+  assert.equal(cash.pendingRefund.review, review);
+  for (const fields of [
+    { branch_id: new ObjectId() },
+    { license: new ObjectId() },
+    { user_id: new ObjectId() },
+    { billing_transaction_id: 'mobile:unrelated' },
+  ]) {
+    await bills.updateOne(key, { $set: fields });
+    assert.deepEqual(await findBill(), []);
+    assert.equal((await status()).billNumber, undefined);
+    await bills.replaceOne(key, recorded);
+  }
   assert.equal(recoverable.returnJournal, journal._id);
   assert.equal(recoverable.pendingRefund.review, review);
   assert.equal(recoverable.lines[0].returnKey, undefined);
@@ -3994,6 +4014,7 @@ test('authenticated handset only reconciles a committed cash refund once after a
   assert.equal(resolved.returnJournal, journal._id);
   assert.deepEqual(resolved.returnIds, [first.data.returnId]);
   assert.equal(resolved.lines[0].returnableQuantity, 1);
+  assert.deepEqual((await findBill())[0].returnIds, resolved.returnIds);
   for (const drawer of [null, false, { sessionId: 'unverified' }]) {
     await db.collection('mobile_sales').updateOne({ _id: journal._id }, { $set: { drawer } });
     assert.equal((await status()).returnIds, undefined);
