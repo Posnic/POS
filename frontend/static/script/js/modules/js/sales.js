@@ -2186,6 +2186,11 @@ PosnicPro.sales = {
             else PosnicPro.alert('warning', PosnicPro.i18n.t('lang_select_a_saved_customer_or_use_walk_in', 'Select a saved customer or use Walk-in.'));
             return;
         }
+        const discountError = PosnicPro.sales.checkBillDiscount?.();
+        if (discountError) {
+            PosnicPro.alert('error', discountError);
+            return false;
+        }
         if (!PosnicPro.sales.paymentOnlyMode && PosnicPro.sales.saleProcess !== 'KOT' && PosnicPro.saleExtensions?.dispatch('checkout')) return;
 
         // Load methods from this till's API each time. Startup may still be
@@ -7691,6 +7696,7 @@ PosnicPro.sales.calculation = {
         outputVal = Math.round(outputVal * 100) / 100;
         $('#sales_new_grand_total').number(outputVal, 2);
         PosnicPro.sales.extraDiscount.sale_new_tot = outputVal;
+        PosnicPro.sales.checkBillDiscount?.();
         $('#bill_discount_adjust').prop('hidden', !(inputValue > 0 && outputVal > 0 && PosnicPro.sales.SaleAction === 'add'
             && PosnicPro.sales.saleProcess !== 'KOT' && !PosnicPro.sales.paymentOnlyMode));
         // Update customer display with extra discount
@@ -13872,6 +13878,29 @@ $('#tendered_amount').on('keyup keydown', function () {
 // Denomination render_mode click handler moved to initDenominationCounter function
 // Bill discount calculator. The sale stores one discount, so preview the
 // equivalent fixed amount and leave validation and approval to checkout.
+// A restored discount can outlive its visible editor. Recheck after cart
+// changes and before tender without silently changing an agreed discount.
+PosnicPro.sales.checkBillDiscount = function () {
+    const sales = PosnicPro.sales;
+    if (sales.SaleAction !== 'add' || sales.paymentOnlyMode || sales.saleProcess === 'KOT') return;
+    const value = Number($('#extraDisc').text().trim());
+    if (!(value > 0)) return;
+    const row = $('.addDisc-hide-show');
+    if (row.css('display') === 'none') {
+        row.show();
+        sales.syncNotesCellSpan?.();
+    }
+    const percent = !$('#percentIcon').hasClass('d-none');
+    const base = Number($('#grand_total').val());
+    const precision = Number(sales.currencyDigits ?? 2);
+    const limit = percent ? 100 : Number(base.toFixed(precision));
+    if (value <= limit || !Number.isFinite(limit) || limit < 0) return;
+    const range = percent ? '0-100%' : '0-' + limit.toFixed(precision);
+    const message = PosnicPro.i18n.t('lang_edit_discount', 'Edit discount') + ' (' + range + ')';
+    $('#sale_pay_error').text(message).prop('hidden', false);
+    return message;
+};
+
 (function () {
     const dialog = document.getElementById('bill_discount_dialog');
     if (!dialog) return;
