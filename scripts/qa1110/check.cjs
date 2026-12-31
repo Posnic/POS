@@ -107,6 +107,16 @@ async function exercise(profile, version, phase) {
         pw,
         inspect: async () => {},
       });
+      for (let pass=0;pass<50;pass++) {
+        const action = p.getByText(/^(Start clean|Skip setup)$/).filter({visible:true}).first();
+        if (await action.isVisible()) {
+          await action.click();
+          await wait(2000);
+          continue;
+        }
+        if (pass > 8 && await p.locator("#v-pills-inventory-tab").click({trial:true,timeout:750}).then(()=>true,()=>false)) break;
+        await wait(500);
+      }
       for (const name of ["Start clean", "Skip setup"]) {
         const button = p.getByText(name, { exact: true }).first();
         if (await button.isVisible()) {
@@ -143,7 +153,8 @@ async function exercise(profile, version, phase) {
         .waitFor();
       console.log("Retained 3 units, 200 sale and 300 purchase", phase);
     }
-    if (phase === "baseline" || phase === "upgrade") {
+    // This run focuses on recovery. The new-item cycle on 1.11.1 passed in run 52906978520.
+    if (phase === "baseline") {
       await require("./cycle.cjs")({
         page: p,
         out: root,
