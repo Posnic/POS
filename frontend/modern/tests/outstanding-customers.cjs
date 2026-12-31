@@ -30,6 +30,7 @@ module.exports = async function outstandingCustomers(page, db) {
      name:'Counter 1',partial_balance:true,balance:10,created_date:new Date()});
  }
  const mixed=process.argv.includes('--mixed-wallet');
+ let delayedDebt;
  const stamp={currencyCode:'INR',currencyDigits:2,wallet_unit_v1:true};
  if(mixed){
    const sale=new ObjectId();
@@ -41,6 +42,7 @@ module.exports = async function outstandingCustomers(page, db) {
      {...buyer,...stamp,type:'in',amount:1,pending:0},
      {...buyer,type:'out',sale_id:sale,amount:0,pending:9},
      {...buyer,...stamp,customer_id:new ObjectId(),customer_name:'Verified buyer',type:'in',amount:1,pending:4,created_date:new Date(Date.now()-4000)});
+   if(process.argv.includes('--receipt-first'))delayedDebt=rows.splice(3,1)[0];
  }else rows.forEach(row=>Object.assign(row,stamp));
  const precision=process.argv.includes('--customer-precision');
  if(precision){
@@ -167,7 +169,23 @@ module.exports = async function outstandingCustomers(page, db) {
         }
       }
       assert.deepEqual(await snapshot(),before);
-      console.log('PASS mixed wallet, receipt-only debt, totals, CSV, XLS and PDF downloaded, unchanged ledger');
+      if(delayedDebt){
+        const priorSales=await db.collection('sales').find().sort({_id:1}).toArray();
+        assert.equal(await ledger.countDocuments({sale_id:delayedDebt.sale_id}),0);
+        await ledger.insertOne(delayedDebt);
+        const caughtUp=await snapshot();
+        for(let attempt=0;attempt<2;attempt++){
+          const refresh=page.waitForResponse(r=>new URL(r.url()).pathname==='/customers/customerOutstandingReportTable');
+          await page.evaluate(()=>PosnicPro.customeroutstandingreport.customeroutstandingreportTable());
+          const result=(await (await refresh).json()).data;
+          assert.deepEqual(result,report);
+          await page.waitForFunction(()=>document.querySelectorAll('#view_customeroutstandingreport tbody tr').length===2);
+          assert.deepEqual(await read(),shown);
+        }
+        assert.deepEqual(await snapshot(),caughtUp);
+        assert.deepEqual(await db.collection('sales').find().sort({_id:1}).toArray(),priorSales);
+        console.log('PASS receipt first, late ledger and two report reads retained 9 exactly once and total 13');
+      }else console.log('PASS mixed wallet, invoice debt, totals, CSV, XLS and PDF downloaded, unchanged ledger');
       return;
     }
     if(precision){

@@ -20,10 +20,11 @@ const receipt = {
 };
 const debt = { ...scope, type: 'out', amount: 0, pending: 9, sale_id: receipt._id };
 const repository = new Customers();
-async function report(page = 1) {
+async function report(page = 1, customerId) {
   const result = await repository.getCustomerOutstandingReport({
     branchIds: [String(outlet)],
     reportLicense: license,
+    customerId,
     page,
     limit: 1,
   });
@@ -64,7 +65,7 @@ test.each([
 ])('%s cannot validate a pending amount', async (_, change) => {
   await ledger.insertOne({ ...debt });
   if (change) await sales.insertOne({ ...receipt, ...change });
-  const result = await report();
+  const result = await report(1, String(customer));
   expect(result.list[0]).toMatchObject({ due: null, pending: null });
   expect(result.totals).toEqual({ due: null, pending: null });
 });
@@ -161,4 +162,104 @@ test.each([
   const data = await report();
   expect(data.list[0]).toMatchObject({ wallet: null, due: null });
   expect(data.totals.due).toBeNull();
+});
+test('a receipt arriving first stays visible exactly once when its ledger catches up', async () => {
+  await sales.insertOne({ ...receipt, customer_name: 'Invoice buyer' });
+  for (const stage of ['before', 'after', 'reopen']) {
+    if (stage === 'after')
+      await ledger.insertOne({
+        ...debt,
+        sale_id: String(receipt._id),
+        customer_name: 'Invoice buyer',
+      });
+    const data = await report();
+    expect(data.total).toBe(1);
+    expect(data.list[0]).toMatchObject({
+      id: String(customer),
+      name: 'Invoice buyer',
+      pending: 9,
+      due: 9,
+    });
+    expect(data.totals).toEqual({ pending: 9, due: 9 });
+  }
+  expect(await ledger.countDocuments()).toBe(1);
+  expect(await sales.countDocuments()).toBe(1);
+});
+test('one linked sale plus one receipt-only sale, excluding holds, other outlets and inactive sales', async () => {
+  await ledger.insertOne({ ...debt });
+  const excluded = [
+    { branch_id: new ObjectId() },
+    { license: new ObjectId() },
+    { sale_process: 'Hold' },
+    { sale_process: 'KOT' },
+    { training: '1' },
+    { deleted: 1 },
+    { is_deleted: 'true' },
+    { is_training: true },
+    { status: 'voided' },
+    { payment_status: 'Paid' },
+    { customer_id: null },
+    { sale_process: 'FullReturn' },
+  ];
+  await sales.insertMany([
+    { ...receipt },
+    { ...receipt, _id: new ObjectId(), payment_status: 'Unpaid', payment_pending: 7 },
+    ...excluded.map((change) => ({ ...receipt, _id: new ObjectId(), ...change })),
+  ]);
+  const data = await report();
+  expect(data.total).toBe(1);
+  expect(data.totals).toEqual({ pending: 16, due: 16 });
+});
+test('a missing receipt currency is flagged and cannot contaminate verified totals', async () => {
+  await sales.insertOne({ ...receipt, currencyCode: null });
+  const data = await report();
+  expect(data.total).toBe(1);
+  expect(data.totals).toEqual({ pending: null, due: null });
+});
+test('an invoice-only customer filter holds even when another buyer also has debts', async () => {
+  await sales.insertMany([
+    { ...receipt },
+    { ...receipt, _id: new ObjectId(), customer_id: new ObjectId(), payment_pending: 18 },
+  ]);
+  const result = await repository.getCustomerOutstandingReport({
+    branchIds: [String(outlet)],
+    reportLicense: license,
+    customerId: String(customer),
+  });
+  expect(result.data.total).toBe(1);
+  expect(result.data.totals).toEqual({ pending: 9, due: 9 });
+});
+test.each(['Partialy Paid', 'Partially Paid', 'Pending'])(
+  'receipt-only %s remains visible until payment',
+  async (payment_status) => {
+    await sales.insertOne({ ...receipt, payment_status });
+    expect((await report()).totals).toEqual({ due: 9, pending: 9 });
+    await sales.updateOne(
+      { _id: receipt._id },
+      { $set: { payment_status: 'Paid', payment_pending: 0 } }
+    );
+    expect((await report()).total).toBe(0);
+    // A delayed ledger never reopens the amount as collectible.
+    await ledger.insertOne({ ...debt });
+    expect((await report()).totals).toEqual({ due: null, pending: null });
+    await ledger.updateOne({ sale_id: receipt._id }, { $set: { pending: 0 } });
+    expect((await report()).total).toBe(0);
+  }
+);
+test('late conflicting receipt on a later page withholds the summary across pages', async () => {
+  await sales.insertMany([
+    { ...receipt, created_date: new Date(1000) },
+    {
+      ...receipt,
+      _id: new ObjectId(),
+      customer_id: new ObjectId(),
+      currencyCode: 'INR',
+      created_date: new Date(0),
+    },
+  ]);
+  const first = await report();
+  expect(first.total).toBe(2);
+  expect(first.list[0]).toMatchObject({ id: String(customer), pending: 9, due: 9 });
+  expect(first.totals).toEqual({ due: null, pending: null });
+  expect((await report(2)).list[0]).toMatchObject({ pending: null, due: null });
 });
