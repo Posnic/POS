@@ -394,6 +394,32 @@ describe('SalesController', () => {
     expect(context.userId).toBe(VALID_ID);
   });
 
+  test.each([
+    [VALID_ID, {}],
+    [VALID_BRANCH + ',' + VALID_ID, {}],
+    [VALID_BRANCH, { customer: { read: false } }],
+    [VALID_BRANCH, { dashboard: { financials: false } }],
+    [VALID_BRANCH, { report: { read: false } }],
+  ])(
+    'customer sales report denies unavailable outlet or permission %s %j',
+    async (outlets, override) => {
+      const user = adminUser({
+        usertype: 'cashier',
+        role: 'cashier',
+        branch_access: [{ branch_id: VALID_BRANCH }],
+        access: {
+          report: { read: true },
+          customer: { read: true },
+          dashboard: { financials: true },
+          ...override,
+        },
+      });
+      const res = mockRes();
+      await ctrl.customerSalesReportTable(mockReq({ user, query: { outlets } }), res);
+      expect(res.status).toHaveBeenCalledWith(403);
+    }
+  );
+
   test('counter wallet requires local authority, financial visibility and customer and sales access', () => {
     const branch = { module_credit_enable: true, currencyDigits: 3 };
     const local = jest.spyOn(

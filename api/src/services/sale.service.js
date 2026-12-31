@@ -5942,7 +5942,7 @@ module.exports = {
 
     return { total, list };
   },
-  getCustomerSalesReportTableData: async ({ match, skip, limit }, { SaleModel } = {}) => {
+  getCustomerSalesReportTableData: async ({ match, skip, limit, unit }, { SaleModel } = {}) => {
     const Model = getModel(SaleModel);
 
     const normalizedSaleTotalExpr = toNumberExpression({
@@ -6005,6 +6005,17 @@ module.exports = {
           },
           sales_payment: { $sum: '$normalizedSaleTotal' },
           refund_payment: { $sum: '$normalizedRefundTotal' },
+          // Check stored invoice units across the entire result, including other pages.
+          unitConflict: {
+            $max: {
+              $or: [
+                { $ne: [{ $ifNull: ['$currencyCode', unit.currencyCode] }, unit.currencyCode] },
+                {
+                  $ne: [{ $ifNull: ['$currencyDigits', unit.currencyDigits] }, unit.currencyDigits],
+                },
+              ],
+            },
+          },
           sales_count: { $sum: 1 },
           sales_avg: { $avg: '$normalizedSaleTotal' },
         },
@@ -6014,11 +6025,15 @@ module.exports = {
           sales_payment: -1,
           sales_count: -1,
           '_id.customer_name': 1,
+          '_id.customer_id': 1,
+          '_id.customer_phone': 1,
         },
       },
       {
         $facet: {
-          metadata: [{ $count: 'total' }],
+          metadata: [
+            { $group: { _id: null, total: { $sum: 1 }, unitConflict: { $max: '$unitConflict' } } },
+          ],
           data: [{ $skip: skip }, { $limit: limit }],
         },
       },
@@ -6026,6 +6041,7 @@ module.exports = {
         $project: {
           total: { $ifNull: [{ $arrayElemAt: ['$metadata.total', 0] }, 0] },
           list: '$data',
+          unitConflict: { $arrayElemAt: ['$metadata.unitConflict', 0] },
         },
       },
     ];
@@ -6036,7 +6052,7 @@ module.exports = {
     const total = result?.total || 0;
     const list = Array.isArray(result?.list) ? result.list : [];
 
-    return { total, list };
+    return { total, list, unitConflict: result?.unitConflict === true };
   },
   getItemGraphicalReportsData: async ({ match }, { SaleModel } = {}) => {
     const Model = getModel(SaleModel);

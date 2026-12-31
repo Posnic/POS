@@ -146,6 +146,59 @@ module.exports = async function outstandingCustomers(page, db) {
         await page.waitForFunction(label=>document.querySelector('#customer-report-filters .select2-results__option--highlighted')?.textContent.trim()===label,{timeout:4000},name);
         await page.keyboard.press('Enter');
       };
+      if(process.argv.includes('--customer-details')){
+        const sales=db.collection('sales');
+        const base={license:branch.license,branch_id:branch._id,sale_process:'Add',payment_status:'Paid',
+          date:new Date(),createdAt:new Date(),customer_name:'Bakery buyer',customer_id:new ObjectId(),
+          sales_total:80,items_return_total:0,currencyCode:'INR',currencyDigits:2};
+        const market={...base,branch_id:west._id,customer_id:new ObjectId(),customer_name:'West buyer'};
+        const sample=[base,{...market,sale_process:'PartialReturn',sales_total:100,items_return_total:20},
+          {...market,sales_total:40},{...market,payment_status:'Cancelled',sales_total:600},
+          {...market,training:true,sales_total:700},{...market,deleted:true,sales_total:800},
+          {...market,license:new ObjectId(),sales_total:900},
+          {...market,branch_id:new ObjectId(),branch:west._id,sales_total:500}];
+        await sales.insertMany(sample.map((sale,i)=>({...sale,bill_no:'DETAIL-'+i,sales_id:new ObjectId()})));
+        const saved=()=>sales.find().sort({_id:1}).toArray();
+        const original=await saved();
+        const readDetails=async action=>{
+          const [reply]=await Promise.all([
+            page.waitForResponse(r=>new URL(r.url()).pathname==='/sales/customerSalesReportTable',{timeout:9000}),
+            action()
+          ]);
+          const result=await reply.json();
+          console.log('STATE details',reply.status(),JSON.stringify(result.data?.list?.map(row=>[row.customer_name,row.sales_payment,row.refund_payment,row.sales_count])));
+          assert.equal(reply.status(),200);
+          return result.data.list;
+        };
+        const local=await readDetails(()=>page.click('#customer-tab-line'));
+        assert.deepEqual(local.map(row=>row.customer_name),['Bakery buyer']);
+        await wait('#view_customerreport tbody tr');
+        const both=await readDetails(()=>pick('West Market'));
+        const westOnly=await readDetails(()=>page.click('#customer-report-filters .select2-selection__choice[title="Test Bakery"] .select2-selection__choice__remove'));
+        assert.deepEqual(both.map(row=>row.customer_name),['West buyer','Bakery buyer']);
+        assert.deepEqual(westOnly.map(row=>[row.customer_name,row.sales_payment,row.refund_payment,row.sales_count]),[['West buyer',140,20,2]]);
+        await page.click('#customer-report-filters footer button.btn-primary');
+        await page.waitForFunction(()=>$('#view_customerreport tbody tr').length===1 && $('#view_customerreport tbody').text().includes('West buyer'));
+        const values=await page.evaluate(()=>Array.from(document.querySelector('#view_customerreport tbody tr').cells,c=>c.textContent.trim()));
+        assert.match(values[5],/60\.00$/);
+        assert.match(values[6],/140\.00$/);
+        if(process.env.BOARD)await page.screenshot({path:process.env.BOARD+'/details.png'});
+        assert.deepEqual(await saved(),original);
+        assert.deepEqual(await snapshot(),before);
+        const conflict={...market,sales_id:new ObjectId(),bill_no:'DETAIL-OTHER-UNIT',currencyCode:'USD',sales_total:5};
+        await sales.insertOne(conflict);
+        const [mismatch]=await Promise.all([
+          page.waitForResponse(r=>new URL(r.url()).pathname==='/sales/customerSalesReportTable',{timeout:8000}),
+          page.evaluate(()=>PosnicPro.customerreport.customerreportTable())
+        ]);
+        assert.equal(mismatch.status(),409);
+        await page.waitForFunction(()=>!document.querySelector('.details-spinner'),{timeout:6000});
+        assert.equal(await page.evaluate(()=>$('#view_customerreport tbody tr').length),0);
+        assert.equal(await page.evaluate(()=>$('#customerreport_new .report-export-options button:disabled').length),4);
+        console.log('PASS mismatched historical sale currency refused without stale rows or exports');
+        console.log('PASS Customer Details outlet selection, posted sales, partial returns, averages and unchanged records');
+        return;
+      }
       if(process.argv.includes('--outstanding-scale')){
         const panel='#customer-report-filters';
         const input=panel+' .select2-search__field';

@@ -40,14 +40,26 @@ PosnicPro.customerreport = {
     },
     customerreportTable: function (type) {
         $('#customerreport_daterange').removeClass('flatpickr-disabled').find('.report-period').triggerHandler('reportPeriodChanged');
-        var branchId = $(".customer_branch_value").val().toString();
+        const branchId = ($('.customer_branch_value').val() || []).toString();
+        const table = $('#view_customerreport');
+        const read = {};
+        table.data('detailsRead',read);
+        const buttons = $('#customerreport_new .report-export-bar button');
+        buttons.filter(':enabled').attr('data-details-wait','1').prop('disabled',true);
+        table.children('tbody').empty();
+        $('.reportcustomer_header,.reportcustomer_norecord,#reportcustomer_img_hide').hide();
+        $('.loader-customer-report .details-spinner').remove();
         if (branchId !== '') {
             var loader = $(".loader-customer-report");
-            $("<div class='loadingSpinner'></div>").appendTo(loader);
+            const spinner = $("<div class='loadingSpinner details-spinner'></div>").appendTo(loader);
+            function current() {
+                spinner.remove();
+                return table.data('detailsRead') === read && branchId === ($('.customer_branch_value').val() || []).toString();
+            }
             PosnicPro.appendReportTableBody('customerreport');
             var daterange = $(".view_customer_report_daterange").val();
             var fields = daterange.split('-');
-            var table = $('#view_customerreport');
+
 
             if (type === 'customerreportexport') {
                 var per_page = table.data('total');
@@ -61,7 +73,7 @@ PosnicPro.customerreport = {
                 limit: per_page,
                 starting_date: fields[0],
                 ending_date: fields[1],
-                branch: $(".customer_branch_value").val()
+                outlets: branchId
             };
             let customer_id = ($(".customers_input_id").val() !== '') ? $(".customers_input_id").val() : '';
             var field_input = {
@@ -75,8 +87,11 @@ PosnicPro.customerreport = {
                 data: dataValue
             };
             PosnicPro.get(params, function (response) {
+                if (!current()) return;
                 if (response.type === 'success') {
-                    loader.find(".loadingSpinner:first").remove();
+                    if (response.data.total > 0 && PosnicPro.local.get('userplan') !== 'free') {
+                        buttons.filter('[data-details-wait]').removeAttr('data-details-wait').prop('disabled',false);
+                    }
                     (response.data.total > 0) ? $('#customerreport_exportbtn').removeAttr('disabled') : $('#customerreport_exportbtn').attr('disabled', 'disabled');
                     if (type !== 'customerreportexport') {
                         table.data('total', response.data.total);
@@ -103,7 +118,8 @@ PosnicPro.customerreport = {
                         $('#view_customerreport_page_total').text(row_total);
                         var page_totals = (table.data('current_page') - 1) * table.data('per_page');
                         $('#view_customerreport_page_perpage_total').text(page_totals + response.data.list.length);
-                        var currency = PosnicPro.local.get('currencySign');
+                        const unit = response.data.unit;
+                        const currency = unit ? unit.currencySymbol || unit.currencyCode : PosnicPro.local.get('currencySign');
                         for (var i = 0; i < response.data.list.length; i++) {
                             var row = response.data.list[i];
                             var row_no = (table.data('current_page') - 1) * table.data('per_page') + i + 1;
@@ -116,7 +132,7 @@ PosnicPro.customerreport = {
                             var trow = '<tr> <td scope="row">' + row_no + '</td> <td>' + row.customer_name + '</td> <td>' + row.customer_phone + '</td> <td class="text-center">' + row.sales_count + '</td> <td class="text-right">-' + currency + '&nbsp;<span class="number">' + row.refund_payment + '</span></td> <td class="text-right">' + currency + '&nbsp;<span class="number">' + avgPurchase + '</span></td> <td class="text-right">' + currency + '&nbsp;<span class="number">' + row.sales_payment + '</span></td></tr>';
 
                             $('#view_customerreport').children('tbody').append(trow);
-                            $('span.number').number(true, 2);
+                            table.find('span.number').number(true, unit ? unit.currencyDigits : 2);
                         }
                     } else {
                         var customerreport = [];
@@ -142,8 +158,8 @@ PosnicPro.customerreport = {
                     PosnicPro.alert(response.type, response.message);
                 }
             }, function (xhr) {
-                var response = jQuery.parseJSON(xhr.responseText);
-                PosnicPro.alert(response.type, response.message);
+                if (!current()) return;
+                PosnicPro.alert('error',xhr.responseJSON?.message || PosnicPro.i18n.t('lang_error','Error'));
             });
         } else {
             $(".customer_branch_value").focus();
@@ -411,6 +427,8 @@ PosnicPro.customeroutstandingreport = {
         PosnicPro.customeroutstandingreport.customeroutstandingreportTable(type);
     },
     customeroutstandingTableTabClick: function () {
+        $('#view_customerreport').removeData('detailsRead');
+        $('#customerreport_new .report-export-bar button[data-details-wait]').removeAttr('data-details-wait').prop('disabled',false);
         $('#change_customer_view').data('id', 'tableOutstandingView');
         PosnicPro.customeroutstandingreport.customeroutstandingreportTable();
     }

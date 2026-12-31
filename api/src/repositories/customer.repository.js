@@ -919,42 +919,13 @@ class CustomerRepository extends BaseModel {
       let unit;
       if (params.reportLicense) {
         const branches = await this.getCollection('branches');
-        const outlets = await branches
-          .find(
-            {
-              _id: { $in: branchIds.map((id) => new ObjectId(id)) },
-              license: params.reportLicense,
-              is_deleted: { $ne: true },
-            },
-            {
-              projection: {
-                currency: 1,
-                currencyCode: 1,
-                currency_code: 1,
-                currencyDigits: 1,
-                currency_digits: 1,
-                currencySymbol: 1,
-                currency_symbol: 1,
-                currency_type: 1,
-                currency_text: 1,
-              },
-            }
-          )
-          .toArray();
-        if (!outlets.length || outlets.length !== branchIds.length)
-          return { status: false, data: null };
-        const units = outlets.map((branch) => require('../utils/currency').policy(branch));
-        unit = units[0];
-        if (
-          units.length > 1 &&
-          units.some(
-            (u) =>
-              !u.currencyCode ||
-              u.currencyCode !== unit.currencyCode ||
-              u.currencyDigits !== unit.currencyDigits
-          )
-        )
-          return { status: false, unitConflict: true };
+        const resolved = await require('../helpers/customer-report-outlets').reportUnit(
+          branches,
+          branchIds,
+          params.reportLicense
+        );
+        if (!resolved.status) return resolved;
+        unit = resolved.unit;
       }
       const digits = unit?.currencyDigits ?? 2;
       const rounded = (value) => Number(value.toFixed(digits));

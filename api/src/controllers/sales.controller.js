@@ -5094,21 +5094,42 @@ class SalesController extends BaseController {
         }
       }
 
-      const { branchIds, error: branchError } = this.extractBranchObjectIds(req);
-      if (branchError) {
-        return this.error(res, branchError, 400);
+      const { ObjectId } = require('mongodb');
+      const { selectedOutlets, reportUnit } = require('../helpers/customer-report-outlets');
+      const { license, branch_id } = require('../utils/record-scope').requestScope(req);
+      const selected = selectedOutlets(req, req.query.outlets ?? String(branch_id));
+      if (
+        !selected?.length ||
+        !require('../utils/access-resolver').canViewOutstandingReport(req.user)
+      ) {
+        return this.error(res, ERROR_MESSAGES.UNAUTHORIZED, 403);
       }
+      const db = await BaseModel.getDb();
+      const resolved = await reportUnit(db.collection('branches'), selected, license);
+      if (!resolved.status) {
+        if (resolved.unitConflict)
+          return this.error(
+            res,
+            'Choose outlets with the same verified currency and decimal places.',
+            409
+          );
+        return this.error(res, ERROR_MESSAGES.UNAUTHORIZED, 403);
+      }
+      const branchIds = selected.flatMap((id) => [id, new ObjectId(id)]);
+      const { unit } = resolved;
+      const rounded = (value) => Number(Number(value || 0).toFixed(unit.currencyDigits));
 
       const matchConditions = [
         {
           $or: [
-            { branch: { $in: branchIds } },
             { branch_id: { $in: branchIds } },
-            { branchId: { $in: branchIds } },
-            { 'branch._id': { $in: branchIds } },
+            { branch_id: null, branchId: { $in: branchIds } },
+            { branch_id: null, branchId: null, branch: { $in: branchIds } },
+            { branch_id: null, branchId: null, 'branch._id': { $in: branchIds } },
           ],
         },
-        reportableSales(),
+        { license: { $in: [license, String(license)] } },
+        postedSales(),
         { status: { $ne: SALE_STATUS.CANCELLED } },
       ];
 
@@ -5141,11 +5162,21 @@ class SalesController extends BaseController {
 
       const SaleModel = this.model || Sale;
 
-      const { total, list: rawList } = await salesService.getCustomerSalesReportTableData(
-        { match, skip, limit },
+      const {
+        total,
+        list: rawList,
+        unitConflict,
+      } = await salesService.getCustomerSalesReportTableData(
+        { match, skip, limit, unit },
         { SaleModel }
       );
 
+      if (unitConflict)
+        return this.error(
+          res,
+          'Saved sale currencies or decimal places differ. Review the outlet and date range.',
+          409
+        );
       const formatId = (value) => {
         if (!value && value !== 0) {
           return null;
@@ -5163,16 +5194,17 @@ class SalesController extends BaseController {
         customer_id: formatId(entry._id?.customer_id || null),
         customer_name: entry._id?.customer_name || '',
         customer_phone: entry._id?.customer_phone || '',
-        sales_payment: roundToTwo(entry.sales_payment || 0),
-        refund_payment: roundToTwo(entry.refund_payment || 0),
+        sales_payment: rounded(entry.sales_payment || 0),
+        refund_payment: rounded(entry.refund_payment || 0),
         sales_count: entry.sales_count || 0,
-        sales_avg: roundToTwo(entry.sales_avg || 0),
+        sales_avg: rounded(entry.sales_avg || 0),
       }));
 
       return this.success(
         res,
         {
           total,
+          unit,
           total_pages: Math.ceil(total / limit) || 0,
           current_page: page,
           per_page: limit,

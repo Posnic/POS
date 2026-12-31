@@ -1938,15 +1938,14 @@ class CustomerController extends BaseController {
       const customerId = req.query.field_input || '';
 
       const { canViewOutstandingReport } = require('../utils/access-resolver');
-      const { assignedBranches, includesBranch } = require('../utils/assigned-branches');
-      const selected = Array.isArray(branchIds) ? branchIds : [branchIds];
-      const allowed = assignedBranches(req.user, req.tenantContext);
+      const selected = require('../helpers/customer-report-outlets').selectedOutlets(
+        req,
+        branchIds
+      );
       if (
         !canViewOutstandingReport(req.user) ||
-        (outlets !== undefined && !selected.length) ||
-        selected.some(
-          (id) => typeof id !== 'string' || !ObjectId.isValid(id) || !includesBranch(allowed, id)
-        )
+        !selected ||
+        (outlets !== undefined && !selected.length)
       ) {
         return res.status(403).json({
           type: 'error',
@@ -1956,7 +1955,7 @@ class CustomerController extends BaseController {
       }
 
       const result = await this.service.getCustomerOutstandingReport({
-        branchIds: [...new Set(selected)],
+        branchIds: selected,
         ...(outlets !== undefined
           ? { reportLicense: require('../utils/record-scope').requestScope(req, false).license }
           : {}),
