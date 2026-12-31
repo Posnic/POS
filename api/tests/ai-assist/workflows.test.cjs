@@ -52962,6 +52962,9 @@ test('Spoken report grouping in Community keeps manual report directions',async(
  assert.match((await next('Who sold the most?')).answer,/Employee Reports.*\n.*Yesterday/);
  assert.match((await next('split it by category')).answer,/Category Reports for yesterday/);
  assert.match((await next('today instead')).answer,/Category Reports for today/);
+ assert.match((await next('Who made the highest sales today?')).answer,/Employee Reports.*\n.*Today/);
+ assert.match((await next('Which staff sold most today?')).answer,/Employee Reports.*\n.*Today/);
+ assert.match((await next('Who sold the most yesterday?')).answer,/Employee Reports.*\n.*Yesterday/);
 });
 
 test('sales grouping replies use only the last offered choices, outlet and period',async t=>{

@@ -1251,6 +1251,16 @@ class AskPosnicController {
             ? { dimension: 'employee' }
             : conversation.groupingReply(question, false));
         let group = chosen?.intent;
+        if (canGroup && !day && !group) {
+          const dated =
+            /^(.+?)(?: for)? (today|yesterday|(?:this|last) (?:week|month|year))[.!?]*$/i.exec(
+              question.trim()
+            );
+          if (dated && conversation.cashierRanking.test(dated[1])) {
+            group = reports.salesGrouping('sales by employee');
+            day = assistant.periodFrom(dated[2]);
+          }
+        }
         if (
           !day &&
           !req.body?.period &&
