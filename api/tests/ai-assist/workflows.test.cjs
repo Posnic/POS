@@ -52943,6 +52943,9 @@ test('Spoken report grouping preserves the period until an explicit change',asyn
  const ranked=await next('which cashier sold the most');
  assert.equal(ranked.intent,'employee_ranking');
  assert.match(ranked.answer,/320\.00/);
+ const spoken=await next('Who made the highest sales?');
+ assert.equal(spoken.period,'yesterday');
+ assert.match(spoken.answer,/320\.00/);
  const outlets=await next('same thing for each branch');
  assert.equal(outlets.intent,'outlet_comparison');
  assert.equal(outlets.period,'yesterday');
@@ -52956,6 +52959,7 @@ test('Spoken report grouping in Community keeps manual report directions',async(
  const start=await ask('show sales by customer yesterday');
  const next=question=>post('ask',{question,conversation_id:start.conversation_id});
  assert.match((await next('which cashier sold the most')).answer,/Employee Reports.*\n.*Yesterday/);
+ assert.match((await next('Who sold the most?')).answer,/Employee Reports.*\n.*Yesterday/);
  assert.match((await next('split it by category')).answer,/Category Reports for yesterday/);
  assert.match((await next('today instead')).answer,/Category Reports for today/);
 });
@@ -54339,6 +54343,24 @@ test('chat identifies the highest revenue employee per currency and retains ties
   assert.equal(report.intent,'employee_ranking');
   const rows=report.presentation.rows;
   assert.deepEqual(rows[0],['cashier','INR 80.00',2]);
+  for(const q of ['who sold the most today?', 'Who did the most sales today?',
+    'Who made the highest sales today?', 'who has the highest sales today?',
+    'Which staff sold most today?', 'Best salesman today', 'top selling staff today',
+    'Who got us the most revenue today?', 'Which cashier sold the most today?']){
+    const answer=await ask(q);
+    assert.equal(answer.intent,'employee_ranking',q);
+    assert.deepEqual(answer.presentation.rows,rows,q);
+  }
+  assert.equal((await ask('Who sold the most yesterday?')).presentation.rows.length,0);
+  for(const q of ['Who sold the most Coke today?', 'Who sold the most units today?',
+    'Which employee sold the most by card today?', 'Who made the highest sales in cash today?',
+    'Which cashier did the most bills today?']){
+    assert.notEqual((await ask(q)).intent,'employee_ranking',q);
+  }
+  assert.equal((await ask('What is my best selling product today?')).intent,'top_items');
+  assert.equal((await ask('What is the highest bill today?')).intent,'largest_bill');
+  await post('ask',{question:'Who sold the most today?'},{bearer:staffToken,status:403});
+
   assert.deepEqual(rows.slice(1).sort(),[['admin','KWD 4.125',1],['cashier','KWD 4.125',1]]);
   const earlier=await post('ask',{question:'What about yesterday?',conversation_id:report.conversation_id});
   assert.equal(earlier.intent,'employee_ranking');

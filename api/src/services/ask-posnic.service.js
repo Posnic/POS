@@ -872,12 +872,22 @@ function intentFrom(question) {
     )
       return 'product_margin';
   }
-  if (
-    /\b(?:salesperson|salespeople|cashiers?|employees?|sales rep|staff member)\b/i.test(question) &&
-    /\b(?:top|best(?:[ -]performing)?|highest sales|most revenue|sold (?:the )?most)\b/i.test(
+  // "Who made the highest sales?" asks for revenue by person, not the
+  // largest individual receipt. Don't silently drop a product or tender.
+  const people =
+    /\b(?:salesperson|salespeople|salesm[ae]n|saleswom[ae]n|cashiers?|employees?|sales rep|staff(?: members?)?)\b/i.test(
       question
-    ) &&
-    !/\b(?:profit|margin|commission|items|bills|units|growth|lowest|worst|cash|card|upi|credit|transactions|quantity)\b/i.test(
+    );
+  const leader =
+    /\b(?:top|best(?:[ -]performing)?|highest (?:sales|revenue)|most (?:sales|revenue))\b/i;
+  const rankQuestion = question
+    .trim()
+    .replace(/(?: for)? (?:today|yesterday|(?:this|last) (?:week|month|year))[.!? ]*$/i, '');
+  if (
+    ((people && leader.test(question)) ||
+      require('./ask-posnic-conversation').cashierRanking.test(rankQuestion) ||
+      (people && /\bsold (?:the )?most\s*[?.!]*$/i.test(rankQuestion))) &&
+    !/\b(?:profit|margin|commissions?|products?|skus?|items?|bills?|receipts?|invoices?|units?|growth|lowest|worst|cash|card|upi|credit|transactions?|quantity|discounts?|refunds?|customers?|suppliers?|branches|outlets|categories|pieces?|packs?)\b/i.test(
       question
     )
   )

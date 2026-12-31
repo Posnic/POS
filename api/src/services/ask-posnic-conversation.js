@@ -158,7 +158,7 @@ const planningWindow =
 const regroup =
   /^(?:(?:and|now|how about|what about|group it|break it down|show it) )?(by|per|for each) (?:product )?(customers?|clients?|buyers?|shoppers?|employees?|cashiers?|staff(?: members?)?|categories|category|branch(?:es)?|outlets?|locations?)(?: instead)?[?.!]*$/i;
 const cashierRanking =
-  /^(?:and |so )?(?:which|what) (?:cashier|employee|staff member) (?:sold (?:the )?most|had (?:the )?(?:highest sales|most revenue))[?!.]*$/i;
+  /^(?:and |so )?(?:who|(?:which|what) (?:cashier|employee|staff(?: member)?|salesperson|sales rep|salesman|saleswoman)) (?:sold (?:the )?most|(?:did|made|had|has|generated|brought in|got us) (?:the )?(?:highest|most) (?:sales|revenue))[?!.]*$/i;
 const groupingChoices =
   /^(?:show |give me |list )?(?:sales|revenue) by ((?:customer|employee|category|branch)(?:(?:,\s*(?:or )?| or )(?:customer|employee|category|branch))+)(?: (today|yesterday|(?:last|this) (?:week|month|year)))?[?.!]*$/i;
 function groupingMenu(question) {
