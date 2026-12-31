@@ -22303,9 +22303,14 @@ test('operator purchase, expiry and GST prompts use the matching shop workflows'
   assert.equal((await ask('any expiring products available ?')).cloud_offer,'signup');
 });
 
-test('next month expiry uses the outlet calendar and excludes both adjacent months',async()=>{
+for(const zone of ['Asia/Kolkata',null])test('next month expiry uses the outlet calendar and excludes both adjacent months · '+(zone||'UTC fallback'),async t=>{
+  const outlets=db.collection('branches'),selector={_id:branch,license};
+  const original=await outlets.findOne(selector,{projection:{time_zone:1}});
+  t.after(()=>outlets.updateOne(selector,Object.hasOwn(original,'time_zone')?
+    {$set:{time_zone:original.time_zone}}:{$unset:{time_zone:''}}));
+  await outlets.updateOne(selector,zone?{$set:{time_zone:zone}}:{$unset:{time_zone:''}});
   const moment=require('moment-timezone');
-  const next=moment.tz('Asia/Kolkata').add(1,'month').startOf('month');
+  const next=moment.tz(zone||'UTC').add(1,'month').startOf('month');
   const first=next.format('YYYY-MM-DD');
   const last=next.clone().endOf('month').format('YYYY-MM-DD');
   for(const [sku,day] of [
