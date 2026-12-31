@@ -1,4 +1,9 @@
 {
+  "lang_branch_finish_sale": "ಶಾಖೆ ಬದಲಿಸುವ ಮೊದಲು ಮಾರಾಟವನ್ನು ಪೂರ್ಣಗೊಳಿಸಿ ಅಥವಾ ತಡೆಹಿಡಿಯಿರಿ.",
+  "lang_branch_request_queued": "ಈ ಯಂತ್ರದಲ್ಲಿ ಸರದಿಯಲ್ಲಿದೆ. ಸಿಂಕ್ ಮತ್ತೆ ಆರಂಭವಾದಾಗ ಕಳುಹಿಸಲಾಗುತ್ತದೆ.",
+  "lang_counter_acknowledge": "ಸ್ವೀಕೃತಿಯನ್ನು ದೃಢೀಕರಿಸಿ",
+  "lang_counter_acknowledged": "ಸ್ವೀಕೃತಿ ದೃಢೀಕರಿಸಲಾಗಿದೆ",
+  "lang_counter_messages": "ಕೌಂಟರ್ ಸಂದೇಶಗಳು",
   "lang_lv_subitems": "create → ಖಾಲಿ SKU ಸ್ವಯಂಚಾಲಿತವಾಗಿ ರಚನೆಯಾಗುತ್ತದೆ. update → Item_SKU = ಮುಖ್ಯ ಉತ್ಪನ್ನ · Item_SKU + SubItem_SKU = ಆಯ್ಕೆ.",
   "lang_lv_1_change_n_unchanged": "ಬದಲಾವಣೆಗಳು 1 · ಯಾವುದೇ ಬದಲಾವಣೆ ಇಲ್ಲ {n}",
   "lang_lv_1_change_saved": "ಉಳಿಸಲಾಗಿದೆ · ಬದಲಾವಣೆಗಳು 1",

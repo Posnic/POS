@@ -2,7 +2,7 @@
   "openapi": "3.0.3",
   "info": {
     "title": "Posnic API",
-    "version": "1.10.0",
+    "version": "1.11.1",
     "description": "REST API for the Posnic point of sale.\n\nGenerated from the route table and express-validator chains by `npm run docs:api`. Do not edit by hand.\n\nRequest schemas are present for endpoints that carry validation middleware. The rest are listed with their path, method and handler but no body schema, because inventing one would be worse than the gap.",
     "license": {
       "name": "AGPL-3.0-only",
@@ -260,6 +260,11 @@
         "type": "http",
         "scheme": "bearer",
         "bearerFormat": "JWT"
+      },
+      "businessOwner": {
+        "type": "http",
+        "scheme": "bearer",
+        "description": "Managed read-only Posnic Business owner session"
       }
     }
   },
@@ -2758,6 +2763,41 @@
         },
         "description": "Request body is not yet documented. This endpoint has no validation middleware, so its shape cannot be derived from the source. Adding validation improves both runtime safety and this document. Uses the separate Business authorization protocol; see BUSINESS_AUTHORIZATION.md for browser consent, PKCE and session requirements.",
         "security": []
+      }
+    },
+    "/business/v1/owner/v1/recovery/compare": {
+      "post": {
+        "summary": "compareRecovery",
+        "operationId": "post_business_v1_owner_v1_recovery_compare",
+        "tags": [
+          "Business access"
+        ],
+        "responses": {
+          "200": {
+            "description": "Success"
+          },
+          "400": {
+            "description": "Validation failed"
+          },
+          "401": {
+            "description": "Authentication required"
+          },
+          "403": {
+            "description": "Feature disabled or owner scope denied"
+          },
+          "422": {
+            "description": "Unsupported receipt comparison"
+          },
+          "500": {
+            "description": "Server error"
+          }
+        },
+        "description": "Read-only comparison of a recovered cash-sale-v1 receipt. Requires an enabled managed owner session. See BUSINESS_AUTHORIZATION.md for the exact JSON fields and per-record results.",
+        "security": [
+          {
+            "businessOwner": []
+          }
+        ]
       }
     },
     "/business/v1/owner/v1/summary": {
@@ -18247,6 +18287,51 @@
         "description": "Request body is not yet documented. This endpoint has no validation middleware, so its shape cannot be derived from the source. Adding validation improves both runtime safety and this document."
       }
     },
+    "/registers/counterMessages": {
+      "get": {
+        "summary": "counterMessages",
+        "operationId": "get_registers_counterMessages",
+        "tags": [
+          "Registers"
+        ],
+        "responses": {
+          "200": {
+            "description": "Success"
+          },
+          "400": {
+            "description": "Validation failed"
+          },
+          "401": {
+            "description": "Authentication required"
+          },
+          "500": {
+            "description": "Server error"
+          }
+        }
+      },
+      "post": {
+        "summary": "counterMessages",
+        "operationId": "post_registers_counterMessages",
+        "tags": [
+          "Registers"
+        ],
+        "responses": {
+          "200": {
+            "description": "Success"
+          },
+          "400": {
+            "description": "Validation failed"
+          },
+          "401": {
+            "description": "Authentication required"
+          },
+          "500": {
+            "description": "Server error"
+          }
+        },
+        "description": "Request body is not yet documented. This endpoint has no validation middleware, so its shape cannot be derived from the source. Adding validation improves both runtime safety and this document."
+      }
+    },
     "/registers/getDataChanges": {
       "get": {
         "summary": "getDataChanges",
@@ -27488,6 +27573,51 @@
         }
       }
     },
+    "/users/logOut": {
+      "get": {
+        "summary": "logOut",
+        "operationId": "get_users_logOut",
+        "tags": [
+          "Users"
+        ],
+        "responses": {
+          "200": {
+            "description": "Success"
+          },
+          "400": {
+            "description": "Validation failed"
+          },
+          "401": {
+            "description": "Authentication required"
+          },
+          "500": {
+            "description": "Server error"
+          }
+        }
+      },
+      "post": {
+        "summary": "logOut",
+        "operationId": "post_users_logOut",
+        "tags": [
+          "Users"
+        ],
+        "responses": {
+          "200": {
+            "description": "Success"
+          },
+          "400": {
+            "description": "Validation failed"
+          },
+          "401": {
+            "description": "Authentication required"
+          },
+          "500": {
+            "description": "Server error"
+          }
+        },
+        "description": "Request body is not yet documented. This endpoint has no validation middleware, so its shape cannot be derived from the source. Adding validation improves both runtime safety and this document."
+      }
+    },
     "/users/userBranchSelection": {
       "get": {
         "summary": "userBranchSelection",
@@ -27952,51 +28082,6 @@
             }
           }
         }
-      }
-    },
-    "/users/logOut": {
-      "get": {
-        "summary": "logOut",
-        "operationId": "get_users_logOut",
-        "tags": [
-          "Users"
-        ],
-        "responses": {
-          "200": {
-            "description": "Success"
-          },
-          "400": {
-            "description": "Validation failed"
-          },
-          "401": {
-            "description": "Authentication required"
-          },
-          "500": {
-            "description": "Server error"
-          }
-        }
-      },
-      "post": {
-        "summary": "logOut",
-        "operationId": "post_users_logOut",
-        "tags": [
-          "Users"
-        ],
-        "responses": {
-          "200": {
-            "description": "Success"
-          },
-          "400": {
-            "description": "Validation failed"
-          },
-          "401": {
-            "description": "Authentication required"
-          },
-          "500": {
-            "description": "Server error"
-          }
-        },
-        "description": "Request body is not yet documented. This endpoint has no validation middleware, so its shape cannot be derived from the source. Adding validation improves both runtime safety and this document."
       }
     },
     "/users/changeBranch": {

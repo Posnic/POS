@@ -293,6 +293,8 @@ const saleSchema = new mongoose.Schema(
       index: true,
     },
     parked_checkout_attempt: String,
+    parked_stock_local: Boolean,
+    parked_release_pending: Boolean,
     billing_transaction_id: {
       type: String,
       trim: true,

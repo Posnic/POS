@@ -259,6 +259,45 @@ test('range CSV preserves a signed cash shortage independently of card receipts'
     [138,136.50,-1.50,30,45,82,75]);
   report(null,null);
   assert.deepEqual([row.actualAmount,row.difference],['','']);
+  const core=read('static/script/js/core/PosnicPro.js');
+  const converter=core.slice(core.indexOf('    JSONToCSVConvertor: function'),core.indexOf('    /*Import files*/',core.indexOf('    JSONToCSVConvertor: function')));
+  w.eval('Object.assign(PosnicPro,{'+converter+'});');
+  let download;
+  w.HTMLAnchorElement.prototype.click=function(){download=decodeURIComponent(this.getAttribute('href'));};
+  for (const [currencyCode,digits,scale] of [['JPY',0,1],['GBP',2,100],['KWD',3,1000]]) {
+    w.PosnicPro.registerproductreport.registerproductreportTable('CSV');
+    requests.at(-1).ok({type:'success',data:{
+      common_details:{currencyCode,digits,opening_float:0,transactions:3,refunds:1/scale,collections:2/scale},
+      cash_details:[{cashin_amount:0,cashout_amount:0}],
+      sale_details:[{payment_mode:'Cash',sale_total:10/scale},{payment_mode:'CreditCard',sale_total:20/scale},
+        {payment_mode:'Pending',sale_total:5/scale}],
+    }});
+    const [header,values]=download.slice('data:text/csv;charset=utf-8,'.length).split('\r\n');
+    const cell=name=>values.split(',')[header.split(',').indexOf(name)];
+    assert.deepEqual(['currency','totalSale','paymentReceived','netSale'].map(cell),
+      [JSON.stringify(currencyCode),String(33/scale),String(31/scale),String(30/scale)]);
+  }
+});
+
+test('register downloads preserve quoted names and amounts after a hash', t => {
+  const {w}=fixture(t);
+  const core=read('static/script/js/core/PosnicPro.js');
+  const start=core.indexOf('    JSONToCSVConvertor: function');
+  w.eval('Object.assign(PosnicPro,{'+core.slice(start,core.indexOf('    /*Import files*/',start))+'});');
+  let saved;
+  w.HTMLAnchorElement.prototype.click=function(){
+    const url=new URL(this.href);
+    assert.equal(url.hash,'');
+    saved=decodeURIComponent(url.pathname.slice(url.pathname.indexOf(',')+1));
+  };
+  for(const title of ['register-reports','CSV']){
+    saved=null;
+    w.PosnicPro.JSONToCSVConvertor([
+      {name:'Counter #2, "East"',difference:-1.5},
+      {name:'North #3',difference:0}
+    ],title,true);
+    assert.equal(saved,'name,difference\r\n"Counter #2, ""East""",-1.5\r\n"North #3",0');
+  }
 });
 
 test('the visible history row and its export agree on all four reconciliation amounts',t=>{

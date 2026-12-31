@@ -82,6 +82,26 @@ describe('the tenant-aware session store', () => {
     expect(typeof store[name]).toBe('function');
   });
 
+  test('a late touch after logout never recreates the session or masks a database error', () => {
+    const touch = jest.fn();
+    const set = jest.fn();
+    const lookup = jest.spyOn(store, '_storeFor').mockReturnValue({ touch, set });
+    try {
+      const done = jest.fn();
+      const failure = new Error('write failed');
+      touch.mockImplementationOnce((id, data, cb) =>
+        cb(new Error('Unable to find the session to touch'))
+      );
+      touch.mockImplementationOnce((id, data, cb) => cb(failure));
+      store.touch('closed', {}, done);
+      store.touch('active', {}, done);
+      expect(done.mock.calls).toEqual([[null], [failure]]);
+      expect(set).not.toHaveBeenCalled();
+    } finally {
+      lookup.mockRestore();
+    }
+  });
+
   test('it is an EventEmitter, as express-session expects', () => {
     /* The literal stubbed on/emit/once/removeListener as no-ops, which silently
        discarded every store event. Inheritance makes them real. */

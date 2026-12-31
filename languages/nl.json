@@ -1,4 +1,9 @@
 {
+  "lang_branch_finish_sale": "Rond de verkoop af of parkeer deze voordat u van filiaal wisselt.",
+  "lang_branch_request_queued": "In de wachtrij op deze kassa. Wordt verstuurd zodra de synchronisatie hervat.",
+  "lang_counter_acknowledge": "Ontvangst bevestigen",
+  "lang_counter_acknowledged": "Ontvangst bevestigd",
+  "lang_counter_messages": "Kassaberichten",
   "lang_lv_1_change_n_unchanged": "1 wijziging · {n} ongewijzigd.",
   "lang_lv_1_change_saved": "1 wijziging opgeslagen.",
   "lang_lv__count_changes_n_unchanged": "{count} wijzigingen · {n} ongewijzigd.",

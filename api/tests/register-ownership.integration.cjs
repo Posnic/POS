@@ -356,4 +356,70 @@ test('local shift ownership and simultaneous till handoff', async (t) => {
       assert.equal(await shifts.countDocuments(), 3);
     }
   );
+  async function movementSession(extra = {}) {
+    const row = { _id: new ObjectId(), branch_id: branchId, license: licenseId,
+      register_id: new ObjectId(), current_user_id: actor, lock_device_id: 'movement-test',
+      currencyCode: 'USD', currencyDigits: 2, register_status: 'Opened', opening_float: 40, ...extra };
+    await shifts.insertOne(row);
+    const fields = { cash_register_id: String(row._id), lock_device_id: row.lock_device_id };
+    return {
+      add: data => repo.registerInOutDetail({ ...fields, ...data }),
+      remove: data => repo.deleteCashInOut({ register_id: fields.cash_register_id,
+        lock_device_id: fields.lock_device_id, index: 0, ...data }),
+      read: () => shifts.findOne({ _id: row._id }),
+    };
+  }
+  await t.test('lost correction response never removes the next entry or revives the original', async () => {
+    const { add, remove, read } = await movementSession();
+    const first = { movement_id: 'deposit-first-123', in_amount: 5 };
+    const next = { movement_id: 'deposit-other-123', in_amount: 5 };
+    for (const entry of [first, next]) assert.equal((await add(entry)).status, true);
+    const correction = { movement_id: first.movement_id, movement_revision: 0 };
+    assert.equal((await remove(correction)).status, true);
+    const stale = await remove(correction);
+    assert.equal(stale.statusCode, 409);
+    assert.match(stale.message, /Register changed/);
+    assert.deepEqual((await read()).cashInOutDetail.map(x => x.movement_id), [next.movement_id]);
+    assert.equal((await remove({})).statusCode, 409);
+    const repost = await add(first);
+    assert.equal(repost.statusCode, 409);
+    assert.match(repost.message, /Register changed/);
+    const row = await read();
+    assert.equal(repo._expectedCashAtClose(row), 45);
+    assert.equal(row.cashMovementVoids.length, 1);
+    assert.equal(row.cashMovementVoids[0].entry.movement_id, first.movement_id);
+    assert.deepEqual(row.cashMovementVoids[0].actor_id, actor);
+    assert.ok(row.cashMovementVoids[0].voided_at instanceof Date);
+    assert.equal((await remove({ movement_revision: 1, movement_id: first.movement_id })).statusCode, 409);
+    assert.equal((await remove({ movement_revision: 1, movement_id: next.movement_id })).status, true);
+    assert.equal(repo._expectedCashAtClose(await read()), 40);
+  });
+  await t.test('legacy rows require a fresh position after concurrent corrections', async () => {
+    const { remove, read } = await movementSession({ cashInOutDetail: [{ cashin_amount: 2 }, { cashin_amount: 3 }] });
+    const results = await Promise.all([remove({}), remove({})]);
+    assert.equal(results.filter(x => x.status).length, 1);
+    assert.equal((await remove({})).statusCode, 409);
+    assert.equal(repo._expectedCashAtClose(await read()), 43);
+    assert.equal((await remove({ movement_revision: 1 })).status, true);
+  });
+  await t.test('a new deposit retains historical aggregate movements', async () => {
+    const { add, read, remove } = await movementSession({ cashin_amount: 5, cashout_amount: 2 });
+    assert.equal((await add({ in_amount: 1 })).status, true);
+    assert.equal(repo._expectedCashAtClose(await read()), 44);
+    assert.equal((await remove({})).statusCode, 409);
+  });
+  await t.test('an exact payout against combined funds uses minor units', async () => {
+    const { add, read, remove } = await movementSession({ opening_float: 0.1 });
+    assert.equal((await add({ in_amount: 0.7, out_amount: 0.8 })).status, true);
+    assert.equal(repo._expectedCashAtClose(await read()), 0);
+    assert.equal((await add({ out_amount: 0.01 })).statusCode, 409);
+    assert.equal((await remove({ type: 'in', lock_device_id: 'wrong' })).statusCode, 409);
+    assert.equal((await remove({ type: 'out' })).status, true);
+    const row = await read();
+    assert.equal(repo._expectedCashAtClose(row), 0.8);
+    assert.equal(row.cashMovementVoids[0].type, 'out');
+    assert.equal((await remove({ type: 'out', movement_revision: 1 })).statusCode, 409);
+    assert.equal((await remove({ type: 'in', movement_revision: 1 })).status, true);
+    assert.equal(repo._expectedCashAtClose(await read()), 0.1);
+  });
 });

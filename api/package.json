@@ -1,6 +1,6 @@
 {
   "name": "Api_v2_express",
-  "version": "1.10.0",
+  "version": "1.11.1",
   "description": "Posnic API v2 - Express.js Backend (1:1 PHP Replica)",
   "main": "server.js",
   "scripts": {
@@ -62,7 +62,7 @@
     "express-rate-limit": "^8.7.1",
     "express-session": "^1.19.0",
     "express-validator": "^7.3.2",
-    "glob": "14.0.6",
+    "glob": "15.0.20",
     "helmet": "^8.3.0",
     "hpp": "^0.2.3",
     "html-to-text": "^10.0.1",
@@ -131,8 +131,8 @@
     "ip-address": "10.7.4",
     "puppeteer": "^25.16.0",
     "glob": "$glob",
-    "minimatch": "11.0.25",
-    "ws": "8.23.0",
+    "minimatch": "11.0.31",
+    "ws": "8.23.4",
     "unzipper": "$unzipper",
     "htmlparser2": {
       "domutils": "4.1.2"

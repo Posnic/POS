@@ -1,4 +1,9 @@
 {
+  "lang_branch_finish_sale": "Tapusin o ihinto muna ang pagbebenta bago lumipat ng sangay.",
+  "lang_branch_request_queued": "Nakapila sa makinang ito. Ipapadala kapag online na ang pag-sync.",
+  "lang_counter_acknowledge": "Kumpirmahin ang pagtanggap",
+  "lang_counter_acknowledged": "Nakumpirma ang pagtanggap",
+  "lang_counter_messages": "Mga mensahe sa kaha",
   "lang_lv_subitems": "create → Awtomatikong ginagawa ang mga nawawalang SKU. update → Item_SKU = pangunahing produkto · Item_SKU + SubItem_SKU = variant.",
   "lang_lv_1_change_n_unchanged": "Mga Pagbabago 1 · Walang pagbabago {n}",
   "lang_lv_1_change_saved": "Naka-save · Mga Pagbabago 1",

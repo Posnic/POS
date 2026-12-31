@@ -1,4 +1,9 @@
 {
+  "lang_branch_finish_sale": "Finish or hold the sale before switching branches.",
+  "lang_branch_request_queued": "Queued on this till. It will send when sync is online.",
+  "lang_counter_acknowledge": "Acknowledge",
+  "lang_counter_acknowledged": "Acknowledged",
+  "lang_counter_messages": "Counter messages",
   "lang_01_01_2018_dd_mm_yyyy": "01/01/2018 - dd/mm/yyyy",
   "lang_01_01_2018_mm_dd_yyyy": "01/01/2018 - mm/dd/yyyy",
   "lang_01_january_18_d_mm_yy": "01 January 18 - d MM yy",

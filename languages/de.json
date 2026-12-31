@@ -1,4 +1,9 @@
 {
+  "lang_branch_finish_sale": "Schließen Sie den Verkauf ab oder parken Sie ihn, bevor Sie die Filiale wechseln.",
+  "lang_branch_request_queued": "Auf dieser Kasse vorgemerkt. Versand bei der nächsten Online-Synchronisierung.",
+  "lang_counter_acknowledge": "Empfang bestätigen",
+  "lang_counter_acknowledged": "Empfang bestätigt",
+  "lang_counter_messages": "Kassennachrichten",
   "lang_lv_subitems": "create → Fehlende SKUs werden automatisch erzeugt. update → Item_SKU = Hauptartikel · Item_SKU + SubItem_SKU = Variante.",
   "lang_lv_1_change_n_unchanged": "Änderungen 1 · Keine Änderung {n}",
   "lang_lv_1_change_saved": "Gespeichert · Änderungen 1",

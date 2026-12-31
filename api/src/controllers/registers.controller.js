@@ -254,6 +254,17 @@ class RegistersController extends BaseController {
     }
   }
 
+  async counterMessages(req, res) {
+    res.set('Cache-Control', 'no-store');
+    try {
+      const data = await require('../services/counter-messages')(this.registerModel, req);
+      if (data) return this.success(res, data);
+      return this.error(res, 'Counter unavailable', 403);
+    } catch {
+      return this.error(res, 'Counter messages unavailable', 503);
+    }
+  }
+
   // PHP: registerFindStatus()
   async registerFindStatus(req, res) {
     try {
@@ -528,6 +539,9 @@ class RegistersController extends BaseController {
   async getRegisterReportDetails(req, res) {
     try {
       await this.setRequestContext(req);
+      if (!this.checkPermission('report', 'read', req.user)) {
+        return this.error(res, 'Unauthorized', 403);
+      }
       const data = {
         ...(await this.reportRange(req)),
         register_id: req.query.register,
@@ -556,6 +570,9 @@ class RegistersController extends BaseController {
   async getRegisterReportPdfDetails(req, res) {
     try {
       await this.setRequestContext(req);
+      if (!this.checkPermission('report', 'read', req.user)) {
+        return this.error(res, 'Unauthorized', 403);
+      }
       const data = {
         ...(await this.reportRange(req)),
         register_id: req.query.register,

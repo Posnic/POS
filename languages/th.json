@@ -1,4 +1,9 @@
 {
+  "lang_branch_finish_sale": "ปิดการขายหรือพักการขายก่อนเปลี่ยนสาขา",
+  "lang_branch_request_queued": "อยู่ในคิวของเครื่องนี้ จะส่งเมื่อซิงค์ออนไลน์ได้อีกครั้ง",
+  "lang_counter_acknowledge": "ยืนยันการรับ",
+  "lang_counter_acknowledged": "ยืนยันการรับแล้ว",
+  "lang_counter_messages": "ข้อความสำหรับเคาน์เตอร์",
   "lang_lv_subitems": "create → สร้าง SKU ที่ว่างโดยอัตโนมัติ. update → Item_SKU = สินค้าหลัก · Item_SKU + SubItem_SKU = ตัวเลือก.",
   "lang_lv_1_change_n_unchanged": "การเปลี่ยนแปลง 1 · ไม่มีการเปลี่ยนแปลง {n}",
   "lang_lv_1_change_saved": "บันทึกไว้ · การเปลี่ยนแปลง 1",

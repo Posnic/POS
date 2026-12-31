@@ -4,6 +4,8 @@ const { isDeepStrictEqual } = require('node:util');
 const { readBusinessOverview } = require('./business-reports');
 const { dayRanges } = require('./business-cloud-reports');
 const { activeCatalog } = require('./ask-posnic-catalog');
+const { quantity } = require('./business-stock-facts');
+
 const ItemRepository = require('../repositories/item.repository');
 const { scope } = require('./stock-transfer');
 const oid = (id) => new ObjectId(id);
@@ -14,6 +16,23 @@ function check(ok, status = 403, code = 'forbidden') {
 const conflict = (ok) => check(ok, 409, 'conflict');
 const input = (ok) => check(ok, 422, 'unsupported');
 const integer = (q) => Number.isSafeInteger(q) && q >= 0;
+
+function measuredUnits(value, signed = false) {
+  try {
+    return quantity(value, signed);
+  } catch {
+    return null;
+  }
+}
+
+// Never round a fraction of a minor currency unit into a book value.
+function measuredValue(milli, cost) {
+  if (!integer(milli) || !integer(cost)) return null;
+  const product = BigInt(milli) * BigInt(cost);
+  if (product % 1000n !== 0n) return null;
+  const amount = Number(product / 1000n);
+  return integer(amount) ? amount : null;
+}
 async function owner(db, identity, context, action, body = {}, verify = async () => {}) {
   const user = identity.user,
     license = user.license,
@@ -35,7 +54,7 @@ async function owner(db, identity, context, action, body = {}, verify = async ()
     check(
       require('../utils/account-authority').installationOwnerType(user.usertype) &&
         read.expiresAt > new Date() &&
-        ['summary', 'stock', 'movements', 'report', 'statement'].includes(action)
+        ['summary', 'stock', 'movements', 'report', 'statement', 'compareRecovery'].includes(action)
     );
     check(read.branchIds.every((id) => context.branches.some((b) => b.id === id)));
     context = {
@@ -74,6 +93,30 @@ async function owner(db, identity, context, action, body = {}, verify = async ()
   );
   const financial = context.capabilities.includes('overview.read');
   const tenders = context.capabilities.includes('tenders.read');
+  if (action === 'compareRecovery') {
+    const id = body.branchId;
+    check(
+      read &&
+        financial &&
+        tenders &&
+        context.capabilities.includes('stock.read') &&
+        grant(id, 'report') &&
+        grant(id, 'stock') &&
+        grant(id, 'cash') &&
+        String(license) === context.businessId
+    );
+    const result = await require('./recovered-sale').compareRecoveredSale(
+      db,
+      context.businessId,
+      branch(id),
+      body.copy
+        ? require('./recovered-sale').recoveryFacts(context.businessId, branch(id), body.copy)
+        : body
+    );
+    await verify();
+    check(read.expiresAt > new Date());
+    return result;
+  }
   if (action === 'report') {
     const id = body.branchId,
       b = branch(id);
@@ -254,17 +297,25 @@ async function owner(db, identity, context, action, body = {}, verify = async ()
               context,
               { branchId: b.id }
             );
-            row.lowStock = {
-              count: snapshot.lowItemCount,
-              at: snapshot.preparedAt,
-              state: snapshot.freshness.state,
-              items: snapshot.lowItems.map(({ name, unit, availableMilli, thresholdMilli }) => ({
-                name,
-                unit,
-                availableMilli,
-                thresholdMilli,
-              })),
-            };
+            const { verifiedItems: verified, unavailableItems: unavailable } = snapshot.coverage;
+            row.stockCoverage = { verified, unavailable };
+            // No measured quantity means there is no count when all candidates were unknown.
+            row.lowStock =
+              !verified && unavailable
+                ? null
+                : {
+                    count: snapshot.lowItemCount,
+                    at: snapshot.preparedAt,
+                    state: snapshot.freshness.state,
+                    items: snapshot.lowItems.map(
+                      ({ name, unit, availableMilli, thresholdMilli }) => ({
+                        name,
+                        unit,
+                        availableMilli,
+                        thresholdMilli,
+                      })
+                    ),
+                  };
           } catch (e) {
             if (e.status !== 503) throw e;
             row.lowStock = null;
@@ -295,19 +346,25 @@ async function owner(db, identity, context, action, body = {}, verify = async ()
       $or: [{ 'branch_access.branch_id': oid(id) }, { 'branch_access.0': { $exists: false } }],
     };
     if (action === 'movements') {
-      input(valid(body.itemId));
+      input(valid(body.itemId) && (body.cursor === undefined || valid(body.cursor)));
       check(await db.collection('items').findOne({ ...filter, _id: oid(body.itemId) }));
       const movements = await db
         .collection('stocklogs')
         .find(
-          { ...base, view_item_id: oid(body.itemId), stocklog: true },
+          {
+            ...base,
+            view_item_id: oid(body.itemId),
+            stocklog: true,
+            ...(body.cursor ? { _id: { $lt: oid(body.cursor) } } : {}),
+          },
           { projection: { count: 1, opening_balance: 1, closing_balance: 1, created_date: 1 } }
         )
         .sort({ _id: -1 })
-        .limit(50)
+        .limit(51)
         .toArray();
       return {
-        movements: movements.map((m) => ({
+        nextCursor: movements.length > 50 ? String(movements[49]._id) : null,
+        movements: movements.slice(0, 50).map((m) => ({
           id: String(m._id),
           at: m.created_date,
           delta: m.count,
@@ -317,6 +374,8 @@ async function owner(db, identity, context, action, body = {}, verify = async ()
       };
     }
     input(typeof body.q === 'string' && body.q.trim() && body.q.length <= 80);
+    input(body.quantityScale === undefined || body.quantityScale === '1000');
+    const measured = body.quantityScale === '1000';
     const q = String(body.q).trim(),
       items = await db
         .collection('items')
@@ -324,6 +383,15 @@ async function owner(db, identity, context, action, body = {}, verify = async ()
         .limit(51)
         .maxTimeMS(900)
         .toArray();
+    const defaults =
+      measured && items.some((item) => item.reorder_point == null)
+        ? await db
+            .collection('branches')
+            .findOne(
+              { _id: oid(id), license },
+              { projection: { notification_range: 1 }, maxTimeMS: 250 }
+            )
+        : null;
     const permitted = rights
       .filter(
         (g) =>
@@ -381,11 +449,23 @@ async function owner(db, identity, context, action, body = {}, verify = async ()
           integer(p.available_quantity) && !p.pending_stock_journals?.length
             ? p.available_quantity
             : null;
-        const cost =
-          grant(id, 'cost') &&
-          integer(v?.costMinor) &&
-          onHand !== null &&
-          integer(onHand * v.costMinor);
+        const availableMilli =
+          measured &&
+          (p.pending_stock_journals == null ||
+            (Array.isArray(p.pending_stock_journals) && p.pending_stock_journals.length === 0))
+            ? measuredUnits(p.available_quantity, true)
+            : null;
+        const thresholdMilli = measured
+          ? measuredUnits(p.reorder_point ?? defaults?.notification_range)
+          : null;
+        const valueMinor =
+          !grant(id, 'cost') || !integer(v?.costMinor)
+            ? null
+            : measured
+              ? measuredValue(availableMilli, v.costMinor)
+              : onHand !== null && integer(onHand * v.costMinor)
+                ? onHand * v.costMinor
+                : null;
         return {
           itemId: String(p._id),
           variantId: v ? String(v._id) : null,
@@ -396,16 +476,20 @@ async function owner(db, identity, context, action, body = {}, verify = async ()
           onHand,
           incoming: v && integer(incoming) ? incoming : null,
           observedAt: p.updated_date ?? null,
-          ...(cost
+          ...(valueMinor !== null
+            ? { basis: 'approved standard', unitCostMinor: v.costMinor, valueMinor }
+            : {}),
+          ...(measured
             ? {
-                basis: 'approved standard',
-                unitCostMinor: v.costMinor,
-                valueMinor: onHand * v.costMinor,
+                availableMilli,
+                thresholdMilli,
+                ...(availableMilli !== null && thresholdMilli !== null
+                  ? { low: availableMilli <= thresholdMilli }
+                  : {}),
               }
-            : {}),
-          ...(integer(p.reorder_point) && onHand !== null
-            ? { threshold: p.reorder_point, low: onHand <= p.reorder_point }
-            : {}),
+            : integer(p.reorder_point) && onHand !== null
+              ? { threshold: p.reorder_point, low: onHand <= p.reorder_point }
+              : {}),
         };
       }),
     };
@@ -417,6 +501,8 @@ async function owner(db, identity, context, action, body = {}, verify = async ()
         grant(id, a)?.companyId === t.companyId &&
         branch(id)?.currency === t.currency
     );
+  const canAct = (t, action) =>
+    allowed(t, action) && !(action === 'approve' && t.requester === String(userId));
   const stages = {
     requested: ['approve', 'cancel'],
     approved: ['dispatch', 'cancel'],
@@ -441,22 +527,52 @@ async function owner(db, identity, context, action, body = {}, verify = async ()
           : 0,
       })),
       timeline: t.timeline,
-      actions: (stages[t.status] || []).filter(
-        (a) => allowed(t, a) && !(a === 'approve' && t.requester === String(userId))
-      ),
+      actions: (stages[t.status] || []).filter((a) => canAct(t, a)),
     };
   };
   const ops = db.collection('owner_operations');
   const key = { license, userId, operationId: body.operationId };
   if (action === 'list') {
-    const ids = rights.filter((g) => grant(g.branchId, 'transfers')).map((g) => g.branchId);
-    check(ids.length);
+    const paged = body.scope !== undefined;
+    input(!paged || ['all', 'open'].includes(body.scope));
+    input(body.before === undefined || (paged && valid(body.before)));
+    // Apply both endpoints' company and currency grants before the page limit.
+    // Otherwise obsolete routes can crowd visible transfers out of the directory.
+    const groups = [];
+    for (const { branchId, companyId, currency } of rights) {
+      if (!grant(branchId, 'transfers')) continue;
+      let group = groups.find((r) => r.companyId === companyId && r.currency === currency);
+      if (!group) {
+        group = { companyId, currency, ids: [] };
+        groups.push(group);
+      }
+      group.ids.push(branchId);
+    }
+    check(groups.length);
+    const size = paged ? 25 : 100;
     const result = await orders
-      .find({ license, from: { $in: ids }, to: { $in: ids } })
+      .find({
+        license,
+        $or: groups.map(({ companyId, currency, ids }) => ({
+          companyId,
+          currency,
+          from: { $in: ids },
+          to: { $in: ids },
+        })),
+        ...(body.scope === 'open' ? { status: { $in: Object.keys(stages) } } : {}),
+        ...(body.before ? { _id: { $lt: oid(body.before) } } : {}),
+      })
       .sort({ _id: -1 })
-      .limit(100)
+      .limit(paged ? size + 1 : size)
       .toArray();
-    return { transfers: result.filter((t) => allowed(t, 'transfers')).map(view) };
+    const transfers = result.slice(0, size).map(view);
+    return paged
+      ? {
+          transfers,
+          scope: body.scope,
+          nextBefore: result.length > size ? transfers[size - 1].id : null,
+        }
+      : { transfers };
   }
   if (action === 'history') {
     input(valid(body.id));
@@ -540,14 +656,14 @@ async function owner(db, identity, context, action, body = {}, verify = async ()
           } else {
             input(valid(body.id));
             t = await orders.findOne({ _id: oid(body.id), license }, options);
-            check(t && view(t).actions.includes(action));
+            check(t);
           }
           check(
             t.companyId &&
-              allowed(t, action) &&
+              canAct(t, action) &&
               [t.from, t.to].every((id) => grant(id, action).singleWriter === true)
           );
-          conflict(t.version === body.version);
+          // Check branch access before distinguishing a stale version from an invalid stage.
           const ctx = { license, userId, branch: oid(t.from), userName: user.username };
           const assigned = await scope(db, ctx, options);
           check(
@@ -555,6 +671,8 @@ async function owner(db, identity, context, action, body = {}, verify = async ()
               assigned.some((b) => String(b._id) === id && b.stock_management_log === true)
             )
           );
+          conflict(t.version === body.version);
+          if (action !== 'request') check(stages[t.status]?.includes(action));
           if (action === 'request' || action === 'receive') {
             input(
               Array.isArray(body.lines) &&

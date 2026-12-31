@@ -1,4 +1,9 @@
 {
+  "lang_branch_finish_sale": "پیش از تغییر شعبه، فروش را تکمیل کنید یا به حالت تعلیق درآورید.",
+  "lang_branch_request_queued": "در صف این صندوق است. با برقراری دوباره همگام‌سازی ارسال می‌شود.",
+  "lang_counter_acknowledge": "تأیید دریافت",
+  "lang_counter_acknowledged": "دریافت تأیید شد",
+  "lang_counter_messages": "پیام‌های صندوق",
   "lang_lv_subitems": "create → کدهای خالی به صورت خودکار ساخته می‌شوند. update → Item_SKU = محصول اصلی · Item_SKU + SubItem_SKU = گونه.",
   "lang_lv_1_change_n_unchanged": "تغییرات 1 · بدون تغییر {n}",
   "lang_lv_1_change_saved": "ذخیره شده · تغییرات 1",

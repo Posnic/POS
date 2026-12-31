@@ -14,7 +14,13 @@ const {
 
 const { snapshot, toMinor, fromMinor } = require('../utils/currency');
 const { formatDate } = require('../utils/helpers');
-const { reconciliation, tender, rangeSummary } = require('../helpers/register-tally');
+const {
+  reconciliation,
+  tender,
+  rangeSummary,
+  movements,
+  tally,
+} = require('../helpers/register-tally');
 
 // Never round a physical count or a drawer movement into a different amount.
 function drawerAmount(value, row) {
@@ -41,7 +47,16 @@ class RegisterRepository {
 
   // A drawer lock can outlive an assignment. Use the current tenant record
   // for both opening and checkout, including manager demotions.
-  async cashierAssigned(userId, license, registerId) {
+  async cashierAssigned(userId, license, registerId, branchId) {
+    if (process.env.POSNIC_MANAGED_PROFILE) {
+      return require('../utils/managed-profile').register(
+        this.model,
+        branchId,
+        registerId,
+        userId,
+        license
+      );
+    }
     if (!ObjectId.isValid(userId)) return false;
     const users = await this.model.getCollection('users');
     const actor = await users.findOne(
@@ -139,7 +154,7 @@ class RegisterRepository {
       };
     }
 
-    if (!(await this.cashierAssigned(userId, scope.license, document.register_id)))
+    if (!(await this.cashierAssigned(userId, scope.license, document.register_id, scope.branch_id)))
       return { status: false, message: ERROR_MESSAGES.UNAUTHORIZED };
 
     if (!document.lock_device_id && acquire) {
@@ -577,7 +592,14 @@ class RegisterRepository {
       if (!branchIdToSave || !licenseToSave || !currentUserIdToSave || !registerId)
         return { status: false, statusCode: 403, message: ERROR_MESSAGES.UNAUTHORIZED };
       const deviceId = String(data.lock_device_id || 'unknown');
-      if (!(await this.cashierAssigned(currentUserIdToSave, licenseToSave, registerId)))
+      if (
+        !(await this.cashierAssigned(
+          currentUserIdToSave,
+          licenseToSave,
+          registerId,
+          branchIdToSave
+        ))
+      )
         return { status: false, statusCode: 403, message: ERROR_MESSAGES.UNAUTHORIZED };
 
       let indexConflict = false;
@@ -909,7 +931,7 @@ class RegisterRepository {
       const conflict = {
         status: false,
         statusCode: 409,
-        message: ERROR_MESSAGES.REGISTER_SESSION_LOCKED,
+        message: 'Register changed. Refresh and review the cash count before closing.',
       };
       const key = data.movement_id ?? String(new ObjectId());
       const incoming = Number(data.in_amount ?? 0);
@@ -937,6 +959,9 @@ class RegisterRepository {
         cashout_description: (data.out_description || '').trim(),
       };
       const replay = (row) => {
+        // A delayed retry cannot reinstate a corrected movement.
+        if (row?.cashMovementVoids?.some((item) => item.entry?.movement_id === key))
+          return conflict;
         const prior = row?.cashInOutDetail?.find((item) => item?.movement_id === key);
         if (!prior) return null;
         if (
@@ -953,7 +978,8 @@ class RegisterRepository {
         };
       };
       const row = await collection.findOne(filter);
-      if (!row) return conflict;
+      if (!row)
+        return { status: false, statusCode: 409, message: ERROR_MESSAGES.REGISTER_SESSION_LOCKED };
       if (
         [data.in_amount, data.out_amount].some(
           (value) => value != null && value !== '' && drawerAmount(value, row) === null
@@ -962,20 +988,38 @@ class RegisterRepository {
         return { status: false, statusCode: 400, message: ERROR_MESSAGES.NOT_VALID_INPUT };
       const previous = replay(row);
       if (previous) return previous;
-      if (outgoing && outgoing > this._expectedCashAtClose(row) + incoming)
+      const money = snapshot(row);
+      if (
+        outgoing &&
+        BigInt(toMinor(outgoing, money)) >
+          BigInt(tally(row, money).get('cash')) + BigInt(toMinor(incoming, money))
+      )
         return {
           status: false,
           statusCode: 409,
           message: 'The cash till does not have enough funds.',
         };
 
+      const legacy = row.cashInOutDetail == null ? movements(row) : [];
       const result = await collection.updateOne(
         {
           ...filter,
-          ...this.journalSnapshot(row, ['cashInOutDetail', 'register_sales', 'opening_float']),
+          ...this.journalSnapshot(row, [
+            'cashInOutDetail',
+            'cashMovementRevision',
+            'cashin_amount',
+            'cashout_amount',
+            'register_sales',
+            'opening_float',
+            'invoice_collections',
+          ]),
         },
         {
-          $push: { cashInOutDetail: cashInOutCollectionData },
+          // A detailed journal supersedes legacy aggregates. Carry them
+          // forward exactly once when appending the first detailed entry.
+          ...(row.cashInOutDetail === null || legacy.length
+            ? { $set: { cashInOutDetail: [...legacy, cashInOutCollectionData] } }
+            : { $push: { cashInOutDetail: cashInOutCollectionData } }),
           $currentDate: { updated_date: true },
         }
       );
@@ -1002,18 +1046,62 @@ class RegisterRepository {
 
       const filter = this.drawerFilter(data.register_id, data.lock_device_id);
       const row = await collection.findOne(filter);
-      const index = Number(data.index);
+      if (!row)
+        return { status: false, statusCode: 409, message: ERROR_MESSAGES.REGISTER_SESSION_LOCKED };
+      const index =
+        typeof data.index === 'number' ||
+        (typeof data.index === 'string' && /^\d+$/.test(data.index))
+          ? Number(data.index)
+          : NaN;
       const entries = row?.cashInOutDetail;
       const conflict = {
         status: false,
         statusCode: 409,
-        message: ERROR_MESSAGES.REGISTER_SESSION_LOCKED,
+        message: 'Register changed. Refresh and review the cash count before closing.',
       };
-      if (!Number.isInteger(index) || !entries?.[index]) return conflict;
+      // Positions remain stable on append. Any correction invalidates
+      // every previously displayed position, including on old tills.
+      const revision = row?.cashMovementRevision ?? 0;
+      const entry = entries?.[index];
+      if (
+        !Number.isSafeInteger(index) ||
+        index < 0 ||
+        !entry ||
+        entry.legacy_summary ||
+        !Number.isSafeInteger(revision) ||
+        (data.movement_revision ?? 0) !== revision ||
+        (data.movement_id != null && entry.movement_id !== data.movement_id)
+      )
+        return conflict;
+
+      const hasIn = Number(entry.cashin_amount) > 0;
+      const hasOut = Number(entry.cashout_amount) > 0;
+      const type = data.type ?? (hasIn && !hasOut ? 'in' : hasOut && !hasIn ? 'out' : null);
+      if (type === 'in' ? !hasIn : type !== 'out' || !hasOut) return conflict;
+      const corrected = entries.slice();
+      if (hasIn && hasOut) {
+        // A legacy row can appear in both tables. Correct only the selected side.
+        const side = type === 'in' ? 'cashin' : 'cashout';
+        corrected[index] = { ...entry, [side + '_amount']: 0, [side + '_description']: '' };
+      } else {
+        corrected.splice(index, 1);
+      }
       const result = await collection.updateOne(
-        { ...filter, cashInOutDetail: { $eq: entries } },
+        { ...filter, ...this.journalSnapshot(row, ['cashInOutDetail', 'cashMovementRevision']) },
         {
-          $set: { cashInOutDetail: entries.filter((_, i) => i !== index) },
+          $set: { cashInOutDetail: corrected },
+          $inc: { cashMovementRevision: 1 },
+          $push: {
+            cashMovementVoids: {
+              entry,
+              index,
+              type,
+              revision,
+              actor_id: filter.current_user_id,
+              lock_device_id: filter.lock_device_id,
+              voided_at: new Date(),
+            },
+          },
           $currentDate: { updated_date: true },
         }
       );
@@ -1196,6 +1284,9 @@ class RegisterRepository {
         correctionRevision = session.payment_correction_revision;
         journal = this.journalSnapshot(session, [
           'cashInOutDetail',
+          'cashMovementRevision',
+          'cashin_amount',
+          'cashout_amount',
           'countedAmount',
           'invoice_collections',
           'opening_float',
@@ -1299,7 +1390,7 @@ class RegisterRepository {
           register_status: REGISTER_STATUS.OPENED,
         },
         {
-          projection: fields,
+          projection: { ...fields, cashMovementRevision: 1, cashin_amount: 1, cashout_amount: 1 },
           sort: { date: -1 },
         }
       );
@@ -1316,6 +1407,7 @@ class RegisterRepository {
       const summary = reconciliation(document);
       const simplifiedDoc = BaseModel.simplifyFields(document, { timeZone: this.model.timeZone });
       simplifiedDoc.reconciliation = summary;
+      if (document.cashInOutDetail == null) simplifiedDoc.cashInOutDetail = movements(document);
       simplifiedDoc.paymentTally = Object.fromEntries(
         summary.rows.map(({ method, expected }) => [
           method.charAt(0).toUpperCase() + method.slice(1),

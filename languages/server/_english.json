@@ -282,6 +282,7 @@
     "src/models/branch.model.js"
   ],
   "Branch access required": [
+    "src/models/receiving.model.js",
     "src/routes/wording.routes.js"
   ],
   "Branch added successfully": [
@@ -513,6 +514,9 @@
   "Choose discount or markup quotation pricing.": [
     "src/repositories/quote.repository.js",
     "src/repositories/settings.repository.js"
+  ],
+  "Choose either setup or pack replacement.": [
+    "src/services/install.service.js"
   ],
   "Claim failed": [
     "app.js"
@@ -1301,6 +1305,9 @@
   "Item ID and new item name are required": [
     "src/repositories/stock-log.repository.js"
   ],
+  "Item access denied.": [
+    "src/routes/items.routes.js"
+  ],
   "Item not found": [
     "src/repositories/item.repository.js"
   ],
@@ -1886,6 +1893,7 @@
     "src/models/user.model.js"
   ],
   "Please sign in again.": [
+    "src/middleware/auth.js",
     "src/routes/auth-utils.routes.js"
   ],
   "Please wait a minute before sending another message.": [
@@ -2058,6 +2066,9 @@
   ],
   "Register changed. Refresh and review the cash count before closing.": [
     "src/repositories/register.repository.js"
+  ],
+  "Registers have changed. Reload the branch before saving.": [
+    "src/utils/branch-register-edit.js"
   ],
   "Reminders are off": [
     "src/services/credit.service.js"
@@ -2256,6 +2267,9 @@
   "Session filter debug completed": [
     "src/controllers/dashboard.controller.js"
   ],
+  "Settings permission is required.": [
+    "src/routes/settings.routes.js"
+  ],
   "Settings permission required": [
     "src/services/customer-messaging-options.js"
   ],
@@ -2271,6 +2285,9 @@
   ],
   "Sign in to hold a course.": [
     "src/repositories/sale.repository.js"
+  ],
+  "Sign-out could not be confirmed. Check this device before leaving it.": [
+    "src/controllers/users.controller.js"
   ],
   "Something went wrong!": [
     "src/middleware/errorHandler.js"
@@ -2562,6 +2579,9 @@
   "The outlet total differs from the displayed bill. Review prices and charges before saving.": [
     "src/services/sale.service.js"
   ],
+  "The parked sale changed. Refresh sales.": [
+    "src/repositories/sale.repository.js"
+  ],
   "The sale behind this invoice was not found": [
     "src/services/invoice-sync.js"
   ],
@@ -2619,6 +2639,9 @@
   ],
   "This action is not enabled for your account. Ask an owner to review Ask Posnic Access & actions and your normal module permissions.": [
     "src/controllers/ask-posnic.controller.js"
+  ],
+  "This branch is unavailable on this device.": [
+    "src/services/user.service.js"
   ],
   "This category details already exist in our system": [
     "src/models/customer-category.model.js",
@@ -2940,6 +2963,9 @@
   "Use 8-20 characters, without spaces at the beginning or end.": [
     "src/controllers/users.controller.js",
     "src/repositories/user.repository.js"
+  ],
+  "Use a different name for each register, with at least 3 characters.": [
+    "src/utils/branch-register-edit.js"
   ],
   "Use a short invoice message with only the listed fields. The PDF or link is added automatically.": [
     "src/controllers/whatsapp.controller.js"

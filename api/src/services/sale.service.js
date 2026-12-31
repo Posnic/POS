@@ -1900,6 +1900,24 @@ const processSale = async (
       if (existing) return await savedAnswer(existing._id, existing.sales_id, true);
     }
 
+    // Another process may have reserved the last units for this same request
+    // after prepare() but before its receipt became visible. Recheck the full
+    // scoped payload only on a definite shortage, after releasing our reservations.
+    const concurrentReceipt = async () => {
+      if (!submissionDb) return null;
+      for (const delay of [0, 40, 120, 240]) {
+        if (delay) await new Promise((resolve) => setTimeout(resolve, delay));
+        const existing = await require('./desktop-submission').lookup(
+          submissionDb,
+          { branchId, license: licenseId },
+          String(userId || ''),
+          extensionSubmission || submittedPayload
+        );
+        if (existing) return savedAnswer(existing._id, existing.sales_id, true);
+      }
+      return null;
+    };
+
     let seatingAttempt = null;
     let seatingDb = null;
     const useSeating =
@@ -1937,8 +1955,11 @@ const processSale = async (
         }
       }
       if (insufficientItems.length > 0) {
+        const receipt = await concurrentReceipt();
+        if (receipt) return receipt;
         return {
           status: false,
+          stockRejected: true,
           data: insufficientItems,
           message: 'Your sales item quantity is mismatched.',
         };
@@ -1983,7 +2004,10 @@ const processSale = async (
         if (!isTracked || doc.negative_stock === true) continue;
         const key = String(doc._id);
         const request = stockRequests.get(key) || { doc, quantity: 0, itemName: '' };
-        request.quantity += qty;
+        request.quantity =
+          context.counterCheckout && saleProcess === 'Hold' && !extensionStock
+            ? require('../helpers/selling-units').stockBalance(request.quantity, qty)
+            : request.quantity + qty;
         request.itemName = request.itemName || item.item_name || doc.name || '';
         stockRequests.set(key, request);
       }
@@ -2001,8 +2025,11 @@ const processSale = async (
         if (!reserved) {
           if (!(await releaseStock())) return uncertainRelease();
           const latest = await itemRepository.findItemById(request.doc._id);
+          const receipt = await concurrentReceipt();
+          if (receipt) return receipt;
           return {
             status: false,
+            stockRejected: true,
             data: [
               {
                 item_id: String(request.doc._id),
@@ -2117,6 +2144,21 @@ const processSale = async (
           if (!checkout)
             throw new Error('Register changed before payment. Refresh the register and try again.');
         }
+        if (
+          context.counterCheckout &&
+          saleProcess === 'Hold' &&
+          stockReservations.size &&
+          !extensionStock
+        ) {
+          finalSaleData._id = finalSaleData._id || new ObjectId();
+          await require('./parked-stock').record(
+            await BaseModel.getDb(),
+            finalSaleData._id,
+            finalSaleData,
+            stockReservations
+          );
+          finalSaleData.parked_stock_local = true;
+        }
         result = await salesRepository.createSaleUnique(
           finalSaleData,
           async () => {
@@ -2192,7 +2234,7 @@ const processSale = async (
       // in between. Mongoose applies these conditions at the actual save too.
       // A hydration default was not stored on a legacy document: compare
       // absence rather than requiring that synthesized default in MongoDB.
-      doc.$where = { ...(doc.$where || {}) };
+      doc.$where = { ...(doc.$where || {}), parked_release_pending: { $exists: false } };
       for (const field of [
         'payment_correction_pending',
         'payment_corrections',
@@ -5161,9 +5203,10 @@ module.exports = {
     salesRepository.paginate(filter, options, { SaleModel: getModel(SaleModel) }),
   getLegacySaleDetails: async (id, { SaleModel } = {}) =>
     salesRepository.getLegacyDetails(id, { SaleModel: getModel(SaleModel) }),
-  deleteSales: async (ids, { SaleModel, requireRecycleBackup } = {}) =>
+  deleteSales: async (ids, { SaleModel, requireRecycleBackup, expectedHold } = {}) =>
     salesRepository.deleteSales(ids, {
       SaleModel: getModel(SaleModel),
       ...(requireRecycleBackup ? { requireRecycleBackup: true } : {}),
+      ...(expectedHold ? { expectedHold: true } : {}),
     }),
 };

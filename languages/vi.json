@@ -1,4 +1,9 @@
 {
+  "lang_branch_finish_sale": "Hoàn tất hoặc tạm giữ giao dịch trước khi đổi chi nhánh.",
+  "lang_branch_request_queued": "Đang chờ trên máy này. Sẽ gửi khi đồng bộ trực tuyến trở lại.",
+  "lang_counter_acknowledge": "Xác nhận đã nhận",
+  "lang_counter_acknowledged": "Đã xác nhận",
+  "lang_counter_messages": "Tin nhắn cho quầy",
   "lang_lv_subitems": "create → Tự động tạo SKU còn thiếu. update → Item_SKU = sản phẩm gốc · Item_SKU + SubItem_SKU = biến thể.",
   "lang_lv_1_change_n_unchanged": "Thay đổi 1 · Không thay đổi {n}",
   "lang_lv_1_change_saved": "Đã lưu · Thay đổi 1",

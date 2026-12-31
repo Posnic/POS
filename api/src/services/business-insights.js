@@ -124,6 +124,8 @@ const saleProjection = (customers = false) => ({
   sale_process: 1,
   payment_status: 1,
   sales_total: 1,
+  currencyCode: 1,
+  currencyDigits: 1,
   items_return_total: 1,
   items_return: 1,
   training: 1,

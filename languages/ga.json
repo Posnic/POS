@@ -1,4 +1,9 @@
 {
+  "lang_branch_finish_sale": "Críochnaigh an díolachán nó cuir ar feitheamh é sula n-athraíonn tú brainse.",
+  "lang_branch_request_queued": "Sa scuaine ar an scipéad seo. Seolfar é nuair a atosóidh an sioncronú.",
+  "lang_counter_acknowledge": "Deimhnigh go bhfuarthas é",
+  "lang_counter_acknowledged": "Deimhnithe",
+  "lang_counter_messages": "Teachtaireachtaí don chuntar",
   "lang_lv_subitems": "create → Gintear SKUanna ar iarraidh go huathoibríoch. update → Item_SKU = príomhtháirge · Item_SKU + SubItem_SKU = leagan.",
   "lang_lv_1_change_n_unchanged": "Athruithe 1 · Gan aon athrú {n}",
   "lang_lv_1_change_saved": "Sábháilte · Athruithe 1",

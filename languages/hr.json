@@ -1,4 +1,9 @@
 {
+  "lang_branch_finish_sale": "Dovršite prodaju ili je stavite na čekanje prije promjene poslovnice.",
+  "lang_branch_request_queued": "Na čekanju na ovoj blagajni. Slanje nakon nastavka sinkronizacije.",
+  "lang_counter_acknowledge": "Potvrdi primitak",
+  "lang_counter_acknowledged": "Primitak potvrđen",
+  "lang_counter_messages": "Poruke za blagajnu",
   "lang_lv_subitems": "create → SKU koji nedostaje generira se automatski. update → Item_SKU = glavni proizvod · Item_SKU + SubItem_SKU = varijanta.",
   "lang_lv_1_change_n_unchanged": "Promjene 1 · Nema promjene {n}",
   "lang_lv_1_change_saved": "Sačuvano · Promjene 1",

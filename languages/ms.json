@@ -1,4 +1,9 @@
 {
+  "lang_branch_finish_sale": "Selesaikan atau tangguhkan jualan sebelum menukar cawangan.",
+  "lang_branch_request_queued": "Menunggu pada mesin ini. Akan dihantar apabila penyegerakan kembali dalam talian.",
+  "lang_counter_acknowledge": "Sahkan penerimaan",
+  "lang_counter_acknowledged": "Penerimaan disahkan",
+  "lang_counter_messages": "Mesej kaunter",
   "lang_lv_subitems": "create → SKU kosong dijana secara automatik. update → Item_SKU = produk induk · Item_SKU + SubItem_SKU = varian.",
   "lang_lv_1_change_n_unchanged": "Perubahan 1 · Tiada perubahan {n}",
   "lang_lv_1_change_saved": "Disimpan · Perubahan 1",

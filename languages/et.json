@@ -1,4 +1,9 @@
 {
+  "lang_branch_finish_sale": "Enne filiaali vahetamist lõpeta müük või pane see ootele.",
+  "lang_branch_request_queued": "Selle kassa järjekorras. Saadetakse sünkroonimise taastumisel.",
+  "lang_counter_acknowledge": "Kinnita kättesaamine",
+  "lang_counter_acknowledged": "Kättesaamine kinnitatud",
+  "lang_counter_messages": "Kassa teated",
   "lang_lv_subitems": "create → Puuduvad SKU-d luuakse automaatselt. update → Item_SKU = põhitoode · Item_SKU + SubItem_SKU = variant.",
   "lang_lv_1_change_n_unchanged": "Muudatused 1 · Muudatusi pole {n}",
   "lang_lv_1_change_saved": "Salvestatud · Muudatused 1",

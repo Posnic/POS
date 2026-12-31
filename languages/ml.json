@@ -1,4 +1,9 @@
 {
+  "lang_branch_finish_sale": "ശാഖ മാറ്റുന്നതിന് മുമ്പ് വിൽപ്പന പൂർത്തിയാക്കുക അല്ലെങ്കിൽ താൽക്കാലികമായി നിർത്തുക.",
+  "lang_branch_request_queued": "ഈ യന്ത്രത്തിൽ കാത്തിരിക്കുന്നു. സമന്വയം പുനരാരംഭിക്കുമ്പോൾ അയയ്ക്കും.",
+  "lang_counter_acknowledge": "ലഭിച്ചതായി സ്ഥിരീകരിക്കുക",
+  "lang_counter_acknowledged": "ലഭിച്ചതായി സ്ഥിരീകരിച്ചു",
+  "lang_counter_messages": "കൗണ്ടറിലേക്കുള്ള സന്ദേശങ്ങൾ",
   "lang_lv_subitems": "create → ഒഴിവുള്ള SKU സ്വയം സൃഷ്ടിക്കും. update → Item_SKU = പ്രധാന ഉൽപ്പന്നം · Item_SKU + SubItem_SKU = വകഭേദം.",
   "lang_lv_1_change_n_unchanged": "മാറ്റങ്ങൾ 1 · മാറ്റമില്ല {n}",
   "lang_lv_1_change_saved": "സംരക്ഷിച്ചു · മാറ്റങ്ങൾ 1",

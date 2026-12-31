@@ -23,7 +23,15 @@ const projection = {
   item_status: 1,
   del_status: 1,
   track_inventory: 1,
-  available_quantity: 1,
+  // A balance can be written before its adjustment journal. Keep the item in
+  // coverage, but withhold that quantity until the journal has been posted.
+  available_quantity: {
+    $cond: [
+      { $eq: [{ $ifNull: ['$pending_stock_journals', []] }, []] },
+      '$available_quantity',
+      null,
+    ],
+  },
   reorder_point: 1,
 };
 const reasons = new Set(STOCK_REASONS);

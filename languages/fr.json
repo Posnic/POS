@@ -1,4 +1,9 @@
 {
+  "lang_branch_finish_sale": "Terminez la vente ou mettez-la en attente avant de changer de magasin.",
+  "lang_branch_request_queued": "En attente sur cette caisse. Envoi dès la reprise de la synchronisation.",
+  "lang_counter_acknowledge": "Confirmer la réception",
+  "lang_counter_acknowledged": "Réception confirmée",
+  "lang_counter_messages": "Messages de caisse",
   "lang_lv_choose_each_field_once_and_name_every_attr": "Sélectionnez chaque champ une seule fois et nommez chaque attribut.",
   "lang_lv_apply_changes": "Appliquer les modifications",
   "lang_lv_branch_changed_reopen_linked_variants": "Le point de vente a changé. Rouvrez les variantes liées.",

@@ -1270,25 +1270,64 @@ receivingSchema.statics.receivingReportPage = async function (value, options = {
   try {
     const BaseModel = require('./base.model');
     const { ObjectId } = require('mongodb');
+    const license = value.license ?? BaseModel.license;
+    const asId = (id) => {
+      if (
+        typeof id !== 'string' &&
+        !(id instanceof ObjectId) &&
+        !(id instanceof mongoose.Types.ObjectId)
+      )
+        return null;
+      const hex = String(id);
+      return /^[a-f0-9]{24}$/i.test(hex) ? new ObjectId(hex) : null;
+    };
+    const licenseId = asId(license);
+    const branchIds = Array.isArray(value.branchid) ? value.branchid.map(asId) : [];
+    if (!licenseId || !branchIds.length || branchIds.includes(null)) {
+      return { status: false, data: null, message: 'Branch access required' };
+    }
     const baseModel = new BaseModel('receivings');
-    const fromDate = baseModel.startingDate(
-      value.starting_date,
-      BaseModel.currentTimeZone || 'Asia/Kolkata'
-    );
-    const toDate = baseModel.endingDate(
-      value.ending_date,
-      BaseModel.currentTimeZone || 'Asia/Kolkata'
-    );
-    const branchIds = [];
-    if (Array.isArray(value.branchid)) {
-      value.branchid.forEach((id) => {
-        if (id && ObjectId.isValid(id)) branchIds.push(new ObjectId(id));
-      });
-    }
-    let licenseId = value.license || BaseModel.license;
-    if (typeof licenseId === 'string' && ObjectId.isValid(licenseId)) {
-      licenseId = new ObjectId(licenseId);
-    }
+    const moment = require('moment-timezone');
+    const branches = await baseModel.getCollection('branches');
+    const outlets = await branches
+      .find({ _id: { $in: branchIds }, license: licenseId }, { projection: { time_zone: 1 } })
+      .toArray();
+    const zones = new Map(outlets.map((b) => [String(b._id), b.time_zone]));
+    const zoneFor = (id) => {
+      const zone =
+        zones.get(String(id)) || BaseModel.currentTimeZone || process.env.DEFAULT_TIMEZONE;
+      return zone && moment.tz.zone(zone) ? zone : 'UTC';
+    };
+    // Use each outlet's clock for both the picker and the displayed purchase.
+    const boundary = (input, zone, end) => {
+      const text = String(input || '').trim();
+      const local = moment.tz(
+        text,
+        [
+          'YYYY/MM/DD h:mm A',
+          'YYYY/MM/DD hh:mm A',
+          'YYYY/M/D h:mm A',
+          'YYYY/MM/DD HH:mm',
+          'YYYY/MM/DD',
+          'YYYY-MM-DD',
+        ],
+        'en',
+        true,
+        zone
+      );
+      if (!local.isValid()) return new Date(input);
+      return (end ? local.endOf(text.includes(':') ? 'minute' : 'day') : local).toDate();
+    };
+    const windows = branchIds.map((branch_id) => {
+      const zone = zoneFor(branch_id);
+      return {
+        branch_id,
+        date: {
+          $gte: boundary(value.starting_date, zone, false),
+          $lte: boundary(value.ending_date, zone, true),
+        },
+      };
+    });
 
     // Match PHP receivingReportPage behaviour:
     //   - Only include receiving_status in ['Received', 'PartialReturn']
@@ -1306,13 +1345,11 @@ receivingSchema.statics.receivingReportPage = async function (value, options = {
         receiving_status: { $nin: ['Open', 'Cancelled', 'FullReturn'] },
       },
       {
-        date: { $gte: fromDate, $lte: toDate },
+        $or: windows,
+        license: licenseId,
         'items.item_quantity': { $gt: 0 },
       },
     ];
-    if (licenseId) {
-      andConditions[1].license = licenseId;
-    }
     const literal = (text) => new RegExp(text.replace(/[.*+?^${}()|[\]\\]/g, '\\$&'), 'i');
     if (value.search)
       andConditions.push({
@@ -1398,7 +1435,12 @@ receivingSchema.statics.receivingReportPage = async function (value, options = {
         current_page: page,
         total_pages: Math.ceil(total / limit),
         per_page: limit,
-        list: results,
+        list: results.map((row) => ({
+          ...row,
+          string_date: formatDate(row.date || row.created_date || row.updated_date, {
+            timeZone: zoneFor(row.branch_id),
+          }),
+        })),
       },
     };
   } catch (error) {

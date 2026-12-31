@@ -1,4 +1,9 @@
 {
+  "lang_branch_finish_sale": "Prieš keisdami filialą užbaikite arba atidėkite pardavimą.",
+  "lang_branch_request_queued": "Šios kasos eilėje. Bus išsiųsta atnaujinus sinchronizavimą.",
+  "lang_counter_acknowledge": "Patvirtinti gavimą",
+  "lang_counter_acknowledged": "Gavimas patvirtintas",
+  "lang_counter_messages": "Kasos pranešimai",
   "lang_lv_subitems": "create → Trūkstami SKU sukuriami automatiškai. update → Item_SKU = pagrindinė prekė · Item_SKU + SubItem_SKU = variantas.",
   "lang_lv_1_change_n_unchanged": "Pokyčiai 1 · Jokių pokyčių {n}",
   "lang_lv_1_change_saved": "Išsaugotas · Pokyčiai 1",

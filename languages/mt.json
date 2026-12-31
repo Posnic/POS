@@ -1,4 +1,9 @@
 {
+  "lang_branch_finish_sale": "Temm il-bejgħ jew poġġih fuq stennija qabel tibdel il-fergħa.",
+  "lang_branch_request_queued": "Fil-kju fuq dan ir-reġistru. Tintbagħat meta terġa’ tibda s-sinkronizzazzjoni.",
+  "lang_counter_acknowledge": "Ikkonferma li rċevejt",
+  "lang_counter_acknowledged": "Riċevuta kkonfermata",
+  "lang_counter_messages": "Messaġġi għall-kaxxier",
   "lang_lv_subitems": "create → L-SKU neqsin jinħolqu awtomatikament. update → Item_SKU = prodott ewlieni · Item_SKU + SubItem_SKU = varjant.",
   "lang_lv_1_change_n_unchanged": "Bidliet 1 · L-ebda bidla {n}",
   "lang_lv_1_change_saved": "Salvat · Bidliet 1",

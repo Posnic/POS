@@ -38,6 +38,8 @@ const fields = [
   'order_state',
   'payment_status',
   'sales_total',
+  'currencyCode',
+  'currencyDigits',
   'items',
   'updated_date',
   'cancel_requested',
@@ -49,7 +51,7 @@ const fields = [
   'is_training',
 ];
 const projection = Object.fromEntries(fields.map((k) => [k, 1]));
-function review(sale, ctx, lines) {
+function review(sale, ctx, lines, branch) {
   if (
     !ctx.orderDecision ||
     !lines?.length ||
@@ -73,7 +75,7 @@ function review(sale, ctx, lines) {
     return null;
   const snapshot = fields.map((key) => sale[key]);
   const revision = createHash('sha256')
-    .update(JSON.stringify([ctx.accountId, sale._id, snapshot]))
+    .update(JSON.stringify([ctx.accountId, sale._id, branch.currency, branch.currencyDigits, snapshot]))
     .digest('hex');
   return { revision };
 }
@@ -117,7 +119,12 @@ async function decide(db, access, user, id, body, authenticate) {
     live.accountId !== ctx.accountId ||
     live.businessId !== ctx.businessId ||
     !live.orderDecision ||
-    !live.branches.some((branch) => branch.id === body.branchId)
+    !live.branches.some(
+      (branch) =>
+        branch.id === body.branchId &&
+        branch.currency === detail.currency &&
+        branch.currencyDigits === detail.currencyDigits
+    )
   )
     fail(403);
   const result = await applyOrderDecision({
