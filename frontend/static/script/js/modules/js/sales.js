@@ -13894,12 +13894,12 @@ $('#tendered_amount').on('keyup keydown', function () {
         return sales.SaleAction === 'add' && !sales.paymentOnlyMode && sales.saleProcess !== 'KOT'
             && !$('#extraDisc').prop('disabled') && !$('#extraDisc').hasClass('editable-disabled') && !$('input#extraDisc').length;
     }
-    function start() {
+    function start(replaceDiscount = false) {
         if (!available() || dialog.open || editing) return false;
         digits = Number(sales.currencyDigits ?? 2);
         scale = 10 ** digits;
         original = snapshot();
-        return original.payable > 0;
+        return original.payable > 0 || (replaceDiscount && original.base > 0 && Number(original.value) > 0);
     }
     $('#bill_discount_adjust').on('click', function () {
         if (!start()) return;
@@ -13916,11 +13916,13 @@ $('#tendered_amount').on('keyup keydown', function () {
         return /^(?:\d+|\d*\.\d+)$/.test(raw) && (raw.split('.')[1] || '').length <= digits
             ? minor(raw) : NaN;
     }
-    function reduction(due) {
+    function reduction(due, replaceDiscount = false) {
         const availableGoods = minor(original.base - original.promos);
         const fixed = minor(original.base - original.promos + original.fees) - due;
-        const valid = Number.isSafeInteger(fixed) && fixed > 0 && fixed <= availableGoods
-            && due > 0 && due < original.payable && (!original.round || due % scale === 0);
+        // Pay Total replaces the current discount. Only the separate add-discount dialog
+        // must always reduce the current payable amount.
+        const valid = Number.isSafeInteger(fixed) && fixed >= 0 && fixed <= availableGoods
+            && due > 0 && (replaceDiscount || (fixed > 0 && due < original.payable)) && (!original.round || due % scale === 0);
         return valid ? { due, fixed } : null;
     }
     function preview() {
@@ -13995,7 +13997,7 @@ $('#tendered_amount').on('keyup keydown', function () {
         if (cancel) return;
         const due = parseAmount(raw);
         if (due === original.payable) return;
-        const change = reduction(due);
+        const change = reduction(due, true);
         if (!change) {
             error.text($('#bill_invalid').text()).prop('hidden', false);
             return;
@@ -14017,12 +14019,12 @@ $('#tendered_amount').on('keyup keydown', function () {
         }
     }
     function editTotal() {
-        if (editing || !field.length || !start() || !mayEditTotal()) return;
+        if (editing || !field.length || !start(true) || !mayEditTotal()) return;
         editing = true;
         $('#sales_new_item_name').data('autocomplete')?.hide?.();
         error.prop('hidden', true);
         total.prop('hidden', true);
-        field.val(format(original.payable)).prop('hidden', false).trigger('focus').trigger('select');
+        field.val(original.payable > 0 ? format(original.payable) : '').prop('hidden', false).trigger('focus').trigger('select');
     }
     $('#pay_total_hide, #pay_hide').on('dblclick', editTotal);
     total.on('keydown', function (event) {

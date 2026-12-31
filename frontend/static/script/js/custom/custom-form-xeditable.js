@@ -63,8 +63,11 @@ $(document).ready(function () {
             if ($.trim(value) === '') {
                 return 'Discount cannot be empty';
             }
-            if (isNaN(value) || value < 0) {
+            if (!Number.isFinite(Number(value)) || value < 0) {
                 return 'Please enter a valid number';
+            }
+            if (!$('#percentIcon').hasClass('d-none') && Number(value) > 100) {
+                return ($('#bill_invalid').text() || 'Enter a valid amount.') + ' (0–100%)';
             }
         },
         success: function (response, newValue) {

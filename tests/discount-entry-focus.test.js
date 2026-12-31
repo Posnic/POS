@@ -44,4 +44,11 @@ test('the first keystroke replaces the discount and a second keystroke appends',
   type('0');
   assert.equal(input.value, '10');
   assert.equal($('#other').val(), 'Notes');
+  $('body').append('<span id="percentIcon"></span>');
+  const validate = $('a#extraDisc').data('editable').options.validate;
+  assert.match(validate('200'), /100%/);
+  assert.equal(validate('100'), undefined);
+  assert.equal(validate('16.67'), undefined);
+  $('#percentIcon').addClass('d-none');
+  assert.equal(validate('200'), undefined);
 });
