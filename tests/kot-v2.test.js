@@ -468,3 +468,129 @@ test('late branch settings resume only the same visible kitchen link once', asyn
         } finally { h.close(); }
     }
 });
+
+for (const uncertain of [false,true,'overlap']) test('capacity rejection '+(uncertain==='overlap'?'with occupancy details keeps an uncertain request':uncertain?'after a lost response keeps the original request':'retains ten guests and dishes for a new table'),async()=>{
+ const h=setup();
+ try{
+  h.app.showDataTablePage();await flush();await h.click('table');await h.click('add');
+  h.search()({item_id:'new',selling_price:10,item_name:'Naan'},1,()=>{});
+  const d=h.app.state.draft;
+  Object.assign(d,{saleId:null,table:'6',tableId:'t6',guests:10,dineType:'Dine-in',customer:{name:'Guest',phone:'123'}});
+  d.items[0].item_description='No onion';
+  const original=JSON.stringify(d.items),key=d.key;
+  const get=h.w.PosnicPro.get;
+  h.w.PosnicPro.get=(opts,done,fail)=>get(opts,result=>{
+   if(opts.url==='captain/v1/tables')for(const table of result.data.tables)table.max_capacity=table.id==='t6'?5:10;
+   done(result);
+  },fail);
+  setup.failure=true;
+  if(uncertain){
+   setup.failureResponse={message:'Connection interrupted'};
+   await h.click('send');
+   assert.ok(d.intent);
+  }
+  setup.failureResponse={message:'Choose a table with enough seats.',data:{state:'table_capacity_exceeded',capacity:5,...(uncertain==='overlap'?{table_number:'6',open_orders:1}:{})}};
+  await h.click('send');
+  const change=h.w.document.querySelector('[data-action=changeDraftTable]');
+  if(uncertain){
+   assert.ok(d.intent);assert.equal(d.key,key);assert.equal(change,null);
+   const requests=h.calls.filter(c=>c.method==='post');
+   assert.equal(requests.length,2);assert.deepEqual(requests[0].body,requests[1].body);
+   return;
+  }
+  assert.equal(d.intent,undefined);assert.ok(change);
+  assert.match(h.w.document.querySelector('.kv2-table-conflict').textContent,/5/);
+  await h.click('changeDraftTable');
+  const modal=h.w.document.querySelector('dialog');
+  assert.equal(modal.querySelector('[name=guests]').value,'10');
+  assert.equal(h.w.document.activeElement,modal.querySelector('[value=t7]'));
+  modal.querySelector('[value=t7]').checked=true;
+  modal.querySelector('form').dispatchEvent(new h.w.Event('submit',{cancelable:true}));await flush();
+  assert.equal(d.tableId,'t7');assert.equal(d.guests,10);assert.notEqual(d.key,key);
+  assert.equal(d.customer.name,'Guest');assert.equal(d.customer.phone,'123');
+  assert.equal(JSON.stringify(d.items),original);assert.equal(d.tableConflict,undefined);
+  assert.equal(h.calls.filter(c=>c.method==='post').length,1);
+  setup.failure=false;
+  await h.click('send');
+  const requests=h.calls.filter(c=>c.method==='post');
+  assert.equal(requests.length,2);
+  const sent=requests[1].body;
+  assert.equal(sent.kiosk_table_id,'t7');assert.equal(sent.person_count,10);
+  assert.equal(sent.customer_name,'Guest');assert.equal(sent.customerMobile,'123');
+  assert.deepEqual(sent.items,requests[0].body.items);
+  assert.equal(sent.items[0].item_description,'No onion');
+  assert.notEqual(sent.idempotencyKey,requests[0].body.idempotencyKey);
+ }finally{setup.failure=false;setup.failureResponse=null;h.close();}
+});
+
+test('capacity rejection is immediate for ten guests on a five-seat table and clears after correction',async()=>{
+ const h=setup();
+ try{
+  const get=h.w.PosnicPro.get;
+  h.w.PosnicPro.get=(opts,done,fail)=>get(opts,result=>{
+   if(opts.url==='captain/v1/tables')for(const table of result.data.tables)table.max_capacity=5;
+   done(result);
+  },fail);
+  h.app.showDataTablePage();await flush();await h.click('new');
+  const modal=h.w.document.querySelector('.kv2-seating-dialog');
+  const guests=modal.querySelector('[name=guests]');
+  modal.querySelector('[value=t7]').click();
+  guests.value='10';guests.dispatchEvent(new h.w.Event('input',{bubbles:true}));
+  assert.equal(guests.checkValidity(),false);assert.match(guests.validationMessage,/Maximum seats · 5/);
+  assert.equal(guests.getAttribute('aria-invalid'),'true');
+  const warning=modal.querySelector('[role=alert]');
+  assert.equal(guests.getAttribute('aria-describedby'),warning.id);
+  assert.match(warning.textContent,/Maximum seats · 5/);
+  assert.match(modal.querySelector('.kv2-over-capacity small').textContent,/Maximum seats · 5/);
+  guests.value='5';guests.dispatchEvent(new h.w.Event('input',{bubbles:true}));
+  assert.equal(guests.checkValidity(),true);assert.equal(guests.hasAttribute('aria-invalid'),false);
+  assert.equal(warning.textContent,'');
+  modal.querySelector('[data-guests="10"]').click();
+  assert.match(warning.textContent,/Maximum seats · 5/);
+  modal.querySelector('[data-guests="5"]').click();
+  assert.equal(warning.textContent,'');
+  assert.equal(h.calls.some(c=>c.method==='post'),false);
+ }finally{h.close();}
+});
+
+for (const typed of [true,false]) test('resolved capacity protects draft '+(typed?'for typed table':'after seats fall before Next'),async()=>{
+ const h=setup();
+ try {
+  h.app.showDataTablePage();await flush();await h.click('table');await h.click('add');
+  h.search()({item_id:'new',selling_price:10,item_name:'Naan'},1,()=>{});
+  const d=h.app.state.draft;
+  Object.assign(d,{saleId:null,table:'6',tableId:'t6',guests:10,dineType:'Dine-in',customer:{name:'Guest',phone:'123'}});
+  d.items[0].item_description='No onion';
+
+  setup.failure=true;
+  setup.failureResponse={message:'Table 6 already has an open order. Add to it, or settle it first.'};
+  await h.click('send');
+  setup.failure=false;
+  const snapshot=JSON.stringify(d);
+  let limit=typed?5:10;
+  const get=h.w.PosnicPro.get;
+  h.w.PosnicPro.get=(opts,done,fail)=>get(opts,result=>{
+   if(opts.url==='captain/v1/tables'){
+    const table=result.data.tables.find(t=>t.id==='t7');
+    table.tableorder_value='Patio 7';table.max_capacity=limit;
+    result.data.tables.push({id:'t8',tableorder_value:'Garden 2',status:'available',max_capacity:12});
+   }
+   done(result);
+  },fail);
+  await h.click('changeDraftTable');
+  const modal=h.w.document.querySelector('.kv2-seating-dialog');
+  const submit=async()=>{modal.querySelector('form').dispatchEvent(new h.w.Event('submit',{cancelable:true}));await flush();};
+  if(typed){
+   const custom=modal.querySelector('[name=custom]');
+   custom.value='  patio 7  ';custom.dispatchEvent(new h.w.Event('input',{bubbles:true}));
+  }else modal.querySelector('[value=t7]').click();
+  limit=5;
+  await submit();
+  assert.equal(d.tableId,'t6');assert.equal(JSON.stringify(d),snapshot);
+  assert.match(modal.querySelector('[role=alert]').textContent+' '+modal.querySelector('[name=guests]').validationMessage,/5/);
+  modal.querySelector('[value=t8]').click();await submit();
+  assert.equal(d.tableId,'t8');assert.equal(d.guests,10);
+  assert.equal(d.customer.name,'Guest');assert.equal(d.items[0].item_description,'No onion');
+  assert.equal(h.calls.filter(c=>c.method==='post').length,1);
+ }finally{setup.failure=false;setup.failureResponse=null;h.close();}
+});
