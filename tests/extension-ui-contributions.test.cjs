@@ -141,3 +141,13 @@ test('signed guides accept bounded text and no additional behavior', () => {
     assert.throws(() => read(invalid), /extension_sale_guide_invalid/);
   }
 });
+
+test('sale guide labels reject embedded C0, delete and bidi controls while preserving translated text', () => {
+  const guide = title => uiContributions({
+    saleGuide: { version: 1, translations: { en: { title, steps: ['Review'] } } },
+  }, true);
+  for (const code of [...Array(32).keys(), 127, 0x202a, 0x202e, 0x2066, 0x2069]) {
+    assert.throws(() => guide('a' + String.fromCharCode(code) + 'b'), /extension_sale_guide_invalid/);
+  }
+  assert.equal(guide('Café 茶').saleGuide.en.title, 'Café 茶');
+});

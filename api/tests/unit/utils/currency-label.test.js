@@ -86,8 +86,10 @@ describe('checkout currency on sign-in and branch switch', () => {
   test('every stored signup label yields the catalog symbol and preserves a chosen text code', () => {
     for (const { value, symbol, text } of require('../../../src/json/currency.json').currency) {
       expect(checkoutCurrency({ currency: value }).currency_type).toBe(symbol.trim());
-      expect(checkoutCurrency({ currency: symbol, currency_type: text, currency_text: value }).currency_type)
-        .toBe(text.trim());
+      expect(
+        checkoutCurrency({ currency: symbol, currency_type: text, currency_text: value })
+          .currency_type
+      ).toBe(text.trim());
     }
   });
 
@@ -101,8 +103,16 @@ describe('checkout currency on sign-in and branch switch', () => {
     [{ currency_text: 'US Dollar / USD or $' }, '$', 2],
     [{ currency_type: '  ', currency_code: 'CLF' }, 'CLF', 4],
     [{ currency_type: '<i>', currency: 'EUR', currency_digits: 3 }, 'EUR', 3],
+    ...Array.from({ length: 32 }, (_, code) => [
+      { currency_type: 'x' + String.fromCharCode(code) + 'y', currency: 'EUR' },
+      'EUR',
+      2,
+    ]),
     [{}, '', 2],
   ])('reads %j without writing to the branch', (branch, sign, digits) => {
-    expect(checkoutCurrency(Object.freeze(branch))).toEqual({ currency_type: sign, checkout_currency_digits: digits });
+    expect(checkoutCurrency(Object.freeze(branch))).toEqual({
+      currency_type: sign,
+      checkout_currency_digits: digits,
+    });
   });
 });
