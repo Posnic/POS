@@ -2176,3 +2176,97 @@ test('held mobile payments stay unresolved across replay and settings recovery',
   assert.equal(await quantity(), before - 2);
   assert.equal(await db.collection('sales').countDocuments(), invoices + 1);
 });
+
+test(
+  'settings distinguishes held receipts from visible interrupted sales without clearing unsaved settings',
+  { skip: !process.env.MOBILE_PLAYWRIGHT_PATH },
+  async (t) => {
+    const journal = db.collection('mobile_sales');
+    const held = Array.from({ length: 105 }, (_, i) => ({
+      _id: '00000000' + String(i).padStart(56, '0'),
+      license: branch.license,
+      branchId: branch._id,
+      userId: user._id,
+      state: 'pending',
+      policyReview: true,
+      sale: { receipt: 'HOLD-' + i },
+    }));
+    const foreign = {
+      ...held[0],
+      _id: '0'.repeat(63) + 'a',
+      branchId: new ObjectId(),
+      sale: { receipt: 'FOREIGN' },
+    };
+    await journal.insertMany([...held, foreign]);
+    const interrupted = async (name) => {
+      const paid = sale({ receipt: name });
+      await assert.rejects(
+        mobile.ingest(
+          { ...req, body: { idempotencyKey: paid.id, sale: paid } },
+          {
+            afterEffects: () => {
+              throw Error('stop before completion');
+            },
+          }
+        ),
+        /stop before completion/
+      );
+      return journal.findOne({ 'sale.id': paid.id });
+    };
+    const eligible = await interrupted('RESUME-VISIBLE');
+    const { chromium, expect } = require(
+      process.env.MOBILE_PLAYWRIGHT_PATH.replace(/playwright$/, '@playwright/test')
+    );
+    const browser = await chromium.launch({ headless: true });
+    t.after(() => browser.close());
+    const context = await browser.newContext({ viewport: { width: 1024, height: 760 } });
+    await context.addCookies([
+      { name: 'jwt', value: token, url: base, httpOnly: true, sameSite: 'Lax' },
+    ]);
+    const page = await context.newPage();
+    await page.goto(base + '/mobile-pos-setup');
+    const recover = page.locator('#recover'),
+      list = page.locator('#attention');
+    await expect(list.locator('p')).toHaveCount(100);
+    await page.locator('#till').fill('QA unsaved');
+    const section = page.locator('#attention-section');
+    await section.screenshot({ path: path.join(output, 'held-only.png') });
+    await expect(recover).toBeHidden();
+    const more = page.locator('#attention-more');
+    await expect(more).toBeVisible();
+    await more.click();
+    await expect(list).toContainText('RESUME-VISIBLE');
+    await expect(list).not.toContainText('FOREIGN');
+    await expect(list.locator('p').filter({ hasText: 'HOLD-' })).toHaveCount(105);
+    await expect(recover).toBeEnabled();
+    await expect(list.locator('p').filter({ hasText: 'RESUME-VISIBLE' })).toBeInViewport();
+    await section.screenshot({ path: path.join(output, 'mixed.png') });
+    for (const journals of [null, [], [eligible._id, eligible._id], ['$bad'], [{}]])
+      assert.equal((await call('/mobile/v1/recover', { journals })).status, 400);
+    const hidden = await interrupted('NOT-IN-VIEW');
+    const facts = () =>
+      Promise.all(
+        ['sales', 'stocklogs', 'items', 'cashregister'].map((n) =>
+          db.collection(n).find().sort({ _id: 1 }).toArray()
+        )
+      );
+    const before = await facts();
+    const resumed = page.waitForResponse((r) => r.url().endsWith('/mobile/v1/recover'));
+    await recover.click();
+    const response = await resumed;
+    assert.equal(response.status(), 200);
+    assert.equal((await response.json()).recovered, 1);
+    await expect(page.locator('#till')).toHaveValue('QA unsaved');
+    assert.equal((await journal.findOne({ _id: eligible._id })).state, 'complete');
+    assert.deepEqual(await journal.findOne({ _id: hidden._id }), hidden);
+    assert.deepEqual(await facts(), before);
+    assert.equal(
+      await journal.countDocuments({
+        _id: { $in: held.map((r) => r._id) },
+        state: 'pending',
+        policyReview: true,
+      }),
+      held.length
+    );
+  }
+);
