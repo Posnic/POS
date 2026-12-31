@@ -115,18 +115,19 @@ function permitted(req, prefs) {
   );
 }
 
-async function answer(req, question, prefs) {
+async function answer(req, question, prefs, revision) {
   const direct =
     !req.body.cart_review &&
     !req.body.checkout_draft &&
     !perUnit(question) &&
     namedEstimate(question);
   const previous =
-    !direct &&
-    req.body.conversation_id &&
-    !req.body.cart_review &&
-    !req.body.checkout_draft &&
-    (await platform.previousAnswer(req, req.body.conversation_id, { requireLastMessage: true }));
+    revision?.previous ||
+    (!direct &&
+      req.body.conversation_id &&
+      !req.body.cart_review &&
+      !req.body.checkout_draft &&
+      (await platform.previousAnswer(req, req.body.conversation_id, { requireLastMessage: true })));
   const unit = perUnit(question);
   let product = require('./ai-assist-product-context').productForRead(req, previous);
   const quote =
@@ -258,11 +259,10 @@ async function answer(req, question, prefs) {
     'pos',
     { requireStock: false }
   );
-  const { currency, header, tax } = priceBasket(
-    branch,
-    lines,
-    direct ? direct.rate : basket ? previous.quote_basis.rate : (ref.quote?.rate ?? 0)
-  );
+  const rate =
+    revision?.rate ??
+    (direct ? direct.rate : basket ? previous.quote_basis.rate : (ref.quote?.rate ?? 0));
+  const { currency, header, tax } = priceBasket(branch, lines, rate);
   if (
     lines.length !== refs.length ||
     (!fresh &&
@@ -316,7 +316,11 @@ async function answer(req, question, prefs) {
           ' × ' +
           lines[0].item_name +
           (unit && lines[0].unit ? ' (' + lines[0].unit + ')' : '')) +
-      (direct?.rate ? ' · ' + direct.rate + '% off' : '') +
+      (revision
+        ? ' · ' + rate + '% off · Total ' + format(money.toMinor(header.salesTotalForDoc, currency))
+        : direct?.rate
+          ? ' · ' + rate + '% off'
+          : '') +
       ' · Estimated gross profit ' +
       format(profit) +
       ' · Margin ' +
@@ -334,25 +338,28 @@ async function answer(req, question, prefs) {
     ...data,
     quote_profit: true,
     // Keep the original quoted count intact for subsequent checkout.
-    basket_context: direct?.rate
-      ? [
-          {
-            ...ref,
-            quote: {
-              mode: 'discount',
-              rate: direct.rate,
-              basis: quoteBasis(branch, lines[0], currency),
+    basket_context:
+      direct?.rate || (revision && !basket)
+        ? [
+            {
+              ...ref,
+              quote: {
+                mode: 'discount',
+                rate,
+                basis: quoteBasis(branch, lines[0], currency),
+              },
             },
-          },
-        ]
+          ]
+        : fresh
+          ? refs
+          : previous.basket_context,
+    ...(revision && basket
+      ? { quote_basis: { ...previous.quote_basis, rate } }
       : fresh
-        ? refs
-        : previous.basket_context,
-    ...(fresh
-      ? { quote_basis: quoteBasis(branch, lines[0], currency) }
-      : previous.quote_basis
-        ? { quote_basis: previous.quote_basis }
-        : {}),
+        ? { quote_basis: quoteBasis(branch, lines[0], currency) }
+        : previous.quote_basis
+          ? { quote_basis: previous.quote_basis }
+          : {}),
   });
   return { ...data, conversation_id };
 }

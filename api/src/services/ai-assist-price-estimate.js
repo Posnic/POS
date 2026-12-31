@@ -3519,6 +3519,23 @@ async function fromChat(req, question, prefs, selected, previousTurn, comparison
   const simulation =
     readPrice && (taxComparison.parse(text, true) || (await clarification.request(req, text)));
   let comparison = simulation?.scenario || selected?.comparison;
+  // A hypothetical discount after an earnings question revises the estimate.
+  // Explicit price requests and named products stay on the normal quote path.
+  if (
+    readPrice &&
+    req.assistAccess.cloud &&
+    req.body.conversation_id &&
+    comparison?.mode === 'discount' &&
+    Number.isFinite(comparison.rate) &&
+    simulation.prompt === 'How much for them including tax' &&
+    /^(?:please )?what if (?:we|i) (?:give|offer|apply) /i.test(text)
+  ) {
+    const prior = await platform.previousAnswer(req, req.body.conversation_id, {
+      requireLastMessage: true,
+    });
+    if (prior?.quote_profit && prior.intent === 'price_estimate')
+      return quoteProfit.answer(req, question, prefs, { previous: prior, rate: comparison.rate });
+  }
   const count =
     readPrice && !simulation && req.body.conversation_id && productPrice.possibleCount(text);
   let detail =

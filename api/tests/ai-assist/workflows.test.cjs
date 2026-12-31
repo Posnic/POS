@@ -91565,6 +91565,37 @@ test('Current margin refreshes acquisition cost without reporting the outlet net
  assert.match((await ask('How much do we make on each Coke?')).answer,/recorded purchase cost/);
 });
 
+test('A hypothetical discount after profit retains earnings, updates the rate and leaves prices alone',async()=>{
+ const {id}=await discountedQuoteFixture();
+ const start=await ask('How much would I earn selling 3 Coke at 10% discount?');
+ const next=question=>post('ask',{question,conversation_id:start.conversation_id});
+ const revised=await next('What if we give 5% off?');
+ assert.match(revised.answer,/3 × Coke.*5% off.*134\.52.*profit INR 37\.92.*Margin 33\.58%/);
+ assert.match((await next('profit per unit?')).answer,/12\.64/);
+ const restored=await next('What if I offer a 0% discount?');
+ assert.match(restored.answer,/3 × Coke.*141\.60.*profit INR 45\.00/);
+ assert.match((await next('profit per unit?')).answer,/15\.00/);
+ const price=await next('How much with 5% off?');
+ assert.match(price.answer,/134\.52/);
+ assert.doesNotMatch(price.answer,/gross profit/);
+ assert.equal((await db.collection('items').findOne({_id:id})).selling_price,40);
+ assert.equal(await db.collection('sales').countDocuments(scope),0);
+});
+
+test('A mixed quote discount after a margin question carries the revised amount to payment review',async()=>{
+ const {quote}=await mixedProfitFixture();
+ const chat=await quote();
+ await chat('what is my margin on that?');
+ const discounted=await chat('What if I give a 10% discount?');
+ assert.match(discounted.answer,/2 lines.*152\.46.*profit INR 52\.06.*37\.71%/);
+ await chat('bill them');
+ const review=await chat('card');
+ assert.equal(review.receipt_summary?.total,152.46,review.answer);
+ assert.equal(review.receipt_summary.discount_percent,10);
+ assert.equal(await db.collection('sales').countDocuments(scope),0);
+ await post('cash-sales/'+review.cash_review+'/cancel',{revision:0});
+});
+
 test('Spoken earnings questions respect the assigned selling unit and discount without a sale',async()=>{
  await discountedQuoteFixture();
  await db.collection('items').updateOne({...scope,name:'Coke'},{$set:{unit:'Bottle'}});
