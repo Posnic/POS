@@ -52950,7 +52950,15 @@ test('sales grouping replies use only the last offered choices, outlet and perio
     ['2','employee_performance','yesterday'],
     ['by category last month','category_performance','last_month'],
     ['customers this week','customer_breakdown','week'],
-    ['option 3 today','outlet_comparison','today']
+    ['option 3 today','outlet_comparison','today'],
+    ['option two','employee_performance','yesterday'],
+    ['2nd','employee_performance','yesterday'],
+    ['go with the second one','employee_performance','yesterday'],
+    ['number 3','outlet_comparison','yesterday'],
+    ['go with customer','customer_breakdown','yesterday'],
+    ['show by customer','customer_breakdown','yesterday'],
+    ['the last one','category_performance','yesterday'],
+    ['today the second option','employee_performance','today']
   ]){
     const menu=await ask(query);
     const row=await reply(menu,word);
@@ -52963,6 +52971,17 @@ test('sales grouping replies use only the last offered choices, outlet and perio
     if(word==='customer')assert.deepEqual(row.presentation.rows,[['Yesterday shopper','INR 320.00',1]]);
     assert(!row.proposal&&!row.action);
   }
+  const subset=await reply(await ask(query),'by customer and category');
+  assert.equal(subset.intent,'clarification');
+  assert.deepEqual(subset.suggestions,['Show sales by customer yesterday','Show sales by category yesterday']);
+  const last=await reply(subset,'the last one');
+  assert.equal(last.intent,'category_performance');
+  assert.equal(last.period,'yesterday');
+  const all=await reply(await ask(query),'all four this month');
+  assert.equal(all.suggestions.length,4);
+  const second=await reply(all,'option two');
+  assert.equal(second.intent,'employee_performance');
+  assert.equal(second.period,'month');
   const reversed=await ask('Show sales by category or customer last week');
   const first=await reply(reversed,'first');
   assert.equal(first.intent,'category_performance');
@@ -52975,6 +52994,9 @@ test('sales grouping replies use only the last offered choices, outlet and perio
   const choice=resolver.groupingReply('the third one');
   assert.equal(resolver.resolveGrouping(choice,menu,String(otherBranch)),undefined);
   assert.equal(resolver.resolveGrouping(choice,reversed,String(branch)),undefined);
+  assert.equal(resolver.resolveGrouping(resolver.groupingReply('the last one'),reversed,String(branch)).intent,'customer_breakdown');
+  for(const invalid of ['3rd and delete it','option two and refund','2nd last week today','number 3 or 4','last month','4th bill'])
+    assert.equal(resolver.groupingReply(invalid),undefined,invalid);
   assert.equal(resolver.resolveGrouping(resolver.groupingReply('employee'),reversed,String(branch)),undefined);
   const restricted=await ask(query);
   await users.updateOne({_id:owner},{$set:{'access.dashboard.financials':false,'access.sales.read':false,'access.report.read':false}});
@@ -53012,6 +53034,10 @@ test('report choices follow current module access in new and reopened chats',asy
     login_time:new Date(Date.now()-3*86400000)});
   const partial=await request(grouping);
   assert.deepEqual(partial.suggestions,['Show sales by category yesterday']);
+  const visible=await request(grouping);
+  const only=await post('ask',{question:'the last one',conversation_id:visible.conversation_id},auth);
+  assert.equal(only.intent,'category_performance');
+  assert.equal(only.period,'yesterday');
   assert.deepEqual((await request(earnings)).suggestions,['Show total sales today']);
   const items=await request(inventory);
   assert.deepEqual(items.suggestions,['Show top products this month']);
@@ -95897,4 +95923,21 @@ test('Community purchase budget keeps spoken limits in manual guidance without c
   assert.ok(!r.budget_review&&!r.proposal);
  }
  assert.equal(await db.collection('purchase_orders').countDocuments(scope),0);
+});
+
+test('Community sales grouping menu uses the displayed order and never claims live sales',async()=>{
+ cloud=false;subscriptionState='community';
+ const menu=await ask('Show sales by category or customer last week');
+ assert.deepEqual(menu.suggestions,['Show sales by category last week','Show sales by customer last week']);
+ const last=await post('ask',{question:'the last one',conversation_id:menu.conversation_id});
+ assert.match(last.answer,/Sales Report for last week.*Choose customer/s);
+ assert.ok(!last.presentation&&!last.metrics&&!last.action);
+ const all=await ask('Show sales by customer, employee, branch or category yesterday');
+ const who=await post('ask',{question:'option two',conversation_id:all.conversation_id});
+ assert.match(who.answer,/Employee Reports.*Yesterday/s);
+ assert.ok(!who.presentation&&!who.metrics&&!who.action);
+ const stale=await ask('Show sales by employee or customer yesterday');
+ const follow=question=>post('ask',{question,conversation_id:stale.conversation_id});
+ await follow('How to find low stock?');
+ assert.doesNotMatch((await follow('option two')).answer,/Choose customer/);
 });

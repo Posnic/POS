@@ -1205,12 +1205,51 @@ class AskPosnicController {
         let payment = requestedPayment;
         let day = payment?.day || shorthand?.salesDay || shorthand?.employeeDay;
         const reports = require('../services/ai-assist-report-capabilities');
+        const canGroup = !req.body.period && !req.body.cart_review && !req.body.checkout_draft;
+        let menu = canGroup && conversation.groupingMenu(question);
+        const choice =
+          canGroup &&
+          !menu &&
+          req.body.conversation_id &&
+          preferences.store_conversations &&
+          conversation.groupingReply(question);
+        let chosen, menuPrior;
+        if (choice) {
+          menuPrior = await platform.previousAnswer(req, req.body.conversation_id, {
+            requireLastMessage: true,
+          });
+          chosen = conversation.resolveGrouping(choice, menuPrior, branch, true);
+          if (chosen?.salesGrouping) menu = chosen;
+        }
+        if (menu) {
+          const conversation_id = await platform.saveMessage(
+            req,
+            req.body.conversation_id,
+            'user',
+            {
+              question: originalQuestion,
+            }
+          );
+          const data = {
+            intent: 'help',
+            mode: 'directory',
+            answer: 'Which sales report should I help you open?',
+            suggestions: menu.suggestions,
+            conversation_id,
+          };
+          await platform.saveMessage(req, conversation_id, 'assistant', {
+            ...data,
+            manual_sales_day: { branch, grouping: true },
+          });
+          return res.json({ type: 'success', data });
+        }
+        if (chosen) day = chosen.period;
         const regroup =
           !req.body?.period &&
           (conversation.cashierRanking.test(question.trim())
             ? { dimension: 'employee' }
             : conversation.groupingReply(question, false));
-        let group;
+        let group = chosen?.intent;
         if (
           !day &&
           !req.body?.period &&
@@ -1231,9 +1270,11 @@ class AskPosnicController {
           const change =
             conversation.paymentChange(question) || conversation.manualMeasureChange(question);
           if (selected || change || shorthand?.group || regroup) {
-            const prior = await platform.previousAnswer(req, req.body.conversation_id, {
-              requireLastMessage: true,
-            });
+            const prior = choice
+              ? menuPrior
+              : await platform.previousAnswer(req, req.body.conversation_id, {
+                  requireLastMessage: true,
+                });
             const saved = prior?.manual_sales_day;
             if (saved?.branch === branch) {
               payment = selected

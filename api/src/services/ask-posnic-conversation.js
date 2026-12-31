@@ -161,6 +161,18 @@ const cashierRanking =
   /^(?:and |so )?(?:which|what) (?:cashier|employee|staff member) (?:sold (?:the )?most|had (?:the )?(?:highest sales|most revenue))[?!.]*$/i;
 const groupingChoices =
   /^(?:show |give me |list )?(?:sales|revenue) by ((?:customer|employee|category|branch)(?:(?:,\s*(?:or )?| or )(?:customer|employee|category|branch))+)(?: (today|yesterday|(?:last|this) (?:week|month|year)))?[?.!]*$/i;
+function groupingMenu(question) {
+  const choices = groupingChoices.exec(question);
+  if (choices)
+    return {
+      salesGrouping: true,
+      clarification: 'How would you like to group sales?',
+      suggestions: [
+        ...new Set(choices[1].toLowerCase().match(/customer|employee|category|branch/g)),
+      ].map((key) => 'Show sales by ' + key + (choices[2] ? ' ' + choices[2] : '')),
+    };
+}
+
 function groupingReply(question, menu = true) {
   const text = question
     .trim()
@@ -174,34 +186,74 @@ function groupingReply(question, menu = true) {
     parts[1]
   );
   if (prefix && parts[2]) return;
-  const subject = (prefix?.[2] || parts[1])
+  const choice = (prefix?.[2] || parts[1])
     .replace(/^(?:can you |could you |please )/, '')
     .replace(
       /^(?:and |now )?(?:show (?:me|it)|break (?:it|that) down|(?:group|split) (?:it|that)) /,
       ''
     )
+    .replace(/^show by /, 'by ');
+  const selected = menu
+    ? choice.replace(/^(?:go with|choose|select|let['’]s (?:go with|use)|i['’]ll take) /, '')
+    : choice;
+  const subject = selected
     .replace(/^(?:do |show )?(?:the )?same(?: thing| report)? (?:for each|for|by|per) /, 'by ')
     .replace(/^(?:and |now )?([a-z]+)[ -]?wise$/, 'by $1');
-  const ordinal =
-    menu && /^(?:the |option )?(first|second|third|fourth|[1-4])(?: one)?$/.exec(parts[1]);
-  if (ordinal) {
-    const words = ['first', 'second', 'third', 'fourth'];
-    return { position: Number(ordinal[1]) || words.indexOf(ordinal[1]) + 1, when: parts[2] };
+  if (menu) {
+    const pair =
+      /^(?:by )?(customer|employee|branch|category) (?:and|&) (?:by )?(customer|employee|branch|category)$/.exec(
+        selected
+      );
+    if (pair || /^(?:both|all(?: of them| four| three)?|all options)$/.test(selected))
+      return { multiple: pair ? pair.slice(1) : [], when: prefix?.[1] || parts[2] };
+    const ordinal =
+      /^(?:the )?(?:(?:option|number|choice) )?(first|second|third|fourth|last|1st|2nd|3rd|4th|[1-4])(?: one| option| choice)?$/.exec(
+        selected
+      );
+    const numbered = /^(?:option|number|choice) (one|two|three|four)$/.exec(selected);
+    const when = prefix?.[1] || parts[2];
+    if (ordinal?.[1] === 'last') return { last: true, when };
+    if (ordinal || numbered) {
+      const words = numbered
+        ? ['one', 'two', 'three', 'four']
+        : ['first', 'second', 'third', 'fourth'];
+      const token = (ordinal || numbered)[1];
+      return { position: Number(token[0]) || words.indexOf(token) + 1, when };
+    }
   }
   const dimension = regroup.exec(subject) || (menu && regroup.exec('by ' + subject));
   if (dimension) return { dimension: dimension[2], when: prefix?.[1] || parts[2] };
 }
 
-function resolveGrouping(reply, previous, branch) {
+function resolveGrouping(reply, previous, branch, manual = false) {
   if (
     !reply ||
-    previous?.intent !== 'clarification' ||
-    !previous.sales_grouping ||
-    previous.grouping_branch !== branch ||
+    (manual
+      ? previous?.intent !== 'help' ||
+        previous.manual_sales_day?.branch !== branch ||
+        !previous.manual_sales_day?.grouping
+      : previous?.intent !== 'clarification' ||
+        !previous.sales_grouping ||
+        previous.grouping_branch !== branch) ||
     !Array.isArray(previous.suggestions)
   )
     return;
   const { salesGrouping } = require('./ai-assist-report-capabilities');
+  if (reply.multiple) {
+    const suggestions = [];
+    for (const label of previous.suggestions) {
+      const key = /^Show sales by (customer|employee|branch|category)\b/.exec(label)?.[1];
+      if (!key || (reply.multiple.length && !reply.multiple.includes(key))) continue;
+      suggestions.push(reply.when ? 'Show sales by ' + key + ' ' + reply.when : label);
+    }
+    if (suggestions.length < 2) return;
+    return {
+      salesGrouping: true,
+      clarification: 'Each breakdown is a separate report. Which should I show first?',
+      suggestions,
+    };
+  }
+  const position = reply.last ? previous.suggestions.length : reply.position;
   const wanted = reply.dimension && salesGrouping('sales by ' + reply.dimension);
   for (const [index, label] of previous.suggestions.entries()) {
     const match =
@@ -210,7 +262,7 @@ function resolveGrouping(reply, previous, branch) {
       );
     if (!match) continue;
     const intent = salesGrouping('sales by ' + match[1]);
-    if (!intent || (reply.position ? index + 1 !== reply.position : intent !== wanted)) continue;
+    if (!intent || (position ? index + 1 !== position : intent !== wanted)) continue;
     const when = reply.when || match[2] || 'today';
     return {
       intent,
@@ -812,15 +864,8 @@ function resolve(question, previous, { community = false } = {}) {
       ),
     };
   }
-  const choices = groupingChoices.exec(question);
-  if (choices)
-    return {
-      salesGrouping: true,
-      clarification: 'How would you like to group sales?',
-      suggestions: [
-        ...new Set(choices[1].toLowerCase().match(/customer|employee|category|branch/g)),
-      ].map((key) => 'Show sales by ' + key + (choices[2] ? ' ' + choices[2] : '')),
-    };
+  const menu = groupingMenu(question);
+  if (menu) return menu;
   const grouping = groupingReply(question, false);
   const rank = cashierRanking.test(question.trim());
   if (
@@ -1697,6 +1742,7 @@ function operationChoice(question) {
 }
 
 module.exports = {
+  groupingMenu,
   groupingReply,
   cashierRanking,
   resolveGrouping,
