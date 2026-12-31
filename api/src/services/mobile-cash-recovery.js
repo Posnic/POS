@@ -34,7 +34,7 @@ function handsetOwns(req, c, entry) {
   return (
     entry?.state === 'complete' &&
     !Object.hasOwn(entry, 'policyReview') &&
-    !entry.drawer &&
+    !Object.hasOwn(entry, 'drawer') &&
     entry.sale?.payment?.method === 'cash' &&
     !!entry.serverId &&
     entry._id === mobile.hash([c.license, c.branchId, req.handsetDevice, entry.sale.id].join(':'))
@@ -141,7 +141,9 @@ function recordedRefund(bill, c, review, amount) {
 // remaining line keys the handset can check this review but cannot submit a new one.
 async function offerRecovery(req, c, page, pending) {
   if (!eligible(req, c)) return;
-  const candidates = page.filter((row) => pending.has(row._id) && handsetOwns(req, c, row));
+  const candidates = page.filter(
+    (row) => (pending.has(row._id) || row.cashHistory?.length) && handsetOwns(req, c, row)
+  );
   if (!candidates.length) return;
   const bills = await req.db
     .collection('sales')
@@ -157,6 +159,28 @@ async function offerRecovery(req, c, page, pending) {
   for (const row of candidates) {
     const claim = pending.get(row._id);
     const bill = linked.get('mobile:' + row._id);
+    if (!claim) {
+      // Completed recoveries are history only. Do not grant a new return action.
+      const ids = [];
+      for (const saved of row.cashHistory) {
+        const amount = Math.round(saved.amount * 100);
+        const outcome = saved.outcome;
+        if (
+          !Number.isSafeInteger(amount) ||
+          amount <= 0 ||
+          amount > row.sale.total ||
+          amount / 100 !== saved.amount ||
+          saved.payload?.sales_id !== String(row.serverId) ||
+          outcome?.review !== String(saved._id) ||
+          outcome.amount !== amount
+        )
+          continue;
+        const proof = recordedRefund(bill, c, outcome.review, amount);
+        if (proof && proof.returnId === outcome.returnId) ids.push(proof.returnId);
+      }
+      if (ids.length) row.recordedIds = ids;
+      continue;
+    }
     if (!recordedRefund(bill, c, claim.review, claim.amount)) continue;
     const ids = bill.items_return.map((r) => r?.returnArray?.returnId);
     if (ids.every(Boolean)) row.returnIds = ids.map(String);

@@ -854,17 +854,19 @@ async function pendingCashReviews(req, c, page) {
         userId: c.userId,
         device: req.handsetDevice,
         journal: { $in: owned.map((row) => row._id) },
-        state: 'processing',
+        state: req.query.cashRecovery === '1' ? { $in: ['processing', 'complete'] } : 'processing',
         transfer: null,
         replacement: null,
       },
-      { projection: { journal: 1, amount: 1, 'payload.sales_id': 1 } }
+      { projection: { journal: 1, amount: 1, state: 1, outcome: 1, 'payload.sales_id': 1 } }
     )
     .toArray();
   for (const row of owned) {
     const matches = claims.filter((claim) => claim.journal === row._id);
-    if (matches.length !== 1) continue;
-    const [claim] = matches;
+    row.cashHistory = matches.filter((claim) => claim.state === 'complete');
+    const active = matches.filter((claim) => claim.state === 'processing');
+    if (active.length !== 1) continue;
+    const [claim] = active;
     const amount = Math.round(claim.amount * 100);
     if (
       claim.payload?.sales_id !== id(row.serverId) ||
@@ -930,7 +932,10 @@ async function receipts(req) {
     .toArray();
   const page = rows.slice(0, 50);
   const pending = await pendingCashReviews(req, c, page);
-  if (pending.size && req.query?.cashRecovery === '1') {
+  if (
+    req.query?.cashRecovery === '1' &&
+    (pending.size || page.some((row) => row.cashHistory?.length))
+  ) {
     await require('./mobile-cash-recovery').offerRecovery(req, c, page, pending);
   }
   return {
@@ -942,6 +947,7 @@ async function receipts(req) {
       ...(row.returnIds
         ? { returnJournal: row._id, returnIds: row.returnIds, canExchange: false }
         : {}),
+      ...(row.recordedIds ? { returnIds: row.recordedIds } : {}),
       ...(pending.has(row._id) ? { pendingRefund: pending.get(row._id) } : {}),
       receipt: row.sale.receipt,
       createdAt: row.sale.createdAt,
