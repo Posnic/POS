@@ -64,9 +64,14 @@ module.exports = async function appTrial(
   assert.equal(rows.length, development ? 200 : 300);
   assert.equal(new Set(rows.map((row) => row.id)).size, rows.length);
   assert.ok(rows.every((row) => /^B[0-9]{3}$/.test(row.id)));
+  const coverage = require('./app-coverage.cjs')(rows, manifest.model);
   fs.mkdirSync(root);
   const ai = require('../../../src/services/ai.service');
   const invoke = ai.PROVIDERS.bedrock;
+  const client = require('./trial-budget.cjs').trialClient(
+    require('../../../src/services/bedrock-provider')
+  );
+  if (client) t.after(() => client.destroy());
   Object.assign(process.env, {
     POSNIC_MANAGED_AI_PROVIDER: 'bedrock',
     POSNIC_AI_ASSIST_INCLUDED_BEDROCK: '1',
@@ -142,7 +147,7 @@ module.exports = async function appTrial(
     const start = performance.now();
     try {
       assert.equal(input.model, manifest.model);
-      const answer = await invoke(input);
+      const answer = await invoke(input, client);
       Object.assign(event, { text: answer.text, input: answer.tokensIn, output: answer.tokensOut });
       return answer;
     } catch (e) {
@@ -198,11 +203,14 @@ module.exports = async function appTrial(
       )
     );
     save(row.id, current);
-    require('./verify-inference.cjs')(current);
+    coverage.record(current);
     if (row.id.endsWith('0')) console.log('HTTP', row.id);
     if (row.expected.startsWith('!')) assert.deepEqual(await snapshot(), before);
   }
   const after = await snapshot();
   save('after', after);
   assert.deepEqual(after, before);
+  const totals = coverage.summary();
+  save('coverage', totals);
+  console.log('Signed-in responses', totals);
 };
