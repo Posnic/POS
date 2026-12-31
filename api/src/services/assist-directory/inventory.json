@@ -979,6 +979,7 @@
 ["get","/mobile/v1/catalogue/{version}/{page}","get_mobile_v1_catalogue_version_page"],
 ["post","/mobile/v1/sales","post_mobile_v1_sales"],
 ["post","/mobile/v1/upi","post_mobile_v1_upi"],
+["post","/mobile/v1/returns/status","post_mobile_v1_returns_status"],
 ["post","/mobile/v1/returns/preview","post_mobile_v1_returns_preview"],
 ["post","/mobile/v1/approvals/price","post_mobile_v1_approvals_price"],
 ["post","/mobile/v1/returns/confirm","post_mobile_v1_returns_confirm"],
