@@ -22,6 +22,22 @@ const { buildBillPayload } = require('../../src/helpers/bill-payload');
 
 const bill = (branch) => buildBillPayload({ items: [] }, branch);
 
+test('thermal bills keep the percentage separate from the discount amount', () => {
+  const sale = {
+    items: [],
+    extra_discount: 16.6666666667,
+    extra_discount_type: 'percent',
+    sale_extra_discount: 200,
+    discount: 0,
+  };
+  expect(buildBillPayload(sale)).toMatchObject({
+    discount: 200,
+    discountPercent: sale.extra_discount,
+    percentageAmount: 200,
+  });
+  expect(bill({}).discountPercent).toBeNull();
+});
+
 describe('the footer a shop typed', () => {
   test('REACHES THE BILL', () => {
     expect(bill({ footer_print: 'Thanking You / Visit Again' }).footer).toBe(

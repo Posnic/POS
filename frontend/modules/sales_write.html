@@ -630,7 +630,13 @@
                                                     <span class="pull-right"><span
                                                             class="sign display-currency"></span>&nbsp;<span
                                                             class="sales_price_fields"
-                                                            id='sales_new_grand_total'>0.00</span></span>
+                                                            id='sales_new_grand_total' tabindex="0" role="button"
+                                                            title="Edit Discount" data-t-title="lang_edit_discount">0.00</span>
+                                                        <input hidden id="sale_pay_target" inputmode="decimal" autocomplete="off"
+                                                            aria-label="Pay Total" data-t-aria-label="lang_paytotal_title"
+                                                            aria-describedby="sale_pay_error" class="form-control form-control-sm">
+                                                    </span>
+                                                    <small hidden id="sale_pay_error" role="alert" class="text-danger"></small>
                                                 </td>
 
                                                 <td class="payable-total customer-display-hide pay_amount_total"

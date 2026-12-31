@@ -230,3 +230,15 @@ test('rubbish in gives a usable zero rather than NaN on a receipt', () => {
   assert.strictEqual(formatQty('abc', true), '0');
   assert.strictEqual(formatQty(undefined, true), '0');
 });
+
+test('minus reaching zero on a new sale uses the existing remove action only once', () => {
+  for (const quantity of ['1', '0']) {
+    const { PosnicPro } = boot({ weighed: false, quantity });
+    const removed = [];
+    PosnicPro.sales.SaleAction = 'add';
+    PosnicPro.sales.paymentOnlyMode = false;
+    PosnicPro.sales.removeAddsalesLineRowItems = id => removed.push(id);
+    PosnicPro.sales.quantity.qtyIncreaseDecrease('7', 0, 'false', 'true');
+    assert.deepEqual(removed, ['7']);
+  }
+});
