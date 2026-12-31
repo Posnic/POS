@@ -52962,6 +52962,8 @@ test('Spoken report grouping in Community keeps manual report directions',async(
  assert.match((await next('Who sold the most?')).answer,/Employee Reports.*\n.*Yesterday/);
  assert.match((await next('split it by category')).answer,/Category Reports for yesterday/);
  assert.match((await next('today instead')).answer,/Category Reports for today/);
+ assert.match((await next('Who was our top seller yesterday?')).answer,/Employee Reports.*\n.*Yesterday/);
+ assert.match((await next('Who billed the most today?')).answer,/Employee Reports.*\n.*Today/);
  assert.match((await next('Who made the highest sales today?')).answer,/Employee Reports.*\n.*Today/);
  assert.match((await next('Which staff sold most today?')).answer,/Employee Reports.*\n.*Today/);
  assert.match((await next('Who sold the most yesterday?')).answer,/Employee Reports.*\n.*Yesterday/);
@@ -54348,6 +54350,7 @@ test('chat identifies the highest revenue employee per currency and retains ties
   assert.deepEqual(rows[0],['cashier','INR 80.00',2]);
   for(const q of ['who sold the most today?', 'Who did the most sales today?',
     'Who made the highest sales today?', 'who has the highest sales today?',
+    "Who’s our top seller today?", "Who is my top seller today?", "Who billed the most today?",
     'Which staff sold most today?', 'Best salesman today', 'top selling staff today',
     'Who got us the most revenue today?', 'Which cashier sold the most today?']){
     const answer=await ask(q);
@@ -54357,7 +54360,8 @@ test('chat identifies the highest revenue employee per currency and retains ties
   assert.equal((await ask('Who sold the most yesterday?')).presentation.rows.length,0);
   for(const q of ['Who sold the most Coke today?', 'Who sold the most units today?',
     'Which employee sold the most by card today?', 'Who made the highest sales in cash today?',
-    'Which cashier did the most bills today?']){
+    'Which cashier did the most bills today?', 'What is my top seller today?',
+    'Who billed the most for Coke today?']){
     assert.notEqual((await ask(q)).intent,'employee_ranking',q);
   }
   assert.equal((await ask('What is my best selling product today?')).intent,'top_items');
