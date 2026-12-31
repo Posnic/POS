@@ -1157,15 +1157,15 @@ async function plan(req, model, settings, question, prior, saved) {
               ' remains. No order was created.'
             : 'All current needs fit the plan. No order was created.'
           : compact
-            ? (constraints ? constraints + '\n' : strict ? capNote.trimEnd() + '\n' : '') +
+            ? (constraints ? constraints + '\n' : '') +
+              (strict ? capNote.trimEnd() + '\n' : '') +
               code +
               ' ' +
               money(limit - left) +
-              ' of ' +
-              money(limit) +
+              (strict && constraints ? '' : ' of ' + money(limit)) +
               ' planned · ' +
               money(left) +
-              ' left.\n' +
+              (strict && constraints ? ' left. ' : ' left.\n') +
               (missing
                 ? 'Check ' + missing + (missing === 1 ? ' missing cost. ' : ' missing costs. ')
                 : '') +

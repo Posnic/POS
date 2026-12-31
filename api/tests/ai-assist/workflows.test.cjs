@@ -69068,7 +69068,7 @@ test('Counter restock amounts keep the rupee cap and strict limits across suppli
   assert.deepEqual(change.scope.budget.lot,{minimum:1,multiple:2});
   const revised=await follow('under 240rs');
   assert.equal(revised.scope.budget.limit,23999);
-  assert.equal(revised.answer,'Tea Supply · Multiples of 2\nINR 160.00 of 239.99 planned · 79.99 left.\nNo order was created.');
+  assert.equal(revised.answer,'Tea Supply · Multiples of 2\nTo stay under INR 240.00, the maximum is INR 239.99.\nINR 160.00 planned · 79.99 left. No order was created.');
   assert.match(revised.presentation.warning,/To stay under INR 240.00/);
   assert.deepEqual(revised.presentation.rows[0].slice(1),[5,4,'40.00','160.00','Partial']);
   assert.deepEqual(revised.budget_review.products.map(p=>p.id),[String(products[0])]);
