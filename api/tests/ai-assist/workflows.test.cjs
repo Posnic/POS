@@ -52102,6 +52102,58 @@ test('partial purchase returns resolve spoken quantities and keep the original r
   assert.match(missing.answer,/lemonade/i);
   if(process.env.PARTIAL_RETURN_CHAT)fs.writeFileSync(process.env.PARTIAL_RETURN_CHAT,JSON.stringify({prompt,choices:pick.suggestions,review:selected.presentation,receipt:final.receiving_id,units:final.items.map(i=>i.item_quantity),credited:final.items_return_total,excess:excess.answer,missing:missing.answer},null,2));
 });
+async function groupedSalesFixture(t){
+  await useReportTestZone(t,'Asia/Kolkata');
+  const users=db.collection('users');
+  await users.updateOne({_id:owner},{$set:{'access.sales.read':true,'access.report.read':true,'access.dashboard.financials':true,'access.customer.read':true,'access.user.read':true,'access.branch.read':true}});
+  const buyer={...scope,_id:new ObjectId(),name:'Shopper A'};
+  await db.collection('customers').insertOne(buyer);
+  const sale={...scope,customer_id:buyer._id,user_id:owner,sale_process:'Add',payment_status:'Paid'};
+  const yesterday=require('moment-timezone').tz('Asia/Kolkata').subtract(1,'day').startOf('day').toDate();
+  await db.collection('sales').insertMany([
+    {...sale,date:yesterday,sales_total:320,items_total:320,items:[{item_quantity:1,total_amount:320,category_name:'Stationery'}]},
+    {...sale,date:new Date(),sales_total:890,items_total:890,items:[{item_quantity:1,total_amount:890,category_name:'Stationery'}]},
+    {...sale,date:yesterday,branch_id:otherBranch,sales_total:600,items_total:600,items:[{item_quantity:1,total_amount:600,category_name:'Stationery'}]}
+  ]);
+
+  return users;
+}
+test('Sales breakdown follows a changed period across cashier, outlet, category and customer views',async t=>{
+  const users=await groupedSalesFixture(t);
+  const start=await ask('customer-wise sales yesterday');
+  assert.equal(start.intent,'customer_breakdown');
+  assert.deepEqual(start.presentation.rows[0],['Shopper A','INR 320.00',1]);
+  const next=question=>post('ask',{question,conversation_id:start.conversation_id});
+  for(const [question,intent,period,row] of [
+    ['same for employees','employee_performance','yesterday',['admin','INR 320.00',1]],
+    ['now show it by cashier today','employee_performance','today',['admin','INR 890.00',1]],
+    ['show me by branch','outlet_comparison','today',['Test outlet','890.00',1,'890.00']],
+    ['break that down by category','category_performance','today',['Stationery',890,100,1]],
+    ['yesterday by category','category_performance','yesterday',['Stationery',320,100,1]],
+    ['by customer today instead','customer_breakdown','today',['Shopper A','INR 890.00',1]],
+    ['employee wise','employee_performance','today',['admin','INR 890.00',1]],
+    ['by staff for yesterday','employee_performance','yesterday',['admin','INR 320.00',1]]
+  ]){
+    const r=await next(question);
+    assert.equal(r.intent,intent,question+' '+r.answer);
+    assert.equal(r.period,period,question);
+    assert.deepEqual((r.presentation||r.presentations[0]).rows[0],row,question);
+  }
+  await users.updateOne({_id:owner},{$set:{'access.customer.read':false}});
+  await post('ask',{question:'same for customers',conversation_id:start.conversation_id},{status:403});
+});
+test('Grouping fragments never broaden a qualified request or reuse a report after leaving sales',async t=>{
+  await groupedSalesFixture(t);
+  for(const q of ['by employee for cash','by employee yesterday today','same for employees except admin','by employee for another branch']){
+    const r=await ask('show sales by customer yesterday');
+    const answer=await post('ask',{question:q,conversation_id:r.conversation_id});
+    assert.notEqual(answer.intent,'employee_performance',q);
+  }
+  const {conversation_id}=await ask('employee wise sales today');
+  await post('ask',{question:'how to find low stock ?',conversation_id});
+  const stale=await post('ask',{question:'same for employees',conversation_id});
+  assert.notEqual(stale.intent,'employee_performance');
+});
 test('sales grouping replies use only the last offered choices, outlet and period',async t=>{
   await useReportTestZone(t,'Asia/Kolkata');
   const users=db.collection('users');

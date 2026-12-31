@@ -1293,6 +1293,7 @@ function expiryQuery(input) {
 function salesGrouping(question) {
   const q = question
     .toLowerCase()
+    .replace(/\b(customer|employee|cashier|staff|category|branch|outlet)[ -]?wise\b/g, 'by $1')
     .replace(/[?.!]+$/, '')
     .trim();
   // Strip speech fillers and punctuation while retaining names, payment
