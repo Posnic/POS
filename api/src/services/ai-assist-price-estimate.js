@@ -282,6 +282,29 @@ function onHandItem(text) {
     )
   )
     return null;
+  const short =
+    /^(?:do (?:we|you|i) still have|have (?:we|you) still got) (.+?)(?: (?:left|available|in stock|on hand))?$/i.exec(
+      input
+    ) ||
+    /^how many (?:bottles|boxes|cases|cans|packs|packets|cartons|bags|pieces) of (.+?) (?:in stock|on hand|left|do (?:we|i) have)$/i.exec(
+      input
+    ) ||
+    /^(?:is|are) (.+?) available (?:right )?now$/i.exec(input) ||
+    /^(?:do )?(?:we|you|i) have (.+?) (?:right )?now$/i.exec(input) ||
+    /^stock (?!of |for )([\p{L}\p{N}][\p{L}\p{M}\p{N}-]*)$/iu.exec(input) ||
+    /^what(?:['’]s| is) left of (.+)$/i.exec(input) ||
+    /^([\p{L}\p{N}][\p{L}\p{M}\p{N}-]*) stock$/iu.exec(input) ||
+    /^(.+?) (?:stock (?:right now|now|balance|available|evlo)|qty(?: (?:please|pls|plz))?|availability|irukk?a)$/i.exec(
+      input
+    );
+  if (
+    short &&
+    !/[,;+\n]|\b(?:stock|positions?|levels?|reports?|history|valuation|movements?|age?ing|status|summary|details|alerts?|counts|adjustments?|tracking|management|overview|balances?|ledger|logs?|cover|take|turnover|control|budget|reorder|restock|counting|opening|track|manage|view|list|search|sellable|unsold|reserved|pending|incoming|on|in|correct|audit|export|import|warehouse|branch|outlet|dead|zero|out|no|new|fast|slow|negative|under|over|remaining|excess|closing|available|minimum|maximum|safety|value|move|receive|transfer|count|physical|damaged|items?|products?|all|low|current|our|my|any|how|when|where|why|who|which|what|check|show|find|see|update|add|remove|edit|change|set|reduce|increase|adjust|sell|buy|order|supplier|customer|cash|invoice|bill|payments?|refund|due|discount|price|total|sales?|for|enough|and|or|then|from|before|after|today|tomorrow|it|this|that|them|these|those)\b/i.test(
+      short[1]
+    )
+  ) {
+    return validStockName(short[1].trim());
+  }
   const match =
     capacity ||
     /^(?:(?:check|show(?: me)?|what(?:'s| is)|(?:what|how) about|how (?:to|(?:do|can) (?:i|we)) (?:check|see|find|view)|what(?:'s| is) the process for checking)\s+)?(?:the )?(?:current )?stock(?: on hand| levels?)? (?:of|for) (.+)$/i.exec(
@@ -300,7 +323,10 @@ function onHandItem(text) {
     /^how (?:many|much) (.+?) left$/i.exec(input) ||
     /^(.+?) stock (?:please|pls)$/i.exec(input) ||
     /^(.+?) stock (?:on hand|how (?:much|many)(?: left)?)$/i.exec(input);
-  const name = match?.[1].trim().replace(/^units? of /i, '');
+  return validStockName(match?.[1].trim().replace(/^units? of /i, ''));
+}
+
+function validStockName(name) {
   if (
     /^(?:(?:our|the|current|all|total) )*(?:stock|items|products|goods|merchandise|money|staff|features|shops|locations)$/i.test(
       name
@@ -2377,6 +2403,20 @@ async function hiddenMenuItems(req, question, prefs) {
   return { ...data, conversation_id };
 }
 
+async function packageHelp(req, question) {
+  const conversation_id = await platform.saveMessage(req, req.body.conversation_id, 'user', {
+    question,
+  });
+  const data = {
+    intent: 'price_estimate_help',
+    conversation_id,
+    answer:
+      'I couldn’t match the package to one selling unit. Check the SKU and unit in Items, then ask again.',
+  };
+  await platform.saveMessage(req, conversation_id, 'assistant', data);
+  return data;
+}
+
 // A spoken quantity can follow the item. Keep the entire item name and
 // validate the requested count before passing it to the stock calculator.
 function orderCoverage(text) {
@@ -2385,7 +2425,18 @@ function orderCoverage(text) {
       text
     );
   const sell = /^(?:can|could) (?:we|i) sell (.+?)(?: (?:right )?now)?$/i.exec(text);
-  const counted = order ? countedItem(order[1]) : sell && countedItem(sell[1]);
+  const packed =
+    /^(?:(?:can|could) (?:i|we) sell|do (?:we|you|i) have(?: enough for)?) (\S+) (bottles?|box(?:es)?|cases?|cans?|packs?|packets?|cartons?|bags?) of (.+?)(?: in stock)?$/i.exec(
+      text
+    ) ||
+    /^(\S+) (bottles?|box(?:es)?|cases?|cans?|packs?|packets?|cartons?|bags?) of (.+?) (?:available|in stock)$/i.exec(
+      text
+    );
+  const counted = packed
+    ? { quantity: standaloneQuantity(packed[1].toLowerCase()), name: packed[3] }
+    : order
+      ? countedItem(order[1])
+      : sell && countedItem(sell[1]);
   if (sell && counted) counted.name = counted.name.replace(/^(?:units?|pieces?) of /i, '');
   // References such as “five of them” need the prior selection. Don't consume
   // price requests, conditional sales or instructions to perform a second step.
@@ -2399,14 +2450,19 @@ function orderCoverage(text) {
     return;
   const match =
     !order &&
-    /^(?:is there|do (?:we|you|i) have|have (?:we|you) got) enough (?:stock of )?(.+?) for (?:an? order of )?(.+)$/i.exec(
+    (/^(?:is there|do (?:we|you|i) have|have (?:we|you) got) enough (?:stock of )?(.+?) (?:for (?:an? order of )?|to (?:sell|supply|provide) )(.+)$/i.exec(
       text
-    );
+    ) ||
+      /^how (?:many|much) more (.+?) do (?:we|i) need for (?:an?|the) order of (.+)$/i.exec(text));
   if (!counted && !match) return;
   const name = (counted ? counted.name : match[1]).trim();
+  const requested = !counted && match[2].toLowerCase().replace(/ (?:units?|pieces?)$/, '');
+  const packageCount =
+    requested &&
+    /^(.+) (bottles?|box(?:es)?|cases?|cans?|packs?|packets?|cartons?|bags?)$/.exec(requested);
   const qty = counted
     ? counted.quantity
-    : standaloneQuantity(match[2].toLowerCase().replace(/ (?:units?|pieces?)$/, ''));
+    : standaloneQuantity(packageCount ? packageCount[1] : requested);
   if (
     !validQuantity(qty) ||
     !name ||
@@ -2416,7 +2472,11 @@ function orderCoverage(text) {
     )
   )
     return;
-  return { name, qty };
+  return {
+    name,
+    qty,
+    ...(packed ? { unit: packed[2] } : packageCount ? { unit: packageCount[2] } : {}),
+  };
 }
 
 // Only an explicit price-only request can override document language.
@@ -3525,6 +3585,7 @@ async function fromChat(req, question, prefs, selected, previousTurn, comparison
       data.answer =
         'Open Items and check the quantity available at this branch.\nCompare it with the requested ' +
         coverage.qty +
+        (coverage.unit ? ' ' + coverage.unit : '') +
         ' before accepting the order.';
     } else if (target) {
       data.answer =
@@ -3951,6 +4012,13 @@ async function fromChat(req, question, prefs, selected, previousTurn, comparison
       };
     } else if (stockQuery) {
       const items = await drafts.resolveItems(model, lines, 'pos', true);
+      if (coverage?.unit) {
+        const aliases = drafts.sellingUnit(coverage.unit) || ['case', 'cases'];
+        const saved = String(items[0]?.item.unit || '')
+          .trim()
+          .toLowerCase();
+        if (items.length !== 1 || !aliases.includes(saved)) return packageHelp(req, question);
+      }
       context = items.map(({ item, qty }) => ({ id: String(item._id), qty }));
       const today = outletDay(branch);
       const rows = items.map((line) => availabilityRow(line, today));
@@ -4290,6 +4358,7 @@ async function fromChat(req, question, prefs, selected, previousTurn, comparison
     )
       throw error;
     const picker = error.picker;
+    if (coverage?.unit && picker) return packageHelp(req, question);
     if (
       !selected &&
       availability &&

@@ -17,7 +17,7 @@ function matches(question) {
     .replace(/^wha tis /, 'what is ')
     .replace(/ (?:right now|now|currently)$/, '');
   return (
-    /^(?:(?:show(?: me)?|check|give me|can i see|what(?:['’]?s| is)) )?(?:(?:the|our|my|this outlet['’]s) )?(?:current )?(?:inventory(?: levels?| summary| status)?|stock (?:levels?|summary|status))$/.test(
+    /^(?:(?:show(?: me)?|check|give me|can i see|what(?:['’]?s| is)) )?(?:(?:the|our|my|this outlet['’]s) )?(?:current )?(?:inventory(?: levels?| summary| status| report)?|stock (?:levels?|summary|status|report|positions?|on hand))$/.test(
       text
     ) ||
     /^count (?:(?:my|our|the) )?(?:items|products|skus)$/.test(text) ||

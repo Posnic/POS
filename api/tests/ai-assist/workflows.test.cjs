@@ -41358,6 +41358,79 @@ test('named stock limits read the current item without creating an alert or chan
  assert.ok(!guide.presentation&&!guide.schedule_setup);
 });
 
+test('Counter stock shorthand reads the active outlet and refreshes after a quantity change',async()=>{
+ const id=await item('BOT-5',{name:'Coke',unit:'bottle',available_quantity:10});
+ await item('OTHER',{name:'Coke',branch_id:otherBranch,unit:'bottle',available_quantity:91});
+ for(const q of ['Coke stock','stock Coke','Coke qty plz','Coke stock now','we have Coke now?','Do we still have Coke?','Is Coke available now?', 'Coke irukka?', 'Coke stock evlo?']){
+   const r=await ask(q);
+   assert.equal(r.intent,'item_availability',r.answer);
+   assert.match(r.answer,/10 bottles on hand/);
+   assert.ok(r.answer.split('\n').length<=2);
+ }
+ await db.collection('items').updateOne({_id:id},{$set:{available_quantity:1}});
+ assert.match((await ask("What's left of Coke?")).answer,/1 bottle on hand/);
+ assert.equal(await db.collection('stocklogs').countDocuments(scope),0);
+});
+
+test('Counter order shortfall uses the requested number of bottles without selling or ordering',async()=>{
+ const id=await item('BOT-5',{name:'Coke',unit:'bottle',available_quantity:10});
+ const r=await ask('How many more Coke do we need for an order of 15 bottles?');
+ assert.deepEqual(r.presentation?.rows,[['Coke',15,10,'Short by 5']],r.answer);
+ await db.collection('items').updateOne({_id:id},{$set:{available_quantity:14}});
+ assert.deepEqual((await post('ask',{question:'How many more do we need?',conversation_id:r.conversation_id})).presentation?.rows,[['Coke',15,14,'Short by 1']]);
+ assert.equal(await db.collection('purchase_orders').countDocuments(scope),0);
+ assert.equal(await db.collection('sales').countDocuments(scope),0);
+});
+
+test('Counter package availability refuses a case to bottle conversion and uses exact sales units',async()=>{
+ const id=await item('TEA-BOX',{name:'Tea',unit:'case',available_quantity:5});
+ const r=await ask('Can I sell 3 cases of Tea?');
+ assert.deepEqual(r.presentation?.rows,[['Tea',3,5,'Available']],r.answer);
+ for(const q of ['Can I sell 3 bottles of Tea?', 'Do we have enough Tea for 3 boxes?', '3 cans of Tea available?']){
+  const reply=await ask(q);
+  assert.equal(reply.intent,'price_estimate_help',reply.answer);
+  assert.match(reply.answer,/SKU and unit/);
+  assert.equal(reply.presentation,undefined);
+ }
+ assert.equal((await db.collection('items').findOne({_id:id})).available_quantity,5);
+});
+
+test('Counter stock checks distinguish unknown balances from zero when comparing an order',async()=>{
+ const id=await item('TEA-5',{name:'Tea',unit:'box',available_quantity:0});
+ const r=await ask('Is there enough Tea to sell 5?');
+ assert.deepEqual(r.presentation?.rows,[['Tea',5,0,'Out of stock']],r.answer);
+ await db.collection('items').updateOne({_id:id},{$set:{track_inventory:false}});
+ const untracked=await ask('Do we have 5 boxes of Tea?');
+ assert.equal(untracked.presentation?.rows[0][2],'—',untracked.answer);
+ assert.doesNotMatch(untracked.answer,/Short by|Available/);
+});
+
+test('Counter availability excludes expired bottles even when quantity covers the order',async()=>{
+ await item('OLD-2',{name:'Juice',unit:'bottle',available_quantity:18,items_expiry_date:'2020-01-01'});
+ const r=await ask('Do we have enough Juice for 9 bottles?');
+ assert.equal(r.presentation?.rows[0][3],'Expired',r.answer);
+ assert.doesNotMatch(r.answer,/Available/);
+ assert.equal(await db.collection('sales').countDocuments(scope),0);
+});
+
+test('Counter stock questions never combine different SKUs that share an item name',async()=>{
+ await item('C-RED',{name:'Cola',unit:'can',available_quantity:3});
+ await item('C-BLUE',{name:'Cola',unit:'can',available_quantity:8});
+ const r=await ask('Can I sell 10 cans of Cola?');
+ assert.match(r.answer,/SKU and unit/);
+ assert.equal(r.presentation,undefined);
+ assert.equal(await db.collection('sales').countDocuments(scope),0);
+});
+
+test('Counter stock requests keep general inventory help and edits out of product shorthand',async()=>{
+ await item('LOW',{name:'Low',available_quantity:17});
+ const guide=await ask('how to find low stock ?');
+ assert.match(guide.answer,/Open Low Stock/);
+ assert.doesNotMatch(guide.answer,/17 on hand/);
+ for(const q of ['Increase Coke stock now','Show current stock now','What is left of my budget?', 'Stock valuation', 'Stock report'])
+  assert.notEqual((await ask(q)).intent,'item_availability',q);
+});
+
 test('stock questions retain the product and requested count without starting a sale',async t=>{
  await db.collection('branches').updateOne({_id:branch},{$set:{stock_management:true,currency:'INR'}});
  const coke=await item('COLA',{name:'Coke',available_quantity:3,reorder_point:5,selling_price:40,tax:18,tax_type:'exclusive'});
@@ -49059,7 +49132,7 @@ test('Current inventory counts the active outlet and refreshes after a stock cha
  await item('IN-OIL',{branch_access:[{branch_id:branch}],track_inventory:true,reorder_point:3,available_quantity:7});
  await item('IN-EMPTY',{branch_access:[{branch_id:branch}],track_inventory:true,available_quantity:0});
  await item('IN-OTHER',{branch_id:otherBranch,branch_access:[{branch_id:otherBranch}],track_inventory:true,available_quantity:0});
- for(const q of ['wha tis the inventory now','what is the inventory now','show current stock levels','How many products do we have?']){
+ for(const q of ['wha tis the inventory now','what is the inventory now','show current stock levels','How many products do we have?','stock report','show me the inventory report','stock positions','what is our stock on hand?']){
    const r=await ask(q);
    assert.equal(r.intent,'current_inventory',q+' '+r.answer);
    assert.equal(r.link,'#/items');
