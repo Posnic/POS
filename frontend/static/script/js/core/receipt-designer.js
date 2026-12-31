@@ -734,7 +734,7 @@
                     }); });
                 })
                 .then(function (result) {
-                    if (result && result.cancelled) return result;
+                    if (result && (result.cancelled || (options.batch && result.pending))) return result;
                     if (!result || !result.success) throw new Error(result && result.error || label('Print failed'));
                     if (!options.sample && !options.batch) PosnicPro.afterPrint();
                     return result;
@@ -819,6 +819,11 @@
                 // A format explicitly selected for this print takes precedence.
                 var result = await print(render(data, chosen, kitchenBill), chosen, { target: target, beforeDispatch: options.beforeDispatch, batch: true, sample: true, receiptLog: { saleId: data.sales_id, total: data.items_total, title: kitchenBill ? label('Bill') : label('Receipt'), source: 'Till' } });
                 if (result && result.cancelled) return result;
+                if (result && result.pending) {
+                    var status = result.error || result.status || label('Waiting');
+                    PosnicPro.alert(status === 'Queued' ? 'info' : 'warning', status);
+                    return result;
+                }
                 accepted++;
             }
             if (!options.preserveWorkspace) PosnicPro.afterPrint();
