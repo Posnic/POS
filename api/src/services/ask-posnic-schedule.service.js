@@ -1517,14 +1517,15 @@ function budgetReply(question) {
 // Only revise the latest unsaved preview. Keep the same create request so
 // submitting two versions cannot schedule duplicate deliveries.
 async function reviseClock(question, previous, context) {
-  const edit =
-    clockReply(question) ||
-    budgetReply(question) ||
-    require('./ai-assist-product-watch').thresholdReply(question);
-  if (!edit) return null;
-  const { time, weekday } = edit;
+  const clockEdit = clockReply(question);
+  const budgetEdit = budgetReply(question);
+  const watchEdit = require('./ai-assist-product-watch').thresholdReply(question);
+  if (!clockEdit && !budgetEdit && !watchEdit) return null;
   const last = await previous();
   const draft = last?.schedule_setup || last?.pending_schedule_clock;
+  const edit = clockEdit || (draft?.stock_target ? watchEdit : budgetEdit);
+  if (!edit) return null;
+  const { time, weekday } = edit;
   const requestId = last?.schedule_request_id;
   if (
     last?.intent !== 'schedule_setup' ||

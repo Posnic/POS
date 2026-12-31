@@ -59243,7 +59243,7 @@ test('Watch corrections keep the original SKU, preserve the time and distinguish
  const follow=question=>post('ask',{question,conversation_id:first.conversation_id});
  await item('C-2',{name:'Coke',available_quantity:8});
  for(const [q,level,hour,inclusive] of [
- ['make it 3 instead',3,9,false],['which item is that?',3,9,false],['change the threshold to 2.5',2.5,9,false],
+ ['set the limit to 850',850,9,false],['make it 3 instead',3,9,false],['which item is that?',3,9,false],['change the threshold to 2.5',2.5,9,false],
  ['make that 4 units at 6 pm',4,18,false],['tell me when it drops below 2',2,18,false],
  ['at or below 0',0,18,true],['make it 2',2,18,true],['below 3',3,18,false],['3 or less',3,18,true]
  ]){
@@ -78158,6 +78158,23 @@ test('payment reminder questions use fresh personal status without sending, retr
  cloud=false;subscriptionState='community';
  const offline=await ask(question);
  assert.match(offline.answer,/Cloud/);assert.ok(!offline.schedule_owner);
+});
+
+test('Community keeps stock alert guidance through quantity and clock corrections only for the latest request',async()=>{
+ cloud=false;subscriptionState='community';
+ const first=await ask('Tell me when Coke drops below 5');
+ assert.match(first.answer,/Product alerts require Posnic Cloud/);
+ const follow=question=>post('ask',{question,conversation_id:first.conversation_id});
+ for(const q of ['make that 4 units at 6 pm','set the limit to 850','below 3','at 9 am','tell me when it drops below 2']){
+  const response=await follow(q);
+  assert.match(response.answer,/Product alerts require Posnic Cloud.*Nothing was scheduled or sent.*\nOpen Items/,q);
+  assert.ok(!response.schedule_setup);
+ }
+ await follow('How to find low stock?');
+ assert.doesNotMatch((await follow('below 3')).answer,/Product alerts require/);
+ const sales=await ask('Schedule a daily sales report');
+ assert.doesNotMatch((await post('ask',{question:'make that 4 units at 6 pm',conversation_id:sales.conversation_id})).answer,/Product alerts require/);
+ assert.equal(await db.collection('ask_posnic_schedules').countDocuments({}),0);
 });
 
 test('Community monitoring questions point to Cloud without exposing saved activity',async()=>{

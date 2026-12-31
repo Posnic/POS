@@ -1412,22 +1412,31 @@ class AskPosnicController {
           schedules.setupFromQuestion(question);
         const budgetEdit =
           !requested && req.body.conversation_id && schedules.budgetReply(question);
+        const watchEdit =
+          !req.body.cart_review &&
+          req.body.conversation_id &&
+          require('../services/ai-assist-product-watch').thresholdReply(question);
         const previous =
-          !requested && req.body.conversation_id && (budgetEdit || schedules.clockReply(question))
+          req.body.conversation_id &&
+          (watchEdit || (!requested && (budgetEdit || schedules.clockReply(question))))
             ? await platform.previousAnswer(req, req.body.conversation_id, {
                 requireLastMessage: true,
               })
             : null;
+        const namedWatch = !!requested?.stock_target || previous?.schedule_help === 'product_watch';
         if (
           requested?.stock_guide === 'low' ||
           requested?.report ||
           (recurringPurchases && requested?.clarification) ||
-          (budgetEdit ? previous?.schedule_help === 'replenishment' : previous?.schedule_help)
+          (watchEdit && namedWatch) ||
+          (budgetEdit && previous?.schedule_help === 'replenishment') ||
+          (!watchEdit && !budgetEdit && previous?.schedule_help)
         ) {
           const data = {
             intent: 'help',
-            answer:
-              requested?.stock_guide === 'low'
+            answer: namedWatch
+              ? 'Product alerts require Posnic Cloud. Nothing was scheduled or sent.\nOpen Items to check the current quantity.'
+              : requested?.stock_guide === 'low'
                 ? 'Set the product’s reorder level in Items, then check Low Stock.\nScheduled alerts require Posnic Cloud. Nothing was scheduled or sent.'
                 : 'Scheduled reports require Posnic Cloud.\nNothing was scheduled or sent.',
           };
@@ -1436,10 +1445,11 @@ class AskPosnicController {
           });
           await platform.saveMessage(req, data.conversation_id, 'assistant', {
             ...data,
-            schedule_help:
-              recurringPurchases ||
-              requested?.report === 'replenishment' ||
-              previous?.schedule_help === 'replenishment'
+            schedule_help: namedWatch
+              ? 'product_watch'
+              : recurringPurchases ||
+                  requested?.report === 'replenishment' ||
+                  previous?.schedule_help === 'replenishment'
                 ? 'replenishment'
                 : true,
           });
