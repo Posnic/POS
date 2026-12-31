@@ -95511,3 +95511,25 @@ test('cash tender and quantity in one question replace a prior quote without tak
  assert.equal(await db.collection('sales').countDocuments(),0);
  assert.equal((await db.collection('items').findOne({_id:id})).available_quantity,10);
 });
+
+test('Community counter questions explain stock, tax and change without reading balances',async()=>{
+ cloud=false;subscriptionState='community';
+ await item('PRIVATE',{name:'Mango Juice',available_quantity:-71,selling_price:55});
+ for(const [q,pattern] of [
+  ['Compare stock of Peach Tea and Mango Juice',/Items.*\n.*compare/],
+  ['How many Peach Tea short of the reorder point are we?',/Subtract.*alert level/],
+  ['What GST rate is set on Peach Tea?',/tax rate.*Inclusive/],
+  ['Is tax included in Mango Juice price?',/tax type.*Exclusive/],
+  ['If the customer gives 200 for 3 Mango Juice how much change?',/3 Mango Juice.*\nSubtract.*200/],
+  ['Which of my products are out of stock?',/zero or below/],
+  ['Do I have any products with negative stock?',/below zero/],
+  ['Which products have exactly zero stock?',/exactly (?:zero|0)\b/]
+ ]){
+  const r=await ask(q);
+  assert.match(r.answer,pattern,q+' '+r.answer);
+  assert.equal(r.intent,'help');
+  assert.doesNotMatch(r.answer,/PRIVATE|-71|55\.00/);
+  assert.ok(!r.proposal&&!r.action&&!r.cash_review);
+ }
+ assert.equal(await db.collection('sales').countDocuments(),0);
+});

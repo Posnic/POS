@@ -607,6 +607,25 @@ async function fromChat(req, question, preferences, intent) {
     intent = 'catalog_name_review';
   if (!reportIntents.includes(intent)) return null;
   if (!req.assistAccess.cloud) {
+    if (
+      locale === 'en' &&
+      req.assistAccess.state === 'community' &&
+      ['out_of_stock', 'negative_stock', 'zero_stock'].includes(intent)
+    ) {
+      const level =
+        intent === 'negative_stock'
+          ? 'below zero'
+          : intent === 'zero_stock'
+            ? 'exactly zero'
+            : 'zero or below';
+      return saveReply(req, question, {
+        intent: 'help',
+        answer:
+          'Open Inventory → Items for this branch.\nLook for tracked products with stock levels ' +
+          level +
+          '.',
+      });
+    }
     const duplicateList =
       intent === 'duplicate_products' && !/\b(?:merge|combine|consolidate)\b/i.test(question);
     if (

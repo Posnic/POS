@@ -3738,7 +3738,28 @@ async function fromChat(req, question, prefs, selected, previousTurn, comparison
         check.quantity +
         ' requested.';
     }
-    if (guide) data.answer = guide.clarify || guide;
+    if (quotedCash) {
+      data.answer =
+        'In an empty New Sale, enter ' +
+        cashQuestion[2] +
+        ' and check the total with tax.\nSubtract the total from ' +
+        cashQuestion[1] +
+        ' for change. A negative result means more is due.';
+    } else if (
+      detail &&
+      /^(?:what (?:tax|gst|vat)(?: rate)? is (?:set )?(?:on|for)|is (?:tax|gst|vat) included in) /i.test(
+        originalText
+      )
+    ) {
+      data.answer =
+        'Open Inventory → Items and select the product.\nCheck the tax rate and tax type. Inclusive means tax is already in the price. Exclusive means it is added.';
+    } else if (check?.names && /^compare /i.test(originalText)) {
+      data.answer =
+        'Open Inventory → Items for this branch.\nSearch for each product and compare their quantities on hand.';
+    } else if (check?.reach && check?.threshold) {
+      data.answer =
+        'Open Low Stock for this branch.\nSubtract the quantity on hand from the alert level. A result of zero or less means there is no shortfall.';
+    } else if (guide) data.answer = guide.clarify || guide;
     if (combinedQuote)
       data.answer =
         'Check the item quantity in Inventory → Items.\nIn New Sale, enter ' +
