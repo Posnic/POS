@@ -157,6 +157,8 @@ const planningWindow =
   /^(?:(?:and|what about|how about|show me|for|in|the)\s+)*(?:(?:next|last|past|previous)\s+(?:\d+|one|two|three|four)\s+(?:days?|weeks?)|next week)[?.!]*$/i;
 const regroup =
   /^(?:(?:and|now|how about|what about|group it|break it down|show it) )?(by|per|for each) (?:product )?(customers?|clients?|buyers?|shoppers?|employees?|cashiers?|staff(?: members?)?|categories|category|branch(?:es)?|outlets?|locations?)(?: instead)?[?.!]*$/i;
+const cashierRanking =
+  /^(?:and |so )?(?:which|what) (?:cashier|employee|staff member) (?:sold (?:the )?most|had (?:the )?(?:highest sales|most revenue))[?!.]*$/i;
 const groupingChoices =
   /^(?:show |give me |list )?(?:sales|revenue) by ((?:customer|employee|category|branch)(?:(?:,\s*(?:or )?| or )(?:customer|employee|category|branch))+)(?: (today|yesterday|(?:last|this) (?:week|month|year)))?[?.!]*$/i;
 function groupingReply(question, menu = true) {
@@ -166,15 +168,19 @@ function groupingReply(question, menu = true) {
     .replace(/[?.!]+$/, '')
     .replace(/\s+/g, ' ');
   const parts = /^(.*?)(?: (?:for )?(today|yesterday|(?:last|this) (?:week|month|year)))?$/.exec(
-    text.replace(/ instead$/, '')
+    text.replace(/,? please$/, '').replace(/ instead$/, '')
   );
   const prefix = /^(?:and |now )?(today|yesterday|(?:last|this) (?:week|month|year)) (.+)$/.exec(
     parts[1]
   );
   if (prefix && parts[2]) return;
   const subject = (prefix?.[2] || parts[1])
-    .replace(/^(?:and |now )?(?:show (?:me|it)|break (?:it|that) down|group (?:it|that)) /, '')
-    .replace(/^(?:the )?same (?:for|by) /, 'by ')
+    .replace(/^(?:can you |could you |please )/, '')
+    .replace(
+      /^(?:and |now )?(?:show (?:me|it)|break (?:it|that) down|(?:group|split) (?:it|that)) /,
+      ''
+    )
+    .replace(/^(?:do |show )?(?:the )?same(?: thing| report)? (?:for each|for|by|per) /, 'by ')
     .replace(/^(?:and |now )?([a-z]+)[ -]?wise$/, 'by $1');
   const ordinal =
     menu && /^(?:the |option )?(first|second|third|fourth|[1-4])(?: one)?$/.exec(parts[1]);
@@ -221,7 +227,7 @@ function relativeFollowup(question) {
     .replace(/[?.!।]+$/u, '')
     .trim()
     .replace(
-      /^(?:what about|how about|same for|same report for|and|aur|और|அப்போ|e|y|et|und)\s+/iu,
+      /^(?:what about|how about|(?:do |show )?(?:the )?same(?: thing| report)? for|and|aur|और|அப்போ|e|y|et|und)\s+/iu,
       ''
     );
   // Only unwrap short conversational replies when what remains is a
@@ -231,7 +237,7 @@ function relativeFollowup(question) {
     .replace(/\s+/gu, ' ')
     .replace(/^(?:just|only|sirf|bas|सिर्फ़?|बस|solo|só|seulement|nur) /iu, '')
     .replace(/,? (?:please|por favor|merci|bitte|s’il vous plaît|s'il vous plaît)$/iu, '')
-    .replace(/ (?:only|ही|மட்டும்)$/iu, '')
+    .replace(/ (?:only|ही|மட்டும்|instead)$/iu, '')
     .replace(/^(this (?:week|month|year)) (?:till now|until now|so far|to date)$/i, '$1')
     .replace(/^(aaj|beete kal|pichh?le mahine) (?:ka|ki|ke)$/iu, '$1')
     .replace(/^(आज|बीते कल) (?:का|की|के)$/u, '$1');
@@ -412,7 +418,12 @@ function needsContext(question) {
     promotions.replyCode(question)
   )
     return true;
-  if (groupingReply(question, false) || groupingChoices.test(question)) return true;
+  if (
+    groupingReply(question, false) ||
+    groupingChoices.test(question) ||
+    cashierRanking.test(question.trim())
+  )
+    return true;
   if (require('./ai-assist-outlet-exceptions').needsContext(question)) return true;
   if (require('./ai-assist-staff-sales').follow.test(question.trim())) return true;
   const purchasing = require('./ai-assist-purchase-budget');
@@ -810,11 +821,13 @@ function resolve(question, previous, { community = false } = {}) {
       ].map((key) => 'Show sales by ' + key + (choices[2] ? ' ' + choices[2] : '')),
     };
   const grouping = groupingReply(question, false);
+  const rank = cashierRanking.test(question.trim());
   if (
-    grouping &&
+    (grouping || rank) &&
     [
       'customer_breakdown',
       'employee_performance',
+      'employee_ranking',
       'category_performance',
       'outlet_comparison',
       'recorded_total',
@@ -828,15 +841,19 @@ function resolve(question, previous, { community = false } = {}) {
       return {
         clarification:
           'Which period should I use for the new breakdown across all payment methods?',
-        suggestions: ['today', 'yesterday', 'this month'].map(
-          (label) => 'Show sales by ' + grouping.dimension + ' ' + label
+        suggestions: ['today', 'yesterday', 'this month'].map((label) =>
+          rank
+            ? 'Which cashier sold the most ' + label + '?'
+            : 'Show sales by ' + grouping.dimension + ' ' + label
         ),
       };
     return {
-      intent: require('./ai-assist-report-capabilities').salesGrouping(
-        'sales by ' + grouping.dimension
-      ),
-      period: grouping.when
+      intent: rank
+        ? 'employee_ranking'
+        : require('./ai-assist-report-capabilities').salesGrouping(
+            'sales by ' + grouping.dimension
+          ),
+      period: grouping?.when
         ? require('./ask-posnic.service').periodFrom(grouping.when)
         : previous.period,
     };
@@ -1677,6 +1694,7 @@ function operationChoice(question) {
 
 module.exports = {
   groupingReply,
+  cashierRanking,
   resolveGrouping,
   fallbackReport: (label) => fallbackReports.get(label),
   operationChoice,

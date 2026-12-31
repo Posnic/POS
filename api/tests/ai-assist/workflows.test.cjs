@@ -52352,6 +52352,39 @@ test('Grouping fragments never broaden a qualified request or reuse a report aft
   const stale=await post('ask',{question:'same for employees',conversation_id});
   assert.notEqual(stale.intent,'employee_performance');
 });
+test('Spoken report grouping preserves the period until an explicit change',async t=>{
+ await useReportTestZone(t,'Asia/Kolkata');
+ await db.collection('users').updateOne({_id:owner},{$set:{'access.sales.read':true,'access.report.read':true,'access.dashboard.financials':true,'access.customer.read':true,'access.user.read':true,'access.branch.read':true}});
+ const buyer={...scope,_id:new ObjectId(),name:'Yesterday shopper'};
+ await db.collection('customers').insertOne(buyer);
+ const category_id=new ObjectId();
+ const line=n=>[{category_id,category_name:'Drinks',item_id:new ObjectId(),item_name:'Tea',item_quantity:1,total_amount:n,item_price_total:n,sale_inline_item_price:n,tax:0,tax_type:'inclusive'}];
+ const sale={...scope,customer_id:buyer._id,user_id:owner,sale_process:'Add',payment_status:'Paid'};
+ const yesterday=require('moment-timezone').tz('Asia/Kolkata').subtract(1,'day').startOf('day').toDate();
+ await db.collection('sales').insertMany([{...sale,date:yesterday,sales_total:320,items_total:320,items:line(320)},{...sale,date:new Date(),sales_total:890,items_total:890,items:line(890)}]);
+ const start=await ask('show sales by customer yesterday');
+ const next=question=>post('ask',{question,conversation_id:start.conversation_id});
+ assert.equal((await next('same thing by cashier')).period,'yesterday');
+ const ranked=await next('which cashier sold the most');
+ assert.equal(ranked.intent,'employee_ranking');
+ assert.match(ranked.answer,/320\.00/);
+ const outlets=await next('same thing for each branch');
+ assert.equal(outlets.intent,'outlet_comparison');
+ assert.equal(outlets.period,'yesterday');
+ assert.deepEqual((await next('break it down by category')).presentation.rows,[['Drinks',320,100,1]]);
+ assert.deepEqual((await next('just today')).presentation.rows,[['Drinks',890,100,1]]);
+ assert.match((await next('only Drinks')).answer,/Drinks · INR 890\.00/);
+});
+
+test('Spoken report grouping in Community keeps manual report directions',async()=>{
+ cloud=false;subscriptionState='community';
+ const start=await ask('show sales by customer yesterday');
+ const next=question=>post('ask',{question,conversation_id:start.conversation_id});
+ assert.match((await next('which cashier sold the most')).answer,/Employee Reports.*\n.*Yesterday/);
+ assert.match((await next('split it by category')).answer,/Category Reports for yesterday/);
+ assert.match((await next('today instead')).answer,/Category Reports for today/);
+});
+
 test('sales grouping replies use only the last offered choices, outlet and period',async t=>{
   await useReportTestZone(t,'Asia/Kolkata');
   const users=db.collection('users');

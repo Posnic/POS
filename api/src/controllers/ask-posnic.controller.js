@@ -1202,7 +1202,11 @@ class AskPosnicController {
         let payment = requestedPayment;
         let day = payment?.day || shorthand?.salesDay || shorthand?.employeeDay;
         const reports = require('../services/ai-assist-report-capabilities');
-        const regroup = !req.body?.period && conversation.groupingReply(question, false);
+        const regroup =
+          !req.body?.period &&
+          (conversation.cashierRanking.test(question.trim())
+            ? { dimension: 'employee' }
+            : conversation.groupingReply(question, false));
         let group;
         if (
           !day &&
@@ -2737,7 +2741,9 @@ class AskPosnicController {
             }))
           : null;
       const categoryReply =
-        categoryRequest && (await categoryFollowup.resolve(req, categoryRequest, priorAnswer));
+        categoryRequest &&
+        !(categoryRequest.only && conversation.salesGuidePeriod(question)) &&
+        (await categoryFollowup.resolve(req, categoryRequest, priorAnswer));
       if (categoryReply?.status)
         return res
           .status(categoryReply.status)
