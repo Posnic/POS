@@ -13371,7 +13371,9 @@ PosnicPro.sales.ensureCustomer = function () {
     if (PosnicPro.sales.updateCustomerChip) { PosnicPro.sales.updateCustomerChip(); }
 };
 PosnicPro.sales.updateCustomerChip = function () {
-    $('#sale_new_customer').prop('hidden', !(PosnicPro.userACL?.customer?.write && PosnicPro.userACL?.sales?.write && window.location.hash === '#/sales/new'));
+    // Save refreshes the underlying sale while the customer dialog route is still active.
+    const onNewSale = ['#/sales/new', '#/sales/customers/new'].includes(window.location.hash);
+    $('#sale_new_customer').prop('hidden', !(onNewSale && PosnicPro.userACL?.customer?.write && PosnicPro.userACL?.sales?.write));
     var $btn = $('#sales_customer_btn');
     if (!$btn.length) { return; }
     var id = ($('#sales_new_customer_id').val() || '').trim();

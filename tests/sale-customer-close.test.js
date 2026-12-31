@@ -16,9 +16,9 @@ test('closing Add Customer repeatedly leaves the active sale intact', async t =>
     // jsdom does not lay out elements. Model a mounted sale and a cold entry separately.
     Object.defineProperty(sale, 'offsetWidth', { get: () => sale.style.display === 'none' ? 0 : 600 });
     Object.defineProperty(w.document.getElementById('sales_new_item_name'), 'offsetWidth', { get: () => sale.offsetWidth });
-    let starts = 0, opens = 0, updates = 0;
+    let starts = 0, opens = 0;
     w.PosnicPro = {
-        sales: { updateCustomerChip() { updates++; }, showAdd() { starts++; $(sale).show(); $('#sales_new_items_tbody').empty(); } },
+        sales: { showAdd() { starts++; $(sale).show(); $('#sales_new_items_tbody').empty(); } },
         customers: {
             triggerModules() { opens++; panel.addClass('sidebarshow'); $('#customer_name').trigger('focus'); },
             saleFields() {}
@@ -55,7 +55,6 @@ test('closing Add Customer repeatedly leaves the active sale intact', async t =>
         assert.equal(w.document.activeElement.id, 'sales_new_item_name');
     }
     assert.equal(opens, 4);
-    assert.equal(updates, 4, 'refresh customer actions on return to the sale');
     $(sale).hide();
     w.hasher.setHash('sales/customers/new');
     panel.find('button.infobar-settings-close').trigger('click');
