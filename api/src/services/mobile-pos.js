@@ -950,6 +950,17 @@ async function pendingCashReviews(req, c, page) {
           state: 1,
           outcome: 1,
           'payload.sales_id': 1,
+          ...(req.query.cashRecovery === '1'
+            ? {
+                'payload.items_return.item_id': 1,
+                'payload.items_return.product_id': 1,
+                'payload.items_return.item': 1,
+                'payload.items_return._id': 1,
+                'payload.items_return.item_quantity': 1,
+                'payload.items_return.line_id': 1,
+                'payload.items_return.refund_condition': 1,
+              }
+            : {}),
           payloadType: { $type: '$payload' },
         },
       }
@@ -971,6 +982,7 @@ async function pendingCashReviews(req, c, page) {
       amount > row.sale.total
     )
       continue;
+    row.cashSelection = claim.payload;
     result.set(row._id, { review: id(claim._id), amount, cash: amount, digital: 0 });
   }
   return result;
