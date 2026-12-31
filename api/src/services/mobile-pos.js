@@ -855,7 +855,8 @@ async function finish(db, intent, c, deps = {}) {
     { $set: { state: 'complete', completed: new Date() } }
   );
   if (!result.matchedCount) {
-    if (await journal.findOne({ ...identity, state: 'complete' }, { projection: { _id: 1 } })) return;
+    if (await journal.findOne({ ...identity, state: 'complete' }, { projection: { _id: 1 } }))
+      return;
     fail('Check this payment at the till.', 409);
   }
   try {
