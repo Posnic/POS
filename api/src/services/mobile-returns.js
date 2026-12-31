@@ -252,14 +252,26 @@ async function confirm(req, deps = {}) {
         return_refund_lock: { $exists: false },
         'return_refund_transactions.mobile_review_id': review,
       },
-      { projection: { return_refund_transactions: 1, items_return: 1 } }
+      {
+        projection: {
+          'items.item_id': 1,
+          'items.item_quantity': 1,
+          'items.line_id': 1,
+          'items.item_status': 1,
+          'items.item_name': 1,
+          'items.item_price': 1,
+          return_refund_transactions: 1,
+          items_return: 1,
+        },
+      }
     );
     const posted = require('./mobile-cash-recovery').recordedRefund(
       sale,
       filter,
       review,
       Math.round(row.amount * 100),
-      completedCash && !Object.hasOwn(row, 'payload') ? null : row.payload
+      completedCash && !Object.hasOwn(row, 'payload') ? null : row.payload,
+      entry
     );
     if (!posted) fail('Check refund history at the till before retrying.', 409);
     if (completedCash) {

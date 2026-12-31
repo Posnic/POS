@@ -133,7 +133,7 @@ async function reconcile(req, c, review, expected) {
       plan.cash !== amount)
   )
     blocked();
-  const outcome = recordedRefund(bill, c, review, amount, archived ? null : row.payload);
+  const outcome = recordedRefund(bill, c, review, amount, archived ? null : row.payload, entry);
   if (
     !outcome ||
     (expected &&
@@ -192,7 +192,62 @@ function sameSelection(expected, posted) {
   }
   return keys.size === 0;
 }
-function recordedRefund(bill, c, review, amount, payload) {
+// A retired draft has no selection to compare. Use the original handset journal
+// and require returned plus remaining units to account for each selected item.
+function archivedSelection(entry, bill, posted) {
+  const lines = entry?.lines ?? entry?.sale?.cart?.lines;
+  if (!Array.isArray(lines) || !Array.isArray(bill.items)) return false;
+  const quick = require('../utils/mobile-quick-line');
+  const groups = [
+    quick.identify(entry._id, bill.items),
+    ...bill.items_return.map((row) => row?.returnArray?.returnValue),
+  ];
+  const keys = quick.receiptKeys(entry._id, lines, groups.flat());
+  const sold = new Map(lines.map((line, index) => [keys[index], line]));
+  if (sold.size !== lines.length) return false;
+  const accounted = new Map();
+  for (const group of groups) {
+    if (!Array.isArray(group)) return false;
+    for (const line of group) {
+      const key = orderLine.key(line);
+      if (!Number.isSafeInteger(line.item_quantity) || line.item_quantity < 0) return false;
+      accounted.set(key, (accounted.get(key) || 0) + line.item_quantity);
+    }
+  }
+  for (const line of posted) {
+    const key = orderLine.key(line);
+    const source = sold.get(key);
+    if (
+      !source ||
+      !key ||
+      !Number.isSafeInteger(source.quantity) ||
+      !Number.isSafeInteger(line.item_quantity) ||
+      line.item_quantity <= 0 ||
+      accounted.get(key) !== source.quantity
+    )
+      return false;
+    if (source.itemId) {
+      const damaged = line.refund_condition === 'damaged';
+      if (
+        orderLine.product(line) !== source.itemId ||
+        (source.modifiers || source.savings || source.details ? source.id : '') !==
+          orderLine.id(line) ||
+        (damaged ? line.restocked_quantity !== 0 : Object.hasOwn(line, 'restocked_quantity'))
+      )
+        return false;
+    } else if (
+      line.item_id ||
+      !orderLine.id(line) ||
+      line.refund_condition === 'damaged' ||
+      line.item_name !== source.name ||
+      Math.round(line.item_price * 100) !== source.price
+    )
+      return false;
+    sold.delete(key);
+  }
+  return true;
+}
+function recordedRefund(bill, c, review, amount, payload, entry) {
   const transactions = bill?.return_refund_transactions;
   if (!Array.isArray(transactions) || !Array.isArray(bill.items_return)) return null;
   const matches = transactions.filter((x) => x?.mobile_review_id === review);
@@ -219,13 +274,16 @@ function recordedRefund(bill, c, review, amount, payload) {
     detail.returnValue.length !== tx.item_count
   )
     return null;
-  if (payload !== null) {
-    try {
-      if (!sameSelection(payload?.items_return, detail.returnValue)) return null;
-    } catch {
-      // A malformed stored line ID must not break the rest of the receipt list.
-      return null;
-    }
+  try {
+    if (!detail.returnValue.every((line) => line?.return_id === tx.return_id)) return null;
+    const matchesSelection =
+      payload === null
+        ? archivedSelection(entry, bill, detail.returnValue)
+        : sameSelection(payload?.items_return, detail.returnValue);
+    if (!matchesSelection) return null;
+  } catch {
+    // A malformed stored line ID must not break the rest of the receipt list.
+    return null;
   }
   return { review, amount, returnId: String(tx.return_id) };
 }
@@ -245,7 +303,19 @@ async function offerRecovery(req, c, page, pending) {
         $or: candidates.map((row) => receiptScope(c, row)),
         return_refund_lock: { $exists: false },
       },
-      { projection: { items_return: 1, return_refund_transactions: 1, billing_transaction_id: 1 } }
+      {
+        projection: {
+          'items.item_id': 1,
+          'items.item_quantity': 1,
+          'items.line_id': 1,
+          'items.item_status': 1,
+          'items.item_name': 1,
+          'items.item_price': 1,
+          items_return: 1,
+          return_refund_transactions: 1,
+          billing_transaction_id: 1,
+        },
+      }
     )
     .toArray();
   const linked = new Map(bills.map((bill) => [bill.billing_transaction_id, bill]));
@@ -273,7 +343,8 @@ async function offerRecovery(req, c, page, pending) {
           c,
           outcome.review,
           amount,
-          saved.payloadType === 'missing' ? null : saved.payload
+          saved.payloadType === 'missing' ? null : saved.payload,
+          row
         );
         if (proof && isDeepStrictEqual(proof, outcome))
           history.push({ returnId: proof.returnId, amount: proof.amount });

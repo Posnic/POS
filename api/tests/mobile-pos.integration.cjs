@@ -2314,6 +2314,15 @@ test('damaged cash return refuses a changed receipt before claim and recovers an
   const completed = await reviews.findOne(interruptedReview);
   assert.equal(completed.state, 'complete');
   for (const fields of [
+    { 'items_return.0.returnArray.returnValue.0.refund_condition': null },
+    { 'items_return.0.returnArray.returnValue.0.restocked_quantity': 1 },
+  ]) {
+    await bills.updateOne(id, { $set: fields });
+    await assert.rejects(callConfirm(), { status: 409 });
+    assert.deepEqual(await reviews.findOne(interruptedReview), completed);
+    await bills.replaceOne(id, posted);
+  }
+  for (const fields of [
     { 'outcome.amount': 9999 },
     { 'outcome.returnId': 'other-return' },
     { 'outcome.review': String(new ObjectId()) },
@@ -4220,6 +4229,24 @@ test('authenticated handset only reconciles a committed cash refund once after a
   assert.deepEqual((await status()).returnIds, resolved.returnIds);
   assert.deepEqual((await confirm()).data, first.data);
   assert.deepEqual(await reviews.findOne({ _id: claim._id }), archived);
+  // Without a draft, a matching transaction amount alone is insufficient.
+  for (const patch of [
+    { 'items_return.0.returnArray.returnValue.0.return_id': 'RFS' + new ObjectId() },
+    { 'items_return.0.returnArray.returnValue.0.line_id': 'other-preparation' },
+    { 'items_return.0.returnArray.returnValue.0.refund_condition': 'damaged' },
+    { 'items_return.0.returnArray.returnValue.0.item_id': new ObjectId() },
+    { 'items_return.0.returnArray.returnValue.0.item_quantity': 0 },
+    { 'items_return.0.returnArray.returnValue.0.item_quantity': 2 },
+    { 'items_return.0.returnArray.returnValue.0.item_quantity': 3 },
+    { 'items_return.0.returnArray.returnValue.0.line_id': 'invalid key' },
+  ]) {
+    await bills.updateOne(key, { $set: patch });
+    assert.equal((await status()).returnIds, undefined);
+    assert.equal((await check()).status, 409);
+    assert.equal((await confirm()).status, 409);
+    assert.deepEqual(await reviews.findOne({ _id: claim._id }), archived);
+    await bills.replaceOne(key, recorded);
+  }
   for (const fields of [
     { state: 'processing' },
     { payload: null },
