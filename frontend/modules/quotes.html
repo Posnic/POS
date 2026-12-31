@@ -22,7 +22,7 @@
                                 data-toggle="tooltip" title="Filter quotes" data-t-title="lang_filter_quotes">
                                 <i class="feather icon-filter mr-2"></i><lang class="lang_filter">Filter</lang>
                             </button>
-                            <a href="#/quotes/new" class="btn btn-primary-rgba dash_sale_count add_new_tooltip"
+                            <a href="#/quotes/new" data-module="sales" data-access="write" class="btn btn-primary-rgba dash_sale_count add_new_tooltip"
                                 data-toggle="tooltip" title="New quotation" data-t-title="lang_new_quotation">
                                 <i class="feather icon-plus mr-2"></i>
                                 <lang class="lang_addvariant_title">New</lang>
@@ -69,7 +69,7 @@
                             <h5 class="mb-0" id="qe_title"><lang class="lang_new_quotation">New quotation</lang></h5>
                             <div>
                                 <button type="button" class="btn btn-sm btn-secondary-rgba" onclick="PosnicPro.quotes.edCancel();"><lang class="lang_cancel_title">Cancel</lang></button>
-                                <button type="button" class="btn btn-sm btn-primary" id="qe_save" onclick="PosnicPro.quotes.edSave();"><lang class="lang_save_quotation">Save quotation</lang></button>
+                                <button type="button" class="btn btn-sm btn-primary" id="qe_save" data-module="sales" data-access="write" onclick="PosnicPro.quotes.edSave();"><lang class="lang_save_quotation">Save quotation</lang></button>
                             </div>
                         </div>
                         <div class="row">

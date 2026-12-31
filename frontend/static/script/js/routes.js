@@ -39,7 +39,17 @@ $(document).ready(function () {
             PosnicPro.expiryreport.showDataTablePage('expiryreport', {from: from === 'any' ? '' : from, through: through});
         });
     });
+    // Match the Sales permission used by the document menus and command palette.
+    // A permission list still loading is handled by the normal server checks.
+    function documentEditorDenied(module) {
+        if (module !== 'quotes' && module !== 'invoices') return false;
+        if (!PosnicPro.aclLoaded() || PosnicPro.checkAccess('sales', 'write')) return false;
+        PosnicPro.alert('warning', PosnicPro.i18n.t('lang_you_are_not_authorized_to_do_this', 'You are not authorized to do this.'));
+        hasher.setHash(PosnicPro.checkAccess('sales', 'read') ? module : DEFAULT_HASH);
+        return true;
+    }
     crossroads.addRoute('{module}/new', function (module) {
+        if (documentEditorDenied(module)) return;
         withModule(module, function () { PosnicPro[module].showAdd(); });
     });
     crossroads.addRoute('{module}/{id}/return', function (module, id) {
@@ -59,6 +69,7 @@ $(document).ready(function () {
         withModule(module, function () { PosnicPro[module].view.returnPage(module, id); });
     });
     crossroads.addRoute('{module}/{id}/edit', function (module, id) {
+        if (documentEditorDenied(module)) return;
         RECORD_ID = id;
         withModule(module, function () { PosnicPro[module].showEdit(id); });
     });
