@@ -42,6 +42,7 @@
     "modifier_groups": "branch"
   },
   "local_only": {
+    "_local_parked_stock": "Only the writer that reserved stock can release it. A replicated cart cannot confer cancellation authority.",
     "owner_grants": "Verified account and company grants belong to this tenant authority. Never replicate permissions to a till.",
     "owner_variants": "Reviewed product pairs and carrying costs are private to the issuing authority.",
     "owner_transfers": "Cross-location state belongs to the transactional authority. Only posted stock and journals follow their usual sync paths.",

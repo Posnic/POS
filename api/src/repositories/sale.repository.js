@@ -1,3 +1,4 @@
+const { stockBalance, stockBalanceExpression } = require('../helpers/selling-units');
 const { recordedUserName } = require('../utils/recorded-user-name');
 const { reportableSales, reportSaleTotal } = require('../helpers/reportable-sales');
 const pricingAuthority = require('../services/pricing-authority');
@@ -1706,11 +1707,15 @@ class SalesRepository {
     }
   }
 
-  async deleteSales(ids, { SaleModel, requireRecycleBackup = false, strictCleanup = false } = {}) {
+  async deleteSales(
+    ids,
+    { SaleModel, requireRecycleBackup = false, strictCleanup = false, expectedHold = false } = {}
+  ) {
     const scopedId = (value) => (strictCleanup ? { $in: [value, String(value)] } : value);
     const captainEdits = [];
     let deletionStarted = false;
     let deletionCompleted = false;
+    const releases = new Map();
     try {
       if (!Array.isArray(ids) || ids.length === 0) {
         return { status: false, data: null, message: 'No IDs provided' };
@@ -1802,6 +1807,20 @@ class SalesRepository {
       };
 
       const salesDocs = await salesCollection.find(salesFilter).toArray();
+      if (expectedHold && (salesDocs.length !== 1 || salesDocs[0].sale_process !== 'Hold')) {
+        return {
+          status: false,
+          statusCode: 409,
+          message: 'The parked sale changed. Refresh sales.',
+        };
+      }
+      // Check every local reservation before claiming any or creating backups.
+      const parked = require('../services/parked-stock');
+      const claims = new Map();
+      for (const doc of salesDocs) {
+        const claim = await parked.prepare(db, doc);
+        if (claim) claims.set(String(doc._id), claim);
+      }
       if (requireRecycleBackup || strictCleanup) {
         for (const doc of salesDocs) {
           const retained = { ...doc };
@@ -1823,6 +1842,7 @@ class SalesRepository {
         }
       }
 
+      for (const [saleId, claim] of claims) releases.set(saleId, await claim());
       // Write change logs for each sale id (PHP BaseModel::changeLog parity)
       for (const { _id: oid } of salesDocs) {
         try {
@@ -1991,9 +2011,10 @@ class SalesRepository {
           console.error('Error backing up deleted sale document:', e);
         }
 
-        // Restore stock quantities and write stock logs (skip Hold sales)
+        // Only restore verified reserved units for a parked cart.
+        const reserved = releases.get(String(doc._id));
         const saleProcess = doc.sale_process || null;
-        if (saleProcess && String(saleProcess).toLowerCase() === 'hold') {
+        if (!reserved && saleProcess && String(saleProcess).toLowerCase() === 'hold') {
           continue;
         }
 
@@ -2019,7 +2040,7 @@ class SalesRepository {
 
         const stockLogStatus = [true, 'true'].includes(branchSettings?.stock_management_log);
 
-        const items = Array.isArray(doc.items) ? doc.items : [];
+        const items = reserved || (Array.isArray(doc.items) ? doc.items : []);
         const salesIdentifier = doc.sales_id || doc.invoice_number || (saleId && saleId.toString());
 
         for (const item of items) {
@@ -2057,17 +2078,42 @@ class SalesRepository {
               itemFilter.license = { $eq: licenseId };
             }
 
-            const itemDoc = await itemsCollection.findOne(itemFilter);
-            if (!itemDoc || ![true, 'true'].includes(itemDoc.track_inventory)) continue;
-
+            let itemDoc;
+            if (reserved) {
+              Object.assign(itemFilter, parked.itemScope(branchForStock));
+              // Capture the balance at the instant of this movement. A separate
+              // lookup can become stale while another receipt changes the SKU.
+              itemDoc = await itemsCollection.findOneAndUpdate(
+                { ...itemFilter, track_inventory: { $in: [true, 'true'] } },
+                [
+                  {
+                    $set: {
+                      available_quantity: stockBalanceExpression(
+                        { $ifNull: ['$available_quantity', 0] },
+                        itemQty
+                      ),
+                      updated_date: now,
+                    },
+                  },
+                ],
+                { returnDocument: 'before', includeResultMetadata: false }
+              );
+              if (!itemDoc) throw new Error('Reserved item unavailable');
+            } else {
+              itemDoc = await itemsCollection.findOne(itemFilter);
+              if (!itemDoc || ![true, 'true'].includes(itemDoc.track_inventory)) continue;
+            }
             const openingBalance = Number(itemDoc.available_quantity || 0);
-            const availableQuantity = openingBalance + itemQty;
+            const availableQuantity = reserved
+              ? stockBalance(openingBalance, itemQty)
+              : openingBalance + itemQty;
 
-            // Restore tracked stock even when the optional stock log is disabled.
-            await itemsCollection.updateOne(itemFilter, {
-              $inc: { available_quantity: itemQty },
-              $set: { updated_date: now },
-            });
+            // The reservation path already returned stock in its atomic update.
+            if (!reserved)
+              await itemsCollection.updateOne(itemFilter, {
+                $inc: { available_quantity: itemQty },
+                $set: { updated_date: now },
+              });
             if (stockLogStatus) {
               const countStr = String(itemQty);
 
@@ -2089,13 +2135,13 @@ class SalesRepository {
                 changed_by: BaseModel.loggedUserName || 'System',
               });
               if (
-                (strictCleanup || captainEdits.some((entry) => entry.filter)) &&
+                (reserved || strictCleanup || captainEdits.some((entry) => entry.filter)) &&
                 stockLog?.status === false
               )
                 throw new Error('Stock log could not be saved during deletion.');
             }
           } catch (e) {
-            if (strictCleanup || captainEdits.some((entry) => entry.filter)) throw e;
+            if (reserved || strictCleanup || captainEdits.some((entry) => entry.filter)) throw e;
             console.error('Error restoring stock for deleted sale item:', e);
           }
         }
@@ -2114,7 +2160,8 @@ class SalesRepository {
     } catch (error) {
       console.error('Error in deleteSaleCollectionData:', error);
       const needsReview =
-        deletionStarted && (strictCleanup || captainEdits.some((entry) => entry.filter));
+        deletionStarted &&
+        (releases.size || strictCleanup || captainEdits.some((entry) => entry.filter));
       return {
         status: false,
         statusCode: needsReview ? 409 : error.statusCode || error.status || 500,
