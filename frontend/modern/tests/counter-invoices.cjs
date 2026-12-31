@@ -134,7 +134,14 @@ exports.exercise=async(page,{db},session,docs)=>{
     assert.match(text,/Tea · 茶/);
     assert.match(text,/KWD\s*41[.]000/);
     assert.equal(text.includes('Orchid Bakery'),buyers);
-    assert.equal(await page.$(content+' button'),null);
+    // A read-only foreign-currency invoice allows the authorized preview dialogs only.
+    const previews=await page.$$eval(content+' button', buttons=>buttons.map(button=>[
+        button.id,button.getAttribute('aria-haspopup')
+    ]));
+    assert.deepEqual(previews,[
+        ...(detail.paperRevision || detail.previewRevision ? [['invoice-preview-pdf','dialog']] : []),
+        ...(detail.paperRevision ? [['invoice-preview-message','dialog']] : [])
+    ]);
     await snap('invoice-read');
     await press('Escape');
     await wait(list+' button:focus');
@@ -576,14 +583,16 @@ async function exerciseDraft(page,db,session,snap,wait,press,api){
                 const previous=page.viewport();
                 await page.setViewport({width:390,height:700});
                 await wait('#shift-details');
+                await snap('shift-narrow');
                 assert.ok(await page.$eval('#shift-summary',panel=>{
-                    const buttons=[...panel.querySelectorAll('button')];
-                    return panel.scrollWidth<=panel.clientWidth && buttons.every(button=>{
+                    // Recovery actions are deliberately absent on a reconciled drawer.
+                    const buttons=[...panel.querySelectorAll('button')].filter(button=>button.getClientRects().length);
+                    return buttons.length===3 && buttons.every(button=>button.parentElement.tagName==='FOOTER') &&
+                        panel.scrollWidth<=panel.clientWidth && buttons.every(button=>{
                         const r=button.getBoundingClientRect();
                         return r.height>=44 && button.contains(document.elementFromPoint(r.x+r.width/2,r.y+r.height/2));
                     });
                 }));
-                await snap('shift-narrow');
                 await page.setViewport(previous);
             }
             await page.evaluate(()=>{
@@ -596,7 +605,7 @@ async function exerciseDraft(page,db,session,snap,wait,press,api){
                 };
             });
             await page.click('#shift-summary footer button');
-            await wait('#shift-summary dl[hidden] + footer button:enabled');
+            await wait('#shift-summary:has(dl[hidden]) footer button:first-child:enabled');
             assert.equal(await page.$('#shift-details:not([hidden])'),null);
             await snap('shift-retry');
             assert.equal(await page.$('#shift-summary dd'),null);
