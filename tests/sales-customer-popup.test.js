@@ -13,13 +13,20 @@ function setup(){
  w.eval(source.slice(a,source.indexOf('// Customer popover:',a)));
  return {dom,w,$,calls};
 }
-test('customer name stays beside item search and details opens separately',()=>{
+test('customer name stays in the header and details opens separately',()=>{
  const {dom,w,$}=setup();try{
  w.PosnicPro.sales.updateCustomerGst=()=>{};
- assert.equal($('#sales_new_customer_name').closest('.sales-search-toolbar').length,1);
+ assert.deepEqual($('#sale-header-actions').find('#sale_keys_open,#sale_new_customer,#sales_new_customer_name,#qs-sale,#quick_sale_btn').map((_,el)=>el.id).get(),
+   ['sale_keys_open','sale_new_customer','sales_new_customer_name','qs-sale','quick_sale_btn']);
+ assert.equal($('.sale-item-search').children().length,1);
+ assert.equal($('.sale-item-search > #sales_new_item_name').length,1);
  assert.equal($('#sales_customer_popup #sales_new_customer_name').length,0);
+ let dismissed=0;
+ $('#sales_new_item_name').val('lamp').data('autocomplete',{hide(){dismissed++;}});
  $('#sales_new_customer_name').val('Prasad').trigger('input');
  assert.equal($('#sales_customer_search').prop('hidden'),false);
+ assert.equal(dismissed,1);
+ assert.equal($('#sales_new_item_name').val(),'lamp');
  $('#sales_customer_btn').trigger('click');
  assert.equal($('#sales_customer_btn').attr('aria-expanded'),'true');
  assert.equal($('#sales_customer_search').prop('hidden'),true);
