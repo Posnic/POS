@@ -1275,6 +1275,30 @@ async function clarificationQuestion(req, conversationId, kind) {
   return null;
 }
 
+// Only the two adjacent completed turns can supply an implicit comparison.
+// Never skip a failed, interrupted, unrelated or expired turn.
+async function adjacentAnswers(req, conversationId) {
+  if (!/^[a-f0-9]{24}$/i.test(String(conversationId || ''))) return [];
+  const preferences = await getPreferences(req);
+  if (!preferences.store_conversations) return [];
+  const row = await (
+    await collection('ask_posnic_conversations')
+  ).findOne(
+    { _id: new ObjectId(conversationId), ...scope(req) },
+    { projection: { messages: { $slice: -4 } } }
+  );
+  const turns = row?.messages || [];
+  const cutoff = retention.cutoffFor(preferences);
+  if (
+    turns.length !== 4 ||
+    turns.some(
+      (m, i) => m.role !== (i % 2 ? 'assistant' : 'user') || !retention.isCurrent(m, cutoff)
+    )
+  )
+    return [];
+  return [turns[1].payload, turns[3].payload];
+}
+
 async function previousAnswer(
   req,
   conversationId,
@@ -2071,6 +2095,7 @@ module.exports = {
   liveOrderReport,
   history,
   clarificationQuestion,
+  adjacentAnswers,
   previousAnswer,
   deleteHistory,
   createDraft,

@@ -95700,3 +95700,44 @@ test('shortfall follow-up checks the requested count against fresh stock',async(
  assert.match(result.answer,/20 requested.*Short by 5/s);
  assert.equal(await db.collection('sales').countDocuments(scope),0);
 });
+
+test('cheaper follow-up refreshes both adjacent outlet products and includes item tax',async()=>{
+ const tea=await item('PT',{name:'Peach Tea',selling_price:40,tax_type:'exclusive',tax:18});
+ const mango=await item('MJ',{name:'Mango Juice',selling_price:55,tax_type:'inclusive',tax:10});
+ const first=await ask('Is Peach Tea there?');
+ const follow=question=>post('ask',{question,conversation_id:first.conversation_id});
+ await follow('How many left?');
+ await follow('What about Mango Juice?');
+ await db.collection('items').updateOne({_id:mango},{$set:{selling_price:45}});
+ const cheaper=await follow('Which is cheaper?');
+ assert.match(cheaper.answer,/Mango Juice is cheaper.*45\.00.*47\.20/s);
+ assert.ok(!cheaper.proposal&&!cheaper.cash_review);
+ assert.equal(await db.collection('sales').countDocuments(scope),0);
+ assert.equal((await db.collection('items').findOne({_id:tea})).available_quantity,10);
+});
+
+test('explicit price comparisons preserve ties and do not rank mixed units',async()=>{
+ await item('PT',{name:'Peach Tea',selling_price:40,tax_type:'exclusive',tax:18});
+ const id=await item('MJ',{name:'Mango Juice',selling_price:47.2,tax_type:'inclusive',tax:10});
+ assert.match((await ask('Compare prices of Peach Tea and Mango Juice')).answer,/Both cost the same.*47\.20/s);
+ await db.collection('items').updateOne({_id:id},{$set:{unit:'kg',selling_price:12}});
+ const mixed=await ask('Which is cheaper, Mango Juice or Peach Tea?');
+ assert.match(mixed.answer,/Different selling units.*12\.00.*47\.20/s);
+ assert.doesNotMatch(mixed.answer,/is cheaper/);
+});
+
+test('implicit price comparisons discard interrupted and unavailable product pairs',async()=>{
+ const a=await item('PT',{name:'Peach Tea',selling_price:40});
+ await item('MJ',{name:'Mango Juice',selling_price:55});
+ const first=await ask('Do we have Peach Tea?');
+ const follow=question=>post('ask',{question,conversation_id:first.conversation_id});
+ await follow('Do we have Mango Juice?');
+ await db.collection('items').updateOne({_id:a},{$set:{available_for_sale:false}});
+ const gone=await follow('Which one is cheaper?');
+ assert.match(gone.answer,/couldn’t verify/);
+ await follow('What is the sales today?');
+ await follow('Do we have Mango Juice?');
+ const lost=await follow('Which costs less?');
+ assert.match(lost.answer,/Which two products/);
+ assert.doesNotMatch(lost.answer,/40\.00|55\.00/);
+});

@@ -3372,12 +3372,148 @@ async function productDetail(req, prefs, question, { field, subject, fields = [f
   return { ...response, conversation_id };
 }
 
+async function compareProductPrices(req, question, prefs, names) {
+  const save = async (data) => {
+    const conversation_id = await platform.saveMessage(req, req.body.conversation_id, 'user', {
+      question,
+    });
+    await platform.saveMessage(req, conversation_id, 'assistant', data);
+    return { ...data, conversation_id };
+  };
+  if (!req.assistAccess.cloud) {
+    if (
+      req.assistAccess.state !== 'community' ||
+      !platform.capabilityAllowed(prefs, 'help', req.user)
+    )
+      return null;
+    return save({
+      intent: 'help',
+      answer:
+        'Open Inventory → Items and check both selling prices and tax types.\nCompare the same quantity and unit including tax.',
+    });
+  }
+  let ids;
+  if (!names) {
+    const previous = await platform.adjacentAnswers(req, req.body.conversation_id);
+    if (!previous.some((p) => ['item_availability', 'price_estimate'].includes(p?.intent)))
+      return null;
+    ids = previous.map((p) => require('./ai-assist-product-context').productForRead(req, p));
+    if (
+      ids.length !== 2 ||
+      ids.some((id) => !/^[a-f0-9]{24}$/i.test(id)) ||
+      String(ids[0]) === String(ids[1])
+    )
+      return save({
+        intent: 'price_estimate_help',
+        answer: 'Which two products should I compare? Try “Compare prices of Tea and Coffee”.',
+      });
+  }
+  if (
+    !allowed(req.user, 'item', 'read') ||
+    !allowed(req.user, 'sales', 'read') ||
+    !platform.capabilityAllowed(prefs, 'insights', req.user)
+  )
+    throw Object.assign(
+      new Error(
+        'Item and sales read access and AI Assist insights are required to compare prices.'
+      ),
+      { statusCode: 403 }
+    );
+  const model = await dashboard.ensureContext(req);
+  const branch = await req.db.collection('branches').findOne(
+    { _id: req.tenantContext.branchId, license: req.tenantContext.licenseId },
+    {
+      projection: {
+        currency: 1,
+        currencyCode: 1,
+        currency_code: 1,
+        currencyDigits: 1,
+        currency_digits: 1,
+        roundOff: 1,
+        time_zone: 1,
+      },
+    }
+  );
+  if (!branch) throw Object.assign(new Error('Choose an available outlet.'), { statusCode: 403 });
+  let lines;
+  try {
+    ({ lines } = await drafts.prepare(
+      model,
+      {
+        lines_text: (names || ids.map((id) => '@item:' + id))
+          .map((value) => '1 x ' + value)
+          .join('\n'),
+      },
+      true,
+      'pos',
+      { requireStock: false, branch }
+    ));
+  } catch (error) {
+    if (!(error instanceof drafts.CatalogReviewError) && !error.picker && !error.unavailableLine)
+      throw error;
+  }
+  if (lines?.length !== 2 || (ids && lines.some((l, i) => String(l.item_id) !== String(ids[i]))))
+    return save({
+      intent: 'price_estimate_help',
+      answer: 'I couldn’t verify two distinct products in this outlet. Try their exact SKUs.',
+    });
+  const money = require('../utils/currency');
+  const prices = lines.map((line) => {
+    const { header, currency, label } = priceBasket(branch, [line]);
+    const minor = money.toMinor(header.salesTotalForDoc, currency);
+    const formatted = [label, money.fromMinor(minor, currency).toFixed(currency.currencyDigits)]
+      .filter(Boolean)
+      .join(' ');
+    return { minor, name: line.item_name, formatted, unit: line.unit || '' };
+  });
+  const [a, b] = prices.sort((x, y) => x.minor - y.minor);
+  const summary =
+    a.unit !== b.unit
+      ? 'Different selling units. Compare pack sizes before choosing.'
+      : a.minor === b.minor
+        ? 'Both cost the same.'
+        : a.name + ' is cheaper.';
+  return save({
+    intent: 'price_estimate',
+    scope: { branch_id: String(branch._id) },
+    answer:
+      summary +
+      '\nIncluding tax · ' +
+      prices.map((p) => p.name + ' ' + p.formatted + (p.unit ? ' per ' + p.unit : '')).join(' · '),
+  });
+}
+
 async function fromChat(req, question, prefs, selected, previousTurn, comparisonRead) {
   let text = question
     .trim()
     .replace(/[?.!]+$/, '')
     .trim();
   const readPrice = !selected && !req.body.cart_review && !req.body.checkout_draft;
+  const pair =
+    readPrice &&
+    (/^(?:please )?compare (?:the )?prices (?:of|for) (.+?) (?:and|vs\.?) (.+)$/i.exec(text) ||
+      /^which (?:one )?(?:is cheaper|costs less)[,:]? (.+?) or (.+)$/i.exec(text));
+  const names =
+    pair &&
+    pair
+      .slice(1)
+      .every(
+        (value) =>
+          /^[\p{L}\p{N}][\p{L}\p{N} .'-]{0,70}$/u.test(value) &&
+          !/\b(?:and|or|vs|instead|yesterday|tomorrow)\b/i.test(value)
+      ) &&
+    pair.slice(1);
+  if (
+    readPrice &&
+    (names ||
+      (req.body.conversation_id &&
+        /^(?:and )?which (?:one )?(?:is |of (?:them|the two) is )?(?:cheaper|less expensive|costs less)$/i.test(
+          text
+        )))
+  ) {
+    const compared = await compareProductPrices(req, question, prefs, names);
+    if (compared) return compared;
+  }
   // A counted cash question already contains both the basket and the tender.
   // Resolve it as a new quote without reusing any earlier quantity or payment.
   const cashQuestion =
