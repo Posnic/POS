@@ -1051,7 +1051,15 @@ async function plan(req, model, settings, question, prior, saved) {
     // This is a read-only recomputation, never a reordered approval snapshot.
     lines.sort((a, b) => Number(b.buy < b.need) - Number(a.buy < a.need));
   }
-  const compact = lines.length && !lot && !supplier && !fast && !result.excluded;
+  const compact = lines.length && !fast && !result.excluded;
+  const constraints = [
+    supplier,
+    lot?.multiple > 1 && 'Multiples of ' + lot.multiple,
+    lot?.minimum > 1 && 'Minimum ' + lot.minimum + ' per item',
+    lot && lines.some((l) => l.buy > l.need) && 'Extra units planned',
+  ]
+    .filter(Boolean)
+    .join(' · ');
   const supplierNote = unassigned
     ? unassigned === 1
       ? 'Assign a supplier to 1 item. '
@@ -1128,7 +1136,7 @@ async function plan(req, model, settings, question, prior, saved) {
               ' remains. No order was created.'
             : 'All current needs fit the plan. No order was created.'
           : compact
-            ? (strict ? capNote.trimEnd() + '\n' : '') +
+            ? (constraints ? constraints + '\n' : strict ? capNote.trimEnd() + '\n' : '') +
               code +
               ' ' +
               money(limit - left) +

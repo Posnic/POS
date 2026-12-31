@@ -68877,6 +68877,7 @@ test('Counter restock amounts keep the rupee cap and strict limits across suppli
   const {products}=await budgetFixture(t);
   const report=await ask('what can i buy for 350rs from Tea Supply in packs of three');
   assert.deepEqual(report.scope.budget.lot,{minimum:1,multiple:3});
+  assert.equal(report.answer,'Tea Supply · Multiples of 3 · Extra units planned\nINR 240.00 of 350.00 planned · 110.00 left.\nNo order was created.');
   assert.equal(report.scope.budget.limit,35000);
   assert.deepEqual(report.budget_review.products.map(p=>p.id),[String(products[0])]);
   assert.deepEqual(report.presentation.rows[0].slice(1),[5,6,'40.00','240.00','Covered']);
@@ -68885,6 +68886,8 @@ test('Counter restock amounts keep the rupee cap and strict limits across suppli
   assert.deepEqual(change.scope.budget.lot,{minimum:1,multiple:2});
   const revised=await follow('under 240rs');
   assert.equal(revised.scope.budget.limit,23999);
+  assert.equal(revised.answer,'Tea Supply · Multiples of 2\nINR 160.00 of 239.99 planned · 79.99 left.\nNo order was created.');
+  assert.match(revised.presentation.warning,/To stay under INR 240.00/);
   assert.deepEqual(revised.presentation.rows[0].slice(1),[5,4,'40.00','160.00','Partial']);
   assert.deepEqual(revised.budget_review.products.map(p=>p.id),[String(products[0])]);
   assert.equal(await db.collection('purchase_orders').countDocuments(scope),0);
