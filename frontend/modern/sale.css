@@ -3681,3 +3681,16 @@
 .modern-sale.keyboard-sale #sale-cart .kb-customer > label:has(#previous-account:not([hidden])) {
     flex-wrap:wrap; row-gap:4px;
 }
+
+.modern-sale #account-feedback:not([hidden]) {
+    display:flex; align-items:center; justify-content:space-between;
+    gap:4px 12px; flex-wrap:wrap; padding:4px 8px; background:var(--soft);
+    border-inline-start:3px solid var(--accent); border-radius:6px;
+}
+.modern-sale.keyboard-sale #account-feedback:not([hidden]) {
+    align-self:flex-end; max-width:100%; margin-block:0 6px;
+}
+.modern-sale #account-feedback #retry-account {
+    min-height:44px; padding:6px 12px; color:var(--ink); background:var(--paper);
+    overflow-wrap:anywhere;
+}

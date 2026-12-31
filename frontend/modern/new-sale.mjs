@@ -508,8 +508,27 @@ export function mountSale(root, { stockEntry, quickSale, loadSaleGuides, loadBas
     account.setAttribute('aria-atomic','true');
     account.hidden=true;
     let accountRequest;
+    const accountLabel=t('lang_previous_account_balance','Previous account balance');
+    const accountRetry=button(accountLabel+' · '+t('lang_retry','Retry'),t('lang_retry','Retry'),()=>{
+        if(!accountRequest || checkoutMismatch?.())return;
+        // Restore focus before the temporary action disappears. The result
+        // must never move it again once the cashier resumes scanning.
+        (compact.matches && root.classList.contains('show-cart') ? get('#choose-customer') : search).focus();
+        showAccount();
+    });
+    accountRetry.id='retry-account';
+    accountRetry.type='button';
+    accountRetry.hidden=true;
+    const accountFeedback=document.createElement('div');
+    accountFeedback.id='account-feedback';
+    accountFeedback.hidden=true;
+    accountFeedback.append(accountRetry);
+    if(readPreviousDue)get('.cart-people').after(accountFeedback);
     function clearAccount() {
         accountRequest=undefined;
+        accountFeedback.hidden=true;
+        accountRetry.hidden=true;
+        if(account.parentElement===accountFeedback)get('#choose-customer').after(account);
         account.hidden=true;
         account.replaceChildren();
     }
@@ -525,11 +544,16 @@ export function mountSale(root, { stockEntry, quickSale, loadSaleGuides, loadBas
             if(!current() || due===0)return;
             const value=document.createElement('bdi');
             value.textContent=money(due);
-            account.append(t('lang_previous_account_balance','Previous account balance')+' ',value);
-        } catch {
+            account.append(accountLabel+' ',value);
+        } catch (error) {
             if(!current())return;
-            account.textContent=t('lang_previous_account_balance','Previous account balance')+' · '+
-                t('lang_about_unavailable','Unavailable');
+            account.textContent=accountLabel+' · '+(error.status===409
+                ? t('lang_needs_review','Needs review') : t('lang_about_unavailable','Unavailable'));
+            if(error.retryable){
+                accountFeedback.prepend(account);
+                accountFeedback.hidden=false;
+                accountRetry.hidden=false;
+            }
         }
         account.hidden=false;
     }

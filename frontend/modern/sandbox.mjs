@@ -1578,10 +1578,18 @@ async function start(client) {
                     branch: [session.branch],
                   },
                   timeout: 10000,
-                  quietStatuses: [403, 409],
+                  quietStatuses: [403, 408, 409, 500, 502, 503, 504],
                 },
                 resolve,
-                () => reject(Error("Account unavailable")),
+                (xhr) => {
+                  const status = xhr?.status || 0;
+                  reject(
+                    Object.assign(Error("Account unavailable"), {
+                      status,
+                      retryable: !status || status === 408 || status >= 500,
+                    }),
+                  );
+                },
               ),
             );
             check();

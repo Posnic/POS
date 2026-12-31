@@ -136,6 +136,145 @@ module.exports = async function outstandingCustomers(page, db) {
         const url=new URL(r.url());
         if(url.pathname==='/customers/transactionDetails')reads.push(url.searchParams.get('history'));
       });
+      if(process.argv.includes('--account-recovery')){
+        await page.setViewport({width:1024,height:768});
+        const start=page.url();
+        const press=key=>page.keyboard.press(key);
+        const focus=()=>page.evaluate(()=>document.activeElement.id);
+        const shot=name=>page.screenshot({path:process.env.BOARD+'/'+name+'.png'});
+        const pick=async()=>{
+          await page.keyboard.down('Alt');await press('c');await page.keyboard.up('Alt');
+          await wait('#customer-picker input');
+          await page.keyboard.type('River',{delay:25});
+          await wait('#customer-picker div button');
+          await press('Enter');
+          await page.waitForFunction(()=>document.querySelector('#choose-customer').textContent.includes('River'));
+          await wait('#kb-save:enabled');
+        };
+        const branchEvent=other=>page.evaluate(other=>{
+          const key='branch_id_set';
+          if(other)window.testOriginalOutlet=localStorage.getItem(key);
+          localStorage.setItem(key,other?'different-test-outlet':window.testOriginalOutlet);
+          window.dispatchEvent(new StorageEvent('storage',{key}));
+        },other);
+        for(const locale of [process.argv.includes('--arabic-balance')?'ar':'de']){
+          const pack=require('../../../languages/'+locale+'.json');
+          await page.evaluate(code=>localStorage.setItem('language_code',code),locale);
+          await page.goto(new URL('/public/keyboard-sale.html',start).href);
+          await wait('#product-query');
+          assert.equal(await page.evaluate(()=>document.documentElement.dir),locale==='ar'?'rtl':'ltr');
+          await press('F2');await page.keyboard.type('Cinnamon',{delay:20});await press('Enter');
+          await wait('#kb-save:enabled');
+          const money=amount=>new Intl.NumberFormat(locale,{style:'currency',currency:'INR',minimumFractionDigits:2,maximumFractionDigits:2}).format(amount);
+          const due=()=>page.$eval('.total output',el=>el.textContent);
+          assert.equal(await due(),money(60));
+          await pick();
+          await wait('#previous-account bdi');
+          const account=()=>page.$eval('#previous-account',el=>el.textContent);
+          assert.ok((await account()).includes(pack.lang_previous_account_balance));
+          assert.ok((await account()).includes(money(9)));
+          assert.equal(await focus(),'product-query');
+          for(const view of ['keyboard','grid','modern']){
+            await page.select('.layout-choice',view);
+            await page.evaluate(()=>new Promise(r=>requestAnimationFrame(()=>requestAnimationFrame(r))));
+            await shot(locale+'-'+view);
+            assert.equal(await due(),money(60));
+            const fits=await page.evaluate(()=>['#previous-account','#choose-customer','.total output'].every(sel=>{
+              const el=document.querySelector(sel),rect=el.getBoundingClientRect();
+              return rect.width>0 && rect.left>=0 && rect.right<=innerWidth && rect.top>=0 && rect.bottom<=innerHeight;
+            }));
+            assert.equal(fits,true);
+          }
+          console.log('STATE translated balance',locale,await account(),await due());
+          await page.select('.layout-choice','keyboard');
+          await branchEvent(true);
+          assert.equal(await account(),'');
+          await branchEvent(false);
+          await wait('#previous-account bdi');
+          assert.ok((await account()).includes(money(9)));
+          // Return one synthetic response through the actual AJAX error path.
+          const failNext=async status=>{
+            const client=await page.createCDPSession();
+            await client.send('Fetch.enable',{patterns:[{urlPattern:'*/customers/transactionDetails*',requestStage:'Response'}]});
+            const sent=new Promise((resolve,reject)=>client.once('Fetch.requestPaused',event=>{
+              client.send('Fetch.fulfillRequest',{requestId:event.requestId,responseCode:status,
+                responseHeaders:[{name:'Content-Type',value:'application/json'}],
+                body:Buffer.from(JSON.stringify({type:'error',message:'Synthetic failure'})).toString('base64')}).then(resolve,reject);
+            }));
+            try{
+              await pick();
+              let timer;
+              try {
+                await Promise.race([sent,new Promise((_,reject)=>{timer=setTimeout(()=>reject(Error('No account response')),7500);})]);
+              }finally{clearTimeout(timer);}
+              await wait('#previous-account');
+            }finally{
+              await client.send('Fetch.disable');
+              await client.detach();
+            }
+          };
+          await failNext(503);
+          await wait('#previous-account');
+          const retry='#retry-account';
+          await wait(retry);
+          for(const layout of ['grid','modern','keyboard']){
+            await page.select('.layout-choice',layout);
+            await page.evaluate(()=>new Promise(r=>requestAnimationFrame(()=>requestAnimationFrame(r))));
+            await shot(locale+'-failure-'+layout);
+            const fits=await page.$eval(retry,button=>{
+              const rect=button.getBoundingClientRect();
+              return rect.width<innerWidth/2 && rect.width>=44 && rect.height>=44 &&
+                rect.left>=0 && rect.right<=innerWidth && rect.top>=0 && rect.bottom<=innerHeight &&
+                button.contains(document.elementFromPoint(rect.left+rect.width/2,rect.top+rect.height/2));
+            });
+            console.log('STATE retry target',layout,fits);
+            assert.equal(fits,true);
+          }
+          assert.equal(await page.$eval(retry,el=>el.textContent),pack.lang_retry);
+          await page.focus('#choose-customer');
+          for(let i=0;i<16 && await focus()!=='retry-account';i++)await press('Tab');
+          assert.equal(await focus(),'retry-account');
+          const count=reads.length;
+          await press('Enter');await wait('#previous-account bdi');
+          assert.equal(await focus(),'product-query');
+          assert.equal(reads.length,count+1);
+          assert.ok((await account()).includes(money(9)));
+          assert.equal(await due(),money(60));
+          console.log('PASS retry',locale);
+          for(const status of [403,409]){
+            await failNext(status);
+            assert.equal(await page.$eval('#retry-account',el=>el.hidden),true);
+            assert.ok((await account()).includes(status===409?pack.lang_needs_review:pack.lang_about_unavailable));
+            assert.equal(await due(),money(60));
+            console.log('PASS no retry',status,locale);
+          }
+          await failNext(503);
+          await wait(retry);
+          await page.select('.layout-choice','grid');
+          await page.focus('#choose-customer');
+          await page.setViewport({width:360,height:740});
+          await wait(retry);
+          await shot(locale+'-small-error');
+          const inView=()=>page.evaluate(()=>['#previous-account','#choose-customer','.total output'].every(sel=>{
+            const el=document.querySelector(sel),rect=el.getBoundingClientRect();
+            return rect.width>0 && rect.left>=0 && rect.right<=innerWidth && rect.top>=0 && rect.bottom<=innerHeight &&
+              el.scrollWidth<=el.clientWidth+1;
+          }));
+          assert.ok(await inView());
+          const smallCount=reads.length;
+          await page.click(retry);
+          await wait('#previous-account bdi');
+          await shot(locale+'-small-recovered');
+          assert.equal(await focus(),'choose-customer');
+          assert.ok(await inView());
+          assert.equal(reads.length,smallCount+1);
+          assert.ok((await account()).includes(money(9)));
+          assert.equal(await due(),money(60));
+          console.log('PASS narrow recovery',locale);
+        }
+        assert.deepEqual(await snapshot(),before);
+        return;
+      }
       const preview=page.waitForResponse(r=>new URL(r.url()).pathname==='/sales/keyboard-preview');
       await page.goto(new URL('/public/keyboard-sale.html',page.url()).href);
       const response=await preview;
