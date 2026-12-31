@@ -5095,11 +5095,13 @@ class AskPosnicController {
             const metric = require('../services/ai-assist-team-metrics').cashierMetric(question);
             data.answer =
               'Open Sales History and filter by seller and date.\n' +
-              (metric === 'hour'
-                ? 'Divide bills during closed shifts by hours worked after breaks.'
-                : metric === 'day'
-                  ? 'Divide each seller’s bill count by the days they made sales.'
-                  : 'For each currency, divide sales after returns by the bill count.');
+              (metric === 'billLeader'
+                ? 'Compare the bill counts for each seller across currencies.'
+                : metric === 'hour'
+                  ? 'Divide bills during closed shifts by hours worked after breaks.'
+                  : metric === 'day'
+                    ? 'Divide each seller’s bill count by the days they made sales.'
+                    : 'For each currency, divide sales after returns by the bill count.');
           } else data.answer = 'Ask your manager for access to staff sales reports.';
         }
         if (data.cloud_offer === 'signup' && intent === 'customer_average')

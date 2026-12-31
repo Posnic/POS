@@ -2,8 +2,11 @@
 
 const { policy, toMinor, fromMinor } = require('../utils/currency');
 
+const billLeader =
+  /^(?:who|which (?:cashier|employee|staff member|salesperson)) (?:did|made|handled|processed|issued|completed|rang up|had|has) (?:the )?(?:most|highest number of) (?:bills|receipts|transactions|checkouts)[?.!]*$/i;
+
 // Match a complete group request before the outlet-wide average resolver.
-// Named people, payment filters and rankings belong to different reports.
+// Named people, payment filters and revenue rankings belong to different reports.
 function cashierMetric(question) {
   const text = String(question || '')
     .trim()
@@ -23,6 +26,7 @@ function cashierMetric(question) {
     )
   )
     return 'average';
+  if (billLeader.test(text)) return 'billLeader';
   const count = /^(?:bills?|transactions?|receipts?|checkouts?) (.+)$/i.exec(text);
   if (!count) return;
   const direct =
@@ -190,6 +194,50 @@ async function read({
     ...(range.start_date ? { $gte: new Date(range.start_date) } : {}),
     $lte: new Date(range.end_date),
   };
+  if (metric === 'billLeader') {
+    // Count posted receipts once across currencies. No exchange rate or timecard is needed.
+    const counts = await req.db
+      .collection('sales')
+      .aggregate(
+        [
+          ...model.employeeReceiptStages(dates, selection?.id),
+          { $match: { seller: { $in: [...names.keys()] } } },
+          { $group: { _id: '$seller', bills: { $sum: 1 } } },
+          { $sort: { bills: -1, _id: 1 } },
+        ],
+        { maxTimeMS: 15000 }
+      )
+      .toArray();
+    if (!counts.length) return clarify('No qualifying employee bills for this period.');
+    if (counts.length > 500)
+      return clarify('More than 500 cashiers. Select a shorter reporting period.');
+    const rows = counts.map(({ _id, bills }) => [names.get(_id), bills]);
+    const top = rows[0][1];
+    const leaders = rows.filter((row) => row[1] === top);
+    const label =
+      leaders.length > 3 ? leaders.length + ' cashiers' : leaders.map((row) => row[0]).join(', ');
+    return {
+      scope,
+      employee_ids: counts.map((row) => row._id),
+      metrics: [],
+      answer:
+        label +
+        (leaders.length > 1 ? ' tied for first with ' : ' handled ') +
+        top +
+        (top === 1 ? ' bill' : ' bills') +
+        (leaders.length > 1 ? ' each.' : '.'),
+      presentation: {
+        version: 1,
+        title: 'Bills by cashier · ' + String(period).replace(/_/g, ' '),
+        columns: ['Employee', 'Bills'],
+        rows,
+        paginate: true,
+        note:
+          'Each posted bill counts once across all currencies.' +
+          (req.user.access?.sales?.session_filter ? ' Limited to your open session.' : ''),
+      },
+    };
+  }
   const time =
     !discounts &&
     metric !== 'day' &&
@@ -466,4 +514,4 @@ function productivity(question) {
     )
   );
 }
-module.exports = { read, productivity, cashierMetric };
+module.exports = { read, productivity, cashierMetric, billLeader };

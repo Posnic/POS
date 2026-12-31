@@ -473,7 +473,8 @@ function needsContext(question) {
   if (
     groupingReply(question, false) ||
     groupingChoices.test(question) ||
-    cashierRanking.test(question.trim())
+    cashierRanking.test(question.trim()) ||
+    require('./ai-assist-team-metrics').billLeader.test(question.trim())
   )
     return true;
   if (require('./ai-assist-outlet-exceptions').needsContext(question)) return true;
@@ -868,12 +869,14 @@ function resolve(question, previous, { community = false } = {}) {
   if (menu) return menu;
   const grouping = groupingReply(question, false);
   const rank = cashierRanking.test(question.trim());
+  const byBills = require('./ai-assist-team-metrics').billLeader.test(question.trim());
   if (
-    (grouping || rank) &&
+    (grouping || rank || byBills) &&
     [
       'customer_breakdown',
       'employee_performance',
       'employee_ranking',
+      'cashier_comparison',
       'category_performance',
       'outlet_comparison',
       'recorded_total',
@@ -888,17 +891,21 @@ function resolve(question, previous, { community = false } = {}) {
         clarification:
           'Which period should I use for the new breakdown across all payment methods?',
         suggestions: ['today', 'yesterday', 'this month'].map((label) =>
-          rank
-            ? 'Which cashier sold the most ' + label + '?'
-            : 'Show sales by ' + grouping.dimension + ' ' + label
+          byBills
+            ? 'Which cashier handled the most bills ' + label + '?'
+            : rank
+              ? 'Which cashier sold the most ' + label + '?'
+              : 'Show sales by ' + grouping.dimension + ' ' + label
         ),
       };
     return {
-      intent: rank
-        ? 'employee_ranking'
-        : require('./ai-assist-report-capabilities').salesGrouping(
-            'sales by ' + grouping.dimension
-          ),
+      intent: byBills
+        ? 'cashier_comparison'
+        : rank
+          ? 'employee_ranking'
+          : require('./ai-assist-report-capabilities').salesGrouping(
+              'sales by ' + grouping.dimension
+            ),
       period: grouping?.when
         ? require('./ask-posnic.service').periodFrom(grouping.when)
         : previous.period,

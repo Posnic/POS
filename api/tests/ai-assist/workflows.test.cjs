@@ -62223,6 +62223,7 @@ test('cashier metric guidance keeps the unit and respects staff access',async()=
   await db.collection('users').updateOne({_id:owner},{$set:{'access.report.read':true,'access.user.read':true}});
   for(const [question,pattern] of [
     ['Show average bill by employee',/each currency/],
+    ['Which cashier did the most bills today?',/bill counts/],
     ['Compare receipts per selling day by employee',/days they made sales/],
     ['How many bills did each cashier process per hour?',/hours worked after breaks/],
   ]){
@@ -62237,6 +62238,37 @@ test('cashier metric guidance keeps the unit and respects staff access',async()=
   const {cashierMetric}=require('../../src/services/ai-assist-team-metrics');
   for(const question of ['Average bill for Maya','Average bill for the whole outlet','Refund one bill per cashier','How many bills per hour by cashier excluding cash?','Show average bill per employee for Maya','Pay each cashier per hour','Bills per day by customer'])
     assert.equal(cashierMetric(question),undefined,question);
+});
+
+test('cashier comparisons rank bill counts across currencies separately from sales value',async()=>{
+  await db.collection('users').updateOne({_id:owner},{$set:{'access.report.read':true,'access.user.read':true}});
+  const sales=db.collection('sales');
+  const bill={...scope,date:new Date(),sale_process:'Add',payment_status:'Paid'};
+  await sales.insertMany([
+    {...bill,user_id:owner,sales_total:1000},
+    {...bill,user_id:cashier,sales_total:10},
+    {...bill,user_id:cashier,sales_total:2,currencyCode:'KWD',currencyDigits:3},
+    {...bill,user_id:owner,sales_total:300,payment_status:'Cancelled'},
+    {...bill,user_id:owner,sales_total:200,branch_id:new ObjectId()},
+  ]);
+  const question='Which cashier did the most bills today?';
+  for(const q of [question,'Who issued the most receipts today?','Which employee handled most transactions today?']){
+    const r=await ask(q);
+    assert.equal(r.intent,'cashier_comparison',r.answer);
+    assert.deepEqual(r.presentation.rows,[['cashier',2],['admin',1]]);
+    assert.match(r.answer,/cashier handled 2 bills/);
+    const prior=await post('ask',{question:'yesterday',conversation_id:r.conversation_id});
+    assert.match(prior.answer,/No qualifying employee bills/);
+  }
+  await sales.insertOne({...bill,user_id:owner,sales_total:5});
+  assert.match((await ask(question)).answer,/tied for first with 2 bills each/);
+  await post('ask',{question},{bearer:staffToken,status:403});
+  const previous=await ask('show sales by customer yesterday');
+  const carried=await post('ask',{question:'Who issued the most receipts?',conversation_id:previous.conversation_id});
+  assert.equal(carried.period,'yesterday');
+  assert.match(carried.answer,/No qualifying employee bills/);
+  const {cashierMetric}=require('../../src/services/ai-assist-team-metrics');
+  for(const q of ['Who handled the most cash bills today?','Who issued the most receipts for Coke today?','Who made the most sales today?']) assert.equal(cashierMetric(q),undefined);
 });
 
 test('cashier comparisons reconcile discounted bills and active outlet days by currency', async t=>{
