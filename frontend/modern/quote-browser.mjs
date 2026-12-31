@@ -1673,7 +1673,17 @@ export function mountDocumentBrowser(
   // A scanner or fast typist can finish before the search delay expires.
   // Queue navigation only for the current query. Never queue an open action.
   let loadingPage,
+    firstPageSearch,
     steps = 0;
+  const searchKey = () =>
+    JSON.stringify([
+      origin,
+      input.value,
+      fields.state.value,
+      fields.sort.value,
+      fields.from.value,
+      fields.to.value,
+    ]);
   const cancelSearch = () => {
     clearTimeout(timer);
     timer = undefined;
@@ -1715,6 +1725,7 @@ export function mountDocumentBrowser(
           : new Date(to + "T23:59:59.999").toISOString();
       if (copies()) query.copies = true;
       loadingPage = request;
+      firstPageSearch = target === 1 ? searchKey() : undefined;
       steps = position;
       let { rows, meta } = await client.read(query);
       if (!live(request)) return;
@@ -1938,12 +1949,28 @@ export function mountDocumentBrowser(
         if (timer !== undefined) void load();
         if (loadingPage === generation) steps++;
       }
-    } else if (steps && e.key === "Enter") {
-      // The row has not been shown yet. Do not repeat the lookup.
+    } else if (e.key === "Enter") {
+      // A scanner terminator selects a row. Only a separate keypress on
+      // the visible row opens it. Search remains an explicit refresh.
       e.preventDefault();
+      if (e.repeat || steps) return;
+      if (!form.reportValidity()) return;
+      get("details").open = false;
+      const same = firstPageSearch === searchKey();
+      if (same && loadingPage === generation) {
+        steps = 1;
+      } else if (same && list.firstElementChild) {
+        list.firstElementChild.focus();
+      } else {
+        void load(1, false, 1);
+      }
     }
   });
   on(list, "keydown", (e) => {
+    if (e.key === "Enter" && e.repeat) {
+      e.preventDefault();
+      return;
+    }
     if (e.key !== "ArrowDown" && e.key !== "ArrowUp") return;
     e.preventDefault();
     const button = e.target.closest("button");
