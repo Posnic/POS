@@ -13893,7 +13893,7 @@ PosnicPro.sales.checkBillDiscount = function () {
     const precision = Number(sales.currencyDigits ?? 2);
     const limit = percent ? 100 : Number(base.toFixed(precision));
     if (value <= limit || !Number.isFinite(limit) || limit < 0) return;
-    const range = percent ? '0–100%' : '0–' + limit.toFixed(precision);
+    const range = percent ? '0-100%' : '0-' + limit.toFixed(precision);
     const message = PosnicPro.i18n.t('lang_edit_discount', 'Edit discount') + ' (' + range + ')';
     $('#sale_pay_error').text(message).prop('hidden', false);
     return message;

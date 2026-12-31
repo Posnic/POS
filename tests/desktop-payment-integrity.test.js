@@ -657,7 +657,7 @@ test('Pay reveals an invalid bill discount on an AED cart and keeps the bill for
       sales.calculation.extraDiscoundCalculation();
       assert.equal(sales.extraDiscount.sale_new_tot, -3653.68);
       assert.notEqual($('.addDisc-hide-show').css('display'), 'none');
-      const expected = percent ? 'Edit discount (0–100%)' : 'Edit discount (0–3653.68)';
+      const expected = percent ? 'Edit discount (0-100%)' : 'Edit discount (0-3653.68)';
       assert.equal($('#sale_pay_error').text(), expected);
       $('.addDisc-hide-show').hide();
       assert.equal(sales.openTenderModel(true), false);
