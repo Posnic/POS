@@ -99,3 +99,112 @@ test('owner low stock distinguishes unverified quantities from a checked zero', 
     assert.equal((await read()).lowStock, undefined);
   }
 });
+
+test('measured lookup preserves thousandths and grants without changing whole-unit clients', async (t) => {
+  const server = await MongoMemoryServer.create();
+  const client = new MongoClient(server.getUri());
+  t.after(async () => {
+    try {
+      await client.close();
+    } finally {
+      await server.stop();
+    }
+  });
+  const db = client.db('measured');
+  const license = new ObjectId(),
+    user = { _id: new ObjectId(), license },
+    branch_id = new ObjectId();
+  const branchId = String(branch_id);
+  const context = {
+    businessId: String(license),
+    branches: [{ id: branchId, currency: 'GBP', currencyDigits: 2 }],
+    capabilities: ['stock.read'],
+  };
+  const grant = {
+    license,
+    userId: user._id,
+    branchId,
+    currency: 'GBP',
+    companyId: 'A',
+    actions: ['stock', 'cost'],
+    verified: true,
+    expiresAt: new Date(Date.now() + 60000),
+  };
+  await db.collection('owner_grants').insertOne(grant);
+  await db
+    .collection('branches')
+    .insertOne({ _id: branch_id, license, notification_range: '1.500' });
+  const item = {
+    _id: new ObjectId(),
+    license,
+    branch_id,
+    itemid: 'RICE',
+    name: 'Rice',
+    unit: 'kg',
+    item_status: 'regular',
+    track_inventory: true,
+    available_quantity: '1.250',
+  };
+  await db.collection('items').insertOne(item);
+  await db
+    .collection('owner_variants')
+    .insertOne({
+      license,
+      items: [item._id],
+      companyId: 'A',
+      currency: 'GBP',
+      simple: true,
+      unit: 'kg',
+      sku: 'RICE',
+      costMinor: 200,
+    });
+  const lookup = async (quantityScale = '1000') =>
+    (
+      await owner(db, { user }, context, 'stock', {
+        branchId,
+        q: 'RICE',
+        ...(quantityScale && { quantityScale }),
+      })
+    ).items[0];
+  const legacy = await lookup(null);
+  assert.equal(legacy.onHand, null);
+  assert.equal(legacy.availableMilli, undefined);
+  assert.equal(legacy.valueMinor, undefined);
+  const first = await lookup();
+  assert.equal(first.availableMilli, 1250);
+  assert.equal(first.thresholdMilli, 1500);
+  assert.equal(first.low, true);
+  assert.equal(first.valueMinor, 250);
+  await assert.rejects(lookup('100'), { status: 422 });
+  const update = (values) => db.collection('items').updateOne({ _id: item._id }, { $set: values });
+  await update({ available_quantity: 0.1 + 0.2, reorder_point: '0.299' });
+  const next = await lookup();
+  assert.equal(next.availableMilli, 300);
+  assert.equal(next.low, false);
+  assert.equal(next.valueMinor, 60);
+  await update({ available_quantity: 0.001 });
+  assert.equal((await lookup()).valueMinor, undefined);
+  await update({ available_quantity: -0.125 });
+  const negative = await lookup();
+  assert.equal(negative.availableMilli, -125);
+  assert.equal(negative.low, true);
+  assert.equal(negative.valueMinor, undefined);
+  await update({ available_quantity: '1.0001' });
+  assert.equal((await lookup()).availableMilli, null);
+  await update({ available_quantity: 2, pending_stock_journals: [{}] });
+  const pending = await lookup();
+  assert.equal(pending.availableMilli, null);
+  assert.equal(pending.valueMinor, undefined);
+  assert.equal(pending.low, undefined);
+  await update({ available_quantity: 2, pending_stock_journals: [] });
+  assert.equal((await lookup(null)).valueMinor, 400);
+  await db
+    .collection('owner_grants')
+    .updateOne({ _id: grant._id }, { $set: { actions: ['stock'] } });
+  const restricted = await lookup();
+  assert.equal(restricted.availableMilli, 2000);
+  assert.equal(restricted.valueMinor, undefined);
+  assert.equal(restricted.unitCostMinor, undefined);
+  await db.collection('owner_grants').deleteOne({ _id: grant._id });
+  await assert.rejects(lookup(), { status: 403 });
+});

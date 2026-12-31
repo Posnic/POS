@@ -135,7 +135,40 @@ test('only an explicit allowed switch moves a registered Web POS till', async (t
     const refreshed = await rows.findOne(filter);
     assert.equal(refreshed.branch, String(home));
     assert.ok(refreshed.last > new Date(0));
-    await rows.updateOne(filter, { $set: { endedAt: new Date() } });
+    // Losing access to the current branch denies ordinary work but must
+    // leave the registered browser able to end only its own session.
+    await users.updateOne({ _id: id }, { $pull: { branch_access: { branch_id: home } } });
+    const express = require('express');
+    const app = express();
+    let destroyed = 0;
+    app.use((request, response, next) => {
+      request.session = {
+        userId: String(id),
+        webPosRegistration: key,
+        destroy(done) {
+          destroyed++;
+          done();
+        },
+      };
+      runWithTenant({ tenantDb, db, connection: mongoose.connection }, next);
+    });
+    app.use('/users', require('../src/routes/users.routes'));
+    const server = await new Promise((done) => {
+      const s = app.listen(0, '127.0.0.1', () => done(s));
+    });
+    t.after(() => new Promise((done) => server.close(done)));
+    const origin = 'http://127.0.0.1:' + server.address().port;
+    const denied = await fetch(origin + '/users/getUserRegisterList');
+    assert.equal(denied.status, 403);
+    assert.equal((await denied.json()).code, 'BRANCH_UNAVAILABLE');
+    assert.equal(destroyed, 0);
+    const exit = await fetch(origin + '/users/logOut', { method: 'POST' });
+    assert.equal(exit.status, 200);
+    assert.equal((await exit.json()).type, 'success');
+    assert.equal(destroyed, 1);
+    const ended = await rows.findOne(filter);
+    assert.ok(ended.endedAt instanceof Date);
+    assert.equal(ended.reason, 'logout');
     await protect(req, res, () => assert.fail('revoked session was accepted'));
     assert.equal(res.code, 401);
     assert.equal((await rows.findOne(filter)).branch, String(home));

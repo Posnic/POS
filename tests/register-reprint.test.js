@@ -233,7 +233,7 @@ test('register export stops when another till replaces the full-page request',t=
   assert.equal(downloads,1);
 });
 
-test('range CSV preserves a signed cash shortage independently of card receipts', t => {
+test('range CSV preserves a signed cash shortage independently of card receipts', async t => {
   const {w,$,requests}=fixture(t);
   $('body').append(read('modules/registerReport.html'));
   $('#register_report_value').html('<option value="a" data-register-id="till" selected>Till</option>').val('a');
@@ -259,6 +259,28 @@ test('range CSV preserves a signed cash shortage independently of card receipts'
     [138,136.50,-1.50,30,45,82,75]);
   report(null,null);
   assert.deepEqual([row.actualAmount,row.difference],['','']);
+  const core=read('static/script/js/core/PosnicPro.js');
+  const converter=core.slice(core.indexOf('    JSONToCSVConvertor: function'),core.indexOf('    /*Import files*/',core.indexOf('    JSONToCSVConvertor: function')));
+  w.eval('Object.assign(PosnicPro,{'+converter+'});');
+  w.Blob = Blob;
+  let download;
+  w.PosnicPro.reportExport = { _download(blob) { download = blob; } };
+  for (const [currencyCode,digits,scale] of [['JPY',0,1],['GBP',2,100],['KWD',3,1000]]) {
+    w.PosnicPro.registerproductreport.registerproductreportTable('CSV');
+    requests.at(-1).ok({type:'success',data:{
+      common_details:{currencyCode,digits,opening_float:0,transactions:3,refunds:1/scale,collections:2/scale},
+      cash_details:[{cashin_amount:0,cashout_amount:0}],
+      sale_details:[{payment_mode:'Cash',sale_total:10/scale},{payment_mode:'CreditCard',sale_total:20/scale},
+        {payment_mode:'Pending',sale_total:5/scale}],
+    }});
+    assert.ok(download instanceof Blob);
+    const [header,values]=(await download.text()).split('\r\n');
+    download = null;
+    const names=header.split(',').map(field=>JSON.parse(field));
+    const cell=name=>JSON.parse(values.split(',')[names.indexOf(name)]);
+    assert.deepEqual(['currency','totalSale','paymentReceived','netSale'].map(cell),
+      [currencyCode,33/scale,31/scale,30/scale]);
+  }
 });
 
 test('the visible history row and its export agree on all four reconciliation amounts',t=>{
