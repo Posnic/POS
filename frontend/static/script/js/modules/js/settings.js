@@ -902,14 +902,16 @@ PosnicPro.settings = {
         if (!method.length) return;
         const request = {};
         method.data('request', request);
-        PosnicPro.get('setting/getPaymentAll?quick_sale=1', function (response) {
+        PosnicPro.get({url:'setting/getPaymentAll?quick_sale=1', quietStatuses:[403]}, function (response) {
             if (method.data('request') !== request || !method[0].isConnected || response.type !== 'success' || !response.canEdit) return;
             const config = response.data;
             if (String(PosnicPro.local.get('branch_id_set')) !== config.branch) return;
             name.val(config.name).data('saved', config.name).prop('disabled', false);
             PosnicPro.quickSaleMethods(method, config, method.parent());
             method.data('saved', method.val());
-        }, function () {
+        }, function (xhr) {
+            // Core refresh also runs on tills without access to Quick Sale defaults.
+            if (method.data('request') !== request || !method[0].isConnected || xhr?.status === 403) return;
             PosnicPro.alert('error', PosnicPro.i18n.t('lang_captain_payment_settings_failed', 'Could not load payment settings. Please retry.'));
         });
     },
