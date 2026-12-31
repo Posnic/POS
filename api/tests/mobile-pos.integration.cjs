@@ -3994,6 +3994,13 @@ test('authenticated handset only reconciles a committed cash refund once after a
   assert.equal(resolved.returnJournal, journal._id);
   assert.deepEqual(resolved.returnIds, [first.data.returnId]);
   assert.equal(resolved.lines[0].returnableQuantity, 1);
+  for (const drawer of [null, false, { sessionId: 'unverified' }]) {
+    await db.collection('mobile_sales').updateOne({ _id: journal._id }, { $set: { drawer } });
+    assert.equal((await status()).returnIds, undefined);
+    assert.equal((await confirm()).status, 409);
+  }
+  await db.collection('mobile_sales').updateOne({ _id: journal._id }, { $unset: { drawer: 1 } });
+  assert.deepEqual((await status()).returnIds, resolved.returnIds);
   assert.deepEqual((await confirm()).data, first.data);
   assert.equal((await reviews.findOne({ _id: claim._id })).state, 'complete');
   assert.deepEqual(await db.collection('cashregister').find().toArray(), drawers);

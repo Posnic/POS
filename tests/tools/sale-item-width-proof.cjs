@@ -7,8 +7,8 @@ const read = (f) => fs.readFileSync(path.join(ROOT, 'frontend', f), 'utf8');
 const html = read('modules/sales_write.html'),
   js = read('static/script/js/modules/js/sales.js').replace(/\r\n/g, '\n');
 const toolbar = html.slice(
-  html.indexOf('<div class="col-12 input-group bootstrap-touchspin sales-search-toolbar'),
-  html.indexOf('</div>', html.indexOf('id="quick_sale_btn"')) + 6,
+  html.indexOf('<div class="col-12 input-group bootstrap-touchspin sale-item-search'),
+  html.indexOf('</div>', html.indexOf('id="sales_new_item_name"')) + 6,
 );
 const source =
   js.slice(js.indexOf('PosnicPro.sugRow ='), js.indexOf('PosnicPro.sugActionRow =')) +
@@ -31,7 +31,6 @@ const source =
       for (const f of ['jquery.min.js', 'jQuery-Autocomplete.min.js'])
         await page.addScriptTag({ content: read('static/script/js/' + f) });
       await page.evaluate(() => {
-        document.querySelector('#qs-sale').hidden = false;
         window.PosnicBillingSearch = { expired: () => false, price: () => ({ price: 43 }) };
         window.PosnicPro = {
           local: { get: (k) => (k === 'currencySign' ? '₹' : null) },
@@ -61,7 +60,7 @@ const source =
         return {
           input: Math.round(box('#sales_new_item_name').width),
           list: Math.round(box('.autocomplete-suggestions').width),
-          clipped: [...document.querySelectorAll('.sug-name,.sug-meta,.sug-row,.sales-search-toolbar')]
+          clipped: [...document.querySelectorAll('.sug-name,.sug-meta,.sug-row,.sale-item-search')]
             .filter((e) => e.scrollWidth > e.clientWidth + 1 || e.scrollHeight > e.clientHeight + 1)
             .map((e) => e.className),
           edge: box('.autocomplete-suggestions').right <= box('#sales_new').right + 1,

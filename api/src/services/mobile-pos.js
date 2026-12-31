@@ -1336,17 +1336,19 @@ async function pendingCashReviews(req, c, page) {
         userId: c.userId,
         device: req.handsetDevice,
         journal: { $in: owned.map((row) => row._id) },
-        state: 'processing',
+        state: req.query.cashRecovery === '1' ? { $in: ['processing', 'complete'] } : 'processing',
         transfer: null,
         replacement: null,
       },
-      { projection: { journal: 1, amount: 1, 'payload.sales_id': 1 } }
+      { projection: { journal: 1, amount: 1, state: 1, outcome: 1, 'payload.sales_id': 1 } }
     )
     .toArray();
   for (const row of owned) {
     const matches = claims.filter((claim) => claim.journal === row._id);
-    if (matches.length !== 1) continue;
-    const [claim] = matches;
+    row.cashHistory = matches.filter((claim) => claim.state === 'complete');
+    const active = matches.filter((claim) => claim.state === 'processing');
+    if (active.length !== 1) continue;
+    const [claim] = active;
     const amount = Math.round(claim.amount * 100);
     if (
       claim.payload?.sales_id !== id(row.serverId) ||
@@ -1488,14 +1490,16 @@ async function receipts(req) {
   const rows = await req.db.collection('mobile_sales').aggregate(pipeline).toArray();
   const page = rows.slice(0, 50);
   const canReturn = (row) =>
-    row.sale.payment.method === 'cash' ||
-    (row.sale.payment.method === 'multiple' &&
-      req.query?.cashRows === '1' &&
-      require('./mobile-digital-refunds').cashOnly(row.sale.payment)) ||
-    (req.query?.digital === '1' &&
-      ['upi', 'split'].includes(row.sale.payment.method) &&
-      require('./mobile-digital-refunds').refundable(row.sale.payment) &&
-      row.sale.payment.gatewayId === c.config.gateway?.id);
+    !Object.hasOwn(row, 'drawer') &&
+    !Object.hasOwn(row, 'policyReview') &&
+    (row.sale.payment.method === 'cash' ||
+      (row.sale.payment.method === 'multiple' &&
+        req.query?.cashRows === '1' &&
+        require('./mobile-digital-refunds').cashOnly(row.sale.payment)) ||
+      (req.query?.digital === '1' &&
+        ['upi', 'split'].includes(row.sale.payment.method) &&
+        require('./mobile-digital-refunds').refundable(row.sale.payment) &&
+        row.sale.payment.gatewayId === c.config.gateway?.id));
   const refunds =
     req.query?.digital === '1'
       ? await req.db
@@ -1561,6 +1565,7 @@ async function receipts(req) {
       ...(row.recoveryIds
         ? { returnJournal: row._id, returnIds: row.recoveryIds, canExchange: false }
         : {}),
+      ...(row.recordedIds ? { returnIds: row.recordedIds } : {}),
       ...(pending.has(row._id) ? { pendingRefund: pending.get(row._id) } : {}),
       ...(!pending.has(row._id) &&
       canReturn(row) &&

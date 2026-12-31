@@ -13532,7 +13532,9 @@ PosnicPro.sales.ensureCustomer = function () {
     if (PosnicPro.sales.updateCustomerChip) { PosnicPro.sales.updateCustomerChip(); }
 };
 PosnicPro.sales.updateCustomerChip = function () {
-    $('#sale_new_customer').prop('hidden', !(PosnicPro.userACL?.customer?.write && PosnicPro.userACL?.sales?.write && window.location.hash === '#/sales/new'));
+    // Save refreshes the underlying sale while the customer dialog route is still active.
+    const onNewSale = ['#/sales/new', '#/sales/customers/new'].includes(window.location.hash);
+    $('#sale_new_customer').prop('hidden', !(onNewSale && PosnicPro.userACL?.customer?.write && PosnicPro.userACL?.sales?.write));
     var $btn = $('#sales_customer_btn');
     if (!$btn.length) { return; }
     var id = ($('#sales_new_customer_id').val() || '').trim();
@@ -13656,6 +13658,7 @@ PosnicPro.sales.setCustomerPopup = function (open, returnFocus) {
     $('.toggle-customer-user').toggle(open);
     $('#sales_customer_btn').attr('aria-expanded', String(open));
     if (open) {
+        $('#sales_new_item_name').data('autocomplete')?.hide?.();
         $('#sales_customer_search').prop('hidden', true);
         $('#sales_customer_detail_name').text($('#sales_new_customer_name').val() || 'Walk-in customer');
         $('#sales_customer_status').text($('#sales_new_customer_id').val() ? '' : 'New customer will be saved with the sale.');
@@ -13693,6 +13696,7 @@ $(document).on('keydown', '#sales_customer_popup', function (e) {
 $(document).on('click', '#sales_customer_add_new,#sale_full_customer,#sale_new_customer', function () {
     if (PosnicPro.userACL?.customer?.write && PosnicPro.userACL?.sales?.write && window.location.hash === '#/sales/new') {
         $('#sales_customer_search').prop('hidden', true);
+        $('#sales_new_item_name').data('autocomplete')?.hide?.();
         PosnicPro.sales.setCustomerPopup(false);
         hasher.setHash('sales/customers/new');
     } else {
@@ -13700,6 +13704,7 @@ $(document).on('click', '#sales_customer_add_new,#sale_full_customer,#sale_new_c
     }
 });
 $('#sales_new_customer_name').on('focus input', function () {
+    $('#sales_new_item_name').data('autocomplete')?.hide?.();
     $('.toggle-customer-user').hide();
     $('#sales_customer_btn').attr('aria-expanded', 'false');
     $('#sales_customer_search').prop('hidden', false);
