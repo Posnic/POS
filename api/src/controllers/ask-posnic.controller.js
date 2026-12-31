@@ -4845,9 +4845,11 @@ class AskPosnicController {
             : budgetRevision
               ? purchasing.revisionGuide(budgetRevision)
               : budgetMeasure
-                ? budgetMeasure === 'left'
-                  ? 'Subtract planned spending from your budget.\nCheck quantities and purchase costs in Low Stock.'
-                  : 'In Low Stock, total the required quantities at purchase cost.\nCompare that total with your budget before tax and shipping.'
+                ? budgetMeasure === 'supplier'
+                  ? 'Open Low Stock and check the supplier for each planned item.\nConfirm the supplier before preparing a purchase order.'
+                  : budgetMeasure === 'left'
+                    ? 'Subtract planned spending from your budget.\nCheck quantities and purchase costs in Low Stock.'
+                    : 'In Low Stock, total the required quantities at purchase cost.\nCompare that total with your budget before tax and shipping.'
                 : purchasing.shortfallRequest(question)
                   ? 'In Low Stock, compare each shortage with the planned order.\nSubtract units already on the way.'
                   : purchasing.manualPlanGuide(question);

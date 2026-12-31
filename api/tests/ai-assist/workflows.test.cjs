@@ -70117,6 +70117,48 @@ test('purchase budget product replies complete only the pending quantity change 
  assert.equal(await db.collection('sales').countDocuments(scope),0);
 });
 
+test('Restock conversation keeps a spoken spending limit, supplier and pack size across ordinary replies',async t=>{
+ await budgetFixture(t);
+ const snapshot=()=>Promise.all(['sales','purchase_orders','items','transaction','stocklogs','assist_proposals'].map(name=>db.collection(name).find(scope).sort({_id:1}).toArray()));
+ const before=await snapshot();
+ const start=await ask('what can i buy for 350rs from Tea Supply in packs of three');
+ const next=question=>post('ask',{question,conversation_id:start.conversation_id});
+ const check=async(q,limit,pattern,supplier='Tea Supply',multiple=3)=>{
+   const r=await next(q);
+   assert.equal(r.intent,'purchase_budget',q+' '+r.answer);
+   assert.equal(r.scope.budget.limit,limit);
+   assert.equal(r.scope.budget.supplier,supplier);
+   assert.equal(r.scope.budget.lot.multiple,multiple);
+   assert.match(r.answer,pattern);
+   assert.ok(!r.proposal&&!r.action&&!r.cash_review);
+ };
+ await check('make it 500 instead',50000,/240\.00 of 500\.00 planned/);
+ await check('i only have 200 now',20000,/120\.00 of 200\.00 planned/);
+ await check('can we do it for 250?',25000,/240\.00 of 250\.00 planned/);
+ await check('what if i spend 300',30000,/60\.00 left/);
+ await check('how much money will i have left?',30000,/60\.00 unallocated/);
+ await check('how much am i spending?',30000,/240\.00 planned before tax/);
+ await check('what about 350 instead?',35000,/110\.00 left/);
+ await check('same budget for Coffee Supply',35000,/180\.00 of 350\.00 planned/,'Coffee Supply');
+ await check('which supplier is this for?',35000,/Coffee Supply.*\nNo order/,'Coffee Supply');
+ await check('change that to 2 per pack',35000,/240\.00 of 350\.00 planned/,'Coffee Supply',2);
+ await check('can i spend 50 more?',40000,/360\.00 of 400\.00 planned/,'Coffee Supply',2);
+ await check('is that within budget?',40000,/40\.00 left from INR 400\.00/,'Coffee Supply',2);
+ assert.equal((await next('same budget for Missing Supply')).intent,'clarification');
+ assert.deepEqual(await snapshot(),before);
+});
+test('Community guides budget revisions through a supplier change without showing a live plan',async()=>{
+ cloud=false;subscriptionState='community';
+ const start=await ask('what can i buy for 350rs from Tea Supply in packs of three');
+ for(const [question,expected] of [['make it 500 instead',/new amount/],['how much money will i have left',/Subtract/],
+   ['which supplier is this for',/check the supplier/],['keep the same budget but use Coffee Supply',/same budget/],
+   ['change that to 2 per pack',/multiples of 2/],['can i spend 50 more',/extra amount/]]){
+   const r=await post('ask',{question,conversation_id:start.conversation_id});
+   assert.match(r.answer,expected);
+   assert.equal(r.answer.split('\n').length,2);
+   assert.ok(!r.presentation&&!r.budget_review&&!r.proposal);
+ }
+});
 test('purchase budget corrections retain the last limit and supplier pack rules without ordering',async t=>{
   await budgetFixture(t);
   const base=await ask('Restock from Tea Supply within ₹350, packs of 2, minimum 3 per item');

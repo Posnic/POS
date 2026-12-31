@@ -28,7 +28,13 @@ function revision(question) {
     .toLowerCase()
     .replace(/\s+/g, ' ')
     .replace(/^(?:actually|no|instead|please),? /, '')
-    .replace(/ please$/, '');
+    .replace(/ please$/, '')
+    .replace(/^(?:what|how) about (.+) instead$/, 'make it $1')
+    .replace(/ instead$/, '');
+  const cap =
+    /^(?:(?:i|we) only have|what if (?:i|we) (?:have|spend)|can (?:i|we) do (?:it|that) for) (.+?)(?: now)?$/.exec(
+      text
+    );
   const scale =
     /^(double|halve) (?:it|that|(?:(?:my|our|the) )?(?:purchase |restocking )?budget)$/.exec(text);
   if (scale) return { operation: scale[1] };
@@ -39,9 +45,10 @@ function revision(question) {
   const adjustment =
     /^(add|subtract|take off) (.+?) (to|from) (?:it|that|(?:(?:my|our|the) )?budget)$/.exec(text);
   const more = /^(?:i|we) can spend (?:another|an extra) (.+)$/.exec(text);
-  const difference = /^(?:(?:what if (?:i|we) spend|make (?:it|that)) )(.+?) (more|less)$/.exec(
-    text
-  );
+  const difference =
+    /^(?:(?:(?:what if (?:i|we)|can (?:i|we)) spend|make (?:it|that)) )(.+?) (more|less)$/.exec(
+      text
+    );
   let operation, amount;
   if (difference) {
     operation = difference[2] === 'more' ? 'add' : 'subtract';
@@ -66,6 +73,9 @@ function revision(question) {
   } else if (more) {
     operation = 'add';
     amount = more[1];
+  } else if (cap) {
+    operation = 'set';
+    amount = cap[1];
   } else return;
   const percent = /^(\d{1,6})(?:\.(\d{1,2}))?\s*(?:%|percent|per cent)$/.exec(amount);
   if (percent)
@@ -158,11 +168,19 @@ function budgetMeasure(text) {
     .replace(/^(?:and|so) /, '')
     .replace(/ please$/, '');
   if (
-    /^(?:how much(?: money| cash| of (?:my|our|the) budget)? (?:is|do (?:i|we) have) (?:still )?(?:left|unspent|unused|remaining)(?: in (?:my|our|the) budget)?|what(?:'s|’s| is) (?:my|our|the) remaining budget)$/.test(
+    /^(?:how much(?: money| cash| of (?:my|our|the) budget)? (?:is|(?:do|will|would) (?:i|we) have) (?:still )?(?:left|unspent|unused|remaining)(?: in (?:my|our|the) budget)?|what(?:'s|’s| is) (?:my|our|the) remaining budget)$/.test(
       value
     )
   )
     return 'left';
+  if (
+    /^(?:how much (?:am i|are we) spending|how much (?:will|would) (?:i|we) spend|is (?:it|that|this) within (?:the |my |our )?budget)$/.test(
+      value
+    )
+  )
+    return 'planned';
+  if (/^(?:(?:which|what) supplier is (?:this|that|it) for|who are we buying from)$/.test(value))
+    return 'supplier';
   if (
     /^(?:how much (?:more|extra|additional)(?: money| cash| funding| budget)?(?: (?:do (?:i|we) need|is needed|would (?:i|we) need))?(?: to (?:spend|(?:cover|buy|order|restock|fund) (?:everything|it all|the rest|all of (?:it|them))))?|how much (?:are we|am i) short(?: by)?|what(?:'s|’s| is) (?:the|our|my) (?:budget |funding )?(?:gap|shortfall)(?: in (?:money|rupees))?)$/.test(
       value
@@ -279,6 +297,30 @@ function fundingAnswer(measure, lines, limit, left, code, money, excluded) {
     .join(' ');
   if (!lines.length) return 'No eligible items to restock.' + (note ? ' ' + note : '');
   if (measure.breakdown) return explainAllocation(measure.matches, amount, left);
+  if (measure === 'supplier') {
+    const suppliers = [
+      ...new Set(
+        lines.filter((line) => line.buy > 0).map((line) => line.r.supplier_name || 'Unassigned')
+      ),
+    ];
+    if (!suppliers.length) return 'No units are planned. No order was created.';
+    return (
+      'Planned purchases from ' +
+      suppliers.slice(0, 3).join(', ') +
+      (suppliers.length > 3 ? ' and ' + (suppliers.length - 3) + ' more' : '') +
+      '.\nNo order was created.'
+    );
+  }
+  if (measure === 'planned')
+    return (
+      amount(limit - left) +
+      ' planned before tax and shipping.\n' +
+      amount(left) +
+      ' left from ' +
+      amount(limit) +
+      '.' +
+      (note ? ' ' + note : '')
+    );
   if (measure === 'left')
     return (
       amount(left) +
@@ -539,6 +581,8 @@ function parse(text, currency, previous) {
 }
 
 function manualPlanGuide(question) {
+  if (supplierFollow.test(question.trim()))
+    return 'In Low Stock, check the supplier on each item.\nCompare the matching items’ purchase costs against the same budget.';
   const rules = lotScope(question);
   if (!rules)
     return 'Enter one whole pack size and one minimum per product.\nFor example, use packs of 3 and a minimum of 6.';
@@ -571,6 +615,11 @@ function validLot(lot) {
 // Convert complete pack sizes only. A partial number such as "two hundred"
 // must never turn into an order for two units.
 function spokenLots(question) {
+  const perPack =
+    /^(?:change|make|set) (?:that|it|the pack size) (?:to )?(\d+) per (?:pack|case)[?!.]*$/i.exec(
+      question.trim()
+    );
+  if (perPack) return 'packs of ' + perPack[1];
   return question.replace(
     /\b((?:packs? of|cases? of|multiples? of|moq(?: of)?|minimum(?: of)?)\s+)([a-z]+(?:[ -][a-z]+)??)(?=\s+(?:units?|per|each|and|with|within|under|from|for)\b|[,;?!]|\.$|$)/gi,
     (original, prefix, words) => {
@@ -676,9 +725,23 @@ function eligible(rows, fast) {
 // used for the draft. Never widen an unknown or ambiguous name to all items.
 const supplierClause =
   /(?:^|\s)(?:only\s+)?(?:from(?:\s+supplier)?|for\s+supplier)\s+(.+?)(?=\s+(?:within|under|below|less than|no more than|with|up to|for the next|for next|budget|spending limit)\s+|[?!.]*$)/i;
-const supplierFollow =
+function supplierSwitch(question) {
+  const text = sentence(question).replace(/\s+/g, ' ');
+  return (
+    /^(?:(?:keep (?:the )?)?same budget (?:for|with|but use)|switch supplier to) (.+)$/i.exec(
+      text
+    )?.[1] ||
+    /^(?:what|how) about (.+? (?:supply|supplies|distributors?|traders?|wholesale)) instead$/i.exec(
+      text
+    )?.[1]
+  );
+}
+const supplierOnly =
   /^(?:(?:only\s+)?(?:from(?:\s+supplier)?|for\s+supplier)\s+.+|(?:include\s+)?all suppliers)[?!.]*$/i;
+const supplierFollow = { test: (text) => supplierOnly.test(text) || !!supplierSwitch(text) };
 function supplierScope(question, prior) {
+  const replacement = prior && supplierSwitch(question);
+  if (replacement) return { text: '', supplier: replacement };
   const text = question.trim();
   if (/^(?:include\s+)?all suppliers[?!.]*$/i.test(text)) return { text: '' };
   const match = supplierClause.exec(text);
