@@ -1,0 +1,102 @@
+'use strict';
+const assert = require('node:assert/strict');
+const { ObjectId } = require('mongodb');
+
+// Run only in the disposable local shop. Exercise the existing popup explicitly:
+// ordinary dashboard startup need not interrupt the operator with a dialog.
+module.exports = async function outstandingCustomers(page, db) {
+  assert.ok(['localhost','127.0.0.1'].includes(new URL(page.url()).hostname));
+  const branch=await db.collection('branches').findOne({branch_name:'Test Bakery'});
+  assert.ok(branch?.license);
+  const ledger=db.collection('transaction');
+  assert.equal(await ledger.countDocuments(),0);
+  const rows=Array.from({length:8},(_,index)=>({
+   customer_id:new ObjectId(),customer_name:'Counter '+index,
+   branch_id:branch._id,license:branch.license,type:'in',amount:10,pending:1+index,
+   created_date:new Date(Date.now()-(9-index)*1000)
+ }));
+ rows[6].branch_id=new ObjectId();
+ rows[7].license=new ObjectId();
+ rows.push({...rows[5],customer_id:new ObjectId(),customer_name:"Paid",pending:0});
+ rows.push({...rows[0],type:'out',pending:0,amount:2,updated_date:new Date()});
+ await ledger.insertMany(rows);
+ const snapshot=()=>ledger.find().sort({_id:1}).toArray();
+ const before=await snapshot();
+ const wait=s=>page.waitForSelector(s,{visible:true,timeout:9500});
+
+  const trigger='#outstandingCustomersModal .modal-footer button';
+  const tab='#customer-outstanding-tab-line';
+  const requests=[];
+  const record=req=>{
+    const route=new URL(req.url()).pathname;
+    if(route.endsWith('ReportTable')) requests.push(route);
+  };
+  const open=async(reopen=false)=>{
+    await page.evaluate(()=>{
+      window.reportShown=false;
+      window.jQuery('#outstandingCustomersModal').one('shown.bs.modal',()=>{window.reportShown=true;});
+    });
+    if(reopen)await page.evaluate(()=>window.jQuery('#outstandingCustomersModal').modal('show'));
+    else await page.evaluate(()=>{
+      PosnicPro.local.remove('outstandingModalShown');
+      PosnicPro.dashboard.getDashboardPendingActivities('today');
+    });
+    await wait(trigger);
+    await page.waitForFunction(()=>window.reportShown,{timeout:5000});
+    await page.focus(trigger);
+    await page.keyboard.press('Enter');
+  };
+  const read=()=>page.evaluate(()=>({
+    due:$('.customer_outstanding_overalldue').first().text(),
+    pending:$('.customer_outstanding_salepending').first().text(),
+    rows:Array.from(document.querySelectorAll('#view_customeroutstandingreport tbody tr'),tr=>
+      Array.from(tr.cells,cell=>cell.textContent.trim()))
+  }));
+  page.on('request',record);
+  try {
+    await page.waitForFunction(()=>window.PosnicPro?.dashboard?.outstandingCustomerViewAllClick && location.hash==='#/dashboard');
+    // Keep the first open unresolved until after the cashier dismisses the dialog.
+    await page.evaluate(()=>{
+      const lazy=PosnicPro.lazy, original=lazy.load;
+      lazy.load=function(name){
+        if(name!=='reports')return original.call(this,name);
+        lazy.load=original;
+        return new Promise(resolve=>{ window.releaseReport=resolve; });
+      };
+    });
+    await open();
+    await page.waitForFunction(()=>!!window.releaseReport);
+    await page.evaluate(()=>window.jQuery('#outstandingCustomersModal').one('hidden.bs.modal',()=>{window.closedReport=true;}));
+    await page.keyboard.press('Escape');
+    await page.waitForFunction(()=>window.closedReport===true,{timeout:4000});
+    await page.waitForSelector('#outstandingCustomersModal',{hidden:true,timeout:4000});
+    await page.evaluate(()=>{window.releaseReport();delete window.releaseReport;});
+    await page.waitForFunction(()=>!document.querySelector('#outstandingCustomersModal .modal-footer button').hasAttribute('aria-busy'));
+    assert.equal(new URL(page.url()).hash,'#/dashboard');
+    assert.deepEqual(requests,[]);
+    console.log('STATE closing the pending popup cancelled navigation');
+    await open(true);
+    await wait(tab+'.active:focus');
+    await page.waitForFunction(()=>document.querySelectorAll('#view_customeroutstandingreport tbody tr').length===5,{timeout:9000});
+    const first=await read();
+    assert.deepEqual(requests,['/customers/customerOutstandingReportTable']);
+    assert.equal(first.due,'-21.00');
+    assert.equal(first.pending,'-21.00');
+    assert.deepEqual(first.rows.map(row=>row[1]),['Counter 0','Counter 5','Counter 4','Counter 3','Counter 2']);
+    assert.match(first.rows[0][4],/8\.00$/);
+    assert.doesNotMatch(first.rows[1][3],/-0\.00/);
+    if(process.env.BOARD)await page.screenshot({path:process.env.BOARD+'/first.png'});
+    await page.focus('button.next[data-id="customeroutstandingreport"]');
+    await page.keyboard.press('Enter');
+    await page.waitForFunction(()=>document.querySelectorAll('#view_customeroutstandingreport tbody tr').length===1,{timeout:7000});
+    const second=await read();
+    assert.deepEqual(second.rows.map(row=>row[1]),['Counter 1']);
+    assert.equal(second.due,first.due);
+    assert.equal(second.pending,first.pending);
+    if(process.env.BOARD)await page.screenshot({path:process.env.BOARD+'/second.png'});
+    assert.deepEqual(await snapshot(),before);
+    console.log('PASS outstanding tab focus, one read, six customers, both totals 21 on both pages, unchanged ledger');
+  } finally {
+    page.off('request',record);
+  }
+};

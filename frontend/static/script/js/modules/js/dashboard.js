@@ -675,14 +675,40 @@ PosnicPro.dashboard = {
         // One request for the whole dashboard - see loadOverview.
         PosnicPro.dashboard.loadOverview(filter);
     },
-    outstandingCustomerViewAllClick: function () {
-        $("#outstandingCustomersModal").modal('hide');
-        window.location.href = "#/customerreport";
-        $("#customer-tab-line").trigger("click");
-        // Delay to ensure the first tab function executes before the second one
-        setTimeout(function () {
-            $("#customer-outstanding-tab-line").trigger("click");
-        }, 500); // Adjust delay (1000ms = 1s) if needed
+    outstandingCustomerViewAllClick: async function () {
+        const modal = $('#outstandingCustomersModal');
+        const button = modal.find('.modal-footer button');
+        if (!modal.hasClass('show') || button.attr('aria-busy') === 'true') return;
+
+        // The report tabs and their branch choices are installed lazily.
+        // Closing the popup while they load must not reopen a report later.
+        const origin = hasher.getHash();
+        let cancelled = false;
+        const cancel = () => { cancelled = true; };
+        modal.one('hide.bs.modal', cancel);
+        // Keep focus inside the dialog so Escape works while waiting.
+        button.attr({'aria-busy': 'true', 'aria-disabled': 'true'});
+        try {
+            await PosnicPro.lazy.load('reports');
+        } catch (error) {
+            // The shared loader reports the failure and allows a fresh retry.
+            if (!cancelled && hasher.getHash() === origin) button.trigger('focus');
+            return;
+        } finally {
+            modal.off('hide.bs.modal', cancel);
+            button.removeAttr('aria-busy aria-disabled');
+        }
+        if (cancelled || hasher.getHash() !== origin || !modal.hasClass('show')) return;
+        const tab = $('#customer-outstanding-tab-line');
+        // Bootstrap switches the pane without firing the inline click handler.
+        // Only the report route should issue the initial query.
+        tab.tab('show');
+        modal.one('hidden.bs.modal', function () {
+            if (hasher.getHash() === 'customerreport' && tab.hasClass('active')) tab.trigger('focus');
+        });
+        if (origin === 'customerreport') PosnicPro.customerreport.showDataTablePage();
+        else hasher.setHash('customerreport');
+        modal.modal('hide');
     }
 };
 $(document).ready(function () {

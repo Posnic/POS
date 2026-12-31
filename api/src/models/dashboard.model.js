@@ -1,3 +1,4 @@
+const outstandingCustomers = require('../helpers/outstanding-customers');
 const { saleFinancialStages } = require('../helpers/report-profit');
 const {
   reportPaymentEntries,
@@ -156,59 +157,7 @@ class DashboardModel extends BaseModel {
     }
     try {
       const transactionCollection = await this.getCollection('transaction');
-      const pipeline = [
-        { $match: this.getContextMatch() },
-        {
-          $group: {
-            _id: {
-              customer_id: '$customer_id',
-              customer_name: '$customer_name',
-            },
-            // Sort customer groups by their last ledger change, including older
-            // entries that only have a creation timestamp.
-            updated_date: { $max: { $ifNull: ['$updated_date', '$created_date'] } },
-            totalInAmount: {
-              $sum: {
-                $cond: [{ $eq: ['$type', 'in'] }, '$amount', 0],
-              },
-            },
-            totalOutAmount: {
-              $sum: {
-                $cond: [{ $eq: ['$type', 'out'] }, '$amount', 0],
-              },
-            },
-            totalPendingAmount: { $sum: '$pending' },
-          },
-        },
-        {
-          $addFields: {
-            totalAmountDue: { $subtract: ['$totalInAmount', '$totalOutAmount'] },
-          },
-        },
-        {
-          $addFields: {
-            due: {
-              $cond: [
-                {
-                  $and: [{ $lt: ['$totalAmountDue', 0] }, { $gte: ['$totalPendingAmount', 0] }],
-                },
-                {
-                  $round: [{ $add: ['$totalPendingAmount', { $abs: '$totalAmountDue' }] }, 2],
-                },
-                { $round: ['$totalPendingAmount', 2] },
-              ],
-            },
-          },
-        },
-        {
-          $match: {
-            $or: [{ due: { $gt: 0 } }],
-          },
-        },
-        { $sort: { updated_date: -1, '_id.customer_id': 1, '_id.customer_name': 1 } },
-        { $limit: 4 },
-      ];
-
+      const pipeline = [...outstandingCustomers(this.getContextMatch()), { $limit: 4 }];
       const aggregateAmount = await transactionCollection.aggregate(pipeline).toArray();
       const transactionData = aggregateAmount
         .map((doc) => BaseModel.simplifyFields(doc))

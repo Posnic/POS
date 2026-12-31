@@ -16,6 +16,7 @@ async function run(){
         throw Error('--scanner-interval requires --minute --barcodes');
     }
     const restricted=process.argv.includes('--restricted');
+    const outstandingCustomers=process.argv.includes('--outstanding-customers');
     const shiftReports=process.argv.includes('--shift-reports');
     if(shiftReports && (restricted || !process.argv.includes('--shift-roundtrip') || !process.argv.includes('--many-registers'))){
         throw Error('--shift-reports requires an unrestricted --shift-roundtrip --many-registers fixture');
@@ -49,7 +50,7 @@ async function run(){
         if(process.argv.includes('--quote-charges'))await fixture.db.collection('branches')
             .updateOne({branch_name:'Test Bakery'},{$set:{custom_charges_enable:true}});
         if(documentLines)await require('./document-lines.cjs').seed(fixture.db,quotes[0],invoices[0]);
-        if(process.argv.includes('--checkout-entry') && !process.argv.includes('--no-customers')){
+        if((outstandingCustomers || process.argv.includes('--checkout-entry')) && !process.argv.includes('--no-customers')){
             const owner=await fixture.db.collection('users').updateOne(
                 {username:'bakery',usertype:'owner'},{$set:{'access.customer':{read:true,write:true}}});
             assert.equal(owner.matchedCount,1);
@@ -81,7 +82,7 @@ async function run(){
         const couponTest=process.argv.includes('--coupon-flow');
         const tipTest=process.argv.includes('--staff-tip');
         if(couponTest)await branches.updateOne({branch_name:'Test Bakery'},{$set:{module_marketing_enable:true}});
-        if(!restricted && (shiftReports || process.argv.includes('--receipt-currencies'))){
+        if(!restricted && (outstandingCustomers || shiftReports || process.argv.includes('--receipt-currencies'))){
             const grant=await fixture.db.collection('users').updateOne(
                 {username:'bakery',usertype:'owner'},{$set:{'access.report.read':true,plan:{name:'premium'}}});
             assert.equal(grant.matchedCount,1);
@@ -191,6 +192,7 @@ async function run(){
         }
         if(branchReview || headerBranches || returnLayout)await require('./branch-reopen.cjs').selectBakery(page);
         await page.waitForFunction(()=>location.pathname.endsWith('dashboard.html')&&localStorage.getItem('branch_id_set'));
+        if(outstandingCustomers)return await require('./outstanding-customers.cjs')(page,fixture.db);
         if(process.argv.includes('--boot-recovery'))return await require('./boot-recovery.cjs')(page,fixture);
         if(returnLayout)return await returnLayout.exercise(page,fixture);
         if(process.argv.includes('--wallet-sale-removal'))return await require('./wallet-sale-removal.cjs')(page,fixture);

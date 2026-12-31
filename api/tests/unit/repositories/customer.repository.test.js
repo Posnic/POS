@@ -1350,26 +1350,33 @@ describe('CustomerRepository (class, extends BaseModel)', () => {
     test('applies pagination', async () => {
       await repository.getCustomerOutstandingReport(params);
       const pipeline = mockTransactionCollection.aggregate.mock.calls[0][0];
-      expect(pipeline).toContainEqual({ $skip: 0 });
-      expect(pipeline).toContainEqual({ $limit: 5 });
+      expect(pipeline.at(-1).$facet.rows).toEqual([{ $skip: 0 }, { $limit: 5 }]);
+      expect(pipeline.at(-1).$facet.summary[0].$group.count).toEqual({ $sum: 1 });
     });
 
     test('returns formatted transaction data', async () => {
       mockTransactionCollection.aggregate.mockReturnValueOnce({
         toArray: jest.fn().mockResolvedValue([
           {
-            _id: { customer_id: FAKE_ID, customer_name: 'Test Customer' },
-            totalInAmount: 1000,
-            totalOutAmount: 500,
-            totalPendingAmount: 200,
-            totalAmountDue: 500,
-            due: 200,
+            summary: [{ count: 6, pending: 450, due: 550 }],
+            rows: [
+              {
+                _id: { customer_id: FAKE_ID, customer_name: 'Test Customer' },
+                totalInAmount: 1000,
+                totalOutAmount: 500,
+                totalPendingAmount: 200,
+                totalAmountDue: 500,
+                due: 200,
+              },
+            ],
           },
         ]),
       });
       const r = await repository.getCustomerOutstandingReport(params);
       expect(r.status).toBe(true);
       expect(r.data.list).toHaveLength(1);
+      expect(r.data.total).toBe(6);
+      expect(r.data.totals).toEqual({ pending: 450, due: 550 });
       expect(r.data.list[0]).toHaveProperty('credit');
       expect(r.data.list[0]).toHaveProperty('debit');
       expect(r.data.list[0]).toHaveProperty('wallet');
