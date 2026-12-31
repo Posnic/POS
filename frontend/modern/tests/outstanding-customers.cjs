@@ -142,6 +142,67 @@ module.exports = async function outstandingCustomers(page, db) {
         await page.waitForFunction(label=>document.querySelector('#customer-report-filters .select2-results__option--highlighted')?.textContent.trim()===label,{timeout:4000},name);
         await page.keyboard.press('Enter');
       };
+      if(process.argv.includes('--outstanding-export')){
+        const fs=require('node:fs'),path=require('node:path');
+        const target=process.env.BOARD;
+        assert.ok(target);
+        const client=await page.createCDPSession();
+        const downloads=[];
+        client.on('Browser.downloadWillBegin',e=>downloads.push(e.suggestedFilename));
+        await client.send('Browser.setDownloadBehavior',{behavior:'allow',downloadPath:path.resolve(target),eventsEnabled:true});
+        const clickExport=kind=>page.click('#customerreport_new .report-export-options button:nth-child('+({pdf:1,csv:2,xls:3,email:4}[kind])+')');
+        for(const kind of ['csv','xls','pdf']){
+          const file=path.join(target,'customer-report.'+kind);
+          assert.ok(!fs.existsSync(file));
+          await clickExport(kind);
+          for(let i=0;i<100&&!fs.existsSync(file);i++)await new Promise(resolve=>setTimeout(resolve,100));
+          const data=fs.readFileSync(file,'utf8');
+          if(kind==='pdf')assert.ok(data.startsWith('%PDF'));
+          else {
+            for(let i=0;i<6;i++)assert.equal(data.split('Counter '+i).length,2);
+            assert.doesNotMatch(data,/West buyer|Paid|Counter [67]|12:00 AM/);
+            assert.match(data,/Outstanding Customers/);
+            assert.match(data,/Test Bakery/);
+            assert.equal(data.split('INR -21.00').length,3);
+          }
+          console.log('STATE downloaded',kind,fs.statSync(file).size);
+          await page.waitForFunction(()=>$('#view_customeroutstandingreport').data('current_page')===2 &&
+            $('#view_customeroutstandingreport tbody tr').length===1 && !$('.outstanding-spinner').length,{timeout:6000});
+          assert.deepEqual(await read(),second);
+        }
+        await page.evaluate(()=>{ $(document).one('shown.bs.modal','#report_email_modal',()=>{window.emailOpened=true;}); });
+        await clickExport('email');
+        await page.waitForFunction(()=>window.emailOpened,{timeout:10000});
+        const preview=await page.evaluate(()=>new Promise(resolve=>{
+          PosnicPro.reportExport._emailJob.builder(doc=>resolve(doc.output('arraybuffer').byteLength));
+        }));
+        assert.ok(preview>1000);
+        await page.keyboard.press('Escape');
+        await page.waitForFunction(()=>!document.querySelector('.modal-backdrop,#report_email_modal.show') && !document.body.classList.contains('modal-open'),{timeout:7000});
+        console.log('STATE email attachment built without sending',preview);
+        await page.evaluate(()=>{
+          const get=PosnicPro.get;
+          PosnicPro.get=function(params,ok,fail){
+            if(params.url!=='customers/customerOutstandingReportTable')return get.apply(this,arguments);
+            PosnicPro.get=get;
+            return get.call(this,params,result=>{window.releaseExport=()=>ok(result);},fail);
+          };
+        });
+        await clickExport('csv');
+        await page.waitForFunction(()=>!!window.releaseExport,{timeout:5000});
+        await pick('West Market');
+        await page.waitForFunction(()=>$('.customer_outstanding_overalldue').first().text()==='-30.00',{timeout:6000});
+        await page.evaluate(()=>window.releaseExport());
+        await new Promise(resolve=>setTimeout(resolve,1200));
+        const files=downloads.filter(name=>name.endsWith('.csv'));
+        const state=await page.evaluate(()=>[$('#view_customeroutstandingreport').data('current_page'),$('#view_customeroutstandingreport tbody tr').length]);
+        console.log('STATE interrupted',files.length,state);
+        assert.equal(files.length,1);
+        assert.deepEqual(state,[1,5]);
+        assert.deepEqual(await snapshot(),before);
+        console.log('PASS interrupted export and original page restoration');
+        return;
+      }
       await page.evaluate(()=>{
         const get=PosnicPro.get;
         PosnicPro.get=function(params,ok,fail){

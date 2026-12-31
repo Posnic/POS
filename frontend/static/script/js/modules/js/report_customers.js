@@ -207,6 +207,61 @@ PosnicPro.customeroutstandingreport = {
             $('#customer_upgrade').hide();
         }
     },
+    // Never resize the cashier's table or collect a different filter's rows
+    // while waiting for a complete, authorized report.
+    exportSnapshot: function (kind, meta) {
+        const root = '#customerreport_new';
+        const table = $('#view_customeroutstandingreport');
+        const read = table.data('outstandingRead');
+        if (!read?.query || read.exporting || !['pdf','csv','xls','email'].includes(kind)) return;
+        const current = () => table.data('outstandingRead') === read &&
+            $(root).is(':visible') && $('#customer-outstanding-tab-line').hasClass('active') &&
+            read.query.outlets === ($('#customer_branch_value').val() || []).toString() &&
+            (read.query.field_input || '') === ($('.customers_input_id').val() || '') &&
+            read.branch === PosnicPro.local.get('branch_id_set');
+        if (!current()) return;
+        const buttons = $(root).find('.report-export-bar button:enabled');
+        if (!buttons.length) return;
+        read.exporting = true;
+        buttons.attr('data-dues-wait','1').prop('disabled',true);
+        const finish = () => {
+            read.exporting = false;
+            if (!current()) return false;
+            buttons.filter('[data-dues-wait]').removeAttr('data-dues-wait').prop('disabled',false);
+            return true;
+        };
+        const unavailable = () => PosnicPro.alert('error', PosnicPro.i18n.t(
+            'lang_could_not_load_every_report_row_for_export','Could not load every report row for export. Please try again.'));
+        const query = Object.assign({},read.query,{page:1,limit:table.data('total')});
+        const outlets = $('#customer_branch_value option:selected').map(function(){ return $(this).text(); }).get().join(', ');
+        const title = $('#customer-outstanding-tab-line').text().trim();
+        const header = table.find('thead tr').first().children().map(function(){ return $(this).text().trim(); }).get();
+        PosnicPro.get({url:'customers/customerOutstandingReportTable',data:query},function(response){
+            if (!finish()) return;
+            const data = response.data;
+            if (response.type !== 'success' || !data?.total || data.list?.length !== data.total ||
+                !data.unit || !data.totals || header.length !== 7) return unavailable();
+            const currency = data.unit.currencyCode || data.unit.currencySymbol;
+            const amount = value => currency + ' ' + value.toFixed(data.unit.currencyDigits);
+            const rows = [{head:true,cells:header}];
+            data.list.forEach((row,index)=>rows.push({head:false,cells:[
+                String(index+1),row.name,amount(row.credit),amount(-row.debit),amount(row.wallet),
+                amount(-row.pending),amount(-row.due)
+            ]}));
+            rows.push({head:false,cells:['',PosnicPro.i18n.t('lang_total','Total'),'','','',
+                amount(-data.totals.pending),amount(-data.totals.due)]});
+            Object.assign(meta,{title,shop:outlets,range:kind === 'pdf' || kind === 'email' ? '' : outlets,address:'',phone:'',outstandingSections:[{title:'',rows,outstanding:true}]});
+            const ex=PosnicPro.reportExport;
+            if (kind === 'email') {
+                ex.email(root,meta,cb=>ex._withPdf(root,meta,doc=>{
+                    if (current()) cb(doc);
+                    else { $('#report_email_send').prop('disabled',false); unavailable(); }
+                }));
+            } else if (kind === 'pdf') {
+                ex._withPdf(root,meta,doc=>{ if (current()) doc.save(meta.filename+'.pdf'); });
+            } else ex[kind](root,meta);
+        },function(){ if (finish()) unavailable(); });
+    },
     customeroutstandingreportTable: function (type) {
         $('#customerreport_daterange').addClass('flatpickr-disabled');
         var branchId = ($(".customer_branch_value").val() || []).toString();
@@ -270,6 +325,8 @@ PosnicPro.customeroutstandingreport = {
                     }
                     (response.data.total > 0) ? $('#customeroutstandingreport_exportbtn').removeAttr('disabled') : $('#customeroutstandingreport_exportbtn').attr('disabled', 'disabled');
                     if (type !== 'customeroutstandingreportexport') {
+                        read.query = Object.assign({},dataValue);
+                        read.branch = PosnicPro.local.get('branch_id_set');
                         table.data('total', response.data.total);
                         table.data('total_pages', response.data.total_pages);
                         table.data('current_page', response.data.current_page);
