@@ -19,6 +19,12 @@ function thresholdReply(question) {
     )
   )
     return { watch: true };
+  if (
+    /^(?:only )?(?:(?:tell me|let me know|notify me|alert me|warn me|ping me) )?(?:if|when|whenever) it (?:runs out(?: of stock)?|sells out|goes out of stock|is sold out|is out of stock)$/i.test(
+      text
+    )
+  )
+    return { watch: true, stockout: true };
   const match =
     /^(?:(?:make|set|change|switch) (?:it|that|(?:the )?(?:alert )?(?:threshold|level|limit))(?: to)? |(?:only )?(?:tell me|let me know|notify me|alert me|warn me) (?:if|when|whenever) (?:it|the stock|its stock) (?:is|drops?|falls?|goes|gets) |(?:the )?(?:threshold|alert level) (?:of |to )?)?(?:(at or below|below|under|less than|at most|no more than) )?(-?\d+(?:\.\d+)?)(?: units?)?( or (?:less|fewer|lower|below))?(?: at (\d{1,2}(?::\d\d)?(?: ?[ap]m)?|noon|midnight))?$/i.exec(
       text

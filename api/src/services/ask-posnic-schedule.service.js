@@ -1542,16 +1542,18 @@ async function reviseClock(question, previous, context) {
   const edit = clockEdit || (draft?.stock_target ? watchEdit : budgetEdit);
   if (!edit) return null;
   const { time, weekday } = edit;
+  const namedStockout = draft?.report === 'stockout_alert' && !!draft.stock_target?.id;
   const requestId = last?.schedule_request_id;
   if (
     last?.intent !== 'schedule_setup' ||
     !draft ||
     !requestId ||
     (edit.watch &&
+      !namedStockout &&
       (draft.report !== 'low_stock' || !draft.stock_alert || !draft.stock_target?.id)) ||
     (edit.cap !== undefined && draft.report !== 'replenishment') ||
     (weekday !== undefined && draft.frequency !== 'weekly') ||
-    !FREQUENCIES.has(draft.frequency) ||
+    !(FREQUENCIES.has(draft.frequency) || (namedStockout && draft.frequency === 'watch')) ||
     !supportsReport(draft.report)
   )
     return null;
@@ -1598,13 +1600,28 @@ async function reviseClock(question, previous, context) {
       pending: draft,
       requestId,
     };
+  // A stockout records a crossing between checks. A quantity limit checks
+  // the current balance on a schedule. Keep the SKU and approval identity.
+  if (edit.stockout)
+    return {
+      draft: {
+        report: 'stockout_alert',
+        frequency: 'watch',
+        stock_target: { ...draft.stock_target, below: 0, inclusive: true },
+        ...(draft.channel ? { channel: draft.channel } : {}),
+      },
+      requestId,
+    };
+  const daily = namedStockout && draft.frequency === 'watch' && (time || edit.below !== undefined);
   const clock = time
-    ? deliveryClock('at ' + time, draft.frequency, [])
+    ? deliveryClock('at ' + time, daily ? 'daily' : draft.frequency, [])
     : !last.schedule_setup &&
         draft.hour == null &&
         (!edit.watch || last.pending_schedule_clock?.needs_time)
       ? chooseDeliveryTime()
-      : { hour: draft.hour, minute: draft.minute };
+      : draft.hour == null
+        ? {}
+        : { hour: draft.hour, minute: draft.minute };
   const revised = {};
   for (const key of [
     'report',
@@ -1621,6 +1638,11 @@ async function reviseClock(question, previous, context) {
     'expiry_alert',
   ]) {
     if (Object.hasOwn(draft, key)) revised[key] = draft[key];
+  }
+  if (daily) revised.frequency = 'daily';
+  if (namedStockout && edit.below !== undefined) {
+    revised.report = 'low_stock';
+    revised.stock_alert = true;
   }
   if (weekday !== undefined) revised.weekday = weekday;
   if (edit.watch && edit.below !== undefined) {

@@ -59512,6 +59512,52 @@ test('Watch corrections keep the original SKU, preserve the time and distinguish
  assert.equal((await db.collection('items').findOne({_id:id})).reorder_point,1);
 });
 
+test('Named stockout edits keep the approved product when changing quantity, time or trigger', async t=>{
+ const col=db.collection('ask_posnic_schedules'),branches=db.collection('branches');
+ const old=await branches.findOne({_id:branch});
+ t.after(()=>branches.updateOne({_id:branch},old.stock_management===undefined?{$unset:{stock_management:1}}:{$set:{stock_management:old.stock_management}}));
+ await branches.updateOne({_id:branch},{$set:{stock_management:true}});
+ await db.collection('users').updateOne({_id:owner},{$set:{'access.report.read':true,'access.branch.write':true,'access.item.read':true}});
+ const target=await item('C-1',{name:'Coke',available_quantity:5});
+ const start=await ask('Tell me when Coke runs out');
+ assert.ok(start.schedule_setup?.stock_target,start.answer);
+ await item('C-2',{name:'Coke',available_quantity:8});
+ const follow=question=>post('ask',{question,conversation_id:start.conversation_id});
+ let last;
+ for(const [q,report,frequency,below,inclusive,hour] of [
+   ['which item is that?','stockout_alert','watch',0,true],
+   ['below 5 instead','low_stock','daily',5,false],
+   ['at 9 am','low_stock','daily',5,false,9],
+   ['at most 4','low_stock','daily',4,true,9],
+   ['only when it runs out','stockout_alert','watch',0,true],
+   ['at 8 am','stockout_alert','daily',0,true,8],
+   ['tell me when it drops below 2 at 5 pm','low_stock','daily',2,false,17],
+   ['notify me whenever it sells out','stockout_alert','watch',0,true],
+ ]){
+   last=await follow(q);
+   const draft=last.schedule_setup;
+   assert.equal(draft?.stock_target?.id,String(target),q+' '+last.answer);
+   assert.equal(last.schedule_request_id,start.schedule_request_id);
+   assert.deepEqual([draft.report,draft.frequency,draft.stock_target.below,!!draft.stock_target.inclusive,draft.hour],[report,frequency,below,inclusive,hour],q);
+   assert.equal(!!draft.stock_alert,report==='low_stock');
+   if(frequency==='daily')assert.match(last.schedule_preview.cadence,new RegExp('Every day.*'+String(hour??8).padStart(2,'0')+':00'));
+   else assert.match(last.schedule_preview.cadence,/once a minute/);
+ }
+ assert.equal(await col.countDocuments({}),0);
+ const retry=await follow('at 29:00');
+ assert.ok(!retry.schedule_setup);
+ const timed=await follow('at 5 pm');
+ assert.equal(timed.schedule_setup?.stock_target.id,String(target),timed.answer);
+ assert.equal(timed.schedule_setup.hour,17);
+ assert.equal(timed.schedule_setup.frequency,'daily');
+ assert.equal(timed.schedule_request_id,start.schedule_request_id);
+ const input={...timed.schedule_setup,request_id:timed.schedule_request_id,timezone:'UTC',destination:'monitor@example.invalid'};
+ await post('schedules',input,{status:201});
+ await post('schedules',{...input,...start.schedule_setup},{status:409});
+ assert.match((await follow('below 3')).answer,/already saved/);
+ assert.equal(await col.countDocuments({}),1);
+});
+
 test('Watch quantity replies never convert a report, currency, or unrelated conversation into a stock alert',async()=>{
  const sales=await ask('Schedule a daily sales report');
  for(const question of ['make it 3 instead','below 3','which item is that?','make that 3 rupees','3 or less']){
