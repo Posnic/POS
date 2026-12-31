@@ -165,8 +165,8 @@ async function exercise(profile, version, phase) {
     errorOnExist: true,
     force: false,
   });
-  install("1.11.0");
-  await exercise(shop, "1.11.0", "upgrade");
+  install("1.11.1");
+  await exercise(shop, "1.11.1", "upgrade");
   // Never open the migrated database with the older executable.
   install("1.10.0");
   const restored = path.join(root, "restored");
