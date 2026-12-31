@@ -177,14 +177,20 @@ async function confirm(req, deps = {}) {
   const db = req.db.collection('mobile_return_reviews');
   const row = await db.findOne(identity);
   if (!row) fail('Return review unavailable.', 404);
-  // Earlier cash reviews retain the request payload and have no recovery plan.
-  // Only reconcile a matching posted return. Never send it through a new claim.
+  // A retired cash draft can be checked only against the original posting.
+  // Never fall through to the new-claim path on a missing selection.
   if (
-    row.payload &&
     !row.recovery &&
-    (['processing', 'complete'].includes(row.state) || !Object.hasOwn(row, 'transfer'))
+    ((row.payload &&
+      (['processing', 'complete'].includes(row.state) || !Object.hasOwn(row, 'transfer'))) ||
+      (row.state === 'complete' && !Object.hasOwn(row, 'transfer')))
   )
     return require('./mobile-cash-recovery').confirm(req);
+  if (
+    ['ready', 'processing'].includes(row.state) &&
+    !/^[0-9a-f]{24}$/.test(row.payload?.sales_id)
+  )
+    fail('Check refund history at the till before retrying.', 409);
   if (row.state === 'complete') return row.outcome;
   if (row.state === 'processing') {
     // Recover only a fully reconciled ledger entry carrying this server-issued review.

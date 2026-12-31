@@ -1340,7 +1340,16 @@ async function pendingCashReviews(req, c, page) {
         transfer: null,
         replacement: null,
       },
-      { projection: { journal: 1, amount: 1, state: 1, outcome: 1, 'payload.sales_id': 1 } }
+      {
+        projection: {
+          journal: 1,
+          amount: 1,
+          state: 1,
+          outcome: 1,
+          'payload.sales_id': 1,
+          payloadType: { $type: '$payload' },
+        },
+      }
     )
     .toArray();
   for (const row of owned) {
@@ -1494,7 +1503,9 @@ async function receipts(req) {
   });
   const rows = await req.db.collection('mobile_sales').aggregate(pipeline).toArray();
   const page = rows.slice(0, 50);
+  const unresolvedCash = new Set();
   const canReturn = (row) =>
+    !unresolvedCash.has(row._id) &&
     !Object.hasOwn(row, 'drawer') &&
     !Object.hasOwn(row, 'policyReview') &&
     (row.sale.payment.method === 'cash' ||
@@ -1554,6 +1565,15 @@ async function receipts(req) {
       );
     });
     await require('./mobile-cash-recovery').offerRecovery(req, c, candidates, historical);
+    // A receipt join alone cannot prove a prior mobile cash return. Never
+    // restore its action or remaining quantities after a failed review match.
+    for (const row of page) {
+      if (row.sale.payment.method !== 'cash' || !row.mobileReviews?.length) continue;
+      const verified = new Set(row.recordedIds || []);
+      if ((row.returnIds || []).some((ref) => !verified.has(String(ref)))) {
+        unresolvedCash.add(row._id);
+      }
+    }
   }
   for (const [journal, value] of historical) {
     if (!pending.has(journal)) pending.set(journal, value);

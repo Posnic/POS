@@ -1903,7 +1903,9 @@ test('branch customer search masks phones, requires access and reuses one record
   };
   const other = { ...person, _id: new ObjectId(), branch_id: new ObjectId() };
   const deleted = { ...person, _id: new ObjectId(), is_deleted: true };
-  await customers.insertMany([person, other, deleted]);
+  const inactive = { ...person, _id: new ObjectId(), status: 'inactive' };
+  const foreign = { ...person, _id: new ObjectId(), license: new ObjectId() };
+  await customers.insertMany([person, other, deleted, inactive, foreign]);
   const body = { query: '[me]' };
   const result = await mobile.searchCustomers({ ...req, body });
   assert.deepEqual(result.customers, [
@@ -1922,8 +1924,10 @@ test('branch customer search masks phones, requires access and reuses one record
   assert.equal(grant.shop.permissions.customerLookup, true);
   const paid = sale({ snapshotVersion: grant.shop.snapshotVersion });
   const send = () => mobile.ingest({ ...req, body: { idempotencyKey: paid.id, sale: paid } });
-  paid.cart.customer = { ...result.customers[0], id: 'branch_' + other._id };
-  await assert.rejects(send(), /no longer available/);
+  for (const invalid of [other, deleted, inactive, foreign]) {
+    paid.cart.customer = { ...result.customers[0], id: 'branch_' + invalid._id };
+    await assert.rejects(send(), /no longer available/);
+  }
   paid.cart.customer = { ...result.customers[0], name: 'Stale' };
   const count = await customers.countDocuments();
   const ack = await send();
@@ -4022,6 +4026,46 @@ test('authenticated handset only reconciles a committed cash refund once after a
   }
   await db.collection('mobile_sales').updateOne({ _id: journal._id }, { $unset: { drawer: 1 } });
   assert.deepEqual((await status()).returnIds, resolved.returnIds);
+  const complete = await reviews.findOne({ _id: claim._id });
+  // Earlier servers finalized cash refunds by retiring the draft selection.
+  // Only the exact saved outcome and matching journal/ledger may prove a replay.
+  await reviews.updateOne({ _id: claim._id }, { $unset: { payload: 1 } });
+  const archived = await reviews.findOne({ _id: claim._id });
+  assert.deepEqual((await status()).returnIds, resolved.returnIds);
+  assert.deepEqual((await confirm()).data, first.data);
+  assert.deepEqual(await reviews.findOne({ _id: claim._id }), archived);
+  for (const fields of [
+    { state: 'processing' },
+    { payload: null },
+    { payload: {} },
+    { payload: { sales_id: String(new ObjectId()) } },
+    { 'outcome.review': String(new ObjectId()) },
+    { 'outcome.amount': 1049 },
+    { 'outcome.returnId': 'wrong' },
+    { 'outcome.digital': 1050 },
+    { 'outcome.status': 'pending' },
+    { journal: '0'.repeat(64) },
+  ]) {
+    await reviews.updateOne({ _id: claim._id }, { $set: fields });
+    assert.equal((await status()).returnIds, undefined);
+    assert.equal((await confirm()).status, 409);
+    await reviews.replaceOne({ _id: claim._id }, archived);
+  }
+  await reviews.replaceOne({ _id: claim._id }, complete);
+  for (const patch of [
+    { device: 'another-phone' },
+    { branchId: new ObjectId() },
+    { userId: new ObjectId() },
+    { 'outcome.returnId': 'wrong' },
+    { 'outcome.amount': 1049 },
+  ]) {
+    await reviews.updateOne({ _id: claim._id }, { $set: patch });
+    assert.equal((await status()).returnIds, undefined);
+    await reviews.replaceOne({ _id: claim._id }, complete);
+  }
+  await bills.updateOne(key, { $set: { 'return_refund_transactions.0.amount': 10.501 } });
+  assert.equal((await status()).returnIds, undefined);
+  await bills.replaceOne(key, recorded);
   assert.deepEqual((await confirm()).data, first.data);
   assert.equal((await reviews.findOne({ _id: claim._id })).state, 'complete');
   assert.deepEqual(await db.collection('cashregister').find().toArray(), drawers);
