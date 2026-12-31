@@ -2305,6 +2305,20 @@ test('damaged cash return refuses a changed receipt before claim and recovers an
   const saved = await state();
   const [first, second] = await Promise.all([callConfirm(), callConfirm()]);
   assert.deepEqual(first, second);
+  const completed = await reviews.findOne(interruptedReview);
+  assert.equal(completed.state, 'complete');
+  for (const fields of [
+    { 'outcome.amount': 9999 },
+    { 'outcome.returnId': 'other-return' },
+    { 'outcome.review': String(new ObjectId()) },
+    { 'outcome.status': 'pending' },
+  ]) {
+    await reviews.updateOne(interruptedReview, { $set: fields });
+    await assert.rejects(callConfirm(), { status: 409 });
+    assert.equal(await state(), saved);
+    await reviews.replaceOne(interruptedReview, completed);
+  }
+  assert.deepEqual(await callConfirm(), first);
   assert.equal(first.amount, 1050);
   assert.equal((await read()).pendingRefund, undefined);
   assert.equal((await bills.findOne(id)).return_refund_transactions.length, 1);

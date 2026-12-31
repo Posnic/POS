@@ -227,13 +227,14 @@ async function confirm(req, deps = {}) {
     return require('./mobile-cash-recovery').confirm(req);
   if (['ready', 'processing'].includes(row.state) && !/^[0-9a-f]{24}$/.test(row.payload?.sales_id))
     fail('Check refund history at the till before retrying.', 409);
-  if (row.state === 'complete') return row.outcome;
-  if (row.state === 'processing') {
+  const completedCash = row.state === 'complete' && !row.transfer && !replacementReceipt;
+  if (row.state === 'complete' && !completedCash) return row.outcome;
+  if (row.state === 'processing' || completedCash) {
     // Recover only a fully reconciled ledger entry carrying this server-issued review.
     const entry = await req.db.collection('mobile_sales').findOne({
       ...filter,
       _id: row.journal,
-      serverId: new ObjectId(row.payload.sales_id),
+      ...(completedCash ? {} : { serverId: new ObjectId(row.payload.sales_id) }),
       state: 'complete',
     });
     if (!ownsPayment(req, filter, entry)) fail('Check the original payment at the till.', 409);
@@ -260,6 +261,11 @@ async function confirm(req, deps = {}) {
       Math.round(row.amount * 100)
     );
     if (!posted) fail('Check refund history at the till before retrying.', 409);
+    if (completedCash) {
+      if (!require('node:util').isDeepStrictEqual(row.outcome, posted))
+        fail('Check refund history at the till before retrying.', 409);
+      return posted;
+    }
     return finalize(req, row, deps, posted);
   }
   if (row.state === 'exchanging') return exchange.post(req, row, deps);
