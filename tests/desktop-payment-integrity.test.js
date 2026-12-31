@@ -479,9 +479,11 @@ test('disabled Cash and UPI are absent from single and split tender choices', ()
 
 function billCalculator(digits = 2) {
   const { dom, $, sales, win } = savedOrderSetup();
+  $('#percentIcon').after('<span id="rupeeIcon"></span>');
   const html = fs.readFileSync(path.join(__dirname, '../frontend/modules/sales_write.html'), 'utf8');
   $('body').append(html.match(/<button [^>]*id="bill_discount_adjust"[\s\S]*?<\/button>/)[0],
     html.match(/<dialog id="bill_discount_dialog"[\s\S]*?<\/dialog>/)[0]);
+  $('#sales_new_grand_total').wrap('<div id="pay_total_hide"></div>').after('<input hidden id="sale_pay_target"><small hidden id="sale_pay_error"></small>');
   const dialog = $('#bill_discount_dialog')[0];
   dialog.showModal = () => { dialog.open = true; };
   dialog.close = () => { dialog.open = false; $(dialog).triggerHandler('close'); };
@@ -506,6 +508,7 @@ test('Add a reduction to a percentage once and retain the combined fixed discoun
     assert.equal(sales.extraDiscount.sale_new_tot, 1303.2);
     $('#bill_extra').val('50').trigger('input');
     assert.equal($('#bill_target').val(), '1253.20');
+    assert.equal($('#bill_equation').text(), '144.80 + 50.00 = 194.80');
     $('#bill_apply').trigger('click');
     assert.equal(dialog.open, false);
     assert.equal($('#extraDisc').text(), '194.80');
@@ -566,4 +569,136 @@ test('single-tender counter payment uses the selected method with tables enabled
   sales.saleProcess = 'KOT';
   assert.equal(submit(), '');
   dom.window.close();
+});
+
+function inlineTotal(percent) {
+  const env = billCalculator();
+  const { $, sales, dialog } = env;
+  env.win.PosnicPro.userACL = { pos: { discount_apply: true } };
+  env.win.PosnicPro.posCan = action => action === 'discount_apply';
+  env.win.PosnicPro.i18n = { t: (_, fallback) => fallback };
+  dialog.close();
+  $('#grand_total').val('1200');
+  $('#extraDisc').text('0');
+  $('#percentIcon').toggleClass('d-none', !percent);
+  sales.calculation.extraDiscoundCalculation();
+  $('#sales_new_grand_total').trigger('dblclick');
+  assert.equal($('#sale_pay_target').val(), '1200.00');
+  return env;
+}
+
+test('Pay Total checks discount access on mouse and keyboard entry and again at confirmation', () => {
+  for (const percent of [true, false]) {
+    const { dom, $, sales, win } = inlineTotal(percent);
+    const app = win.PosnicPro;
+    const input = $('#sale_pay_target');
+    app.userACL.pos.discount_apply = false;
+    input.val('1000').trigger('blur');
+    for (const acl of [app.userACL, undefined]) {
+      app.userACL = acl;
+      $('#sales_new_grand_total').trigger('dblclick').trigger($.Event('keydown', { key: 'Enter' }));
+      assert.equal(input.prop('hidden'), true);
+      assert.equal($('#sale_pay_error').text(), 'Needs manager approval');
+    }
+    app.userACL = { pos: { discount_apply: true, discount_max_percent: 10 } };
+    $('#sales_new_grand_total').trigger('dblclick');
+    input.val('1000').trigger($.Event('keydown', { key: 'Enter' }));
+    assert.equal(sales.extraDiscount.sale_new_tot, 1200);
+    assert.equal(Number($('#extraDisc').text()), 0);
+    $('#sales_new_grand_total').trigger('dblclick');
+    input.val('1080').trigger('blur');
+    assert.equal(sales.extraDiscount.sale_new_tot, 1080);
+    dom.window.close();
+  }
+});
+
+test('Pay Total commits 200 off 1200 once on Enter or blur and retains discount mode', () => {
+  for (const percent of [true, false]) {
+    const { dom, $, sales } = inlineTotal(percent);
+    const input = $('#sale_pay_target').val('1000');
+    if (percent) input.trigger($.Event('keydown', { key: 'Enter' }));
+    input.trigger('blur');
+    assert.equal(sales.extraDiscount.sale_new_tot, 1000);
+    assert.equal($('#percentIcon').hasClass('d-none'), !percent);
+    const value = Number($('#extraDisc').text());
+    assert.equal(Math.round(percent ? value * 12 : value), 200);
+    if (percent) assert.equal($('#extraDisc').attr('data-rate-label'), '16.67');
+    assert.equal(input.prop('hidden'), true);
+    dom.window.close();
+  }
+});
+
+test('switching discount units after editing Pay Total preserves the reduction in both directions', () => {
+  const { dom, $, sales, win } = inlineTotal(false);
+  $('#sale_pay_target').val('1000').trigger('blur');
+  for (let i = 0; i < 3; i++) {
+    $('#rupeeIcon').trigger('click');
+    assert.equal($('#extraDisc').attr('data-rate-label'), '16.67');
+    assert.equal(sales.extraDiscount.sale_new_tot, 1000);
+    $('#percentIcon').trigger('click');
+    assert.equal($('#extraDisc').text(), '200.00');
+    assert.equal(sales.extraDiscount.sale_new_tot, 1000);
+  }
+  win.PosnicPro.userACL.pos.discount_apply = false;
+  $('#rupeeIcon').trigger('click');
+  assert.equal($('#percentIcon').hasClass('d-none'), true);
+  assert.equal(sales.extraDiscount.sale_new_tot, 1000);
+  dom.window.close();
+});
+
+test('Pay reveals an invalid bill discount on an AED cart and keeps the bill for correction', () => {
+  for (const percent of [true, false]) {
+    const { dom, $, sales, win, dialog } = billCalculator();
+    try {
+      dialog.close();
+      $('#extraDisc').wrap('<div class="addDisc-hide-show" style="display:none"></div>');
+      $('#grand_total').val('3653.68');
+      $('#percentIcon').toggleClass('d-none', !percent);
+      $('#extraDisc').text(percent ? '200' : '7307.36');
+      sales.calculation.extraDiscoundCalculation();
+      assert.equal(sales.extraDiscount.sale_new_tot, -3653.68);
+      assert.notEqual($('.addDisc-hide-show').css('display'), 'none');
+      const expected = percent ? 'Edit discount (0-100%)' : 'Edit discount (0-3653.68)';
+      assert.equal($('#sale_pay_error').text(), expected);
+      $('.addDisc-hide-show').hide();
+      assert.equal(sales.openTenderModel(true), false);
+      assert.equal(win.lastError, expected);
+      assert.notEqual($('.addDisc-hide-show').css('display'), 'none');
+      assert.equal($('#grand_total').val(), '3653.68');
+      $('#extraDisc').text('0');
+      sales.calculation.extraDiscoundCalculation();
+      assert.equal($('#sale_pay_error').prop('hidden'), true);
+      assert.equal(sales.extraDiscount.sale_new_tot, 3653.68);
+    } finally { dom.window.close(); }
+  }
+});
+
+test('Pay Total can correct a legacy 200% discount, reduce the rate and clear it', () => {
+  const { dom, $, sales } = inlineTotal(true);
+  const input = $('#sale_pay_target');
+  input.trigger($.Event('keydown', { key: 'Escape' }));
+  $('#extraDisc').text('200');
+  sales.calculation.extraDiscoundCalculation();
+  for (const [target, expected] of [[1000, 16.67], [1080, 10], [1200, 0]]) {
+    $('#sales_new_grand_total').trigger('dblclick');
+    assert.equal(input.prop('hidden'), false);
+    input.val(String(target)).trigger('blur');
+    assert.equal(sales.extraDiscount.sale_new_tot, target);
+    assert.equal(Number(Number($('#extraDisc').text()).toFixed(2)), expected);
+  }
+  dom.window.close();
+});
+
+test('Pay Total cancels on Escape and rejects stale carts, increases and malformed values', () => {
+  for (const action of ['escape', 'changed', '1300', '-100', '', '1.234']) {
+    const { dom, $, sales } = inlineTotal(false);
+    const input = $('#sale_pay_target').val('1000');
+    if (action === 'changed') $('#grand_total').val('1500');
+    else if (action === 'escape') input.trigger($.Event('keydown', { key: 'Escape' }));
+    else input.val(action);
+    input.trigger('blur');
+    assert.equal($('#extraDisc').text(), '0');
+    assert.equal(sales.extraDiscount.sale_new_tot, 1200);
+    dom.window.close();
+  }
 });

@@ -84,7 +84,8 @@
             });
         });
         var extra = number($('#extraDisc').text());
-        if (!$('#percentIcon').hasClass('d-none')) { extra = number($('#grand_total').val()) * extra / 100; }
+        var rate = !$('#percentIcon').hasClass('d-none') ? extra : 0;
+        if (rate) { extra = Math.round(number($('#grand_total').val()) * rate) / 100; }
         return $.extend({}, branch, {
             items: items, items_return: [], sales_id: '',
             receipt_date_order: PosnicPro.local.get('client_dateformat') === 'mm/dd/yyyy' ? 'mdy' : 'dmy',
@@ -102,6 +103,8 @@
             discount: number($('#discount_sale_amount').text()),
             tax: number($('#tax').text()),
             sale_extra_discount: extra,
+            extra_discount_type: rate ? 'percent' : 'price',
+            extra_discount: rate || extra,
             round_off: number($('#RoundOff').text()),
             gst: PosnicPro.local.get('gst_action'),
             sales_description: $('#sales_description').val() || '',

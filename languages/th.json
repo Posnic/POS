@@ -463,6 +463,7 @@
   "lang_bill_a_customer_now_get_paid_later_and_see": "ออกบิลให้ลูกค้าตอนนี้ รับเงินทีหลัง - และดูว่าใครยังค้างชำระคุณอยู่",
   "lang_bill_date": "วันที่บิล",
   "lang_bill_date_oldest": "วันที่บิล: เก่าสุด",
+  "lang_bill_discount": "ส่วนลดท้ายบิล",
   "lang_bill_no": "เลขที่บิล",
   "lang_bill_title": "บิล",
   "lang_bill_to": "ผู้รับบิล",

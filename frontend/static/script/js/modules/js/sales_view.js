@@ -573,6 +573,7 @@ PosnicPro.sales.view = {
                     $('#extraDisc').text(0);
                     $('#extraDisc').editable('setValue', 0);
                 }
+                PosnicPro.sales.syncNotesCellSpan?.();
                 $('#extraDisc').prop('disabled', false);
                 $('#extraDisc').removeClass('extraDisc');
                 if (data.sale_process === 'Add' || data.sale_process === 'Edit' || data.sale_process === 'Hold' || data.sale_process === 'PartialReturn' || data.sale_process === 'KOT') {
@@ -752,6 +753,7 @@ PosnicPro.sales.view = {
                     $('#extraDisc').text(0);
                     $('#extraDisc').editable('setValue', 0);
                 }
+                PosnicPro.sales.syncNotesCellSpan?.();
                 if (data.discount_amount > 0) {
                     $('#salesReturnSign').html('$');
                     $("#sales_return_discountpercent").html(data.discount_amount);
@@ -1142,6 +1144,8 @@ PosnicPro.sales.view = {
             jQuery.extend($, jQuery);
         }
         var transferredBill = name === 'sale' ? data.transferred_bill : null;
+        var rate = name === 'sale' && data.extra_discount_type === 'percent' ? Number(data.extra_discount) : 0;
+        var rateLabel = rate > 0 && rate <= 100 ? ' <span data-bill-rate="' + rate + '">(' + Number(rate.toFixed(2)) + '%)</span>' : '';
         var moneyDigits = transferredBill && Number.isInteger(transferredBill.currencyDigits)
             && transferredBill.currencyDigits >= 0 && transferredBill.currencyDigits <= 4
             ? transferredBill.currencyDigits : 2;
@@ -1270,12 +1274,12 @@ PosnicPro.sales.view = {
                 let extraDiscStandardPrint = '';
                 if (extraDisValue !== 0) {
                     extraDiscPrintView =
-                        '<td class="print-deatils-size-family print-footer-align"> Discount:  &nbsp; &nbsp; </td>' +
+                        '<td class="print-deatils-size-family print-footer-align"> Discount' + rateLabel + ':  &nbsp; &nbsp; </td>' +
                         '<td class="print-deatils-size-family print-footer-align">' +
                         currency + '&nbsp; - <span class="number">' + extraDisValue + '</span></td>';
                     extraDiscStandardPrint =
                         '<div class="col-md-8 col-sm-8 col-xs-6">' +
-                        '<div class="invoice-footer-value"><lang class="lang_discount_title">Discount</lang></div>' +
+                        '<div class="invoice-footer-value"><lang class="lang_discount_title">Discount</lang>' + rateLabel + '</div>' +
                         '</div>' +
                         '<div class="col-md-4 col-sm-4 col-xs-6">' +
                         '<div class="invoice-footer-value invoice-payment text-dark">' + currency + " &nbsp;" + '-' + extraDisValue + '</div>' +
@@ -1773,7 +1777,7 @@ PosnicPro.sales.view = {
                         let extraDisValue = data.sale_extra_discount !== null ? data.sale_extra_discount : 0;
                         let extraDiscPrintView = '';
                         if (extraDisValue !== 0) {
-                            extraDiscPrintView = '<td class="print-deatils-size-family print-footer-align"> Discount:     </td>' +
+                            extraDiscPrintView = '<td class="print-deatils-size-family print-footer-align"> Discount' + rateLabel + ':     </td>' +
                                 '<td class="print-deatils-size-family print-footer-align">' +
                                 currency + '&nbsp; - <span class="number">' + extraDisValue + '</span></td>';
                         }
@@ -1871,7 +1875,7 @@ PosnicPro.sales.view = {
                         if (extraDisValue !== 0) {
                             extraDiscStandardPrint =
                                 '<div class="col-md-8 col-sm-8 col-xs-6">' +
-                                '<div class="invoice-footer-value"><lang class="lang_discount_title">Discount</lang></div>' +
+                                '<div class="invoice-footer-value"><lang class="lang_discount_title">Discount</lang>' + rateLabel + '</div>' +
                                 '</div>' +
                                 '<div class="col-md-4 col-sm-4 col-xs-6">' +
                                 '<div class="invoice-footer-value invoice-payment text-dark">' + currency + " &nbsp;" + '-' + extraDisValue + '</div>' +
