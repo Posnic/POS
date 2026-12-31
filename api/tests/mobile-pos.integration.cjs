@@ -3893,6 +3893,22 @@ test('authenticated handset only reconciles a committed cash refund once after a
   assert.equal(recoverable.returnJournal, journal._id);
   assert.equal(recoverable.pendingRefund.review, review);
   assert.equal(recoverable.lines[0].returnKey, undefined);
+  const recovery = { review, amount: 1050, digital: 0, cash: 1050 };
+  await reviews.updateOne({ _id: claim._id }, { $set: { recovery } });
+  const modern = await status();
+  assert.equal(modern.returnJournal, journal._id);
+  assert.equal(modern.canExchange, false);
+  assert.equal(modern.lines[0].returnKey, undefined);
+  for (const changed of [
+    { amount: 1049 },
+    { cash: 1049, digital: 1 },
+    { review: String(new ObjectId()) },
+    { replacement: { receipt: 'other' } },
+  ]) {
+    await reviews.updateOne({ _id: claim._id }, { $set: { recovery: { ...recovery, ...changed } } });
+    assert.equal((await status()).returnJournal, undefined);
+  }
+  await reviews.updateOne({ _id: claim._id }, { $unset: { recovery: 1 } });
   for (const extra of [
     { replacement: {} },
     { exchange: 'EX' },

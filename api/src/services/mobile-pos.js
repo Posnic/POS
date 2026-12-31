@@ -1529,7 +1529,21 @@ async function receipts(req) {
   );
   const historical = await pendingCashReviews(req, c, page);
   if (req.query?.cashRecovery === '1') {
-    const candidates = page.filter((row) => !pending.has(row._id));
+    // The modern recovery plan and the original claim can describe the
+    // same posted refund. A different pending operation must never inherit it.
+    const candidates = page.filter((row) => {
+      const plan = pending.get(row._id);
+      const claim = historical.get(row._id);
+      return (
+        !plan ||
+        (claim &&
+          !plan.replacement &&
+          plan.digital === 0 &&
+          plan.review === claim.review &&
+          plan.amount === claim.amount &&
+          plan.cash === claim.amount)
+      );
+    });
     await require('./mobile-cash-recovery').offerRecovery(req, c, candidates, historical);
   }
   for (const [journal, value] of historical) {
