@@ -68873,6 +68873,38 @@ async function budgetFixture(t){
   return {products,question:'Prepare purchase orders for fast-moving products within ₹350.'};
 }
 
+test('Counter restock amounts keep the rupee cap and strict limits across supplier and pack changes',async t=>{
+  const {products}=await budgetFixture(t);
+  const report=await ask('what can i buy for 350rs from Tea Supply in packs of three');
+  assert.deepEqual(report.scope.budget.lot,{minimum:1,multiple:3});
+  assert.equal(report.scope.budget.limit,35000);
+  assert.deepEqual(report.budget_review.products.map(p=>p.id),[String(products[0])]);
+  assert.deepEqual(report.presentation.rows[0].slice(1),[5,6,'40.00','240.00','Covered']);
+  const follow=question=>post('ask',{conversation_id:report.conversation_id,question});
+  const change=await follow('use packs of two');
+  assert.deepEqual(change.scope.budget.lot,{minimum:1,multiple:2});
+  const revised=await follow('under 240rs');
+  assert.equal(revised.scope.budget.limit,23999);
+  assert.deepEqual(revised.presentation.rows[0].slice(1),[5,4,'40.00','160.00','Partial']);
+  assert.deepEqual(revised.budget_review.products.map(p=>p.id),[String(products[0])]);
+  assert.equal(await db.collection('purchase_orders').countDocuments(scope),0);
+});
+test('Cash remaining for stock is a total purchasing limit, never a catalog line or supplier commitment',async t=>{
+  await budgetFixture(t);
+  for(const q of ['only 350rs left for restocking','i have 350rs what should i buy','what can i reorder with 350rs','buy stock for 350rs','i have ₹350 to spend on stock','what should i order for my shop under 350rs']){
+    const r=await ask(q);
+    assert.equal(r.intent,'purchase_budget',q+' '+r.answer);
+    assert.equal(r.scope.budget.limit,q.includes('under')?34999:35000);
+    const spent=r.presentation.rows.reduce((sum,row)=>sum+Number(row[4]),0);
+    assert.equal(spent,q.includes('under')?310:350);
+  }
+  for(const q of ['restock under 350rs in cases of two hundred','restock under 350rs in packs of two and a half','what can i buy for 350rs from Missing Supply','what can i reorder with 350rs per item']){
+    const r=await ask(q);
+    assert.equal(r.intent,'clarification',q+' '+r.answer);
+    assert(!r.budget_review);
+  }
+  assert.equal(await db.collection('purchase_orders').countDocuments(scope),0);
+});
 test('purchase allocation respects whole packs, minimums and available funds for every line',()=>{
   const {allocate}=require('../../src/services/ai-assist-purchase-budget');
   const currency=require('../../src/utils/currency').policy('INR');
@@ -69266,6 +69298,7 @@ test('purchase budget scales exactly before applying each currency precision',()
   const {policy}=require('../../src/utils/currency');
   for(const code of ['JPY','INR','KWD']){
     const currency=policy(code);
+    if(code!=='INR')assert.ok(parse('Restock under 350rs',currency).error);
     for(const [label,digits] of [['k',3],['lakh',5],['lac',5]]){
       const coefficient='0.'+'0'.repeat(currency.currencyDigits+digits-1);
       for(const [op,limit] of [['under',6],['within',7]]){

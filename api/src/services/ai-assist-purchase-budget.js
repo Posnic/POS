@@ -6,12 +6,12 @@ const velocity =
 const currencies = new Set(Intl.supportedValuesOf('currency'));
 function moneyMention(text) {
   return (
-    /(?:₹|€|£|\$|\brs\.?)\s*\d|\d\s*(?:rupees?|dollars?|euros?)\b/i.test(text) ||
+    /(?:₹|€|£|\$|\brs\.?)\s*\d|\d\s*(?:rs|rupees?|dollars?|euros?)\b/i.test(text) ||
     (text.match(/\b[A-Za-z]{3}(?=\s*\d)/g) || []).some((word) => currencies.has(word.toUpperCase()))
   );
 }
 const follow =
-  /^(?:and |what about |how about |make it |instead )?(?:a )?(?:budget(?: of)? |under |below |less than |up to |no more than |within |with |only )?(?:₹|rs\.?|inr|usd|\$|€|£)?\s*\d[\d,.]*(?:\s*(?:k|lakhs?|lacs?))?(?:\s*(?:rupees?|inr))?$/i;
+  /^(?:and |what about |how about |make it |instead )?(?:a )?(?:budget(?: of)? |under |below |less than |up to |no more than |within |with |only )?(?:₹|rs\.?|inr|usd|\$|€|£)?\s*\d[\d,.]*(?:\s*(?:k|lakhs?|lacs?))?(?:\s*(?:rupees?|rs|inr))?$/i;
 function sentence(text) {
   const value = text.trim();
   let end = value.length;
@@ -336,10 +336,17 @@ function spokenCap(text) {
     /^(?:what|which (?:items|products|skus)) (?:can|should) (?:i|we) (?:reorder|restock|replenish|buy|purchase) (?:for|if (?:i|we) (?:only )?have) (.+)$/i.exec(
       request
     )?.[1] ||
-    /^(?:can (?:i|we) (?:replenish|restock) (?:stock|inventory)|(?:make|prepare|suggest) (?:a )?(?:restocking|replenishment|purchasing) plan) for (.+)$/i.exec(
+    /^(?:i|we) (?:only )?have (.+?)(?: to spend| for (?:restocking|replenishment|purchases))?[,?.!]? what (?:can|should) (?:i|we) (?:buy|order|purchase|reorder|restock)$/i.exec(
       request
     )?.[1] ||
-    /^(?:i|we) (?:only )?have (.+?) for (?:restocking|replenishment|purchases)[,?.!]? what (?:can|should) (?:i|we) (?:buy|order|purchase)$/i.exec(
+    /^(?:(?:i|we) (?:only )?have |only )?(.+?) (?:left for|to spend on) (?:stock|inventory|restocking|purchases)$/i.exec(
+      request
+    )?.[1] ||
+    /^what (?:can|should) (?:i|we) order for (?:my|our|the) (?:shop|store) ((?:within|under|up to|with) .+)$/i.exec(
+      request
+    )?.[1] ||
+    /^(?:buy (?:stock|inventory)|reorder|restock|replenish) for (.+)$/i.exec(request)?.[1] ||
+    /^(?:can (?:i|we) (?:replenish|restock) (?:stock|inventory)|(?:make|prepare|suggest) (?:a )?(?:restocking|replenishment|purchasing) plan) for (.+)$/i.exec(
       request
     )?.[1];
   if (!amount) return;
@@ -348,6 +355,15 @@ function spokenCap(text) {
 }
 function budgetQuestion(text) {
   if (spokenCap(text)) return true;
+  // Recognize the cap independently of a supplier or a pack rule. The planner
+  // still resolves both against the full request before allocating funds.
+  if (
+    moneyMention(text) &&
+    /\b(?:from|for supplier|packs? of|cases? of|multiples? of|moq|minimum)\b/i.test(text)
+  ) {
+    const rules = lotScope(text);
+    if (rules && spokenCap(supplierScope(rules.text).text)) return true;
+  }
   if (!moneyMention(text)) return false;
   const request = sentence(text);
   const parts = request.split(/[.!?]\s+|,\s+(?=what\b)/i);
@@ -393,6 +409,7 @@ function parse(text, currency, previous) {
   const code = currency.currencyCode;
   if (!code) return { error: 'Set the outlet currency before planning purchases.' };
   const clean = (spokenCap(text) || text)
+    .replace(/(\d)\s*rs\b/gi, '$1 rupees')
     .replace(/\bcreate\s+(?=(?:draft\s+)?purchase orders?\b)/i, 'prepare ')
     .replace(velocity, 'all products')
     .replace(/\b(?:for\s+)?(?:the\s+)?(?:next|last|past|previous)\s+\d+\s+(?:days?|weeks?)\b/gi, '')
@@ -530,10 +547,29 @@ function validLot(lot) {
 }
 
 // A stated rule applies to each product, never to a supplier's total invoice.
-const lotFollow =
+// Convert complete pack sizes only. A partial number such as "two hundred"
+// must never turn into an order for two units.
+function spokenLots(question) {
+  return question.replace(
+    /\b((?:packs? of|cases? of|multiples? of|moq(?: of)?|minimum(?: of)?)\s+)([a-z]+(?:[ -][a-z]+)??)(?=\s+(?:units?|per|each|and|with|within|under|from|for)\b|[,;?!]|\.$|$)/gi,
+    (original, prefix, words) => {
+      const n = require('./ai-assist-order-lines').spokenNumber(words);
+      return n ? prefix + n : original;
+    }
+  );
+}
+const numericLotFollow =
   /^(?:(?:in|with|use|make it) )?(?:packs? of|cases? of|multiples? of|moq(?: of)?|minimum(?: of)?) \d+(?: units?)?(?: per (?:item|sku|product)| each)?[?!.]*$/i;
+const lotFollow = { test: (text) => numericLotFollow.test(spokenLots(text)) };
 function lotScope(question, previous) {
-  const editing = previous && lotFollow.test(question.trim());
+  if (
+    /\b(?:packs? of|cases? of|multiples? of|moq(?: of)?|minimum(?: of)?)\s+(?:[\w-]+\s+){1,4}(?:point\s+(?:\d+|one|two|three|four|five|six|seven|eight|nine)|(?:half|quarter))\b/i.test(
+      question
+    )
+  )
+    return null;
+  question = spokenLots(question);
+  const editing = previous && numericLotFollow.test(question.trim());
   if (editing) question = question.trim().replace(/^(?:use|make it) /i, '');
   const lot = { minimum: 1, multiple: 1, ...previous?.lot },
     seen = new Set();
