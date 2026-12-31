@@ -33,11 +33,18 @@ function productPriceQuestion(input) {
     /^(?:(?:what is (?:the )?)?(?:tax|gst|vat)(?: rate| amount)? (?:on|for)|what (?:tax|gst|vat) is on|how much (?:is )?(?:the )?(?:tax|gst|vat)(?: amount)? (?:on|for|is in)|what (?:tax|gst|vat)(?: rate)? did you (?:apply|use|charge) (?:on|to|for)) (.+)$/i.exec(
       text
     );
+  const basis =
+    /^(?:is )?(.+?)(?: price)? (?:tax|gst|vat) included or extra$/i.exec(text) ||
+    /^(?:is )?(?:tax|gst|vat) included or extra (?:for|on) (.+)$/i.exec(text) ||
+    /^is (.+?)(?: price)? (?:inclusive or exclusive|exclusive or inclusive) of (?:tax|gst|vat)$/i.exec(
+      text
+    );
   const included =
     /^(?:does (?:the price of )?(.+?) include (?:tax|gst|vat)|is (?:the )?(?:tax|gst|vat) included (?:on|for|in the price of) (.+)|is (.+?) (?:inclusive|exclusive) of (?:tax|gst|vat))$/i.exec(
       text
     );
   const relative =
+    /^is (?:gst|tax|vat) included or extra$/i.test(text) ||
     /^(?:what(?:'s| is) (?:its|that item's) (?:retail|selling|sale) price|is (?:it|this|that|the price) (?:inclusive or exclusive|exclusive or inclusive)(?: of (?:tax|gst|vat))?)$/i.test(
       text
     ) ||
@@ -55,13 +62,14 @@ function productPriceQuestion(input) {
     /^is (.+?) (?:₹|rs\.? ?|inr )?(\d+(?:\.\d+)?)(?: ?rs)? (?:with|including) (?:gst|tax|vat) or (?:before|plus|excluding) (?:gst|tax|vat)$/i.exec(
       text
     );
-  if (!relative && !rate && !final && !selling && !included && !quoted) return;
+  if (!relative && !rate && !final && !selling && !included && !basis && !quoted) return;
   let target = relative
     ? 'it'
     : selling?.[1] ||
       rate?.[1] ||
       final?.[1] ||
       final?.[2] ||
+      basis?.[1] ||
       included?.[1] ||
       included?.[2] ||
       included?.[3] ||
@@ -73,7 +81,7 @@ function productPriceQuestion(input) {
     return;
   // A tax report period or a shop-wide question is not an item reference.
   if (
-    rate &&
+    (rate || basis) &&
     /^(?:all|every|items|products|last|previous|current|since|between|daily|monthly|yearly|days?|weeks?|months?|years?|quarters?)\b|^(?:mon(?:day)?|tue(?:sday)?|wed(?:nesday)?|thu(?:rsday)?|fri(?:day)?|sat(?:urday)?|sun(?:day)?|jan(?:uary)?|feb(?:ruary)?|mar(?:ch)?|apr(?:il)?|may|jun(?:e)?|jul(?:y)?|aug(?:ust)?|sep(?:t(?:ember)?)?|oct(?:ober)?|nov(?:ember)?|dec(?:ember)?|20\d\d)(?:$|[ ,/-]+\d)|^\d+[/-]\d/i.test(
       target
     )

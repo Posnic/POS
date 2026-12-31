@@ -93510,7 +93510,7 @@ test('short GST questions follow the saved item and the whole quote without chan
  const saved=await read();
  assert.equal(String(saved.tax_id),String(standard));
  assert.match((await chat('we have coke already ?')).answer,/already exists/);
- for(const q of ['whats the gst on it','gst on this?','what tax is on this','what’s its tax','what is final rate for coke','final rate','GST for Coke']){
+ for(const q of ['whats the gst on it','gst on this?','what tax is on this','what’s its tax','what is final rate for coke','final rate','GST for Coke','coke gst included or extra?','is gst included or extra?','is Coke price inclusive or exclusive of GST?','is gst included or extra for Coke?']){
    const reply=await chat(q);
    assert.equal(reply.intent,'price_estimate',q+' '+reply.answer);
    assert.match(reply.answer,/18%.*\nTax INR 7\.20 .*Total INR 47\.20/);
@@ -93525,7 +93525,7 @@ test('short GST questions follow the saved item and the whole quote without chan
  const manual=await chat('remove the tax');
  assert.match(manual.answer,/No tax was changed/);
  assert.ok(!manual.proposal);
- for(const q of ['tax for April','gst for 2025','tax for last month','tax for today','tax for my shop','tax for all items']){
+ for(const q of ['tax for April','gst for 2025','tax for last month','tax for today','tax for my shop','tax for all items','is gst included or extra for all items?','tax included or extra for last month?']){
    const reply=await chat(q);
    assert.doesNotMatch(reply.intent,/price_estimate/,q);
    assert.doesNotMatch(reply.answer,/coke|sellable item/i);
