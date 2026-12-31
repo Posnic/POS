@@ -23,7 +23,7 @@ test('checkout field choices match server validation, including name-only checko
     dom.window.close();
 });
 
-test('sale opens full form, requires DOB, excludes hidden details and restores normal form', () => {
+test('sale opens full form, requires DOB, excludes hidden details and restores normal form', async () => {
     const dom = new JSDOM(read('modules/sales_write.html') + read('modals/customer.html'),
         { runScripts: 'outside-only', url: 'https://example.test/#/sales/customers/new' });
     const w = dom.window, $ = w.$ = jquery(w);
@@ -112,6 +112,10 @@ test('sale opens full form, requires DOB, excludes hidden details and restores n
     dob.val('');
     c.customer();
     assert.equal(calls.at(-1).date_of_birth, '');
+    // Let the customer editor's MutationObserver run before tearing down the document.
+    await Promise.resolve();
+    assert.equal(w.document.body.classList.contains('customer-editor-open'),
+        w.document.getElementById('infobar-settings-sidebar-customer').classList.contains('sidebarshow'));
     dom.window.close();
 });
 
