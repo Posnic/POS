@@ -3672,6 +3672,33 @@ tr[data-sale-edit]:focus-visible { outline:2px solid var(--theme-primary-color,#
 /* Totals column: tighter rows, labels on one line */
 td.payable-total, td.pay_amount_total, td.discount-percentage-line-heigth { padding-top: 7px !important; padding-bottom: 7px !important; }
 .add-disc-row .discount-label .label-text { white-space: normal; overflow-wrap: anywhere; font-size: 14px; }
+#sales_new #return_discount.empty-discount { display:none !important; }
+#sales_new .bill-discount-line {
+    display:flex; flex-wrap:wrap; align-items:center; justify-content:space-between; gap:6px;
+}
+#sales_new .bill-discount-line .discount-label { flex-wrap:wrap; gap:6px; min-width:0; }
+#sales_new .bill-increase {
+    padding:4px 7px; min-height:30px; font-size:13px; white-space:normal;
+    color:var(--theme-primary-color, #0759bd); border:1px solid currentColor; border-radius:5px;
+}
+#sales_new .bill-increase[hidden] { display:none !important; }
+#sales_new .bill-value {
+    margin-inline-start:auto; gap:0; border:1px solid var(--theme-border-color, #ced7e5);
+    border-radius:5px; max-width:100%; font-variant-numeric:tabular-nums;
+}
+#sales_new .bill-value:focus-within { outline:2px solid var(--theme-primary-color, #0759bd); outline-offset:1px; }
+#sales_new .bill-value .toggle-icon {
+    padding-inline:7px; min-width:34px; width:auto; height:34px; border:0;
+    border-inline-end:1px solid var(--theme-border-color, #ced7e5); border-radius:4px;
+    background:var(--theme-light-bg, rgba(104,135,180,.09));
+}
+#sales_new .bill-value .toggle-icon::after { content:'⇄'; margin-inline-start:4px; }
+#sales_new .bill-value a#extraDisc {
+    padding:5px 8px; min-width:7ch; text-align:end; border-bottom:0; text-decoration:none;
+    font-weight:600; color:inherit; overflow-wrap:anywhere;
+}
+#sales_new .bill-value a#extraDisc[data-rate-label] { min-width:68px; }
+#sales_new .bill-value a#extraDisc:hover { color:var(--theme-primary-color, #0759bd); }
 
 /* The additional-discount currency/percent switch looks like the button
    it is - bordered, hoverable, with its tooltip explaining the flip */

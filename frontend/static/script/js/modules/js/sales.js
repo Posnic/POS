@@ -7672,6 +7672,9 @@ PosnicPro.sales.calculation = {
            what made a Rs34 discount measure 3400% (c57e23a). */
         var taxShown = parseFloat(String($('#tax').text() || '').replace(/,/g, '')) || 0;
         var taxOff = !PosnicPro.sales.taxFeatureOn();
+        const noDiscount = !parseFloat($('#discount_sale_amount').text().replace(/,/g, ''));
+        $('#return_discount').toggleClass('empty-discount', noDiscount);
+        $('#return_tax').attr('colspan', noDiscount ? 2 : 1);
         $('#return_tax').toggle(!(taxOff && taxShown === 0));
         let roundOffValue = (PosnicPro.roundoff === true) ? Math.round(outputVal) - outputVal : 0.00;
         let sign = roundOffValue >= 0 ? '+' : '-';
@@ -7688,7 +7691,7 @@ PosnicPro.sales.calculation = {
         outputVal = Math.round(outputVal * 100) / 100;
         $('#sales_new_grand_total').number(outputVal, 2);
         PosnicPro.sales.extraDiscount.sale_new_tot = outputVal;
-        $('#bill_discount_adjust').prop('hidden', !(outputVal > 0 && PosnicPro.sales.SaleAction === 'add'
+        $('#bill_discount_adjust').prop('hidden', !(inputValue > 0 && outputVal > 0 && PosnicPro.sales.SaleAction === 'add'
             && PosnicPro.sales.saleProcess !== 'KOT' && !PosnicPro.sales.paymentOnlyMode));
         // Update customer display with extra discount
         var isPercent = !$('#percentIcon').hasClass('d-none');
@@ -13905,7 +13908,8 @@ $('#tendered_amount').on('keyup keydown', function () {
         $('#bill_current').text(money(original.payable));
         extra.val('');
         target.val(format(original.payable));
-        $('#bill_combined').text('?');
+        $('#bill_combined').text(money(currentDiscount()));
+        $('#bill_equation').empty();
         $('#bill_invalid, #bill_changed').prop('hidden', true);
         apply.prop('disabled', true);
         dialog.showModal();
@@ -13924,6 +13928,9 @@ $('#tendered_amount').on('keyup keydown', function () {
             && due > 0 && (replaceDiscount || (fixed > 0 && due < original.payable)) && (!original.round || due % scale === 0);
         return valid ? { due, fixed } : null;
     }
+    function currentDiscount() {
+        return minor(original.percent ? original.base * Number(original.value) / 100 : Number(original.value));
+    }
     function preview() {
         const fromExtra = edited === extra[0];
         const other = fromExtra ? target : extra;
@@ -13932,7 +13939,10 @@ $('#tendered_amount').on('keyup keydown', function () {
         const due = fromExtra ? original.payable - amount : amount;
         const change = reduction(due);
         other.val(change ? format(fromExtra ? due : original.payable - due) : '');
-        $('#bill_combined').text(change ? money(change.fixed) : '?');
+        const current = currentDiscount();
+        $('#bill_combined').text(money(change ? change.fixed : current));
+        $('#bill_equation').text(change && change.fixed > current
+            ? format(current) + ' + ' + format(change.fixed - current) + ' = ' + format(change.fixed) : '');
         $('#bill_invalid').prop('hidden', !!change || !raw);
         apply.prop('disabled', !change);
         return change;
@@ -13950,7 +13960,8 @@ $('#tendered_amount').on('keyup keydown', function () {
     }
     $('#rupeeIcon, #percentIcon').on('click', function () {
         const percent = this.id === 'rupeeIcon';
-        if (percent !== $('#percentIcon').hasClass('d-none') || sales.paymentOnlyMode) return;
+        if (percent !== $('#percentIcon').hasClass('d-none') || sales.paymentOnlyMode
+            || this.style.pointerEvents === 'none') return;
         const current = Number($('#extraDisc').text().trim());
         const base = Number($('#grand_total').val());
         if (!Number.isFinite(current) || current < 0) return;

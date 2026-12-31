@@ -508,6 +508,7 @@ test('Add a reduction to a percentage once and retain the combined fixed discoun
     assert.equal(sales.extraDiscount.sale_new_tot, 1303.2);
     $('#bill_extra').val('50').trigger('input');
     assert.equal($('#bill_target').val(), '1253.20');
+    assert.equal($('#bill_equation').text(), '144.80 + 50.00 = 194.80');
     $('#bill_apply').trigger('click');
     assert.equal(dialog.open, false);
     assert.equal($('#extraDisc').text(), '194.80');
