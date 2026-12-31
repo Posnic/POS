@@ -122,7 +122,7 @@ async function reconcile(req, c, review, expected) {
   const scope = receiptScope(c, entry);
   // A lost reply must never run the refund again. Only reconcile against the exact posting.
   const bill = await sales.findOne({ ...scope, return_refund_lock: { $exists: false } });
-  const outcome = recordedRefund(bill, c, review, amount, archived ? null : row.payload);
+  const outcome = recordedRefund(bill, c, review, amount, archived ? null : row.payload, entry);
   if (
     !outcome ||
     (expected &&
@@ -178,7 +178,46 @@ function sameSelection(expected, posted) {
   }
   return keys.size === 0;
 }
-function recordedRefund(bill, c, review, amount, payload) {
+// A retired draft has no selection to compare. Use the original handset journal
+// and require returned plus remaining units to account for each selected item.
+function archivedSelection(entry, bill, posted) {
+  const lines = entry?.lines ?? entry?.sale?.cart?.lines;
+  if (!Array.isArray(lines) || !Array.isArray(bill.items)) return false;
+  const quantities = new Map();
+  for (const line of lines) {
+    if (!line?.itemId) continue;
+    if (quantities.has(line.itemId)) return false;
+    quantities.set(line.itemId, line.quantity);
+  }
+  const accounted = new Map();
+  for (const group of [
+    bill.items,
+    ...bill.items_return.map((row) => row?.returnArray?.returnValue),
+  ]) {
+    if (!Array.isArray(group)) return false;
+    for (const line of group) {
+      const product = orderLine.product(line);
+      if (!Number.isSafeInteger(line.item_quantity) || line.item_quantity < 0) return false;
+      accounted.set(product, (accounted.get(product) || 0) + line.item_quantity);
+    }
+  }
+  for (const line of posted) {
+    const product = orderLine.product(line);
+    const sold = quantities.get(product);
+    if (
+      orderLine.id(line) ||
+      line.refund_condition === 'damaged' ||
+      !Number.isSafeInteger(sold) ||
+      !Number.isSafeInteger(line.item_quantity) ||
+      line.item_quantity <= 0 ||
+      accounted.get(product) !== sold
+    )
+      return false;
+    quantities.delete(product);
+  }
+  return true;
+}
+function recordedRefund(bill, c, review, amount, payload, entry) {
   const transactions = bill?.return_refund_transactions;
   if (!Array.isArray(transactions) || !Array.isArray(bill.items_return)) return null;
   const matches = transactions.filter((x) => x?.mobile_review_id === review);
@@ -205,13 +244,16 @@ function recordedRefund(bill, c, review, amount, payload) {
     detail.returnValue.length !== tx.item_count
   )
     return null;
-  if (payload !== null) {
-    try {
-      if (!sameSelection(payload?.items_return, detail.returnValue)) return null;
-    } catch {
-      // A malformed stored line ID must not break the rest of the receipt list.
-      return null;
-    }
+  try {
+    if (!detail.returnValue.every((line) => line?.return_id === tx.return_id)) return null;
+    const matchesSelection =
+      payload === null
+        ? archivedSelection(entry, bill, detail.returnValue)
+        : sameSelection(payload?.items_return, detail.returnValue);
+    if (!matchesSelection) return null;
+  } catch {
+    // A malformed stored line ID must not break the rest of the receipt list.
+    return null;
   }
   return { review, amount, returnId: String(tx.return_id) };
 }
@@ -231,7 +273,15 @@ async function offerRecovery(req, c, page, pending) {
         $or: candidates.map((row) => receiptScope(c, row)),
         return_refund_lock: { $exists: false },
       },
-      { projection: { items_return: 1, return_refund_transactions: 1, billing_transaction_id: 1 } }
+      {
+        projection: {
+          'items.item_id': 1,
+          'items.item_quantity': 1,
+          items_return: 1,
+          return_refund_transactions: 1,
+          billing_transaction_id: 1,
+        },
+      }
     )
     .toArray();
   const linked = new Map(bills.map((bill) => [bill.billing_transaction_id, bill]));
@@ -259,7 +309,8 @@ async function offerRecovery(req, c, page, pending) {
           c,
           outcome.review,
           amount,
-          saved.payloadType === 'missing' ? null : saved.payload
+          saved.payloadType === 'missing' ? null : saved.payload,
+          row
         );
         if (proof && isDeepStrictEqual(proof, outcome))
           history.push({ returnId: proof.returnId, amount: proof.amount });

@@ -2006,6 +2006,24 @@ test('authenticated handset only reconciles a committed cash refund once after a
   assert.deepEqual((await status()).returnIds, reopened.returnIds);
   assert.deepEqual((await confirm()).data, first.data);
   assert.deepEqual(await reviews.findOne({ _id: claim._id }), archived);
+  // Without a draft, a matching transaction amount alone is insufficient.
+  for (const patch of [
+    { 'items_return.0.returnArray.returnValue.0.return_id': 'RFS' + new ObjectId() },
+    { 'items_return.0.returnArray.returnValue.0.line_id': 'other-preparation' },
+    { 'items_return.0.returnArray.returnValue.0.refund_condition': 'damaged' },
+    { 'items_return.0.returnArray.returnValue.0.item_id': new ObjectId() },
+    { 'items_return.0.returnArray.returnValue.0.item_quantity': 0 },
+    { 'items_return.0.returnArray.returnValue.0.item_quantity': 2 },
+    { 'items_return.0.returnArray.returnValue.0.item_quantity': 3 },
+    { 'items_return.0.returnArray.returnValue.0.line_id': 'invalid key' },
+  ]) {
+    await bills.updateOne(key, { $set: patch });
+    assert.equal((await status()).returnIds, undefined);
+    assert.equal((await check()).status, 409);
+    assert.equal((await confirm()).status, 409);
+    assert.deepEqual(await reviews.findOne({ _id: claim._id }), archived);
+    await bills.replaceOne(key, recorded);
+  }
   for (const fields of [
     { state: 'processing' },
     { payload: null },
