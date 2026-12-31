@@ -59229,6 +59229,19 @@ test('manual stock report survives preparation failures without changing later a
   if(process.env.MANUAL_PROOF)fs.writeFileSync(process.env.MANUAL_PROOF,JSON.stringify({input,events,deliveries,activity:final.activity,snapshots},null,2));
 });
 
+test('Community separates a requested stock count from a numeric product name without claiming a live match',async()=>{
+ cloud=false;subscriptionState='community';
+ const check=await ask('Got 8 Coke?');
+ assert.match(check.answer,/Items.*“Coke”.*8 in the same unit.*\n.*“8 Coke”/);
+ assert.doesNotMatch(check.answer,/on hand|Short by|already exists/);
+ assert.equal(check.answer.split('\n').length,2);
+ const numeric=await ask('Got 7 Up?');
+ assert.match(numeric.answer,/number is part.*“7 Up”/);
+ const plain=await ask('Coke there?');
+ assert.match(plain.answer,/search for “Coke”/);
+ assert.doesNotMatch(plain.answer,/number is part/);
+});
+
 test('Counter quantity checks use available units without ringing up an order',async()=>{
  const sku=await item('COLA',{name:'Coke',available_quantity:7});
  const before=await db.collection('sales').countDocuments(scope);

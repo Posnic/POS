@@ -2170,7 +2170,11 @@ function productQuestion(text, question) {
     return null;
   if (catalog || (!stock && got && !countedItem(name))) {
     const counted = /^(?:we )?got /i.test(input) && countedItem(name);
-    return { name, catalog: true, ...(counted ? { query: 'is ' + name + ' available' } : {}) };
+    return {
+      name,
+      catalog: true,
+      ...(counted ? { counted, query: 'is ' + name + ' available' } : {}),
+    };
   }
   const quantity = countedItem(name) || /^(?:it|that|this|these|those|them)$/i.test(name);
   return { name, query: quantity ? 'is ' + name + ' available' : 'stock for ' + name };
@@ -2214,13 +2218,20 @@ async function catalogPresence(req, name, prefs, question, counted) {
       intent: 'help',
       conversation_id,
       ...offer,
-      answer:
-        'Open Inventory → Items and search for ' +
-        term +
-        '.\n' +
-        (offer.cloud_offer === 'signup'
-          ? 'Live catalog checks require Posnic Cloud.'
-          : offer.answer),
+      answer: counted
+        ? 'Open Inventory → Items and check “' +
+          counted.name +
+          '” against ' +
+          counted.quantity +
+          ' in the same unit.\nIf the number is part of the name, search for ' +
+          term +
+          '.'
+        : 'Open Inventory → Items and search for ' +
+          term +
+          '.\n' +
+          (offer.cloud_offer === 'signup'
+            ? 'Live catalog checks require Posnic Cloud.'
+            : offer.answer),
     };
     await platform.saveMessage(req, conversation_id, 'assistant', {
       ...data,
@@ -3538,7 +3549,7 @@ async function fromChat(req, question, prefs, selected, previousTurn, comparison
   if (!check && !subject && !selected && !req.body.cart_review) {
     const inquiry = productQuestion(text, question);
     if (inquiry && (inquiry.catalog || !req.assistAccess.cloud)) {
-      const presence = await catalogPresence(req, inquiry.name, prefs, question, inquiry.query);
+      const presence = await catalogPresence(req, inquiry.name, prefs, question, inquiry.counted);
       if (presence) return presence;
       coverage = orderCoverage('do we have ' + inquiry.name);
       if (coverage) inquiry.query = 'Check availability for ' + coverage.qty + ' ' + coverage.name;
