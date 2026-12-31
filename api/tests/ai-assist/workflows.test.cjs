@@ -9182,6 +9182,60 @@ test('Community selling price corrections give manual steps only for the immedia
  assert.equal(await db.collection('assist_proposals').countDocuments(),0);
 });
 
+test('Purchase cost corrections replace only the current cost approval and leave the selling price alone',async()=>{
+ const id=await item('BOT-5',{name:'Coke',selling_price:40,company_price:25});
+ const read=async()=>{const row=await db.collection('items').findOne({_id:id});return [row.selling_price,row.company_price,row.available_quantity]};
+ await setMode('auto');
+ let review=await ask('increase Coke purchase cost by 10%');
+ assert.match(review.answer,/purchase cost.*25 to INR 27.5/);
+ const chat=(question,options)=>post('ask',{question,conversation_id:review.conversation_id},options);
+ const approve=(r,options)=>post('reviews/'+r.proposal+'/confirm',{},options);
+ for(const [question,cost] of [['make it 28 instead',28],['actually 27',27],['set Coke cost 30rs',30],['reduce buying rate of Coke by ₹2',23],['increase it by 5% instead',26.25]]){
+  const next=await chat(question);
+  assert.equal(next.catalog_kind,'cost',next.answer);
+  assert.equal(next.supersedes,review.proposal);
+  assert.ok(next.answer.includes('25 to INR '+cost),next.answer);
+  await approve(review,{status:409});
+  assert.deepEqual(await read(),[40,25,10]);
+  review=next;
+ }
+ const separate=await chat('set Coke price 50rs');
+ assert.equal(separate.catalog_kind,'price');
+ assert.ok(!separate.supersedes);
+ await approve(review);
+ await approve(review);
+ assert.deepEqual(await read(),[40,26.25,10]);
+ assert.deepEqual((await call('/api/items/priceHistory/'+id)).map(r=>[r.field,r.old_value,r.new_value]),[['company_price',25,26.25]]);
+});
+
+test('Purchase cost adjustments enforce the selling ceiling and recheck the price during correction and approval',async()=>{
+ const id=await item('BOT-5',{name:'Coke',selling_price:40,company_price:25});
+ const items=db.collection('items');
+ const askCost=()=>ask('raise SKU BOT-5 cost by 1rs');
+ const first=await askCost();
+ assert.equal(first.catalog_kind,'cost');
+ const edit=question=>({question,conversation_id:first.conversation_id});
+ await post('ask',edit('increase it by 80% instead'),{status:400});
+ await items.updateOne({_id:id},{$set:{selling_price:38}});
+ await post('ask',edit('change it to 29'),{status:409});
+ const second=await askCost();
+ await items.updateOne({_id:id},{$set:{company_price:24}});
+ await post('reviews/'+second.proposal+'/confirm',{},{status:400});
+ assert.equal((await items.findOne({_id:id})).company_price,24);
+});
+
+test('Community purchase cost corrections show only manual cost steps',async()=>{
+ cloud=false;subscriptionState='community';
+ const first=await ask('update buying rate of Coke to 32');
+ for(const question of ['make it 28 instead','actually 28']){
+  const reply=await post('ask',{question,conversation_id:first.conversation_id});
+  assert.match(reply.answer,/Nothing changed.*\n.*set Cost to 28 in shop currency/);
+  assert.doesNotMatch(reply.answer,/selling price/);
+  assert.ok(!reply.proposal);
+ }
+ assert.equal(await db.collection('assist_proposals').countDocuments(),0);
+});
+
 test('Single price revisions retire earlier approvals and use the saved price as the base',async()=>{
  const id=await item('BOT-5',{name:'Coke',selling_price:40,company_price:25});
  const read=()=>db.collection('items').findOne({_id:id});

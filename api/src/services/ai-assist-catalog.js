@@ -1281,7 +1281,7 @@ async function lookup(db, req, op, allowChoice = false) {
     if (op.selectedItemId && op.selectedItemId !== String(matches[0]._id))
       fail('The selected product changed. Ask for a new price review.', 409);
     if (op.adjustment) {
-      const next = adjustedPrice(matches[0], op.adjustment, digits, scope.branch_id);
+      const next = adjustedPrice(matches[0], op, digits, scope.branch_id);
       if (allowChoice) op.amount = next;
       else if (op.amount !== next) fail('The price changed. Request a fresh review.');
     }
@@ -1624,7 +1624,12 @@ async function resumeAvailability(req, question) {
 // Only singular price instructions target a product. Plural prices and
 // explicit categories stay with the batch reviewer.
 function singlePriceChange(text) {
+  const costRequest =
+    /^(raise|increase|lower|decrease|reduce|cut) (?:the )?(?:(?:purchase cost|buying rate|purchase price|cost) (?:for|of|on) (.+?)|(.+?) (?:purchase cost|buying rate|purchase price|cost)) by (.+)$/i.exec(
+      text
+    );
   const request =
+    costRequest ||
     /^(raise|increase|lower|decrease|reduce|cut) (?:the )?(?:(?:selling )?price (?:for|of|on) (.+?)|(.+?) (?:selling )?price) by (.+)$/i.exec(
       text
     );
@@ -1638,7 +1643,9 @@ function singlePriceChange(text) {
   )
     return;
   const sku = /^sku ([\w-]{1,64})$/i.exec(name)?.[1];
-  return priceDelta(request[1], request[4], name, sku);
+  const op = priceDelta(request[1], request[4], name, sku);
+  if (op && costRequest) op.kind = 'cost';
+  return op;
 }
 
 function priceDelta(verb, amount, name, sku) {
@@ -1666,7 +1673,8 @@ function priceDelta(verb, amount, name, sku) {
   };
 }
 
-function adjustedPrice(item, change, digits, branchId) {
+function adjustedPrice(item, op, digits, branchId) {
+  const change = op.adjustment;
   if (
     (item.branch_access || []).some((b) => String(b.branch_id) !== String(branchId)) ||
     [true, 1, '1', 'true'].includes(item.open_price)
@@ -1679,7 +1687,7 @@ function adjustedPrice(item, change, digits, branchId) {
       fail('Check the price and outlet currency precision.');
     return BigInt(whole + fraction.padEnd(digits, '0'));
   };
-  const before = minor(item.selling_price);
+  const before = minor(item[priceField(op)]);
   const direction = change.increase ? 1n : -1n;
   if (
     change.basis !== undefined &&
@@ -1693,7 +1701,7 @@ function adjustedPrice(item, change, digits, branchId) {
   const price = Number(next) / 10 ** digits;
   if (next === before || next <= 0n || price >= 100000000)
     fail('Choose a change that results in a different positive price within the supported range.');
-  if (require('../utils/selling-price-hold').active(item, price))
+  if (op.kind === 'price' && require('../utils/selling-price-hold').active(item, price))
     fail('This item has a price hold. Review it in Edit prices.');
   return price;
 }
@@ -1746,14 +1754,6 @@ function pricedItem(kind, sku, value, name) {
   };
 }
 
-function manualPriceGuide(req, last) {
-  return (
-    last?.intent === 'help' &&
-    !last.checkout_draft_active &&
-    last.manualSellingPrice === String(req.tenantContext.branchId)
-  );
-}
-
 async function relativePrice(req, question) {
   if (!req.body.conversation_id || req.body.checkout_draft || req.body.cart_review) return;
   const correction = /^(?:actually|no),? (?:make (?:it|that) )?(.{1,32}?)(?: instead)?[.!]?$/i.exec(
@@ -1763,56 +1763,58 @@ async function relativePrice(req, question) {
     /^(raise|increase|lower|decrease|reduce|cut) (?:it|that|its price) by (.{1,32}?)(?: instead)?[.!]?$/i.exec(
       question
     );
-  if (correction || adjust) {
-    const last = await platform.previousAnswer(req, req.body.conversation_id, {
-      requireLastMessage: true,
-    });
-    if (
-      !req.assistAccess.cloud
-        ? !manualPriceGuide(req, last)
-        : last?.catalog_kind !== 'price' ||
-          last.intent !== 'catalog_review' ||
-          last.checkout_draft_active ||
-          last.catalog_branch !== String(req.tenantContext.branchId)
-    )
-      return;
-    if (correction) return namedPriceRequest('change its price to ' + correction[1]);
+  const match =
+    /^(?:please )?(?:make (?:it|that)|(?:change|set|update) (?:it|that|(?:the )?(?:selling |retail |sale )?price) to) (.{1,32}?)(?: instead)?[.!]?$/i.exec(
+      question
+    );
+  if (!correction && !adjust && !match) return;
+  const last = await platform.previousAnswer(req, req.body.conversation_id, {
+    requireLastMessage: true,
+  });
+  if (!last || last.checkout_draft_active) return;
+  const branch = String(req.tenantContext.branchId);
+  const manual = !req.assistAccess.cloud && last.intent === 'help';
+  const review =
+    req.assistAccess.cloud && last.intent === 'catalog_review' && last.catalog_branch === branch;
+  const cost =
+    (manual && last.manualPurchaseCost === branch) || (review && last.catalog_kind === 'cost');
+  const price =
+    (manual && last.manualSellingPrice === branch) || (review && last.catalog_kind === 'price');
+  if (adjust) {
+    if ((!cost && !price) || (cost && /its price/i.test(question))) return;
     const change = priceDelta(adjust[1], adjust[2]);
     if (change)
       return {
-        kind: 'price',
+        kind: cost ? 'cost' : 'price',
         previousItem: true,
         adjustment: change.adjustment,
         currency: change.currency,
       };
     return;
   }
-  const match =
-    /^(?:please )?(?:make (?:it|that)|(?:change|set|update) (?:it|that|(?:the )?(?:selling |retail |sale )?price) to) (.{1,32}?)(?: instead)?[.!]?$/i.exec(
-      question
-    );
-  if (!match) return;
+  if (cost) {
+    if (match && !/^(?:please )?(?:make|change|set|update) (?:it|that)\b/i.test(question)) return;
+    return namedPriceRequest('change its cost to ' + (correction || match)[1]);
+  }
+  if (correction)
+    return price ? namedPriceRequest('change its price to ' + correction[1]) : undefined;
+  if (
+    !price &&
+    !(
+      req.assistAccess.cloud &&
+      (last.catalogTargetId ||
+        last.intent === 'price_estimate' ||
+        (['catalog_saved', 'catalog_existing', 'catalog_review'].includes(last.intent) &&
+          ['create', 'price'].includes(last.catalog_kind) &&
+          last.catalog_branch === branch))
+    )
+  )
+    return;
   const plus =
     !/^(?:please )?make /i.test(question) &&
     /^(.+?) plus (?:(\d+(?:\.\d+)?)% )?(?:tax|gst)$/i.exec(match[1]);
   const op = namedPriceRequest('change its price to ' + (plus ? plus[1] : match[1]));
   if (op && plus) op.plusTax = { rate: plus[2] === undefined ? null : Number(plus[2]) };
-  if (!op) return;
-  const last = await platform.previousAnswer(req, req.body.conversation_id, {
-    requireLastMessage: true,
-  });
-  if (!req.assistAccess.cloud) return manualPriceGuide(req, last) ? op : undefined;
-  // Never infer a selling price from a stock count, purchase cost or checkout.
-  if (
-    last?.checkout_draft_active ||
-    !(
-      last?.catalogTargetId ||
-      last?.intent === 'price_estimate' ||
-      (['catalog_saved', 'catalog_existing', 'catalog_review'].includes(last?.intent) &&
-        ['create', 'price'].includes(last.catalog_kind))
-    )
-  )
-    return;
   return op;
 }
 
@@ -1960,13 +1962,13 @@ async function priceInput(req, db, question, op) {
   };
 }
 
-async function pendingSellingPrice(req, db) {
+async function pendingPriceReview(req, db, kind) {
   const conversation_id = req.body.conversation_id;
   if (!conversation_id || req.body.checkout_draft || req.body.cart_review) return;
   const last = await platform.previousAnswer(req, conversation_id, { requireLastMessage: true });
   if (
     last?.intent !== 'catalog_review' ||
-    last.catalog_kind !== 'price' ||
+    last.catalog_kind !== kind ||
     !last.proposal ||
     last.checkout_draft_active ||
     last.catalog_branch !== String(req.tenantContext.branchId)
@@ -1976,7 +1978,7 @@ async function pendingSellingPrice(req, db) {
     ...reviewFilter(req, last.proposal),
     conversation_id,
     state: 'pending',
-    'op.kind': 'price',
+    'op.kind': kind,
   });
 }
 
@@ -2119,7 +2121,8 @@ async function propose(req, question, op, replaces) {
       return reply;
     }
   }
-  const pending = op.kind === 'price' && (await pendingSellingPrice(req, db));
+  const pending =
+    ['price', 'cost'].includes(op.kind) && (await pendingPriceReview(req, db, op.kind));
   if (op.previousItem && op.adjustment && !pending)
     fail('The selected product changed. Ask for a new price review.', 409);
   if (pending && op.previousItem) {
@@ -2127,7 +2130,7 @@ async function propose(req, question, op, replaces) {
     const selectedItemId = String(pending.itemId);
     if (op.adjustment)
       op = {
-        kind: 'price',
+        kind: op.kind,
         sku,
         name,
         selectedItemId,
@@ -2351,7 +2354,13 @@ async function propose(req, question, op, replaces) {
     existing,
   } = result;
   if (pending && item && String(pending.itemId) === String(item._id)) {
-    if (item.selling_price !== pending.previous || currency !== pending.op.currency)
+    if (
+      item[priceField(op)] !== pending.previous ||
+      currency !== pending.op.currency ||
+      (pending.reviewedName !== undefined && pending.reviewedName !== item.name) ||
+      (op.kind === 'cost' &&
+        (item.itemid !== pending.reviewedSku || item.selling_price !== pending.reviewedSelling))
+    )
       fail('The selected product changed. Ask for a new price review.', 409);
     replaces = String(pending._id);
   }
@@ -2359,7 +2368,7 @@ async function propose(req, question, op, replaces) {
   const saveQuestion = () =>
     platform.saveMessage(req, req.body.conversation_id, 'user', { question });
   const conversation_id =
-    replaces && (!item || op.kind === 'price') ? req.body.conversation_id : await saveQuestion();
+    replaces && (!item || pending) ? req.body.conversation_id : await saveQuestion();
   if (op.kind === 'category' && existing) {
     const data = {
       intent: 'catalog_existing',
@@ -2476,7 +2485,7 @@ async function propose(req, question, op, replaces) {
       ...reviewFilter(req, replaces),
       conversation_id: String(conversation_id),
       'op.kind': op.kind,
-      ...(op.kind === 'price' ? { itemId: item._id, previous: item.selling_price } : {}),
+      ...(pending ? { itemId: item._id, previous: item[priceField(op)] } : {}),
     });
     if (!retired.modifiedCount)
       fail('This review is no longer pending. Check the item before starting again.', 409);

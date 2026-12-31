@@ -3921,7 +3921,9 @@ class AskPosnicController {
           answer =
             'Nothing changed. Open Inventory → Items and edit the product.\n' +
             (op.kind === 'cost'
-              ? 'Under Price & Stock, update Cost and save.'
+              ? op.previousItem && /^\d{1,8}(?:\.\d{1,4})?$/.test(op.value)
+                ? 'Under Price & Stock, set Cost to ' + op.value + ' in shop currency and save.'
+                : 'Under Price & Stock, update Cost and save.'
               : op.previousItem && /^\d{1,8}(?:\.\d{1,4})?$/.test(op.value) && !op.plusTax
                 ? 'Set the selling price to ' + op.value + ' in shop currency and save.'
                 : 'Update the selling price and save.');
@@ -4045,11 +4047,13 @@ class AskPosnicController {
         const savedGuide = { ...data };
         if (
           state === 'community' &&
-          op?.kind === 'price' &&
+          ['price', 'cost'].includes(op?.kind) &&
           !req.body.checkout_draft &&
           !req.body.cart_review
         )
-          savedGuide.manualSellingPrice = String(req.tenantContext.branchId);
+          savedGuide[op.kind === 'cost' ? 'manualPurchaseCost' : 'manualSellingPrice'] = String(
+            req.tenantContext.branchId
+          );
         if (
           state === 'community' &&
           op &&
