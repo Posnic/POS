@@ -249,3 +249,39 @@ test('register picker reopens after Escape and pins the selected local shift', (
     dom.window.close();
   }
 });
+
+test('register history invalidates an outstanding check even after returning to sales', () => {
+  const screen = registerScreen();
+  const { sales } = screen.context.PosnicPro;
+  sales.setSaleDefaults();
+  // Register history increments this when it dismisses the picker.
+  sales.registerCheckId = (sales.registerCheckId || 0) + 1;
+  screen.requests[0].callback({ type: 'success', data: openRegister(true) });
+  assert.deepEqual(screen.shown, []);
+  assert.deepEqual(screen.indexed, []);
+});
+
+test('a delayed register response cannot undo a newer session on the same till', () => {
+  const screen = registerScreen();
+  screen.context.PosnicPro.sales.setSaleDefaults();
+  screen.context.PosnicPro.sales.setSaleDefaults();
+  screen.requests[1].callback({ type: 'success', data: openRegister(false) });
+  screen.requests[0].callback({ type: 'success', data: openRegister(true) });
+  assert.equal(screen.state.get('userRegisterStatus'), 'Open');
+  assert.equal(screen.indexed.length, 1);
+  assert.deepEqual(screen.shown, []);
+});
+
+test('sales checks leave settings, registers and shift reports alone', () => {
+  for (const hash of ['#/settings/modules', '#/registers', '#/registerreport/closed']) {
+    const screen = registerScreen();
+    screen.context.window.location = { hash: '#/sales/new' };
+    screen.context.PosnicPro.sales.setSaleDefaults();
+    screen.context.window.location.hash = hash;
+    screen.requests[0].callback({ type: 'success', data: openRegister(true) });
+    assert.deepEqual(screen.shown, []);
+    assert.deepEqual(screen.indexed, []);
+    screen.context.PosnicPro.sales.setSaleDefaults();
+    assert.equal(screen.requests.length, 1);
+  }
+});
