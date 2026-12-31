@@ -3716,6 +3716,9 @@
   "The selected purchase is no longer available in this outlet.": [
     "src/services/ai-assist-purchase-return.js"
   ],
+  "The selected receipts have changed. Refresh the customer’s bills before checking their items.": [
+    "src/services/ai-assist-largest-bill.js"
+  ],
   "The server could not complete this action. Please retry.": [
     "src/routes/mobile-pos.routes.js"
   ],
@@ -3761,6 +3764,9 @@
   ],
   "There are no purchase receipts in this outlet.": [
     "src/services/ai-assist-purchase-return.js"
+  ],
+  "There are no receipts in that selection.": [
+    "src/services/ai-assist-largest-bill.js"
   ],
   "There was not deleted": [
     "src/controllers/settings.controller.js"
