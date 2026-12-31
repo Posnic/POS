@@ -447,3 +447,144 @@ for (const mismatch of [false, true])
       assert.equal(await db.collection('sale_exchange_commands').countDocuments(scope), 1);
     }
   );
+test('cash refund has one scoped audit even after a lost audit reply', async () => {
+  const { input, scope, source, register, snapshot } = await fixture(125);
+  const { settle } = require('../src/services/till-cash-exchange');
+  const proto = Object.getPrototypeOf(db.collection('audit_log'));
+  const insert = proto.insertOne;
+  let writes = 0,
+    atomic = false;
+  proto.insertOne = async function (event, options) {
+    const result = await insert.call(this, event, options);
+    if (this.collectionName === 'audit_log' && event.event === 'sale_refund') {
+      writes++;
+      atomic = !!options?.session?.inTransaction();
+      if (!atomic) throw Error('lost audit reply');
+    }
+    return result;
+  };
+  try {
+    assert.equal((await settle(db, input)).state, 'done');
+    await Promise.all([settle(db, input), settle(db, input)]);
+  } finally {
+    proto.insertOne = insert;
+  }
+  assert.equal(writes, 1);
+  assert.equal(atomic, process.env.POSNIC_TEST_REPLICA === '1');
+  const [bills] = await snapshot();
+  const row = bills.find((b) => b._id.equals(source)).items_return[0].returnArray;
+  const replacement = bills.find((b) => b.exchange_origin);
+  const events = await db.collection('audit_log').find(scope).toArray();
+  assert.equal(events.length, 1);
+  const [event] = events;
+  assert.equal(event.event, 'sale_refund');
+  assert.equal(event.entity_id, String(source));
+  assert.equal(String(event.actor_user_id), input.context.userId);
+  assert.equal(event.amount, 100);
+  assert.deepEqual(event.at, row.returnDate);
+  assert.equal(event.details.return_id, row.returnId);
+  assert.equal(event.details.register_id, String(register));
+  assert.equal(event.details.exchange_request, input.request);
+  assert.equal(event.details.replacement_id, String(replacement._id));
+  assert.equal(event.details.items[0].quantity, 1);
+  assert.equal(event.details.currencyCode, 'INR');
+  const before = await snapshot();
+  // Simulate reading an unrelated event at the expected ID, without mutating the trail.
+  const find = proto.findOne;
+  proto.findOne = async function (...args) {
+    const row = await find.apply(this, args);
+    return this.collectionName === 'audit_log' && row ? { ...row, amount: 101 } : row;
+  };
+  try {
+    assert.equal((await settle(db, input)).state, 'review');
+  } finally {
+    proto.findOne = find;
+  }
+  assert.deepEqual(await snapshot(), before);
+  assert.deepEqual(await db.collection('audit_log').find(scope).toArray(), events);
+});
+test('audit outage holds completion without repeating money or stock', async () => {
+  const { input, scope, snapshot } = await fixture(125);
+  const { settle, recoverRequest } = require('../src/services/till-cash-exchange');
+  const proto = Object.getPrototypeOf(db.collection('audit_log'));
+  const insert = proto.insertOne;
+  let failed = false;
+  proto.insertOne = async function (event, options) {
+    if (this.collectionName === 'audit_log' && event.event === 'sale_refund') {
+      failed = true;
+      throw Error('synthetic audit outage');
+    }
+    return insert.call(this, event, options);
+  };
+  try {
+    assert.equal((await settle(db, input)).state, 'review');
+  } finally {
+    proto.insertOne = insert;
+  }
+  assert.equal(failed, true);
+  const [bills, logs, items, [drawer]] = await snapshot();
+  assert.equal(await db.collection('audit_log').countDocuments(scope), 0);
+  const recover = () => recoverRequest(db, { ...input, register: input.refund.return_register_id });
+  if (process.env.POSNIC_TEST_REPLICA === '1') {
+    assert.equal(bills.length, 1);
+    assert.equal(logs.length, 0);
+    assert.equal(drawer.register_sales?.length ?? 0, 0);
+    assert.equal((await recover()).state, 'review');
+  } else {
+    assert.equal(bills.length, 2);
+    assert.equal(logs.length, 2);
+    assert.equal(bills.find((b) => b.exchange_origin).exchange_origin.completed, false);
+    await Promise.all([recover(), recover()]);
+    assert.equal((await recover()).state, 'done');
+    assert.equal(await db.collection('audit_log').countDocuments(scope), 1);
+  }
+  assert.deepEqual((await snapshot()).slice(1), [logs, items, [drawer]]);
+});
+for (const ambiguous of [false, true])
+  test(
+    'transactional stock lock timeout, ambiguous outcome ' + ambiguous,
+    { skip: process.env.POSNIC_TEST_REPLICA !== '1' },
+    async () => {
+      const { input, scope, snapshot } = await fixture(125);
+      const proto = Object.getPrototypeOf(db.collection('items'));
+      const update = proto.findOneAndUpdate;
+      let attempts = 0;
+      proto.findOneAndUpdate = async function (where, change, options) {
+        if (
+          this.collectionName === 'items' &&
+          options?.session?.inTransaction() &&
+          ++attempts === 1
+        )
+          throw Object.assign(Error('synthetic lock timeout'), {
+            code: 24,
+            codeName: 'LockTimeout',
+            hasErrorLabel: (label) =>
+              label === 'TransientTransactionError' ||
+              (ambiguous && label === 'UnknownTransactionCommitResult'),
+          });
+        return update.call(this, where, change, options);
+      };
+      try {
+        assert.equal(
+          (await require('../src/services/till-cash-exchange').settle(db, input)).state,
+          ambiguous ? 'review' : 'done'
+        );
+      } finally {
+        proto.findOneAndUpdate = update;
+      }
+      if (ambiguous) {
+        assert.equal(attempts, 1);
+        const [bills, logs] = await snapshot();
+        assert.equal(bills.length, 1);
+        assert.equal(logs.length, 0);
+        assert.equal(await db.collection('audit_log').countDocuments(scope), 0);
+        return;
+      }
+      assert.equal(attempts, 2);
+      const [bills, logs, , [drawer]] = await snapshot();
+      assert.equal(bills.length, 2);
+      assert.equal(logs.length, 2);
+      assert.equal(drawer.register_sales.length, 2);
+      assert.equal(await db.collection('audit_log').countDocuments(scope), 1);
+    }
+  );

@@ -6180,7 +6180,12 @@ class SalesRepository {
       } catch (e) {
         // Retry only a server-aborted stock write. An ambiguous commit must
         // never restart the refund, even when the client loses its connection.
-        if (refundSession && e.code === 112 && e.hasErrorLabel?.('TransientTransactionError')) {
+        if (
+          refundSession &&
+          (e.code === 112 || (e.code === 24 && e.codeName === 'LockTimeout')) &&
+          e.hasErrorLabel?.('TransientTransactionError') &&
+          !e.hasErrorLabel?.('UnknownTransactionCommitResult')
+        ) {
           await refundSession.abortTransaction();
           await releaseReturnLock();
           if (conflictRetries < 8) {

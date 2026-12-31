@@ -72,16 +72,95 @@ async function evidence(db, plan) {
     return null;
   return bill;
 }
+// The server-generated return ObjectId belongs to this refund, including
+// after restart. Never derive the audit identity from an operator's request.
+async function refundAudit(db, plan, returnId, { session, verifyOnly = false } = {}) {
+  const { license, branch_id, source, replacement, actor, register, request, credit, count } = plan;
+  const scope = { license, branch_id };
+  const sourceBill = await db.collection('sales').findOne(
+    { ...scope, _id: source },
+    {
+      ...(session ? { session } : primary),
+      projection: { items_return: 1, return_refund_transactions: 1 },
+    }
+  );
+  const row = sourceBill?.items_return?.[count]?.returnArray;
+  const postings = sourceBill?.return_refund_transactions?.filter(
+    (p) => p?.till_request_id === request
+  );
+  if (
+    !row ||
+    postings?.length !== 1 ||
+    row.returnId !== returnId ||
+    returnId !== 'RFS' + row.returnObjId ||
+    !/^[a-f0-9]{24}$/.test(String(row.returnObjId)) ||
+    !(row.returnDate instanceof Date) ||
+    !Array.isArray(row.returnValue) ||
+    !row.returnValue.length ||
+    row.itemsTotalAmount !== credit ||
+    !same(row.exchange?.replacement_id, replacement) ||
+    !same(row.cashregister_id, register) ||
+    postings[0].return_id !== returnId ||
+    !same(postings[0].created_by, actor) ||
+    postings[0].amount !== credit
+  )
+    return false;
+  const event = {
+    _id: new ObjectId(row.returnObjId),
+    ...scope,
+    at: row.returnDate,
+    event: require('../constants/audit.constants').AUDIT_EVENTS.SALE_REFUND,
+    actor_user_id: actor,
+    entity: 'sale',
+    entity_id: String(source),
+    amount: credit,
+    reason: 'Refund processed (' + returnId + ')',
+    details: {
+      return_id: returnId,
+      amount: credit,
+      exchange_request: request,
+      replacement_id: String(replacement),
+      register_id: String(register),
+      currencyCode: plan.currencyCode,
+      currencyDigits: plan.currencyDigits,
+      items: row.returnValue.map((item) => ({
+        item_id: String(item.item_id),
+        item_name: item.item_name || '',
+        quantity: item.item_quantity,
+        total_amount: item.total_amount,
+      })),
+    },
+  };
+  const log = db.collection('audit_log');
+  if (session) return (await log.insertOne(event, { session })).acknowledged;
+  const read = () => log.findOne({ _id: event._id, ...scope }, primary);
+  const matches = (saved) => require('node:util').isDeepStrictEqual(saved, event);
+  const saved = await read();
+  if (saved || verifyOnly) return matches(saved);
+  try {
+    if ((await log.insertOne(event, { writeConcern: { w: 'majority' } })).acknowledged) return true;
+  } catch {
+    // Concurrent recovery and a lost acknowledgement need the same exact proof.
+  }
+  return matches(await read());
+}
 async function reconcile(db, command) {
   const { plan, _id } = command;
   const sales = db.collection('sales');
+  const pendingReturn = command.state === 'done' ? null : await links.readCashReturn(db, plan);
+  if (pendingReturn && !(await refundAudit(db, plan, pendingReturn.return_id))) return uncertain();
   const bill = await evidence(db, plan);
   if (!bill || !(await verifyMovements(db, command))) return uncertain();
   const scope = { license: plan.license, branch_id: plan.branch_id };
   const already = await links.readCashPair(sales, plan);
-  if (already && !(await links.readCashReturn(db, plan, { completed: true }))) return uncertain();
+  if (
+    already &&
+    (!(await links.readCashReturn(db, plan, { completed: true })) ||
+      !(await refundAudit(db, plan, already.returnId, { verifyOnly: true })))
+  )
+    return uncertain();
   if (!already) {
-    const origin = await links.readCashReturn(db, plan);
+    const origin = pendingReturn;
     if (
       !origin ||
       Object.keys(origin).some((k) => k !== 'completed' && origin[k] !== bill.exchange_origin[k])
@@ -343,13 +422,22 @@ async function settle(
             exchange.capture(row);
           },
         },
+        recordRefundAudit: async (data, transaction) => {
+          if (!(await refundAudit(db, plan, data.return_id, transaction)))
+            throw Error('Exchange refund audit could not be recorded.');
+        },
         beforeRefund: async () => {
           if ((await authorize()) !== true)
             throw Object.assign(Error('Refund access changed.'), { statusCode: 403 });
         },
       });
       if (!returned.status) return null;
-      return links.readCashReturn(db, plan);
+      const origin = await links.readCashReturn(db, plan);
+      // On standalone Mongo the refund is already committed. Finish the
+      // replacement even if audit delivery needs another attempt at reconciliation.
+      if (origin && !returned.auditCommitted)
+        await refundAudit(db, plan, origin.return_id).catch(() => false);
+      return origin;
     },
   };
   await service.processSale(data, '', 'Add', context, { exchange });
