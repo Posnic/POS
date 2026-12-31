@@ -2819,6 +2819,42 @@ class AskPosnicController {
             direction: priorAnswer.stock_direction,
           }));
       const funnel = quoteFunnel.matches(question) || followup.intent === quoteFunnel.intent;
+      const inventory = require('../services/ai-assist-current-inventory');
+      if (
+        !req.body.period &&
+        !req.body.cart_review &&
+        !req.body.checkout_draft &&
+        inventory.matches(question)
+      ) {
+        if (!req.assistAccess.cloud && !platform.capabilityAllowed(preferences, 'help', req.user))
+          return res
+            .status(403)
+            .json({ type: 'error', message: 'AI Assist help is disabled for your role.' });
+        const data = req.assistAccess.cloud
+          ? await inventory.answer(req, preferences)
+          : {
+              intent: 'help',
+              ...workflows.cloudPrompt(req.assistAccess.state, 'check current inventory in chat'),
+            };
+        if (data.cloud_offer === 'signup' || (!req.assistAccess.cloud && unverifiedCloud)) {
+          data.answer = require('../services/ai-assist-operator').allowed(req.user, 'item', 'read')
+            ? 'Open Inventory → Items for this branch.\nCheck the low-stock and out-of-stock counts above the list.'
+            : 'Ask your shop admin for access to Items.';
+        }
+        data.conversation_id = await platform.saveMessage(req, req.body.conversation_id, 'user', {
+          question,
+        });
+        // Do not replay old counts after a branch or permission change.
+        await platform.saveMessage(
+          req,
+          data.conversation_id,
+          'assistant',
+          data.intent === 'current_inventory'
+            ? { intent: 'help', answer: 'Check current inventory again for the latest counts.' }
+            : data
+        );
+        return res.json({ type: 'success', data });
+      }
       const snapshot = outletReports.match(question);
       if (snapshot && req.assistAccess.cloud) {
         const data = await outletReports.execute(

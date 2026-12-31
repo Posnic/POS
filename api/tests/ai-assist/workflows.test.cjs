@@ -48633,6 +48633,51 @@ test('Community inventory help keeps manual steps short and separate from live f
   }
 });
 
+test('Current inventory counts the active outlet and refreshes after a stock change',async()=>{
+ await setMode('read');
+ const tea=await item('IN-TEA',{name:'Tea',branch_access:[{branch_id:branch}],track_inventory:true,reorder_point:3,available_quantity:2});
+ await item('IN-OIL',{branch_access:[{branch_id:branch}],track_inventory:true,reorder_point:3,available_quantity:7});
+ await item('IN-EMPTY',{branch_access:[{branch_id:branch}],track_inventory:true,available_quantity:0});
+ await item('IN-OTHER',{branch_id:otherBranch,branch_access:[{branch_id:otherBranch}],track_inventory:true,available_quantity:0});
+ for(const q of ['wha tis the inventory now','what is the inventory now','show current stock levels','How many products do we have?']){
+   const r=await ask(q);
+   assert.equal(r.intent,'current_inventory',q+' '+r.answer);
+   assert.equal(r.link,'#/items');
+   assert.equal(r.answer,'3 catalog items at this outlet.\n1 low on stock · 1 out of stock.');
+ }
+ await db.collection('items').updateOne({_id:tea},{$set:{available_quantity:0}});
+ const r=await ask('can i see my stock summary');
+ assert.match(r.answer,/0 low on stock · 2 out of stock/);
+ assert.equal((await ask('What is the stock of Tea?')).intent,'item_availability');
+ assert.equal((await ask('What is my current inventory worth?')).intent,'stock_valuation');
+ assert.equal((await ask('Show low stock')).intent,'low_stock');
+ await db.collection('users').updateOne({_id:owner},{$set:{'access.item.read':false}});
+ await post('ask',{question:'current inventory'},{status:403});
+ assert.doesNotMatch(JSON.stringify(await call(assistant+'history/'+r.conversation_id)),/3 catalog items|2 out of stock/);
+});
+test('Current inventory separates empty, negative and untracked balances and keeps Community manual',async()=>{
+ assert.match((await ask('current inventory')).answer,/catalog.*empty/);
+ await item('IN-NEG',{branch_access:[{branch_id:branch}],track_inventory:true,available_quantity:-1});
+ await item('IN-SVC',{branch_access:[{branch_id:branch}],track_inventory:false,available_quantity:0});
+ const r=await ask('stock levels');
+ assert.equal(r.answer,'2 catalog items at this outlet.\n0 low on stock · 1 out of stock.');
+ cloud=false;subscriptionState='community';
+ const guide=await ask('show current stock levels');
+ assert.equal(guide.cloud_offer,'signup');
+ assert.match(guide.answer,/Open Inventory → Items.*\nCheck/);
+ assert.doesNotMatch(guide.answer,/2 catalog items/);
+});
+
+test('Current inventory includes an item saved by Assist with default tax',async()=>{
+ const {read}=await taxCorrectionFixture();
+ const start=await ask('add coke to the items price 40rs plus tax');
+ assert.match(start.answer,/18%/);
+ const coke=await read();
+ assert.ok(coke);
+ const result=await post('ask',{conversation_id:start.conversation_id,question:'count my products'});
+ assert.match(result.answer,/^1 catalog item at this outlet/);
+ assert.deepEqual(await read(),coke);
+});
 test('current inventory wording keeps zero distinct from negative, threshold and stock value',async()=>{
   await setMode('read');
   await item('PAPER',{available_quantity:3,reorder_point:3,company_price:7,selling_price:11});

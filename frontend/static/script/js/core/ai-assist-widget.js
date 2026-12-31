@@ -5528,6 +5528,10 @@ $(function () {
                 downloadButton(actions,report.catalog_branch,current=>exportCatalog(report,current));
             return;
         }
+        if(report.intent==='current_inventory' && report.link==='#/items'){
+            recordLink(reportControls(report),'#/items',i18n.t('lang_items','Items'));
+            return;
+        }
         if(report.intent==='employee_list' && report.link==='#/users'){
             recordLink(reportControls(report).addClass('assist-employee-directory'),'#/users',i18n.t('lang_user_title','Employees'));
             return;
