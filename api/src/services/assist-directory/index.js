@@ -563,8 +563,20 @@ function groupingDirections(user, features, day, group) {
   return text && permittedDirections(user, 'salereport', text, null, features);
 }
 
-function counterDirections(user, features, day, byEmployee) {
+function counterDirections(user, features, day, byEmployee, request) {
   if (!/^(?:today|yesterday|(?:last_)?(?:week|month|year))$/.test(day)) return null;
+  if (request?.units || request?.bestSelling) {
+    const step = request.units
+      ? 'Add the quantities on all receipt lines. A line with three units counts as three.'
+      : 'Total the quantities for each product across receipts. The highest total is the bestseller.';
+    return permittedDirections(
+      user,
+      'salereport',
+      'Open Sales Report for ' + day + ' at this branch.\n' + step,
+      null,
+      features
+    );
+  }
   const page = byEmployee
     ? 'Open Employee Reports → Sales by employee.'
     : 'Open Sales Report and select Filter.';

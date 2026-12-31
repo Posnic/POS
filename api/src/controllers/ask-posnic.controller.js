@@ -1255,7 +1255,13 @@ class AskPosnicController {
           ? directory.paymentDirections(req.user, req.assistFeatureValues, day, payment)
           : group
             ? directory.groupingDirections(req.user, req.assistFeatureValues, day, group)
-            : directory.counterDirections(req.user, req.assistFeatureValues, day, grouped);
+            : directory.counterDirections(
+                req.user,
+                req.assistFeatureValues,
+                day,
+                grouped,
+                shorthand
+              );
         if (answer) {
           const conversation_id = await platform.saveMessage(
             req,

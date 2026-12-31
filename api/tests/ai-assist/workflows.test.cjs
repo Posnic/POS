@@ -95579,3 +95579,12 @@ test('spoken daily unit counts include all lines and withhold incomplete totals'
  assert.match(incomplete.answer,/can’t verify/);
  assert.ok(!incomplete.metrics?.length);
 });
+
+test('Community daily unit and bestseller guidance keeps the day and the measure',async()=>{
+ cloud=false;subscriptionState='community';
+ for(const [q,expected] of [['What sold the most units today?',/today.*\n.*each product.*highest total/],['How many products did we sell today in units?',/today.*\n.*all receipt lines/],['Total units sold yesterday',/yesterday.*\n.*quantities/]]){
+  const reply=await ask(q);
+  assert.match(reply.answer,expected,reply.answer);
+  assert.ok(!reply.proposal&&!reply.metrics&&!reply.cloud_offer);
+ }
+});

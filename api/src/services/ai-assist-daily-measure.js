@@ -785,7 +785,7 @@ function counterReport(question) {
       text
     );
   if (units && (!/ (?:items|products) /.test(text) || text.endsWith(' in units')))
-    return { question: 'Show total sales ' + units[1], units: true };
+    return { question: 'Show total sales ' + units[1], units: true, salesDay: units[1] };
   const dated = text
     .replace(
       /^(?:total )?sales (today|yesterday) ((?:paid )?(?:by|via|in|with) (?:cash|card|upi))$/,
@@ -806,7 +806,7 @@ function counterReport(question) {
     if (payments)
       return { question: 'How much did we collect by ' + payments[1] + ' ' + day + '?' };
     if (/^what sold the most(?: units)?$/.test(measure))
-      return { question: 'Best selling items ' + day };
+      return { question: 'Best selling items ' + day, salesDay: day, bestSelling: true };
     if (/^how much (?:gst|tax|vat) was collected on sales$/.test(measure))
       return { question: 'Show tax collected ' + day };
     const tender = /^(?:total )?sales (?:paid )?(?:by|via|in|with) (cash|card|upi)$/.exec(measure);
