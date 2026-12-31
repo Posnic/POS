@@ -391,19 +391,37 @@ function scheduleListFilter(question) {
     .replace(/[?.!]+$/, '')
     .trim()
     .replace(/\s+/g, ' ')
-    .replace(/^(?:please |can you |could you )+/, '');
+    .replace(/^(?:please |can you |could you )+/, '')
+    .replace(/^(?:show(?: me)?|list|display) /, '');
+  if (/^(?:what do you (?:monitor|watch|track)(?: for me)?|what reports am i getting)$/.test(text))
+    return { enabled: true, alerts: false };
+  if (
+    /^(?:(?:what|which) (?:alerts|notifications) (?:do i have|have i set up)|my (?:alerts|notifications))$/.test(
+      text
+    )
+  )
+    return { enabled: null, alerts: true };
+  if (text === 'what have i scheduled') return { enabled: null, alerts: false };
   if (
     /^what (?:are you (?:monitoring|watching|tracking|keeping an eye on)|(?:is|are) (?:being )?monitored)(?: for me)?(?: (?:right )?now)?$/.test(
       text
     )
   )
     return { enabled: true, alerts: false };
-  const normalized = text.replace(
-    /^are (?:any|my|any of my) (alerts|notifications|schedules|scheduled reports|reports) /,
-    '$1 are '
-  );
+  const normalized = text
+    .replace(/^(?:do i have (?:any )?|any |are there (?:any )?)/, '')
+    .replace(/ (?:on hold|turned off|switched off)$/, ' paused')
+    .replace(/ (?:running|turned on|switched on)$/, ' active')
+    .replace(
+      /^(alerts|notifications|schedules|scheduled reports|reports) (paused|active)$/,
+      '$1 are $2'
+    )
+    .replace(
+      /^are (?:any|my|any of my) (alerts|notifications|schedules|scheduled reports|reports) /,
+      '$1 are '
+    );
   const match =
-    /^(?:(?:show(?: me)?|list|display) )?(?:(?:what|which) )?(?:(?:my|the) )?(?:(active|enabled|paused|disabled) )?(alerts|notifications|schedules|scheduled reports|reports)(?: (?:are|are currently|do i have) (active|enabled|paused|disabled|on|off))?(?: (?:right )?now)?$/.exec(
+    /^(?:(?:what|which) )?(?:(?:my|the) )?(?:(active|enabled|paused|disabled) )?(alerts|notifications|schedules|scheduled reports|reports)(?: (?:are|are currently|do i have) (active|enabled|paused|disabled|on|off))?(?: (?:right )?now)?$/.exec(
       normalized
     );
   if (!match || (!match[1] && !match[3]) || (match[1] && match[3])) return;
@@ -877,14 +895,14 @@ async function managementSummary(context, question = '') {
     const matching = new Set(
       rows.filter(
         (row) =>
-          row.enabled === filter.enabled &&
+          (filter.enabled === null || row.enabled === filter.enabled) &&
           (!filter.alerts ||
             monitors.get(row.report)?.conditional ||
             (row.report === 'low_stock' && row.stock_alert === true) ||
             (row.report === 'stock_expiry' && row.expiry_alert === true))
       )
     );
-    const state = filter.enabled ? 'enabled' : 'paused';
+    const state = filter.enabled === null ? 'saved' : filter.enabled ? 'enabled' : 'paused';
     const type = filter.alerts ? 'alert' : 'schedule';
     const label = type + (matching.size === 1 ? '' : 's');
     const answer =

@@ -78069,7 +78069,7 @@ test('Active alerts exclude ordinary digests, paused checks and schedules outsid
   {...personal,branch_id:String(otherBranch)},{...personal,license:String(new ObjectId())},{...personal,source:'messaging'}]);
  const before=await col.find().sort({_id:1}).toArray();
  const all=await ask('show my schedules');
- for(const question of ['show me which alerts are active','what alerts do I have on?','are any alerts active?']){
+ for(const question of ['show me which alerts are active','what alerts do I have on?','are any alerts active?','do I have any active alerts?','any alerts running?','are there any active notifications?']){
   const r=await ask(question);
   assert.equal(r.intent,'schedule_management',r.answer);
   assert.equal(r.answer,'You have 3 enabled alerts at this outlet.');
@@ -78088,7 +78088,17 @@ test('Monitoring overview follows saved schedule changes and keeps paused entrie
  const active=await ask('What are you monitoring?');
  assert.equal(active.answer,'You have 1 enabled schedule at this outlet.');
  assert.match(active.presentation.rows[0][0],/^Sales/);
+ for(const q of ['which alerts do I have?','what alerts have I set up?','show my alerts']){
+  const alerts=await ask(q);
+  assert.equal(alerts.answer,'You have 1 saved alert at this outlet.');
+  assert.match(alerts.presentation.rows[0][0],/^Stockout alert/);
+ }
+ assert.equal((await ask('what have I scheduled?')).presentation.rows.length,2);
+ for(const q of ['what do you monitor for me?','show what is being monitored','what reports am I getting?'])
+  assert.equal((await ask(q)).answer,active.answer);
  const paused=await ask('list paused notifications');
+ for(const q of ['are any alerts turned off?','what alerts are on hold?'])
+  assert.equal((await ask(q)).answer,paused.answer);
  assert.equal(paused.answer,'You have 1 paused alert at this outlet.');
  assert.match(paused.presentation.rows[0][0],/^Stockout alert/);
  await col.updateOne({_id:insertedId},{$set:{enabled:false}});
