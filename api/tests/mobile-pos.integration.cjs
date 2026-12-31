@@ -3565,6 +3565,12 @@ test('mobile bill retry is bounded and never renumbers a duplicate transaction',
     const journal = await db.collection('mobile_sales').findOne({ 'sale.id': paid.id });
     assert.equal(journal.state, 'pending');
     assert.equal(await db.collection('sales').countDocuments({ _id: journal.serverId }), 0);
+    // Once the injected conflict clears, retries must settle this exact invoice once.
+    const ack = await mobile.ingest(actor);
+    assert.equal(ack.serverId, String(journal.serverId));
+    assert.deepEqual(await mobile.ingest(actor), ack);
+    assert.equal((await db.collection('mobile_sales').findOne({ _id: journal._id })).state, 'complete');
+    assert.equal(await db.collection('sales').countDocuments({ _id: journal.serverId }), 1);
   }
 });
 
