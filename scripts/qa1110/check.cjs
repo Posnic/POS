@@ -48,12 +48,24 @@ function install(version) {
 }
 async function exercise(profile, version, phase) {
   console.log("Exercise", phase);
-  const app = await _electron.launch({
+  const launch = () => _electron.launch({
     executablePath: exe,
     args: ["--hidden"],
     env: { ...process.env, POSNIC_USER_DATA: profile },
-    timeout: 180000,
+    timeout: 75000,
   });
+  let app;
+  try {
+    app = await launch();
+  } catch (err) {
+    if (err.name !== "TimeoutError") throw err;
+    console.log("Launch timed out, checking that the isolated process has exited", phase);
+    await wait(5000);
+    cp.execFileSync("pwsh", ["-NoProfile", "-Command",
+      "if (Get-Process -Name Posnic -ErrorAction SilentlyContinue | Where-Object Path -eq $env:QA_EXE) { throw 'Application is still running' }"
+    ], {env:{...process.env,QA_EXE:exe}});
+    app = await launch();
+  }
   try {
     assert.equal(await app.evaluate(({ app }) => app.getVersion()), version);
     assert.equal(
@@ -175,7 +187,8 @@ async function exercise(profile, version, phase) {
   await exercise(shop, "1.11.1", "upgrade");
   // Never open the migrated database with the older executable.
   install("1.10.0");
-  const restored = path.join(root, "restored");
+  const restored = shop;
+  fs.renameSync(shop, path.join(root, "preserved-migrated"));
   fs.cpSync(snapshot, restored, {
     recursive: true,
     errorOnExist: true,
