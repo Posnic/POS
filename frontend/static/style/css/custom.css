@@ -1736,9 +1736,6 @@ input[type="checkbox"]:checked:after, .checkbox input[type="checkbox"]:checked:a
     border-radius: 25px;
     background: #fdfdfd;
 }
-#sales_new_item_name{
-    width:23% !important;
-}
 .custom-control-label {
     cursor: pointer;
 }
