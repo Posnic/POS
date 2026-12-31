@@ -2284,7 +2284,13 @@ test('damaged cash return refuses a changed receipt before claim and recovers an
   assert.equal(pending.pendingRefund.amount, 1050);
   const posted = await bills.findOne(id);
   const interruptedReview = { _id: new ObjectId(quote.review) };
+  const detail = posted.items_return[0].returnArray.returnValue[0];
+  assert.equal(detail.refund_condition, 'damaged');
+  assert.equal(detail.restocked_quantity, 0);
   for (const fields of [
+    { 'items_return.0.returnArray.returnValue.0.refund_condition': null },
+    { 'items_return.0.returnArray.returnValue.0.restocked_quantity': 1 },
+    { 'items_return.0.returnArray.returnValue.0.item_quantity': 2 },
     { 'return_refund_transactions.0.amount': 10.501 },
     { refund_reconciliation_pending: false },
     { payment_correction_pending: null },

@@ -258,7 +258,8 @@ async function confirm(req, deps = {}) {
       sale,
       filter,
       review,
-      Math.round(row.amount * 100)
+      Math.round(row.amount * 100),
+      completedCash && !Object.hasOwn(row, 'payload') ? null : row.payload
     );
     if (!posted) fail('Check refund history at the till before retrying.', 409);
     if (completedCash) {

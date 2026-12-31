@@ -167,17 +167,19 @@ function sameSelection(expected, posted) {
   if (!Array.isArray(expected) || expected.length !== posted.length) return false;
   const keys = new Map();
   for (const line of expected) {
-    if (!line || line.refund_condition === 'damaged') return false;
+    if (!line) return false;
     const key = orderLine.key(line);
     if (!key || keys.has(key)) return false;
     keys.set(key, line);
   }
   for (const line of posted) {
-    if (!line || line.refund_condition === 'damaged') return false;
+    if (!line) return false;
     const key = orderLine.key(line);
     const selected = keys.get(key);
     if (
       !selected ||
+      (selected.refund_condition === 'damaged') !== (line.refund_condition === 'damaged') ||
+      (line.refund_condition === 'damaged' && line.restocked_quantity !== 0) ||
       orderLine.id(selected) !== orderLine.id(line) ||
       !orderLine.product(line) ||
       orderLine.product(selected) !== orderLine.product(line) ||
