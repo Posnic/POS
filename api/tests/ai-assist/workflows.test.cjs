@@ -96301,3 +96301,28 @@ test('fruit shop: day comparison accounts for both bill count and average price'
  const report=await ask('How much higher are sales today than yesterday?');
  assert.match(report.answer,/75\.00 to 205\.00.*\+130\.00.*1 to 2.*75\.00 to 102\.50/);
 });
+
+test('shop presence and spoken quantity changes use only the current quote without editing a sale',async()=>{
+ const {read,items}=await taxCorrectionFixture();
+ const first=await ask('what is the sales today ?');
+ const next=question=>post('ask',{question,conversation_id:first.conversation_id});
+ assert.match((await next('add coke to the items price 40rs plus tax')).answer,/40 plus 18% default tax/);
+ const saved=await read();
+ assert.equal(saved.selling_price,40);
+ for(const place of ['my shop','our store','this outlet']){
+   const presence=await next('is Coke there in '+place+'?');
+   assert.equal(presence.intent,'item_availability');
+   assert.match(presence.answer,/coke .*already exists/i);
+ }
+ assert.match((await next('how much after tax for one?')).answer,/47\.20/);
+ assert.match((await next('what about for 3?')).answer,/141\.60/);
+ assert.match((await next('how about for two?')).answer,/94\.40/);
+ const help=await next('how to find low stock ?');
+ assert.match(help.answer,/Open Low Stock/);
+ assert.ok(help.answer.split('\n').length<=3);
+ assert.doesNotMatch((await next('what about for 3?')).answer,/141\.60|coke/i);
+ assert.notEqual((await next('is Coke there in another outlet?')).intent,'item_availability');
+ assert.deepEqual(await read(),saved);
+ assert.equal(await items.countDocuments(scope),1);
+ assert.equal(await db.collection('sales').countDocuments(scope),0);
+});

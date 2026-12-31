@@ -2151,7 +2151,7 @@ function productQuestion(text, question, missingAvailability = false) {
     /^(?:(?:do )?(?:we|you|i) (?:already have (.+)|have (.+?) already)|have (?:we|you|i) (?:already got (.+)|got (.+) already)|do (?:we|you) (?:already )?(?:sell|carry|stock) (.+?)(?: already)?)$/i.exec(
       input
     ) ||
-    /^(?:does (.+?) (?:already )?exist|is (.+?) (?:already )?(?:there|listed|registered|in (?:the |our |my )?(?:items|products|(?:item|product) list|catalog(?:ue)?)))$/i.exec(
+    /^(?:does (.+?) (?:already )?exist|is (.+?) (?:already )?(?:there(?: in (?:my|our|this|the) (?:shop|store|outlet))?|listed|registered|in (?:the |our |my )?(?:items|products|(?:item|product) list|catalog(?:ue)?)))$/i.exec(
       input
     ) ||
     /^(?:is )?(.+?) already (?:added|listed|registered)$/i.exec(input) ||
@@ -2856,6 +2856,7 @@ function shortProductRead(text) {
   // Only a quantity and an optional selling unit can replace the current count.
   // Keep named products and additional instructions on their normal paths.
   const amount =
+    /^(?:what|how) about for (.+)$/.exec(phrase) ||
     /^(?:how much|(?:what(?:'s| is) )?(?:the )?(?:price|total)|how much (?:(?:will|would|does|should) )?(?:(?:the |a )?customer|they|he|she) pays?) for (.+?)(?: then)?$/.exec(
       phrase
     ) ||
