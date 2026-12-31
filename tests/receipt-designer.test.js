@@ -2026,3 +2026,27 @@ test('amount styles persist independently per roll, override block bold, and res
         assert.throws(() => contract.normalize(saved), /weight/);
     } finally { dom.window.close(); }
 });
+
+test('Sales History distinguishes a queued receipt from failure without retrying or clearing the sale', async () => {
+    const { dom, w, engine, sale } = setup();
+    const alerts = [];
+    let submitted = 0, completed = 0;
+    w.PosnicPro.alert = (type, text) => alerts.push([type, text]);
+    w.PosnicPro.afterPrint = () => { completed++; };
+    w.PosnicPro.resolveReceiptPrinter = () => 'Counter';
+    const queued = { success: false, pending: true, status: 'Queued', error: 'Queued' };
+    w.electronAPI = { printer: { print: async () => { submitted++; return queued; } } };
+    try {
+        assert.equal(await engine.printSale(sale, '80'), queued);
+        assert.deepEqual(alerts, [['info', 'Queued']]);
+        assert.equal(submitted, 1);
+        assert.equal(completed, 0);
+        w.electronAPI.printer.print = async () => ({ success: false, error: 'Printer unavailable' });
+        await engine.printSale(sale, '80');
+        assert.deepEqual(alerts[1], ['error', 'Printer unavailable']);
+        w.electronAPI.printer.print = async () => ({ ...queued, error: 'Submission outcome uncertain' });
+        assert.equal((await engine.printSale(sale, '80')).pending, true);
+        assert.deepEqual(alerts[2], ['warning', 'Submission outcome uncertain']);
+        assert.equal(completed, 0);
+    } finally { dom.window.close(); }
+});
