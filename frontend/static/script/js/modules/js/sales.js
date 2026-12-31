@@ -12666,6 +12666,9 @@ PosnicPro.sales.askSearchQuantity = function (item, id) {
 $(function () {
     var itemLookupSeq = 0;
     $('#sales_new_item_name').autocomplete({
+        beforeRender: function (container) {
+            container.addClass('sales-item-suggestions');
+        },
         deferRequestBy: 0,
         lookup: function (query, done) {
             var seq = ++itemLookupSeq;
