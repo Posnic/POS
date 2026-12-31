@@ -126,7 +126,7 @@ test('Classic payment status never re-submits money or crosses an outlet switch'
   const dom = new JSDOM('<div id="invoices_pay_strip"><strong>Record</strong>' +
     '<input id="ie_pay_amount"><span><span id="ie_pay_balance"></span></span>' +
     '<input id="ie_pay_reference"><select id="ie_pay_method"><option>Cash</option></select>' +
-    '<button id="ie_pay_confirm"></button></div>', { runScripts: 'outside-only' });
+    '<button id="ie_pay_confirm"></button></div>', { runScripts: 'outside-only', url: 'https://example.invalid/' });
   try {
     const w = dom.window, calls = [];
     let branch = 'original';
@@ -184,7 +184,7 @@ for (const change of ['branch', 'user', 'register', 'next invoice', 'A-B-A', 'wr
     const dom = new JSDOM('<div id="invoices_view_card"><div id="invoices_view_body"></div>' +
       '<div id="invoices_view_actions"></div><div id="invoices_pay_strip"><strong>Record</strong>' +
       '<input id="ie_pay_amount"><span><span id="ie_pay_balance"></span></span><input id="ie_pay_reference">' +
-      '<button id="ie_pay_confirm"></button></div></div>', { runScripts: 'outside-only' });
+      '<button id="ie_pay_confirm"></button></div></div>', { runScripts: 'outside-only', url: 'https://example.invalid/' });
     try {
       const w = dom.window, reads = [], writes = [], alerts = [];
       const scope = { branch_id_set: 'Outlet A', userid: 'cashier', cash_register_id: 'till1' };
@@ -252,3 +252,82 @@ for (const change of ['branch', 'user', 'register', 'next invoice', 'A-B-A', 'wr
     } finally { dom.window.close(); }
   });
 }
+
+test('Classic invoice restart before reply restores only an owner-scoped status check', () => {
+  const dom = new JSDOM(fs.readFileSync('frontend/modules/invoices.html', 'utf8'),
+    { runScripts: 'outside-only', url: 'https://example.invalid/' });
+  try {
+    const w = dom.window, calls = [];
+    const fields = { userid: 'u1', branch_id_set: 'b1', cash_register_id: 'old' };
+    w.eval(fs.readFileSync('frontend/static/script/js/jquery.min.js', 'utf8'));
+    function reopen() {
+      w.PosnicPro = { i18n: { t: (_, fallback) => fallback }, local: { get: k => fields[k] },
+        post: (options, ok, fail) => calls.push({ options, ok, fail }), alert() {} };
+      w.eval(fs.readFileSync('frontend/static/script/js/modules/js/invoices.js', 'utf8'));
+      const ui = w.PosnicPro.invoices;
+      ui._esc = String;
+      ui._current = { _id: 'bill', total: 188, balance: 138, sale_id: 's' };
+      ui._money = String;
+      ui.payOpen();
+      return ui;
+    }
+    const first = reopen();
+    w.$('#ie_pay_amount').val('50');
+    w.$('#ie_pay_reference').val('private-reference');
+    first.payConfirm();
+    const request = JSON.parse(calls[0].options.data);
+    fields.userid = 'u2';
+    assert.equal(reopen()._paymentAttempt.check, undefined);
+    fields.userid = 'u1';
+    fields.cash_register_id = 'new';
+    const retry = reopen();
+    const paid = { _id: 'bill', status: 'paid', balance: 0, sale_id: 's' };
+    assert.match(retry._actions(paid), /payOpen\(true\)/);
+    assert.doesNotMatch(retry._actions(paid), /Record payment/);
+    assert.equal(w.$('#ie_pay_amount').prop('disabled'), true);
+    assert.equal(w.$('#ie_pay_amount').prop('hidden'), true);
+    assert.equal(w.$('#ie_pay_method').prop('hidden'), true);
+    assert.equal(w.document.activeElement.id, 'ie_pay_confirm');
+    const key = w.localStorage.key(0);
+    const expected = { request_id: request.request_id, register_id: 'old' };
+    assert.deepEqual(JSON.parse(w.localStorage.getItem(key)), expected);
+    retry.payConfirm();
+    assert.equal(calls[1].options.url, 'invoices/bill/payment-status');
+    assert.deepEqual(JSON.parse(calls[1].options.data), expected);
+    calls[1].fail({ status: 409 });
+    reopen().payConfirm();
+    assert.equal(calls[2].options.url, calls[1].options.url);
+    calls[2].ok({ type: 'success' });
+    assert.equal(w.localStorage.length, 0);
+    assert.doesNotMatch(retry._actions(paid), /payOpen/);
+    const stale = reopen();
+    let refreshed;
+    stale.showDetails = id => { refreshed = id; };
+    stale.payOpen(true);
+    assert.equal(refreshed, 'bill');
+    const blocked = reopen();
+    const set = w.Storage.prototype.setItem;
+    w.Storage.prototype.setItem = () => { throw new Error('quota'); };
+    blocked.payConfirm();
+    assert.equal(calls.length, 3);
+    w.Storage.prototype.setItem = set;
+    const anotherWindow = reopen();
+    // A different window submits between opening this form and confirming it.
+    w.localStorage.setItem(key, JSON.stringify(expected));
+    anotherWindow.payConfirm();
+    assert.equal(calls.length, 3);
+    assert.equal(anotherWindow._paymentAttempt.check, true);
+    w.localStorage.removeItem(key);
+    const next = reopen();
+    assert.equal(w.$('#ie_pay_amount').prop('hidden'), false);
+    next.payConfirm();
+    const replacement = w.localStorage.getItem(key);
+    assert.ok(replacement);
+    calls[0].ok({ type: 'success' });
+    assert.equal(w.localStorage.getItem(key), replacement);
+    w.localStorage.setItem(key, 'corrupt');
+    reopen().payConfirm();
+    assert.equal(calls.length, 4);
+    assert.equal(w.localStorage.getItem(key), 'corrupt');
+  } finally { dom.window.close(); }
+});

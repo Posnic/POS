@@ -4674,6 +4674,7 @@ td.payable-total, td.pay_amount_total, td.discount-percentage-line-heigth { padd
     padding: 8px 10px;
 }
 [data-theme] .ie-pay-strip { background: var(--theme-card-bg, rgba(43, 183, 111, 0.08)); }
+#ie_pay_open.ie-payment-active { display: none !important; }
 .ie-pay-strip.is-checking-payment #invoice-payment-error { margin-block-start: .65rem; }
 .ie-pay-strip.is-checking-payment #ie_pay_amount,
 .ie-pay-strip.is-checking-payment #ie_pay_method {

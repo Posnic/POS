@@ -1290,6 +1290,20 @@ exports.exercise = async (
               assert.deepEqual(reopened, ['50', true]);
               await wait('#ie_pay_confirm:focus');
               assert.equal(await page.$eval('#ie_pay_balance', el => el.getClientRects().length), 0);
+              // Erase the JS heap after a committed payment whose reply never reached the operator.
+              await page.reload({ waitUntil: 'domcontentloaded' });
+              await page.waitForFunction(() => window.PosnicPro?.invoices?.showDetails && window.hasher?.isActive());
+              await page.evaluate(id => window.hasher.setHash('invoices/' + id), result.id);
+              await wait(button);
+              assert.match(await page.$eval(button, el => el.textContent), /Check payment status/i);
+              await page.focus(button);
+              await press('Enter');
+              await wait('#ie_pay_confirm:focus');
+              assert.equal(await page.$eval(button, el => el.getClientRects().length), 0);
+              for (const selector of ['#ie_pay_amount', '#ie_pay_method', '#ie_pay_reference']) {
+                assert.equal(await page.$eval(selector, el => el.disabled && !el.getClientRects().length), true);
+              }
+              console.log('STATE reload restored status only, without tender details');
               const missing = await page.evaluate(({ id, register_id }) => new Promise(resolve => {
                 window.PosnicPro.post({ url: 'invoices/' + id + '/payment-status',
                   data: JSON.stringify({ request_id: 'counter-unmatched', register_id }), quietStatuses: [409] },

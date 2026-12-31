@@ -619,7 +619,8 @@ PosnicPro.invoices = {
             && $('#invoices_new .contentbar').hasClass('invoices-split');
     },
     _invoiceScope: function (id) {
-        return JSON.stringify([PosnicPro.local.get('branch_id_set'), PosnicPro.local.get('userid'), String(id)]);
+        return JSON.stringify([typeof API_URL === 'string' ? API_URL : window.location.origin,
+            PosnicPro.local.get('branch_id_set'), PosnicPro.local.get('userid'), String(id)]);
     },
     _paymentRegister: function () {
         return PosnicPro.sales && PosnicPro.sales.saleRegisterId
@@ -848,11 +849,19 @@ PosnicPro.invoices = {
         }
         visible += share;
         if (moreItems) { visible += menu('More', moreItems, 'write||delete'); }
+        var invoices = PosnicPro.invoices, scope = invoices._invoiceScope(inv._id);
+        var checking = invoices._pendingPayments?.has(scope);
+        try { checking = checking || !!invoices._paymentPointer(scope).read(); }
+        catch (_) { checking = open || owed; }
+        if (open || owed || checking) {
+            var label = checking ? '<lang class="lang_invoice_check_payment">Check payment status</lang>'
+                : '<lang class="lang_record_payment">Record payment</lang>';
+            visible += '<button type="button" id="ie_pay_open" class="btn btn-sm ' + (open ? 'btn-light border' : 'btn-success')
+                + '" data-module="sales" data-access="write" onclick="PosnicPro.invoices.payOpen(' + (checking ? 'true' : '') + ');">'
+                + label + '</button>';
+        }
         if (open) {
-            visible += '<button type="button" class="btn btn-sm btn-light border" data-module="sales" data-access="write" onclick="PosnicPro.invoices.payOpen();"><lang class="lang_record_payment">Record payment</lang></button>'
-                + '<button type="button" class="btn btn-sm btn-primary" data-module="sales" data-access="write" onclick="PosnicPro.invoices.issue();"><lang class="lang_issue_invoice">Issue invoice</lang></button>';
-        } else if (owed) {
-            visible += '<button type="button" class="btn btn-sm btn-success" data-module="sales" data-access="write" onclick="PosnicPro.invoices.payOpen();"><lang class="lang_record_payment">Record payment</lang></button>';
+            visible += '<button type="button" class="btn btn-sm btn-primary" data-module="sales" data-access="write" onclick="PosnicPro.invoices.issue();"><lang class="lang_issue_invoice">Issue invoice</lang></button>';
         }
         return visible;
     },
@@ -1131,11 +1140,34 @@ PosnicPro.invoices = {
     /* Record payment: the strip asks how much (the balance, or less), how,
        and with what reference; the sale behind the invoice is paid down and
        the document follows. On a draft the server issues it first. */
+    // Local recovery pointer only. Never persist tender details or replay the collection.
+    _paymentPointer: function (scope) {
+        var name = 'posnic.invoice.pending.v1:' + scope;
+        return {
+            read: function () {
+                var raw = window.localStorage.getItem(name);
+                if (raw === null) return null;
+                var saved = JSON.parse(raw);
+                if (typeof saved?.request_id !== 'string' || !/^counter-\d+(-\d+){3}$/.test(saved.request_id) ||
+                    typeof saved.register_id !== 'string') throw new Error('Invalid invoice payment pointer');
+                return saved;
+            },
+            save: function (attempt) {
+                var raw = JSON.stringify({ request_id: attempt.key, register_id: attempt.session });
+                window.localStorage.setItem(name, raw);
+                if (window.localStorage.getItem(name) !== raw) throw new Error('Invoice payment pointer unavailable');
+            },
+            clear: function (attempt) {
+                if (this.read()?.request_id === attempt.key) window.localStorage.removeItem(name);
+            }
+        };
+    },
     _paymentState: function (attempt) {
         $('#invoice-payment-error').remove();
         $('#ie_pay_amount,#ie_pay_method,#ie_pay_reference').prop('disabled', !!(attempt.busy || attempt.check));
         // Until reconciliation the old balance is not a collection instruction.
         $('#invoices_pay_strip').toggleClass('is-checking-payment', !!attempt.check);
+        $('#ie_pay_amount,#ie_pay_method').prop('hidden', !!attempt.check && !attempt.input);
         $('#ie_pay_reference').prop('hidden', !!attempt.check && !attempt.input?.reference);
         $('#ie_pay_balance').parent().prop('hidden', !!attempt.check);
         $('#invoices_pay_strip strong').prop('hidden', !!attempt.check);
@@ -1148,29 +1180,55 @@ PosnicPro.invoices = {
             ).appendTo('#invoices_pay_strip');
         }
     },
-    payOpen: function () {
+    payOpen: function (statusOnly) {
         var invoices = PosnicPro.invoices, inv = invoices._current;
         if (!inv) return;
         var due = invoices._booked(inv) ? Number(inv.balance || 0) : Number(inv.total || 0);
         var scope = invoices._invoiceScope(inv._id);
         if (invoices._detailRead && invoices._detailRead.scope !== scope) return;
         var pending = invoices._pendingPayments || (invoices._pendingPayments = new Map());
-        var attempt = pending.get(scope) || {
+        var attempt = pending.get(scope);
+        if (!attempt) {
+            try {
+                var saved = invoices._paymentPointer(scope).read();
+                if (saved) attempt = { scope: scope, invoice: String(inv._id), session: saved.register_id,
+                    key: saved.request_id, check: true };
+            } catch (_) {
+                invoices._paymentAttempt = null;
+                invoices.payClose();
+                PosnicPro.alert('error', PosnicPro.i18n.t('lang_submission_unreadable', 'The saved order could not be read.'));
+                return;
+            }
+        }
+        // A second tab may already have confirmed this receipt. Never turn
+        // a status-only action into an offer to collect the current balance.
+        if (statusOnly && !attempt) { invoices.showDetails(String(inv._id)); return; }
+        attempt = attempt || {
             scope: scope, invoice: String(inv._id), revision: Number(inv.payment_revision || 0),
             session: invoices._paymentRegister(),
             key: 'counter-' + Array.from(window.crypto.getRandomValues(new Uint32Array(4))).join('-')
         };
         invoices._paymentAttempt = attempt;
-        $('#ie_pay_amount').val(attempt.input ? attempt.input.amount : due.toFixed(2));
+        $('#ie_pay_amount').val(attempt.input ? attempt.input.amount : attempt.check ? '' : due.toFixed(2));
         $('#ie_pay_reference').val(attempt.input?.reference || '');
         if (attempt.input) $('#ie_pay_method').val(attempt.input.method);
         $('#ie_pay_balance').html(invoices._money(due));
         invoices._paymentState(attempt);
+        $('#ie_pay_open').addClass('ie-payment-active');
         $('#invoices_pay_strip').show();
         if (attempt.check) $('#ie_pay_confirm').focus();
         else if (!attempt.busy) $('#ie_pay_amount').focus().select();
     },
-    payClose: function () { $('#invoices_pay_strip').hide(); },
+    payClose: function () {
+        $('#invoices_pay_strip').hide();
+        var attempt = PosnicPro.invoices._paymentAttempt;
+        var opener = $('#ie_pay_open').removeClass('ie-payment-active');
+        if (attempt && (attempt.check || attempt.busy)) {
+            opener.attr('onclick', 'PosnicPro.invoices.payOpen(true);')
+                .text(PosnicPro.i18n.t('lang_invoice_check_payment', 'Check payment status'));
+        }
+        if (attempt && attempt.scope === PosnicPro.invoices._invoiceScope(attempt.invoice)) opener.focus();
+    },
     payConfirm: function () {
         var invoices = PosnicPro.invoices, inv = invoices._current, attempt = invoices._paymentAttempt;
         if (!inv || !attempt || attempt.busy || $('#ie_pay_confirm').prop('disabled')) return;
@@ -1190,6 +1248,15 @@ PosnicPro.invoices = {
             }
             attempt.input = { amount: amount, method: $('#ie_pay_method').val() || '',
                 reference: $.trim($('#ie_pay_reference').val()) };
+            var pointer = invoices._paymentPointer(attempt.scope);
+            try {
+                // Another window may have submitted while this form was open.
+                if (pointer.read()) { invoices.payOpen(); return; }
+                pointer.save(attempt);
+            } catch (_) {
+                PosnicPro.alert('error', PosnicPro.i18n.t('lang_submission_save_failed', 'Could not save the order.'));
+                return;
+            }
             Object.assign(request, attempt.input, { payment_revision: attempt.revision });
         }
         var active = {};
@@ -1202,11 +1269,17 @@ PosnicPro.invoices = {
             var success = result?.type === 'success';
             if (success || (!attempt.check && [400, 403, 409, 422].includes(xhr?.status))) {
                 invoices._pendingPayments.delete(attempt.scope);
+                // If storage is unavailable, leave the pointer for another status check.
+                try { invoices._paymentPointer(attempt.scope).clear(attempt); } catch (_) { /* retain */ }
             } else attempt.check = true;
             // Settle the original attempt, but never refresh another operator's screen.
             if (invoices._paymentAttempt !== attempt || String(invoices._current?._id) !== attempt.invoice ||
                 invoices._invoiceScope(attempt.invoice) !== attempt.scope) return;
             invoices._paymentState(attempt);
+            if (!success && !attempt.check) {
+                $('#ie_pay_open').attr('onclick', 'PosnicPro.invoices.payOpen();')
+                    .text(PosnicPro.i18n.t('lang_record_payment', 'Record payment'));
+            }
             if (success) {
                 invoices._paymentAttempt = null;
                 invoices.payClose();

@@ -8,7 +8,7 @@ const root = path.join(__dirname, '..');
 const read = file => fs.readFileSync(path.join(root, file), 'utf8');
 const source = read('frontend/static/script/js/modules/js/registers.js');
 function screen(realHelpers = false) {
-  const dom = new JSDOM(read('frontend/modules/settings_write.html'), { runScripts: 'outside-only' });
+  const dom = new JSDOM(read('frontend/modules/settings_write.html'), { runScripts: 'outside-only', url: 'https://example.invalid/' });
   const w = dom.window;
   w.eval(read('frontend/static/script/js/jquery.min.js'));
   const $ = w.jQuery;
