@@ -149,6 +149,8 @@ test('Classic payment status never re-submits money or crosses an outlet switch'
     invoices.payOpen();
     assert.equal(w.$('#ie_pay_amount').val(), '50');
     assert.equal(w.$('#ie_pay_amount').prop('disabled'), true);
+    assert.equal(w.$('#ie_pay_reference').prop('hidden'), true);
+    assert.ok(w.$('#invoices_pay_strip').hasClass('is-checking-payment'));
     assert.equal(w.$('#ie_pay_balance').parent().prop('hidden'), true);
     branch = 'other';
     invoices.payConfirm();
@@ -163,6 +165,17 @@ test('Classic payment status never re-submits money or crosses an outlet switch'
     assert.equal(calls[2].url, calls[1].url);
     calls[2].ok({ type: 'success' });
     assert.equal(invoices._pendingPayments.size, 0);
+    invoices._current = { _id: '2', balance: 30, total: 30, sale_id: 'other' };
+    invoices.payOpen();
+    assert.equal(w.$('#ie_pay_reference').prop('hidden'), false);
+    assert.equal(w.$('#ie_pay_amount').val(), '30.00');
+    w.$('#ie_pay_reference').val('QA transfer');
+    invoices.payConfirm();
+    calls[3].fail({ status: 0 });
+    invoices.payOpen();
+    assert.equal(w.$('#ie_pay_reference').prop('hidden'), false);
+    assert.equal(w.$('#ie_pay_reference').val(), 'QA transfer');
+    assert.equal(w.$('#ie_pay_reference').prop('disabled'), true);
   } finally { dom.window.close(); }
 });
 

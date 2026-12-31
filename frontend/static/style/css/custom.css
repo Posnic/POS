@@ -4674,6 +4674,21 @@ td.payable-total, td.pay_amount_total, td.discount-percentage-line-heigth { padd
     padding: 8px 10px;
 }
 [data-theme] .ie-pay-strip { background: var(--theme-card-bg, rgba(43, 183, 111, 0.08)); }
+.ie-pay-strip.is-checking-payment #invoice-payment-error { margin-block-start: .65rem; }
+.ie-pay-strip.is-checking-payment #ie_pay_amount,
+.ie-pay-strip.is-checking-payment #ie_pay_method {
+    flex: 1 1 5.5rem;
+    min-width: 0;
+    font-variant-numeric: tabular-nums;
+}
+.ie-pay-strip.is-checking-payment button {
+    flex: 1 0 auto;
+    max-width: 100%;
+    min-height: 44px;
+    white-space: normal;
+    overflow-wrap: anywhere;
+}
+
 
 /* Under about 1500px the rail cannot carry six columns, so the three that
    identify a quote survive - number, who it is for, what it comes to - plus

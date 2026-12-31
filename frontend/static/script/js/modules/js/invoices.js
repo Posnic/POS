@@ -1135,6 +1135,8 @@ PosnicPro.invoices = {
         $('#invoice-payment-error').remove();
         $('#ie_pay_amount,#ie_pay_method,#ie_pay_reference').prop('disabled', !!(attempt.busy || attempt.check));
         // Until reconciliation the old balance is not a collection instruction.
+        $('#invoices_pay_strip').toggleClass('is-checking-payment', !!attempt.check);
+        $('#ie_pay_reference').prop('hidden', !!attempt.check && !attempt.input?.reference);
         $('#ie_pay_balance').parent().prop('hidden', !!attempt.check);
         $('#invoices_pay_strip strong').prop('hidden', !!attempt.check);
         $('#ie_pay_confirm').prop('disabled', !!attempt.busy).text(attempt.check
