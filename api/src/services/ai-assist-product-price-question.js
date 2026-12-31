@@ -135,6 +135,12 @@ function contextualTax(text) {
 }
 
 function taxFollowUp(text) {
+  if (
+    /^what (?:tax|gst|vat)(?: rate)? (?:was (?:used|applied|added)|did you (?:use|apply|add))$/i.test(
+      text.trim().replace(/\s+/g, ' ')
+    )
+  )
+    return true;
   return /^(?:what about|how about|and) (?:its |the )?(?:tax|gst|vat)(?: amount| rate)?$/i.test(
     text.replace(/\s+/g, ' ')
   );

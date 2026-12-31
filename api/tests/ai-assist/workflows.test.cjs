@@ -6820,6 +6820,38 @@ test('customer payable follows the last item or quote and keeps explicit tax cha
   assert.equal(await db.collection('sales').countDocuments(scope),0);
 });
 
+test('Saved price and applied tax follow a catalog check without saving a quote or retaining an unrelated subject',async()=>{
+ const {read,items}=await taxCorrectionFixture();
+ const {conversation_id}=await ask('what is the sales today ?');
+ const chat=question=>post('ask',{question,conversation_id});
+ assert.match((await chat('add coke to the items price 40rs plus tax')).answer,/18% default tax/);
+ assert.equal((await chat('we have coke already ?')).intent,'item_availability');
+ const initial=await read();
+ assert.match((await chat('what tax was used?')).answer,/40\.00 plus 18% tax.*\nTax INR 7\.20 · Total INR 47\.20/);
+ assert.deepEqual(await read(),initial);
+ await items.updateOne({_id:initial._id},{$set:{selling_price:45}});
+ const changed=await read();
+ assert.match((await chat('what price did you save?')).answer,/45\.00 plus 18% tax.*\nTax INR 8\.10 · Total INR 53\.10/);
+ assert.match((await chat('do we have any left')).answer,/not tracked/);
+ await chat('how much for two Coke with 10% discount');
+ assert.match((await chat('what tax did you apply')).answer,/Tax before the bill discount is INR 16\.20/);
+ assert.match((await chat('what is the saved selling price')).answer,/45\.00 plus 18% tax.*\nTax INR 8\.10 · Total INR 53\.10/);
+ await chat('how to find low stock ?');
+ for(const q of ['what tax was used','what price was saved']){
+   const r=await chat(q);
+   assert.doesNotMatch(r.answer,/coke|45\.00|18%/i);
+ }
+ assert.deepEqual(await read(),changed);
+ assert.equal(await db.collection('sales').countDocuments(scope),0);
+});
+test('Saved price and applied tax in Community explain where to check without claiming a save',async()=>{
+ cloud=false;subscriptionState='community';
+ const {conversation_id}=await ask('we have coke already ?');
+ const chat=question=>post('ask',{question,conversation_id});
+ assert.match((await chat('what GST rate was used?')).answer,/Items.*tax rate/);
+ assert.match((await chat('what price did you save?')).answer,/Items.*\n.*selling price.*Nothing was changed/);
+ assert.equal(await db.collection('items').countDocuments(scope),0);
+});
 test('counter tax follow-ups use the current product, verified quote and saved rate until approval',async()=>{
  const {read,items}=await taxCorrectionFixture();
  const {conversation_id}=await ask('what is the sales today ?');

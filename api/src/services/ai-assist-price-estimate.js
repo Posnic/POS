@@ -2184,7 +2184,11 @@ async function catalogPresence(req, name, prefs, question) {
           ? 'Live catalog checks require Posnic Cloud.'
           : offer.answer),
     };
-    await platform.saveMessage(req, conversation_id, 'assistant', data);
+    await platform.saveMessage(req, conversation_id, 'assistant', {
+      ...data,
+      manualPriceGuide: true,
+      manualPriceBranch: String(req.tenantContext.branchId),
+    });
     return data;
   }
   requireItems(req, prefs);
@@ -2786,6 +2790,12 @@ function shortProductRead(text) {
     /^what(?:'s| is) (?:its|the) (?:current )?stock$/.test(phrase)
   )
     return { query: 'How much stock is left' };
+  if (
+    /^(?:what (?:selling )?price (?:did you (?:save|set)|was (?:saved|set))|what(?:'s| is) (?:its|the) saved (?:selling )?price)$/.test(
+      phrase
+    )
+  )
+    return { query: 'How much for 1 of them including tax', qty: 1, unit: true, savedPrice: true };
   if (
     /^(?:how much (?:each|apiece|per (?:item|unit|piece))|(?:what(?:'s|s| is) )?the (?:selling |unit )?price|(?:selling |unit )price)$/.test(
       phrase
@@ -3454,10 +3464,12 @@ async function fromChat(req, question, prefs, selected, previousTurn, comparison
     const guide =
       readPrice &&
       !simulation &&
-      (fragment?.qty
-        ? await manualQuantityGuide(fragment.qty, fragment.requestedUnits, req, originalText)
-        : (await require('./ai-assist-item-tax').manualCorrection(req, originalText)) ||
-          (await manualPriceFollowUp(req, text)));
+      (fragment?.savedPrice
+        ? 'Open Inventory → Items and search by name or SKU.\nCheck the selling price and tax. Nothing was changed here.'
+        : fragment?.qty
+          ? await manualQuantityGuide(fragment.qty, fragment.requestedUnits, req, originalText)
+          : (await require('./ai-assist-item-tax').manualCorrection(req, originalText)) ||
+            (await manualPriceFollowUp(req, text)));
     const manualPrice =
       guide ||
       quoted ||
