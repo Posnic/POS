@@ -17,6 +17,18 @@ function selectedOutlets(req, raw) {
   return [...new Set(ids)];
 }
 
+const currencyProjection = {
+  currency: 1,
+  currencyCode: 1,
+  currency_code: 1,
+  currencyDigits: 1,
+  currency_digits: 1,
+  currencySymbol: 1,
+  currency_symbol: 1,
+  currency_type: 1,
+  currency_text: 1,
+};
+
 async function reportUnit(branches, branchIds, license) {
   const outlets = await branches
     .find(
@@ -26,17 +38,7 @@ async function reportUnit(branches, branchIds, license) {
         is_deleted: { $ne: true },
       },
       {
-        projection: {
-          currency: 1,
-          currencyCode: 1,
-          currency_code: 1,
-          currencyDigits: 1,
-          currency_digits: 1,
-          currencySymbol: 1,
-          currency_symbol: 1,
-          currency_type: 1,
-          currency_text: 1,
-        },
+        projection: currencyProjection,
       }
     )
     .toArray();
@@ -55,4 +57,4 @@ async function reportUnit(branches, branchIds, license) {
     return { status: false, unitConflict: true };
   return { status: true, unit };
 }
-module.exports = { selectedOutlets, reportUnit };
+module.exports = { selectedOutlets, reportUnit, currencyProjection };

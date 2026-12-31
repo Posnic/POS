@@ -106,15 +106,19 @@ class DashboardController extends BaseController {
     return model;
   }
 
-  async ensureContext(req) {
+  async ensureContext(req, includeCurrency = false) {
     const model = this.setRequestContext(req);
 
     if (model.branchId) {
       if (model.licenseId) {
         const current = await Branch.findOne(
           { _id: model.branchId, license: model.licenseId },
-          { time_zone: 1 }
+          includeCurrency
+            ? { time_zone: 1, ...require('../helpers/customer-report-outlets').currencyProjection }
+            : { time_zone: 1 }
         ).lean();
+        if (includeCurrency && current)
+          model.duesUnit = require('../utils/currency').policy(current);
         if (current?.time_zone) model.timeZone = current.time_zone;
       }
       return model;
@@ -126,6 +130,7 @@ class DashboardController extends BaseController {
 
     if (branchDoc) {
       model.branchId = branchDoc._id;
+      if (includeCurrency) model.duesUnit = require('../utils/currency').policy(branchDoc);
       if (branchDoc.time_zone) model.timeZone = branchDoc.time_zone;
       if (!model.licenseId && branchDoc.license) {
         model.licenseId = branchDoc.license;
@@ -290,7 +295,7 @@ class DashboardController extends BaseController {
         });
       }
       const { filter = 'today' } = req.query;
-      await this.ensureContext(req);
+      await this.ensureContext(req, true);
       const timeZone = req.dashboardModel.timeZone;
       const originalDateRange = this.getDatesBasedOnFilter(filter, timeZone);
 

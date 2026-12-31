@@ -29,6 +29,13 @@ module.exports = async function outstandingCustomers(page, db) {
    await db.collection('customers').insertOne({_id:rows[1].customer_id,license:branch.license,branch_id:branch._id,
      name:'Counter 1',partial_balance:true,balance:10,created_date:new Date()});
  }
+ const precision=process.argv.includes('--customer-precision');
+ if(precision){
+   const unit={currencyCode:'KWD',currencyDigits:3,currencySymbol:'KWD'};
+   await db.collection('branches').updateOne({_id:branch._id},{$set:unit});
+   rows.splice(5);
+   rows.forEach((row,i)=>Object.assign(row,unit,{wallet_unit_v1:true,amount:0,pending:[0.250,0.015,0.006,0.004,0.001][i]}));
+ }
  await ledger.insertMany(rows);
  const snapshot=()=>ledger.find().sort({_id:1}).toArray();
  const before=await snapshot();
@@ -91,6 +98,30 @@ module.exports = async function outstandingCustomers(page, db) {
       assert.deepEqual(requests,[]);
       assert.deepEqual(await snapshot(),before);
       console.log('PASS outstanding visibility',restricted?'restricted cashier':'summary only');
+      return;
+    }
+    if(precision){
+      await page.evaluate(()=>{
+        PosnicPro.local.remove('outstandingModalShown');
+        PosnicPro.dashboard.getDashboardPendingActivities('today');
+      });
+      await wait('#outstandingCustomersModal.show .customer-card');
+      const popup=await page.$$eval('#outstandingCustomersModal .customer-card',cards=>cards.map(c=>c.innerText.replace(/\s+/g,' ')));
+      console.log('STATE KWD',popup[0]);
+      await page.screenshot({path:process.env.BOARD+'/kwd-popup.png'});
+      assert.equal(popup.length,4);
+      for(const [i,value] of ['0.001','0.004','0.006','0.015'].entries())assert.ok(popup[i].includes('KWD -'+value));
+      await page.focus(trigger);
+      await page.keyboard.press('Enter');
+      await page.waitForFunction(()=>document.querySelectorAll('#view_customeroutstandingreport tbody tr').length===5,{timeout:10000});
+      await page.waitForFunction(()=>!document.querySelector('.modal-backdrop') && !document.body.classList.contains('modal-open'));
+      const report=await read();
+      await page.screenshot({path:process.env.BOARD+'/kwd-report.png'});
+      assert.equal(report.due,'-0.276');
+      assert.equal(report.pending,'-0.276');
+      assert.deepEqual(report.rows.map(row=>row.at(-1).split(/\s+/).at(-1)),['-0.001','-0.004','-0.006','-0.015','-0.250']);
+      assert.deepEqual(await snapshot(),before);
+      console.log('PASS KWD dashboard and report five records, 0.276, ledger unchanged');
       return;
     }
     // Keep the first open unresolved until after the cashier dismisses the dialog.

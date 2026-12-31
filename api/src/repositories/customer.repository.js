@@ -967,7 +967,7 @@ class CustomerRepository extends BaseModel {
       const skip = Math.max(0, (page - 1) * limit);
       const [result] = await transactionCollection
         .aggregate([
-          ...outstandingCustomers(filters),
+          ...outstandingCustomers(filters, digits),
           {
             $facet: {
               rows: [{ $skip: skip }, { $limit: limit }],
@@ -976,7 +976,7 @@ class CustomerRepository extends BaseModel {
                   $group: {
                     _id: null,
                     count: { $sum: 1 },
-                    pending: { $sum: { $round: ['$totalPendingAmount', 2] } },
+                    pending: { $sum: { $round: ['$totalPendingAmount', digits] } },
                     due: { $sum: '$due' },
                   },
                 },

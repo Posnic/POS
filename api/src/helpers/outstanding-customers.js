@@ -2,7 +2,7 @@
 
 // Use the same outstanding balances and stable ordering on the dashboard
 // and in the full report. Callers supply their own authorized scope.
-module.exports = function outstandingCustomers(match) {
+module.exports = function outstandingCustomers(match, digits = 2) {
   return [
     { $match: match },
     {
@@ -40,9 +40,9 @@ module.exports = function outstandingCustomers(match) {
               $and: [{ $lt: ['$totalAmountDue', 0] }, { $gte: ['$totalPendingAmount', 0] }],
             },
             {
-              $round: [{ $add: ['$totalPendingAmount', { $abs: '$totalAmountDue' }] }, 2],
+              $round: [{ $add: ['$totalPendingAmount', { $abs: '$totalAmountDue' }] }, digits],
             },
-            { $round: ['$totalPendingAmount', 2] },
+            { $round: ['$totalPendingAmount', digits] },
           ],
         },
       },

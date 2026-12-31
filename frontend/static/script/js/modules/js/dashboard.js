@@ -383,25 +383,26 @@ PosnicPro.dashboard = {
                     var html = "";
                     var OutstandingCustomersView = "";
                     let outstandingCustomersModal = "";
-                    var currency = PosnicPro.local.get('currencySign');
+                    const digits = data[0].currencyDigits ?? 2;
+                    const currency = data[0].currencySymbol || PosnicPro.local.get('currencySign');
                     for (var r = 0; r < data.length; r++)
                     {
                         html = html + "<li class='media'>";
                         html = html + "<span class='mr-3 action-icon'> " + (r + 1) + " </span>";
                         html = html + "<div class='media-body'>";
                         html = html + "<h5 class='action-title badge badge-info-inverse font-14 py-2 px-3 mb-2 mr-1'>" + data[r]['name'] + "</h5>";
-                        html = html + "<p class='my-3 font-15'>Wallet Balance :<span class='text-dark'>" + currency + "&nbsp;" + data[r]['wallet'].toFixed(2) + "</span></p>";
-                        html = html + "<p class='my-3 font-15'>Partial sales Balance :<span class='text-dark'>" + currency + "&nbsp; -" + data[r]['pending'].toFixed(2) + "</span></p>";
-                        html = html + "<p class='my-3 font-15'>Overall Due Balance :<span class='text-danger'>" + currency + "&nbsp; -" + data[r]['due'].toFixed(2) + "</span></p>";
+                        html = html + "<p class='my-3 font-15'>Wallet Balance :<span class='text-dark'>" + currency + "&nbsp;" + data[r]['wallet'].toFixed(digits) + "</span></p>";
+                        html = html + "<p class='my-3 font-15'>Partial sales Balance :<span class='text-dark'>" + currency + "&nbsp; -" + data[r]['pending'].toFixed(digits) + "</span></p>";
+                        html = html + "<p class='my-3 font-15'>Overall Due Balance :<span class='text-danger'>" + currency + "&nbsp; -" + data[r]['due'].toFixed(digits) + "</span></p>";
                         html = html + "</div>";
                         html = html + "</li>";
                         if (r < 5) {
                             OutstandingCustomersView = OutstandingCustomersView + "<div class='customer-card'>";
                             OutstandingCustomersView = OutstandingCustomersView + "<span class='customer-name'>" + data[r]['name'] + "</span>";
                             OutstandingCustomersView = OutstandingCustomersView + "<div>";
-                            OutstandingCustomersView = OutstandingCustomersView + "<p class='balance-text'> Wallet Balance: <strong class='positive-balance'>" + currency + "&nbsp;" + data[r]['wallet'].toFixed(2) + "</strong></p>";
-                            OutstandingCustomersView = OutstandingCustomersView + "<p class='balance-text'>Partial Sales Balance: <strong class='negative-balance'>" + currency + "&nbsp; -" + data[r]['pending'].toFixed(2) + "</strong></p>";
-                            OutstandingCustomersView = OutstandingCustomersView + "<p class='balance-text'>Overall Due Balance: <strong class='negative-balance'>" + currency + "&nbsp; -" + data[r]['due'].toFixed(2) + "</strong></p>";
+                            OutstandingCustomersView = OutstandingCustomersView + "<p class='balance-text'> Wallet Balance: <strong class='positive-balance'>" + currency + "&nbsp;" + data[r]['wallet'].toFixed(digits) + "</strong></p>";
+                            OutstandingCustomersView = OutstandingCustomersView + "<p class='balance-text'>Partial Sales Balance: <strong class='negative-balance'>" + currency + "&nbsp; -" + data[r]['pending'].toFixed(digits) + "</strong></p>";
+                            OutstandingCustomersView = OutstandingCustomersView + "<p class='balance-text'>Overall Due Balance: <strong class='negative-balance'>" + currency + "&nbsp; -" + data[r]['due'].toFixed(digits) + "</strong></p>";
                             OutstandingCustomersView = OutstandingCustomersView + "</div>";
                             OutstandingCustomersView = OutstandingCustomersView + "</div>";
                             outstandingCustomersModal = data[r]['outstandingCustomersModal'];
