@@ -8248,7 +8248,11 @@ PosnicPro.settings.demoProgress = {
            mid-way, which reads as a crash. */
         window.setTimeout(function () {
             $('#demo_progress_modal').modal('hide');
-            if (message) { PosnicPro.alert(ok ? 'success' : 'error', message); }
+            if (message) {
+                // Sample removal finishes after setup and replaces its confirmation.
+                PosnicPro.alert(ok ? 'success' : 'error', message, undefined,
+                    PosnicPro.counterInboxEnabled ? 'bottom-right' : 'top-right');
+            }
         }, 450);
     }
 };
