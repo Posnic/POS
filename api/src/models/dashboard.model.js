@@ -158,7 +158,10 @@ class DashboardModel extends BaseModel {
     try {
       const transactionCollection = await this.getCollection('transaction');
       const digits = this.duesUnit?.currencyDigits ?? 2;
-      const pipeline = [...outstandingCustomers(this.getContextMatch(), digits), { $limit: 4 }];
+      const pipeline = [
+        ...outstandingCustomers(this.getContextMatch(), this.duesUnit),
+        { $limit: 4 },
+      ];
       const aggregateAmount = await transactionCollection.aggregate(pipeline).toArray();
       const transactionData = aggregateAmount
         .map((doc) => BaseModel.simplifyFields(doc))
@@ -168,15 +171,21 @@ class DashboardModel extends BaseModel {
           ...(this.duesUnit
             ? { currencyDigits: digits, currencySymbol: this.duesUnit.currencySymbol }
             : {}),
-          wallet: Number(
-            (typeof doc.totalAmountDue === 'number' ? doc.totalAmountDue : 0).toFixed(digits)
-          ),
-          pending: Number(
-            (typeof doc.totalPendingAmount === 'number' ? doc.totalPendingAmount : 0).toFixed(
-              digits
-            )
-          ),
-          due: Number((typeof doc.due === 'number' ? doc.due : 0).toFixed(digits)),
+          wallet: doc.walletReview
+            ? null
+            : Number(
+                (typeof doc.totalAmountDue === 'number' ? doc.totalAmountDue : 0).toFixed(digits)
+              ),
+          pending: doc.pendingReview
+            ? null
+            : Number(
+                (typeof doc.totalPendingAmount === 'number' ? doc.totalPendingAmount : 0).toFixed(
+                  digits
+                )
+              ),
+          due: doc.dueReview
+            ? null
+            : Number((typeof doc.due === 'number' ? doc.due : 0).toFixed(digits)),
           // PHP sets this from session and then flips it to true; here we always
           // default to false so the modal can be shown by the frontend logic.
           outstandingCustomersModal: false,

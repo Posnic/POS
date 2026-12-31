@@ -339,7 +339,8 @@ PosnicPro.customeroutstandingreport = {
                         const digits = unit ? unit.currencyDigits : 2;
                         const currency = unit ? unit.currencySymbol || unit.currencyCode : PosnicPro.local.get('currencySign');
                         balances.prev('.display-currency').text(currency);
-                        const signed = value => Number.isFinite(value) ? (-value).toFixed(digits) : '—';
+                        const checkCurrency = PosnicPro.i18n.t('lang_check_debt_currency', 'Check currency');
+                        const signed = value => Number.isFinite(value) ? (-value).toFixed(digits) : value === null ? checkCurrency : '—';
                         // A page subtotal is not the full balance on an older server.
                         const totals = response.data.totals || (response.data.total === response.data.list.length
                             ? response.data.list.reduce((sum, row) => ({
@@ -350,8 +351,18 @@ PosnicPro.customeroutstandingreport = {
                             var row = response.data.list[i];
                             var row_no = (table.data('current_page') - 1) * table.data('per_page') + i + 1;
                             
-                            var trow = '<tr> <td scope="row">' + row_no + '</td><td class="outstanding-name"></td><td class="text-right">' + currency + '&nbsp;<span>' + row.credit.toFixed(digits) + '</span></td> <td class="text-right">' + currency + '&nbsp;<span>' + signed(row.debit) + '</span></td> <td class="text-right">' + currency + '&nbsp;<span>' + row.wallet.toFixed(digits) + '</span></td> <td class="text-right">' + currency + '&nbsp;<span>' + signed(row.pending) + '</span></td> <td class="text-right">' + currency + '&nbsp;<span>' + signed(row.due) + '</span></td></tr>';
-                            const cell = $(trow).appendTo(table.children('tbody')).find('.outstanding-name');
+                            const tr = $('<tr>').appendTo(table.children('tbody'));
+                            $('<td scope="row">').text(row_no).appendTo(tr);
+                            const cell = $('<td class="outstanding-name">').appendTo(tr);
+                            [row.credit,row.debit,row.wallet,row.pending,row.due].forEach((value,index)=>{
+                                const field = $('<td class="text-right">').appendTo(tr);
+                                if (!Number.isFinite(value)) {
+                                    field.attr({title:checkCurrency, 'aria-label':checkCurrency}).text('—');
+                                    return;
+                                }
+                                field.text(currency + '\u00a0');
+                                $('<span>').text(index===0 || index===2 ? value.toFixed(digits) : signed(value)).appendTo(field);
+                            });
                             if (row.is_deleted || !row.id) {
                                 const deleted = PosnicPro.i18n.t('lang_customer_deleted', 'Customer Deleted');
                                 $('<span class="text-muted">').attr('title', deleted).text(row.name + ' (' + deleted + ')').appendTo(cell);
@@ -362,8 +373,13 @@ PosnicPro.customeroutstandingreport = {
                                     .attr('title',PosnicPro.i18n.t('lang_view_details_2', 'View Details')).text(row.name).appendTo(link);
                                 link.on('click', PosnicPro.customeroutstandingreport.rememberBuyer);
                             }
+                            if (row.due === null) {
+                                $('<small class="d-block text-wrap">').text(checkCurrency).appendTo(cell);
+                            }
                             table.find('span.number').number(true, digits);
                         }
+                        $('.customer_outstanding_salepending').prev('.display-currency').text(Number.isFinite(totals.pending) ? currency : '');
+                        $('.customer_outstanding_overalldue').prev('.display-currency').text(Number.isFinite(totals.due) ? currency : '');
                         $('.customer_outstanding_salepending').text(signed(totals.pending));
                         $('.customer_outstanding_overalldue').text(signed(totals.due));
                         if (buyer && buyer.outlets === branchId && buyer.scope === PosnicPro.local.get('branch_id_set') &&
@@ -382,7 +398,8 @@ PosnicPro.customeroutstandingreport = {
                             let wallet = val.wallet;
                             let pending = val.pending;
                             let due = val.due;
-                            customeroutstandingreport.push({CustomerName: name, CustomerCredit: credit, CustomerDebit: debit, CustomerWallet: wallet, CustomerSalesPending: pending, CustomerDue: due});
+                            const checked = v => Number.isFinite(v) ? v : PosnicPro.i18n.t('lang_check_debt_currency','Check currency');
+                            customeroutstandingreport.push({CustomerName: name, CustomerCredit: checked(credit), CustomerDebit: checked(debit), CustomerWallet: checked(wallet), CustomerSalesPending: checked(pending), CustomerDue: checked(due)});
                         });
                         PosnicPro.JSONToCSVConvertor(customeroutstandingreport, 'customeroutstanding-reports', true);
                         PosnicPro.customeroutstandingreport.customeroutstandingreportTable();
@@ -452,7 +469,9 @@ PosnicPro.customerroot = {
             if (response.type !== 'success' || !data?.total || data.list?.length !== data.total ||
                 !data.unit || (!details && !data.totals) || header.length !== 7) return unavailable();
             const currency = data.unit.currencyCode || data.unit.currencySymbol;
-            const amount = value => currency + ' ' + value.toFixed(data.unit.currencyDigits);
+            const amount = (value, negative=false) => Number.isFinite(value)
+                ? currency + ' ' + (negative ? -value : value).toFixed(data.unit.currencyDigits)
+                : PosnicPro.i18n.t('lang_check_debt_currency','Check currency');
             const rows = [{head:true,cells:header}];
             if (details) {
                 data.list.forEach((row,index)=>{
@@ -464,11 +483,11 @@ PosnicPro.customerroot = {
                 });
             } else {
                 data.list.forEach((row,index)=>rows.push({head:false,cells:[
-                    String(index+1),row.name,amount(row.credit),amount(-row.debit),amount(row.wallet),
-                    amount(-row.pending),amount(-row.due)
+                    String(index+1),row.name,amount(row.credit),amount(row.debit,true),amount(row.wallet),
+                    amount(row.pending,true),amount(row.due,true)
                 ]}));
                 rows.push({head:false,cells:['',PosnicPro.i18n.t('lang_total','Total'),'','','',
-                    amount(-data.totals.pending),amount(-data.totals.due)]});
+                    amount(data.totals.pending,true),amount(data.totals.due,true)]});
             }
             const period = details ? read.period : '';
             const range = kind === 'pdf' || kind === 'email' ? period : [outlets,period].filter(Boolean).join(' · ');

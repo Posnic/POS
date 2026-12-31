@@ -967,7 +967,7 @@ class CustomerRepository extends BaseModel {
       const skip = Math.max(0, (page - 1) * limit);
       const [result] = await transactionCollection
         .aggregate([
-          ...outstandingCustomers(filters, digits),
+          ...outstandingCustomers(filters, unit),
           {
             $facet: {
               rows: [{ $skip: skip }, { $limit: limit }],
@@ -976,6 +976,8 @@ class CustomerRepository extends BaseModel {
                   $group: {
                     _id: null,
                     count: { $sum: 1 },
+                    pendingReview: { $max: '$pendingReview' },
+                    dueReview: { $max: '$dueReview' },
                     pending: { $sum: { $round: ['$totalPendingAmount', digits] } },
                     due: { $sum: '$due' },
                   },
@@ -993,11 +995,11 @@ class CustomerRepository extends BaseModel {
       const transactionValues = transactionList.map((doc) => ({
         id: doc._id.customer_id?.toString() || '',
         name: doc._id.customer_name || '',
-        credit: rounded(doc.totalInAmount),
-        debit: rounded(doc.totalOutAmount),
-        wallet: rounded(doc.totalAmountDue),
-        pending: rounded(doc.totalPendingAmount),
-        due: rounded(doc.due),
+        credit: doc.walletReview ? null : rounded(doc.totalInAmount),
+        debit: doc.walletReview ? null : rounded(doc.totalOutAmount),
+        wallet: doc.walletReview ? null : rounded(doc.totalAmountDue),
+        pending: doc.pendingReview ? null : rounded(doc.totalPendingAmount),
+        due: doc.dueReview ? null : rounded(doc.due),
       }));
 
       return {
@@ -1006,8 +1008,8 @@ class CustomerRepository extends BaseModel {
           ...(unit ? { unit } : {}),
           total,
           totals: {
-            pending: Number(summary.pending.toFixed(digits)),
-            due: Number(summary.due.toFixed(digits)),
+            pending: summary.pendingReview ? null : Number(summary.pending.toFixed(digits)),
+            due: summary.dueReview ? null : Number(summary.due.toFixed(digits)),
           },
           current_page: page,
           total_pages: Math.ceil(total / limit),

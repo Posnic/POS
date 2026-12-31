@@ -1956,9 +1956,7 @@ class CustomerController extends BaseController {
 
       const result = await this.service.getCustomerOutstandingReport({
         branchIds: selected,
-        ...(outlets !== undefined
-          ? { reportLicense: require('../utils/record-scope').requestScope(req, false).license }
-          : {}),
+        reportLicense: require('../utils/record-scope').requestScope(req, false).license,
         startingDate,
         endingDate,
         customerId,

@@ -29,6 +29,19 @@ module.exports = async function outstandingCustomers(page, db) {
    await db.collection('customers').insertOne({_id:rows[1].customer_id,license:branch.license,branch_id:branch._id,
      name:'Counter 1',partial_balance:true,balance:10,created_date:new Date()});
  }
+ const mixed=process.argv.includes('--mixed-wallet');
+ const stamp={currencyCode:'INR',currencyDigits:2,wallet_unit_v1:true};
+ if(mixed){
+   const sale=new ObjectId();
+   const buyer={customer_name:'Review buyer',customer_id:rows[0].customer_id,license:branch.license,branch_id:branch._id,created_date:new Date()};
+   await db.collection('sales').insertOne({...buyer,_id:sale,sale_process:'Add',payment_status:'Partial',payment_pending:9,currencyCode:'INR',currencyDigits:2});
+   rows.splice(0,rows.length,
+     {...buyer,type:'in',amount:5,pending:0},
+     {...buyer,...stamp,type:'in',amount:3,pending:0,currencyCode:'USD'},
+     {...buyer,...stamp,type:'in',amount:1,pending:0},
+     {...buyer,type:'out',sale_id:sale,amount:0,pending:9},
+     {...buyer,...stamp,customer_id:new ObjectId(),customer_name:'Verified buyer',type:'in',amount:1,pending:4,created_date:new Date(Date.now()-4000)});
+ }else rows.forEach(row=>Object.assign(row,stamp));
  const precision=process.argv.includes('--customer-precision');
  if(precision){
    const unit={currencyCode:'KWD',currencyDigits:3,currencySymbol:'KWD'};
@@ -98,6 +111,60 @@ module.exports = async function outstandingCustomers(page, db) {
       assert.deepEqual(requests,[]);
       assert.deepEqual(await snapshot(),before);
       console.log('PASS outstanding visibility',restricted?'restricted cashier':'summary only');
+      return;
+    }
+    if(mixed){
+      const fs=require('node:fs'),path=require('node:path');
+      const response=page.waitForResponse(r=>new URL(r.url()).pathname==='/dashboard/getPendingActivities');
+      await page.evaluate(()=>{
+        PosnicPro.local.remove('outstandingModalShown');
+        PosnicPro.dashboard.getDashboardPendingActivities('today');
+      });
+      const summary=(await (await response).json()).data;
+      console.log('STATE wallet',JSON.stringify(summary[0]));
+      assert.deepEqual(summary.map(r=>[r.wallet,r.pending,r.due]),[[null,9,null],[1,4,4]]);
+      await wait('#outstandingCustomersModal.show .customer-card');
+      await page.waitForFunction(()=>!document.querySelector('#outstandingCustomersModal').getAnimations({subtree:true}).length,{timeout:3000});
+      const popup=await page.$eval('#OutstandingCustomersView',e=>e.innerText);
+      assert.match(popup,/Check currency/);
+      await page.screenshot({path:process.env.BOARD+'/wallet.png'});
+      const reply=page.waitForResponse(r=>new URL(r.url()).pathname==='/customers/customerOutstandingReportTable');
+      await page.focus(trigger);
+      await page.keyboard.press('Enter');
+      const report=(await (await reply).json()).data;
+      console.log('STATE totals',JSON.stringify(report.totals));
+      assert.deepEqual(report.totals,{pending:13,due:null});
+      assert.deepEqual(report.list.map(r=>[r.credit,r.debit,r.wallet,r.pending,r.due]),[[null,null,null,9,null],[1,0,1,4,4]]);
+      await page.waitForFunction(()=>!document.querySelector('.modal-backdrop') && document.querySelectorAll('#view_customeroutstandingreport tbody tr').length===2);
+      const shown=await read();
+      assert.equal(shown.pending,'-13.00');
+      assert.equal(shown.due,'Check currency');
+      assert.equal(shown.rows[0][4],'—');
+      assert.match(shown.rows[0][1],/Check currency/);
+      assert.equal(await page.evaluate(()=>{
+        const table=document.querySelector('#view_customeroutstandingreport');
+        return table.querySelector('tr:last-child td:last-child').getBoundingClientRect().right <= table.parentElement.getBoundingClientRect().right+1 &&
+          table.querySelector('tbody td:nth-child(5)').getAttribute('aria-label')==='Check currency';
+      }),true);
+      await page.screenshot({path:process.env.BOARD+'/report.png'});
+      const client=await page.createCDPSession();
+      await client.send('Browser.setDownloadBehavior',{behavior:'allow',downloadPath:path.resolve(process.env.BOARD)});
+      for(const [kind,n] of [['csv',2],['xls',3],['pdf',1]]){
+        const out=path.join(process.env.BOARD,'customer-report.'+kind);
+        assert.ok(!fs.existsSync(out));
+        await page.click('#customerreport_new .report-export-options button:nth-child('+n+')');
+        for(let i=0;i<140&&!fs.existsSync(out);i++)await new Promise(resolve=>setTimeout(resolve,100));
+        const data=fs.readFileSync(out,'utf8');
+        if(kind==='pdf')assert.ok(data.startsWith('%PDF'));
+        else{
+          assert.match(data,/Check currency/);
+          assert.doesNotMatch(data,/INR 9.00/);
+          assert.match(data,/INR -9.00/);
+          assert.match(data,/INR -13.00/);
+        }
+      }
+      assert.deepEqual(await snapshot(),before);
+      console.log('PASS mixed wallet, receipt-only debt, totals, CSV, XLS and PDF downloaded, unchanged ledger');
       return;
     }
     if(precision){
