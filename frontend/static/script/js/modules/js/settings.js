@@ -902,7 +902,7 @@ PosnicPro.settings = {
         if (!method.length) return;
         const request = {};
         method.data('request', request);
-        PosnicPro.get('setting/getPaymentAll?quick_sale=1', function (response) {
+        PosnicPro.get({url:'setting/getPaymentAll?quick_sale=1', quietStatuses:[403]}, function (response) {
             if (method.data('request') !== request || !method[0].isConnected || response.type !== 'success' || !response.canEdit) return;
             const config = response.data;
             if (String(PosnicPro.local.get('branch_id_set')) !== config.branch) return;

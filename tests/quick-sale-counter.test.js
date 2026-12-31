@@ -179,7 +179,11 @@ test('optional Quick Sale defaults stay disabled on denial without hiding servic
   const $ = w.$ = require('jquery')(w);
   const requests = [], alerts = [];
   w.PosnicPro = {
-    get(url, success, fail) { assert.equal(url,'setting/getPaymentAll?quick_sale=1'); requests.push({success,fail}); },
+    get(params, success, fail) {
+      assert.equal(params.url,'setting/getPaymentAll?quick_sale=1');
+      assert.deepEqual(Array.from(params.quietStatuses), [403]);
+      requests.push({success,fail});
+    },
     i18n: {t: (_, fallback) => fallback}, alert: type => alerts.push(type),
     local: {get: () => 'north'}
   };
