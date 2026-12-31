@@ -479,6 +479,7 @@ test('disabled Cash and UPI are absent from single and split tender choices', ()
 
 function billCalculator(digits = 2) {
   const { dom, $, sales, win } = savedOrderSetup();
+  $('#percentIcon').after('<span id="rupeeIcon"></span>');
   const html = fs.readFileSync(path.join(__dirname, '../frontend/modules/sales_write.html'), 'utf8');
   $('body').append(html.match(/<button [^>]*id="bill_discount_adjust"[\s\S]*?<\/button>/)[0],
     html.match(/<dialog id="bill_discount_dialog"[\s\S]*?<\/dialog>/)[0]);
@@ -624,6 +625,24 @@ test('Pay Total commits 200 off 1200 once on Enter or blur and retains discount 
     assert.equal(input.prop('hidden'), true);
     dom.window.close();
   }
+});
+
+test('switching discount units after editing Pay Total preserves the reduction in both directions', () => {
+  const { dom, $, sales, win } = inlineTotal(false);
+  $('#sale_pay_target').val('1000').trigger('blur');
+  for (let i = 0; i < 3; i++) {
+    $('#rupeeIcon').trigger('click');
+    assert.equal($('#extraDisc').attr('data-rate-label'), '16.67');
+    assert.equal(sales.extraDiscount.sale_new_tot, 1000);
+    $('#percentIcon').trigger('click');
+    assert.equal($('#extraDisc').text(), '200.00');
+    assert.equal(sales.extraDiscount.sale_new_tot, 1000);
+  }
+  win.PosnicPro.userACL.pos.discount_apply = false;
+  $('#rupeeIcon').trigger('click');
+  assert.equal($('#percentIcon').hasClass('d-none'), true);
+  assert.equal(sales.extraDiscount.sale_new_tot, 1000);
+  dom.window.close();
 });
 
 test('Pay Total cancels on Escape and rejects stale carts, increases and malformed values', () => {
