@@ -750,6 +750,38 @@ class UsersController extends BaseController {
       }
 
       const license = req.tenantContext?.licenseId || req.user.license;
+      // A lost switch reply is reconciled from the signed-in session. Never
+      // use a client-supplied outlet or write a new selection on this read.
+      if (req.query?.recoverSwitch === '1') {
+        res.set('Cache-Control', 'no-store');
+        const selected = req.session?.selectedBranchId;
+        const assignedHere = branchAccess.some((row) => String(row.branch_id) === String(selected));
+        if (!selected || !assignedHere || String(req.session.userId) !== String(req.user._id)) {
+          return res.status(403).json({ type: 'error', data: null });
+        }
+        const branch = await Branch.findOne({
+          _id: selected,
+          license,
+          ...require('../utils/tenant-context').activeAssignment(license),
+        })
+          .select('_id branch_name logo store_telephone store_email store_address')
+          .lean();
+        if (!branch) return res.status(403).json({ type: 'error', data: null });
+        return res.status(200).json({
+          type: 'success',
+          data: {
+            active_branch: {
+              branch_id: String(branch._id),
+              branch_name: branch.branch_name || '',
+              branch_logo:
+                branch.logo || require('../constants/users.constants').DEFAULTS.BRANCH_IMAGE,
+              branch_phone: branch.store_telephone || '',
+              branch_email: branch.store_email || '',
+              branch_address: branch.store_address || '',
+            },
+          },
+        });
+      }
       const available = await Branch.find({
         license,
         ...require('../utils/tenant-context').activeAssignment(license),

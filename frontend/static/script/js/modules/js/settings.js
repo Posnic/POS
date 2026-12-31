@@ -2805,11 +2805,11 @@ if ($("#sale_quick_edit").is(":checked")) {
             $("#branch_name option[value='" + branch_id_set + "']").prop("selected", "selected");
             hasher.setHash('branches/new/addbranch');
         } else {
-            var params = {
-                url: 'users/changeBranch',
-                data: JSON.stringify({ branch_no: branch_no })
-            };
-            PosnicPro.post(params, function (response) {
+            if (!PosnicPro.settings.canLeaveSale()) {
+                $('#branch_name').val(PosnicPro.local.get('branch_id_set')).trigger('change.select2');
+                return;
+            }
+            PosnicPro.settings.postBranchChange(branch_no, function (response) {
                 /* 'success', lowercase. This compared against 'Success' for
                    years, so the server switched the session's branch while
                    the client updated NOTHING - settings kept showing the old
@@ -2823,9 +2823,6 @@ if ($("#sale_quick_edit").is(":checked")) {
                     }
                     PosnicPro.settings.viewSettings(branch_no);
                 }
-            }, function (xhr) {
-                var response = jQuery.parseJSON(xhr.responseText);
-                PosnicPro.alert(response.type, response.message);
             });
         }
     },
@@ -2866,12 +2863,66 @@ if ($("#sale_quick_edit").is(":checked")) {
             PosnicPro.alert(response.type, response.message);
         });
     },
+    postBranchChange: function (id, apply) {
+        // The till must not accept a second switch or a scan while the server
+        // and the client may disagree about the active branch.
+        PosnicPro.branchSwitchPending = true;
+        function refused(response) {
+            PosnicPro.branchSwitchPending = false;
+            $('#branch_name').val(PosnicPro.local.get('branch_id_set')).trigger('change.select2');
+            PosnicPro.alert('error', (response && response.message) ||
+                PosnicPro.i18n.t('lang_something_went_wrong_please_try_again', 'Something went wrong. Please try again.'));
+        }
+        var original = String(PosnicPro.local.get('branch_id_set'));
+        function confirmed(response) {
+            PosnicPro.branchSwitchPending = false;
+            PosnicPro.saleBranchRevision = (PosnicPro.saleBranchRevision || 0) + 1;
+            apply(response);
+        }
+        function uncertain() {
+            // Keep scans paused while the till cannot verify its session.
+            swal({
+                title: PosnicPro.i18n.t('lang_switch_branch', 'Switch branch'),
+                text: PosnicPro.i18n.t('lang_connection_interrupted_refresh_to_check_th', 'Connection interrupted. Refresh to check the operation before retrying.'),
+                showCancelButton: true,
+                confirmButtonText: PosnicPro.i18n.t('lang_refresh', 'Refresh'),
+                cancelButtonText: PosnicPro.i18n.t('lang_logout_title', 'Logout'),
+                allowOutsideClick: false, allowEscapeKey: false
+            }).then(checkSession, function (reason) {
+                if (reason === 'cancel') PosnicPro.users.logoutCheck();
+            });
+        }
+        function checkSession() {
+            // The POST may have committed. Never replay it to recover a lost reply.
+            PosnicPro.get({ url: 'users/userBranchSelection', data: { recoverSwitch: 1 }, timeout: 15000 }, function (response) {
+                var active = response && response.type === 'success' && response.data && response.data.active_branch;
+                if (!active || !active.branch_id) return uncertain();
+                if (String(active.branch_id) === String(id)) return confirmed({ type: 'success', data: active });
+                if (String(active.branch_id) === original) return refused();
+                uncertain();
+            }, uncertain);
+        }
+        PosnicPro.post({ url: 'users/changeBranch', timeout: 30000, data: JSON.stringify({ branch_no: id }) }, function (response) {
+            if (response && response.type === 'success') return confirmed(response);
+            if (response && response.type === 'error') return refused(response);
+            checkSession();
+        }, function (xhr) {
+            if (xhr && xhr.status >= 400 && xhr.status < 500 && xhr.status !== 408) return refused(xhr.responseJSON);
+            checkSession();
+        });
+    },
+    canLeaveSale: function () {
+        if (PosnicPro.branchSwitchPending === true || (typeof billingWindowId !== 'undefined' && billingWindowId)) return false;
+        var sales = PosnicPro.sales;
+        // Sales lines are keyed by item or line ID, so array length can be zero.
+        if (!sales || (!sales.submissionInProgress && !(sales.charges || []).length &&
+            !Object.keys(sales.SaleTableLineItems || {}).length)) return true;
+        PosnicPro.alert('warning', PosnicPro.i18n.t('lang_branch_finish_sale', 'Finish or hold the sale before switching branches.'));
+        return false;
+    },
     listBranchName: function (id) {
-        var params = {
-            url: 'users/changeBranch',
-            data: JSON.stringify({ branch_no: id })
-        };
-        PosnicPro.post(params, function (response) {
+        if (!PosnicPro.settings.canLeaveSale()) return;
+        PosnicPro.settings.postBranchChange(id, function (response) {
             if (response.type === 'success') {
                 $("#v-pills-dashboard-tab,#v-pills-sales-tab,#v-pills-inventory-tab,#v-pills-purchase-tab,#v-pills-customer-tab,#v-pills-report-tab,#v-pills-manage-tab,#v-pills-branch-tab").removeClass("active");
                 PosnicPro.local.set("branch_id_set", id);
@@ -2908,7 +2959,7 @@ if ($("#sale_quick_edit").is(":checked")) {
                 PosnicPro.users.userClearForm();
                 PosnicPro.branches.branchClearform();
                 PosnicPro.expenses.expenseClearForm();
-                PosnicPro.sales.clear.cartItems();
+                PosnicPro.sales.clear.cartItems(false);
                 PosnicPro.receivings.resetReceivingsForm();
                 setLocalValue();
                 
@@ -2962,9 +3013,6 @@ if ($("#sale_quick_edit").is(":checked")) {
                 PosnicPro.alert('success', PosnicPro.i18n.t('lang_branch_changed', 'Branch changed'));
             }
             return false;
-        }, function (xhr) {
-            var response = jQuery.parseJSON(xhr.responseText);
-            PosnicPro.alert(response.type, response.message);
         });
     },
     removePopupBranchImage: function () {

@@ -1,4 +1,5 @@
 {
+  "lang_branch_finish_sale": "切换分店前，请先完成销售或挂单。",
   "lang_branch_request_queued": "已在本机排队，同步恢复联网后自动发送。",
   "lang_counter_acknowledge": "确认收到",
   "lang_counter_acknowledged": "已确认收到",
