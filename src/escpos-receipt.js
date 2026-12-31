@@ -930,7 +930,11 @@ function renderSale(sale, options = {}, renderer) {
   if (sale.subTotal != null) r.pair('Subtotal', money(sale.subTotal), rowStyle('subtotal'));
   for (const t of sale.taxes || []) r.pair(t.label, money(t.amount));
   for (const c of sale.charges || []) r.pair(c.name || 'Charge', money(c.amount));
-  if (sale.discount) r.pair('Discount', '-' + money(sale.discount));
+  if (sale.discount) {
+    const rate = Number(sale.discountPercent);
+    const suffix = rate > 0 && rate <= 100 ? ' (' + Number(rate.toFixed(2)) + '%)' : '';
+    r.pair('Discount' + suffix, '-' + money(sale.discount));
+  }
   if (sale.roundOff) r.pair('Round off', money(sale.roundOff));
 
   r.rule('=');

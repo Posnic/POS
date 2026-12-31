@@ -5909,6 +5909,10 @@ PosnicPro.sales.quantity = {
              * floor has to be a gram, not a kilo.
              */
             var current = parseFloat(oldValue);
+            if (PosnicPro.sales.SaleAction === 'add' && !PosnicPro.sales.paymentOnlyMode
+                && PosnicPro.sales.saleProcess !== 'KOT' && current >= 0 && current <= unit.step) {
+                return PosnicPro.sales.removeAddsalesLineRowItems(id);
+            }
             if (isNaN(current)) current = unit.floor;
 
             if (current - unit.step >= unit.floor) {
@@ -7598,6 +7602,10 @@ PosnicPro.sales.calculation = {
         }
         let inputValue = parseFloat($('#extraDisc').text());
         inputValue = !isNaN(inputValue) ? parseFloat($('#extraDisc').text()) : 0;
+        // Display a short percentage while keeping the exact rate for checkout.
+        const shortRate = Number(inputValue.toFixed(2));
+        $('#extraDisc').attr('data-rate-label', !$('#percentIcon').hasClass('d-none') && shortRate !== inputValue ? shortRate + '' : null);
+        $('#sale_pay_error').prop('hidden', true);
         let grand_total = parseFloat($('#grand_total').val());
         let outputVal = grand_total - inputValue;
         if (!$('#percentIcon').hasClass('d-none')) {
@@ -7898,8 +7906,11 @@ PosnicPro.sales.setDefaults = function () {
 
     // Reset extra discount value and icon state when starting from a clean
     // sale so that "Clear Sale" behaves like a brand new sale screen.
-    $('#extraDisc').text(0);
+    $('#extraDisc').removeAttr('data-rate-label').text(0);
     $('#extraDisc').editable('setValue', 0);
+    $('#sale_pay_error').prop('hidden', true);
+    $('.addDisc-hide-show').hide();
+    PosnicPro.sales.syncNotesCellSpan?.();
     $('#percentIcon').addClass('d-none');
     $('#rupeeIcon').removeClass('d-none');
     if (PosnicPro.sales && PosnicPro.sales.extraDiscount) {
@@ -13883,12 +13894,15 @@ $('#tendered_amount').on('keyup keydown', function () {
         return sales.SaleAction === 'add' && !sales.paymentOnlyMode && sales.saleProcess !== 'KOT'
             && !$('#extraDisc').prop('disabled') && !$('#extraDisc').hasClass('editable-disabled') && !$('input#extraDisc').length;
     }
-    $('#bill_discount_adjust').on('click', function () {
-        if (!available() || dialog.open) return;
+    function start() {
+        if (!available() || dialog.open || editing) return false;
         digits = Number(sales.currencyDigits ?? 2);
         scale = 10 ** digits;
         original = snapshot();
-        if (!(original.payable > 0)) return;
+        return original.payable > 0;
+    }
+    $('#bill_discount_adjust').on('click', function () {
+        if (!start()) return;
         $('#bill_current').text(money(original.payable));
         extra.val('');
         target.val(format(original.payable));
@@ -13898,22 +13912,29 @@ $('#tendered_amount').on('keyup keydown', function () {
         dialog.showModal();
         extra.trigger('focus');
     });
-    function preview() {
-        const fromExtra = edited === extra[0];
-        const other = fromExtra ? target : extra;
-        const raw = edited.value.trim().replace(',', '.');
-        const amount = /^(?:\d+|\d*\.\d+)$/.test(raw) && (raw.split('.')[1] || '').length <= digits
+    function parseAmount(raw) {
+        return /^(?:\d+|\d*\.\d+)$/.test(raw) && (raw.split('.')[1] || '').length <= digits
             ? minor(raw) : NaN;
-        const due = fromExtra ? original.payable - amount : amount;
+    }
+    function reduction(due) {
         const availableGoods = minor(original.base - original.promos);
         const fixed = minor(original.base - original.promos + original.fees) - due;
         const valid = Number.isSafeInteger(fixed) && fixed > 0 && fixed <= availableGoods
             && due > 0 && due < original.payable && (!original.round || due % scale === 0);
-        other.val(valid ? format(fromExtra ? due : original.payable - due) : '');
-        $('#bill_combined').text(valid ? money(fixed) : '?');
-        $('#bill_invalid').prop('hidden', valid || !raw);
-        apply.prop('disabled', !valid);
         return valid ? { due, fixed } : null;
+    }
+    function preview() {
+        const fromExtra = edited === extra[0];
+        const other = fromExtra ? target : extra;
+        const raw = edited.value.trim().replace(',', '.');
+        const amount = parseAmount(raw);
+        const due = fromExtra ? original.payable - amount : amount;
+        const change = reduction(due);
+        other.val(change ? format(fromExtra ? due : original.payable - due) : '');
+        $('#bill_combined').text(change ? money(change.fixed) : '?');
+        $('#bill_invalid').prop('hidden', !!change || !raw);
+        apply.prop('disabled', !change);
+        return change;
     }
     extra.add(target).on('input', function () { edited = this; preview(); });
     function setDiscount(value, percent) {
@@ -13922,17 +13943,82 @@ $('#tendered_amount').on('keyup keydown', function () {
         $('#extraDisc').editable('setValue', value).text(value);
         sales.calculation.extraDiscoundCalculation();
     }
+    function commit(change, value, percent) {
+        if (!available() || JSON.stringify(original) !== JSON.stringify(snapshot())) return false;
+        setDiscount(value, percent);
+        if (minor(sales.extraDiscount.sale_new_tot) === change.due) return true;
+        // A dependent charge changed. Never silently accept a different total.
+        setDiscount(original.value, original.percent);
+        return false;
+    }
+    // Inline Pay Total shares the bill calculator's limits, approval path and cart snapshot.
+    const total = $('#sales_new_grand_total');
+    const field = $('#sale_pay_target');
+    const error = $('#sale_pay_error');
+    let editing = false;
+    function finishTotal(cancel) {
+        if (!editing) return;
+        editing = false; // Hiding a focused input also fires blur.
+        const typed = field.val().trim();
+        const raw = /^\d{1,3}(?:,\d{3})+(?:\.\d+)?$/.test(typed) && digits < 3
+            ? typed.replace(/,/g, '') : typed.replace(',', '.');
+        field.prop('hidden', true);
+        total.prop('hidden', false);
+        if (cancel) return;
+        const due = parseAmount(raw);
+        if (due === original.payable) return;
+        const change = reduction(due);
+        if (!change) {
+            error.text($('#bill_invalid').text()).prop('hidden', false);
+            return;
+        }
+        const value = original.percent
+            ? String(Number((change.fixed * 100 / (original.base * scale)).toFixed(10)))
+            : format(change.fixed);
+        if (!commit(change, value, original.percent)) {
+            error.text($('#bill_changed').text()).prop('hidden', false);
+            return;
+        }
+        $('.addDisc-hide-show').show();
+        sales.syncNotesCellSpan?.();
+        const discount = document.getElementById('extraDisc');
+        if (!window.matchMedia?.('(prefers-reduced-motion: reduce)').matches) {
+            discount?.animate?.([{ backgroundColor: 'transparent' }, { backgroundColor: 'rgba(255, 193, 7, .48)', offset: .3 },
+                { backgroundColor: 'transparent' }], { duration: 650 });
+        }
+    }
+    function editTotal() {
+        if (editing || !field.length || !start()) return;
+        editing = true;
+        $('#sales_new_item_name').data('autocomplete')?.hide?.();
+        error.prop('hidden', true);
+        total.prop('hidden', true);
+        field.val(format(original.payable)).prop('hidden', false).trigger('focus').trigger('select');
+    }
+    $('#pay_total_hide, #pay_hide').on('dblclick', editTotal);
+    total.on('keydown', function (event) {
+        if (event.key === 'Enter' || event.key === ' ') {
+            event.preventDefault();
+            event.stopPropagation();
+            editTotal();
+        }
+    });
+    field.on('blur', () => finishTotal(false)).on('keydown keyup keypress', function (event) {
+        event.stopPropagation();
+        if (event.type !== 'keydown' || event.isComposing) return;
+        if (event.key === 'Enter' || event.key === 'Escape') {
+            event.preventDefault();
+            finishTotal(event.key === 'Escape');
+            total.trigger('focus');
+        }
+        // Tab moves focus normally and commits via blur.
+    });
     apply.on('click', function () {
         const change = preview();
         if (!change) return;
-        if (available() && JSON.stringify(original) === JSON.stringify(snapshot())) {
-            setDiscount(format(change.fixed), false);
-            if (minor(sales.extraDiscount.sale_new_tot) === change.due) {
-                dialog.close();
-                return;
-            }
-            // A dependent charge changed. Never silently accept a different total.
-            setDiscount(original.value, original.percent);
+        if (commit(change, format(change.fixed), false)) {
+            dialog.close();
+            return;
         }
         $('#bill_changed').prop('hidden', false);
         extra.add(target).prop('disabled', true);

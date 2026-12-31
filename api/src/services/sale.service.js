@@ -1746,7 +1746,7 @@ const processSale = async (
       license: licenseId,
       sale_extra_discount: round2(salesExtraDiscount, 2),
       extra_discount_type: data.extra_discount_type,
-      extra_discount: round2(extraDiscount, 2),
+      extra_discount: extraDiscount,
       loyalty_redeem_points: loyaltyRedeemPoints,
       loyalty_redeem_value: loyaltyRedeemValue,
       coupon_code: couponCode,

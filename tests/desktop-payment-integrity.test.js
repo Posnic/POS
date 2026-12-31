@@ -482,6 +482,7 @@ function billCalculator(digits = 2) {
   const html = fs.readFileSync(path.join(__dirname, '../frontend/modules/sales_write.html'), 'utf8');
   $('body').append(html.match(/<button [^>]*id="bill_discount_adjust"[\s\S]*?<\/button>/)[0],
     html.match(/<dialog id="bill_discount_dialog"[\s\S]*?<\/dialog>/)[0]);
+  $('#sales_new_grand_total').wrap('<div id="pay_total_hide"></div>').after('<input hidden id="sale_pay_target"><small hidden id="sale_pay_error"></small>');
   const dialog = $('#bill_discount_dialog')[0];
   dialog.showModal = () => { dialog.open = true; };
   dialog.close = () => { dialog.open = false; $(dialog).triggerHandler('close'); };
@@ -566,4 +567,47 @@ test('single-tender counter payment uses the selected method with tables enabled
   sales.saleProcess = 'KOT';
   assert.equal(submit(), '');
   dom.window.close();
+});
+
+function inlineTotal(percent) {
+  const env = billCalculator();
+  const { $, sales, dialog } = env;
+  dialog.close();
+  $('#grand_total').val('1200');
+  $('#extraDisc').text('0');
+  $('#percentIcon').toggleClass('d-none', !percent);
+  sales.calculation.extraDiscoundCalculation();
+  $('#sales_new_grand_total').trigger('dblclick');
+  assert.equal($('#sale_pay_target').val(), '1200.00');
+  return env;
+}
+
+test('Pay Total commits 200 off 1200 once on Enter or blur and retains discount mode', () => {
+  for (const percent of [true, false]) {
+    const { dom, $, sales } = inlineTotal(percent);
+    const input = $('#sale_pay_target').val('1000');
+    if (percent) input.trigger($.Event('keydown', { key: 'Enter' }));
+    input.trigger('blur');
+    assert.equal(sales.extraDiscount.sale_new_tot, 1000);
+    assert.equal($('#percentIcon').hasClass('d-none'), !percent);
+    const value = Number($('#extraDisc').text());
+    assert.equal(Math.round(percent ? value * 12 : value), 200);
+    if (percent) assert.equal($('#extraDisc').attr('data-rate-label'), '16.67');
+    assert.equal(input.prop('hidden'), true);
+    dom.window.close();
+  }
+});
+
+test('Pay Total cancels on Escape and rejects stale carts, increases and malformed values', () => {
+  for (const action of ['escape', 'changed', '1300', '-100', '', '1.234']) {
+    const { dom, $, sales } = inlineTotal(false);
+    const input = $('#sale_pay_target').val('1000');
+    if (action === 'changed') $('#grand_total').val('1500');
+    else if (action === 'escape') input.trigger($.Event('keydown', { key: 'Escape' }));
+    else input.val(action);
+    input.trigger('blur');
+    assert.equal($('#extraDisc').text(), '0');
+    assert.equal(sales.extraDiscount.sale_new_tot, 1200);
+    dom.window.close();
+  }
 });
