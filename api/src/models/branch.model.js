@@ -695,24 +695,50 @@ class BranchModel {
 
       // Resolve links before choosing a session. An empty assignment list
       // means unrestricted. Never restore a removed or unassigned register.
+      const managed = Boolean(process.env.POSNIC_MANAGED_PROFILE);
       let offered = registerData;
       if (
+        managed &&
+        (!user?._id ||
+          !user.license ||
+          branch.disabled === true ||
+          branch.activate === false ||
+          branch.isActive === false ||
+          branch.is_active === false)
+      ) {
+        offered = [];
+      } else if (
         user?._id &&
         user.license &&
-        !accountAuthority.storeManagerType(String(user.usertype || '').toLowerCase())
+        (managed || !accountAuthority.storeManagerType(String(user.usertype || '').toLowerCase()))
       ) {
-        const actor = await this.model.db
-          .collection('users')
-          .findOne(
-            { _id: new Types.ObjectId(user._id), license: new Types.ObjectId(user.license) },
-            { projection: { registers: 1 } }
-          );
+        const actor = await this.model.db.collection('users').findOne(
+          {
+            _id: new Types.ObjectId(user._id),
+            license: new Types.ObjectId(user.license),
+            ...(managed
+              ? {
+                  ...require('../utils/tenant-context').activeAssignment(user.license),
+                  activate: true,
+                  'branch_access.branch_id': { $in: [branch._id, String(branch._id)] },
+                }
+              : {}),
+          },
+          { projection: { registers: 1 } }
+        );
         if (!actor || (actor.registers != null && !Array.isArray(actor.registers))) {
           offered = [];
         } else if (actor.registers?.length) {
           const allowed = new Set(actor.registers.map(registerLinkId));
           offered = registerData.filter((row) => allowed.has(row.register_id));
         }
+      }
+      if (managed && offered.length) {
+        offered = await require('../utils/managed-profile').assignedRegisters(
+          this.model.db,
+          branchId,
+          offered
+        );
       }
       const enabled = branch.cash_register_enable !== false;
       const mine = enabled ? offered.filter((row) => row.resume_session_id) : [];
@@ -1583,15 +1609,15 @@ class BranchModel {
         store_telephone: data.phone?.trim(),
         ...registerUpdate,
 
-        // Settings that might be passed or preserved
-        stock_management: data.stock_management || false,
-        stock_management_log: data.stock_management_log || false,
-        sale_inline_editor: data.sale_inline_editor || false,
-
         updated_by_id: user._id,
         updated_by: user.username,
         updated_date: new Date(),
       };
+
+      // A register-only save must not reset settings managed by another form.
+      for (const key of ['stock_management', 'stock_management_log', 'sale_inline_editor']) {
+        if (data[key] !== undefined) updateData[key] = data[key] || false;
+      }
 
       const branch = await this.model
         .findOneAndUpdate(filter, { $set: updateData }, { new: true, runValidators: true })

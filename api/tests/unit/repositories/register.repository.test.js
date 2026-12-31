@@ -482,7 +482,18 @@ describe('RegisterRepository', () => {
       expect(col.updateOne).toHaveBeenCalledTimes(1);
       expect(col.updateOne).toHaveBeenCalledWith(
         expect.objectContaining({ cashInOutDetail: { $eq: entries } }),
-        { $set: { cashInOutDetail: [entries[1]] }, $currentDate: { updated_date: true } }
+        {
+          $set: { cashInOutDetail: [entries[1]] },
+          $inc: { cashMovementRevision: 1 },
+          $push: {
+            cashMovementVoids: expect.objectContaining({
+              entry: entries[0],
+              type: 'in',
+              revision: 0,
+            }),
+          },
+          $currentDate: { updated_date: true },
+        }
       );
     });
     test('returns error on exception', async () => {
@@ -981,6 +992,30 @@ describe('RegisterRepository', () => {
       current_user: 'Priya',
       lock_device_id: 'device-A',
       lock_acquired_at: new Date('2026-08-18T00:00:00Z'),
+    });
+
+    test('managed tills must still have a prepared assignment before resuming or opening', async () => {
+      const prior = process.env.POSNIC_MANAGED_PROFILE;
+      const check = jest
+        .spyOn(require('../../../src/utils/managed-profile'), 'register')
+        .mockResolvedValue(false);
+      process.env.POSNIC_MANAGED_PROFILE = 'training';
+      try {
+        col.findOne.mockResolvedValue(openSession(FAKE_USER));
+        const resumed = await repo.validateSessionOwner(FAKE_ID, FAKE_USER, 'device-A');
+        expect(resumed.status).toBe(false);
+        const opened = await repo.registeraddInsert({
+          register_Id: FAKE_REG,
+          lock_device_id: 'device-A',
+        });
+        expect(opened.statusCode).toBe(403);
+        expect(check).toHaveBeenCalledTimes(2);
+        expect(col.updateOne).not.toHaveBeenCalled();
+      } finally {
+        check.mockRestore();
+        if (prior === undefined) delete process.env.POSNIC_MANAGED_PROFILE;
+        else process.env.POSNIC_MANAGED_PROFILE = prior;
+      }
     });
 
     test('the current device can save without changing the session', async () => {

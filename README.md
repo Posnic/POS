@@ -38,12 +38,11 @@ Tell us which app you want to try and where to send your invitation.
 
 | Platform | Download |
 | --- | --- |
-| Windows x64 | [Installer](https://github.com/Posnic/POS/releases/download/v1.9.4/Posnic-1.9.4-windows-x64-installer.exe) · [Portable](https://github.com/Posnic/POS/releases/download/v1.9.4/Posnic-1.9.4-windows-x64-portable.exe) |
-| macOS | [Apple silicon](https://github.com/Posnic/POS/releases/download/v1.9.4/Posnic-1.9.4-macos-arm64.dmg) · [Intel](https://github.com/Posnic/POS/releases/download/v1.9.4/Posnic-1.9.4-macos-x64.dmg) |
-| Linux x64 | [AppImage](https://github.com/Posnic/POS/releases/download/v1.9.4/Posnic-1.9.4-linux-x86_64.AppImage) · [Debian / Ubuntu](https://github.com/Posnic/POS/releases/download/v1.9.4/posnic_1.9.4_amd64.deb) · [APT](https://packages.posnic.com) · [Snap Store](https://snapcraft.io/posnic) |
+| Windows x64 | [Installer and portable EXE](https://www.posnic.com/download.html#windows-download) |
+| macOS | [Apple silicon and Intel](https://www.posnic.com/download.html#macos-download) |
+| Linux x64 | [AppImage and Debian / Ubuntu](https://www.posnic.com/download.html#linux-download) · [APT](https://packages.posnic.com) · [Snap Store](https://snapcraft.io/posnic) |
 
-Direct downloads are for [v1.9.4](https://github.com/Posnic/POS/releases/tag/v1.9.4).
-Check files against [SHA256SUMS.txt](https://github.com/Posnic/POS/releases/download/v1.9.4/SHA256SUMS.txt).
+Choose the package for your computer. Check its hash against `SHA256SUMS.txt` on the [matching GitHub release](https://github.com/Posnic/POS/releases).
 
 **Updating an existing Windows shop:** back up first, close Posnic completely,
 then run the installer using the same Windows user and installation location.
@@ -150,8 +149,7 @@ for the bundled setup. See [third-party notices](THIRD-PARTY-NOTICES.md).
 Verify your download against `SHA256SUMS.txt`. For releases that provide an
 artifact-bound SBOM and provenance, follow the [release verification guide](docs/VERIFY_RELEASE.md).
 
-> The v1.9.4 Windows installers are signed and timestamped, and macOS
-> packages are signed and notarized. If the operating system reports an unknown
+> Check the Windows signature and timestamp or macOS signature and notarization. If the operating system reports an unknown
 > publisher, stop and verify the package against the official release before
 > running it. **Linux**: make the `.AppImage` executable, or install the `.deb`.
 
@@ -246,7 +244,7 @@ the free edition worse. This is written down in [GOVERNANCE.md](docs/GOVERNANCE.
 
 [![Tests](https://img.shields.io/badge/tests-9%2C000%2B%20passing-brightgreen)](docs/DEVELOPMENT.md#running-the-tests)
 [![Coverage](https://img.shields.io/badge/coverage-66%25%20statements-yellow)](docs/DEVELOPMENT.md#running-the-tests)
-[![API](https://img.shields.io/badge/REST%20API-1013%20endpoints-blue)](docs/API.md)
+[![API](https://img.shields.io/badge/REST%20API-1014%20endpoints-blue)](docs/API.md)
 
 | | |
 |---|---|
@@ -255,7 +253,7 @@ the free edition worse. This is written down in [GOVERNANCE.md](docs/GOVERNANCE.
 | [Contributor quickstart](docs/CONTRIBUTOR_QUICKSTART.md) | Local setup, test commands, issue map, PR flow and safety rules |
 | [Developer guide](docs/DEVELOPMENT.md) | Setup, tests, conventions, good first issues |
 | [Architecture](docs/ARCHITECTURE.md) | How it fits together, and the parts that bite |
-| [REST API](docs/API.md) | 1013 endpoints, generated from the routes |
+| [REST API](docs/API.md) | 1014 endpoints, generated from the routes |
 | [Hardware](docs/HARDWARE_MATRIX.md) | Printers, scanners, drawers, scales — and how far each claim is checked |
 | [India e-invoicing](docs/INDIA_EINVOICING_DESIGN.md) | Research, readiness inventory and design for GST e-invoicing as an optional feature; no live IRP submission is built |
 | [India GST return gaps](docs/INDIA_GST_RETURNS_GAPS.md) | What the GST reports compute today, measured against GSTR-1, 3B and 9 |

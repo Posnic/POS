@@ -1859,7 +1859,7 @@ PosnicPro = {
                 generation++;
                 counterBox.empty().prop('hidden', true);
             }
-            function loadInbox(before, keyboardPage) {
+            function loadInbox(before, keyboardPage, unanswered, session) {
                 if (!PosnicPro.counterInboxEnabled || !counterBox.length) return;
                 var version = ++generation;
                 function focusPage(target) {
@@ -1870,14 +1870,19 @@ PosnicPro = {
                     var button = $('<button type="button" class="btn btn-sm btn-light">').text(label).appendTo(counterBox).one('click', function (event) {
                         event.stopPropagation();
                         $(this).remove();
-                        if (version === generation) loadInbox(cursor, event.detail === 0);
+                        if (version === generation) loadInbox(cursor, event.detail === 0, unanswered, session || currentSession);
                     });
                     focusPage(button);
                 }
-                PosnicPro.get({url:'registers/counterMessages', data:before ? {before:before,session:currentSession} : {}, quietStatuses:quiet, timeout:15000}, function (reply) {
+                var query = {};
+                if (session) query.session = session;
+                if (before) query.before = before;
+                if (unanswered) query.unanswered = '1';
+                PosnicPro.get({url:'registers/counterMessages', data:query, quietStatuses:quiet, timeout:15000}, function (reply) {
                     if (version !== generation) return;
                     var data = reply.data;
-                    if (!data || !Array.isArray(data.messages) || (before && currentSession !== data.session)) return clearInbox();
+                    if (!data || !Array.isArray(data.messages) || (session && session !== data.session) ||
+                        (unanswered && !data.canFilter)) return clearInbox();
                     currentSession = data.session;
                     var now = new Date();
                     function compactTime(value) {
@@ -1895,7 +1900,28 @@ PosnicPro = {
                             $('<span>').text(updated + ' ').append(compactTime(data.asOf)).appendTo(heading);
                         }
                     }
-                    counterBox.prop('hidden', !before && !data.messages.length);
+                    if (!before && data.canFilter && (unanswered || data.messages.length)) {
+                        var filters = $('<div class="counter-filters" role="group">')
+                            .attr('aria-label', PosnicPro.i18n.t('lang_counter_messages', 'Counter messages')).appendTo(counterBox);
+                        function option(label, onlyNew) {
+                            var active = onlyNew === !!unanswered;
+                            var choice = $('<button type="button">').attr('aria-pressed', String(active))
+                                .text(label).appendTo(filters).on('click', function (event) {
+                                    event.stopPropagation();
+                                    if (active || currentSession !== data.session) return;
+                                    $('<small role="status">').text(PosnicPro.i18n.t('lang_loading_4', 'Loading ...'))
+                                        .appendTo(counterBox.empty());
+                                    loadInbox(null, event.detail === 0, onlyNew, data.session);
+                                });
+                            if (active) focusPage(choice);
+                        }
+                        option(PosnicPro.i18n.t('lang_report_all', 'All'), false);
+                        option(PosnicPro.i18n.t('lang_mark_new', 'New'), true);
+                        if (!data.messages.length) {
+                            $('<small role="status">').text(PosnicPro.i18n.t('lang_no_records', 'No Records')).appendTo(counterBox);
+                        }
+                    }
+                    counterBox.prop('hidden', !before && !unanswered && !data.messages.length);
                     data.messages.forEach(function (message, index) {
                         var row = $('<div class="counter-note" role="group">').appendTo(counterBox);
                         row.prop('hidden', !before && index >= 3);
@@ -1943,6 +1969,20 @@ PosnicPro = {
                             if (!message.closedAt) action(PosnicPro.i18n.t('lang_close', 'Close'),'close');
                         }
                     });
+                    // Only confirm rows revealed by this inbox. A failed receipt can
+                    // wait for the next open without interrupting the cashier.
+                    function confirmDelivery(messages) {
+                        if (version !== generation || document.hidden || currentSession !== data.session) return;
+                        var ids = messages.filter(function (message) {
+                            return message.confirmDelivery === true;
+                        }).map(function (message) { return message.id; });
+                        if (!ids.length) return;
+                        PosnicPro.request({url:'registers/counterMessages',method:'POST',quietStatuses:quiet,timeout:5000,
+                            data:JSON.stringify({session:data.session,action:'deliver',ids:ids})}, function () {}, function (xhr) {
+                            if (version === generation && xhr && !isTemporary(xhr)) denyInbox();
+                        });
+                    }
+                    confirmDelivery(before ? data.messages : data.messages.slice(0, 3));
                     function olderPage() {
                         if (data.next) pageButton(PosnicPro.i18n.t('lang_load_more', 'Load more'), data.next);
                     }
@@ -1954,6 +1994,7 @@ PosnicPro = {
                             if (version !== generation) return;
                             var hidden = counterBox.children('.counter-note[hidden]').prop('hidden', false);
                             more.remove();
+                            confirmDelivery(data.messages.slice(3));
                             olderPage();
                             if (event.detail === 0) hidden.first().attr('tabindex', '-1').trigger('focus');
                         });

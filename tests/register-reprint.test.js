@@ -259,6 +259,24 @@ test('range CSV preserves a signed cash shortage independently of card receipts'
     [138,136.50,-1.50,30,45,82,75]);
   report(null,null);
   assert.deepEqual([row.actualAmount,row.difference],['','']);
+  const core=read('static/script/js/core/PosnicPro.js');
+  const converter=core.slice(core.indexOf('    JSONToCSVConvertor: function'),core.indexOf('    /*Import files*/',core.indexOf('    JSONToCSVConvertor: function')));
+  w.eval('Object.assign(PosnicPro,{'+converter+'});');
+  let download;
+  w.HTMLAnchorElement.prototype.click=function(){download=decodeURI(this.getAttribute('href'));};
+  for (const [currencyCode,digits,scale] of [['JPY',0,1],['GBP',2,100],['KWD',3,1000]]) {
+    w.PosnicPro.registerproductreport.registerproductreportTable('CSV');
+    requests.at(-1).ok({type:'success',data:{
+      common_details:{currencyCode,digits,opening_float:0,transactions:3,refunds:1/scale,collections:2/scale},
+      cash_details:[{cashin_amount:0,cashout_amount:0}],
+      sale_details:[{payment_mode:'Cash',sale_total:10/scale},{payment_mode:'CreditCard',sale_total:20/scale},
+        {payment_mode:'Pending',sale_total:5/scale}],
+    }});
+    const [header,values]=download.slice('data:text/csv;charset=utf-8,'.length).split('\r\n');
+    const cell=name=>values.split(',')[header.split(',').indexOf(name)];
+    assert.deepEqual(['currency','totalSale','paymentReceived','netSale'].map(cell),
+      [JSON.stringify(currencyCode),String(33/scale),String(31/scale),String(30/scale)]);
+  }
 });
 
 test('the visible history row and its export agree on all four reconciliation amounts',t=>{

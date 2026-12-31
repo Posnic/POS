@@ -250,3 +250,61 @@ test('keyboard paging keeps focus through retry without taking it back from chec
   answer(3,'Oldest');
   assert.equal(active(),scanner);
 });
+test('New keeps the register and filter through retry, pagination and a return to All', t => {
+  const { $, calls } = inbox(t);
+  const show = (index, messages, next = null) => calls[index].ok({data:{
+    canFilter:true,session:'shift',next,
+    messages:messages.map(text=>({id:text,text,createdAt:Date.now()})),
+  }});
+  show(0,['First']);
+  const press = label => $('button').filter((_,b)=>b.textContent===label)[0].click();
+  press('New');
+  calls[1].fail({status:503});
+  press('Retry');
+  assert.deepEqual({...calls[2].args.data},{session:'shift',unanswered:'1'});
+  show(2,['Unread'],'cursor');
+  press('Load more');
+  assert.deepEqual({...calls[3].args.data},{session:'shift',unanswered:'1',before:'cursor'});
+  show(3,['Earlier']);
+  assert.equal($('.counter-note').length,2);
+  press('All');
+  assert.deepEqual({...calls[4].args.data},{session:'shift'});
+  show(4,['First']);
+  press('New');
+  show(5,[]);
+  assert.equal($('.counter-note').length,0);
+  assert.equal($('.counter-filters [aria-pressed=true]').text(),'New');
+  press('All');
+  show(6,['First']);
+  assert.equal($('.counter-note p').text(),'First');
+  assert.equal(calls.length,7);
+});
+
+test('an older server or a replacement shift cannot supply a filtered page', t => {
+  const { $, calls, answer } = inbox(t);
+  answer(0,'Legacy');
+  assert.equal($('.counter-filters').length,0);
+  for (const [shift,canFilter] of [['old',false],['new',true]]) {
+    $('#bell').trigger('hidden.bs.dropdown').trigger('shown.bs.dropdown');
+    calls.at(-1).ok({data:{session:'old',canFilter:true,messages:[{text:'Current'}]}});
+    $('.counter-filters button:last')[0].click();
+    calls.at(-1).ok({data:{session:shift,canFilter,messages:[{text:'Unconfirmed'}]}});
+    assert.equal($('section').text(),'');
+  }
+});
+
+test('only revealed counter rows confirm delivery and an interrupted receipt never replies', t => {
+  const { $, calls } = inbox(t);
+  const messages = Array.from({ length: 6 }, (_, index) => ({
+    text: 'Memo ' + index, id: String(index), createdAt: Date.now(), confirmDelivery: index !== 1,
+  }));
+  calls[0].ok({ data: { session: 'shift', messages } });
+  const payload = i => JSON.parse(calls[i].args.data);
+  assert.deepEqual(payload(1), { session: 'shift', action: 'deliver', ids: ['0', '2'] });
+  calls[1].fail({ status: 503 });
+  assert.equal($('.counter-note.is-new').length, 6);
+  $('button:contains("Load more")').trigger('click');
+  assert.deepEqual(payload(2).ids, ['3', '4', '5']);
+  calls[2].fail({ status: 403 });
+  assert.equal($('.counter-note').length, 0);
+});

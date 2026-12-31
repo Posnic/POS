@@ -1166,13 +1166,23 @@ PosnicPro.users = {
         return true;
     },
 
-    selectedRegisterActiveBranchUser: function (id) {
+    selectedRegisterActiveBranchUser: function (id, recover) {
         var params = {
             url: 'branches/userRegisterBranchSelect',
+            quietStatuses: [0, 403, 404, 500, 502, 503, 504],
             data: {id: id}
         };
+        function unavailable() {
+            if (PosnicPro.local.get('branch_id_set') !== id) return;
+            // Reopen the branch picker without retrying a failed request in a loop.
+            if (recover) recover(null);
+            PosnicPro.alert('error', PosnicPro.i18n.t('lang_register_load_failed',
+                'Unable to load this register. No changes were made. Retry, or select an open register from the list.'));
+        }
         PosnicPro.get(params, function (response) {
-            if (response.type === 'success') {
+            if (PosnicPro.local.get('branch_id_set') !== id) return;
+            if (response && response.type === 'success' && response.data &&
+                (response.data.cash_register_enable === false || Array.isArray(response.data.register_data))) {
                 var data = response.data;
                 $('#containerbar_sso').show();
                 $('#login_form').hide();
@@ -1217,12 +1227,9 @@ PosnicPro.users = {
                     window.location = 'dashboard.html#/dashboard';
                 }
             } else {
-                PosnicPro.alert(response.type, response.message);
+                unavailable();
             }
-        }, function (xhr) {
-            var response = jQuery.parseJSON(xhr.responseText);
-            PosnicPro.alert(response.type, response.message);
-        });
+        }, unavailable);
     },
     loginregisterSelectFormSubmit: function () {
         const option = $('#choose_register_model option:selected')[0];
@@ -1367,16 +1374,9 @@ PosnicPro.users = {
             db.saleAutoFocus.put({id: '1', branch_id: response.data.branch_id, addSale: true, editSale: true, holdSale: true});
             db.recevingAutoFocus.put({id: '1', branch_id: response.data.branch_id, addReceiving: true, editReceiving: true});
 
-            db.currentregister.get('1').then(function (data) {
-                if (data.register_status === 'close') {
-                    PosnicPro.users.selectedRegisterActiveBranchUser(response.data.branch_id);
-                } else {
-                    PosnicPro.users.createCookie('loginuser', 'yes', 1);
-                    window.location = 'dashboard.html#/dashboard';
-                }
-            }).catch(function () {
-                PosnicPro.users.selectedRegisterActiveBranchUser(response.data.branch_id);
-            });
+            // The cached drawer can belong to another cashier, branch or till.
+            // Only the selected branch can confirm a resumable session.
+            PosnicPro.users.selectedRegisterActiveBranchUser(response.data.branch_id, recover);
         }, function (xhr) {
             if (recover) {
                 recover(xhr.status === 403 || xhr.status === 404 ? id : null);

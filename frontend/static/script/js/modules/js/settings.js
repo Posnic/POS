@@ -3048,12 +3048,14 @@ loadSelectSettingCountry: function (force) {
             data: { name: 'countries' }
         };
         PosnicPro.get(params, function (response) {
-            countrySelect.empty();
-            suggestions: $.map(response.data['countries'], function (dataItem) {
-                var option;
-                option += '<option value="' + dataItem.value + '" data-setting-id="' + dataItem.id + '">' + dataItem.value + ' </option>';
-                countrySelect.append(option).select2();
+            var options = $.map(response.data['countries'], function (dataItem) {
+                var option = new Option(dataItem.value, dataItem.value);
+                option.setAttribute('data-setting-id', dataItem.id);
+                return option;
             });
+            countrySelect.empty().append(options);
+            // Resolve widths once per picker, never once per country.
+            countrySelect.not('.select2-hidden-accessible').select2();
             countrySelect.val(PosnicPro.local.get("country_setting")).trigger('change.select2');
             ready.resolve();
         }, function (xhr) {
@@ -3110,12 +3112,14 @@ loadSelectSettingCurrency: function (force) {
             url: 'setting/getJSONCurrency'
         };
         PosnicPro.get(params, function (response) {
-            currencySelect.empty();
-            suggestions: $.map(response.data['currency'], function (dataItem) {
-                var option;
-                option += '<option value="' + dataItem.value + '" data-currency-id="' + dataItem.id + '" data-currency-text="' + dataItem.text + '" data-currency-symbol="' + dataItem.symbol + '">' + dataItem.value + ' </option>';
-                currencySelect.append(option).trigger('change');
+            var options = $.map(response.data['currency'], function (dataItem) {
+                var option = new Option(dataItem.value, dataItem.value);
+                option.setAttribute('data-currency-id', dataItem.id);
+                option.setAttribute('data-currency-text', dataItem.text);
+                option.setAttribute('data-currency-symbol', dataItem.symbol);
+                return option;
             });
+            currencySelect.empty().append(options);
             currencySelect.val(PosnicPro.local.get("currency_setting")).trigger('change.select2');
             currencySelect.off('select2:select.settingCurrency').on('select2:select.settingCurrency', function (e) {
                 let data = e.params.data;
@@ -3154,12 +3158,12 @@ loadSelectSettingCurrency: function (force) {
             url: 'setting/getJSONTimeZone'
         };
         PosnicPro.get(params, function (response) {
-            timezoneSelect.empty();
-            suggestions: $.map(response.data, function (dataItem) {
-                var options;
-                options += '<option value="' + dataItem.text + '" data-timezone-name="' + dataItem.text + '">' + dataItem.value + ' </option>';
-                timezoneSelect.append(options).trigger('change');
+            var options = $.map(response.data, function (dataItem) {
+                var option = new Option(dataItem.value, dataItem.text);
+                option.setAttribute('data-timezone-name', dataItem.text);
+                return option;
             });
+            timezoneSelect.empty().append(options);
             let timezone = PosnicPro.timeZone();
             timezoneSelect.val(timezone).trigger('change.select2');
             ready.resolve();
@@ -6533,8 +6537,15 @@ PosnicPro.features = {
         }
         if (hasWanted) {
             el.val(wanted);
+        } else if (selector === '#feature_intro_currency') {
+            // An ISO code can be stored instead of the full currency label.
+            // A symbol alone cannot distinguish USD from CAD, for example.
+            var match = el.find('option').filter(function () {
+                return /^[A-Z]{3}$/.test(wanted) && $(this).attr('data-currency-text') === wanted;
+            }).first();
+            el.val(match.length ? match.val() : null);
         }
-        if (!el.val() && el.find('option').length) {
+        if (selector !== '#feature_intro_currency' && !el.val() && el.find('option').length) {
             el.prop('selectedIndex', 0);
         }
         PosnicPro.features.enhanceIntroSelect(selector);
@@ -6601,7 +6612,7 @@ PosnicPro.features = {
     },
 
     loadIntroCurrencies: function () {
-        var selected = PosnicPro.features._value($('#currency_setting').val(), PosnicPro.local.get('currency_setting'));
+        var selected = PosnicPro.features._value(PosnicPro.local.get('currency_setting'), $('#currency_setting').val());
         if (PosnicPro.features.copyIntroOptions('#currency_setting', '#feature_intro_currency', selected)) {
             return;
         }
@@ -6651,9 +6662,14 @@ PosnicPro.features = {
         PosnicPro.features.loadIntroCurrencies();
         PosnicPro.features.loadIntroTimezones();
         PosnicPro.features.loadIntroDates();
-        window.setTimeout(function () {
-            PosnicPro.features._introLocaleSnapshot = JSON.stringify(PosnicPro.features.readIntroLocale());
-        }, 0);
+        // Reference lists finish asynchronously. A populated option is not an edit.
+        PosnicPro.features._introLocaleEdited = false;
+        PosnicPro.features._introCurrencyEdited = false;
+        $('#feature_intro_country, #feature_intro_state, #feature_intro_currency, #feature_intro_timezone, #feature_intro_date')
+            .off('change.introLocale').on('change.introLocale', function () {
+                PosnicPro.features._introLocaleEdited = true;
+                if (this.id === 'feature_intro_currency') PosnicPro.features._introCurrencyEdited = true;
+            });
     },
 
     readIntroLocale: function () {
@@ -6730,11 +6746,16 @@ PosnicPro.features = {
         PosnicPro.features.saveIntroLocaleFields(done, fail);
     },
     saveIntroLocaleFields: function (done, fail) {
-        var locale = PosnicPro.features.readIntroLocale();
-        var snapshot = JSON.stringify(locale);
-        if (snapshot === PosnicPro.features._introLocaleSnapshot) {
+        if (!PosnicPro.features._introLocaleEdited) {
             done();
             return;
+        }
+        var locale = PosnicPro.features.readIntroLocale();
+        if (!PosnicPro.features._introCurrencyEdited) {
+            delete locale.currency_setting;
+            delete locale.currencyText;
+            delete locale.currencyTextname;
+            delete locale.currency_type;
         }
         PosnicPro.put({
             url: 'setting/starterLocale',
@@ -6742,7 +6763,8 @@ PosnicPro.features = {
         }, function (response) {
             if (response.type === 'success') {
                 PosnicPro.features.applyIntroLocale(response.data, locale);
-                PosnicPro.features._introLocaleSnapshot = snapshot;
+                PosnicPro.features._introLocaleEdited = false;
+                PosnicPro.features._introCurrencyEdited = false;
                 done();
             } else {
                 fail(response.message || 'Could not save starter settings');
@@ -8536,19 +8558,17 @@ PosnicPro.settings.syncDemoDataAfterSave = function (nowOnArg) {
 
 PosnicPro.settings.installIntroSamples = function (options) {
     PosnicPro.settings.demoProgress.open(options.title, options);
-    PosnicPro.post({ url: 'items/demo', data: JSON.stringify({}) }, function (response) {
+    // Older servers return 400 for an existing pack. Let this callback handle
+    // validation errors once, before the shared request handler shows a toast.
+    PosnicPro.post({ url: 'items/demo', data: JSON.stringify({keepExisting: true}), quietStatuses: [400] }, function (response) {
         PosnicPro.settings.demoProgress.close(response.message, response.type === 'success');
     }, function (xhr) {
-        var resp = {};
-        try { resp = JSON.parse(xhr.responseText); } catch (e) { /* plain */ }
-        /*
-         * "Already here" is the ordinary case - the switch only hides, so the
-         * rows are usually still there. Closing quietly is right: the shop
-         * asked to see the samples and they are about to, which is the answer
-         * they wanted.
-         */
-        var msg = resp.message || '';
-        var harmless = /already/i.test(msg);
+        var resp = xhr.responseJSON;
+        if (!resp) {
+            try { resp = JSON.parse(xhr.responseText); } catch (e) { /* plain */ }
+        }
+        var msg = (resp && resp.message) || '';
+        var harmless = xhr.status === 400 && msg === 'The sample data is already here - switch Demo Data on to see it.';
         PosnicPro.settings.demoProgress.close(harmless ? null : (msg || 'Could not add the sample data'), harmless);
     });
 };

@@ -18,6 +18,16 @@ describe('errorHandler middleware', () => {
     console.error.mockRestore();
   });
 
+  test('late errors are delegated without attempting another response', () => {
+    const res = { headersSent: true, status: jest.fn().mockReturnThis(), json: jest.fn() };
+    const next = jest.fn();
+    const failure = new Error('late failure');
+    errorHandler.errorHandler(failure, { originalUrl: '/api/test' }, res, next);
+    expect(next).toHaveBeenCalledWith(failure);
+    expect(res.status).not.toHaveBeenCalled();
+    expect(res.json).not.toHaveBeenCalled();
+  });
+
   test('notFoundHandler returns api json for api path', () => {
     const res = { status: jest.fn().mockReturnThis(), json: jest.fn() };
     errorHandler.notFoundHandler({ originalUrl: '/api/test' }, res, jest.fn());

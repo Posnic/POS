@@ -720,6 +720,9 @@
             color: #888;
             margin-top: 5px;
         }
+        #stepCloud:has(#interruptedSetup:not([hidden])) :is(#pairDetails, #customServerDetails),
+        #stepCloud #interruptedSetup:not([hidden]) ~ * { display: none !important; }
+        #stepCloud #resumeShopList { margin-top: 16px; }
     </style>
     <link rel="stylesheet" href="window-theme.css">
     <link rel="stylesheet" href="desktop-design.css">
@@ -842,6 +845,11 @@
 <h2>Your shop. Connected.</h2>
 <p class="note">Connect this till to your shop and keep selling online or offline.</p>
 </div><div class="account-panel">
+<div id="interruptedSetup" hidden>
+<button class="primary cursor-interaction" id="resumeSetupBtn" type="button">Resume branch setup</button>
+<p class="account-help">Posnic will check this till’s approval before resuming the download.</p>
+<button type="button" class="btn secondary" id="resumeShopList">Shops on this computer</button>
+</div>
 <p class="account-label">Already have a Posnic account?</p>
 <button class="primary cursor-interaction" id="browserSignInBtn" type="button">Sign in with browser <svg xmlns="http://www.w3.org/2000/svg" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" data-lucide="arrow-up-right" aria-hidden="true" class="lucide lucide-arrow-up-right"><path d="M7 7h10v10"></path><path d="M7 17 17 7"></path></svg></button>
 <p class="account-help">Sign in securely, then approve this computer.</p>
@@ -1760,7 +1768,17 @@ const form = document.getElementById('installForm');
         });
 
         let resumeCloudDownload = false;
+        window.electronAPI?.cloud?.status?.(true).then(state => {
+            if (state?.interrupted) {
+                document.getElementById('interruptedSetup').hidden = false;
+                document.querySelector('#stepCloud h2').textContent = 'Finish setting up this till';
+                document.querySelector('#stepCloud .note').textContent = 'Resume the download for the branches approved for this till.';
+            }
+        }).catch(() => {});
+        document.getElementById('resumeShopList').addEventListener('click', () => window.electronAPI.cloud.manageShops());
+        document.getElementById('resumeSetupBtn').addEventListener('click', () => runCloudSetup(() => window.electronAPI.cloud.resume()));
         async function runCloudSetup(connect, browser = false) {
+            const resumeSetupBtn = document.getElementById('resumeSetupBtn');
             const btn = document.getElementById('cloudConnectBtn');
             const backBtn = document.getElementById('cloudBackBtn');
             const pairBtn = document.getElementById('pairBtn');
@@ -1770,6 +1788,8 @@ const form = document.getElementById('installForm');
             if (btn.disabled) return;
             window.showCloudConflict(null);
             btn.disabled = backBtn.disabled = pairBtn.disabled = true;
+            resumeSetupBtn.disabled = true;
+            document.getElementById('resumeShopList').disabled = true;
             document.getElementById('browserSignInBtn').disabled = true;
             document.getElementById('cloudSignupLink').disabled = true;
             document.getElementById('customServerBtn').disabled = true;
@@ -1777,10 +1797,14 @@ const form = document.getElementById('installForm');
             errorBox.style.display = 'none';
             progress.style.display = 'block';
             progressText.textContent = browser && !resumeCloudDownload ? 'Waiting for browser approval…' : 'Connecting and preparing cloud sync…';
+            document.getElementById('cloudProgressSub').textContent = '';
+            document.getElementById('cloudProgBar').style.width = '2%';
             let poll;
             function failed(message) {
                 clearTimeout(poll);
                 btn.disabled = backBtn.disabled = pairBtn.disabled = false;
+                resumeSetupBtn.disabled = false;
+                document.getElementById('resumeShopList').disabled = false;
                 document.getElementById('browserSignInBtn').disabled = false;
                 document.getElementById('cloudSignupLink').disabled = false;
                 document.getElementById('customServerBtn').disabled = false;
@@ -1791,9 +1815,10 @@ const form = document.getElementById('installForm');
             }
             try {
                 const result = await (resumeCloudDownload ? window.electronAPI.cloud.resume() : connect());
-                window.showCloudConflict(result);
+                if (document.getElementById('interruptedSetup').hidden) window.showCloudConflict(result);
                 document.getElementById('browserWait').style.display = 'none';
                 resumeCloudDownload = !!(result && (result.ok || result.canResume));
+                if (result?.canResume) document.getElementById('interruptedSetup').hidden = false;
                 if (!result || !result.ok) {
                     failed((result && result.error) || 'Cloud setup failed. Please retry.');
                     return;
@@ -1809,6 +1834,12 @@ const form = document.getElementById('installForm');
               try {
                 const status = await window.electronAPI.cloud.status();
                 const sync = status && status.sync;
+                if (sync && !sync.cloudPaused && (sync.registerConflict || sync.failureKind === 'register_conflict')) {
+                    failed(sync.registerConflict?.incompatible
+                        ? 'Register sync is paused. Ask the owner to update the sync service, then retry.'
+                        : 'Register conflict. Review the shift before resuming.');
+                    return;
+                }
                 if (sync && sync.initialSyncComplete) {
                     clearTimeout(poll);
                     // Guard: an empty cloud account (no store yet) must not
@@ -1839,15 +1870,23 @@ const form = document.getElementById('installForm');
                         'Resolve the conflict and retry. Reference: ' + (conflict.documentId || 'unknown'));
                     return;
                 }
+                document.getElementById('cloudProgressSub').textContent = '';
+                document.getElementById('cloudProgBar').style.width = '2%';
                 if (sync && sync.lastError) {
                     progressText.textContent = 'Waiting for connection… (' + sync.lastError + ')';
                 } else if (sync && sync.initialProgress) {
                     const p = sync.initialProgress;
-                    document.getElementById('cloudProgBar').style.width = Math.max(2, p.percent) + '%';
-                    progressText.textContent = 'Downloading your data… ' + p.percent + '%';
-                    const mb = p.cloudBytes ? ' (~' + (p.cloudBytes / 1048576).toFixed(1) + ' MB total)' : '';
-                    document.getElementById('cloudProgressSub').textContent =
-                        p.localDocs.toLocaleString() + ' of ' + p.cloudDocs.toLocaleString() + ' records' + mb;
+                    if (Number.isSafeInteger(p.localDocs) && p.localDocs >= 0 &&
+                        Number.isSafeInteger(p.cloudDocs) && p.localDocs < p.cloudDocs &&
+                        Number.isFinite(p.percent) && p.percent >= 0 && p.percent < 100) {
+                        document.getElementById('cloudProgBar').style.width = Math.max(2, p.percent) + '%';
+                        progressText.textContent = 'Downloading your data… ' + p.percent + '%';
+                        const mb = p.cloudBytes ? ' (~' + (p.cloudBytes / 1048576).toFixed(1) + ' MB total)' : '';
+                        document.getElementById('cloudProgressSub').textContent =
+                            p.localDocs.toLocaleString() + ' of ' + p.cloudDocs.toLocaleString() + ' records' + mb;
+                    } else {
+                        progressText.textContent = 'Connected. Downloading your data from the cloud…';
+                    }
                 } else if (sync && sync.last_batch) {
                     progressText.textContent = 'Downloading your data… (' + ((sync.last_batch.pulled || 0) + (sync.last_realtime?.pulled || 0)) + ' records so far)';
                 }

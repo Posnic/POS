@@ -24,7 +24,7 @@ jest.mock('../../../src/models/branch.model', () => {
     getBranchDetails: jest.fn(),
     getBranchRegisterList: jest.fn(),
     exportBranchOrder: jest.fn(),
-    model: { findById: jest.fn(), findOne: jest.fn() },
+    model: { findById: jest.fn(), findOne: jest.fn(), find: jest.fn() },
   };
   return {
     BranchModel: jest.fn(() => instance),
@@ -633,6 +633,48 @@ describe('BranchesController — getBranchList', () => {
     select: jest.fn().mockReturnValue({
       lean: jest.fn().mockResolvedValue(data),
     }),
+  });
+
+  test.each(['staff', 'super_admin'])('loads current active branches for %s', async (usertype) => {
+    const license = '1'.repeat(24);
+    const ids = ['a', 'b', 'c'].map((c) => c.repeat(24));
+    const previous = process.env.POSNIC_SESSION_BRANCH_LICENSE;
+    process.env.POSNIC_SESSION_BRANCH_LICENSE = license;
+    try {
+      User.findById.mockReturnValue(
+        chainSelectLean({
+          branch_access: ids.map((branch_id) => ({ branch_id, branch_name: 'Old' })),
+        })
+      );
+      bm.model.find.mockReturnValue({
+        lean: async () => [
+          { _id: ids[2], branch_name: 'Central' },
+          { _id: ids[0], branch_name: 'North' },
+        ],
+      });
+      const res = mockRes();
+      await ctrl.getBranchList(mockReq({ user: { _id: 'user001', usertype, license } }), res);
+      expect(res.status).toHaveBeenCalledWith(200);
+      const query = bm.model.find.mock.calls[0][0];
+      expect(String(query.license)).toBe(license);
+      expect(query).toMatchObject({
+        disabled: { $ne: true },
+        activate: { $ne: false },
+        isActive: { $ne: false },
+        is_active: { $ne: false },
+      });
+      const names = res.json.mock.calls[0][0].data.map((row) => row.branch_name);
+      if (usertype === 'staff') {
+        expect(query._id.$in.map(String)).toEqual(ids);
+        expect(names).toEqual(['North', 'Central']);
+      } else {
+        expect(query._id).toBeUndefined();
+        expect(names).toEqual(['Central', 'North']);
+      }
+    } finally {
+      if (previous === undefined) delete process.env.POSNIC_SESSION_BRANCH_LICENSE;
+      else process.env.POSNIC_SESSION_BRANCH_LICENSE = previous;
+    }
   });
 
   test('returns 200 with mapped branch list', async () => {

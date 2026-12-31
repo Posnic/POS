@@ -89,6 +89,30 @@ test('a sync refresh cannot lose a cashier reply or undo another response', asyn
       assert.equal(answers.filter((answer) => answer?.queued).length, 1);
       assert.equal((await sync.findOne(scope)).responses.length, 1);
     });
+    await t.test(
+      'unanswered pages skip closed, acknowledged and locally queued replies',
+      async () => {
+        const make = (n) => ({ ...message, id: String(n).padStart(24, '0') });
+        const messages = Array.from({ length: 24 }, (_, i) => make(24 - i));
+        messages[0].closedAt = Date.now();
+        messages[1].acknowledgedAt = Date.now();
+        await sync.updateOne(scope, {
+          $set: { messages, responses: [{ id: make(22).id, action: 'close' }] },
+        });
+        const read = (query) => cached(sync, { method: 'GET', query }, bound, key, session, actor);
+        const page = await read({ unanswered: '1' });
+        assert.equal(page.messages.length, 20);
+        assert.equal(page.messages[0].id, make(21).id);
+        assert.equal(page.next, make(2).id);
+        const last = await read({ unanswered: '1', before: page.next, session });
+        assert.deepEqual(
+          last.messages.map((m) => m.id),
+          [make(1).id]
+        );
+        assert.equal(last.next, null);
+        assert.equal((await read({})).messages[0].id, make(24).id);
+      }
+    );
     await t.test('a closed message can still be acknowledged once', async () => {
       await run('acknowledge', { 'messages.0.closedAt': Date.now() }, true);
       assert.equal(await send(sync, 'acknowledge'), null);

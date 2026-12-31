@@ -808,7 +808,7 @@ class DashboardModel extends BaseModel {
         ? this.getCollection('branches').then((collection) =>
             collection.findOne(
               { _id: branch_id, license },
-              { projection: { number_format: 1, country: 1, sortname: 1 } }
+              { projection: { number_format: 1, country: 1, sortname: 1, country_id: 1 } }
             )
           )
         : null;
@@ -875,6 +875,7 @@ class DashboardModel extends BaseModel {
         total_tax: round(tax),
         total_cash: round(cash),
         total_upi: round(upi),
+        show_upi: upi !== 0 || require('../utils/branch-country')(branch || {}) === 'IN',
         total_card: round(card),
       };
     }
