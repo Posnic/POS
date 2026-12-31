@@ -271,7 +271,8 @@ test('sale guide filters live actions, protects the cart and respects permission
   try {
     const d = w.document;
     const $ = w.$ = w.jQuery = require('jquery')(w);
-    $.expr.pseudos.visible = el => ['sales_new_customer_name', 'sale_add_discount'].includes(el.id);
+    let discountTarget = 'sale_add_discount';
+    $.expr.pseudos.visible = el => ['sales_new_customer_name', discountTarget].includes(el.id);
     const dialog = d.querySelector('#sale_keys');
     dialog.showModal = () => { dialog.open = true; };
     dialog.close = () => { dialog.open = false; };
@@ -295,6 +296,13 @@ test('sale guide filters live actions, protects the cart and respects permission
     assert.equal(discounts, 0);
     press('5');
     assert.equal(discounts, 1);
+    discountTarget = 'extraDisc';
+    let edits = 0;
+    $('a#extraDisc').on('click', event => { event.preventDefault(); edits++; });
+    press('5');
+    assert.equal(edits, 1);
+    assert.equal(discounts, 1);
+    discountTarget = 'sale_add_discount';
     press('/');
     assert.ok(dialog.open);
     assert.doesNotMatch(dialog.textContent, /Add customer|Quick sale/);

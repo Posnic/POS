@@ -7410,6 +7410,7 @@ $(document).on('click', '#sale_add_discount', function () {
     // same discount_apply rail runs here explicitly.
     var open = function () {
         $('.addDisc-hide-show').show();
+        PosnicPro.sales.syncNotesCellSpan?.();
         setTimeout(function () {
             var discount = $('#extraDisc');
             // X-editable moves the caret to the end after emitting shown.
@@ -13217,6 +13218,7 @@ PosnicPro.sales.syncNotesCellSpan = function () {
     var $cell = $('#payment_note');
     if (!$cell.length) { return; }
     var extraVisible = $('.add-disc-row').is(':visible');
+    $('#sale_add_discount').toggle(!extraVisible);
     $cell.attr('rowspan', extraVisible ? 3 : 2);
     PosnicPro.sales.syncDiscountNoteChip(extraVisible);
 };
@@ -13261,9 +13263,6 @@ PosnicPro.sales.syncDiscountNoteChip = function (hasDiscount) {
 
     if (PosnicPro.sales.syncActionTooltips) { PosnicPro.sales.syncActionTooltips(); }
 };
-$(document).on('click', '#sale_add_discount', function () {
-    setTimeout(function () { PosnicPro.sales.syncNotesCellSpan(); }, 80);
-});
 /* Removing a discount hides the row again, and typing a note changes the
    chip from "Add" to "Edit", so both are followed rather than only the add. */
 $(document).on('click', '.add-disc-row .remove-discount, #sale_remove_discount', function () {

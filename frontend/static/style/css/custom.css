@@ -3671,7 +3671,7 @@ tr[data-sale-edit]:focus-visible { outline:2px solid var(--theme-primary-color,#
 
 /* Totals column: tighter rows, labels on one line */
 td.payable-total, td.pay_amount_total, td.discount-percentage-line-heigth { padding-top: 7px !important; padding-bottom: 7px !important; }
-.add-disc-row .discount-label .label-text { white-space: nowrap; font-size: 14px; }
+.add-disc-row .discount-label .label-text { white-space: normal; overflow-wrap: anywhere; font-size: 14px; }
 
 /* The additional-discount currency/percent switch looks like the button
    it is - bordered, hoverable, with its tooltip explaining the flip */
