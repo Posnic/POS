@@ -58,7 +58,7 @@ test('removing a discount is followed too, not only adding one', () => {
 });
 
 test('Add discount is available only while the Bill Discount editor is hidden', () => {
-  assert.equal((html.match(/class="lang_bill_discount">Bill Discount/g) || []).length, 2);
+  assert.equal((html.match(/class="lang_bill_discount">Bill Discount/g) || []).length, 3);
   const app = { sales: { syncDiscountNoteChip() {} } };
   let row = false, chip;
   const $ = selector => ({

@@ -502,38 +502,32 @@
                                                 <!-- LEFT: Discount Note -->
 
                                                 <!-- MIDDLE: Bill Discount label -->
-                                                <td class="discount-label text-center">
+                                                <td colspan="2" class="discount-input">
+                                                  <div class="bill-discount-line">
+                                                  <div class="discount-label">
                                                     <span class="label-text"><lang class="lang_bill_discount">Bill Discount</lang></span>
                                                     <button type="button" id="bill_discount_adjust" hidden aria-haspopup="dialog"
-                                                        class="btn btn-sm btn-outline-primary px-2 py-1" style="min-width:32px" title="Extra discount" data-t-title="lang_extra_discount">
-                                                        <span aria-hidden="true">+</span><span style="position:absolute;clip-path:inset(50%);width:1px;height:1px;overflow:hidden"><lang class="lang_extra_discount">Extra discount</lang></span>
+                                                        class="btn btn-sm bill-increase" title="Extra discount" data-t-title="lang_extra_discount">
+                                                        <lang class="lang_increase">Increase</lang>
                                                     </button>
-                                                </td>
-
-                                                <!-- RIGHT: Bill Discount input -->
-                                                <td class="discount-input">
-                                                    <div class="inline-container pull-right">
-                                                        <!-- Neutral, not red. These switch the discount between percent and
-                                                             rupees - a MODE, not a destructive act - and red is reserved
-                                                             for destructive on this screen (owner: "you can pick standard
-                                                             stuff"). The affordance is the bordered box and its hover,
-                                                             not the tint. -->
-                                                        <span id="percentIcon"
+                                                  </div>
+                                                    <div class="inline-container bill-value">
+                                                        <button type="button" id="percentIcon"
                                                             class="icon text-muted toggle-icon d-none"
-                                                            title="Change to percentage discount" data-t-title="lang_change_to_percentage_discount"
-                                                            style="cursor: pointer;" aria-hidden="true">
+                                                            title="Fixed Amount" data-t-title="lang_fixed_amount"
+                                                            style="cursor: pointer;">
                                                             %
-                                                        </span>
-                                                        <span id="rupeeIcon" class="icon text-muted toggle-icon"
-                                                            title="Change to rupee discount" data-t-title="lang_change_to_rupee_discount" style="cursor: pointer;"
-                                                            aria-hidden="true">
+                                                        </button>
+                                                        <button type="button" id="rupeeIcon" class="icon text-muted toggle-icon"
+                                                            title="Change to percentage discount" data-t-title="lang_change_to_percentage_discount" style="cursor: pointer;">
                                                             <span class="display-currency">₹</span>
-                                                        </span>
+                                                        </button>
                                                         <a href="#" id="extraDisc" name="extraDiscVal"
-                                                            title="Edit Discount" data-t-title="lang_edit_discount" class="text-danger">
+                                                            title="Edit Discount" data-t-title="lang_edit_discount">
                                                             0.00
                                                         </a>
                                                     </div>
+                                                  </div>
                                                 </td>
                                             </tr>
 
@@ -1228,20 +1222,23 @@
 </div>
 
 <dialog id="bill_discount_dialog" aria-labelledby="bill_discount_title" class="border-0 rounded shadow p-4" style="width: 370px; max-width: 94vw">
-    <h5 id="bill_discount_title"><lang class="lang_extra_discount">Extra discount</lang></h5>
+    <h5 id="bill_discount_title"><lang class="lang_bill_discount">Bill Discount</lang></h5>
     <div class="d-flex justify-content-between mb-3">
-        <lang class="lang_current">Current</lang><strong id="bill_current"></strong>
+        <span><lang class="lang_paytotal_title">Pay Total</lang> (<lang class="lang_current">Current</lang>)</span><strong id="bill_current"></strong>
     </div>
-    <label for="bill_extra"><lang class="lang_extra_discount">Extra discount</lang></label>
+    <label for="bill_extra">+ <lang class="lang_extra_discount">Extra discount</lang></label>
     <input id="bill_extra" class="form-control mb-3" inputmode="decimal" autocomplete="off" autofocus>
-    <label for="bill_target"><lang class="lang_grand_total">Grand Total</lang></label>
+    <label for="bill_target"><lang class="lang_paytotal_title">Pay Total</lang></label>
     <input id="bill_target" class="form-control mb-3" inputmode="decimal" autocomplete="off">
     <div aria-live="polite" class="border-top pt-3 mb-3">
         <div class="d-flex justify-content-between">
             <lang class="lang_bill_discount">Bill Discount</lang>
             <strong id="bill_combined"></strong>
         </div>
-        <small class="text-muted"><lang class="lang_fixed_amount">Fixed Amount</lang></small>
+        <div class="d-flex justify-content-between gap-2 flex-wrap small text-muted">
+            <lang class="lang_fixed_amount">Fixed Amount</lang>
+            <bdi id="bill_equation" dir="ltr"></bdi>
+        </div>
         <div class="text-danger" id="bill_invalid" hidden><lang class="lang_enter_a_valid_amount">Enter a valid amount.</lang></div>
         <div class="text-danger" id="bill_changed" hidden><lang class="lang_bill_discount_changed">The bill changed. Close and try again.</lang></div>
     </div>
