@@ -520,6 +520,7 @@ async function ingest(req, dependencies = {}) {
     fail('Sale belongs to another staff member.', 403);
   if (intent && intent.digest !== digest)
     fail('This sale identity was already used for different data.', 409);
+  if (intent && Object.hasOwn(intent, 'policyReview')) fail('Check this payment at the till.', 409);
   if (intent?.state === 'complete') return intent.ack;
   if (!intent) {
     if (
@@ -596,13 +597,29 @@ async function ingest(req, dependencies = {}) {
     } catch (e) {
       if (e.code !== 11000) throw e;
       intent = await journal.findOne({ _id: key });
-      if (intent.digest !== digest) fail('Sale identity conflict.', 409);
+      if (!intent || intent.digest !== digest || id(intent.userId) !== id(c.userId))
+        fail('Sale identity conflict.', 409);
+      if (Object.hasOwn(intent, 'policyReview')) fail('Check this payment at the till.', 409);
+      if (intent.state === 'complete') return intent.ack;
     }
   }
   await finish(req.db, intent, c, dependencies);
   return intent.ack;
 }
 async function finish(db, intent, c, deps = {}) {
+  const journal = db.collection('mobile_sales');
+  const identity = {
+    _id: intent._id,
+    digest: intent.digest,
+    userId: c.userId,
+    branchId: c.branchId,
+    license: c.license,
+    serverId: intent.serverId,
+    policyReview: { $exists: false },
+  };
+  const current = await journal.findOne(identity, { projection: { state: 1 } });
+  if (current?.state === 'complete') return;
+  if (current?.state !== 'pending') fail('Check this payment at the till.', 409);
   const Sale = deps.Sale || require('../models/sale.model');
   const repository = deps.repository || require('../repositories/sale.repository');
   const sale = intent.sale;
@@ -816,9 +833,16 @@ async function finish(db, intent, c, deps = {}) {
     }
   }
   if (deps.afterEffects) await deps.afterEffects();
-  await db
-    .collection('mobile_sales')
-    .updateOne({ _id: intent._id }, { $set: { state: 'complete', completed: new Date() } });
+  // Recovery and a second handset request can race. Only acknowledge the
+  // original unheld journal, including when another worker completed it.
+  const result = await journal.updateOne(
+    { ...identity, state: 'pending' },
+    { $set: { state: 'complete', completed: new Date() } }
+  );
+  if (!result.matchedCount) {
+    if (await journal.findOne({ ...identity, state: 'complete' }, { projection: { _id: 1 } })) return;
+    fail('Check this payment at the till.', 409);
+  }
   try {
     require('../sync/outbox').enqueue({
       collection: 'sales',
@@ -906,7 +930,13 @@ async function receipts(req) {
         !Number.isFinite(Date.parse(before.split('|')[0]))))
   )
     fail('Invalid receipt search.', 400);
-  const filter = { license: c.license, branchId: c.branchId, userId: c.userId, state: 'complete' };
+  const filter = {
+    license: c.license,
+    branchId: c.branchId,
+    userId: c.userId,
+    state: 'complete',
+    policyReview: { $exists: false },
+  };
   if (before) {
     const [time, key] = before.split('|');
     filter.$and = [
@@ -1050,6 +1080,7 @@ async function deliveryStatus(req) {
       branchId: c.branchId,
       userId: c.userId,
       state: 'complete',
+      policyReview: { $exists: false },
       _id: {
         $in: ids.map((localId) =>
           hash([id(c.license), id(c.branchId), req.handsetDevice, localId].join(':'))
