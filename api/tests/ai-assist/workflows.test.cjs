@@ -10417,6 +10417,40 @@ async function excelPreview(book, status=200){
   const data=Buffer.from(await book.xlsx.writeBuffer()).toString('base64');
   return post('files/preview',{extension:'xlsx',data},{status});
 }
+test('Excel stock location changes require review and preserve intervening shelf edits',async()=>{
+  const book=new (require('exceljs').Workbook)();
+  const sheet=await book.csv.readFile(path.resolve(__dirname,'../../../frontend/static/Import_sample_files/items.csv'),{map:v=>v});
+  sheet.spliceRows(3,sheet.rowCount-2);
+  const location=sheet.getRow(2).getCell(sheet.getRow(1).values.indexOf('stock_locations'));
+  const items=db.collection('items'),query={...scope,itemid:'V23-128'};
+  const first=await excelPreview(book);
+  assert.deepEqual(first.changes[0].locationsBefore,[]);
+  assert.deepEqual(first.changes[0].locationsAfter,['Rack 5 / Shelf 2']);
+  assert.equal(await items.countDocuments(query),0);
+  await confirm(first.review);
+  location.value='Shelf A\nBin 4\nshelf a';
+  const update=await excelPreview(book);
+  assert.deepEqual(update.changes[0].locationsBefore,['Rack 5 / Shelf 2']);
+  assert.deepEqual(update.changes[0].locationsAfter,['Shelf A','Bin 4']);
+  await items.updateOne(query,{$set:{stock_locations:['Moved during review']}});
+  await confirm(update.review,{status:400});
+  assert.deepEqual((await items.findOne(query)).stock_locations,['Moved during review']);
+  const fresh=await excelPreview(book);
+  assert.deepEqual(fresh.changes[0].locationsBefore,['Moved during review']);
+  await confirm(fresh.review);
+  location.value='';
+  const blank=await excelPreview(book);
+  assert.equal(blank.changes[0].locationsAfter,undefined);
+  await confirm(blank.review);
+  const prices=await upload('itemid,selling_price\nV23-128,23500');
+  await confirm(prices.review);
+  const saved=await items.findOne(query);
+  assert.deepEqual(saved.stock_locations,['Shelf A','Bin 4']);
+  assert.equal(saved.selling_price,23500);
+  assert.equal(saved.available_quantity,10);
+  assert.equal(saved.tax,18);
+  assert.equal(await items.countDocuments(query),1);
+});
 test('price CSV rejects an unquoted decimal separator before review',async()=>{
   await item('A');await item('B');
   await upload('itemid,selling_price\nA,60\nB,65,50',{status:400});
@@ -14166,6 +14200,51 @@ if(process.env.ASSIST_HANDSET_BOOK)test('handset checks Excel formats and approv
   fs.writeFileSync(path.join(dir,'Sheet-'+width+'.json'),JSON.stringify({before,ids,trace,after,auditCount,replayed:await snapshot()},null,2));
 });
 
+if(process.env.ASSIST_SHEET_UX)test('Chat attachment preserves shelf labels only for approved item imports',async t=>{
+  const dir=process.env.ASSIST_SHEET_UX;
+  const [header,phone]=fs.readFileSync(path.resolve(__dirname,'../../../frontend/static/Import_sample_files/items.csv'),'utf8').split(/\r?\n/);
+  const browser=await require('puppeteer').launch({headless:true,executablePath:process.env.ASSIST_BROWSER_BIN,pipe:true});
+  t.after(()=>browser.close());
+  const items=db.collection('items'),query={...scope,itemid:'V23-128'};
+  for(const action of ['duplicate','create','price','update']){
+    const page=await browser.newPage();
+    page.setDefaultTimeout(6000);
+    const errors=await require('./responsive-checkout.cjs').openTill(page,url,{width:1280,height:800},
+      {headers:{authorization:'Bearer '+token,'x-branch-id':String(branch),'content-type':'application/json'}});
+    const panel=await page.$('#ai-assist-chat'),file=path.join(dir,'Shelf-'+action+'.csv');
+    const revised=phone.replace('Rack 5 / Shelf 2','Bin 7').replace('23499','23500');
+    fs.writeFileSync(file,action==='duplicate'?header+',stock_locations\n'+phone+',Other':header+'\n'+(action==='create'?phone:revised));
+    await (await panel.$('input[type=file]')).uploadFile(file);
+    await page.waitForSelector('[data-sheet-choice]',{visible:true});
+    const choices=await panel.$$('[data-sheet-choice]');
+    if(action==='duplicate'){
+      assert.equal(choices.length,1);
+      assert.match(await choices[0].evaluate(e=>e.textContent),/price only/);
+      await page.close();
+      continue;
+    }
+    assert.equal(choices.length,2);
+    const price=action==='price';
+    await choices[price?0:1].focus();
+    await page.keyboard.press('Enter');
+    await page.waitForSelector('[data-pending-file]',{visible:true});
+    const table=await panel.$eval('.assist-import-preview',e=>e.innerText);
+    if(price)assert.doesNotMatch(table,/Bin 7|Stock locations/);
+    else assert.match(table,action==='create'?/Stock locations · Rack 5 \/ Shelf 2/:/Rack 5 \/ Shelf 2 → Bin 7/);
+    const before=await items.findOne(query);
+    if(action==='create')assert.equal(before,null);
+    else assert.deepEqual(before.stock_locations,['Rack 5 / Shelf 2']);
+    const pending=page.waitForResponse(r=>r.url().endsWith('/confirm'));
+    await page.click('[data-pending-file]');
+    assert.equal((await pending).status(),200);
+    const record=await items.findOne(query);
+    assert.deepEqual(record.stock_locations,[action==='update'?'Bin 7':'Rack 5 / Shelf 2']);
+    assert.equal(record.selling_price,action==='create'?23499:23500);
+    assert.equal(record.available_quantity,10);
+    assert.deepEqual(errors,[]);
+    await page.close();
+  }
+});
 if(process.env.ASSIST_SHEET_UX)for(const [width,height] of [[390,844],[320,568],[375,667],[414,896],[667,320],[768,1024],[1024,768],[1280,720],[1440,900],[1920,1080]]){
  test('catalog keyboard review at '+width,async t=>{
   const base=path.join(process.env.ASSIST_SHEET_UX,'Keyboard-'+width);

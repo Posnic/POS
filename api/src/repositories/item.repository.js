@@ -7563,6 +7563,7 @@ class ItemRepository extends BaseModel {
             record.updated_date ?? null,
             record.selling_price ?? null,
             record.available_quantity ?? null,
+            ...(record.stock_locations?.length ? [record.stock_locations] : []),
           ]
         : null;
     const tracked = (value) =>
@@ -8053,6 +8054,10 @@ class ItemRepository extends BaseModel {
                     priceAfter: Number(item.selling_price),
                     stockBefore: previous?.available_quantity ?? null,
                     stockAfter: Number(item.available_quantity),
+                    ...(item.stock_locations && {
+                      locationsBefore: require('../helpers/stock-locations').read(previous),
+                      locationsAfter: item.stock_locations,
+                    }),
                   };
                 }),
               }),
@@ -8862,6 +8867,7 @@ class ItemRepository extends BaseModel {
                 available_quantity: matched.available_quantity ?? null,
                 selling_price: matched.selling_price ?? null,
                 updated_date: matched.updated_date ?? null,
+                ...(items.stock_locations && { stock_locations: matched.stock_locations ?? null }),
                 $and: [
                   {
                     $or: [

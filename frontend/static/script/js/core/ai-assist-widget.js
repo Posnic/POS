@@ -7198,7 +7198,9 @@ $(function () {
             });
         }
         offer(['itemid','selling_price'],'Review SKU and selling price only');
-        offer(importFields,'Review 18 item import columns');
+        const locations=headers.includes('stock_locations');
+        offer(locations?[...importFields,'stock_locations']:importFields,
+            'Review 18 item import columns'+(locations?' + '+i18n.t('lang_stock_locations','Stock locations'):''));
         if(!options)$('<small>').text('For a price update, include itemid and selling_price. For an item import, use the Items template.').appendTo(card);
     }
     function showText(card,text){
@@ -7300,6 +7302,12 @@ $(function () {
                     [item.action==='create'?(saved?'Created':'Create'):(saved?'Updated':'Update'),change(item.priceBefore,item.priceAfter),change(item.stockBefore,item.stockAfter)];
                 for(const value of [item.row,[item.name,item.sku].filter(Boolean).join(' · '),...values]){
                     $('<td>').attr('data-field',head[0].cells[row[0].cells.length].textContent).text(value).appendTo(row);
+                }
+                if(!prices&&item.locationsAfter?.length){
+                    const before=item.locationsBefore?.join(' · ')||'—';
+                    const after=item.locationsAfter.join(' · ');
+                    const locations=item.action==='create'||before===after?after:before+' → '+after;
+                    $('<div>').text(i18n.t('lang_stock_locations','Stock locations')+' · '+locations).appendTo(row[0].cells[1]);
                 }
             }
             wrapper.scrollTop(0);
