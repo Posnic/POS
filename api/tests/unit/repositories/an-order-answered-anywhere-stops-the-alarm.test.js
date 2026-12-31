@@ -185,17 +185,22 @@ describe('silence is only ever earned', () => {
   });
 
   test('the announcement is gated on the write, not on the answer', async () => {
-    /* Said in source because the two narrowings cannot be made to disagree
-       from outside: the read refuses first. It is a belt, and it should stay
-       one - a future change that moves the read is what it is there for. */
-    const fs = require('node:fs');
-    const path = require('node:path');
-    const source = fs.readFileSync(
-      path.join(__dirname, '..', '..', '..', 'src', 'repositories', 'sale.repository.js'),
-      'utf8'
-    );
-    expect(source).toMatch(/if \(written && written\.matchedCount\)/);
-    expect(source).toMatch(/matchedCount[\s\S]{0,200}notifyOrderResolved\(/);
+    const saleId = await waitingForSomebody();
+    const { applyOrderDecision } = require('../../../src/services/apply-order-decision');
+    const answer = (decision) =>
+      applyOrderDecision({
+        sales,
+        filter: { _id: { $eq: new mongoose.Types.ObjectId(saleId) } },
+        state: 'pending',
+        branchId: 'synthetic',
+        decision,
+        actor: 'owner',
+      });
+    const heard = await listening(() => Promise.all([answer('accepted'), answer('rejected')]));
+    expect(heard.answer.filter((r) => r.status)).toHaveLength(1);
+    expect(heard).toHaveLength(1);
+    const row = await sales.findOne({ _id: new mongoose.Types.ObjectId(saleId) });
+    expect(row.order_state).toBe(heard[0].state);
   });
 
   test('a decision the state machine refuses announces nothing', async () => {
