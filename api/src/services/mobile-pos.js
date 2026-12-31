@@ -105,7 +105,9 @@ async function context(req, requireEnabled = true) {
   config.countryCode = require('../utils/branch-country')(branch);
   config.canConfigureUpi = config.upiAvailable;
   config.upiAccounts =
-    config.canConfigureUpi && config.paymentMethods.includes('upi')
+    config.canConfigureUpi &&
+    config.paymentMethods.includes('upi') &&
+    Array.isArray(config.upiAccounts)
       ? config.upiAccounts.filter((a) => a?.active === true && a.verification === 'manual')
       : [];
   if (!config.upiAccounts.some((a) => a.id === config.defaultUpiAccountId))

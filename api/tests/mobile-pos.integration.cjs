@@ -441,6 +441,57 @@ test('server interruption after stock effects resumes without another sale or de
   assert.equal((await db.collection('items').findOne({ _id: item._id })).available_quantity, 96);
   assert.equal(await db.collection('sales').countDocuments(), 2);
 });
+test('mobile UPI requires a current Indian INR account even with a saved catalogue', async () => {
+  const branches = db.collection('branches');
+  const original = await branches.findOne({ _id: branch._id });
+  const account = snapshot.shop.upiAccounts[0];
+  const before = await db.collection('mobile_sales').countDocuments();
+  const method = {
+    _id: new ObjectId(),
+    branch_id: branch._id,
+    license: branch.license,
+    payment_field: 'Upi',
+  };
+  await db.collection('payment_method').insertOne(method);
+  try {
+    for (const change of [
+      { country: 'Singapore' },
+      { country: 'India', currency_value: [{ currency_text: 'USD' }] },
+      { country: 'India', currency_value: [], currency_text: '' },
+      { country: '', sortname: '' },
+      { payment_settings: { upiAccounts: [{ ...account, active: false }] } },
+    ]) {
+      await branches.replaceOne({ _id: branch._id }, { ...original, ...change });
+      const s = sale({ payment: { method: 'upi', status: 'staff-confirmed', account } });
+      const reply = await call('/mobile/v1/sales', { idempotencyKey: s.id, sale: s });
+      assert.equal(reply.status, 403, JSON.stringify(change));
+      const view = await call('/mobile/v1/bootstrap');
+      assert.equal(view.status, 200);
+      assert.equal(view.data.shop.permissions.manualUpi, false);
+      assert.deepEqual(view.data.shop.upiAccounts, []);
+      assert.equal(view.data.shop.paymentMethods.includes('upi'), false);
+      assert.ok(view.data.shop.paymentMethods.includes('cash'));
+    }
+    await branches.replaceOne(
+      { _id: branch._id },
+      {
+        ...original,
+        payment_settings: { upiAccounts: [{ ...account, vpa: 'other@bank' }] },
+      }
+    );
+    const stale = sale({ payment: { method: 'upi', status: 'staff-confirmed', account } });
+    assert.equal(
+      (await call('/mobile/v1/sales', { idempotencyKey: stale.id, sale: stale })).status,
+      403
+    );
+    assert.equal(await db.collection('mobile_sales').countDocuments(), before);
+    assert.equal(snapshot.shop.countryCode, 'IN');
+    assert.equal(snapshot.shop.permissions.manualUpi, true);
+  } finally {
+    await branches.replaceOne({ _id: branch._id }, original);
+    await db.collection('payment_method').deleteOne({ _id: method._id });
+  }
+});
 test('quick sale, customer and staff-confirmed UPI use configured branch account', async () => {
   const s = sale({
     cart: {
@@ -494,6 +545,18 @@ test('quick sale, customer and staff-confirmed UPI use configured branch account
     query: { q: saved.sales_id },
   };
   assert.equal((await mobile.receipts(other)).receipts.length, 0);
+  // A completed sale is an acknowledgement, not a new UPI collection.
+  const original = await db.collection('branches').findOne({ _id: branch._id });
+  try {
+    await db
+      .collection('branches')
+      .updateOne({ _id: branch._id }, { $set: { country: 'Singapore' } });
+    const replay = await call('/mobile/v1/sales', { idempotencyKey: s.id, sale: s });
+    assert.equal(replay.status, 200);
+    assert.deepEqual(replay.data, r.data);
+  } finally {
+    await db.collection('branches').replaceOne({ _id: branch._id }, original);
+  }
 });
 test('tampered prices, expired grant, foreign branch and missing auth are refused', async () => {
   let s = sale();
