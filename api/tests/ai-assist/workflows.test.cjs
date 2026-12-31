@@ -55768,8 +55768,14 @@ test('Everyday alert requests preview the requested condition and wait for appro
     for(const [key,value] of Object.entries(settings))assert.equal(draft[key],value,question);
     assert.ok(!result.action&&!result.proposal);
   }
-  for(const question of ['Let me know when Coke runs out','Tell me when Coke expires',
-      'Warn me when stock runs out in Chennai','Notify me when Coke stock runs low','Alert me when Coke is out of stock']){
+  for(const question of ['Let me know when Coke runs out','Alert me when Coke is out of stock']){
+    const answer=await ask(question);
+    assert.ok(!answer.schedule_setup,question);
+    assert.match(answer.answer,/find that product.*name or SKU/i,question+' '+answer.answer);
+    assert.doesNotMatch(answer.answer,/all tracked/i);
+  }
+  for(const question of ['Tell me when Coke expires',
+      'Warn me when stock runs out in Chennai','Notify me when Coke stock runs low']){
     const answer=await ask(question);
     assert.ok(!answer.schedule_setup,question);
     assert.match(answer.answer,/all tracked/i,question+' '+answer.answer);
