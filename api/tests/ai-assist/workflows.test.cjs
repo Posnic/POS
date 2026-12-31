@@ -70129,6 +70129,8 @@ test('Restock conversation keeps a spoken spending limit, supplier and pack size
    assert.equal(r.scope.budget.limit,limit);
    assert.equal(r.scope.budget.supplier,supplier);
    assert.equal(r.scope.budget.lot.multiple,multiple);
+   if (q==='which supplier is this for?') assert.equal(r.presentation.summaryComplete,true);
+   if (r.budget_review) assert.notEqual(r.presentation.summaryComplete,true);
    assert.match(r.answer,pattern);
    assert.ok(!r.proposal&&!r.action&&!r.cash_review);
  };

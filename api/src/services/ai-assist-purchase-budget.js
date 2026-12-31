@@ -1271,6 +1271,15 @@ async function plan(req, model, settings, question, prior, saved) {
           presentation: {
             version: 1,
             layout: 'stockPlanning',
+            // The API keeps the allocation. A simple balance reply needs no
+            // second table unless an unresolved cost or supplier needs review.
+            ...(['planned', 'left', 'supplier'].includes(measure) &&
+            !missing &&
+            !unassigned &&
+            !result.excluded &&
+            !lines.some((line) => line.buy > line.need)
+              ? { summaryComplete: true }
+              : {}),
             paginate: true,
             currency: code,
             currencyDigits: currency.currencyDigits,

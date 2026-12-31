@@ -4386,6 +4386,9 @@ $(function () {
             reply.summary && reply.summary===answer && views[0]?.layout==='basketCheck' &&
             views[0].summaryComplete===true && views[0].rows?.length===1 && !views[0].note)
             views=[];
+        if(reply.intent==='purchase_budget' && reply.scope?.shortfalls && !reply.budget_review &&
+            views.length===1 && views[0]?.layout==='stockPlanning' && views[0].summaryComplete===true)
+            views=[];
         // Employee reports split one ordered directory into transport pages.
         // Keep a single search and pager across those pages, without merging
         // unrelated report sections or modifying the stored response.
