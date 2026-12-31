@@ -148,60 +148,25 @@ class DashboardModel extends BaseModel {
 
   /**
    * Get pending activities (unpaid sales)
-   * @param {Object} data - Filter data with start and end dates
    * @returns {Promise<Object>} - List of pending activities
    */
-  async getPendingActivitiesModel(data) {
+  async getPendingActivitiesModel() {
+    if (!this.branchId || !this.licenseId) {
+      return { status: false, data: null, message: 'Missing dashboard context' };
+    }
     try {
-      console.log('[PENDING ACTIVITIES] ========== START ==========');
-      console.log('[PENDING ACTIVITIES] Input data:', data);
-      console.log('[PENDING ACTIVITIES] Context:', {
-        branchId: this.branchId,
-        licenseId: this.licenseId,
-      });
-
       const transactionCollection = await this.getCollection('transaction');
-
-      // Check total transaction count
-      const totalCount = await transactionCollection.countDocuments({});
-      console.log('[PENDING ACTIVITIES] Total transactions in collection:', totalCount);
-
-      // Sample a transaction to see the actual data structure
-      const sampleTransaction = await transactionCollection.findOne({});
-      if (sampleTransaction) {
-        console.log('[PENDING ACTIVITIES] Sample transaction:', {
-          _id: sampleTransaction._id,
-          branch_id: sampleTransaction.branch_id,
-          branch_id_type: typeof sampleTransaction.branch_id,
-          license: sampleTransaction.license,
-          license_type: typeof sampleTransaction.license,
-          customer_id: sampleTransaction.customer_id,
-          customer_name: sampleTransaction.customer_name,
-          pending: sampleTransaction.pending,
-        });
-      }
-
-      const condition = this.getContextMatch({});
-      // Match PHP: use branch_id + license without null/exists fallbacks
-      const finalCondition = condition;
-
-      console.log(
-        '[PENDING ACTIVITIES] Final query condition:',
-        JSON.stringify(finalCondition, null, 2)
-      );
-
-      // Check matching count with final condition
-      const matchingCount = await transactionCollection.countDocuments(finalCondition);
-      console.log('[PENDING ACTIVITIES] Matching transactions:', matchingCount);
-
       const pipeline = [
-        { $match: finalCondition },
+        { $match: this.getContextMatch() },
         {
           $group: {
             _id: {
               customer_id: '$customer_id',
               customer_name: '$customer_name',
             },
+            // Sort customer groups by their last ledger change, including older
+            // entries that only have a creation timestamp.
+            updated_date: { $max: { $ifNull: ['$updated_date', '$created_date'] } },
             totalInAmount: {
               $sum: {
                 $cond: [{ $eq: ['$type', 'in'] }, '$amount', 0],
@@ -240,40 +205,11 @@ class DashboardModel extends BaseModel {
             $or: [{ due: { $gt: 0 } }],
           },
         },
-        { $sort: { updated_date: -1 } },
+        { $sort: { updated_date: -1, '_id.customer_id': 1, '_id.customer_name': 1 } },
         { $limit: 4 },
       ];
 
-      // Run aggregation without the due > 0 filter to see all results
-      const pipelineWithoutDueFilter = pipeline.slice(0, -3); // Remove match, sort, limit
-      const beforeFilter = await transactionCollection
-        .aggregate(pipelineWithoutDueFilter)
-        .toArray();
-
-      console.log(
-        '[PENDING ACTIVITIES] Results BEFORE due > 0 filter:',
-        JSON.stringify(
-          beforeFilter.map((doc) => ({
-            customer: doc._id?.customer_name,
-            totalInAmount: doc.totalInAmount,
-            totalOutAmount: doc.totalOutAmount,
-            totalPendingAmount: doc.totalPendingAmount,
-            totalAmountDue: doc.totalAmountDue,
-            due: doc.due,
-          })),
-          null,
-          2
-        )
-      );
-
       const aggregateAmount = await transactionCollection.aggregate(pipeline).toArray();
-
-      console.log(
-        '[PENDING ACTIVITIES] Aggregation result count AFTER filter:',
-        aggregateAmount.length
-      );
-      console.log('[PENDING ACTIVITIES] Raw results:', JSON.stringify(aggregateAmount, null, 2));
-
       const transactionData = aggregateAmount
         .map((doc) => BaseModel.simplifyFields(doc))
         .map((doc) => ({
@@ -290,9 +226,6 @@ class DashboardModel extends BaseModel {
           // default to false so the modal can be shown by the frontend logic.
           outstandingCustomersModal: false,
         }));
-
-      console.log('[PENDING ACTIVITIES] Final transaction data:', transactionData);
-      console.log('[PENDING ACTIVITIES] ========== END ==========');
 
       return {
         status: true,
