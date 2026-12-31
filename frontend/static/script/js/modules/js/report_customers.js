@@ -153,6 +153,8 @@ PosnicPro.customerreport = {
         PosnicPro.customerreport.customerreportTable(type);
     },
     customerTableTabClick: function () {
+        $('#view_customeroutstandingreport').removeData('outstandingRead');
+        $('#customerreport_new .report-export-bar button[data-dues-wait]').prop('disabled',false).removeAttr('data-dues-wait');
         $('#change_customer_view').data('id', 'tableView');
         PosnicPro.customerreport.customerreportTable();
     },
@@ -207,14 +209,33 @@ PosnicPro.customeroutstandingreport = {
     },
     customeroutstandingreportTable: function (type) {
         $('#customerreport_daterange').addClass('flatpickr-disabled');
-        var branchId = $(".customer_branch_value").val().toString();
+        var branchId = ($(".customer_branch_value").val() || []).toString();
+        const table = $('#view_customeroutstandingreport');
+        const read = {};
+        const exporting = type === 'customeroutstandingreportexport';
+        const balances = $('.customer_outstanding_salepending,.customer_outstanding_overalldue');
+        table.data('outstandingRead', read);
+        const buttons = $('#customerreport_new .report-export-bar button');
+        buttons.filter(':enabled').attr('data-dues-wait','1').prop('disabled',true);
+        $('#customeroutstandingreport_exportbtn').prop('disabled',true);
+        if (!exporting) {
+            balances.text('—');
+            table.children('tbody').empty();
+            $('.reportcustomeroutstanding_header,.reportcustomeroutstanding_norecord,#reportcustomeroutstanding_img_hide').hide();
+        }
+        $('.loader-customer-report .outstanding-spinner').remove();
         if (branchId !== '') {
             var loader = $(".loader-customer-report");
-            $("<div class='loadingSpinner'></div>").appendTo(loader);
+            const spinner = $("<div class='loadingSpinner outstanding-spinner'></div>").appendTo(loader);
+            function current() {
+                spinner.remove();
+                return table.data('outstandingRead') === read &&
+                    branchId === ($('.customer_branch_value').val() || []).toString();
+            }
             PosnicPro.appendReportTableBody('transactionreport', '#view_customeroutstandingreport');
             var daterange = $(".view_customer_report_daterange").val();
             var fields = daterange.split('-');
-            var table = $('#view_customeroutstandingreport');
+
 
             if (type === 'customeroutstandingreportexport') {
                 var per_page = table.data('total');
@@ -228,7 +249,7 @@ PosnicPro.customeroutstandingreport = {
                 limit: per_page,
                 starting_date: fields[0],
                 ending_date: fields[1],
-                branch: $(".customer_branch_value").val()
+                outlets: branchId
             };
             let customer_id = ($(".customers_input_id").val() !== '') ? $(".customers_input_id").val() : '';
             var field_input = {
@@ -242,8 +263,11 @@ PosnicPro.customeroutstandingreport = {
                 data: dataValue
             };
             PosnicPro.get(params, function (response) {
+                if (!current()) return;
                 if (response.type === 'success') {
-                    loader.find(".loadingSpinner:first").remove();
+                    if (response.data.total > 0 && PosnicPro.local.get('userplan') !== 'free') {
+                        buttons.filter('[data-dues-wait]').prop('disabled',false).removeAttr('data-dues-wait');
+                    }
                     (response.data.total > 0) ? $('#customeroutstandingreport_exportbtn').removeAttr('disabled') : $('#customeroutstandingreport_exportbtn').attr('disabled', 'disabled');
                     if (type !== 'customeroutstandingreportexport') {
                         table.data('total', response.data.total);
@@ -270,8 +294,11 @@ PosnicPro.customeroutstandingreport = {
                         $('#view_customeroutstandingreport_page_total').text(row_total);
                         var page_totals = (table.data('current_page') - 1) * table.data('per_page');
                         $('#view_customeroutstandingreport_page_perpage_total').text(page_totals + response.data.list.length);
-                        var currency = PosnicPro.local.get('currencySign');
-                        const signed = value => Number.isFinite(value) ? (-value).toFixed(2) : '—';
+                        const unit = response.data.unit;
+                        const digits = unit ? unit.currencyDigits : 2;
+                        const currency = unit ? unit.currencySymbol || unit.currencyCode : PosnicPro.local.get('currencySign');
+                        balances.prev('.display-currency').text(currency);
+                        const signed = value => Number.isFinite(value) ? (-value).toFixed(digits) : '—';
                         // A page subtotal is not the full balance on an older server.
                         const totals = response.data.totals || (response.data.total === response.data.list.length
                             ? response.data.list.reduce((sum, row) => ({
@@ -287,9 +314,9 @@ PosnicPro.customeroutstandingreport = {
                                 ? '<span class="text-muted" style="cursor: not-allowed; opacity: 0.6;" title="Customer Deleted" data-t-title="lang_customer_deleted">' + row.name + ' (Deleted)</span>'
                                 : '<a href="#/customerreport/' + row.id + '"><i data-toggle="tooltip" class="table_model_item mobile_tooltip" title="View Details" data-t-title="lang_view_details_2">' + row.name + '</i></a>';
                             
-                            var trow = '<tr> <td scope="row">' + row_no + '</td> <td>' + customerNameCell + '</td> <td class="text-right">' + currency + '&nbsp;<span>' + row.credit.toFixed(2) + '</span></td> <td class="text-right">' + currency + '&nbsp;<span>' + signed(row.debit) + '</span></td> <td class="text-right">' + currency + '&nbsp;<span>' + row.wallet.toFixed(2) + '</span></td> <td class="text-right">' + currency + '&nbsp;<span>' + signed(row.pending) + '</span></td> <td class="text-right">' + currency + '&nbsp;<span>' + signed(row.due) + '</span></td></tr>';
+                            var trow = '<tr> <td scope="row">' + row_no + '</td> <td>' + customerNameCell + '</td> <td class="text-right">' + currency + '&nbsp;<span>' + row.credit.toFixed(digits) + '</span></td> <td class="text-right">' + currency + '&nbsp;<span>' + signed(row.debit) + '</span></td> <td class="text-right">' + currency + '&nbsp;<span>' + row.wallet.toFixed(digits) + '</span></td> <td class="text-right">' + currency + '&nbsp;<span>' + signed(row.pending) + '</span></td> <td class="text-right">' + currency + '&nbsp;<span>' + signed(row.due) + '</span></td></tr>';
                             $('#view_customeroutstandingreport').children('tbody').append(trow);
-                            $('span.number').number(true, 2);
+                            table.find('span.number').number(true, digits);
                         }
                         $('.customer_outstanding_salepending').text(signed(totals.pending));
                         $('.customer_outstanding_overalldue').text(signed(totals.due));
@@ -312,8 +339,9 @@ PosnicPro.customeroutstandingreport = {
                     PosnicPro.alert(response.type, response.message);
                 }
             }, function (xhr) {
-                var response = jQuery.parseJSON(xhr.responseText);
-                PosnicPro.alert(response.type, response.message);
+                if (!current()) return;
+                const error = xhr.responseJSON || {};
+                PosnicPro.alert('error', error.message || PosnicPro.i18n.t('lang_error','Error'));
             });
         } else {
             $(".customer_branch_value").focus();

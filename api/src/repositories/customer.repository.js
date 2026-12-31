@@ -916,6 +916,48 @@ class CustomerRepository extends BaseModel {
     try {
       const { branchIds, customerId, page = 1, limit = 5 } = params;
 
+      let unit;
+      if (params.reportLicense) {
+        const branches = await this.getCollection('branches');
+        const outlets = await branches
+          .find(
+            {
+              _id: { $in: branchIds.map((id) => new ObjectId(id)) },
+              license: params.reportLicense,
+              is_deleted: { $ne: true },
+            },
+            {
+              projection: {
+                currency: 1,
+                currencyCode: 1,
+                currency_code: 1,
+                currencyDigits: 1,
+                currency_digits: 1,
+                currencySymbol: 1,
+                currency_symbol: 1,
+                currency_type: 1,
+                currency_text: 1,
+              },
+            }
+          )
+          .toArray();
+        if (!outlets.length || outlets.length !== branchIds.length)
+          return { status: false, data: null };
+        const units = outlets.map((branch) => require('../utils/currency').policy(branch));
+        unit = units[0];
+        if (
+          units.length > 1 &&
+          units.some(
+            (u) =>
+              !u.currencyCode ||
+              u.currencyCode !== unit.currencyCode ||
+              u.currencyDigits !== unit.currencyDigits
+          )
+        )
+          return { status: false, unitConflict: true };
+      }
+      const digits = unit?.currencyDigits ?? 2;
+      const rounded = (value) => Number(value.toFixed(digits));
       const transactionCollection = await this.getCollection('transaction');
 
       // Convert branch IDs to ObjectIds, but keep string values too
@@ -930,7 +972,9 @@ class CustomerRepository extends BaseModel {
         });
 
       const licenseValues = [];
-      if (BaseModel.license) {
+      if (params.reportLicense) {
+        licenseValues.push(params.reportLicense, String(params.reportLicense));
+      } else if (BaseModel.license) {
         const licenseString = BaseModel.license.toString();
         licenseValues.push(BaseModel.license, licenseString);
         if (ObjectId.isValid(licenseString)) {
@@ -978,20 +1022,21 @@ class CustomerRepository extends BaseModel {
       const transactionValues = transactionList.map((doc) => ({
         id: doc._id.customer_id?.toString() || '',
         name: doc._id.customer_name || '',
-        credit: Math.round(doc.totalInAmount * 100) / 100,
-        debit: Math.round(doc.totalOutAmount * 100) / 100,
-        wallet: Math.round(doc.totalAmountDue * 100) / 100,
-        pending: Math.round(doc.totalPendingAmount * 100) / 100,
-        due: Math.round(doc.due * 100) / 100,
+        credit: rounded(doc.totalInAmount),
+        debit: rounded(doc.totalOutAmount),
+        wallet: rounded(doc.totalAmountDue),
+        pending: rounded(doc.totalPendingAmount),
+        due: rounded(doc.due),
       }));
 
       return {
         status: true,
         data: {
+          ...(unit ? { unit } : {}),
           total,
           totals: {
-            pending: Number(summary.pending.toFixed(2)),
-            due: Number(summary.due.toFixed(2)),
+            pending: Number(summary.pending.toFixed(digits)),
+            due: Number(summary.due.toFixed(digits)),
           },
           current_page: page,
           total_pages: Math.ceil(total / limit),

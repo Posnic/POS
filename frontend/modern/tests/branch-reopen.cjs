@@ -5,7 +5,11 @@ exports.seed=async function(db){
     const branches=db.collection('branches');
     const bakery=await branches.findOne({branch_name:'Test Bakery'});
     const {_id,license}=bakery;
-    const west=(await branches.insertOne({...bakery,_id:undefined,branch_name:'West Market',sales_prefix:'W',currency:'€',currency_code:'EUR',country:'DE'})).insertedId;
+    if(process.argv.includes('--outstanding-customers')){
+        bakery.currency_code='INR';
+        await branches.updateOne({_id},{$set:{currency_code:'INR'}});
+    }
+    const west=(await branches.insertOne({...bakery,_id:undefined,branch_name:'West Market',sales_prefix:'W',...(process.argv.includes('--outstanding-customers')?{}:{currency:'€',currency_code:'EUR',country:'DE'})})).insertedId;
     await db.collection('users').updateOne({username:'bakery'},{$push:{branch_access:{branch_id:west,branch_name:'West Market'}}});
     const source=await db.collection('items').findOne({name:'Croissant'});
     await db.collection('items').insertOne({...source,_id:undefined,name:'Dark chocolate',item_name:'Dark chocolate',itemid:'DCH',branch_id:west,branch_access:[{branch_id:west}]});

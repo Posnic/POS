@@ -1927,7 +1927,12 @@ class CustomerController extends BaseController {
 
       const limit = parseInt(req.query.limit, 10) || 5;
       const page = parseInt(req.query.page, 10) || 1;
-      const branchIds = req.query.branch || req.query['branch[]'] || [];
+      // Tenant middleware reserves branch for the active session. Report filters
+      // may narrow the user's assigned outlets without changing that session.
+      // One scalar keeps the full selection through duplicate-parameter filtering.
+      const outlets =
+        typeof req.query.outlets === 'string' ? req.query.outlets.split(',') : req.query.outlets;
+      const branchIds = outlets ?? req.query.branch ?? req.query['branch[]'] ?? [];
       const startingDate = req.query.starting_date;
       const endingDate = req.query.ending_date;
       const customerId = req.query.field_input || '';
@@ -1938,7 +1943,10 @@ class CustomerController extends BaseController {
       const allowed = assignedBranches(req.user, req.tenantContext);
       if (
         !canViewOutstandingReport(req.user) ||
-        selected.some((id) => !ObjectId.isValid(id) || !includesBranch(allowed, id))
+        (outlets !== undefined && !selected.length) ||
+        selected.some(
+          (id) => typeof id !== 'string' || !ObjectId.isValid(id) || !includesBranch(allowed, id)
+        )
       ) {
         return res.status(403).json({
           type: 'error',
@@ -1948,7 +1956,10 @@ class CustomerController extends BaseController {
       }
 
       const result = await this.service.getCustomerOutstandingReport({
-        branchIds: selected,
+        branchIds: [...new Set(selected)],
+        ...(outlets !== undefined
+          ? { reportLicense: require('../utils/record-scope').requestScope(req, false).license }
+          : {}),
         startingDate,
         endingDate,
         customerId,
@@ -1956,6 +1967,13 @@ class CustomerController extends BaseController {
         limit,
       });
 
+      if (result.unitConflict) {
+        return res.status(409).json({
+          type: 'error',
+          code: 'outlet_currency',
+          message: 'Choose outlets with the same verified currency and decimal places.',
+        });
+      }
       if (result.status) {
         return res.status(200).json({
           type: 'success',

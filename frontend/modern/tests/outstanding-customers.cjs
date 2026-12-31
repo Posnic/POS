@@ -19,6 +19,8 @@ module.exports = async function outstandingCustomers(page, db) {
  rows[7].license=new ObjectId();
  rows.push({...rows[5],customer_id:new ObjectId(),customer_name:"Paid",pending:0});
  rows.push({...rows[0],type:'out',pending:0,amount:2,updated_date:new Date()});
+ const west=await db.collection('branches').findOne({branch_name:'West Market'});
+ if(west)rows.push({...rows[0],branch_id:west._id,customer_id:new ObjectId(),customer_name:'West buyer',pending:9});
  await ledger.insertMany(rows);
  const snapshot=()=>ledger.find().sort({_id:1}).toArray();
  const before=await snapshot();
@@ -122,6 +124,60 @@ module.exports = async function outstandingCustomers(page, db) {
     assert.equal(second.due,first.due);
     assert.equal(second.pending,first.pending);
     if(process.env.BOARD)await page.screenshot({path:process.env.BOARD+'/second.png'});
+    if(west){
+      const pick=async name=>{
+        if(!await page.$('#customer-report-filters[open]'))await page.click('.customer-report-toggle');
+        await wait('#customer-report-filters[open] .select2-selection');
+        if(!await page.$('#customer-report-filters .select2-results__option'))await page.click('#customer-report-filters .select2-selection');
+        await wait('#customer-report-filters .select2-results__option');
+        const input='#customer-report-filters .select2-search__field';
+        const visible=await page.evaluate(()=>{
+          const panel=document.querySelector('#customer-report-filters').getBoundingClientRect();
+          const list=document.querySelector('#customer-report-filters .select2-results').getBoundingClientRect();
+          return list.bottom<=panel.bottom+1;
+        });
+        assert.ok(visible,'Branch menu fits inside the dialog');
+        await page.focus(input);
+        await page.keyboard.type(name);
+        await page.waitForFunction(label=>document.querySelector('#customer-report-filters .select2-results__option--highlighted')?.textContent.trim()===label,{timeout:4000},name);
+        await page.keyboard.press('Enter');
+      };
+      await page.evaluate(()=>{
+        const get=PosnicPro.get;
+        PosnicPro.get=function(params,ok,fail){
+          if(params.url!=='customers/customerOutstandingReportTable')return get.apply(this,arguments);
+          PosnicPro.get=get;
+          return get.call(this,params,result=>{window.bothDue=result.data.totals.due; window.releaseBoth=()=>ok(result);},fail);
+        };
+      });
+      await pick('West Market');
+      await page.waitForFunction(()=>!!window.releaseBoth,{timeout:9000});
+      console.log('STATE first',await page.evaluate(()=>[$('#customer_branch_value').val().length,window.bothDue]));
+      assert.equal(await page.evaluate(()=>window.bothDue),30);
+      await page.click('#customer-report-filters .select2-selection__choice[title="Test Bakery"] .select2-selection__choice__remove');
+      await page.waitForFunction(()=>$('.customer_outstanding_overalldue').first().text()==='-9.00',{timeout:9000});
+      const latest=await read();
+      assert.deepEqual(latest.rows.map(row=>row[1]),['West buyer']);
+      await page.evaluate(()=>window.releaseBoth());
+      console.log('STATE latest and after late reply',latest.due,(await read()).due);
+      assert.deepEqual(await read(),latest);
+      assert.equal(await page.evaluate(()=>PosnicPro.local.get('branch_id_set')),String(branch._id));
+      assert.equal(await page.evaluate(()=>$('#customerreport_new .report-export-options button:enabled').length),4);
+      if(process.env.BOARD)await page.screenshot({path:process.env.BOARD+'/west.png'});
+
+      // A subsequent outlet configuration change must never combine EUR with INR.
+      await db.collection('branches').updateOne({_id:west._id},{$set:{currency:'€',currency_code:'EUR'}});
+      const [rejected]=await Promise.all([
+        page.waitForResponse(r=>new URL(r.url()).pathname==='/customers/customerOutstandingReportTable',{timeout:16000}),
+        pick('Test Bakery')
+      ]);
+      assert.equal(rejected.status(),409);
+      assert.equal((await rejected.json()).code,'outlet_currency');
+      await page.waitForFunction(()=>!document.querySelector('.outstanding-spinner'),{timeout:5000});
+      assert.deepEqual(await read(),{due:'—',pending:'—',rows:[]});
+      assert.equal(await page.evaluate(()=>$('#customerreport_new .report-export-options button:disabled').length),4);
+      console.log('PASS mixed currency refused, no stale rows, balance or export');
+    }
     assert.deepEqual(await snapshot(),before);
     console.log('PASS outstanding tab focus, one read, six customers, both totals 21 on both pages, unchanged ledger');
   } finally {

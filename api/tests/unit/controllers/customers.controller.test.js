@@ -1474,6 +1474,34 @@ describe('CustomerController — customerOutstandingReportTable', () => {
       expect(service.getCustomerOutstandingReport).not.toHaveBeenCalled();
     }
   );
+  it.each([[VALID_ID], [BRANCH_ID, VALID_ID], [], ['bad']].map((ids) => [ids]))(
+    'refuses unassigned or invalid outlet filters %j',
+    async (outlets) => {
+      const res = mockResponse();
+      await ctrl.customerOutstandingReportTable(
+        mockRequest({ user: staff(), query: { branch: BRANCH_ID, outlets: outlets.join(',') } }),
+        res
+      );
+      expect(res.status).toHaveBeenCalledWith(403);
+      expect(service.getCustomerOutstandingReport).not.toHaveBeenCalled();
+    }
+  );
+
+  it('uses the authorized report selection while retaining tenant scope', async () => {
+    const res = mockResponse();
+    const user = staff();
+    user.branch_access.push({ branch_id: VALID_ID });
+    service.getCustomerOutstandingReport.mockResolvedValue({ status: false, unitConflict: true });
+    await ctrl.customerOutstandingReportTable(
+      mockRequest({ user, query: { branch: BRANCH_ID, outlets: [VALID_ID, VALID_ID].join(',') } }),
+      res
+    );
+    const [params] = service.getCustomerOutstandingReport.mock.calls[0];
+    expect(params.branchIds).toEqual([VALID_ID]);
+    expect(String(params.reportLicense)).toBe(LICENSE_ID);
+    expect(res.status).toHaveBeenCalledWith(409);
+  });
+
   it('uses the selected assigned outlet for a permitted cashier', async () => {
     const res = mockResponse();
     service.getCustomerOutstandingReport.mockResolvedValue({ status: true, data: { list: [] } });
