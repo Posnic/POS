@@ -549,7 +549,12 @@ function scheduleView(rows, question, context, matching) {
       FREQUENCIES.has(row.frequency) || row.frequency === 'watch' ? row.frequency : 'unknown';
     if (cadenceFilter && cadenceFilter !== cadence) continue;
     if (timeline && topics.length && !topics.some(([key]) => row.report === key)) continue;
-    const name = label + ' · ' + cadence + ' #' + (index + 1);
+    const name =
+      (row.stock_target ? require('./ai-assist-product-watch').label(row.stock_target) : label) +
+      ' · ' +
+      cadence +
+      ' #' +
+      (index + 1);
     if (!timeline) {
       const phase =
         row.run_phase === 'preparing'
@@ -885,6 +890,7 @@ async function managementSummary(context, question = '') {
     last_status: 1,
     next_run_at: 1,
     run_phase: 1,
+    stock_target: 1,
     ...(filter?.alerts ? { stock_alert: 1, expiry_alert: 1 } : {}),
     'activity.at': 1,
     'activity.status': 1,
@@ -1097,6 +1103,19 @@ function proposalBudget(question) {
 }
 
 function setupFromQuestion(question) {
+  const watch = require('./ai-assist-product-watch').parse(question);
+  if (watch) {
+    if (watch.clarification) return watch;
+    const clock = deliveryClock(watch.clock, 'daily', []);
+    if (clock.clarification) return clock;
+    return {
+      report: 'low_stock',
+      frequency: 'daily',
+      stock_alert: true,
+      ...clock,
+      stock_target: { term: watch.term, below: watch.below },
+    };
+  }
   question = deliveryRequest(alertRequest(question));
   const expiry = /\b(?:expir(?:ing|es?|y|ation)|best[ -]before|use[ -]by)\b/i.test(question);
   const topics = [...monitors].filter(([, definition]) => definition.matches(question));
@@ -1553,6 +1572,7 @@ async function reviseClock(question, previous, context) {
     'weekday',
     'channel',
     'stock_alert',
+    'stock_target',
     'exceptions_only',
     'proposal_limit',
     'stale_hours',
@@ -1760,6 +1780,17 @@ async function save(context, input, resume) {
     (!monitors.get(input.report)?.exceptions || typeof input.exceptions_only !== 'boolean')
   )
     throw new Error('Choose a valid exceptions-only reporting mode.');
+  let target;
+  if (input.stock_target !== undefined) {
+    if (
+      input.report !== 'low_stock' ||
+      input.stock_alert !== true ||
+      !input.stock_target?.id ||
+      context.source === 'messaging'
+    )
+      throw new Error('Review the selected product alert.');
+    target = (await require('./ai-assist-product-watch').read(context, input.stock_target)).target;
+  }
   if (
     input.stock_alert !== undefined &&
     (input.report !== 'low_stock' || typeof input.stock_alert !== 'boolean')
@@ -1828,6 +1859,7 @@ async function save(context, input, resume) {
     ...(input.report === 'stock_expiry' ? { expiry_days: input.expiry_days } : {}),
     ...(input.exceptions_only ? { exceptions_only: true } : {}),
     ...(input.stock_alert ? { stock_alert: true } : {}),
+    ...(target ? { stock_target: target } : {}),
     ...(input.expiry_alert ? { expiry_alert: true } : {}),
     ...(input.retry_limit !== undefined ? { retry_limit: input.retry_limit } : {}),
     frequency: input.frequency,
@@ -1875,6 +1907,7 @@ async function save(context, input, resume) {
         _id: new ObjectId(String(input.id)),
         license: doc.license,
         branch_id: doc.branch_id,
+        ...(target ? { 'stock_target.id': target.id } : { stock_target: { $exists: false } }),
         running_at: { $exists: false },
         last_status: { $nin: ['needs_review', 'queued'] },
         ...(revision ? { updated_at: new Date(revision), enabled: doc.enabled } : {}),

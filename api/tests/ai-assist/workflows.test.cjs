@@ -59229,6 +59229,53 @@ test('manual stock report survives preparation failures without changing later a
   if(process.env.MANUAL_PROOF)fs.writeFileSync(process.env.MANUAL_PROOF,JSON.stringify({input,events,deliveries,activity:final.activity,snapshots},null,2));
 });
 
+test('Named stock thresholds bind the approved SKU, compare strictly and rearm after recovery',async t=>{
+ const runner=require('../../src/services/ask-posnic-runner.service');
+ const col=db.collection('ask_posnic_schedules'),items=db.collection('items'),branches=db.collection('branches');
+ const old=await branches.findOne({_id:branch});
+ t.after(()=>branches.updateOne({_id:branch},old.stock_management==null?{$unset:{stock_management:''}}:{$set:{stock_management:old.stock_management}}));
+ await branches.updateOne({_id:branch},{$set:{stock_management:true}});
+ await db.collection('branch_features').updateOne(scope,{$set:{ask_posnic_enabled:true,module_ai_assist_enable:true}},{upsert:true});
+ const target=await item('C-1',{name:'Coke',available_quantity:5,reorder_point:1});
+ await item('C-2',{name:'Coke',available_quantity:0,branch_id:otherBranch});
+ await item('OTHER',{name:'Tea',available_quantity:0});
+ const review=await ask('Tell me when Coke drops below 5');
+ assert.equal(review.schedule_setup?.stock_target?.id,String(target),review.answer);
+ assert.equal(review.schedule_setup.stock_target.below,5);
+ assert.match(review.answer,/Coke.*below 5/);
+ assert.equal(await col.countDocuments({}),0);
+ const timed=await ask('notify me when coke stock is under 5 at 9 am');
+ assert.equal(timed.schedule_setup?.hour,9,timed.answer);
+ assert.deepEqual(timed.schedule_setup.stock_target,review.schedule_setup.stock_target);
+ await item('C-3',{name:'Coke',available_quantity:1});
+ const repeated=await ask('alert me if Coke falls below 5');
+ assert.equal(repeated.schedule_setup,undefined);
+ assert.match(repeated.answer,/exact SKU/);
+ const bySku=await ask('warn me when C-1 goes below 4.5');
+ assert.equal(bySku.schedule_setup?.stock_target?.below,4.5,bySku.answer);
+ const input={...review.schedule_setup,channel:'email',destination:'watch@example.invalid',timezone:'UTC',hour:8,minute:0,request_id:review.schedule_request_id};
+ await post('schedules',{...input,stock_alert:false},{status:400});
+ await post('schedules',{...input,stock_target:{...input.stock_target,below:-1}},{status:400});
+ const saved=await post('schedules',input,{status:201});
+ const id=new ObjectId(saved._id),context={licenseId:String(license),branchId:String(branch)};
+ const deliveries=[];
+ const send=async(row,report)=>{deliveries.push(report.tables[0]);return {status:'sent',provider:'smtp',reference:'local-'+deliveries.length}};
+ await col.updateOne({_id:id},{$set:{next_run_at:new Date('2032-05-10T08:00Z')}});
+ async function next(qty,status){
+  await items.updateOne({_id:target},{$set:{available_quantity:qty}});
+  const at=(await col.findOne({_id:id})).next_run_at;
+  assert.deepEqual(await runner.sweep({db,context,at,send}),[{id:saved._id,status}]);
+ }
+ await next(5,'no_changes');await next(4,'sent');await next(4,'no_changes');
+ await next(6,'no_changes');await next(4,'sent');
+ assert.equal(deliveries.length,2);
+ assert.deepEqual(deliveries[0].rows,[['Coke','C-1',4,5]]);
+ assert.equal((await items.findOne({_id:target})).reorder_point,1);
+ await items.updateOne({_id:target},{$set:{track_inventory:false}});
+ await next(2,'failed');
+ assert.equal(deliveries.length,2);
+});
+
 test('low stock alerts track the full outlet watchlist beyond the dashboard preview',async t=>{
   const runner=require('../../src/services/ask-posnic-runner.service');
   const documents=require('../../src/services/report-document.service');
@@ -78274,6 +78321,49 @@ async function openScheduleFixture(page){
   return asset;
 }
 
+if(process.env.SCHEDULE_BROWSER_DIR)for(const width of [390,768,1280]){
+ test('Named product watch survives schedule editor save and edit at '+width,async t=>{
+  const dir=process.env.SCHEDULE_BROWSER_DIR;
+  const browser=await require('puppeteer').launch({headless:true,executablePath:process.env.ASSIST_BROWSER_BIN||undefined,pipe:true});
+  t.after(()=>browser.close());
+  const page=await browser.newPage(),errors=[];
+  page.on('pageerror',error=>errors.push(error.message));
+  page.setDefaultTimeout(7000);
+  await page.setViewport({width,height:850});
+  const branches=db.collection('branches'),old=await branches.findOne({_id:branch});
+  t.after(()=>branches.updateOne({_id:branch},old.stock_management==null?{$unset:{stock_management:''}}:{$set:{stock_management:old.stock_management}}));
+  await branches.updateOne({_id:branch},{$set:{stock_management:true}});
+  await db.collection('branch_features').updateOne(scope,{$set:{ask_posnic_enabled:true,module_ai_assist_enable:true}},{upsert:true});
+  await item('C-1',{name:'Coke',available_quantity:6});
+  const col=db.collection('ask_posnic_schedules');
+  await openScheduleFixture(page);
+  const review=await ask('Tell me when Coke drops below 5');
+  assert.ok(review.schedule_setup?.stock_target,review.answer);
+  await page.evaluate(reply=>{
+    PosnicPro.askposnic.openScheduleDraft({...reply.schedule_setup,schedule_request_id:reply.schedule_request_id});
+    $('#ask_schedule_destination').val('monitor@example.invalid');
+  },review);
+  async function check(stage){
+   await page.waitForSelector('#ask_schedule_editor[open] .assist-target',{visible:true});
+   assert.match(await page.$eval('.assist-target',el=>el.innerText),/Coke.*below 5/);
+   assert.ok(await page.$eval('#ask_schedule_report',el=>el.disabled));
+   assert.ok(await page.$eval('#ask_schedule_editor',el=>el.scrollWidth<=el.clientWidth+1&&!el.innerText.includes('Checks all tracked items')&&!el.innerText.includes('Only alert me when the low-stock list changes')));
+   await page.$eval('.assist-target',el=>el.scrollIntoView({block:'center'}));
+   await page.screenshot({path:path.join(dir,'Target-'+stage+'-'+width+'.png')});
+   await page.click('#ask_schedule_editor [type=submit]');
+   await page.waitForFunction(()=>!document.querySelector('#ask_schedule_editor[open]')&&document.body.innerText.includes('Coke (C-1) below 5'));
+   assert.deepEqual((await col.findOne({report:'low_stock'})).stock_target,review.schedule_setup.stock_target);
+  }
+  await check('preview');
+  await page.click('.assist-schedule-row button[aria-label^="Edit"]');
+  await page.waitForSelector('#ask_schedule_editor[open]');
+  await page.$eval('#ask_schedule_time',el=>{el.value='12:30';});
+  await check('edit');
+  assert.equal((await col.findOne({report:'low_stock'})).hour,12);
+  assert.equal(await col.countDocuments({report:'low_stock'}),1);
+  assert.deepEqual(errors,[]);
+ });
+}
 if(process.env.SCHEDULE_BROWSER_DIR)for(const width of [390,768,1280]){
  test('manage scheduled reports through Settings at '+width,async t=>{
   const dir=process.env.SCHEDULE_BROWSER_DIR;

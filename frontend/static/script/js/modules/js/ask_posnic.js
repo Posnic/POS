@@ -364,6 +364,21 @@ PosnicPro.askposnic = {
             }
         }, failed);
     },
+    stockTargetLabel: function (target) {
+        return (target.name||target.sku)+(target.name&&target.sku?' ('+target.sku+')':'')+' below '+target.below+(target.unit?' '+target.unit:'');
+    },
+    setStockTarget: function (target) {
+        var form=$('#ask_posnic_schedule_form'), group=$('#ask_schedule_stock_mode');
+        form.removeData('stock-target');
+        group.find('.assist-target').remove();
+        group.children('label').toggleClass('d-flex',!target);
+        group.children('label,small').prop('hidden',!!target).toggleClass('d-none',!!target);
+        $('#ask_schedule_report').prop('disabled',!!target);
+        if(target){
+            form.data('stock-target',target);
+            $('<strong class="assist-target">').text(this.stockTargetLabel(target)).appendTo(group);
+        }
+    },
     openScheduleDraft: function (draft) {
         var self=this, form=$('#ask_posnic_schedule_form');
         if (!form.length || $('#ask_schedule_editor')[0].open ||
@@ -372,6 +387,7 @@ PosnicPro.askposnic = {
         if (draft.schedule_request_id) form.data('schedule-seed',draft.schedule_request_id);
         document.getElementById('ask_posnic_schedule_form').reset();
         $('#ask_schedule_exceptions').prop('checked',draft.exceptions_only===true);
+        self.setStockTarget(draft.stock_target);
         $('#ask_schedule_stock_alert').prop('checked',draft.stock_alert===true);
         $('#ask_schedule_expiry_alert').prop('checked',draft.expiry_alert===true);
         if (draft.hour != null) $('#ask_schedule_time').val(self.scheduleTime(draft));
@@ -380,7 +396,7 @@ PosnicPro.askposnic = {
         });
         $('#ask_schedule_report, #ask_schedule_frequency').trigger('change');
         document.getElementById('ask_schedule_editor').showModal();
-        document.getElementById('ask_schedule_report').focus({preventScroll:true});
+        document.getElementById(draft.stock_target?'ask_schedule_frequency':'ask_schedule_report').focus({preventScroll:true});
         document.querySelector('#ask_schedule_editor .assist-dialog-body').scrollTop=0;
     },
     // The API stores a currency code and fixed precision. Compare decimal
@@ -439,7 +455,8 @@ PosnicPro.askposnic = {
                 var body = $('<div>').appendTo(card);
                 var heading = $('<div class="assist-schedule-heading">').appendTo(body);
                 if(row.exceptions_only)title+=' · Alerts only';
-                if(row.report==='low_stock' && row.stock_alert)title+=' · Changes only';
+                if(row.stock_target)title+=' · '+self.stockTargetLabel(row.stock_target);
+                else if(row.report==='low_stock' && row.stock_alert)title+=' · Changes only';
                 if(row.report==='replenishment' && row.proposal_limit)title+=' · '+row.proposal_limit+' per review';
                 $('<strong>').text(title).appendTo(heading);
                 var uncertain=row.last_status==='needs_review';
@@ -539,6 +556,7 @@ PosnicPro.askposnic = {
                         var form=$('#ask_posnic_schedule_form');
                         form[0].reset();
                         $('#ask_schedule_exceptions').prop('checked',row.exceptions_only===true);
+                        self.setStockTarget(row.stock_target);
                         $('#ask_schedule_stock_alert').prop('checked',row.stock_alert===true);
                         $('#ask_schedule_expiry_alert').prop('checked',row.expiry_alert===true);
                         form.data('editing',row).data('schedule-scope',scope);
@@ -551,6 +569,7 @@ PosnicPro.askposnic = {
                         $('#ask_schedule_time').val(self.scheduleTime(row));
                         $('#ask_schedule_frequency').trigger('change');
                         $('#ask_schedule_editor')[0].showModal();
+                        if(row.stock_target)$('#ask_schedule_frequency').trigger('focus');
                     });
                 }
                 if(editable && !busy && row.enabled){
@@ -1187,6 +1206,7 @@ PosnicPro.askposnic = {
             $('#ask_schedule_expiry_days, #ask_schedule_expiry_alert').prop('disabled', !expiry);
         }).trigger('change');
         $('#ask_posnic_schedule_form').on('reset', function () {
+            self.setStockTarget(null);
             setTimeout(function () { $('#ask_schedule_report, #ask_schedule_frequency').trigger('change'); }, 0);
         }).on('submit', function (event) {
             event.preventDefault();
@@ -1207,6 +1227,7 @@ PosnicPro.askposnic = {
             if (data.report === 'stock_expiry') data.expiry_days = $('#ask_schedule_expiry_days')[0].valueAsNumber;
             if ($('#ask_schedule_exceptions').is(':enabled:checked')) data.exceptions_only=true;
             if (data.report==='low_stock' && $('#ask_schedule_stock_alert').is(':checked')) data.stock_alert=true;
+            if(form.data('stock-target'))data.stock_target=form.data('stock-target');
             if (data.report==='stock_expiry' && $('#ask_schedule_expiry_alert').is(':checked')) data.expiry_alert=true;
             var retries=form.find('[name="assist-retries"]:checked').val();
             if(retries!==undefined)data.retry_limit=Number(retries);
@@ -1246,6 +1267,7 @@ PosnicPro.askposnic = {
                     !Number.isFinite(Date.parse(row.next_run_at))) return false;
                 if (!!data.exceptions_only!==!!row.exceptions_only) return false;
                 if (!!data.stock_alert!==!!row.stock_alert) return false;
+                if (['id','name','sku','unit','below'].some(function(key){return data.stock_target?.[key]!==row.stock_target?.[key];})) return false;
                 if (!!data.expiry_alert!==!!row.expiry_alert) return false;
                 if (editing && (row._id!==data.id || Date.parse(row.updated_at)<=Date.parse(data.revision))) return false;
                 var recipient=data.destination.trim().toLowerCase();

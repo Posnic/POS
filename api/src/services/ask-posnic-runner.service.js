@@ -76,7 +76,10 @@ async function authorize(db, schedule, preparedReport) {
     .collection('branches')
     .findOne({ _id: idMatch(schedule.branch_id), license: idMatch(schedule.license) });
   if (!branch) throw new Error('Scheduled outlet is unavailable.');
-  if (schedule.report === 'stockout_alert' && branch.stock_management !== true)
+  if (
+    (schedule.report === 'stockout_alert' || schedule.stock_target) &&
+    branch.stock_management !== true
+  )
     throw new Error('Enable inventory tracking for stock alerts.');
   const req = {
     user,
@@ -292,14 +295,40 @@ async function authorize(db, schedule, preparedReport) {
 
 async function lowStockReport(schedule, branch, at) {
   const ItemService = require('./item.service');
-  const result = await new ItemService().getLowStockItems(
-    {},
-    {
-      licenseId: schedule.license,
-      branchId: schedule.branch_id,
-      watchlistCursor: true,
-    }
-  );
+  const watch = schedule.stock_target;
+  let result;
+  if (watch) {
+    if (schedule.stock_alert !== true || !watch.id)
+      throw new Error('Review the selected product alert.');
+    const { target, quantity } = await require('./ai-assist-product-watch').read(
+      { licenseId: schedule.license, branchId: schedule.branch_id },
+      watch
+    );
+    result = {
+      status: true,
+      data:
+        quantity < target.below
+          ? [
+              {
+                _id: target.id,
+                name: target.name,
+                itemid: target.sku,
+                unit: target.unit,
+                available_quantity: quantity,
+                threshold: target.below,
+              },
+            ]
+          : [],
+    };
+  } else
+    result = await new ItemService().getLowStockItems(
+      {},
+      {
+        licenseId: schedule.license,
+        branchId: schedule.branch_id,
+        watchlistCursor: true,
+      }
+    );
   if (!result.status) throw new Error('Unable to read outlet stock.');
   const hash = require('node:crypto').createHash('sha256');
   const rows = [],
@@ -322,19 +351,22 @@ async function lowStockReport(schedule, branch, at) {
     if (rows.length < 5000) rows.push(row);
   }
   const overview = assistant.answerOverview('low_stock', { lowStock: { count, items } });
-  const answer = count
-    ? count +
-      ' low-stock ' +
-      (count === 1 ? 'product' : 'products') +
-      ', ' +
-      empty +
-      ' at zero or below. Check incoming orders before reordering.'
-    : overview.answer;
+  const answer = watch
+    ? require('./ai-assist-product-watch').label(watch) +
+      (count ? ' · On hand ' + rows[0][2] : ' · Alert condition not met.')
+    : count
+      ? count +
+        ' low-stock ' +
+        (count === 1 ? 'product' : 'products') +
+        ', ' +
+        empty +
+        ' at zero or below. Check incoming orders before reordering.'
+      : overview.answer;
   return {
     ...overview,
     branch,
     answer,
-    monitorTitle: 'Low stock',
+    monitorTitle: watch ? 'Product stock alert' : 'Low stock',
     stockDigest: hash.digest('hex'),
     stockCount: count,
     range: {
@@ -345,17 +377,18 @@ async function lowStockReport(schedule, branch, at) {
     },
     tables: [
       {
-        title: 'Products at or below reorder level',
-        columns: ['Product', 'SKU', 'On hand', 'Reorder level'],
+        title: watch ? 'Product below alert level' : 'Products at or below reorder level',
+        columns: ['Product', 'SKU', 'On hand', watch ? 'Alert below' : 'Reorder level'],
         rows,
-        note:
-          (count > rows.length
-            ? 'Showing the lowest ' +
-              rows.length +
-              ' of ' +
-              count +
-              '. Open Low Stock for the complete list. '
-            : '') + 'Uses the outlet threshold when an item has no reorder level.',
+        note: watch
+          ? 'The product reorder level is unchanged.'
+          : (count > rows.length
+              ? 'Showing the lowest ' +
+                rows.length +
+                ' of ' +
+                count +
+                '. Open Low Stock for the complete list. '
+              : '') + 'Uses the outlet threshold when an item has no reorder level.',
       },
     ],
   };

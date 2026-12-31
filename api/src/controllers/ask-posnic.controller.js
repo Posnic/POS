@@ -1540,11 +1540,27 @@ class AskPosnicController {
       const scheduleDraft =
         checkSchedules && (revised?.draft || schedules.setupFromQuestion(question));
       if (scheduleDraft) {
-        if (['replenishment', 'stockout_alert'].includes(scheduleDraft.report) && isOwner(req)) {
+        if (
+          (scheduleDraft.stock_target ||
+            ['replenishment', 'stockout_alert'].includes(scheduleDraft.report)) &&
+          isOwner(req)
+        ) {
           const { branch } = await require('../utils/branch-access').context(req);
           if (branch.stock_management !== true) {
             scheduleDraft.clarification =
               'Enable stock management for this outlet before scheduling inventory checks.';
+          } else if (scheduleDraft.stock_target && !reportPermissionError(req.user, 'low_stock')) {
+            try {
+              scheduleDraft.stock_target = (
+                await require('../services/ai-assist-product-watch').read(
+                  scheduleContext(req),
+                  scheduleDraft.stock_target
+                )
+              ).target;
+            } catch (error) {
+              if (!error.stockInput) throw error;
+              scheduleDraft.clarification = error.message;
+            }
           } else if (scheduleDraft.proposal_limit)
             try {
               scheduleDraft.proposal_limit = require('../services/ai-assist-replenishment').budget(
@@ -1606,31 +1622,36 @@ class AskPosnicController {
                   ? ' Alert threshold is at least ' + scheduleDraft.decline_percent + '%.'
                   : ''
                 : ' You’ll receive a report even if there are no issues.')
-          : scheduleDraft.report === 'low_stock'
-            ? 'Review the ' +
+          : scheduleDraft.stock_target && !denied
+            ? require('../services/ai-assist-product-watch').label(scheduleDraft.stock_target) +
+              ' · ' +
               scheduleDraft.frequency +
-              ' check for tracked products at or below their reorder level in this outlet. ' +
-              (scheduleDraft.stock_alert
-                ? 'Skip empty and unchanged lists. '
-                : 'Receive a report after every check. ') +
-              'Choose a recipient and save to start. No purchase orders will be placed.'
-            : scheduleDraft.report === 'stock_expiry'
+              ' check. Notify only when below the limit and the quantity changes.\nChoose a recipient and save to start. The reorder level stays unchanged.'
+            : scheduleDraft.report === 'low_stock'
               ? 'Review the ' +
                 scheduleDraft.frequency +
-                ' expiry report for in-stock products ' +
-                (scheduleDraft.expiry_days
-                  ? 'expiring today or within ' + scheduleDraft.expiry_days + ' days.'
-                  : 'expiring today.') +
-                (scheduleDraft.expiry_alert
-                  ? ' Alerts skip empty and unchanged lists. Items expiring today trigger a reminder.'
-                  : '') +
-                ' Choose a recipient and save the schedule to start delivery.'
-              : (scheduleDraft.report === 'profit'
-                  ? 'Profit and loss · Review revenue, cost of goods and recorded expenses.'
-                  : 'Sales summary · Review sales, transaction count and payments by method.') +
-                ' Covers the previous complete ' +
-                period +
-                '. Choose a recipient and save to start delivery.';
+                ' check for tracked products at or below their reorder level in this outlet. ' +
+                (scheduleDraft.stock_alert
+                  ? 'Skip empty and unchanged lists. '
+                  : 'Receive a report after every check. ') +
+                'Choose a recipient and save to start. No purchase orders will be placed.'
+              : scheduleDraft.report === 'stock_expiry'
+                ? 'Review the ' +
+                  scheduleDraft.frequency +
+                  ' expiry report for in-stock products ' +
+                  (scheduleDraft.expiry_days
+                    ? 'expiring today or within ' + scheduleDraft.expiry_days + ' days.'
+                    : 'expiring today.') +
+                  (scheduleDraft.expiry_alert
+                    ? ' Alerts skip empty and unchanged lists. Items expiring today trigger a reminder.'
+                    : '') +
+                  ' Choose a recipient and save the schedule to start delivery.'
+                : (scheduleDraft.report === 'profit'
+                    ? 'Profit and loss · Review revenue, cost of goods and recorded expenses.'
+                    : 'Sales summary · Review sales, transaction count and payments by method.') +
+                  ' Covers the previous complete ' +
+                  period +
+                  '. Choose a recipient and save to start delivery.';
         const review = monitor
           ? monitor.label +
             ' · ' +
@@ -9226,7 +9247,7 @@ class AskPosnicController {
         });
       const denied = reportPermissionError(req.user, input?.report);
       if (denied) return res.status(403).json({ type: 'error', message: denied, data: null });
-      if (input?.report === 'stockout_alert') {
+      if (input?.report === 'stockout_alert' || input?.stock_target) {
         const { branch } = await require('../utils/branch-access').context(req);
         if (branch.stock_management !== true)
           return res.status(400).json({
