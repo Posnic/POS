@@ -7754,7 +7754,11 @@ PosnicPro.sales.setSaleDefaults = function () {
     var branchHasNoRegisters = PosnicPro.local.get('branch_has_no_registers');
     // Local 'Open' state can outlive a restart or a resume on another till.
     // Verify ownership before checkout; never silently take over a device lock.
-    if (registerModuleOn && branchHasNoRegisters !== 'true') {
+    // A later sales check or a visit to register history supersedes this request.
+    var checkId = (PosnicPro.sales.registerCheckId || 0) + 1;
+    PosnicPro.sales.registerCheckId = checkId;
+    var onRegisterPage = function () { return /^#\/(settings|registers|registerreport)(\/|$)/.test(window.location.hash || ''); };
+    if (registerModuleOn && branchHasNoRegisters !== 'true' && !onRegisterPage()) {
         var branchId = PosnicPro.local.get('branch_id_set');
         var params = {
             url: 'branches/userRegisterBranchSelect',
@@ -7762,7 +7766,7 @@ PosnicPro.sales.setSaleDefaults = function () {
         };
         
         PosnicPro.get(params, function (response) {
-            if (PosnicPro.local.get('branch_id_set') !== branchId) { return; }
+            if (PosnicPro.local.get('branch_id_set') !== branchId || checkId !== PosnicPro.sales.registerCheckId || onRegisterPage()) { return; }
             if (response.type === 'success') {
                 if (PosnicPro.users.restoreRegisterSession(response.data)) {
                     // This device already holds the open session.
