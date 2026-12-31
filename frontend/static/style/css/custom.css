@@ -8013,6 +8013,15 @@ tr.s-doc-purchase-row:hover td { background: rgba(9, 105, 218, 0.05); }
 #sales_new #items_view_hide .nav-justified .nav-item { flex:1 1 auto; }
 #sales_new #items_view_hide .nav-justified .items_head { padding-inline:4px; }
 
+/* Compact carts have no visible column header. Align the first name with Products
+   beside the search field (38px), its gap (12px) and the tab text inset (2px). */
+@media (min-width:992px) {
+    @container sale-cart (max-width:780px) {
+        #sales_new #items_view_hide:not([style*="display: none"]) + #instance-view #sales_table > .table-responsive:has(#sales_new_items_table) {
+            margin-block-start:52px;
+        }
+    }
+}
 /* Line captions follow the translated column headers in compact carts. */
 #sales_new #sales_table { container: sale-cart / inline-size; }
 @container sale-cart (max-width: 780px) {
