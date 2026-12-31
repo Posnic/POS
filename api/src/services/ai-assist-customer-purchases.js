@@ -292,18 +292,20 @@ async function read({
       moment.tz(item.last, timezone).format('YYYY-MM-DD'),
       ...(recommend ? [item.current.stock] : []),
     ]);
+  if (itemsRequested && !recommend && results.length <= 3) {
+    const summary = rows.map(([name, , units]) => name + ' × ' + units).join(' · ');
+    if (summary.length <= 120 && !/[\r\n]/.test(summary))
+      return { ...base, answer: context + '.\n' + summary };
+  }
   const title = recommend ? 'Repeat purchase suggestions' : 'Purchase history by product';
   return {
     ...base,
     answer:
       itemsRequested && !recommend
         ? context +
-          '.\n' +
-          rows
-            .slice(0, 3)
-            .map(([name, , units]) => name + ' × ' + units)
-            .join(' · ') +
-          (results.length > 3 ? ' · …' : '')
+          ' · ' +
+          (results.length > 50 ? 'Top 50' : results.length) +
+          (results.length === 1 ? ' product.' : ' products.')
         : context +
           '. ' +
           (recommend ? 'Consider offering ' : 'Most frequent purchase: ') +
