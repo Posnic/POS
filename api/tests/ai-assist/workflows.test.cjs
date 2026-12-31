@@ -95944,3 +95944,360 @@ test('Community sales grouping menu uses the displayed order and never claims li
  await follow('How to find low stock?');
  assert.doesNotMatch((await follow('option two')).answer,/Choose customer/);
 });
+
+// Shared shop fixture for independent ledger, stock and pricing checks.
+async function seedFruitShop(){
+ const {standard}=await taxCorrectionFixture();
+ const {insertedId:vendor}=await db.collection('suppliers').insertOne({...scope,name:'Orchard Wholesale',company_name:'Orchard Wholesale'});
+ await db.collection('users').updateOne({_id:owner},{$set:{'access.supplier.read':true,'access.receiving.read':true,'access.report.read':true,'access.expense.read':true,'access.user.read':true}});
+ const base={supplier_id:vendor,supplier_name:'Orchard Wholesale',tax_method:'default',tax_type:'exclusive',tax:18,tax_id:standard,tax_name:'Standard GST',tax_fields:[]};
+ const tea=await item('PCH',{...base,name:'Peach Tea',available_quantity:4,reorder_point:6,selling_price:40,company_price:25,mrp_price:70,barcode_id:'8901234078901'});
+ const mango=await item('MNG',{name:'Mango Juice',available_quantity:18,reorder_point:5,tax_type:'inclusive',tax:10,selling_price:55,company_price:30});
+ await item('BRY',{name:'Berry Soda',available_quantity:0,reorder_point:4,supplier_id:vendor,supplier_name:'Orchard Wholesale'});
+ await item('APP',{name:'Apple Syrup',available_quantity:-2,reorder_point:2,selling_price:20,company_price:25});
+ await item('CLN',{name:'Bottle Cleaning',track_inventory:false,available_quantity:0,reorder_point:0});
+ await item('PER',{name:'Pear Juice',available_quantity:7,reorder_point:2,selling_price:null,company_price:12});
+ await item('MNT',{name:'Mint Candy',available_quantity:52,reorder_point:6,selling_price:2,company_price:null});
+ await item('LIM',{name:'Lime Soda 500ml',available_quantity:21,reorder_point:4,selling_price:28,company_price:15});
+ const orange=await item('ORG',{name:'Orange Pop',available_quantity:11,reorder_point:4,selling_price:30,company_price:16});
+ const customer=new ObjectId();
+ await db.collection('customers').insertOne({...scope,_id:customer,name:'Shop Walk-in'});
+ await db.collection('branches').updateOne({_id:branch},{$set:{default_customer:customer,register:[],roundOff:false,stock_management:true}});
+ const date=new Date(),yesterday=new Date(+date-86400000);
+ const sale={...scope,date,sale_process:'Add',payment_status:'Paid',user_id:owner};
+ await db.collection('sales').insertMany([
+ {...sale,sales_id:'QA-CASH',items_total:150,sales_total:150,total_companyprice:80,tax_amount:5,payment_mode:'Cash',number_of_items:5,items:[{item_id:orange,item_name:'Orange Pop',item_quantity:5,total_amount:150,item_price_total:150}]},
+ {...sale,sales_id:'QA-CARD',items_total:55,sales_total:55,total_companyprice:30,tax_amount:5,payment_mode:'Card',number_of_items:1,items:[{item_id:mango,item_name:'Mango Juice',item_quantity:1,total_amount:55,item_price_total:55}]},
+ {...sale,sales_id:'QA-PAST',date:yesterday,items_total:75,sales_total:75,total_companyprice:45,tax:0,payment_mode:'Cash'},
+ {...sale,sales_id:'QA-OTHER',branch_id:otherBranch,items_total:800,sales_total:800,total_companyprice:300,tax:0,payment_mode:'Cash'}]);
+ await db.collection('expenses').insertOne({...scope,date,amount:15});
+ return {tea,mango,standard};
+}
+
+test('fruit shop: a physical count changes the next quantity lookup',async()=>{
+ const {tea}=await seedFruitShop();
+ const count=await ask('Set physical count of Peach Tea to 7');
+ assert.equal((await db.collection('items').findOne({_id:tea})).available_quantity,4);
+ await post('physical-stock/'+count.stock_review+'/confirm',{stock_snapshot:count.stock_snapshot});
+ assert.equal((await db.collection('items').findOne({_id:tea})).available_quantity,7);
+ const report=await ask('How many Peach Tea do I have left?');
+ assert.match(report.answer,/7 on hand/);
+});
+
+test('fruit shop: reaching the reorder point still triggers an alert',async()=>{
+ const {tea}=await seedFruitShop();
+ await db.collection('items').updateOne({_id:tea},{$set:{available_quantity:6}});
+ const report=await ask('Is Peach Tea running low?');
+ assert.match(report.answer,/6 on hand.*Low stock.*At the alert level of 6/s);
+});
+
+test('fruit shop: negative stock excludes sold-out and untracked products',async()=>{
+ await seedFruitShop();
+ await item('OTHER',{name:'Remote',available_quantity:-9,branch_id:otherBranch});
+ const report=await ask('Do I have any products with negative stock?');
+ assert.deepEqual(report.presentation.rows,[['Apple Syrup','APP',-2]]);
+});
+
+test('fruit shop: restock list drops a product after replenishment above its own threshold',async()=>{
+ const {tea}=await seedFruitShop();
+ await db.collection('items').updateOne({_id:tea},{$inc:{available_quantity:3}});
+ const report=await ask('What items do I need to restock today?');
+ assert.deepEqual(report.presentation.rows,[['Apple Syrup',-2,2],['Berry Soda',0,4]]);
+});
+
+test('fruit shop: a shortfall inquiry never reserves the remaining stock',async()=>{
+ const {tea}=await seedFruitShop();
+ const report=await ask('Can I sell 5 Peach Tea right now?');
+ assert.match(report.answer,/Short by 1.*4 on hand.*Target 5/s);
+ assert.equal((await db.collection('items').findOne({_id:tea})).available_quantity,4);
+ assert.equal(await db.collection('assist_cash_reviews').countDocuments({}),0);
+});
+
+test('fruit shop: a missing selling price clears after pricing the product',async()=>{
+ await seedFruitShop();
+ const report=await ask('Which items have no selling price set?');
+ assert.deepEqual(report.presentation.rows,[['Pear Juice','PER']]);
+ await db.collection('items').updateOne({...scope,itemid:'PER'},{$set:{selling_price:20}});
+ const cleared=await ask('Which items have no selling price set?');
+ assert.doesNotMatch(JSON.stringify(cleared.presentation||{}),/Pear Juice/);
+});
+
+test('fruit shop: barcode lookup keeps leading zeros after relabelling',async()=>{
+ const {tea}=await seedFruitShop();
+ await db.collection('items').updateOne({_id:tea},{$set:{barcode_id:'0000000719'}});
+ const report=await ask('What is the barcode for Peach Tea?');
+ assert.match(report.answer,/Barcode 0000000719/);
+ assert.doesNotMatch(report.answer,/8901234078901/);
+});
+
+test('fruit shop: shelf MRP differs from the base and tax-inclusive selling prices',async()=>{
+ await seedFruitShop();
+ const report=await ask('What is the MRP of Peach Tea?');
+ assert.match(report.answer,/MRP.*70\.00/);
+ assert.doesNotMatch(report.answer,/40\.00|47\.20/);
+});
+
+test('fruit shop: incomplete costs produce partial inventory valuation',async()=>{
+ await seedFruitShop();
+ const report=await ask('What is my inventory worth at cost?');
+ assert.match(report.answer,/Partial stock value.*1215\.00.*6 of 8/);
+ assert.equal(await db.collection('items').countDocuments({...scope,company_price:null}),1);
+});
+
+test('fruit shop: extract an included tax without adding it again',async()=>{
+ await seedFruitShop();
+ const report=await ask('What is the price of Mango Juice before tax?');
+ assert.match(report.answer,/50\.00 before tax.*Tax INR 5\.00.*Total INR 55\.00/s);
+});
+
+test('fruit shop: default GST uses the current edited base price',async()=>{
+ const {tea}=await seedFruitShop();
+ await db.collection('items').updateOne({_id:tea},{$set:{selling_price:50}});
+ const report=await ask('How much is Peach Tea with GST?');
+ assert.match(report.answer,/including tax.*59\.00/);
+});
+
+test('fruit shop: spoken mixed quantities quote without changing the sales ledger',async()=>{
+ await seedFruitShop();
+ const report=await ask('How much for two Peach Tea and one Mango Juice?');
+ assert.match(report.answer,/including tax.*149\.40/);
+ assert.equal(await db.collection('sales').countDocuments(scope),3);
+ assert.ok(!report.cash_review);
+});
+
+test('fruit shop: a mixed basket preview reconciles to the customer quote',async()=>{
+ await seedFruitShop();
+ const r=await ask('Create a bill for 2 Peach Tea and 1 Mango Juice');
+ const draft=await post('checkout/preview',{lines_text:r.action.lines_text});
+ assert.equal(draft.receipt_summary.total,149.4);
+ assert.equal(await db.collection('sales').countDocuments(scope),3);
+});
+
+test('fruit shop: estimated gross profit excludes GST on the final four units',async()=>{
+ const {tea}=await seedFruitShop();
+ const report=await ask('How much profit if I sell four Peach Tea?');
+ assert.match(report.answer,/profit INR 60\.00.*37\.50%.*160\.00 less current cost INR 100\.00/s);
+ assert.equal((await db.collection('items').findOne({_id:tea})).available_quantity,4);
+});
+
+test('fruit shop: a below-cost SKU reports negative profit and margin',async()=>{
+ await seedFruitShop();
+ const report=await ask('What is my margin on Apple Syrup?');
+ assert.match(report.answer,/profit INR -5\.00.*Margin -25\.00%/);
+});
+
+test('fruit shop: a hypothetical supplier cost cannot modify the catalog',async()=>{
+ const {mango}=await seedFruitShop();
+ const report=await ask('How much profit if I buy Mango Juice for 32rs?');
+ assert.match(report.answer,/profit INR 18\.00.*assumed cost INR 32\.00/s);
+ assert.equal((await db.collection('items').findOne({_id:mango})).company_price,30);
+ assert.ok(!report.proposal);
+});
+
+test('fruit shop: a discount estimate separates the saving from the amount due',async()=>{
+ const {tea}=await seedFruitShop();
+ const report=await ask('How much for 3 Peach Tea with 5% off?');
+ assert.match(report.answer,/134\.52.*Discount INR 7\.08/s);
+ assert.equal((await db.collection('items').findOne({_id:tea})).selling_price,40);
+});
+
+test('fruit shop: discount reduces the margin on a taxable basket',async()=>{
+ await seedFruitShop();
+ const report=await ask('How much profit if I sell two Peach Tea at 10% discount?');
+ assert.match(report.answer,/profit INR 20\.56.*29\.14%.*70\.56 less current cost INR 50\.00/s);
+});
+
+test('fruit shop: included-tax quote reports the tax component and applied rate',async()=>{
+ await seedFruitShop();
+ const report=await ask('Is tax included in Mango Juice price?');
+ assert.match(report.answer,/55\.00 including 10% tax.*5\.00/s);
+});
+
+test('fruit shop: three-unit quote follows a new inclusive selling price',async()=>{
+ const {mango}=await seedFruitShop();
+ await db.collection('items').updateOne({_id:mango},{$set:{selling_price:66}});
+ const report=await ask('How much for 3 Mango Juice including tax?');
+ assert.match(report.answer,/including tax.*198\.00/);
+});
+
+test('fruit shop: quoted cash change cannot open a payment review',async()=>{
+ await seedFruitShop();
+ const report=await ask('If the customer gives 200 for 3 Mango Juice how much change?');
+ assert.match(report.answer,/Change INR 35\.00.*Total INR 165\.00.*paid INR 200\.00/s);
+ assert.equal(await db.collection('assist_cash_reviews').countDocuments({}),0);
+});
+
+test('fruit shop: package volume stays part of the product name',async()=>{
+ await seedFruitShop();
+ await item('LITRE',{name:'Lime Soda 1L',selling_price:48});
+ const report=await ask('How much for one Lime Soda 500ml?');
+ assert.match(report.answer,/including tax.*28\.00/);
+});
+
+test('fruit shop: two inclusive units deduct both costs after removing tax',async()=>{
+ await seedFruitShop();
+ const report=await ask('How much profit if I sell two Mango Juice?');
+ assert.match(report.answer,/profit INR 40\.00.*40\.00%.*100\.00 less current cost INR 60\.00/s);
+});
+
+test('fruit shop: a purchase cost lookup returns the approved replacement',async()=>{
+ const {mango}=await seedFruitShop();
+ const r=await ask('Set the purchase cost of Mango Juice to 36rs');
+ assert.equal((await db.collection('items').findOne({_id:mango})).company_price,30);
+ await post('reviews/'+r.proposal+'/confirm');
+ const report=await ask('What is the purchase cost of Mango Juice?');
+ assert.match(report.answer,/Mango Juice.*cost.*36\.00/i);
+ assert.equal((await db.collection('items').findOne({_id:mango})).selling_price,55);
+});
+
+test('fruit shop: an approved price reduction updates tax and the retail total',async()=>{
+ const {tea}=await seedFruitShop();
+ const r=await ask('Reduce Peach Tea price by 2rs');
+ await post('reviews/'+r.proposal+'/confirm');
+ assert.equal((await db.collection('items').findOne({_id:tea})).selling_price,38);
+ const report=await ask('What is the selling price of Peach Tea?');
+ assert.match(report.answer,/38\.00 plus 18% tax.*6\.84.*44\.84/s);
+});
+
+test('fruit shop: a new size uses the configured default tax without a duplicate item',async()=>{
+ const {standard}=await seedFruitShop();
+ const r=await ask('Add Guava Soda 300ml price 25rs plus tax');
+ assert.match(r.answer,/18% default tax/);
+ const items=await db.collection('items').find({...scope,name:/^Guava Soda 300ml$/i}).toArray();
+ assert.equal(items.length,1);
+ assert.equal(items[0].selling_price,25);
+ assert.equal(String(items[0].tax_id),String(standard));
+ assert.equal(items[0].tax_type,'exclusive');
+});
+
+test('fruit shop: an existing SKU is reported without replacing inventory',async()=>{
+ const {tea}=await seedFruitShop();
+ const before=await db.collection('items').findOne({_id:tea});
+ const r=await ask('Add Peach Tea to my items for 40rs plus tax');
+ assert.equal(r.intent,'catalog_existing');
+ assert.equal(await db.collection('items').countDocuments({...scope,name:'Peach Tea'}),1);
+ assert.deepEqual(await db.collection('items').findOne({_id:tea}),before);
+});
+
+test('fruit shop: changing GST preserves the pre-tax selling price',async()=>{
+ const {tea}=await seedFruitShop();
+ const r=await ask('Change Peach Tea GST to 5%');
+ await post('reviews/'+r.proposal+'/confirm');
+ const product=await db.collection('items').findOne({_id:tea});
+ assert.equal(product.tax,5);
+ assert.equal(product.selling_price,40);
+ assert.equal(product.available_quantity,4);
+});
+
+test('fruit shop: cash checkout retry closes one bill and deducts stock once',async()=>{
+ const {mango}=await seedFruitShop();
+ const r=await ask('Sell 3 Mango Juice for cash');
+ assert.equal(r.receipt_summary.total,165);
+ const pay=()=>post('cash-sales/'+r.cash_review+'/confirm',{revision:0,cash_received:'200'});
+ const paid=await pay();
+ assert.equal((await pay()).sales_id,paid.sales_id);
+ const sale=await db.collection('sales').findOne({...scope,_id:new ObjectId(paid.sales_id)});
+ assert.equal(sale.change_due,35);
+ assert.equal(sale.sales_total,165);
+ assert.equal((await db.collection('items').findOne({_id:mango})).available_quantity,15);
+ assert.equal(await db.collection('sales').countDocuments(scope),4);
+});
+
+test('fruit shop: yesterday excludes both current receipts and a different outlet',async()=>{
+ await seedFruitShop();
+ const report=await ask('How much did we sell yesterday at this branch?');
+ assert.match(report.answer,/yesterday.*75\.00 across 1 bill/);
+ assert.doesNotMatch(report.answer,/205\.00|800\.00/);
+});
+
+test('fruit shop: bill count is independent of line quantity',async()=>{
+ await seedFruitShop();
+ const report=await ask('How many bills did we make today?');
+ assert.match(report.answer,/^2 bills recorded for today/);
+ const units=await ask('How many products did we sell today in units?');
+ assert.match(units.answer,/^6 units sold today/);
+});
+
+test('fruit shop: average receipt reconciles card and cash without rounding to whole rupees',async()=>{
+ await seedFruitShop();
+ const report=await ask('What was my average bill value today?');
+ assert.match(report.answer,/102\.50.*205\.00 across 2 sales/);
+});
+
+test('fruit shop: extra expense reduces net profit while historical stock costs stay fixed',async()=>{
+ await seedFruitShop();
+ await db.collection('expenses').insertOne({...scope,date:new Date(),amount:8.5});
+ const report=await ask('What is the net profit for my shop today?');
+ assert.match(report.answer,/Net profit.*61\.50/);
+});
+
+test('fruit shop: gross earnings exclude unrelated operating expenses',async()=>{
+ await seedFruitShop();
+ await db.collection('expenses').insertOne({...scope,date:new Date(),amount:120});
+ const report=await ask('What did we earn before expenses today?');
+ assert.match(report.answer,/Gross profit.*85\.00/);
+});
+
+test('fruit shop: current supplier cost revisions do not rewrite recorded cost of goods',async()=>{
+ const {mango}=await seedFruitShop();
+ await db.collection('items').updateOne({_id:mango},{$set:{company_price:66}});
+ const report=await ask('What was the cost of goods sold today?');
+ assert.match(report.answer,/Cost of goods sold.*110\.00/);
+});
+
+test('fruit shop: cash book excludes another outlet and another day',async()=>{
+ await seedFruitShop();
+ await db.collection('expenses').insertMany([
+  {...scope,branch_id:otherBranch,date:new Date(),amount:110},
+  {...scope,date:new Date(Date.now()-86400000),amount:8}
+ ]);
+ const report=await ask('How much did I spend on expenses today?');
+ assert.match(report.answer,/15\.00 across 1 entry/);
+});
+
+test('fruit shop: cash receipts exclude card tenders and prior trading days',async()=>{
+ await seedFruitShop();
+ const report=await ask('How much did we sell for cash today?');
+ assert.match(report.answer,/cash-only.*150\.00 across 1 bill/i);
+});
+
+test('fruit shop: card receipts stay separate from higher cash sales',async()=>{
+ await seedFruitShop();
+ const report=await ask('How much did customers pay by card today?');
+ assert.match(report.answer,/card.*55\.00 across 1 bill/i);
+});
+
+test('fruit shop: posted tax survives changes to current item tax',async()=>{
+ const {mango}=await seedFruitShop();
+ await db.collection('items').updateOne({_id:mango},{$set:{tax:0}});
+ const report=await ask('How much GST was collected on sales today?');
+ assert.match(report.answer,/Tax collected.*10\.00/);
+});
+
+test('fruit shop: tender breakdown sums to the displayed sales total',async()=>{
+ await seedFruitShop();
+ const report=await ask('Break down today’s sales by payment method');
+ assert.deepEqual(report.presentation.rows.map(row=>row.slice(0,2)),[['Card','55.00'],['Cash','150.00']]);
+ const total=report.presentation.rows.reduce((sum,row)=>sum+Number(row[1]),0);
+ assert.equal(total,205);
+ assert.match(report.answer,/205\.00 across 2 bills/);
+});
+
+test('fruit shop: highest bill lookup names the local receipt instead of the larger remote bill',async()=>{
+ await seedFruitShop();
+ const report=await ask('Which was my biggest bill today?');
+ assert.match(report.answer,/largest bill.*150\.00.*QA-CASH/);
+ assert.doesNotMatch(report.answer,/QA-OTHER/);
+});
+
+test('fruit shop: bestseller is ranked by sold units rather than unit price',async()=>{
+ await seedFruitShop();
+ const report=await ask('What sold the most units today?');
+ assert.match(report.answer,/Orange Pop: 5 sold.*Mango Juice: 1 sold/s);
+});
+
+test('fruit shop: day comparison accounts for both bill count and average price',async()=>{
+ await seedFruitShop();
+ const report=await ask('How much higher are sales today than yesterday?');
+ assert.match(report.answer,/75\.00 to 205\.00.*\+130\.00.*1 to 2.*75\.00 to 102\.50/);
+});
