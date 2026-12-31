@@ -28695,7 +28695,8 @@ test('damage reports distinguish physical damage from expiry write-offs and entr
     entry('Outside','Handling damage',{license:new ObjectId()}),
     entry('Training','Handling damage',{training:true}),
     entry('Deleted','Handling damage',{is_deleted:true}),
-    entry('Previous','Transit damage',{date:new Date(Date.now()-14*86400000)})
+    // Keep this record outside both this week and the empty previous month.
+    entry('Previous','Transit damage',{date:require('moment-timezone').tz('Asia/Kolkata').subtract(2,'months').startOf('month').toDate()})
   ]);
   const snapshot=async()=>[await logs.countDocuments(scope),await sales.countDocuments(scope),(await db.collection('items').findOne({_id:id})).available_quantity];
   const before=await snapshot();
@@ -63312,6 +63313,10 @@ test('GST summary reconciles outlet-local tax heads and credits against posted r
   const purchases=[record(20,50,15),record(900,0,0,{itc_eligible:false}),
     record(300,0,0,{is_training:true}),record(200,0,0,{branch_id:otherBranch}),
     record(900,0,0,{receiving_status:'Cancelled'}),record(900,0,0,{is_deleted:true})].map(row=>({receiving_status:'Received',...row}));
+  const empty=await ask('Show GST breakdown last year');
+  assert.equal(empty.presentation,undefined);
+  assert.match(empty.answer,/no tax entries/);
+  assert.equal(empty.tax_export,undefined);
   await db.collection('sales').insertMany(sales);
   await db.collection('receivings').insertMany(purchases);
   const question='Generate a GST report this month';
@@ -63351,10 +63356,12 @@ test('GST summary reconciles outlet-local tax heads and credits against posted r
   await post('reports/tax',download,{status:409});
   await db.collection('sales').insertOne(record(1,2,3,{currencyCode:'USD'}));
   await post('ask',{question},{status:422});
-  const empty=await ask('Show GST breakdown last year');
-  assert.equal(empty.presentation,undefined);
-  assert.match(empty.answer,/no tax entries/);
-  assert.equal(empty.tax_export,undefined);
+  // One millisecond before January starts is in the preceding tax year.
+  const previous=await ask('Show GST breakdown last year');
+  if(month.month()===0){
+    assert.equal(previous.presentation.rows[0][1],'500.00');
+    assert.match(previous.presentation.rows[0][0],/^\d{4}-12/);
+  }else assert.equal(previous.presentation,undefined);
   const persisted=await db.collection('receivings').find({_id:{$in:purchases.map(p=>p._id)}}).toArray();
   assert.deepEqual(persisted,purchases);
   if(process.env.GST_PROOF)fs.writeFileSync(process.env.GST_PROOF,JSON.stringify({scope,sales,purchases,question,reply,plain,empty,rounded,persisted,denied,deniedExport,restrictedHistory},null,2));
