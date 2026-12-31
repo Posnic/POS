@@ -95,8 +95,9 @@ test.each(['Hong Kong', 'United Kingdom', '', undefined])(
     expect(branch.payment_settings.upiAccounts).toHaveLength(1);
   }
 );
-test('India keeps its explicit UPI receiving accounts', () => {
+test('India keeps its explicit UPI receiving accounts with INR', () => {
   const branch = {
+    currency_text: 'INR',
     country: 'India',
     branch_upi_id: 'saved@bank',
     branch_upi_name: 'Saved',

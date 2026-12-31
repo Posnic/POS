@@ -48,11 +48,7 @@ function settings(branch) {
   };
 }
 function currency(branch) {
-  const value = branch.currency_value;
-  const code =
-    (Array.isArray(value) ? value[0]?.currency_text : '') ||
-    String(branch.currency_text || '').match(/\b[A-Z]{3}\b/)?.[0] ||
-    'INR';
+  const code = require('./branch-payments').configuredCurrency(branch) || 'INR';
   if (
     new Intl.NumberFormat('en', { style: 'currency', currency: code }).resolvedOptions()
       .maximumFractionDigits !== 2
@@ -71,6 +67,18 @@ async function context(req, requireEnabled = true) {
   config.paymentMethods = (await require('./payment-methods').read(req.db, branch)).map((m) =>
     m.toLowerCase()
   );
+  // Mobile supports manual UPI only with a current Indian INR receiving account.
+  config.countryCode = require('../utils/branch-country')(branch);
+  config.upiAccounts =
+    config.upiAvailable &&
+    config.paymentMethods.includes('upi') &&
+    Array.isArray(config.upiAccounts)
+      ? config.upiAccounts.filter((a) => a?.active === true && a.verification === 'manual')
+      : [];
+  if (!config.upiAccounts.some((a) => a.id === config.defaultUpiAccountId))
+    config.defaultUpiAccountId = config.upiAccounts[0]?.id || '';
+  if (!config.upiAccounts.length)
+    config.paymentMethods = config.paymentMethods.filter((method) => method !== 'upi');
   if (requireEnabled && !config.enabled)
     fail('Enable Mobile POS in Settings → Features on the desktop.', 403);
   return {
@@ -242,6 +250,7 @@ async function bootstrap(req) {
     branchName: c.branch.branch_name || '',
     currency: currency(c.branch),
     staffId: id(c.userId),
+    countryCode: c.config.countryCode,
     staffName: req.user.username || req.user.name || '',
     snapshotVersion: key,
     offlineUntil: until.toISOString(),
@@ -463,6 +472,11 @@ function validateSale(sale, grant, c, grants = new Map()) {
       fail('Card confirmation is invalid.', 403);
   } else if (p?.method === 'upi') {
     if (grant.shop.permissions.manualUpi !== true) fail('UPI confirmation is not permitted.', 403);
+    if (
+      sale.currency !== 'INR' ||
+      !c.config.upiAccounts.some((a) => a.id === p.account?.id && a.vpa === p.account?.vpa)
+    )
+      fail('Check the current UPI account and branch before syncing this payment.', 403);
     const account = grant.shop.upiAccounts.find(
       (a) =>
         a.id === p.account?.id &&
