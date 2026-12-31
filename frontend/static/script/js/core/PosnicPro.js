@@ -1214,6 +1214,68 @@ PosnicPro = {
             });
             return out.length ? out : null;
         },
+        // Standard Helvetica cannot encode many operator languages. Keep ordinary
+        // cells as PDF text and let Chromium shape only the unsupported runs.
+        _customerPdfText: function (doc) {
+            const pixelsPerMm = 4 * 72 / 25.4;
+            let canvas, ctx, segmenter;
+            function font() {
+                if (!ctx) {
+                    canvas = document.createElement('canvas');
+                    ctx = canvas.getContext('2d');
+                }
+                ctx.font = (doc.getFont().fontStyle === 'bold' ? 'bold ' : '') +
+                    (doc.getFontSize()*4) + 'px Arial, sans-serif';
+            }
+            function width(text) {
+                font();
+                return ctx.measureText(text).width / pixelsPerMm;
+            }
+            function wrap(text, available) {
+                if (width(text) <= available) return [text];
+                const lines = [];
+                let line = '';
+                for (const word of text.split(' ')) {
+                    const next = line ? line + ' ' + word : word;
+                    if (width(next) <= available) { line = next; continue; }
+                    if (line) lines.push(line);
+                    line = '';
+                    if (width(word) <= available) { line = word; continue; }
+                    if (Intl.Segmenter && !segmenter) segmenter = new Intl.Segmenter(undefined,{granularity:'grapheme'});
+                    const parts = segmenter ? segmenter.segment(word) : word;
+                    for (const part of parts) {
+                        const glyph = part.segment || part;
+                        if (line && width(line + glyph) > available) { lines.push(line); line = ''; }
+                        line += glyph;
+                    }
+                }
+                if (line) lines.push(line);
+                return lines;
+            }
+            function draw(text, x, baseline, right) {
+                font();
+                const metrics = ctx.measureText(text);
+                const ascent = Math.ceil(metrics.actualBoundingBoxAscent) + 2;
+                const descent = Math.ceil(metrics.actualBoundingBoxDescent) + 2;
+                const pad = Math.ceil(Math.max(0,metrics.actualBoundingBoxLeft)) + 2;
+                canvas.width = pad + Math.ceil(Math.max(metrics.width,metrics.actualBoundingBoxRight)) + 2;
+                canvas.height = ascent + descent;
+                font();
+                ctx.fillStyle = doc.getTextColor();
+                ctx.direction = /^[^\p{L}]*[\p{Script=Arabic}\p{Script=Hebrew}]/u.test(text) ? 'rtl' : 'ltr';
+                ctx.textAlign = 'left';
+                ctx.fillText(text,pad,ascent);
+                const left = x - (right ? metrics.width / pixelsPerMm : 0);
+                // PDF ActualText is UTF-16BE. Hex encoding keeps user text out of PDF syntax.
+                let hex = 'FEFF';
+                for (let i=0;i<text.length;i++) hex += text.charCodeAt(i).toString(16).padStart(4,'0');
+                doc.internal.write('/Span << /ActualText <'+hex+'> >> BDC');
+                doc.addImage(canvas,'PNG',left-pad/pixelsPerMm,baseline-ascent/pixelsPerMm,
+                    canvas.width/pixelsPerMm,canvas.height/pixelsPerMm,undefined,'FAST');
+                doc.internal.write('EMC');
+            }
+            return { width, wrap, draw };
+        },
         _buildDoc: function (elId, meta, jsPDFCtor) {
             var ex = PosnicPro.reportExport;
             var sections = meta.customerSections || ex.gather(elId);
@@ -1221,18 +1283,38 @@ PosnicPro = {
             var doc = new jsPDFCtor({ unit: 'mm', format: 'a4', orientation: 'portrait' });
             var W = 210, M = 14, bottom = 283;
             var y = M;
+            const shaped = meta.customerSections && ex._customerPdfText(doc);
+            const needsFont = text => shaped && /[^\x20-\x7e]/.test(text);
+            const measure = text => needsFont(text) ? shaped.width(text) : doc.getTextWidth(text);
+            const split = (text,width) => needsFont(text) ? shaped.wrap(text,width) : doc.splitTextToSize(text,width);
+            function writeLine(text,x,y,right) {
+                if (needsFont(text)) shaped.draw(text,x,y,right);
+                else if (right) doc.text(text,x,y,{align:'right'});
+                else doc.text(text,x,y);
+            }
             var totalAlias = '{tp}';
             var footer = function () {
                 doc.setFont('helvetica', 'normal'); doc.setFontSize(7.5); doc.setTextColor(140, 148, 160);
                 doc.text('Page ' + doc.internal.getNumberOfPages() + ' of ' + totalAlias, W - M, 292, { align: 'right' });
-                doc.text(ex._pdfText(meta.shop || '') + '  -  generated ' + new Date().toLocaleString('en-IN'), M, 292);
+                const generated = 'generated ' + new Date().toLocaleString(shaped ? undefined : 'en-IN');
+                const outlet = ex._pdfText(meta.shop || '');
+                const caption = outlet + '  -  ' + generated;
+                if (shaped && measure(caption) > W-2*M-40) {
+                    writeLine(generated,M,292);
+                } else if (needsFont(outlet)) {
+                    // Keep the timestamp outside the outlet's bidi paragraph.
+                    writeLine(outlet,M,292);
+                    writeLine(generated,M+measure(outlet)+4,292);
+                } else {
+                    writeLine(caption,M,292);
+                }
             };
             // Header band: shop identity left, report identity right.
             doc.setTextColor(26, 32, 44);
             doc.setFont('helvetica', 'bold'); doc.setFontSize(14);
             var shop = ex._pdfText(meta.shop || 'Report');
-            var shopLines = meta.customerSections ? doc.splitTextToSize(shop, (W - 2*M) / 2 - 2) : [shop];
-            doc.text(shopLines, M, y + 2);
+            var shopLines = meta.customerSections ? split(shop, (W - 2*M) / 2 - 2) : [shop];
+            shopLines.forEach((line,i)=>writeLine(line,M,y+2+i*6));
             doc.setFont('helvetica', 'normal'); doc.setFontSize(8.5); doc.setTextColor(110, 118, 130);
             var sub = [meta.address, meta.phone].map(ex._pdfText).filter(function (value) {
                 return value && !/^(undefined|null)$/i.test(value);
@@ -1240,8 +1322,8 @@ PosnicPro = {
             for (var i = 0; i < sub.length; i++) { doc.text(sub[i], M, y + 7 + i * 4); }
             doc.setFont('helvetica', 'bold'); doc.setFontSize(13); doc.setTextColor(26, 32, 44);
             var reportTitle = ex._pdfText(meta.title || 'Report');
-            var titleLines = meta.customerSections ? doc.splitTextToSize(reportTitle, (W - 2*M) / 2 - 2) : [reportTitle];
-            doc.text(titleLines, W - M, y + 2, { align: 'right' });
+            var titleLines = meta.customerSections ? split(reportTitle, (W - 2*M) / 2 - 2) : [reportTitle];
+            titleLines.forEach((line,i)=>writeLine(line,W-M,y+2+i*6,true));
             y += 10 + sub.length * 4 + (Math.max(shopLines.length,titleLines.length)-1)*6;
             doc.setDrawColor(45, 55, 72); doc.setLineWidth(0.5);
             doc.line(M, y, W - M, y);
@@ -1249,7 +1331,7 @@ PosnicPro = {
             // The period the reader is looking at, unmissable (owner ask).
             if (meta.range) {
                 doc.setFont('helvetica', 'bold'); doc.setFontSize(9.5); doc.setTextColor(70, 78, 92);
-                doc.text('Period: ' + ex._pdfText(meta.range), M, y);
+                writeLine('Period: ' + ex._pdfText(meta.range), M, y);
                 y += 6;
             }
 
@@ -1276,7 +1358,7 @@ PosnicPro = {
                     sec.rows.forEach(function (r, ri) {
                         if (ri > 0) { bodyRows++; }
                         r.cells.forEach(function (cell, c) {
-                            var measured = doc.getTextWidth(ex._pdfText(cell)) + padX * 2 + 2;
+                            var measured = measure(ex._pdfText(cell)) + padX * 2 + 2;
                             var w = (ri === 0 && sec.rows.length > 1) ? Math.min(measured, 22) : Math.min(measured, 70);
                             if (w > maxW[c]) { maxW[c] = w; }
                             if (ri > 0 && ex._isNum(cell)) { numCount[c] += 1; }
@@ -1324,11 +1406,12 @@ PosnicPro = {
                     var linesPer = r.cells.map(function (cell, c) {
                         var wAvail = colW[Math.min(c, colW.length - 1)] - padX * 2;
                         var lines = [];
+                        if (needsFont(cell)) return shaped.wrap(ex._pdfText(cell), wAvail);
                         doc.splitTextToSize(ex._pdfText(cell), wAvail).forEach(function (ln) {
                             if (doc.getTextWidth(ln) <= wAvail) { lines.push(ln); }
                             else { chunkFit(ln, wAvail).forEach(function (p2) { lines.push(p2); }); }
                         });
-                        return lines.slice(0, 3);
+                        return shaped ? lines : lines.slice(0, 3);
                     });
                     var maxLines = 1;
                     linesPer.forEach(function (l) { maxLines = Math.max(maxLines, l.length); });
@@ -1345,8 +1428,7 @@ PosnicPro = {
                         var lines = linesPer[c];
                         var right = rightCol[Math.min(c, rightCol.length - 1)];
                         for (var li = 0; li < lines.length; li++) {
-                            if (right) { doc.text(lines[li], x + wCol - padX, y + padY + lineH * (li + 0.78), { align: 'right' }); }
-                            else { doc.text(lines[li], x + padX, y + padY + lineH * (li + 0.78)); }
+                            writeLine(lines[li],right ? x + wCol - padX : x + padX,y + padY + lineH * (li + 0.78),right);
                         }
                         x += wCol;
                     }

@@ -158,8 +158,10 @@ module.exports = async function outstandingCustomers(page, db) {
           {...market,license:new ObjectId(),sales_total:900},
           {...market,branch_id:new ObjectId(),branch:west._id,sales_total:500}];
         const exportDetails=process.argv.includes('--details-export');
+        const scripts=process.argv.includes('--report-scripts');
+        const visitors=scripts?['Visitor 1','ليلى حسن','மீனா குமார்','陳小明','متجر AB-005']:['Visitor 1','Visitor 2','Visitor 3','Visitor 4','Visitor 5'];
         if(exportDetails){
-          for(let n=1;n<=5;n++)sample.push({...base,customer_id:new ObjectId(),customer_name:'Visitor '+n,sales_total:n});
+          for(let n=1;n<=5;n++)sample.push({...base,customer_id:new ObjectId(),customer_name:visitors[n-1],sales_total:n});
         }
         await sales.insertMany(sample.map((sale,i)=>({...sale,bill_no:'DETAIL-'+i,sales_id:new ObjectId()})));
         const saved=()=>sales.find().sort({_id:1}).toArray();
@@ -186,6 +188,11 @@ module.exports = async function outstandingCustomers(page, db) {
           await client.send('Browser.setDownloadBehavior',{behavior:'allow',downloadPath:path.resolve(target),eventsEnabled:true});
           const click=kind=>page.click('#customerreport_new .report-export-options button:nth-child('+({pdf:1,csv:2,xls:3,email:4}[kind])+')');
           await wait('#view_customerreport tbody tr');
+          if(scripts){
+            const names=await page.evaluate(()=>Array.from(document.querySelectorAll('#view_customerreport tbody tr'),row=>row.cells[1].textContent.trim()));
+            assert.deepEqual(names,['Bakery buyer',...visitors.slice(1).reverse()]);
+            await page.screenshot({path:path.join(target,'names.png')});
+          }
           await readDetails(()=>page.click('button.next[data-id="customerreport"]'));
           const atSecond=()=>page.waitForFunction(()=>$('#view_customerreport').data('current_page')===2 &&
             $('#view_customerreport tbody tr').length===1 && $('#view_customerreport tbody').text().includes('Visitor 1'),{timeout:7000});
@@ -240,9 +247,18 @@ module.exports = async function outstandingCustomers(page, db) {
             await click(kind);
             for(let n=0;n<150&&!fs.existsSync(file);n++)await new Promise(done=>setTimeout(done,100));
             const data=fs.readFileSync(file,'utf8');
-            if(kind==='pdf')assert.ok(data.startsWith('%PDF'));
+            if(kind==='pdf'){
+              assert.ok(data.startsWith('%PDF'));
+              if(scripts){
+                for(const name of visitors.slice(1)){
+                  const hex=Buffer.from(name,'utf16le').swap16().toString('hex');
+                  assert.ok(data.includes('/ActualText <FEFF'+hex+'>'),name);
+                }
+                assert.ok(data.includes('/Subtype /Image'));
+              }
+            }
             else{
-              for(const name of ['West buyer','Bakery buyer','Visitor 1','Visitor 2','Visitor 3','Visitor 4','Visitor 5']){
+              for(const name of ['West buyer','Bakery buyer',...visitors]){
                 assert.equal(data.split(name).length,2);
               }
               for(const label of ['Test Bakery','West Market','INR 140.00','INR 60.00','INR -20.00'])assert.ok(data.includes(label),label);
@@ -256,6 +272,25 @@ module.exports = async function outstandingCustomers(page, db) {
           const attachment=await page.evaluate(()=>new Promise(resolve=>{
             PosnicPro.reportExport._emailJob.builder(doc=>resolve(doc.output('arraybuffer').byteLength));
           }));
+          if(scripts){
+            const stress=await page.evaluate(names=>{
+              const meta=PosnicPro.reportExport._emailJob.meta;
+              const source=meta.customerSections[0];
+              const rows=[source.rows[0]];
+              for(let n=1;n<=120;n++){
+                rows.push({head:false,cells:[String(n),names[n%names.length]+' ID'+String(n).padStart(3,'0'),
+                  '', '1','INR 0.00','INR 12.50','INR 12.50']});
+              }
+              return new Promise(resolve=>PosnicPro.reportExport._withPdf('#customerreport_new',{
+                ...meta,shop:'فرع المدينة · 台北',title:'வாடிக்கையாளர் விவரங்கள்',
+                customerSections:[{...source,rows}]
+              },doc=>resolve({pages:doc.internal.getNumberOfPages(),bytes:doc.output('datauristring').split(',')[1]})));
+            },visitors.slice(1));
+            assert.ok(stress.pages>=3);
+            const buffer=Buffer.from(stress.bytes,'base64');
+            fs.writeFileSync(path.join(target,'long-report.pdf'),buffer,{flag:'wx'});
+            console.log('STATE multilingual renderer stress',stress.pages,buffer.length);
+          }
           assert.ok(attachment>1000);
           await page.keyboard.press('Escape');
           await page.waitForFunction(()=>!document.querySelector('.modal-backdrop,#report_email_modal.show'),{timeout:7000});
