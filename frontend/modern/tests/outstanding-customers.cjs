@@ -126,6 +126,122 @@ module.exports = async function outstandingCustomers(page, db) {
       console.log('PASS outstanding visibility',restricted?'restricted cashier':'summary only');
       return;
     }
+    if(detail && process.argv.includes('--layout-balance')){
+      process.env.DEMO_MODE='true';
+      const credit=!process.argv.includes('--credit-off');
+      const enabled=credit && !process.argv.includes('--no-reprint');
+      await db.collection('branches').updateOne({_id:branch._id},{$set:{module_credit_enable:credit}});
+      const reads=[];
+      page.on('request',r=>{
+        const url=new URL(r.url());
+        if(url.pathname==='/customers/transactionDetails')reads.push(url.searchParams.get('history'));
+      });
+      const preview=page.waitForResponse(r=>new URL(r.url()).pathname==='/sales/keyboard-preview');
+      await page.goto(new URL('/public/keyboard-sale.html',page.url()).href);
+      const response=await preview;
+      console.log('STATE preview',response.status());
+      assert.equal(response.status(),200);
+      const session=await response.json();
+      console.log('STATE opening',response.status(),session.canFind,session.canReadAccount);
+      assert.equal(session.canReadAccount===true,enabled);
+      await wait('#product-query');
+      const press=key=>page.keyboard.press(key);
+      await press('F2');
+      await page.keyboard.type('Cinnamon',{delay:20});
+      await press('Enter');
+      await wait('#kb-save:enabled');
+      assert.deepEqual(reads,[]);
+      const due=()=>page.$eval('.total output',node=>node.textContent);
+      const initial=await due();
+      console.log('STATE sale',initial);
+      await page.keyboard.down('Alt');await press('c');await page.keyboard.up('Alt');
+      await wait('#customer-picker input');
+      await page.keyboard.type('River',{delay:25});
+      await wait('#customer-picker div button');
+      await press('Enter');
+      await page.waitForFunction(()=>document.querySelector('#choose-customer').textContent.includes('River'),{timeout:6500});
+      await wait('#kb-save:enabled');
+      if(enabled)await page.waitForFunction(()=>document.querySelector('#previous-account')?.textContent.includes('9.00'),{timeout:6500});
+      const focus=await page.evaluate(()=>document.activeElement.id);
+      console.log('STATE focus',focus);
+      for(const view of ['keyboard','grid','modern']){
+        await page.select('.layout-choice',view);
+        await page.evaluate(()=>new Promise(resolve=>requestAnimationFrame(()=>requestAnimationFrame(resolve))));
+        await page.screenshot({path:process.env.BOARD+'/'+view+'.png'});
+        console.log('STATE layout',view,await page.evaluate(()=>document.querySelector('#previous-account')?.textContent),await due());
+        assert.equal(await due(),initial);
+        if(view==='grid'){
+          const fit=await page.$$eval('#product-results > button',buttons=>({
+            rows:new Set(buttons.map(button=>button.offsetTop)).size,
+            split:buttons.some(button=>{
+              const walker=document.createTreeWalker(button,NodeFilter.SHOW_TEXT);
+              for(let node;node=walker.nextNode();){
+                for(const match of node.data.matchAll(/[a-z]+/gi)){
+                  const range=document.createRange();
+                  range.setStart(node,match.index); range.setEnd(node,match.index+match[0].length);
+                  if(range.getClientRects().length>1)return true;
+                }
+              }
+              return false;
+            })
+          }));
+          console.log('STATE touch tiles',fit);
+          assert.deepEqual(fit,{rows:1,split:false});
+        }
+        if(enabled) {
+          await wait('#previous-account');
+          assert.match(await page.$eval('#previous-account',el=>el.textContent),/9\.00/);
+        }
+      }
+      assert.equal(focus,'product-query');
+      assert.deepEqual(reads,enabled?['checkout']:[]);
+      assert.match(initial,/60\.00/);
+      if(enabled){
+        await page.setViewport({width:1024,height:768});
+        for(const view of ['modern','grid','keyboard']){
+          await page.select('.layout-choice',view);
+          await page.evaluate(()=>new Promise(resolve=>requestAnimationFrame(()=>requestAnimationFrame(resolve))));
+          await page.screenshot({path:process.env.BOARD+'/small-'+view+'.png'});
+          assert.equal(await page.evaluate(()=>['#previous-account','.total output','#choose-customer'].every(sel=>{
+            const el=document.querySelector(sel),rect=el.getBoundingClientRect();
+            return rect.width>0 && rect.left>=0 && rect.right<=innerWidth && rect.top>=0 && rect.bottom<=innerHeight;
+          })),true);
+        }
+        const pick=async name=>{
+          await page.keyboard.down('Alt');await press('c');await page.keyboard.up('Alt');
+          await wait('#customer-picker input');
+          if(name)await page.keyboard.type(name,{delay:20});
+          await wait('#customer-picker div button');
+          if(!name)await press('ArrowDown');
+          await press('Enter');
+          await page.waitForFunction(()=>!document.querySelector('#customer-picker').open,{timeout:5000});
+        };
+        await pick('');
+        const cleared=async()=>assert.equal(await page.$eval('#previous-account',node=>node.hidden && !node.textContent),true);
+        await cleared();
+        // Delay only delivery to the UI, keeping the real API and scope checks.
+        await page.evaluate(()=>{
+          const get=PosnicPro.get;
+          PosnicPro.get=function(options,success,...args){
+            if(options?.url!=='customers/transactionDetails')return get.call(this,options,success,...args);
+            PosnicPro.get=get;
+            return get.call(this,options,result=>{window.releaseAccount=()=>success(result);},...args);
+          };
+        });
+        await pick('River');
+        await page.waitForFunction(()=>typeof window.releaseAccount==='function',{timeout:6000});
+        await pick('');
+        await page.evaluate(()=>window.releaseAccount());
+        await cleared();
+        assert.deepEqual(reads,['checkout','checkout']);
+        console.log('PASS walk-in ignored late account response');
+      }else{
+        assert.equal(await page.$('#previous-account'),null);
+        console.log('PASS no account request',credit?'restricted cashier':'credit disabled');
+      }
+      assert.deepEqual(await snapshot(),before);
+      return;
+    }
     if(detail){
       await open();
       const link='#view_customeroutstandingreport tbody a';

@@ -50,10 +50,11 @@ async function run(){
         if(process.argv.includes('--quote-charges'))await fixture.db.collection('branches')
             .updateOne({branch_name:'Test Bakery'},{$set:{custom_charges_enable:true}});
         if(documentLines)await require('./document-lines.cjs').seed(fixture.db,quotes[0],invoices[0]);
+        const hideFinancials=restricted || (process.argv.includes('--layout-balance') && process.argv.includes('--no-reprint'));
         if(outstandingCustomers){
             const role=await fixture.db.collection('users').updateOne(
-                {username:'bakery',usertype:restricted?'cashier':'owner'},
-                {$set:{'access.customer':{read:true,write:false},'access.dashboard.financials':!restricted}});
+                {username:'bakery',usertype:hideFinancials?'cashier':'owner'},
+                {$set:{'access.customer':{read:true,write:false},'access.dashboard.financials':!hideFinancials}});
             assert.equal(role.matchedCount,1);
         }else if(process.argv.includes('--checkout-entry') && !process.argv.includes('--no-customers')){
             const owner=await fixture.db.collection('users').updateOne(
@@ -87,7 +88,7 @@ async function run(){
         const couponTest=process.argv.includes('--coupon-flow');
         const tipTest=process.argv.includes('--staff-tip');
         if(couponTest)await branches.updateOne({branch_name:'Test Bakery'},{$set:{module_marketing_enable:true}});
-        if(!restricted && ((outstandingCustomers && !process.argv.includes('--summary-only')) || shiftReports || process.argv.includes('--receipt-currencies'))){
+        if(!restricted && ((outstandingCustomers && !hideFinancials && !process.argv.includes('--summary-only')) || shiftReports || process.argv.includes('--receipt-currencies'))){
             const grant=await fixture.db.collection('users').updateOne(
                 {username:'bakery',usertype:'owner'},{$set:{'access.report.read':true,plan:{name:'premium'}}});
             assert.equal(grant.matchedCount,1);

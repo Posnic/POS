@@ -36,7 +36,7 @@ import { mountShortcuts } from './shortcuts.mjs';
 // The host provides the authorized catalog page, checkout service and configured keys.
 import {connectDisplay,customerBasket} from './display-host.mjs';
 
-export function mountSale(root, { stockEntry, quickSale, loadSaleGuides, loadBasketFields, displayCheck, branchCountry, recoveredReceipt, readTender, readCopy, historyCorrection, savedPreview, recoverPoints, pendingPoints, pointsReview, allowDeferred, creditMinimum, keyboardActions, loadDenominations, saleTimeZone, invoiceClient, quotationClient, refundClient, authorizeDrawer, readReceipt, findReceipt, lockedReceipt, correctPayment, correctBill, browseReceipts, receiptShare, receiptDesign, previewReceiptQr, sellerClient, parkedZone, t = (_, english) => english, catalog, firstPage, loadTiles, products, lookup, lookupFirst, scale, askQuantity = false, quickEdit = false, tipsEnabled = false, chargesEnabled = false, couponsEnabled = false, customers, findCustomers, createCustomer, customerFields, locale, currency, digits, shop, registerName, checkoutMismatch, readShift, openRegister, resumeRegister, preview, pay, hold, parked, cashRecovery, previewHold, reviewCounts, resumeClassic, reviewClear, clearParked, reviewHold, cancelHold, settleHold, reviewBalance, settleBalance, canCollectCredit=true, authorizeDiscount, authorizeCheckoutDiscount, bindings, autoFocus = true, classic }) {
+export function mountSale(root, { stockEntry, quickSale, loadSaleGuides, loadBasketFields, displayCheck, branchCountry, recoveredReceipt, readTender, readCopy, historyCorrection, savedPreview, recoverPoints, pendingPoints, pointsReview, allowDeferred, creditMinimum, keyboardActions, loadDenominations, saleTimeZone, invoiceClient, quotationClient, refundClient, authorizeDrawer, readReceipt, findReceipt, lockedReceipt, correctPayment, correctBill, browseReceipts, receiptShare, receiptDesign, previewReceiptQr, sellerClient, parkedZone, t = (_, english) => english, catalog, firstPage, loadTiles, products, lookup, lookupFirst, scale, askQuantity = false, quickEdit = false, tipsEnabled = false, chargesEnabled = false, couponsEnabled = false, customers, findCustomers, readPreviousDue, createCustomer, customerFields, locale, currency, digits, shop, registerName, checkoutMismatch, readShift, openRegister, resumeRegister, preview, pay, hold, parked, cashRecovery, previewHold, reviewCounts, resumeClassic, reviewClear, clearParked, reviewHold, cancelHold, settleHold, reviewBalance, settleBalance, canCollectCredit=true, authorizeDiscount, authorizeCheckoutDiscount, bindings, autoFocus = true, classic }) {
     const money = new Intl.NumberFormat(locale, { style: 'currency', currency,
         minimumFractionDigits: digits, maximumFractionDigits: digits }).format;
     const life = new AbortController();
@@ -500,6 +500,39 @@ export function mountSale(root, { stockEntry, quickSale, loadSaleGuides, loadBas
             !scanning && !cameraOpen && !pending && !uncertain && !receipt?.pending && !quote
     }) : null;
     fixed.textContent = currency;
+    // Keep previous debt beside the selected buyer, separate from this basket,
+    // tender, customer display, receipt and stored draft.
+    const account = document.createElement('span');
+    account.id='previous-account';
+    account.setAttribute('role','status');
+    account.setAttribute('aria-atomic','true');
+    account.hidden=true;
+    let accountRequest;
+    function clearAccount() {
+        accountRequest=undefined;
+        account.hidden=true;
+        account.replaceChildren();
+    }
+    async function showAccount() {
+        clearAccount();
+        const id=customer.value;
+        if(!readPreviousDue || !id || deferred || checkoutMismatch?.())return;
+        const request=accountRequest={};
+        const current=()=>request===accountRequest && !life.signal.aborted &&
+            id===customer.value && !checkoutMismatch?.();
+        try {
+            const due=await readPreviousDue(id);
+            if(!current() || due===0)return;
+            const value=document.createElement('bdi');
+            value.textContent=money(due);
+            account.append(t('lang_previous_account_balance','Previous account balance')+' ',value);
+        } catch {
+            if(!current())return;
+            account.textContent=t('lang_previous_account_balance','Previous account balance')+' · '+
+                t('lang_about_unavailable','Unavailable');
+        }
+        account.hidden=false;
+    }
     for (const c of customers) customer.add(customerOption(c));
     const picker = get('#customer-picker');
     if (findCustomers) {
@@ -514,6 +547,7 @@ export function mountSale(root, { stockEntry, quickSale, loadSaleGuides, loadBas
         trigger.id = 'choose-customer';
         customer.hidden = true;
         customer.after(trigger);
+        if(readPreviousDue) trigger.after(account);
         const input = get('#customer-picker input'), results = get('#customer-picker div');
         const help=get('#customer-ambiguity');
         const hint=t('lang_customer_match_hint','Similar matches. Type an email address to narrow the list.');
@@ -541,6 +575,7 @@ export function mountSale(root, { stockEntry, quickSale, loadSaleGuides, loadBas
             edit.hidden=!deferred;
             const option=customerOption(person,matches);
             customer.replaceChildren(option);
+            showAccount();
             trigger.textContent = option.dataset.shortLabel || customerLabel();
             trigger.setAttribute('aria-label', t('lang_choose_customer_2', 'Choose customer') + ', ' + trigger.textContent);
             picker.close();
@@ -1284,6 +1319,7 @@ export function mountSale(root, { stockEntry, quickSale, loadSaleGuides, loadBas
         get('#edit-sale-customer').hidden=true;
         get('#stock-notice').textContent = get('#scan-notice').textContent = '';
         lines.replaceChildren();
+        clearAccount();
         customer.value = discount.value = search.value = '';
         if (findCustomers) {
             customer.replaceChildren(new Option(walkIn, ''));
@@ -1875,6 +1911,10 @@ export function mountSale(root, { stockEntry, quickSale, loadSaleGuides, loadBas
         }
     }
     function contextChanged(){
+        if(readPreviousDue && customer.value){
+            if(checkoutMismatch?.())clearAccount();
+            else if(!accountRequest)showAccount();
+        }
         if(dialog.open) refreshPaymentContext();
         // Only repeat a blocked price preview for the same, still-unpriced basket.
         // A later edit cancels this request. Never replay a Save or Print command.

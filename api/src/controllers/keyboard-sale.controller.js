@@ -1395,6 +1395,11 @@ async function keyboardSale(req, res, next, operation) {
         tipsEnabled: require('../services/sale-header').staffTipsEnabled(branch),
         salesTeamEnabled: branch.sales_team_enable === true,
         canFind,
+        ...(canFind &&
+        branch.module_credit_enable === true &&
+        sales.canReadCounterWalletReceipt(req.user, branch)
+          ? { canReadAccount: true }
+          : {}),
         canCreate,
         customerFields,
         canReturn,

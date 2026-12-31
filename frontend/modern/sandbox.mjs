@@ -1564,6 +1564,42 @@ async function start(client) {
           },
         }
       : {}),
+    ...(session.canFind && session.canReadAccount === true
+      ? {
+          async readPreviousDue(customer_id) {
+            check();
+            const response = await new Promise((resolve, reject) =>
+              client.get(
+                {
+                  url: "customers/transactionDetails",
+                  data: {
+                    history: "checkout",
+                    customer_id,
+                    branch: [session.branch],
+                  },
+                  timeout: 10000,
+                  quietStatuses: [403, 409],
+                },
+                resolve,
+                () => reject(Error("Account unavailable")),
+              ),
+            );
+            check();
+            const data = response?.data;
+            if (
+              response?.type !== "success" ||
+              data?.currencyCode !== session.currency ||
+              data.currencyDigits !== session.digits ||
+              !Number.isFinite(data.pending) ||
+              !Number.isFinite(data.wallet) ||
+              data.pending < 0
+            )
+              throw Error("Account unavailable");
+            // Informational only. This lookup never authorizes a payment.
+            return data.pending + Math.max(0, -data.wallet);
+          },
+        }
+      : {}),
     ...(session.canFind
       ? {
           async findCustomers(query, page = 1) {
