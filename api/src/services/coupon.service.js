@@ -124,7 +124,7 @@ class CouponService {
     if (!code) return { status: false, message: MESSAGES.CODE_REQUIRED };
 
     // Code is unique per license (case-insensitive, since we store upper-case).
-    const clash = await col.findOne({ license, code });
+    const clash = await col.findOne({ license: { $eq: license }, code: { $eq: code } });
     if (clash && String(clash._id) !== String(id || '')) {
       return { status: false, message: MESSAGES.DUPLICATE_CODE };
     }
@@ -155,7 +155,7 @@ class CouponService {
     if (id) {
       if (scope) {
         const row = await col.findOneAndUpdate(
-          { ...scope.expected, _id: oid(id), license },
+          { ...scope.expected, _id: { $eq: oid(id) }, license: { $eq: license } },
           { $set: set },
           { returnDocument: 'after' }
         );
@@ -163,8 +163,8 @@ class CouponService {
           ? { status: true, data: row, message: MESSAGES.SAVED }
           : { status: false, message: MESSAGES.NOT_FOUND };
       }
-      await col.updateOne({ _id: oid(id), license }, { $set: set });
-      const row = await col.findOne({ _id: oid(id), license });
+      await col.updateOne({ _id: { $eq: oid(id) }, license: { $eq: license } }, { $set: set });
+      const row = await col.findOne({ _id: { $eq: oid(id) }, license: { $eq: license } });
       return { status: true, data: row, message: MESSAGES.SAVED };
     }
     const doc = {
@@ -250,7 +250,11 @@ class CouponService {
     if (!coupon || !inBranch(coupon, ctx.branchId))
       return { status: false, message: MESSAGES.INVALID_CODE };
     const now = new Date();
-    const active = { sale_id: oid(saleId), license: BaseModel.license, voided: { $ne: true } };
+    const active = {
+      sale_id: { $eq: oid(saleId) },
+      license: { $eq: BaseModel.license },
+      voided: { $ne: true },
+    };
     const duplicate = {
       status: true,
       data: { discount: 0, duplicate: true },
@@ -295,7 +299,7 @@ class CouponService {
     await db
       .collection('coupons')
       .updateOne(
-        { _id: coupon._id, license: BaseModel.license },
+        { _id: { $eq: coupon._id }, license: { $eq: BaseModel.license } },
         { $inc: { times_used: 1 }, $set: { updated_date: now } }
       );
     return { status: true, data: { discount: disc, code: coupon.code }, message: MESSAGES.APPLIED };
@@ -306,14 +310,18 @@ class CouponService {
     const db = await BaseModel.getDb();
     const redemptions = db.collection('coupon_redemptions');
     const rows = await redemptions
-      .find({ sale_id: oid(saleId), license: BaseModel.license, voided: { $ne: true } })
+      .find({
+        sale_id: { $eq: oid(saleId) },
+        license: { $eq: BaseModel.license },
+        voided: { $ne: true },
+      })
       .toArray();
     if (!rows.length) return { status: true, data: { reversed: 0 }, message: 'Nothing to reverse' };
     const now = new Date();
     let reversed = 0;
     for (const row of rows) {
       const changed = await redemptions.updateOne(
-        { _id: row._id, license: BaseModel.license, voided: { $ne: true } },
+        { _id: { $eq: row._id }, license: { $eq: BaseModel.license }, voided: { $ne: true } },
         { $set: { voided: true, voided_date: now } }
       );
       if (!changed.modifiedCount) continue;
@@ -321,7 +329,7 @@ class CouponService {
         await db
           .collection('coupons')
           .updateOne(
-            { _id: row.coupon_id, license: BaseModel.license },
+            { _id: { $eq: row.coupon_id }, license: { $eq: BaseModel.license } },
             { $inc: { times_used: -1 } }
           );
       }
