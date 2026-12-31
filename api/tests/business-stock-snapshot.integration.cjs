@@ -43,6 +43,12 @@ after(async () => {
         closed,
       ]);
       assert.equal(code, 0);
+      // A graceful Windows shutdown exits before stop() can clear the child handle.
+      // Release only this fixture's confirmed closed process, never a replacement.
+      const instance = mongo.instanceInfo.instance;
+      if (instance.mongodProcess === child && child.exitCode === 0) {
+        instance.mongodProcess = undefined;
+      }
     }
   } finally {
     await client?.close();

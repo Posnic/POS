@@ -1551,7 +1551,7 @@ class RegisterRepository {
         { $currentDate: { updated_date: true }, $set: { payment_note: data.note } }
       );
       if (!result.matchedCount)
-        return { status: false, message: ERROR_MESSAGES.REGISTER_SESSION_LOCKED };
+        return { status: false, statusCode: 409, message: ERROR_MESSAGES.REGISTER_SESSION_LOCKED };
 
       return {
         status: true,
@@ -1962,7 +1962,7 @@ class RegisterRepository {
         }
       );
       if (!result.matchedCount)
-        return { status: false, message: ERROR_MESSAGES.REGISTER_SESSION_LOCKED };
+        return { status: false, statusCode: 409, message: ERROR_MESSAGES.REGISTER_SESSION_LOCKED };
 
       return {
         status: true,
