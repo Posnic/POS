@@ -95533,3 +95533,49 @@ test('Community counter questions explain stock, tax and change without reading 
  }
  assert.equal(await db.collection('sales').countDocuments(),0);
 });
+
+test('spoken daily shop reports distinguish receipts, tender portions, ranking and unit totals',async()=>{
+ const id=await item('JUICE',{name:'Mango Juice'}),second=await item('POP',{name:'Orange Pop'});
+ const date=new Date(),bill={...scope,date,sale_process:'Add',payment_status:'Paid',user_id:owner};
+ await db.collection('sales').insertMany([
+  {...bill,sales_total:150,payment_mode:'Cash',tax_amount:5,items:[{item_id:second,item_name:'Orange Pop',item_quantity:5}]},
+  {...bill,sales_total:55,payment_mode:'Card',tax_amount:5,items:[{item_id:id,item_name:'Mango Juice',item_quantity:1}]},
+  {...bill,date:new Date(+date-86400000),sales_total:75,payment_mode:'Cash',items:[{item_id:id,item_name:'Mango Juice',item_quantity:3}]},
+  {...bill,branch_id:otherBranch,sales_total:800,items:[{item_quantity:88}]}
+ ]);
+ for(const [q,expected] of [
+  ['How much did my shop sell today?',/205\.00/],
+  ['How much did our store sell yesterday?',/75\.00/],
+  ['How much did customers pay by card today?',/card.*55\.00/i],
+  ['How much GST was collected on sales today?',/Tax collected.*10\.00/],
+  ['What sold the most units today?',/Orange Pop: 5 sold/],
+  ['How much higher are sales today than yesterday?',/\+130\.00/],
+  ['How many products did we sell today in units?',/^6 units sold today/],
+  ['How many units did we sell yesterday?',/^3 units sold yesterday/]
+ ]){
+  const reply=await ask(q);assert.match(reply.answer,expected,q+' '+reply.answer);
+  assert.ok(!reply.proposal&&!reply.cash_review);
+ }
+ const {counterReport}=require('../../src/services/ai-assist-daily-measure');
+ for(const q of ['How much did Sam sell today?','How much did my shop sell today excluding cash?','How many units did we sell today of Mango Juice?','What sold the most units today in drinks?'])
+  assert.equal(counterReport(q),null,q);
+});
+
+test('spoken daily unit counts include all lines and withhold incomplete totals',async()=>{
+ const bill={...scope,date:new Date(),sale_process:'Add',payment_status:'Paid',sales_total:40};
+ const lines=[1,2,3,4,5,6,0.125].map(item_quantity=>({item_quantity}));
+ await db.collection('sales').insertMany([
+  {...bill,items:lines},
+  {...bill,items:[{quantity:'0.375'}]},
+  {...bill,payment_status:'Cancelled',items:[{item_quantity:77}]},
+  {...bill,training:true,items:[{item_quantity:80}]}
+ ]);
+ const q='Total units sold today';
+ const result=await ask(q);
+ assert.match(result.answer,/^21\.5 units sold today/);
+ assert.equal(result.scope.measure,'units_sold');
+ await db.collection('sales').insertOne({...bill,items:[{}]});
+ const incomplete=await ask(q);
+ assert.match(incomplete.answer,/can’t verify/);
+ assert.ok(!incomplete.metrics?.length);
+});

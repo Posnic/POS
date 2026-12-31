@@ -1165,7 +1165,10 @@ class AskPosnicController {
       );
       const daily = require('../services/ai-assist-daily-measure');
       const shorthand = !req.body?.period && daily.counterReport(originalQuestion);
-      let question = shorthand?.question || originalQuestion;
+      let question =
+        shorthand?.units && !req.assistAccess.cloud
+          ? originalQuestion
+          : shorthand?.question || originalQuestion;
       if (
         shorthand?.group &&
         req.assistAccess?.cloud &&
@@ -6452,14 +6455,16 @@ class AskPosnicController {
                   (followup.intent === 'customer_revenue' && previous?.recent_sales?.customerLimit),
               }
             : recent,
-          activity ||
-            followup.customerSales === 'count' ||
-            (!followup.customerSales &&
-              followup.intent === 'customer_revenue' &&
-              customerName?.id &&
-              previous?.scope?.measure === 'customer_activity')
-            ? 'customer_activity'
-            : followup.measure,
+          shorthand?.units
+            ? 'units_sold'
+            : activity ||
+                followup.customerSales === 'count' ||
+                (!followup.customerSales &&
+                  followup.intent === 'customer_revenue' &&
+                  customerName?.id &&
+                  previous?.scope?.measure === 'customer_activity')
+              ? 'customer_activity'
+              : followup.measure,
           preferences.response_language
         );
         if (report.employee_options && !preferences.store_conversations) {

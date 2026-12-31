@@ -1271,6 +1271,75 @@ async function read(
         : [{ $match: match }, ...invoiceAmounts({ grossCollections: collections })]),
     ...tenderStages,
   ];
+  if (intent === 'recorded_total' && measure === 'units_sold') {
+    // Count every posted line before projection or ranking. A missing quantity
+    // cannot be treated as zero, even on an otherwise valid receipt.
+    const [summary] = await sales
+      .aggregate(
+        [
+          ...pipeline,
+          { $set: { items: { $cond: [{ $isArray: '$items' }, '$items', []] } } },
+          { $unwind: { path: '$items', preserveNullAndEmptyArrays: true } },
+          { $set: { rawUnits: { $ifNull: ['$items.item_quantity', '$items.quantity'] } } },
+          {
+            $set: {
+              units: {
+                $convert: { input: '$rawUnits', to: 'decimal', onNull: null, onError: null },
+              },
+            },
+          },
+          {
+            $group: {
+              _id: null,
+              total: { $sum: '$units' },
+              invalid: {
+                $max: {
+                  $or: [
+                    '$invalidReceipt',
+                    {
+                      $not: [
+                        {
+                          $in: [
+                            { $type: '$rawUnits' },
+                            ['int', 'long', 'double', 'decimal', 'string'],
+                          ],
+                        },
+                      ],
+                    },
+                    { $not: [{ $gt: ['$units', 0] }] },
+                  ],
+                },
+              },
+            },
+          },
+        ],
+        { maxTimeMS: 10000 }
+      )
+      .toArray();
+    const units = Number(summary?.total ?? 0);
+    if (
+      summary?.invalid ||
+      !Number.isSafeInteger(Math.round(units * 1000)) ||
+      Math.round(units * 1000) / 1000 !== units
+    )
+      return {
+        answer: 'I can’t verify the unit count. Check the quantities on the recorded receipts.',
+        period: range.period,
+      };
+    return {
+      answer: units + (units === 1 ? ' unit' : ' units') + ' sold ' + when + '.',
+      period: range.period,
+      metrics: [{ label: 'Units sold', value: String(units) }],
+      scope: {
+        measure,
+        period_label: range.label,
+        branch_id: String(branchId),
+        from: start?.toISOString() ?? null,
+        to: end.toISOString(),
+        timezone,
+      },
+    };
+  }
   const outletLabel = currencyCode(branch.currency) || currencySymbol(branch.currency);
   const outletCurrency = outletLabel === '₹' ? 'INR' : outletLabel;
   if (intent === 'export_sales') {

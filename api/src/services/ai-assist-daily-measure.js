@@ -775,9 +775,17 @@ function counterReport(question) {
     .replace(/,? (?:pls|plz|please)$/, '')
     .replace(/^(?:show|give|tell)(?: me)? /, '');
   if (/^(?:and |now )?by (?:cashiers?|employees?|staff)$/.test(text)) return { group: true };
+  if (/^how much (?:higher|lower) (?:are|were) (?:our )?sales today than yesterday$/.test(text))
+    return { question: 'Compare sales today vs yesterday' };
   const words = text.split(' ');
   // Remove only one complete day token. Match the remaining measure in full
   // so an item, employee, exclusion or second payment never gets dropped.
+  const units =
+    /^(?:how many (?:units|items|products) did we sell|total units sold) (today|yesterday)(?: in units)?$/.exec(
+      text
+    );
+  if (units && (!/ (?:items|products) /.test(text) || text.endsWith(' in units')))
+    return { question: 'Show total sales ' + units[1], units: true };
   const dated = text
     .replace(
       /^(?:total )?sales (today|yesterday) ((?:paid )?(?:by|via|in|with) (?:cash|card|upi))$/,
@@ -790,6 +798,17 @@ function counterReport(question) {
   if (!!before !== !!after) {
     const day = before || after;
     const measure = tokens.slice(before ? 1 : 0, after ? -1 : undefined).join(' ');
+    if (/^how much did (?:my|our|the|this) (?:shop|store|branch|outlet) sell$/.test(measure))
+      return { question: 'Show total sales ' + day, salesDay: day };
+    const payments = /^how much did (?:our )?customers pay (?:by|in|with) (cash|card|upi)$/.exec(
+      measure
+    );
+    if (payments)
+      return { question: 'How much did we collect by ' + payments[1] + ' ' + day + '?' };
+    if (/^what sold the most(?: units)?$/.test(measure))
+      return { question: 'Best selling items ' + day };
+    if (/^how much (?:gst|tax|vat) was collected on sales$/.test(measure))
+      return { question: 'Show tax collected ' + day };
     const tender = /^(?:total )?sales (?:paid )?(?:by|via|in|with) (cash|card|upi)$/.exec(measure);
     if (tender) return { question: 'Show total ' + tender[1] + ' sales ' + day };
     const local = measure

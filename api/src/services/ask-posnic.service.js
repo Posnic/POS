@@ -1880,6 +1880,7 @@ function answerComparison(
     answer = `${title} changed from ${amountText(previousAmount)} to ${amountText(currentAmount)}. Percentage change is unavailable because the previous total was zero.`;
   } else {
     answer = `${title} ${change > 0 ? 'increased' : 'decreased'} ${Math.abs(change).toFixed(1)}% from ${amountText(previousAmount)} to ${amountText(currentAmount)}.`;
+    if (metric === 'sales') answer += ' Change: ' + delta + '.';
   }
   if (metric === 'profit') {
     if (previousAmount < 0 && currentAmount > 0)
