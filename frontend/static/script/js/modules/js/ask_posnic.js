@@ -365,7 +365,7 @@ PosnicPro.askposnic = {
         }, failed);
     },
     stockTargetLabel: function (target) {
-        return (target.name||target.sku)+(target.name&&target.sku?' ('+target.sku+')':'')+' below '+target.below+(target.unit?' '+target.unit:'');
+        return (target.name||target.sku)+(target.name&&target.sku?' ('+target.sku+')':'')+(target.inclusive?' at or below ':' below ')+target.below+(target.unit?' '+target.unit:'');
     },
     setStockTarget: function (target) {
         var form=$('#ask_posnic_schedule_form'), group=$('#ask_schedule_stock_mode');
@@ -1267,7 +1267,7 @@ PosnicPro.askposnic = {
                     !Number.isFinite(Date.parse(row.next_run_at))) return false;
                 if (!!data.exceptions_only!==!!row.exceptions_only) return false;
                 if (!!data.stock_alert!==!!row.stock_alert) return false;
-                if (['id','name','sku','unit','below'].some(function(key){return data.stock_target?.[key]!==row.stock_target?.[key];})) return false;
+                if (['id','name','sku','unit','below','inclusive'].some(function(key){return data.stock_target?.[key]!==row.stock_target?.[key];})) return false;
                 if (!!data.expiry_alert!==!!row.expiry_alert) return false;
                 if (editing && (row._id!==data.id || Date.parse(row.updated_at)<=Date.parse(data.revision))) return false;
                 var recipient=data.destination.trim().toLowerCase();

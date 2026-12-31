@@ -1113,7 +1113,11 @@ function setupFromQuestion(question) {
       frequency: 'daily',
       stock_alert: true,
       ...clock,
-      stock_target: { term: watch.term, below: watch.below },
+      stock_target: {
+        term: watch.term,
+        below: watch.below,
+        ...(watch.inclusive ? { inclusive: true } : {}),
+      },
     };
   }
   question = deliveryRequest(alertRequest(question));
@@ -1513,7 +1517,10 @@ function budgetReply(question) {
 // Only revise the latest unsaved preview. Keep the same create request so
 // submitting two versions cannot schedule duplicate deliveries.
 async function reviseClock(question, previous, context) {
-  const edit = clockReply(question) || budgetReply(question);
+  const edit =
+    clockReply(question) ||
+    budgetReply(question) ||
+    require('./ai-assist-product-watch').thresholdReply(question);
   if (!edit) return null;
   const { time, weekday } = edit;
   const last = await previous();
@@ -1523,6 +1530,8 @@ async function reviseClock(question, previous, context) {
     last?.intent !== 'schedule_setup' ||
     !draft ||
     !requestId ||
+    (edit.watch &&
+      (draft.report !== 'low_stock' || !draft.stock_alert || !draft.stock_target?.id)) ||
     (edit.cap !== undefined && draft.report !== 'replenishment') ||
     (weekday !== undefined && draft.frequency !== 'weekly') ||
     !FREQUENCIES.has(draft.frequency) ||
@@ -1551,6 +1560,18 @@ async function reviseClock(question, previous, context) {
     )
   )
     return { saved: true };
+  if (
+    edit.watch &&
+    (edit.invalid || (edit.below === 0 && !(edit.inclusive ?? draft.stock_target.inclusive)))
+  )
+    return {
+      draft: {
+        clarification:
+          'Choose one positive quantity for a below alert. To include zero, say “at or below 0”.',
+      },
+      pending: draft,
+      requestId,
+    };
   if (edit.cap === null)
     return {
       draft: {
@@ -1562,7 +1583,9 @@ async function reviseClock(question, previous, context) {
     };
   const clock = time
     ? deliveryClock('at ' + time, draft.frequency, [])
-    : !last.schedule_setup && draft.hour == null
+    : !last.schedule_setup &&
+        draft.hour == null &&
+        (!edit.watch || last.pending_schedule_clock?.needs_time)
       ? chooseDeliveryTime()
       : { hour: draft.hour, minute: draft.minute };
   const revised = {};
@@ -1583,9 +1606,24 @@ async function reviseClock(question, previous, context) {
     if (Object.hasOwn(draft, key)) revised[key] = draft[key];
   }
   if (weekday !== undefined) revised.weekday = weekday;
+  if (edit.watch && edit.below !== undefined) {
+    revised.stock_target = { ...draft.stock_target, below: edit.below };
+    if (edit.inclusive === false) delete revised.stock_target.inclusive;
+    else if (edit.inclusive) revised.stock_target.inclusive = true;
+  }
   if (edit.cap) revised.proposal_limit = edit.cap;
   if (clock.clarification)
-    return { draft: clock, pending: { ...revised, license, branch_id, user_id }, requestId };
+    return {
+      draft: clock,
+      pending: {
+        ...revised,
+        license,
+        branch_id,
+        user_id,
+        ...(revised.stock_target ? { needs_time: true } : {}),
+      },
+      requestId,
+    };
   return { draft: { ...revised, ...clock }, requestId, ...(edit.cap && { previousDraft: draft }) };
 }
 

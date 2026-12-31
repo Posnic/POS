@@ -307,7 +307,7 @@ async function lowStockReport(schedule, branch, at) {
     result = {
       status: true,
       data:
-        quantity < target.below
+        quantity < target.below || (target.inclusive && quantity === target.below)
           ? [
               {
                 _id: target.id,
@@ -377,8 +377,13 @@ async function lowStockReport(schedule, branch, at) {
     },
     tables: [
       {
-        title: watch ? 'Product below alert level' : 'Products at or below reorder level',
-        columns: ['Product', 'SKU', 'On hand', watch ? 'Alert below' : 'Reorder level'],
+        title: watch ? 'Product stock alert' : 'Products at or below reorder level',
+        columns: [
+          'Product',
+          'SKU',
+          'On hand',
+          watch ? (watch.inclusive ? 'At or below' : 'Alert below') : 'Reorder level',
+        ],
         rows,
         note: watch
           ? 'The product reorder level is unchanged.'

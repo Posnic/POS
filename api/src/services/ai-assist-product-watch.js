@@ -6,13 +6,51 @@ const { branchScope } = require('../utils/item-barcodes');
 function invalid(message) {
   return Object.assign(new Error(message), { stockInput: true });
 }
+function thresholdReply(question) {
+  const text = question
+    .trim()
+    .replace(/\s+/g, ' ')
+    .replace(/[.!?]+$/, '')
+    .replace(/^(?:please|pls) /i, '')
+    .replace(/ (?:instead|please|pls)$/i, '');
+  if (
+    /^(?:which|what) (?:item|product|sku) (?:is that|is it|are you (?:watching|monitoring))$/i.test(
+      text
+    )
+  )
+    return { watch: true };
+  const match =
+    /^(?:(?:make|set|change|switch) (?:it|that|(?:the )?(?:alert )?(?:threshold|level|limit))(?: to)? |(?:only )?(?:tell me|let me know|notify me|alert me|warn me) (?:if|when|whenever) (?:it|the stock|its stock) (?:is|drops?|falls?|goes|gets) |(?:the )?(?:threshold|alert level) (?:of |to )?)?(?:(at or below|below|under|less than|at most|no more than) )?(-?\d+(?:\.\d+)?)(?: units?)?( or (?:less|fewer|lower|below))?(?: at (\d{1,2}(?::\d\d)?(?: ?[ap]m)?|noon|midnight))?$/i.exec(
+      text
+    );
+  if (!match || text === match[2] || (!match[1] && !match[3] && /^\d/.test(text))) return;
+  const inclusive =
+    match[3] || /^(at or below|at most|no more than)$/i.test(match[1])
+      ? true
+      : match[1]
+        ? false
+        : undefined;
+  const below = Number(match[2]);
+  return {
+    watch: true,
+    below,
+    inclusive,
+    time: match[4],
+    invalid: !!(match[3] && match[1]) || !/^\d{1,8}(?:\.\d{1,4})?$/.test(match[2]),
+  };
+}
+
 function parse(question) {
   const text = question
     .trim()
     .replace(/\s+/g, ' ')
-    .replace(/[.!?]+$/, '');
+    .replace(/[.!?]+$/, '')
+    .replace(
+      /\b(is|reaches|hits|drops to|falls to|gets to) (\d{1,8}(?:\.\d{1,4})?)(?: units?)? or (?:less|fewer|lower|below)(?= |$)/i,
+      'is at or below $2'
+    );
   const match =
-    /^(?:please )?(?:tell me|alert me|let me know|notify me|warn me|ping me)(?: daily)? (?:when|if|whenever) (?:the )?(?:stock (?:of|for) )?(.{1,100}?) (?:drops?|falls?|goes|is|gets|runs) (?:below|under|less than) (\d{1,8}(?:\.\d{1,4})?)(?: units?)?(?: (daily|every day|every morning))?(?: (at \d{1,2}(?::\d\d)?(?: ?[ap]m)?))?$/i.exec(
+    /^(?:please )?(?:tell me|alert me|let me know|notify me|warn me|ping me)(?: daily)? (?:when|if|whenever) (?:the )?(?:stock (?:of|for) )?(.{1,100}?) (?:drops?|falls?|goes|is|gets|runs) (below|under|less than|at or below|at most|no more than) (\d{1,8}(?:\.\d{1,4})?)(?: units?)?(?: (?:daily|every day|every morning))?(?: (at \d{1,2}(?::\d\d)?(?: ?[ap]m)?))?$/i.exec(
       text
     );
   if (!match) return;
@@ -22,11 +60,16 @@ function parse(question) {
     /^(?:my |the )?(?:stock|inventory|items?|products?|quantity|anything|everything)$/i.test(term)
   )
     return;
-  if (!Number(match[2]))
+  const inclusive = /^(at or below|at most|no more than)$/i.test(match[2]);
+  if (/^(?:it|its|that|this)$/i.test(term))
+    return {
+      clarification: 'Which product should I monitor? Give its name or SKU and alert level.',
+    };
+  if (!inclusive && !Number(match[3]))
     return {
       clarification: 'Choose a positive alert level. For zero stock, ask for a stockout alert.',
     };
-  return { term, below: Number(match[2]), clock: match[4] || '' };
+  return { term, below: Number(match[3]), inclusive, clock: match[4] || '' };
 }
 
 async function read(context, spec) {
@@ -40,7 +83,9 @@ async function read(context, spec) {
     !branchId ||
     !spec ||
     !Number.isFinite(spec.below) ||
-    spec.below <= 0 ||
+    (spec.inclusive !== undefined && typeof spec.inclusive !== 'boolean') ||
+    spec.below < 0 ||
+    (spec.below === 0 && !spec.inclusive) ||
     spec.below >= 1e8 ||
     Number(spec.below.toFixed(4)) !== spec.below
   )
@@ -80,6 +125,7 @@ async function read(context, spec) {
     sku: String(item.itemid || ''),
     unit: String(item.unit || ''),
     below: spec.below,
+    ...(spec.inclusive ? { inclusive: true } : {}),
   };
   if (spec.id !== undefined && ['name', 'sku', 'unit'].some((key) => target[key] !== spec[key]))
     throw invalid('The product changed. Request a fresh alert preview.');
@@ -98,9 +144,9 @@ function label(target) {
   return (
     (target.name || target.sku) +
     (target.sku && target.name ? ' (' + target.sku + ')' : '') +
-    ' below ' +
+    (target.inclusive ? ' at or below ' : ' below ') +
     target.below +
     (target.unit ? ' ' + target.unit : '')
   );
 }
-module.exports = { parse, read, label };
+module.exports = { parse, read, label, thresholdReply };

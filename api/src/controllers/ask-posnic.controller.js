@@ -1624,9 +1624,7 @@ class AskPosnicController {
                 : ' You’ll receive a report even if there are no issues.')
           : scheduleDraft.stock_target && !denied
             ? require('../services/ai-assist-product-watch').label(scheduleDraft.stock_target) +
-              ' · ' +
-              scheduleDraft.frequency +
-              ' check. Notify only when below the limit and the quantity changes.\nChoose a recipient and save to start. The reorder level stays unchanged.'
+              '. Skip repeat alerts while stock is unchanged.\nSave to start. The reorder level stays unchanged.'
             : scheduleDraft.report === 'low_stock'
               ? 'Review the ' +
                 scheduleDraft.frequency +

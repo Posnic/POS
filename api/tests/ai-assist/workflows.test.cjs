@@ -59229,6 +59229,71 @@ test('manual stock report survives preparation failures without changing later a
   if(process.env.MANUAL_PROOF)fs.writeFileSync(process.env.MANUAL_PROOF,JSON.stringify({input,events,deliveries,activity:final.activity,snapshots},null,2));
 });
 
+test('Watch corrections keep the original SKU, preserve the time and distinguish strict and inclusive limits',async t=>{
+ const branches=db.collection('branches'),old=await branches.findOne({_id:branch});
+ t.after(()=>branches.updateOne({_id:branch},old.stock_management==null?{$unset:{stock_management:''}}:{$set:{stock_management:old.stock_management}}));
+ await branches.updateOne({_id:branch},{$set:{stock_management:true}});
+ await db.collection('branch_features').updateOne(scope,{$set:{ask_posnic_enabled:true,module_ai_assist_enable:true}},{upsert:true});
+ const id=await item('C-1',{name:'Coke',available_quantity:3,reorder_point:1});
+ const zero=await ask('Notify me when Coke is 0 or less');
+ assert.equal(zero.schedule_setup?.stock_target?.inclusive,true,zero.answer);
+ assert.equal(zero.schedule_setup.stock_target.below,0);
+ const first=await ask('Tell me when Coke drops below 5 at 9 am');
+ assert.equal(first.schedule_setup.stock_target.id,String(id));
+ const follow=question=>post('ask',{question,conversation_id:first.conversation_id});
+ await item('C-2',{name:'Coke',available_quantity:8});
+ for(const [q,level,hour,inclusive] of [
+ ['make it 3 instead',3,9,false],['which item is that?',3,9,false],['change the threshold to 2.5',2.5,9,false],
+ ['make that 4 units at 6 pm',4,18,false],['tell me when it drops below 2',2,18,false],
+ ['at or below 0',0,18,true],['make it 2',2,18,true],['below 3',3,18,false],['3 or less',3,18,true]
+ ]){
+ const r=await follow(q);
+ assert.equal(r.schedule_request_id,first.schedule_request_id,q+' '+r.answer);
+ assert.equal(r.schedule_setup?.stock_target?.id,String(id),q);
+ assert.equal(r.schedule_setup.stock_target.below,level,q);
+ assert.equal(!!r.schedule_setup.stock_target.inclusive,inclusive,q);
+ assert.equal(r.schedule_setup.hour,hour,q);
+ }
+ const badTime=await follow('make it 2 units at 32:00');
+ assert.ok(!badTime.schedule_setup);
+ const stillNeedsTime=await follow('below 4');
+ assert.ok(!stillNeedsTime.schedule_setup);
+ const restored=await follow('at 6 pm');
+ assert.equal(restored.schedule_setup?.stock_target?.below,4);
+ const invalid=await follow('change the threshold to -1');
+ assert.ok(!invalid.schedule_setup);
+ const review=await follow('at most 3');
+ assert.equal(review.schedule_setup.stock_target.below,3);
+ assert.equal(review.schedule_setup.stock_target.inclusive,true);
+ assert.equal(review.schedule_setup.hour,18);
+ assert.equal(await db.collection('ask_posnic_schedules').countDocuments({}),0);
+ const input={...review.schedule_setup,request_id:review.schedule_request_id,channel:'email',destination:'watch@example.invalid'};
+ await post('schedules',{...input,stock_target:{...input.stock_target,inclusive:'true'}},{status:400});
+ const saved=await post('schedules',input,{status:201});
+ assert.equal(saved.stock_target.inclusive,true);
+ const already=await follow('make it 10 instead');
+ assert.match(already.answer,/already saved/);
+ assert.ok(!already.schedule_setup);
+ const runner=require('../../src/services/ask-posnic-runner.service');
+ const deliveries=[];
+ const send=async(row,report)=>{deliveries.push(report.tables[0]);return {status:'sent',provider:'smtp',reference:'local'}};
+ const at=new Date('2032-05-10T08:00Z');
+ await db.collection('ask_posnic_schedules').updateOne({_id:new ObjectId(saved._id)},{$set:{next_run_at:at}});
+ await runner.sweep({db,context:{licenseId:String(license),branchId:String(branch)},at,send});
+ assert.deepEqual(deliveries[0]?.rows,[['Coke','C-1',3,3]]);
+ assert.equal(deliveries[0].columns[3],'At or below');
+ assert.equal((await db.collection('items').findOne({_id:id})).reorder_point,1);
+});
+
+test('Watch quantity replies never convert a report, currency, or unrelated conversation into a stock alert',async()=>{
+ const sales=await ask('Schedule a daily sales report');
+ for(const question of ['make it 3 instead','below 3','which item is that?','make that 3 rupees','3 or less']){
+  const reply=await post('ask',{question,conversation_id:sales.conversation_id});
+  assert.ok(!reply.schedule_setup?.stock_target);
+ }
+ assert.equal(await db.collection('ask_posnic_schedules').countDocuments({}),0);
+});
+
 test('Named stock thresholds bind the approved SKU, compare strictly and rearm after recovery',async t=>{
  const runner=require('../../src/services/ask-posnic-runner.service');
  const col=db.collection('ask_posnic_schedules'),items=db.collection('items'),branches=db.collection('branches');
@@ -78337,21 +78402,23 @@ if(process.env.SCHEDULE_BROWSER_DIR)for(const width of [390,768,1280]){
   await item('C-1',{name:'Coke',available_quantity:6});
   const col=db.collection('ask_posnic_schedules');
   await openScheduleFixture(page);
-  const review=await ask('Tell me when Coke drops below 5');
+  const initial=await ask('Tell me when Coke drops below 5');
+  const review=width===768?await post('ask',{question:'3 or less',conversation_id:initial.conversation_id}):initial;
   assert.ok(review.schedule_setup?.stock_target,review.answer);
+  const label=width===768?'Coke (C-1) at or below 3':'Coke (C-1) below 5';
   await page.evaluate(reply=>{
     PosnicPro.askposnic.openScheduleDraft({...reply.schedule_setup,schedule_request_id:reply.schedule_request_id});
     $('#ask_schedule_destination').val('monitor@example.invalid');
   },review);
   async function check(stage){
    await page.waitForSelector('#ask_schedule_editor[open] .assist-target',{visible:true});
-   assert.match(await page.$eval('.assist-target',el=>el.innerText),/Coke.*below 5/);
+   assert.equal(await page.$eval('.assist-target',el=>el.innerText),label);
    assert.ok(await page.$eval('#ask_schedule_report',el=>el.disabled));
    assert.ok(await page.$eval('#ask_schedule_editor',el=>el.scrollWidth<=el.clientWidth+1&&!el.innerText.includes('Checks all tracked items')&&!el.innerText.includes('Only alert me when the low-stock list changes')));
    await page.$eval('.assist-target',el=>el.scrollIntoView({block:'center'}));
    await page.screenshot({path:path.join(dir,'Target-'+stage+'-'+width+'.png')});
    await page.click('#ask_schedule_editor [type=submit]');
-   await page.waitForFunction(()=>!document.querySelector('#ask_schedule_editor[open]')&&document.body.innerText.includes('Coke (C-1) below 5'));
+   await page.waitForFunction(target=>!document.querySelector('#ask_schedule_editor[open]')&&document.body.innerText.includes(target),{},label);
    assert.deepEqual((await col.findOne({report:'low_stock'})).stock_target,review.schedule_setup.stock_target);
   }
   await check('preview');
