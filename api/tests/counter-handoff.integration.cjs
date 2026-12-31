@@ -83,6 +83,29 @@ test('counter replies follow the local register and its current device', async (
     [shared]
   );
   assert.equal(await read('south', { session: first }), null);
+  const deliver = (device, session, ids) =>
+    inbox(model, { ...req(device), method: 'POST', body: { session, ids, action: 'deliver' } });
+  assert.equal(await deliver('north', second, [shared]), null);
+  assert.equal(await deliver('north', first, [shared, null]), null);
+  assert.equal(await deliver('north', first, Array(21).fill(shared)), null);
+  assert.equal(
+    (await read('north')).messages.every((m) => m.confirmDelivery),
+    true
+  );
+  const targets = async () => (await messages.findOne({ _id: new ObjectId(shared) })).recipients;
+  assert.equal((await targets())[0].deliveredAt, undefined);
+  assert.deepEqual(await deliver('north', first, [shared, onlyA]), { received: true });
+  const initial = await targets();
+  assert.ok(initial[0].deliveredAt instanceof Date);
+  assert.equal(initial[1].deliveredAt, undefined);
+  await deliver('north', first, [shared]);
+  assert.deepEqual(await targets(), initial);
+  assert.equal(
+    (await read('north')).messages.some((m) => m.confirmDelivery),
+    false
+  );
+  assert.equal((await read('south')).messages[0].confirmDelivery, true);
+  assert.deepEqual(await read('north', { pending: '1' }), { session: first, pending: 2 });
   assert.deepEqual(await reply('south', second, onlyA), { recorded: false });
   assert.equal(await reply('south', first, shared), null);
   const replies = await Promise.all([reply('north', first, shared), reply('north', first, shared)]);

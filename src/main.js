@@ -1349,7 +1349,7 @@ async function connectVerifiedCloudDevice(activation, base, recovering) {
   if (hadAssignment && !devicePolicy) {
     throw Object.assign(new Error('The shop owner must confirm this till’s branch assignment.'), {code:'LOCAL_SHOP_CONFLICT'});
   }
-  if (devicePolicy && devicePolicy.deviceType !== 'connected_desktop') {
+  if (devicePolicy && devicePolicy.deviceType !== 'connected_desktop' && process.env.POSNIC_MANAGED_SERVER !== '1') {
     throw Object.assign(new Error('This assignment requires a branch server.'), {code:'LOCAL_SHOP_CONFLICT'});
   }
   const existingProfile = profiles.findConnection(gatewayUrl, identity.tenantDb);

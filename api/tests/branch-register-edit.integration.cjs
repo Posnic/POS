@@ -81,4 +81,25 @@ test('branch and settings saves share register identity and reject stale edits',
     { ...register[0], register_name: concurrent[0].status ? 'Cash' : 'Card' },
   ]);
   assert.deepEqual(await read(home), register);
+
+  // Register edits do not submit the independent stock and checkout switches.
+  const switches = { stock_management: true, stock_management_log: true, sale_inline_editor: true };
+  const readSwitches = () =>
+    collection.findOne(
+      { _id: outlet },
+      {
+        projection: { _id: 0, stock_management: 1, stock_management_log: 1, sale_inline_editor: 1 },
+      }
+    );
+  await collection.updateOne({ _id: outlet }, { $set: switches });
+  const rename = payload(await read(outlet), ['Front counter'], ids);
+  assert.equal((await branch.updateBranch(String(outlet), rename, user)).status, true);
+  assert.deepEqual(await readSwitches(), switches);
+  const disable = { name: 'Outlet', stock_management_log: false, sale_inline_editor: false };
+  assert.equal((await branch.updateBranch(String(outlet), disable, user)).status, true);
+  assert.deepEqual(await readSwitches(), {
+    stock_management: true,
+    stock_management_log: false,
+    sale_inline_editor: false,
+  });
 });
