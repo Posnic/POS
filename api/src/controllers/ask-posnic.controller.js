@@ -4773,7 +4773,7 @@ class AskPosnicController {
         };
         if (
           data.cloud_offer === 'signup' &&
-          ['outlet_bill_ranking', 'outlet_sales_ranking'].includes(intent)
+          ['outlet_bill_ranking', 'outlet_sales_ranking', 'outlet_comparison'].includes(intent)
         ) {
           data.answer = outletInsights.rankingRequest(question)?.average
             ? 'Open Sales Report for each assigned branch and select the same period.\nDivide recorded sales by completed bills. Skip branches without bills and compare averages in the same currency.'

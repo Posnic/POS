@@ -53400,7 +53400,8 @@ test('outlet superlatives never substitute a single receipt or local profit for 
 
 test('outlet ranking in Community explains comparable periods and currencies without live results',async()=>{
  cloud=false;subscriptionState='community';
- for(const [question,expected] of [['which branch had the largest average receipt?',/Divide recorded sales/],['which outlet sold the most today?',/same currency/],['which shop had the most bills today?',/completed bills/]]){
+ for(const [question,expected] of [['which branch had the largest average receipt?',/Divide recorded sales/],['which outlet sold the most today?',/same currency/],['which shop had the most bills today?',/completed bills/],
+    ['compare my shops yesterday',/same currency/],['how are all my stores doing today',/same currency/]]){
    const r=await ask(question);
    assert.match(r.answer,/each assigned branch.*same period/);
    assert.match(r.answer,expected);
