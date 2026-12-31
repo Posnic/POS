@@ -6,17 +6,20 @@ module.exports = function outstandingCustomers(match, unit) {
   const digits = unit?.currencyDigits ?? 2;
   // Match the recorded denomination before adding any values. A missing
   // stamp on a wallet deposit cannot be repaired from the current outlet.
-  const code = { $ifNull: ['$currencyCode', '$currency_code', null] };
-  const places = { $ifNull: ['$currencyDigits', '$currency_digits', null] };
-  const currencyMatches = {
-    $and: [
-      Boolean(unit?.currencyCode),
-      { $eq: [code, unit?.currencyCode || ''] },
-      { $eq: [places, digits] },
-      { $eq: [{ $ifNull: ['$currency_code', code] }, code] },
-      { $eq: [{ $ifNull: ['$currency_digits', places] }, places] },
-    ],
-  };
+  function matchesUnit(prefix) {
+    const code = { $ifNull: [prefix + 'currencyCode', prefix + 'currency_code', null] };
+    const places = { $ifNull: [prefix + 'currencyDigits', prefix + 'currency_digits', null] };
+    return {
+      $and: [
+        Boolean(unit?.currencyCode),
+        { $eq: [code, unit?.currencyCode || ''] },
+        { $eq: [places, digits] },
+        { $eq: [{ $ifNull: [prefix + 'currency_code', code] }, code] },
+        { $eq: [{ $ifNull: [prefix + 'currency_digits', places] }, places] },
+      ],
+    };
+  }
+  const currencyMatches = matchesUnit('$');
   const valid = (amount) => ({
     $cond: [
       { $isNumber: amount },
@@ -32,7 +35,12 @@ module.exports = function outstandingCustomers(match, unit) {
   });
   const linked = { $ne: [{ $ifNull: ['$sale_id', null] }, null] };
   const pending = { $ifNull: ['$pending', 0] };
-  const noUnit = { $and: [{ $eq: [code, null] }, { $eq: [places, null] }] };
+  const noUnit = {
+    $eq: [
+      { $ifNull: ['$currencyCode', '$currency_code', '$currencyDigits', '$currency_digits', null] },
+      null,
+    ],
+  };
   const stamped = { $and: [{ $eq: ['$wallet_unit_v1', true] }, currencyMatches] };
 
   return [
@@ -48,45 +56,6 @@ module.exports = function outstandingCustomers(match, unit) {
             null,
           ],
         },
-      },
-    },
-    {
-      $lookup: {
-        from: 'sales',
-        localField: 'receiptKey',
-        foreignField: '_id',
-        as: 'verifiedReceipt',
-        let: {
-          buyer: '$customer_id',
-          outlet: '$branch_id',
-          shop: '$license',
-          outstanding: pending,
-        },
-        pipeline: [
-          {
-            $match: {
-              _id: { $type: 'objectId' },
-              customer_id: { $ne: null },
-              sale_process: { $in: ['Add', 'Edit', 'PartialReturn'] },
-              payment_status: /^(unpaid|pending|partial|partial[l]?y paid)$/i,
-              status: { $nin: ['cancelled', 'Cancelled', 'void', 'voided'] },
-              deleted: { $ne: true },
-              is_deleted: { $ne: true },
-              training: { $ne: true },
-              is_training: { $ne: true },
-              $expr: {
-                $and: [
-                  { $eq: ['$customer_id', '$$buyer'] },
-                  { $eq: ['$branch_id', '$$outlet'] },
-                  { $eq: ['$license', '$$shop'] },
-                  { $eq: ['$payment_pending', '$$outstanding'] },
-                  currencyMatches,
-                ],
-              },
-            },
-          },
-          { $project: { _id: 1 } },
-        ],
       },
     },
     {
@@ -107,10 +76,7 @@ module.exports = function outstandingCustomers(match, unit) {
                   $cond: [
                     linked,
                     {
-                      $and: [
-                        { $or: [noUnit, currencyMatches] },
-                        { $eq: [{ $size: '$verifiedReceipt' }, 1] },
-                      ],
+                      $and: [{ $or: [noUnit, currencyMatches] }, { $ne: ['$receiptKey', null] }],
                     },
                     currencyMatches,
                   ],
@@ -128,9 +94,12 @@ module.exports = function outstandingCustomers(match, unit) {
           // Independent ledger IDs and sale IDs occupy different namespaces.
           branch_id: '$branch_id',
           receipt: '$receiptKey',
-          standalone: { $cond: [{ $eq: ['$receiptKey', null] }, '$_id', null] },
+          license: '$license',
+          unnamed: {
+            $cond: [{ $eq: [{ $ifNull: ['$customer_id', null] }, null] }, '$customer_name', null],
+          },
         },
-        links: { $sum: 1 },
+        links: { $sum: { $cond: [{ $ne: ['$receiptKey', null] }, 1, 0] } },
         // Sort customer groups by their last ledger change, including older
         // entries that only have a creation timestamp.
         latest: {
@@ -155,6 +124,58 @@ module.exports = function outstandingCustomers(match, unit) {
         hasDebit: { $max: { $and: [{ $eq: ['$type', 'out'] }, { $gt: ['$amount', 0] }] } },
       },
     },
+    {
+      $lookup: {
+        from: 'sales',
+        localField: '_id.receipt',
+        foreignField: '_id',
+        as: 'receipts',
+      },
+    },
+    // A plain indexed join avoids evaluating a subpipeline for every
+    // deposit. Discard mismatches before grouping or projecting any values.
+    {
+      $set: {
+        verifiedReceipt: {
+          $filter: {
+            input: '$receipts',
+            as: 'sale',
+            cond: {
+              $and: [
+                { $eq: [{ $type: '$$sale._id' }, 'objectId'] },
+                { $ne: [{ $ifNull: ['$_id.customer_id', null] }, null] },
+                { $eq: ['$$sale.customer_id', '$_id.customer_id'] },
+                { $eq: ['$$sale.branch_id', '$_id.branch_id'] },
+                { $eq: ['$$sale.license', '$_id.license'] },
+                { $eq: ['$$sale.payment_pending', '$totalPendingAmount'] },
+                matchesUnit('$$sale.'),
+                { $in: ['$$sale.sale_process', ['Add', 'Edit', 'PartialReturn']] },
+                {
+                  $regexMatch: {
+                    input: {
+                      $convert: {
+                        input: '$$sale.payment_status',
+                        to: 'string',
+                        onError: '',
+                        onNull: '',
+                      },
+                    },
+                    regex: /^(unpaid|pending|partial|partial[l]?y paid)$/i,
+                  },
+                },
+                {
+                  $not: [{ $in: ['$$sale.status', ['cancelled', 'Cancelled', 'void', 'voided']] }],
+                },
+                ...['deleted', 'is_deleted', 'training', 'is_training'].map((flag) => ({
+                  $ne: ['$$sale.' + flag, true],
+                })),
+              ],
+            },
+          },
+        },
+      },
+    },
+    { $unset: 'receipts' },
     // A replayed receipt must not inflate sales pending or wallet use.
     // Keep the customer visible, but withhold ambiguous totals for review.
     {
@@ -170,7 +191,15 @@ module.exports = function outstandingCustomers(match, unit) {
         totalOutAmount: { $sum: '$totalOutAmount' },
         totalPendingAmount: { $sum: '$totalPendingAmount' },
         hasDebit: { $max: '$hasDebit' },
-        pendingReview: { $max: { $or: ['$pendingReview', { $gt: ['$links', 1] }] } },
+        pendingReview: {
+          $max: {
+            $or: [
+              '$pendingReview',
+              { $gt: ['$links', 1] },
+              { $and: [{ $eq: ['$links', 1] }, { $ne: [{ $size: '$verifiedReceipt' }, 1] }] },
+            ],
+          },
+        },
         walletReview: {
           $max: {
             $or: [

@@ -155,8 +155,11 @@ module.exports = async function outstandingCustomers(page, db) {
         await page.click('#customerreport_new .report-export-options button:nth-child('+n+')');
         for(let i=0;i<140&&!fs.existsSync(out);i++)await new Promise(resolve=>setTimeout(resolve,100));
         const data=fs.readFileSync(out,'utf8');
-        if(kind==='pdf')assert.ok(data.startsWith('%PDF'));
-        else{
+        if(kind==='pdf'){
+          assert.ok(data.startsWith('%PDF'));
+          // Preserve the actual downloaded bytes independently of Chrome profile cleanup.
+          fs.copyFileSync(out,path.join(process.env.BOARD,'verified-report.pdf'),fs.constants.COPYFILE_EXCL);
+        }else{
           assert.match(data,/Check currency/);
           assert.doesNotMatch(data,/INR 9.00/);
           assert.match(data,/INR -9.00/);
