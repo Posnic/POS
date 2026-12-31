@@ -1395,6 +1395,7 @@ class AskPosnicController {
         const requested =
           (recurringPurchases ||
             schedules.recurringReview(question) ||
+            schedules.dailyReportRequest(question) ||
             schedules.alertCondition(question) ||
             schedules.statementSchedule(question) ||
             /\b(?:schedule|send|forward me|email|notify|alert|monitor|remind|automatically)\b/i.test(

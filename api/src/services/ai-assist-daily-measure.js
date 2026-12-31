@@ -797,6 +797,7 @@ function counterReport(question) {
       .replace(/\b(?:bikri|sale)\b/g, 'sales')
       .replace(/ (?:hua|hui|hai)$/, '');
     if (
+      (before && /^(?:today|yesterday) (?:total )?sales$/.test(text)) ||
       /^(?:(?:total )?sales how much|(?:total )?how much (?:total )?sales|how much (?:(?:have )?we sold|did we sell))$/.test(
         local
       ) ||

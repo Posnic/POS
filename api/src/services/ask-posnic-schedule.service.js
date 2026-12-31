@@ -2418,6 +2418,7 @@ module.exports = {
   reminderStatus,
   setupFromQuestion,
   recurringReview,
+  dailyReportRequest,
   alertCondition,
   statementSchedule: require('./ai-assist-profit-statement').scheduleRequest,
   reviseClock,

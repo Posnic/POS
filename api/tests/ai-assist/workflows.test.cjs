@@ -55137,6 +55137,20 @@ if(process.env.SCHEDULE_PREVIEW_WEB)test('automation preview and scoped handoff'
   await require('./schedule-preview-web.cjs')(t,{url,token,branch,db});
 });
 
+test('Community daily sales requests explain scheduling without overriding one-time reports',async()=>{
+ cloud=false;subscriptionState='community';
+ const col=db.collection('ask_posnic_schedules'),before=await col.countDocuments({});
+ const start=await ask('did Kumar buy anything yesterday?');
+ const chat=question=>post('ask',{question,conversation_id:start.conversation_id});
+ for(const q of ['every morning tell me how much I sold yesterday','I want yesterday sales report daily at 8 am','check my low stock every morning at 9','tell me if any item goes out of stock']){
+   const result=await chat(q);
+   assert.match(result.answer,/Scheduled reports require Posnic Cloud\.\nNothing was scheduled or sent\./,q);
+   assert.ok(!result.schedule_setup);
+ }
+ assert.match((await chat('show yesterday sales')).answer,/Sales Report.*\n.*Yesterday/);
+ assert.equal(await col.countDocuments({}),before);
+});
+
 test('Spoken daily reports require review and preserve outlet time without scheduling one-off requests',async t=>{
  await useReportTestZone(t,'Asia/Kolkata');
  const col=db.collection('ask_posnic_schedules'),before=await col.countDocuments({});
