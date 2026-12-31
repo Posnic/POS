@@ -95248,3 +95248,40 @@ test('a buying price without a checked product requests an item before any edit'
  assert.ok(!reply.proposal);
  assert.match(reply.answer,/SKU/i);
 });
+
+test('hypothetical buying cost follows one product through a discount without posting or editing the item',async()=>{
+ const {items,standard}=await taxCorrectionFixture();
+ const first=await ask('add Coke for 40rs plus tax');
+ const next=question=>post('ask',{question,conversation_id:first.conversation_id});
+ const before=await items.findOne({...scope,name:'Coke'});
+ assert.equal(String(before.tax_id),String(standard));
+ await next('we have Coke already ?');
+ const whatIf=await next('how much profit if i buy it for 30?');
+ assert.equal(whatIf.intent,'price_estimate');
+ assert.match(whatIf.answer,/gross profit INR 10\.00.*Margin 25\.00%.*\nSales excluding tax INR 40\.00 less assumed cost INR 30\.00/);
+ assert.ok(!whatIf.proposal&&!whatIf.action&&!whatIf.cash_review);
+ assert.match((await next('profit per unit?')).answer,/profit INR 10\.00.*assumed cost INR 30\.00/s);
+ const discounted=await next('what if I give 10% discount?');
+ // The bill discount comes off the tax-inclusive total. The original INR 7.20 tax remains.
+ assert.match(discounted.answer,/Total INR 42\.48.*gross profit INR 5\.28.*excluding tax INR 35\.28 less assumed cost INR 30\.00/s);
+ assert.deepEqual(await items.findOne({_id:before._id}),before);
+ assert.equal(await db.collection('sales').countDocuments(scope),0);
+ assert.equal(await db.collection('purchases').countDocuments(scope),0);
+});
+
+test('named buying scenarios isolate assumed losses from saved costs and reject ambiguous money',async()=>{
+ const {items,id}=await discountedQuoteFixture();
+ const before=await items.findOne({_id:id});
+ const question='How much will I make if I buy Coke for ₹50?';
+ await post('ask',{question},{bearer:staffToken,status:403});
+ const loss=await ask(question);
+ assert.match(loss.answer,/gross profit INR -10\.00.*Margin -25\.00%/);
+ const original=await ask('How much profit if I sell one Coke?');
+ assert.match(original.answer,/gross profit INR 15\.00.*current cost INR 25\.00/s);
+ for(const q of ['profit if i buy Coke for USD 30?', 'profit if i buy Coke for 30 plus tax?', 'profit if i buy it for 30?']){
+  const reply=await ask(q);
+  assert.equal(reply.intent,'help',reply.answer);
+  assert.ok(!reply.proposal&&!reply.action&&!reply.cash_review);
+ }
+ assert.deepEqual(await items.findOne({_id:id}),before);
+});

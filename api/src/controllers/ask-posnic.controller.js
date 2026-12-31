@@ -8614,6 +8614,7 @@ class AskPosnicController {
             delete payload.catalog_branch;
           }
           delete payload.quote_profit;
+          delete payload.assumed_unit_cost;
           delete payload.manual_cash_branch;
           delete payload.manual_sales_day;
           delete payload.awaiting_cash_quantity;

@@ -97,7 +97,35 @@ function namedEstimate(question) {
   return { name, qty, subject, rate };
 }
 
+// A hypothetical purchase price belongs to the quote, never the item record.
+function buyingScenario(question) {
+  const text = question
+    .trim()
+    .replace(/[?.!]+$/, '')
+    .replace(/\s+/g, ' ');
+  const match =
+    /^(?:(?:(?:how much|what|what is my) )?(?:gross )?(?:profit|margin|profit margin)|how much (?:will|would|do) (?:i|we) (?:make|earn)) if (?:i|we) buy (.+?) (?:at|for) (.+)$/i.exec(
+      text
+    );
+  if (!match) return;
+  const amount =
+    /^(?:(₹|inr|rs\.?|usd|eur|gbp)\s*)?(\d{1,8}(?:\.\d{1,4})?)(?:\s*(rs\.?|inr|rupees?))?(?: each| per unit)?$/i.exec(
+      match[2]
+    );
+  const relative = /^(?:it|that|this|them|this item|that item)$/i.test(match[1]);
+  const target = relative ? null : namedEstimate('How much profit if I sell ' + match[1]);
+  if (
+    !amount ||
+    (amount[1] && amount[3]) ||
+    (!relative && (!target || target.invalid || target.qty !== 1))
+  )
+    return { invalid: true };
+  const label = (amount[1] || amount[3] || '').toUpperCase();
+  return { target, value: amount[2], code: /^(?:₹|RS\.?|RUPEES?)$/.test(label) ? 'INR' : label };
+}
+
 function requested(text) {
+  if (buyingScenario(text)) return true;
   if (perUnit(text) || namedEstimate(text)) return true;
   return /^(?:(?:what(?:['’]?s| is| would be) (?:my |our |the )?|how much )?(?:gross )?(?:profit|margin|profit margin) (?:on|for|from|in) (?:that|this|it|them|these|those)(?: quote| price| basket)?|how much (?:would|will|do) (?:i|we) (?:make|earn) (?:on|from) (?:that|this|it|them))$/i.test(
     text
@@ -116,11 +144,12 @@ function permitted(req, prefs) {
 }
 
 async function answer(req, question, prefs, revision) {
+  const scenario = buyingScenario(question);
   const direct =
     !req.body.cart_review &&
     !req.body.checkout_draft &&
     !perUnit(question) &&
-    namedEstimate(question);
+    (scenario ? scenario.target : namedEstimate(question));
   const previous =
     revision?.previous ||
     (!direct &&
@@ -128,6 +157,7 @@ async function answer(req, question, prefs, revision) {
       !req.body.cart_review &&
       !req.body.checkout_draft &&
       (await platform.previousAnswer(req, req.body.conversation_id, { requireLastMessage: true })));
+  const assumption = scenario || previous?.assumed_unit_cost;
   const unit = perUnit(question);
   let product = require('./ai-assist-product-context').productForRead(req, previous);
   const quote =
@@ -136,7 +166,8 @@ async function answer(req, question, prefs, revision) {
     !previous.priceReviewId &&
     product;
   const basket = require('./ai-assist-product-context').quotedBasket(req, previous);
-  const fresh = !!direct || (unit && product && previous.intent !== 'price_estimate');
+  const fresh =
+    !!direct || ((unit || assumption) && product && previous.intent !== 'price_estimate');
   let refs = direct
     ? null
     : fresh
@@ -170,6 +201,11 @@ async function answer(req, question, prefs, revision) {
       new Error('Item, sales and financial access are required for estimated profit.'),
       { statusCode: 403 }
     );
+  if (
+    assumption &&
+    (assumption.invalid || basket || req.body.cart_review || req.body.checkout_draft)
+  )
+    return help('Give one product and its purchase cost per unit to estimate gross profit.');
   let model;
   if (direct) {
     model = await require('../controllers/dashboard.controller').ensureContext(req);
@@ -283,11 +319,13 @@ async function answer(req, question, prefs, revision) {
     return help(
       'That unit does not match the selling unit. Check the item and request a fresh price quote.'
     );
+  if (assumption?.code && assumption.code !== currency.currencyCode)
+    return help('Give the purchase cost in the outlet currency, ' + currency.currencyCode + '.');
   const net = money.toMinor(header.salesTotalForDoc, currency) - money.toMinor(tax, currency);
   // Round each extended line cost once, including fractional quantities.
   let totalCost = 0n;
   for (const row of priced) {
-    const cost = costs.get(row.id);
+    const cost = assumption ? decimal(assumption.value, 4) : costs.get(row.id);
     if (!cost || cost.units < 0n)
       return help(
         'I need a recorded purchase cost for every item to estimate gross profit. Check Inventory.'
@@ -327,7 +365,7 @@ async function answer(req, question, prefs, revision) {
       margin +
       '.\nSales excluding tax ' +
       format(net) +
-      ' less current cost ' +
+      (assumption ? ' less assumed cost ' : ' less current cost ') +
       format(expense) +
       '.',
   };
@@ -337,6 +375,9 @@ async function answer(req, question, prefs, revision) {
   await platform.saveMessage(req, conversation_id, 'assistant', {
     ...data,
     quote_profit: true,
+    ...(assumption
+      ? { assumed_unit_cost: { value: assumption.value, code: assumption.code } }
+      : {}),
     // Keep the original quoted count intact for subsequent checkout.
     basket_context:
       direct?.rate || (revision && !basket)
