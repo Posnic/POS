@@ -230,6 +230,54 @@ module.exports=async function cashReturn(page,{db},session){
         }
         assert.deepEqual((await preview({})).review,priced);
         console.log('PASS role, source version, replacement price and stock changes');
+        if(process.argv.includes('--exchange-launcher')){
+            const url=new URL(page.url());
+            url.searchParams.set('exchangeReview','1');
+            await page.goto(url.href);
+            await wait('#find-return');
+            await page.focus('#find-return');
+            await key('Enter');
+            await wait('#refund-number:focus');
+            await page.keyboard.type(sale.sales_id);
+            await key('Enter');
+            await wait('#refund .refund-line input:focus');
+            await key('ArrowUp');
+            await wait('#start-exchange:not([hidden]):enabled');
+            await page.focus('#start-exchange');
+            await key('Enter');
+            await wait('#exchange input[type=search]:focus');
+            await page.keyboard.type('Cinn');
+            await wait('#exchange .matches button:enabled');
+            await key('Enter');
+            await wait('#exchange .matches button:focus');
+            await key('Enter');
+            await wait('#exchange .replacements button');
+            await page.focus('#exchange .primary');
+            await key('Enter');
+            await wait('#exchange .difference');
+            const text=await page.$eval('#exchange .summary',el=>el.innerText);
+            assert.match(text,/Cinnamon Roll/);
+            assert.match(text,/₹20.00/);
+            assert.match(text,/Proposed amounts only/);
+            assert.equal(await page.$eval('#exchange .primary',b=>b.hidden),true);
+            await capture('returns-exchange');
+            await page.setViewport({width:320,height:568});
+            await capture('narrow-comparison');
+            assert.equal(await page.$eval('#exchange',el=>el.scrollWidth<=el.clientWidth),true);
+            await key('Escape');
+            await wait('#refund[open] .refund-line input');
+            await wait('#start-exchange:focus');
+            await capture('narrow-selection');
+            console.log('STATE returned focus',await page.evaluate(()=>document.activeElement.id||document.activeElement.tagName));
+            assert.equal(await page.$eval('#start-exchange',b=>b===document.activeElement),true);
+            assert.equal(await page.$eval('#refund',el=>el.scrollWidth<=el.clientWidth),true);
+            assert.equal(await page.$eval('#refund .refund-line input',el=>el.value),'1');
+            await key('Escape');
+            await page.waitForFunction(()=>!document.querySelector('#refund').open);
+            assert.deepEqual(await snapshot(),beforeReview);
+            console.log('PASS Returns launcher catalogue comparison and retained selection without writes');
+            return;
+        }
         // A read-only server response must suppress even a configured settlement callback.
         const reviewOnly=await page.evaluate(async({scope,selection,session,product})=>{
             const {mountExchange}=await import('/public/script/modern/exchange.mjs');

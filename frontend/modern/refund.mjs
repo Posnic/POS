@@ -57,7 +57,8 @@ export function mountRefund(root,{on,t,money,locale,digits=2,client,receipt,refr
         approvalTarget=target;
         approvalDialog(label,accepted,heading);
     }
-    const exchange=client.exchange && mountExchange(root,{on,t,money,locale,digits,client,approve,pickUnit,measure,
+    const previewOnly=!client.exchange && typeof client.previewExchange==='function';
+    const exchange=(client.exchange||previewOnly) && mountExchange(root,{on,t,money,locale,digits,client,approve,pickUnit,measure,
         finished(result){
             attempted=true;
             refresh();
@@ -68,12 +69,19 @@ export function mountRefund(root,{on,t,money,locale,digits=2,client,receipt,refr
     if(exchange && client.pendingExchange)queueMicrotask(()=>{
         if(dialog.isConnected)exchange.recover(client.pendingExchange);
     });
-    const swap=exchange && add(get('footer'),'button',words.exchangeItems);
+    const swap=exchange && add(get('footer'),'button',previewOnly?
+        t('lang_exchange_review','Review exchange'):words.exchangeItems);
     if(swap){
         swap.id='start-exchange';
         swap.type='submit';
         swap.hidden=true;
         swap.setAttribute('aria-haspopup','dialog');
+        // Starting the review temporarily disables this button, so native
+        // dialog restoration may have no focused opener to return to.
+        if(previewOnly)on(exchange.dialog,'close',()=>{
+            if(dialog.open&&!exchange.dialog.open&&!busy&&!swap.hidden&&
+                (document.activeElement===document.body||document.activeElement===dialog))swap.focus();
+        });
     }
     function add(parent,tag,text) {
         const node=document.createElement(tag);
@@ -108,7 +116,7 @@ export function mountRefund(root,{on,t,money,locale,digits=2,client,receipt,refr
     function show(step,message,action) {
         finder.hide();
         state=step;
-        if(swap)swap.hidden=step!=='select'||!review?.canExchange;
+        if(swap)swap.hidden=step!=='select'||!(previewOnly?review?.canPreviewExchange:review?.canExchange);
         area.replaceChildren();
         alert.textContent='';
         note.textContent=message;
@@ -424,7 +432,7 @@ export function mountRefund(root,{on,t,money,locale,digits=2,client,receipt,refr
             const result=await client.review(input);
             if(result.limits){allocate(result,lines,swapping);return;}
             if(swapping){
-                if(!result.canExchange||!result.confirm) {await load();return;}
+                if(!(previewOnly?result.canPreviewExchange:result.canExchange)||!result.confirm) {await load();return;}
                 if(result.allocation){
                     input.method=result.wallet?'Wallet':'Cash, Card';
                     input.cash=result.allocation.Cash;

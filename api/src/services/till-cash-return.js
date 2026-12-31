@@ -353,6 +353,8 @@ module.exports = async function tillCashReturn(req, res, context) {
         : {}),
     });
   }
+  if (operation === 'review' && eligible && cash && !sale.customer_id && !sale.wallet_amount)
+    info.canPreviewExchange = true;
   if (operation === 'review' && input.lines === undefined) {
     if (!eligible) {
       // Paired tills may inspect a verified receipt without gaining write authority.

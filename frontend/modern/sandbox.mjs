@@ -982,6 +982,38 @@ async function start(client) {
       ? {
           refundClient: {
             cashOnly: true,
+            // Opt-in demo comparison. Never attach a settlement handler.
+            ...(new URL(location.href).searchParams.get("exchangeReview") ===
+            "1"
+              ? {
+                  replacements: async (query) =>
+                    (await fetchPage({ kind: "search", query })).catalog,
+                  async previewExchange(selection, draft) {
+                    check();
+                    const result = await post("sales/keyboard-preview", {
+                      ...draft,
+                      ...shift,
+                      expectedBranch: session.branch,
+                      expectedUser: session.user,
+                      counter_money: {
+                        currency: session.currency,
+                        digits: session.digits,
+                      },
+                      exchangeReturn: {
+                        id: selection.id,
+                        revision: selection.revision,
+                        count: selection.count,
+                        lines: selection.lines,
+                        method: "Cash",
+                      },
+                    });
+                    check();
+                    if (result.exchangeReview?.reviewOnly !== true)
+                      throw Error();
+                    return result;
+                  },
+                }
+              : {}),
             review: (input) => refundRequest(input),
             finishWallet: (input) => refundRequest(input, true),
             record: recordReturn,

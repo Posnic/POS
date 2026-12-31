@@ -167,7 +167,7 @@ export function mountExchange(root,{on,t,money,locale,digits,client,approve,fini
         if(value)change(item,value-before);
     }
     async function select(product){
-        const item=product.units.length?await pickUnit(product,stock,countFor):product;
+        const item=product.units?.length?await pickUnit(product,stock,countFor):product;
         if(!item||!dialog.open||state!=='edit')return;
         if(item.weighed){
             const choice=item.selectedUnit?item:{...item,selectedUnit:item.baseUnit,get available(){return product.available;}};
@@ -231,7 +231,7 @@ export function mountExchange(root,{on,t,money,locale,digits,client,approve,fini
                 add(button,'bdi',item.name+(item.sku?' · '+item.sku:''));
                 button.disabled=!canSell(item,stock(item),false,countFor);
                 add(button,'bdi',button.disabled?t('lang_exchange_stock','No more available'):
-                    money(item.price)+(item.weighed||item.units.length?' / '+item.baseUnit:''));
+                    money(item.price)+(item.weighed||item.units?.length?' / '+item.baseUnit:''));
                 button.onclick=()=>select(item);
             }
         }catch{
