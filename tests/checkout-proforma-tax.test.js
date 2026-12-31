@@ -337,3 +337,129 @@ test('Classic invoice restart before reply restores only an owner-scoped status 
     assert.equal(w.localStorage.getItem(key), 'corrupt');
   } finally { dom.window.close(); }
 });
+
+
+test('Classic second till reads the invoice without collecting or sharing an unresolved balance', () => {
+  const dom = new JSDOM(fs.readFileSync('frontend/modules/invoices.html', 'utf8'),
+    { runScripts: 'outside-only', url: 'https://example.invalid/#/invoices/bill' });
+  try {
+    const w = dom.window, requests = [], notices = [];
+    w.eval(fs.readFileSync('frontend/static/script/js/jquery.min.js', 'utf8'));
+    w.PosnicPro = {
+      local: { get: key => ({ userid: 'cashier', branch_id_set: 'branch', cash_register_id: 'other' })[key] },
+      i18n: { t: (_, value) => value }, alert: (_, text) => notices.push(text),
+      post: request => requests.push(request), ACLForModule() {},
+      reportExport: { email: () => requests.push('email') },
+      lazy: { load: () => { throw Error('must not generate a document'); } },
+    };
+    w.eval(fs.readFileSync('frontend/static/script/js/modules/js/order-journal.js', 'utf8'));
+    w.eval(fs.readFileSync('frontend/static/script/js/modules/js/invoices.js', 'utf8'));
+    const ui = w.PosnicPro.invoices;
+    const inv = { _id: 'bill', invoice_id: 'INV-01', sale_id: 'sale', status: 'unpaid', total: 50,
+      balance: 50, is_overdue: true, payment_confirmation_pending: true };
+    Object.assign(ui, { _esc: String, _money: String, _rows: [inv], _current: inv });
+    ui.renderList();
+    assert.equal(w.$('#invoices_summary').prop('hidden'), true);
+    const row = w.$('#invoices_list_rows tr.invoices-row');
+    assert.match(row.text(), /Check payment status/);
+    assert.doesNotMatch(row.text(), /Overdue/);
+    assert.doesNotMatch(row.find('.i-col-balance').text(), /50/);
+    const actions = ui._actions(inv);
+    assert.match(actions, /original till/i);
+    assert.match(actions, /Reload/);
+    assert.doesNotMatch(actions, /Record payment|Share|Print|Download|Refresh from sale/);
+    ui.payOpen();
+    ui.payConfirm();
+    ui.printNow();
+    ui.print();
+    ui.emailInvoice();
+    ui.whatsappInvoice();
+    ui.shareLink();
+    assert.equal(requests.length, 0);
+    assert.ok(notices.length);
+    delete inv.payment_confirmation_pending;
+    assert.match(ui._actions(inv), /Record payment/);
+    assert.match(ui._actions(inv), /Download PDF/);
+    ui.renderList();
+    assert.equal(w.$('#invoices_summary').prop('hidden'), false);
+    assert.match(w.$('#invoices_list_rows tr.invoices-row .i-col-balance').text(), /50/);
+  } finally { dom.window.close(); }
+});
+
+
+test('Classic checks a reopened invoice before output and refuses a stale balance or lost selection', async () => {
+  const dom = new JSDOM('<main></main>', { runScripts: 'outside-only', url: 'https://example.invalid/#/invoices/bill' });
+  try {
+    const w = dom.window, reads = [], output = [], changes = [], shares = [], messages = [];
+    w.PosnicPro = {
+      i18n: { t: (_, value) => value }, local: { get: k => ({ userid: 'A', branch_id_set: 'shop' })[k] },
+      get: (request, ok, fail) => reads.push({ request, ok, fail }),
+      post: (request, ok, fail) => shares.push({ request, ok, fail }),
+      lazy: { load: async () => {} }, alert() {},
+      quotes: { _seller: () => ({}), _buildPdf: (_, invoice) => ({
+        save: () => output.push(invoice._id), output: () => 'data:application/pdf;base64,c3ludGhldGlj',
+      }) },
+    };
+    w.eval(fs.readFileSync('frontend/static/script/js/jquery.min.js', 'utf8'));
+    w.open = value => messages.push(value);
+    w.jsPDF = function () {};
+    for (const module of ['order-journal','invoices']) {
+      w.eval(fs.readFileSync('frontend/static/script/js/modules/js/' + module + '.js', 'utf8'));
+    }
+    const ui = w.PosnicPro.invoices;
+    const invoice = { _id:'bill', invoice_id:'INV-01', sale_id:'s', status:'partial', payment_revision:1,
+      balance:35, paid_amount:15, total:50 };
+    Object.assign(ui, { _current:invoice, _pdfOpts:()=>({}), _refreshReview:()=>changes.push('refresh') });
+    async function start(action='print') {
+      ui[action]();
+      await new Promise(resolve=>setImmediate(resolve));
+      assert.equal(reads.length,1);
+      const read=reads.shift();
+      assert.equal(read.request.url,'invoices/bill');
+      return read;
+    }
+    for (const change of [{payment_confirmation_pending:true},{balance:20},{payment_revision:2},{_id:'other'}]) {
+      (await start()).ok({data:{...invoice,...change}});
+    }
+    assert.equal(changes.length,4);
+    const navigation=await start();
+    ui._current={...invoice,_id:'other'};
+    navigation.ok({data:invoice});
+    ui._current=invoice;
+    const switched=await start();
+    w.location.hash='#/invoices/other';
+    switched.ok({data:invoice});
+    w.location.hash='#/invoices/bill';
+    (await start()).fail();
+    assert.deepEqual(output,[]);
+    (await start()).ok({data:{...invoice}});
+    assert.deepEqual(output,['bill']);
+    (await start('whatsappInvoice')).ok({data:{...invoice}});
+    assert.equal(shares.length,1);
+    shares[0].fail({status:409});
+    assert.deepEqual(messages,[]);
+    assert.equal(changes.length,5);
+    async function share() {
+      (await start('whatsappInvoice')).ok({data:{...invoice}});
+      return shares.pop();
+    }
+    const success = {type:'success',data:{url:'https://example.invalid/receipt'}};
+    const late = await share();
+    ui._current = {...invoice,_id:'other'};
+    late.ok(success);
+    assert.equal(invoice.share,undefined);
+    ui._current = invoice;
+    const lost = await share();
+    w.location.hash='#/invoices/other';
+    lost.fail({status:503});
+    w.location.hash='#/invoices/bill';
+    const pending = await share();
+    invoice.payment_confirmation_pending = true;
+    pending.ok(success);
+    delete invoice.payment_confirmation_pending;
+    assert.deepEqual(messages,[]);
+    (await share()).ok(success);
+    assert.equal(messages.length,1);
+    assert.ok(decodeURIComponent(messages[0]).includes(success.data.url));
+  } finally { dom.window.close(); }
+});

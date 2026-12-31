@@ -1684,7 +1684,7 @@ async function invoiceTills() {
   function counter(user, session) {
     const register_id = String(session);
     const call = async (action, body, overrides = {}) => {
-      const req = { user: { ...user, ...overrides }, headers: headers(user), params: { id: String(invoice._id) }, body };
+      const req = { user: { ...user, ...overrides }, headers: headers(user), params: { id: String(invoice._id) }, query: {}, body };
       const res = { code: 200, status(n) { this.code = n; return this; }, json(value) { this.body = value; } };
       await controller[action](req, res);
       return { code: res.code, ...res.body };
@@ -1693,6 +1693,7 @@ async function invoiceTills() {
       register_id,
       pay: (request_id, extra = {}) => call('payment', { request_id, register_id, payment_revision: 0, method: 'Cash', amount: 15, ...extra }),
       check: (request_id, overrides = {}) => call('paymentStatus', { register_id, request_id }, overrides),
+      classic: (action, body = {}) => call(action, body),
       async browse(query = {}, options = {}) {
         const scope = { branchId: branch_id, licenseId: license, userId: user._id };
         const res = { set() {}, json(data) { return data; }, sendStatus(code) { return code; } };
@@ -1884,4 +1885,31 @@ test('invoice collection list batches exact scoped sale links and never reads dr
   const scope = { branchId: branch_id, licenseId: license };
   assert.deepEqual(await pendingIds(docs, scope), new Set([3, 6, 7].map(i => String(docs[i]._id))));
   assert.deepEqual(await pendingIds([], scope), new Set());
+});
+
+test('invoice collection Classic marks pending bills and prevents premature refresh or sharing', async () => {
+  const { a, b, state } = await invoiceTills();
+  const id = String((await state()).invoice._id);
+  const drawer = require('../src/services/invoice-register'), publish = drawer.publish;
+  try {
+    drawer.publish = async () => { throw Error('interrupted drawer'); };
+    assert.equal((await a.pay('cashier-a-pending')).code, 500);
+  } finally { drawer.publish = publish; }
+  const before = await state();
+  const detail = await b.classic('getById');
+  assert.equal(detail.code, 200);
+  assert.equal(detail.data.payment_confirmation_pending, true);
+  const list = await b.classic('list');
+  assert.equal(list.data.find(row => String(row._id) === id).payment_confirmation_pending, true);
+  assert.ok(!JSON.stringify([detail,list]).includes('cashier-a-pending'));
+  assert.equal((await b.classic('transition',{action:'sync'})).code,409);
+  // Empty body ensures this negative control cannot upload a file.
+  assert.equal((await b.classic('share')).code,409);
+  assert.deepEqual(await state(),before);
+  assert.equal((await a.check('cashier-a-pending')).code,200);
+  const refreshed = (await b.classic('getById')).data;
+  assert.equal(refreshed.payment_confirmation_pending,undefined);
+  assert.equal(refreshed.balance,35);
+  assert.equal((await b.classic('transition',{action:'sync'})).code,200);
+  await oneCollection(state,a.register_id,'cashier-a-pending');
 });

@@ -1295,6 +1295,17 @@ exports.exercise = async (
             } else await verifyPosted();
             if (lostPayment) {
               await wait('#invoice-payment-error');
+              const checkPendingView = async () => {
+                const view = await page.evaluate(() => {
+                  const text = id => document.getElementById(id).innerText;
+                  return [text('invoices_view_body'),text('invoices_view_actions'),
+                    document.getElementById('invoices_summary').getClientRects().length];
+                });
+                assert.equal(view[2], 0);
+                assert.doesNotMatch(view[0], /balance due|unpaid|overdue/i);
+                assert.doesNotMatch(view[1], /Record payment|Share|Print|Download PDF/i);
+              };
+              await checkPendingView();
               await snap('lost-payment');
               await page.focus('#ie_pay_cancel');
               await press('Enter');
@@ -1311,6 +1322,7 @@ exports.exercise = async (
               await page.waitForFunction(() => window.PosnicPro?.invoices?.showDetails && window.hasher?.isActive());
               await page.evaluate(id => window.hasher.setHash('invoices/' + id), result.id);
               await wait(button);
+              await checkPendingView();
               assert.match(await page.$eval(button, el => el.textContent), /Check payment status/i);
               await page.focus(button);
               await press('Enter');
@@ -1368,7 +1380,14 @@ exports.exercise = async (
               assert.equal(statusRequest.request_id, replay.request_id);
               assert.equal(statusRequest.amount, undefined);
               await page.waitForSelector('#invoices_pay_strip', { hidden: true });
-              console.log('STATE status-only recovery after closing and reopening');
+              await wait('#ie_pay_open');
+              assert.match(await page.$eval('#invoices_view_actions',el=>el.innerText),/Share/i);
+              assert.match(await page.$eval('#invoices_view_body',el=>el.innerText),/balance due/i);
+              await page.waitForFunction(() => {
+                const summary = document.getElementById('invoices_summary');
+                return summary.getClientRects().length && summary.innerText.includes('138.00');
+              });
+              console.log('STATE status-only recovery after closing and reopening, share and balance restored');
             }
             if (lostPayment) await verifyPosted();
             try {

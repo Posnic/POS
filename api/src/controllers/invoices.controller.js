@@ -16,6 +16,7 @@ const { moduleAccessAllowed } = require('../utils/access-resolver');
 const invoiceSync = require('../services/invoice-sync');
 const invoiceBooking = require('../services/invoice-booking');
 
+const { pendingIds } = require('../helpers/counter-invoice-payments');
 const repository = new InvoiceRepository();
 const quotes = new QuoteRepository();
 
@@ -32,6 +33,12 @@ function contextOf(req) {
     userId: user._id || null,
     userName: user.username || user.email || '',
   };
+}
+
+// A sale can already hold a receipt while its invoice still shows the old balance.
+// Expose only a transient flag, never another cashier's recovery credentials.
+async function confirmationPending(invoice, context) {
+  return (await pendingIds([invoice], context)).has(String(invoice._id));
 }
 
 function can(req, perm) {
@@ -161,6 +168,12 @@ module.exports = {
   async share(req, res) {
     try {
       if (!can(req, 'write')) return fail(res, 'Unauthorized access', 403);
+      const ctx = contextOf(req);
+      const found = await repository.getInvoice(req.params.id, ctx);
+      if (!found.status) return fail(res, found.message, 404);
+      const doc = found.data;
+      if (await confirmationPending(doc, ctx))
+        return fail(res, 'Check the original payment before continuing.', 409);
       const { s3Config, uploadObject } = require('../utils/s3');
       if (!s3Config().bucket) {
         return fail(
@@ -172,10 +185,6 @@ module.exports = {
       const b64 = String((req.body && req.body.pdf_base64) || '');
       if (!b64) return fail(res, 'A rendered PDF is required', 400);
       if (b64.length > 14 * 1024 * 1024) return fail(res, 'PDF too large', 400);
-      const ctx = contextOf(req);
-      const found = await repository.getInvoice(req.params.id, ctx);
-      if (!found.status) return fail(res, found.message, 404);
-      const doc = found.data;
       const rev = ((doc.share && doc.share.rev) || 0) + 1;
       const crypto = require('crypto');
       /* b/<code>: bills, beside the sales' i/<code> and the quotes' q/<code>.
@@ -199,6 +208,7 @@ module.exports = {
   async list(req, res) {
     try {
       if (!can(req, 'read')) return fail(res, 'Unauthorized access', 403);
+      const ctx = contextOf(req);
       const r = await repository.listInvoices(
         {
           customerId: req.query.customer_id,
@@ -212,9 +222,14 @@ module.exports = {
           to: req.query.to,
           sort: req.query.sort,
         },
-        contextOf(req)
+        ctx
       );
-      return r.status ? ok(res, r.data, r.message, r.meta) : fail(res, r.message);
+      if (!r.status) return fail(res, r.message);
+      const pending = await pendingIds(r.data, ctx);
+      const rows = r.data.map((doc) =>
+        pending.has(String(doc._id)) ? { ...doc, payment_confirmation_pending: true } : doc
+      );
+      return ok(res, rows, r.message, r.meta);
     } catch (error) {
       console.error('Error in invoices list:', error);
       return fail(res, error.message, 500);
@@ -235,8 +250,13 @@ module.exports = {
   async getById(req, res) {
     try {
       if (!can(req, 'read')) return fail(res, 'Unauthorized access', 403);
-      const r = await repository.getInvoice(req.params.id, contextOf(req));
-      return r.status ? ok(res, r.data, r.message) : fail(res, r.message, 404);
+      const ctx = contextOf(req);
+      const r = await repository.getInvoice(req.params.id, ctx);
+      if (!r.status) return fail(res, r.message, 404);
+      const data = (await confirmationPending(r.data, ctx))
+        ? { ...r.data, payment_confirmation_pending: true }
+        : r.data;
+      return ok(res, data, r.message);
     } catch (error) {
       console.error('Error in invoices getById:', error);
       return fail(res, error.message, 500);
@@ -287,6 +307,8 @@ module.exports = {
         const found = await repository.getInvoice(req.params.id, ctx);
         if (!found.status) return fail(res, found.message, 404);
         if (!found.data.sale_id) return fail(res, 'This invoice has not been issued yet');
+        if (await confirmationPending(found.data, ctx))
+          return fail(res, 'Check the original payment before continuing.', 409);
         const r = await invoiceSync.syncSale(found.data.sale_id, {
           invoiceId: req.params.id,
           context: ctx,
