@@ -1083,6 +1083,8 @@ async function receipts(req) {
       ...(row.returnIds
         ? { returnJournal: row._id, returnIds: row.returnIds, canExchange: false }
         : {}),
+      ...(row.cashStatus ? { cashStatus: row.cashStatus } : {}),
+      ...(row.recordedCash ? { recordedCash: row.recordedCash } : {}),
       ...(row.recordedIds ? { returnIds: row.recordedIds } : {}),
       ...(pending.has(row._id) ? { pendingRefund: pending.get(row._id) } : {}),
       receipt: row.sale.receipt,
