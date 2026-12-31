@@ -222,14 +222,11 @@ async function exercise(profile, version, phase) {
 (async () => {
   install("1.10.0");
   await exercise(shop, "1.10.0", "baseline");
-  // Keep the original cold profile untouched. Upgrade a clone at the original location.
-  fs.renameSync(shop, snapshot);
-  fs.cpSync(snapshot, shop, {
-    preserveTimestamps: true,
-    recursive: true,
-    errorOnExist: true,
-    force: false,
-  });
+  // Use a cold Windows snapshot with file security and timestamps retained.
+  // A plain Node copy inherits the destination ACL and breaks profile startup.
+  const backup = cp.spawnSync("robocopy.exe",[shop,snapshot,"/E","/COPY:DATS","/DCOPY:DAT","/XJ","/R:1","/W:1","/NFL","/NDL","/NP"],{encoding:"utf8"});
+  console.log("Windows cold snapshot status",backup.status);
+  assert(backup.status === 1, "The empty snapshot target must receive all files");
   install("1.11.1");
   await exercise(shop, "1.11.1", "upgrade");
   // Never open the migrated database with the older executable.
