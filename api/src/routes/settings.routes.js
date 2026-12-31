@@ -3,6 +3,15 @@ const { passwordResetLimiter } = require('../middleware/auth-rate-limit');
 const express = require('express');
 const { demoGuard } = require('../config/demo-mode');
 const router = express.Router();
+const { allowed } = require('../utils/mobile-pos-access');
+
+// Use the effective branch settings permission shared with Mobile POS.
+// Keep this ahead of validation, and leave read-only till lookups available.
+function requireSettingsWrite(req, res, next) {
+  if (allowed(req.user, 'settings', 'write')) return next();
+  return res.status(403).json({ type: 'error', message: 'Settings permission is required.' });
+}
+
 router.use('/wording', require('./wording.routes'));
 require('express-validator');
 const { protect } = require('../middleware/auth');
@@ -94,6 +103,7 @@ router.put('/starterLocale', bindController(settingController.updateStarterLocal
 // PUT /api/setting/general - Update general settings
 router.put(
   '/general',
+  requireSettingsWrite,
   validateGeneralSetting,
   handleValidationErrors,
   bindController(settingController.updateGeneralSetting)
@@ -102,6 +112,7 @@ router.put(
 // Legacy PHP endpoint - PUT /api/setting/updateGeneralSetting
 router.put(
   '/updateGeneralSetting',
+  requireSettingsWrite,
   validateGeneralSetting,
   handleValidationErrors,
   bindController(settingController.updateGeneralSetting)
@@ -110,6 +121,7 @@ router.put(
 // Also support POST for backward compatibility
 router.post(
   '/updateGeneralSetting',
+  requireSettingsWrite,
   validateGeneralSetting,
   handleValidationErrors,
   bindController(settingController.updateGeneralSetting)
@@ -153,77 +165,92 @@ router.get('/getTaxGroup', bindController(settingController.getTaxGroup));
 // PHP: Tax CRUD routes
 router.post(
   '/addTax',
+  requireSettingsWrite,
   validateTax,
   handleValidationErrors,
   bindController(settingController.addTax)
 );
 router.post(
   '/editTax',
+  requireSettingsWrite,
   validateTax,
   handleValidationErrors,
   bindController(settingController.editTax)
 );
 router.put(
   '/editTax',
+  requireSettingsWrite,
   validateTax,
   handleValidationErrors,
   bindController(settingController.editTax)
 );
-router.delete('/deleteTax', bindController(settingController.deleteTax));
+router.delete('/deleteTax', requireSettingsWrite, bindController(settingController.deleteTax));
 
 // PHP: Unit routes
 router.get('/getUnitAll', bindController(settingController.getUnitAll));
 router.get('/getUnitAjaxList', bindController(settingController.getUnitAjaxList));
 router.post(
   '/addUnit',
+  requireSettingsWrite,
   validateUnit,
   handleValidationErrors,
   bindController(settingController.addUnit)
 );
 router.post(
   '/editUnit',
+  requireSettingsWrite,
   validateUnit,
   handleValidationErrors,
   bindController(settingController.editUnit)
 );
 router.put(
   '/editUnit',
+  requireSettingsWrite,
   validateUnit,
   handleValidationErrors,
   bindController(settingController.editUnit)
 );
-router.delete('/deleteUnit', bindController(settingController.deleteUnit));
+router.delete('/deleteUnit', requireSettingsWrite, bindController(settingController.deleteUnit));
 
 // PHP: Tax Group routes
 router.post(
   '/addTaxGroup',
+  requireSettingsWrite,
   validateTaxGroup,
   handleValidationErrors,
   bindController(settingController.addTaxGroup)
 );
 router.post(
   '/editTaxGroup',
+  requireSettingsWrite,
   validateTaxGroup,
   handleValidationErrors,
   bindController(settingController.editTaxGroup)
 );
 router.put(
   '/editTaxGroup',
+  requireSettingsWrite,
   validateTaxGroup,
   handleValidationErrors,
   bindController(settingController.editTaxGroup)
 );
-router.delete('/deleteTaxGroup', bindController(settingController.deleteTaxGroup));
+router.delete(
+  '/deleteTaxGroup',
+  requireSettingsWrite,
+  bindController(settingController.deleteTaxGroup)
+);
 
 // PHP: Denom routes
 router.post(
   '/addDenomForm',
+  requireSettingsWrite,
   validateDenom,
   handleValidationErrors,
   bindController(settingController.addDenomForm)
 );
 router.post(
   '/addDenomData',
+  requireSettingsWrite,
   validateDenom,
   handleValidationErrors,
   bindController(settingController.addDenomData)
@@ -231,27 +258,34 @@ router.post(
 router.get('/getDenomAll', bindController(settingController.getDenomAll));
 router.put(
   '/editDenomForm',
+  requireSettingsWrite,
   validateDenom,
   handleValidationErrors,
   bindController(settingController.editDenomForm)
 );
-router.delete('/deleteDenom', bindController(settingController.deleteDenom));
+router.delete('/deleteDenom', requireSettingsWrite, bindController(settingController.deleteDenom));
 
 // PHP: Payment routes
 router.get('/getPaymentAll', bindController(settingController.getPaymentAll));
 router.post(
   '/addPaymentData',
+  requireSettingsWrite,
   validatePayment,
   handleValidationErrors,
   bindController(settingController.addPaymentData)
 );
 router.put(
   '/editPaymentForm',
+  requireSettingsWrite,
   validatePayment,
   handleValidationErrors,
   bindController(settingController.editPaymentForm)
 );
-router.delete('/deletePayment', bindController(settingController.deletePayment));
+router.delete(
+  '/deletePayment',
+  requireSettingsWrite,
+  bindController(settingController.deletePayment)
+);
 
 // PHP: SMS Settings routes
 router.post(
@@ -331,8 +365,12 @@ router.post(
 router.get('/getWhatsAppReceipt', bindController(settingController.getWhatsAppReceipt));
 
 // PHP: Payment Key routes
-router.post('/paymentsKey', bindController(settingController.paymentsKey));
-router.post('/phonepepaymentsKey', bindController(settingController.phonepepaymentsKey));
+router.post('/paymentsKey', requireSettingsWrite, bindController(settingController.paymentsKey));
+router.post(
+  '/phonepepaymentsKey',
+  requireSettingsWrite,
+  bindController(settingController.phonepepaymentsKey)
+);
 
 // PHP: Data Management routes
 router.delete('/deleteCollection', bindController(settingController.deleteCollection));
@@ -377,8 +415,8 @@ router.post('/kioskAccountSettings', bindController(settingController.kioskAccou
 router.put('/kioskAccountSettings', bindController(settingController.kioskAccountSettings));
 router.post('/kioskPrinterSettings', bindController(settingController.kioskPrinterSettings));
 router.put('/kioskPrinterSettings', bindController(settingController.kioskPrinterSettings));
-router.post('/kioskPayment', bindController(settingController.kioskPayment));
-router.put('/kioskPayment', bindController(settingController.kioskPayment));
+router.post('/kioskPayment', requireSettingsWrite, bindController(settingController.kioskPayment));
+router.put('/kioskPayment', requireSettingsWrite, bindController(settingController.kioskPayment));
 router.post('/kioskupdateInfo', bindController(settingController.kioskupdateInfo));
 router.put('/kioskupdateInfo', bindController(settingController.kioskupdateInfo));
 
