@@ -13943,6 +13943,24 @@ $('#tendered_amount').on('keyup keydown', function () {
         $('#extraDisc').editable('setValue', value).text(value);
         sales.calculation.extraDiscoundCalculation();
     }
+    // Keep the rate at checkout precision. The display label alone rounds to two decimals.
+    function rateFor(amount, base) {
+        return String(Number((amount * 100 / base).toFixed(10)));
+    }
+    $('#rupeeIcon, #percentIcon').on('click', function () {
+        const percent = this.id === 'rupeeIcon';
+        if (percent !== $('#percentIcon').hasClass('d-none') || sales.paymentOnlyMode) return;
+        const current = Number($('#extraDisc').text().trim());
+        const base = Number($('#grand_total').val());
+        if (!Number.isFinite(current) || current < 0) return;
+        if (!current) return setDiscount('0', percent);
+        if (!Number.isFinite(base) || base <= 0 || current > (percent ? base : 100)) return;
+        if (sales.SaleAction === 'add' && sales.saleProcess !== 'KOT' && !mayEditTotal()) return;
+        const precision = Number(sales.currencyDigits ?? 2);
+        const factor = 10 ** precision;
+        const amount = Math.round(base * current * factor / 100) / factor;
+        setDiscount(percent ? rateFor(current, base) : amount.toFixed(precision), percent);
+    });
     function commit(change, value, percent) {
         if (!available() || JSON.stringify(original) !== JSON.stringify(snapshot())) return false;
         setDiscount(value, percent);
@@ -13984,7 +14002,7 @@ $('#tendered_amount').on('keyup keydown', function () {
         }
         if (!mayEditTotal(change)) return;
         const value = original.percent
-            ? String(Number((change.fixed * 100 / (original.base * scale)).toFixed(10)))
+            ? rateFor(change.fixed, original.base * scale)
             : format(change.fixed);
         if (!commit(change, value, original.percent)) {
             error.text($('#bill_changed').text()).prop('hidden', false);
@@ -14050,16 +14068,6 @@ $('#tendered_amount').on('keyup keydown', function () {
 })();
 // End bill discount calculator
 $('#extraDisc').on('change', function () {
-    PosnicPro.sales.calculation.extraDiscoundCalculation();
-});
-$('#percentIcon').on('click', function () {
-    $('#percentIcon').addClass('d-none');
-    $('#rupeeIcon').removeClass('d-none');
-    PosnicPro.sales.calculation.extraDiscoundCalculation();
-});
-$('#rupeeIcon').on('click', function () {
-    $('#rupeeIcon').addClass('d-none');
-    $('#percentIcon').removeClass('d-none');
     PosnicPro.sales.calculation.extraDiscoundCalculation();
 });
 // Toggle unpaid mode â€“ lock/unlock payment controls
