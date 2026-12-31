@@ -256,6 +256,7 @@ router.get('/bootstrap', wrap(mobile.bootstrap));
 router.get('/catalogue/:version/:page', wrap(mobile.cataloguePage));
 router.post('/sales', wrap(mobile.ingest));
 router.get('/receipts', wrap(mobile.receipts));
+router.post('/returns/confirm', wrap(require('../services/mobile-cash-recovery').confirm));
 router.post('/delivery-status', wrap(mobile.deliveryStatus));
 router.get(
   '/settings',
