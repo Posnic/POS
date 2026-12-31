@@ -1427,6 +1427,11 @@ async function receipts(req) {
             $project: {
               _id: 0,
               sales_id: 1,
+              payment_status: 1,
+              cashregister_id: 1,
+              payment_correction_pending: 1,
+              refund_reconciliation_pending: 1,
+              return_refund_lock: 1,
               mobileReviews: '$return_refund_transactions.mobile_review_id',
               remainingItems: {
                 $map: {
@@ -1457,6 +1462,7 @@ async function receipts(req) {
     },
     {
       $set: {
+        sourceBill: { $arrayElemAt: ['$bill', 0] },
         mobileReviews: { $arrayElemAt: ['$bill.mobileReviews', 0] },
         billNumber: { $arrayElemAt: ['$bill.sales_id', 0] },
         remainingItems: { $arrayElemAt: ['$bill.remainingItems', 0] },
@@ -1490,6 +1496,7 @@ async function receipts(req) {
       policyReview: 1,
       drawer: 1,
       mobileReviews: 1,
+      sourceBill: 1,
       serverId: 1,
       seller: 1,
       exchangeFor: 1,
@@ -1506,8 +1513,8 @@ async function receipts(req) {
   const unresolvedCash = new Set();
   const canReturn = (row) =>
     !unresolvedCash.has(row._id) &&
-    !Object.hasOwn(row, 'drawer') &&
-    !Object.hasOwn(row, 'policyReview') &&
+    require('./mobile-returns').ownsPayment(req, c, row) &&
+    require('./mobile-returns').billAvailable(row.sourceBill) &&
     (row.sale.payment.method === 'cash' ||
       (row.sale.payment.method === 'multiple' &&
         req.query?.cashRows === '1' &&

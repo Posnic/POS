@@ -37,6 +37,7 @@ before(
       _id: branchId,
       license,
       branch_name: 'Mobile test shop',
+      cash_register_enable: false,
       time_zone: 'Asia/Kolkata',
       country: 'India',
       sales_prefix: 'M',
@@ -2166,13 +2167,66 @@ test('damaged cash return refuses a changed receipt before claim and recovers an
       )
     );
   const ready = await reviews.findOne(review);
+  const journals = db.collection('mobile_sales');
+  const source = await journals.findOne({ _id: body.journal });
+  const unchangedBeforeHold = await state();
+  for (const marker of [{ policyReview: true }, { policyReview: false }, { drawer: null }]) {
+    await journals.updateOne({ _id: body.journal }, { $set: marker });
+    assert.equal((await read())?.returnJournal, undefined);
+    await assert.rejects(returns.preview({ ...actor, body }), { status: 409 });
+    await assert.rejects(callConfirm(), { status: 409 });
+    assert.deepEqual(await reviews.findOne(review), ready);
+    assert.equal(await state(), unchangedBeforeHold);
+    await journals.replaceOne({ _id: source._id }, source);
+  }
+  await assert.rejects(returns.preview({ ...actor, handsetDevice: 'another-phone', body }), {
+    status: 409,
+  });
+  assert.equal(
+    (
+      await mobile.receipts({
+        ...actor,
+        handsetDevice: 'another-phone',
+        query: { q: paid.receipt, digital: '1' },
+      })
+    ).receipts[0]?.returnJournal,
+    undefined
+  );
+  for (const request of [{ destination: 'original' }, { exchange: 'other' }]) {
+    await assert.rejects(returns.preview({ ...actor, body: { ...body, ...request } }), {
+      status: 409,
+    });
+    await assert.rejects(
+      returns.confirm({ ...actor, body: { review: quote.review, ...request } }),
+      { status: 409 }
+    );
+  }
+  assert.deepEqual(await reviews.findOne(review), ready);
+  const branches = db.collection('branches');
+  const original = await branches.findOne({ _id: branch._id });
+  for (const register of [[], null, undefined]) {
+    const update =
+      register === undefined
+        ? { $unset: { register: 1 }, $set: { cash_register_enable: true } }
+        : { $set: { register, cash_register_enable: true } };
+    await branches.updateOne({ _id: branch._id }, update);
+    assert.equal((await read()).returnJournal, undefined);
+    await assert.rejects(callConfirm(), { status: 403 });
+    await branches.replaceOne({ _id: branch._id }, original);
+  }
+  assert.equal(await state(), unchangedBeforeHold);
+
   for (const [field, value] of [
     ['refund_reconciliation_pending', { return_id: 'prior', started_at: new Date() }],
+    ['cashregister_id', null],
+    ['refund_reconciliation_pending', false],
     ['payment_correction_pending', false],
     ['return_refund_lock', null],
   ]) {
     await bills.updateOne(id, { $set: { [field]: value } });
     const before = await state();
+    assert.equal((await read()).returnJournal, undefined);
+    await assert.rejects(returns.preview({ ...actor, body }), { status: 409 });
     await assert.rejects(callConfirm(), { status: 409 });
     assert.equal((await reviews.findOne(review)).state, 'ready');
     assert.deepEqual(await reviews.findOne(review), ready);
@@ -2196,6 +2250,23 @@ test('damaged cash return refuses a changed receipt before claim and recovers an
   await assert.rejects(callConfirm(), { status: 409 });
   await bills.updateOne(id, { $unset: { return_refund_lock: 1 } });
   assert.ok(unchanged === (await state()));
+  // The mobile journal can be put on hold between claim and posting.
+  quote = await returns.preview({ ...actor, body });
+  const lateHold = t.mock.method(proto, 'updateOne', async function (query, change, ...rest) {
+    const result = await update.call(this, query, change, ...rest);
+    if (this.collectionName === 'mobile_return_reviews' && change.$set?.state === 'processing') {
+      await update.call(journals, { _id: source._id }, { $set: { policyReview: true } });
+    }
+    return result;
+  });
+  await assert.rejects(callConfirm(), { status: 409 });
+  lateHold.mock.restore();
+  const refused = await reviews.findOne({ _id: new ObjectId(quote.review) });
+  assert.equal(refused.state, 'rejected');
+  assert.equal(refused.recovery, undefined);
+  await assert.rejects(callConfirm(), { status: 409 });
+  assert.equal(await state(), unchanged);
+  await journals.replaceOne({ _id: source._id }, source);
   quote = await returns.preview({ ...actor, body });
   const stock = async () =>
     (await db.collection('items').findOne({ _id: item._id })).available_quantity;

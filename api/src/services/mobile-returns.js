@@ -20,7 +20,31 @@ function eligible(user, branch) {
     (approvals.required(user, 'refund') ||
       (allowed(user, 'pos', 'refund') &&
         require('../utils/pos-permission.util').canPos(user, 'refund'))) &&
-    !(branch.cash_register_enable !== false && branch.register?.length)
+    branch.cash_register_enable === false
+  );
+}
+function billAvailable(sale) {
+  if (!sale || sale.payment_status !== 'Paid') return false;
+  if (
+    Object.hasOwn(sale, 'cashregister_id') ||
+    Object.hasOwn(sale, 'payment_correction_pending') ||
+    Object.hasOwn(sale, 'refund_reconciliation_pending')
+  )
+    return false;
+  return (
+    !Object.hasOwn(sale, 'return_refund_lock') ||
+    (sale.return_refund_lock?.locked_at instanceof Date &&
+      sale.return_refund_lock.locked_at < new Date(Date.now() - 120000))
+  );
+}
+function ownsPayment(req, c, entry) {
+  return (
+    !!req.handsetDevice &&
+    entry?.state === 'complete' &&
+    !Object.hasOwn(entry, 'drawer') &&
+    !Object.hasOwn(entry, 'policyReview') &&
+    typeof entry.sale?.id === 'string' &&
+    entry._id === mobile.hash([c.license, c.branchId, req.handsetDevice, entry.sale.id].join(':'))
   );
 }
 async function scope(req) {
@@ -46,8 +70,14 @@ async function preview(req) {
   const entry = await req.db
     .collection('mobile_sales')
     .findOne({ ...filter, _id: journal, state: 'complete' });
+  if (!entry) fail('Receipt unavailable.', 404);
+  if (!ownsPayment(req, filter, entry)) fail('Check the payment at the original till.', 409);
   if (
-    !entry ||
+    req.body.exchange !== undefined ||
+    (digital.cashOnly(entry.sale.payment) && req.body.destination !== undefined)
+  )
+    fail('Review the original payment before refunding.', 409);
+  if (
     !digital.refundable(entry.sale.payment) ||
     (!digital.cashOnly(entry.sale.payment) && req.body.destination !== 'original')
   )
@@ -65,8 +95,7 @@ async function preview(req) {
     payment_status: 'Paid',
     billing_transaction_id: 'mobile:' + journal,
   });
-  if (!sale || sale.refund_reconciliation_pending || sale.return_refund_lock)
-    fail('Check the original receipt at the till.', 409);
+  if (!billAvailable(sale)) fail('Check the original receipt at the till.', 409);
   if (req.body.count !== (sale.items_return || []).length)
     fail('Refresh the receipt and check previous returns.', 409);
   const quickLine = require('../utils/mobile-quick-line');
@@ -177,6 +206,12 @@ async function confirm(req, deps = {}) {
   const db = req.db.collection('mobile_return_reviews');
   const row = await db.findOne(identity);
   if (!row) fail('Return review unavailable.', 404);
+  if (
+    req.body.replacement !== undefined ||
+    (!row.transfer && req.body.destination !== undefined) ||
+    (!row.replacement && req.body.exchange !== undefined)
+  )
+    fail('Review the original payment before refunding.', 409);
   // A retired cash draft can be checked only against the original posting.
   // Never fall through to the new-claim path on a missing selection.
   if (
@@ -186,10 +221,7 @@ async function confirm(req, deps = {}) {
       (row.state === 'complete' && !Object.hasOwn(row, 'transfer')))
   )
     return require('./mobile-cash-recovery').confirm(req);
-  if (
-    ['ready', 'processing'].includes(row.state) &&
-    !/^[0-9a-f]{24}$/.test(row.payload?.sales_id)
-  )
+  if (['ready', 'processing'].includes(row.state) && !/^[0-9a-f]{24}$/.test(row.payload?.sales_id))
     fail('Check refund history at the till before retrying.', 409);
   if (row.state === 'complete') return row.outcome;
   if (row.state === 'processing') {
@@ -235,6 +267,19 @@ async function confirm(req, deps = {}) {
     !allowed(req.user, 'item')
   )
     fail('Stock permission required.', 403);
+  const sourceAvailable = async () => {
+    const entry = await req.db.collection('mobile_sales').findOne(
+      {
+        ...filter,
+        _id: row.journal,
+        serverId: new ObjectId(row.payload.sales_id),
+        state: 'complete',
+      },
+      { projection: { 'sale.id': 1, state: 1, drawer: 1, policyReview: 1 } }
+    );
+    return ownsPayment(req, filter, entry);
+  };
+  if (!(await sourceAvailable())) fail('Check the payment at the original till.', 409);
   if (row.replacement) {
     if (req.body.exchange !== row.replacement.sale.receipt)
       fail('Review replacement before exchanging.', 409);
@@ -255,6 +300,8 @@ async function confirm(req, deps = {}) {
       branch_id: filter.branchId,
       user_id: filter.userId,
       billing_transaction_id: 'mobile:' + row.journal,
+      payment_status: 'Paid',
+      cashregister_id: { $exists: false },
       payment_correction_pending: { $exists: false },
       refund_reconciliation_pending: { $exists: false },
       $or: [
@@ -289,12 +336,27 @@ async function confirm(req, deps = {}) {
   request.assistRefundVersion = row.version;
   request.assistRefundExpires = row.expires;
   request.verifyAssistRefund = async () => {
-    await scope(req);
-    // The repository rechecks permissions again while holding the sale lock.
+    // This claimant can retire a definitive refusal before the first posting.
+    // A submission with an uncertain outcome must remain available for recovery.
     if (claimedHere) {
+      let permitted = false;
+      try {
+        await scope(req);
+        permitted = await sourceAvailable();
+      } finally {
+        if (!permitted && !postingPossible) {
+          await db.updateOne(
+            { ...identity, state: 'processing', 'recovery.review': review },
+            { $set: { state: 'rejected' }, $unset: { recovery: 1 } }
+          );
+        }
+      }
+      if (!permitted) return false;
       postingPossible = true;
       return;
     }
+    await scope(req);
+    if (!(await sourceAvailable())) return false;
     await checkReceipt();
     const claimed = await db.updateOne(
       { ...identity, state: 'ready', expires: { $gt: new Date() } },
@@ -387,4 +449,4 @@ async function finalize(req, row, deps, outcome) {
   });
   return outcome;
 }
-module.exports = { eligible, preview, confirm };
+module.exports = { eligible, billAvailable, ownsPayment, preview, confirm };
