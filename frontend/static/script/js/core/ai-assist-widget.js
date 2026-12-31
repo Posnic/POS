@@ -7058,7 +7058,17 @@ $(function () {
     let zipLibrary;
     async function openArchive(file){
         if(!window.JSZip){
-            zipLibrary ||= $.getScript('script/lazy/assist-jszip.js').catch(error=>{zipLibrary=null;throw error;});
+            // Load as a script so a missing asset is never evaluated as document text.
+            zipLibrary ||= new Promise((resolve,reject)=>{
+                const script=document.createElement('script');
+                script.src='script/lazy/assist-jszip.js';
+                script.onload=script.onerror=()=>{
+                    script.remove();
+                    if(window.JSZip?.loadAsync)resolve();
+                    else reject(Error(i18n.t('lang_assist_reader_unavailable','Could not load the file reader. Choose the file again to retry.')));
+                };
+                document.head.appendChild(script);
+            }).catch(error=>{zipLibrary=null;throw error;});
             await zipLibrary;
         }
         return window.JSZip.loadAsync(file);

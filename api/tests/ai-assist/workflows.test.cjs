@@ -14683,6 +14683,22 @@ if(process.env.EXCEL_REVIEW_DIR)for(const width of [390,768,1280]){
     const base=path.join(dir,'Excel-'+width+'-'+stage);
     await book.xlsx.writeFile(base+'.xlsx');
     const panel=await page.$('#ai-assist-chat');
+    if(stage==='valid'&&width===390){
+      // A failed reader load must be visible and retryable with the same file.
+      let readerRequests=0;
+      await page.setRequestInterception(true);
+      page.on('request',request=>{
+        if(new URL(request.url()).pathname==='/script/lazy/assist-jszip.js'&&++readerRequests===1)
+          return request.respond({status:404,contentType:'text/html',body:'<html>Not found</html>'});
+        return request.continue();
+      });
+      await (await panel.$('input[type=file]')).uploadFile(base+'.xlsx');
+      await page.waitForFunction(()=>document.querySelector('#ai-assist-chat').innerText.includes('Could not load the file reader.'));
+      assert.equal(await panel.$('.assist-local-file'),null);
+      assert.equal(await page.evaluate(()=>document.activeElement.tagName),'TEXTAREA');
+      assert.equal(calls.length,0);
+      assert.deepEqual(await read(),before);
+    }
     await (await panel.$('input[type=file]')).uploadFile(base+'.xlsx');
     const click=async text=>(await panel.waitForSelector('button::-p-text('+text+')',{visible:true})).click();
     await click('Review SKU and selling price only');
