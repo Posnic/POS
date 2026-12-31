@@ -6515,6 +6515,79 @@ test('counter creation keeps cost rates separate through selling rate follow-up 
  assert.deepEqual([row?.company_price,row?.selling_price,row?.tax,row?.tax_type],[30,40,18,'exclusive']);
 });
 
+test('Counter creation retains proposed price and outlet GST after checking whether the product exists',async()=>{
+ const {items,read,standard}=await taxCorrectionFixture();
+ await setMode('ask');
+ const sales=await ask('what is the sales today ?');
+ const chat=question=>post('ask',{question,conversation_id:sales.conversation_id});
+ const start=await chat('add coke to the items price 40rs plus tax');
+ assert.match(start.answer,/40 plus Default tax \(18%\)/);
+ const exists=await chat('we have coke already ?');
+ assert.match(exists.answer,/no exact match.*\n.*awaiting approval/);
+ assert.ok(!exists.proposal);
+ const total=await chat('what will customer pay?');
+ assert.match(total.answer,/47\.20.*7\.20 tax.*\n.*awaiting approval/);
+ assert.equal(await items.countDocuments(scope),0);
+ const next=await chat('make it 48 instead');
+ assert.equal(next.supersedes,start.proposal);
+ assert.match(next.answer,/48 plus Default tax \(18%\)/);
+ await post('reviews/'+start.proposal+'/confirm',{},{status:409});
+ await post('reviews/'+next.proposal+'/confirm');
+ await post('reviews/'+next.proposal+'/confirm');
+ assert.equal(await items.countDocuments(scope),1);
+ const coke=await read();
+ assert.deepEqual([coke.selling_price,coke.tax,coke.tax_type,String(coke.tax_id)],[48,18,'exclusive',String(standard)]);
+});
+
+test('Counter creation recalculates customer payment after a specific tax override and an amount correction',async()=>{
+ const {read,reduced}=await taxCorrectionFixture();
+ await setMode('ask');
+ const start=await ask('add Coke price 40rs plus tax');
+ const chat=question=>post('ask',{question,conversation_id:start.conversation_id});
+ const rate=await chat('with 5% GST instead');
+ assert.equal(rate.supersedes,start.proposal);
+ assert.match((await chat('how much tax?')).answer,/42\.00.*2\.00 tax.*5%/);
+ const revision=await chat('actually 45');
+ assert.equal(revision.supersedes,rate.proposal);
+ assert.match((await chat('what is the price including tax?')).answer,/47\.25.*2\.25 tax/);
+ assert.equal(await read(),null);
+ await post('reviews/'+revision.proposal+'/confirm');
+ const saved=await read();
+ assert.deepEqual([saved.selling_price,saved.tax,String(saved.tax_id)],[45,5,String(reduced)]);
+});
+
+test('Counter creation quotes an inclusive amount once and allows cancellation after the quote',async()=>{
+ const {items}=await taxCorrectionFixture();
+ await setMode('ask');
+ const first=await ask('add Coke price 118rs including tax');
+ const chat=question=>post('ask',{question,conversation_id:first.conversation_id});
+ assert.match((await chat('what will the customer pay?')).answer,/118\.00.*18\.00 tax/);
+ assert.equal((await chat('cancel it')).cancelled_review,first.proposal);
+ await post('reviews/'+first.proposal+'/confirm',{},{status:409});
+ assert.equal(await items.countDocuments(scope),0);
+});
+
+test('Counter creation stops quoting a pending item when the default tax changes',async()=>{
+ const {items,reduced}=await taxCorrectionFixture();
+ await setMode('ask');
+ const first=await ask('add item Coke price 40rs plus tax');
+ await db.collection('branches').updateOne({_id:branch},{$set:{default_tax:reduced}});
+ await post('ask',{question:'how much tax?',conversation_id:first.conversation_id},{status:400});
+ assert.equal(await items.countDocuments(scope),0);
+});
+
+test('Counter creation does not transfer pending approval to a different product search',async()=>{
+ const {items}=await taxCorrectionFixture();
+ await setMode('ask');
+ const first=await ask('add Coke price 40rs plus tax');
+ const chat=question=>post('ask',{question,conversation_id:first.conversation_id});
+ const other=await chat('we have soda already ?');
+ assert.doesNotMatch(other.answer,/awaiting approval/i);
+ assert.ok(!(await chat('actually 45')).supersedes);
+ assert.equal((await db.collection('assist_proposals').findOne({_id:new ObjectId(first.proposal)})).state,'pending');
+ assert.equal(await items.countDocuments(scope),0);
+});
+
 test('counter creation replaces only the pending item review and preserves the other prices and tax',async()=>{
  const {items,standard,reduced,read}=await taxCorrectionFixture();
  const start=await ask('add Coke purchase price 25rs selling price 40rs plus tax');

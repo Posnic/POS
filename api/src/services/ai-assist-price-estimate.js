@@ -2222,8 +2222,9 @@ async function catalogPresence(req, name, prefs, question) {
     requireLastMessage: true,
   });
   const pending = previous?.pendingItemTax;
+  const review = await require('./ai-assist-catalog').pendingCreationName(req, previous, prefs);
   if (/^(?:it|this|that|this item|that item)$/i.test(name)) {
-    name = pending?.name || previous?.catalogItemName;
+    name = pending?.name || review?.name || previous?.catalogItemName;
     if (!name)
       return {
         intent: 'price_estimate_help',
@@ -2320,15 +2321,22 @@ async function catalogPresence(req, name, prefs, question) {
       data.suggestions = previous.suggestions;
     }
   }
+  const sameReview = !exact.length && review && productLabel(review.name) === productLabel(name);
+  if (sameReview) data.answer += '\nThe new item is awaiting approval. It hasn’t been saved.';
   const conversation_id = await platform.saveMessage(req, req.body.conversation_id, 'user', {
     question,
   });
-  await platform.saveMessage(
-    req,
-    conversation_id,
-    'assistant',
-    catalogTargetId ? { ...data, catalogTargetId, catalog_branch: String(branch_id) } : data
-  );
+  await platform.saveMessage(req, conversation_id, 'assistant', {
+    ...data,
+    ...(catalogTargetId ? { catalogTargetId, catalog_branch: String(branch_id) } : {}),
+    ...(sameReview
+      ? {
+          creationReviewId: review.id,
+          catalog_branch: String(branch_id),
+          includesCost: review.includesCost,
+        }
+      : {}),
+  });
   return { ...data, conversation_id };
 }
 
@@ -3328,6 +3336,24 @@ async function fromChat(req, question, prefs, selected, previousTurn, comparison
     .trim();
   const originalText = text;
   const readPrice = !selected && !req.body.cart_review && !req.body.checkout_draft;
+  if (
+    readPrice &&
+    req.assistAccess.cloud &&
+    req.body.conversation_id &&
+    (productPrice.payableFollowUp(text) ||
+      productPrice.contextualTax(text) ||
+      productPrice.taxFollowUp(text) ||
+      /^(?:what(?:['’]s| is) (?:the |its )?(?:price|total)|how much)(?: (?:including|with|after) (?:tax|gst|vat))$/i.test(
+        text
+      ))
+  ) {
+    const estimate = await require('./ai-assist-catalog').pendingCreationQuote(
+      req,
+      question,
+      prefs
+    );
+    if (estimate) return estimate;
+  }
   // A whole watchlist question is not a product named “what’s low”.
   if (
     readPrice &&

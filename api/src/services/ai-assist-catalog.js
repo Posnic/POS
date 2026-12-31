@@ -199,6 +199,132 @@ function manualCreation(req, op) {
   };
 }
 
+// A same-item existence check can carry the review reference, never the proposed values.
+function creationContext(last) {
+  if (!['item_availability', 'price_estimate'].includes(last?.intent) || !last.creationReviewId)
+    return last;
+  return {
+    intent: 'catalog_review',
+    catalog_kind: 'create',
+    catalog_branch: last.catalog_branch,
+    proposal: last.creationReviewId,
+    includesCost: !!last.includesCost,
+  };
+}
+
+function creationFilter(req, last) {
+  if (
+    last?.intent !== 'catalog_review' ||
+    last.catalog_kind !== 'create' ||
+    last.catalog_branch !== String(req.tenantContext.branchId) ||
+    !last.proposal ||
+    !req.body.conversation_id ||
+    req.body.cart_review ||
+    req.body.checkout_draft ||
+    last.checkout_draft_active
+  )
+    return;
+  return {
+    ...reviewFilter(req, last.proposal),
+    state: 'pending',
+    conversation_id: String(req.body.conversation_id),
+    'op.kind': 'create',
+  };
+}
+
+async function pendingCreationName(req, previous, prefs) {
+  const last = creationContext(previous);
+  const filter = creationFilter(req, last);
+  if (
+    !filter ||
+    !canReadHistory(req, last, prefs) ||
+    !platform.capabilityAllowed(prefs, 'actions', req.user)
+  )
+    return;
+  const db = await Base.getDb();
+  const row = await db
+    .collection('assist_proposals')
+    .findOne(filter, { projection: { 'op.name': 1 } });
+  if (row) return { name: row.op.name, id: last.proposal, includesCost: !!last.includesCost };
+}
+
+async function pendingCreationQuote(req, question, prefs) {
+  const prior = await platform.previousAnswer(req, req.body.conversation_id, {
+    requireLastMessage: true,
+  });
+  const last = creationContext(prior);
+  const filter = creationFilter(req, last);
+  if (!filter) return;
+  if (
+    !canReadHistory(req, last, prefs) ||
+    !platform.capabilityAllowed(prefs, 'insights', req.user) ||
+    !platform.capabilityAllowed(prefs, 'actions', req.user)
+  )
+    fail('Your POS role does not have this permission.', 403);
+  right(req, 'sales', 'read');
+  const db = await Base.getDb();
+  const row = await db.collection('assist_proposals').findOne(filter);
+  if (!row) return;
+  const { op } = row;
+  const current = await lookup(db, req, op);
+  if (current.item) fail('The item changed. Request a fresh review.');
+  if (op.taxId) {
+    const [rate] = await itemTax(db, req, null, op.taxId);
+    if (
+      !rate ||
+      !usableItemTax(rate) ||
+      Number(rate.rate) !== op.taxRate ||
+      rate.name !== op.taxName ||
+      (op.useDefaultTax && String(current.defaultTax) !== op.taxId)
+    )
+      fail('The reviewed tax changed. Request a fresh item review.');
+  } else if (current.defaultTax) fail('The reviewed tax changed. Request a fresh item review.');
+  const branch = await db.collection('branches').findOne(
+    { _id: req.tenantContext.branchId, license: req.tenantContext.licenseId },
+    {
+      projection: {
+        currency: 1,
+        currencyCode: 1,
+        currency_code: 1,
+        currency_digits: 1,
+        currencyDigits: 1,
+        roundOff: 1,
+      },
+    }
+  );
+  if (!branch) fail('Choose an available outlet.', 403);
+  const money = require('../utils/currency');
+  const quote = require('./ai-assist-cash-sales').priceBasket(branch, [
+    {
+      item_name: op.name,
+      unit_price: op.amount,
+      qty: 1,
+      tax_value: op.taxRate || 0,
+      tax_type: op.exclusive ? 'exclusive' : 'inclusive',
+    },
+  ]);
+  const answer =
+    op.name +
+    ' · Proposed total ' +
+    money.format(quote.header.salesTotalForDoc, branch) +
+    ' for one, including ' +
+    money.format(quote.tax, branch) +
+    ' tax' +
+    (op.taxId ? ' (' + op.taxRate + '%)' : '') +
+    '.\nThe new item is awaiting approval.';
+  const conversation_id = await platform.saveMessage(req, req.body.conversation_id, 'user', {
+    question,
+  });
+  const data = { intent: 'price_estimate', answer, conversation_id };
+  await platform.saveMessage(req, conversation_id, 'assistant', {
+    ...data,
+    creationReviewId: last.proposal,
+    catalog_branch: last.catalog_branch,
+    includesCost: !!last.includesCost,
+  });
+  return data;
+}
+
 async function reviseCreation(req, question) {
   if (
     (!req.assistAccess.cloud && req.assistAccess.state !== 'community') ||
@@ -211,9 +337,20 @@ async function reviseCreation(req, question) {
     /^(?:(?:actually|no|please),?\s+)?(?:(?:set|change|update|make)\s+)?(?:(?:its|the)\s+)?(purchase price|purchase cost|buying price|cost price|cost|selling price|sale price|retail price|price|tax|gst)(?:\s+(?:is|to|of)|:)?\s+(.+?)[.!]?$/i.exec(
       question.trim()
     );
-  if (!match || question.includes('?')) return;
-  const field = match[1].toLowerCase();
-  const value = match[2].replace(/\s+please$/i, '');
+  if (question.includes('?')) return;
+  const short =
+    !match &&
+    /^(?:(?:actually|no),? (?:make (?:it|that) )?|(?:please )?(?:make (?:it|that)|(?:change|set|update) (?:it|that) to) )((?:(?:[a-z]{3}|rs\.?|[₹$€£])\s*)?\d{1,8}(?:\.\d{1,4})?(?:\s*(?:rs\.?|inr|rupees?))?)(?: instead)?[.!]?$/i.exec(
+      question.trim()
+    );
+  const rate =
+    !match &&
+    /^(?:(?:actually|no),? )?(?:with|use|make (?:it|that)|(?:change|set) it to) (\d{1,2}(?:\.\d{1,2})?\s*(?:%|percent))\s*(?:gst|tax)(?: instead)?[.!]?$/i.exec(
+      question.trim()
+    );
+  if (!match && !short && !rate) return;
+  const field = match ? match[1].toLowerCase() : rate ? 'tax' : 'price';
+  const value = match ? match[2].replace(/\s+(?:please|instead)$/i, '') : (rate || short)[1];
   const tax = /^(?:tax|gst)$/.test(field);
   if (
     tax
@@ -255,26 +392,16 @@ async function reviseCreation(req, question) {
     await platform.saveMessage(req, conversation_id, 'assistant', { ...data, manual_creation });
     return data;
   }
-  if (
-    last?.intent !== 'catalog_review' ||
-    last.catalog_kind !== 'create' ||
-    last.catalog_branch !== String(req.tenantContext.branchId) ||
-    !last.proposal
-  )
-    return;
+  const review = creationContext(last);
+  const filter = creationFilter(req, review);
+  if (!filter) return;
   await authorize(req, 'create');
-  const db = await Base.getDb();
-  const row = await db.collection('assist_proposals').findOne({
-    ...reviewFilter(req, last.proposal),
-    state: 'pending',
-    conversation_id: String(req.body.conversation_id),
-    'op.kind': 'create',
-  });
+  const row = await (await Base.getDb()).collection('assist_proposals').findOne(filter);
   if (!row) fail('This review is no longer pending. Check the item before starting again.', 409);
   const original = row.op;
   if (original.purchaseCost !== undefined) await authorize(req, 'cost');
   const op = correctCreation(original, field, value, tax);
-  if (op) return propose(req, question, op, last.proposal);
+  if (op) return propose(req, question, op, review.proposal);
 }
 
 function correctCreation(original, field, value, tax) {
@@ -2805,8 +2932,8 @@ async function reviewStatus(req, question, prefs) {
   const prior = await platform.previousAnswer(req, req.body.conversation_id, {
     requireLastMessage: true,
   });
-  // Only a direct price read tied to this review can keep it in scope.
-  const last = require('./ai-assist-item-tax').reviewContext(prior);
+  // Preserve only explicit links to the same review.
+  const last = creationContext(require('./ai-assist-item-tax').reviewContext(prior));
   if (
     !['catalog_review', 'catalog_saved', 'catalog_status'].includes(last?.intent) ||
     !['create', 'price', 'cost', 'item_tax'].includes(last.catalog_kind) ||
@@ -3729,6 +3856,8 @@ module.exports = {
   resumePrice,
   resumeCreation,
   reviseCreation,
+  pendingCreationName,
+  pendingCreationQuote,
   manualCreation,
   parse,
   propose,
