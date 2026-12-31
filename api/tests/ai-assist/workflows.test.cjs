@@ -95353,3 +95353,81 @@ test('Community explains spoken cost and tax corrections after item lookup witho
  assert.equal(await db.collection('assist_proposals').countDocuments(),0);
  assert.equal(await db.collection('items').countDocuments(scope),0);
 });
+
+test('weekly profit and loss includes damaged returns and expenses only after costs reconcile',async t=>{
+    const runner=require('../../src/services/ask-posnic-runner.service');
+    const col=db.collection('ask_posnic_schedules'),users=db.collection('users'),branches=db.collection('branches');
+    const email='weekly-profit@example.invalid';
+    const flags=db.collection('branch_features');
+    const oldFlags=await flags.findOneAndUpdate(scope,{$set:{ask_posnic_enabled:true,module_ai_assist_enable:true}},{upsert:true});
+    t.after(()=>oldFlags?flags.replaceOne(scope,oldFlags):flags.deleteOne(scope));
+    const previous=await branches.findOneAndUpdate({_id:branch},{$set:{time_zone:'UTC'}});
+    t.after(()=>branches.replaceOne({_id:branch},previous));
+    await users.updateOne({_id:owner},{$set:{email,'settings.time_zone':'UTC','access.report.read':true}});
+    const draft=await ask('Prepare a weekly profit and loss report.');
+    assert.equal(draft.schedule_setup.report,'profit');
+    assert.equal(draft.schedule_setup.frequency,'weekly');
+    assert.equal(await col.countDocuments({}),0);
+    const approved=await post('schedules',{...draft.schedule_setup,request_id:draft.schedule_request_id,channel:'email',destination:email,
+      review_scope:{outlet:String(branch),operator:String(owner)}},{status:201});
+    const row=await col.findOne({_id:new ObjectId(approved._id)});
+    const end=new Date(row.next_run_at);end.setUTCHours(0,0,0,0);
+    const start=new Date(+end-7*86400000);
+    const receipt={...scope,date:start,sale_process:'Add',payment_status:'Paid',items_total:100,sales_total:118,tax:18,total_companyprice:60};
+    const missing=new ObjectId(),sales=db.collection('sales');
+    await sales.insertMany([receipt,{...receipt,date:new Date(+end-1)},{...receipt,date:new Date(+start-1),items_return:[{returnArray:{returnDate:start,returnValue:[{company_price_total:7.25,restocked_quantity:0,refund_condition:'damaged'}]}}]},{...receipt,date:end},{...receipt,branch_id:otherBranch},{...receipt,training:true},{...receipt,is_deleted:true},{...receipt,_id:missing,total_companyprice:null}]);
+    await db.collection('expenses').insertMany([{...scope,date:start,amount:5},{...scope,date:new Date(+end-1),amount:10},{...scope,date:start,amount:800,type:'credit'}]);
+    const incomplete=await runner.buildReport(row,row.next_run_at,db);
+    assert.deepEqual(incomplete.metrics,[]);
+    assert.deepEqual(incomplete.statements,[]);
+    assert.match(incomplete.answer,/purchase cost is missing or invalid on 1 sale/);
+    await sales.updateOne({_id:missing},{$set:{total_companyprice:60}});
+    const before=await sales.find({}).sort({_id:1}).toArray();
+    const context={licenseId:String(license),branchId:String(branch)};
+    const reports=[];
+    const run=await runner.sweep({db,context,at:row.next_run_at,send:async(job,report)=>{
+      const doc=await require('../../src/services/report-document.service').prepare(job,report);
+      reports.push({report,doc});
+      return {status:'sent',provider:'smtp',reference:'isolated-weekly'};
+    }});
+    assert.deepEqual(run,[{id:approved._id,status:'sent'}]);
+    assert.equal(reports.length,1);
+    const [{report,doc}]=reports;
+    assert.equal(+report.range.starting_date,+start);
+    assert.equal(+report.range.ending_date,+end-1);
+    assert.deepEqual(report.statements,[{currency:'INR',rows:[['Sales revenue','300.00'],['Cost of goods sold','180.00'],['Gross profit','120.00'],['Damaged returns','7.25'],['Cash book expenses','15.00'],['Net profit','97.75']]}]);
+    assert.match(report.answer,/Net profit.*97\.75/);
+    assert.equal(doc.buffer.subarray(0,5).toString(),'%PDF-');
+    if(process.env.WEEKLY_PROOF)fs.writeFileSync(path.join(process.env.WEEKLY_PROOF,'weekly.pdf'),doc.buffer,{flag:'wx'});
+    assert.deepEqual(await sales.find({}).sort({_id:1}).toArray(),before);
+    assert.deepEqual(await runner.sweep({db,context,at:row.next_run_at,send:async()=>assert.fail('repeated')}),[]);
+});
+
+test('six-row profit statements keep net profit inside each currency panel across pages',async t=>{
+  const pdf=require('pdfkit').prototype;
+  const panels=[],totals=[];
+  const rectangle=pdf.roundedRect,text=pdf.text;
+  t.mock.method(pdf,'roundedRect',function(x,y,width,height,...rest){
+    panels.push({page:this.page,top:y,bottom:y+height});
+    return rectangle.call(this,x,y,width,height,...rest);
+  });
+  t.mock.method(pdf,'text',function(label,...args){
+    if(label==='Net profit')totals.push({page:this.page,y:args[1],height:this.currentLineHeight()});
+    return text.call(this,label,...args);
+  });
+  const statements=['INR','USD','EUR','GBP'].map(currency=>({currency,rows:[
+    ['Sales revenue','300.00'],['Cost of goods sold','180.00'],['Gross profit','120.00'],
+    ['Damaged returns','7.25'],['Cash book expenses','15.00'],['Net profit','97.75']
+  ]}));
+  await require('../../src/services/report-document.service').prepare(
+    {report:'profit',frequency:'weekly',timezone:'UTC'},
+    {branch:{branch_name:'Test outlet'},answer:'Weekly profit',statements,
+      range:{starting_date:new Date('2026-12-28'),ending_date:new Date('2027-01-03T23:59:59Z')}});
+  assert.equal(panels.length,statements.length);
+  assert.equal(totals.length,statements.length);
+  assert.ok(new Set(panels.map(p=>p.page)).size>1);
+  for(const [i,total] of totals.entries()){
+    const panel=panels[i];
+    assert.ok(total.page===panel.page && total.y>panel.top && total.y+total.height<=panel.bottom);
+  }
+});

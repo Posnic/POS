@@ -124,15 +124,21 @@ async function prepare(schedule, report, { share = false } = {}) {
   doc.moveDown();
   for (const table of report.tables || []) drawReportTable(doc, table);
   for (const statement of report.statements || []) {
-    if (doc.y + 230 > doc.page.height - 48) doc.addPage();
+    // Damaged returns and cash book expenses can both precede net profit.
+    const rowHeight = 28;
+    const height = 40 + statement.rows.length * rowHeight;
+    const noteHeight = statement.note
+      ? doc.fontSize(9).heightOfString(statement.note, { width: 498 }) + 12
+      : 0;
+    if (doc.y + height + noteHeight + 21 > doc.page.height - 48) doc.addPage();
     const y = doc.y;
-    doc.roundedRect(48, y, 498, 180, 8).fill('#f2f6fa');
+    doc.roundedRect(48, y, 498, height, 8).fill('#f2f6fa');
     doc
       .fillColor('#265578')
       .fontSize(10)
       .text(statement.currency, 64, y + 12);
     statement.rows.forEach(([label, amount], index) => {
-      const top = y + 39 + index * 28;
+      const top = y + 39 + index * rowHeight;
       const total = index === statement.rows.length - 1;
       if (total)
         doc
@@ -149,8 +155,8 @@ async function prepare(schedule, report, { share = false } = {}) {
     doc
       .fontSize(9)
       .fillColor('#526174')
-      .text(statement.note || '', 48, y + 192, { width: 498 });
-    doc.y = Math.max(doc.y, y + 201);
+      .text(statement.note || '', 48, y + height + 12, { width: 498 });
+    doc.y = Math.max(doc.y, y + height + noteHeight + 21);
   }
   if (report.expiryRows?.length) {
     const headings = () => {
