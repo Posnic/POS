@@ -70134,6 +70134,30 @@ test('Counter restock amounts keep the rupee cap and strict limits across suppli
   assert.deepEqual(revised.budget_review.products.map(p=>p.id),[String(products[0])]);
   assert.equal(await db.collection('purchase_orders').countDocuments(scope),0);
 });
+test('Shopkeeper budget limits preserve the supplier and distinguish under from up to',async t=>{
+  const {products}=await budgetFixture(t);
+  const prompt=await ask('Restock from Tea Supply within a budget');
+  const next=question=>post('ask',{question,conversation_id:prompt.conversation_id});
+  for(const [question,strict] of [
+    ['max 200',false],['please keep it under 200',true],['don’t go above 200',false],
+    ['keep the total below two hundred rupees',true],['not more than rs 200',false],
+    ['i have 200 for this',false],['200 is all we have',false],['200rs max',false]
+  ]){
+    const plan=await next(question);
+    assert.equal(plan.intent,'purchase_budget',question+' '+plan.answer);
+    assert.equal(plan.scope.budget.limit,strict?19999:20000);
+    assert.deepEqual(plan.budget_review.products.map(p=>p.id),[String(products[0])]);
+    assert.deepEqual(plan.presentation.rows[0].slice(1,5),[5,strict?4:5,'40.00',strict?'160.00':'200.00']);
+    assert.ok(!plan.action&&!plan.proposal);
+  }
+  for(const q of ['max 200 for Coffee','keep it under 200 and pay cash','200 or 300 max','not less than 200']){
+    assert.equal(require('../../src/services/ai-assist-purchase-budget').capReply(q),undefined,q);
+  }
+  const stock=await ask('how to find low stock?');
+  const other=await post('ask',{question:'max 200',conversation_id:stock.conversation_id});
+  assert.notEqual(other.intent,'purchase_budget');
+  assert.equal(await db.collection('purchase_orders').countDocuments(scope),0);
+});
 test('Cash remaining for stock is a total purchasing limit, never a catalog line or supplier commitment',async t=>{
   await budgetFixture(t);
   for(const q of ['only 350rs left for restocking','i have 350rs what should i buy','what can i reorder with 350rs','buy stock for 350rs','i have ₹350 to spend on stock','what should i order for my shop under 350rs']){

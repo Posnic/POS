@@ -22,10 +22,24 @@ function sentence(text) {
 // Preserve currency and strict comparisons for the existing minor-unit checks.
 function capReply(question) {
   const value = sentence(question).toLowerCase().replace(/\s+/g, ' ');
+  // Keep strict limits intact. "Under" excludes the amount, whereas
+  // "don't go above" allows spending exactly that much.
   const body = value
+    .replace(/^(?:please |pls )/, '')
+    .replace(/ (?:please|pls)$/, '')
+    .replace(
+      /^(?:keep (?:it|the (?:total|budget)) )(?=under |below |within |less than |at most )/,
+      ''
+    )
+    .replace(
+      /^(?:(?:don['’]?t|do not) (?:go (?:over|above)|exceed|spend more than)|not (?:over|above|more than)) /,
+      'no more than '
+    )
+    .replace(/^(?:i|we) have (.+) for (?:this|that)$/, '$1')
+    .replace(/^(.+) is all (?:i|we) have$/, '$1')
     .replace(/^(?:(?:i|we) (?:only )?(?:have|can spend)|(?:my|our) budget is|budget of) /, '')
-    .replace(/^(?:just|only|maximum|at most) /, '')
-    .replace(/ only$/, '');
+    .replace(/^(?:just|only|max(?:imum)?(?: of)?|at most) /, '')
+    .replace(/ (?:only|max(?:imum)?)$/, '');
   const prefix =
     /^(under|below|less than|no more than|up to|within|around|about|roughly|approximately) /.exec(
       body
