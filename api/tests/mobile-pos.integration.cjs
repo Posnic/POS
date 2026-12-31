@@ -1923,6 +1923,11 @@ test('authenticated handset only reconciles a committed cash refund once after a
   }
   await reviews.replaceOne({ _id: claim._id }, claim);
   for (const patch of [
+    { 'items_return.0.returnArray.returnValue.0.item_quantity': 2 },
+    { 'items_return.0.returnArray.returnValue.0.line_id': 'invalid key' },
+    { 'items_return.0.returnArray.returnValue.0.refund_condition': 'damaged' },
+    { 'items_return.0.returnArray.returnValue.0.item_id': new ObjectId() },
+    { 'items_return.0.returnArray.returnValue.0.line_id': 'other-preparation' },
     { 'return_refund_transactions.0.amount': 10.501 },
     { 'items_return.0.returnArray.itemsTotalAmount': 10 },
     { 'items_return.0.returnArray.returnObjId': new ObjectId() },
@@ -1946,6 +1951,23 @@ test('authenticated handset only reconciles a committed cash refund once after a
     assert.deepEqual(await bills.findOne(key), changed);
     assert.equal((await reviews.findOne({ _id: claim._id })).state, 'processing');
     await bills.replaceOne(key, recorded);
+  }
+  for (const mismatch of [
+    { 'payload.items_return': [] },
+    { 'payload.items_return.0.item_quantity': 2 },
+    { 'payload.items_return.0.refund_condition': 'damaged' },
+    { 'payload.items_return.0.item_id': new ObjectId() },
+  ]) {
+    await reviews.updateOne({ _id: claim._id }, { $set: mismatch });
+    const pending = await status();
+    assert.equal(pending.pendingRefund.review, review);
+    assert.equal(pending.cashStatus, undefined);
+    assert.equal(pending.cashSelection, undefined);
+    assert.equal((await check()).status, 409);
+    assert.equal((await confirm()).status, 409);
+    assert.equal((await reviews.findOne({ _id: claim._id })).state, 'processing');
+    assert.deepEqual(await bills.findOne(key), recorded);
+    await reviews.replaceOne({ _id: claim._id }, claim);
   }
   const [verified, again] = await Promise.all([check(), check()]);
   assert.equal(verified.status, 200);
@@ -2003,6 +2025,8 @@ test('authenticated handset only reconciles a committed cash refund once after a
   }
   await reviews.replaceOne({ _id: claim._id }, complete);
   for (const patch of [
+    { 'payload.items_return.0.item_quantity': 2 },
+    { 'payload.items_return.0.line_id': 'other-preparation' },
     { device: 'another-phone' },
     { branchId: new ObjectId() },
     { userId: new ObjectId() },
