@@ -4802,6 +4802,7 @@ app.whenReady().then(async () => {
     const ports = await resolveLocalPorts({
       appName: app.getName(),
       userDataPath: app.getPath('userData'),
+      isolated: customUserData,
       ownsMongo: port => new MongoDBManager()._ownsRunningMongo(port),
     });
     process.env.SYNC_AGENT_PORT = String(await resolveSyncStatusPort(ports));
