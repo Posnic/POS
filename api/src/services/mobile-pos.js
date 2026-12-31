@@ -858,7 +858,16 @@ async function pendingCashReviews(req, c, page) {
         transfer: null,
         replacement: null,
       },
-      { projection: { journal: 1, amount: 1, state: 1, outcome: 1, 'payload.sales_id': 1 } }
+      {
+        projection: {
+          journal: 1,
+          amount: 1,
+          state: 1,
+          outcome: 1,
+          'payload.sales_id': 1,
+          payloadType: { $type: '$payload' },
+        },
+      }
     )
     .toArray();
   for (const row of owned) {
