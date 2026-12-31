@@ -34,6 +34,7 @@ $(document).ready(function () {
             $('.error_customer').hide();
             PosnicPro.customers.saleFields(false);
             if ($('#sales_new').is(':visible')) {
+                PosnicPro.sales.updateCustomerChip?.();
                 const search = $('#sales_new_item_name:visible')[0] || $('#sale_new_customer:visible')[0];
                 search?.focus({ preventScroll: true });
                 return;
