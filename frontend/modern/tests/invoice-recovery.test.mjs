@@ -24,7 +24,12 @@ for (const [scenario, check, message] of [
       actions:{register(button){root.append(button);}},
       invoices:true,
       branchCountry:"IN",
-      client:{localOnly:true,zone:"UTC",async read({id}){
+      client:{localOnly:true,zone:"UTC",hasPendingPayment:id=>id==="local",async read({id}){
+        if(!id) return {meta:{page:1},rows:["local","server","ordinary"].map(key=>({
+          id:key,number:key,status:key==="server"?"collecting":"partial",
+          created:"2026-12-01",due:"2026-12-10",total:34,balance:24,overdue:true,
+          currencyCode:"INR",currencyDigits:2
+        }))};
         return {id,number:"INV-1",status:"partial",created:"2026-12-01",due:"2026-12-10",
           items:[{name:"Coffee",qty:1,price:34,total:34}],currency:"INR",currencyDigits:2,
           total:34,paid:10,balance:24,overdue:true,check,paperRevision:"synthetic"};
@@ -34,7 +39,22 @@ for (const [scenario, check, message] of [
     });
     // jsdom omits native modal display. Real focus and activation run in the Chrome sandbox.
     root.querySelector("dialog").showModal ??= function(){this.open=true;};
-    browser.show("invoice-a",()=>{});
+    if (!check) {
+      browser.button.click();
+      await new Promise(resolve=>setImmediate(resolve));
+      for(const key of ["server","local","ordinary"]){
+        const button=root.querySelector('.qb-rows button[data-id="'+key+'"]');
+        assert.ok(button,key);
+        if(key==="ordinary"){
+          assert.match(button.textContent,/Balance due/);
+          assert.match(button.textContent,/Overdue/);
+        }else{
+          assert.match(button.textContent,/Check payment status/);
+          assert.doesNotMatch(button.textContent,/Balance due|Overdue|Partially paid|Due date/);
+        }
+      }
+      root.querySelector('[data-id="ordinary"]').click();
+    } else browser.show("invoice-a",()=>{});
     await new Promise(resolve=>setImmediate(resolve));
     const detail=root.querySelector(".qb-detail");
     assert.equal(detail.hidden,false);

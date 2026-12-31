@@ -1,4 +1,5 @@
 'use strict';
+const { ObjectId } = require('mongodb');
 const sync = require('../services/invoice-sync');
 const InvoiceRepository = require('../repositories/invoice.repository');
 const BaseModel = require('../models/base.model');
@@ -8,6 +9,41 @@ const currency = require('./receipt-currency');
 function exact(amount, digits) {
   const units = Math.round(amount * 10 ** digits);
   return Number.isSafeInteger(units) && units > 0 && units / 10 ** digits === amount;
+}
+
+// One bounded lookup for the displayed page. No payment keys or tender
+// details leave the database when listing invoices on another register.
+async function pendingIds(docs, scope) {
+  const issued = docs.filter(
+    (doc) =>
+      ['unpaid', 'partial', 'paid'].includes(doc.status) && ObjectId.isValid(String(doc.sale_id))
+  );
+  const ids = issued.map((doc) => new ObjectId(String(doc.sale_id)));
+  if (!ids.length) return new Set();
+  const db = await BaseModel.getDb();
+  const pending = await db
+    .collection('sales')
+    .find(
+      {
+        _id: { $in: ids },
+        license: new ObjectId(String(scope.licenseId)),
+        branch_id: new ObjectId(String(scope.branchId)),
+        invoice_payment_pending: { $ne: null },
+      },
+      { projection: { source_invoice_id: 1 } }
+    )
+    .toArray();
+  const links = new Map(pending.map((sale) => [String(sale._id), sale.source_invoice_id]));
+  return new Set(
+    issued
+      .filter((doc) => {
+        const sale = String(doc.sale_id);
+        const source = links.get(sale);
+        // Legacy sales may lack the reverse link, as in loadInvoiceSale.
+        return links.has(sale) && (source == null || String(source) === String(doc._id));
+      })
+      .map((doc) => String(doc._id))
+  );
 }
 
 async function linked(doc, access, scope) {
@@ -36,9 +72,9 @@ async function proposal(doc, sale, access, scope, methods) {
     const row = sale.invoice_payment_receipts?.find(
       (r) => r.requestId === sale.invoice_payment_pending
     );
-    if (row)
-      return { check: { request_id: row.requestId, method: row.input.method, amount: row.amount } };
-    return;
+    if (!row?.input || String(row.register_id || '') !== access.registerId)
+      return { check: { blocked: true } };
+    return { check: { request_id: row.requestId, method: row.input.method, amount: row.amount } };
   }
   const snapshot = sync.snapshotFromSale(sale);
   const saved = currency(sale);
@@ -222,4 +258,4 @@ async function record(body, res, access, scope, methods, register_id) {
   if (!result.status) return res.sendStatus(409);
   return res.json({ received: result.data.amount });
 }
-module.exports = { review, record };
+module.exports = { review, record, pendingIds };

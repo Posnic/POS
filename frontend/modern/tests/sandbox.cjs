@@ -2,6 +2,8 @@ const assert=require('node:assert/strict');
 const puppeteer=require('../../../api/node_modules/puppeteer');
 
 async function run(){
+    if(process.argv.includes('--invoice-post-conflict') && !process.argv.includes('--shift-roundtrip'))
+        throw Error('--invoice-post-conflict requires --shift-roundtrip to enable the drawer');
     const barcodeOnly=process.argv.includes('--barcode-only');
     if(barcodeOnly && !process.argv.includes('--barcodes'))throw Error('--barcode-only requires --barcodes');
     const optionalTeam=process.argv.includes('--optional-team');

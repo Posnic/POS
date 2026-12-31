@@ -1693,6 +1693,15 @@ async function invoiceTills() {
       register_id,
       pay: (request_id, extra = {}) => call('payment', { request_id, register_id, payment_revision: 0, method: 'Cash', amount: 15, ...extra }),
       check: (request_id, overrides = {}) => call('paymentStatus', { register_id, request_id }, overrides),
+      async browse(query = {}, options = {}) {
+        const scope = { branchId: branch_id, licenseId: license, userId: user._id };
+        const res = { set() {}, json(data) { return data; }, sendStatus(code) { return code; } };
+        return require('../src/helpers/counter-quotes').read(
+          { expectedBranch: String(branch_id), expectedUser: String(user._id), ...query },
+          res, scope, { write: true, buyers: true, zone: 'UTC', registerId: register_id,
+            currencyCode: 'INR', digits: 2, ...options }, true, true
+        );
+      },
       shift: () => db.collection('cashregister').findOne({ _id: new ObjectId(register_id) }),
     };
   }
@@ -1812,4 +1821,67 @@ test('invoice collection reports a post-claim register conflict as unconfirmed, 
   }
   assert.equal((await a.check('interrupted')).code, 200);
   await oneCollection(state, a.register_id, 'interrupted');
+});
+
+test('invoice collection list flags a pending sale without exposing another till’s recovery details', async () => {
+  const { a, b, state } = await invoiceTills();
+  const { invoice } = await state();
+  const id = String(invoice._id);
+  await db.collection('invoices').updateOne({ _id: invoice._id }, {
+    $set: { invoice_id: 'INV-01', items: [{ item_name: 'Tea', qty: 1, unit_price: 50, line_total: 50 }] },
+  });
+  const before = await a.browse({ id });
+  const drawer = require('../src/services/invoice-register'), publish = drawer.publish;
+  try {
+    drawer.publish = async () => { throw Error('synthetic interruption'); };
+    assert.equal((await a.pay('pending-on-first')).code, 500);
+  } finally {
+    drawer.publish = publish;
+  }
+  const frozen = await state();
+  for (const till of [a, b]) {
+    const list = await till.browse();
+    assert.equal(list.rows.find(row => row.id === id)?.status, 'collecting');
+    assert.ok(!JSON.stringify(list).includes('pending-on-first'));
+  }
+  const original = await a.browse({ id });
+  assert.equal(original.check.request_id, 'pending-on-first');
+  assert.equal(original.previewRevision, undefined);
+  assert.ok(before.previewRevision);
+  assert.equal(await b.browse({ id, previewRevision: before.previewRevision }), 409);
+  for (const options of [{}, { write: false, buyers: false }]) {
+    const other = await b.browse({ id }, options);
+    assert.deepEqual(other.check, { blocked: true });
+    assert.ok(!JSON.stringify(other).includes('pending-on-first'));
+    assert.equal(other.previewRevision, undefined);
+  }
+  assert.deepEqual(await state(), frozen);
+  assert.equal((await a.check('pending-on-first')).code, 200);
+  const row = (await b.browse()).rows.find(item => item.id === id);
+  assert.equal(row.status, 'partial');
+  assert.equal(row.balance, 35);
+});
+
+test('invoice collection list batches exact scoped sale links and never reads draft claims', async () => {
+  const { pendingIds } = require('../src/helpers/counter-invoice-payments');
+  const { invoice } = await collectible();
+  const { branch_id, license } = invoice;
+  const docs = Array.from({ length: 80 }, () => ({
+    _id: new ObjectId(), status: 'partial', sale_id: new ObjectId(),
+  }));
+  docs[4].status = 'draft';
+  docs[5].status = 'cancelled';
+  const sales = docs.map((doc, i) => ({
+    _id: doc.sale_id, branch_id, license, source_invoice_id: doc._id,
+    invoice_payment_pending: i < 8 ? 'pending' : null,
+  }));
+  sales[0].branch_id = new ObjectId();
+  sales[1].license = new ObjectId();
+  sales[2].source_invoice_id = docs[7]._id;
+  delete sales[3].source_invoice_id;
+  sales[6].source_invoice_id = String(docs[6]._id);
+  await db.collection('sales').insertMany(sales);
+  const scope = { branchId: branch_id, licenseId: license };
+  assert.deepEqual(await pendingIds(docs, scope), new Set([3, 6, 7].map(i => String(docs[i]._id))));
+  assert.deepEqual(await pendingIds([], scope), new Set());
 });

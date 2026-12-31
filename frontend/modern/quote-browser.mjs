@@ -1568,16 +1568,30 @@ export function mountDocumentBrowser(
     const button = node("button", "");
     const ref = node("bdi", q.number);
     ref.dir = "ltr";
-    const outstanding = localInvoices && q.balance > 0;
+    const checking =
+      localInvoices &&
+      !q.copy &&
+      (q.status === "collecting" || client.hasPendingPayment?.(q.id));
+    const outstanding = localInvoices && !checking && q.balance > 0;
     const primary = node("strong", amount(outstanding ? q.balance : q.total));
-    if (outstanding) {
+    if (checking) {
+      // The payment action uses the row typography, not the enlarged price.
+      primary.style.fontSize = "inherit";
+      primary.style.overflowWrap = "anywhere";
+      primary.textContent = invoiceStates.collecting;
+    } else if (outstanding) {
       button.classList.add("invoice-outstanding");
       primary.prepend(node("small", t("lang_balance_due_2", "Balance due")));
     }
     button.append(
       ref,
       primary,
-      node("span", [buyer(q), state(q)].filter(Boolean).join(" · ")),
+      node(
+        "span",
+        checking
+          ? buyer(q) || ""
+          : [buyer(q), state(q)].filter(Boolean).join(" · "),
+      ),
       node(
         "small",
         q.copy
@@ -1586,7 +1600,7 @@ export function mountDocumentBrowser(
               (q.valid ? " · " + valid + " " + when(q.valid, validity) : ""),
       ),
     );
-    if (invoices && q.balance > 0) {
+    if (invoices && !checking && q.balance > 0) {
       const secondary = outstanding
         ? t("lang_total_title", "Total") + " · " + amount(q.total)
         : t("lang_balance_due_2", "Balance due") + " · " + amount(q.balance);

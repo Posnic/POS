@@ -579,6 +579,17 @@ async function exerciseDraft(page,db,session,snap,wait,press,api){
                 await page.keyboard.sendCharacter(doc.invoice_id);
                 const row='#invoice-browser button[data-id="'+doc._id+'"]';
                 await wait(row);
+                const pendingRow=await page.$eval(row,el=>el.innerText);
+                assert.match(pendingRow,/Check payment status/i);
+                assert.doesNotMatch(pendingRow,/Balance due|Overdue|Unpaid|Partially paid|Due date/i);
+                const geometry=await page.$eval(row,el=>{
+                    const label=el.querySelector('strong');
+                    return [el.clientHeight,label.clientWidth,label.scrollWidth,el.scrollWidth-el.clientWidth];
+                });
+                console.log('STATE recovery row height, label width, content width, overflow',geometry);
+                assert.equal(geometry[1],geometry[2]);
+                assert.ok(geometry[3]<=1);
+                await snap('payment-list-recovery');
                 if(layout==='grid')await page.tap(row);
                 else{
                     await press('ArrowDown');

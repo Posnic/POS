@@ -455,6 +455,15 @@ async function start(client) {
       localOnly: true,
       ...(invoice && access.write
         ? {
+            hasPendingPayment(id) {
+              // The server may already have finished posting a payment whose
+              // acknowledgement never reached this browser.
+              try {
+                return !!invoicePointer(id).read();
+              } catch {
+                return true;
+              }
+            },
             async issue(id, { reviewedAt, reviewedTotal }) {
               return documentRequest(true, "issue", {
                 id,

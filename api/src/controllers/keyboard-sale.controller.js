@@ -526,6 +526,7 @@ async function keyboardSale(req, res, next, operation) {
       return {
         ...access,
         write,
+        registerId: register?._id?.toString() || '',
         showSeller: branch.sales_team_enable === true,
         currencyCode,
         digits: money.currencyDigits,
