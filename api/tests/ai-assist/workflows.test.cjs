@@ -44252,6 +44252,66 @@ test('ranked receipt history checks every displayed bill before restoring action
   },null,2));
 });
 
+test('Customer activity answers count only visible bills and keep the customer when opening results',async t=>{
+ await useReportTestZone(t,'Asia/Kolkata');
+ const yesterday=require('moment-timezone').tz('Asia/Kolkata').subtract(1,'day').hour(12).toDate();
+ const customer=new ObjectId();
+ const rows=Array.from({length:5},()=>new ObjectId());
+ t.after(async()=>{
+   await db.collection('sales').deleteMany({_id:{$in:rows}});
+   await db.collection('customers').deleteMany({_id:customer});
+ });
+ await db.collection('customers').insertOne({...scope,_id:customer,name:'Rina Patel',phone:'55501234'});
+ const sale={...scope,sale_process:'Add',date:yesterday,customer_name:'Rina Patel',customer_id:customer,items_total:90,sales_total:90,payment_status:'Paid'};
+ await db.collection('sales').insertMany([{...sale,sales_id:'RP-1'},{...sale,customer_id:String(customer),sales_id:'RP-2'},{...sale,customer_id:new ObjectId(),sales_id:'WRONG-PERSON'},{...sale,branch_id:otherBranch,sales_id:'WRONG-OUTLET'},{...sale,date:new Date(),sales_id:'RP-TODAY'}].map((row,i)=>({...row,_id:rows[i]})));
+
+
+ const first=await ask('did Rina Patel buy anything yesterday?');
+ assert.equal(first.answer,'2 bills recorded for Rina Patel · yesterday.');
+ assert.equal(first.customer_id,String(customer));
+ assert.equal(first.scope.measure,'customer_activity');
+ assert.deepEqual(first.metrics,[{label:'Bills',value:'2'}]);
+ const next=question=>post('ask',{question,conversation_id:first.conversation_id});
+ assert.equal((await next('what about today?')).answer,'1 bill recorded for Rina Patel · today.');
+ assert.match((await next('how much did she spend?')).answer,/90\.00/);
+ assert.equal((await next('how many bills?')).answer,'1 bill recorded for Rina Patel · today.');
+ const startOfMonth=require('moment-timezone').tz('Asia/Kolkata').date()===1;
+ assert.equal((await next('and last month?')).answer,(startOfMonth?'2 bills':'No bills')+' recorded for Rina Patel · last month.');
+ await next('yesterday instead');
+ assert.match((await next('how much?')).answer,/180\.00/);
+ const receipts=await next('show those receipts');
+ assert.deepEqual(receipts.recent_sales.entries.map(r=>r.receipt).sort(),['RP-1','RP-2']);
+ assert.match((await next('how much did Rina Patel spend yesterday')).answer,/180\.00/);
+ assert.match((await next('what about today?')).answer,/90\.00/);
+ for(const q of ['Has Rina Patel bought anything today?','did customer Rina Patel make a purchase today?', 'any purchases by Rina Patel today']){
+   assert.equal((await ask(q)).answer,'1 bill recorded for Rina Patel · today.',q);
+ }
+ const outletTotal=await next('total sales');
+ assert.equal(outletTotal.intent,'sales');
+ assert.ok(!outletTotal.customer_id);
+ const access=await ask('did Rina Patel shop here yesterday?');
+ assert.equal(access.customer_id,String(customer));
+ await db.collection('users').updateOne({_id:owner},{$set:{'access.customer.read':false}});
+ try {
+   for(const question of ['show the bills','did Rina Patel buy anything yesterday?']){
+     await post('ask',{question,conversation_id:access.conversation_id},{status:403});
+   }
+ } finally {
+   await db.collection('users').updateOne({_id:owner},{$set:{'access.customer.read':true}});
+ }
+ const routing=require('../../src/services/ask-posnic-routing');
+ for(const q of ['did we buy anything yesterday','did Rina Patel buy Tea yesterday','did Rina Patel buy anything yesterday or today','how much did Rina Patel pay yesterday','any purchases from Rina Patel yesterday']){
+   assert.equal(routing.customerActivity(q),null,q);
+ }
+});
+
+test('Community customer activity explains the manual lookup without returning bills',async()=>{
+ cloud=false;subscriptionState='community';
+ const guide=await ask('did Rina Patel buy anything yesterday?');
+ assert.match(guide.answer,/Sales History.*customer and date/);
+ assert.ok(!guide.recent_sales&&!guide.customer_id);
+});
+
 test('Customer invoice shorthand keeps the named buyer, outlet and date across word orders',async t=>{
  await useReportTestZone(t,'Asia/Kolkata');
  const yesterday=require('moment-timezone').tz('Asia/Kolkata').subtract(1,'day').hour(12).toDate();
@@ -55075,6 +55135,38 @@ if(process.env.SCHEDULE_PREVIEW_WEB)test('automation preview and scoped handoff'
       total_amount:34,company_price_total:40,tax_amount:4}]});
   await db.collection('branches').updateOne({_id:branch},{$set:{time_zone:'Asia/Kolkata',stock_management:true}});
   await require('./schedule-preview-web.cjs')(t,{url,token,branch,db});
+});
+
+test('Spoken daily reports require review and preserve outlet time without scheduling one-off requests',async t=>{
+ await useReportTestZone(t,'Asia/Kolkata');
+ const col=db.collection('ask_posnic_schedules'),before=await col.countDocuments({});
+ for(const [question,report,hour] of [
+  ['Every morning tell me how much I sold yesterday','sales',8],
+  ['I want yesterday sales report daily at 8 am','sales',8],
+  ['Each morning at 7 tell me how business was yesterday','sales',7],
+  ['Check my low stock every morning at 9','low_stock',9],
+  ['Show yesterday sales every day at 9am','sales',9]
+ ]){
+   const reply=await ask(question);
+   const draft=reply.schedule_setup;
+   assert.equal(draft?.report,report,question+' '+reply.answer);
+   assert.deepEqual([draft.frequency,draft.hour??8,draft.timezone,draft.branch_id],['daily',hour,'Asia/Kolkata',String(branch)]);
+   assert.ok(reply.answer.includes('0'+hour+':00 (Asia/Kolkata)'),reply.answer);
+ }
+ const outlet=await db.collection('branches').findOneAndUpdate({_id:branch},{$set:{stock_management:true}});
+ t.after(()=>db.collection('branches').updateOne({_id:branch},Object.hasOwn(outlet,'stock_management')?{$set:{stock_management:outlet.stock_management}}:{$unset:{stock_management:''}}));
+ const user=await db.collection('users').findOneAndUpdate({_id:owner},{$set:{'access.report.read':true}});
+ t.after(()=>db.collection('users').updateOne({_id:owner},{$set:{access:user.access}}));
+ const watch=await ask('Tell me if any item goes out of stock');
+ assert.equal(watch.schedule_setup?.report,'stockout_alert',watch.answer);
+ assert.equal(watch.schedule_setup.frequency,'watch');
+ assert.equal((await ask('Tell me if items go out of stock')).schedule_setup?.report,'stockout_alert');
+ for(const question of ['Tell me if any item is out of stock','Tell me if we ran out of stock yesterday','show yesterday sales','Never show me yesterday sales every morning','show me yesterday sales every morning at 9 and 10','check my low stock tomorrow morning','every morning check my low stock for only Tea','stop showing me yesterday sales daily','check my low stock every morning at 25:30']){
+   assert.ok(!(await ask(question)).schedule_setup,question);
+ }
+ const restricted=await post('ask',{question:'every morning tell me how much I sold yesterday'},{bearer:staffToken});
+ assert.ok(!restricted.schedule_setup);
+ assert.equal(await col.countDocuments({}),before);
 });
 
 test('recurring report requests prepare the native schedule editor and save only on submission',async()=>{

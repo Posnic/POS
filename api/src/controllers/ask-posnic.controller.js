@@ -2687,6 +2687,7 @@ class AskPosnicController {
           message: 'Check unpaid balances separately from payment methods.',
         });
       const customerReceipts = req.assistAccess.cloud && routing.customerReceiptReply(question);
+      const customerSales = req.assistAccess.cloud && routing.customerSalesReply(question);
       const customerTrends = require('../services/ai-assist-customer-trends');
       const segment = req.assistAccess.cloud && customerTrends.segment(question);
       const expenseChange =
@@ -2701,6 +2702,7 @@ class AskPosnicController {
         !!refinedInvoices ||
         !!planChoice ||
         customerReceipts ||
+        customerSales ||
         weekdayReply ||
         productReply ||
         revenueReply ||
@@ -2778,7 +2780,7 @@ class AskPosnicController {
         (reminderRequest && { intent: 'payment_reminders' }) ||
         balanceFollowup ||
         refinedInvoices ||
-        (customerReceipts &&
+        ((customerReceipts || (customerSales && !priorAnswer?.recent_sales)) &&
           priorAnswer?.intent === 'customer_revenue' &&
           priorAnswer.customer_id &&
           priorAnswer.customer_name &&
@@ -2786,7 +2788,8 @@ class AskPosnicController {
           !priorAnswer.scope.invoice_selector &&
           !priorAnswer.customer_profile && {
             intent: 'customer_revenue',
-            customerReceipts: true,
+            customerReceipts,
+            customerSales,
             reuseReportWindow: true,
             keepTender: true,
             period: priorAnswer.period,
@@ -4181,14 +4184,18 @@ class AskPosnicController {
         !categoryReply &&
         !requestedViews &&
         routing.lifetimeSpend(question);
+      const activity =
+        !profile && !lookup && !invoiceCustomer && !recent && routing.customerActivity(question);
       let customerName =
         lookup?.customer ||
+        activity ||
         lifetimeCustomer ||
         invoiceCustomer ||
         (!byWeekday &&
           !categoryReply &&
           !requestedViews &&
           !directMeasure &&
+          !followup.customerSales &&
           routing.namedRevenue(question)) ||
         (followup.intent === 'customer_revenue' && previous?.customer_name
           ? { name: previous.customer_name, id: previous.customer_id }
@@ -5010,6 +5017,9 @@ class AskPosnicController {
         )
           data.answer =
             'Open Sales History and check unpaid and partially paid bills.\nCheck the remaining balance on each bill.';
+        else if ((data.cloud_offer === 'signup' || unverifiedCloud) && activity)
+          data.answer =
+            'Open Sales History and filter by customer and date.\nCheck the matching bills for this branch.';
         else if (
           (data.cloud_offer === 'signup' || unverifiedCloud) &&
           (invoiceRequest?.customerLimit || lifetimeCustomer)
@@ -6355,7 +6365,14 @@ class AskPosnicController {
                   (followup.intent === 'customer_revenue' && previous?.recent_sales?.customerLimit),
               }
             : recent,
-          followup.measure,
+          activity ||
+            followup.customerSales === 'count' ||
+            (!followup.customerSales &&
+              followup.intent === 'customer_revenue' &&
+              customerName?.id &&
+              previous?.scope?.measure === 'customer_activity')
+            ? 'customer_activity'
+            : followup.measure,
           preferences.response_language
         );
         if (report.employee_options && !preferences.store_conversations) {

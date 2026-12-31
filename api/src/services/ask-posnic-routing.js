@@ -506,8 +506,22 @@ function classifyGap(question, intent) {
 // A name is data for the customer lookup. It never becomes a database expression.
 // Keep the customer's spelling for lookups and masked disambiguation prompts.
 // Extract the date separately so a translated date never becomes an all-time search.
+function customerSalesReply(question) {
+  const text = question
+    .trim()
+    .replace(/[?.!]+$/, '')
+    .replace(/^(?:and|so) /i, '');
+  if (
+    /^(?:how much(?: (?:in total|altogether|did (?:he|she|they) spend))?|what (?:was|is) the total|total amount)$/i.test(
+      text
+    )
+  )
+    return 'amount';
+  if (/^how many (?:receipts|bills|invoices)(?: (?:was|is) that)?$/i.test(text)) return 'count';
+  return null;
+}
 function customerReceiptReply(question) {
-  return /^(?:(?:please|can you|could you) )?(?:show(?: me)?|list|display|pull up|find) (?:his|her|their|that customer['’]s) (?:receipts|bills|invoices)[?.!]*$/i.test(
+  return /^(?:(?:please|can you|could you) )?(?:show(?: me)?|list|display|pull up|find) (?:his|her|their|the|those|these|that customer['’]s) (?:receipts|bills|invoices)[?.!]*$/i.test(
     question.trim()
   );
 }
@@ -934,6 +948,25 @@ function invoiceSearch(question) {
   const identifier = number?.[1] || (/^(?=[\w./-]*\d)[\w./-]{1,100}$/.test(selector) && selector);
   if (identifier) return { field: 'number', value: identifier, period: period?.[1] };
   return null;
+}
+function customerActivity(question) {
+  const text = question
+    .trim()
+    .replace(/\s+/g, ' ')
+    .replace(/[?.!]+$/, '')
+    .replace(/ (?:today|yesterday|(?:this|last) (?:week|month|year)|all time)$/i, '');
+  const subject = text.replace(/^(?:(?:can you|please) )?(?:check|see) (?:whether|if) /i, 'did ');
+  const questionForm =
+    /^(?:did|has) (?:customer )?(.+?) (?:has )?(?:(?:buy|bought|purchase|purchased) (?:anything|something)|(?:make|made) (?:a purchase|any purchases)|shop(?: here)?)$/iu;
+  const requestForm = /^(?:are there )?any purchases by (?:customer )?(.+)$/iu;
+  const name = (questionForm.exec(subject) || requestForm.exec(subject))?.[1];
+  return name &&
+    /^[\p{L}\p{M}][\p{L}\p{M}\p{N} .’'-]{0,99}$/u.test(name) &&
+    !/\b(?:i|me|we|us|you|they|them|he|she|it|anyone|anybody|someone|everyone|customers?|staff|supplier|vendor|employee|cashier|business|shop|store|outlet|branch|except|excluding|including|between|since|and|or|during|from|for|today|yesterday|week|month|year)\b/i.test(
+      name
+    )
+    ? name
+    : null;
 }
 function lifetimeSpend(question) {
   const text = question
@@ -3463,9 +3496,11 @@ module.exports = {
   clarify,
   namedRevenue,
   lifetimeSpend,
+  customerActivity,
   customerInvoices,
   invoiceWording,
   customerReceiptReply,
+  customerSalesReply,
   invoiceSearch,
   invoiceDateReply,
   invoiceCorrection,

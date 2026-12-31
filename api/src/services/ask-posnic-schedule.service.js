@@ -873,6 +873,32 @@ async function managementSummary(context, question = '') {
 
 // Canonicalize a single occurrence per period before both topic and time
 // selection. Keep the original question for chat history and follow-ups.
+function dailyReportRequest(question) {
+  // Require a complete subject and an explicit cadence. A one-off total,
+  // filtered report or instruction to stop must never start a new draft.
+  const text = question
+    .trim()
+    .replace(/\s+/g, ' ')
+    .replace(/[?.!]+$/, '');
+  const cadence = /\b(?:daily|(?:every|each) (?:day|morning))\b/i;
+  if (!cadence.test(text)) return null;
+  const subject = text
+    .replace(cadence, ' ')
+    .replace(/\bat \d{1,2}(?::\d\d)?\s*(?:am|pm)?\b/i, ' ')
+    .replace(/[, ]+/g, ' ')
+    .trim()
+    .replace(/^(?:please |can you |could you )/i, '')
+    .replace(/^(?:show(?: me)?|tell me|i (?:want|need)|give me|check|review|prepare) /i, '');
+  if (
+    /^(?:(?:my |our )?yesterday(?:['’]?s)? (?:sales(?: report| summary)?|business summary)|how much (?:i|we) sold yesterday|how business was yesterday)$/i.test(
+      subject
+    )
+  )
+    return 'sales';
+  if (/^(?:my |our |the )?low[- ](?:stock|inventory)(?: items| report| list)?$/i.test(subject))
+    return 'low_stock';
+  return null;
+}
 function deliveryRequest(question) {
   return question
     .replace(/\bonce\s+(?:a|per|every|each)\s+(day|week|month)\b/gi, 'every $1')
@@ -883,11 +909,13 @@ function deliveryRequest(question) {
 // about current stock and past movements on the reporting path.
 function alertCondition(question) {
   const match =
-    /^(?:(?:please|can you|could you|would you) )*(?:(?:let me know|warn me) (?:if|when|whenever)|tell me (?:when|whenever)) (.+)$/i.exec(
+    /^(?:(?:please|can you|could you|would you) )*(?:(?:let me know|warn me) (?:if|when|whenever)|tell me (?:if|when|whenever)) (.+)$/i.exec(
       question.trim().replace(/\s+/g, ' ')
     );
   if (
     !match ||
+    (/\btell me if\b/i.test(question) &&
+      !/\b(?:go(?:es)?|runs?|sells?) (?:out of stock|out)\b/i.test(match[1])) ||
     /\b(?:did|was|were|has|have|had|ran|sold|yesterday|last|already|now|today|currently|never|not|don['’]t|cancel|stop|disable)\b/i.test(
       match[1]
     )
@@ -1040,6 +1068,7 @@ function setupFromQuestion(question) {
     /\b(?:low[- ](?:stock|inventory)|(?:stock|inventory) (?:is |runs? |gets? |falls? |goes? )?low|reorder (?:point|level)s?|(?:products?|items?|stock|inventory) (?:are |is )?running low|(?:stock|inventory) (?:falls? |drops? )?(?:below|under))\b/i.test(
       question
     );
+  const dailyReport = dailyReportRequest(question);
   const monitor =
     (expiry || lowStock || topics.length) &&
     /\b(?:monitor|track|watch|alert|remind|notify|keep an eye on)\b/i.test(question);
@@ -1115,6 +1144,7 @@ function setupFromQuestion(question) {
       !/\b(?:create|apply|activate|publish|launch)\b/i.test(question));
   if (
     (!monitor &&
+      !dailyReport &&
       !recommendations &&
       !require('./ai-assist-profit-statement').recurring(question) &&
       !/\b(prepare|send|email|text|schedule|subscribe|deliver|receive|whatsapp)\b/i.test(
@@ -1291,7 +1321,8 @@ function setupFromQuestion(question) {
     require('./ai-assist-profit-statement').matches(question)
   )
     report = 'profit';
-  else if (/\b(sales|business summary)\b/i.test(question)) report = 'sales';
+  else if (dailyReport === 'sales' || /\b(sales|business summary)\b/i.test(question))
+    report = 'sales';
   if (!report) return null;
   const draft = { report, frequency };
   if (monitors.get(report)?.exceptions && monitor) draft.exceptions_only = true;

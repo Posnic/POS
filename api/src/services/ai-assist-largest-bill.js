@@ -1669,25 +1669,34 @@ async function read(
         { maxTimeMS: 10000 }
       )
       .toArray();
+    const activity = intent === 'customer_revenue' && measure === 'customer_activity';
     if (
-      intent === 'recorded_total' &&
-      (measure === 'receipt_count' || measure === 'paid_count' || receiptCountRequest(question))
+      activity ||
+      (intent === 'recorded_total' &&
+        (measure === 'receipt_count' || measure === 'paid_count' || receiptCountRequest(question)))
     ) {
       if (summaries.some((row) => row.invalidReceipt)) throw receiptError();
       const bills = summaries.reduce((total, row) => total + row.count, 0);
       const label = ['week', 'month', 'year'].includes(when) ? 'this ' + when : when;
       return {
-        answer:
-          bills +
-          (paidOnly ? ' paid' : '') +
-          (bills === 1 ? ' bill' : ' bills') +
-          ' recorded for ' +
-          label +
-          '.',
+        ...(activity && { customer_name: customerName, customer_id: resolvedCustomerId }),
+        answer: activity
+          ? (bills ? bills + (bills === 1 ? ' bill' : ' bills') : 'No bills') +
+            ' recorded for ' +
+            customerName +
+            ' · ' +
+            label +
+            '.'
+          : bills +
+            (paidOnly ? ' paid' : '') +
+            (bills === 1 ? ' bill' : ' bills') +
+            ' recorded for ' +
+            label +
+            '.',
         period: range.period,
         metrics: [{ label: paidOnly ? 'Paid bills' : 'Bills', value: String(bills) }],
         scope: {
-          measure: paidOnly ? 'paid_count' : 'receipt_count',
+          measure: activity ? 'customer_activity' : paidOnly ? 'paid_count' : 'receipt_count',
           ...(tender ? { tender } : {}),
           period_label: range.label,
           branch_id: String(branchId),
