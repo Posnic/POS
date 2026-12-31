@@ -91711,6 +91711,46 @@ test('Outlet availability answers local stock and sale feasibility without a sal
  await items.updateOne({_id:tea},{$unset:{reorder_point:1}});
  assert.match((await ask('Is Tea available here?')).answer,/7 on hand.*\n2 below the alert level of 9\./);
 });
+test('Sellable quantity after a sales report reads fresh item stock without ringing a sale',async()=>{
+ await setMode('ask');
+ const id=await item('SELL-COLA',{name:'Coke',track_inventory:true,available_quantity:3,reorder_point:5});
+ const {conversation_id}=await ask('what is the sales today ?');
+ const check=async(question,expected)=>{
+  const r=await post('ask',{question,conversation_id});
+  assert.equal(r.intent,'item_availability',question+' '+r.answer);
+  assert.match(r.answer,expected);
+  assert(!r.action&&!r.cash_review&&!r.proposal);
+ };
+ await check('how many coke can i sell',/Coke · 3 on hand/);
+ await check('can i sell 5 coke now?',/Short by 2\n3 on hand\. Target 5\./);
+ await db.collection('items').updateOne({_id:id},{$set:{available_quantity:7}});
+ await check('Coke available ah?',/Coke · 7 on hand/);
+ await check('How many units can I sell?',/Coke · 7 on hand/);
+ await check('Can we sell five units of Coke right now?',/Available/);
+ await check('How many units of Coke can we sell right now?',/Coke · 7 on hand/);
+ assert.equal((await db.collection('items').findOne({_id:id})).available_quantity,7);
+ for(const name of ['sales','stocklogs','transaction','assist_cash_reviews'])assert.equal(await db.collection(name).countDocuments({}),0,name);
+});
+test('Refill requests list eligible items while reorder directions stay brief',async()=>{
+ await setMode('ask');
+ for(const [name,available_quantity] of [['Cola',3],['Tea',5],['Juice',6]]){
+  await item('RF-'+name,{name,track_inventory:true,available_quantity,reorder_point:5});
+ }
+ for(const q of ['which products need refilling','show me whats running out']){
+  const r=await ask(q);
+  assert.equal(r.intent,'low_stock',r.answer);
+  assert.match(r.answer,/Cola · 3 on hand/);
+  assert.match(r.answer,/Tea · 5 on hand/);
+  assert.doesNotMatch(r.answer,/Juice/);
+ }
+ for(const q of ['where can i see items below minimum','how can i check which items are going to finish','where do i see what to reorder']){
+  const r=await ask(q);
+  assert.match(r.answer,/^Open Low Stock/);
+  assert(r.answer.split('\n').length<=2);
+  assert.doesNotMatch(r.answer,/Cola|Tea|Juice|passages/);
+  if(q.includes('below'))assert.match(r.answer,/below the reorder point/);
+ }
+});
 test('Stock target follow-ups refresh balances and allow independent item and quantity changes',async()=>{
  await setMode('ask');
  const tea=await item('SW-TEA',{name:'Tea',available_quantity:4,track_inventory:true});

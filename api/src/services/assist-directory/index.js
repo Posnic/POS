@@ -494,7 +494,7 @@ function directionDestination(question) {
   if (
     (destination &&
       /^(?:stock alerts?|(?:all (?:the )?)?low stock (?:products|items|skus))$/.test(subject)) ||
-    /^(?:what to (?:refill|replenish|restock)|(?:less|low) stock (?:items|products)|(?:what )?stock (?:is )?(?:getting over|running out))$/.test(
+    /^(?:what to (?:refill|replenish|restock|reorder)|(?:less|low) stock (?:items|products)|(?:what )?stock (?:is )?(?:getting over|running out))$/.test(
       subject
     ) ||
     /^(?:low stocks?|(?:if |whether )?stock is low)$/.test(subject) ||

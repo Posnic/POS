@@ -274,7 +274,16 @@ function onHandItem(text) {
     .replace(/^(?:please\s+|(?:can|could) you\s+)+/i, '')
     .replace(/\s+/g, ' ')
     .trim();
+  const capacity = /^how (?:many|much) (.+?) can (?:i|we) sell(?: (?:right )?now)?$/i.exec(input);
+  if (
+    capacity &&
+    /^(?:units?|pieces?|these|those|them|it|of (?:these|those|them|it))$|\b(?:and|or|then|today|tomorrow|this week|next week|for|at|by|per|price|worth|from|with|before|after)\b/i.test(
+      capacity[1]
+    )
+  )
+    return null;
   const match =
+    capacity ||
     /^(?:(?:check|show(?: me)?|what(?:'s| is)|(?:what|how) about|how (?:to|(?:do|can) (?:i|we)) (?:check|see|find|view)|what(?:'s| is) the process for checking)\s+)?(?:the )?(?:current )?stock(?: on hand| levels?)? (?:of|for) (.+)$/i.exec(
       input
     ) ||
@@ -2065,7 +2074,7 @@ function productQuestion(text, question) {
     .replace(/^(?:can|could) (?:i|we) (?=check (?:if|whether) )/i, '');
   const input = request
     .replace(/^(?:check|confirm|tell me|find out|see) (?:if|whether) /i, '')
-    .replace(/ (available|in stock) or not$/i, ' $1');
+    .replace(/ (available|in stock) (?:or not|ah)$/i, ' $1');
   // Preserve complete on-hand requests, including "Loose Rice stock on hand".
   if (onHandItem(input)) return null;
   const namedItem =
@@ -2371,7 +2380,7 @@ function orderCoverage(text) {
     /^(?:can|could) (?:we|i) (?:get|supply|provide|fill|cover) (.+?) for (?:this|the|that|my|our) order$/i.exec(
       text
     );
-  const sell = /^(?:can|could) (?:we|i) sell (.+)$/i.exec(text);
+  const sell = /^(?:can|could) (?:we|i) sell (.+?)(?: (?:right )?now)?$/i.exec(text);
   const counted = order ? countedItem(order[1]) : sell && countedItem(sell[1]);
   if (sell && counted) counted.name = counted.name.replace(/^(?:units?|pieces?) of /i, '');
   // References such as “five of them” need the prior selection. Don't consume

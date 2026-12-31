@@ -308,7 +308,7 @@ function productCount(text) {
 }
 // Lists and counts must consume the same complete stock predicate.
 function reachedAlert(condition) {
-  return /^(?:running low(?: in stock)?|low on stock|need (?:reordering|restocking)|about to run out|(?:almost|nearly) (?:out of stock|sold out|finished)|(?:have )?(?:hit|reached) (?:their |the )?(?:reorder|restock|alert) (?:points?|levels?|thresholds?))$/.test(
+  return /^(?:running low(?: in stock)?|low on stock|need (?:reordering|restocking|refilling)|running out|going to finish|about to run out|(?:almost|nearly) (?:out of stock|sold out|finished)|(?:have )?(?:hit|reached) (?:their |the )?(?:reorder|restock|alert) (?:points?|levels?|thresholds?))$/.test(
     condition
   );
 }
@@ -632,14 +632,14 @@ function stockCondition(subject) {
     ''
   );
   if (
-    /^(?:what(?:'s|s| is) low (?:in|on) stock|(?:are we|am i) (?:running )?low on anything|what (?:are we|am i) (?:short of|(?:nearly|almost) out of)|what needs (?:topping up|refilling)|low sto(?:k|ck) (?:items|products|list))$/.test(
+    /^(?:what(?:'s|s| is) (?:low (?:in|on) stock|running out)|(?:are we|am i) (?:running )?low on anything|what (?:are we|am i) (?:short of|(?:nearly|almost) out of)|what needs (?:topping up|refilling)|low sto(?:k|ck) (?:items|products|list))$/.test(
       subject
     )
   )
     return { below: false };
   if (phrase !== subject) {
     const comparison =
-      /^(below|under|at or below|at or under|(?:exactly )?at) (?:(?:their|the) )?(?:minimum stock(?: levels?)?|(?:reorder|restock) (?:points?|levels?|thresholds?)|(?:stock )?alert (?:levels?|thresholds?))$/.exec(
+      /^(below|under|at or below|at or under|(?:exactly )?at) (?:(?:their|the) )?(?:minimum(?: stock(?: levels?)?)?|(?:reorder|restock) (?:points?|levels?|thresholds?)|(?:stock )?alert (?:levels?|thresholds?))$/.exec(
         phrase
       );
     if (comparison) {
