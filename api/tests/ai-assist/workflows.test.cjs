@@ -59229,6 +59229,103 @@ test('manual stock report survives preparation failures without changing later a
   if(process.env.MANUAL_PROOF)fs.writeFileSync(process.env.MANUAL_PROOF,JSON.stringify({input,events,deliveries,activity:final.activity,snapshots},null,2));
 });
 
+test('Counter quantity checks use available units without ringing up an order',async()=>{
+ const sku=await item('COLA',{name:'Coke',available_quantity:7});
+ const before=await db.collection('sales').countDocuments(scope);
+ const result=await ask('Got 8 Coke?');
+ assert.equal(result.intent,'item_availability');
+ assert.match(result.answer,/Short by 1.*7 on hand.*Target 8/s);
+ assert.equal(await db.collection('sales').countDocuments(scope),before);
+ assert.equal((await db.collection('items').findOne({_id:sku})).available_quantity,7);
+});
+
+test('A full numeric product name wins over a quantity and a shorter product name',async()=>{
+ await item('L7',{name:'7 Up',available_quantity:11});
+ await item('UP',{name:'Up',available_quantity:1});
+ const result=await ask('Got 7 Up?');
+ assert.match(result.answer,/7 Up.*L7.*11 on hand/);
+ assert.doesNotMatch(result.answer,/Short by/);
+});
+
+test('Spoken pack availability respects the stock unit and rejects a requested case of singles',async()=>{
+ await item('COLA',{name:'Coke',available_quantity:7,unit:'Bottle'});
+ const result=await ask('Got 8 bottles of Coke?');
+ assert.match(result.answer,/Short by 1.*Target 8/s);
+ for(const question of ['Got 8 cases of Coke?','How many cases of Coke are left?']){
+ const mismatch=await ask(question);
+ assert.match(mismatch.answer,/selling unit/);
+ assert.doesNotMatch(mismatch.answer,/7 on hand|Short by/);
+ }
+});
+
+test('On hand counts strip the complete spoken question after the package name',async()=>{
+ await item('COLA',{name:'Coke',available_quantity:7,unit:'Bottle'});
+ await item('DIET',{name:'Diet Coke',available_quantity:4,unit:'Bottle'});
+ for(const q of ['How many bottles of Coke are left?','How many bottles of Coke do we have left?','How many bottles of Coke are in stock?']){
+ const r=await ask(q);
+ assert.equal(r.intent,'item_availability');
+ assert.match(r.answer,/Coke.*7 Bottle on hand/);
+ assert.doesNotMatch(r.answer,/Diet Coke/);
+ }
+});
+
+test('Stock targets use the requested shelf quantity even when the reorder level differs',async()=>{
+ await item('COLA',{name:'Coke',available_quantity:7,reorder_point:9});
+ const result=await ask('How many more Coke to reach 20?');
+ assert.match(result.answer,/Short by 13.*7 on hand.*Target 20/s);
+ const enough=await ask('How many more Coke do we need to reach 6?');
+ assert.match(enough.answer,/Available.*Target 6/s);
+});
+
+test('An informal low stock question limits the result to the named item in this outlet',async()=>{
+ await item('COLA',{name:'Coke',available_quantity:7,reorder_point:8});
+ await item('DIET',{name:'Diet Coke',available_quantity:0,reorder_point:4});
+ await item('REMOTE',{name:'Coke',available_quantity:60,branch_id:otherBranch});
+ for(const q of ['Coke running low?','Is Coke below our reorder level?']){
+ const result=await ask(q);
+ assert.match(result.answer,/Coke.*7.*Low stock.*1 below.*8/s);
+ assert.doesNotMatch(result.answer,/Diet Coke|60 on hand/);
+ }
+ assert.equal((await ask('Which items are running low?')).intent,'low_stock');
+});
+
+test('An empty named product remains listed when a shopkeeper asks if it is finished',async()=>{
+ await item('DIET',{name:'Diet Coke',available_quantity:0,unit:'Can'});
+ const result=await ask('Is Diet Coke finished?');
+ assert.match(result.answer,/Diet Coke.*0 Can.*Out of stock/);
+ const listed=await ask('Diet Coke there?');
+ assert.match(listed.answer,/already exists.*Out of stock/s);
+ assert.equal((await ask('Which products are sold out?')).intent,'out_of_stock');
+});
+
+test('Short shop questions distinguish local shelf counts from another outlet',async()=>{
+ await item('LOCAL',{name:'Milk',available_quantity:14,unit:'Litre'});
+ await item('REMOTE',{name:'Milk',available_quantity:98,branch_id:otherBranch});
+ for(const q of ['How much Milk we got?','How much Milk do we have?','Any Milk in shop?']){
+ const result=await ask(q);
+ assert.match(result.answer,/Milk.*14 Litre on hand/);
+ assert.doesNotMatch(result.answer,/98/);
+ }
+});
+
+test('Counter selling rate uses the current price without changing the catalogue',async()=>{
+ const id=await item('COLA',{name:'Coke',selling_price:48,company_price:20});
+ const before=await db.collection('items').findOne({_id:id});
+ const result=await ask('Coke selling rate please');
+ assert.equal(result.intent,'price_estimate');
+ assert.match(result.answer,/INR 48\.00/);
+ assert.deepEqual(await db.collection('items').findOne({_id:id}),before);
+});
+
+test('A fractional customer quote uses the requested quantity without collecting payment',async()=>{
+ await item('LITRE',{name:'Milk',unit:'Litre',selling_price:50});
+ const before=await db.collection('sales').countDocuments(scope);
+ const result=await ask('What would 2.5 Milk cost me?');
+ assert.equal(result.intent,'price_estimate');
+ assert.match(result.answer,/INR 125\.00/);
+ assert.equal(await db.collection('sales').countDocuments(scope),before);
+});
+
 test('Watch corrections keep the original SKU, preserve the time and distinguish strict and inclusive limits',async t=>{
  const branches=db.collection('branches'),old=await branches.findOne({_id:branch});
  t.after(()=>branches.updateOne({_id:branch},old.stock_management==null?{$unset:{stock_management:''}}:{$set:{stock_management:old.stock_management}}));

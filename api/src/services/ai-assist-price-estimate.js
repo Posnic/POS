@@ -286,12 +286,16 @@ function onHandItem(text) {
     /^(?:do (?:we|you|i) still have|have (?:we|you) still got) (.+?)(?: (?:left|available|in stock|on hand))?$/i.exec(
       input
     ) ||
-    /^how many (?:bottles|boxes|cases|cans|packs|packets|cartons|bags|pieces) of (.+?) (?:in stock|on hand|left|do (?:we|i) have)$/i.exec(
+    /^how many (?:bottles|boxes|cases|cans|packs|packets|cartons|bags|pieces) of (.+?) (?:(?:(?:is|are) )?(?:in stock|on hand|left|remaining)|do (?:we|you|i) have(?: left)?)$/i.exec(
       input
     ) ||
     /^(?:is|are) (.+?) available (?:right )?now$/i.exec(input) ||
     /^(?:do )?(?:we|you|i) have (.+?) (?:right )?now$/i.exec(input) ||
     /^stock (?!of |for )([\p{L}\p{N}][\p{L}\p{M}\p{N}-]*)$/iu.exec(input) ||
+    /^how (?:much|many) (.+?) (?:(?:have )?(?:we|you|i) got|(?:do )?(?:we|you|i) have)(?: left)?$/i.exec(
+      input
+    ) ||
+    /^(?:is |are )?(.+?) (?:finished|sold out|out of stock)$/i.exec(input) ||
     /^what(?:['’]s| is) left of (.+)$/i.exec(input) ||
     /^([\p{L}\p{N}][\p{L}\p{M}\p{N}-]*) stock$/iu.exec(input) ||
     /^(.+?) (?:stock (?:right now|now|balance|available|evlo)|qty(?: (?:please|pls|plz))?|availability|irukk?a)$/i.exec(
@@ -741,12 +745,13 @@ function thresholdRead(question) {
     /^how (?:to|(?:do|can) (?:i|we)) (?:check|see|tell) (?:if|whether) (.+?) (?:is|are) running (?:low(?: on stock)?|out(?: of stock)?)$/i.exec(
       text
     ) ||
-    /^(?:is|are) (.+?) (?:running (?:low(?: on stock)?|out(?: of stock)?)|low (?:on |in )?stock|(?:at or )?below (?:the |its )?(?:reorder (?:point|level)|(?:low[- ]stock )?alert level))(?: right now)?$/i.exec(
+    /^(?:is|are) (.+?) (?:running (?:low(?: on stock)?|out(?: of stock)?)|low (?:on |in )?stock|(?:at or )?below (?:the |its |our |my )?(?:reorder (?:point|level)|(?:low[- ]stock )?alert level))(?: right now)?$/i.exec(
       text
     ) ||
     /^what(?:'s| is) (.+?)['’]s (?:low[- ]stock alert(?: level)?|stock alert(?: level)?|reorder (?:point|level))$/i.exec(
       text
     ) ||
+    /^([\p{L}\p{N}][\p{L}\p{N} .'-]{0,64}?) (?:is )?running low(?: on stock)?$/iu.exec(text) ||
     /^show(?: me)? (?:just |only )?(.+?) (?:in|on) (?:the )?low[- ]stock(?: list| report)?$/i.exec(
       text
     );
@@ -2114,6 +2119,10 @@ function productQuestion(text, question) {
       input
     ) ||
     listingSubject(request, question) ||
+    (/\?\s*$/.test(question) &&
+      /^(?!is |are |how |what |who |why |where |when |do |we |any |there |.*\bis there$)(.+?) there$/i.exec(
+        input
+      )) ||
     (/\?\s*$/.test(question) && /^(.+?) is (?:already )?there$/i.exec(input)) ||
     /^(?:(?:do )?(?:we|you) (?:already have (.+)|have (.+?) already)|have (?:we|you) (?:already got (.+)|got (.+) already)|do (?:we|you) (?:already )?(?:sell|carry|stock) (.+))$/i.exec(
       input
@@ -2129,7 +2138,7 @@ function productQuestion(text, question) {
     (/^(?:is|are) (.+?) (?:available|in stock) (?:here|at this (?:branch|outlet|store|shop))$/i.exec(
       input
     ) ||
-      /^(?:(?:do (?:we|you) have|have (?:we|you) got|is there) any (.+?)(?: left| available| in stock| on hand)?|any (.+?) (?:left|available|in stock|on hand))$/i.exec(
+      /^(?:(?:do (?:we|you) have|have (?:we|you) got|is there) any (.+?)(?: left| available| in stock| on hand)?|any (.+?) (?:left|available|in stock|on hand|in (?:the |our |my )?(?:shop|store)))$/i.exec(
         input
       ) ||
       /^(?:(?:do (?:we|you) have|have (?:we|you) got) )?(.+?) (?:available|in stock|on hand)$/i.exec(
@@ -2159,7 +2168,10 @@ function productQuestion(text, question) {
     )
   )
     return null;
-  if (catalog || (!stock && got && !countedItem(name))) return { name, catalog: true };
+  if (catalog || (!stock && got && !countedItem(name))) {
+    const counted = /^(?:we )?got /i.test(input) && countedItem(name);
+    return { name, catalog: true, ...(counted ? { query: 'is ' + name + ' available' } : {}) };
+  }
   const quantity = countedItem(name) || /^(?:it|that|this|these|those|them)$/i.test(name);
   return { name, query: quantity ? 'is ' + name + ' available' : 'stock for ' + name };
 }
@@ -2186,7 +2198,7 @@ async function outletItems(context) {
   };
 }
 
-async function catalogPresence(req, name, prefs, question) {
+async function catalogPresence(req, name, prefs, question, counted) {
   if (!req.assistAccess.cloud) {
     const offer = require('./ai-assist-workflows').cloudPrompt(
       req.assistAccess.state,
@@ -2251,6 +2263,8 @@ async function catalogPresence(req, name, prefs, question) {
     .limit(5)
     .toArray();
   const { activeCatalog } = require('./ask-posnic-catalog');
+  // "Got 7 Up?" may be a whole product name. Prefer that exact match before treating the number as quantity.
+  if (counted && !exact.length) return null;
   const data = { intent: 'item_availability', catalogItemName: name };
   let catalogTargetId;
   if (exact.length === 1) {
@@ -2507,6 +2521,9 @@ function estimateOnly(text) {
 // A target is supplied by the operator, not the outlet's reorder point.
 function stockTarget(text) {
   const match =
+    /^how (?:many|much) more (.+?) (?:do (?:we|i) need )?to (?:reach|get to|make it) (\S+)$/i.exec(
+      text
+    ) ||
     /^(?:how many (.+?) (?:are we |are you )?short of (\S+)(?: are we)?|(?:we are|we['’]re) short by how many (.+?) (?:compared to|out of) (\S+))$/i.exec(
       text
     );
@@ -3362,7 +3379,20 @@ async function fromChat(req, question, prefs, selected, previousTurn, comparison
     )
   )
     return null;
-  const quoted = readPrice && countedQuote(text);
+  const counterPrice =
+    readPrice &&
+    (/^what (?:will|would|does) (.+?) cost me$/i.exec(text) ||
+      /^(.+?) (?:rate|selling rate)(?: pls| please)?$/i.exec(text));
+  const quoted =
+    readPrice &&
+    (countedQuote(text) ||
+      (counterPrice &&
+      validStockName(counterPrice[1]) &&
+      !/[,;+]|\b(?:how|what|show|set|give|update|change|buy|sell|pay|add|remove|edit|create|my|the|its|that|this|our|tax|exchange|interest|discount|conversion|growth|profit|margin|currency|gst|vat|return|purchase|buying|sales|daily|price|supplier|stock|and|or|then|today|yesterday)\b/i.test(
+        counterPrice[1]
+      )
+        ? 'How much for ' + counterPrice[1] + ' including tax'
+        : null));
   if (quoted) text = quoted;
   const rowRead =
     readPrice &&
@@ -3468,7 +3498,7 @@ async function fromChat(req, question, prefs, selected, previousTurn, comparison
   if (fragment?.query) text = fragment.query;
   const quoteProfit = require('./ai-assist-quote-profit');
   if (quoteProfit.requested(text)) return quoteProfit.answer(req, question, prefs);
-  const coverage = readPrice && orderCoverage(text);
+  let coverage = readPrice && orderCoverage(text);
   const estimate = combinedQuote?.name
     ? combinedQuote.qty + ' ' + combinedQuote.name
     : readPrice && estimateOnly(text);
@@ -3507,8 +3537,12 @@ async function fromChat(req, question, prefs, selected, previousTurn, comparison
     conversation?.subject || (!selected && !req.body.cart_review && basketSubject(text));
   if (!check && !subject && !selected && !req.body.cart_review) {
     const inquiry = productQuestion(text, question);
-    if (inquiry && (inquiry.catalog || !req.assistAccess.cloud))
-      return catalogPresence(req, inquiry.name, prefs, question);
+    if (inquiry && (inquiry.catalog || !req.assistAccess.cloud)) {
+      const presence = await catalogPresence(req, inquiry.name, prefs, question, inquiry.query);
+      if (presence) return presence;
+      coverage = orderCoverage('do we have ' + inquiry.name);
+      if (coverage) inquiry.query = 'Check availability for ' + coverage.qty + ' ' + coverage.name;
+    }
     if (inquiry) text = inquiry.query;
   }
   const availability =
@@ -3983,6 +4017,19 @@ async function fromChat(req, question, prefs, selected, previousTurn, comparison
         // Ambiguous full names must still open the normal item picker.
         const retry = error.itemChoices.length ? lines : '1 x ' + suffix[1];
         snapshotItems = await drafts.resolveItems(model, retry, 'pos', true);
+      }
+      const requestedUnit =
+        !follow &&
+        !selected &&
+        /^(?:please |can you |could you )*how many (bottles|boxes|cases|cans|packs|packets|cartons|bags|pieces) of /i.exec(
+          text
+        )?.[1];
+      if (requestedUnit && snapshotItems.length === 1) {
+        const saved = String(snapshotItems[0].item.unit || '')
+          .trim()
+          .toLowerCase();
+        const aliases = drafts.sellingUnit(requestedUnit) || ['case', 'cases'];
+        if (saved && !aliases.includes(saved)) return packageHelp(req, question);
       }
       context = snapshotItems.map(({ item }) => ({ id: String(item._id) }));
       const { snapshot, alert } = stockSnapshot(snapshotItems, branch);
