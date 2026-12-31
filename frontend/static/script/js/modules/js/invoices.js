@@ -58,6 +58,8 @@ PosnicPro.invoices = {
         $('.vertical-layout').removeClass('toggle-menu');
         $('#v-pills-dashboard-tab,#view_invoices_page').addClass('active');
         $('#v-pills-dashboard').addClass('show active');
+        PosnicPro.invoices._detailRead = null;
+        PosnicPro.invoices._paymentAttempt = null;
         PosnicPro.invoices._current = null;
         PosnicPro.invoices.load();
         PosnicPro.invoices.loadSummary();
@@ -110,6 +112,9 @@ PosnicPro.invoices = {
         $('.ie-due-chip').removeClass('btn-primary').addClass('btn-secondary-rgba');
     },
     showAdd: function () {
+        PosnicPro.invoices._detailRead = null;
+        PosnicPro.invoices._paymentAttempt = null;
+        PosnicPro.invoices._current = null;
         PosnicPro.invoices._ed = PosnicPro.invoices._edBlank();
         PosnicPro.invoices._edShell();
         PosnicPro.invoices._edClearForm();
@@ -121,10 +126,35 @@ PosnicPro.invoices = {
         PosnicPro.quotes._loadTaxList(function () { PosnicPro.invoices.edRender(); });
         PosnicPro.invoices.edRender();
     },
-    showEdit: function (id) {
-        PosnicPro.get({ url: 'invoices/' + id, data: {} }, function (r) {
+    _readInvoice: function (id, render) {
+        var invoices = PosnicPro.invoices;
+        // The router dispatches setHash before the browser changes its address.
+        var route = typeof hasher !== 'undefined' && hasher.isActive?.()
+            ? hasher.getHash() : window.location.hash.replace(/^#\/?/, '');
+        var read = { scope: invoices._invoiceScope(id), route: route };
+        invoices._detailRead = read;
+        invoices._paymentAttempt = null;
+        invoices._current = null;
+        $('#invoices_view_actions,#invoices_view_body').empty();
+        $('#invoices_pay_strip').hide();
+        function current() {
+            return invoices._detailRead === read && read.scope === invoices._invoiceScope(id) &&
+                read.route === window.location.hash.replace(/^#\/?/, '');
+        }
+        PosnicPro.get({ url: 'invoices/' + id, data: {}, isCurrentRead: current }, function (r) {
+            if (!current()) return;
             var inv = r && r.data;
-            if (!inv) { PosnicPro.alert('error', PosnicPro.i18n.t('lang_invoice_not_found', 'Invoice not found')); return; }
+            if (!inv || String(inv._id) !== String(id)) {
+                PosnicPro.alert('error', PosnicPro.i18n.t('lang_invoice_not_found', 'Invoice not found'));
+                return;
+            }
+            render(inv);
+        }, function () {
+            if (current()) PosnicPro.alert('error', PosnicPro.i18n.t('lang_could_not_load_the_invoice', 'Could not load the invoice'));
+        });
+    },
+    showEdit: function (id) {
+        PosnicPro.invoices._readInvoice(id, function (inv) {
             if (!PosnicPro.invoices._editable(inv)) {
                 PosnicPro.alert('warning', 'This invoice is ' + PosnicPro.invoices._label(inv.status).toLowerCase() + ' - it can no longer be edited.');
                 hasher.setHash('invoices/' + id);
@@ -179,7 +209,7 @@ PosnicPro.invoices = {
             $('#ie_due_date').val(PosnicPro.invoices._iso(inv.due_date));
             PosnicPro.quotes._loadTaxList(function () { PosnicPro.invoices.edRender(); });
             PosnicPro.invoices.edRender();
-        }, function () { PosnicPro.alert('error', PosnicPro.i18n.t('lang_could_not_load_the_invoice', 'Could not load the invoice')); });
+        });
     },
     edRender: function () {
         var ed = PosnicPro.invoices._ed;
@@ -588,10 +618,14 @@ PosnicPro.invoices = {
             && !$('#invoices_edit_card').is(':visible')
             && $('#invoices_new .contentbar').hasClass('invoices-split');
     },
+    _invoiceScope: function (id) {
+        return JSON.stringify([PosnicPro.local.get('branch_id_set'), PosnicPro.local.get('userid'), String(id)]);
+    },
+    _paymentRegister: function () {
+        return PosnicPro.sales && PosnicPro.sales.saleRegisterId
+            ? PosnicPro.sales.saleRegisterId() : PosnicPro.local.get('cash_register_id') || '';
+    },
     showDetails: function (id) {
-        /* Entering the page and moving between invoices are different
-           operations; only the first may touch the page chrome (the quotes
-           flicker, not repeated). */
         if (!PosnicPro.invoices._inSplit()) {
             PosnicPro.HideSideBarModal();
             $('.nav-link-active,.tab-pane-active,.dropdown-item').removeClass('active');
@@ -607,12 +641,9 @@ PosnicPro.invoices = {
             PosnicPro.invoices.load();
             PosnicPro.invoices.loadSummary();
         }
-        $('#invoices_pay_strip').hide();
         $('#invoices_list_rows tr.invoices-row').removeClass('is-active')
             .filter('[data-id="' + id + '"]').addClass('is-active');
-        PosnicPro.get({ url: 'invoices/' + id, data: {} }, function (r) {
-            var inv = r && r.data;
-            if (!inv) { PosnicPro.alert('error', PosnicPro.i18n.t('lang_invoice_not_found', 'Invoice not found')); return; }
+        PosnicPro.invoices._readInvoice(id, function (inv) {
             PosnicPro.invoices._current = inv;
             $('#invoices_list_rows tr.invoices-row').removeClass('is-active')
                 .filter('[data-id="' + String(inv._id) + '"]').addClass('is-active');
@@ -622,7 +653,7 @@ PosnicPro.invoices = {
             PosnicPro.ACLForModule('sales');
             $('#invoices_view_card').show();
             if (PosnicPro.invoices._editable(inv)) { PosnicPro.invoices._pvInitSort(); }
-        }, function () { PosnicPro.alert('error', PosnicPro.i18n.t('lang_could_not_load_the_invoice', 'Could not load the invoice')); });
+        });
     },
     /* The on-screen A4: seller and INVOICE block, bill-to, lines, totals,
        what was paid and what is due, the sale it was recorded as, footer. */
@@ -1100,69 +1131,104 @@ PosnicPro.invoices = {
     /* Record payment: the strip asks how much (the balance, or less), how,
        and with what reference; the sale behind the invoice is paid down and
        the document follows. On a draft the server issues it first. */
+    _paymentState: function (attempt) {
+        $('#invoice-payment-error').remove();
+        $('#ie_pay_amount,#ie_pay_method,#ie_pay_reference').prop('disabled', !!(attempt.busy || attempt.check));
+        // Until reconciliation the old balance is not a collection instruction.
+        $('#ie_pay_balance').parent().prop('hidden', !!attempt.check);
+        $('#invoices_pay_strip strong').prop('hidden', !!attempt.check);
+        $('#ie_pay_confirm').prop('disabled', !!attempt.busy).text(attempt.check
+            ? PosnicPro.i18n.t('lang_invoice_check_payment', 'Check payment status')
+            : PosnicPro.i18n.t('lang_record', 'Record'));
+        if (attempt.check) {
+            $('<div id="invoice-payment-error" role="alert"></div>').text(
+                PosnicPro.i18n.t('lang_invoice_pending_payment', 'Payment confirmation pending. Do not collect again.')
+            ).appendTo('#invoices_pay_strip');
+        }
+    },
     payOpen: function () {
-        var inv = PosnicPro.invoices._current;
-        if (!inv) { return; }
-        var due = PosnicPro.invoices._booked(inv) ? Number(inv.balance || 0) : Number(inv.total || 0);
-        // Preserve one request across retries, independent of other tabs reviewing the same balance.
-        PosnicPro.invoices._paymentAttempt = {
-            invoice: String(inv._id),
-            revision: Number(inv.payment_revision || 0),
-            session: PosnicPro.sales && PosnicPro.sales.saleRegisterId
-                ? PosnicPro.sales.saleRegisterId() : PosnicPro.local.get('cash_register_id') || '',
+        var invoices = PosnicPro.invoices, inv = invoices._current;
+        if (!inv) return;
+        var due = invoices._booked(inv) ? Number(inv.balance || 0) : Number(inv.total || 0);
+        var scope = invoices._invoiceScope(inv._id);
+        if (invoices._detailRead && invoices._detailRead.scope !== scope) return;
+        var pending = invoices._pendingPayments || (invoices._pendingPayments = new Map());
+        var attempt = pending.get(scope) || {
+            scope: scope, invoice: String(inv._id), revision: Number(inv.payment_revision || 0),
+            session: invoices._paymentRegister(),
             key: 'counter-' + Array.from(window.crypto.getRandomValues(new Uint32Array(4))).join('-')
         };
-        $('#invoice-payment-error').remove();
-        $('#ie_pay_amount').val(due.toFixed(2));
-        $('#ie_pay_balance').html(PosnicPro.invoices._money(due));
-        $('#ie_pay_reference').val('');
+        invoices._paymentAttempt = attempt;
+        $('#ie_pay_amount').val(attempt.input ? attempt.input.amount : due.toFixed(2));
+        $('#ie_pay_reference').val(attempt.input?.reference || '');
+        if (attempt.input) $('#ie_pay_method').val(attempt.input.method);
+        $('#ie_pay_balance').html(invoices._money(due));
+        invoices._paymentState(attempt);
         $('#invoices_pay_strip').show();
-        $('#ie_pay_amount').focus().select();
+        if (attempt.check) $('#ie_pay_confirm').focus();
+        else if (!attempt.busy) $('#ie_pay_amount').focus().select();
     },
     payClose: function () { $('#invoices_pay_strip').hide(); },
     payConfirm: function () {
-        var inv = PosnicPro.invoices._current;
-        if (!inv) { return; }
-        var amount = parseFloat($('#ie_pay_amount').val());
-        if (!(amount > 0)) { PosnicPro.alert('warning', PosnicPro.i18n.t('lang_enter_the_amount_received', 'Enter the amount received.')); return; }
-        if ($('#ie_pay_confirm').prop('disabled')) { return; }
-        var attempt = PosnicPro.invoices._paymentAttempt;
-        if (!attempt || attempt.invoice !== String(inv._id) || attempt.revision !== Number(inv.payment_revision || 0)) {
-            PosnicPro.invoices.payClose();
+        var invoices = PosnicPro.invoices, inv = invoices._current, attempt = invoices._paymentAttempt;
+        if (!inv || !attempt || attempt.busy || $('#ie_pay_confirm').prop('disabled')) return;
+        if (attempt.scope !== invoices._invoiceScope(inv._id) ||
+            (!attempt.check && attempt.session !== invoices._paymentRegister()) ||
+            attempt.invoice !== String(inv._id) ||
+            (!attempt.check && attempt.revision !== Number(inv.payment_revision || 0))) {
+            invoices.payClose();
             return;
         }
-        $('#invoice-payment-error').remove();
-        var $btn = $('#ie_pay_confirm').prop('disabled', true);
-        PosnicPro.post({
-            url: 'invoices/' + inv._id + '/payment', quietStatuses: [400, 409],
-            data: JSON.stringify({
-                request_id: attempt.key,
-                payment_revision: attempt.revision,
-                register_id: attempt.session,
-                amount: amount,
-                method: $('#ie_pay_method').val() || '',
-                reference: $.trim($('#ie_pay_reference').val())
-            })
-        }, function (r) {
-            $btn.prop('disabled', false);
-            if (PosnicPro.invoices._current !== inv || PosnicPro.invoices._paymentAttempt !== attempt) return;
-            PosnicPro.alert(r.type, r.message);
-            if (r.type === 'success') {
-                $('#invoices_pay_strip').hide();
-                PosnicPro.invoices.showDetails(String(inv._id));
-                PosnicPro.invoices.load(true);
-                PosnicPro.invoices.loadSummary();
+        var request = { request_id: attempt.key, register_id: attempt.session };
+        if (!attempt.check) {
+            var amount = Number($('#ie_pay_amount').val());
+            if (!(amount > 0) || !Number.isFinite(amount)) {
+                PosnicPro.alert('warning', PosnicPro.i18n.t('lang_enter_the_amount_received', 'Enter the amount received.'));
+                return;
             }
-        }, function (xhr) {
-            $btn.prop('disabled', false);
-            var resp = {}; try { resp = JSON.parse(xhr.responseText); } catch (e) { /* plain */ }
-            if (PosnicPro.invoices._current !== inv || PosnicPro.invoices._paymentAttempt !== attempt ||
-                !$('#invoices_pay_strip').is(':visible')) return;
-            var message = resp.message || PosnicPro.i18n.t('lang_business_status_unconfirmed',
-                'We could not confirm the current status. Keep this bill pending and check again. Do not create a second sale.');
-            $('<div id="invoice-payment-error" role="alert"></div>').text(message).appendTo('#invoices_pay_strip');
-            $btn.focus();
-        });
+            attempt.input = { amount: amount, method: $('#ie_pay_method').val() || '',
+                reference: $.trim($('#ie_pay_reference').val()) };
+            Object.assign(request, attempt.input, { payment_revision: attempt.revision });
+        }
+        var active = {};
+        attempt.busy = active;
+        invoices._pendingPayments.set(attempt.scope, attempt);
+        invoices._paymentState(attempt);
+        function finish(result, xhr) {
+            if (attempt.busy !== active) return;
+            attempt.busy = null;
+            var success = result?.type === 'success';
+            if (success || (!attempt.check && [400, 403, 409, 422].includes(xhr?.status))) {
+                invoices._pendingPayments.delete(attempt.scope);
+            } else attempt.check = true;
+            // Settle the original attempt, but never refresh another operator's screen.
+            if (invoices._paymentAttempt !== attempt || String(invoices._current?._id) !== attempt.invoice ||
+                invoices._invoiceScope(attempt.invoice) !== attempt.scope) return;
+            invoices._paymentState(attempt);
+            if (success) {
+                invoices._paymentAttempt = null;
+                invoices.payClose();
+                if (!$('#invoices_view_card').is(':visible')) return;
+                PosnicPro.alert(result.type, result.message);
+                invoices.showDetails(attempt.invoice);
+                invoices.load(true);
+                invoices.loadSummary();
+            } else if ($('#invoices_pay_strip').is(':visible')) {
+                var message = xhr?.responseJSON?.message || result?.message;
+                if (attempt.check && xhr?.status === 409 && message) {
+                    $('#invoice-payment-error').append(' ', document.createTextNode(message));
+                } else if (!attempt.check && message) {
+                    $('<div id="invoice-payment-error" role="alert"></div>').text(message).appendTo('#invoices_pay_strip');
+                }
+                $('#ie_pay_confirm').focus();
+            }
+        }
+        try {
+            PosnicPro.post({
+                url: 'invoices/' + inv._id + (attempt.check ? '/payment-status' : '/payment'),
+                quietStatuses: [400, 409], data: JSON.stringify(request)
+            }, function (r) { finish(r); }, function (xhr) { finish(null, xhr); });
+        } catch (_) { finish(); }
     },
     /* From the quote page: the quote's numbers become an invoice, the quote
        is stamped invoiced, and the new document opens. */

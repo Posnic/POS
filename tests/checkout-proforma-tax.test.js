@@ -121,3 +121,121 @@ test('Classic issue prevents repeated confirmation and keeps errors on the origi
     assert.deepEqual(effects, ['2']);
   } finally { dom.window.close(); }
 });
+
+test('Classic payment status never re-submits money or crosses an outlet switch', () => {
+  const dom = new JSDOM('<div id="invoices_pay_strip"><strong>Record</strong>' +
+    '<input id="ie_pay_amount"><span><span id="ie_pay_balance"></span></span>' +
+    '<input id="ie_pay_reference"><select id="ie_pay_method"><option>Cash</option></select>' +
+    '<button id="ie_pay_confirm"></button></div>', { runScripts: 'outside-only' });
+  try {
+    const w = dom.window, calls = [];
+    let branch = 'original';
+    w.eval(fs.readFileSync('frontend/static/script/js/jquery.min.js', 'utf8'));
+    w.PosnicPro = { i18n: { t: (_, fallback) => fallback },
+      local: { get: field => field === 'branch_id_set' ? branch : 'test' },
+      post: (r, ok, fail) => calls.push({ url: r.url, body: JSON.parse(r.data), ok, fail }) };
+    w.eval(fs.readFileSync('frontend/static/script/js/modules/js/invoices.js', 'utf8'));
+    const invoices = w.PosnicPro.invoices;
+    invoices._current = { _id: '1', balance: 188, total: 188, sale_id: 'sale' };
+    invoices._money = String;
+    invoices.payOpen();
+    w.$('#ie_pay_amount').val('50');
+    invoices.payConfirm();
+    invoices.payOpen();
+    invoices.payConfirm();
+    assert.equal(calls.length, 1);
+    calls[0].fail({ status: 0 });
+    invoices.payClose();
+    invoices.payOpen();
+    assert.equal(w.$('#ie_pay_amount').val(), '50');
+    assert.equal(w.$('#ie_pay_amount').prop('disabled'), true);
+    assert.equal(w.$('#ie_pay_balance').parent().prop('hidden'), true);
+    branch = 'other';
+    invoices.payConfirm();
+    assert.equal(calls.length, 1);
+    branch = 'original';
+    invoices.payOpen();
+    invoices.payConfirm();
+    assert.equal(calls[1].url, 'invoices/1/payment-status');
+    assert.deepEqual(calls[1].body, { request_id: calls[0].body.request_id, register_id: 'test' });
+    calls[1].fail({ status: 409 });
+    invoices.payConfirm();
+    assert.equal(calls[2].url, calls[1].url);
+    calls[2].ok({ type: 'success' });
+    assert.equal(invoices._pendingPayments.size, 0);
+  } finally { dom.window.close(); }
+});
+
+for (const change of ['branch', 'user', 'register', 'next invoice', 'A-B-A', 'wrong invoice', 'open edit', 'late edit', 'change route', 'ordinary']) {
+  test('Classic invoice payment ownership: ' + change, () => {
+    const dom = new JSDOM('<div id="invoices_view_card"><div id="invoices_view_body"></div>' +
+      '<div id="invoices_view_actions"></div><div id="invoices_pay_strip"><strong>Record</strong>' +
+      '<input id="ie_pay_amount"><span><span id="ie_pay_balance"></span></span><input id="ie_pay_reference">' +
+      '<button id="ie_pay_confirm"></button></div></div>', { runScripts: 'outside-only' });
+    try {
+      const w = dom.window, reads = [], writes = [], alerts = [];
+      const scope = { branch_id_set: 'Outlet A', userid: 'cashier', cash_register_id: 'till1' };
+      w.eval(fs.readFileSync('frontend/static/script/js/jquery.min.js', 'utf8'));
+      w.$.expr.pseudos.visible = el => el.isConnected && el.style.display !== 'none';
+      w.PosnicPro = { i18n: { t: (_, fallback) => fallback }, local: { get: key => scope[key] },
+        get: (r, ok, fail) => reads.push({ r, ok, fail }), ACLForModule() {},
+        alert: (_, text) => alerts.push(text),
+        post: (r, ok, fail) => writes.push({ r, ok, fail }) };
+      w.eval(fs.readFileSync('frontend/static/script/js/modules/js/invoices.js', 'utf8'));
+      const invoices = w.PosnicPro.invoices;
+      Object.assign(invoices, { _inSplit: () => true, _sheet: inv => inv.customer_name,
+        _money: String, _actions: inv => inv._id, _editable: () => false, load() {}, loadSummary() {} });
+      const record = (_id, customer_name) => ({ _id, customer_name, total: 188, balance: 188, sale_id: 'sale' });
+      invoices.showDetails('A');
+      if (change === 'open edit' || change === 'late edit' || change === 'change route') {
+        if (change === 'change route') w.location.hash = '/sales/new';
+        else invoices.showEdit('B');
+        if (change === 'late edit') {
+          invoices.showDetails('C');
+          reads[2].ok({ data: record('C', 'Current') });
+          reads[1].fail();
+          assert.equal(w.$('#invoices_view_body').text(), 'Current');
+          assert.equal(alerts.length, 0);
+        } else {
+          reads[0].ok({ data: record('A', 'Earlier') });
+          assert.equal(w.$('#invoices_view_body').text(), '');
+        }
+        return;
+      }
+      if (change === 'A-B-A' || change === 'wrong invoice') {
+        if (change === 'A-B-A') {
+          invoices.showDetails('B');
+          invoices.showDetails('A');
+          reads[2].ok({ data: record('A', 'Latest') });
+          reads[1].fail();
+          reads[0].ok({ data: record('A', 'Earlier') });
+          assert.equal(w.$('#invoices_view_body').text(), 'Latest');
+          assert.equal(alerts.length, 0);
+        } else {
+          reads[0].ok({ data: record('B', 'Wrong') });
+          assert.equal(w.$('#invoices_view_body').text(), '');
+          assert.ok(!invoices._current);
+        }
+        return;
+      }
+      reads[0].ok({ data: record('A', 'First') });
+      invoices.payOpen();
+      w.$('#ie_pay_amount').val('50');
+      if (change === 'register') scope.cash_register_id = 'till2';
+      invoices.payConfirm();
+      if (change === 'register') return assert.equal(writes.length, 0);
+      assert.equal(writes.length, 1);
+      if (change === 'branch') scope.branch_id_set = 'Outlet B';
+      if (change === 'user') scope.userid = 'other';
+      if (change === 'next invoice') invoices.showDetails('B');
+      writes[0].ok({ type: 'success', message: 'Recorded' });
+      assert.equal(alerts.length, change === 'ordinary' ? 1 : 0);
+      assert.equal(reads.length, ['ordinary', 'next invoice'].includes(change) ? 2 : 1);
+      if (change === 'next invoice') {
+        reads[1].ok({ data: record('B', 'Second') });
+        assert.equal(w.$('#invoices_view_body').text(), 'Second');
+      }
+      assert.equal(writes.length, 1);
+    } finally { dom.window.close(); }
+  });
+}

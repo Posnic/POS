@@ -12,6 +12,7 @@ jest.mock('../../../src/controllers/invoices.controller', () => ({
   issue: jest.fn(),
   transition: jest.fn(),
   payment: jest.fn(),
+  paymentStatus: jest.fn(),
   share: jest.fn(),
   remove: jest.fn(),
 }));

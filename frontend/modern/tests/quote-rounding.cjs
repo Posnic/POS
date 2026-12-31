@@ -1257,6 +1257,15 @@ exports.exercise = async (
             assert.deepEqual(await sales.findOne(record), original);
             await page.focus('#ie_pay_amount');
             await change('50');
+            const lostPayment = process.argv.includes('--lost-invoice-payment');
+            if (lostPayment) await page.evaluate(() => {
+              const app = window.PosnicPro, post = app.post;
+              app.post = function (options, done, fail) {
+                if (!options.url.endsWith('/payment')) return post.apply(this, arguments);
+                app.post = post;
+                return post.call(this, options, () => fail({ status: 0 }), fail);
+              };
+            });
             const saved = await collect();
             assert.equal(saved.status(), 200);
             const paid = await ledger.findOne({ ...scope, _id: draft._id });
@@ -1268,6 +1277,38 @@ exports.exercise = async (
             assert.equal(active.invoice_collections?.length, 1);
             assert.equal(active.invoice_payment_locks?.length || 0, 0);
             const replay = JSON.parse(saved.request().postData());
+            if (lostPayment) {
+              await wait('#invoice-payment-error');
+              await snap('lost-payment');
+              await page.focus('#ie_pay_cancel');
+              await press('Enter');
+              await page.focus(button);
+              await press('Enter');
+              await wait('#invoices_pay_strip');
+              const reopened = await page.$eval('#ie_pay_amount', field => [field.value, field.disabled]);
+              console.log('STATE reopened payment amount and locked', reopened);
+              assert.deepEqual(reopened, ['50', true]);
+              await wait('#ie_pay_confirm:focus');
+              assert.equal(await page.$eval('#ie_pay_balance', el => el.getClientRects().length), 0);
+              const missing = await page.evaluate(({ id, register_id }) => new Promise(resolve => {
+                window.PosnicPro.post({ url: 'invoices/' + id + '/payment-status',
+                  data: JSON.stringify({ request_id: 'counter-unmatched', register_id }), quietStatuses: [409] },
+                  () => resolve(200), xhr => resolve(xhr.status));
+              }), { id: result.id, register_id: replay.register_id });
+              assert.equal(missing, 409);
+              assert.equal((await sales.findOne(record)).invoice_payment_receipts.length, 1);
+              console.log('STATE unmatched status refused without collecting');
+              await snap('check-reopened');
+              const checked = page.waitForResponse(r => new URL(r.url()).pathname.endsWith('/payment-status'));
+              await press('Enter');
+              const reply = await checked;
+              assert.equal(reply.status(), 200);
+              const statusRequest = JSON.parse(reply.request().postData());
+              assert.equal(statusRequest.request_id, replay.request_id);
+              assert.equal(statusRequest.amount, undefined);
+              await page.waitForSelector('#invoices_pay_strip', { hidden: true });
+              console.log('STATE status-only recovery after closing and reopening');
+            }
             try {
               await outlets.updateOne(key, { $set: { currencyCode: 'USD' } });
               const duplicate = await page.evaluate(({ id, replay }) => new Promise(resolve =>

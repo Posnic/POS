@@ -48,8 +48,16 @@ module.exports = {
     try {
       if (!can(req, 'write')) return fail(res, 'Unauthorized access', 403);
       const r = await repository.upsertInvoice(req.body || {}, '', contextOf(req));
-      if (['INVOICE_REQUEST_CONFLICT', 'INVOICE_BASKET_MISMATCH', 'INVOICE_CURRENCY_UNAVAILABLE'].includes(r.code))
-        return res.status(409).json({ type: 'error', code: r.code, message: r.message, data: null });
+      if (
+        [
+          'INVOICE_REQUEST_CONFLICT',
+          'INVOICE_BASKET_MISMATCH',
+          'INVOICE_CURRENCY_UNAVAILABLE',
+        ].includes(r.code)
+      )
+        return res
+          .status(409)
+          .json({ type: 'error', code: r.code, message: r.message, data: null });
       return r.status ? ok(res, r.data, r.message) : fail(res, r.message);
     } catch (error) {
       console.error('Error in invoices create:', error);
@@ -242,7 +250,8 @@ module.exports = {
       if (!can(req, 'write')) return fail(res, 'Unauthorized access', 403);
       // Classic sends an empty body. A review request must be explicit and complete.
       const { checkOnly, reviewedAt, reviewedTotal } = req.body || {};
-      const reviewed = checkOnly !== undefined || reviewedAt !== undefined || reviewedTotal !== undefined;
+      const reviewed =
+        checkOnly !== undefined || reviewedAt !== undefined || reviewedTotal !== undefined;
       if (
         reviewed &&
         checkOnly !== true &&
@@ -289,6 +298,45 @@ module.exports = {
     } catch (error) {
       console.error('Error in invoices transition:', error);
       return fail(res, error.message, 500);
+    }
+  },
+
+  // A status request must never issue a draft or open a new payment claim.
+  async paymentStatus(req, res) {
+    try {
+      if (!can(req, 'write') || !can(req, 'read')) return fail(res, 'Unauthorized access', 403);
+      const { request_id, register_id } = req.body || {};
+      if (
+        !invoiceSync.validPaymentRequestId(request_id) ||
+        typeof register_id !== 'string' ||
+        Object.keys(req.body).some((key) => !['request_id', 'register_id'].includes(key))
+      )
+        return fail(res, 'Invalid payment status request.', 400);
+      const context = contextOf(req);
+      const found = await repository.getInvoice(req.params.id, context);
+      if (!found.status) return fail(res, found.message, 404);
+      const invoice = found.data;
+      const sale = await invoiceSync.loadInvoiceSale(invoice.sale_id, invoice._id, context);
+      const receipt = sale?.invoice_payment_receipts?.find((row) => row.requestId === request_id);
+      if (!receipt?.input || String(receipt.register_id || '') !== register_id)
+        return fail(res, 'Payment not confirmed. Review the invoice before collecting again.', 409);
+      const result = await invoiceSync.recordPayment(
+        invoice,
+        {
+          ...receipt.input,
+          request_id,
+          register_id,
+        },
+        { ...context, counterPayment: true, explicitRecovery: true, checkExistingOnly: true }
+      );
+      if (!result.status) return fail(res, result.message, 409);
+      return ok(res, { amount: result.data.amount }, result.message);
+    } catch (error) {
+      return fail(
+        res,
+        'Check the original payment before continuing.',
+        error.statusCode === 409 ? 409 : 500
+      );
     }
   },
 

@@ -19,6 +19,7 @@ router.put('/:id', controller.update);
 router.post('/:id/issue', controller.issue);
 router.post('/:id/transition', controller.transition);
 router.post('/:id/payment', controller.payment);
+router.post('/:id/payment-status', controller.paymentStatus);
 router.post('/:id/share', controller.share);
 router.delete('/:id', controller.remove);
 
