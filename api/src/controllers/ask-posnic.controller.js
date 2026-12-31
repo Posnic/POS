@@ -2688,6 +2688,10 @@ class AskPosnicController {
           message: 'Check unpaid balances separately from payment methods.',
         });
       const customerReceipts = req.assistAccess.cloud && routing.customerReceiptReply(question);
+      const purchaseReply =
+        req.assistAccess.cloud &&
+        req.body.conversation_id &&
+        customerPurchases.purchaseReply(question);
       const customerSales = req.assistAccess.cloud && routing.customerSalesReply(question);
       const customerTrends = require('../services/ai-assist-customer-trends');
       const segment = req.assistAccess.cloud && customerTrends.segment(question);
@@ -2704,6 +2708,7 @@ class AskPosnicController {
         !!planChoice ||
         customerReceipts ||
         customerSales ||
+        purchaseReply ||
         weekdayReply ||
         productReply ||
         revenueReply ||
@@ -2732,6 +2737,8 @@ class AskPosnicController {
                 !!budgetRevision ||
                 !!budgetMeasure ||
                 customerReceipts ||
+                customerSales ||
+                purchaseReply ||
                 weekdayReply ||
                 !!productReply ||
                 !!revenueReply ||
@@ -4130,6 +4137,14 @@ class AskPosnicController {
           branch: previous.scope.branch_id,
           window: followup.period,
         };
+      if (
+        !profile &&
+        !req.assistAccess.cloud &&
+        customerPurchases.purchaseReply(question) &&
+        /\b(?:he|she|they|customer|bills?|invoices?|receipts?)\b/i.test(question)
+      )
+        profile = { mode: 'history' };
+      if (profile?.clarification) followup.clarification = profile.clarification;
       const refinement = followup.invoiceEdit;
       const lookup = !refinement && !byWeekday && !profile && routing.invoiceSearch(question);
       const invoiceSelector = refinement
@@ -6300,13 +6315,26 @@ class AskPosnicController {
           }
           customerName = profile.name;
           employee = null;
-          recent = { profile: profile.mode, customerInvoices: true };
-          if (!profile.window && profile.branch && previous?.customer_profile)
+          recent = {
+            profile: profile.mode,
+            customerInvoices: true,
+            receiptIds: profile.receiptIds,
+            itemsRequested: profile.itemsRequested,
+          };
+          if (
+            !profile.window &&
+            profile.branch &&
+            (previous?.customer_profile || profile.reuseWindow)
+          )
             recentRange = {
               start_date: previous.scope.from ? new Date(previous.scope.from) : null,
               end_date: new Date(previous.scope.to),
               period: previous.period,
-              label: previous.period.replace(/_/g, ' '),
+              label: profile.receiptIds
+                ? profile.receiptIds.length === 1
+                  ? 'selected receipt'
+                  : 'selected receipts'
+                : previous.scope.period_label || previous.period.replace(/_/g, ' '),
             };
           else if (!profile.window || profile.window === 'all time')
             recentRange = {
@@ -6387,7 +6415,7 @@ class AskPosnicController {
           ...measureContext,
           ...(weekdayRange && { weekday_report: true }),
           ...(creditSales && intent === 'recent_sales' && { credit_choice: creditChoice }),
-          ...(report.customer_profile && report.presentation?.rows?.length
+          ...(!profile?.receiptIds && report.customer_profile && report.presentation?.rows?.length
             ? { profile_check: customerPurchases.fingerprint(report) }
             : {}),
           ...(modelTool ? { interpreted_by: 'model' } : {}),

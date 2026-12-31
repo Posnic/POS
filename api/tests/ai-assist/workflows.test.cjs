@@ -44252,6 +44252,68 @@ test('ranked receipt history checks every displayed bill before restoring action
   },null,2));
 });
 
+test('Community purchase follow-ups give manual item lookup steps without exposing records',async()=>{
+ cloud=false;subscriptionState='community';
+ const first=await ask('did Kumar buy anything yesterday?');
+ for(const question of ['what did he buy?','show me what he bought','what was in that bill?']){
+   const reply=await post('ask',{question,conversation_id:first.conversation_id});
+   assert.match(reply.answer,/Sales History.*\n.*items and quantities/,question);
+   assert.equal(reply.link,'#/sales');
+   assert.ok(!reply.customer_id&&!reply.recent_sales&&!reply.presentation);
+ }
+});
+
+test('Customer purchase follow-ups retain dates and restrict products to the selected receipts',async t=>{
+ await useReportTestZone(t,'Asia/Kolkata');
+ const yesterday=require('moment-timezone').tz('Asia/Kolkata').subtract(1,'day').hour(12).toDate();
+ const customer=new ObjectId();
+
+ const rows=Array.from({length:5},()=>new ObjectId());
+ t.after(async()=>{
+   await db.collection('sales').deleteMany({_id:{$in:rows}});
+   await db.collection('customers').deleteMany({_id:customer});
+ });
+ await db.collection('customers').insertOne({...scope,_id:customer,name:'Nila Shah',phone:'55501234'});
+ const line=(item_name,item_quantity)=>[{item_id:new ObjectId(),item_name,item_quantity,total_amount:90}];
+ const sale={...scope,sale_process:'Add',date:yesterday,customer_name:'Nila Shah',customer_id:customer,items_total:90,sales_total:90,payment_status:'Paid'};
+ await db.collection('sales').insertMany([{...sale,sales_id:'NS-1',items:line('Tea',2)},{...sale,customer_id:String(customer),sales_id:'NS-2',items:line('Coffee',1)},{...sale,customer_id:new ObjectId(),sales_id:'WRONG-PERSON',items:line('Other',9)},{...sale,branch_id:otherBranch,sales_id:'WRONG-OUTLET',items:line('Elsewhere',7)},{...sale,date:new Date(),sales_id:'NS-TODAY',items:line('Milk',3)}].map((row,i)=>({...row,_id:rows[i]})));
+
+
+
+ const next=(r,question,opts)=>post('ask',{question,conversation_id:r.conversation_id},opts);
+ const products=r=>r.presentation?.rows?.map(row=>[row[0],row[2]]);
+ const count=()=>ask('Did Nila Shah buy anything yesterday?');
+ for(const q of ['what did she buy?','show me what she bought','which items did they purchase?','what did she get?']){
+   const r=await next(await count(),q);
+   assert.equal(r.period,'yesterday',q);
+   assert.equal(r.customer_id,String(customer));
+   assert.deepEqual(products(r),[['Tea',2],['Coffee',1]]);
+   assert.match(r.answer,/Tea × 2 · Coffee × 1/);
+   assert.ok(r.profile_check);
+ }
+ assert.deepEqual(products(await next(await count(),'what did she buy today?')),[['Milk',3]]);
+ const receipts=()=>ask('Show yesterday invoices for customer Nila Shah');
+ const all=await next(await receipts(),'what was in those bills?');
+ assert.deepEqual(products(all),[['Tea',2],['Coffee',1]]);
+ assert.ok(!all.profile_check);
+ const clarify=await next(await receipts(),'what was in that bill?');
+ assert.match(clarify.answer,/Which bill/);
+ assert.ok(!clarify.presentation);
+ const latest=()=>ask("Nila Shah's latest bill yesterday");
+ const single=await next(await latest(),'what was in that bill?');
+ assert.deepEqual(products(single),[['Coffee',1]]);
+ const stale=await latest();
+ await db.collection('sales').updateOne({_id:rows[1]},{$set:{customer_id:new ObjectId()}});
+ const changed=await next(stale,'show me the items');
+ assert.ok(!changed.presentation);
+ assert.match(changed.answer,/selected receipts have changed/);
+ assert.doesNotMatch(changed.answer,/Coffee|Tea|Milk/);
+ const before=await count();
+ const user=await db.collection('users').findOneAndUpdate({_id:owner},{$set:{'access.item.read':false}});
+ try{await next(before,'what did she buy?',{status:403})}
+ finally{await db.collection('users').updateOne({_id:owner},{$set:{access:user.access}})}
+});
+
 test('Customer activity answers count only visible bills and keep the customer when opening results',async t=>{
  await useReportTestZone(t,'Asia/Kolkata');
  const yesterday=require('moment-timezone').tz('Asia/Kolkata').subtract(1,'day').hour(12).toDate();

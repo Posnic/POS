@@ -1168,11 +1168,31 @@ async function read(
         timezone,
         when,
       });
+    if (recent?.profile && recent.receiptIds) {
+      const ids = recent.receiptIds
+        .filter((id) => ObjectId.isValid(id))
+        .map((id) => new ObjectId(id));
+      match.$and = [...(match.$and || []), { _id: { $in: ids } }];
+      const selected = await model.getCollection('sales');
+      if (
+        !ids.length ||
+        ids.length !== recent.receiptIds.length ||
+        (await selected.countDocuments(match, { maxTimeMS: 10000 })) !== ids.length
+      )
+        return {
+          period: range.period,
+          metrics: [],
+          answer: !recent.receiptIds.length
+            ? 'There are no receipts in that selection.'
+            : 'The selected receipts have changed. Refresh the customer’s bills before checking their items.',
+        };
+    }
     if (recent?.profile)
       return require('./ai-assist-customer-purchases').read({
         model,
         match,
         mode: recent.profile,
+        itemsRequested: recent.itemsRequested,
         customerName,
         id: resolvedCustomerId,
         range,
