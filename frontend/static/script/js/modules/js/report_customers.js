@@ -228,10 +228,28 @@ PosnicPro.customeroutstandingreport = {
             $('#customer_upgrade').hide();
         }
     },
+    // Only a direct round trip from this list owns the return focus.
+    rememberBuyer: function (event) {
+        if (event.ctrlKey || event.metaKey || event.shiftKey || event.altKey || event.isDefaultPrevented()) return;
+        const href = this.getAttribute('href');
+        const origin = hasher.getHash();
+        const scope = PosnicPro.local.get('branch_id_set');
+        const outlets = ($('.customer_branch_value').val() || []).toString();
+        hasher.changed.addOnce(function (detail) {
+            if ('#/' + detail !== href) return;
+            hasher.changed.addOnce(function (target) {
+                if (target === origin && scope === PosnicPro.local.get('branch_id_set')) {
+                    $('#view_customeroutstandingreport').data('buyerReturn', {href, outlets, scope});
+                }
+            }, null, 1);
+        });
+    },
     customeroutstandingreportTable: function (type) {
         $('#customerreport_daterange').addClass('flatpickr-disabled').find('.report-period').triggerHandler('reportPeriodChanged');
         var branchId = ($(".customer_branch_value").val() || []).toString();
         const table = $('#view_customeroutstandingreport');
+        const buyer = table.data('buyerReturn');
+        table.removeData('buyerReturn');
         const read = {};
         const exporting = type === 'customeroutstandingreportexport';
         const balances = $('.customer_outstanding_salepending,.customer_outstanding_overalldue');
@@ -332,17 +350,28 @@ PosnicPro.customeroutstandingreport = {
                             var row = response.data.list[i];
                             var row_no = (table.data('current_page') - 1) * table.data('per_page') + i + 1;
                             
-                            // Check if customer is deleted - if deleted, show name as plain text, otherwise show as link
-                            var customerNameCell = row.is_deleted || !row.id 
-                                ? '<span class="text-muted" style="cursor: not-allowed; opacity: 0.6;" title="Customer Deleted" data-t-title="lang_customer_deleted">' + row.name + ' (Deleted)</span>'
-                                : '<a href="#/customerreport/' + row.id + '"><i data-toggle="tooltip" class="table_model_item mobile_tooltip" title="View Details" data-t-title="lang_view_details_2">' + row.name + '</i></a>';
-                            
-                            var trow = '<tr> <td scope="row">' + row_no + '</td> <td>' + customerNameCell + '</td> <td class="text-right">' + currency + '&nbsp;<span>' + row.credit.toFixed(digits) + '</span></td> <td class="text-right">' + currency + '&nbsp;<span>' + signed(row.debit) + '</span></td> <td class="text-right">' + currency + '&nbsp;<span>' + row.wallet.toFixed(digits) + '</span></td> <td class="text-right">' + currency + '&nbsp;<span>' + signed(row.pending) + '</span></td> <td class="text-right">' + currency + '&nbsp;<span>' + signed(row.due) + '</span></td></tr>';
-                            $('#view_customeroutstandingreport').children('tbody').append(trow);
+                            var trow = '<tr> <td scope="row">' + row_no + '</td><td class="outstanding-name"></td><td class="text-right">' + currency + '&nbsp;<span>' + row.credit.toFixed(digits) + '</span></td> <td class="text-right">' + currency + '&nbsp;<span>' + signed(row.debit) + '</span></td> <td class="text-right">' + currency + '&nbsp;<span>' + row.wallet.toFixed(digits) + '</span></td> <td class="text-right">' + currency + '&nbsp;<span>' + signed(row.pending) + '</span></td> <td class="text-right">' + currency + '&nbsp;<span>' + signed(row.due) + '</span></td></tr>';
+                            const cell = $(trow).appendTo(table.children('tbody')).find('.outstanding-name');
+                            if (row.is_deleted || !row.id) {
+                                const deleted = PosnicPro.i18n.t('lang_customer_deleted', 'Customer Deleted');
+                                $('<span class="text-muted">').attr('title', deleted).text(row.name + ' (' + deleted + ')').appendTo(cell);
+                            } else {
+                                const href = '#/customerreport/' + encodeURIComponent(row.id);
+                                const link = $('<a>').attr('href',href).appendTo(cell);
+                                $('<i class="table_model_item mobile_tooltip" data-toggle="tooltip" data-t-title="lang_view_details_2">')
+                                    .attr('title',PosnicPro.i18n.t('lang_view_details_2', 'View Details')).text(row.name).appendTo(link);
+                                link.on('click', PosnicPro.customeroutstandingreport.rememberBuyer);
+                            }
                             table.find('span.number').number(true, digits);
                         }
                         $('.customer_outstanding_salepending').text(signed(totals.pending));
                         $('.customer_outstanding_overalldue').text(signed(totals.due));
+                        if (buyer && buyer.outlets === branchId && buyer.scope === PosnicPro.local.get('branch_id_set') &&
+                            hasher.getHash() === 'customerreport' && document.activeElement === document.body) {
+                            table.find('tbody a:visible').filter(function () {
+                                return this.getAttribute('href') === buyer.href;
+                            }).first().trigger('focus');
+                        }
                     } else {
                         var customeroutstandingreport = [];
                         data = response.data.list;

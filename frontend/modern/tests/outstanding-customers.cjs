@@ -25,6 +25,10 @@ module.exports = async function outstandingCustomers(page, db) {
    const north=await db.collection('branches').findOne({branch_name:'North Arcade 10'});
    rows.push({...rows[0],branch_id:north._id,customer_id:new ObjectId(),customer_name:'North buyer',pending:11});
  }
+ if(process.argv.includes('--customer-direct')){
+   await db.collection('customers').insertOne({_id:rows[1].customer_id,license:branch.license,branch_id:branch._id,
+     name:'Counter 1',partial_balance:true,balance:10,created_date:new Date()});
+ }
  await ledger.insertMany(rows);
  const snapshot=()=>ledger.find().sort({_id:1}).toArray();
  const before=await snapshot();
@@ -128,6 +132,41 @@ module.exports = async function outstandingCustomers(page, db) {
     assert.equal(second.due,first.due);
     assert.equal(second.pending,first.pending);
     if(process.env.BOARD)await page.screenshot({path:process.env.BOARD+'/second.png'});
+    if(process.argv.includes('--customer-direct')){
+      const link='#view_customeroutstandingreport tbody a';
+      console.log('STATE link',await page.evaluate(s=>document.querySelector(s)?.getAttribute('href'),link));
+      await page.focus(link);
+      await page.keyboard.press('Enter');
+      await wait('#infobar-settings-sidebar-customer-details.sidebarview #history-customer-name');
+      assert.equal(await page.$eval('#history-customer-name',e=>e.textContent.trim()),'Counter 1');
+      await page.screenshot({path:process.env.BOARD+'/buyer.png'});
+      await page.goBack();
+      await page.waitForFunction(sel=>location.hash==='#/customerreport' && document.querySelector(sel)===document.activeElement,{timeout:6000},link);
+      console.log('STATE back',await page.evaluate(()=>JSON.stringify([location.hash,document.activeElement.tagName,document.querySelector('#customer-outstanding-tab-line')?.className,document.querySelector('#view_customeroutstandingreport tbody')?.innerText.slice(0,45)])));
+      await page.screenshot({path:process.env.BOARD+'/back.png'});
+      assert.deepEqual(await read(),second);
+      assert.deepEqual(await page.evaluate(()=>$('.customer_branch_value').val()),[String(branch._id)]);
+      await page.keyboard.press('Enter');
+      await wait('#infobar-settings-sidebar-customer-details.sidebarview #history-customer-name');
+      await page.evaluate(()=>{
+        const get=PosnicPro.get;
+        PosnicPro.get=function(params,ok,fail){
+          if(params.url!=='customers/customerOutstandingReportTable')return get.apply(this,arguments);
+          PosnicPro.get=get;
+          return get.call(this,params,result=>{window.releaseBuyer=()=>ok(result);},fail);
+        };
+      });
+      await page.goBack();
+      await page.waitForFunction(()=>!!window.releaseBuyer,{timeout:6000});
+      await page.focus('.customer-report-toggle');
+      await page.evaluate(()=>window.releaseBuyer());
+      await wait(link);
+      assert.equal(await page.evaluate(()=>document.activeElement.matches('.customer-report-toggle')),true);
+      assert.deepEqual(await read(),second);
+      console.log('PASS customer report return to page two, focused buyer and no focus theft on delayed reply');
+      assert.deepEqual(await snapshot(),before);
+      return;
+    }
     if(west){
       const pick=async name=>{
         if(!await page.$('#customer-report-filters[open]'))await page.click('.customer-report-toggle');
