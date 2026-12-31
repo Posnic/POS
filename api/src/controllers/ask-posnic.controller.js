@@ -1234,6 +1234,7 @@ class AskPosnicController {
             intent: 'help',
             mode: 'directory',
             answer: 'Which sales report should I help you open?',
+            sales_grouping: true,
             suggestions: menu.suggestions,
             conversation_id,
           };

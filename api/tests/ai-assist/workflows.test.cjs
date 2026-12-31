@@ -95933,6 +95933,9 @@ test('Community sales grouping menu uses the displayed order and never claims li
  assert.match(last.answer,/Sales Report for last week.*Choose customer/s);
  assert.ok(!last.presentation&&!last.metrics&&!last.action);
  const all=await ask('Show sales by customer, employee, branch or category yesterday');
+ assert.equal(all.sales_grouping,true);
+ assert.equal(all.suggestions.length,4);
+ assert.equal(all.suggestions[3],'Show sales by category yesterday');
  const who=await post('ask',{question:'option two',conversation_id:all.conversation_id});
  assert.match(who.answer,/Employee Reports.*Yesterday/s);
  assert.ok(!who.presentation&&!who.metrics&&!who.action);
