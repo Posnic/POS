@@ -14,8 +14,8 @@ assert(
 const root = fs.mkdtempSync(
   path.join(process.env.RUNNER_TEMP, "posnic-overlay-"),
 );
-const dir = path.join(root, "installed");
-const exe = path.join(dir, "Posnic.exe");
+let dir = path.join(root, "installed");
+let exe = path.join(dir, "Posnic.exe");
 const email = "overlay@example.invalid",
   pw = "Qa!" + randomBytes(20).toString("hex") + "4";
 const shop = path.join(root, "shop"),
@@ -86,13 +86,23 @@ async function exercise(profile, version, phase) {
       profile,
     );
     let p;
-    for (let n = 0; n < 200; n++) {
+    for (let n = 0; n < 100; n++) {
       p = app
         .windows()
         .find((w) =>
           /install-wizard\.html|login\.html|dashboard\.html/.test(w.url()),
         );
       if (p) break;
+      if (n % 20 === 15) {
+        for (const page of app.windows()) {
+          const state = await page.evaluate(() => ({
+            screen: location.pathname.split("/").pop().slice(-50),
+            reason: (new URLSearchParams(location.search).get("details")||"").split("\n")[0].slice(0,140),
+            status: (document.querySelector("#status, #statusText, #errorMessage, .status-text")?.textContent||"").slice(0,160)
+          })).catch(()=>({screen:"navigating"}));
+          console.log("Startup state", phase, JSON.stringify(state).replace(/https?:[^ ]+/g,"[url]").replace(/mongodb[^ ]+/gi,"[db]"));
+        }
+      }
       await wait(1000);
     }
     assert(p);
@@ -218,7 +228,19 @@ async function exercise(profile, version, phase) {
     errorOnExist: true,
     force: false,
   });
-  await exercise(restored, "1.10.0", "rollback");
+  try {
+    await exercise(restored, "1.10.0", "rollback");
+  } catch (error) {
+    console.log("In-place rollback failed", error.name);
+    dir = path.join(root, "clean-recovery");
+    exe = path.join(dir, "Posnic.exe");
+    install("1.10.0");
+    const fallback = path.join(root, "recovery-shop");
+    fs.cpSync(snapshot, fallback, {recursive:true,force:false,errorOnExist:true});
+    await exercise(fallback, "1.10.0", "clean recovery");
+    console.log("Clean recovery verified independently");
+    throw error;
+  }
   console.log("Overlay and snapshot rollback passed");
 })().catch((e) => {
   console.error(
