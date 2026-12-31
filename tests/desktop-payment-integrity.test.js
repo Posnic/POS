@@ -645,6 +645,22 @@ test('switching discount units after editing Pay Total preserves the reduction i
   dom.window.close();
 });
 
+test('Pay Total can correct a legacy 200% discount, reduce the rate and clear it', () => {
+  const { dom, $, sales } = inlineTotal(true);
+  const input = $('#sale_pay_target');
+  input.trigger($.Event('keydown', { key: 'Escape' }));
+  $('#extraDisc').text('200');
+  sales.calculation.extraDiscoundCalculation();
+  for (const [target, expected] of [[1000, 16.67], [1080, 10], [1200, 0]]) {
+    $('#sales_new_grand_total').trigger('dblclick');
+    assert.equal(input.prop('hidden'), false);
+    input.val(String(target)).trigger('blur');
+    assert.equal(sales.extraDiscount.sale_new_tot, target);
+    assert.equal(Number(Number($('#extraDisc').text()).toFixed(2)), expected);
+  }
+  dom.window.close();
+});
+
 test('Pay Total cancels on Escape and rejects stale carts, increases and malformed values', () => {
   for (const action of ['escape', 'changed', '1300', '-100', '', '1.234']) {
     const { dom, $, sales } = inlineTotal(false);
