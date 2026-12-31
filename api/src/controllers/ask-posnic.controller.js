@@ -1377,7 +1377,14 @@ class AskPosnicController {
       }
       const checkSchedules = req.assistAccess.cloud && !requestedViews && !directions;
       if (!req.assistAccess.cloud && !req.body.checkout_draft && !directions) {
-        const instruction = schedules.managementDirections(question);
+        const instruction =
+          schedules.managementDirections(question) ||
+          (!requestedViews &&
+          !req.body.cart_review &&
+          (schedules.scheduleListFilter(question) ||
+            /^(?:show|list) (?:me )?my schedules[?.!]*$/i.test(question.trim()))
+            ? 'Check the state and next run for this outlet. I can’t verify saved schedules here.'
+            : undefined);
         if (instruction) {
           const data = {
             intent: 'help',

@@ -78048,6 +78048,57 @@ test('payment reminder questions use fresh personal status without sending, retr
  assert.match(offline.answer,/Cloud/);assert.ok(!offline.schedule_owner);
 });
 
+test('Community monitoring questions point to Cloud without exposing saved activity',async()=>{
+ const col=db.collection('ask_posnic_schedules');
+ await col.insertOne({license:String(license),user_id:String(owner),branch_id:String(branch),frequency:'daily',enabled:true,report:'purchase_increases'});
+ cloud=false;subscriptionState='community';
+ for(const question of ['what are you monitoring?','which alerts are active?','show my schedules']){
+  const reply=await ask(question);
+  assert.match(reply.answer,/Posnic Cloud.*Schedules\..*\n.*can’t verify/);
+  assert.doesNotMatch(reply.answer,/Supplier price|enabled alerts/);
+  assert.ok(!reply.presentation&&!reply.schedule_setup);
+ }
+ assert.equal(await col.countDocuments({enabled:true}),1);
+});
+
+test('Active alerts exclude ordinary digests, paused checks and schedules outside the owner and outlet',async()=>{
+ const col=db.collection('ask_posnic_schedules');
+ const personal={license:String(license),user_id:String(owner),branch_id:String(branch),frequency:'daily',enabled:true,report:'low_stock',stock_alert:true,created_at:new Date(0)};
+ await col.insertMany([personal,{...personal,stock_alert:false},{...personal,report:'stock_expiry',expiry_alert:true,stock_alert:false},
+  {...personal,report:'purchase_increases',stock_alert:false},{...personal,enabled:false},{...personal,user_id:String(cashier)},
+  {...personal,branch_id:String(otherBranch)},{...personal,license:String(new ObjectId())},{...personal,source:'messaging'}]);
+ const before=await col.find().sort({_id:1}).toArray();
+ const all=await ask('show my schedules');
+ for(const question of ['show me which alerts are active','what alerts do I have on?','are any alerts active?']){
+  const r=await ask(question);
+  assert.equal(r.intent,'schedule_management',r.answer);
+  assert.equal(r.answer,'You have 3 enabled alerts at this outlet.');
+  assert.deepEqual(r.presentation.rows,[1,2,4].map(index=>all.presentation.rows[index]));
+  assert.equal(r.schedule_setup,undefined);
+  await post('ask',{question},{bearer:staffToken,status:403});
+ }
+ assert.deepEqual(await col.find().sort({_id:1}).toArray(),before);
+});
+
+test('Monitoring overview follows saved schedule changes and keeps paused entries separate',async()=>{
+ const col=db.collection('ask_posnic_schedules');
+ const personal={license:String(license),user_id:String(owner),branch_id:String(branch),frequency:'daily',enabled:true,report:'sales'};
+ const {insertedId}=await col.insertOne({...personal});
+ await col.insertOne({...personal,report:'stockout_alert',enabled:false});
+ const active=await ask('What are you monitoring?');
+ assert.equal(active.answer,'You have 1 enabled schedule at this outlet.');
+ assert.match(active.presentation.rows[0][0],/^Sales/);
+ const paused=await ask('list paused notifications');
+ assert.equal(paused.answer,'You have 1 paused alert at this outlet.');
+ assert.match(paused.presentation.rows[0][0],/^Stockout alert/);
+ await col.updateOne({_id:insertedId},{$set:{enabled:false}});
+ const empty=await ask('what are you keeping an eye on?');
+ assert.equal(empty.answer,'You have no enabled schedules at this outlet.');
+ assert.equal(empty.presentation,undefined);
+ assert.equal((await ask('which schedules are paused?')).presentation.rows.length,2);
+ assert.equal(await col.countDocuments({enabled:true}),0);
+});
+
 test('managing saved reports returns only personal outlet counts and never schedules a change',async()=>{
  const schedules=db.collection('ask_posnic_schedules');
  const personal={license:String(license),user_id:String(owner),branch_id:String(branch),report:'sales',

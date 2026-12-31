@@ -384,7 +384,37 @@ function attentionQuery(text) {
   return null;
 }
 
+function scheduleListFilter(question) {
+  const text = question
+    .trim()
+    .toLowerCase()
+    .replace(/[?.!]+$/, '')
+    .trim()
+    .replace(/\s+/g, ' ')
+    .replace(/^(?:please |can you |could you )+/, '');
+  if (
+    /^what (?:are you (?:monitoring|watching|tracking|keeping an eye on)|(?:is|are) (?:being )?monitored)(?: for me)?(?: (?:right )?now)?$/.test(
+      text
+    )
+  )
+    return { enabled: true, alerts: false };
+  const normalized = text.replace(
+    /^are (?:any|my|any of my) (alerts|notifications|schedules|scheduled reports|reports) /,
+    '$1 are '
+  );
+  const match =
+    /^(?:(?:show(?: me)?|list|display) )?(?:(?:what|which) )?(?:(?:my|the) )?(?:(active|enabled|paused|disabled) )?(alerts|notifications|schedules|scheduled reports|reports)(?: (?:are|are currently|do i have) (active|enabled|paused|disabled|on|off))?(?: (?:right )?now)?$/.exec(
+      normalized
+    );
+  if (!match || (!match[1] && !match[3]) || (match[1] && match[3])) return;
+  return {
+    enabled: /^(active|enabled|on)$/.test(match[1] || match[3]),
+    alerts: ['alerts', 'notifications'].includes(match[2]),
+  };
+}
+
 function managementRequest(question) {
+  if (scheduleListFilter(question)) return true;
   const text = question.toLowerCase().replace(/\s+/g, ' ').trim();
   if (attentionQuery(text)) return true;
   if (
@@ -454,7 +484,7 @@ function activityQuestion(text) {
   );
 }
 
-function scheduleView(rows, question, context) {
+function scheduleView(rows, question, context, matching) {
   const zone =
     typeof context.timezone === 'string' && moment.tz.zone(context.timezone)
       ? context.timezone
@@ -495,6 +525,7 @@ function scheduleView(rows, question, context) {
   const entries = [];
   let omitted = 0;
   for (const [index, row] of rows.entries()) {
+    if (matching && !matching.has(row)) continue;
     const label = monitors.get(row.report)?.label || reportLabels.get(row.report) || 'Other report';
     const cadence =
       FREQUENCIES.has(row.frequency) || row.frequency === 'watch' ? row.frequency : 'unknown';
@@ -827,6 +858,7 @@ async function managementSummary(context, question = '') {
       link: '#/settings/ai',
       schedule_owner: { branch_id: context.branchId, user_id: context.userId },
     };
+  const filter = scheduleListFilter(question);
   const rows = await list(context, true, {
     _id: 0,
     report: 1,
@@ -835,11 +867,36 @@ async function managementSummary(context, question = '') {
     last_status: 1,
     next_run_at: 1,
     run_phase: 1,
+    ...(filter?.alerts ? { stock_alert: 1, expiry_alert: 1 } : {}),
     'activity.at': 1,
     'activity.status': 1,
     'activity.usage.duration_ms': 1,
     'activity.usage.model_calls': 1,
   });
+  if (filter) {
+    const matching = new Set(
+      rows.filter(
+        (row) =>
+          row.enabled === filter.enabled &&
+          (!filter.alerts ||
+            monitors.get(row.report)?.conditional ||
+            (row.report === 'low_stock' && row.stock_alert === true) ||
+            (row.report === 'stock_expiry' && row.expiry_alert === true))
+      )
+    );
+    const state = filter.enabled ? 'enabled' : 'paused';
+    const type = filter.alerts ? 'alert' : 'schedule';
+    const label = type + (matching.size === 1 ? '' : 's');
+    const answer =
+      'You have ' + (matching.size || 'no') + ' ' + state + ' ' + label + ' at this outlet.';
+    return {
+      intent: 'schedule_management',
+      answer,
+      link: '#/settings/ai',
+      schedule_owner: { branch_id: context.branchId, user_id: context.userId },
+      ...(matching.size ? { presentation: scheduleView(rows, question, context, matching) } : {}),
+    };
+  }
   const mode = attentionQuery(question);
   if (mode)
     return {
@@ -2412,6 +2469,7 @@ module.exports = {
   monitors,
   managementRequest,
   managementDirections,
+  scheduleListFilter,
   managementSummary,
   reminderQuestion,
   reminderFollowUp,
