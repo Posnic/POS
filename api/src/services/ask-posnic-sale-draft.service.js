@@ -470,7 +470,7 @@ async function resolveItems(model, linesText, channel, picker = false) {
   return Array.from(selected.values());
 }
 
-function catalogLine(item, qty, checkout, requireStock, customerPricing, today) {
+function catalogLine(item, qty, checkout, requireStock, customerPricing, today, channel) {
   const line = snapshot(item, qty);
   if (checkout) {
     if (String(item.open_price) === 'true' || line.unit_price === 0)
@@ -486,8 +486,13 @@ function catalogLine(item, qty, checkout, requireStock, customerPricing, today) 
           `Check the recorded stock for ${line.item_name} before checkout.`
         );
       // The posting service permits negative inventory only with an explicit boolean true.
-      if (item.negative_stock !== true && stock < qty)
-        throw new InsufficientStockError(`There is not enough stock for ${qty} × ${line.item_name}.`);
+      // Unpaid tableside tickets retain their existing explicit stock restriction.
+      const restrict =
+        channel === 'pos' ? item.negative_stock !== true : String(item.negative_stock) === 'false';
+      if (restrict && stock < qty)
+        throw new InsufficientStockError(
+          `There is not enough stock for ${qty} × ${line.item_name}.`
+        );
     }
     if (customerPricing?.priceList) {
       const price = require('./pricing-authority').resolve({ product: item, ...customerPricing });
@@ -545,7 +550,7 @@ async function prepare(
   const today = checkout && requireStock ? outletDay(branch) : null;
   const lines = [];
   for (const { item, qty } of selected) {
-    lines.push(catalogLine(item, qty, checkout, requireStock, customerPricing, today));
+    lines.push(catalogLine(item, qty, checkout, requireStock, customerPricing, today, channel));
   }
   const parsed = math.normalizeLines(lines, 'sales draft');
   if (parsed.error) throw new Error(parsed.error);
