@@ -85,13 +85,13 @@ test('invoice collections reconcile as receipts without counting another sale', 
   s.dom.window.close();
 });
 
-test('invoice counter preserves the same payment and session for a retry only', () => {
+test('invoice counter checks the original receipt across drawer changes before taking another payment', () => {
   const s = screen(), w = s.dom.window;
   const invoice = read('frontend/static/script/js/modules/js/invoices.js');
   s.$('body').append(read('frontend/modules/invoices.html'));
   w.PosnicPro.post = (...args) => s.writes.push(args);
   w.PosnicPro.alert = () => {};
-  w.eval('PosnicPro.invoices = {' + invoice.slice(invoice.indexOf('    payOpen: function'),invoice.indexOf('    /* From the quote page:')) + '};');
+  w.eval(invoice);
   const ui = w.PosnicPro.invoices;
   ui._current = {_id:'invoice',balance:50,payment_revision:2};
   ui._booked = () => true;
@@ -107,13 +107,25 @@ test('invoice counter preserves the same payment and session for a retry only', 
   s.writes[0][2]({responseText:''});
   s.storage.set('cash_register_id','drawer-B');
   ui.payConfirm();
-  assert.deepEqual(JSON.parse(s.writes[1][0].data),body);
+  const check = { request_id: body.request_id, register_id: 'drawer-A' };
+  assert.equal(s.writes[1][0].url, 'invoices/invoice/payment-status');
+  assert.deepEqual(JSON.parse(s.writes[1][0].data),check);
   s.writes[1][2]({responseText:''});
+  ui.payClose();
   ui.payOpen();
   ui.payConfirm();
-  const next = JSON.parse(s.writes[2][0].data);
+  assert.equal(s.writes[2][0].url, 'invoices/invoice/payment-status');
+  assert.deepEqual(JSON.parse(s.writes[2][0].data),check);
+  s.writes[2][1]({ type:'success', data:{ amount:15 } });
+  ui._current = { _id:'invoice', balance:35, payment_revision:3 };
+  ui.payOpen();
+  ui.payConfirm();
+  assert.equal(s.writes[3][0].url, 'invoices/invoice/payment');
+  const next = JSON.parse(s.writes[3][0].data);
   assert.notEqual(next.request_id,body.request_id);
   assert.equal(next.register_id,'drawer-B');
+  assert.equal(next.amount,35);
+  assert.equal(next.payment_revision,3);
   w.close();
 });
 
