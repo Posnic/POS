@@ -584,6 +584,9 @@ test('percentage bill discount prints the rate and subtracts money only once', (
         const raw = win.PosnicPro.receiptData(html);
         assert.equal(raw.discount, 200);
         assert.equal(raw.discountPercent, 16.67);
+        assert.equal(raw.percentageAmount, 200);
+        const mixed = require('../src/escpos-receipt').renderSale({ ...raw, discount: 250 }).toString('latin1');
+        assert.match(mixed, /Discount[^\n]*50[\s\S]*Discount \(16\.67%\)[^\n]*200/);
         assert.match(require('../src/escpos-receipt').renderSale(raw).toString('latin1'), /Discount \(16\.67%\)[^\n]*200/);
     }
     dom.window.close();

@@ -404,7 +404,9 @@ PosnicPro.receiptLogo = function (paperWidth) {
         if (!Number.isInteger(digits) || digits < 0 || digits > 4) digits = 2;
 
         // Separate the rate from the monetary value before reading legacy label/value pairs.
-        var rate = Number($root.find('[data-bill-rate]').first().attr('data-bill-rate'));
+        var rateLabel = $root.find('[data-bill-rate]').first();
+        var rate = Number(rateLabel.attr('data-bill-rate'));
+        var percentageAmount = Math.abs(amountOf(rateLabel.closest('.row').find('.invoice-footer-value, .invoice-footer-valuew').eq(1)));
         $root.find('[data-bill-rate]').remove();
         var pairs = footerPairs($root);
 
@@ -530,7 +532,7 @@ PosnicPro.receiptLogo = function (paperWidth) {
             subTotal: num(subTotal),
             taxes: taxes.map(function (p) { return { label: p.label, amount: num(p) }; }),
             discount: discount,
-            ...(rate > 0 && rate <= 100 ? { discountPercent: Number(rate.toFixed(2)) } : {}),
+            ...(rate > 0 && rate <= 100 ? { discountPercent: Number(rate.toFixed(2)), percentageAmount: percentageAmount } : {}),
             roundOff: num(roundOff),
             total: num(total),
             change: num(change),

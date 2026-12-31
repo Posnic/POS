@@ -933,7 +933,10 @@ function renderSale(sale, options = {}, renderer) {
   if (sale.discount) {
     const rate = Number(sale.discountPercent);
     const suffix = rate > 0 && rate <= 100 ? ' (' + Number(rate.toFixed(2)) + '%)' : '';
-    r.pair('Discount' + suffix, '-' + money(sale.discount));
+    const extra = Number(sale.percentageAmount);
+    const split = suffix && extra > 0 && sale.discount > extra;
+    if (split) r.pair('Discount', '-' + money(sale.discount - extra));
+    r.pair('Discount' + suffix, '-' + money(split ? extra : sale.discount));
   }
   if (sale.roundOff) r.pair('Round off', money(sale.roundOff));
 
