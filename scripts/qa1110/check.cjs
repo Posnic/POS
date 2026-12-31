@@ -108,6 +108,12 @@ async function exercise(profile, version, phase) {
       await click("#view_items_page");
       const row = p.locator('tr:visible:has-text("QA0539 Bowl")').first();
       await row.waitFor();
+      console.log("First inventory render", (await row.innerText()).replace(/\s+/g," "));
+      try {
+        await row.filter({hasText:/\b3\s*qty/i}).waitFor({timeout:30000});
+      } finally {
+        console.log("Inventory balance", (await row.innerText()).replace(/\s+/g," "));
+      }
       assert(/\b3\s*qty/i.test(await row.innerText()));
       await click("#v-pills-dashboard-tab");
       await click('a[href="#/sales"]:visible');
