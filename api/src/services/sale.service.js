@@ -2004,7 +2004,10 @@ const processSale = async (
         if (!isTracked || doc.negative_stock === true) continue;
         const key = String(doc._id);
         const request = stockRequests.get(key) || { doc, quantity: 0, itemName: '' };
-        request.quantity += qty;
+        request.quantity =
+          context.counterCheckout && saleProcess === 'Hold' && !extensionStock
+            ? require('../helpers/selling-units').stockBalance(request.quantity, qty)
+            : request.quantity + qty;
         request.itemName = request.itemName || item.item_name || doc.name || '';
         stockRequests.set(key, request);
       }
