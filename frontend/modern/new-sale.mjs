@@ -571,7 +571,11 @@ export function mountSale(root, { stockEntry, quickSale, loadSaleGuides, loadBas
         on(input,'blur',()=>{ customerIntent=undefined; });
         on(window,'blur',()=>{ customerIntent=undefined; });
         on(picker,'keydown',event=>{
-            if(event.repeat || event.isComposing)return;
+            if(event.isComposing)return;
+            if(event.repeat){
+                if(event.key==='Enter')event.preventDefault();
+                return;
+            }
             // A filled search input otherwise consumes Escape to clear its text
             // and leaves the scanner trapped inside the customer picker.
             if(event.key==='Escape'){
@@ -579,8 +583,8 @@ export function mountSale(root, { stockEntry, quickSale, loadSaleGuides, loadBas
                 cancelLookup();
                 return;
             }
+            if(event.altKey || event.ctrlKey || event.metaKey || event.shiftKey)return;
             if((event.key==='PageDown' || event.key==='PageUp') &&
-                !event.altKey && !event.ctrlKey && !event.metaKey && !event.shiftKey &&
                 (event.target===input || results.contains(event.target))){
                 const destination=results.querySelector('[aria-keyshortcuts="'+event.key+'"]');
                 if(destination){
@@ -591,17 +595,19 @@ export function mountSale(root, { stockEntry, quickSale, loadSaleGuides, loadBas
                 return;
             }
             const options=[...results.querySelectorAll('button')];
-            // A fast Down press may arrive before the debounce or the response.
-            // Move focus only. Never attach a customer before seeing the row.
-            if(event.target===input && pendingCustomer && event.key==='ArrowDown' &&
-                !event.altKey && !event.ctrlKey && !event.metaKey && !event.shiftKey){
+            // Count deliberate moves while a typed lookup is in flight.
+            // Zero means the operator moved back to search. Never turn a
+            // queued arrow sequence into permission to select a customer.
+            if(event.target===input && pendingCustomer &&
+                (event.key==='ArrowDown' || event.key==='ArrowUp')){
                 event.preventDefault();
-                customerIntent='focus';
+                const position=typeof customerIntent==='number'?customerIntent:0;
+                customerIntent=Math.max(0,position+(event.key==='ArrowDown'?1:-1));
                 clearTimeout(timer);
                 lookupNow?.();
             } else if(event.target===input && event.key==='Enter' && pendingCustomer){
                 event.preventDefault();
-                if(customerIntent!=='focus')customerIntent='select';
+                if(pendingCustomer==='typed' && typeof customerIntent!=='number')customerIntent='select';
                 clearTimeout(timer);
                 lookupNow?.();
             } else if(event.target===input && event.key==='Enter' && options.length===1 && input.value.trim() && !options[0].dataset.customerPage){
@@ -628,8 +634,8 @@ export function mountSale(root, { stockEntry, quickSale, loadSaleGuides, loadBas
             results.append(status);
             results.scrollTop=0;
             // Enter can accept a unique typed match, never a browse or paging result.
-            pendingCustomer=Boolean(query) && page===1;
-            if(focusFirst)customerIntent='focus';
+            pendingCustomer=focusFirst?'page':query && page===1?'typed':false;
+            if(focusFirst)customerIntent=1;
             lookupNow=async()=>{
                 lookupNow=undefined;
                 try {
@@ -676,8 +682,10 @@ export function mountSale(root, { stockEntry, quickSale, loadSaleGuides, loadBas
                     if(more)rows.append(pageButton(t('lang_next_page','Next page'),page+1));
                     if(!matches.length && (query || page>1))rows.append(t('lang_no_matching_customers','No matching customers'));
                     status.replaceWith(rows);
-                    if(customerIntent==='focus' && document.activeElement===input)results.querySelector('.customer-result')?.focus();
-                    else if(customerIntent==='select' && matches.length===1 && !more && document.activeElement===input &&
+                    if(typeof customerIntent==='number' && customerIntent>0 && document.activeElement===input){
+                        const people=results.querySelectorAll('.customer-result');
+                        if(people.length)people[Math.min(customerIntent,people.length)-1].focus();
+                    } else if(customerIntent==='select' && matches.length===1 && !more && document.activeElement===input &&
                         input.value.trim()===query)select(matches[0]);
                 } catch {
                     if(token===generation && !life.signal.aborted && picker.open){

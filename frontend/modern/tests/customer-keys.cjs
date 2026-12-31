@@ -48,13 +48,47 @@ module.exports=async function customerKeys(page){
     };
     const reply=async(text,...names)=>{
         const request=pending.get(text);
+        pending.delete(text);
         const response=page.waitForResponse(r=>r.request()===request,{timeout:5000});
-        const suggestions=names.map((name,index)=>({name,id:String(index+1).padStart(24,'0')}));
-        await request.respond({status:200,contentType:'application/json',body:JSON.stringify({suggestions})});
+        const base=(Number(new URL(request.url()).searchParams.get('page')||1)-1)*12;
+        const suggestions=names.map((name,index)=>({name,id:String(base+index+1).padStart(24,'0')}));
+        await request.respond({status:200,contentType:'application/json',body:JSON.stringify({suggestions,more:text==="fast-down" && names.length===12})});
         await (await response).text();
     };
     const original=await page.$eval('#choose-customer',e=>e.textContent);
     await find();
+    await query('fast-down','ArrowDown');
+    await press('ArrowDown');
+    await reply('fast-down',...Array.from({length:12},(_,i)=>'Buyer '+(i+1)));
+    await page.waitForSelector('#customer-picker .customer-result:focus',{timeout:5000});
+    assert.equal(await page.evaluate(()=>document.activeElement.textContent),'Buyer 2');
+    await press('PageDown');
+    await press('ArrowDown');
+    const deadline=Date.now()+5000;
+    while(!pending.has('fast-down')){
+        if(Date.now()>deadline)throw Error('No customer page request');
+        await new Promise(resolve=>setTimeout(resolve,10));
+    }
+    assert.equal(new URL(pending.get('fast-down').url()).searchParams.get('page'),'2');
+    await page.keyboard.down('Enter');
+    try{
+        await reply('fast-down','Buyer 13','Buyer 14','Buyer 15');
+        await page.waitForSelector('#customer-picker .customer-result:focus',{timeout:5000});
+        assert.equal(await page.evaluate(()=>document.activeElement.textContent),'Buyer 14');
+        // A held key must not activate the newly focused customer.
+        await page.keyboard.down('Enter');
+    }finally{await page.keyboard.up('Enter');}
+    assert.ok(await page.$('#customer-picker[open] .customer-result:focus'));
+    assert.equal(await page.$eval('#choose-customer',e=>e.textContent),original);
+    console.log('STATE rapid arrows reached customers 2 and 14 without selecting on held Enter');
+    await page.focus(input);
+    await query('stay','ArrowDown');
+    await press('ArrowUp');
+    await press('Enter');
+    await reply('stay','Unselected');
+    await page.waitForSelector('#customer-picker .customer-result',{timeout:5000});
+    assert.ok(await active());
+    assert.equal(await page.$eval('#choose-customer',e=>e.textContent),original);
     await query('inspect','ArrowDown');
     await press('Enter');
     await reply('inspect','Inspect');
