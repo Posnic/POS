@@ -21,6 +21,10 @@ module.exports = async function outstandingCustomers(page, db) {
  rows.push({...rows[0],type:'out',pending:0,amount:2,updated_date:new Date()});
  const west=await db.collection('branches').findOne({branch_name:'West Market'});
  if(west)rows.push({...rows[0],branch_id:west._id,customer_id:new ObjectId(),customer_name:'West buyer',pending:9});
+ if(process.argv.includes('--outstanding-scale')){
+   const north=await db.collection('branches').findOne({branch_name:'North Arcade 10'});
+   rows.push({...rows[0],branch_id:north._id,customer_id:new ObjectId(),customer_name:'North buyer',pending:11});
+ }
  await ledger.insertMany(rows);
  const snapshot=()=>ledger.find().sort({_id:1}).toArray();
  const before=await snapshot();
@@ -142,6 +146,82 @@ module.exports = async function outstandingCustomers(page, db) {
         await page.waitForFunction(label=>document.querySelector('#customer-report-filters .select2-results__option--highlighted')?.textContent.trim()===label,{timeout:4000},name);
         await page.keyboard.press('Enter');
       };
+      if(process.argv.includes('--outstanding-scale')){
+        const panel='#customer-report-filters';
+        const input=panel+' .select2-search__field';
+        const list=panel+' .select2-results__option';
+        const options=()=>page.evaluate(selector=>Array.from(document.querySelectorAll(selector),el=>el.textContent.trim()),list);
+        const capture=async name=>{if(process.env.BOARD)await page.screenshot({path:process.env.BOARD+'/'+name+'.png'});};
+        await page.click('.customer-report-toggle');
+        await wait(panel+'[open] .select2-selection');
+        await page.click(panel+' .select2-selection');
+        await wait(list);
+        const choices=await options();
+        console.log('STATE branches',choices.length,choices.slice(0,3));
+        await capture('browse');
+        await page.focus(input);
+        await page.keyboard.type('aRCaDe 1');
+        await page.waitForFunction(s=>document.querySelectorAll(s).length===1,{timeout:4500},list);
+        assert.deepEqual(await options(),['North Arcade 10']);
+        await page.keyboard.press('Escape');
+        assert.deepEqual(await read(),second);
+        assert.equal(requests.length,2);
+        assert.equal(choices.length,12);
+        const others=()=>page.evaluate(()=>Array.from(document.querySelectorAll('select.load-branch'),el=>$(el).val()));
+        const beforeOthers=await others();
+        const openMenu=async()=>{
+          if(!await page.$(panel+'[open]'))await page.click('.customer-report-toggle');
+          if(!await page.$(list))await page.click(panel+' .select2-selection');
+          await wait(list);
+          await page.focus(input);
+        };
+        await openMenu();
+        await page.keyboard.type('aRcAdE');
+        await page.waitForFunction(s=>document.querySelectorAll(s).length===10,{timeout:5000},list);
+        await page.keyboard.press('ArrowDown');
+        await page.keyboard.press('ArrowUp');
+        await page.keyboard.type(' 1');
+        await page.waitForFunction(s=>document.querySelectorAll(s).length===1,{timeout:5000},list);
+        await page.keyboard.press('Enter');
+        const due=amount=>page.waitForFunction(a=>$('.customer_outstanding_overalldue').first().text()===a,{timeout:7500},amount);
+        await due('-32.00');
+        await page.click(panel+' [data-outlets="all"]');
+        await due('-41.00');
+        await capture('all');
+        assert.equal(await page.$eval('#customer_branch_value',el=>el.selectedOptions.length),12);
+        assert.match(await page.$eval(panel+' .customer-outlet-count',el=>el.textContent),/12 \/ 12$/);
+        await page.setViewport({width:1024,height:768});
+        await page.waitForFunction(()=>innerWidth===1024);
+        await page.click(panel+' footer button.btn-primary');
+        await page.waitForSelector(panel,{hidden:true,timeout:5000});
+        await capture('small');
+        const bounds=await page.evaluate(()=>{
+          const el=document.querySelector('#view_customeroutstandingreport').parentElement;
+          return [el.clientWidth,el.scrollWidth,$('#customerreport_daterange:visible').length,$('#customerreport_new .lf-applied').text().trim()];
+        });
+        console.log('STATE bounds',bounds);
+        assert.equal(bounds[0],bounds[1]);
+        assert.equal(bounds[2],0);
+        assert.match(bounds[3],/12/);
+        assert.doesNotMatch(bounds[3],/Today/);
+        await page.click('.customer-report-toggle');
+        await wait(panel+'[open] .select2-selection');
+        assert.ok(await page.$eval(panel,el=>el.scrollWidth<=el.clientWidth+1));
+        await page.click(panel+' [data-outlets="clear"]');
+        await due('—');
+        assert.deepEqual((await read()).rows,[]);
+        await openMenu();
+        const items=await page.$$(list);
+        await items[(await options()).indexOf('West Market')].click();
+        await due('-9.00');
+        assert.deepEqual((await read()).rows.map(row=>row[1]),['West buyer']);
+        assert.deepEqual(await others(),beforeOthers);
+        assert.equal(await page.evaluate(()=>PosnicPro.local.get('branch_id_set')),String(branch._id));
+        assert.deepEqual(await snapshot(),before);
+        assert.equal(requests.length,5);
+        console.log('PASS 12 outlets, browse, partial search, Escape, arrows, Enter, all, clear, mouse, other reports unchanged');
+        return;
+      }
       if(process.argv.includes('--outstanding-export')){
         const fs=require('node:fs'),path=require('node:path');
         const target=process.env.BOARD;

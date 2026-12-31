@@ -11,6 +11,15 @@ exports.seed=async function(db){
     }
     const west=(await branches.insertOne({...bakery,_id:undefined,branch_name:'West Market',sales_prefix:'W',...(process.argv.includes('--outstanding-customers')?{}:{currency:'€',currency_code:'EUR',country:'DE'})})).insertedId;
     await db.collection('users').updateOne({username:'bakery'},{$push:{branch_access:{branch_id:west,branch_name:'West Market'}}});
+    if(process.argv.includes('--outstanding-scale')){
+        const access=[];
+        for(let n=1;n<=10;n++){
+            const branch_name='North Arcade '+String(n).padStart(2,'0');
+            const branch_id=(await branches.insertOne({...bakery,_id:undefined,branch_name,sales_prefix:'N'+n})).insertedId;
+            access.push({branch_id,branch_name});
+        }
+        await db.collection('users').updateOne({username:'bakery'},{$push:{branch_access:{$each:access}}});
+    }
     const source=await db.collection('items').findOne({name:'Croissant'});
     await db.collection('items').insertOne({...source,_id:undefined,name:'Dark chocolate',item_name:'Dark chocolate',itemid:'DCH',branch_id:west,branch_access:[{branch_id:west}]});
     for(const payment_field of ['Cash','Card','UPI'])await db.collection('payment_method').insertOne({license,branch_id:west,payment_field,enabled:true});

@@ -6,6 +6,7 @@ PosnicPro.customerreport = {
         PosnicPro.listFilter.reportPersonPicker('customer', function (field, select) {
             PosnicPro.listFilter.entityPicker(field, 'customers', select);
         });
+        PosnicPro.customerroot.branchActions();
         PosnicPro.HideSideBarModal();
         $(".vertical-layout").removeClass("toggle-menu");
         $(".vertical-menu li a").removeClass("active");
@@ -38,7 +39,7 @@ PosnicPro.customerreport = {
         }
     },
     customerreportTable: function (type) {
-        $('#customerreport_daterange').removeClass('flatpickr-disabled');
+        $('#customerreport_daterange').removeClass('flatpickr-disabled').find('.report-period').triggerHandler('reportPeriodChanged');
         var branchId = $(".customer_branch_value").val().toString();
         if (branchId !== '') {
             var loader = $(".loader-customer-report");
@@ -176,6 +177,7 @@ PosnicPro.customeroutstandingreport = {
         PosnicPro.listFilter.reportPersonPicker('customer', function (field, select) {
             PosnicPro.listFilter.entityPicker(field, 'customers', select);
         });
+        PosnicPro.customerroot.branchActions();
         PosnicPro.HideSideBarModal();
         $(".vertical-layout").removeClass("toggle-menu");
         $(".vertical-menu li a").removeClass("active");
@@ -263,7 +265,7 @@ PosnicPro.customeroutstandingreport = {
         },function(){ if (finish()) unavailable(); });
     },
     customeroutstandingreportTable: function (type) {
-        $('#customerreport_daterange').addClass('flatpickr-disabled');
+        $('#customerreport_daterange').addClass('flatpickr-disabled').find('.report-period').triggerHandler('reportPeriodChanged');
         var branchId = ($(".customer_branch_value").val() || []).toString();
         const table = $('#view_customeroutstandingreport');
         const read = {};
@@ -415,6 +417,44 @@ PosnicPro.customeroutstandingreport = {
 };
 
 PosnicPro.customerroot = {
+    // Report filters are independent of the active till and of other report forms.
+    branchActions: function () {
+        const field = $('#customer_branch_value');
+        const panel = $('#customer-report-filters');
+        const footer = panel.find('footer');
+        if (!footer.length || footer.find('[data-outlets]').length) return;
+        const controls = $('<div class="customer-outlet-actions">').prependTo(footer);
+        const count = $('<span role="status" id="customer-outlet-count" class="customer-outlet-count">').appendTo(controls);
+        function action(value, label) {
+            return $('<button type="button" class="btn btn-sm btn-light">').attr('data-outlets',value)
+                .text(label).appendTo(controls).on('click',function(){
+                    field.select2('close');
+                    field.val(value === 'all' ? field.find('option').map(function(){return this.value;}).get() : []).trigger('change');
+                    $('#customerreport_new table').data('current_page',1);
+                    $('#change_customer_view').trigger('click');
+                    field.next('.select2').find('.select2-search__field').trigger('focus');
+                });
+        }
+        const all = action('all',PosnicPro.i18n.t('lang_select_all','Select all'));
+        const clear = action('clear',PosnicPro.i18n.t('lang_clear_all','Clear all'));
+        function refresh(){
+            const size = field.find('option').length;
+            const selected = field.find(':selected').length;
+            controls.prop('hidden',size < 2);
+            const labels = field.find(':selected').map(function(){return this.text;}).get();
+            const caption = selected === size ? PosnicPro.i18n.t('lang_report_all','All') :
+                labels.length > 2 ? labels.slice(0,2).join(', ') + ' +' + (labels.length-2) : labels.join(', ');
+            count.text((caption ? caption + ' · ' : '') + selected + ' / ' + size).attr('title',labels.join(', '));
+            all.prop('disabled',selected === size);
+            clear.prop('disabled',!selected);
+            field.next('.select2').find('.select2-search__field').attr({
+                'aria-label':panel.find('label[for="customer_branch_value"]').text().trim(),
+                'aria-describedby':'customer-outlet-count'
+            });
+        }
+        field.on('change.customerOutlets',refresh);
+        refresh();
+    },
     viewPage: function (index) {
         var type = $(index).data('id');
         if (type === 'tableView') {

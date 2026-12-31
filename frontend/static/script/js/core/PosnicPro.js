@@ -676,7 +676,9 @@ PosnicPro = {
                     $('<button type="button" class="btn btn-sm btn-light">').text(caption).append('<span class="lf-chip-remove" aria-hidden="true">×</span>')
                         .attr('aria-label','Remove '+caption).appendTo(quick).on('click',clear);
                 }
-                if (label && label !== 'All Time') chip(label,function(){ period.triggerHandler('reportClear'); });
+                if (label && label !== 'All Time' && !period.closest('#customerreport_daterange.flatpickr-disabled').length) {
+                    chip(label,function(){ period.triggerHandler('reportClear'); });
+                }
                 var customer = bar.find('#view_customer_report_input,#view_user_report_input,#view_supplier_report_input,#view_category_report_input');
                 if (customer.length && bar.find('.customers_input_id,.users_input_id,.suppliers_input_id,.categories_input_id').val()) {
                     chip(customer.val(), function () { customer.val('').trigger('input'); });
@@ -697,9 +699,14 @@ PosnicPro = {
                 }
                 bar.find('.tb_filter select').each(function() {
                     var field = $(this), selected = field.find('option:selected'), options = field.find('option');
-                    if (field.hasClass('load-branch')) {
-                        var branches = options.filter(function(){return this.value && !this.name;});
-                        if (branches.length < 2 || selected.length === branches.length || !selected.length) return;
+                    if (field.is('.load-branch, #customer_branch_value')) {
+                        var branches = options.filter(function(){return this.value && !this.hasAttribute('name');});
+                        if (branches.length < 2) return;
+                        if (field.is('#customer_branch_value') && selected.length === branches.length) {
+                            $('<span class="customer-outlet-count">').text(PosnicPro.i18n.t('lang_newbranch_title','Branch') +
+                                ' · ' + PosnicPro.i18n.t('lang_report_all','All') + ' (' + selected.length + ')').appendTo(quick);
+                        }
+                        if (selected.length === branches.length || !selected.length) return;
                         chip(selected.map(function(){return this.text;}).get().join(', '),function(){
                             field.val(branches.map(function(){return this.value;}).get()).trigger('change');
                             applyChoices();
