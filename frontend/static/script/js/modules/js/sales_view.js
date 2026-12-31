@@ -573,6 +573,7 @@ PosnicPro.sales.view = {
                     $('#extraDisc').text(0);
                     $('#extraDisc').editable('setValue', 0);
                 }
+                PosnicPro.sales.syncNotesCellSpan?.();
                 $('#extraDisc').prop('disabled', false);
                 $('#extraDisc').removeClass('extraDisc');
                 if (data.sale_process === 'Add' || data.sale_process === 'Edit' || data.sale_process === 'Hold' || data.sale_process === 'PartialReturn' || data.sale_process === 'KOT') {
@@ -752,6 +753,7 @@ PosnicPro.sales.view = {
                     $('#extraDisc').text(0);
                     $('#extraDisc').editable('setValue', 0);
                 }
+                PosnicPro.sales.syncNotesCellSpan?.();
                 if (data.discount_amount > 0) {
                     $('#salesReturnSign').html('$');
                     $("#sales_return_discountpercent").html(data.discount_amount);
