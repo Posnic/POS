@@ -774,6 +774,14 @@ function parse(question) {
         /\s+(?:with )?(?:selling )?price\s*(?:of |is |[:=]\s*)?(?=(?:rs\.?|inr|₹|\d))/i,
         ' price '
       );
+  // A field and amount alone must never resolve "buying" or "the selling" as an item.
+  // The normal previous-item lookup requests an SKU if there is no current product.
+  const fieldOnly =
+    !taxSuffix &&
+    /^(?:please )?(?:make|set|change|edit|update) (?:the )?((?:selling|retail|sale|purchase|buying|cost) price|(?:selling|retail|purchase|buying) rate|(?:unit |purchase )?cost) (?:to |at )?((?:[a-z]{3}|rs\.?|[₹$€£])?\s*\d{1,8}(?:\.\d{1,4})?(?:\s*(?:rs\.?|inr|rupees?))?)[.!]?$/i.exec(
+      text
+    );
+  if (fieldOnly) return namedPriceRequest('set its ' + fieldOnly[1] + ' to ' + fieldOnly[2]);
   // Treat an unspecified product as a missing target, never as a literal catalog name.
   const fieldRequest =
     /^(?:please )?(?:edit|update|change|set|modify|revise) (?:the )?(?:(?:item|product) )?(selling price|retail price|sale price|price|purchase cost|unit cost|purchase price|buying price|cost price|cost)(?: (?:of|for|on) (?:(?:(?:a|an|the|one|particular|specific|single) )*(?:item|product)|sku ([\w-]{1,64})))?(?: to ((?:(?:[a-z]{3}|rs\.?|[₹$€£])\s*)?\d{1,8}(?:\.\d{1,4})?))?[.!]?$/i.exec(

@@ -95216,3 +95216,35 @@ test('directions for products running out stay distinct from the current outlet 
  assert.equal(list.intent,'low_stock');
  assert.match(list.answer,/Lemon Tea/);
 });
+
+test('standalone selling price and buying price follow the checked SKU even when field names exist as products',async()=>{
+ const id=await item('CAN',{name:'Coke',selling_price:40,company_price:26,available_quantity:17});
+ const decoys=await Promise.all(['buying','the selling'].map((name,i)=>item('D'+i,{name,selling_price:12,company_price:7})));
+ const read=async key=>{const row=await db.collection('items').findOne({_id:key});return [row.selling_price,row.company_price,row.available_quantity]};
+ const check=await ask('Do we sell Coke?');
+ const chat=question=>post('ask',{question,conversation_id:check.conversation_id});
+ const price=await chat('make the selling price 45');
+ assert.equal(price.catalog_kind,'price',price.answer);
+ assert.match(price.answer,/Coke.*40 to INR 45/);
+ assert.deepEqual(await read(id),[40,26,17]);
+ assert.equal((await post('reviews/'+price.proposal+'/confirm')).itemId,String(id));
+ assert.deepEqual(await read(id),[45,26,17]);
+ await chat('Do we have Coke already?');
+ const cost=await chat('set buying price to 30rs');
+ assert.equal(cost.catalog_kind,'cost',cost.answer);
+ assert.match(cost.answer,/Coke.*26 to INR 30/);
+ assert.deepEqual(await read(id),[45,26,17]);
+ assert.equal((await post('reviews/'+cost.proposal+'/confirm')).itemId,String(id));
+ assert.deepEqual(await read(id),[45,30,17]);
+ for(const key of decoys)assert.deepEqual((await read(key)).slice(0,2),[12,7]);
+ assert.equal(await db.collection('sales').countDocuments(scope),0);
+ assert.equal(await db.collection('purchases').countDocuments(scope),0);
+});
+
+test('a buying price without a checked product requests an item before any edit',async()=>{
+ await item('AMB',{name:'buying',selling_price:40});
+ const reply=await ask('set buying price to 30rs');
+ assert.equal(reply.intent,'catalog_price_input',reply.answer);
+ assert.ok(!reply.proposal);
+ assert.match(reply.answer,/SKU/i);
+});
