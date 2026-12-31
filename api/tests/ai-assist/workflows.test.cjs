@@ -14212,6 +14212,7 @@ if(process.env.ASSIST_SHEET_UX)test('Chat attachment preserves shelf labels only
     const errors=await require('./responsive-checkout.cjs').openTill(page,url,{width:1280,height:800},
       {headers:{authorization:'Bearer '+token,'x-branch-id':String(branch),'content-type':'application/json'}});
     const panel=await page.$('#ai-assist-chat'),file=path.join(dir,'Shelf-'+action+'.csv');
+    await page.waitForSelector('#ai-assist-chat [data-do=attach]:not([aria-disabled="true"]):not(:disabled)',{visible:true});
     const revised=phone.replace('Rack 5 / Shelf 2','Bin 7').replace('23499','23500');
     fs.writeFileSync(file,action==='duplicate'?header+',stock_locations\n'+phone+',Other':header+'\n'+(action==='create'?phone:revised));
     await (await panel.$('input[type=file]')).uploadFile(file);
