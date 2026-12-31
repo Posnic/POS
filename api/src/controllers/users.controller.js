@@ -839,6 +839,7 @@ class UsersController extends BaseController {
       return res.status(200).json({
         type: 'success',
         message: 'successfully loaded',
+        categoryTiles: this.checkPermission('category', 'read', user),
         data: access,
       });
     } catch (error) {
