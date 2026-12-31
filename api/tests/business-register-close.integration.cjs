@@ -1285,6 +1285,10 @@ test('active register and reprint share the outlet calendar, including nested sa
   const sale = { date: sold, register_paymentmode: 'Cash', register_amount: 42 };
   await rows.updateOne(key, { $set: { register_opendate: opened, register_sales: [sale] } });
   const shift = await rows.findOne(key);
+  const RegisterModel = require('../src/models/register.model');
+  const model = new RegisterModel();
+  f.repository.model.fields = model.fields;
+  f.repository.model.getSelectFields = model.getSelectFields.bind(model);
   f.repository.model.timeZone = 'America/New_York';
   const active = await f.repository.cashRegisterOpenManualModel(String(shift.register_id));
   assert.equal(active.data.register_opendate, '12/25/2026 10:20 pm');
