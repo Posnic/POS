@@ -282,6 +282,7 @@
     "src/models/branch.model.js"
   ],
   "Branch access required": [
+    "src/models/receiving.model.js",
     "src/routes/wording.routes.js"
   ],
   "Branch added successfully": [
@@ -2265,6 +2266,9 @@
   ],
   "Session filter debug completed": [
     "src/controllers/dashboard.controller.js"
+  ],
+  "Settings permission is required.": [
+    "src/routes/settings.routes.js"
   ],
   "Settings permission required": [
     "src/services/customer-messaging-options.js"
