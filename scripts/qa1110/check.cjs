@@ -48,17 +48,29 @@ function install(version) {
 }
 async function exercise(profile, version, phase) {
   console.log("Exercise", phase);
+  if (phase === "rollback") {
+    cp.execFileSync("pwsh", ["-NoProfile", "-Command",
+      "Write-Host (Get-Item -LiteralPath $env:QA_EXE).VersionInfo.ProductVersion; Get-Process -Name Posnic,mongod -ErrorAction SilentlyContinue | Select-Object ProcessName,Id; exit 0"
+    ], {env:{...process.env,QA_EXE:exe},stdio:"inherit"});
+  }
   const launch = () => _electron.launch({
     executablePath: exe,
-    args: ["--hidden"],
+    args: [],
     env: { ...process.env, POSNIC_USER_DATA: profile },
     timeout: 75000,
   });
   let app;
+  const timer = setInterval(() => {
+    cp.execFileSync("pwsh", ["-NoProfile", "-Command",
+      "Get-Process -Name Posnic,mongod -ErrorAction SilentlyContinue | Select-Object ProcessName,Id,MainWindowTitle,Responding; exit 0"
+    ], {stdio:"inherit"});
+  }, 30000);
+  timer.unref();
   try {
     app = await launch();
   } catch (err) {
     if (err.name !== "TimeoutError") throw err;
+    console.log(err.message.split("\n").filter(x=>/exited|error|exception|shutdown|lock|DevTools listening/i.test(x)&&!x.includes("ws:")).map(x=>x.slice(0,160)).slice(-12));
     console.log("Launch timed out, checking that the isolated process has exited", phase);
     await wait(5000);
     cp.execFileSync("pwsh", ["-NoProfile", "-Command",
@@ -66,6 +78,7 @@ async function exercise(profile, version, phase) {
     ], {env:{...process.env,QA_EXE:exe}});
     app = await launch();
   }
+  clearInterval(timer);
   try {
     assert.equal(await app.evaluate(({ app }) => app.getVersion()), version);
     assert.equal(
