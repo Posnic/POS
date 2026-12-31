@@ -95285,3 +95285,53 @@ test('named buying scenarios isolate assumed losses from saved costs and reject 
  }
  assert.deepEqual(await items.findOne({_id:id}),before);
 });
+
+test('a spoken shelf correction reviews the existing exclusive tax and saves only the confirmed price',async()=>{
+ const {items,read,standard}=await taxCorrectionFixture();
+ const first=await ask('add coke to the items price 40rs plus tax');
+ const before=await read();
+ const next=question=>post('ask',{question,conversation_id:first.conversation_id});
+ for(const question of ['actually it should be 45 plus tax','no make it 45rs plus gst','change it to 45 + GST']){
+  await next('we have coke already ?');
+  const change=await next(question);
+  assert.equal(change.catalog_kind,'price',change.answer);
+  assert.equal(change.review_details.additionalTax,'18%');
+  assert.match(change.answer,/40 to INR 45 plus 18% tax/);
+  assert.deepEqual(await read(),before);
+  await post('reviews/'+change.proposal+'/cancel');
+ }
+ await next('we have coke already ?');
+ const change=await next('can you make it 45 + tax?');
+ assert.deepEqual(await read(),before);
+ await post('reviews/'+change.proposal+'/confirm');
+ const after=await read();
+ assert.deepEqual([after.selling_price,after.company_price,after.available_quantity,after.tax,after.tax_type,String(after.tax_id)],
+  [45,before.company_price,before.available_quantity,18,'exclusive',String(standard)]);
+ assert.equal(await items.countDocuments(scope),1);
+ assert.equal(await db.collection('sales').countDocuments(scope),0);
+});
+
+test('present unit costs require approval and historical purchases or unrelated topics cannot change them',async()=>{
+ const id=await item('CP4',{name:'Cold Coffee',selling_price:55,company_price:27,available_quantity:16});
+ const read=()=>db.collection('items').findOne({_id:id});
+ const before=await read();
+ const check=await ask('do we have Cold Coffee already?');
+ const chat=question=>post('ask',{question,conversation_id:check.conversation_id});
+ for(const q of ['I bought it for 30', 'I buy it for 30?', 'what if I buy it for 30?', 'it costs me 30 or 35', 'I buy it for 30 plus GST']){
+  await chat('do we sell Cold Coffee?');
+  const r=await chat(q);
+  assert.ok(!r.proposal&&!r.cash_review,q);
+ }
+ await chat('how do i find low stock?');
+ assert.ok(!(await chat('my cost is 30rs')).proposal);
+ await chat('do we sell Cold Coffee?');
+ const change=await chat('I buy it for 30');
+ assert.equal(change.catalog_kind,'cost',change.answer);
+ assert.match(change.answer,/Cold Coffee.*27 to INR 30/);
+ assert.deepEqual(await read(),before);
+ await post('reviews/'+change.proposal+'/confirm');
+ const saved=await read();
+ assert.deepEqual([saved.selling_price,saved.company_price,saved.available_quantity],[55,30,16]);
+ assert.equal(await db.collection('purchases').countDocuments(scope),0);
+ assert.equal(await db.collection('sales').countDocuments(scope),0);
+});

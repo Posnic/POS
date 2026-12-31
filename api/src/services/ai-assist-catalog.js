@@ -1889,6 +1889,34 @@ function pricedItem(kind, sku, value, name) {
   };
 }
 
+// Spoken amounts are review requests only in the context of one current product.
+// Keep historical purchases, conditional questions and checkout drafts out of edits.
+function spokenPrice(question) {
+  const text = question
+    .trim()
+    .replace(/\s+/g, ' ')
+    .replace(/^(?:actually|no),? /i, '');
+  const request =
+    /^(?:(?:can|could|would) you )?(?:please )?(make (?:it|that)|(?:change|set|update) (?:it|that) to|(?:it|that) should be|(?:my|our|its|the) (?:selling price|retail price|sale price|buying price|purchase price|purchase cost|cost) is|(?:i|we) (?:buy|sell) (?:it|this|that) for|it costs (?:me|us)) (.+?)(?: instead)?[.!?]*$/i.exec(
+      text
+    );
+  if (!request || (question.includes('?') && !/^(?:can|could|would) you /i.test(text))) return;
+  const cost = /\b(?:buy|buying|purchase|costs?)\b/i.test(request[1]);
+  const plus = /^(.+?)(?:\s*\+\s*| plus )(?:(\d+(?:\.\d+)?)% )?(?:tax|gst)$/i.exec(request[2]);
+  if (cost && plus) return;
+  const value = plus ? plus[1] : request[2];
+  if (
+    !/^(?:[a-z]{3}|rs\.?|[₹$€£])?\s*\d{1,8}(?:\.\d{1,4})?(?:\s*(?:rs\.?|inr|rupees?))?$/i.test(
+      value
+    )
+  )
+    return;
+  const op = namedPriceRequest('change its ' + (cost ? 'cost' : 'price') + ' to ' + value);
+  if (!op) return;
+  if (plus) op.plusTax = { rate: plus[2] === undefined ? null : Number(plus[2]) };
+  return { op, taxChoice: plus && /^make /i.test(request[1]) };
+}
+
 async function relativePrice(req, question) {
   if (!req.body.conversation_id || req.body.checkout_draft || req.body.cart_review) return;
   const correction = /^(?:actually|no),? (?:make (?:it|that) )?(.{1,32}?)(?: instead)?[.!]?$/i.exec(
@@ -1902,11 +1930,28 @@ async function relativePrice(req, question) {
     /^(?:please )?(?:make (?:it|that)|(?:change|set|update) (?:it|that|(?:the )?(?:selling |retail |sale )?price) to) (.{1,32}?)(?: instead)?[.!]?$/i.exec(
       question
     );
-  if (!correction && !adjust && !match) return;
+  const spoken = spokenPrice(question);
+  if (!correction && !adjust && !match && !spoken) return;
   const last = await platform.previousAnswer(req, req.body.conversation_id, {
     requireLastMessage: true,
   });
   if (!last || last.checkout_draft_active) return;
+  if (spoken && req.assistAccess.cloud) {
+    const id = require('./ai-assist-product-context').productForRead(req, last);
+    if (id && !spoken.taxChoice) return spoken.op;
+    // "Make it 40 plus tax" can also ask to switch from inclusive to exclusive.
+    // Preserve that workflow unless the item already uses exclusive tax.
+    if (id && ObjectId.isValid(id) && hasRight(req, 'item', 'read')) {
+      const db = await Base.getDb();
+      const current = await db
+        .collection('items')
+        .findOne(
+          { ...outlet(req), ...activeCatalog(), _id: new ObjectId(id) },
+          { projection: { tax_type: 1 } }
+        );
+      if (current?.tax_type === 'exclusive') return spoken.op;
+    }
+  }
   const branch = String(req.tenantContext.branchId);
   const manual = !req.assistAccess.cloud && last.intent === 'help';
   const review =
