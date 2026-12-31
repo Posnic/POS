@@ -29,10 +29,21 @@ module.exports = async function outstandingCustomers(page, db) {
    await db.collection('customers').insertOne({_id:rows[1].customer_id,license:branch.license,branch_id:branch._id,
      name:'Counter 1',partial_balance:true,balance:10,created_date:new Date()});
  }
+ const detail=process.argv.includes('--invoice-detail');
  const mixed=process.argv.includes('--mixed-wallet');
  let delayedDebt;
  const stamp={currencyCode:'INR',currencyDigits:2,wallet_unit_v1:true};
- if(mixed){
+ if(detail){
+   const customer_id=rows[0].customer_id;
+   const buyer={customer_id,customer_name:'River Café',branch_id:branch._id,license:branch.license,created_date:new Date()};
+   await db.collection('customers').insertOne({_id:customer_id,license:branch.license,branch_id:branch._id,name:buyer.customer_name,
+     partial_balance:true,balance:0,created_date:new Date()});
+   const sale={...buyer,_id:new ObjectId(),sales_id:'INV-073',sale_process:'Add',payment_status:'Partialy Paid',payment_pending:9,
+     sales_total:25,currencyCode:'INR',currencyDigits:2,date:new Date()};
+   await db.collection('sales').insertOne(sale);
+   delayedDebt={...buyer,sale_id:sale._id,type:'out',pending:9,sale_total:25,amount:0};
+   rows.splice(0,rows.length);
+ }else if(mixed){
    const sale=new ObjectId();
    const buyer={customer_name:'Review buyer',customer_id:rows[0].customer_id,license:branch.license,branch_id:branch._id,created_date:new Date()};
    await db.collection('sales').insertOne({...buyer,_id:sale,sale_process:'Add',payment_status:'Partial',payment_pending:9,currencyCode:'INR',currencyDigits:2});
@@ -51,7 +62,7 @@ module.exports = async function outstandingCustomers(page, db) {
    rows.splice(5);
    rows.forEach((row,i)=>Object.assign(row,unit,{wallet_unit_v1:true,amount:0,pending:[0.250,0.015,0.006,0.004,0.001][i]}));
  }
- await ledger.insertMany(rows);
+ if(rows.length)await ledger.insertMany(rows);
  const snapshot=()=>ledger.find().sort({_id:1}).toArray();
  const before=await snapshot();
  const wait=s=>page.waitForSelector(s,{visible:true,timeout:9500});
@@ -113,6 +124,58 @@ module.exports = async function outstandingCustomers(page, db) {
       assert.deepEqual(requests,[]);
       assert.deepEqual(await snapshot(),before);
       console.log('PASS outstanding visibility',restricted?'restricted cashier':'summary only');
+      return;
+    }
+    if(detail){
+      await open();
+      const link='#view_customeroutstandingreport tbody a';
+      await wait(link);
+      assert.equal((await read()).pending,'-9.00');
+      const history=page.waitForResponse(r=>new URL(r.url()).pathname==='/customers/transactionDetails' && new URL(r.url()).searchParams.get('history')==='view',{timeout:9000});
+      await page.focus(link);
+      await page.keyboard.press('Enter');
+      const info=await (await history).json();
+      console.log('STATE detail',info.type,info.data?.pending,info.data?.table?.data?.total);
+      const panel='#customer_transaction';
+      await wait(panel+'.active');
+      await page.waitForFunction(()=>!document.querySelector('#customer_transaction .loadingSpinner') && document.querySelector('#customer_transaction .transaction_details_pending')?.textContent!=='—',{timeout:5000});
+      await page.evaluate(()=>Promise.all(document.querySelector('#customer_transaction').getAnimations().map(a=>a.finished)));
+      await page.screenshot({path:process.env.BOARD+'/history.png'});
+      const text=await page.$eval(panel,e=>e.innerText);
+      console.log('STATE summary',text.replace(/\s+/g,' ').slice(0,135));
+      assert.match(text,/INV-073/);
+      assert.match(text,/9\.00/);
+      const check=async stage=>{
+        await page.waitForFunction(()=>document.querySelector('#view_transactiondetails .entry-note')?.textContent==='INV-073',{timeout:4500});
+        const result=await page.evaluate(()=>{
+          const cells=Array.from(document.querySelectorAll('#view_transactiondetails tbody tr td'),td=>td.textContent.trim());
+          return {cells,remove:$('#view_transactiondetails .wallet-remove').length,due:$('#customer_transaction .transaction_details_due').text()};
+        });
+        assert.equal(result.cells.length,10);
+        assert.equal(result.remove,0);
+        assert.equal(result.due,'₹ 9.00');
+        assert.deepEqual(result.cells.slice(4,8),['—','₹ 16.00','₹ 9.00','₹ 25.00']);
+        const fs=require('node:fs'),path=require('node:path');
+        const target=path.resolve(process.env.BOARD,stage);
+        fs.mkdirSync(target);
+        const client=await page.createCDPSession();
+        await client.send('Browser.setDownloadBehavior',{behavior:'allow',downloadPath:target});
+        await page.click('#customer_transaction [data-id="transactionreportexport"]');
+        const out=path.join(target,'transaction-customer-reports.csv');
+        for(let i=0;i<100&&!fs.existsSync(out);i++)await new Promise(resolve=>setTimeout(resolve,100));
+        const csv=fs.readFileSync(out,'utf8').trim().split(/\r?\n/);
+        assert.equal(csv.length,2);
+        assert.match(csv[1],/,"INV-073","[^"]+",,16,9,25$/);
+        await client.detach();
+        console.log('STATE invoice history and downloaded CSV',stage,result.due);
+      };
+      await check('before');
+      assert.deepEqual(await snapshot(),before);
+      await ledger.insertOne(delayedDebt);
+      const after=await snapshot();
+      await page.evaluate(()=>PosnicPro.transactiondetails.transactiondetailsTable());
+      await check('after');
+      assert.deepEqual(await snapshot(),after);
       return;
     }
     if(mixed){

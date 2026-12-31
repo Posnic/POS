@@ -4,7 +4,7 @@ const { postedSales } = require('./reportable-sales');
 
 // Use the same outstanding balances and stable ordering on the dashboard
 // and in the full report. Callers supply their own authorized scope.
-module.exports = function outstandingCustomers(match, unit) {
+module.exports = function outstandingCustomers(match, unit, history) {
   const digits = unit?.currencyDigits ?? 2;
   // Match the recorded denomination before adding any values. A missing
   // stamp on a wallet deposit cannot be repaired from the current outlet.
@@ -42,8 +42,22 @@ module.exports = function outstandingCustomers(match, unit) {
   };
   const stamped = { $and: [{ $eq: ['$wallet_unit_v1', true] }, currencyMatches] };
 
-  return [
+  const source = [
     { $match: match },
+    ...(history
+      ? [
+          {
+            $unset: [
+              'wallet_attachment.content',
+              'wallet_parent_v1',
+              'bill',
+              'invoiceOnly',
+              'receiptNumber',
+            ],
+          },
+          { $set: { ledger: '$$ROOT' } },
+        ]
+      : []),
     // A ledger row can have no wallet stamp when only the invoice is unpaid.
     // Never let ledger input supply a receipt balance.
     {
@@ -96,7 +110,7 @@ module.exports = function outstandingCustomers(match, unit) {
           {
             $match: {
               $and: [
-                match,
+                history?.saleMatch || match,
                 postedSales(['Add', 'Edit', 'PartialReturn']),
                 {
                   _id: { $type: 'objectId' },
@@ -120,6 +134,29 @@ module.exports = function outstandingCustomers(match, unit) {
               walletOK: { $literal: true },
               pendingOK: { $and: [currencyMatches, valid('$payment_pending')] },
               invoicePending: '$payment_pending',
+              ...(history
+                ? {
+                    bill: {
+                      sale_id: '$_id',
+                      date: { $ifNull: ['$date', '$created_date'] },
+                      receiptNumber: '$sales_id',
+                      pending: '$payment_pending',
+                      sale_total: {
+                        $cond: [
+                          {
+                            $and: [
+                              valid('$sales_total'),
+                              { $gte: ['$sales_total', '$payment_pending'] },
+                            ],
+                          },
+                          '$sales_total',
+                          null,
+                        ],
+                      },
+                      invoiceOnly: { $literal: true },
+                    },
+                  }
+                : {}),
             },
           },
         ],
@@ -130,13 +167,19 @@ module.exports = function outstandingCustomers(match, unit) {
         _id: {
           customer_id: '$customer_id',
           // Independent ledger IDs and sale IDs occupy different namespaces.
-          branch_id: '$branch_id',
+          branch_id: {
+            $convert: { input: '$branch_id', to: 'string', onError: '$branch_id', onNull: null },
+          },
           receipt: '$receiptKey',
-          license: '$license',
+          ...(history ? { entry: { $cond: [{ $eq: ['$receiptKey', null] }, '$_id', null] } } : {}),
+          license: {
+            $convert: { input: '$license', to: 'string', onError: '$license', onNull: null },
+          },
           unnamed: {
             $cond: [{ $eq: [{ $ifNull: ['$customer_id', null] }, null] }, '$customer_name', null],
           },
         },
+        ...(history ? { ledger: { $max: '$ledger' }, bill: { $max: '$bill' } } : {}),
         links: {
           $sum: {
             $cond: [
@@ -171,6 +214,8 @@ module.exports = function outstandingCustomers(match, unit) {
         hasDebit: { $max: { $and: [{ $eq: ['$type', 'out'] }, { $gt: ['$amount', 0] }] } },
       },
     },
+  ];
+  const summary = [
     // A replayed receipt must not inflate sales pending or wallet use.
     // Keep the customer visible, but withhold ambiguous totals for review.
     {
@@ -182,6 +227,7 @@ module.exports = function outstandingCustomers(match, unit) {
           },
         },
         latest: { $max: '$latest' },
+        ...(history ? { count: { $sum: 1 } } : {}),
         totalInAmount: { $sum: '$totalInAmount' },
         totalOutAmount: { $sum: '$totalOutAmount' },
         totalPendingAmount: { $sum: { $ifNull: ['$invoicePending', '$totalPendingAmount'] } },
@@ -235,6 +281,47 @@ module.exports = function outstandingCustomers(match, unit) {
         },
       },
     },
+  ];
+  // One read keeps the page, count and totals consistent when a delayed
+  // ledger entry arrives. Only an authorized customer report uses this path.
+  if (history)
+    return [
+      ...source,
+      {
+        $facet: {
+          totals: summary,
+          rows: [
+            {
+              $set: {
+                row: {
+                  $cond: [
+                    { $and: [{ $ne: ['$bill', null] }, { $ne: ['$ledger', null] }] },
+                    {
+                      $mergeObjects: [
+                        '$ledger',
+                        {
+                          receiptNumber: '$bill.receiptNumber',
+                          sale_total: { $ifNull: ['$bill.sale_total', '$ledger.sale_total'] },
+                        },
+                      ],
+                    },
+                    { $ifNull: ['$ledger', '$bill'] },
+                  ],
+                },
+              },
+            },
+            { $set: { sortId: { $ifNull: ['$row._id', '$row.sale_id'] } } },
+            { $sort: { sortId: -1, 'row.sale_id': -1 } },
+            { $skip: history.skip },
+            { $limit: history.limit },
+            { $replaceWith: '$row' },
+          ],
+        },
+      },
+    ];
+  return [
+    ...source,
+    ...summary,
     {
       $match: {
         $or: [{ due: { $gt: 0 } }, { pendingReview: true }, { walletReview: true, hasDebit: true }],

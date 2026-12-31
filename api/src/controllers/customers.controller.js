@@ -1150,6 +1150,7 @@ class CustomerController extends BaseController {
       // Recheck the snapshot on export in case another till has posted since opening it.
       const history = req.query.history;
       const checkout = history === 'checkout';
+      let invoiceScope, invoicePage;
       let reportBranch, reviewScope, checkoutScope, checkoutBalance, checkoutUnit;
       const access = {};
       if (history) {
@@ -1182,6 +1183,16 @@ class CustomerController extends BaseController {
           reviewScope = {
             license: { $in: [license, String(license)] },
             branch_id,
+            customer_id: new ObjectId(data.customer_id),
+          };
+        }
+        if (report && ['view', 'csv'].includes(history) && req.query.invoices === '1') {
+          const outlets = selected.length ? selected : allowed;
+          invoiceScope = {
+            license: { $in: [license, String(license)] },
+            branch_id: outlets
+              ? { $in: outlets.flatMap((id) => [new ObjectId(id), String(id)]) }
+              : { $exists: true, $ne: null },
             customer_id: new ObjectId(data.customer_id),
           };
         }
@@ -1299,19 +1310,40 @@ class CustomerController extends BaseController {
             difference.canReview = true;
           return currencyConflict(res, difference);
         }
+        if (invoiceScope) {
+          const outstanding = require('../helpers/outstanding-customers');
+          const [snapshot] = await transactionCollection
+            .aggregate(
+              outstanding(
+                invoiceScope.branch_id.$in
+                  ? { ...invoiceScope, branch_id: { $in: [...invoiceScope.branch_id.$in, null] } }
+                  : filters,
+                outlet,
+                { saleMatch: invoiceScope, skip: (page - 1) * limit, limit }
+              )
+            )
+            .toArray();
+          if (!snapshot || snapshot.totals.some((row) => row.dueReview))
+            return currencyConflict(res);
+          invoicePage = snapshot;
+        }
       }
 
       // Get paginated transactions
       const skip = (page - 1) * limit;
 
-      const transactions = checkout
-        ? []
-        : await transactionCollection
-            .find(filters, { projection: { 'wallet_attachment.content': 0, wallet_parent_v1: 0 } })
-            .sort({ _id: -1 })
-            .skip(skip)
-            .limit(limit)
-            .toArray();
+      const transactions = invoicePage
+        ? invoicePage.rows
+        : checkout
+          ? []
+          : await transactionCollection
+              .find(filters, {
+                projection: { 'wallet_attachment.content': 0, wallet_parent_v1: 0 },
+              })
+              .sort({ _id: -1 })
+              .skip(skip)
+              .limit(limit)
+              .toArray();
 
       // Format transactions with string_date for frontend
       const formattedTransactions = transactions.map((txn) => {
@@ -1337,35 +1369,41 @@ class CustomerController extends BaseController {
           this.checkPermission('customer', 'read', req.user)
             ? { has_wallet_image: true }
             : {}),
-          string_date,
+          string_date: txn.invoiceOnly && !txn.date ? null : string_date,
         };
       });
 
-      const total = checkout ? 0 : await transactionCollection.countDocuments(filters);
+      const total = invoicePage
+        ? invoicePage.totals[0]?.count || 0
+        : checkout
+          ? 0
+          : await transactionCollection.countDocuments(filters);
 
       // Aggregate amounts
-      const aggregateResult = await transactionCollection
-        .aggregate([
-          { $match: checkoutScope || filters },
-          {
-            $group: {
-              _id: null,
-              totalInAmount: {
-                $sum: { $cond: [{ $eq: ['$type', 'in'] }, '$amount', 0] },
+      const aggregateResult = invoicePage
+        ? invoicePage.totals
+        : await transactionCollection
+            .aggregate([
+              { $match: checkoutScope || filters },
+              {
+                $group: {
+                  _id: null,
+                  totalInAmount: {
+                    $sum: { $cond: [{ $eq: ['$type', 'in'] }, '$amount', 0] },
+                  },
+                  totalOutAmount: {
+                    $sum: { $cond: [{ $eq: ['$type', 'out'] }, '$amount', 0] },
+                  },
+                  totalPendingAmount: { $sum: '$pending' },
+                },
               },
-              totalOutAmount: {
-                $sum: { $cond: [{ $eq: ['$type', 'out'] }, '$amount', 0] },
+              {
+                $addFields: {
+                  totalAmountDue: { $subtract: ['$totalInAmount', '$totalOutAmount'] },
+                },
               },
-              totalPendingAmount: { $sum: '$pending' },
-            },
-          },
-          {
-            $addFields: {
-              totalAmountDue: { $subtract: ['$totalInAmount', '$totalOutAmount'] },
-            },
-          },
-        ])
-        .toArray();
+            ])
+            .toArray();
 
       const totals =
         aggregateResult.length > 0

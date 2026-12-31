@@ -263,3 +263,75 @@ test('late conflicting receipt on a later page withholds the summary across page
   expect(first.totals).toEqual({ due: null, pending: null });
   expect((await report(2)).list[0]).toMatchObject({ pending: null, due: null });
 });
+
+const outstandingCustomers = require('../../../src/helpers/outstanding-customers');
+async function history(skip = 0, limit = 10) {
+  const match = {
+    ...scope,
+    license: { $in: [license, String(license)] },
+    branch_id: { $in: [outlet, String(outlet)] },
+  };
+  const [result] = await ledger
+    .aggregate(outstandingCustomers(match, usd, { saleMatch: match, skip, limit }))
+    .toArray();
+  return result;
+}
+test('history reconciles one bill before and after delivery without transferring private fields', async () => {
+  await sales.insertOne({
+    ...receipt,
+    sales_total: 25,
+    sales_id: 'INV-073',
+    internal_notes: 'internal',
+  });
+  const first = await history();
+  expect(first.rows).toHaveLength(1);
+  expect(first.rows[0]).toMatchObject({
+    receiptNumber: 'INV-073',
+    invoiceOnly: true,
+    sale_total: 25,
+    pending: 9,
+  });
+  expect(first.rows[0]).not.toHaveProperty('internal_notes');
+  expect(first.totals[0]).toMatchObject({ count: 1, due: 9, totalAmountDue: 0, dueReview: false });
+  await ledger.insertOne({
+    ...debt,
+    description: 'Preserve note',
+    license: String(license),
+    branch_id: String(outlet),
+    wallet_attachment: { content: 'omit' },
+    wallet_parent_v1: 'omit',
+  });
+  const after = await history();
+  expect(after.rows).toHaveLength(1);
+  expect(after.rows[0]).toMatchObject({
+    receiptNumber: 'INV-073',
+    description: 'Preserve note',
+    sale_total: 25,
+    pending: 9,
+  });
+  expect(after.rows[0]).not.toHaveProperty('wallet_attachment.content');
+  expect(after.rows[0]).not.toHaveProperty('wallet_parent_v1');
+  expect(after.totals[0]).toMatchObject({ count: 1, due: 9, totalAmountDue: 0, dueReview: false });
+  await ledger.insertOne({ ...debt });
+  expect((await history()).totals[0].dueReview).toBe(true);
+});
+test('history pages retain ledger rows, count and due without importing another outlet', async () => {
+  await sales.insertMany([
+    { ...receipt, sales_id: 'INV-073' },
+    { ...receipt, _id: new ObjectId(), branch_id: new ObjectId() },
+  ]);
+  await ledger.insertMany(
+    [1, 2].map((amount) => ({ ...scope, ...usd, type: 'in', amount, wallet_unit_v1: true }))
+  );
+  const pages = await Promise.all([0, 1, 2, 3].map((skip) => history(skip, 1)));
+  expect(pages.map((x) => x.rows.length)).toEqual([1, 1, 1, 0]);
+  for (const page of pages)
+    expect(page.totals[0]).toMatchObject({ count: 3, totalAmountDue: 3, due: 9, dueReview: false });
+  const rows = pages.flatMap((x) => x.rows);
+  expect(new Set(rows.map((x) => String(x._id || x.sale_id))).size).toBe(3);
+  expect(rows.find((x) => x.invoiceOnly).sale_total).toBeNull();
+});
+test('history withholds a mismatched invoice currency', async () => {
+  await sales.insertOne({ ...receipt, currencyCode: 'JPY' });
+  expect((await history()).totals[0].dueReview).toBe(true);
+});

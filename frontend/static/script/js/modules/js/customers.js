@@ -1429,9 +1429,12 @@ PosnicPro.transactiondetails = {
     removing: false,
     entryDetails: function (row) {
         const standalone = !row.sale_id && !Number(row.pending) && !Number(row.sale_total);
-        const description = standalone && row.description === 'Add transaction'
+        const description = row.receiptNumber
+            ? [row.receiptNumber, row.description !== row.receiptNumber && row.description].filter(Boolean).join(' · ')
+            : standalone && row.description === 'Add transaction'
             ? PosnicPro.i18n.t('lang_wallet_entry', 'Wallet entry') : row.description;
-        const [tone, key, label] = row.type === 'in' ? ['success', 'lang_credit_title', 'Credit']
+        const [tone, key, label] = row.receiptNumber && !row.amount ? ['primary', 'lang_sale_due', 'Sale - Due']
+            : row.type === 'in' ? ['success', 'lang_credit_title', 'Credit']
             : row.type !== 'out' ? ['warning', 'lang_sale_due', 'Sale - Due']
             : row.sale_id ? ['info', 'lang_sale_debit', 'Sale - Debit']
             : ['danger', 'lang_debit_title', 'Debit'];
@@ -1575,6 +1578,7 @@ PosnicPro.transactiondetails = {
         let customer_id = currentHash.split('/');
         var data = {
             history: exporting ? 'csv' : 'view',
+            invoices: '1',
             page: current_page,
             limit: per_page,
             customer_id: customer_id[1],
@@ -1628,7 +1632,7 @@ PosnicPro.transactiondetails = {
                         const { standalone, description, tone, label } = PosnicPro.transactiondetails.entryDetails(row);
                         const type = $('<span>').addClass('badge badge-' + tone + '-inverse').text(label)[0].outerHTML;
                         let trash = (row.sale_id !== '') ? deleteSaleTransaction : deleteTransaction;
-                        let connect = (row.sale_id !== '') ? '<span class="badge badge-secondary"><lang class="lang_sale_bill">Sale Bill</lang></span>' : '';
+                        let connect = (row.sale_id !== '') ? '<span class="badge badge-secondary mx-1"><lang class="lang_sale_bill">Sale Bill</lang></span>' : '';
                         const trow = '<tr><td scope="row">' + row_no + '</td><td class="entry-date">' + connect +
                             '</td><td class="entry-note text-center"></td><td class="text-left">' + type +
                             '</td><td class="entry-amount text-center"></td><td class="entry-paid text-center"></td>' +
@@ -1638,10 +1642,10 @@ PosnicPro.transactiondetails = {
                             const tr = $(trow).appendTo(this);
                             tr.find('.entry-date').prepend($('<bdi>').text(PosnicPro.customers.walletDate(row)));
                             tr.find('.entry-note').text(description || '');
-                            tr.find('.entry-amount').append($('<bdi dir="ltr">').text((row.type === 'out' ? '−' : '+') + amount(row.amount)));
-                            tr.find('.entry-paid').text(standalone ? '—' : amount(saleTotal - salesPending));
+                            tr.find('.entry-amount').append($('<bdi dir="ltr">').text(row.invoiceOnly || (row.receiptNumber && !row.amount) ? '—' : (row.type === 'out' ? '−' : '+') + amount(row.amount)));
+                            tr.find('.entry-paid').text(standalone || row.sale_total == null ? '—' : amount(saleTotal - salesPending));
                             tr.find('.entry-pending').text(standalone ? '—' : amount(salesPending));
-                            tr.find('.entry-total').text(standalone ? '—' : amount(saleTotal));
+                            tr.find('.entry-total').text(standalone || row.sale_total == null ? '—' : amount(saleTotal));
                             const removeLabel = PosnicPro.i18n.t('lang_delete_transaction', 'Delete Transaction');
                             tr.find('.wallet-remove').attr({ title: removeLabel, 'aria-label': removeLabel + ' ' + row_no })
                                 .on('click', event => PosnicPro.transactiondetails.removeTransactionDetails(row._id, event.currentTarget));
@@ -1676,10 +1680,10 @@ PosnicPro.transactiondetails = {
                             Date: PosnicPro.customers.walletDate(row, true),
                             Description: description,
                             Type: label,
-                            wallet: row.type === 'out' ? -Number(row.amount || 0) : Number(row.amount || 0),
-                            Paid: standalone ? null : total - pending,
+                            wallet: row.invoiceOnly || (row.receiptNumber && !row.amount) ? null : row.type === 'out' ? -Number(row.amount || 0) : Number(row.amount || 0),
+                            Paid: standalone || row.sale_total == null ? null : total - pending,
                             Pending: standalone ? null : pending,
-                            Total: standalone ? null : total
+                            Total: standalone || row.sale_total == null ? null : total
                         };
                     });
                     PosnicPro.JSONToCSVConvertor(transactioncustomerreport, 'transaction-customer-reports', true);
