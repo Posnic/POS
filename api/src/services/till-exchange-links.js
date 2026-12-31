@@ -185,6 +185,30 @@ function pending(sale) {
       }))
   );
 }
+// The replacement can arrive or be marked complete before the source.
+// Reuse the two-receipt proof even on tills without the local command journal.
+async function refundBlocked(sales, sale) {
+  if (pending(sale)) return true;
+  if (!sale.exchange_origin) return false;
+  const transaction = sale.billing_transaction_id;
+  if (
+    typeof transaction !== 'string' ||
+    !/^exchange-[a-f0-9]{24}$/.test(transaction) ||
+    !objectId(sale.exchange_origin.sale_id)
+  )
+    return true;
+  const { ObjectId } = require('mongodb');
+  const pair = await readCashPair(sales, {
+    license: sale.license,
+    branch_id: sale.branch_id,
+    source: new ObjectId(sale.exchange_origin.sale_id),
+    replacement: sale._id,
+    actor: sale.created_by_id,
+    register: sale.cashregister_id,
+    request: transaction.slice('exchange-'.length),
+  });
+  return !pair;
+}
 // Recheck at both native refund writes. An exchange may have started
 // after the cashier loaded the receipt or while access was being checked.
 function clearForRefund() {
@@ -408,4 +432,12 @@ async function readCashReturn(db, plan, { completed = false } = {}) {
     completed: false,
   };
 }
-module.exports = { initial, readCashPair, pending, clearForRefund, returnLink, readCashReturn };
+module.exports = {
+  initial,
+  readCashPair,
+  pending,
+  refundBlocked,
+  clearForRefund,
+  returnLink,
+  readCashReturn,
+};

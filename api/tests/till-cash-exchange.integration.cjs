@@ -251,13 +251,55 @@ for (const [price, direction] of [
       drawer.register_sales.reduce((total, r) => total + r.register_amount, 0),
       price - 100
     );
+    const replacement = before.find((row) => row.exchange_origin);
+    const refundReplacement = (preview) =>
+      require('../src/services/sale.service').returnSalesOrder(
+        {
+          ...input.refund,
+          sales_id: String(replacement._id),
+          items_return: structuredClone(replacement.items),
+        },
+        { preview, deviceId: input.context.deviceId }
+      );
+    for (const preview of [false, true]) {
+      const blocked = await refundReplacement(preview);
+      assert.equal(
+        blocked.statusCode,
+        409,
+        JSON.stringify({ accepted: blocked.status, logs: (await snapshot())[1].length })
+      );
+      assert.deepEqual(await snapshot(), [before, logs, items, [drawer]]);
+    }
     const result = await settle(db, input);
     assert.equal(result.state, 'done');
     assert.equal(result.receipt.direction, direction);
+    const eligible = await refundReplacement(true);
+    assert.equal(eligible.status, true, eligible.message);
     const after = await snapshot();
     assert.deepEqual(after.slice(1), [logs, items, [drawer]]);
     assert.equal((await settle(db, { ...input, request: String(new ObjectId()) })).state, 'review');
     assert.deepEqual(await snapshot(), after);
+
+    // A receiving till may have only the replacement or a conflicting link.
+    const bills = db.collection('sales');
+    const source = after[0].find((row) => !row.exchange_origin);
+    for (const change of [
+      { branch_id: new ObjectId() },
+      { 'return_refund_transactions.0.till_request_id': String(new ObjectId()) },
+    ]) {
+      await bills.updateOne({ _id: source._id }, { $set: change });
+      assert.equal((await refundReplacement(false)).statusCode, 409);
+      await bills.replaceOne({ _id: source._id }, source);
+      assert.deepEqual(await snapshot(), after);
+    }
+    const returned = await refundReplacement(false);
+    assert.equal(returned.status, true, returned.message);
+    const [saved] = await snapshot();
+    assert.equal(saved.find((row) => row.exchange_origin).items_return.length, 1);
+    assert.deepEqual(
+      saved.find((row) => !row.exchange_origin),
+      source
+    );
   });
 }
 test('missing replacement tender cannot be confirmed until the native register publishes it once', async () => {

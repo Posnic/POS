@@ -5161,7 +5161,10 @@ class SalesRepository {
       }
 
       const links = require('../services/till-exchange-links');
-      if (saleDocument.refund_reconciliation_pending || links.pending(saleDocument)) {
+      if (
+        saleDocument.refund_reconciliation_pending ||
+        (await links.refundBlocked(salesCollection, saleDocument))
+      ) {
         return { status: false, statusCode: 409, data: null, message: incompleteRefund };
       }
       if (saleDocument.external_sale)
