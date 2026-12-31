@@ -179,15 +179,13 @@ async function answer(req, question, prefs) {
     // Prefer an exact product such as "7 Up" over a quantity and a shorter name.
     const exact =
       direct.name !== direct.subject &&
-      (await req.db
-        .collection('items')
-        .findOne(
-          model.getContextMatch({
-            ...sellableCatalog('pos'),
-            $or: [{ name: direct.subject }, { itemid: direct.subject }],
-          }),
-          { projection: { _id: 1 }, collation: { locale: 'en', strength: 2 } }
-        ));
+      (await req.db.collection('items').findOne(
+        model.getContextMatch({
+          ...sellableCatalog('pos'),
+          $or: [{ name: direct.subject }, { itemid: direct.subject }],
+        }),
+        { projection: { _id: 1 }, collation: { locale: 'en', strength: 2 } }
+      ));
     try {
       const found = await drafts.resolveItems(
         model,
