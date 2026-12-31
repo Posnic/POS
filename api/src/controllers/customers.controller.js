@@ -1312,17 +1312,24 @@ class CustomerController extends BaseController {
         }
         if (invoiceScope) {
           const outstanding = require('../helpers/outstanding-customers');
-          const [snapshot] = await transactionCollection
+          const exportAll = history === 'csv';
+          const result = await transactionCollection
             .aggregate(
               outstanding(
                 invoiceScope.branch_id.$in
                   ? { ...invoiceScope, branch_id: { $in: [...invoiceScope.branch_id.$in, null] } }
                   : filters,
                 outlet,
-                { saleMatch: invoiceScope, skip: (page - 1) * limit, limit }
+                { saleMatch: invoiceScope, skip: (page - 1) * limit, limit, exportAll }
               )
             )
             .toArray();
+          const snapshot = exportAll
+            ? {
+                totals: result.length ? [result[0].totals] : [],
+                rows: result.map((entry) => entry.row),
+              }
+            : result[0];
           if (!snapshot || snapshot.totals.some((row) => row.dueReview))
             return currencyConflict(res);
           invoicePage = snapshot;
@@ -1451,9 +1458,10 @@ class CustomerController extends BaseController {
           status: true,
           data: {
             total,
-            current_page: page,
-            total_pages: Math.ceil(total / limit),
-            per_page: limit,
+            current_page: invoicePage && history === 'csv' ? 1 : page,
+            total_pages:
+              invoicePage && history === 'csv' ? Number(total > 0) : Math.ceil(total / limit),
+            per_page: invoicePage && history === 'csv' ? total : limit,
             list: formattedTransactions,
           },
           message: 'success',

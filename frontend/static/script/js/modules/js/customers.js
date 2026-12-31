@@ -1672,7 +1672,12 @@ PosnicPro.transactiondetails = {
                         panel.find('.transaction_details_' + key).text(amount(key === 'due' ? due : response.data[key]));
                     }
                 } else {
-                    const transactioncustomerreport = response.data.table.data.list.map(row => {
+                    const exported = response.data.table.data;
+                    if (!exported.total || exported.list.length !== exported.total) {
+                        panel.find('#history-retry').prop('hidden', false);
+                        return;
+                    }
+                    const transactioncustomerreport = exported.list.map(row => {
                         const { standalone, description, label } = PosnicPro.transactiondetails.entryDetails(row);
                         const pending = Number(row.pending || 0);
                         const total = Number(row.sale_total || 0);

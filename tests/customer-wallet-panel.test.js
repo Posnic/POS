@@ -336,6 +336,17 @@ test('wallet review distinguishes unknown units from precision conflicts and cle
     };
     w.eval('PosnicPro.transactiondetails = {' + src.slice(start, end) + '};');
     const readHistory = w.PosnicPro.transactiondetails.transactiondetailsTable;
+    // Older servers may still return only the rows counted when the report opened.
+    w.PosnicPro.JSONToCSVConvertor = () => assert.fail('Incomplete CSV must not download');
+    for (const total of [0, 2]) {
+      $('#view_transactiondetails').data('total', 1);
+      readHistory('transactionreportexport');
+      const job = requests.shift();
+      assert.equal(job.options.data.history, 'csv');
+      assert.equal(job.options.data.invoices, '1');
+      job.success({ type: 'success', data: { table: { data: { total, list: total ? [{}] : [] } } } });
+      assert.equal($('#history-retry').prop('hidden'), false);
+    }
     const values = () => Array.from($('#history-mismatch .wallet-unit-warning bdi[dir="ltr"]'), el => el.textContent);
     const conflict = (code, digits) => ({
       code: 'WALLET_UNIT_CONFLICT',

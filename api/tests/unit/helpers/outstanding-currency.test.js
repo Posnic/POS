@@ -335,3 +335,54 @@ test('history withholds a mismatched invoice currency', async () => {
   await sales.insertOne({ ...receipt, currencyCode: 'JPY' });
   expect((await history()).totals[0].dueReview).toBe(true);
 });
+
+async function exportHistory() {
+  return ledger
+    .aggregate(
+      outstandingCustomers(scope, usd, { saleMatch: scope, skip: 5, limit: 1, exportAll: true })
+    )
+    .toArray();
+}
+test('CSV ignores stale page bounds and rechecks conflicts beyond the visible page', async () => {
+  await sales.insertOne({ ...receipt, sales_id: 'INV-073', sales_total: 25 });
+  const wallet = { ...scope, ...usd, wallet_unit_v1: true, type: 'in', amount: 1 };
+  await ledger.insertMany([
+    { ...debt },
+    { ...wallet, wallet_attachment: { content: 'private' }, transaction_image: 'omit' },
+    { ...wallet },
+  ]);
+  const exported = await exportHistory();
+  expect(exported).toHaveLength(3);
+  for (const { row, totals } of exported) {
+    expect(totals).toMatchObject({
+      count: 3,
+      totalPendingAmount: 9,
+      totalAmountDue: 2,
+      dueReview: false,
+    });
+    expect(row).not.toHaveProperty('wallet_attachment');
+    expect(row).not.toHaveProperty('transaction_image');
+  }
+  expect(exported[2].row.receiptNumber).toBe('INV-073');
+  await ledger.insertOne({ ...debt });
+  expect((await exportHistory())[0].totals.dueReview).toBe(true);
+});
+test('CSV can exceed one BSON document without dropping entries', async () => {
+  const text = 'x'.repeat(9000);
+  await ledger.insertMany(
+    Array.from({ length: 1900 }, (_, i) => ({
+      ...scope,
+      ...usd,
+      type: 'in',
+      amount: 1,
+      wallet_unit_v1: true,
+      description: i + text,
+    }))
+  );
+  const exported = await exportHistory();
+  expect(exported).toHaveLength(1900);
+  expect(exported[0].totals).toMatchObject({ count: 1900, totalAmountDue: 1900, dueReview: false });
+  expect(exported.reduce((n, entry) => n + entry.row.description.length, 0)).toBeGreaterThan(
+    16 * 1024 * 1024
+  );
+}, 30000);

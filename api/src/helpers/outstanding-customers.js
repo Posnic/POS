@@ -215,6 +215,38 @@ module.exports = function outstandingCustomers(match, unit, history) {
       },
     },
   ];
+  // Both paged history and the full export validate every linked receipt.
+  const balances = {
+    ...(history ? { count: { $sum: 1 } } : {}),
+    totalInAmount: { $sum: '$totalInAmount' },
+    totalOutAmount: { $sum: '$totalOutAmount' },
+    totalPendingAmount: { $sum: { $ifNull: ['$invoicePending', '$totalPendingAmount'] } },
+    hasDebit: { $max: '$hasDebit' },
+    pendingReview: {
+      $max: {
+        $or: [
+          '$pendingReview',
+          { $gt: ['$links', 1] },
+          {
+            $and: [{ $eq: ['$links', 1] }, { $ne: ['$invoicePending', '$totalPendingAmount'] }],
+          },
+        ],
+      },
+    },
+    walletReview: {
+      $max: {
+        $or: [
+          '$walletReview',
+          {
+            $and: [
+              { $gt: ['$links', 1] },
+              { $or: [{ $gt: ['$totalInAmount', 0] }, { $gt: ['$totalOutAmount', 0] }] },
+            ],
+          },
+        ],
+      },
+    },
+  };
   const summary = [
     // A replayed receipt must not inflate sales pending or wallet use.
     // Keep the customer visible, but withhold ambiguous totals for review.
@@ -227,35 +259,7 @@ module.exports = function outstandingCustomers(match, unit, history) {
           },
         },
         latest: { $max: '$latest' },
-        ...(history ? { count: { $sum: 1 } } : {}),
-        totalInAmount: { $sum: '$totalInAmount' },
-        totalOutAmount: { $sum: '$totalOutAmount' },
-        totalPendingAmount: { $sum: { $ifNull: ['$invoicePending', '$totalPendingAmount'] } },
-        hasDebit: { $max: '$hasDebit' },
-        pendingReview: {
-          $max: {
-            $or: [
-              '$pendingReview',
-              { $gt: ['$links', 1] },
-              {
-                $and: [{ $eq: ['$links', 1] }, { $ne: ['$invoicePending', '$totalPendingAmount'] }],
-              },
-            ],
-          },
-        },
-        walletReview: {
-          $max: {
-            $or: [
-              '$walletReview',
-              {
-                $and: [
-                  { $gt: ['$links', 1] },
-                  { $or: [{ $gt: ['$totalInAmount', 0] }, { $gt: ['$totalOutAmount', 0] }] },
-                ],
-              },
-            ],
-          },
-        },
+        ...balances,
       },
     },
     {
@@ -284,34 +288,86 @@ module.exports = function outstandingCustomers(match, unit, history) {
   ];
   // One read keeps the page, count and totals consistent when a delayed
   // ledger entry arrives. Only an authorized customer report uses this path.
-  if (history)
+  if (history) {
+    const order = { $sort: { sortId: -1, 'row.sale_id': -1 } };
+    const reconciled = [
+      {
+        $set: {
+          row: {
+            $cond: [
+              { $and: [{ $ne: ['$bill', null] }, { $ne: ['$ledger', null] }] },
+              {
+                $mergeObjects: [
+                  '$ledger',
+                  {
+                    receiptNumber: '$bill.receiptNumber',
+                    sale_total: { $ifNull: ['$bill.sale_total', '$ledger.sale_total'] },
+                  },
+                ],
+              },
+              { $ifNull: ['$ledger', '$bill'] },
+            ],
+          },
+        },
+      },
+      { $set: { sortId: { $ifNull: ['$row._id', '$row.sale_id'] } } },
+    ];
+    // Export the current data, never the count cached by an earlier page.
+    // Return individual documents so the whole CSV need not fit in one BSON
+    // document. Keep attachment or image data out of the export entirely.
+    if (history.exportAll)
+      return [
+        ...source,
+        ...reconciled,
+        {
+          $project: {
+            _id: 0,
+            sortId: 1,
+            totalInAmount: 1,
+            totalOutAmount: 1,
+            totalPendingAmount: 1,
+            invoicePending: 1,
+            links: 1,
+            walletReview: 1,
+            pendingReview: 1,
+            hasDebit: 1,
+            'row.date': 1,
+            'row.created_date': 1,
+            'row.updated_date': 1,
+            'row.description': 1,
+            'row.sale_id': 1,
+            'row.receiptNumber': 1,
+            'row.type': 1,
+            'row.amount': 1,
+            'row.pending': 1,
+            'row.sale_total': 1,
+            'row.invoiceOnly': 1,
+          },
+        },
+        { $setWindowFields: { output: balances } },
+        order,
+        {
+          $project: {
+            row: 1,
+            totals: {
+              count: '$count',
+              totalInAmount: '$totalInAmount',
+              totalOutAmount: '$totalOutAmount',
+              totalPendingAmount: '$totalPendingAmount',
+              totalAmountDue: { $subtract: ['$totalInAmount', '$totalOutAmount'] },
+              dueReview: { $or: ['$pendingReview', '$walletReview'] },
+            },
+          },
+        },
+      ];
     return [
       ...source,
       {
         $facet: {
           totals: summary,
           rows: [
-            {
-              $set: {
-                row: {
-                  $cond: [
-                    { $and: [{ $ne: ['$bill', null] }, { $ne: ['$ledger', null] }] },
-                    {
-                      $mergeObjects: [
-                        '$ledger',
-                        {
-                          receiptNumber: '$bill.receiptNumber',
-                          sale_total: { $ifNull: ['$bill.sale_total', '$ledger.sale_total'] },
-                        },
-                      ],
-                    },
-                    { $ifNull: ['$ledger', '$bill'] },
-                  ],
-                },
-              },
-            },
-            { $set: { sortId: { $ifNull: ['$row._id', '$row.sale_id'] } } },
-            { $sort: { sortId: -1, 'row.sale_id': -1 } },
+            ...reconciled,
+            order,
             { $skip: history.skip },
             { $limit: history.limit },
             { $replaceWith: '$row' },
@@ -319,6 +375,7 @@ module.exports = function outstandingCustomers(match, unit, history) {
         },
       },
     ];
+  }
   return [
     ...source,
     ...summary,

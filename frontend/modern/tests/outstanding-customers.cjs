@@ -145,6 +145,19 @@ module.exports = async function outstandingCustomers(page, db) {
       console.log('STATE summary',text.replace(/\s+/g,' ').slice(0,135));
       assert.match(text,/INV-073/);
       assert.match(text,/9\.00/);
+      const download=async stage=>{
+        const fs=require('node:fs'),path=require('node:path');
+        const target=path.resolve(process.env.BOARD,stage);
+        fs.mkdirSync(target);
+        const client=await page.createCDPSession();
+        await client.send('Browser.setDownloadBehavior',{behavior:'allow',downloadPath:target});
+        await page.click('#customer_transaction [data-id="transactionreportexport"]');
+        const out=path.join(target,'transaction-customer-reports.csv');
+        for(let i=0;i<100&&!fs.existsSync(out);i++)await new Promise(resolve=>setTimeout(resolve,100));
+        const csv=fs.readFileSync(out,'utf8').trim().split(/\r?\n/);
+        await client.detach();
+        return csv;
+      };
       const check=async stage=>{
         await page.waitForFunction(()=>document.querySelector('#view_transactiondetails .entry-note')?.textContent==='INV-073',{timeout:4500});
         const result=await page.evaluate(()=>{
@@ -155,18 +168,9 @@ module.exports = async function outstandingCustomers(page, db) {
         assert.equal(result.remove,0);
         assert.equal(result.due,'₹ 9.00');
         assert.deepEqual(result.cells.slice(4,8),['—','₹ 16.00','₹ 9.00','₹ 25.00']);
-        const fs=require('node:fs'),path=require('node:path');
-        const target=path.resolve(process.env.BOARD,stage);
-        fs.mkdirSync(target);
-        const client=await page.createCDPSession();
-        await client.send('Browser.setDownloadBehavior',{behavior:'allow',downloadPath:target});
-        await page.click('#customer_transaction [data-id="transactionreportexport"]');
-        const out=path.join(target,'transaction-customer-reports.csv');
-        for(let i=0;i<100&&!fs.existsSync(out);i++)await new Promise(resolve=>setTimeout(resolve,100));
-        const csv=fs.readFileSync(out,'utf8').trim().split(/\r?\n/);
+        const csv=await download(stage);
         assert.equal(csv.length,2);
         assert.match(csv[1],/,"INV-073","[^"]+",,16,9,25$/);
-        await client.detach();
         console.log('STATE invoice history and downloaded CSV',stage,result.due);
       };
       await check('before');
@@ -176,6 +180,20 @@ module.exports = async function outstandingCustomers(page, db) {
       await page.evaluate(()=>PosnicPro.transactiondetails.transactiondetailsTable());
       await check('after');
       assert.deepEqual(await snapshot(),after);
+      if(process.argv.includes('--history-growth')){
+        // The cashier still sees one entry when other receipts arrive.
+        const bill=await db.collection('sales').findOne({_id:delayedDebt.sale_id});
+        const added=Array.from({length:1000},(_,i)=>({...bill,_id:new ObjectId(),sales_id:'NEW-'+i}));
+        await db.collection('sales').insertMany(added);
+        const csv=await download('growth');
+        console.log('STATE fresh CSV data rows',csv.length-1);
+        assert.equal(csv.length,1002);
+        const ids=new Set(csv.slice(1).map(line=>line.split(',')[1]));
+        assert.equal(ids.size,1001);
+        assert.ok(ids.has('"INV-073"'));
+        for(const entry of added)assert.ok(ids.has('"'+entry.sales_id+'"'));
+        assert.deepEqual(await snapshot(),after);
+      }
       return;
     }
     if(mixed){
