@@ -572,6 +572,9 @@ test('single-tender counter payment uses the selected method with tables enabled
 function inlineTotal(percent) {
   const env = billCalculator();
   const { $, sales, dialog } = env;
+  env.win.PosnicPro.userACL = { pos: { discount_apply: true } };
+  env.win.PosnicPro.posCan = action => action === 'discount_apply';
+  env.win.PosnicPro.i18n = { t: (_, fallback) => fallback };
   dialog.close();
   $('#grand_total').val('1200');
   $('#extraDisc').text('0');
@@ -581,6 +584,31 @@ function inlineTotal(percent) {
   assert.equal($('#sale_pay_target').val(), '1200.00');
   return env;
 }
+
+test('Pay Total checks discount access on mouse and keyboard entry and again at confirmation', () => {
+  for (const percent of [true, false]) {
+    const { dom, $, sales, win } = inlineTotal(percent);
+    const app = win.PosnicPro;
+    const input = $('#sale_pay_target');
+    app.userACL.pos.discount_apply = false;
+    input.val('1000').trigger('blur');
+    for (const acl of [app.userACL, undefined]) {
+      app.userACL = acl;
+      $('#sales_new_grand_total').trigger('dblclick').trigger($.Event('keydown', { key: 'Enter' }));
+      assert.equal(input.prop('hidden'), true);
+      assert.equal($('#sale_pay_error').text(), 'Needs manager approval');
+    }
+    app.userACL = { pos: { discount_apply: true, discount_max_percent: 10 } };
+    $('#sales_new_grand_total').trigger('dblclick');
+    input.val('1000').trigger($.Event('keydown', { key: 'Enter' }));
+    assert.equal(sales.extraDiscount.sale_new_tot, 1200);
+    assert.equal(Number($('#extraDisc').text()), 0);
+    $('#sales_new_grand_total').trigger('dblclick');
+    input.val('1080').trigger('blur');
+    assert.equal(sales.extraDiscount.sale_new_tot, 1080);
+    dom.window.close();
+  }
+});
 
 test('Pay Total commits 200 off 1200 once on Enter or blur and retains discount mode', () => {
   for (const percent of [true, false]) {

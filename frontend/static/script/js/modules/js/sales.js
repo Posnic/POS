@@ -13956,6 +13956,16 @@ $('#tendered_amount').on('keyup keydown', function () {
     const field = $('#sale_pay_target');
     const error = $('#sale_pay_error');
     let editing = false;
+    function mayEditTotal(change) {
+        const pos = PosnicPro.userACL?.pos;
+        const owner = PosnicPro.authority?.moduleAdmin?.(PosnicPro.local.get('usertype'));
+        const cap = Number(pos?.discount_max_percent) || 0;
+        // posCan alone permits legacy sessions without an ACL. This shortcut requires explicit access.
+        if ((owner || pos?.discount_apply === true) && PosnicPro.posCan?.('discount_apply')
+            && (!change || cap <= 0 || change.fixed * 100 / (original.base * scale) <= cap + 1e-9)) return true;
+        error.text(PosnicPro.i18n.t('lang_needs_manager_approval', 'Needs manager approval')).prop('hidden', false);
+        return false;
+    }
     function finishTotal(cancel) {
         if (!editing) return;
         editing = false; // Hiding a focused input also fires blur.
@@ -13972,6 +13982,7 @@ $('#tendered_amount').on('keyup keydown', function () {
             error.text($('#bill_invalid').text()).prop('hidden', false);
             return;
         }
+        if (!mayEditTotal(change)) return;
         const value = original.percent
             ? String(Number((change.fixed * 100 / (original.base * scale)).toFixed(10)))
             : format(change.fixed);
@@ -13988,7 +13999,7 @@ $('#tendered_amount').on('keyup keydown', function () {
         }
     }
     function editTotal() {
-        if (editing || !field.length || !start()) return;
+        if (editing || !field.length || !start() || !mayEditTotal()) return;
         editing = true;
         $('#sales_new_item_name').data('autocomplete')?.hide?.();
         error.prop('hidden', true);
