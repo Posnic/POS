@@ -18,6 +18,41 @@ function sentence(text) {
   while (end && '.!?'.includes(value[end - 1])) end--;
   return value.slice(0, end).trimEnd();
 }
+// Accept a complete amount only in the context of a purchase plan.
+// Preserve currency and strict comparisons for the existing minor-unit checks.
+function capReply(question) {
+  const value = sentence(question).toLowerCase().replace(/\s+/g, ' ');
+  const body = value
+    .replace(/^(?:(?:i|we) (?:only )?(?:have|can spend)|(?:my|our) budget is|budget of) /, '')
+    .replace(/^(?:just|only|maximum|at most) /, '')
+    .replace(/ only$/, '');
+  const prefix =
+    /^(under|below|less than|no more than|up to|within|around|about|roughly|approximately) /.exec(
+      body
+    )?.[0] || '';
+  const raw = body.slice(prefix.length);
+  let amount;
+  if (
+    /^(?:₹|rs\.?|inr|usd|\$|€|£)?\s*\d[\d,.]*(?:\s*(?:k|lakhs?|lacs?))?(?:\s*(?:rupees?|rs|inr|dollars?|euros?|pounds?))?$/.test(
+      raw
+    )
+  ) {
+    amount = raw;
+  } else {
+    const spoken = require('./ai-assist-spoken-amount').spokenAmount(raw);
+    if (
+      !spoken ||
+      (!spoken.rupees &&
+        body === value &&
+        !prefix &&
+        !/\b(?:hundred|thousand|lakhs?|lacs?|crores?)\b/.test(raw))
+    )
+      return;
+    amount = spoken.amount + (spoken.rupees ? ' rupees' : '');
+  }
+  if (/^(?:around|about|roughly|approximately) /.test(prefix)) return { approximate: true };
+  return { text: prefix + amount };
+}
 function followAmount(text) {
   return follow.test(sentence(text));
 }
@@ -598,7 +633,7 @@ function manualPlanGuide(question) {
       '.\nCompare whole-pack costs with your budget before ordering.'
     );
   }
-  if (followAmount(question) && /^(?:under|below|less than) /i.test(question.trim()))
+  if (/^(?:under|below|less than) /i.test(capReply(question)?.text || ''))
     return 'In Low Stock, multiply planned quantities by purchase costs.\nKeep the total strictly below your limit.';
   return 'Open Low Stock and start with sold-out items.\nCheck quantities and costs against your budget.';
 }
@@ -993,6 +1028,8 @@ async function plan(req, model, settings, question, prior, saved) {
     };
   const { lot } = rules;
   const request = supplierScope(rules.text, previous);
+  // A numeric SKU may answer a pending product choice. Keep its existing limit.
+  const reply = previous && !edit && !choice && !measure && capReply(question);
   const {
     limit,
     strict,
@@ -1000,12 +1037,17 @@ async function plan(req, model, settings, question, prior, saved) {
     missing: needsAmount,
   } = change
     ? revisedLimit(change, previous, currency)
-    : parse(request.text, currency, prior?.budget);
+    : reply?.approximate
+      ? {
+          error:
+            'What is the most you can spend in ' + code + '? I’ll keep the plan within that limit.',
+        }
+      : parse(reply?.text || request.text, currency, prior?.budget);
   const clarify = (answer) => ({ intent: 'clarification', answer, source: 'Purchase planning' });
   if (prior?.budget && budgetMeasure(question) && /\brupees\b/i.test(question) && code !== 'INR')
     return clarify('This plan uses ' + code + '. Check the budget in the outlet currency.');
   if (error) {
-    if (change && previous.currency === code) {
+    if ((change || reply) && previous.currency === code) {
       // A failed adjustment is never a new limit or an order review. Keep
       // the filters so the owner can answer with an absolute replacement.
       const pendingBudget = {
@@ -1325,6 +1367,7 @@ module.exports = {
   select,
   stockList,
   spendingReply,
+  capReply,
   revision,
   revisionGuide,
   manualPlanGuide,

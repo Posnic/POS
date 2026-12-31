@@ -95835,3 +95835,66 @@ test('monitoring conversation cannot restore a filter with history disabled',asy
  assert.notEqual((await follow('What about paused ones?')).intent,'schedule_management');
  assert.equal(await db.collection('ask_posnic_conversations').countDocuments({_id:new ObjectId(conversation_id)}),0);
 });
+
+test('purchase budget spoken replies preserve a single supplier and the exact upper bound',async t=>{
+ const {products}=await budgetFixture(t);
+ const first=await ask('Restock from Tea Supply within a budget');
+ const follow=question=>post('ask',{question,conversation_id:first.conversation_id});
+ for(const [question,limit] of [
+  ['I only have five hundred rupees',50000],
+  ['no more than three hundred and fifty rupees',35000],
+  ['under three hundred rupees',29999],
+  ['just 350 rs',35000],
+  ['Rs 350 only',35000],
+  ['maximum 350',35000],
+  ['two hundred rupees and fifty paise',20050],
+ ]){
+  const r=await follow(question);
+  assert.equal(r.intent,'purchase_budget',question+' '+r.answer);
+  assert.equal(r.scope.budget.limit,limit,question);
+  assert.equal(r.scope.budget.supplier,'Tea Supply');
+  assert.deepEqual(r.budget_review.products.map(p=>p.id),[String(products[0])]);
+  const [cap,spent,left]=r.presentation.stats.map(row=>Math.round(Number(row[1])*100));
+  assert.equal(cap,limit);
+  assert.equal(spent+left,limit);
+  assert.ok(left>=0);
+ }
+ assert.equal(await db.collection('purchase_orders').countDocuments(scope),0);
+});
+
+test('purchase budget asks for a firm local cap and keeps the supplier after approximate or foreign replies',async t=>{
+ await budgetFixture(t);
+ const first=await ask('Restock from Tea Supply within a budget');
+ const follow=question=>post('ask',{question,conversation_id:first.conversation_id});
+ for(const q of ['around ₹350','350 dollars']){
+  const r=await follow(q);
+  assert.equal(r.intent,'clarification',r.answer);
+  assert.match(r.answer,/INR/);
+  assert.equal(r.scope.pendingBudget.supplier,'Tea Supply');
+  assert.ok(!r.budget_review&&!r.proposal);
+ }
+ const final=await follow('three hundred and fifty');
+ assert.equal(final.scope.budget.limit,35000);
+ assert.equal(final.scope.budget.supplier,'Tea Supply');
+ assert.equal(await db.collection('purchase_orders').countDocuments(scope),0);
+});
+
+test('purchase budget rejects quantities, mixed operations and unrelated dates as absolute caps',()=>{
+ const {capReply}=require('../../src/services/ai-assist-purchase-budget');
+ for(const q of ['500 pieces','five hundred cartons','350 per item','five hundred and order it','last 3 days',
+ 'five hundred rupees or six hundred','one','2 more','only for Mango Juice','set price to 350','at least 350'])
+  assert.equal(capReply(q),undefined,q);
+});
+
+test('Community purchase budget keeps spoken limits in manual guidance without creating orders',async()=>{
+ cloud=false;subscriptionState='community';
+ const first=await ask('Restock from Tea Supply within a budget');
+ for(const [question,expected] of [['I only have five hundred rupees',/Low Stock/],['under three hundred rupees',/strictly below/]]){
+  const r=await post('ask',{question,conversation_id:first.conversation_id});
+  assert.equal(r.intent,'help',r.answer);
+  assert.match(r.answer,expected);
+  assert.equal(r.answer.split('\n').length,2);
+  assert.ok(!r.budget_review&&!r.proposal);
+ }
+ assert.equal(await db.collection('purchase_orders').countDocuments(scope),0);
+});

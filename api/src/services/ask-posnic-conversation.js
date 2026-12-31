@@ -431,6 +431,7 @@ function needsContext(question) {
     purchasing.revision(question) ||
     purchasing.quantityEdit(question) ||
     purchasing.stockList.test(question.trim()) ||
+    purchasing.capReply(question) ||
     purchasing.spendingReply(question) ||
     purchasing.shortfallRequest(question) ||
     purchasing.followAmount(question) ||
@@ -955,6 +956,7 @@ function resolve(question, previous, { community = false } = {}) {
       purchasing.quantityEdit(question) ||
       purchasing.spendingReply(question) ||
       purchasing.followAmount(question) ||
+      purchasing.capReply(question) ||
       purchasing.shortfallRequest(question))
   )
     return { intent: 'purchase_budget' };
@@ -968,6 +970,7 @@ function resolve(question, previous, { community = false } = {}) {
     previous?.intent === 'clarification' &&
     previous.scope?.pendingBudget &&
     (purchasing.revision(question) ||
+      purchasing.capReply(question) ||
       purchasing.followAmount(question) ||
       purchasing.spendingReply(question))
   )
@@ -976,6 +979,7 @@ function resolve(question, previous, { community = false } = {}) {
     previous?.intent === 'purchase_budget' &&
     previous.scope?.budget &&
     (purchasing.revision(question) ||
+      purchasing.capReply(question) ||
       purchasing.quantityEdit(question) ||
       purchasing.followAmount(question) ||
       purchasing.spendingReply(question) ||
