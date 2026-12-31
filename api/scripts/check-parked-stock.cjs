@@ -65,6 +65,23 @@ async function main() {
     console.log(
       'PASS other outlet and tenant denied, concurrent cancellation returned three units once'
     );
+    const fractional = await seed();
+    await bills.updateOne(
+      { _id: fractional._id },
+      {
+        $set: {
+          items: [0.1, 0.2].map((item_quantity) => ({ item_id: itemId, item_quantity })),
+        },
+      }
+    );
+    await db
+      .collection('_local_parked_stock')
+      .updateOne({ _id: fractional._id }, { $set: { 'lines.0.quantity': 0.1 + 0.2 } });
+    await stock.updateOne({ _id: itemId }, { $set: { available_quantity: 9.7 } });
+    assert.equal((await cancel(fractional)).status, true);
+    assert.equal(await available(), 10);
+    assert.equal(await hold.prepare(db, { ...fractional, parked_stock_local: false }), false);
+    console.log('PASS repeated fractional lines released at stock precision, legacy hold ignored');
     const changed = await seed();
     await bills.updateOne({ _id: changed._id }, { $set: { 'items.0.item_quantity': 2 } });
     await assert.rejects(claim(changed), { statusCode: 409 });

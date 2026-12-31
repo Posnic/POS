@@ -171,3 +171,39 @@ test('only the matching definitive rejection unlocks a preserved draft', t => {
   assert.equal(calls.length,2);
   assert.notEqual(JSON.parse(calls[1][0].data).idempotencyKey,original.idempotencyKey);
 });
+
+test('optional Quick Sale defaults stay disabled on denial without hiding service failures', t => {
+  const dom = new JSDOM('<input id="quick_sale_name"><select id="quick_sale_method"></select>', {runScripts:'outside-only'});
+  t.after(() => dom.window.close());
+  const w = dom.window;
+  const $ = w.$ = require('jquery')(w);
+  const requests = [], alerts = [];
+  w.PosnicPro = {
+    get(params, success, fail) {
+      assert.equal(params.url,'setting/getPaymentAll?quick_sale=1');
+      assert.deepEqual(Array.from(params.quietStatuses), [403]);
+      requests.push({success,fail});
+    },
+    i18n: {t: (_, fallback) => fallback}, alert: type => alerts.push(type),
+    local: {get: () => 'north'}
+  };
+  w.jQuery = $;
+  w.eval(source('plugins/select2/select2.min.js'));
+  const start = core.indexOf('PosnicPro.quickSaleMethods =');
+  w.eval(core.slice(start, core.indexOf('\n};', start) + 3));
+  const js = source('modules/js/settings.js');
+  const load = w.eval('({' + js.slice(js.indexOf('loadQuickSaleDefaults: function'),js.indexOf('quickSaleChanges: function')) + '}).loadQuickSaleDefaults');
+  load(false);
+  assert.equal(requests.length, 0);
+  load(true);
+  requests[0].fail({status:403});
+  assert.equal($('#quick_sale_name:disabled, #quick_sale_method:disabled').length, 2);
+  assert.deepEqual(alerts, []);
+  load(true);
+  requests[1].fail({status:503});
+  assert.deepEqual(alerts, ['error']);
+  load(true);
+  requests[2].success({type:'success',canEdit:true,data:{branch:'north',name:'Counter',methods:['Cash'],method:'Cash'}});
+  assert.equal($('#quick_sale_name:enabled').val(), 'Counter');
+  assert.equal($('#quick_sale_method:enabled').length, 1);
+});
