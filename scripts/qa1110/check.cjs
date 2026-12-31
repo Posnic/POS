@@ -1,0 +1,190 @@
+const { _electron } = require("playwright-core");
+const assert = require("node:assert/strict");
+const fs = require("node:fs");
+const path = require("node:path");
+const cp = require("node:child_process");
+const wait = require("node:timers/promises").setTimeout;
+const { randomBytes } = require("node:crypto");
+assert(
+  process.platform === "win32" &&
+    process.env.GITHUB_ACTIONS === "true" &&
+    process.env.RUNNER_ENVIRONMENT === "github-hosted" &&
+    process.env.GITHUB_REPOSITORY === "Posnic/POS",
+);
+const root = fs.mkdtempSync(
+  path.join(process.env.RUNNER_TEMP, "posnic-overlay-"),
+);
+const dir = path.join(root, "installed");
+const exe = path.join(dir, "Posnic.exe");
+const email = "overlay@example.invalid",
+  pw = "Qa!" + randomBytes(20).toString("hex") + "4";
+const shop = path.join(root, "shop"),
+  snapshot = path.join(root, "before");
+function install(version) {
+  console.log("Installing", version);
+  const installer = path.join(
+    process.env.RUNNER_TEMP,
+    "Posnic-" + version + "-windows-x64-installer.exe",
+  );
+  cp.execFileSync(installer, ["/S", "/D=" + dir], {
+    timeout: 240000,
+    stdio: "ignore",
+    env: {
+      ...process.env,
+      POSNIC_USER_DATA: fs.mkdtempSync(path.join(root, "installer-launch-")),
+    },
+  });
+  assert(fs.existsSync(exe));
+  // Limit cleanup to the installer's automatic launch in the disposable directory.
+  cp.execFileSync(
+    "pwsh",
+    [
+      "-NoProfile",
+      "-Command",
+      "Start-Sleep -Seconds 5; Get-Process -Name Posnic -ErrorAction SilentlyContinue | Where-Object Path -eq $env:QA_EXE | Stop-Process -Force; Start-Sleep -Seconds 3",
+    ],
+    { env: { ...process.env, QA_EXE: exe } },
+  );
+}
+async function exercise(profile, version, phase) {
+  console.log("Exercise", phase);
+  const app = await _electron.launch({
+    executablePath: exe,
+    args: ["--hidden"],
+    env: { ...process.env, POSNIC_USER_DATA: profile },
+    timeout: 180000,
+  });
+  try {
+    assert.equal(await app.evaluate(({ app }) => app.getVersion()), version);
+    assert.equal(
+      await app.evaluate(({ app }) => app.getPath("userData")),
+      profile,
+    );
+    let p;
+    for (let n = 0; n < 200; n++) {
+      p = app
+        .windows()
+        .find((w) =>
+          /install-wizard\.html|login\.html|dashboard\.html/.test(w.url()),
+        );
+      if (p) break;
+      await wait(1000);
+    }
+    assert(p);
+    p.setDefaultTimeout(150000);
+    const fill = (s, v) => p.locator(s).first().fill(v),
+      click = (s) => p.locator(s).first().click();
+    const login = async () => {
+      await p.waitForURL(/login\.html/);
+      await wait(2400);
+      await fill("#username", email);
+      await fill("#password", pw);
+      await click("#login_button");
+      await p.waitForURL(/dashboard\.html/);
+      await wait(6000);
+      console.log("Sign-in passed", phase);
+    };
+    if (phase === "baseline") {
+      await require("./create.cjs")({
+        p,
+        fill,
+        click,
+        login,
+        wait,
+        email,
+        pw,
+        inspect: async () => {},
+      });
+      for (const name of ["Start clean", "Skip setup"]) {
+        const button = p.getByText(name, { exact: true }).first();
+        if (await button.isVisible()) {
+          await button.click();
+          await wait(2000);
+        }
+      }
+    } else {
+      await login();
+      await click("#v-pills-inventory-tab");
+      await click("#view_items_page");
+      const row = p.locator('tr:visible:has-text("QA0539 Bowl")').first();
+      await row.waitFor();
+      assert(/\b3\s*qty/i.test(await row.innerText()));
+      await click("#v-pills-dashboard-tab");
+      await click('a[href="#/sales"]:visible');
+      await p
+        .locator("tr:visible")
+        .filter({ hasText: /200\.00/ })
+        .first()
+        .waitFor();
+      await click("#v-pills-purchase-tab");
+      await click("#v-pills-purchase a:visible");
+      await p
+        .locator("tr:visible")
+        .filter({ hasText: /300\.00/ })
+        .first()
+        .waitFor();
+      console.log("Retained 3 units, 200 sale and 300 purchase", phase);
+    }
+    if (phase === "baseline" || phase === "upgrade") {
+      await require("./cycle.cjs")({
+        page: p,
+        out: root,
+        code: phase === "baseline" ? "QA0539" : "QA1110",
+        shot: async () => {},
+      });
+    }
+    if (phase === "baseline") {
+      const opened = app.waitForEvent("window", { timeout: 30000 });
+      await p.evaluate(() => window.electronAPI.desktop.open("backup"));
+      const backup = await opened;
+      await backup.waitForURL(/backup-manager\.html/);
+      const result = await backup.evaluate(() =>
+        window.electron.runBackupNow(true),
+      );
+      assert(
+        result.success && !result.skipped && result.path,
+        "Manual backup failed",
+      );
+      assert(fs.existsSync(path.join(result.path, "manifest.json")));
+      console.log("Manual backup saved");
+      await backup.close();
+    }
+    await p.evaluate(() => document.querySelector("#logout").click());
+    await click(".swal2-confirm");
+    await p.waitForURL(/login\.html/);
+  } finally {
+    await app.close();
+    await wait(6000);
+  }
+}
+(async () => {
+  install("1.10.0");
+  await exercise(shop, "1.10.0", "baseline");
+  fs.cpSync(shop, snapshot, {
+    recursive: true,
+    errorOnExist: true,
+    force: false,
+  });
+  install("1.11.0");
+  await exercise(shop, "1.11.0", "upgrade");
+  // Never open the migrated database with the older executable.
+  install("1.10.0");
+  const restored = path.join(root, "restored");
+  fs.cpSync(snapshot, restored, {
+    recursive: true,
+    errorOnExist: true,
+    force: false,
+  });
+  await exercise(restored, "1.10.0", "rollback");
+  console.log("Overlay and snapshot rollback passed");
+})().catch((e) => {
+  console.error(
+    e.name,
+    e.message.split("\n")[0].slice(0, 170),
+    e.stack
+      .split("\n")
+      .filter((x) => x.includes("qa1110"))
+      .slice(-3),
+  );
+  process.exitCode = 1;
+});

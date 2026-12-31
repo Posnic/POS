@@ -1,0 +1,43 @@
+name: Windows 1.11.0 installer overlay and recovery
+on:
+  push:
+    branches: [codex/qa-1110-overlay-0539-1231]
+permissions:
+  contents: read
+jobs:
+  overlay:
+    if: github.repository == 'Posnic/POS'
+    runs-on: windows-latest
+    timeout-minutes: 35
+    permissions:
+      contents: write # GitHub requires push access for reading draft assets
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@v7
+        with:
+          node-version: 22
+      - name: Fetch and authenticate both signed packages
+        env:
+          GH_TOKEN: ${{ github.token }}
+        shell: pwsh
+        run: |
+          $ErrorActionPreference = 'Stop'
+          $hashes = @{
+            '1.10.0' = '05243e12a32c53a9eb2d7960834eed74879286cd5994b8c8dd346029f8d0f79f'
+            '1.11.0' = '7f50e1dc1d4e5751d5049d74b761e1f3c026f83e1a39b180e19868f8ad68a177'
+          }
+          foreach ($version in $hashes.Keys) {
+            $name = "Posnic-$version-windows-x64-installer.exe"
+            gh release download "v$version" -p $name -D $env:RUNNER_TEMP
+            if ($LASTEXITCODE) { throw "Could not download $version" }
+            $file = Join-Path $env:RUNNER_TEMP $name
+            $sig = Get-AuthenticodeSignature $file
+            if ((Get-FileHash $file).Hash -ne $hashes[$version] -or $sig.Status -ne 'Valid' -or !$sig.TimeStamperCertificate) { throw "Unverified $version" }
+          }
+      - name: Install isolated QA dependency
+        working-directory: scripts/qa1110
+        run: npm ci --ignore-scripts --no-audit --no-fund
+      - name: Exercise checkout, upgrade and snapshot rollback
+        run: node scripts/qa1110/check.cjs

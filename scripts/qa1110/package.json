@@ -1,0 +1,8 @@
+{
+  "dependencies": {
+    "playwright-core": "1.59.1"
+  },
+  "name": "posnic-release-qa",
+  "version": "1.0.0",
+  "private": true
+}
