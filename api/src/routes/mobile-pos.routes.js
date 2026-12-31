@@ -259,6 +259,7 @@ router.post(
   '/upi',
   wrap((req) => mobile.ingest(req, { collectUpi: true, cancel: req.body?.cancel === true }))
 );
+router.post('/returns/status', wrap(require('../services/mobile-cash-recovery').status));
 router.post('/returns/preview', wrap(require('../services/mobile-returns').preview));
 const managerLimit = rateLimit({
   windowMs: 5 * 60000,

@@ -1626,6 +1626,8 @@ async function receipts(req) {
       ...(row.recoveryIds
         ? { returnJournal: row._id, returnIds: row.recoveryIds, canExchange: false }
         : {}),
+      ...(row.cashStatus ? { cashStatus: row.cashStatus } : {}),
+      ...(row.recordedCash ? { recordedCash: row.recordedCash } : {}),
       ...(row.recordedIds ? { returnIds: row.recordedIds } : {}),
       ...(pending.has(row._id) ? { pendingRefund: pending.get(row._id) } : {}),
       ...(!pending.has(row._id) &&
