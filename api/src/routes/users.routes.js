@@ -7,7 +7,7 @@ const express = require('express');
 const { demoGuard } = require('../config/demo-mode');
 const router = express.Router();
 const userController = require('../controllers/users.controller');
-const { protect } = require('../middleware/auth');
+const { protect, protectLogout } = require('../middleware/auth');
 const upload = require('../middleware/upload');
 const { ObjectId } = require('mongodb');
 const {
@@ -110,6 +110,12 @@ router.get('/verify-token', protect, (req, res) => {
     },
   });
 });
+
+// Sign-out must still end this browser's registration after a branch reassignment.
+const authenticateLogout = (req, res, next) =>
+  protectLogout(req, res, next, bindController(userController.logOut));
+router.get('/logOut', authenticateLogout, bindController(userController.logOut));
+router.post('/logOut', authenticateLogout, bindController(userController.logOut));
 
 // Protected routes (require authentication)
 router.use(protect);
@@ -217,10 +223,6 @@ router.post(
   handleValidationErrors,
   bindController(userController.userProfile)
 );
-
-// PHP: logOut() - Logout user
-router.get('/logOut', protect, bindController(userController.logOut));
-router.post('/logOut', protect, bindController(userController.logOut));
 
 // PHP: changeBranch() - Change active branch
 router.post(

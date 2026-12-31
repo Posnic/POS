@@ -64,6 +64,34 @@ module.exports = async function counterMessages(model, req) {
   if (rows.dbName !== db) return null;
   if (req.method === 'POST') {
     const { action, id, session } = req.body || {};
+    if (action === 'deliver') {
+      const { ids } = req.body;
+      if (
+        session !== String(matches[0]._id) ||
+        !Array.isArray(ids) ||
+        !ids.length ||
+        ids.length > 20 ||
+        !ids.every((v) => typeof v === 'string' && valid(v))
+      )
+        return null;
+      // Delivery is independent of a staff response. Preserve the first receipt.
+      await rows.updateMany(
+        {
+          _id: { $in: ids.map((v) => new ObjectId(v)) },
+          recipients: {
+            $elemMatch: {
+              key,
+              deliveredAt: { $exists: false },
+              acknowledgedAt: { $exists: false },
+              closedAt: { $exists: false },
+            },
+          },
+        },
+        { $set: { 'recipients.$.deliveredAt': new Date() } },
+        { maxTimeMS: 2000 }
+      );
+      return { received: true };
+    }
     if (
       typeof id !== 'string' ||
       !valid(id) ||
@@ -118,6 +146,11 @@ module.exports = async function counterMessages(model, req) {
       id: String(r._id),
       text: r.text,
       createdAt: r.createdAt,
+      confirmDelivery: !(
+        r.recipients[0].deliveredAt ||
+        r.recipients[0].acknowledgedAt ||
+        r.recipients[0].closedAt
+      ),
       acknowledgedAt: r.recipients[0].acknowledgedAt,
       closedAt: r.recipients[0].closedAt,
     })),

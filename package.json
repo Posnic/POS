@@ -1,6 +1,6 @@
 {
   "name": "posnic",
-  "version": "1.11.0",
+  "version": "1.11.1",
   "description": "Free, offline-first point-of-sale software for retail and restaurants, with open source POS code and billing workflows. Posnic source is AGPL-3.0-only; packages contain separately licensed components.",
   "main": "src/main.js",
   "desktopName": "com.posnic.app.desktop",
@@ -719,7 +719,7 @@
     "husky": "^9.1.7",
     "icon-gen": "^5.0.0",
     "jquery": "^3.7.1",
-    "js-yaml": "^4.3.2",
+    "js-yaml": "^4.3.3",
     "jsdom": "30.1.1",
     "lint-staged": "^17.6.0",
     "png-to-ico": "^3.0.2",
@@ -740,7 +740,7 @@
   "overrides": {
     "sharp": "$sharp",
     "tar": "^8.0.2",
-    "js-yaml": "^4.3.2",
+    "js-yaml": "^4.3.3",
     "electron-updater": {
       "semver": "7.8.6"
     },

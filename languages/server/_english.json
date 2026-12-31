@@ -3264,6 +3264,9 @@
   "Sign in to hold a course.": [
     "src/repositories/sale.repository.js"
   ],
+  "Sign-out could not be confirmed. Check this device before leaving it.": [
+    "src/controllers/users.controller.js"
+  ],
   "Something went wrong!": [
     "src/middleware/errorHandler.js"
   ],
