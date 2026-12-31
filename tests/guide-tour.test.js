@@ -187,3 +187,22 @@ test('the tour is styled from theme tokens', () => {
   const hard = block.match(/(?:^|[^-\w])(?:background|color):\s*#[0-9a-fA-F]{3,8}\s*;/gm) || [];
   assert.deepStrictEqual(hard, [], 'the tour hard-codes colours: ' + hard.join(', '));
 });
+
+test('delayed sample feedback leaves the counter bell clear without moving ordinary alerts', () => {
+  const progress = between(settingsJs, 'PosnicPro.settings.demoProgress = {', '\n};');
+  for (const enabled of [true, false]) {
+    const alerts = [];
+    const PosnicPro = { settings: {}, counterInboxEnabled: enabled, i18n: { t: (_, label) => label },
+      alert: (...args) => alerts.push(args) };
+    require('node:vm').runInNewContext(progress + '};', {
+      PosnicPro, window: { setTimeout: callback => callback() }, $: () => ({ modal() {} })
+    });
+    const demo = PosnicPro.settings.demoProgress;
+    demo._set = () => {};
+    for (const ok of [true, false]) {
+      demo.close('Sample feedback', ok);
+      assert.deepStrictEqual(alerts.shift(), [ok ? 'success' : 'error', 'Sample feedback', undefined,
+        enabled ? 'bottom-right' : 'top-right']);
+    }
+  }
+});
