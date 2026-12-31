@@ -44875,6 +44875,56 @@ test('invoice conversion checks current access before linking quotes and booked 
   if(process.env.ASSIST_CONVERSION_RECHECK)fs.writeFileSync(process.env.ASSIST_CONVERSION_RECHECK,JSON.stringify(results,null,2));
 });
 
+test('Convert this quotation into an invoice by replying with the missing quote number',async()=>{
+ const id=await item('QUOTE-REPLY');
+ const proposal=await ask('Create sale for 2 x Drink QUOTE-REPLY');
+ const {output:{quotation}}=await post('actions/confirm',{token:proposal.sale_review});
+ const prompt=await ask('Convert this quotation into an invoice.');
+ assert.match(prompt.answer,/reply with its quote number/);
+ const next=question=>post('ask',{conversation_id:prompt.conversation_id,question});
+ const missing=await next('QUO-UNAVAILABLE');
+ assert.match(missing.answer,/quote number/);
+ assert(!missing.invoice_review);
+ const review=await next('#'+quotation.quote_id.toLowerCase());
+ assert.equal(review.intent,'quote_invoice_review');
+ assert.equal(review.conversion.number,quotation.quote_id);
+ assert.equal(review.conversion.total,100);
+ const invoices=db.collection('invoices');
+ assert.equal(await invoices.countDocuments(scope),0);
+ const receipt=await post('quotes/invoice',{token:review.invoice_review,conversion:review.conversion});
+ const invoice=await invoices.findOne({...scope,source_quote_id:new ObjectId(quotation.id)});
+ assert.equal(String(invoice._id),receipt.conversion_receipt.id);
+ assert.equal(invoice.status,'draft');
+ assert.equal(invoice.balance,100);
+ const again=await next('invoice this quote');
+ assert.equal(again.invoice_id,String(invoice._id));
+ assert(!again.invoice_review);
+ assert.equal(await invoices.countDocuments(scope),1);
+ assert.equal(await db.collection('sales').countDocuments(scope),0);
+ assert.equal((await db.collection('items').findOne({_id:id})).available_quantity,10);
+});
+test('Invoice requests use the saved quotation and stop matching numbers after a change of topic',async()=>{
+ await item('QUOTE-REV');
+ const proposal=await ask('Create sale for 2 x Drink QUOTE-REV');
+ const {output:{quotation}}=await post('actions/confirm',{token:proposal.sale_review});
+ const quotes=()=>db.collection('quotes').find(scope).sort({_id:1}).toArray();
+ const before=await quotes();
+ assert(before.some(q=>String(q._id)===quotation.id));
+ const next=question=>post('ask',{conversation_id:proposal.conversation_id,question});
+ for(const q of ['make an invoice from this quotation','can you make this quote an invoice?','turn '+quotation.quote_id+' into an invoice','create invoice for quotation '+quotation.quote_id]){
+   const r=await next(q);
+   assert.equal(r.intent,'quote_invoice_review',q+' '+r.answer);
+   assert.equal(r.conversion.number,quotation.quote_id);
+   assert(r.invoice_review&&!r.sale_review);
+ }
+ await next('how to find low stock ?');
+ const prompt=await next('invoice this quote');
+ assert(!prompt.invoice_review);
+ await next('how to find low stock ?');
+ assert(!(await next(quotation.quote_id)).invoice_review);
+ assert.equal(await db.collection('invoices').countDocuments(scope),0);
+ assert.deepEqual(await quotes(),before);
+});
 test('simultaneous quote conversions keep a single draft invoice with its quoted amount',async()=>{
   const id=await item('QUOTE-RACE');
   const before=(await db.collection('items').findOne({_id:id})).available_quantity;

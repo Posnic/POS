@@ -3313,15 +3313,18 @@ class AskPosnicController {
           /^(?:(?:sales? order|order|receipt) )?#?((?=ORD-|[\w./-]*\d)[\w./-]{1,100})$/i.exec(
             question.trim()
           );
-        if (
-          reference &&
-          (
-            await platform.previousAnswer(req, req.body.conversation_id, {
-              requireLastMessage: true,
-            })
-          )?.intent === 'order_number_input'
-        )
-          conversion = invoice.request('Convert sales order #' + reference[1] + ' to invoice');
+        const quoteReference = /^(?:(?:quote|quotation) )?#?(QUO-[\w-]+)[.!?]?$/i.exec(
+          question.trim()
+        );
+        if (reference || quoteReference) {
+          const prior = await platform.previousAnswer(req, req.body.conversation_id, {
+            requireLastMessage: true,
+          });
+          if (reference && prior?.intent === 'order_number_input')
+            conversion = invoice.request('Convert sales order #' + reference[1] + ' to invoice');
+          else if (quoteReference && prior?.intent === 'quote_number_input')
+            conversion = invoice.request('Convert quote #' + quoteReference[1] + ' to invoice');
+        }
       }
       if (conversion) {
         const manualConversion = req.assistAccess.state === 'community';
@@ -3337,10 +3340,13 @@ class AskPosnicController {
           question,
         });
         await platform.saveMessage(req, conversationId, 'assistant', {
-          intent:
-            manualConversion || data.intent === 'order_number_input' ? data.intent : 'receipt_help',
+          intent: data.needs_quote_number
+            ? 'quote_number_input'
+            : manualConversion || data.intent === 'order_number_input'
+              ? data.intent
+              : 'receipt_help',
           answer:
-            manualConversion || conversion.orderMatch
+            manualConversion || conversion.orderMatch || data.needs_quote_number
               ? data.answer
               : 'Requested quotation conversion.',
           quote_conversion_context: data.quote_conversion_context,
