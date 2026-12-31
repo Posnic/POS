@@ -3677,10 +3677,11 @@ td.payable-total, td.pay_amount_total, td.discount-percentage-line-heigth { padd
     display:flex; flex-wrap:wrap; align-items:center; justify-content:space-between; gap:6px;
 }
 #sales_new .bill-discount-line .discount-label { flex-wrap:wrap; gap:6px; min-width:0; }
-#sales_new .bill-increase {
-    padding:4px 7px; min-height:30px; font-size:13px; white-space:normal;
-    color:var(--theme-primary-color, #0759bd); border:1px solid currentColor; border-radius:5px;
+#sales_new #bill_discount_adjust.bill-increase {
+    padding:3px 4px; min-height:32px; font-size:13px; white-space:normal;
+    color:var(--theme-primary-color, #0759bd); border:0; background:transparent;
 }
+#sales_new .bill-increase:hover { text-decoration:underline; }
 #sales_new .bill-increase[hidden] { display:none !important; }
 #sales_new .bill-value {
     margin-inline-start:auto; gap:0; border:1px solid var(--theme-border-color, #ced7e5);
@@ -3694,10 +3695,10 @@ td.payable-total, td.pay_amount_total, td.discount-percentage-line-heigth { padd
 }
 #sales_new .bill-value .toggle-icon::after { content:'⇄'; margin-inline-start:4px; }
 #sales_new .bill-value a#extraDisc {
-    padding:5px 8px; min-width:7ch; text-align:end; border-bottom:0; text-decoration:none;
-    font-weight:600; color:inherit; overflow-wrap:anywhere;
+    padding:5px 6px; min-width:62px; text-align:end; border-bottom:0; text-decoration:none;
+    font-size:15px; font-weight:600; color:inherit; overflow-wrap:anywhere;
 }
-#sales_new .bill-value a#extraDisc[data-rate-label] { min-width:68px; }
+#sales_new .bill-value a#extraDisc[data-rate-label] { min-width:62px; }
 #sales_new .bill-value a#extraDisc:hover { color:var(--theme-primary-color, #0759bd); }
 
 /* The additional-discount currency/percent switch looks like the button

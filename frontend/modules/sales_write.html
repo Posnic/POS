@@ -508,7 +508,7 @@
                                                     <span class="label-text"><lang class="lang_bill_discount">Bill Discount</lang></span>
                                                     <button type="button" id="bill_discount_adjust" hidden aria-haspopup="dialog"
                                                         class="btn btn-sm bill-increase" title="Extra discount" data-t-title="lang_extra_discount">
-                                                        <span aria-hidden="true">+</span> <lang class="lang_increase">Increase</lang>
+                                                        <lang class="lang_increase">Increase</lang>
                                                     </button>
                                                   </div>
                                                     <div class="inline-container bill-value">
@@ -1224,11 +1224,11 @@
 <dialog id="bill_discount_dialog" aria-labelledby="bill_discount_title" class="border-0 rounded shadow p-4" style="width: 370px; max-width: 94vw">
     <h5 id="bill_discount_title"><lang class="lang_bill_discount">Bill Discount</lang></h5>
     <div class="d-flex justify-content-between mb-3">
-        <lang class="lang_paytotal_title">Pay Total</lang><strong id="bill_current"></strong>
+        <span><lang class="lang_paytotal_title">Pay Total</lang> (<lang class="lang_current">Current</lang>)</span><strong id="bill_current"></strong>
     </div>
     <label for="bill_extra">+ <lang class="lang_extra_discount">Extra discount</lang></label>
     <input id="bill_extra" class="form-control mb-3" inputmode="decimal" autocomplete="off" autofocus>
-    <label for="bill_target"><lang class="lang_grand_total">Grand Total</lang></label>
+    <label for="bill_target"><lang class="lang_paytotal_title">Pay Total</lang></label>
     <input id="bill_target" class="form-control mb-3" inputmode="decimal" autocomplete="off">
     <div aria-live="polite" class="border-top pt-3 mb-3">
         <div class="d-flex justify-content-between">
