@@ -538,6 +538,27 @@ function parse(text, currency, previous) {
   return Number.isSafeInteger(limit) && limit > 0 ? { limit, strict } : invalid;
 }
 
+function manualPlanGuide(question) {
+  const rules = lotScope(question);
+  if (!rules)
+    return 'Enter one whole pack size and one minimum per product.\nFor example, use packs of 3 and a minimum of 6.';
+  if (rules.lot) {
+    const { minimum, multiple } = rules.lot;
+    const constraints = [
+      minimum > 1 && 'at least ' + minimum + ' units',
+      multiple > 1 && 'multiples of ' + multiple,
+    ].filter(Boolean);
+    return (
+      'Check shortages in Low Stock. Plan for ' +
+      (constraints.join(' in ') || 'single units') +
+      '.\nCompare whole-pack costs with your budget before ordering.'
+    );
+  }
+  if (followAmount(question) && /^(?:under|below|less than) /i.test(question.trim()))
+    return 'In Low Stock, multiply planned quantities by purchase costs.\nKeep the total strictly below your limit.';
+  return 'Open Low Stock and start with sold-out items.\nCheck quantities and costs against your budget.';
+}
+
 function validLot(lot) {
   return (
     lot &&
@@ -1234,6 +1255,7 @@ module.exports = {
   spendingReply,
   revision,
   revisionGuide,
+  manualPlanGuide,
   quantityEdit,
   quantityChoice,
   explanationChoice,

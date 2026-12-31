@@ -69693,6 +69693,20 @@ test('purchase budget quantity changes respect barcodes, duplicate names, suppli
  assert.equal(await db.collection('purchase_orders').countDocuments(scope),0);
 });
 
+for(const state of ['community','unknown'])test('purchase budget manual pack changes keep the current topic in '+state,async()=>{
+ cloud=false;subscriptionState=state;
+ const start=await ask('what can i buy for 350rs from Tea Supply in packs of three');
+ assert.match(start.answer,/multiples of 3/);
+ const next=question=>post('ask',{question,conversation_id:start.conversation_id});
+ for(const [question,pattern] of [['use packs of two',/multiples of 2/],['under 240rs',/strictly below/]]){
+   const r=await next(question);
+   assert.match(r.answer,pattern,question+' '+r.answer);
+   assert(!r.action&&!r.budget_review&&!r.cash_review&&!r.proposal&&!r.presentation);
+ }
+ await next('how to find low stock ?');
+ assert.doesNotMatch((await next('use packs of two')).answer,/whole-pack costs/);
+ assert.equal(await db.collection('purchase_orders').countDocuments(scope),0);
+});
 test('purchase budget quantity guidance keeps manual changes separate from spending and checkout',async()=>{
  cloud=false;subscriptionState='community';
  const start=await ask('What can we restock with 350 rupees?');

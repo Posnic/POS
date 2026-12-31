@@ -917,7 +917,8 @@ function resolve(question, previous, { community = false } = {}) {
     community &&
     previous?.intent === 'help' &&
     previous.report_guide === 'purchase_budget' &&
-    (purchasing.revision(question) ||
+    (purchasing.lotFollow.test(question.trim()) ||
+      purchasing.revision(question) ||
       purchasing.quantityEdit(question) ||
       purchasing.spendingReply(question) ||
       purchasing.followAmount(question) ||

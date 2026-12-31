@@ -4777,7 +4777,7 @@ class AskPosnicController {
                   : 'In Low Stock, total the required quantities at purchase cost.\nCompare that total with your budget before tax and shipping.'
                 : purchasing.shortfallRequest(question)
                   ? 'In Low Stock, compare each shortage with the planned order.\nSubtract units already on the way.'
-                  : 'Open Low Stock and start with sold-out items.\nCheck quantities and costs against your budget.';
+                  : purchasing.manualPlanGuide(question);
         }
         if (
           (intent === 'cost_of_goods_sold' ||
