@@ -446,6 +446,9 @@
   "Cancelling a sale requires POST": [
     "src/routes/sales.routes.js"
   ],
+  "Cannot verify the quotation currency for this outlet. Create a new quotation at current prices.": [
+    "src/repositories/invoice.repository.js"
+  ],
   "Card is required": [
     "src/services/authorization.service.js"
   ],
@@ -540,6 +543,9 @@
   "Chat history is off. Include the local opening time in your request, for example “Show unsold items since 08:00”.": [
     "src/services/ask-posnic-routing.js"
   ],
+  "Check Invoices before creating another draft.": [
+    "src/repositories/invoice.repository.js"
+  ],
   "Check Quick sale items.": [
     "src/services/sale.service.js"
   ],
@@ -579,6 +585,9 @@
   "Check quantities and discounts.": [
     "src/controllers/keyboard-sale.controller.js"
   ],
+  "Check selling units.": [
+    "src/services/sale.service.js"
+  ],
   "Check stock history and retry the same request.": [
     "src/routes/inventory-counts.routes.js"
   ],
@@ -611,7 +620,13 @@
   "Check the entry and enter a reason for the reversal.": [
     "src/repositories/register.repository.js"
   ],
+  "Check the invoice amount and currency precision.": [
+    "src/services/invoice-register.js"
+  ],
   "Check the invoice amount and register currency.": [
+    "src/services/invoice-register.js"
+  ],
+  "Check the invoice and outlet currency before collecting payment.": [
     "src/services/invoice-register.js"
   ],
   "Check the invoice payment and refresh the register before closing.": [
@@ -625,6 +640,9 @@
   ],
   "Check the original draft.": [
     "src/repositories/invoice.repository.js"
+  ],
+  "Check the original quotation before saving again.": [
+    "src/repositories/quote.repository.js"
   ],
   "Check the original quotation.": [
     "src/repositories/quote.repository.js"
@@ -790,6 +808,9 @@
   ],
   "Choose either setup or pack replacement.": [
     "src/services/install.service.js"
+  ],
+  "Choose outlets with the same verified currency and decimal places.": [
+    "src/controllers/customers.controller.js"
   ],
   "Choose your country and currency": [
     "src/models/setting.model.js"
@@ -1707,6 +1728,9 @@
   "Invalid invoice id": [
     "src/repositories/invoice.repository.js"
   ],
+  "Invalid invoice request.": [
+    "src/repositories/invoice.repository.js"
+  ],
   "Invalid item": [
     "src/repositories/item.repository.js"
   ],
@@ -1739,6 +1763,9 @@
   ],
   "Invalid purchase order id": [
     "src/repositories/purchase-order.repository.js"
+  ],
+  "Invalid quotation request.": [
+    "src/repositories/quote.repository.js"
   ],
   "Invalid quote id": [
     "src/repositories/quote.repository.js"
@@ -1969,6 +1996,9 @@
   "Messaging permission required.": [
     "src/services/campaign.service.js",
     "src/utils/messaging-access.js"
+  ],
+  "Missing dashboard context": [
+    "src/models/dashboard.model.js"
   ],
   "Missing receipt setting": [
     "src/models/setting.model.js"
@@ -2704,6 +2734,9 @@
   "Queued": [
     "src/repositories/print-job.repository.js"
   ],
+  "Quotation not saved. Check the outlet currency and try again.": [
+    "src/repositories/quote.repository.js"
+  ],
   "Quote ": [
     "src/repositories/quote.repository.js"
   ],
@@ -2781,6 +2814,9 @@
   ],
   "Recent cashback": [
     "src/services/cashback.service.js"
+  ],
+  "Recheck currency": [
+    "src/repositories/invoice.repository.js"
   ],
   "Records fetched": [
     "src/repositories/sale.repository.js"
@@ -2951,7 +2987,17 @@
   "Review the inventory change. Stock has not changed.": [
     "src/services/ai-assist-physical-stock.js"
   ],
+  "Review the invoice currency and rounding.": [
+    "src/services/invoice-booking.js"
+  ],
   "Review the invoice currency.": [
+    "src/repositories/invoice.repository.js",
+    "src/services/invoice-booking.js"
+  ],
+  "Review the invoice selling unit.": [
+    "src/services/sale.service.js"
+  ],
+  "Review the invoice selling units.": [
     "src/services/invoice-booking.js"
   ],
   "Review the invoice total.": [
@@ -3640,6 +3686,9 @@
   "The quantity offer has fixed pricing rules. Create a new code to change them.": [
     "src/services/coupon.service.js"
   ],
+  "The quotation cannot match this cart. Your cart is unchanged.": [
+    "src/repositories/quote.repository.js"
+  ],
   "The quotation changed while its invoice was being prepared. Review the existing draft invoice.": [
     "src/repositories/invoice.repository.js"
   ],
@@ -3795,6 +3844,9 @@
     "src/models/setting.model.js"
   ],
   "This invoice can no longer be edited - it has been issued, or it is closed": [
+    "src/repositories/invoice.repository.js"
+  ],
+  "This invoice cannot match the cart. Your cart is unchanged.": [
     "src/repositories/invoice.repository.js"
   ],
   "This invoice has been issued - reverse it with a return on sale ": [

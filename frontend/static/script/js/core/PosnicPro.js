@@ -5192,6 +5192,8 @@ PosnicPro.i18n = {
         var code = m ? m[1] : 'en';
         PosnicPro.local.set('language_herf', href);
         PosnicPro.local.set('language_code', code);
+        // Earlier requests can still finish, even after selecting the same language again.
+        PosnicPro.i18n._selection = {};
         PosnicPro.i18n._code = code;
         PosnicPro.i18n._dict = null;
         /* the server's words are per-language too, and its lookup index is
@@ -5309,10 +5311,11 @@ PosnicPro.i18n = {
         var code = PosnicPro.i18n.code();
         PosnicPro.i18n.mark();
         if (code === 'en' || PosnicPro.i18n._dict) return Promise.resolve();
+        var selection = PosnicPro.i18n._selection;
         return Promise.all([
             fetch('languages/' + code + '.json')
                 .then(function (r) { return r.ok ? r.json() : null; })
-                .then(function (json) { if (json) PosnicPro.i18n._dict = json; })
+                .then(function (json) { if (json && selection === PosnicPro.i18n._selection) PosnicPro.i18n._dict = json; })
                 .catch(function () { /* English is already the answer */ }),
             /*
              * The words the SERVER writes, keyed by the English itself. A
@@ -5323,7 +5326,7 @@ PosnicPro.i18n = {
              */
             fetch('languages/msg-' + code + '.json')
                 .then(function (r) { return r.ok ? r.json() : null; })
-                .then(function (json) { if (json) PosnicPro.i18n._says = json; })
+                .then(function (json) { if (json && selection === PosnicPro.i18n._selection) PosnicPro.i18n._says = json; })
                 .catch(function () { /* the server's English, as today */ }),
         ]).then(function () { });
     },
@@ -5647,7 +5650,9 @@ PosnicPro.i18n = {
     change: function (code) {
         PosnicPro.i18n.select(code === 'en' ? 'dashboard.html' : code + '_dashboard.html');
         PosnicPro.i18n.mark();
+        var selection = PosnicPro.i18n._selection;
         return PosnicPro.i18n.load().then(function () {
+            if (selection !== PosnicPro.i18n._selection) return;
             if (PosnicPro.i18n.code() === 'en') PosnicPro.i18n.restore();
             PosnicPro.i18n.apply();
             if (PosnicPro.wording) PosnicPro.wording.refresh();

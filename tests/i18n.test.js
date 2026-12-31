@@ -155,6 +155,34 @@ test('t() falls back to the English it was given', () => {
   assert.match(tFn, /trim\(\)\s*!==\s*''/, 't() treats an empty translation as translated');
 });
 
+test('a late language pack cannot replace the current labels or payment messages', async () => {
+  for (const next of ['ta', 'en', 'ar']) {
+    const app = { local: { set() {} } };
+    const delayed = [];
+    let slow = true;
+    const fetchPack = async (url) => {
+      const label = slow ? 'stale' : 'current';
+      if (slow) await new Promise(resolve => delayed.push(resolve));
+      const body = url.includes('msg-') ? { 'Check payment': label } : { lang_error: label };
+      return { ok: true, json: async () => body };
+    };
+    new Function('PosnicPro', 'fetch', i18nSource())(app, fetchPack);
+    const i = app.i18n;
+    let redraws = 0;
+    i.apply = () => { redraws++; };
+    i.restore = () => {};
+    const first = i.change('ar');
+    assert.equal(delayed.length, 2);
+    slow = false;
+    await i.change(next);
+    delayed.forEach(resolve => resolve());
+    await first;
+    assert.equal(i.t('lang_error', 'Error'), next === 'en' ? 'Error' : 'current');
+    assert.equal(i.say('Check payment'), next === 'en' ? 'Check payment' : 'current');
+    assert.equal(redraws, 1);
+  }
+});
+
 test('English fetches no language pack at all', () => {
   /* Nothing to fetch means nothing that can fail for most shops. */
   const loadFn = member('load');

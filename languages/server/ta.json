@@ -1251,5 +1251,22 @@
   "Demo products and related sales have been removed, including mixed sales. You can start with your own products.": "கலப்பு விற்பனை உட்பட டெமோ தயாரிப்புகள் மற்றும் தொடர்புடைய விற்பனை அகற்றப்பட்டுள்ளன. உங்கள் சொந்த தயாரிப்புகளுடன் நீங்கள் தொடங்கலாம்.",
   "Enter a valid non-negative purchase rate.": "செல்லுபடியாகும் எதிர்மறை அல்லாத கொள்முதல் வீதத்தை",
   "Purchase not found in this branch.": "இந்த கிளையில் கொள்முதல் காணப்படவில்லை.",
-  "Selling unit changed. Remove the item and scan it again.": "விற்பனை அலகு மாறிவிட்டது. பொருளைக் கூடையிலிருந்து நீக்கி மீண்டும் ஸ்கேன் செய்யவும்."
+  "Selling unit changed. Remove the item and scan it again.": "விற்பனை அலகு மாறிவிட்டது. பொருளைக் கூடையிலிருந்து நீக்கி மீண்டும் ஸ்கேன் செய்யவும்.",
+  "Choose outlets with the same verified currency and decimal places.": "சரிபார்க்கப்பட்ட நாணயமும் தசம இடங்களின் எண்ணிக்கையும் ஒரே மாதிரியாக உள்ள கிளைகளைத் தேர்ந்தெடுக்கவும்.",
+  "Missing dashboard context": "முகப்புப் பலகைக்குத் தேவையான விவரங்கள் இல்லை",
+  "Invalid invoice request.": "விலைப்பட்டியல் கோரிக்கை செல்லாது.",
+  "Check Invoices before creating another draft.": "மற்றொரு வரைவை உருவாக்குவதற்கு முன் விலைப்பட்டியல்களைச் சரிபார்க்கவும்.",
+  "This invoice cannot match the cart. Your cart is unchanged.": "இந்த விலைப்பட்டியல் கூடையுடன் பொருந்தவில்லை. கூடையில் மாற்றமில்லை.",
+  "Recheck currency": "நாணயத்தை மீண்டும் சரிபார்க்கவும்",
+  "Cannot verify the quotation currency for this outlet. Create a new quotation at current prices.": "இந்தக் கிளைக்கான விலைப்புள்ளியின் நாணயத்தைச் சரிபார்க்க முடியவில்லை. தற்போதைய விலையில் புதிய விலைப்புள்ளியை உருவாக்கவும்.",
+  "Invalid quotation request.": "விலைப்புள்ளி கோரிக்கை செல்லாது.",
+  "Check the original quotation before saving again.": "மீண்டும் சேமிக்கும் முன் அசல் விலைப்புள்ளியைச் சரிபார்க்கவும்.",
+  "The quotation cannot match this cart. Your cart is unchanged.": "விலைப்புள்ளி இந்தக் கூடையுடன் பொருந்தவில்லை. கூடையில் மாற்றம் இல்லை.",
+  "Quotation not saved. Check the outlet currency and try again.": "விலைப்புள்ளி சேமிக்கப்படவில்லை. கிளையின் நாணயத்தைச் சரிபார்த்து மீண்டும் முயலவும்.",
+  "Review the invoice currency and rounding.": "விலைப்பட்டியலின் நாணயத்தையும் தொகை முழுமைப்படுத்தப்பட்ட விதத்தையும் சரிபார்க்கவும்.",
+  "Review the invoice selling units.": "விலைப்பட்டியலின் விற்பனை அலகுகளைச் சரிபார்க்கவும்.",
+  "Check the invoice and outlet currency before collecting payment.": "பணம் பெறும் முன் விலைப்பட்டியலின் நாணயத்தையும் கிளையின் நாணயத்தையும் சரிபார்க்கவும்.",
+  "Check the invoice amount and currency precision.": "விலைப்பட்டியல் தொகையையும் நாணயத்தின் தசமத் துல்லியத்தையும் சரிபார்க்கவும்.",
+  "Check selling units.": "விற்பனை அலகுகளைச் சரிபார்க்கவும்.",
+  "Review the invoice selling unit.": "விலைப்பட்டியலின் விற்பனை அலகைச் சரிபார்க்கவும்."
 }

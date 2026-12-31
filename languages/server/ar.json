@@ -1251,5 +1251,22 @@
   "Demo products and related sales have been removed, including mixed sales. You can start with your own products.": "تمت إزالة المنتجات التجريبية والمبيعات ذات الصلة، بما في ذلك المبيعات المختلطة. يمكنك البدء بمنتجاتك الخاصة.",
   "Enter a valid non-negative purchase rate.": "أدخل سعر شراء صالح غير سلبي.",
   "Purchase not found in this branch.": "لم يتم العثور على الشراء في هذا الفرع.",
-  "Selling unit changed. Remove the item and scan it again.": "تغيّرت وحدة البيع. أزل الصنف من السلة وامسحه ضوئيًا مرة أخرى."
+  "Selling unit changed. Remove the item and scan it again.": "تغيّرت وحدة البيع. أزل الصنف من السلة وامسحه ضوئيًا مرة أخرى.",
+  "Choose outlets with the same verified currency and decimal places.": "اختر فروعًا لها العملة المؤكدة نفسها وعدد المنازل العشرية نفسه.",
+  "Missing dashboard context": "بيانات سياق لوحة المعلومات مفقودة",
+  "Invalid invoice request.": "طلب الفاتورة غير صالح.",
+  "Check Invoices before creating another draft.": "تحقق من الفواتير قبل إنشاء مسودة أخرى.",
+  "This invoice cannot match the cart. Your cart is unchanged.": "لا يمكن مطابقة الفاتورة مع السلة. لم تتغير السلة.",
+  "Recheck currency": "تحقّق من العملة مجددًا",
+  "Cannot verify the quotation currency for this outlet. Create a new quotation at current prices.": "تعذّر التحقّق من عملة عرض السعر لهذا الفرع. أنشئ عرض سعر جديدًا بالأسعار الحالية.",
+  "Invalid quotation request.": "طلب عرض السعر غير صالح.",
+  "Check the original quotation before saving again.": "راجع عرض السعر الأصلي قبل الحفظ مجددًا.",
+  "The quotation cannot match this cart. Your cart is unchanged.": "لا يمكن مطابقة عرض السعر مع السلة. لم تتغير السلة.",
+  "Quotation not saved. Check the outlet currency and try again.": "لم يُحفظ عرض السعر. تحقّق من عملة الفرع وحاول مجددًا.",
+  "Review the invoice currency and rounding.": "راجع عملة الفاتورة والتقريب.",
+  "Review the invoice selling units.": "راجع وحدات البيع في الفاتورة.",
+  "Check the invoice and outlet currency before collecting payment.": "تحقّق من عملة الفاتورة وعملة الفرع قبل تحصيل المبلغ.",
+  "Check the invoice amount and currency precision.": "تحقّق من مبلغ الفاتورة ودقّة العملة.",
+  "Check selling units.": "تحقّق من وحدات البيع.",
+  "Review the invoice selling unit.": "راجع وحدة البيع في الفاتورة."
 }
