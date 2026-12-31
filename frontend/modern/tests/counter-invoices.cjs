@@ -318,6 +318,8 @@ async function exerciseDraft(page,db,session,snap,wait,press,api){
     }
     await press('F2');
     const inspectShift=process.argv.includes('--shift-roundtrip')&&process.argv.includes('--invoice-payment');
+    const postConflict=process.argv.includes('--invoice-post-conflict');
+    const restart=postConflict || process.argv.includes('--invoice-reload');
     const shiftAmount=key=>page.$eval('#shift-summary [data-shift='+key+']',e=>Number(e.textContent.replace(/[^0-9.-]/g,'')));
     if(inspectShift){
         await page.keyboard.down('Alt');
@@ -458,7 +460,8 @@ async function exerciseDraft(page,db,session,snap,wait,press,api){
         assert.equal(sale.sales_total,due);
         if(discounted)assert.equal(sale.discount_description,storedReason);
         console.log('STATE invoice confirmed',layout,doc.total,saved.balance,sale.payment_pending);
-        assert.equal(sale.salesperson_credit.id,doc.counter_seller.id);
+        if(seller)assert.equal(sale.salesperson_credit.id,doc.counter_seller.id);
+        else assert.equal(sale.salesperson_credit,undefined);
         if(process.argv.includes('--invoice-payment')){
             assert.equal(sale.currencyCode,saved.currencyCode);
             assert.equal(sale.currencyDigits,saved.currencyDigits);
@@ -514,8 +517,6 @@ async function exerciseDraft(page,db,session,snap,wait,press,api){
                     return post.call(this,options,()=>fail({status:0}),fail);
                 };
             });
-            const postConflict=process.argv.includes('--invoice-post-conflict');
-            const restart=postConflict || process.argv.includes('--invoice-reload');
             if(restart && !postConflict)await loseReply();
             const payment=postConflict ? await require('./shop.cjs').withDrawerConflict(async()=>{
                 const response=page.waitForResponse(r=>new URL(r.url()).pathname==='/sales/keyboard-invoice'
@@ -534,6 +535,20 @@ async function exerciseDraft(page,db,session,snap,wait,press,api){
             assert.equal(payment.amount,10);
             if(restart){
                 await wait('#invoice-retry:focus');
+                if(process.argv.includes('--invoice-no-pointer')){
+                    assert.ok(postConflict,'Only discard a test pointer after verifying a durable server claim');
+                    const removed=await page.evaluate(({id,request,register})=>{
+                        if(location.hostname!=='127.0.0.1' && location.hostname!=='localhost')return false;
+                        const keys=Object.keys(localStorage).filter(k=>k.startsWith('posnic.invoice.pending.v1:'));
+                        if(keys.length!==1 || JSON.parse(keys[0].slice(keys[0].indexOf(':')+1)).at(-1)!==id)return false;
+                        const saved=JSON.parse(localStorage.getItem(keys[0]));
+                        if(saved.request_id!==request || saved.register_id!==register)return false;
+                        localStorage.removeItem(keys[0]);
+                        return localStorage.getItem(keys[0])===null;
+                    },{id:String(doc._id),request:payment.request_id,register:session.registerId});
+                    assert.equal(removed,true);
+                    console.log('STATE synthetic pointer absent before reload, server claim retained');
+                }
                 if(process.argv.includes('--invoice-layout-switch')){
                     const counter=page.url();
                     await page.goto(new URL('dashboard.html#/invoices/'+doc._id,counter).href);
@@ -679,7 +694,7 @@ async function exerciseDraft(page,db,session,snap,wait,press,api){
         assert.equal(await db.collection('sales').countDocuments(),1);
         assert.equal(await db.collection('stocklogs').countDocuments(),1);
         await press('Escape');
-        if(process.argv.includes('--invoice-reload') && process.argv.includes('--invoice-payment')){
+        if(restart && process.argv.includes('--invoice-payment')){
             // A reopened bill belongs to the list, not the original direct issue dialog.
             await wait('#invoice-browser .qb-rows button:focus');
             await press('Escape');
@@ -687,7 +702,7 @@ async function exerciseDraft(page,db,session,snap,wait,press,api){
             await press('F2');
         }
         await wait('#product-query:focus');
-        console.log('STATE named invoice cancel, credit refusal, retry, unpaid, seller, stock, focus passed');
+        console.log('STATE named invoice cancel, credit refusal, retry, unpaid, stock, focus passed',seller?'seller assigned':'no seller');
         if(process.argv.includes('--shift-roundtrip')&&process.argv.includes('--invoice-payment')){
             await page.click('#review-shift');
             await wait('#shift-summary [data-shift=expected]');

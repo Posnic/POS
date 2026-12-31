@@ -2005,3 +2005,38 @@ test('invoice collection with incomplete item data offers only recovery and refu
   await oneCollection(state, a.register_id, 'pending-missing-lines');
   assert.equal(await a.browse({ id }), 409);
 });
+
+test('invoice collection recovers after a cold process restart between drawer posting and ledger update', async () => {
+  const { spawn } = require('node:child_process');
+  const { a, b, state } = await invoiceTills();
+  const { invoice } = await state();
+  await db.collection('invoices').updateOne({ _id: invoice._id }, {
+    $set: { invoice_id: 'INV-01', items: [{ item_name: 'Tea', qty: 1, unit_price: 50, line_total: 50 }] },
+  });
+  async function run(till, mode) {
+    const worker = spawn(process.execPath, [require.resolve('./fixtures/invoice-restart.cjs')], {
+      windowsHide: true, stdio: ['pipe', 'ignore', 'pipe'],
+    });
+    let errors = '';
+    worker.stderr.on('data', chunk => { errors += chunk; });
+    const closed = require('node:events').once(worker, 'close');
+    worker.stdin.end(JSON.stringify({
+      uri: mongo.getUri(), database: db.databaseName, register_id: till.register_id, id: String(invoice._id), mode,
+    }));
+    const [code] = await closed;
+    assert.equal(code, mode === 'interrupt' ? 73 : 0, errors);
+  }
+  await run(a, 'interrupt');
+  const pending = await state();
+  assert.equal(pending.sale.invoice_payment_pending, 'cold-restart-cash');
+  assert.equal(pending.invoice.balance, 50);
+  assert.equal(pending.ledger.length, 0);
+  assert.deepEqual((await a.shift()).invoice_collections.map(row => row.amount), [15]);
+  await run(b, 'other');
+  assert.deepEqual(await state(), pending);
+  await run(a, 'recover');
+  await oneCollection(state, a.register_id, 'cold-restart-cash');
+  const confirmed = await state();
+  assert.equal((await a.check('cold-restart-cash')).code, 200);
+  assert.deepEqual(await state(), confirmed);
+});
