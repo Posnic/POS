@@ -3903,7 +3903,13 @@ test('authenticated handset only reconciles a committed cash refund once after a
     { amount: 1049 },
     { cash: 1049, digital: 1 },
     { review: String(new ObjectId()) },
-    { replacement: { receipt: 'other' } },
+    {
+      replacement: {
+        receipt: 'EX-' + review,
+        total: 1050,
+        items: [{ name: 'Tea', quantity: 1 }],
+      },
+    },
   ]) {
     await reviews.updateOne({ _id: claim._id }, { $set: { recovery: { ...recovery, ...changed } } });
     assert.equal((await status()).returnJournal, undefined);
