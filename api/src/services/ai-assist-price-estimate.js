@@ -1000,9 +1000,10 @@ async function comparedStock(req, question) {
 // Remember only the displayed order. Prices and quantities are always read again.
 function comparisonList(req, prior) {
   if (prior?.checkout_draft_active) return;
-  const list = prior?.intent === 'price_estimate'
-    ? { comparison: true, branch: prior.scope?.branch_id, ids: prior.comparison_ids }
-    : prior?.intent === 'item_availability' && prior.basket_context?.[0]?.stockList;
+  const list =
+    prior?.intent === 'price_estimate'
+      ? { comparison: true, branch: prior.scope?.branch_id, ids: prior.comparison_ids }
+      : prior?.intent === 'item_availability' && prior.basket_context?.[0]?.stockList;
   if (
     !list?.comparison ||
     prior.scope?.branch_id !== String(req.tenantContext.branchId) ||
@@ -3386,12 +3387,7 @@ async function compareProductPrices(req, question, prefs, names) {
     const conversation_id = await platform.saveMessage(req, req.body.conversation_id, 'user', {
       question,
     });
-    await platform.saveMessage(
-      req,
-      conversation_id,
-      'assistant',
-      { ...data, ...context }
-    );
+    await platform.saveMessage(req, conversation_id, 'assistant', { ...data, ...context });
     return { ...data, conversation_id };
   };
   if (!req.assistAccess.cloud) {
@@ -3400,11 +3396,14 @@ async function compareProductPrices(req, question, prefs, names) {
       !platform.capabilityAllowed(prefs, 'help', req.user)
     )
       return null;
-    return save({
-      intent: 'help',
-      answer:
-        'Open Inventory → Items and check both selling prices and tax types.\nCompare the same quantity and unit including tax.',
-    }, { manualStockPairBranch: String(req.tenantContext.branchId) });
+    return save(
+      {
+        intent: 'help',
+        answer:
+          'Open Inventory → Items and check both selling prices and tax types.\nCompare the same quantity and unit including tax.',
+      },
+      { manualStockPairBranch: String(req.tenantContext.branchId) }
+    );
   }
   let ids;
   if (!names) {
@@ -3484,7 +3483,13 @@ async function compareProductPrices(req, question, prefs, names) {
     const formatted = [label, money.fromMinor(minor, currency).toFixed(currency.currencyDigits)]
       .filter(Boolean)
       .join(' ');
-    return { id: String(line.item_id), minor, name: line.item_name, formatted, unit: line.unit || '' };
+    return {
+      id: String(line.item_id),
+      minor,
+      name: line.item_name,
+      formatted,
+      unit: line.unit || '',
+    };
   });
   if (prices[0].id === prices[1].id)
     return save({
@@ -3498,14 +3503,19 @@ async function compareProductPrices(req, question, prefs, names) {
       : a.minor === b.minor
         ? 'Both cost the same.'
         : a.name + ' is cheaper.';
-  return save({
-    intent: 'price_estimate',
-    scope: { branch_id: String(branch._id) },
-    answer:
-      summary +
-      '\nIncluding tax · ' +
-      prices.map((p) => p.name + ' ' + p.formatted + (p.unit ? ' per ' + p.unit : '')).join(' · '),
-  }, { comparison_ids: [a.id, b.id] });
+  return save(
+    {
+      intent: 'price_estimate',
+      scope: { branch_id: String(branch._id) },
+      answer:
+        summary +
+        '\nIncluding tax · ' +
+        prices
+          .map((p) => p.name + ' ' + p.formatted + (p.unit ? ' per ' + p.unit : ''))
+          .join(' · '),
+    },
+    { comparison_ids: [a.id, b.id] }
+  );
 }
 
 async function fromChat(req, question, prefs, selected, previousTurn, comparisonRead) {

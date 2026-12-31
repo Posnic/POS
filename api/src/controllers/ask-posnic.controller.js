@@ -1432,7 +1432,10 @@ class AskPosnicController {
           data.conversation_id = await platform.saveMessage(req, req.body.conversation_id, 'user', {
             question,
           });
-          await platform.saveMessage(req, data.conversation_id, 'assistant', { ...data, ...listContext });
+          await platform.saveMessage(req, data.conversation_id, 'assistant', {
+            ...data,
+            ...listContext,
+          });
           return res.json({ type: 'success', data });
         }
         const recurringPurchases =
@@ -1564,7 +1567,10 @@ class AskPosnicController {
             .status(403)
             .json({ type: 'error', message: 'Ask a shop owner to manage saved reports.' });
         await require('../services/ai-assist-access').requireMode(req, 'settings');
-        const data = await schedules.managementSummary(await scheduleDisplayContext(req), listQuestion);
+        const data = await schedules.managementSummary(
+          await scheduleDisplayContext(req),
+          listQuestion
+        );
         if (listContext) {
           const conversation = await platform.saveMessage(req, req.body.conversation_id, 'user', {
             question,

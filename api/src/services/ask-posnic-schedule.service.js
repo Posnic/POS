@@ -432,7 +432,12 @@ function scheduleListFilter(question) {
 }
 
 function listFollowUp(question) {
-  const text = question.trim().toLowerCase().replace(/[?.!]+$/, '').trim().replace(/\s+/g, ' ');
+  const text = question
+    .trim()
+    .toLowerCase()
+    .replace(/[?.!]+$/, '')
+    .trim()
+    .replace(/\s+/g, ' ');
   const match =
     /^(?:(?:what about|how about|and|show(?: me)?) (?:the )?(active|enabled|paused|disabled) ones|which (?:ones )?are (active|enabled|paused|disabled|on|off))$/.exec(
       text
