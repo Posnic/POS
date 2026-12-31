@@ -95607,3 +95607,31 @@ test('cash review blocks shortages before asking for payment unless negative inv
  assert.equal(await db.collection('sales').countDocuments(),0);
  assert.equal((await db.collection('items').findOne({_id})).available_quantity,4);
 });
+
+test('spoken off sale requests keep named products subject to approval',async()=>{
+ await setMode('auto');
+ const id=await item('MNG',{name:'Mango Juice',available_quantity:18});
+ const read=()=>db.collection('items').findOne({_id:id});
+ const review=await ask('Take Mango Juice off sale');
+ assert.equal(review.catalog_kind,'archive',review.answer);
+ assert.ok(review.proposal);assert.equal((await read()).available_for_sale,undefined);
+ await post('reviews/'+review.proposal+'/confirm');
+ assert.equal((await read()).available_for_sale,false);
+ assert.equal((await read()).available_quantity,18);
+ assert.ok(!(await ask('Take all products off sale')).proposal);
+});
+
+test('outgoing transfer without a source previews only from the current branch',async t=>{
+ const {destination,inspect,before}=await warehouseTransferFixture(t);
+ await db.collection('branches').updateOne({_id:destination},{$set:{branch_name:'Outlet 2'}});
+ const a=await item('MNG',{name:'Mango Juice',unit:'packs',available_quantity:18});
+ const b=await item('MNG',{name:'Mango Juice',unit:'packs',branch_id:destination,available_quantity:1});
+ const r=await ask('Transfer 3 Mango Juice to outlet 2');
+ assert.ok(r.transfer_review,r.answer);
+ const {source,destination:to}=r.transfer_snapshot.plan;
+ assert.deepEqual([source.outlet,source.before,source.after,to.outlet,to.before,to.after],['Warehouse',18,15,'Outlet 2',1,4]);
+ await post('transfers/'+r.transfer_review+'/cancel');
+ assert.deepEqual(await inspect(),before);
+ assert.equal((await db.collection('items').findOne({_id:a})).available_quantity,18);
+ assert.equal((await db.collection('items').findOne({_id:b})).available_quantity,1);
+});

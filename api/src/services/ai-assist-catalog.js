@@ -570,9 +570,13 @@ function parse(question) {
       field: restore[1].toLowerCase() === 'sku' ? 'itemid' : 'name',
       name: restore[2].trim(),
     };
+  const availabilityText = text.replace(
+    /^((?:(?:please|can you|could you)\s+)*)take\s+(.+?)\s+off sale[.!?]?$/i,
+    '$1take off sale $2'
+  );
   const availabilityGroup =
     /^(?:(?:please|can you|could you|would you)\s+)*(archive|discontinue|stop selling|take off sale|restore|unarchive|reactivate|resume selling)\s+(?:(?:all|the|our|my|these|those|a|an|discontinued|archived|inactive|unavailable)\s+)*(products?|items?|skus?)[.!?]?$/i.exec(
-      text
+      availabilityText
     );
   if (availabilityGroup)
     return {
@@ -583,7 +587,7 @@ function parse(question) {
     };
   const archive =
     /^(?:(?:please|can you|could you)\s+)*(?:archive|discontinue|stop selling|take off sale)\s+(?:the\s+)?(?:(?:discontinued\s+)?(sku|product|item)\s+)?(.+?)\s*[.!?]?$/i.exec(
-      text
+      availabilityText
     );
   if (archive)
     return {

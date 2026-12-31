@@ -183,9 +183,15 @@ async function fromChat(req, text, preferences) {
   const forward = /^(.+)\s+from\s+(?:the\s+)?(.+?)\s+to\s+(?:the\s+)?(.+)$/i.exec(command[2]);
   const reverse = /^(.+)\s+to\s+(?:the\s+)?(.+?)\s+from\s+(?:the\s+)?(.+)$/i.exec(command[2]);
   const route = forward && (!reverse || forward[1].length >= reverse[1].length) ? forward : reverse;
-  if (!route) return null;
-  const [, goods, first, second] = route;
-  let [from, to] = route === forward ? [first, second] : [second, first];
+  const outgoing =
+    !route &&
+    !/\bfrom\b/i.test(command[2]) &&
+    /^(.+)\s+to\s+(?:the\s+)?((?:outlet|branch|store|warehouse)\s+[\p{L}\p{N} .'-]{1,64})$/iu.exec(
+      command[2]
+    );
+  if (!route && !outgoing) return null;
+  const [, goods, first, second] = route || outgoing;
+  let [from, to] = outgoing ? [null, first] : route === forward ? [first, second] : [second, first];
   if (
     preferences &&
     !req.assistAccess.cloud &&
@@ -199,12 +205,26 @@ async function fromChat(req, text, preferences) {
     });
   }
   const auth = await context(req);
+  if (outgoing) {
+    const source = await req.db
+      .collection('branches')
+      .findOne(
+        { _id: auth.ctx.branch, license: auth.ctx.license },
+        { projection: { branch_name: 1 } }
+      );
+    from = source?.branch_name;
+    if (!from)
+      return {
+        intent: 'stock_transfer',
+        answer: 'Check the sending branch and give both branch names. No stock moved.',
+      };
+  }
   const prefix = goods.match(
     /^(?:(packs?|pieces?|bottles?|bags?|cartons?)|units?|items?|stock)(?:\s+of(?=\s|$))?(?:\s+|$)/i
   );
   const unit = prefix?.[1];
   let description = goods.slice(prefix?.[0].length || 0).trim();
-  if (!description && prefix) {
+  if (!description && prefix && !outgoing) {
     const suffix = /^(.+?)\s+of\s+sku\s+([\p{L}\p{N}._/-]{1,100})$/iu.exec(second);
     if (suffix) {
       if (route === forward) to = suffix[1];
