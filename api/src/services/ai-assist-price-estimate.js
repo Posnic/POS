@@ -4177,21 +4177,22 @@ async function fromChat(req, question, prefs, selected, previousTurn, comparison
         }
         response.scope = { outlet: branch.branch_name, branch_id: String(branch._id) };
       } else {
-        let answer =
+        const explainUnit =
           (detail ||
             selected?.taxDetail ||
             follow?.catalogReview ||
             follow?.switched ||
             follow?.refreshed ||
             conversation?.subject === 'price') &&
-          draft.lines.length === 1
-            ? productPrice.explain(draft.lines[0], format, tax, total) +
-              (follow?.catalogReview?.pending
-                ? '\nThe ' +
-                  (follow.catalogReview.kind === 'price' ? 'price' : 'tax') +
-                  ' change is awaiting confirmation.'
-                : '')
-            : 'The total including tax is ' + total + '.';
+          draft.lines.length === 1;
+        let answer = explainUnit
+          ? productPrice.explain(draft.lines[0], format, tax, total) +
+            (follow?.catalogReview?.pending
+              ? '\nThe ' +
+                (follow.catalogReview.kind === 'price' ? 'price' : 'tax') +
+                ' change is awaiting confirmation.'
+              : '')
+          : 'The total including tax is ' + total + '.';
         if (availabilityRows?.length === 1) {
           const [name, qty, stock, status] = availabilityRows[0];
           answer =
@@ -4214,6 +4215,17 @@ async function fromChat(req, question, prefs, selected, previousTurn, comparison
             version: 1,
             title: 'Price estimate',
             layout: 'basketCheck',
+            // Keep the structured rows for API clients even when the chat
+            // already states the item's price, tax and total in full.
+            ...(explainUnit &&
+            draft.lines[0].qty === 1 &&
+            !availabilityRows?.length &&
+            !header.roundOffForDoc &&
+            !comparison &&
+            !fragment?.tender &&
+            !follow?.catalogReview?.pending
+              ? { summaryComplete: true }
+              : {}),
             columns: ['Item', 'Qty', 'Tax', 'Line total'],
             rows: rows.map((row) => [row.name, row.quantity, format(row.tax), format(row.total)]),
             stats: [

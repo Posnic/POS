@@ -6827,13 +6827,17 @@ test('Saved price and applied tax follow a catalog check without saving a quote 
  assert.match((await chat('add coke to the items price 40rs plus tax')).answer,/18% default tax/);
  assert.equal((await chat('we have coke already ?')).intent,'item_availability');
  const initial=await read();
- assert.match((await chat('what tax was used?')).answer,/40\.00 plus 18% tax.*\nTax INR 7\.20 · Total INR 47\.20/);
+ const tax=await chat('what tax was used?');
+ assert.match(tax.answer,/40\.00 plus 18% tax.*\nTax INR 7\.20 · Total INR 47\.20/);
+ assert.equal(tax.presentation.summaryComplete,true);
+ assert.equal(tax.presentation.rows.length,1);
  assert.deepEqual(await read(),initial);
  await items.updateOne({_id:initial._id},{$set:{selling_price:45}});
  const changed=await read();
  assert.match((await chat('what price did you save?')).answer,/45\.00 plus 18% tax.*\nTax INR 8\.10 · Total INR 53\.10/);
  assert.match((await chat('do we have any left')).answer,/not tracked/);
- await chat('how much for two Coke with 10% discount');
+ const discount=await chat('how much for two Coke with 10% discount');
+ assert.notEqual(discount.presentation?.summaryComplete,true);
  assert.match((await chat('what tax did you apply')).answer,/Tax before the bill discount is INR 16\.20/);
  assert.match((await chat('what is the saved selling price')).answer,/45\.00 plus 18% tax.*\nTax INR 8\.10 · Total INR 53\.10/);
  await chat('how to find low stock ?');
@@ -6843,6 +6847,17 @@ test('Saved price and applied tax follow a catalog check without saving a quote 
  }
  assert.deepEqual(await read(),changed);
  assert.equal(await db.collection('sales').countDocuments(scope),0);
+});
+test('A rounded single item keeps the rounding adjustment visible alongside the saved price',async t=>{
+ const {start}=await discountedQuoteFixture();
+ const branches=db.collection('branches');
+ t.after(()=>branches.updateOne({_id:branch},{$set:{roundOff:false}}));
+ await branches.updateOne({_id:branch},{$set:{roundOff:true}});
+ const follow=await start('How much for one Coke including tax?');
+ const quote=await follow('what price was saved?');
+ assert.match(quote.answer,/47\.00/);
+ assert.match(quote.presentation.note,/rounding adjustment.*0\.20/i);
+ assert.notEqual(quote.presentation.summaryComplete,true);
 });
 test('Saved price and applied tax in Community explain where to check without claiming a save',async()=>{
  cloud=false;subscriptionState='community';
@@ -91358,9 +91373,10 @@ test('Plain quotes recheck saved terms before opening a payment review',async()=
  assert.equal(await db.collection('sales').countDocuments(scope),0);
  assert.equal((await items.findOne({_id:id})).available_quantity,10);
 });
-test('discounted quote is refused after a price, tax, rounding or manager limit change',async()=>{
+test('discounted quote is refused after a price, tax, rounding or manager limit change',async t=>{
  const {start,id,items}=await discountedQuoteFixture();
  const branches=db.collection('branches');
+ t.after(()=>branches.updateOne({_id:branch},{$set:{roundOff:false}}));
  const reviews=db.collection('assist_cash_reviews');
  const pending=await reviews.countDocuments();
  const limit=await start();
