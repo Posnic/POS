@@ -730,7 +730,9 @@ function thresholdRead(question) {
     )
   )
     return { kind: 'stock', threshold: true, reach: true };
-  if (/^how short (?:are we|am i)$/i.test(text))
+  if (
+    /^how (?:short (?:are we|am i)|(?:many|much)(?: units?)? short(?: are we| am i)?)$/i.test(text)
+  )
     return { kind: 'stock', gap: true, threshold: true };
   const quantity = /^how (?:many|much)(?: more)?(?: units?| pieces?)? (.+)$/i.exec(text);
   if (quantity) {
@@ -3387,6 +3389,11 @@ async function fromChat(req, question, prefs, selected, previousTurn, comparison
     cashQuestion && changeQuestion('how much change from ' + cashQuestion[1].toLowerCase());
   if (quotedCash) text = 'How much for ' + cashQuestion[2] + ' including tax';
   const originalText = text;
+  const currentPrice =
+    readPrice &&
+    /^(?:what(?: is|['’]s) |show )?(?:the )?(?:selling )?price (?:of|for) .+ (?:right )?now$/i.test(
+      originalText
+    );
   if (
     readPrice &&
     req.assistAccess.cloud &&
@@ -3639,7 +3646,7 @@ async function fromChat(req, question, prefs, selected, previousTurn, comparison
     const guide =
       readPrice &&
       !simulation &&
-      (fragment?.savedPrice
+      (fragment?.savedPrice || currentPrice
         ? 'Open Inventory → Items and search by name or SKU.\nCheck the selling price and tax. Nothing was changed here.'
         : fragment?.qty
           ? await manualQuantityGuide(fragment.qty, fragment.requestedUnits, req, originalText)
@@ -4331,9 +4338,7 @@ async function fromChat(req, question, prefs, selected, previousTurn, comparison
           !combinedQuote &&
           error.picker &&
           !error.picker.choices.length &&
-          /^(?:what(?: is|['’]s) |show )?(?:the )?(?:selling )?price (?:of|for) .+ (?:right )?now$/i.test(
-            originalText
-          ) &&
+          currentPrice &&
           /^1 x (.+?) (?:right )?now$/i.exec(lines);
         if (current) {
           draft = await quoteLines('1 x ' + current[1]);

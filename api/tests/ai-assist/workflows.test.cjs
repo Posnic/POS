@@ -15411,6 +15411,9 @@ if(process.env.ASSIST_RECENT_CHECK)for(const width of [320,390,768,1440])test('r
 });
 
 test('give last 4 sales follows yesterday and orders receipts by time instead of value',async()=>{
+  const empty=await ask('Show last three receipts last year');
+  assert.equal(empty.recent_sales.entries.length,0);
+  assert.equal(empty.recent_sales.latest,undefined);
   const yesterday=require('moment-timezone').tz('Asia/Kolkata').subtract(1,'day').hour(12).toDate();
   const sale={...scope,sale_process:'Add'};
   await db.collection('sales').insertMany([...Array.from({length:6},(_,i)=>({...sale,date:new Date(+yesterday+i*60000),sales_id:'Y'+i,items_total:100-i})),
@@ -15461,9 +15464,10 @@ test('give last 4 sales follows yesterday and orders receipts by time instead of
     assert.deepEqual(answer.recent_sales?.entries.map(e=>e.receipt),expected,prompt);
     trail.push({prompt,answer});
   }
-  const empty=await ask('Show last three receipts last year');
-  assert.equal(empty.recent_sales.entries.length,0);
-  assert.equal(empty.recent_sales.latest,undefined);
+  // On January 1 the Dec 31 fixtures belong to both yesterday and last year.
+  const priorYear=await ask('Show last three receipts last year');
+  const crossesYear=require('moment-timezone').tz(yesterday,'Asia/Kolkata').year() !== require('moment-timezone').tz('Asia/Kolkata').year();
+  assert.deepEqual(priorYear.recent_sales.entries.map(e=>e.receipt),crossesYear?['Y5','Y4','Y3']:[]);
   const resumed=await post('ask',{question:'Yesterday',conversation_id:empty.conversation_id});
   assert.deepEqual(resumed.recent_sales.entries.map(e=>e.receipt),['Y5','Y4','Y3']);
   const simple=await ask('List 3 receipts from yesterday');
@@ -95669,4 +95673,23 @@ test('spoken daily sales and misspelled stock distinguish instructions from outl
  const guide=await ask('wher can i find low stok?');
  assert.match(guide.answer,/Open Low Stock/);
  assert.ok(guide.answer.split('\n').length<=3);
+});
+
+test('Community current price questions point to Items without a live price',async()=>{
+ cloud=false;subscriptionState='community';
+ await item('CK',{name:'Coke',selling_price:51});
+ const answer=await ask('What is the price of Coke now?');
+ assert.match(answer.answer,/Inventory.*Items.*\n.*selling price and tax/);
+ assert.doesNotMatch(answer.answer,/51/);
+});
+
+test('shortfall follow-up checks the requested count against fresh stock',async()=>{
+ const id=await item('MNG',{name:'Mango Juice',available_quantity:18});
+ const start=await ask('How many Mango Juice left?');
+ const follow=question=>post('ask',{question,conversation_id:start.conversation_id});
+ assert.match((await follow('Can I sell 20?')).answer,/Short by 2/);
+ await db.collection('items').updateOne({_id:id},{$set:{available_quantity:15}});
+ const result=await follow('How many short?');
+ assert.match(result.answer,/20 requested.*Short by 5/s);
+ assert.equal(await db.collection('sales').countDocuments(scope),0);
 });
