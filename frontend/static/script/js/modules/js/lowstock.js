@@ -119,14 +119,14 @@ PosnicPro.lowstockitems = {
         if (page) { self._page = page; }
         var filters = PosnicPro.listFilter.legacyFilters('lowstockitems', { dateKey:'created_date' });
         var esc = function (t) { return $('<span>').text(t == null ? '' : t).html(); };
+        // Let the server resolve the active outlet’s alert level for both the list and export.
         PosnicPro.listFilter.request('lowstockitems', {
             url: 'items/itemLowStockTable',
             data: {
                 page: self._page,
                 reorder: self._reorder,
                 limit: self.PAGE_SIZE,
-                filters: JSON.stringify(filters),
-                notificationrange: localStorage.getItem('notificationrange')
+                filters: JSON.stringify(filters)
             }
         }, function (response) {
             var data = (response && response.data) || {};
@@ -214,7 +214,7 @@ PosnicPro.lowstockitems = {
         PosnicPro.listExport.all({
             url: 'items/itemLowStockTable',
             params: function (page, limit) {
-                return { page: page, limit: limit, reorder: reorder, filters: JSON.stringify(PosnicPro.listFilter.legacyFilters('lowstockitems', { dateKey:'created_date' })), notificationrange: localStorage.getItem('notificationrange') };
+                return { page: page, limit: limit, reorder: reorder, filters: JSON.stringify(PosnicPro.listFilter.legacyFilters('lowstockitems', { dateKey:'created_date' })) };
             },
             head: spec.head,
             map: spec.map,
