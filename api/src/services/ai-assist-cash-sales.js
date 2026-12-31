@@ -676,7 +676,16 @@ async function snapshot(
   discountPercent = 0,
   tender,
   discounts = new Map(),
-  { choices, splitChoices, previousSplit, pricing, priceCustomer, discountOnly, discountQuote } = {}
+  {
+    choices,
+    splitChoices,
+    previousSplit,
+    pricing,
+    priceCustomer,
+    discountOnly,
+    discountQuote,
+    editingBasket,
+  } = {}
 ) {
   const model = await dashboard.ensureContext(req),
     db = await Base.getDb();
@@ -739,6 +748,7 @@ async function snapshot(
   let draft;
   try {
     draft = await drafts.prepare(model, { lines_text: linesText }, true, 'pos', {
+      paymentReview: !editingBasket,
       customerPricing: { branch, priceList, discountOnly },
     });
   } catch (error) {
@@ -1031,6 +1041,7 @@ async function prepareReview(
   {
     offer,
     calculateOnly = false,
+    editingBasket = false,
     selectedCustomer,
     discountOnly,
     discountQuote,
@@ -1130,6 +1141,7 @@ async function prepareReview(
     choices,
     splitChoices,
     previousSplit: inheritedSplit,
+    editingBasket,
     pricing,
     priceCustomer,
     discountOnly,
@@ -1424,9 +1436,9 @@ async function propose(
   const quoted = orderText.match(
     /(?:,\s*|\s+)(?:at\s+)?(?:₹|INR|Rs\.?)\s*(\d+(?:\.\d{1,4})?)\s+each$/iu
   );
-  let review;
+  let review, bundle;
   try {
-    const bundle = await require('./product-bundles').saleLines(
+    bundle = await require('./product-bundles').saleLines(
       req,
       quoted ? orderText.slice(0, quoted.index) : orderText
     );
@@ -1455,7 +1467,7 @@ async function propose(
   } catch (error) {
     // Only a new chat request can fall back to directions. Confirmation,
     // edits and retries must still stop if the reviewed customer is gone.
-    if (error instanceof drafts.InsufficientStockError) {
+    if (!bundle && error instanceof drafts.InsufficientStockError) {
       await verifyChoices();
       const conversation_id = await platform.saveMessage(req, req.body.conversation_id, 'user', {
         question,
@@ -2556,7 +2568,17 @@ async function reviseFromChat(req, question) {
   if (draftLines && (customerPrice || pending))
     return priceForCustomer(req, preferences, question, { draftLines, namedPrice, pending });
   if (draftLines) {
-    const draft = await prepareReview(req, preferences, draftLines);
+    const draft = await prepareReview(
+      req,
+      preferences,
+      draftLines,
+      undefined,
+      undefined,
+      0,
+      undefined,
+      req.body,
+      { editingBasket: true }
+    );
     id = draft.cash_review;
     revision = draft.revision || 0;
   }

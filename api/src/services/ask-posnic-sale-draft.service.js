@@ -470,7 +470,7 @@ async function resolveItems(model, linesText, channel, picker = false) {
   return Array.from(selected.values());
 }
 
-function catalogLine(item, qty, checkout, requireStock, customerPricing, today, channel) {
+function catalogLine(item, qty, checkout, requireStock, customerPricing, today, paymentReview) {
   const line = snapshot(item, qty);
   if (checkout) {
     if (String(item.open_price) === 'true' || line.unit_price === 0)
@@ -486,9 +486,10 @@ function catalogLine(item, qty, checkout, requireStock, customerPricing, today, 
           `Check the recorded stock for ${line.item_name} before checkout.`
         );
       // The posting service permits negative inventory only with an explicit boolean true.
-      // Unpaid tableside tickets retain their existing explicit stock restriction.
-      const restrict =
-        channel === 'pos' ? item.negative_stock !== true : String(item.negative_stock) === 'false';
+      // Keep unpaid tickets and editable baskets on their existing stock policy.
+      const restrict = paymentReview
+        ? item.negative_stock !== true
+        : String(item.negative_stock) === 'false';
       if (restrict && stock < qty)
         throw new InsufficientStockError(
           `There is not enough stock for ${qty} × ${line.item_name}.`
@@ -543,14 +544,22 @@ async function prepare(
   input,
   checkout = false,
   channel,
-  { requireStock = true, customerPricing, branch = customerPricing?.branch, onResolved } = {}
+  {
+    requireStock = true,
+    paymentReview = false,
+    customerPricing,
+    branch = customerPricing?.branch,
+    onResolved,
+  } = {}
 ) {
   const selected = await resolveItems(model, input.lines_text, channel, checkout);
   onResolved?.(selected);
   const today = checkout && requireStock ? outletDay(branch) : null;
   const lines = [];
   for (const { item, qty } of selected) {
-    lines.push(catalogLine(item, qty, checkout, requireStock, customerPricing, today, channel));
+    lines.push(
+      catalogLine(item, qty, checkout, requireStock, customerPricing, today, paymentReview)
+    );
   }
   const parsed = math.normalizeLines(lines, 'sales draft');
   if (parsed.error) throw new Error(parsed.error);
