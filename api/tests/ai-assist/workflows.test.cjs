@@ -91565,6 +91565,22 @@ test('Current margin refreshes acquisition cost without reporting the outlet net
  assert.match((await ask('How much do we make on each Coke?')).answer,/recorded purchase cost/);
 });
 
+test('Spoken earnings questions respect the assigned selling unit and discount without a sale',async()=>{
+ await discountedQuoteFixture();
+ await db.collection('items').updateOne({...scope,name:'Coke'},{$set:{unit:'Bottle'}});
+ for(const question of ['How much would I earn selling 3 Coke?', 'How much will we make by selling three bottles of Coke?', 'What if I sell 3 Coke how much will I make?']){
+   const reply=await ask(question);
+   assert.equal(reply.intent,'price_estimate',reply.answer);
+   assert.match(reply.answer,/3 × Coke.*45\.00.*37\.50%/);
+ }
+ const reduced=await ask('If we sell three bottles of Coke at 10% discount, how much would we earn?');
+ assert.match(reduced.answer,/3 × Coke.*10% off.*30\.84.*29\.14%/);
+ const mismatch=await ask('How much would I earn selling 3 cans of Coke?');
+ assert.equal(mismatch.intent,'help');
+ assert.doesNotMatch(mismatch.answer,/45\.00/);
+ assert.equal(await db.collection('sales').countDocuments(scope),0);
+});
+
 test('Named earnings estimates handle fractional quantities and avoid ambiguous SKU guesses',async()=>{
  await item('L1',{name:'Milk',selling_price:50,company_price:20.25,unit:'Litre'});
  const first=await ask('How much would I earn if I sell 2.5 Milk?');

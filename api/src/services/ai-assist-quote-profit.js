@@ -43,17 +43,24 @@ function namedEstimate(question) {
     /^(?:(?:how much|what) (?:gross )?profit(?: (?:will|would|do) (?:we|i) (?:make|get|earn))?|how much (?:will|would|do) (?:we|i) (?:make|get|earn)) if (?:we|i) sell (.+)$/i.exec(
       text
     );
+  const selling =
+    /^how much (?:would|will|do) (?:we|i) (?:make|earn) (?:by |from )?selling (.+)$/i.exec(text);
+  const reversed =
+    /^(?:what )?if (?:we|i) sell (.+?),? how much (?:would|will|do) (?:we|i) (?:make|earn)$/i.exec(
+      text
+    );
+  const estimate = prospective || selling || reversed;
   const named =
     /^(?:(?:(?:what(?:['’]s| is| would be) (?:the |our |my )?|how much )?(?:gross )?(?:profit margin|profit|margin) (?:on|for)|how much (?:do|will|would) (?:i|we) (?:make|earn) (?:on|from)) (.+))$/i.exec(
       text
     );
-  const raw = (prospective || named)?.[1];
+  const raw = (estimate || named)?.[1];
   const discount =
     raw &&
     / (?:at|with|after) (?:a )?(\d{1,3}(?:\.\d{1,2})?)\s*%(?: (?:off|discount))?$/i.exec(raw);
   const rate = discount ? Number(discount[1]) : 0;
   const subject = discount ? raw.slice(0, discount.index) : raw;
-  const unsupported = prospective || discount ? { invalid: true } : undefined;
+  const unsupported = estimate || discount ? { invalid: true } : undefined;
   if (rate > 100) return unsupported;
   if (
     !subject ||
@@ -68,12 +75,7 @@ function namedEstimate(question) {
       subject
     );
   // Plain report questions such as "Profit on Tea" already have a recorded-sales meaning.
-  if (
-    !prospective &&
-    !count &&
-    !discount &&
-    require('./ai-assist-report-language').namedMeasure(text)
-  )
+  if (!estimate && !count && !discount && require('./ai-assist-report-language').namedMeasure(text))
     return;
   const name = count ? count[2] : subject;
   if (!/^[\p{L}\p{N}][\p{L}\p{N} .&'’/-]*$/u.test(name) || !/\p{L}/u.test(name)) return unsupported;
