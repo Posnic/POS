@@ -95182,3 +95182,37 @@ test('counter tax shorthand applies the configured rate and keeps explicit rates
  assert.equal(await items.countDocuments(scope),7);
  assert.equal(await db.collection('sales').countDocuments(scope),0);
 });
+
+test('a saved price question keeps the checked product through tax and customer total follow-ups',async()=>{
+ const {items,standard}=await taxCorrectionFixture();
+ const created=await ask('add Coke for Rs.40 + tax');
+ assert.equal(created.intent,'catalog_created');
+ const next=question=>post('ask',{question,conversation_id:created.conversation_id});
+ assert.match((await next('we have coke already ?')).answer,/already exists/);
+ for(const question of ['what price did you add it at?', 'what will customer pay?', 'what is the gst amount?']){
+  const reply=await next(question);
+  assert.equal(reply.intent,'price_estimate');
+  assert.match(reply.answer,/coke.*40\.00 plus 18% tax.*47\.20/is);
+  assert.ok(!reply.proposal&&!reply.cash_review);
+ }
+ await next('how to find low stock?');
+ assert.doesNotMatch((await next('what rate did you save it at?')).answer,/coke|47\.20/i);
+ const saved=await items.findOne({...scope,name:'Coke'});
+ assert.equal(String(saved.tax_id),String(standard));
+ assert.equal(saved.selling_price,40);
+ assert.equal(await items.countDocuments(scope),1);
+ assert.equal(await db.collection('sales').countDocuments(scope),0);
+});
+
+test('directions for products running out stay distinct from the current outlet list',async()=>{
+ await item('R1',{name:'Lemon Tea',available_quantity:1,reorder_point:3});
+ for(const question of ['where do i check running out products?', 'where can I find items running out?', 'how do I see products running low?']){
+  const guide=await ask(question);
+  assert.match(guide.answer,/Open Low Stock/i,question);
+  assert.doesNotMatch(guide.answer,/Lemon Tea/);
+  assert.ok(guide.answer.split('\n').length<=3);
+ }
+ const list=await ask('Which products are running out of stock?');
+ assert.equal(list.intent,'low_stock');
+ assert.match(list.answer,/Lemon Tea/);
+});

@@ -406,7 +406,7 @@
     "actionAccess": [["item", "write"], ["receiving", "write"]],
     "readOnlyGuide": "Open Low Stock for this branch to see items at or below their alert level.",
     "operation": "get_items_itemLowStockTable",
-    "aliases": ["low stock", "low stock items", "low stock report", "low stock list", "low stock alerts", "items low on stock", "items running low"],
+    "aliases": ["low stock", "low stock items", "low stock report", "low stock list", "low stock alerts", "items low on stock", "items running low", "running out products", "products running out", "items running out", "products running low"],
     "guide": "Open Low Stock for this branch to see items at or below their alert level.\nTo reorder, select Restock beside an item."
   },
   {

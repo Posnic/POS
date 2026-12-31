@@ -44,6 +44,9 @@ function productPriceQuestion(input) {
       text
     );
   const relative =
+    /^(?:what (?:selling )?(?:price|rate) did you (?:add|save|enter|set) (?:it|that|this)(?: at| for)?|how much did you (?:add|save|enter) (?:it|that|this) for)$/i.test(
+      text
+    ) ||
     /^is (?:gst|tax|vat) included or extra$/i.test(text) ||
     /^(?:what(?:'s| is) (?:its|that item's) (?:retail|selling|sale) price|is (?:it|this|that|the price) (?:inclusive or exclusive|exclusive or inclusive)(?: of (?:tax|gst|vat))?)$/i.test(
       text
