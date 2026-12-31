@@ -4145,7 +4145,7 @@ class AskPosnicController {
         !byWeekday &&
         !correction &&
         !invoiceSelector &&
-        routing.customerInvoices(question);
+        routing.customerInvoices(question, questionIntent === 'unknown' && !recent);
       const invoiceCustomer = refinement?.name || correction?.name || invoiceRequest?.name;
       if (invoiceSelector)
         recent = {
@@ -5017,8 +5017,9 @@ class AskPosnicController {
           data.answer = lifetimeCustomer
             ? 'Open Sales History and filter by customer.\nSelect all dates and check sales after returns.'
             : 'Filter Sales History by customer and date.\nSort newest first and check the first ' +
-              invoiceRequest.customerLimit +
-              ' receipts.';
+              (invoiceRequest.customerLimit === 1
+                ? 'receipt.'
+                : invoiceRequest.customerLimit + ' receipts.');
         else if (
           (data.cloud_offer === 'signup' || unverifiedCloud) &&
           (invoiceRequest || (invoiceSelector?.customer && invoiceSelector.field === 'product'))

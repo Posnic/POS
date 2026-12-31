@@ -44252,6 +44252,52 @@ test('ranked receipt history checks every displayed bill before restoring action
   },null,2));
 });
 
+test('Customer invoice shorthand keeps the named buyer, outlet and date across word orders',async t=>{
+ await useReportTestZone(t,'Asia/Kolkata');
+ const yesterday=require('moment-timezone').tz('Asia/Kolkata').subtract(1,'day').hour(12).toDate();
+ const customer=new ObjectId();
+ const other=new ObjectId();
+ const rows=Array.from({length:5},()=>new ObjectId());
+ t.after(async()=>{
+   await db.collection('sales').deleteMany({_id:{$in:rows}});
+   await db.collection('customers').deleteMany({_id:{$in:[customer,other]}});
+ });
+ await db.collection('customers').insertOne({...scope,_id:customer,name:'Vimal',phone:'55501234'});
+ const sale={...scope,sale_process:'Add',date:yesterday,customer_name:'Vimal',customer_id:customer,items_total:90,sales_total:90,payment_status:'Paid'};
+ await db.collection('sales').insertMany([{...sale,sales_id:'VI-1'},{...sale,customer_id:String(customer),sales_id:'VI-2'},{...sale,customer_id:new ObjectId(),sales_id:'WRONG-PERSON'},{...sale,branch_id:otherBranch,sales_id:'WRONG-OUTLET'},{...sale,date:new Date(),sales_id:'VI-TODAY'}].map((row,i)=>({...row,_id:rows[i]})));
+
+ for(const question of [
+  "vimal yesterday bill",
+  "yesterday vimal bill",
+  "get me vimal bill yesterday",
+  "show vimal yesterday invoice",
+  "need yday bill of vimal",
+  "vimal bill yday",
+  "any bills for vimal yesterday?",
+  "invoice of vimal yesterday",
+  "i need yesterday's bill for vimal",
+  "vimal ka kal ka bill",
+  "vimal bills yesterday please"
+]){
+   const result=await ask(question);
+   assert.equal(result.customer_id,String(customer),question);
+   assert.deepEqual(result.recent_sales.entries.map(e=>e.receipt).sort(),['VI-1','VI-2'],question);
+ }
+ const last=await ask("can you pull up vimal's last invoice");
+ assert.deepEqual(last.recent_sales.entries.map(e=>e.receipt),['VI-TODAY']);
+ const yesterdayLast=await ask("Vimal's latest bill yesterday");
+ assert.equal(yesterdayLast.recent_sales.entries.length,1);
+ assert.match(yesterdayLast.recent_sales.entries[0].receipt,/^VI-[12]$/);
+ for(const q of ['yesterday cash bills','show paid invoices yesterday','last month cancelled receipts','delete vimal bill yesterday','vimal today bill yesterday']){
+   assert.equal(require('../../src/services/ask-posnic-routing').customerInvoices(q,true),null,q);
+ }
+ await db.collection('customers').insertOne({...scope,_id:other,name:'Vimal'});
+ const ambiguous=await ask('vimal yesterday bill');
+ assert.match(ambiguous.answer,/More than one customer/);
+ assert.ok(!ambiguous.recent_sales);
+ assert.equal(await db.collection('sales').countDocuments({_id:{$in:rows}}),5);
+});
+
 test('customer invoice lookup lists receipts for the named customer and period', async () => {
   const moment=require('moment-timezone');
   const yesterday=moment.tz('Asia/Kolkata').subtract(1,'day').hour(12).toDate();

@@ -527,8 +527,10 @@ function invoiceWording(question) {
     );
 }
 
-function customerInvoices(question) {
-  const text = invoiceWording(question).replace(/[.!?]+$/, '');
+function customerInvoices(question, allowShorthand = false) {
+  const text = invoiceWording(question)
+    .replace(/[.!?]+$/, '')
+    .replace(/,? please$/i, '');
   const result = (name, period) =>
     name && /^[\p{L}\p{M}][\p{L}\p{M}\p{N} .’'-]{0,99}$/u.test(name) ? { name, period } : null;
   const romance =
@@ -550,7 +552,7 @@ function customerInvoices(question) {
     return result(hindi[2], day && (day === 'कल' ? 'yesterday' : 'today'));
   }
   const romanHindi =
-    /^(?:(aaj|kal) )?(?:customer )?(.+?) (?:ke|ki) (?:(aaj|kal) (?:ke|ki) )?(?:bills?|receipts?|invoices?)(?: dikhao| dikhaiye)?$/iu.exec(
+    /^(?:(aaj|kal) )?(?:customer )?(.+?) (?:ka|ke|ki) (?:(aaj|kal) (?:ka|ke|ki) )?(?:bills?|receipts?|invoices?)(?: dikhao| dikhaiye)?$/iu.exec(
       text
     );
   if (romanHindi) {
@@ -565,23 +567,27 @@ function customerInvoices(question) {
   if (tamil)
     return result(tamil[2], tamil[1] && (tamil[1].startsWith('நே') ? 'yesterday' : 'today'));
   const body = text
+    .replace(/^(?:(?:i )?need|any|are there any) /i, '')
     .replace(
       /^(?:(?:can|could|would) you )?(?:please )?(?:(?:can|could|may) (?:i|we) (?:see|get|view)|(?:find|show|display|list|get|pull up|look up|search(?: for)?)(?: me)?) /i,
       ''
     )
     .replace(/^(?:the|all(?: of)?(?: the)?) /i, '');
-  const period = '(?:today|yesterday|(?:this|last) (?:week|month|year))';
+  const period = '(?:today|yesterday|yday|(?:this|last) (?:week|month|year))';
+  const normalizeDay = (value) => (/^yday$/i.test(value) ? 'yesterday' : value);
   const suffix = new RegExp(' (?:for |from )?(' + period + ')$', 'i').exec(body);
   const phrase = suffix ? body.slice(0, suffix.index) : body;
   const prefix = new RegExp('^(' + period + ")(?:['’]s)? ", 'i').exec(phrase);
   if (prefix && suffix) return null;
   const rest = prefix ? phrase.slice(prefix[0].length) : phrase;
-  const day = prefix?.[1] || suffix?.[1];
+  const day = normalizeDay(prefix?.[1] || suffix?.[1]);
   const document = '(?:(?:cash|(?:(?:credit|debit)[ -])?card|upi) )?(?:invoices?|bills?|receipts?)';
   // Keep the count attached to the customer, never to a shop-wide list.
   const latest =
     '(?:last|latest|most recent) ([0-9]+|[a-z]+(?:[ -][a-z]+)?) (?:receipts|bills|invoices)';
-  const owned = new RegExp("^(?:customer )?(.+?)['’]s " + latest + '$', 'iu').exec(rest);
+  const single =
+    /^(?:customer )?(.+?)['’]s (?:last|latest|most recent) (?:invoice|bill|receipt)$/iu.exec(rest);
+  const owned = single || new RegExp("^(?:customer )?(.+?)['’]s " + latest + '$', 'iu').exec(rest);
   const requested = new RegExp(
     '^' + latest + ' (?:for|from|belonging to) (?:customer )?(.+)$',
     'iu'
@@ -597,9 +603,9 @@ function customerInvoices(question) {
         return null;
     }
     const customer = result(owned ? owned[1] : requested[2], day);
-    const count = require('./ai-assist-largest-bill').reportQuantity(
-      owned ? owned[2] : requested[1]
-    );
+    const count = single
+      ? 1
+      : require('./ai-assist-largest-bill').reportQuantity(owned ? owned[2] : requested[1]);
     if (
       !customer ||
       /^(?:me|my|our|us|today|yesterday|this|last|all|the shop|the outlet)$/i.test(customer.name) ||
@@ -615,16 +621,32 @@ function customerInvoices(question) {
   }
   const owner = new RegExp("^(?:customer )?(.+?)['’]s " + document + '$', 'iu').exec(rest);
   if (owner) return result(owner[1], day);
+  // A dated name can precede the receipt without a possessive. Keep report
+  // filters and actions out of the implicit customer slot.
+  const short =
+    /^(?:customer )?([\p{L}\p{M}.’'-]+(?: [\p{L}\p{M}.’'-]+){0,2}?) (?:(today|yesterday|yday) )?(?:bills?|receipts?|invoices?)$/iu.exec(
+      rest
+    );
+  if (
+    allowShorthand &&
+    short &&
+    (day || short[2]) &&
+    !(day && short[2]) &&
+    !/\b(?:today|yesterday|yday|this|last|latest|previous|first|recent|most|all|new|any|my|our|your|a|an|the|to|in|is|was|has|did|are|anyone|which|what|where|who|when|from|for|of|and|or|by|with|customer|customers|employee|staff|sales?|total|how|many|count|number|highest|lowest|biggest|largest|smallest|top|average|cash|card|discount|tax|credit|debit|upi|paid|unpaid|pending|due|outstanding|open|cancelled|canceled|void|refunded|returned|refund|return|reprint|print|send|email|create|make|add|delete|edit|change|cancel|update|copy|show|find|get|list|check)\b/i.test(
+      short[1]
+    )
+  )
+    return result(short[1], day || normalizeDay(short[2]));
   const target = new RegExp(
     '^' +
       document +
       ' (?:(?:from |for )?(' +
       period +
-      ') )?(?:for|from) (?:(?:the )?customer (?:(?:called|named) )?)?(.+)$',
+      ') )?(?:for|from|of) (?:(?:the )?customer (?:(?:called|named) )?)?(.+)$',
     'iu'
   ).exec(rest);
   if (!target || (day && target[1])) return null;
-  return result(target[2], day || target[1]);
+  return result(target[2], day || normalizeDay(target[1]));
 }
 // Parse the boundaries of receipt filters before customer or tender matching.
 // Keep product and customer labels literal, including words like Cash and Card.
