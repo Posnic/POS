@@ -26,6 +26,7 @@ function optionalAmount(raw) {
   return raw == null || (typeof raw === 'string' && raw.trim() === '') ? 0 : catalogNumber(raw);
 }
 class CatalogReviewError extends Error {}
+class InsufficientStockError extends CatalogReviewError {}
 
 function snapshot(item, qty) {
   const price = catalogNumber(item.selling_price),
@@ -484,8 +485,9 @@ function catalogLine(item, qty, checkout, requireStock, customerPricing, today) 
         throw new CatalogReviewError(
           `Check the recorded stock for ${line.item_name} before checkout.`
         );
-      if (String(item.negative_stock) === 'false' && stock < qty)
-        throw new CatalogReviewError(`There is not enough stock for ${qty} × ${line.item_name}.`);
+      // The posting service permits negative inventory only with an explicit boolean true.
+      if (item.negative_stock !== true && stock < qty)
+        throw new InsufficientStockError(`There is not enough stock for ${qty} × ${line.item_name}.`);
     }
     if (customerPricing?.priceList) {
       const price = require('./pricing-authority').resolve({ product: item, ...customerPricing });
@@ -583,6 +585,7 @@ module.exports = {
   batchExact,
   sellingUnit,
   CatalogReviewError,
+  InsufficientStockError,
   eligibleAlternative,
   parse,
   resolveItems,

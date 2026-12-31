@@ -1455,6 +1455,18 @@ async function propose(
   } catch (error) {
     // Only a new chat request can fall back to directions. Confirmation,
     // edits and retries must still stop if the reviewed customer is gone.
+    if (error instanceof drafts.InsufficientStockError) {
+      await verifyChoices();
+      const conversation_id = await platform.saveMessage(req, req.body.conversation_id, 'user', {
+        question,
+      });
+      const guide = {
+        intent: 'help',
+        answer: error.message + '\nReduce the quantity or check stock in Items. No sale was saved.',
+      };
+      await platform.saveMessage(req, conversation_id, 'assistant', guide);
+      return { ...guide, conversation_id };
+    }
     if (error instanceof WalkInUnavailable) {
       const conversation_id = await platform.saveMessage(req, req.body.conversation_id, 'user', {
         question,

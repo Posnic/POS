@@ -95588,3 +95588,22 @@ test('Community daily unit and bestseller guidance keeps the day and the measure
   assert.ok(!reply.proposal&&!reply.metrics&&!reply.cloud_offer);
  }
 });
+
+test('cash review blocks shortages before asking for payment unless negative inventory is enabled',async()=>{
+ const customer=new ObjectId();
+ await db.collection('customers').insertOne({...scope,_id:customer,name:'Shop Walk-in'});
+ await db.collection('branches').updateOne({_id:branch},{$set:{default_customer:customer,register:[],roundOff:false,stock_management:true}});
+ const _id=await item('PCH',{name:'Peach Tea',available_quantity:4,selling_price:40});
+ for(const flag of [undefined,false,'true',null]){
+  if(flag!==undefined)await db.collection('items').updateOne({_id},{$set:{negative_stock:flag}});
+  const reply=await ask('Sell 12 Peach Tea for cash');
+  assert.match(reply.answer,/not enough stock.*Peach Tea/i);
+  assert.ok(!reply.cash_review);
+ }
+ assert.equal(await db.collection('assist_cash_reviews').countDocuments(),0);
+ assert.ok((await ask('Sell 4 Peach Tea for cash')).cash_review);
+ await db.collection('items').updateOne({_id},{$set:{negative_stock:true}});
+ assert.ok((await ask('Sell 12 Peach Tea for cash')).cash_review);
+ assert.equal(await db.collection('sales').countDocuments(),0);
+ assert.equal((await db.collection('items').findOne({_id})).available_quantity,4);
+});
