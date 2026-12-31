@@ -3382,7 +3382,7 @@ async function productDetail(req, prefs, question, { field, subject, fields = [f
 }
 
 async function compareProductPrices(req, question, prefs, names) {
-  const save = async (data, comparisonIds) => {
+  const save = async (data, context = {}) => {
     const conversation_id = await platform.saveMessage(req, req.body.conversation_id, 'user', {
       question,
     });
@@ -3390,7 +3390,7 @@ async function compareProductPrices(req, question, prefs, names) {
       req,
       conversation_id,
       'assistant',
-      comparisonIds ? { ...data, comparison_ids: comparisonIds } : data
+      { ...data, ...context }
     );
     return { ...data, conversation_id };
   };
@@ -3404,7 +3404,7 @@ async function compareProductPrices(req, question, prefs, names) {
       intent: 'help',
       answer:
         'Open Inventory → Items and check both selling prices and tax types.\nCompare the same quantity and unit including tax.',
-    });
+    }, { manualStockPairBranch: String(req.tenantContext.branchId) });
   }
   let ids;
   if (!names) {
@@ -3505,7 +3505,7 @@ async function compareProductPrices(req, question, prefs, names) {
       summary +
       '\nIncluding tax · ' +
       prices.map((p) => p.name + ' ' + p.formatted + (p.unit ? ' per ' + p.unit : '')).join(' · '),
-  }, [a.id, b.id]);
+  }, { comparison_ids: [a.id, b.id] });
 }
 
 async function fromChat(req, question, prefs, selected, previousTurn, comparisonRead) {

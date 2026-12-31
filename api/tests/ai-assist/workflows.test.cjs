@@ -95766,3 +95766,15 @@ test('comparison follow-ups recheck sales access before revealing either price',
  await post('ask',{question:'Which one is cheaper?',conversation_id:first.conversation_id},{bearer:staffToken,status:403});
  assert.equal(await db.collection('assist_cash_reviews').countDocuments({}),0);
 });
+
+test('community comparison follow-ups give short stock guidance without claiming live balances',async()=>{
+ cloud=false;
+ const first=await ask('Compare prices of Peach Tea and Mango Juice');
+ assert.match(first.answer,/both selling prices/);
+ assert.ok(!first.manualStockPairBranch);
+ const low=await post('ask',{question:'Which one is low?',conversation_id:first.conversation_id});
+ assert.equal(low.intent,'help');
+ assert.match(low.answer,/Open Low Stock for this branch and check both items/);
+ assert.equal(low.answer.split('\n').length,2);
+ assert.ok(!low.presentation&&!low.basket_context&&!low.proposal);
+});
