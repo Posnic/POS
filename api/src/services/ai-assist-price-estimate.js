@@ -2107,13 +2107,14 @@ function listingSubject(input, question) {
 
 // Counter questions often omit the auxiliary verb. Keep catalog membership
 // separate from availability so zero stock never implies a missing product.
-function productQuestion(text, question) {
+function productQuestion(text, question, missingAvailability = false) {
   const request = text
     .replace(/\s+/g, ' ')
     .trim()
     .replace(/^(?:please |(?:can|could) you )+/i, '')
     .replace(/^(?:can|could) (?:i|we) (?=check (?:if|whether) )/i, '');
   const input = request
+    .replace(/ (in (?:the |our |my )?(?:items|products|catalog(?:ue)?)) (?:right )?now$/i, ' $1')
     .replace(/^(?:check|confirm|tell me|find out|see) (?:if|whether) /i, '')
     .replace(/ (available|in stock) (?:or not|ah)$/i, ' $1');
   // Preserve complete on-hand requests, including "Loose Rice stock on hand".
@@ -2125,6 +2126,7 @@ function productQuestion(text, question) {
   const got = /^have (?:we|you) got (.+)$/i.exec(input);
   const catalog =
     namedItem ||
+    (missingAvailability && /^do (?:we|you) have (.+)$/i.exec(input)) ||
     /^(?:(?:do )?(?:we|you|i) (?:already )?have|have (?:we|you|i) (?:already )?got) (.+?)(?: already)? in (?:(?:my|our|the) (?:shop|store)|(?:my |our |the )?(?:catalog(?:ue)?|items|products|(?:item|product) list|inventory))(?: already| yet)?$/i.exec(
       input
     ) ||
@@ -4321,7 +4323,22 @@ async function fromChat(req, question, prefs, selected, previousTurn, comparison
           !combinedQuote &&
           error.picker &&
           namedMeasure(originalText);
-        if (measured) {
+        // Try the full catalog name first, including a literal final "Now".
+        const current =
+          !follow &&
+          !selected &&
+          !comparison &&
+          !combinedQuote &&
+          error.picker &&
+          !error.picker.choices.length &&
+          /^(?:what(?: is|['’]s) |show )?(?:the )?(?:selling )?price (?:of|for) .+ (?:right )?now$/i.test(
+            originalText
+          ) &&
+          /^1 x (.+?) (?:right )?now$/i.exec(lines);
+        if (current) {
+          draft = await quoteLines('1 x ' + current[1]);
+          detail = true;
+        } else if (measured) {
           try {
             draft = await quoteLines(measured.qty + ' x ' + measured.name, measured);
           } catch (retry) {
@@ -4509,8 +4526,18 @@ async function fromChat(req, question, prefs, selected, previousTurn, comparison
       /^do (?:we|you) have /i.test(text) &&
       picker &&
       !picker.choices.length
-    )
+    ) {
+      const missing = productQuestion(text, question, true);
+      if (
+        missing?.catalog &&
+        !countedItem(missing.name) &&
+        !/\b(?:any|enough|pending|unpaid|open|due|left|low|new|old|missing|more|other|no)\b/i.test(
+          missing.name
+        )
+      )
+        return catalogPresence(req, missing.name, prefs, question);
       return null;
+    }
     response = { intent: 'price_estimate_help', answer: error.message };
     if (picker) {
       const enquiry = onHand

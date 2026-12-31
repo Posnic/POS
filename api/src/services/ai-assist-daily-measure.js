@@ -777,6 +777,15 @@ function counterReport(question) {
   if (/^(?:and |now )?by (?:cashiers?|employees?|staff)$/.test(text)) return { group: true };
   if (/^how much (?:higher|lower) (?:are|were) (?:our )?sales today than yesterday$/.test(text))
     return { question: 'Compare sales today vs yesterday' };
+  const low =
+    /^(?:(how (?:do i |can i |to )|where? (?:do i |can i |to ))(?:see|check|find|view)) (?:my |the )?low sto(?:k|ck)(?: items?)?$/.exec(
+      text
+    );
+  if (low?.[1]) return { question: 'How to find low stock?' };
+  if (/^(?:list )?(?:my |the )?low stok(?: items?)?$/.test(text))
+    return { question: 'What items do I need to restock today?' };
+  if (/^what(?: is|['’]s) today['’]?s sales?$/.test(text))
+    return { question: 'Show total sales today', salesDay: 'today' };
   const words = text.split(' ');
   // Remove only one complete day token. Match the remaining measure in full
   // so an item, employee, exclusion or second payment never gets dropped.

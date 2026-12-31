@@ -95635,3 +95635,38 @@ test('outgoing transfer without a source previews only from the current branch',
  assert.equal((await db.collection('items').findOne({_id:a})).available_quantity,18);
  assert.equal((await db.collection('items').findOne({_id:b})).available_quantity,1);
 });
+
+test('spoken rupee prices after an empty item lookup use the outlet default and explain it',async()=>{
+ const {standard,read}=await taxCorrectionFixture();
+ const first=await ask('How much did we make today?');
+ const follow=question=>post('ask',{question,conversation_id:first.conversation_id});
+ assert.match((await follow('Do we have Coke?')).answer,/no exact match.*Coke/i);
+ const created=await follow('Add Coke for forty rupees plus tax');
+ assert.match(created.answer,/40 plus 18% default tax/i);
+ const saved=await read();
+ assert.deepEqual([saved.selling_price,String(saved.tax_id),saved.tax_type],[40,String(standard),'exclusive']);
+ assert.match((await follow('What tax did you use?')).answer,/18%.*7\.20.*47\.20/s);
+ assert.match((await follow('Is Coke in my items now?')).answer,/already exists/);
+ assert.equal(await db.collection('sales').countDocuments(scope),0);
+});
+
+test('current price questions preserve literal names and exclude unapproved changes',async()=>{
+ await taxCorrectionFixture();
+ const start=await ask('Add Pepsi at 50 plus GST');
+ const follow=question=>post('ask',{question,conversation_id:start.conversation_id});
+ await follow('Do we have Pepsi already?');
+ assert.ok((await follow('Make it 45 instead')).proposal);
+ assert.match((await follow('What is the price of Pepsi now?')).answer,/50\.00.*59\.00/s);
+ await item('NOW',{name:'Pepsi Now',selling_price:25});
+ assert.match((await ask('What is the price of Pepsi Now?')).answer,/25\.00/);
+});
+
+test('spoken daily sales and misspelled stock distinguish instructions from outlet data',async()=>{
+ await item('T',{name:'Tea',available_quantity:1,reorder_point:5});
+ await db.collection('sales').insertOne({...scope,date:new Date(),sale_process:'Add',payment_status:'Paid',sales_total:82});
+ assert.match((await ask('what is todays sale')).answer,/82\.00/);
+ assert.match((await ask('show low stok')).answer,/Tea.*1 on hand/);
+ const guide=await ask('wher can i find low stok?');
+ assert.match(guide.answer,/Open Low Stock/);
+ assert.ok(guide.answer.split('\n').length<=3);
+});

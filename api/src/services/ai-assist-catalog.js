@@ -721,6 +721,19 @@ function parse(question) {
       taxSuffix[1] || taxSuffix[2]
     );
   let itemText = taxSuffix ? pricedText.slice(0, taxSuffix.index) : pricedText;
+  // A spoken currency amount after an explicit price marker belongs to
+  // the price. Never convert numbers in the product name or a cart line.
+  if (
+    /^(?:add|create) /i.test(itemText) &&
+    !/\b(?:cart|basket|bill|invoice|order|sale|checkout)\b/i.test(itemText)
+  )
+    itemText = itemText.replace(
+      / (at|for|price) ([a-z]+(?:[ -][a-z]+)?) rupees?$/i,
+      (original, marker, words) => {
+        const amount = require('./ai-assist-order-lines').spokenNumber(words);
+        return amount ? ' ' + marker + ' ' + amount + ' rupees' : original;
+      }
+    );
   // "Each" can also describe a checkout line. Require a catalog target
   // before dropping the qualifier, and never discard a weight or pack unit.
   let sellingUnit;
