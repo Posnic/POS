@@ -899,18 +899,35 @@ async function receipts(req) {
   }
   const rows = await req.db
     .collection('mobile_sales')
-    .find(filter, { projection: { _id: 1, sale: 1, lines: 1, created: 1, serverId: 1 } })
+    .find(filter, {
+      projection: {
+        _id: 1,
+        sale: 1,
+        lines: 1,
+        created: 1,
+        serverId: 1,
+        state: 1,
+        policyReview: 1,
+        drawer: 1,
+      },
+    })
     .sort({ created: -1, _id: -1 })
     .limit(51)
     .toArray();
   const page = rows.slice(0, 50);
   const pending = await pendingCashReviews(req, c, page);
+  if (pending.size && req.query?.cashRecovery === '1') {
+    await require('./mobile-cash-recovery').offerRecovery(req, c, page, pending);
+  }
   return {
     shopId: c.shopId,
     branchId: id(c.branchId),
     staffId: id(c.userId),
     receipts: page.map((row) => ({
       id: row.sale.id,
+      ...(row.returnIds
+        ? { returnJournal: row._id, returnIds: row.returnIds, canExchange: false }
+        : {}),
       ...(pending.has(row._id) ? { pendingRefund: pending.get(row._id) } : {}),
       receipt: row.sale.receipt,
       createdAt: row.sale.createdAt,
