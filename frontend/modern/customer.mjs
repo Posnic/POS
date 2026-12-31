@@ -52,7 +52,7 @@ export function fieldsForCheckout(fields) {
     return result;
 }
 
-export function mountCustomer(root,{fields,allowDeferred=true,create,on,picker,select,search,edit,current,issue,t}) {
+export function mountCustomer(root,{fields,allowDeferred=true,create,on,picker,select,search,recover,edit,current,issue,t}) {
     const add=document.createElement('button');
     add.id='new-customer';
     add.type='button';
@@ -206,10 +206,7 @@ export function mountCustomer(root,{fields,allowDeferred=true,create,on,picker,s
         if (!uncertain) return leave();
         const query=value('name');
         dialog.close();
-        if (!picker.open) picker.showModal();
-        search.value=query;
-        search.dispatchEvent(new Event('input',{bubbles:true}));
-        search.focus();
+        recover(query);
     });
     on(dialog,'cancel',event=>{event.preventDefault();cancel.click();});
     on(form,'input',event=>{

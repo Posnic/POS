@@ -65,6 +65,11 @@ module.exports=async function customerRecovery(page,db){
         await press('Enter');
         await page.waitForSelector('#customer-picker[open] input',{visible:true});
         assert.equal(await page.evaluate(()=>document.activeElement.value),name);
+        const previous=await page.$eval('#choose-customer',el=>el.textContent);
+        await press('Enter');
+        await page.waitForSelector('#customer-picker[open] .customer-result:focus',{timeout:4000});
+        assert.equal(await page.$eval('#choose-customer',el=>el.textContent),previous);
+        assert.equal(attempts.length,1);
         await press('Enter');
         await page.waitForFunction(n=>document.querySelector('#choose-customer').textContent===n,{},name);
         assert.equal(await page.evaluate(()=>document.activeElement.id),'product-query');
