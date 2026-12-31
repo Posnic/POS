@@ -18,6 +18,8 @@ const { authCookieOptions } = require('../utils/auth-cookie');
 const handsets = require('../utils/handsets');
 const authVersion = require('../utils/auth-version');
 
+const logoutOnly = Symbol('verified browser sign-out');
+
 const continueWithTenant = async (req, res, next, currentUser, registration) => {
   if (currentUser.activate === false || currentUser.isActive === false) {
     return res.status(401).json({ type: 'error', message: 'This account is disabled.' });
@@ -115,6 +117,18 @@ const continueWithTenant = async (req, res, next, currentUser, registration) => 
         .json({ error: { code: error.code || 'CAPTAIN_PERMISSION', message: error.message } });
     }
     if (error instanceof TenantContextError) {
+      // A verified Web POS registration can outlive its working branch.
+      // Only the logout route supplies a terminal handler. Never continue
+      // to a branch operation or silently switch to another outlet.
+      if (
+        error.code === 'BRANCH_UNAVAILABLE' &&
+        req.webPosRegistration &&
+        !req.handsetDevice &&
+        !req.captainSession &&
+        req[logoutOnly]
+      ) {
+        return req[logoutOnly](req, res);
+      }
       return res.status(error.statusCode).json({
         ...(error.code ? { code: error.code } : {}),
         type: 'error',
@@ -385,6 +399,11 @@ const findUserByApiKey = async (key) => {
   const User = require('../models/user.model');
   const model = User.User || User;
   return model.findOne({ apikey: key }).select('+apikey +license +branch_access').lean();
+};
+
+const protectLogout = (req, res, next, logout) => {
+  req[logoutOnly] = logout;
+  return protect(req, res, next);
 };
 
 const protect = async (req, res, next) => {
@@ -673,6 +692,7 @@ module.exports = {
   createSendToken,
   auth,
   protect,
+  protectLogout,
   optionalProtect,
   isLoggedIn,
   restrictTo,
