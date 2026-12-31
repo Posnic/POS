@@ -906,30 +906,66 @@ async function receipts(req) {
       },
     ];
   }
+  // Scope the mobile journal before joining its immutable sale identity.
+  // Older handsets only stored the mobile reference, not the till bill number.
+  const pipeline = [
+    { $match: filter },
+    { $sort: { created: -1, _id: -1 } },
+    ...(!query.trim() ? [{ $limit: 51 }] : []),
+    {
+      $lookup: {
+        from: 'sales',
+        let: { serverId: '$serverId', link: { $concat: ['mobile:', '$_id'] } },
+        pipeline: [
+          {
+            $match: {
+              $expr: {
+                $and: [
+                  { $eq: ['$_id', '$$serverId'] },
+                  { $eq: ['$billing_transaction_id', '$$link'] },
+                ],
+              },
+              license: c.license,
+              branch_id: c.branchId,
+              user_id: c.userId,
+            },
+          },
+          { $project: { _id: 0, sales_id: 1 } },
+        ],
+        as: 'bill',
+      },
+    },
+    { $set: { billNumber: { $arrayElemAt: ['$bill.sales_id', 0] } } },
+  ];
   if (query.trim()) {
     const literal = query.trim().replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
-    filter.$or = [
-      { 'sale.receipt': { $regex: literal, $options: 'i' } },
-      { 'sale.cart.customer.name': { $regex: literal, $options: 'i' } },
-    ];
-  }
-  const rows = await req.db
-    .collection('mobile_sales')
-    .find(filter, {
-      projection: {
-        _id: 1,
-        sale: 1,
-        lines: 1,
-        created: 1,
-        serverId: 1,
-        state: 1,
-        policyReview: 1,
-        drawer: 1,
+    const match = { $regex: literal, $options: 'i' };
+    pipeline.push(
+      {
+        $match: {
+          $or: [
+            { 'sale.receipt': match },
+            { 'sale.cart.customer.name': match },
+            { billNumber: match },
+          ],
+        },
       },
-    })
-    .sort({ created: -1, _id: -1 })
-    .limit(51)
-    .toArray();
+      { $limit: 51 }
+    );
+  }
+  pipeline.push({
+    $project: {
+      sale: 1,
+      lines: 1,
+      created: 1,
+      billNumber: 1,
+      serverId: 1,
+      state: 1,
+      policyReview: 1,
+      drawer: 1,
+    },
+  });
+  const rows = await req.db.collection('mobile_sales').aggregate(pipeline).toArray();
   const page = rows.slice(0, 50);
   const pending = await pendingCashReviews(req, c, page);
   if (
@@ -950,16 +986,23 @@ async function receipts(req) {
       ...(row.recordedIds ? { returnIds: row.recordedIds } : {}),
       ...(pending.has(row._id) ? { pendingRefund: pending.get(row._id) } : {}),
       receipt: row.sale.receipt,
+      ...(typeof row.billNumber === 'string' && row.billNumber
+        ? { billNumber: row.billNumber }
+        : {}),
       createdAt: row.sale.createdAt,
       total: row.sale.total,
       tax: row.sale.tax,
       currency: row.sale.currency,
       customer: row.sale.cart.customer?.name || '',
       method: row.sale.payment.method,
+      ...(row.sale.payment.method === 'cash'
+        ? { received: row.sale.payment.received, change: row.sale.payment.change }
+        : {}),
       lines: (row.lines || row.sale.cart.lines).map((line) => ({
         name: line.name,
         quantity: line.quantity,
         price: line.price,
+        ...(Number.isSafeInteger(line.amount) ? { amount: line.amount } : {}),
         ...(line.unit ? { unit: line.unit } : {}),
       })),
     })),

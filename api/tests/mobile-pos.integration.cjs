@@ -475,6 +475,13 @@ test('quick sale, customer and staff-confirmed UPI use configured branch account
   const saved = await db.collection('sales').findOne({ _id: new ObjectId(r.data.serverId) });
   assert.equal(saved.payment_mode, 'Upi');
   assert.equal(saved.sales_total, 35);
+  const byBill = await mobile.receipts({ ...req, query: { q: saved.sales_id.toLowerCase() } });
+  assert.equal(byBill.receipts.length, 1);
+  assert.equal(byBill.receipts[0].receipt, s.receipt);
+  assert.equal(byBill.receipts[0].billNumber, saved.sales_id);
+  assert.equal(byBill.receipts[0].lines[0].amount, 3500);
+  assert.equal(byBill.receipts[0].received, undefined);
+  assert.equal(byBill.receipts[0].reference, undefined);
   // A completed sale is an acknowledgement, not a new UPI collection.
   const original = await db.collection('branches').findOne({ _id: branch._id });
   try {
@@ -1816,6 +1823,26 @@ test('authenticated handset only reconciles a committed cash refund once after a
   const status = async () =>
     (await call('/mobile/v1/receipts?q=QA-RETURN-052&digital=1&cashRecovery=1')).data.receipts[0];
   const recoverable = await status();
+  const findBill = async () =>
+    (await call('/mobile/v1/receipts?digital=1&cashRecovery=1&q=' +
+      encodeURIComponent(recorded.sales_id.toLowerCase()))).data.receipts;
+  const [cash] = await findBill();
+  assert.equal(cash?.receipt, paid.receipt);
+  assert.equal(cash.billNumber, recorded.sales_id);
+  assert.equal(cash.received, 2500);
+  assert.equal(cash.change, 400);
+  assert.equal(cash.pendingRefund.review, review);
+  for (const fields of [
+    { branch_id: new ObjectId() },
+    { license: new ObjectId() },
+    { user_id: new ObjectId() },
+    { billing_transaction_id: 'mobile:unrelated' },
+  ]) {
+    await bills.updateOne(key, { $set: fields });
+    assert.deepEqual(await findBill(), []);
+    assert.equal((await status()).billNumber, undefined);
+    await bills.replaceOne(key, recorded);
+  }
   assert.equal(recoverable.returnJournal, journal._id);
   assert.equal(recoverable.pendingRefund.review, review);
   assert.equal(recoverable.lines[0].returnKey, undefined);
@@ -1880,6 +1907,7 @@ test('authenticated handset only reconciles a committed cash refund once after a
   assert.equal(reopened.pendingRefund, undefined);
   assert.equal(reopened.lines[0].returnKey, undefined);
   assert.deepEqual(reopened.returnIds, [first.data.returnId]);
+  assert.deepEqual((await findBill())[0].returnIds, reopened.returnIds);
   const oldClient = await call('/mobile/v1/receipts?q=QA-RETURN-052&digital=1');
   assert.equal(oldClient.data.receipts[0].returnIds, undefined);
   for (const drawer of [null, false, { sessionId: 'unverified' }]) {
