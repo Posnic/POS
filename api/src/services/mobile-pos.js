@@ -1468,6 +1468,9 @@ async function receipts(req) {
     $project: {
       sale: 1,
       timeZone: 1,
+      state: 1,
+      policyReview: 1,
+      drawer: 1,
       mobileReviews: 1,
       serverId: 1,
       seller: 1,
@@ -1522,7 +1525,12 @@ async function receipts(req) {
   const pending = new Map(
     refunds.filter((r) => r.outcome || r.recovery).map((r) => [r.journal, r.outcome || r.recovery])
   );
-  for (const [journal, value] of await pendingCashReviews(req, c, page)) {
+  const historical = await pendingCashReviews(req, c, page);
+  if (req.query?.cashRecovery === '1') {
+    const candidates = page.filter((row) => !pending.has(row._id));
+    await require('./mobile-cash-recovery').offerRecovery(req, c, candidates, historical);
+  }
+  for (const [journal, value] of historical) {
     if (!pending.has(journal)) pending.set(journal, value);
   }
   return {
@@ -1533,6 +1541,9 @@ async function receipts(req) {
       id: row.sale.id,
       ...(row.exchangeReturn
         ? { exchangeFor: row.exchangeFor, exchangeReturn: row.exchangeReturn }
+        : {}),
+      ...(row.recoveryIds
+        ? { returnJournal: row._id, returnIds: row.recoveryIds, canExchange: false }
         : {}),
       ...(pending.has(row._id) ? { pendingRefund: pending.get(row._id) } : {}),
       ...(!pending.has(row._id) &&
@@ -1578,7 +1589,9 @@ async function receipts(req) {
         : {}),
       lines: receiptLines(
         row,
-        canReturn(row) && require('./mobile-returns').eligible(req.user, c.branch)
+        !pending.has(row._id) &&
+          canReturn(row) &&
+          require('./mobile-returns').eligible(req.user, c.branch)
       ),
     })),
     next:

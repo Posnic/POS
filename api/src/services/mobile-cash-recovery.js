@@ -1,0 +1,165 @@
+'use strict';
+const { ObjectId } = require('mongodb');
+const mobile = require('./mobile-pos');
+const { allowed, fail } = mobile;
+
+const blocked = () => fail('Check the refund at the original till before retrying.', 409);
+function eligible(req, c) {
+  return (
+    !!req.handsetDevice &&
+    req.user?.access?.sales?.write === true &&
+    c.branch.cash_register_enable === false &&
+    allowed(req.user, 'sales', 'read') &&
+    allowed(req.user, 'sales') &&
+    allowed(req.user, 'pos', 'refund') &&
+    require('../utils/pos-permission.util').canPos(req.user, 'refund')
+  );
+}
+const identity = ({ license, branchId, userId }) => ({ license, branchId, userId });
+function receiptScope(c, entry) {
+  return {
+    _id: entry.serverId,
+    license: c.license,
+    branch_id: c.branchId,
+    user_id: c.userId,
+    billing_transaction_id: 'mobile:' + entry._id,
+    payment_mode: 'Cash',
+    payment_status: 'Paid',
+    cashregister_id: { $exists: false },
+    payment_correction_pending: { $exists: false },
+    refund_reconciliation_pending: { $exists: false },
+  };
+}
+function handsetOwns(req, c, entry) {
+  return (
+    entry?.state === 'complete' &&
+    !Object.hasOwn(entry, 'policyReview') &&
+    !entry.drawer &&
+    entry.sale?.payment?.method === 'cash' &&
+    !!entry.serverId &&
+    entry._id === mobile.hash([c.license, c.branchId, req.handsetDevice, entry.sale.id].join(':'))
+  );
+}
+function permittedAmount(req, amount) {
+  const cap = Number(req.user.access?.pos?.refund_max_amount ?? 0);
+  if (!Number.isFinite(cap) || cap < 0 || (cap > 0 && amount > cap))
+    fail('Manager approval is required at the till.', 403);
+}
+async function confirm(req) {
+  const body = req.body || {};
+  // Status recovery only. A replacement, transfer or edited selection
+  // must never be interpreted as an ordinary cash refund.
+  if (Object.keys(body).length !== 1) blocked();
+  const { review } = body;
+  if (typeof review !== 'string' || !/^[a-f0-9]{24}$/.test(review)) blocked();
+  const c = await mobile.context(req);
+  if (!eligible(req, c)) fail('Review this return at the till.', 403);
+  const filter = { ...identity(c), device: req.handsetDevice, _id: new ObjectId(review) };
+  const reviews = req.db.collection('mobile_return_reviews');
+  const row = await reviews.findOne(filter);
+  if (!row || row.transfer || row.replacement || !['processing', 'complete'].includes(row.state))
+    blocked();
+  // Checking an existing posting never grants the right to create another.
+  // A catalogue grant may have expired while the handset was disconnected.
+  if (typeof row.journal !== 'string' || !/^[a-f0-9]{64}$/.test(row.journal)) blocked();
+  const entry = await req.db
+    .collection('mobile_sales')
+    .findOne({ ...identity(c), _id: row.journal });
+  if (
+    !handsetOwns(req, c, entry) ||
+    String(entry.serverId) !== row.payload?.sales_id ||
+    typeof row.amount !== 'number' ||
+    Math.round(row.amount * 100) / 100 !== row.amount
+  )
+    blocked();
+  permittedAmount(req, row.amount);
+  const amount = Math.round(row.amount * 100);
+  if (!Number.isSafeInteger(amount) || amount <= 0 || amount > entry.sale.total) blocked();
+  const sales = req.db.collection('sales');
+  const scope = receiptScope(c, entry);
+  // A lost reply must never run the refund again. Only reconcile against the exact posting.
+  const bill = await sales.findOne({ ...scope, return_refund_lock: { $exists: false } });
+  const outcome = recordedRefund(bill, c, review, amount);
+  if (!outcome) blocked();
+  const exact = {
+    ...filter,
+    journal: row.journal,
+    amount: row.amount,
+    version: row.version,
+    payload: { $eq: row.payload },
+    transfer: null,
+    replacement: null,
+  };
+  if (row.state !== 'complete')
+    await reviews.updateOne(
+      { ...exact, state: 'processing' },
+      { $set: { state: 'complete', outcome } }
+    );
+  if (
+    !(await reviews.findOne({
+      ...exact,
+      state: 'complete',
+      'outcome.review': review,
+      'outcome.amount': amount,
+      'outcome.returnId': outcome.returnId,
+    }))
+  )
+    blocked();
+  return outcome;
+}
+function recordedRefund(bill, c, review, amount) {
+  const transactions = bill?.return_refund_transactions;
+  if (!Array.isArray(transactions) || !Array.isArray(bill.items_return)) return null;
+  const matches = transactions.filter((x) => x?.mobile_review_id === review);
+  if (matches.length !== 1) return null;
+  const [tx] = matches;
+  const rows = bill.items_return.filter((r) => r?.returnArray?.returnId === tx.return_id);
+  if (
+    !/^[a-f0-9]{24}$/.test(String(tx.return_obj_id)) ||
+    tx.return_id !== 'RFS' + String(tx.return_obj_id) ||
+    Object.hasOwn(tx, 'cashregister_id') ||
+    transactions.filter((x) => x?.return_id === tx.return_id).length !== 1 ||
+    rows.length !== 1 ||
+    tx.amount !== amount / 100 ||
+    String(tx.created_by) !== String(c.userId)
+  )
+    return null;
+  const detail = rows[0].returnArray;
+  if (
+    Object.hasOwn(detail, 'cashregister_id') ||
+    String(detail.returnObjId) !== String(tx.return_obj_id) ||
+    detail.itemsTotalAmount !== tx.amount ||
+    !Array.isArray(detail.returnValue) ||
+    !detail.returnValue.length ||
+    detail.returnValue.length !== tx.item_count
+  )
+    return null;
+  return { review, amount, returnId: String(tx.return_id) };
+}
+
+// Only offer status recovery for a posted, reconciled cash return. With no
+// remaining line keys the handset can check this review but cannot submit a new one.
+async function offerRecovery(req, c, page, pending) {
+  if (!eligible(req, c)) return;
+  const candidates = page.filter((row) => pending.has(row._id) && handsetOwns(req, c, row));
+  if (!candidates.length) return;
+  const bills = await req.db
+    .collection('sales')
+    .find(
+      {
+        $or: candidates.map((row) => receiptScope(c, row)),
+        return_refund_lock: { $exists: false },
+      },
+      { projection: { items_return: 1, return_refund_transactions: 1, billing_transaction_id: 1 } }
+    )
+    .toArray();
+  const linked = new Map(bills.map((bill) => [bill.billing_transaction_id, bill]));
+  for (const row of candidates) {
+    const claim = pending.get(row._id);
+    const bill = linked.get('mobile:' + row._id);
+    if (!recordedRefund(bill, c, claim.review, claim.amount)) continue;
+    const ids = bill.items_return.map((r) => r?.returnArray?.returnId);
+    if (ids.every(Boolean)) row.recoveryIds = ids.map(String);
+  }
+}
+module.exports = { offerRecovery, confirm };
