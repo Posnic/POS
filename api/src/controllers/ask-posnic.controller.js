@@ -8619,6 +8619,7 @@ class AskPosnicController {
           message.payload.manual_cash_branch ||
           message.payload.manual_sales_day ||
           message.payload.basket_context ||
+          message.payload.comparison_ids ||
           message.payload.stock_item_ids ||
           message.payload.invoice_payment_source
         ) {
@@ -8639,6 +8640,7 @@ class AskPosnicController {
           delete payload.manual_sales_day;
           delete payload.awaiting_cash_quantity;
           delete payload.basket_context;
+          delete payload.comparison_ids;
           delete payload.stock_item_ids;
           delete payload.invoice_payment_source;
           return { ...message, payload };

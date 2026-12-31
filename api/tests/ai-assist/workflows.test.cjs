@@ -95741,3 +95741,28 @@ test('implicit price comparisons discard interrupted and unavailable product pai
  assert.match(lost.answer,/Which two products/);
  assert.doesNotMatch(lost.answer,/40\.00|55\.00/);
 });
+
+test('comparison follow-ups switch from stock to tax-inclusive prices and back without creating a basket',async()=>{
+ const tea=await item('PT',{name:'Peach Tea',selling_price:60,available_quantity:4,reorder_point:6});
+ await item('MJ',{name:'Mango Juice',selling_price:55,available_quantity:18,reorder_point:5});
+ const first=await ask('Compare stock of Peach Tea and Mango Juice');
+ const follow=question=>post('ask',{question,conversation_id:first.conversation_id});
+ const price=await follow('Which is cheaper?');
+ assert.match(price.answer,/Mango Juice is cheaper.*55\.00.*60\.00/s);
+ assert.ok(!price.basket_context&&!price.proposal&&!price.cash_review&&!price.comparison_ids);
+ await db.collection('items').updateOne({_id:tea},{$set:{available_quantity:2}});
+ const low=await follow('Which one is low?');
+ assert.match(low.answer,/Mango Juice.*18 on hand.*Peach Tea.*2 on hand.*Low stock/is);
+ assert.equal(await db.collection('sales').countDocuments(scope),0);
+});
+
+test('comparison follow-ups recheck sales access before revealing either price',async()=>{
+ await item('PT',{name:'Peach Tea',selling_price:60});
+ await item('MJ',{name:'Mango Juice',selling_price:55});
+ await db.collection('users').updateOne({_id:cashier},{$set:{'access.item.read':true,'access.sales.read':true}});
+ const first=await post('ask',{question:'Compare stock of Peach Tea and Mango Juice'},{bearer:staffToken});
+ assert.match(first.answer,/Peach Tea.*Mango Juice/s);
+ await db.collection('users').updateOne({_id:cashier},{$set:{'access.sales.read':false}});
+ await post('ask',{question:'Which one is cheaper?',conversation_id:first.conversation_id},{bearer:staffToken,status:403});
+ assert.equal(await db.collection('assist_cash_reviews').countDocuments({}),0);
+});

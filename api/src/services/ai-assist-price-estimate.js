@@ -971,21 +971,12 @@ async function comparedStock(req, question) {
       gap: check?.gap || check?.reach,
     };
   }
-  const list = prior?.basket_context?.[0]?.stockList;
-  if (
-    prior?.intent !== 'item_availability' ||
-    !list?.comparison ||
-    prior.scope?.branch_id !== String(req.tenantContext.branchId) ||
-    list.branch !== prior.scope.branch_id ||
-    !Array.isArray(list.ids) ||
-    list.ids.length !== 2 ||
-    !list.ids.every((id) => /^[a-f0-9]{24}$/i.test(id))
-  )
-    return;
+  const list = comparisonList(req, prior);
+  if (!list) return;
   // An ordinal selects one product. Keep singular follow-ups on that product
   // unless the user explicitly asks for both again.
   if (
-    prior.basket_context.length === 1 &&
+    prior.basket_context?.length === 1 &&
     !ordinal &&
     !orders &&
     !low &&
@@ -1004,6 +995,24 @@ async function comparedStock(req, question) {
     reach: check?.reach,
     lines: ids.map((id) => '1 x @item:' + id).join('\n'),
   };
+}
+
+// Remember only the displayed order. Prices and quantities are always read again.
+function comparisonList(req, prior) {
+  if (prior?.checkout_draft_active) return;
+  const list = prior?.intent === 'price_estimate'
+    ? { comparison: true, branch: prior.scope?.branch_id, ids: prior.comparison_ids }
+    : prior?.intent === 'item_availability' && prior.basket_context?.[0]?.stockList;
+  if (
+    !list?.comparison ||
+    prior.scope?.branch_id !== String(req.tenantContext.branchId) ||
+    list.branch !== prior.scope.branch_id ||
+    !Array.isArray(list.ids) ||
+    list.ids.length !== 2 ||
+    !list.ids.every((id) => /^[a-f0-9]{24}$/i.test(id))
+  )
+    return;
+  if (list.ids[0] !== list.ids[1]) return list;
 }
 
 async function stockReference(req, prefs, check) {
@@ -3373,11 +3382,16 @@ async function productDetail(req, prefs, question, { field, subject, fields = [f
 }
 
 async function compareProductPrices(req, question, prefs, names) {
-  const save = async (data) => {
+  const save = async (data, comparisonIds) => {
     const conversation_id = await platform.saveMessage(req, req.body.conversation_id, 'user', {
       question,
     });
-    await platform.saveMessage(req, conversation_id, 'assistant', data);
+    await platform.saveMessage(
+      req,
+      conversation_id,
+      'assistant',
+      comparisonIds ? { ...data, comparison_ids: comparisonIds } : data
+    );
     return { ...data, conversation_id };
   };
   if (!req.assistAccess.cloud) {
@@ -3394,6 +3408,12 @@ async function compareProductPrices(req, question, prefs, names) {
   }
   let ids;
   if (!names) {
+    const prior = await platform.previousAnswer(req, req.body.conversation_id, {
+      requireLastMessage: true,
+    });
+    if (prior?.basket_context?.length !== 1) ids = comparisonList(req, prior)?.ids;
+  }
+  if (!names && !ids) {
     const previous = await platform.adjacentAnswers(req, req.body.conversation_id);
     if (!previous.some((p) => ['item_availability', 'price_estimate'].includes(p?.intent)))
       return null;
@@ -3464,8 +3484,13 @@ async function compareProductPrices(req, question, prefs, names) {
     const formatted = [label, money.fromMinor(minor, currency).toFixed(currency.currencyDigits)]
       .filter(Boolean)
       .join(' ');
-    return { minor, name: line.item_name, formatted, unit: line.unit || '' };
+    return { id: String(line.item_id), minor, name: line.item_name, formatted, unit: line.unit || '' };
   });
+  if (prices[0].id === prices[1].id)
+    return save({
+      intent: 'price_estimate_help',
+      answer: 'Which two different products should I compare?',
+    });
   const [a, b] = prices.sort((x, y) => x.minor - y.minor);
   const summary =
     a.unit !== b.unit
@@ -3480,7 +3505,7 @@ async function compareProductPrices(req, question, prefs, names) {
       summary +
       '\nIncluding tax · ' +
       prices.map((p) => p.name + ' ' + p.formatted + (p.unit ? ' per ' + p.unit : '')).join(' · '),
-  });
+  }, [a.id, b.id]);
 }
 
 async function fromChat(req, question, prefs, selected, previousTurn, comparisonRead) {
