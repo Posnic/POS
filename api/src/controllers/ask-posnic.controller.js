@@ -2820,18 +2820,15 @@ class AskPosnicController {
           }));
       const funnel = quoteFunnel.matches(question) || followup.intent === quoteFunnel.intent;
       const inventory = require('../services/ai-assist-current-inventory');
-      if (
-        !req.body.period &&
-        !req.body.cart_review &&
-        !req.body.checkout_draft &&
-        inventory.matches(question)
-      ) {
+      const inventoryQuery = !req.body.period && !req.body.cart_review && !req.body.checkout_draft;
+      const stockLevel = inventoryQuery && (await inventory.refinement(req, preferences, question));
+      if (inventoryQuery && (stockLevel || inventory.matches(question))) {
         if (!req.assistAccess.cloud && !platform.capabilityAllowed(preferences, 'help', req.user))
           return res
             .status(403)
             .json({ type: 'error', message: 'AI Assist help is disabled for your role.' });
         const data = req.assistAccess.cloud
-          ? await inventory.answer(req, preferences)
+          ? await inventory.answer(req, preferences, stockLevel)
           : {
               intent: 'help',
               ...workflows.cloudPrompt(req.assistAccess.state, 'check current inventory in chat'),
@@ -2850,7 +2847,11 @@ class AskPosnicController {
           data.conversation_id,
           'assistant',
           data.intent === 'current_inventory'
-            ? { intent: 'help', answer: 'Check current inventory again for the latest counts.' }
+            ? {
+                intent: 'help',
+                inventoryBranch: data.scope.branch_id,
+                answer: 'Check current inventory again for the latest counts.',
+              }
             : data
         );
         return res.json({ type: 'success', data });

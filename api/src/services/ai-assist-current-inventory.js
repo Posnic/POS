@@ -21,13 +21,36 @@ function matches(question) {
       text
     ) ||
     /^count (?:(?:my|our|the) )?(?:items|products|skus)$/.test(text) ||
-    /^how many(?: (?:catalog|catalogue))? (?:items|products|skus) (?:do (?:i|we) have|are there)(?: (?:in (?:my|our|the) (?:catalog|catalogue)|at this (?:outlet|branch)))?$/.test(
+    /^how many(?: (?:different|distinct|unique))?(?: (?:catalog|catalogue))? (?:items|products|skus) (?:do (?:i|we) have|are there)(?: (?:in (?:my|our|the) (?:catalog|catalogue)|at this (?:outlet|branch)))?$/.test(
       text
     )
   );
 }
 
-async function answer(req, preferences) {
+async function refinement(req, preferences, question) {
+  if (!preferences.store_conversations || !req.assistAccess.cloud || !req.body.conversation_id)
+    return;
+  const text = question
+    .trim()
+    .toLowerCase()
+    .replace(/\s+/g, ' ')
+    .replace(/[?!.,]+$/, '')
+    .trim()
+    .replace(/^(?:and |please )+/, '');
+  const match =
+    /^(?:(?:which|what) ones (?:are )?|what about (?:the )?|how many (?:items |products |skus )?are |(?:list|show)(?: me)? (?:the )?)(?:still |running )?(low(?: on stock)?|out of stock|sold out|in stock)(?: ones| items| products)?$/.exec(
+      text
+    );
+  if (!match) return;
+  const prior = await platform.previousAnswer(req, req.body.conversation_id, {
+    requireLastMessage: true,
+  });
+  if (prior?.intent !== 'help' || prior.inventoryBranch !== String(req.tenantContext.branchId))
+    return;
+  return match[1] === 'in stock' ? 'in' : match[1].startsWith('low') ? 'low' : 'out';
+}
+
+async function answer(req, preferences, level) {
   if (
     !allowed(req.user, 'item', 'read') ||
     !platform.capabilityAllowed(preferences, 'insights', req.user)
@@ -40,10 +63,41 @@ async function answer(req, preferences) {
     branchId,
     licenseId,
     includeSummary: true,
-    options: { limit: 1 },
+    ...(level ? { filters: { stockLevel: level } } : {}),
+    options: level ? { limit: 3, sort: { name: 1, _id: 1 } } : { limit: 1 },
   });
   if (!result.status || !result.data?.summary) throw new Error('Could not read current inventory.');
   const { total, low, out } = result.data.summary;
+  if (level) {
+    const label = { in: 'in stock', out: 'out of stock', low: 'low on stock' }[level];
+    const names = result.data.list.map(
+      (row) =>
+        String(row.name || row.itemid)
+          .replace(/\s+/g, ' ')
+          .trim() +
+        ' (' +
+        row.available_quantity +
+        ')'
+    );
+    return {
+      intent: 'current_inventory',
+      mode: 'direct',
+      scope: { branch_id: String(branchId) },
+      link: '#/items',
+      answer:
+        total +
+        ' ' +
+        (total === 1 ? 'item' : 'items') +
+        ' ' +
+        label +
+        ' at this outlet.' +
+        (names.length
+          ? '\n' +
+            names.join(' · ') +
+            (total > names.length ? ' · +' + (total - names.length) + ' more' : '')
+          : ''),
+    };
+  }
   return {
     intent: 'current_inventory',
     mode: 'direct',
@@ -61,4 +115,4 @@ async function answer(req, preferences) {
       : 'The item catalog for this outlet is empty.',
   };
 }
-module.exports = { matches, answer };
+module.exports = { matches, answer, refinement };

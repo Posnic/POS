@@ -48702,6 +48702,26 @@ test('Current inventory counts the active outlet and refreshes after a stock cha
  await post('ask',{question:'current inventory'},{status:403});
  assert.doesNotMatch(JSON.stringify(await call(assistant+'history/'+r.conversation_id)),/3 catalog items|2 out of stock/);
 });
+test('Current inventory follows fresh low, depleted and positive quantities at the same outlet',async t=>{
+ await setMode('read');
+ const shared={...scope,branch_access:[{branch_id:branch}],track_inventory:true,reorder_point:3};
+ await db.collection('items').insertMany([
+  {...shared,name:'Tea',available_quantity:2},{...shared,name:'Coffee',available_quantity:0},
+  {...shared,name:'Oil',available_quantity:7},{...shared,name:'Elsewhere',branch_id:otherBranch,branch_access:[{branch_id:otherBranch}],available_quantity:0}
+ ]);
+ const first=await ask('how many different products do we have?');
+ assert.match(first.answer,/3 catalog items.*\n1 low on stock · 1 out of stock/);
+ const chat=question=>post('ask',{question,conversation_id:first.conversation_id});
+ assert.equal((await chat('Which ones are out of stock?')).answer,'1 item out of stock at this outlet.\nCoffee (0)');
+ assert.equal((await chat('which ones are low')).answer,'1 item low on stock at this outlet.\nTea (2)');
+ assert.equal((await chat('Which ones are still in stock?')).answer,'2 items in stock at this outlet.\nOil (7) · Tea (2)');
+ await db.collection('items').updateOne({...scope,name:'Tea'},{$set:{available_quantity:-2}});
+ assert.match((await chat('how many items are low')).answer,/^0 items low on stock/);
+ assert.equal((await chat('and what about the sold out ones?')).answer,'2 items out of stock at this outlet.\nCoffee (0) · Tea (-2)');
+ await db.collection('users').updateOne({_id:owner},{$set:{'access.item.read':false}});
+ await post('ask',{question:'show me the low ones',conversation_id:first.conversation_id},{status:403});
+ assert.doesNotMatch(JSON.stringify(await call(assistant+'history/'+first.conversation_id)),/Coffee|Tea \(|Oil \(/);
+});
 test('Current inventory separates empty, negative and untracked balances and keeps Community manual',async()=>{
  assert.match((await ask('current inventory')).answer,/catalog.*empty/);
  await item('IN-NEG',{branch_access:[{branch_id:branch}],track_inventory:true,available_quantity:-1});
