@@ -989,7 +989,10 @@ export function mountDocumentBrowser(
         reference.dir = "ltr";
         heading.replaceChildren(reference);
       } else heading.textContent = q.number;
-      const current = state(q);
+      // A pending receipt may already have changed the sale. The invoice
+      // mirror cannot tell the operator what to collect until status resolves.
+      const checkingPayment = invoices && q.check;
+      const current = checkingPayment ? "" : state(q);
       const info = node(
         "strong",
         [
@@ -1313,13 +1316,15 @@ export function mountDocumentBrowser(
       } else if (Number.isFinite(q.balance)) {
         if (Number.isFinite(q.saleTotal) && q.saleTotal !== q.total)
           row(t("lang_sale_total", "Sale total"), q.saleTotal);
-        row(t("lang_paid", "Paid"), q.paid);
-        row(
-          q.linkedSale?.changed
-            ? t("lang_invoice_saved_balance", "Previous invoice balance")
-            : t("lang_balance_due_2", "Balance due"),
-          q.balance,
-        );
+        if (!checkingPayment) {
+          row(t("lang_paid", "Paid"), q.paid);
+          row(
+            q.linkedSale?.changed
+              ? t("lang_invoice_saved_balance", "Previous invoice balance")
+              : t("lang_balance_due_2", "Balance due"),
+            q.balance,
+          );
+        }
         // Preserve the full-width mobile rows for long unit prices or
         // totals. Breaking a currency code makes the amount ambiguous.
         if (
@@ -1340,7 +1345,7 @@ export function mountDocumentBrowser(
             locale,
             zone: client.zone,
           });
-        if (q.due && q.balance > 0)
+        if (!checkingPayment && q.due && q.balance > 0)
           detail.append(
             node(
               "p",
@@ -1355,7 +1360,11 @@ export function mountDocumentBrowser(
           );
       }
       if (invoices && q.linkedSale) offerLinkedSale(q);
-      if (!linked && (q.paperRevision || q.previewRevision)) {
+      if (
+        !linked &&
+        !checkingPayment &&
+        (q.paperRevision || q.previewRevision)
+      ) {
         const paper = node(
           "button",
           invoices

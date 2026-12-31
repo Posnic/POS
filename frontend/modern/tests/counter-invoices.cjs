@@ -587,6 +587,12 @@ async function exerciseDraft(page,db,session,snap,wait,press,api){
                 }
                 await wait('#invoice-receive, #invoice-resume');
                 await snap('payment-reload');
+                const detailText=()=>page.$eval('#invoice-browser .qb-detail',el=>el.innerText);
+                const pendingText=await detailText();
+                assert.equal(await page.$('#invoice-preview-pdf, #invoice-preview-message'),null);
+                assert.match(pendingText,/Payment confirmation pending/i);
+                assert.doesNotMatch(pendingText,/\b(?:Unpaid|Paid|Balance due|Overdue|Due date)\b/i);
+                assert.match(pendingText,/\bTotal\b/i);
                 assert.equal(await page.$eval('.invoice-payment button',el=>el.id),'invoice-resume');
                 assert.equal(await page.$('#invoice-receive'),null);
                 await wait('#invoice-resume:focus');
@@ -603,6 +609,11 @@ async function exerciseDraft(page,db,session,snap,wait,press,api){
                 assert.equal(check.amount,undefined);
                 assert.equal(check.reference,undefined);
                 await wait('#invoice-browser h2:focus');
+                const confirmedText=await detailText();
+                assert.ok(await page.$('#invoice-preview-pdf'));
+                assert.match(confirmedText,/Balance due/i);
+                assert.match(confirmedText,/Partially paid/i);
+                console.log('STATE pending amounts withheld until original payment confirmed');
                 assert.equal((await db.collection('sales').findOne({_id:doc._id})).invoice_payment_receipts.length,1);
                 assert.equal(await page.evaluate(()=>Object.keys(localStorage).some(key=>key.startsWith('posnic.invoice.pending.v1:'))),false);
                 console.log('STATE reloaded partial payment, status only and one receipt',layout);
