@@ -1864,7 +1864,35 @@ test('authenticated handset only reconciles a committed cash refund once after a
   assert.equal(first.status, 200, JSON.stringify(first.data));
   assert.equal(first.data.amount, 1050);
   assert.equal(await stock(), opening);
-  assert.equal((await status()).returnJournal, undefined);
+  const reopened = await status();
+  assert.equal(reopened.returnJournal, undefined);
+  assert.equal(reopened.pendingRefund, undefined);
+  assert.equal(reopened.lines[0].returnKey, undefined);
+  assert.deepEqual(reopened.returnIds, [first.data.returnId]);
+  const oldClient = await call('/mobile/v1/receipts?q=QA-RETURN-052&digital=1');
+  assert.equal(oldClient.data.receipts[0].returnIds, undefined);
+  for (const drawer of [null, false, { sessionId: 'unverified' }]) {
+    await db.collection('mobile_sales').updateOne({ _id: journal._id }, { $set: { drawer } });
+    assert.equal((await status()).returnIds, undefined);
+    assert.equal((await confirm()).status, 409);
+  }
+  await db.collection('mobile_sales').updateOne({ _id: journal._id }, { $unset: { drawer: 1 } });
+  assert.deepEqual((await status()).returnIds, reopened.returnIds);
+  const complete = await reviews.findOne({ _id: claim._id });
+  for (const patch of [
+    { device: 'another-phone' },
+    { branchId: new ObjectId() },
+    { userId: new ObjectId() },
+    { 'outcome.returnId': 'wrong' },
+    { 'outcome.amount': 1049 },
+  ]) {
+    await reviews.updateOne({ _id: claim._id }, { $set: patch });
+    assert.equal((await status()).returnIds, undefined);
+    await reviews.replaceOne({ _id: claim._id }, complete);
+  }
+  await bills.updateOne(key, { $set: { 'return_refund_transactions.0.amount': 10.501 } });
+  assert.equal((await status()).returnIds, undefined);
+  await bills.replaceOne(key, recorded);
   assert.deepEqual((await confirm()).data, first.data);
   assert.equal((await reviews.findOne({ _id: claim._id })).state, 'complete');
   assert.deepEqual(await db.collection('cashregister').find().toArray(), drawers);
