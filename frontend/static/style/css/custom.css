@@ -8013,43 +8013,67 @@ tr.s-doc-purchase-row:hover td { background: rgba(9, 105, 218, 0.05); }
 #sales_new #items_view_hide .nav-justified .nav-item { flex:1 1 auto; }
 #sales_new #items_view_hide .nav-justified .items_head { padding-inline:4px; }
 
-/* Keep both line actions and the entire item name visible in a narrow Classic cart. */
+/* Line captions follow the translated column headers in compact carts. */
 #sales_new #sales_table { container: sale-cart / inline-size; }
 @container sale-cart (max-width: 780px) {
-    #sales_new #sales_new_items_table:has(tr[id^="touch_row_"]) {
+    #sales_new #sales_new_items_table:has(tr[data-cart-captions]) {
         display:block;
-        & :is(thead, tbody) { display:block; }
-        & :is(.sales_new_class, tr[id^="touch_row_"]) {
+        & thead { position:absolute; clip-path:inset(50%); width:1px; height:1px; overflow:hidden; }
+        & tbody { display:block; }
+        & tr[data-cart-captions] {
             display:grid;
-            grid-template-columns:var(--qty-width, 142px) 1fr 1.2fr 1fr 1fr 1.4fr;
+            grid-template-columns:var(--qty-width, 132px) 1fr 1.2fr 1fr 1fr 1.4fr;
             align-items:center;
+            padding:4px 10px 10px !important;
+            border-bottom:1px solid var(--theme-border-color);
         }
-        & tr[id^="touch_row_"] { padding-block:2px 8px !important; }
-        & :is(td, th) { padding:4px; text-align:center; min-width:0; overflow-wrap:anywhere; }
-        & th { padding-block:11px; }
-        & th:is(:first-child, :last-child) { position:absolute; clip-path:inset(50%); width:1px; height:1px; }
+        & td { padding:0; text-align:center; min-width:0; overflow-wrap:anywhere; }
         & td[id^="addSalesLineItemName_"] {
             grid-area:1 / 1 / 2 / -1;
             margin-inline-end:105px;
             width:auto;
+            font-size:15px !important;
             font-weight:600;
             text-align:start;
         }
-        & td[id^="addSalesRemoveLineItem_"] { grid-area:1 / 1 / 2 / -1; justify-self:end; padding:0; min-width:0; }
+        & td[id^="addSalesRemoveLineItem_"] { grid-area:1 / 1 / 2 / -1; justify-self:end; min-width:0; }
         & td[id^="addSalesRemoveLineItem_"] :is(button,a) { margin:0 !important; min-height:36px; height:36px; min-width:38px; padding:0; }
-        & td:nth-child(2) { padding-block:0; }
+        & td[data-caption] { align-self:end; line-height:40px; font-variant-numeric:tabular-nums; }
+        & td[data-caption]::before {
+            content:attr(data-caption);
+            display:block;
+            margin-block:2px 4px;
+            font-size:13px;
+            font-weight:500;
+            line-height:18px;
+            color:var(--theme-text-secondary);
+        }
+        & td:nth-child(2) .input-group { margin-inline:auto; }
         & .cart-qty { flex-basis:52px; width:52px; }
         & .button_qty_check { min-width:38px; max-width:40px; }
-        & :is(td, th):nth-child(7) { text-align:end; padding-inline-end:12px; font-weight:600; }
+        & td:nth-child(7) { text-align:end; font-weight:600; }
     }
 }
 @container sale-cart (max-width: 460px) {
-    #sales_new #sales_new_items_table:has(tr[id^="touch_row_"]) {
-        --qty-width:116px;
+    #sales_new #sales_new_items_table:has(tr[data-cart-captions]) {
+        --qty-width:110px;
+        & td[id^="addSalesLineItemName_"] { font-size:14px !important; }
         & .button_qty_check { min-width:30px; max-width:30px; padding:0; }
         & .cart-qty { flex-basis:46px; min-width:46px; width:46px; }
     }
 }
+#sales_new .sale-header .pos-compact-action { min-height:38px; }
+#sales_new .sale-header .page-title { padding-inline:0; }
+@media (min-width:768px) and (max-width:1150px) {
+    #sales_new #paymentdisplay :is(#return_discount, #return_tax) { text-align:end; line-height:1.4; }
+    #sales_new #paymentdisplay :is(#return_discount, #return_tax) > .pull-right { display:block; float:none !important; }
+    #sales_new #return_tax .sale-tax-summary { display:block; }
+    #sales_new #return_tax .sale-tax-values { display:block; text-align:end; }
+    #sales_new #sales_gst_breakdown:empty { margin:0; }
+    #sales_new .sale-header-main { display:contents; }
+    #sales_new .sale-header-actions { order:1; flex-basis:100%; }
+}
+#sales_new #payment_note .sale-actionbar-sep { display:none; }
 #sales_new .sale-header-actions:empty { display:none; }
 #sales_new .sale-header-actions .btn { min-height:44px; padding:8px 12px; margin:0; white-space:normal; }
 /* Secondary actions keep the same surface, typography and hit area on every theme. */
