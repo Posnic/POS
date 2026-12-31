@@ -11,6 +11,8 @@ function couponKey(value) {
   if (typeof value === 'string' && value.trim()) return String(value);
   throw new TypeError('A coupon record identifier is required');
 }
+const inBranch = (coupon, branchId) =>
+  !coupon.branch_id || String(coupon.branch_id) === String(branchId || '');
 const round2 = (n) => Math.round((Number(n) || 0) * 100) / 100;
 const norm = (code) =>
   String(code || '')
@@ -144,8 +146,10 @@ class CouponService {
     return { status: true, data: rows, message: 'Coupons' };
   }
 
-  async save(id, data = {}, ctx = {}) {
-    const db = await BaseModel.getDb();
+  async save(id, data = {}, ctx = {}, scope = null) {
+    // Business sessions carry their own verified tenant. Never change the till's process context.
+    const db = scope ? scope.db : await BaseModel.getDb();
+    const license = scope ? scope.license : BaseModel.license;
     const col = db.collection('coupons');
     const now = new Date();
     const num = (v, d) => (v === undefined || v === null || v === '' ? d : Number(v));
@@ -153,7 +157,7 @@ class CouponService {
     if (!code) return { status: false, message: MESSAGES.CODE_REQUIRED };
 
     // Code is unique per license (case-insensitive, since we store upper-case).
-    const clash = await col.findOne({ license: BaseModel.license, code });
+    const clash = await col.findOne({ license: { $eq: license }, code: { $eq: code } });
     if (clash && String(clash._id) !== String(id || '')) {
       return { status: false, message: MESSAGES.DUPLICATE_CODE };
     }
@@ -176,13 +180,13 @@ class CouponService {
       branch_name: ctx.branchName || data.branch_name || '',
       updated_date: now,
       updated_by: ctx.userName || '',
-      license: BaseModel.license,
+      license,
     };
     // A percentage cannot exceed 100.
     if (set.type === COUPON_TYPE.PERCENT) set.value = Math.min(100, set.value);
 
     if (id) {
-      const original = await col.findOne({ _id: oid(id), license: BaseModel.license });
+      const original = await col.findOne({ _id: { $eq: oid(id) }, license: { $eq: license } });
       if (
         original?.discount_budget &&
         (set.type !== original.type ||
@@ -208,8 +212,18 @@ class CouponService {
           status: false,
           message: 'The quantity offer has fixed pricing rules. Create a new code to change them.',
         };
-      await col.updateOne({ _id: oid(id), license: BaseModel.license }, { $set: set });
-      const row = await col.findOne({ _id: oid(id), license: BaseModel.license });
+      if (scope) {
+        const row = await col.findOneAndUpdate(
+          { ...scope.expected, _id: { $eq: oid(id) }, license: { $eq: license } },
+          { $set: set },
+          { returnDocument: 'after' }
+        );
+        return row
+          ? { status: true, data: row, message: MESSAGES.SAVED }
+          : { status: false, message: MESSAGES.NOT_FOUND };
+      }
+      await col.updateOne({ _id: { $eq: oid(id) }, license: { $eq: license } }, { $set: set });
+      const row = await col.findOne({ _id: { $eq: oid(id) }, license: { $eq: license } });
       return { status: true, data: row, message: MESSAGES.SAVED };
     }
     if (ctx.reviewed) {
@@ -795,40 +809,62 @@ class CouponService {
     if (!(disc > 0)) return { status: true, data: { discount: 0 }, message: 'Nothing to apply' };
     const db = await BaseModel.getDb();
     const redemptions = db.collection('coupon_redemptions');
-    if (saleId) {
-      const existing = await redemptions.findOne({
-        sale_id: oid(saleId),
-        license: BaseModel.license,
-        voided: { $ne: true },
-      });
-      if (existing) {
-        return { status: true, data: { discount: 0, duplicate: true }, message: 'Already applied' };
-      }
-    }
     const coupon = await this.getByCode(code);
-    if (!coupon) return { status: false, message: MESSAGES.INVALID_CODE };
+    if (!coupon || !inBranch(coupon, ctx.branchId))
+      return { status: false, message: MESSAGES.INVALID_CODE };
     const now = new Date();
-    await redemptions.insertOne({
-      coupon_id: coupon._id,
-      code: coupon.code,
-      customer_id: customerId ? oid(customerId) : null,
-      customer_name: customerName || '',
-      sale_id: saleId ? oid(saleId) : null,
-      reference: reference || '',
-      discount: disc,
-      bill_total: round2(billTotal || 0),
-      currency: coupon.currency || ctx.currency || '',
-      voided: false,
-      branch_id: ctx.branchId ? oid(ctx.branchId) : coupon.branch_id || null,
-      date: now,
-      created_date: now,
-      changed_by: ctx.userName || '',
-      changed_by_id: ctx.userId ? oid(ctx.userId) : null,
-      license: BaseModel.license,
-    });
+    const active = {
+      sale_id: { $eq: oid(saleId) },
+      license: { $eq: BaseModel.license },
+      voided: { $ne: true },
+    };
+    const duplicate = {
+      status: true,
+      data: { discount: 0, duplicate: true },
+      message: 'Already applied',
+    };
+    if (saleId) {
+      if (await redemptions.findOne(active)) return duplicate;
+      // Constrain only new rows. Historical voids and legacy duplicates stay intact.
+      await redemptions.createIndex(
+        { license: 1, sale_id: 1 },
+        {
+          unique: true,
+          name: 'one_active_redemption',
+          partialFilterExpression: { saleBound: true, voided: false },
+        }
+      );
+    }
+    try {
+      await redemptions.insertOne({
+        ...(saleId ? { saleBound: true } : {}),
+        coupon_id: coupon._id,
+        code: coupon.code,
+        customer_id: customerId ? oid(customerId) : null,
+        customer_name: customerName || '',
+        sale_id: saleId ? oid(saleId) : null,
+        reference: reference || '',
+        discount: disc,
+        bill_total: round2(billTotal || 0),
+        currency: coupon.currency || ctx.currency || '',
+        voided: false,
+        branch_id: ctx.branchId ? oid(ctx.branchId) : coupon.branch_id || null,
+        date: now,
+        created_date: now,
+        changed_by: ctx.userName || '',
+        changed_by_id: ctx.userId ? oid(ctx.userId) : null,
+        license: BaseModel.license,
+      });
+    } catch (error) {
+      if (saleId && error.code === 11000 && (await redemptions.findOne(active))) return duplicate;
+      throw error;
+    }
     await db
       .collection('coupons')
-      .updateOne({ _id: coupon._id }, { $inc: { times_used: 1 }, $set: { updated_date: now } });
+      .updateOne(
+        { _id: { $eq: coupon._id }, license: { $eq: BaseModel.license } },
+        { $inc: { times_used: 1 }, $set: { updated_date: now } }
+      );
     return { status: true, data: { discount: disc, code: coupon.code }, message: MESSAGES.APPLIED };
   }
 

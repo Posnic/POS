@@ -2433,10 +2433,13 @@
     "src/models/setting.model.js"
   ],
   "Order accepted": [
-    "src/repositories/sale.repository.js"
+    "src/services/apply-order-decision.js"
   ],
   "Order cancelled": [
     "src/repositories/sale.repository.js"
+  ],
+  "Order changed. Refresh before deciding.": [
+    "src/services/apply-order-decision.js"
   ],
   "Order changed. Refresh before marking items served.": [
     "src/repositories/sale.repository.js"
@@ -2454,7 +2457,7 @@
     "src/repositories/sale.repository.js"
   ],
   "Order rejected": [
-    "src/repositories/sale.repository.js"
+    "src/services/apply-order-decision.js"
   ],
   "Order updated": [
     "src/repositories/sale.repository.js"

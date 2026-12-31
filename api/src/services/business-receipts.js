@@ -14,6 +14,7 @@ const {
   normalizeFulfilment,
   CHANNEL,
 } = require('../utils/sales-channels');
+const decisions = require('./business-order-decisions');
 const channels = [CHANNEL.ONLINE, CHANNEL.MARKETPLACE, CHANNEL.ECOMMERCE];
 function orderInfo(sale, context) {
   const cancelled =
@@ -136,7 +137,7 @@ function decode(cursor, scope) {
   }
 }
 // Issue-date history. Unlike daily activity, each bill includes later refunds through today.
-async function readReceipts(db, context, query, id) {
+async function readReceipts(db, context, query, id, onReview) {
   if (process.env.POSNIC_BUSINESS_RECEIPTS !== '1') fail(404);
   const branch = context.branches.find((b) => b.id === query.branchId);
   if (
@@ -257,9 +258,11 @@ async function readReceipts(db, context, query, id) {
             ...(id && !only
               ? saleProjection(includeCustomer)
               : {
-                  ...(only && id && context.capabilities.includes('items.read')
-                    ? { 'items.item_name': 1, 'items.item_quantity': 1, 'items.item_unit': 1 }
-                    : {}),
+                  ...(only && id && context.orderDecision
+                    ? decisions.projection
+                    : only && id && context.capabilities.includes('items.read')
+                      ? { 'items.item_name': 1, 'items.item_quantity': 1, 'items.item_unit': 1 }
+                      : {}),
                   license: 1,
                   branch_id: 1,
                   date: 1,
@@ -305,7 +308,12 @@ async function readReceipts(db, context, query, id) {
       };
     });
     if (id) {
-      if (only) return { ...result, order: rows[0], lines: lines(docs[0], context) };
+      if (only) {
+        const orderLines = lines(docs[0], context);
+        const decision = decisions.review(docs[0], context, orderLines, branch);
+        if (decision) onReview?.(docs[0]);
+        return { ...result, order: rows[0], lines: orderLines, ...(decision ? { decision } : {}) };
+      }
       const report = summarizeInsights(
         docs,
         context,
@@ -366,6 +374,9 @@ async function receiptContext(access, user, query, id) {
   return {
     ...context,
     receiptItemRead,
+    orderDecision: Boolean(
+      id && query.orders === 'only' && query.decisions === '1' && decisions.permitted(user, context)
+    ),
     capabilities: receiptItemRead
       ? context.capabilities
       : context.capabilities.filter((capability) => capability !== 'items.read'),
