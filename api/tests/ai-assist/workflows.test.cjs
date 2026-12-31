@@ -9168,6 +9168,41 @@ test('simultaneous catalog approvals for the same outlet and name create one ite
   assert.equal(existing.intent,'catalog_existing');
   assert.ok(existing.itemId);
 });
+test('Single price revisions retire earlier approvals and use the saved price as the base',async()=>{
+ const id=await item('BOT-5',{name:'Coke',selling_price:40,company_price:25});
+ const read=()=>db.collection('items').findOne({_id:id});
+ await setMode('auto');
+ let review=await ask('increase Coke price by 10%');
+ const approve=(r,options)=>post('reviews/'+r.proposal+'/confirm',{},options);
+ for(const [question,price] of [['make it 48 instead',48],['actually 47',47],['increase it by 5% instead',42],['reduce it by 2rs',38],['set Coke price 50rs',50]]){
+   const next=await post('ask',{question,conversation_id:review.conversation_id});
+   assert.equal(next.supersedes,review.proposal,next.answer);
+   assert.ok(next.answer.includes('from INR 40 to INR '+price),next.answer);
+   await approve(review,{status:409});
+   assert.equal((await read()).selling_price,40);
+   review=next;
+ }
+ await approve(review);
+ await approve(review);
+ assert.equal((await read()).selling_price,50);
+ assert.equal((await read()).company_price,25);
+ assert.deepEqual((await call('/api/items/priceHistory/'+id)).map(r=>[r.field,r.old_value,r.new_value]),[['selling_price',40,50]]);
+});
+
+test('Single price revisions isolate other products and reject stale amounts',async()=>{
+ const id=await item('BOT-5',{name:'Coke',selling_price:40});
+ await item('BOT-6',{name:'Tea',selling_price:55});
+ const a=await ask('set Coke price 50rs');
+ const b=await post('ask',{question:'set Tea price 60rs',conversation_id:a.conversation_id});
+ assert.ok(b.proposal);
+ assert.ok(!b.supersedes);
+ await post('reviews/'+a.proposal+'/confirm');
+ const c=await ask('set Coke price 52rs');
+ await db.collection('items').updateOne({_id:id},{$set:{selling_price:47}});
+ await post('ask',{question:'make it 48 instead',conversation_id:c.conversation_id},{status:409});
+ assert.equal((await db.collection('items').findOne({_id:id})).selling_price,47);
+});
+
 test('Single price increases leave a matching category and its other products unchanged',async()=>{
  const category_id=new ObjectId();
  await db.collection('categories').insertOne({...scope,_id:category_id,name:'Coke'});
