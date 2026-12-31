@@ -13,7 +13,7 @@ test('successful switching refreshes an already-open branch list or navigates to
         const chain = new Proxy(noop, { get: () => chain, apply: () => chain });
         const values = { branch_id_set: 'old' };
         const PosnicPro = new Proxy({
-            saleBranchRevision: 0,
+            saleBranchRevision: 0, sales: {clear: chain, itemsMenu: chain},
             post: (_params, success) => success({ type: 'success', data: { branch_name: 'New branch' } }),
             local: { get: key => values[key], set: (key, value) => { values[key] = value; }, setVolatile: noop },
             branches: { branchClearform: noop, loadList: () => calls.push(['refresh', values.branch_id_set]) },
