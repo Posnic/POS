@@ -202,4 +202,209 @@ function clearForRefund() {
     ],
   };
 }
-module.exports = { initial, readCashPair, pending, clearForRefund };
+// A replacement is reserved by the exchange coordinator before returning goods.
+// Attach that reservation inside the native return write, never via the HTTP body.
+function returnLink(sale, plan, fact) {
+  if (
+    !plan ||
+    !same(sale._id, plan.source) ||
+    !same(sale.branch_id, plan.branch_id) ||
+    !same(sale.license, plan.license) ||
+    !same(sale.user_id, plan.actor) ||
+    !same(fact.actor, plan.actor) ||
+    !same(plan.register, fact.register) ||
+    !objectId(plan.replacement) ||
+    same(plan.replacement, plan.source) ||
+    !objectId(plan.request) ||
+    plan.request !== fact.request ||
+    typeof fact.version !== 'string' ||
+    !fact.version ||
+    fact.version !== plan.version ||
+    !Number.isSafeInteger(plan.count) ||
+    plan.count < 0 ||
+    plan.count !== fact.count ||
+    sale.currencyCode !== plan.currencyCode ||
+    sale.currencyDigits !== plan.currencyDigits ||
+    plan.credit !== fact.credit ||
+    !cash(sale) ||
+    sale._syncMeta?.src ||
+    sale.register_review_required ||
+    !terms(
+      {
+        ...plan,
+        sale_id: String(sale._id),
+        number: sale.sales_id,
+        return_id: fact.returnId,
+        return_object_id: String(fact.returnObjectId),
+      },
+      { ...sale, sales_total: plan.price }
+    )
+  )
+    return null;
+  return {
+    replacement_id: String(plan.replacement),
+    price: plan.price,
+    direction: plan.direction,
+    difference: plan.difference,
+    currencyCode: plan.currencyCode,
+    currencyDigits: plan.currencyDigits,
+    receipt_version: fact.version,
+    completed: false,
+  };
+}
+
+// Recover evidence only. A missing or ambiguous posting must never cause a new refund.
+async function readCashReturn(db, plan) {
+  const { ObjectId } = require('mongodb');
+  const { license, branch_id, source, register, request, replacement, actor } = plan;
+  if (![license, branch_id, source, register, request, replacement, actor].every(objectId))
+    return null;
+  const options = { readPreference: 'primary', readConcern: { level: 'majority' } };
+  const scope = { license, branch_id };
+  const sale = await db.collection('sales').findOne({ ...scope, _id: source }, options);
+  if (
+    !sale ||
+    !['PartialReturn', 'FullReturn'].includes(sale.sale_process) ||
+    sale.assist_posting_pending ||
+    sale.refund_reconciliation_pending ||
+    sale.return_refund_lock ||
+    !Array.isArray(sale.items_return) ||
+    !Array.isArray(sale.return_refund_transactions) ||
+    sale.return_refund_transactions.length !== sale.items_return.length ||
+    sale.items_return.length !== plan.count + 1
+  )
+    return null;
+  const rows = sale.items_return
+    .map((b) => b?.returnArray)
+    .filter((r) => same(r?.exchange?.replacement_id, replacement));
+  if (rows.length !== 1 || sale.items_return[plan.count]?.returnArray !== rows[0]) return null;
+  const [row] = rows;
+  const entries = sale.return_refund_transactions.filter(
+    (e) =>
+      e &&
+      (e.till_request_id === request ||
+        e.return_id === row.returnId ||
+        same(e.return_obj_id, row.returnObjId))
+  );
+  if (entries.length !== 1) return null;
+  const [entry] = entries;
+  if (
+    row.review_required?.length ||
+    row.refund_allocation ||
+    row.manual_refund_method ||
+    entry.refund_allocation ||
+    entry.review_required?.length ||
+    entry.return_id !== row.returnId ||
+    !same(entry.return_obj_id, row.returnObjId) ||
+    !same(entry.cashregister_id, register) ||
+    entry.amount !== row.itemsTotalAmount
+  )
+    return null;
+  const expected = returnLink(sale, plan, {
+    actor: entry.created_by,
+    register: row.cashregister_id,
+    request: entry.till_request_id,
+    version: row.exchange.receipt_version,
+    count: sale.items_return.length - 1,
+    credit: row.itemsTotalAmount,
+    returnId: row.returnId,
+    returnObjectId: row.returnObjId,
+  });
+  if (!expected || Object.keys(expected).some((key) => row.exchange[key] !== expected[key]))
+    return null;
+  const drawer = await db.collection('cashregister').findOne(
+    { ...scope, _id: new ObjectId(register), current_user_id: actor },
+    {
+      ...options,
+      projection: {
+        currencyCode: 1,
+        currencyDigits: 1,
+        refund_postings: {
+          $filter: {
+            input: '$refund_postings',
+            as: 'p',
+            cond: { $eq: ['$$p.refund_id', row.returnId] },
+          },
+        },
+        refund_locks: {
+          $filter: {
+            input: '$refund_locks',
+            as: 'p',
+            cond: { $eq: ['$$p.refund_id', row.returnId] },
+          },
+        },
+        register_sales: {
+          $filter: {
+            input: '$register_sales',
+            as: 'p',
+            cond: {
+              $or: [
+                { $eq: ['$$p.refund_id', row.returnId] },
+                { $in: ['$$p.sales_id', [source, String(source)]] },
+              ],
+            },
+          },
+        },
+      },
+    }
+  );
+  const entriesOnTill = drawer?.refund_postings;
+  if (
+    entriesOnTill?.length !== 1 ||
+    drawer.refund_locks?.length ||
+    (drawer.currencyCode != null && drawer.currencyCode !== sale.currencyCode) ||
+    (drawer.currencyDigits != null && drawer.currencyDigits !== sale.currencyDigits)
+  )
+    return null;
+  const [posting] = entriesOnTill;
+  if (
+    !objectId(posting.settlement_id) ||
+    (entry.drawer_settlement && !same(entry.drawer_settlement.id, posting.settlement_id)) ||
+    !same(posting.invoice_id, source) ||
+    !same(posting.actor, actor) ||
+    posting.amount !== plan.credit
+  )
+    return null;
+  // A refund from another shift is an adjustment. On the original shift
+  // the native writer instead reduces the original tender in place.
+  const movements = drawer.register_sales?.filter(
+    (r) => !r.refund_id || r.refund_id === row.returnId
+  );
+  if (movements?.length !== 1) return null;
+  const [movement] = movements;
+  if (!same(movement.sales_id, source) || movement.register_paymentmode !== 'Cash') return null;
+  if (posting.original) {
+    const balance = require('./register-return-balance').registerReturnBalance(
+      sale,
+      sale,
+      sale.currencyDigits
+    );
+    if (
+      movement.refund_id ||
+      movement.sale_process !== sale.sale_process ||
+      movement.register_amount !== balance.register_amount ||
+      movement.registerItems_return_total !== balance.registerItems_return_total ||
+      (balance.multi_payment &&
+        !require('node:util').isDeepStrictEqual(movement.multi_payment, balance.multi_payment))
+    )
+      return null;
+  } else if (
+    movement.refund_id !== row.returnId ||
+    movement.sale_process !== 'Refund' ||
+    movement.register_amount !== -plan.credit ||
+    movement.registerItems_return_total !== plan.credit
+  )
+    return null;
+  return {
+    sale_id: String(source),
+    number: sale.sales_id,
+    return_id: row.returnId,
+    return_object_id: String(row.returnObjId),
+    credit: plan.credit,
+    price: plan.price,
+    difference: plan.difference,
+    direction: plan.direction,
+    completed: false,
+  };
+}
+module.exports = { initial, readCashPair, pending, clearForRefund, returnLink, readCashReturn };

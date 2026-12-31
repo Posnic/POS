@@ -211,6 +211,203 @@ for (const stage of [1, 2]) {
   });
 }
 
+for (const [sameDrawer, quantity] of [
+  [false, 2],
+  [true, 2],
+  [true, 1],
+]) {
+  test(
+    'native cash exchange records one stock and drawer movement after a lost response, same drawer ' +
+      sameDrawer +
+      ', units ' +
+      quantity,
+    async () => {
+      const replacement = new ObjectId();
+      const request = String(new ObjectId());
+      const money = { currencyCode: 'INR', currencyDigits: 2 };
+      const amounts = { credit: 100, price: 125, direction: 'collect', difference: 25 };
+      let exchange, post;
+      const f = await returned({
+        registerMode: 'valid',
+        quantity,
+        unitConversion: { unit: 'kg', base_unit: 'kg', factor: 1 },
+        storedExtra: { sales_id: 'EX-001', ...money, multi_payment: { Cash: quantity * 100 } },
+        async submit(payload, options) {
+          const source = new ObjectId(payload.sales_id);
+          const sale = await db.collection('sales').findOne({ _id: source });
+          // The fixture sets the authenticated user when it opens the drawer.
+          await db
+            .collection('sales')
+            .updateOne({ _id: source }, { $set: { user_id: BaseModel.loggedUser } });
+          if (sameDrawer) {
+            await db.collection('cashregister').updateOne(
+              { _id: new ObjectId(payload.return_register_id) },
+              {
+                $set: {
+                  register_sales: [
+                    {
+                      sales_id: source,
+                      register_paymentmode: 'Cash',
+                      register_amount: quantity * 100,
+                    },
+                  ],
+                },
+              },
+            );
+          }
+          const service = require('../src/services/sale.service');
+          const review = await service.returnSalesOrder(payload, { ...options, preview: true });
+          assert.equal(review.status, true);
+          const { receipt_version: version, expected_return_count: count } = review.data;
+          exchange = {
+            license: sale.license,
+            branch_id: sale.branch_id,
+            source,
+            actor: BaseModel.loggedUser,
+            register: payload.return_register_id,
+            replacement,
+            request,
+            ...money,
+            ...amounts,
+            version,
+            count,
+          };
+          post = (changes = {}) =>
+            service.returnSalesOrder(
+              { ...payload, expected_return_count: count },
+              {
+                ...options,
+                expectedVersion: version,
+                expectedRefund: 100,
+                beforeRefund: async () => {},
+                tillReturnRequestId: changes.request || request,
+                cashExchange: { ...exchange, ...changes },
+              },
+            );
+          for (const bad of [
+            { source: replacement },
+            { actor: new ObjectId() },
+            { currencyDigits: 3 },
+            { price: 124 },
+            { count: 1 },
+            { register: String(new ObjectId()) },
+            { version: 'stale' },
+            { branch_id: new ObjectId() },
+            { replacement: source },
+          ]) {
+            const denied = await post(bad);
+            assert.equal(denied.statusCode, 409, JSON.stringify(bad));
+          }
+          let checks = 0;
+          const raced = await service.returnSalesOrder(
+            { ...payload, expected_return_count: count },
+            {
+              ...options,
+              expectedVersion: version,
+              expectedRefund: 100,
+              tillReturnRequestId: request,
+              cashExchange: exchange,
+              async beforeRefund() {
+                if (++checks === 2)
+                  await db
+                    .collection('sales')
+                    .updateOne({ _id: source }, { $set: { user_id: new ObjectId() } });
+              },
+            },
+          );
+          assert.equal(checks, 2);
+          assert.equal(raced.statusCode, 409);
+          await db
+            .collection('sales')
+            .updateOne({ _id: source }, { $set: { user_id: BaseModel.loggedUser } });
+          const attempts = await Promise.all([post(), post()]);
+          assert.equal(attempts.filter((a) => a.status).length, 1, JSON.stringify(attempts));
+          assert.equal(attempts.find((a) => !a.status).statusCode, 409);
+          const saved = await db.collection('sales').findOne({ _id: source });
+          assert.equal(
+            saved.items_return[0].returnArray.exchange?.replacement_id,
+            String(replacement),
+          );
+          // Discard response data. Retry only from the saved identity.
+          return { status: true };
+        },
+      });
+      assert.equal(f.item.available_quantity, 11);
+      const register = db.collection('cashregister');
+      const active = { _id: new ObjectId(f.registerId) };
+      const drawer = await register.findOne(active);
+      assert.equal(drawer.refund_postings.length, 1);
+      assert.equal(drawer.register_sales.length, 1);
+      assert.equal(
+        drawer.register_sales[0].register_amount,
+        sameDrawer ? (quantity - 1) * 100 : -100,
+      );
+      const movements = () =>
+        db.collection('stocklogs').find({ view_item_id: f.item._id }).toArray();
+      const logs = await movements();
+      assert.equal(logs.length, 1);
+      assert.equal(logs[0].process, 'Return Sale');
+      const { readCashReturn } = require('../src/services/till-exchange-links');
+      const recover = (changes) => readCashReturn(db, { ...exchange, ...changes });
+      const recovered = await Promise.all([recover(), recover(), recover()]);
+      const row = f.stored.items_return[0].returnArray;
+      const origin = {
+        sale_id: String(f.stored._id),
+        number: 'EX-001',
+        return_id: row.returnId,
+        return_object_id: String(row.returnObjId),
+        ...amounts,
+        completed: false,
+      };
+      for (const value of recovered) assert.deepEqual(value, origin);
+      for (const changes of [
+        { actor: new ObjectId() },
+        { request: String(new ObjectId()) },
+        { license: new ObjectId() },
+        { branch_id: new ObjectId() },
+        { register: String(new ObjectId()) },
+        { replacement: new ObjectId() },
+        { version: 'different' },
+        { count: 1 },
+        { difference: 24 },
+        { currencyCode: 'USD' },
+      ]) {
+        assert.equal(await recover(changes), null);
+      }
+      for (const attempt of await Promise.all([
+        post(),
+        post({ request: String(new ObjectId()), replacement: new ObjectId() }),
+      ])) {
+        assert.equal(attempt.status, false);
+        assert.equal(attempt.statusCode, 409);
+      }
+      assert.deepEqual(await db.collection('sales').findOne({ _id: f.stored._id }), f.stored);
+      assert.deepEqual(await db.collection('items').findOne({ _id: f.item._id }), f.item);
+      assert.deepEqual(await register.findOne(active), drawer);
+      assert.deepEqual(await movements(), logs);
+      const bills = db.collection('sales');
+      for (const fields of [
+        { 'return_refund_transactions.0.drawer_settlement.id': new ObjectId() },
+        { 'items_return.0.returnArray.exchange.completed': true },
+        { 'items_return.0.returnArray.exchange.replacement_id': String(new ObjectId()) },
+        { refund_reconciliation_pending: { return_id: row.returnId } },
+        { register_review_required: true },
+      ]) {
+        await bills.updateOne({ _id: f.stored._id }, { $set: fields });
+        assert.equal(await recover(), null);
+        await bills.replaceOne({ _id: f.stored._id }, f.stored);
+      }
+      assert.deepEqual(await recover(), origin);
+      await register.updateOne(active, { $set: { 'register_sales.0.register_amount': 99 } });
+      assert.equal(await recover(), null);
+      await register.updateOne(active, {
+        $set: { register_sales: drawer.register_sales, 'refund_postings.0.amount': 99 },
+      });
+      assert.equal(await recover(), null);
+    },
+  );
+}
+
 test('wallet refund refuses a changed drawer tender before reserving the register', async () => {
   const { reserveRefund } = require('../src/services/business-return-register');
   const invoice = { _id: new ObjectId(), license: new ObjectId(), branch_id: new ObjectId(),

@@ -5050,6 +5050,7 @@ class SalesRepository {
       walletReview,
       mobileReviewId,
       tillReturnRequestId,
+      cashExchange,
       recordRefundAudit,
       beforeRefund,
       reviewExpires,
@@ -5263,6 +5264,17 @@ class SalesRepository {
           ]
         : [];
       reviewedSale.push(links.clearForRefund());
+      if (cashExchange !== undefined) {
+        // A receipt may be reassigned between the review and either write.
+        reviewedSale.push({
+          user_id: { $eq: saleDocument.user_id },
+          '_syncMeta.src': { $exists: false },
+          register_review_required: { $exists: false },
+          return_refund_transactions: Object.hasOwn(saleDocument, 'return_refund_transactions')
+            ? { $eq: saleDocument.return_refund_transactions }
+            : { $exists: false },
+        });
+      }
       if (walletReview !== undefined) {
         reviewedSale.push({
           return_refund_transactions: Object.hasOwn(saleDocument, 'return_refund_transactions')
@@ -5905,6 +5917,35 @@ class SalesRepository {
         },
       };
 
+      if (cashExchange !== undefined) {
+        const link =
+          expectedVersion &&
+          expectedRefund !== undefined &&
+          beforeRefund &&
+          !mobileReviewId &&
+          walletReview === undefined &&
+          payload.expected_return_count === priorCount &&
+          links.returnLink(saleDocument, cashExchange, {
+            actor: BaseModel.loggedUser,
+            register: returnRegisterId,
+            request: tillReturnRequestId,
+            version: receiptVersion,
+            count: priorCount,
+            credit: itemsReturnData.returnArray.itemsTotalAmount,
+            returnId,
+            returnObjectId: returnObjId,
+          });
+        if (!link) {
+          await releaseReturnLock();
+          return {
+            status: false,
+            statusCode: 409,
+            data: null,
+            message: 'The refund changed. Preview it again before confirming.',
+          };
+        }
+        itemsReturnData.returnArray.exchange = link;
+      }
       // The reservation is reversible. Recheck after item and register lookups,
       // then settle uninterrupted once the first financial write begins.
       const denied = beforeRefund && (await checkRefundAccess());
@@ -6131,6 +6172,7 @@ class SalesRepository {
               walletReview,
               mobileReviewId,
               tillReturnRequestId,
+              cashExchange,
               recordRefundAudit,
               beforeRefund,
               reviewExpires,
