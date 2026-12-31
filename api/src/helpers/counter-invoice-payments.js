@@ -66,6 +66,15 @@ async function linked(doc, access, scope) {
   return sale;
 }
 
+function hasDocumentRows(doc) {
+  const validRows = (rows) =>
+    Array.isArray(rows) &&
+    rows.every((row) => row && typeof row === 'object' && !Array.isArray(row));
+  return (
+    validRows(doc.items) && doc.items.length > 0 && (doc.charges == null || validRows(doc.charges))
+  );
+}
+
 async function proposal(doc, sale, access, scope, methods) {
   if (!sale) return;
   if (sale.invoice_payment_pending) {
@@ -76,6 +85,7 @@ async function proposal(doc, sale, access, scope, methods) {
       return { check: { blocked: true } };
     return { check: { request_id: row.requestId, method: row.input.method, amount: row.amount } };
   }
+  if (!hasDocumentRows(doc)) return;
   const snapshot = sync.snapshotFromSale(sale);
   const saved = currency(sale);
   if (
@@ -258,4 +268,4 @@ async function record(body, res, access, scope, methods, register_id) {
   if (!result.status) return res.sendStatus(409);
   return res.json({ received: result.data.amount });
 }
-module.exports = { review, record, pendingIds };
+module.exports = { review, record, pendingIds, hasDocumentRows };

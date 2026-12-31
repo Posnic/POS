@@ -237,14 +237,20 @@ async function read(query, res, scope, options, invoices = false, canPreview = f
   if (id) {
     if (!result.data.length) return res.sendStatus(404);
     const doc = result.data[0];
-    const detail = present(doc, options, today, true, invoices);
+    // An incomplete historical invoice cannot back a preview or a new collection.
+    // Preserve the original register's status check without guessing any lines.
+    const payments = invoices && require('./counter-invoice-payments');
+    const incomplete = invoices && !payments.hasDocumentRows(doc);
+    const detail = incomplete
+      ? { ...present(doc, options, today, false, invoices), items: [] }
+      : present(doc, options, today, true, invoices);
     if (invoices) {
-      const payments = require('./counter-invoice-payments');
       const review = await payments.review(doc, options, scope);
       Object.assign(detail, review);
       if (!review && (await payments.pendingIds([doc], scope)).has(String(doc._id)))
         detail.check = { blocked: true };
     }
+    if (incomplete && !detail.check) return res.sendStatus(409);
     if (eligible && !doc.issue_pending && !detail.check) {
       const snapshot = previewOf(detail, doc, scope, invoices);
       if (requested) {

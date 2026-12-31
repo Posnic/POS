@@ -1913,3 +1913,95 @@ test('invoice collection Classic marks pending bills and prevents premature refr
   assert.equal((await b.classic('transition',{action:'sync'})).code,200);
   await oneCollection(state,a.register_id,'cashier-a-pending');
 });
+
+test('invoice collection on a separate database cannot replay an imported sale during issuer recovery', async () => {
+  const { runWithTenant } = require('../src/db/tenant-context');
+  const policy = require('../src/sync/collections.json');
+  const { a, b, state } = await invoiceTills();
+  const { invoice } = await state();
+  const id = String(invoice._id);
+  await db.collection('invoices').updateOne({ _id: invoice._id }, {
+    $set: { invoice_id: 'INV-01', items: [{ item_name: 'Tea', qty: 1, unit_price: 50, line_total: 50 }] },
+  });
+  const request = 'issuer-interrupted-receipt';
+  const drawer = require('../src/services/invoice-register'), publish = drawer.publish;
+  try {
+    drawer.publish = async () => { throw Error('interrupted before drawer posting'); };
+    assert.equal((await a.pay(request)).code, 500);
+  } finally { drawer.publish = publish; }
+  const interrupted = await state();
+  assert.equal(interrupted.sale.invoice_payment_pending, request);
+  assert.ok(policy.local_only.invoices);
+  assert.equal(policy.synced.invoices, undefined);
+  // Simulate branch snapshots only. Even the full pending sale must not authorize collection.
+  const peerName = 'receipt_peer_' + new ObjectId();
+  const peer = client.db(peerName);
+  const collections = ['branches', 'users', 'customers', 'sales', 'cashregister'];
+  for (const name of collections) {
+    assert.ok(policy.synced[name]);
+    await peer.collection(name).insertMany(await db.collection(name).find().toArray());
+  }
+  async function snapshot(remote) {
+    return Promise.all([...collections, 'transaction', 'invoices'].map(name =>
+      remote.collection(name).find().sort({ _id: 1 }).toArray()
+    ));
+  }
+  async function cannotCollect() {
+    const remote = await MongoClient.connect(mongo.getUri());
+    try {
+      const copy = remote.db(peerName);
+      const before = await snapshot(copy);
+      await runWithTenant({ db: copy }, async () => {
+        assert.equal((await BaseModel.getDb()).databaseName, peerName);
+        assert.equal((await b.classic('getById')).code, 404);
+        assert.equal(await b.browse({ id }), 404);
+        assert.equal((await a.check(request)).code, 404);
+        assert.equal((await b.pay('peer-new-payment')).code, 404);
+        assert.equal((await a.pay(request)).code, 404);
+      });
+      assert.deepEqual(await snapshot(copy), before);
+    } finally { await remote.close(); }
+  }
+  await cannotCollect();
+  assert.deepEqual(await state(), interrupted);
+  const reconnect = await MongoClient.connect(mongo.getUri());
+  try {
+    await runWithTenant({ db: reconnect.db(db.databaseName) }, async () => {
+      assert.equal((await b.browse({ id })).check.blocked, true);
+      assert.equal((await a.check(request)).code, 200);
+      assert.equal((await a.check(request)).code, 200);
+    });
+  } finally { await reconnect.close(); }
+  await oneCollection(state, a.register_id, request);
+  const paid = await state();
+  await peer.collection('sales').replaceOne({ _id: invoice.sale_id }, paid.sale);
+  await cannotCollect();
+  assert.deepEqual(await state(), paid);
+});
+
+test('invoice collection with incomplete item data offers only recovery and refuses a document preview', async () => {
+  const { a, b, state } = await invoiceTills();
+  const { invoice } = await state();
+  const id = String(invoice._id);
+  const drawer = require('../src/services/invoice-register'), publish = drawer.publish;
+  try {
+    drawer.publish = async () => { throw Error('interrupted drawer'); };
+    assert.equal((await a.pay('pending-missing-lines')).code, 500);
+  } finally { drawer.publish = publish; }
+  for (const fields of [{}, { items: [] }, { items: [null] }, { items: [{ qty: 1 }], charges: [null] }]) {
+    await db.collection('invoices').updateOne({ _id: invoice._id }, { $set: fields });
+    const before = await state();
+    const recovery = await a.browse({ id });
+    assert.equal(recovery.check.request_id, 'pending-missing-lines');
+    assert.equal(recovery.previewRevision, undefined);
+    assert.equal(recovery.collectible, undefined);
+    assert.deepEqual(recovery.items, []);
+    assert.equal(await a.browse({ id, previewRevision: '0'.repeat(64) }), 409);
+    assert.deepEqual((await a.browse({ id }, { write: false, buyers: false })).check, { blocked: true });
+    assert.deepEqual((await b.browse({ id })).check, { blocked: true });
+    assert.deepEqual(await state(), before);
+  }
+  assert.equal((await a.check('pending-missing-lines')).code, 200);
+  await oneCollection(state, a.register_id, 'pending-missing-lines');
+  assert.equal(await a.browse({ id }), 409);
+});
