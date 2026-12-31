@@ -415,6 +415,8 @@ function parse(question) {
       /^(?:please|for (?:us|me|(?:my|our|this|the) (?:shop|store|outlet|branch)))(?:,? please)?$/i;
     return { kind: 'category', name: !explicit && filler.test(name) ? '' : name };
   }
+  const adjustment = singlePriceChange(setupRequest);
+  if (adjustment) return adjustment;
   const priceBatch =
     batches.merge_items.parse(text) ||
     batches.cost_prices.parse(text) ||
@@ -1194,6 +1196,7 @@ async function lookup(db, req, op, allowChoice = false) {
   }
   const currency =
     currencyCode(branch.currency) || aliases.get(String(branch.currency).toUpperCase());
+  if (allowChoice && op.adjustment && !op.currency) op.currency = currency;
   const requested = op.currency || 'INR'; // Existing reviews were denominated in rupees.
   if (!knownCurrencies.has(currency)) fail('Set the outlet currency before entering a price.');
   if (requested !== currency) {
@@ -1242,6 +1245,7 @@ async function lookup(db, req, op, allowChoice = false) {
         branch_access: 1,
         cost_price: 1,
         purchase_price: 1,
+        ...(op.adjustment ? { open_price: 1, selling_price_hold_until: 1 } : {}),
         ...(op.plusTax ? Object.fromEntries(priceTaxFields.map((key) => [key, 1])) : {}),
       },
     }
@@ -1254,6 +1258,8 @@ async function lookup(db, req, op, allowChoice = false) {
     fail('Multiple items match. Open Items and choose the correct SKU.');
   if (op.kind === 'price' || op.kind === 'cost') {
     if (matches.length !== 1) {
+      if (op.adjustment)
+        fail('Choose one active product by its exact name or SKU before adjusting the price.');
       if (op.sku)
         fail(
           matches.length
@@ -1274,6 +1280,11 @@ async function lookup(db, req, op, allowChoice = false) {
     }
     if (op.selectedItemId && op.selectedItemId !== String(matches[0]._id))
       fail('The selected product changed. Ask for a new price review.', 409);
+    if (op.adjustment) {
+      const next = adjustedPrice(matches[0], op.adjustment, digits, scope.branch_id);
+      if (allowChoice) op.amount = next;
+      else if (op.amount !== next) fail('The price changed. Request a fresh review.');
+    }
     if (op.plusTax) await checkPriceTax(db, req, op, matches[0], allowChoice);
     if (op.kind === 'cost') {
       const product = matches[0];
@@ -1610,21 +1621,98 @@ async function resumeAvailability(req, question) {
 
 // Parse the field separately so "the price of ..." and pronouns cannot become
 // literal product names. Leave a currency-free amount for outlet resolution.
-function namedPriceRequest(text) {
+// Only singular price instructions target a product. Plural prices and
+// explicit categories stay with the batch reviewer.
+function singlePriceChange(text) {
   const request =
-    /^(?:edit|update|change|set|modify|revise)\s+(.+?)\s+(?:to|at)\s+((?:[a-z]{3}|rs\.?|[₹$€£])?\s*\d{1,8}(?:\.\d{1,4})?(?:\s*(?:rs\.?|inr|rupees?))?)$/i.exec(
+    /^(raise|increase|lower|decrease|reduce|cut) (?:the )?(?:(?:selling )?price (?:for|of|on) (.+?)|(.+?) (?:selling )?price) by (.+)$/i.exec(
+      text
+    );
+  if (!request) return;
+  const name = request[2] || request[3];
+  if (
+    name.length > 200 ||
+    /\b(?:all|every|category|categories|items|products|cost|purchase|buying|supplier|mrp|except|excluding|unless|branches|outlets|discount|wholesale|and|or|it|its|this|that)\b/i.test(
+      name
+    )
+  )
+    return;
+  const sku = /^sku ([\w-]{1,64})$/i.exec(name)?.[1];
+  const percent = /^(\d{1,3})(?:\.(\d{1,2}))?\s*(?:%|percent)$/i.exec(request[4]);
+  const increase = /^(?:raise|increase)$/i.test(request[1]);
+  if (percent)
+    return {
+      kind: 'price',
+      name,
+      sku,
+      adjustment: {
+        increase,
+        basis: Number(percent[1]) * 100 + Number((percent[2] || '').padEnd(2, '0')),
+      },
+    };
+  const value = request[4].replace(/^(\d+(?:\.\d+)?)\s*(?:rs\.?|inr|rupees?)$/i, 'INR $1');
+  const money = pricedItem('price', sku, value, name);
+  if (!money && !/^\d{1,8}(?:\.\d{1,4})?$/.test(value)) return;
+  return {
+    kind: 'price',
+    name,
+    sku,
+    currency: money?.currency,
+    adjustment: { increase, delta: money?.amount ?? Number(value) },
+  };
+}
+
+function adjustedPrice(item, change, digits, branchId) {
+  if (
+    (item.branch_access || []).some((b) => String(b.branch_id) !== String(branchId)) ||
+    [true, 1, '1', 'true'].includes(item.open_price)
+  )
+    fail('Review shared or open prices in Items.');
+  const minor = (value) => {
+    const text = String(value);
+    const [whole, fraction = ''] = text.split('.');
+    if (!/^\d{1,8}(?:\.\d{1,4})?$/.test(text) || fraction.length > digits)
+      fail('Check the price and outlet currency precision.');
+    return BigInt(whole + fraction.padEnd(digits, '0'));
+  };
+  const before = minor(item.selling_price);
+  const direction = change.increase ? 1n : -1n;
+  if (
+    change.basis !== undefined &&
+    (!Number.isInteger(change.basis) || change.basis <= 0 || change.basis >= 10000)
+  )
+    fail('Enter a percentage above zero and below 100.');
+  const next =
+    change.basis === undefined
+      ? before + direction * minor(change.delta)
+      : (before * (10000n + direction * BigInt(change.basis)) + 5000n) / 10000n;
+  const price = Number(next) / 10 ** digits;
+  if (next === before || next <= 0n || price >= 100000000)
+    fail('Choose a change that results in a different positive price within the supported range.');
+  if (require('../utils/selling-price-hold').active(item, price))
+    fail('This item has a price hold. Review it in Edit prices.');
+  return price;
+}
+
+function namedPriceRequest(text) {
+  text = text.replace(/^make /i, 'set ');
+  const request =
+    /^(?:edit|update|change|set|modify|revise)\s+(.+?)\s+(?:(?:to|at)\s+)?((?:[a-z]{3}|rs\.?|[₹$€£])?\s*\d{1,8}(?:\.\d{1,4})?(?:\s*(?:rs\.?|inr|rupees?))?)$/i.exec(
       text
     );
   if (!request) return;
   const prefix =
-    /^(?:the )?((?:selling |retail |sale |purchase |buying |cost )?price|(?:purchase |unit )?cost) (?:of|for|on) (.+)$/i.exec(
+    /^(?:the )?((?:selling |retail |sale |purchase |buying |cost )?price|(?:purchase |unit )?cost|(?:buying|purchase|selling|retail) rate) (?:of|for|on) (.+)$/i.exec(
       request[1]
     );
   const suffix =
-    /^(.+?) ((?:selling |retail |sale |purchase |buying |cost )?price|(?:purchase |unit )?cost)$/i.exec(
+    /^(.+?) ((?:selling |retail |sale |purchase |buying |cost )?price|(?:purchase |unit )?cost|(?:buying|purchase|selling|retail) rate)$/i.exec(
       request[1]
     );
   if (!prefix && !suffix) return;
+  // Without a delimiter, a trailing number can be part of the product name.
+  if (prefix && /^\d+(?:\.\d+)?$/.test(request[2]) && !/\s(?:to|at)\s+\d+(?:\.\d+)?$/i.test(text))
+    return;
   const field = prefix ? prefix[1] : suffix[2];
   const target = (prefix ? prefix[2] : suffix[1]).trim();
   if (target.length > 200 || /[<>\r\n]/.test(target)) return;
@@ -2768,7 +2856,7 @@ async function finishPriceReview(req, rows, filter, row, scope) {
           ' ' +
           op.amount +
           '. Selling price unchanged.'
-        : op.name + ' updated.',
+        : proof.name + ' selling price updated to ' + op.currency + ' ' + op.amount + '.',
   };
   const audit = {
     proposal: id,

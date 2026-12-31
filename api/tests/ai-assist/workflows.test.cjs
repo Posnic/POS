@@ -9168,6 +9168,74 @@ test('simultaneous catalog approvals for the same outlet and name create one ite
   assert.equal(existing.intent,'catalog_existing');
   assert.ok(existing.itemId);
 });
+test('Single price increases leave a matching category and its other products unchanged',async()=>{
+ const category_id=new ObjectId();
+ await db.collection('categories').insertOne({...scope,_id:category_id,name:'Coke'});
+ const id=await item('BOT-5',{category_id,name:'Coke',selling_price:40});
+ const other=await item('BOT-6',{category_id,name:'Coke Zero',selling_price:60});
+ const outside=await item('BOT-5',{name:'Coke',selling_price:52,branch_id:otherBranch});
+ const items=db.collection('items');
+ const prices=async()=>Promise.all([id,other,outside].map(async _id=>(await items.findOne({_id})).selling_price));
+ await setMode('auto');
+ const preview=await ask('Increase Coke price by 10%');
+ assert.equal(preview.catalog_kind,'price',preview.answer);
+ assert.match(preview.answer,/from INR 40 to INR 44/);
+ assert.deepEqual(await prices(),[40,60,52]);
+ const approve=()=>post('reviews/'+preview.proposal+'/confirm');
+ assert.match((await approve()).answer,/Coke selling price updated to INR 44/);
+ await approve();
+ assert.deepEqual(await prices(),[44,60,52]);
+ const history=await call('/api/items/priceHistory/'+id);
+ assert.deepEqual(history.map(r=>[r.field,r.old_value,r.new_value]),[['selling_price',40,44]]);
+ assert.equal((await ask('Increase all Coke prices by 10%')).catalog_kind,'category_prices');
+ assert.deepEqual(await prices(),[44,60,52]);
+});
+
+test('Fixed single price reductions require a fresh review after another cashier edits the SKU',async()=>{
+ const id=await item('007',{name:'Tea',selling_price:45});
+ const other=await item('7',{name:'Tea',selling_price:55});
+ const items=db.collection('items');
+ const review=await ask('Lower SKU 007 price by 5 rupees');
+ assert.match(review.answer,/from INR 45 to INR 40/);
+ await items.updateOne({_id:id},{$set:{selling_price:42}});
+ await post('reviews/'+review.proposal+'/confirm',{},{status:400});
+ assert.equal((await items.findOne({_id:id})).selling_price,42);
+ const fresh=await ask('Cut the price of SKU 007 by ₹5');
+ await post('reviews/'+fresh.proposal+'/confirm');
+ assert.equal((await items.findOne({_id:id})).selling_price,37);
+ assert.equal((await items.findOne({_id:other})).selling_price,55);
+});
+
+test('Single price adjustments respect cost, price holds, currency, precision and approval',async()=>{
+ const id=await item('FAN',{name:'Desk Fan',selling_price:30.10,company_price:25,mrp_price:40});
+ const items=db.collection('items');
+ const q='Raise Desk Fan selling price by 5 percent';
+ await setMode('read');
+ await post('ask',{question:q},{status:403});
+ await setMode('ask');
+ for(const question of ['Increase Desk Fan price by USD 2','Raise Desk Fan price by 50%','Reduce Desk Fan price by 20%','Reduce Desk Fan price by 100%','Raise Desk Fan price by 0.001']){
+   await post('ask',{question},{status:400});
+ }
+ const review=await ask(q);
+ assert.match(review.answer,/to INR 31\.61/);
+ await items.updateOne({_id:id},{$set:{selling_price_hold_until:new Date(Date.now()+60000)}});
+ await post('reviews/'+review.proposal+'/confirm',{},{status:400});
+ assert.equal((await items.findOne({_id:id})).selling_price,30.1);
+});
+
+test('Spoken buying rates and selling prices update separate fields without changing stock',async()=>{
+ const id=await item('C-1',{name:'Coke',selling_price:40,company_price:25});
+ const read=async()=>{const row=await db.collection('items').findOne({_id:id});return [row.selling_price,row.company_price,row.available_quantity]};
+ const change=await ask('Set Coke price 45rs');
+ assert.deepEqual(await read(),[40,25,10]);
+ await post('reviews/'+change.proposal+'/confirm');
+ const cost=await ask('Update buying rate of Coke to 32');
+ assert.equal(cost.catalog_kind,'cost',cost.answer);
+ assert.deepEqual(await read(),[45,25,10]);
+ await post('reviews/'+cost.proposal+'/confirm');
+ assert.deepEqual(await read(),[45,32,10]);
+});
+
 test('named price edits separate the product, outlet currency and requested field',async()=>{
   const id=await item('BOT-5',{name:'Coca-Cola 500ml',selling_price:40});
   const literal=await item('TXT',{name:'the price of Coca-Cola 500ml',selling_price:55});
