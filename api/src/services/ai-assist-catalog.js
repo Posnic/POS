@@ -1746,14 +1746,16 @@ function pricedItem(kind, sku, value, name) {
   };
 }
 
+function manualPriceGuide(req, last) {
+  return (
+    last?.intent === 'help' &&
+    !last.checkout_draft_active &&
+    last.manualSellingPrice === String(req.tenantContext.branchId)
+  );
+}
+
 async function relativePrice(req, question) {
-  if (
-    !req.assistAccess.cloud ||
-    !req.body.conversation_id ||
-    req.body.checkout_draft ||
-    req.body.cart_review
-  )
-    return;
+  if (!req.body.conversation_id || req.body.checkout_draft || req.body.cart_review) return;
   const correction = /^(?:actually|no),? (?:make (?:it|that) )?(.{1,32}?)(?: instead)?[.!]?$/i.exec(
     question
   );
@@ -1766,10 +1768,12 @@ async function relativePrice(req, question) {
       requireLastMessage: true,
     });
     if (
-      last?.catalog_kind !== 'price' ||
-      last.intent !== 'catalog_review' ||
-      last.checkout_draft_active ||
-      last.catalog_branch !== String(req.tenantContext.branchId)
+      !req.assistAccess.cloud
+        ? !manualPriceGuide(req, last)
+        : last?.catalog_kind !== 'price' ||
+          last.intent !== 'catalog_review' ||
+          last.checkout_draft_active ||
+          last.catalog_branch !== String(req.tenantContext.branchId)
     )
       return;
     if (correction) return namedPriceRequest('change its price to ' + correction[1]);
@@ -1797,6 +1801,7 @@ async function relativePrice(req, question) {
   const last = await platform.previousAnswer(req, req.body.conversation_id, {
     requireLastMessage: true,
   });
+  if (!req.assistAccess.cloud) return manualPriceGuide(req, last) ? op : undefined;
   // Never infer a selling price from a stock count, purchase cost or checkout.
   if (
     last?.checkout_draft_active ||

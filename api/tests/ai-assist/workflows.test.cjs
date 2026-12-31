@@ -9168,6 +9168,20 @@ test('simultaneous catalog approvals for the same outlet and name create one ite
   assert.equal(existing.intent,'catalog_existing');
   assert.ok(existing.itemId);
 });
+test('Community selling price corrections give manual steps only for the immediate price guide',async()=>{
+ cloud=false;subscriptionState='community';
+ const first=await ask('Increase Coke price by 10%');
+ const chat=question=>post('ask',{question,conversation_id:first.conversation_id});
+ for(const question of ['make it 48 instead','actually 48']){
+   const r=await chat(question);
+   assert.match(r.answer,/Nothing changed.*\n.*selling price to 48 in shop currency/);
+   assert.ok(!r.proposal);
+ }
+ await chat('Update buying rate of Coke to 32');
+ assert.doesNotMatch((await chat('make it 48 instead')).answer,/selling price to 48/);
+ assert.equal(await db.collection('assist_proposals').countDocuments(),0);
+});
+
 test('Single price revisions retire earlier approvals and use the saved price as the base',async()=>{
  const id=await item('BOT-5',{name:'Coke',selling_price:40,company_price:25});
  const read=()=>db.collection('items').findOne({_id:id});

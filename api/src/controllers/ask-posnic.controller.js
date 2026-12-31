@@ -3922,7 +3922,9 @@ class AskPosnicController {
             'Nothing changed. Open Inventory → Items and edit the product.\n' +
             (op.kind === 'cost'
               ? 'Under Price & Stock, update Cost and save.'
-              : 'Update the selling price and save.');
+              : op.previousItem && /^\d{1,8}(?:\.\d{1,4})?$/.test(op.value) && !op.plusTax
+                ? 'Set the selling price to ' + op.value + ' in shop currency and save.'
+                : 'Update the selling price and save.');
         if (['community', 'unknown'].includes(state) && op?.kind === 'item_tax')
           answer = require('../services/ai-assist-item-tax').guide(op);
         if (manualPair === 'gross' || manualPair === 'net') {
@@ -4041,6 +4043,13 @@ class AskPosnicController {
           require('../services/ai-assist-price-estimate').communityCashRequest(question);
         const manual_creation = state === 'community' ? catalog.manualCreation(req, op) : undefined;
         const savedGuide = { ...data };
+        if (
+          state === 'community' &&
+          op?.kind === 'price' &&
+          !req.body.checkout_draft &&
+          !req.body.cart_review
+        )
+          savedGuide.manualSellingPrice = String(req.tenantContext.branchId);
         if (
           state === 'community' &&
           op &&
