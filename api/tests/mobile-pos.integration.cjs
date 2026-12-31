@@ -2031,3 +2031,109 @@ test('branch customer search masks phones, requires access and reuses one record
   assert.equal(saved.customer_name, person.name);
   assert.equal(saved.customer_phone, person.phone);
 });
+test('held mobile payments stay unresolved across replay and settings recovery', async () => {
+  const journal = db.collection('mobile_sales');
+  const paid = sale({ receipt: 'HELD-JOURNAL' });
+  const body = { idempotencyKey: paid.id, sale: paid };
+  const id = mobile.hash([branch.license, branch._id, device.device_id, paid.id].join(':'));
+  const hold = async () => {
+    assert.equal(
+      (await journal.updateOne({ _id: id }, { $set: { policyReview: true } })).matchedCount,
+      1
+    );
+  };
+  await assert.rejects(
+    mobile.ingest({ ...req, body }, { afterEffects: hold }),
+    (error) => error.status === 409
+  );
+  const pending = await journal.findOne({ _id: id });
+  assert.equal(pending.state, 'pending');
+  const quantity = async () =>
+    (await db.collection('items').findOne({ _id: item._id })).available_quantity;
+  const before = await quantity();
+  const invoices = await db.collection('sales').countDocuments();
+  assert.equal((await call('/mobile/v1/sales', body)).status, 409);
+  const stale = { ...pending };
+  delete stale.policyReview;
+  await assert.rejects(
+    mobile.finish(db, stale, await mobile.context(req)),
+    (error) => error.status === 409
+  );
+  // Rows on hold must not consume the entire recovery page.
+  const held = Array.from({ length: 50 }, () => ({
+    _id: crypto.randomUUID(),
+    license: branch.license,
+    branchId: branch._id,
+    userId: user._id,
+    state: 'pending',
+    policyReview: true,
+    sale: { receipt: 'Awaiting reconciliation' },
+  }));
+  await journal.insertMany(held);
+  const another = sale({ receipt: 'ELIGIBLE-RETRY' });
+  await assert.rejects(
+    mobile.ingest(
+      { ...req, body: { idempotencyKey: another.id, sale: another } },
+      {
+        afterEffects: () => {
+          throw Error('stop before completion');
+        },
+      }
+    ),
+    /stop before completion/
+  );
+  const branches = db.collection('branches');
+  const saved = await branches.findOne({ _id: branch._id });
+  await branches.updateOne({ _id: branch._id }, { $set: { module_mobile_pos_enable: false } });
+  try {
+    assert.equal((await call('/mobile/v1/recover', {})).status, 403);
+    assert.equal((await journal.findOne({ 'sale.id': another.id })).state, 'pending');
+  } finally {
+    await branches.replaceOne({ _id: branch._id }, saved);
+  }
+  const recovery = await call('/mobile/v1/recover', {});
+  assert.equal(recovery.status, 200);
+  assert.equal(recovery.data.recovered, 1);
+  assert.deepEqual(await journal.findOne({ _id: id }), pending);
+  assert.equal((await journal.findOne({ 'sale.id': another.id })).state, 'complete');
+  await journal.updateOne({ _id: id }, { $set: { state: 'complete' } });
+  const stored = await journal.findOne({ _id: id });
+  assert.equal((await call('/mobile/v1/sales', body)).status, 409);
+  const settings = await call('/mobile/v1/settings');
+  assert.ok(settings.data.attention.some((row) => row._id === id && row.policyReview === true));
+  const jobs = await db.collection('printjobs').countDocuments();
+  const print = await call('/mobile/v1/print-jobs', {
+    id: 'receipt:' + paid.id,
+    saleId: paid.id,
+    document: 'receipt',
+  });
+  assert.equal(print.status, 409);
+  assert.equal(await db.collection('printjobs').countDocuments(), jobs);
+  const receipts = await call('/mobile/v1/receipts?q=HELD-JOURNAL');
+  assert.equal(receipts.status, 200);
+  assert.equal(
+    receipts.data.receipts.some((row) => row.receipt === paid.receipt),
+    false
+  );
+  if (process.env.MOBILE_PLAYWRIGHT_PATH) {
+    const { chromium } = require(process.env.MOBILE_PLAYWRIGHT_PATH);
+    const browser = await chromium.launch({ headless: true });
+    try {
+      const context = await browser.newContext();
+      await context.addCookies([
+        { name: 'jwt', value: token, url: base, httpOnly: true, sameSite: 'Lax' },
+      ]);
+      const page = await context.newPage();
+      await page.goto(base + '/mobile-pos-setup');
+      const warning = page.locator('#attention p').filter({ hasText: paid.receipt });
+      await warning.waitFor({ state: 'visible', timeout: 8000 });
+      assert.match(await warning.innerText(), /pending.*original till/);
+      await warning.screenshot({ path: path.join(output, 'held-payment.png') });
+    } finally {
+      await browser.close();
+    }
+  }
+  assert.deepEqual(await journal.findOne({ _id: id }), stored);
+  assert.equal(await quantity(), before - 2);
+  assert.equal(await db.collection('sales').countDocuments(), invoices + 1);
+});

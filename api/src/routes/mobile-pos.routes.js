@@ -281,9 +281,13 @@ router.get(
         {
           license: c.license,
           branchId: c.branchId,
-          $or: [{ state: 'pending' }, { 'issues.0': { $exists: true } }],
+          $or: [
+            { state: 'pending' },
+            { policyReview: { $exists: true } },
+            { 'issues.0': { $exists: true } },
+          ],
         },
-        { projection: { _id: 1, state: 1, issues: 1, 'sale.receipt': 1 } }
+        { projection: { _id: 1, state: 1, issues: 1, policyReview: 1, 'sale.receipt': 1 } }
       )
       .limit(100)
       .toArray();
@@ -315,7 +319,16 @@ router.get(
       currentStaffId: String(c.userId),
       ...c.config,
       addresses,
-      attention,
+      attention: attention.map((row) =>
+        Object.hasOwn(row, 'policyReview')
+          ? {
+              ...row,
+              policyReview: true,
+              state: 'pending',
+              issues: ['Check this payment at the original till before retrying.', ...(row.issues || [])],
+            }
+          : row
+      ),
       devices: (await handsets.list(req.db)).filter(
         (d) => !d.branch_id || String(d.branch_id) === String(c.branchId)
       ),
@@ -327,10 +340,15 @@ router.post(
   wrap(async (req) => {
     if (!mobile.allowed(req.user, 'settings'))
       mobile.fail('Settings write permission is required.', 403);
-    const c = await mobile.context(req, false);
+    const c = await mobile.context(req);
     const pending = await req.db
       .collection('mobile_sales')
-      .find({ license: c.license, branchId: c.branchId, state: 'pending' })
+      .find({
+        license: c.license,
+        branchId: c.branchId,
+        state: 'pending',
+        policyReview: { $exists: false },
+      })
       .limit(50)
       .toArray();
     for (const intent of pending)
@@ -483,7 +501,14 @@ router.post(
       );
       const intent = await req.db
         .collection('mobile_sales')
-        .findOne({ _id: key, state: 'complete', userId: c.userId });
+        .findOne({
+          _id: key,
+          state: 'complete',
+          userId: c.userId,
+          license: c.license,
+          branchId: c.branchId,
+          policyReview: { $exists: false },
+        });
       if (!intent) mobile.fail('Sync this sale before sending its receipt to the till.', 409);
       const sale = await req.db
         .collection('sales')
