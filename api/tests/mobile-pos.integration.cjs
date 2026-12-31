@@ -3,6 +3,7 @@
 const { test, before, after } = require('node:test');
 const assert = require('node:assert/strict');
 const path = require('node:path');
+const output = process.env.MOBILE_TEST_OUTPUT || path.resolve(__dirname, '../../tmp');
 const fs = require('node:fs');
 const rateLimit = require('express-rate-limit');
 const crypto = require('node:crypto');
@@ -637,7 +638,7 @@ test(
         .getByRole('img', { name: 'Scan to authorize the selected staff account' })
         .waitFor();
       await page.screenshot({
-        path: path.resolve(__dirname, '../../tmp/mobile-pos-desktop-setup.png'),
+        path: path.join(output, 'mobile-pos-desktop-setup.png'),
         fullPage: true,
       });
       await page.reload();
@@ -655,7 +656,7 @@ test(
         'Shared branch bank'
       );
       await page.screenshot({
-        path: path.resolve(__dirname, '../../tmp/branch-payments.png'),
+        path: path.join(output, 'branch-payments.png'),
         fullPage: true,
       });
       assert.deepEqual(errors, []);
@@ -728,33 +729,43 @@ test(
       assert.ok(saved);
       assert.equal(saved.payment_mode, 'Cash');
       await page.screenshot({
-        path: path.resolve(__dirname, '../../tmp/mobile-pos-live-sale.png'),
+        path: path.join(output, 'mobile-pos-live-sale.png'),
       });
       const receiptNumber = await page.getByTestId('receipt-number').innerText();
       const cloudIntent = await db
         .collection('mobile_sales')
         .findOne({ 'sale.receipt': receiptNumber });
-      await db.collection('mobile_cloud_capabilities').insertOne({
-        _id: 'delivery:' + String(branch.license),
-        protocol: 1,
-        authority: 'test-gateway',
+      // Auto-sync can read the proof as soon as delivery becomes available.
+      // Listen before publishing it. A second sync skips acknowledged receipts.
+      const receivedAt = new Date().toISOString();
+      const delivery = page.waitForResponse(async (response) => {
+        if (!response.url().endsWith('/mobile/v1/delivery-status') || !response.ok()) return false;
+        const data = await response.json();
+        return data.receipts?.some((r) => r.id === cloudIntent.sale.id);
       });
       await db.collection('mobile_cloud_receipts').insertOne({
         _id: 'mobile:' + cloudIntent._id,
         saleId: String(cloudIntent.serverId),
         branchId: String(branch._id),
         authority: 'test-gateway',
-        receivedAt: new Date().toISOString(),
+        receivedAt,
+      });
+      await db.collection('mobile_cloud_capabilities').insertOne({
+        _id: 'delivery:' + String(branch.license),
+        protocol: 1,
+        authority: 'test-gateway',
       });
       await page.getByRole('button', { name: 'Connection & sync', exact: true }).click();
-      const delivery = page.waitForResponse((response) =>
-        response.url().endsWith('/mobile/v1/delivery-status')
-      );
       await page.getByRole('button', { name: 'Sync now', exact: true }).click();
-      assert.equal((await (await delivery).json()).receipts.length, 1);
+      const proof = await (await delivery).json();
+      assert.equal(proof.branchId, String(branch._id));
+      assert.deepEqual(proof.receipts, [
+        { id: cloudIntent.sale.id, serverId: String(cloudIntent.serverId), receivedAt },
+      ]);
+      assert.equal(await db.collection('sales').countDocuments(), before + 1);
       await expect(page.getByText('Received in cloud', { exact: true })).toBeVisible();
       await page.screenshot({
-        path: path.resolve(__dirname, '../../tmp/mobile-cloud-delivery.png'),
+        path: path.join(output, 'mobile-cloud-delivery.png'),
       });
       await page.getByRole('tab', { name: 'Receipts', exact: true }).click();
       await page.getByText('Find an older receipt', { exact: true }).click();
@@ -763,7 +774,7 @@ test(
       await page.getByRole('button', { name: receiptNumber, exact: true }).click();
       await expect(page.getByRole('heading', { name: receiptNumber, exact: true })).toBeVisible();
       await page.screenshot({
-        path: path.resolve(__dirname, '../../tmp/mobile-server-receipt.png'),
+        path: path.join(output, 'mobile-server-receipt.png'),
       });
       // Web preview intentionally never persists bearer/PIN secrets. Reload with
       // API/image access unavailable verifies the durable non-secret image cache.
@@ -1864,7 +1875,35 @@ test('authenticated handset only reconciles a committed cash refund once after a
   assert.equal(first.status, 200, JSON.stringify(first.data));
   assert.equal(first.data.amount, 1050);
   assert.equal(await stock(), opening);
-  assert.equal((await status()).returnJournal, undefined);
+  const reopened = await status();
+  assert.equal(reopened.returnJournal, undefined);
+  assert.equal(reopened.pendingRefund, undefined);
+  assert.equal(reopened.lines[0].returnKey, undefined);
+  assert.deepEqual(reopened.returnIds, [first.data.returnId]);
+  const oldClient = await call('/mobile/v1/receipts?q=QA-RETURN-052&digital=1');
+  assert.equal(oldClient.data.receipts[0].returnIds, undefined);
+  for (const drawer of [null, false, { sessionId: 'unverified' }]) {
+    await db.collection('mobile_sales').updateOne({ _id: journal._id }, { $set: { drawer } });
+    assert.equal((await status()).returnIds, undefined);
+    assert.equal((await confirm()).status, 409);
+  }
+  await db.collection('mobile_sales').updateOne({ _id: journal._id }, { $unset: { drawer: 1 } });
+  assert.deepEqual((await status()).returnIds, reopened.returnIds);
+  const complete = await reviews.findOne({ _id: claim._id });
+  for (const patch of [
+    { device: 'another-phone' },
+    { branchId: new ObjectId() },
+    { userId: new ObjectId() },
+    { 'outcome.returnId': 'wrong' },
+    { 'outcome.amount': 1049 },
+  ]) {
+    await reviews.updateOne({ _id: claim._id }, { $set: patch });
+    assert.equal((await status()).returnIds, undefined);
+    await reviews.replaceOne({ _id: claim._id }, complete);
+  }
+  await bills.updateOne(key, { $set: { 'return_refund_transactions.0.amount': 10.501 } });
+  assert.equal((await status()).returnIds, undefined);
+  await bills.replaceOne(key, recorded);
   assert.deepEqual((await confirm()).data, first.data);
   assert.equal((await reviews.findOne({ _id: claim._id })).state, 'complete');
   assert.deepEqual(await db.collection('cashregister').find().toArray(), drawers);
