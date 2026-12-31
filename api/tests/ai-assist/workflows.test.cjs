@@ -53409,6 +53409,39 @@ test('outlet ranking in Community explains comparable periods and currencies wit
  }
 });
 
+test('Outlet comparison follows which one across dates, new sales and reassigned branches',async t=>{
+ const shops=db.collection('branches'),users=db.collection('users'),sales=db.collection('sales');
+ const second=new ObjectId(),third=new ObjectId();
+ await shops.insertMany([[second,'River'],[third,'Market']].map(([_id,branch_name])=>({_id,branch_name,currency:'INR',license})));
+ const assigned=[branch,second,third].map(branch_id=>({branch_id}));
+ await users.updateOne({_id:owner},{$set:{branch_access:assigned}});
+ const bill={...scope,date:new Date(),sale_process:'Add',payment_status:'Paid'};
+ await sales.insertMany([[branch,100],[second,20],[third,40],[otherBranch,1]].map(([branch_id,sales_total])=>({...bill,branch_id,sales_total})));
+ await sales.insertMany([[branch,5],[second,70],[third,50]].map(([branch_id,sales_total])=>({...bill,branch_id,sales_total,date:new Date(Date.now()-86400000)})));
+ const poor=await ask('Which branch is performing poorly?');
+ assert.match(poor.answer,/River had the lowest recorded sales at INR 20\.00/);
+ assert.equal((await ask('which outlet is doing badly')).answer,poor.answer);
+ const all=await ask('how are all my stores doing today?');
+ assert.equal(all.intent,'outlet_comparison');
+ assert.equal(all.scope.outlets.length,3);
+ const start=await ask('compare my shops yesterday');
+ assert.equal(start.intent,'outlet_comparison');
+ const next=question=>post('ask',{question,conversation_id:start.conversation_id});
+ const low=await next('which one sold the least?');
+ assert.equal(low.period,'yesterday');
+ assert.match(low.answer,/Test outlet had the lowest recorded sales at INR 5\.00/);
+ await users.updateOne({_id:owner},{$set:{branch_access:[{branch_id:second},{branch_id:branch}]}});
+ await sales.insertOne({...bill,branch_id:second,sales_total:110});
+ const top=await next('which one is selling the most today?');
+ assert.equal(top.period,'today');
+ assert.match(top.answer,/River had the highest recorded sales at INR 130\.00/);
+ assert.doesNotMatch(JSON.stringify(top),/Market/);
+ const count=await next('which one had the fewest bills');
+ assert.equal(count.intent,'outlet_bill_ranking');
+ const profit=await next('which one had the highest profit?');
+ assert.match(profit.answer,/rank assigned outlets/);
+});
+
 test('weakest outlet ranks recorded sales within currency and rechecks branch assignments',async t=>{
   const shops=db.collection('branches'),users=db.collection('users'),sales=db.collection('sales');
   const second=new ObjectId(),third=new ObjectId(),foreign=new ObjectId();

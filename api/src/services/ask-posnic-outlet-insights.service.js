@@ -368,7 +368,12 @@ function rankingRequest(question) {
     .replace(/(?:^| )(?:today|yesterday|(?:this|last) (?:week|month|year))$/, '')
     .trim();
   if (
-    /^compare (?:my |our |the )?(?:stores|branches|shops|outlets) by (?:sales|revenue)$/.test(text)
+    /^compare (?:all )?(?:my |our |the )?(?:stores|branches|shops|outlets)(?: by (?:sales|revenue))?$/.test(
+      text
+    ) ||
+    /^how (?:are|were) (?:all )?(?:my |our |the )?(?:stores|branches|shops|outlets) (?:doing|performing)$/.test(
+      text
+    )
   )
     return { intent: 'outlet_comparison' };
   const fullList =
@@ -406,7 +411,7 @@ function rankingRequest(question) {
     /^(highest|lowest|most|least|best|worst) (?:recorded |total )?(?:sales|revenue|takings)$/.exec(
       predicate
     ) ||
-    /^(?:(?:doing|performing|performed|performs) (?:the )?)?(best|worst|better|poorly|weakest|strongest|lagging behind)(?: (?:in|by) (?:sales|revenue))?$/.exec(
+    /^(?:(?:doing|performing|performed|performs) (?:the )?)?(best|worst|better|poorly|badly|weakest|strongest|lagging behind)(?: (?:in|by) (?:sales|revenue))?$/.exec(
       predicate
     );
   if (sales)
@@ -428,15 +433,31 @@ async function rankingFollowup(req, question) {
     /^(?:(?:and|what about|how about) )?(?:the )?(highest|lowest|best|worst|most|fewest|by (?:number of )?(?:sales|revenue|bills|receipts|transactions|average (?:bill|sale|receipt|transaction)(?: value| size)?))(?: one| branch| outlet)?[?!]*$/i.exec(
       question.trim()
     );
-  if (!match) return;
+  // A comparison lists several measures. Only select a ranking when the
+  // follow-up identifies one, and always read fresh figures for this outlet.
+  const one = /^(?:(?:and|so) )?which one (.+)$/i.exec(question.trim());
+  if (!match && !one) return;
   const previous = await platform.previousAnswer(req, req.body.conversation_id, {
     requireLastMessage: true,
   });
+  if (previous?.rankingBranch !== String(req.tenantContext.branchId)) return;
   if (
-    !['outlet_sales_ranking', 'outlet_bill_ranking'].includes(previous?.intent) ||
-    previous.rankingBranch !== String(req.tenantContext.branchId)
-  )
-    return;
+    one &&
+    ['outlet_comparison', 'outlet_sales_ranking', 'outlet_bill_ranking'].includes(previous.intent)
+  ) {
+    const explicit = 'which outlet ' + one[1];
+    const requested = rankingRequest(explicit);
+    if (!requested)
+      return unsupportedRanking(explicit) ? { unsupportedOutletRanking: true } : undefined;
+    const dated = /\b(?:today|yesterday|(?:last|this) (?:week|month|year))[?!.]*$/i.test(
+      one[1].trim()
+    );
+    return {
+      ...requested,
+      ...(!dated && !req.body.period ? { period: previous.period } : {}),
+    };
+  }
+  if (!match || !['outlet_sales_ranking', 'outlet_bill_ranking'].includes(previous.intent)) return;
   const phrase = match[1].toLowerCase();
   return {
     average: phrase.startsWith('by ')

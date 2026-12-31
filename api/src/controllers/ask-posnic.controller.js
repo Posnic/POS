@@ -3716,7 +3716,10 @@ class AskPosnicController {
             requireLastMessage: true,
           })
         )?.manual_cash_branch === String(req.tenantContext.branchId);
-      if (req.assistAccess.cloud && outletInsights.unsupportedRanking(question)) {
+      if (
+        req.assistAccess.cloud &&
+        (outletReply?.unsupportedOutletRanking || outletInsights.unsupportedRanking(question))
+      ) {
         followup.clarification =
           'I can rank assigned outlets by average bill, total recorded sales or bill count for a period. Which would you like?';
         followup.suggestions = [
@@ -6783,9 +6786,9 @@ class AskPosnicController {
                 ),
                 highest,
                 averageBill,
-                rankingBranch: String(req.tenantContext.branchId),
               }
             : outletInsights.answer(result, period)),
+          rankingBranch: String(req.tenantContext.branchId),
           mode: 'direct',
           conversation_id: conversationId,
         };
