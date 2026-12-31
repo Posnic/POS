@@ -71,7 +71,7 @@ async function exercise(profile, version, phase) {
       await wait(1000);
     }
     assert(p);
-    p.setDefaultTimeout(150000);
+    await p.setViewportSize({width: 1440, height: 960}); p.setDefaultTimeout(150000);
     const fill = (s, v) => p.locator(s).first().fill(v),
       click = (s) => p.locator(s).first().click();
     const login = async () => {
@@ -180,7 +180,7 @@ async function exercise(profile, version, phase) {
 })().catch((e) => {
   console.error(
     e.name,
-    e.message.split("\n")[0].slice(0, 170),
+    e.message.slice(0, 450),
     e.stack
       .split("\n")
       .filter((x) => x.includes("qa1110"))

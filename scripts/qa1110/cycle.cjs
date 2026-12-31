@@ -37,7 +37,11 @@ module.exports = async function cycle(c) {
     await wait(4000);
     await fill("#iv2-name", item);
     await fill("#iv2-price", "100");
-    await click("#iv2-tab-stock");
+    if (await p.locator("#iv2-section-select:visible").count()) {
+      await p.locator("#iv2-section-select:visible").selectOption("stock");
+    } else {
+      await click("#iv2-tab-stock:visible");
+    }
     await fill("#iv2-cost", "60");
     await click("#iv2-save");
     await wait(650);
@@ -127,7 +131,7 @@ module.exports = async function cycle(c) {
     if (!/\b3\s*qty/i.test(await row.innerText())) throw Error("stock");
     step("stock verified");
   } catch (e) {
-    step("check " + checkpoint + " " + e.name);
+    step("check " + checkpoint + " " + e.name); console.log(e.message.slice(0,500));
     if (await p.locator("#recoveryContinue:visible").count()) throw e;
     throw e;
   }
