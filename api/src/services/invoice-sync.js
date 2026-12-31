@@ -302,6 +302,9 @@ async function recordPayment(invoice, payment = {}, context = {}) {
     throw Object.assign(new Error('The invoice or customer changed. Review the payment again.'), {
       statusCode: 409,
     });
+  if (context.explicitRecovery && sale.invoice_payment_pending && !payment.request_id) {
+    return { status: false, message: 'Review the original payment before continuing.' };
+  }
   const requestId =
     payment.request_id ?? sale.invoice_payment_pending ?? new ObjectId().toHexString();
   const scope = { branch_id: sale.branch_id, license: sale.license };
@@ -319,10 +322,9 @@ async function recordPayment(invoice, payment = {}, context = {}) {
   if (entry) {
     if (context.beforePayment) await context.beforePayment();
     if (
-      entry.register_id &&
       context.counterPayment &&
-      payment.register_id !== undefined &&
-      String(entry.register_id) !== payment.register_id
+      (context.explicitRecovery || (entry.register_id && payment.register_id !== undefined)) &&
+      String(entry.register_id || '') !== (payment.register_id ?? '')
     ) {
       return {
         status: false,
@@ -459,6 +461,31 @@ async function recordPayment(invoice, payment = {}, context = {}) {
     }
   }
 
+  // The sale already carries this receipt. A conflict from this point on
+  // must keep the cashier's recovery key, even if the drawer cannot post yet.
+  try {
+    return await postReceipt(db, invoice, sale, entry, context);
+  } catch (error) {
+    if (context.explicitRecovery && error.statusCode === 409) {
+      throw Object.assign(new Error('Payment confirmation pending. Check the original payment.'), {
+        statusCode: 503,
+        code: 'INVOICE_PAYMENT_PENDING',
+        cause: error,
+      });
+    }
+    throw error;
+  }
+}
+
+async function postReceipt(db, invoice, sale, entry, context) {
+  const drawer = require('./invoice-register');
+  const sales = db.collection('sales');
+  const transactions = db.collection('transaction');
+  const scope = { branch_id: sale.branch_id, license: sale.license };
+  const identity = { _id: sale._id, ...scope };
+  const saleKey = { sale_id: sale._id, ...scope };
+  const customerId = paymentCustomer(sale);
+  const requestId = entry.requestId;
   if (entry.register_id) await drawer.publish(db.collection('cashregister'), sale, entry);
   const { amount, balance: pendingAfter, date: now, by: userName } = entry;
   const { method, reference, note } = entry.input;

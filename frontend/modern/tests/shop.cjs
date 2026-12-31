@@ -101,3 +101,18 @@ exports.start = async function ({restricted=false}={}) {
         return {db,password,close,server,origin:'http://127.0.0.1:'+server.address().port};
     }catch(error){await close();throw error;}
 };
+
+// Only the isolated in-process shop is affected. Keep the fault active
+// through the response, including when the UI resolves on request dispatch.
+exports.withDrawerConflict = async function (submit) {
+    const drawer = api('./src/services/invoice-register');
+    const publish = drawer.publish;
+    try {
+        drawer.publish = async () => {
+            throw Object.assign(new Error('Synthetic drawer conflict'), {statusCode:409});
+        };
+        return await submit();
+    } finally {
+        drawer.publish = publish;
+    }
+};

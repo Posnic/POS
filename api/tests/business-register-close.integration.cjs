@@ -1022,7 +1022,8 @@ async function collectible() {
     _id: new ObjectId(),
     branch_id,
     license,
-    status: 'issued',
+    status: 'unpaid',
+    currencyCode: 'INR', currencyDigits: 2,
     total: 50,
     balance: 50,
     sale_id: new ObjectId(),
@@ -1034,6 +1035,7 @@ async function collectible() {
     branch_id,
     license,
     sale_process: 'Add',
+    currencyCode: 'INR', currencyDigits: 2,
     payment_status: 'Unpaid',
     sales_total: 50,
     payment_pending: 50,
@@ -1066,6 +1068,15 @@ async function collectible() {
   const sale = () => db.collection('sales').findOne({ _id: invoice.sale_id });
   return { pay, close, shift, sale, invoice, branch_id, license };
 }
+
+test('invoice collection rejects a sale with unknown currency before touching either ledger', async () => {
+  const { pay, shift, sale, invoice } = await collectible();
+  await db.collection('sales').updateOne({ _id: invoice.sale_id }, { $unset: { currencyCode: '', currencyDigits: '' } });
+  const before = [await sale(), await shift()];
+  await assert.rejects(pay(), { statusCode: 409 });
+  assert.deepEqual([await sale(), await shift()], before);
+  assert.equal(await db.collection('transaction').countDocuments(), 0);
+});
 test('invoice collections credit the receiving shift once without creating another sale', async () => {
   const { pay, close, shift, sale } = await collectible();
   const paid = await pay();
@@ -1638,4 +1649,167 @@ test('cash collection rejects stale and ambiguous receipts and replaces one pend
   } finally {
     [BaseModel.license, BaseModel.currentBranch] = previous;
   }
+});
+
+// Two distinct cashier/device sessions sharing one authoritative branch database.
+async function invoiceTills() {
+  const { getRequestDeviceId } = require('../src/utils/device-id.util');
+  const controller = require('../src/controllers/invoices.controller');
+  const { branch_id, license, invoice, shift, sale } = await collectible();
+  const customer_id = new ObjectId();
+  await db.collection('customers').insertOne({ _id: customer_id, license, branch_id, balance: 0 });
+  await db.collection('sales').updateOne({ _id: invoice.sale_id }, { $set: { customer_id } });
+  await db.collection('invoices').updateOne({ _id: invoice._id }, { $set: { customer_id } });
+  const first = await shift();
+  const operator = (id, username) => ({
+    _id: id, username, branch_id, license, usertype: 'cashier', activate: true,
+    branch_access: [{ branch_id }], access: { sales: { read: true, write: true } },
+  });
+  const a = operator(first.current_user_id, 'Cashier A'), b = operator(new ObjectId(), 'Cashier B');
+  const headers = user => ({ 'x-device-id': 'counter-' + user.username });
+  const device = user => getRequestDeviceId({ headers: headers(user) });
+  await db.collection('users').replaceOne({ _id: a._id }, a);
+  await db.collection('users').insertOne(b);
+  await db.collection('cashregister').updateOne({ _id: first._id }, { $set: { lock_device_id: device(a) } });
+  const other = new ObjectId();
+  await db.collection('branches').updateOne({ _id: branch_id }, { $push: { register: { register_id: other } } });
+  const repository = new RegisterRepository({
+    branchId: branch_id, licenseId: license, user: b, getCollection: async name => db.collection(name),
+    getSelectFields: () => ({}),
+  });
+  const opened = await repository.registeraddInsert({
+    register_Id: String(other), register_name: 'Second till', opening_float: '200', lock_device_id: device(b),
+  });
+  assert.equal(opened.status, true, opened.message);
+  function counter(user, session) {
+    const register_id = String(session);
+    const call = async (action, body, overrides = {}) => {
+      const req = { user: { ...user, ...overrides }, headers: headers(user), params: { id: String(invoice._id) }, body };
+      const res = { code: 200, status(n) { this.code = n; return this; }, json(value) { this.body = value; } };
+      await controller[action](req, res);
+      return { code: res.code, ...res.body };
+    };
+    return {
+      register_id,
+      pay: (request_id, extra = {}) => call('payment', { request_id, register_id, payment_revision: 0, method: 'Cash', amount: 15, ...extra }),
+      check: (request_id, overrides = {}) => call('paymentStatus', { register_id, request_id }, overrides),
+      shift: () => db.collection('cashregister').findOne({ _id: new ObjectId(register_id) }),
+    };
+  }
+  async function state() {
+    return {
+      sale: await sale(),
+      invoice: await db.collection('invoices').findOne({ _id: invoice._id }),
+      ledger: await db.collection('transaction').find({ customer_id }).sort({ type: 1 }).toArray(),
+      registers: await db.collection('cashregister').find().sort({ _id: 1 }).toArray(),
+      customer: await db.collection('customers').findOne({ _id: customer_id }),
+    };
+  }
+  return { a: counter(a, first._id), b: counter(b, opened.data), state };
+}
+
+async function oneCollection(state, register, key) {
+  const { sale, invoice, ledger, registers, customer } = await state();
+  assert.equal(customer.balance, 0);
+  assert.equal(sale.wallet_amount, 15);
+  assert.equal(ledger.find(row => row.type === 'out').pending, 35);
+  assert.equal(registers.length, 2);
+  assert.equal(sale.invoice_payment_pending, undefined);
+  assert.equal(sale.payment_pending, 35);
+  assert.deepEqual(sale.invoice_payment_receipts.map(row => [row.requestId, String(row.register_id), row.amount]), [[key, register, 15]]);
+  assert.deepEqual(invoice.payments.map(row => [row.request_id, row.amount]), [[key, 15]]);
+  assert.equal(invoice.balance, 35);
+  assert.equal(invoice.payment_revision, 1);
+  assert.deepEqual(ledger.map(row => [row.type, row.amount]), [['in', 15], ['out', 15]]);
+  for (const drawer of registers) {
+    assert.deepEqual((drawer.invoice_collections || []).map(row => [row.request_id, row.amount]),
+      String(drawer._id) === register ? [[key, 15]] : []);
+    assert.equal(drawer.invoice_payment_locks?.length || 0, 0);
+  }
+}
+
+test('invoice collection on two tills accepts a reviewed balance once and refuses stale replay', async () => {
+  const { a, b, state } = await invoiceTills();
+  const replies = await Promise.all([a.pay('first-a'), b.pay('first-b')]);
+  assert.equal(replies.filter(r => r.type === 'success').length, 1, JSON.stringify(replies));
+  const [winner, other, key] = replies[0].type === 'success' ? [a, b, 'first-a'] : [b, a, 'first-b'];
+  await oneCollection(state, winner.register_id, key);
+  const before = await state();
+  assert.equal((await winner.check(key)).data.amount, 15);
+  assert.equal((await winner.pay(key)).data.already, true);
+  assert.equal((await other.check(key)).code, 409);
+  assert.equal((await other.pay('stale')).type, 'error');
+  assert.equal((await winner.check(key, { branch_id: new ObjectId() })).code, 404);
+  assert.equal((await winner.check(key, { license: new ObjectId() })).code, 404);
+  assert.equal((await winner.check(key, { access: { sales: { read: true } } })).code, 403);
+  assert.deepEqual(await state(), before);
+});
+
+test('invoice collection on two tills leaves an interrupted claim to its original status check', async () => {
+  const { a, b, state } = await invoiceTills();
+  const drawer = require('../src/services/invoice-register');
+  const publish = drawer.publish;
+  try {
+    drawer.publish = async () => { throw Error('simulated interruption before drawer posting'); };
+    assert.equal((await a.pay('interrupted')).code, 500);
+  } finally {
+    drawer.publish = publish;
+  }
+  const pending = await state();
+  assert.equal(pending.sale.invoice_payment_pending, 'interrupted');
+  assert.equal(pending.invoice.balance, 50);
+  assert.equal((await b.check('interrupted')).code, 409);
+  assert.equal((await b.pay('other')).type, 'error');
+  assert.equal((await a.pay(undefined)).type, 'error');
+  assert.equal((await b.pay('interrupted')).type, 'error');
+  assert.equal((await b.pay(undefined, { register_id: undefined })).type, 'error');
+  assert.equal((await b.pay('interrupted', { register_id: undefined })).type, 'error');
+  const after = await state();
+  assert.equal(after.sale.invoice_payment_pending, 'interrupted', 'another payment cannot finalize the first till');
+  assert.deepEqual(after, pending);
+  const checks = await Promise.all([a.check('interrupted'), a.check('interrupted')]);
+  assert.deepEqual(checks.map(r => r.code), [200, 200]);
+  await oneCollection(state, a.register_id, 'interrupted');
+
+  // Only a fresh review on the other till may collect the remaining amount.
+  const rest = { payment_revision: 1, amount: 35 };
+  assert.equal((await b.pay('remainder', rest)).type, 'success');
+  const settled = await state();
+  assert.equal(settled.invoice.balance, 0);
+  assert.equal(settled.invoice.payment_revision, 2);
+  assert.equal(settled.sale.payment_pending, 0);
+  assert.equal(settled.sale.wallet_amount, 50);
+  assert.equal(settled.customer.balance, 0);
+  assert.deepEqual(settled.invoice.payments.map(row => [row.request_id, row.amount]),
+    [['interrupted', 15], ['remainder', 35]]);
+  assert.deepEqual(settled.ledger.filter(row => row.type === 'in').map(row => row.amount).sort((x, y) => x - y), [15, 35]);
+  assert.deepEqual(settled.ledger.filter(row => row.type === 'out').map(row => [row.amount, row.pending]), [[50, 0]]);
+  for (const [till, key, amount] of [[a, 'interrupted', 15], [b, 'remainder', 35]]) {
+    const drawer = await till.shift();
+    assert.deepEqual(drawer.invoice_collections.map(row => [row.request_id, row.amount]), [[key, amount]]);
+    assert.equal(drawer.invoice_payment_locks?.length || 0, 0);
+    assert.equal((await till.check(key)).data.amount, amount);
+  }
+  assert.equal((await b.pay('remainder', rest)).type, 'success');
+  assert.deepEqual(await state(), settled);
+});
+
+
+test('invoice collection reports a post-claim register conflict as unconfirmed, not a new collection', async () => {
+  const { a, state } = await invoiceTills();
+  const drawer = require('../src/services/invoice-register');
+  const publish = drawer.publish;
+  try {
+    drawer.publish = async () => { throw Object.assign(Error('register posting interrupted'), { statusCode: 409 }); };
+    const result = await a.pay('interrupted');
+    assert.equal((await state()).sale.invoice_payment_pending, 'interrupted');
+    const beforeCheck = await state();
+    assert.equal((await a.check('interrupted')).code, 503);
+    assert.deepEqual(await state(), beforeCheck);
+    assert.equal(result.code, 503, '409 would discard the original recovery reference');
+  } finally {
+    drawer.publish = publish;
+  }
+  assert.equal((await a.check('interrupted')).code, 200);
+  await oneCollection(state, a.register_id, 'interrupted');
 });

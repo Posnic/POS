@@ -1257,8 +1257,9 @@ exports.exercise = async (
             assert.deepEqual(await sales.findOne(record), original);
             await page.focus('#ie_pay_amount');
             await change('50');
-            const lostPayment = process.argv.includes('--lost-invoice-payment');
-            if (lostPayment) await page.evaluate(() => {
+            const postConflict = process.argv.includes('--invoice-post-conflict');
+            const lostPayment = postConflict || process.argv.includes('--lost-invoice-payment');
+            if (lostPayment && !postConflict) await page.evaluate(() => {
               const app = window.PosnicPro, post = app.post;
               app.post = function (options, done, fail) {
                 if (!options.url.endsWith('/payment')) return post.apply(this, arguments);
@@ -1266,17 +1267,32 @@ exports.exercise = async (
                 return post.call(this, options, () => fail({ status: 0 }), fail);
               };
             });
-            const saved = await collect();
-            assert.equal(saved.status(), 200);
-            const paid = await ledger.findOne({ ...scope, _id: draft._id });
-            assert.equal(paid.balance, 138);
-            assert.equal(paid.paid_amount, 50);
-            assert.equal((await sales.findOne(record)).invoice_payment_receipts.length, 1);
+            // Interrupt the local API after the sale claim, before the drawer is credited.
+            const saved = postConflict
+              ? await require('./shop.cjs').withDrawerConflict(collect)
+              : await collect();
+            assert.equal(saved.status(), postConflict ? 503 : 200);
             const registers = db.collection('cashregister');
             const active = await registers.findOne({ ...scope, register_status: 'Opened' });
-            assert.equal(active.invoice_collections?.length, 1);
-            assert.equal(active.invoice_payment_locks?.length || 0, 0);
             const replay = JSON.parse(saved.request().postData());
+            const verifyPosted = async () => {
+              const paid = await ledger.findOne({ ...scope, _id: draft._id });
+              assert.equal(paid.balance, 138);
+              assert.equal(paid.paid_amount, 50);
+              const sale = await sales.findOne(record);
+              assert.equal(sale.invoice_payment_receipts.length, 1);
+              assert.equal(sale.invoice_payment_pending, undefined);
+              const shift = await registers.findOne({ _id: active._id });
+              assert.equal(shift.invoice_collections?.length, 1);
+              assert.equal(shift.invoice_collections[0].request_id, replay.request_id);
+              assert.equal(shift.invoice_payment_locks?.length || 0, 0);
+            };
+            if (postConflict) {
+              assert.equal((await sales.findOne(record)).invoice_payment_pending, replay.request_id);
+              assert.equal((await ledger.findOne({ ...scope, _id: draft._id })).balance, 188);
+              assert.equal(active.invoice_collections?.length || 0, 0);
+              console.log('STATE post-claim conflict 503, drawer uncredited, original request pending');
+            } else await verifyPosted();
             if (lostPayment) {
               await wait('#invoice-payment-error');
               await snap('lost-payment');
@@ -1290,7 +1306,7 @@ exports.exercise = async (
               assert.deepEqual(reopened, ['50', true]);
               await wait('#ie_pay_confirm:focus');
               assert.equal(await page.$eval('#ie_pay_balance', el => el.getClientRects().length), 0);
-              // Erase the JS heap after a committed payment whose reply never reached the operator.
+              // Erase the JS heap while payment confirmation is outstanding.
               await page.reload({ waitUntil: 'domcontentloaded' });
               await page.waitForFunction(() => window.PosnicPro?.invoices?.showDetails && window.hasher?.isActive());
               await page.evaluate(id => window.hasher.setHash('invoices/' + id), result.id);
@@ -1354,6 +1370,7 @@ exports.exercise = async (
               await page.waitForSelector('#invoices_pay_strip', { hidden: true });
               console.log('STATE status-only recovery after closing and reopening');
             }
+            if (lostPayment) await verifyPosted();
             try {
               await outlets.updateOne(key, { $set: { currencyCode: 'USD' } });
               const duplicate = await page.evaluate(({ id, replay }) => new Promise(resolve =>

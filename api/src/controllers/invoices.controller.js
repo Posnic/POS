@@ -332,6 +332,7 @@ module.exports = {
       if (!result.status) return fail(res, result.message, 409);
       return ok(res, { amount: result.data.amount }, result.message);
     } catch (error) {
+      if (error.code === 'INVOICE_PAYMENT_PENDING') return fail(res, error.message, 503);
       return fail(
         res,
         'Check the original payment before continuing.',
@@ -382,6 +383,8 @@ module.exports = {
       }
       const r = await invoiceSync.recordPayment(inv, req.body || {}, {
         ...ctx,
+        // A different cashier's submission must not reconcile an interrupted receipt.
+        explicitRecovery: ctx.counterPayment,
         reviewedBalance: req.assistInvoiceBalance,
         reviewedIdentity: req.assistPaymentIdentity,
         beforePayment: req.verifyAssistPayment,
@@ -397,6 +400,7 @@ module.exports = {
       }
       return r.status ? ok(res, r.data, r.message) : fail(res, r.message);
     } catch (error) {
+      if (error.code === 'INVOICE_PAYMENT_PENDING') return fail(res, error.message, 503);
       if (error.statusCode === 409) return fail(res, error.message, 409);
       if (error.statusCode === 403) return fail(res, error.message, 403);
       console.error('Error in invoices payment:', error);

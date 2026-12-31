@@ -514,9 +514,20 @@ async function exerciseDraft(page,db,session,snap,wait,press,api){
                     return post.call(this,options,()=>fail({status:0}),fail);
                 };
             });
-            const restart=process.argv.includes('--invoice-reload');
-            if(restart)await loseReply();
-            const payment=await confirmPayment();
+            const postConflict=process.argv.includes('--invoice-post-conflict');
+            const restart=postConflict || process.argv.includes('--invoice-reload');
+            if(restart && !postConflict)await loseReply();
+            const payment=postConflict ? await require('./shop.cjs').withDrawerConflict(async()=>{
+                const response=page.waitForResponse(r=>new URL(r.url()).pathname==='/sales/keyboard-invoice'
+                    && r.request().method()==='POST' && JSON.parse(r.request().postData()).action==='payment');
+                const sent=await confirmPayment();
+                assert.equal((await response).status(),503);
+                const pending=await db.collection('sales').findOne({_id:doc._id});
+                assert.equal(pending.invoice_payment_pending,sent.request_id);
+                assert.equal((await ledger.findOne({_id:doc._id})).balance,due);
+                console.log('STATE counter post-claim conflict 503, original request pending');
+                return sent;
+            }) : await confirmPayment();
             assert.equal(payment.method,firstMethod);
             assert.equal(payment.reference,'TEST-10');
             assert.equal(payment.action,'payment');
@@ -526,7 +537,18 @@ async function exerciseDraft(page,db,session,snap,wait,press,api){
                 if(process.argv.includes('--invoice-layout-switch')){
                     const counter=page.url();
                     await page.goto(new URL('dashboard.html#/invoices/'+doc._id,counter).href);
-                    await wait('#ie_pay_open');
+                    try {
+                        await page.waitForSelector('#ie_pay_open',{visible:true,timeout:30000});
+                    } catch(error) {
+                        await snap('classic-recovery-failure');
+                        console.log('STATE Classic recovery route and action',await page.evaluate(id=>[
+                            location.hash.endsWith('/'+id), !!window.PosnicPro?.invoices,
+                            String(window.PosnicPro?.invoices?._current?._id)===id,
+                            !!document.querySelector('#ie_pay_open'),
+                            !!document.querySelector('.keyboard-sale')
+                        ].join(','),String(doc._id)));
+                        throw error;
+                    }
                     assert.match(await page.$eval('#ie_pay_open',el=>el.textContent),/Check payment status/i);
                     await page.focus('#ie_pay_open');
                     await press('Enter');

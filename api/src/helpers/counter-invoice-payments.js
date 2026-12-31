@@ -212,7 +212,13 @@ async function record(body, res, access, scope, methods, register_id) {
     context.reviewedIdentity = paymentReview;
     input = { amount, method, reference, payment_revision: revision };
   }
-  const result = await sync.recordPayment(doc, { ...input, request_id, register_id }, context);
+  let result;
+  try {
+    result = await sync.recordPayment(doc, { ...input, request_id, register_id }, context);
+  } catch (error) {
+    if (error.code === 'INVOICE_PAYMENT_PENDING') return res.sendStatus(503);
+    throw error;
+  }
   if (!result.status) return res.sendStatus(409);
   return res.json({ received: result.data.amount });
 }
