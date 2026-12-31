@@ -190,7 +190,10 @@ function archivedSelection(entry, bill, posted) {
     quantities.set(line.itemId, line.quantity);
   }
   const accounted = new Map();
-  for (const group of [bill.items, ...bill.items_return.map((row) => row?.returnArray?.returnValue)]) {
+  for (const group of [
+    bill.items,
+    ...bill.items_return.map((row) => row?.returnArray?.returnValue),
+  ]) {
     if (!Array.isArray(group)) return false;
     for (const line of group) {
       const product = orderLine.product(line);
@@ -243,9 +246,10 @@ function recordedRefund(bill, c, review, amount, payload, entry) {
     return null;
   try {
     if (!detail.returnValue.every((line) => line?.return_id === tx.return_id)) return null;
-    const matchesSelection = payload === null
-      ? archivedSelection(entry, bill, detail.returnValue)
-      : sameSelection(payload?.items_return, detail.returnValue);
+    const matchesSelection =
+      payload === null
+        ? archivedSelection(entry, bill, detail.returnValue)
+        : sameSelection(payload?.items_return, detail.returnValue);
     if (!matchesSelection) return null;
   } catch {
     // A malformed stored line ID must not break the rest of the receipt list.
@@ -269,7 +273,15 @@ async function offerRecovery(req, c, page, pending) {
         $or: candidates.map((row) => receiptScope(c, row)),
         return_refund_lock: { $exists: false },
       },
-      { projection: { 'items.item_id': 1, 'items.item_quantity': 1, items_return: 1, return_refund_transactions: 1, billing_transaction_id: 1 } }
+      {
+        projection: {
+          'items.item_id': 1,
+          'items.item_quantity': 1,
+          items_return: 1,
+          return_refund_transactions: 1,
+          billing_transaction_id: 1,
+        },
+      }
     )
     .toArray();
   const linked = new Map(bills.map((bill) => [bill.billing_transaction_id, bill]));
