@@ -2282,6 +2282,26 @@ test('damaged cash return refuses a changed receipt before claim and recovers an
   const pending = await read();
   assert.equal(pending.pendingRefund.review, quote.review);
   assert.equal(pending.pendingRefund.amount, 1050);
+  const posted = await bills.findOne(id);
+  const interruptedReview = { _id: new ObjectId(quote.review) };
+  for (const fields of [
+    { 'return_refund_transactions.0.amount': 10.501 },
+    { refund_reconciliation_pending: false },
+    { payment_correction_pending: null },
+    { billing_transaction_id: 'other-sale' },
+    {
+      return_refund_transactions: posted.return_refund_transactions.concat(
+        posted.return_refund_transactions
+      ),
+    },
+  ]) {
+    await bills.updateOne(id, { $set: fields });
+    const prior = await state();
+    await assert.rejects(callConfirm(), { status: 409 });
+    assert.equal((await reviews.findOne(interruptedReview)).state, 'processing');
+    assert.equal(await state(), prior);
+    await bills.replaceOne(id, posted);
+  }
   const saved = await state();
   const [first, second] = await Promise.all([callConfirm(), callConfirm()]);
   assert.deepEqual(first, second);
@@ -3406,7 +3426,14 @@ test('linked exchange validates the replacement, recovers lost stock response an
   const [pending] = (await mobile.receipts({ ...actor, query: { q: paid.receipt, digital: '1' } }))
     .receipts;
   assert.equal(pending.pendingRefund.replacement.receipt, review.replacement.receipt);
+  const wrongReceipt = () =>
+    returns.confirm({
+      ...actor,
+      body: { review: review.review, exchange: 'EX-' + new ObjectId() },
+    });
+  await assert.rejects(wrongReceipt(), { status: 409 });
   const outcome = await confirm();
+  await assert.rejects(wrongReceipt(), { status: 409 });
   assert.deepEqual(await confirm(), outcome);
   assert.equal(await stock(), before - 1);
   const movements = await db

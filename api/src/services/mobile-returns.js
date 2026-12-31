@@ -206,11 +206,15 @@ async function confirm(req, deps = {}) {
   const db = req.db.collection('mobile_return_reviews');
   const row = await db.findOne(identity);
   if (!row) fail('Return review unavailable.', 404);
+  // After the replacement posts the draft is retired. A retry still has to
+  // name the same receipt saved in the outcome.
+  const replacementReceipt = row.replacement?.sale?.receipt ?? row.outcome?.replacement?.receipt;
   if (
-    req.body.replacement !== undefined ||
-    (!row.transfer && req.body.destination !== undefined) ||
-    (!row.replacement && req.body.exchange !== undefined)
+    req.body.exchange !== replacementReceipt ||
+    (replacementReceipt !== undefined && replacementReceipt !== 'EX-' + review)
   )
+    fail('Review replacement before exchanging.', 409);
+  if (req.body.replacement !== undefined || (!row.transfer && req.body.destination !== undefined))
     fail('Review the original payment before refunding.', 409);
   // A retired cash draft can be checked only against the original posting.
   // Never fall through to the new-claim path on a missing selection.
@@ -226,32 +230,37 @@ async function confirm(req, deps = {}) {
   if (row.state === 'complete') return row.outcome;
   if (row.state === 'processing') {
     // Recover only a fully reconciled ledger entry carrying this server-issued review.
+    const entry = await req.db.collection('mobile_sales').findOne({
+      ...filter,
+      _id: row.journal,
+      serverId: new ObjectId(row.payload.sales_id),
+      state: 'complete',
+    });
+    if (!ownsPayment(req, filter, entry)) fail('Check the original payment at the till.', 409);
     const sale = await req.db.collection('sales').findOne(
       {
-        _id: new ObjectId(row.payload.sales_id),
+        _id: entry.serverId,
         license: filter.license,
         branch_id: filter.branchId,
         user_id: filter.userId,
+        billing_transaction_id: 'mobile:' + row.journal,
+        payment_status: 'Paid',
+        cashregister_id: { $exists: false },
+        payment_correction_pending: { $exists: false },
+        refund_reconciliation_pending: { $exists: false },
+        return_refund_lock: { $exists: false },
         'return_refund_transactions.mobile_review_id': review,
       },
-      {
-        projection: {
-          return_refund_transactions: 1,
-          refund_reconciliation_pending: 1,
-          return_refund_lock: 1,
-        },
-      }
+      { projection: { return_refund_transactions: 1, items_return: 1 } }
     );
-    const transaction = sale?.return_refund_transactions?.find(
-      (t) => t.mobile_review_id === review
-    );
-    if (!transaction || sale.refund_reconciliation_pending || sale.return_refund_lock)
-      fail('Check refund history at the till before retrying.', 409);
-    return finalize(req, row, deps, {
-      returnId: transaction.return_id,
-      amount: Math.round(transaction.amount * 100),
+    const posted = require('./mobile-cash-recovery').recordedRefund(
+      sale,
+      filter,
       review,
-    });
+      Math.round(row.amount * 100)
+    );
+    if (!posted) fail('Check refund history at the till before retrying.', 409);
+    return finalize(req, row, deps, posted);
   }
   if (row.state === 'exchanging') return exchange.post(req, row, deps);
   if (row.state === 'settling') return digital.settle(req, row, deps);
@@ -281,8 +290,6 @@ async function confirm(req, deps = {}) {
   };
   if (!(await sourceAvailable())) fail('Check the payment at the original till.', 409);
   if (row.replacement) {
-    if (req.body.exchange !== row.replacement.sale.receipt)
-      fail('Review replacement before exchanging.', 409);
     const { cart, snapshotVersion, total, tax } = row.replacement.sale;
     row.replacement = await exchange.prepare(
       req,

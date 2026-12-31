@@ -182,4 +182,4 @@ async function offerRecovery(req, c, page, pending) {
     if (ids.every(Boolean)) row.recoveryIds = ids.map(String);
   }
 }
-module.exports = { offerRecovery, confirm };
+module.exports = { offerRecovery, confirm, recordedRefund };
