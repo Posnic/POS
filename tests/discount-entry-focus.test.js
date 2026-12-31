@@ -19,10 +19,10 @@ test('the first keystroke replaces the discount and a second keystroke appends',
   $.fx.off = true;
   w.eval(read('bootstrap.min.js'));
   w.eval(read('plugins/bootstrap-xeditable/js/bootstrap-editable.min.js'));
-  w.PosnicPro = { sales: { SaleAction: 'add' } };
+  w.PosnicPro = { sales: { SaleAction: 'add', calculation: { extraDiscoundCalculation() {} } } };
   const config = read('custom/custom-form-xeditable.js');
   const setup = config.indexOf("$('#extraDisc').editable({");
-  w.eval(config.slice(setup, config.indexOf('\n    });', setup) + 8));
+  w.eval(config.slice(setup, config.indexOf('\n    });', config.indexOf("on('shown'", setup)) + 8));
   const source = read('modules/js/sales.js');
   const start = source.indexOf("$(document).on('click', '#sale_add_discount', function ()");
   w.eval(source.slice(start, source.indexOf('\n});', start) + 4));
@@ -49,6 +49,9 @@ test('the first keystroke replaces the discount and a second keystroke appends',
   assert.match(validate('200'), /100%/);
   assert.equal(validate('100'), undefined);
   assert.equal(validate('16.67'), undefined);
+  $(input).trigger($.Event('keydown', { key: 'Enter', which: 13 }));
+  await new Promise(resolve => setTimeout(resolve, 50));
+  assert.equal($('a#extraDisc').text(), '10');
   $('#percentIcon').addClass('d-none');
   assert.equal(validate('200'), undefined);
 });

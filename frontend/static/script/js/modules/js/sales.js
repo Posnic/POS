@@ -14019,7 +14019,10 @@ $('#tendered_amount').on('keyup keydown', function () {
         }
     }
     function editTotal() {
-        if (editing || !field.length || !start(true) || !mayEditTotal()) return;
+        if (editing || !field.length) return;
+        // A rejected inline rate can still be open after the first click.
+        if ($('input#extraDisc').length) $('a#extraDisc').editable('hide');
+        if (!start(true) || !mayEditTotal()) return;
         editing = true;
         $('#sales_new_item_name').data('autocomplete')?.hide?.();
         error.prop('hidden', true);

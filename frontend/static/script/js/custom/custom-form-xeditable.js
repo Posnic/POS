@@ -67,7 +67,7 @@ $(document).ready(function () {
                 return 'Please enter a valid number';
             }
             if (!$('#percentIcon').hasClass('d-none') && Number(value) > 100) {
-                return ($('#bill_invalid').text() || 'Enter a valid amount.') + ' (0–100%)';
+                return '0–100%';
             }
         },
         success: function (response, newValue) {
@@ -78,6 +78,16 @@ $(document).ready(function () {
             // Error callback in case of failure
             console.error('Error saving the discount:', response);
         }
+    });
+    $('#extraDisc').on('shown', function (event, editor) {
+        const input = editor.input.$input;
+        input.off('keydown.billDiscount').on('keydown.billDiscount', function (key) {
+            if (key.key !== 'Enter' || key.isComposing) return;
+            key.preventDefault();
+            key.stopPropagation();
+            $(this).closest('form').trigger('submit');
+        });
+        input[0].select();
     });
 
     // Listen for changes in the input field
