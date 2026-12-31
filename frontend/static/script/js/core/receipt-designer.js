@@ -235,7 +235,7 @@
         };
         var tightDollar = !sheet && currency.trim().endsWith('$');
         var money = function (v) { return (tightDollar ? esc(currency.trim()) : esc(currency) + ' ') + esc(Number(v || 0).toLocaleString(numberLocale, { minimumFractionDigits: 2, maximumFractionDigits: 2 })); };
-        var pair = function (name, value, total, block) {
+        var pair = function (name, value, total, block, rate) {
             var key = total ? 'grandTotal' : 'subtotal';
             var weight = block && block[key + 'Weight'];
             var size = block && block[key + 'Size'];
@@ -248,7 +248,8 @@
             if (Number.isInteger(size) && size >= 8 && size <= 32) style += 'font-size:' + size + 'px;';
             if (style) style += 'flex-wrap:wrap;overflow-wrap:anywhere;row-gap:2px;';
             return '<div class="rd-total-row' + (total ? ' rd-grand-total' : '') + '"' +
-                (style ? ' style="' + style + '"' : '') + '><span>' + esc(label(name)) + '</span><span' +
+                (style ? ' style="' + style + '"' : '') + '><span>' + esc(label(name)) +
+                (rate ? ' <span data-bill-rate="' + rate + '">(' + Number(rate.toFixed(2)) + '%)</span>' : '') + '</span><span' +
                 (style ? ' style="margin-left:auto;text-align:right;max-width:100%"' : '') + '>' + value + '</span></div>';
         };
         var items = data.items || [];
@@ -396,7 +397,13 @@
             } else if (b.type === 'totals') {
                 content = '<div class="rd-totals">' + (b.taxDisplay === 'hidden' ? '' : pair('Subtotal', money(data.items_subtotal), false, b));
                 var discount = data.receipt_discount == null ? (Number(data.discount) || 0) + (Number(data.sale_extra_discount) || 0) : Number(data.receipt_discount);
-                if (discount) content += pair('Discount', money(-discount));
+                var rate = data.extra_discount_type === 'percent' ? Number(data.extra_discount) : 0;
+                var additional = Number(data.sale_extra_discount) || 0;
+                if (rate > 0 && rate <= 100 && additional > 0 && discount > additional) {
+                    content += pair('Discount', money(additional - discount));
+                    discount = additional;
+                }
+                if (discount) content += pair('Discount', money(-discount), false, null, rate > 0 && rate <= 100 ? rate : 0);
                 var igst = items.reduce(function (n, i) { return n + Number(i.igst_tax || 0); }, 0);
                 var cgst = items.reduce(function (n, i) { return n + Number(i.cgst_tax || 0); }, 0);
                 var sgst = items.reduce(function (n, i) { return n + Number(i.sgst_tax == null ? i.cgst_tax || 0 : i.sgst_tax); }, 0);

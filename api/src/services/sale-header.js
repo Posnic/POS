@@ -66,10 +66,9 @@ function calculateSaleHeader(data, sale_tot_amount, context) {
     throw new BadRequestError(
       'Additional discount must be between zero and the bill amount (or 100%).'
     );
-  const extraDiscount = round2(
-    extraDiscountRaw,
-    data.extra_discount_type === 'percent' ? 2 : currencyDigits
-  );
+  // Rates can recur (200 off 1200). Round currency, not the rate used to calculate it.
+  const extraDiscount =
+    data.extra_discount_type === 'percent' ? extraDiscountRaw : round2(extraDiscountRaw, currencyDigits);
   let itemsTotAmount = sale_tot_amount - extraDiscount;
   let salesExtraDiscount = extraDiscount;
 

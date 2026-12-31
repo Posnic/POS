@@ -3584,7 +3584,7 @@ html:not([data-theme]) .loadingSpinner::after {
 :where(.sales-search-toolbar) { display: contents; }
 #sales_new:has(#items_view_hide[style*="display: none"]) .sales-search-toolbar { display: none; }
 /* A pending item lookup can finish after focus moves into a customer form. */
-body:has(#sales_customer_btn[aria-expanded="true"], #sales_customer_search:not([hidden]), #infobar-settings-sidebar-customer.sidebarshow) .sales-item-suggestions {
+body:has(#sale_pay_target:not([hidden]), #sales_customer_btn[aria-expanded="true"], #sales_customer_search:not([hidden]), #infobar-settings-sidebar-customer.sidebarshow) .sales-item-suggestions {
     display:none !important;
 }
 .sales-item-suggestions .sug-name,
