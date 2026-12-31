@@ -1998,6 +1998,15 @@ PosnicPro.sales = {
             db.customerDisplay.add({ id: id, 'clear': 'yes', 'get': 'yes', items: itemRecord });
         }
         var row = "touch_row_" + id;
+        // Use the translated headers without changing cell text read by totals or customer displays.
+        const cartLine = document.getElementById(row);
+        const headers = cartLine?.closest('table')?.tHead?.rows[0]?.cells;
+        if (headers?.length >= 8 && cartLine.cells.length >= 8) {
+            for (let column = 1; column <= 6; column++) {
+                cartLine.cells[column].dataset.caption = headers[column].textContent.trim();
+            }
+            cartLine.dataset.cartCaptions = '';
+        }
         $("#" + row + '').addClass('table-highlight-row');
         setTimeout(function () {
             $("#" + row + '').removeClass('table-highlight-row');
