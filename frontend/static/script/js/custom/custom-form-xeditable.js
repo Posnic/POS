@@ -67,7 +67,7 @@ $(document).ready(function () {
                 return 'Please enter a valid number';
             }
             if (!$('#percentIcon').hasClass('d-none') && Number(value) > 100) {
-                return '0–100%';
+                return '0-100%';
             }
         },
         success: function (response, newValue) {
