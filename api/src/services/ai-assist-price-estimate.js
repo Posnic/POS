@@ -2065,7 +2065,7 @@ function listingSubject(input, question) {
   const checked = prefix.test(input);
   const text = input.replace(prefix, '');
   const match =
-    /^(?:did (?:we|i|you) (?:already )?(?:add|create|list|save)|have (?:we|i|you) (?:already )?(?:added|created|listed|saved)) (.+?)(?: already| before| yet)?$/i.exec(
+    /^(?:did (?:we|i|you) (?:already )?(?:add|create|list|save)|have (?:we|i|you) (?:already )?(?:added|created|listed|saved)) (.+?)(?: (?:to|in) (?:our |the |my )?(?:items|products|catalog(?:ue)?|item list|product list))?(?: already| before| yet)?$/i.exec(
       text
     ) ||
     /^(?:is|was|has) (.+?) (?:already )?(?:been )?(?:added|created|listed)(?: (?:to|in) (?:our |the |my )?(?:items|products|catalog(?:ue)?|item list|product list))?(?: already| yet)?$/i.exec(
@@ -2124,7 +2124,7 @@ function productQuestion(text, question) {
         input
       )) ||
     (/\?\s*$/.test(question) && /^(.+?) is (?:already )?there$/i.exec(input)) ||
-    /^(?:(?:do )?(?:we|you) (?:already have (.+)|have (.+?) already)|have (?:we|you) (?:already got (.+)|got (.+) already)|do (?:we|you) (?:already )?(?:sell|carry|stock) (.+))$/i.exec(
+    /^(?:(?:do )?(?:we|you|i) (?:already have (.+)|have (.+?) already)|have (?:we|you|i) (?:already got (.+)|got (.+) already)|do (?:we|you) (?:already )?(?:sell|carry|stock) (.+))$/i.exec(
       input
     ) ||
     /^(?:does (.+?) (?:already )?exist|is (.+?) (?:already )?(?:there|listed|registered|in (?:the |our |my )?(?:items|products|(?:item|product) list|catalog(?:ue)?)))$/i.exec(
@@ -3390,8 +3390,11 @@ async function fromChat(req, question, prefs, selected, previousTurn, comparison
     )
   )
     return null;
+  // Resolve "final rate" against the current quote before treating a word as an item.
+  if (readPrice) text = text.replace(/^final rate (?:pls|please)$/i, 'final rate');
   const counterPrice =
     readPrice &&
+    !/^final rate$/i.test(text) &&
     (/^what (?:will|would|does) (.+?) cost me$/i.exec(text) ||
       /^(.+?) (?:rate|selling rate)(?: pls| please)?$/i.exec(text));
   const quoted =
@@ -4348,6 +4351,7 @@ async function fromChat(req, question, prefs, selected, previousTurn, comparison
       } else {
         const explainUnit =
           (detail ||
+            (quoted && counterPrice && /\brate(?: pls| please)?$/i.test(originalText)) ||
             selected?.taxDetail ||
             follow?.catalogReview ||
             follow?.switched ||

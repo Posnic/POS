@@ -9034,6 +9034,8 @@ test('counter product questions after a sales report distinguish catalog, availa
   const chat=question=>post('ask',{conversation_id:sales.conversation_id,question});
   for(const question of ['Do I already have an item named Coke?','Have I already got a product called Coke?',
     'Do we have a product named Coke?', 'Have we got Coke?','have we already got Coke','Is Coke there?','Is Coke already there?',
+    'Do I already have Coke?', 'Do I have Coke already?', 'Have I already got Coke?',
+    'Did I add Coke to the items already?', 'Have we added Coke to the catalogue?',
     'Coke already added?','Is Coke in my item list?','Does Coke exist?','Check if we already have Coke','Do we sell Coke?']){
     const reply=await chat(question);
     assert.equal(reply.intent,'item_availability',question);
@@ -95072,10 +95074,10 @@ test('short GST questions follow the saved item and the whole quote without chan
  const saved=await read();
  assert.equal(String(saved.tax_id),String(standard));
  assert.match((await chat('we have coke already ?')).answer,/already exists/);
- for(const q of ['whats the gst on it','gst on this?','what tax is on this','what’s its tax','what is final rate for coke','final rate','GST for Coke','coke gst included or extra?','is gst included or extra?','is Coke price inclusive or exclusive of GST?','is gst included or extra for Coke?']){
+ for(const q of ['whats the gst on it','gst on this?','what tax is on this','what’s its tax','what is final rate for coke','final rate','final rate pls','Coke rate','GST for Coke','coke gst included or extra?','is gst included or extra?','is Coke price inclusive or exclusive of GST?','is gst included or extra for Coke?']){
    const reply=await chat(q);
    assert.equal(reply.intent,'price_estimate',q+' '+reply.answer);
-   assert.match(reply.answer,/18%.*\nTax INR 7\.20 .*Total INR 47\.20/);
+   assert.match(reply.answer,/18%.*\nTax INR 7\.20 .*Total INR 47\.20/,q+' '+reply.answer);
  }
  assert.match((await chat('how much for 3 coke including tax')).answer,/141\.60/);
  for(const q of ['how much gst','gst how much','tax breakup','what gst did you charge','how much tax am i charging']){
