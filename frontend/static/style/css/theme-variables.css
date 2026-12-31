@@ -2605,6 +2605,13 @@ body {
    harmonises, with universal fallbacks so it stays meaningful.
    ===================================================================== */
 .jq-toast-wrap { width: 340px; }
+@media (max-width: 391px) {
+    .jq-toast-wrap.bottom-right,
+    .jq-toast-wrap.top-right {
+        right: 12px;
+        max-width: calc(100vw - 24px);
+    }
+}
 .jq-toast-single {
     position: relative;
     background: var(--theme-card-bg, #ffffff) !important;
