@@ -546,6 +546,23 @@ function paymentDirections(user, features, day, payment) {
   );
 }
 
+function groupingDirections(user, features, day, group) {
+  if (!/^(?:today|yesterday|(?:last_)?(?:week|month|year))$/.test(day)) return null;
+  if (group === 'employee_performance') return counterDirections(user, features, day, true);
+  const dates = /^(week|month|year)$/.test(day) ? 'this ' + day : day.replace('_', ' ');
+  const text = {
+    customer_breakdown:
+      'Open Sales Report for ' + dates + '.\nUse Choose customer to filter the receipt list.',
+    outlet_comparison:
+      'Open Sales Report for ' +
+      dates +
+      ' in each assigned branch.\nCompare totals in the same currency.',
+    category_performance:
+      'Open Category Reports for ' + dates + '.\nCompare sales by category for the same branch.',
+  }[group];
+  return text && permittedDirections(user, 'salereport', text, null, features);
+}
+
 function counterDirections(user, features, day, byEmployee) {
   if (!/^(?:today|yesterday|(?:last_)?(?:week|month|year))$/.test(day)) return null;
   const page = byEmployee
@@ -1049,6 +1066,7 @@ function needsDirections(question) {
 module.exports = {
   paymentDirections,
   counterDirections,
+  groupingDirections,
   saleHistoryGuide,
   approvalGuide,
   purchaseDirections,

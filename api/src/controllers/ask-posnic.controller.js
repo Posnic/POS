@@ -1201,6 +1201,19 @@ class AskPosnicController {
         const requestedPayment = !req.body?.period && conversation.manualPayment(question);
         let payment = requestedPayment;
         let day = payment?.day || shorthand?.salesDay || shorthand?.employeeDay;
+        const reports = require('../services/ai-assist-report-capabilities');
+        const regroup = !req.body?.period && conversation.groupingReply(question, false);
+        let group;
+        if (
+          !day &&
+          !req.body?.period &&
+          /^(?:show |give me )?(?:(?:sales|revenue) (?:by|per) [a-z]+|[a-z]+[ -]?wise (?:sales|revenue))(?: (?:for )?(?:today|yesterday|(?:this|last) (?:week|month|year)))?[.!?]*$/i.test(
+            question.trim()
+          )
+        ) {
+          group = reports.salesGrouping(question);
+          if (group) day = assistant.periodFrom(question);
+        }
         if (
           !day &&
           !req.body?.period &&
@@ -1210,7 +1223,7 @@ class AskPosnicController {
           const selected = conversation.salesGuidePeriod(question);
           const change =
             conversation.paymentChange(question) || conversation.manualMeasureChange(question);
-          if (selected || change || shorthand?.group) {
+          if (selected || change || shorthand?.group || regroup) {
             const prior = await platform.previousAnswer(req, req.body.conversation_id, {
               requireLastMessage: true,
             });
@@ -1219,8 +1232,13 @@ class AskPosnicController {
               payment = selected
                 ? saved.payment
                 : conversation.manualPaymentChange(change, saved.payment);
-              if (payment || selected || (shorthand?.group && !saved.payment))
+              if (!saved.payment && regroup) {
+                group = reports.salesGrouping('sales by ' + regroup.dimension);
+                day = regroup.when ? assistant.periodFrom(regroup.when) : saved.day;
+              } else if (payment || selected || (shorthand?.group && !saved.payment)) {
                 day = change?.period || selected || saved.day;
+                if (selected && !payment) group = saved.group;
+              }
             }
           }
         }
@@ -1228,7 +1246,9 @@ class AskPosnicController {
         const grouped = !!(shorthand?.employeeDay || shorthand?.group);
         const answer = payment
           ? directory.paymentDirections(req.user, req.assistFeatureValues, day, payment)
-          : directory.counterDirections(req.user, req.assistFeatureValues, day, grouped);
+          : group
+            ? directory.groupingDirections(req.user, req.assistFeatureValues, day, group)
+            : directory.counterDirections(req.user, req.assistFeatureValues, day, grouped);
         if (answer) {
           const conversation_id = await platform.saveMessage(
             req,
@@ -1247,9 +1267,17 @@ class AskPosnicController {
             req,
             conversation_id,
             'assistant',
-            grouped
+            grouped && !group
               ? data
-              : { ...data, manual_sales_day: { branch, day, ...(payment ? { payment } : {}) } }
+              : {
+                  ...data,
+                  manual_sales_day: {
+                    branch,
+                    day,
+                    ...(group ? { group } : {}),
+                    ...(payment ? { payment } : {}),
+                  },
+                }
           );
           return res.json({ type: 'success', data });
         }

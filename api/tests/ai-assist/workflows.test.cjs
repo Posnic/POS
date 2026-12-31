@@ -89750,6 +89750,32 @@ test('Community explains payment portions and counts without exposing live figur
   assert.doesNotMatch(JSON.stringify(await call(assistant+'history/'+previous.conversation_id)),/manual_sales_day/);
 });
 
+test('Community sales grouping directions remember only the current report and date',async()=>{
+  cloud=false;subscriptionState='community';
+  const start=await ask('customer-wise sales yesterday');
+  assert.match(start.answer,/yesterday.*\n.*Choose customer/);
+  const next=question=>post('ask',{question,conversation_id:start.conversation_id});
+  for(const [question,pattern] of [
+    ['same for employees',/Employee Reports.*\n.*Yesterday/],
+    ['now show it by cashier today',/Employee Reports.*\n.*Today/],
+    ['show me by branch',/today in each assigned branch/],
+    ['break that down by category',/Category Reports for today/],
+    ['yesterday by category',/Category Reports for yesterday/],
+    ['by customer today instead',/today.*\n.*Choose customer/],
+    ['last month',/last month.*\n.*Choose customer/]
+  ]){
+    const r=await next(question);
+    assert.match(r.answer,pattern,question+' '+r.answer);
+    assert.equal(r.answer.split('\n').length,2);
+    assert(!r.presentation&&!r.metrics&&!r.action&&!r.manual_sales_day);
+  }
+  await next('how to find low stock ?');
+  assert.doesNotMatch((await next('same for employees')).answer,/Employee Reports/);
+  assert.doesNotMatch(JSON.stringify(await call(assistant+'history/'+start.conversation_id)),/manual_sales_day/);
+  const filtered=await ask('How much did we pull in total yesterday, cash and cards both?');
+  const other=await post('ask',{question:'same for employees',conversation_id:filtered.conversation_id});
+  assert.doesNotMatch(other.answer,/Employee Reports/);
+});
 test('Community keeps the selected sales report through date changes and stops at a new topic',async()=>{
   cloud=false;
   const first=await ask('what is the sales today ?');
