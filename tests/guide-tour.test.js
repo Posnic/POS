@@ -119,9 +119,10 @@ test('the tour starts only after a SUCCESSFUL save, and only when asked', () => 
     tourButton.indexOf('_tourAfterSave = true;') < tourButton.indexOf('saveIntro()'),
     'the flag must be set before the save, or the success handler will not see it'
   );
-  /* The message is translated now, so anchor on the sentence rather than on
-     the call that carries it. */
-  const success = between(settingsJs, "'Feature switches saved'))", 'PosnicPro.alert(response.type');
+  // The ordinary settings page also displays the same English text.
+  const success = between(settingsJs, "'lang_feature_switches_saved'", 'PosnicPro.alert(response.type');
+  assert.match(success, /undefined, PosnicPro\.counterInboxEnabled \? 'bottom-right' : 'top-right'/,
+    'setup confirmation must leave the counter message button accessible');
   assert.match(success, /if \(PosnicPro\.features\._tourAfterSave\)/);
   assert.match(success, /PosnicPro\.tour\.firstRun\(\)/);
   // the failure path clears the flag, or the NEXT save inherits the wish
@@ -185,4 +186,23 @@ test('the tour is styled from theme tokens', () => {
   assert.match(block, /prefers-reduced-motion/);
   const hard = block.match(/(?:^|[^-\w])(?:background|color):\s*#[0-9a-fA-F]{3,8}\s*;/gm) || [];
   assert.deepStrictEqual(hard, [], 'the tour hard-codes colours: ' + hard.join(', '));
+});
+
+test('delayed sample feedback leaves the counter bell clear without moving ordinary alerts', () => {
+  const progress = between(settingsJs, 'PosnicPro.settings.demoProgress = {', '\n};');
+  for (const enabled of [true, false]) {
+    const alerts = [];
+    const PosnicPro = { settings: {}, counterInboxEnabled: enabled, i18n: { t: (_, label) => label },
+      alert: (...args) => alerts.push(args) };
+    require('node:vm').runInNewContext(progress + '};', {
+      PosnicPro, window: { setTimeout: callback => callback() }, $: () => ({ modal() {} })
+    });
+    const demo = PosnicPro.settings.demoProgress;
+    demo._set = () => {};
+    for (const ok of [true, false]) {
+      demo.close('Sample feedback', ok);
+      assert.deepStrictEqual(alerts.shift(), [ok ? 'success' : 'error', 'Sample feedback', undefined,
+        enabled ? 'bottom-right' : 'top-right']);
+    }
+  }
 });
