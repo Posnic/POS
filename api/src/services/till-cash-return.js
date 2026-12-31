@@ -111,6 +111,10 @@ module.exports = async function tillCashReturn(req, res, context) {
     .toArray();
   if (matches.length !== 1) return res.sendStatus(404);
   const sale = matches[0];
+  if (req.user.access?.sales?.session_filter === true) {
+    const { recoveryWindow } = require('./ai-assist-recorded-sales');
+    if (!(await recoveryWindow(req, db, [sale.date])).allowed) return res.sendStatus(403);
+  }
   if (context.selection && (operation !== 'review' || sale.customer_id || sale.wallet_amount))
     return res.sendStatus(409);
   // The till formats every amount, including read-only history, in the active
@@ -432,6 +436,10 @@ module.exports = async function tillCashReturn(req, res, context) {
     !(quote.return_amount > 0)
   )
     return res.sendStatus(409);
+  if (operation === 'review') {
+    const access = await context.currentRefundAccess(req, context, sale, input);
+    if (access !== 200) return res.sendStatus(access);
+  }
   if (context.selection) {
     if (!cash || allocate) return res.sendStatus(409);
     const exchangeReview = require('./till-exchange-review').review(context, info, quote);
@@ -456,8 +464,14 @@ module.exports = async function tillCashReturn(req, res, context) {
     if (input.allocation?.Wallet !== allocation.Wallet || input.allocation.Cash !== allocation.Cash)
       return res.sendStatus(409);
     req.tillWalletReview = allocation;
-    req.verifyAssistRefund = verifyWalletAccess;
   } else if (input.allocation !== undefined) return res.sendStatus(409);
+  // The native writer calls this before locking and again before posting.
+  // Keep the reviewed scope because req.body becomes the native command below.
+  req.verifyAssistRefund = async () => {
+    const statusCode = await context.currentRefundAccess(req, context, sale, input);
+    if (statusCode !== 200) throw Object.assign(new Error('Review refund access.'), { statusCode });
+    if (allocation) await verifyWalletAccess();
+  };
   req.tillReturnRequestId = input.requestId;
   // Retain the native permission, register, stock, audit and stale-write checks.
   req.body = payload;

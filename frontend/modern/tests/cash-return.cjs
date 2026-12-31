@@ -182,6 +182,110 @@ module.exports=async function cashReturn(page,{db},session){
         assert.equal(await request(write,{...scope,exchangeReturn:original}),400);
         const users=db.collection('users');
         const operator=await users.findOne({_id:sale.user_id});
+        // Change access after pricing in the isolated in-process shop.
+        const native=require('../../../api/src/services/sale.service');
+        const drawers=db.collection('cashregister');
+        const shift=await drawers.findOne({register_status:'Opened'});
+        const branches=db.collection('branches');
+        const outlet=await branches.findOne({_id:sale.branch_id});
+        const accessCases=[
+            [branches,outlet,{currencyCode:'USD'},409],
+            [drawers,shift,{currencyDigits:3},409],
+            [users,operator,{usertype:'cashier',access:{sales:{read:true,write:true},pos:{refund:false}}},403],
+            [users,operator,{usertype:'cashier',access:{sales:{read:true,write:true},pos:{refund:true,refund_max_amount:10}}},403],
+            [users,operator,{usertype:'cashier',access:{sales:{read:true,write:true,session_filter:true},pos:{refund:true}}},403],
+            [drawers,shift,{lock_device_id:'other-till'},409],
+            [drawers,shift,{register_status:'Closed'},409],
+        ];
+        const observed=[];
+        for(const [collection,saved,fields] of accessCases){
+            const originalReturn=native.returnSalesOrder;
+            let changed=false;
+            native.returnSalesOrder=async function(...args){
+                const result=await originalReturn.apply(this,args);
+                if(args[1]?.preview && result.status){
+                    changed=true;
+                    await collection.updateOne({_id:saved._id},{$set:fields});
+                }
+                return result;
+            };
+            try{
+                observed.push((await preview({})).status);
+                assert.equal(changed,true);
+            }finally{
+                native.returnSalesOrder=originalReturn;
+                await collection.replaceOne({_id:saved._id},saved);
+            }
+        }
+        console.log('STATE exchange late access',observed.join(','));
+        assert.deepEqual(observed,accessCases.map(row=>row[3]));
+        assert.deepEqual((await preview({})).review,priced);
+        assert.deepEqual(await snapshot(),beforeReview);
+        const sessions=db.collection('user_sessions');
+        const login={license:sale.license,branch_id:sale.branch_id,user_id:sale.user_id,is_active:true,
+            logout_time:null,login_time:new Date(+sale.date-1000)};
+        assert.ok(Number.isFinite(+login.login_time));
+        const active=await sessions.insertOne(login);
+        try{
+            await users.updateOne({_id:sale.user_id},{$set:{usertype:'cashier',
+                access:{sales:{read:true,write:true,session_filter:true},pos:{refund:true}}}});
+            assert.equal(await request(read,{...scope,id:original.id}),200);
+            assert.equal((await preview({})).status,200);
+            await sessions.updateOne({_id:active.insertedId},{$set:{login_time:new Date(+sale.date+1)}});
+            const prior=[await request(read,{...scope,id:original.id}),(await preview({})).status];
+            console.log('STATE earlier session denied',prior.join(','));
+            assert.deepEqual(prior,[403,403]);
+        }finally{
+            await sessions.updateOne({_id:active.insertedId},{$set:{is_active:false,logout_time:new Date()}});
+            await users.replaceOne({_id:operator._id},operator);
+        }
+        const refundDraft={...scope,id:original.id,revision:original.revision,count:0,lines:original.lines};
+        const quote=await page.evaluate(({url,data})=>new Promise((resolve,reject)=>window.PosnicPro.post({
+            url,data:JSON.stringify(data)
+        },resolve,()=>reject(Error('Refund preview failed')))),{url:read,data:refundDraft});
+        const postRefund=native.returnSalesOrder;
+        let atWrite=false;
+        native.returnSalesOrder=async function(...args){
+            if(!args[1]?.preview){
+                atWrite=true;
+                await users.updateOne({_id:sale.user_id},{$set:{usertype:'cashier',
+                    access:{sales:{read:true,write:true},pos:{refund:false}}}});
+            }
+            return postRefund.apply(this,args);
+        };
+        try{
+            const status=await request(write,{...refundDraft,confirm:quote.confirm,requestId:quote.requestId});
+            console.log('STATE refund revoked immediately before lock',status);
+            assert.equal(atWrite,true);
+            assert.equal(status,403);
+        }finally{
+            native.returnSalesOrder=postRefund;
+            await users.replaceOne({_id:operator._id},operator);
+        }
+        assert.deepEqual(await snapshot(),beforeReview);
+        let afterLock=false;
+        native.returnSalesOrder=async function(data,options){
+            if(options.preview)return postRefund.call(this,data,options);
+            const check=options.beforeRefund;
+            return postRefund.call(this,data,{...options,beforeRefund:async()=>{
+                if((await sales.findOne({_id:sale._id})).return_refund_lock){
+                    afterLock=true;
+                    await users.updateOne({_id:sale.user_id},{$set:{usertype:'cashier',
+                        access:{sales:{read:true,write:true},pos:{refund:true,refund_max_amount:5}}}});
+                }
+                await check();
+            }});
+        };
+        try{
+            const status=await request(write,{...refundDraft,confirm:quote.confirm,requestId:quote.requestId});
+            console.log('STATE refund limit lowered after lock',status);
+            assert.equal(afterLock,true);
+            assert.equal(status,403);
+        }finally{
+            native.returnSalesOrder=postRefund;
+            await users.replaceOne({_id:operator._id},operator);
+        }
+        assert.deepEqual(await snapshot(),beforeReview);
         const product={_id:roll._id};
         try{
             await users.updateOne({_id:sale.user_id},{$set:{usertype:'cashier',

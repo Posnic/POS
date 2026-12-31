@@ -171,6 +171,107 @@ async function tableOrders(req, res, scope) {
   });
 }
 
+function refundAccess(user) {
+  return (
+    sales.checkPermission('sales', 'read', user) &&
+    user.access?.sales?.write === true &&
+    canPos(user, 'refund') &&
+    !(Number(user.access?.pos?.refund_max_amount) > 0)
+  );
+}
+
+// A price lookup can outlive the permission or the shift it started with.
+// Revalidate against the protected login, never a user supplied by the till.
+async function currentRefundAccess(req, context, sale, selection) {
+  const { db, license, branchId, register, deviceId } = context;
+  if (req.isApiKey || req.isScopedApiToken) return 403;
+  let current;
+  try {
+    current = await require('../middleware/auth').revalidateOperator(req);
+  } catch (error) {
+    if (error.statusCode === 403) return 403;
+    throw error;
+  }
+  if (
+    !require('../services/ai-assist-operator').activeOperator(current) ||
+    String(current._id) !== selection.expectedUser ||
+    String(current.license) !== String(license) ||
+    String(req.tenantContext.branchId) !== String(branchId) ||
+    !refundAccess(current) ||
+    !sales.checkPermission('sales', 'write', current) ||
+    current.access?.sale?.read === false ||
+    current.access?.sale?.write === false
+  )
+    return 403;
+  if (
+    current.access?.sales?.session_filter === true ||
+    req.user.access?.sales?.session_filter === true
+  ) {
+    const dates = await require('../services/ai-assist-recorded-sales').receiptSessionDates(
+      req,
+      db
+    );
+    if (
+      !dates ||
+      !(sale.date instanceof Date) ||
+      !(sale.date >= dates.$gte && sale.date <= dates.$lte)
+    )
+      return 403;
+  }
+  const branch = await db.collection('branches').findOne(
+    { _id: branchId, license, is_deleted: { $ne: true } },
+    {
+      projection: {
+        cash_register_enable: 1,
+        table_options: 1,
+        currency: 1,
+        currencyCode: 1,
+        currency_code: 1,
+        currencyDigits: 1,
+        currency_digits: 1,
+        currencySymbol: 1,
+        currency_symbol: 1,
+        currency_type: 1,
+        currency_text: 1,
+      },
+    }
+  );
+  if (
+    !branch ||
+    ![undefined, null, false, 'false', 'disable', 0, '0', ''].includes(branch.table_options)
+  )
+    return 409;
+  const money = counterPolicy(branch);
+  if (
+    money.currencyCode !== selection.currency ||
+    money.currencyDigits !== selection.digits ||
+    (branch.cash_register_enable !== false) !== !!register
+  )
+    return 409;
+  if (register) {
+    if (!deviceId) return 409;
+    const shift = await db.collection('cashregister').findOne(
+      {
+        _id: register._id,
+        license,
+        branch_id: branchId,
+        ...localRegister,
+        register_status: 'Opened',
+        lock_device_id: deviceId,
+        current_user_id: { $in: [new ObjectId(selection.expectedUser), selection.expectedUser] },
+      },
+      { projection: { currencyCode: 1, currencyDigits: 1, currency_digits: 1 } }
+    );
+    if (
+      !shift ||
+      (shift.currencyCode && shift.currencyCode !== selection.currency) ||
+      (shift.currencyDigits ?? shift.currency_digits ?? 2) !== selection.digits
+    )
+      return 409;
+  }
+  return 200;
+}
+
 // The router selects the operation. A preview body must never trigger a write.
 async function keyboardSale(req, res, next, operation) {
   try {
@@ -422,11 +523,7 @@ async function keyboardSale(req, res, next, operation) {
         change: sale.change_due,
       });
     }
-    const canReturn =
-      sales.checkPermission('sales', 'read', req.user) &&
-      req.user.access?.sales?.write === true &&
-      canPos(req.user, 'refund') &&
-      !(Number(req.user.access?.pos?.refund_max_amount) > 0);
+    const canReturn = refundAccess(req.user);
     if (reviewShift) {
       // Never present an intermediate payment or use the branch's current
       // precision to reinterpret a shift opened with another currency.
@@ -1014,6 +1111,7 @@ async function keyboardSale(req, res, next, operation) {
         register,
         deviceId: scope.deviceId,
         operation,
+        currentRefundAccess,
         settledCounterCash,
         validId,
         canFind,
@@ -1651,6 +1749,7 @@ async function keyboardSale(req, res, next, operation) {
         settledCounterCash,
         validId,
         canFind,
+        currentRefundAccess,
         selection: {
           ...exchange,
           expectedUser: String(scope.userId),
