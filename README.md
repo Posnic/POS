@@ -54,13 +54,22 @@ Tell us which app you want to try and where to send your invitation.
 
 ## Desktop downloads
 
+**[What changed in Posnic 1.11.1](https://github.com/Posnic/POS/releases/tag/v1.11.1)** · 31 December 2026
+
+- Count goods with [Quick Stock](https://www.posnic.com/guides/posnic-pos-complete-user-guide/inventory/stock-control/). If you already counted a delivery, clear **Add Stock** when [recording the purchase](https://www.posnic.com/guides/posnic-pos-complete-user-guide/purchase/suppliers-purchases/) to avoid counting it twice.
+- Use **Quick Sale** for keyboard checkout and recover interrupted sales and register sessions.
+- Sales reports show local transaction times. Fully paid bills stay out of **Partially Collected**.
+- Set up your first shop with the Ubuntu self-hosting wizard. New shops outside India start with UPI off by default.
+
+The [Windows upgrade and rollback test](https://github.com/Posnic/POS/actions/runs/52916238102) verified sign-in, stock and transaction totals using a pre-upgrade database snapshot under the same Windows profile.
+
 [Latest stable release and installation notes](https://github.com/Posnic/POS/releases/latest) · [Verify your download](docs/VERIFY_RELEASE.md)
 
 | Platform | Download |
 | --- | --- |
-| Windows x64 | [Installer and portable EXE](https://www.posnic.com/download.html#windows-download) |
-| macOS | [Apple silicon and Intel](https://www.posnic.com/download.html#macos-download) |
-| Linux x64 | [AppImage and Debian / Ubuntu](https://www.posnic.com/download.html#linux-download) · [APT](https://packages.posnic.com) · [Snap Store](https://snapcraft.io/posnic) |
+| Windows x64 | [Installer and portable EXE](https://www.posnic.com/download#windows-download) |
+| macOS | [Apple silicon and Intel](https://www.posnic.com/download#macos-download) |
+| Linux x64 | [AppImage and Debian / Ubuntu](https://www.posnic.com/download#linux-download) · [APT](https://packages.posnic.com) · [Snap Store](https://snapcraft.io/posnic) |
 
 Choose the package for your computer. Check its hash against `SHA256SUMS.txt` on the [matching GitHub release](https://github.com/Posnic/POS/releases).
 
