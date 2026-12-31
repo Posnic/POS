@@ -283,6 +283,25 @@ test('range CSV preserves a signed cash shortage independently of card receipts'
   }
 });
 
+test('register downloads preserve quoted names and amounts after a hash', async t => {
+  const {w}=fixture(t);
+  const core=read('static/script/js/core/PosnicPro.js');
+  const start=core.indexOf('    JSONToCSVConvertor: function');
+  w.eval('Object.assign(PosnicPro,{'+core.slice(start,core.indexOf('    /*Import files*/',start))+'});');
+  w.Blob=Blob;
+  let saved;
+  w.PosnicPro.reportExport={_download(blob){saved=blob;}};
+  for(const title of ['register-reports','CSV']){
+    saved=null;
+    w.PosnicPro.JSONToCSVConvertor([
+      {name:'Counter #2, "East"',difference:-1.5},
+      {name:'North #3',difference:0}
+    ],title,true);
+    assert.ok(saved instanceof Blob);
+    assert.equal(await saved.text(),'"name","difference"\r\n"Counter #2, ""East""",-1.5\r\n"North #3",0');
+  }
+});
+
 test('the visible history row and its export agree on all four reconciliation amounts',t=>{
   const {w,load,requests,$,page}=historyList(t);
   const core=read('static/script/js/core/PosnicPro.js');
