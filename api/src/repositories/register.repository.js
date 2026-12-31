@@ -1145,15 +1145,21 @@ class RegisterRepository {
         // credit is confirmed. Closing would strand the issuing till's recovery.
         if (session.refund_postings?.length) {
           if (override && !manager)
-            return { status: false, statusCode: 409, message: ERROR_MESSAGES.REGISTER_SESSION_LOCKED };
+            return {
+              status: false,
+              statusCode: 409,
+              message: ERROR_MESSAGES.REGISTER_SESSION_LOCKED,
+            };
           const sales = await this.model.getCollection('sales');
           const { pendingWalletReturn } = require('../services/business-return-register');
           const pending = await pendingWalletReturn(sales, session);
-          if (pending) return {
-            status: false,
-            statusCode: 409,
-            message: 'Finish the wallet update in Returns on the original till before closing this register.',
-          };
+          if (pending)
+            return {
+              status: false,
+              statusCode: 409,
+              message:
+                'Finish the wallet update in Returns on the original till before closing this register.',
+            };
         }
         if (session.captain_payment_locks?.length)
           return {
@@ -1986,8 +1992,11 @@ class RegisterRepository {
     const money = { currencyCode: bill.currencyCode, currencyDigits: bill.currencyDigits };
     const origin = await db.collection('cashregister').findOne(
       {
-        _id: new ObjectId(bill.cashregister_id), license: bill.license, branch_id: bill.branch_id,
-        ...localRegister, ...money,
+        _id: new ObjectId(bill.cashregister_id),
+        license: bill.license,
+        branch_id: bill.branch_id,
+        ...localRegister,
+        ...money,
         register_status: sameShift ? REGISTER_STATUS.OPENED : REGISTER_STATUS.CLOSED,
         'parked_checkout_locks.sale': { $nin: ids },
       },
@@ -1995,12 +2004,20 @@ class RegisterRepository {
     );
     if (origin?.rows?.length !== 1) return null;
     const [row] = origin.rows;
-    if (!matchesReceiptUnit(row, money) || (row.sale_no != null && row.sale_no !== bill.sales_id) ||
-        row.register_paymentmode !== (paid ? 'Cash' : 'Pending')) return null;
+    if (
+      !matchesReceiptUnit(row, money) ||
+      (row.sale_no != null && row.sale_no !== bill.sales_id) ||
+      row.register_paymentmode !== (paid ? 'Cash' : 'Pending')
+    )
+      return null;
     try {
       const totals = tally({ register_sales: [row] }, money, { exact: true });
-      if (totals.size !== 2 || totals.get('cash') !== toMinor(paid, money) ||
-          totals.get('pending') !== toMinor(due, money)) return null;
+      if (
+        totals.size !== 2 ||
+        totals.get('cash') !== toMinor(paid, money) ||
+        totals.get('pending') !== toMinor(due, money)
+      )
+        return null;
     } catch {
       return null;
     }
@@ -2079,12 +2096,15 @@ class RegisterRepository {
         });
         const money = snapshot(target || {});
         if (
-          !target || money.currencyCode !== source.currencyCode ||
+          !target ||
+          money.currencyCode !== source.currencyCode ||
           money.currencyDigits !== source.currencyDigits ||
-          !['number', 'string'].includes(typeof original) || toMinor(original, source) < 0
-        ) throw Object.assign(new Error('Check the original register amount and currency.'), {
-          statusCode: 409,
-        });
+          !['number', 'string'].includes(typeof original) ||
+          toMinor(original, source) < 0
+        )
+          throw Object.assign(new Error('Check the original register amount and currency.'), {
+            statusCode: 409,
+          });
         entry = { ...entry, prior_register_total: fromMinor(toMinor(original, source), source) };
       }
     }
@@ -2123,18 +2143,32 @@ class RegisterRepository {
         await BaseModel.getDb(),
         { license: licenseId, branch_id: branchId },
         stock,
-        line => { refused = line; }
+        (line) => {
+          refused = line;
+        }
       ))
     ) {
       // Only report a definite shortage after rollback and lock release.
       // A changed tracking rule or an uncertain write must not invite a retry.
       await this.finishParkedCheckout(scope, lock, false);
-      const error = new Error('Not enough stock for this change. The original sale is still on hold.');
-      if (refused && await (await BaseModel.getDb()).collection('items').findOne({
-        _id: refused.id, license: licenseId, branch_id: branchId,
-        track_inventory: { $in: [true, 'true'] }, negative_stock: { $ne: true },
-        available_quantity: { $type: 'number', $lt: -stockUnits(refused.milli) },
-      }, { projection: { _id: 1 } })) error.parkedShortItem = String(refused.id);
+      const error = new Error(
+        'Not enough stock for this change. The original sale is still on hold.'
+      );
+      if (
+        refused &&
+        (await (await BaseModel.getDb()).collection('items').findOne(
+          {
+            _id: refused.id,
+            license: licenseId,
+            branch_id: branchId,
+            track_inventory: { $in: [true, 'true'] },
+            negative_stock: { $ne: true },
+            available_quantity: { $type: 'number', $lt: -stockUnits(refused.milli) },
+          },
+          { projection: { _id: 1 } }
+        ))
+      )
+        error.parkedShortItem = String(refused.id);
       throw error;
     }
     return {

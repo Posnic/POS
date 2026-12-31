@@ -12,7 +12,12 @@ const math = require('../services/document-math');
 function access(branch, buyers) {
   const zone = branch.time_zone || process.env.DEFAULT_TIMEZONE;
   const { currencyCode, currencyDigits } = require('../utils/currency').counterPolicy(branch);
-  return { buyers, currencyCode, digits: currencyDigits, zone: zone && moment.tz.zone(zone) ? zone : 'UTC' };
+  return {
+    buyers,
+    currencyCode,
+    digits: currencyDigits,
+    zone: zone && moment.tz.zone(zone) ? zone : 'UTC',
+  };
 }
 
 function boundary(value, zone, end) {
@@ -73,19 +78,27 @@ function present(doc, options, today, detail, invoices) {
   }
   if (!detail) return row;
   const units = Array.isArray(doc.counter_units)
-    ? new Map(doc.counter_units.filter(entry => typeof entry?.unit === 'string')
-        .map(entry => [entry.item_id, entry.unit]))
+    ? new Map(
+        doc.counter_units
+          .filter((entry) => typeof entry?.unit === 'string')
+          .map((entry) => [entry.item_id, entry.unit])
+      )
     : null;
   return {
     ...row,
     ...(!invoices && require('../services/quote-review').available(doc, options)
       ? { saleRevision: require('../services/quote-review').revision(doc, options.zone) }
       : {}),
-    ...(!invoices && options.convert && options.buyers &&
-      ['open', 'draft', 'sent', 'accepted'].includes(doc.status) &&
-      !require('../services/quote-review').matchesCurrency(doc, {
-        currencyCode: options.currencyCode, currencyDigits: options.digits,
-      }) ? { currencyReview: true } : {}),
+    ...(!invoices &&
+    options.convert &&
+    options.buyers &&
+    ['open', 'draft', 'sent', 'accepted'].includes(doc.status) &&
+    !require('../services/quote-review').matchesCurrency(doc, {
+      currencyCode: options.currencyCode,
+      currencyDigits: options.digits,
+    })
+      ? { currencyReview: true }
+      : {}),
     ...(doc.counter_discount_note ? { discountNote: doc.counter_discount_note } : {}),
     ...(invoices && options.write && doc.issue_pending ? { checkIssue: true } : {}),
     ...(invoices && reviewable(doc, options)
@@ -123,9 +136,24 @@ function present(doc, options, today, detail, invoices) {
 function previewOf(detail, doc, scope, invoices) {
   const snapshot = {};
   for (const key of [
-    'id', 'number', 'status', 'created', 'valid', 'due', 'buyer', 'subtotal',
-    'discount', 'charges', 'tax', 'total', 'paid', 'balance', 'items',
-    'currencyCode', 'currencyDigits', 'currencySymbol',
+    'id',
+    'number',
+    'status',
+    'created',
+    'valid',
+    'due',
+    'buyer',
+    'subtotal',
+    'discount',
+    'charges',
+    'tax',
+    'total',
+    'paid',
+    'balance',
+    'items',
+    'currencyCode',
+    'currencyDigits',
+    'currencySymbol',
   ]) {
     if (detail[key] != null) snapshot[key] = detail[key];
   }
@@ -158,8 +186,13 @@ async function read(query, res, scope, options, invoices = false, canPreview = f
   const requested = Object.hasOwn(query, 'previewRevision');
   const eligible = canPreview === true && options.buyers === true;
   if (requested && !eligible) return res.sendStatus(403);
-  if (requested && (!id || typeof query.previewRevision !== 'string' ||
-    !/^[a-f0-9]{64}$/.test(query.previewRevision))) return res.sendStatus(400);
+  if (
+    requested &&
+    (!id ||
+      typeof query.previewRevision !== 'string' ||
+      !/^[a-f0-9]{64}$/.test(query.previewRevision))
+  )
+    return res.sendStatus(400);
   const InvoiceRepository = invoices && require('../repositories/invoice.repository');
   const statuses = invoices
     ? ['', ...InvoiceRepository.STATUSES, 'owed', 'due_today', 'overdue']
@@ -312,9 +345,14 @@ function prepare(pricing, buyer, inputs, policy, draft, seller, captureUnits = f
     customer_id: draft.customer_id,
     ...buyerSnapshot(buyer),
     ...(seller ? { counter_seller: seller } : {}),
-    ...(captureUnits ? {
-      counter_units: pricing.items.map(line => ({ item_id: String(line.itemId), unit: line.unit })),
-    } : {}),
+    ...(captureUnits
+      ? {
+          counter_units: pricing.items.map((line) => ({
+            item_id: String(line.itemId),
+            unit: line.unit,
+          })),
+        }
+      : {}),
   };
   return { data, lines, revision: fingerprint(data), total: money.total, rounding };
 }

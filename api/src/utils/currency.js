@@ -110,8 +110,11 @@
   }
   function matchesCounterMoney(reviewed, branch) {
     const current = counterPolicy(branch);
-    return !!current.currencyCode && reviewed?.currency === current.currencyCode &&
-      reviewed.digits === current.currencyDigits;
+    return (
+      !!current.currencyCode &&
+      reviewed?.currency === current.currencyCode &&
+      reviewed.digits === current.currencyDigits
+    );
   }
   const api = { policy, counterPolicy, matchesCounterMoney, snapshot, toMinor, fromMinor, format };
   if (typeof module === 'object' && module.exports) module.exports = api;

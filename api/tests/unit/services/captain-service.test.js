@@ -157,9 +157,12 @@ test('handover replay before stale review check changes the sale and queues sync
   expect(saved.assigned_staff.id).toBe(String(other));
   expect(saved.captain_audit).toHaveLength(1);
   expect(saved.updated_date).toBeInstanceOf(Date);
-  expect(await db.collection('sync_outbox').countDocuments({
-    collection: 'sales', documentId: sale._id,
-  })).toBe(1);
+  expect(
+    await db.collection('sync_outbox').countDocuments({
+      collection: 'sales',
+      documentId: sale._id,
+    })
+  ).toBe(1);
 });
 
 test('handover validates branch and permission and retains original author', async () => {
@@ -337,7 +340,11 @@ test.each([
 });
 
 test('kitchen changes do not inherit an earlier discount reason', async () => {
-  const discount = { extra_discount_type: 'percent', extra_discount: 10, discount_description: 'loyalty' };
+  const discount = {
+    extra_discount_type: 'percent',
+    extra_discount: 10,
+    discount_description: 'loyalty',
+  };
   await db.collection('sales').updateOne({ _id: sale._id }, { $set: discount });
   const input = req({
     order_id: String(sale._id),

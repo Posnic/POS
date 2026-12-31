@@ -83,11 +83,24 @@ function returnUnit(line, converted) {
   const unit = line.item_unit;
   const conversion = line.unit_conversion;
   if (typeof unit !== 'string' || !unit || unit === 'qty') return {};
-  if (conversion?.unit !== unit || typeof conversion.base_unit !== 'string' ||
-      !conversion.base_unit || conversion.base_unit === unit ||
-      !(conversion.factor > 0) || !Number.isFinite(conversion.factor))
+  if (
+    conversion?.unit !== unit ||
+    typeof conversion.base_unit !== 'string' ||
+    !conversion.base_unit ||
+    conversion.base_unit === unit ||
+    !(conversion.factor > 0) ||
+    !Number.isFinite(conversion.factor)
+  )
     return { unit };
   return { unit, base: { quantity: converted ?? stockQuantity(line), unit: conversion.base_unit } };
 }
 
-module.exports = { normalize, resolve, stockQuantity, stockChange, stockBalance, stockBalanceExpression, returnUnit };
+module.exports = {
+  normalize,
+  resolve,
+  stockQuantity,
+  stockChange,
+  stockBalance,
+  stockBalanceExpression,
+  returnUnit,
+};

@@ -14,17 +14,31 @@ function snapshotCodes(product, previous) {
   const item_sku = previous ? source.item_sku || source.item_code || source.sku : source.itemid;
   const barcode_id = String(source.barcode_id || source.barcode || '').trim();
   const aliases = previous
-    ? (Array.isArray(source.barcode_aliases) ? source.barcode_aliases : [])
+    ? Array.isArray(source.barcode_aliases)
+      ? source.barcode_aliases
+      : []
     : require('../utils/item-barcodes').codes(product);
-  const extra = [...new Set(aliases.filter(code => typeof code === 'string' && code.trim() &&
-    code !== barcode_id && code !== item_sku))];
+  const extra = [
+    ...new Set(
+      aliases.filter(
+        (code) =>
+          typeof code === 'string' && code.trim() && code !== barcode_id && code !== item_sku
+      )
+    ),
+  ];
   return { item_sku: item_sku || '', barcode_id, ...(extra.length && { barcode_aliases: extra }) };
 }
 function savedCodes(line) {
   if (!line) return {};
-  const codes = [...new Set(codeFields.flatMap((field) =>
-    field === 'barcode_aliases' && Array.isArray(line[field]) ? line[field] : [line[field]])
-    .filter((value) => typeof value === 'string' && value.trim()))];
+  const codes = [
+    ...new Set(
+      codeFields
+        .flatMap((field) =>
+          field === 'barcode_aliases' && Array.isArray(line[field]) ? line[field] : [line[field]]
+        )
+        .filter((value) => typeof value === 'string' && value.trim())
+    ),
+  ];
   return codes.length ? { codes } : {};
 }
 
@@ -92,12 +106,19 @@ function customerLink({ customer_name, customer_id }) {
 // A visibility hint for counter history only. Never return staff or register
 // identifiers. The copy endpoint must still authorize and reconcile the sale.
 function counterCopyCandidate(sale, operator, register) {
-  return !!operator && !!sale && String(sale.created_by_id) === String(operator) &&
+  return (
+    !!operator &&
+    !!sale &&
+    String(sale.created_by_id) === String(operator) &&
     String(sale.cashregister_id ?? '') === String(register ?? '') &&
-    ['Add', 'Edit'].includes(sale.sale_process) && sale.payment_status === 'Paid' &&
-    !sale.captain_transfer_allocation && sale.payment_correction_pending === undefined &&
-    sale.return_refund_lock === undefined && !sale.return_refund_transactions?.length &&
-    !sale.paid_bill_corrections?.length;
+    ['Add', 'Edit'].includes(sale.sale_process) &&
+    sale.payment_status === 'Paid' &&
+    !sale.captain_transfer_allocation &&
+    sale.payment_correction_pending === undefined &&
+    sale.return_refund_lock === undefined &&
+    !sale.return_refund_transactions?.length &&
+    !sale.paid_bill_corrections?.length
+  );
 }
 
 function row({
@@ -148,23 +169,37 @@ function lineDiscount(item) {
 
 function savedUnit(line) {
   const unit = line.item_unit || line.unit_conversion?.unit || line.unit;
-  return typeof unit === 'string' && unit.trim() && unit.trim() !== 'qty' ? { unit: unit.trim() } : {};
+  return typeof unit === 'string' && unit.trim() && unit.trim() !== 'qty'
+    ? { unit: unit.trim() }
+    : {};
 }
 
 // An event total belongs to the entire return, never to one search hit.
 // Older receipts may have incomplete allocations or no currency snapshot.
 function reconciledEvents(sale) {
-  if (!/^[A-Z]{3}$/.test(sale.currencyCode) || !Number.isInteger(sale.currencyDigits) ||
-      sale.currencyDigits < 0 || sale.currencyDigits > 4 ||
-      !Number.isFinite(sale.items_return_total) || sale.refund_reconciliation_pending) return false;
+  if (
+    !/^[A-Z]{3}$/.test(sale.currencyCode) ||
+    !Number.isInteger(sale.currencyDigits) ||
+    sale.currencyDigits < 0 ||
+    sale.currencyDigits > 4 ||
+    !Number.isFinite(sale.items_return_total) ||
+    sale.refund_reconciliation_pending
+  )
+    return false;
   const { toMinor, fromMinor } = require('../utils/currency');
   let total = 0;
   try {
     for (const block of sale.items_return) {
       const amount = block?.returnArray?.itemsTotalAmount;
       const rows = block?.returnArray?.returnValue;
-      if (!Number.isFinite(amount) || amount < 0 || !Array.isArray(rows) || !rows.length ||
-          rows.some(line => typeof line?.item_name !== 'string' || !line.item_name.trim())) return false;
+      if (
+        !Number.isFinite(amount) ||
+        amount < 0 ||
+        !Array.isArray(rows) ||
+        !rows.length ||
+        rows.some((line) => typeof line?.item_name !== 'string' || !line.item_name.trim())
+      )
+        return false;
       const minor = toMinor(amount, sale);
       if (fromMinor(minor, sale) !== amount) return false;
       total += minor;
@@ -191,22 +226,36 @@ function lines(sale) {
 // Preserve the receipt's append order even when a filter skips a refund.
 // No internal references, cost, operator identity or payment details.
 function returnedMatches(sale, term, history = false) {
-  if ((!term && !history) || !['PartialReturn', 'FullReturn'].includes(sale.sale_process) ||
-      !Array.isArray(sale.items_return)) return [];
+  if (
+    (!term && !history) ||
+    !['PartialReturn', 'FullReturn'].includes(sale.sale_process) ||
+    !Array.isArray(sale.items_return)
+  )
+    return [];
   const includeTotals = !term && history && reconciledEvents(sale);
   const match = term && new RegExp(literalText(term), 'iu');
   return sale.items_return.flatMap((block, index) => {
     const rows = block?.returnArray?.returnValue;
     if (!Array.isArray(rows)) return [];
     const raw = block.returnArray.returnDate;
-    const date = raw instanceof Date || (typeof raw === 'string' && /T.*(?:Z|[+-]\d\d:\d\d)$/.test(raw))
-      ? new Date(raw) : null;
+    const date =
+      raw instanceof Date || (typeof raw === 'string' && /T.*(?:Z|[+-]\d\d:\d\d)$/.test(raw))
+        ? new Date(raw)
+        : null;
     const at = date && Number.isFinite(date.getTime()) ? date.toISOString() : null;
     return rows
-      .filter((line) => typeof line?.item_name === 'string' && line.item_name.trim() &&
-        (!match || match.test(line.item_name) || savedCodes(line).codes?.some((code) => match.test(code))))
+      .filter(
+        (line) =>
+          typeof line?.item_name === 'string' &&
+          line.item_name.trim() &&
+          (!match ||
+            match.test(line.item_name) ||
+            savedCodes(line).codes?.some((code) => match.test(code)))
+      )
       .map((line, position) => ({
-        ...(includeTotals && position === 0 ? { eventTotal: block.returnArray.itemsTotalAmount } : {}),
+        ...(includeTotals && position === 0
+          ? { eventTotal: block.returnArray.itemsTotalAmount }
+          : {}),
         name: line.item_name,
         ...savedUnit(line),
         ...savedCodes(line),
@@ -220,8 +269,13 @@ function returnedMatches(sale, term, history = false) {
 // Only the guest document goes to the renderer. Never send the complete sale,
 // contact details, payment references, or internal notes to the till.
 function copyDocument(sale, branch, payments) {
-  if (!(sale.date instanceof Date) || !Number.isFinite(+sale.date) ||
-      !Array.isArray(sale.items) || !sale.items.length) return null;
+  if (
+    !(sale.date instanceof Date) ||
+    !Number.isFinite(+sale.date) ||
+    !Array.isArray(sale.items) ||
+    !sale.items.length
+  )
+    return null;
   const guest = {
     ...sale,
     customer_address: undefined,
@@ -234,42 +288,74 @@ function copyDocument(sale, branch, payments) {
   };
   const bill = require('./bill-payload').buildBillPayload(guest, branch, { combineItems: false });
   const data = bill.receiptDocument;
-  if (!data || data.receipt_line_rows.length !== sale.items.length ||
-      data.items_total !== sale.sales_total) return null;
+  if (
+    !data ||
+    data.receipt_line_rows.length !== sale.items.length ||
+    data.items_total !== sale.sales_total
+  )
+    return null;
   // Do not print an incomplete price snapshot as a free item. The item total
   // may include tax or a discount and cannot substitute for its original rate.
-  if (sale.items.some((item, index) => {
-    const rate = item.unit_price ?? item.item_base_price ?? item.item_price;
-    const row = data.receipt_line_rows[index];
-    return !Number.isFinite(rate) || rate < 0 || !(Number(row.qty) > 0) ||
-      (row.amount === 0 && item.total_amount > 0);
-  })) return null;
+  if (
+    sale.items.some((item, index) => {
+      const rate = item.unit_price ?? item.item_base_price ?? item.item_price;
+      const row = data.receipt_line_rows[index];
+      return (
+        !Number.isFinite(rate) ||
+        rate < 0 ||
+        !(Number(row.qty) > 0) ||
+        (row.amount === 0 && item.total_amount > 0)
+      );
+    })
+  )
+    return null;
   const { toMinor, policy } = require('../utils/currency');
   const money = policy(sale);
-  const minor = amount => toMinor(amount, money);
-  const total = minor(data.items_subtotal) - minor(data.discount) + minor(data.tax) +
-    minor(data.round_off) + data.charges.reduce((sum, charge) => sum + minor(charge.amount), 0);
-  if (total !== minor(data.items_total) ||
-      payments.reduce((sum, payment) => sum + minor(payment.amount), 0) !== total) return null;
+  const minor = (amount) => toMinor(amount, money);
+  const total =
+    minor(data.items_subtotal) -
+    minor(data.discount) +
+    minor(data.tax) +
+    minor(data.round_off) +
+    data.charges.reduce((sum, charge) => sum + minor(charge.amount), 0);
+  if (
+    total !== minor(data.items_total) ||
+    payments.reduce((sum, payment) => sum + minor(payment.amount), 0) !== total
+  )
+    return null;
   // A wallet debit uses the partial-payment ledger even when fully settled.
   // The reconciled tender rows already account for the entire guest payment.
-  if (sale.payment_status === 'Paid' && sale.payment_pending === 0 && sale.partial_balance === sale.sales_total &&
-      sale.wallet_amount > 0 && payments.some(row => row.method === 'Wallet' && row.amount === sale.wallet_amount)) {
+  if (
+    sale.payment_status === 'Paid' &&
+    sale.payment_pending === 0 &&
+    sale.partial_balance === sale.sales_total &&
+    sale.wallet_amount > 0 &&
+    payments.some((row) => row.method === 'Wallet' && row.amount === sale.wallet_amount)
+  ) {
     data.partial_check = false;
   }
   const zone = branch.time_zone || process.env.DEFAULT_TIMEZONE;
-  data.receipt_date = moment(sale.date).tz(zone && moment.tz.zone(zone) ? zone : 'UTC')
+  data.receipt_date = moment(sale.date)
+    .tz(zone && moment.tz.zone(zone) ? zone : 'UTC')
     .format('DD/MM/YYYY HH:mm');
   data.receipt_date_order = 'dmy';
   // Only disclose a reconciled handover on the original cash tender.
   // Later corrections can leave historical amounts on the saved bill.
-  const exact = amount => Number.isFinite(amount) && Number.isSafeInteger(Math.round(amount * money.factor)) &&
+  const exact = (amount) =>
+    Number.isFinite(amount) &&
+    Number.isSafeInteger(Math.round(amount * money.factor)) &&
     Math.round(amount * money.factor) / money.factor === amount;
-  const cash = payments.filter(row => row.method === 'Cash');
-  if (!sale.payment_corrections?.length && cash.length === 1 &&
-      exact(cash[0].amount) && cash[0].amount > 0 &&
-      exact(sale.cash_received) && exact(sale.change_due) && sale.change_due > 0 &&
-      minor(sale.cash_received) - minor(sale.change_due) === minor(cash[0].amount)) {
+  const cash = payments.filter((row) => row.method === 'Cash');
+  if (
+    !sale.payment_corrections?.length &&
+    cash.length === 1 &&
+    exact(cash[0].amount) &&
+    cash[0].amount > 0 &&
+    exact(sale.cash_received) &&
+    exact(sale.change_due) &&
+    sale.change_due > 0 &&
+    minor(sale.cash_received) - minor(sale.change_due) === minor(cash[0].amount)
+  ) {
     data.receipt_cash = { received: sale.cash_received, change: sale.change_due };
   }
   data.currencyCode = sale.currencyCode;
@@ -287,12 +373,18 @@ function paymentAudit(sale, branch) {
     const entry = { kind: 'payment' };
     for (const key of ['before', 'after']) {
       const rows = change?.[key];
-      if (!Array.isArray(rows) || !rows.length || rows.some((row) =>
-        typeof row?.method !== 'string' || !Number.isFinite(row.amount) || row.amount < 0
-      )) return null;
+      if (
+        !Array.isArray(rows) ||
+        !rows.length ||
+        rows.some(
+          (row) => typeof row?.method !== 'string' || !Number.isFinite(row.amount) || row.amount < 0
+        )
+      )
+        return null;
       entry[key] = rows.map(({ method, amount }) => ({ method, amount }));
     }
-    const at = change.at instanceof Date || typeof change.at === 'string' ? new Date(change.at) : null;
+    const at =
+      change.at instanceof Date || typeof change.at === 'string' ? new Date(change.at) : null;
     entry.at = at && Number.isFinite(+at) ? at.toISOString() : null;
     entry.actor = typeof change.actor === 'string' ? change.actor : '';
     entry.reason = typeof change.reason === 'string' ? change.reason : '';
@@ -308,5 +400,16 @@ function paymentAudit(sale, branch) {
 }
 
 module.exports = {
-  criteria, row, lines, returnedMatches, customerLink, copyDocument, counterCopyCandidate, paymentAudit, snapshotCodes, savedCodes, codeFields, lineDiscount,
+  criteria,
+  row,
+  lines,
+  returnedMatches,
+  customerLink,
+  copyDocument,
+  counterCopyCandidate,
+  paymentAudit,
+  snapshotCodes,
+  savedCodes,
+  codeFields,
+  lineDiscount,
 };

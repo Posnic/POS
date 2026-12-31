@@ -361,12 +361,19 @@ class InvoiceRepository extends BaseModel {
       const wall = this._wall(context);
       if (!wall) return { status: false, data: null, message: 'Branch ID not found' };
 
-      const basket = !id && !booking && !conversionId && !context.counterInvoice &&
+      const basket =
+        !id &&
+        !booking &&
+        !conversionId &&
+        !context.counterInvoice &&
         Object.hasOwn(data, 'basket_line_totals');
       let requestId, revision, recover;
       if (basket) {
         requestId = require('../services/classic-document-request').requestId(
-          wall, context.userId, data.idempotencyKey, true
+          wall,
+          context.userId,
+          data.idempotencyKey,
+          true
         );
         if (!requestId) return { status: false, data: null, message: 'Invalid invoice request.' };
         revision = require('../utils/order-request-fingerprint')(data);
@@ -377,11 +384,22 @@ class InvoiceRepository extends BaseModel {
             { projection: { invoice_id: 1, classic_revision: 1, counter_removed: 1, status: 1 } }
           );
           if (!prior) return null;
-          if (prior.counter_removed || prior.classic_revision !== revision || prior.status !== 'draft')
-            return { status: false, data: null, code: 'INVOICE_REQUEST_CONFLICT',
-              message: 'Check Invoices before creating another draft.' };
-          return { status: true, data: { id: String(requestId), invoice_id: prior.invoice_id, recovered: true },
-            message: 'Invoice saved' };
+          if (
+            prior.counter_removed ||
+            prior.classic_revision !== revision ||
+            prior.status !== 'draft'
+          )
+            return {
+              status: false,
+              data: null,
+              code: 'INVOICE_REQUEST_CONFLICT',
+              message: 'Check Invoices before creating another draft.',
+            };
+          return {
+            status: true,
+            data: { id: String(requestId), invoice_id: prior.invoice_id, recovered: true },
+            message: 'Invoice saved',
+          };
         };
         const previous = await recover();
         if (previous) return previous;
@@ -389,15 +407,22 @@ class InvoiceRepository extends BaseModel {
       const parsed = docMath.normalizeLines(data.lines || data.items, 'invoice');
       if (parsed.error) return { status: false, data: null, message: parsed.error };
 
-      const money = basket ? docMath.basketTotals(parsed.lines, data) : docMath.computeTotals({
-        lines: parsed.lines,
-        charges: docMath.normalizeCharges(data.charges),
-        discount: data.discount,
-        clientTotal: data.total,
-        clientTaxTotal: data.tax_total,
-      });
-      if (!money) return { status: false, data: null, code: 'INVOICE_BASKET_MISMATCH',
-        message: 'This invoice cannot match the cart. Your cart is unchanged.' };
+      const money = basket
+        ? docMath.basketTotals(parsed.lines, data)
+        : docMath.computeTotals({
+            lines: parsed.lines,
+            charges: docMath.normalizeCharges(data.charges),
+            discount: data.discount,
+            clientTotal: data.total,
+            clientTaxTotal: data.tax_total,
+          });
+      if (!money)
+        return {
+          status: false,
+          data: null,
+          code: 'INVOICE_BASKET_MISMATCH',
+          message: 'This invoice cannot match the cart. Your cart is unchanged.',
+        };
 
       const now = new Date();
       const collection = await this.getCollection(this.collectionName);
@@ -474,8 +499,11 @@ class InvoiceRepository extends BaseModel {
         if (original) {
           const settings = await this._defaults(wall);
           const policy = require('../utils/currency').counterPolicy(settings);
-          if (!original.currencyCode || policy.currencyCode !== original.currencyCode ||
-              policy.currencyDigits !== original.currencyDigits)
+          if (
+            !original.currencyCode ||
+            policy.currencyCode !== original.currencyCode ||
+            policy.currencyDigits !== original.currencyDigits
+          )
             return { status: false, data: null, message: 'Review the invoice currency.' };
           const prior = original.charges?.at(-1);
           const marked = prior?.source === 'rounding';
@@ -486,13 +514,21 @@ class InvoiceRepository extends BaseModel {
             const last = doc.charges.at(-1);
             const delta = data.basket_rounding ?? (marked ? prior.sign * prior.computed : 0);
             const check = require('../services/sale-header').roundSaleTotal(
-              doc.total - delta, true, original.currencyDigits
+              doc.total - delta,
+              true,
+              original.currencyDigits
             );
-            if (!Number.isFinite(delta) || doc.charges.length !== (data.charges?.length ?? 0) ||
-                check.total !== doc.total || check.roundOff !== delta ||
-                (data.basket_rounding !== undefined && data.total !== doc.total) ||
-                (delta && (last?.type !== 'amount' || last.sign * last.computed !== delta ||
-                  last.name !== (marked ? prior.name : 'Rounding'))))
+            if (
+              !Number.isFinite(delta) ||
+              doc.charges.length !== (data.charges?.length ?? 0) ||
+              check.total !== doc.total ||
+              check.roundOff !== delta ||
+              (data.basket_rounding !== undefined && data.total !== doc.total) ||
+              (delta &&
+                (last?.type !== 'amount' ||
+                  last.sign * last.computed !== delta ||
+                  last.name !== (marked ? prior.name : 'Rounding')))
+            )
               return { status: false, data: null, message: 'Review invoice rounding.' };
             if (delta) last.source = 'rounding';
             doc.classic_round_off = true;
@@ -532,30 +568,58 @@ class InvoiceRepository extends BaseModel {
           ? require('../utils/currency').counterPolicy(defaults)
           : require('../utils/currency').policy(defaults);
       if (basket) {
-        if (!moneyPolicy.currencyCode) return { status: false, data: null, code: 'INVOICE_CURRENCY_UNAVAILABLE',
-          message: 'Recheck currency' };
+        if (!moneyPolicy.currencyCode)
+          return {
+            status: false,
+            data: null,
+            code: 'INVOICE_CURRENCY_UNAVAILABLE',
+            message: 'Recheck currency',
+          };
         doc._id = requestId;
         if (data.basket_rounding !== undefined) {
           const last = doc.charges.at(-1);
           const delta = data.basket_rounding;
           const check = require('../services/sale-header').roundSaleTotal(
-            doc.total - delta, defaults.roundOff, moneyPolicy.currencyDigits
+            doc.total - delta,
+            defaults.roundOff,
+            moneyPolicy.currencyDigits
           );
-          if (!Number.isFinite(delta) || !delta || last?.type !== 'amount' ||
-              last.sign * last.computed !== delta || check.roundOff !== delta || check.total !== doc.total)
-            return { status: false, data: null, code: 'INVOICE_BASKET_MISMATCH',
-              message: 'Review invoice rounding.' };
+          if (
+            !Number.isFinite(delta) ||
+            !delta ||
+            last?.type !== 'amount' ||
+            last.sign * last.computed !== delta ||
+            check.roundOff !== delta ||
+            check.total !== doc.total
+          )
+            return {
+              status: false,
+              data: null,
+              code: 'INVOICE_BASKET_MISMATCH',
+              message: 'Review invoice rounding.',
+            };
           last.source = 'rounding';
         }
         doc.classic_round_off = defaults.roundOff === true;
         if (doc.classic_round_off && !Number.isInteger(doc.total))
-          return { status: false, data: null, code: 'INVOICE_BASKET_MISMATCH',
-            message: 'Review invoice rounding.' };
+          return {
+            status: false,
+            data: null,
+            code: 'INVOICE_BASKET_MISMATCH',
+            message: 'Review invoice rounding.',
+          };
         doc.classic_revision = revision;
       }
-      if (conversionId &&
-          !require('../services/quote-review').matchesCurrency(context.sourceQuoteMoney, moneyPolicy))
-        return { status: false, data: null, message: 'Cannot verify the quotation currency for this outlet. Create a new quotation at current prices.' };
+      if (
+        conversionId &&
+        !require('../services/quote-review').matchesCurrency(context.sourceQuoteMoney, moneyPolicy)
+      )
+        return {
+          status: false,
+          data: null,
+          message:
+            'Cannot verify the quotation currency for this outlet. Create a new quotation at current prices.',
+        };
       if (context.counterInvoice) {
         doc._id = context.counterInvoice.id;
         doc.counter_revision = context.counterInvoice.revision;
@@ -728,10 +792,18 @@ class InvoiceRepository extends BaseModel {
       .createHash('sha256')
       .update('posnic:invoice-from-quote:' + quote._id)
       .digest('hex');
-    return this.upsertInvoice(payload, '', {
-      ...context,
-      sourceQuoteMoney: { currencyCode: quote.currencyCode, currencyDigits: quote.currencyDigits },
-    }, new ObjectId(hash.slice(0, 24)));
+    return this.upsertInvoice(
+      payload,
+      '',
+      {
+        ...context,
+        sourceQuoteMoney: {
+          currencyCode: quote.currencyCode,
+          currencyDigits: quote.currencyDigits,
+        },
+      },
+      new ObjectId(hash.slice(0, 24))
+    );
   }
 
   async listInvoices(params = {}, context = {}) {
@@ -1303,7 +1375,10 @@ class InvoiceRepository extends BaseModel {
       // Keep the scoped request id occupied even during an in-flight retry.
       // Erase all invoice content. Unkeyed drafts still use hard delete.
       const removed = await collection.updateOne(
-        { ...editable, $or: [{ counter_revision: { $exists: true } }, { classic_revision: { $exists: true } }] },
+        {
+          ...editable,
+          $or: [{ counter_revision: { $exists: true } }, { classic_revision: { $exists: true } }],
+        },
         [{ $project: { _id: 1, branch_id: 1, license: 1, counter_removed: { $literal: true } } }]
       );
       if (removed.modifiedCount)

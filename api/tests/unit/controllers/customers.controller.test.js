@@ -185,9 +185,14 @@ describe('CustomerController — getCustomers', () => {
 
   it('loads branch dues once for the visible IDs and never treats permission as money', async () => {
     const Credit = require('../../../src/services/credit.service');
-    const balances = jest.spyOn(Credit.prototype, 'balanceRows').mockResolvedValue([{ _id: VALID_ID, due: 5 }]);
+    const balances = jest
+      .spyOn(Credit.prototype, 'balanceRows')
+      .mockResolvedValue([{ _id: VALID_ID, due: 5 }]);
     try {
-      const rows = [{ _id: VALID_ID, partial_balance: false }, { _id: CATEGORY_ID, partial_balance: true }];
+      const rows = [
+        { _id: VALID_ID, partial_balance: false },
+        { _id: CATEGORY_ID, partial_balance: true },
+      ];
       service.getAllCustomers.mockResolvedValue({ status: true, data: { data: rows } });
       const req = makeReq({ includeDues: '1', branch_id: CATEGORY_ID });
       req.user = { ...adminUser, usertype: 'admin' };
@@ -195,29 +200,46 @@ describe('CustomerController — getCustomers', () => {
       const res = mockResponse();
       await ctrl.getCustomers(req, res);
       expect(balances).toHaveBeenCalledTimes(1);
-      expect(balances).toHaveBeenCalledWith({ branchId: BRANCH_ID, customerIds: [VALID_ID, CATEGORY_ID] });
-      expect(res.json.mock.calls[0][0].data.list.map(row => row.credit_due)).toEqual([5, 0]);
+      expect(balances).toHaveBeenCalledWith({
+        branchId: BRANCH_ID,
+        customerIds: [VALID_ID, CATEGORY_ID],
+      });
+      expect(res.json.mock.calls[0][0].data.list.map((row) => row.credit_due)).toEqual([5, 0]);
       expect(rows[0]).not.toHaveProperty('credit_due');
-      balances.mockResolvedValue([{ _id: VALID_ID, currencyReview: true, due: null },
-        { _id: CATEGORY_ID, due: 1.001, currencyCode: 'KWD', currencyDigits: 3 }]);
+      balances.mockResolvedValue([
+        { _id: VALID_ID, currencyReview: true, due: null },
+        { _id: CATEGORY_ID, due: 1.001, currencyCode: 'KWD', currencyDigits: 3 },
+      ]);
       const reviewed = mockResponse();
       await ctrl.getCustomers(req, reviewed);
       const result = reviewed.json.mock.calls[0][0].data.list;
       expect(result[0]).toMatchObject({ credit_due: null, credit_currency_review: true });
-      expect(result[1]).toMatchObject({ credit_due: 1.001, credit_currency: 'KWD', credit_digits: 3 });
+      expect(result[1]).toMatchObject({
+        credit_due: 1.001,
+        credit_currency: 'KWD',
+        credit_digits: 3,
+      });
     } finally {
       balances.mockRestore();
     }
   });
 
-  it.each([[true, false], [false, true]])('omits dues without both customer and financial access (%s, %s)', async (read, financials) => {
+  it.each([
+    [true, false],
+    [false, true],
+  ])('omits dues without both customer and financial access (%s, %s)', async (read, financials) => {
     const row = { _id: VALID_ID, partial_balance: true };
     service.getAllCustomers.mockResolvedValue({ status: true, data: { data: [row] } });
     service.getCustomerById.mockResolvedValue({ status: true, data: row });
     const req = makeReq({ includeDues: '1' });
-    req.user = { usertype: 'staff', branch_id: BRANCH_ID, access: { customer: { read }, dashboard: { financials } } };
+    req.user = {
+      usertype: 'staff',
+      branch_id: BRANCH_ID,
+      access: { customer: { read }, dashboard: { financials } },
+    };
     req.params.id = VALID_ID;
-    const list = mockResponse(), detail = mockResponse();
+    const list = mockResponse(),
+      detail = mockResponse();
     await ctrl.getCustomers(req, list);
     await ctrl.getCustomer(req, detail);
     expect(list.json.mock.calls[0][0].data.list[0]).not.toHaveProperty('credit_due');
@@ -698,18 +720,33 @@ describe('Checkout customer picker', () => {
     jest.spyOn(ctrl, 'checkPermission').mockReturnValueOnce(true);
     service.searchCustomers.mockResolvedValueOnce({
       status: true,
-      data: { data: [{ _id: VALID_ID, name: 'Sam', phone: '123', address: 'Private' }], more: true },
+      data: {
+        data: [{ _id: VALID_ID, name: 'Sam', phone: '123', address: 'Private' }],
+        more: true,
+      },
     });
     const res = mockResponse();
     await ctrl.getCustomersAjaxList(
-      mockRequest({ query: { picker: '1', page: '2', branch_id: 'ignored', limit: '95', expectedBranch: BRANCH_ID } }),
+      mockRequest({
+        query: {
+          picker: '1',
+          page: '2',
+          branch_id: 'ignored',
+          limit: '95',
+          expectedBranch: BRANCH_ID,
+        },
+      }),
       res
     );
     expect(service.searchCustomers).toHaveBeenCalledWith('', {
-      picker: true, branchId: BRANCH_ID, page: 2, limit: 12,
+      picker: true,
+      branchId: BRANCH_ID,
+      page: 2,
+      limit: 12,
     });
     expect(res.json).toHaveBeenCalledWith({
-      suggestions: [{ id: VALID_ID, name: 'Sam', phone: '123' }], more: true,
+      suggestions: [{ id: VALID_ID, name: 'Sam', phone: '123' }],
+      more: true,
     });
   });
 
@@ -1187,17 +1224,26 @@ describe('CustomerController — customerPaymentDetails', () => {
 
   it('limits bill browsing to the assigned branch', async () => {
     service.getPaymentDetails.mockResolvedValue({ status: true, data: { sales: [] } });
-    const req = mockRequest({ query: { customer_id: VALID_ID, browse: '1', search: ' XY ', after: CATEGORY_ID } });
+    const req = mockRequest({
+      query: { customer_id: VALID_ID, browse: '1', search: ' XY ', after: CATEGORY_ID },
+    });
     await ctrl.customerPaymentDetails(req, mockResponse());
     expect(service.getPaymentDetails).toHaveBeenCalledWith(VALID_ID, {
-      branchId: expect.any(Object), browse: true, search: 'XY', after: CATEGORY_ID,
+      branchId: expect.any(Object),
+      browse: true,
+      search: 'XY',
+      after: CATEGORY_ID,
     });
     expect(String(service.getPaymentDetails.mock.calls[0][1].branchId)).toBe(BRANCH_ID);
   });
 
   it('withholds bill browsing without financial access', async () => {
     const req = mockRequest({
-      user: { ...adminUser, role: 'staff', access: { customer: { read: true }, report: { read: false } } },
+      user: {
+        ...adminUser,
+        role: 'staff',
+        access: { customer: { read: true }, report: { read: false } },
+      },
       query: { customer_id: VALID_ID, browse: '1' },
     });
     const res = mockResponse();
@@ -1207,7 +1253,8 @@ describe('CustomerController — customerPaymentDetails', () => {
   });
 
   it.each([{ after: 'bad' }, { search: 'a'.repeat(129) }, { search: [] }])(
-    'rejects invalid bill search %j', async params => {
+    'rejects invalid bill search %j',
+    async (params) => {
       const req = mockRequest({ query: { customer_id: VALID_ID, browse: '1', ...params } });
       const res = mockResponse();
       await ctrl.customerPaymentDetails(req, res);
@@ -1743,42 +1790,77 @@ describe('CustomerController — transaction success path', () => {
     mockGetCollection.mockResolvedValue({ findOne: async () => ({ currency: 'INR' }) });
   });
 
-  it.each(['remote', 'issuer'])('protects the wallet copied from %s before recording a deposit', async src => {
-    const customer = { _id: VALID_ID, balance: -5, _syncMeta: { src } };
-    const customers = { findOne: jest.fn().mockResolvedValue(customer), updateOne: jest.fn() };
-    const txn = { insertOne: jest.fn(), aggregate: jest.fn().mockReturnValue({ toArray: async () => [] }) };
-    mockGetCollection.mockResolvedValueOnce(customers).mockResolvedValueOnce(txn);
-    const res = mockResponse();
-    await ctrl.transaction(mockRequest({ body: { id: VALID_ID, amount: 2, type: 'in' } }), res);
-    expect(res.status).toHaveBeenCalledWith(409);
-    expect(txn.insertOne).not.toHaveBeenCalled();
-    expect(customers.updateOne).not.toHaveBeenCalled();
-  });
+  it.each(['remote', 'issuer'])(
+    'protects the wallet copied from %s before recording a deposit',
+    async (src) => {
+      const customer = { _id: VALID_ID, balance: -5, _syncMeta: { src } };
+      const customers = { findOne: jest.fn().mockResolvedValue(customer), updateOne: jest.fn() };
+      const txn = {
+        insertOne: jest.fn(),
+        aggregate: jest.fn().mockReturnValue({ toArray: async () => [] }),
+      };
+      mockGetCollection.mockResolvedValueOnce(customers).mockResolvedValueOnce(txn);
+      const res = mockResponse();
+      await ctrl.transaction(mockRequest({ body: { id: VALID_ID, amount: 2, type: 'in' } }), res);
+      expect(res.status).toHaveBeenCalledWith(409);
+      expect(txn.insertOne).not.toHaveBeenCalled();
+      expect(customers.updateOne).not.toHaveBeenCalled();
+    }
+  );
 
   it.each([
     ['in', '', BRANCH_ID, true],
     ['out', '', BRANCH_ID, false],
     ['in', VALID_ID, BRANCH_ID, false],
     ['in', '', null, false],
-  ])('derives a parent only for a local manual deposit (%s, %s, %s)', async (type, sale_id, branch_id, eligible) => {
-    const deposit = { _id: VALID_ID, branch_id: BRANCH_ID, type: 'in', amount: 5 };
-    const digest = require('node:crypto').createHash('sha256')
-      .update(JSON.stringify([VALID_ID, BRANCH_ID, 'in', 5]) + '\n').digest('hex');
-    const customers = {
-      findOne: jest.fn().mockResolvedValue({ _id: VALID_ID, branch_id, balance: 5, wallet_history: { entries: 1, highest: VALID_ID, manual_v1: digest } }),
-      updateOne: jest.fn(),
-    };
-    const ledger = { findOne: async () => null, insertOne: jest.fn(), find: () => [deposit],
-      aggregate: () => ({ toArray: async () => [{ balance: 5, entries: 1, highest: VALID_ID }] }) };
-    mockGetCollection.mockResolvedValueOnce(customers).mockResolvedValueOnce(ledger);
-    const req = mockRequest({ body: { id: VALID_ID, amount: 2, type, sale_id, currencyCode: 'USD', wallet_parent_v1: 'b'.repeat(64) } });
-    req.user = { ...adminUser, branch_id: BRANCH_ID, branch_name: 'Test' };
-    const res = mockResponse();
-    await ctrl.transaction(req, res);
-    expect(res.status).toHaveBeenCalledWith(200);
-    expect(ledger.insertOne.mock.calls[0][0]).toMatchObject({ wallet_unit_v1: true, currencyCode: 'INR', currencyDigits: 2 });
-    expect(ledger.insertOne.mock.calls[0][0].wallet_parent_v1).toBe(eligible ? digest : undefined);
-  });
+  ])(
+    'derives a parent only for a local manual deposit (%s, %s, %s)',
+    async (type, sale_id, branch_id, eligible) => {
+      const deposit = { _id: VALID_ID, branch_id: BRANCH_ID, type: 'in', amount: 5 };
+      const digest = require('node:crypto')
+        .createHash('sha256')
+        .update(JSON.stringify([VALID_ID, BRANCH_ID, 'in', 5]) + '\n')
+        .digest('hex');
+      const customers = {
+        findOne: jest.fn().mockResolvedValue({
+          _id: VALID_ID,
+          branch_id,
+          balance: 5,
+          wallet_history: { entries: 1, highest: VALID_ID, manual_v1: digest },
+        }),
+        updateOne: jest.fn(),
+      };
+      const ledger = {
+        findOne: async () => null,
+        insertOne: jest.fn(),
+        find: () => [deposit],
+        aggregate: () => ({ toArray: async () => [{ balance: 5, entries: 1, highest: VALID_ID }] }),
+      };
+      mockGetCollection.mockResolvedValueOnce(customers).mockResolvedValueOnce(ledger);
+      const req = mockRequest({
+        body: {
+          id: VALID_ID,
+          amount: 2,
+          type,
+          sale_id,
+          currencyCode: 'USD',
+          wallet_parent_v1: 'b'.repeat(64),
+        },
+      });
+      req.user = { ...adminUser, branch_id: BRANCH_ID, branch_name: 'Test' };
+      const res = mockResponse();
+      await ctrl.transaction(req, res);
+      expect(res.status).toHaveBeenCalledWith(200);
+      expect(ledger.insertOne.mock.calls[0][0]).toMatchObject({
+        wallet_unit_v1: true,
+        currencyCode: 'INR',
+        currencyDigits: 2,
+      });
+      expect(ledger.insertOne.mock.calls[0][0].wallet_parent_v1).toBe(
+        eligible ? digest : undefined
+      );
+    }
+  );
 
   it('inserts transaction and returns updated balance', async () => {
     const mockCustomerCol = {
@@ -1912,12 +1994,20 @@ describe('CustomerController — transactionDetails', () => {
   ])('withholds customer history for %s', async (_, history, override, branch) => {
     const tx = makeTxnCollection();
     mockGetCollection.mockResolvedValue(tx);
-    const access = { dashboard: { financials: true }, customer: { read: true }, report: { read: true }, ...override };
+    const access = {
+      dashboard: { financials: true },
+      customer: { read: true },
+      report: { read: true },
+      ...override,
+    };
     const res = mockResponse();
-    await ctrl.transactionDetails(mockRequest({
-      user: { ...adminUser, role: 'staff', access },
-      query: { customer_id: VALID_ID, history, branch },
-    }), res);
+    await ctrl.transactionDetails(
+      mockRequest({
+        user: { ...adminUser, role: 'staff', access },
+        query: { customer_id: VALID_ID, history, branch },
+      }),
+      res
+    );
     expect(res.status).toHaveBeenCalledWith(403);
     expect(tx.find).not.toHaveBeenCalled();
   });
@@ -1926,19 +2016,32 @@ describe('CustomerController — transactionDetails', () => {
     [0, null, true],
     [2, REFERRER_ID, true],
     [2, VALID_ID, false],
-  ])('checks zero-net history with %i entries and highest ID %s', async (entries, highest, mismatch) => {
-    const repo = require('../../../src/repositories/customer.repository');
-    jest.spyOn(repo.prototype, 'findById').mockResolvedValue({
-      _id: VALID_ID, balance: 0, _syncMeta: { src: 'remote' },
-      wallet_history: { entries: 2, highest: VALID_ID },
-    });
-    const tx = makeTxnCollection();
-    tx.aggregate.mockReturnValueOnce({ toArray: async () => [{ balance: 0, entries, highest }] });
-    mockGetCollection.mockImplementation(async name => name === 'branches' ? { findOne: async () => ({ currency: 'INR' }) } : tx);
-    const res = mockResponse();
-    await ctrl.transactionDetails(mockRequest({ query: { customer_id: VALID_ID, history: 'view' } }), res);
-    expect(res.json.mock.calls[0][0].data).toMatchObject({ wallet_mismatch: mismatch, can_export: !mismatch });
-  });
+  ])(
+    'checks zero-net history with %i entries and highest ID %s',
+    async (entries, highest, mismatch) => {
+      const repo = require('../../../src/repositories/customer.repository');
+      jest.spyOn(repo.prototype, 'findById').mockResolvedValue({
+        _id: VALID_ID,
+        balance: 0,
+        _syncMeta: { src: 'remote' },
+        wallet_history: { entries: 2, highest: VALID_ID },
+      });
+      const tx = makeTxnCollection();
+      tx.aggregate.mockReturnValueOnce({ toArray: async () => [{ balance: 0, entries, highest }] });
+      mockGetCollection.mockImplementation(async (name) =>
+        name === 'branches' ? { findOne: async () => ({ currency: 'INR' }) } : tx
+      );
+      const res = mockResponse();
+      await ctrl.transactionDetails(
+        mockRequest({ query: { customer_id: VALID_ID, history: 'view' } }),
+        res
+      );
+      expect(res.json.mock.calls[0][0].data).toMatchObject({
+        wallet_mismatch: mismatch,
+        can_export: !mismatch,
+      });
+    }
+  );
 
   it('checks the active outlet before offering checkout credit without reading history rows', async () => {
     const repo = require('../../../src/repositories/customer.repository');
@@ -1947,12 +2050,18 @@ describe('CustomerController — transactionDetails', () => {
     const tx = makeTxnCollection();
     const totals = [{ totalAmountDue: 5.125, totalPendingAmount: 1.005 }];
     tx.aggregate.mockReturnValue({ toArray: async () => totals });
-    mockGetCollection.mockImplementation(async name => name === 'branches'
-      ? { findOne: async () => ({ currencyCode: 'KWD', currencyDigits: 3 }) } : tx);
-    const read = async branch => {
+    mockGetCollection.mockImplementation(async (name) =>
+      name === 'branches'
+        ? { findOne: async () => ({ currencyCode: 'KWD', currencyDigits: 3 }) }
+        : tx
+    );
+    const read = async (branch) => {
       const res = mockResponse();
       res.set = jest.fn();
-      await ctrl.transactionDetails(mockRequest({ query: { customer_id: VALID_ID, branch, history: 'checkout' } }), res);
+      await ctrl.transactionDetails(
+        mockRequest({ query: { customer_id: VALID_ID, branch, history: 'checkout' } }),
+        res
+      );
       return res;
     };
     for (const invalid of [undefined, REFERRER_ID, [BRANCH_ID, REFERRER_ID]]) {
@@ -1960,16 +2069,26 @@ describe('CustomerController — transactionDetails', () => {
     }
     const valid = await read([BRANCH_ID]);
     expect(valid.set).toHaveBeenCalledWith('Cache-Control', 'private, no-store');
-    expect(valid.json).toHaveBeenCalledWith({ type: 'success', data: {
-      wallet: 5.125, pending: 1.005, currencyCode: 'KWD', currencyDigits: 3, currencySymbol: expect.any(String),
-    } });
+    expect(valid.json).toHaveBeenCalledWith({
+      type: 'success',
+      data: {
+        wallet: 5.125,
+        pending: 1.005,
+        currencyCode: 'KWD',
+        currencyDigits: 3,
+        currencySymbol: expect.any(String),
+      },
+    });
     const match = tx.aggregate.mock.calls[0][0][0].$match;
     expect(Object.keys(match).sort()).toEqual(['branch_id', 'customer_id', 'license']);
     expect(String(match.branch_id)).toBe(BRANCH_ID);
     customer.balance = 6;
     expect((await read(BRANCH_ID)).json.mock.calls[0][0].code).toBe('WALLET_HISTORY_MISMATCH');
     tx.findOne.mockResolvedValue({ wallet_unit_v1: true, currencyCode: 'USD', currencyDigits: 2 });
-    expect((await read(BRANCH_ID)).json.mock.calls[0][0]).toMatchObject({ code: 'WALLET_UNIT_CONFLICT', data: null });
+    expect((await read(BRANCH_ID)).json.mock.calls[0][0]).toMatchObject({
+      code: 'WALLET_UNIT_CONFLICT',
+      data: null,
+    });
     expect(tx.find).not.toHaveBeenCalled();
     expect(tx.countDocuments).not.toHaveBeenCalled();
   });
@@ -1979,22 +2098,39 @@ describe('CustomerController — transactionDetails', () => {
     jest.spyOn(repo.prototype, 'findById').mockResolvedValue({ _id: VALID_ID });
     const tx = makeTxnCollection();
     tx.findOne.mockResolvedValue({ wallet_unit_v1: true, currencyCode: 'USD', currencyDigits: 2 });
-    mockGetCollection.mockImplementation(async name => name === 'branches' ? { findOne: async () => ({ currency: 'INR' }) } : tx);
+    mockGetCollection.mockImplementation(async (name) =>
+      name === 'branches' ? { findOne: async () => ({ currency: 'INR' }) } : tx
+    );
     const reference = { from: 'USD', to: 'INR', date: '2026-01-01', rate: 90 };
-    const provider = jest.spyOn(require('../../../src/helpers/currency-reference'), 'compare').mockResolvedValue(reference);
+    const provider = jest
+      .spyOn(require('../../../src/helpers/currency-reference'), 'compare')
+      .mockResolvedValue(reference);
     const read = async (query, user = adminUser) => {
       const res = mockResponse();
       res.set = jest.fn();
-      await ctrl.transactionDetails(mockRequest({
-        user, query: { customer_id: VALID_ID, history: 'reference', branch: BRANCH_ID, from: 'USD', to: 'INR', ...query },
-      }), res);
+      await ctrl.transactionDetails(
+        mockRequest({
+          user,
+          query: {
+            customer_id: VALID_ID,
+            history: 'reference',
+            branch: BRANCH_ID,
+            from: 'USD',
+            to: 'INR',
+            ...query,
+          },
+        }),
+        res
+      );
       return res;
     };
     try {
       const view = await read({ history: 'view' });
       expect(view.json.mock.calls[0][0].data.walletCurrencyConflict.canCompare).toBe(true);
       expect((await read({ branch: [] })).status).toHaveBeenCalledWith(403);
-      expect((await read({}, { ...adminUser, access: { report: { read: false } } })).status).toHaveBeenCalledWith(403);
+      expect(
+        (await read({}, { ...adminUser, access: { report: { read: false } } })).status
+      ).toHaveBeenCalledWith(403);
       expect((await read({ from: 'EUR' })).status).toHaveBeenCalledWith(409);
       expect(provider).not.toHaveBeenCalled();
       const result = await read({});
@@ -2023,35 +2159,55 @@ describe('CustomerController — transactionDetails', () => {
     const rows = tx.find();
     tx.find.mockClear();
     const date = new Date('2024-07-11T12:00:00Z');
-    rows.toArray.mockResolvedValue(Array(6).fill({
-      _id: VALID_ID, amount: 12.25, type: 'in', date, currencyCode: 'USD', description: 'private',
-      wallet_attachment: { content: 'private' },
-    }));
+    rows.toArray.mockResolvedValue(
+      Array(6).fill({
+        _id: VALID_ID,
+        amount: 12.25,
+        type: 'in',
+        date,
+        currencyCode: 'USD',
+        description: 'private',
+        wallet_attachment: { content: 'private' },
+      })
+    );
     tx.findOne.mockResolvedValue({});
     tx.aggregate.mockReturnValue({ toArray: async () => [{ invalid: 0 }] });
-    mockGetCollection.mockImplementation(async name => name === 'branches' ? { findOne: async () => ({ currency: 'INR' }) } : tx);
+    mockGetCollection.mockImplementation(async (name) =>
+      name === 'branches' ? { findOne: async () => ({ currency: 'INR' }) } : tx
+    );
     const read = async (history, branch = BRANCH_ID, user = adminUser) => {
       const res = mockResponse();
       res.set = jest.fn();
-      await ctrl.transactionDetails(mockRequest({
-        user, query: { customer_id: VALID_ID, history, branch, page: '2', limit: '999' },
-      }), res);
+      await ctrl.transactionDetails(
+        mockRequest({
+          user,
+          query: { customer_id: VALID_ID, history, branch, page: '2', limit: '999' },
+        }),
+        res
+      );
       return res;
     };
     for (const branch of [[], [BRANCH_ID, REFERRER_ID], REFERRER_ID]) {
       expect((await read('review', branch)).status).toHaveBeenCalledWith(403);
     }
-    expect((await read('review', BRANCH_ID, { ...adminUser, access: { report: { read: false } } })).status)
-      .toHaveBeenCalledWith(403);
+    expect(
+      (await read('review', BRANCH_ID, { ...adminUser, access: { report: { read: false } } }))
+        .status
+    ).toHaveBeenCalledWith(403);
     const view = await read('view');
     expect(view.json.mock.calls[0][0].data.walletCurrencyConflict.canReview).toBe(true);
     expect((await read('reference')).status).toHaveBeenCalledWith(409);
     expect(tx.find).not.toHaveBeenCalled();
     const review = await read('review');
     expect(review.set).toHaveBeenCalledWith('Cache-Control', 'private, no-store');
-    expect(review.json).toHaveBeenCalledWith({ type: 'success', data: {
-      entries: Array(5).fill({ amount: 12.25, date, type: 'in' }), page: 2, more: true,
-    } });
+    expect(review.json).toHaveBeenCalledWith({
+      type: 'success',
+      data: {
+        entries: Array(5).fill({ amount: 12.25, date, type: 'in' }),
+        page: 2,
+        more: true,
+      },
+    });
     const [scope, options] = tx.find.mock.calls[0];
     expect(String(scope.branch_id)).toBe(BRANCH_ID);
     expect(String(scope.customer_id)).toBe(VALID_ID);
@@ -2070,10 +2226,15 @@ describe('CustomerController — transactionDetails', () => {
     const customer = { _id: VALID_ID, balance: 0, _syncMeta: { src: 'peer' } };
     jest.spyOn(repo.prototype, 'findById').mockResolvedValue(customer);
     const tx = makeTxnCollection();
-    mockGetCollection.mockImplementation(async name => name === 'branches' ? { findOne: async () => ({ currency: 'INR' }) } : tx);
-    const read = async history => {
+    mockGetCollection.mockImplementation(async (name) =>
+      name === 'branches' ? { findOne: async () => ({ currency: 'INR' }) } : tx
+    );
+    const read = async (history) => {
       const res = mockResponse();
-      await ctrl.transactionDetails(mockRequest({ query: { customer_id: VALID_ID, history } }), res);
+      await ctrl.transactionDetails(
+        mockRequest({ query: { customer_id: VALID_ID, history } }),
+        res
+      );
       return res.json.mock.calls[0][0];
     };
     expect((await read('view')).data).toMatchObject({ can_export: true, wallet_mismatch: false });
@@ -2213,7 +2374,10 @@ describe('CustomerController — deleteTransaction', () => {
       updateOne: jest.fn().mockResolvedValue({ matchedCount: 1 }),
     };
     mockGetCollection.mockReset();
-    mockGetCollection.mockResolvedValueOnce(txn).mockResolvedValueOnce(customers).mockResolvedValueOnce(removals);
+    mockGetCollection
+      .mockResolvedValueOnce(txn)
+      .mockResolvedValueOnce(customers)
+      .mockResolvedValueOnce(removals);
     return { txn, customers, removals };
   };
 
@@ -2229,7 +2393,10 @@ describe('CustomerController — deleteTransaction', () => {
 
   test('the lookup is scoped by customer AND license, never by id alone', async () => {
     const { txn } = wire({ _id: OID, amount: 50, type: 'in' }, 120);
-    await ctrl.deleteTransaction({ user: adminUser, body: { id: OID, customer_id: CUST } }, mkRes());
+    await ctrl.deleteTransaction(
+      { user: adminUser, body: { id: OID, customer_id: CUST } },
+      mkRes()
+    );
 
     const scope = txn.findOne.mock.calls[0][0];
     expect(scope).toHaveProperty('customer_id');
@@ -2237,15 +2404,22 @@ describe('CustomerController — deleteTransaction', () => {
     // and the delete uses the same scope, not a looser one
     expect(String(scope.branch_id)).toBe(BRANCH_ID);
     expect(txn.deleteOne.mock.calls[0][0]).toEqual({
-      ...scope, sale_id: { $in: ['', null] }, updated_date: null,
+      ...scope,
+      sale_id: { $in: ['', null] },
+      updated_date: null,
     });
   });
 
   test('rejects a read-only user before touching the ledger', async () => {
     const { txn } = wire({ _id: OID });
     const res = mkRes();
-    await ctrl.deleteTransaction({ user: { ...adminUser, role: 'staff', access: { customer: { read: true } } },
-      body: { id: OID, customer_id: CUST } }, res);
+    await ctrl.deleteTransaction(
+      {
+        user: { ...adminUser, role: 'staff', access: { customer: { read: true } } },
+        body: { id: OID, customer_id: CUST },
+      },
+      res
+    );
     expect(res.status).toHaveBeenCalledWith(403);
     expect(txn.findOne).not.toHaveBeenCalled();
   });
@@ -2321,7 +2495,10 @@ describe('CustomerController — deleteTransaction', () => {
 
   test('deleting the last transaction leaves a balance of zero, not undefined', async () => {
     const { customers } = wire({ _id: OID, amount: 50, type: 'in' }, null);
-    await ctrl.deleteTransaction({ user: adminUser, body: { id: OID, customer_id: CUST } }, mkRes());
+    await ctrl.deleteTransaction(
+      { user: adminUser, body: { id: OID, customer_id: CUST } },
+      mkRes()
+    );
     expect(customers.updateOne.mock.calls[0][1].$set.balance).toBe(0);
   });
 });

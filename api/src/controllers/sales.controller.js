@@ -649,7 +649,11 @@ class SalesController extends BaseController {
         return { blocked: true, error: 'Choose a customer available in this outlet.' };
       const ctx = this.buildLoyaltyCtx(req);
       const r = await creditService.checkCreditLimit(customerId, creditAmount, ctx.branchId);
-      if (['CUSTOMER_LIMIT_REVIEW', 'CREDIT_POLICY_REVIEW', 'CREDIT_CURRENCY_REVIEW'].includes(r?.code)) {
+      if (
+        ['CUSTOMER_LIMIT_REVIEW', 'CREDIT_POLICY_REVIEW', 'CREDIT_CURRENCY_REVIEW'].includes(
+          r?.code
+        )
+      ) {
         return { blocked: true, statusCode: 409, error: r.error, data: { code: r.code } };
       }
       if (r && !r.allowed) {
@@ -683,14 +687,21 @@ class SalesController extends BaseController {
   // Receipt access alone cannot authorize a wallet debit or refund.
   canReadCounterWalletReceipt(user, branch) {
     const { canSeeFinancials, moduleAccessAllowed } = require('../utils/access-resolver');
-    return branch?.module_credit_enable === true && canSeeFinancials(user) &&
-      moduleAccessAllowed(user, 'customer', 'read') && moduleAccessAllowed(user, 'sales', 'read') &&
-      moduleAccessAllowed(user, 'sales', 'write') && user.access?.customers?.read !== false;
+    return (
+      branch?.module_credit_enable === true &&
+      canSeeFinancials(user) &&
+      moduleAccessAllowed(user, 'customer', 'read') &&
+      moduleAccessAllowed(user, 'sales', 'read') &&
+      moduleAccessAllowed(user, 'sales', 'write') &&
+      user.access?.customers?.read !== false
+    );
   }
 
   canReviewCounterWallet(user, branch) {
-    return this.canReadCounterWalletReceipt(user, branch) &&
-      require('../services/loyalty-checkout').localCounterPoints();
+    return (
+      this.canReadCounterWalletReceipt(user, branch) &&
+      require('../services/loyalty-checkout').localCounterPoints()
+    );
   }
 
   canReviewCounterCredit(user, branch) {
@@ -1050,7 +1061,11 @@ class SalesController extends BaseController {
             .json({ type: 'error', message: 'Outlet currency changed. Review the sale again.' });
         context.cashReceivedMinor = req.cashReceivedMinor;
       }
-      if (payload.quick_sale || (Array.isArray(payload.items) && payload.items.some(line => line?.counter_quick !== undefined)))
+      if (
+        payload.quick_sale ||
+        (Array.isArray(payload.items) &&
+          payload.items.some((line) => line?.counter_quick !== undefined))
+      )
         context.quickSaleAllowed = require('../services/quick-sale').allowed(user);
       context.allowCounterPriceOverride = this.canOverrideCounterPrice(req, payload);
 
@@ -1079,22 +1094,43 @@ class SalesController extends BaseController {
       const counterCredit = payload.counter_credit !== undefined;
       const creditRefusal = (status, message, details = {}) => {
         const key = req.headers?.['idempotency-key'];
-        const identified = typeof key === 'string' && key === req.body?.idempotencyKey &&
+        const identified =
+          typeof key === 'string' &&
+          key === req.body?.idempotencyKey &&
           /^[a-f0-9-]{36}$/i.test(key);
-        return this.error(res, message, status, identified ? {
-          code: 'credit_review',
-          submission_outcome: 'not_saved',
-          request_id: key,
-          ...details,
-        } : undefined);
+        return this.error(
+          res,
+          message,
+          status,
+          identified
+            ? {
+                code: 'credit_review',
+                submission_outcome: 'not_saved',
+                request_id: key,
+                ...details,
+              }
+            : undefined
+        );
       };
       if (payload.counter_wallet !== undefined) {
         const key = req.headers?.['idempotency-key'];
-        if (processValue !== 'Add' || counterCredit || !this.canReviewCounterWallet(user, context.branchSettings) ||
-            !payload.customer_id || payload.sales_id || payload.source_quote_revision || payload.redeem_points ||
-            payload.tip_amount || payload.business_decision_id ||
-            payload.wallet_check !== true || payload.partial_check !== true || payload.unpaid ||
-            typeof key !== 'string' || key !== payload.idempotencyKey || !/^[a-f0-9-]{36}$/i.test(key)) {
+        if (
+          processValue !== 'Add' ||
+          counterCredit ||
+          !this.canReviewCounterWallet(user, context.branchSettings) ||
+          !payload.customer_id ||
+          payload.sales_id ||
+          payload.source_quote_revision ||
+          payload.redeem_points ||
+          payload.tip_amount ||
+          payload.business_decision_id ||
+          payload.wallet_check !== true ||
+          payload.partial_check !== true ||
+          payload.unpaid ||
+          typeof key !== 'string' ||
+          key !== payload.idempotencyKey ||
+          !/^[a-f0-9-]{36}$/i.test(key)
+        ) {
           return creditRefusal(403, 'Review the customer and payment again.');
         }
         context.reviewCounterWallet = true;
@@ -1103,19 +1139,32 @@ class SalesController extends BaseController {
         const paid = payload.partial_balance;
         const factor = require('../utils/currency').policy(context.branchSettings).factor;
         if (
-          payload.counter_credit !== true || processValue !== 'Add' ||
+          payload.counter_credit !== true ||
+          processValue !== 'Add' ||
           !this.canReviewCounterCredit(user, context.branchSettings) ||
-          !payload.customer_id || payload.sales_id || payload.source_quote_revision ||
-          payload.wallet_check || payload.redeem_points || payload.tip_amount ||
-          payload.cash_received !== undefined || payload.business_decision_id ||
+          !payload.customer_id ||
+          payload.sales_id ||
+          payload.source_quote_revision ||
+          payload.wallet_check ||
+          payload.redeem_points ||
+          payload.tip_amount ||
+          payload.cash_received !== undefined ||
+          payload.business_decision_id ||
           !Number.isSafeInteger(Math.round(payload.sales_total * factor)) ||
           Math.round(payload.sales_total * factor) / factor !== payload.sales_total ||
           !Number.isFinite(paid) ||
-          paid < 0 || paid >= payload.sales_total || Math.round(paid * factor) / factor !== paid ||
-          payload.partial_check !== (paid > 0) || payload.unpaid !== (paid === 0) ||
-          !payload.multi_payment || Object.keys(payload.multi_payment).length !== (paid ? 1 : 0) ||
-          (paid ? payload.multi_payment.Cash !== paid || payload.payment_mode !== 'Cash' : payload.payment_mode !== '')
-        ) return creditRefusal(403, 'Review the customer and payment again.');
+          paid < 0 ||
+          paid >= payload.sales_total ||
+          Math.round(paid * factor) / factor !== paid ||
+          payload.partial_check !== paid > 0 ||
+          payload.unpaid !== (paid === 0) ||
+          !payload.multi_payment ||
+          Object.keys(payload.multi_payment).length !== (paid ? 1 : 0) ||
+          (paid
+            ? payload.multi_payment.Cash !== paid || payload.payment_mode !== 'Cash'
+            : payload.payment_mode !== '')
+        )
+          return creditRefusal(403, 'Review the customer and payment again.');
         context.reviewedCreditTotal = payload.sales_total;
       }
       const auditChanges =
@@ -1268,11 +1317,19 @@ class SalesController extends BaseController {
             return this.error(res, 'Check Sales History before retrying this checkout.', 503);
           if (counterCredit) {
             const room = this.counterCreditRoom(creditCheck.data, context.branchSettings);
-            return creditRefusal(creditCheck.statusCode || 400, creditCheck.error,
-              creditCheck.data?.code === 'CUSTOMER_LIMIT_REVIEW' ? { customer_limit_review: true } :
-              creditCheck.data?.code === 'CREDIT_POLICY_REVIEW' ? { credit_policy_review: true } :
-              creditCheck.data?.code === 'CREDIT_CURRENCY_REVIEW' ? { credit_currency_review: true } :
-              room !== null ? { maximum_credit_due: room } : {});
+            return creditRefusal(
+              creditCheck.statusCode || 400,
+              creditCheck.error,
+              creditCheck.data?.code === 'CUSTOMER_LIMIT_REVIEW'
+                ? { customer_limit_review: true }
+                : creditCheck.data?.code === 'CREDIT_POLICY_REVIEW'
+                  ? { credit_policy_review: true }
+                  : creditCheck.data?.code === 'CREDIT_CURRENCY_REVIEW'
+                    ? { credit_currency_review: true }
+                    : room !== null
+                      ? { maximum_credit_due: room }
+                      : {}
+            );
           }
           return this.error(
             res,
@@ -1723,7 +1780,12 @@ class SalesController extends BaseController {
         filter.$and = [...(filter.$and || []), { branch_id: BaseModel.currentBranch }];
       }
       let selectedTable;
-      if (kitchenHistory || req.query.table_number || req.query.tables_only || req.query.serving_period) {
+      if (
+        kitchenHistory ||
+        req.query.table_number ||
+        req.query.tables_only ||
+        req.query.serving_period
+      ) {
         const branchDoc = await salesService.getBranchById(BaseModel.currentBranch);
         if (!branchDoc || ![true, 'true', 'enable', 1, '1'].includes(branchDoc.table_options)) {
           return this.error(res, 'Restaurant filters require Restaurant to be enabled.', 400);
@@ -1739,7 +1801,10 @@ class SalesController extends BaseController {
         // The choices include other tables in the same authorized history.
         // Defer only this exact table condition until the choices are read.
         if (kitchenHistory) selectedTable = clauses.find((clause) => clause.table_number?.$in);
-        filter.$and = [...(filter.$and || []), ...clauses.filter((clause) => clause !== selectedTable)];
+        filter.$and = [
+          ...(filter.$and || []),
+          ...clauses.filter((clause) => clause !== selectedTable),
+        ];
       }
       filter.$and = [
         ...(filter.$and || []),
@@ -1781,10 +1846,14 @@ class SalesController extends BaseController {
       if (kitchenHistory) {
         res.set?.('Cache-Control', 'private, no-store');
         const values = await SaleModel.distinct('table_number', filter);
-        kitchenTables = [...new Set(values
-          .filter((value) => typeof value === 'string' || typeof value === 'number')
-          .map(String)
-          .filter((value) => value.trim() && value.length <= 80))];
+        kitchenTables = [
+          ...new Set(
+            values
+              .filter((value) => typeof value === 'string' || typeof value === 'number')
+              .map(String)
+              .filter((value) => value.trim() && value.length <= 80)
+          ),
+        ];
         if (selectedTable) filter.$and.push(selectedTable);
       }
       const result = await salesService.listSales(filter, options, { SaleModel });
@@ -1819,7 +1888,9 @@ class SalesController extends BaseController {
           const byId = new Map(docs.filter(Boolean).map((doc) => [String(doc._id), doc]));
           for (const entry of payload.list) {
             entry.counterCopy = counterCopyCandidate(
-              byId.get(String(entry._id)), req.user?._id, req.query.receipt_register
+              byId.get(String(entry._id)),
+              req.user?._id,
+              req.query.receipt_register
             );
           }
         }
@@ -1830,7 +1901,9 @@ class SalesController extends BaseController {
         ) {
           payload.list[0].lines = lines(docs[0]);
           const matches = returnedMatches(
-            docs[0], req.query.receipt_item, req.query.receipt_history === 'true'
+            docs[0],
+            req.query.receipt_item,
+            req.query.receipt_history === 'true'
           );
           if (matches.length) {
             const key = req.query.receipt_item ? 'returned_matches' : 'return_history';
@@ -2104,7 +2177,10 @@ class SalesController extends BaseController {
       const paged = req.query?.type === 'hold' && !preview && req.query.before !== undefined;
       if (
         req.query?.type === 'hold' &&
-        (preview || paged || req.query.expectedBranch !== undefined || req.query.search !== undefined) &&
+        (preview ||
+          paged ||
+          req.query.expectedBranch !== undefined ||
+          req.query.search !== undefined) &&
         (!branchId ||
           !BaseModel.license ||
           !this.checkPermission('sales', 'read', req.user) ||
@@ -2117,14 +2193,23 @@ class SalesController extends BaseController {
       // A parked seller is a display snapshot, never a roster lookup. Apply
       // the same branch restrictions as Sales Team in addition to sales ACLs.
       const sellerLicense = req.user.license || req.user.license_id || req.tenantContext?.licenseId;
-      const sellerBranch = req.tenantContext?.branchId || req.session?.selectedBranchId ||
-        req.session?.branch_id || req.user.branch_id;
-      const showSeller = preview && req.query.seller === '1' && !req.isApiKey &&
-        sellerBranch && String(sellerBranch) === String(branchId) &&
-        sellerLicense && String(sellerLicense) === String(BaseModel.license) &&
-        (!req.user.branch_access?.length || req.user.branch_access.some(
-          (entry) => String(entry.branch_id || entry) === String(branchId)
-        ));
+      const sellerBranch =
+        req.tenantContext?.branchId ||
+        req.session?.selectedBranchId ||
+        req.session?.branch_id ||
+        req.user.branch_id;
+      const showSeller =
+        preview &&
+        req.query.seller === '1' &&
+        !req.isApiKey &&
+        sellerBranch &&
+        String(sellerBranch) === String(branchId) &&
+        sellerLicense &&
+        String(sellerLicense) === String(BaseModel.license) &&
+        (!req.user.branch_access?.length ||
+          req.user.branch_access.some(
+            (entry) => String(entry.branch_id || entry) === String(branchId)
+          ));
       if (showSeller) res.set('Cache-Control', 'no-store');
 
       const latestSales = await salesService.getLatestSales(
@@ -6736,8 +6821,10 @@ class SalesController extends BaseController {
 
   async auditRecoveredWalletReturn(req, id, refund) {
     await writeSaleAudit(req, 'refund', id, 'Wallet refund recovered', {
-      return_id: refund.return_id, amount: refund.return_amount,
-      refund_allocation: refund.refund_allocation, recovered: true,
+      return_id: refund.return_id,
+      amount: refund.return_amount,
+      refund_allocation: refund.refund_allocation,
+      recovered: true,
       ...(refund.earlierShift && { earlier_shift: true }),
     });
   }
@@ -7647,14 +7734,18 @@ class SalesController extends BaseController {
        */
       if (response.message === 'WALLET_UNIT_CONFLICT') {
         return res.status(409).json({
-          type: 'error', code: response.message,
-          message: 'Check the currency of the wallet and the outlet before continuing.', data: null,
+          type: 'error',
+          code: response.message,
+          message: 'Check the currency of the wallet and the outlet before continuing.',
+          data: null,
         });
       }
       if (response.message === 'WALLET_CURRENCY_CHANGED') {
         return res.status(409).json({
-          type: 'error', code: response.message,
-          message: 'Check the receipt currency and decimal places in Sales history.', data: null,
+          type: 'error',
+          code: response.message,
+          message: 'Check the receipt currency and decimal places in Sales history.',
+          data: null,
         });
       }
       if (response.message === 'WALLET_FUNDS_CHANGED') {
@@ -7669,7 +7760,8 @@ class SalesController extends BaseController {
         return res.status(409).json({
           type: 'error',
           code: response.message,
-          message: 'Wallet history differs between tills. Check the original till before trying again.',
+          message:
+            'Wallet history differs between tills. Check the original till before trying again.',
           data: null,
         });
       }
@@ -7961,7 +8053,10 @@ class SalesController extends BaseController {
         const { canChooseOrderCustomer } = require('../utils/access-resolver');
         if (!canChooseOrderCustomer(req.user))
           return this.error(res, 'Customer read permission is required.', 403);
-        if (!req.tenantContext?.branchId || String(req.body.branch) !== String(req.tenantContext.branchId))
+        if (
+          !req.tenantContext?.branchId ||
+          String(req.body.branch) !== String(req.tenantContext.branchId)
+        )
           return this.error(res, 'Choose your current branch.', 403);
       }
       const SaleModel = this.model || Sale;

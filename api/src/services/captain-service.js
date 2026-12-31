@@ -166,7 +166,8 @@ async function handover(req) {
         updated_date: sale.updated_date === undefined ? { $exists: false } : sale.updated_date,
       }),
       table_number: sale.table_number === undefined ? { $exists: false } : sale.table_number,
-      'client.staff_id': sale.client?.staff_id === undefined ? { $exists: false } : sale.client.staff_id,
+      'client.staff_id':
+        sale.client?.staff_id === undefined ? { $exists: false } : sale.client.staff_id,
       assigned_staff: sale.assigned_staff === undefined ? { $exists: false } : sale.assigned_staff,
       'captain_audit.request_id': { $ne: body.requestId },
     },

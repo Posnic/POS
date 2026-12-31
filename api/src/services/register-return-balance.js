@@ -66,17 +66,25 @@ function registerReturnBalance(sale, totals, digits) {
 function registerRefundAllocation(invoice, amount, digits) {
   const { toMinor, fromMinor } = require('../utils/currency');
   const policy = { currencyDigits: digits };
-  const minor = value => toMinor(value, policy);
-  const major = units => fromMinor(units, policy);
+  const minor = (value) => toMinor(value, policy);
+  const major = (units) => fromMinor(units, policy);
   const prior = minor(invoice.items_return_total);
   const current = minor(amount);
   const before = registerReturnBalance(invoice, { items_return_total: major(prior) }, digits);
-  const after = registerReturnBalance(invoice, { items_return_total: major(prior + current) }, digits);
-  const allocation = before.multi_payment && after.multi_payment && Object.fromEntries(
-    Object.entries(before.multi_payment).map(([method, value]) => [
-      method, major(minor(value) - minor(after.multi_payment[method])),
-    ])
+  const after = registerReturnBalance(
+    invoice,
+    { items_return_total: major(prior + current) },
+    digits
   );
+  const allocation =
+    before.multi_payment &&
+    after.multi_payment &&
+    Object.fromEntries(
+      Object.entries(before.multi_payment).map(([method, value]) => [
+        method,
+        major(minor(value) - minor(after.multi_payment[method])),
+      ])
+    );
   return { before, after, allocation };
 }
 

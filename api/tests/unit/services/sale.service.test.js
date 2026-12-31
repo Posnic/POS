@@ -170,7 +170,9 @@ describe('SalesService', () => {
 
   beforeEach(() => {
     jest.clearAllMocks();
-    mockItemRepositoryInstance.findStockForSale.mockResolvedValue(new Map([[ITEM_ID, makeItemDoc()]]));
+    mockItemRepositoryInstance.findStockForSale.mockResolvedValue(
+      new Map([[ITEM_ID, makeItemDoc()]])
+    );
     // Use a known outlet without Captain or tills unless the case configures them.
     branchesRepository.findById.mockResolvedValue({
       _id: BRANCH_ID,
@@ -237,22 +239,27 @@ describe('SalesService', () => {
     ['Add', undefined, true],
     ['Add', { currency: 'USD', digits: 2 }, false],
     ['Hold', { currency: 'INR', digits: 3 }, false],
-  ])('refuses a stale %s currency snapshot %j before writing (credit %s)', async (process, money, credit) => {
-    const context = makeContext({ counterCheckout: true, branchSettings: { currency: 'INR' } });
-    const data = makeSaleData({
-      counter_money: money,
-      ...(credit ? { counter_credit: true, partial_check: true, partial_balance: 50 } : {}),
-      idempotencyKey: 'unit-review',
-    });
-    const result = await salesService.processSale(data, '', process, context);
-    expect(result.status).toBe(false);
-    expect(result.data).toEqual({
-      submission_outcome: 'not_saved', request_id: 'unit-review', code: 'currency_review',
-    });
-    expect(salesRepository.create).not.toHaveBeenCalled();
-    expect(mockItemRepositoryInstance.deductStockIfAvailable).not.toHaveBeenCalled();
-    expect(mockRegisterRepositoryInstance.reserveCheckout).not.toHaveBeenCalled();
-  });
+  ])(
+    'refuses a stale %s currency snapshot %j before writing (credit %s)',
+    async (process, money, credit) => {
+      const context = makeContext({ counterCheckout: true, branchSettings: { currency: 'INR' } });
+      const data = makeSaleData({
+        counter_money: money,
+        ...(credit ? { counter_credit: true, partial_check: true, partial_balance: 50 } : {}),
+        idempotencyKey: 'unit-review',
+      });
+      const result = await salesService.processSale(data, '', process, context);
+      expect(result.status).toBe(false);
+      expect(result.data).toEqual({
+        submission_outcome: 'not_saved',
+        request_id: 'unit-review',
+        code: 'currency_review',
+      });
+      expect(salesRepository.create).not.toHaveBeenCalled();
+      expect(mockItemRepositoryInstance.deductStockIfAvailable).not.toHaveBeenCalled();
+      expect(mockRegisterRepositoryInstance.reserveCheckout).not.toHaveBeenCalled();
+    }
+  );
 
   test('a reviewed zero sale rejects a changed basket before stock or receipt allocation', async () => {
     mockItemRepositoryInstance.findItemById.mockResolvedValue(makeItemDoc());
@@ -275,7 +282,10 @@ describe('SalesService', () => {
       { zero_due_review: 'stale' },
     ]) {
       const result = await salesService.processSale(
-        { ...data, zero_due_review: revision, ...changes }, '', 'Add', context
+        { ...data, zero_due_review: revision, ...changes },
+        '',
+        'Add',
+        context
       );
       expect(result.status).toBe(false);
       expect(result.data).toMatchObject({ submission_outcome: 'not_saved', code: 'amount_review' });
@@ -284,7 +294,10 @@ describe('SalesService', () => {
     expect(mockItemRepositoryInstance.deductStockIfAvailable).not.toHaveBeenCalled();
     expect(salesRepository.create).not.toHaveBeenCalled();
     const result = await salesService.processSale(
-      { ...data, zero_due_review: revision }, '', 'Add', context
+      { ...data, zero_due_review: revision },
+      '',
+      'Add',
+      context
     );
     expect(result.status).toBe(true);
     expect(result.data.drawerSale).toBeUndefined();
@@ -467,10 +480,17 @@ describe('SalesService', () => {
   test('a missing item in the fresh basket read stops all deductions before insertion', async () => {
     const second = '64f8f2f4c2b9c0a1e4b11112';
     const repo = mockItemRepositoryInstance;
-    repo.findItemById.mockResolvedValueOnce(makeItemDoc()).mockResolvedValueOnce(makeItemDoc({ _id: second }));
+    repo.findItemById
+      .mockResolvedValueOnce(makeItemDoc())
+      .mockResolvedValueOnce(makeItemDoc({ _id: second }));
     const result = await salesService.processSale(
-      makeSaleData({ items: [makeItemPayload(), makeItemPayload({ item_id: second })], sales_total: '400' }),
-      '', 'Add', makeContext()
+      makeSaleData({
+        items: [makeItemPayload(), makeItemPayload({ item_id: second })],
+        sales_total: '400',
+      }),
+      '',
+      'Add',
+      makeContext()
     );
     expect(repo.findStockForSale).toHaveBeenCalledWith([ITEM_ID, second]);
     expect(result.stockRejected).toBe(true);
@@ -2216,7 +2236,11 @@ describe('SalesService', () => {
         ['prior wallet still checked', { wallet_check: 'true' }, true],
         ['additional cash', { partial_balance: '70' }, true],
         ['complete with cash', { partial_check: 'false' }, true],
-        ['larger basket', { items: [makeItemPayload({ item_quantity: '3' })], sales_total: '300' }, true],
+        [
+          'larger basket',
+          { items: [makeItemPayload({ item_quantity: '3' })], sales_total: '300' },
+          true,
+        ],
         ['reduce below paid', { partial_balance: '30' }, false],
         ['unpaid', { unpaid: 'true' }, false],
         ['change customer', { customer_id: ITEM_ID }, false],
@@ -2231,15 +2255,37 @@ describe('SalesService', () => {
         const scope = { branch_id: new ObjectId(BRANCH_ID), license: new ObjectId(LICENSE_ID) };
         const buyer = new ObjectId(makeSaleData().customer_id);
         const sale = {
-          ...scope, _id: new ObjectId(SALE_ID), customer_id: buyer, sales_id: 'QA-W',
-          payment_status: 'Partialy Paid', sale_process: 'Add', sales_total: 200, payment_mode: 'Cash',
-          wallet_amount: 40, partial_balance: 50, payment_pending: 150, partial_check: true,
-          currencyCode: 'INR', currencyDigits: 2, items: [],
+          ...scope,
+          _id: new ObjectId(SALE_ID),
+          customer_id: buyer,
+          sales_id: 'QA-W',
+          payment_status: 'Partialy Paid',
+          sale_process: 'Add',
+          sales_total: 200,
+          payment_mode: 'Cash',
+          wallet_amount: 40,
+          partial_balance: 50,
+          payment_pending: 150,
+          partial_check: true,
+          currencyCode: 'INR',
+          currencyDigits: 2,
+          items: [],
         };
-        const entry = { ...scope, customer_id: buyer, sale_id: sale._id, amount: 40,
-          type: 'out', pending: 150, sale_total: 200, updated_date: new Date() };
-        await db.collection('branches').insertOne({ _id: scope.branch_id, license: scope.license,
-          currency: scenario === 'changed currency' ? 'USD' : 'INR' });
+        const entry = {
+          ...scope,
+          customer_id: buyer,
+          sale_id: sale._id,
+          amount: 40,
+          type: 'out',
+          pending: 150,
+          sale_total: 200,
+          updated_date: new Date(),
+        };
+        await db.collection('branches').insertOne({
+          _id: scope.branch_id,
+          license: scope.license,
+          currency: scenario === 'changed currency' ? 'USD' : 'INR',
+        });
         await db.collection('customers').insertOne({ ...scope, _id: buyer, balance: 0 });
         await db.collection('sales').insertOne(sale);
         const ledger = db.collection('transaction');
@@ -2248,16 +2294,27 @@ describe('SalesService', () => {
         const before = await ledger.find().toArray();
         BaseModel.getDb.mockResolvedValue(db);
         salesRepository.getById.mockImplementation(() => Model.findById(SALE_ID));
-        salesRepository.save.mockImplementationOnce(async document => {
+        salesRepository.save.mockImplementationOnce(async (document) => {
           if (scenario === 'changed while open') {
-            await db.collection('sales').updateOne({ _id: sale._id }, { $set: { wallet_amount: 30 } });
+            await db
+              .collection('sales')
+              .updateOne({ _id: sale._id }, { $set: { wallet_amount: 30 } });
           }
           return document.save();
         });
-        const result = await salesService.processSale(makeSaleData({
-          partial_check: 'true', partial_balance: '50', wallet_check: 'false', customer_current_balance: '0',
-          sales_description: 'Keep payment', ...changes,
-        }), SALE_ID, 'Edit', makeContext({ branchSettings: { currency: 'INR' } }));
+        const result = await salesService.processSale(
+          makeSaleData({
+            partial_check: 'true',
+            partial_balance: '50',
+            wallet_check: 'false',
+            customer_current_balance: '0',
+            sales_description: 'Keep payment',
+            ...changes,
+          }),
+          SALE_ID,
+          'Edit',
+          makeContext({ branchSettings: { currency: 'INR' } })
+        );
         salesRepository.save.mockReset();
         expect(result.status).toBe(allowed);
         const saved = await db.collection('sales').findOne({ _id: sale._id });
@@ -2265,11 +2322,21 @@ describe('SalesService', () => {
         expect(saved.wallet_amount).toBe(scenario === 'changed while open' ? 30 : 40);
         const after = await ledger.find().toArray();
         if (['additional cash', 'complete with cash', 'larger basket'].includes(scenario)) {
-          const due = { 'additional cash': 130, 'complete with cash': 0, 'larger basket': 250 }[scenario];
+          const due = { 'additional cash': 130, 'complete with cash': 0, 'larger basket': 250 }[
+            scenario
+          ];
           expect(saved.payment_pending).toBe(due);
-          expect(after[0].updated_date.getTime()).toBeGreaterThanOrEqual(before[0].updated_date.getTime());
-          expect(after).toEqual([{ ...before[0], pending: due, sale_total: scenario === 'larger basket' ? 300 : 200,
-            updated_date: after[0].updated_date }]);
+          expect(after[0].updated_date.getTime()).toBeGreaterThanOrEqual(
+            before[0].updated_date.getTime()
+          );
+          expect(after).toEqual([
+            {
+              ...before[0],
+              pending: due,
+              sale_total: scenario === 'larger basket' ? 300 : 200,
+              updated_date: after[0].updated_date,
+            },
+          ]);
         } else {
           expect(after).toEqual(before);
         }
@@ -2903,42 +2970,62 @@ describe('SalesService', () => {
       ['Hold', 'Unpaid', null],
       ['Hold', 'Paid', '2026-01-01T00:00:00.000Z'],
       ['Edit', 'Unpaid', '2026-01-01T00:00:00.000Z'],
-    ])('rejects stale parked checkout %s %s %s before claiming the register', async (sale_process, payment_status, expected_hold_revision) => {
-      salesRepository.getById.mockResolvedValue({
-        _id: SALE_ID,
-        updated_date: new Date('2026-01-01T00:00:00Z'),
-        sale_process,
-        payment_status,
-      });
-      const result = await salesService.processSale(
-        { ...makeSaleData(), expected_hold_revision },
-        SALE_ID,
-        'Edit',
-        makeContext()
-      );
-      expect(result).toMatchObject({
-        status: false,
-        data: { code: 'hold_changed', stillParked: sale_process === 'Hold' && payment_status === 'Unpaid' },
-      });
-      expect(mockRegisterRepositoryInstance.beginParkedCheckout).not.toHaveBeenCalled();
-      expect(salesRepository.save).not.toHaveBeenCalled();
-    });
-
-    test.each([['KWD', 3], ['INR', 3]])(
-      'prevents repricing a parked %s bill with %i decimals in a two-place INR outlet',
-      async (currencyCode, currencyDigits) => {
+    ])(
+      'rejects stale parked checkout %s %s %s before claiming the register',
+      async (sale_process, payment_status, expected_hold_revision) => {
         salesRepository.getById.mockResolvedValue({
-          _id: SALE_ID, sale_process: 'Hold', payment_status: 'Unpaid', currencyCode, currencyDigits,
+          _id: SALE_ID,
+          updated_date: new Date('2026-01-01T00:00:00Z'),
+          sale_process,
+          payment_status,
         });
         const result = await salesService.processSale(
-          makeSaleData(), SALE_ID, 'Edit', makeContext({ branchSettings: { currencyCode: 'INR' } })
+          { ...makeSaleData(), expected_hold_revision },
+          SALE_ID,
+          'Edit',
+          makeContext()
         );
         expect(result).toMatchObject({
           status: false,
           data: {
-            code: 'hold_changed', stillParked: true, currencyChanged: true,
-            parkedCurrency: currencyCode, parkedDigits: currencyDigits,
-            outletCurrency: 'INR', outletDigits: 2,
+            code: 'hold_changed',
+            stillParked: sale_process === 'Hold' && payment_status === 'Unpaid',
+          },
+        });
+        expect(mockRegisterRepositoryInstance.beginParkedCheckout).not.toHaveBeenCalled();
+        expect(salesRepository.save).not.toHaveBeenCalled();
+      }
+    );
+
+    test.each([
+      ['KWD', 3],
+      ['INR', 3],
+    ])(
+      'prevents repricing a parked %s bill with %i decimals in a two-place INR outlet',
+      async (currencyCode, currencyDigits) => {
+        salesRepository.getById.mockResolvedValue({
+          _id: SALE_ID,
+          sale_process: 'Hold',
+          payment_status: 'Unpaid',
+          currencyCode,
+          currencyDigits,
+        });
+        const result = await salesService.processSale(
+          makeSaleData(),
+          SALE_ID,
+          'Edit',
+          makeContext({ branchSettings: { currencyCode: 'INR' } })
+        );
+        expect(result).toMatchObject({
+          status: false,
+          data: {
+            code: 'hold_changed',
+            stillParked: true,
+            currencyChanged: true,
+            parkedCurrency: currencyCode,
+            parkedDigits: currencyDigits,
+            outletCurrency: 'INR',
+            outletDigits: 2,
           },
         });
         expect(mockRegisterRepositoryInstance.validateSessionOwner).not.toHaveBeenCalled();
@@ -2966,7 +3053,8 @@ describe('SalesService', () => {
           collection: () => ({ findOne: async () => makeItemDoc({ track_inventory: false }) }),
         });
         mockRegisterRepositoryInstance.beginParkedCheckout.mockResolvedValue({
-          attempt: 'attempt', finish: jest.fn(),
+          attempt: 'attempt',
+          finish: jest.fn(),
         });
         const result = await salesService.processSale(
           makeSaleData({
@@ -2980,14 +3068,26 @@ describe('SalesService', () => {
         );
         expect(result).toMatchObject({
           status: false,
-          data: { code: 'hold_changed', stillParked: true, amountChanged: true, currentMinor: 20000, digits: 2 },
+          data: {
+            code: 'hold_changed',
+            stillParked: true,
+            amountChanged: true,
+            currentMinor: 20000,
+            digits: 2,
+          },
         });
         expect(mockRegisterRepositoryInstance.beginParkedCheckout).not.toHaveBeenCalled();
         expect(salesRepository.save).not.toHaveBeenCalled();
       }
     );
 
-    test.each([['Hold', false], ['KOT', false], ['Add', false], ['Edit', false], ['Add', true]])(
+    test.each([
+      ['Hold', false],
+      ['KOT', false],
+      ['Add', false],
+      ['Edit', false],
+      ['Add', true],
+    ])(
       'unpaid %s reserves the receiving register before payment (partial %s)',
       async (sale_process, partial) => {
         const source = '64f8f2f4c2b9c0a1e4b66666',
@@ -3007,9 +3107,12 @@ describe('SalesService', () => {
         salesRepository.getById.mockResolvedValue(doc);
         const ledger = { findOne: jest.fn(), updateOne: jest.fn() };
         BaseModel.getDb.mockResolvedValue({
-          collection: (name) => name === 'transaction' ? ledger : {
-            findOne: async () => makeItemDoc({ track_inventory: false }),
-          },
+          collection: (name) =>
+            name === 'transaction'
+              ? ledger
+              : {
+                  findOne: async () => makeItemDoc({ track_inventory: false }),
+                },
         });
         const finish = jest.fn();
         const reserve = mockRegisterRepositoryInstance.beginParkedCheckout;
@@ -3017,7 +3120,9 @@ describe('SalesService', () => {
         const result = await salesService.processSale(
           makeSaleData({
             register_id: target,
-            ...(partial ? { partial_check: 'true', partial_balance: '75', multi_payment: { Cash: 75 } } : {}),
+            ...(partial
+              ? { partial_check: 'true', partial_balance: '75', multi_payment: { Cash: 75 } }
+              : {}),
             ...(sale_process === 'Hold'
               ? { expected_hold_revision: doc.updated_date.toISOString(), sales_total: '200.00' }
               : {}),
@@ -3027,9 +3132,11 @@ describe('SalesService', () => {
           makeContext()
         );
         expect(result).toMatchObject({ status: true });
-        if (partial) expect(ledger.updateOne).toHaveBeenCalledWith(
-          expect.any(Object), expect.objectContaining({ $set: expect.objectContaining({ pending: 125 }) })
-        );
+        if (partial)
+          expect(ledger.updateOne).toHaveBeenCalledWith(
+            expect.any(Object),
+            expect.objectContaining({ $set: expect.objectContaining({ pending: 125 }) })
+          );
         expect(reserve).toHaveBeenCalledWith(
           expect.objectContaining({
             registerId: target,
@@ -3107,11 +3214,18 @@ describe('SalesService', () => {
         insertOne: jest.fn().mockResolvedValue({}),
       };
       const branches = { findOne: async () => ({ currency }) };
-      BaseModel.getDb.mockResolvedValue({ collection: name => {
-        const collection = { customers, transaction, branches, price_lists: { findOne: async () => null } }[name];
-        if (!collection) throw Error('Missing wallet fixture: ' + name);
-        return collection;
-      } });
+      BaseModel.getDb.mockResolvedValue({
+        collection: (name) => {
+          const collection = {
+            customers,
+            transaction,
+            branches,
+            price_lists: { findOne: async () => null },
+          }[name];
+          if (!collection) throw Error('Missing wallet fixture: ' + name);
+          return collection;
+        },
+      });
       return { transaction, customers };
     }
 
@@ -3122,9 +3236,17 @@ describe('SalesService', () => {
       ['empty wallet', { balance: 0 }],
     ])('refuses %s before posting the sale, stock or debit', async (_, fixture) => {
       const { transaction, customers } = walletFixture(fixture);
-      const result = await salesService.processSale(makeSaleData({
-        partial_check: 'true', partial_balance: '200', wallet_check: 'true', customer_current_balance: '300',
-      }), '', 'Add', makeContext({ branchSettings: { currency: 'INR' } }));
+      const result = await salesService.processSale(
+        makeSaleData({
+          partial_check: 'true',
+          partial_balance: '200',
+          wallet_check: 'true',
+          customer_current_balance: '300',
+        }),
+        '',
+        'Add',
+        makeContext({ branchSettings: { currency: 'INR' } })
+      );
       expect(result.status).toBe(false);
       expect(salesRepository.createSaleUnique).not.toHaveBeenCalled();
       expect(mockItemRepositoryInstance.deductStockIfAvailable).not.toHaveBeenCalled();
@@ -3132,101 +3254,226 @@ describe('SalesService', () => {
       expect(customers.updateOne).not.toHaveBeenCalled();
     });
 
-    test.each(['currency', 'history'])('explains the %s hold only on explicit tender review', async reason => {
-      const { transaction, customers } = walletFixture({ conflict: reason === 'currency' });
-      const data = makeSaleData({ sales_total: 200 });
-      const customer = { _id: data.customer_id, balance: 300 };
-      mockCustomerRepositoryInstance.findById.mockResolvedValue(customer);
-      if (reason === 'history') customers.findOne.mockResolvedValue({ ...customer, wallet_history: { entries: 4 } });
-      const context = makeContext({ counterCheckout: true, branchSettings: { currency: 'INR', cash_register_enable: false } });
-      const scan = await salesService.previewSale(data, { ...context, counterWalletPreview: 'available' });
-      expect(scan.data.walletIssue).toBeUndefined();
-      expect(transaction.findOne).not.toHaveBeenCalled();
-      const review = await salesService.previewSale(data, { ...context, counterWalletPreview: 'review' });
-      expect(review.data).toMatchObject({ wallet: null, walletIssue: reason, walletReview: true });
-      expect(transaction.insertOne).not.toHaveBeenCalled();
-      expect(customers.updateOne).not.toHaveBeenCalled();
-    });
-
-    test.each([70, 300])('checks wallet %i only when opening tender and saves the exact reviewed split', async balance => {
-      const { transaction } = walletFixture({ balance });
-      const data = makeSaleData({ sales_total: 200 });
-      mockCustomerRepositoryInstance.findById.mockResolvedValue({ _id: data.customer_id, balance });
-      const context = makeContext({ counterCheckout: true, branchSettings: { currency: 'INR', cash_register_enable: false } });
-      const price = await salesService.previewSale(data, { ...context, counterWalletPreview: 'available' });
-      expect(price.status || price.message).toBe(true);
-      expect(price.data.walletReview).toBe(true);
-      expect(price.data.wallet).toBeUndefined();
-      expect(transaction.findOne).not.toHaveBeenCalled();
-      const review = await salesService.previewSale(data, { ...context, counterWalletPreview: 'review' });
-      const amount = Math.min(balance, 200);
-      const remaining = 200 - amount;
-      expect(review.data.wallet).toEqual({ available: balance, amount, remaining, currency: 'INR', digits: 2 });
-      const multi_payment = remaining ? { Wallet: amount, Cash: remaining } : { Wallet: amount };
-      const result = await salesService.processSale({
-        ...data, ...(remaining ? { cash_received: 200 } : {}), counter_wallet: review.data.wallet, wallet_check: true, customer_current_balance: balance,
-        partial_balance: 200, partial_check: true, payment_mode: Object.keys(multi_payment).join(', '), multi_payment,
-      }, '', 'Add', { ...context, reviewCounterWallet: true });
-      expect(result).toMatchObject({ status: true, data: { customer_balance: balance - amount } });
-      expect(salesRepository.create.mock.calls[0][0]).toMatchObject({
-        payment_status: 'Paid', wallet_amount: amount, payment_pending: 0, multi_payment,
-        ...(remaining ? { cash_received: 200, change_due: 70 } : {}),
-      });
-      expect(transaction.insertOne).toHaveBeenCalledTimes(1);
-      expect(transaction.insertOne).toHaveBeenCalledWith(expect.objectContaining({
-        amount, type: 'out', wallet_unit_v1: true, currencyCode: 'INR',
-      }));
-    });
-
-    test.each(['currency', 'cash', 'amount', 'permission', 'total', 'changed balance', 'short cash', 'precision'])(
-      'refuses a changed counter wallet %s before stock or payment', async scenario => {
-        const { transaction } = walletFixture({ balance: scenario === 'changed balance' ? 69 : 70 });
-        const data = makeSaleData({
-          sales_total: scenario === 'total' ? 199 : 200, partial_balance: 200, partial_check: true,
-          wallet_check: true, customer_current_balance: 70, payment_mode: 'Wallet, Cash',
-          counter_wallet: { available: 70, amount: scenario === 'amount' ? 71 : 70, remaining: 130,
-            currency: scenario === 'currency' ? 'USD' : 'INR', digits: 2 },
-          multi_payment: { Wallet: 70, Cash: scenario === 'cash' ? 129 : 130 },
-          ...(scenario === 'short cash' ? { cash_received: 129 } : scenario === 'precision' ? { cash_received: 130.001 } : {}),
+    test.each(['currency', 'history'])(
+      'explains the %s hold only on explicit tender review',
+      async (reason) => {
+        const { transaction, customers } = walletFixture({ conflict: reason === 'currency' });
+        const data = makeSaleData({ sales_total: 200 });
+        const customer = { _id: data.customer_id, balance: 300 };
+        mockCustomerRepositoryInstance.findById.mockResolvedValue(customer);
+        if (reason === 'history')
+          customers.findOne.mockResolvedValue({ ...customer, wallet_history: { entries: 4 } });
+        const context = makeContext({
+          counterCheckout: true,
+          branchSettings: { currency: 'INR', cash_register_enable: false },
         });
-        const result = await salesService.processSale(data, '', 'Add', makeContext({
-          counterCheckout: true, reviewCounterWallet: scenario !== 'permission', branchSettings: { currency: 'INR', cash_register_enable: false },
-        }));
-        expect(result.status).toBe(false);
-        expect(result.message).toMatch(/wallet|cash received/i);
-        expect(salesRepository.create).not.toHaveBeenCalled();
-        expect(mockItemRepositoryInstance.deductStockIfAvailable).not.toHaveBeenCalled();
+        const scan = await salesService.previewSale(data, {
+          ...context,
+          counterWalletPreview: 'available',
+        });
+        expect(scan.data.walletIssue).toBeUndefined();
+        expect(transaction.findOne).not.toHaveBeenCalled();
+        const review = await salesService.previewSale(data, {
+          ...context,
+          counterWalletPreview: 'review',
+        });
+        expect(review.data).toMatchObject({
+          wallet: null,
+          walletIssue: reason,
+          walletReview: true,
+        });
         expect(transaction.insertOne).not.toHaveBeenCalled();
+        expect(customers.updateOne).not.toHaveBeenCalled();
+      }
+    );
+
+    test.each([70, 300])(
+      'checks wallet %i only when opening tender and saves the exact reviewed split',
+      async (balance) => {
+        const { transaction } = walletFixture({ balance });
+        const data = makeSaleData({ sales_total: 200 });
+        mockCustomerRepositoryInstance.findById.mockResolvedValue({
+          _id: data.customer_id,
+          balance,
+        });
+        const context = makeContext({
+          counterCheckout: true,
+          branchSettings: { currency: 'INR', cash_register_enable: false },
+        });
+        const price = await salesService.previewSale(data, {
+          ...context,
+          counterWalletPreview: 'available',
+        });
+        expect(price.status || price.message).toBe(true);
+        expect(price.data.walletReview).toBe(true);
+        expect(price.data.wallet).toBeUndefined();
+        expect(transaction.findOne).not.toHaveBeenCalled();
+        const review = await salesService.previewSale(data, {
+          ...context,
+          counterWalletPreview: 'review',
+        });
+        const amount = Math.min(balance, 200);
+        const remaining = 200 - amount;
+        expect(review.data.wallet).toEqual({
+          available: balance,
+          amount,
+          remaining,
+          currency: 'INR',
+          digits: 2,
+        });
+        const multi_payment = remaining ? { Wallet: amount, Cash: remaining } : { Wallet: amount };
+        const result = await salesService.processSale(
+          {
+            ...data,
+            ...(remaining ? { cash_received: 200 } : {}),
+            counter_wallet: review.data.wallet,
+            wallet_check: true,
+            customer_current_balance: balance,
+            partial_balance: 200,
+            partial_check: true,
+            payment_mode: Object.keys(multi_payment).join(', '),
+            multi_payment,
+          },
+          '',
+          'Add',
+          { ...context, reviewCounterWallet: true }
+        );
+        expect(result).toMatchObject({
+          status: true,
+          data: { customer_balance: balance - amount },
+        });
+        expect(salesRepository.create.mock.calls[0][0]).toMatchObject({
+          payment_status: 'Paid',
+          wallet_amount: amount,
+          payment_pending: 0,
+          multi_payment,
+          ...(remaining ? { cash_received: 200, change_due: 70 } : {}),
+        });
+        expect(transaction.insertOne).toHaveBeenCalledTimes(1);
+        expect(transaction.insertOne).toHaveBeenCalledWith(
+          expect.objectContaining({
+            amount,
+            type: 'out',
+            wallet_unit_v1: true,
+            currencyCode: 'INR',
+          })
+        );
+      }
+    );
+
+    test.each([
+      'currency',
+      'cash',
+      'amount',
+      'permission',
+      'total',
+      'changed balance',
+      'short cash',
+      'precision',
+    ])('refuses a changed counter wallet %s before stock or payment', async (scenario) => {
+      const { transaction } = walletFixture({ balance: scenario === 'changed balance' ? 69 : 70 });
+      const data = makeSaleData({
+        sales_total: scenario === 'total' ? 199 : 200,
+        partial_balance: 200,
+        partial_check: true,
+        wallet_check: true,
+        customer_current_balance: 70,
+        payment_mode: 'Wallet, Cash',
+        counter_wallet: {
+          available: 70,
+          amount: scenario === 'amount' ? 71 : 70,
+          remaining: 130,
+          currency: scenario === 'currency' ? 'USD' : 'INR',
+          digits: 2,
+        },
+        multi_payment: { Wallet: 70, Cash: scenario === 'cash' ? 129 : 130 },
+        ...(scenario === 'short cash'
+          ? { cash_received: 129 }
+          : scenario === 'precision'
+            ? { cash_received: 130.001 }
+            : {}),
       });
+      const result = await salesService.processSale(
+        data,
+        '',
+        'Add',
+        makeContext({
+          counterCheckout: true,
+          reviewCounterWallet: scenario !== 'permission',
+          branchSettings: { currency: 'INR', cash_register_enable: false },
+        })
+      );
+      expect(result.status).toBe(false);
+      expect(result.message).toMatch(/wallet|cash received/i);
+      expect(salesRepository.create).not.toHaveBeenCalled();
+      expect(mockItemRepositoryInstance.deductStockIfAvailable).not.toHaveBeenCalled();
+      expect(transaction.insertOne).not.toHaveBeenCalled();
+    });
 
     test('a partial wallet debit preserves the remaining amount due', async () => {
       const { transaction } = walletFixture({ balance: 70 });
-      const result = await salesService.processSale(makeSaleData({
-        partial_check: 'true', partial_balance: '70', wallet_check: true, customer_current_balance: '70',
-      }), '', 'Add', makeContext({ branchSettings: { currency: 'INR' } }));
+      const result = await salesService.processSale(
+        makeSaleData({
+          partial_check: 'true',
+          partial_balance: '70',
+          wallet_check: true,
+          customer_current_balance: '70',
+        }),
+        '',
+        'Add',
+        makeContext({ branchSettings: { currency: 'INR' } })
+      );
       expect(result.data.customer_balance).toBe(0);
-      expect(salesRepository.create.mock.calls[0][0]).toMatchObject({ wallet_amount: 70, payment_pending: 130 });
-      expect(transaction.insertOne).toHaveBeenCalledWith(expect.objectContaining({ amount: 70, pending: 130 }));
+      expect(salesRepository.create.mock.calls[0][0]).toMatchObject({
+        wallet_amount: 70,
+        payment_pending: 130,
+      });
+      expect(transaction.insertOne).toHaveBeenCalledWith(
+        expect.objectContaining({ amount: 70, pending: 130 })
+      );
     });
 
-    test.each(['entry', 'balance'])('a failed %s posting after save warns against repeating payment', async failure => {
-      const { transaction, customers } = walletFixture();
-      if (failure === 'entry') transaction.insertOne.mockRejectedValueOnce(new Error('offline'));
-      else customers.updateOne.mockResolvedValueOnce({ matchedCount: 0 });
-      const result = await salesService.processSale(makeSaleData({
-        partial_check: 'true', partial_balance: '200', wallet_check: 'true', customer_current_balance: '300',
-      }), '', 'Add', makeContext({ branchSettings: { currency: 'INR' } }));
-      expect(result).toMatchObject({ status: false, stockUncertain: true, message: expect.stringContaining('Do not take payment again') });
-      expect(salesRepository.create).toHaveBeenCalledTimes(1);
-      expect(transaction.insertOne).toHaveBeenCalledTimes(1);
-      if (failure === 'entry') expect(customers.updateOne).not.toHaveBeenCalled();
-    });
+    test.each(['entry', 'balance'])(
+      'a failed %s posting after save warns against repeating payment',
+      async (failure) => {
+        const { transaction, customers } = walletFixture();
+        if (failure === 'entry') transaction.insertOne.mockRejectedValueOnce(new Error('offline'));
+        else customers.updateOne.mockResolvedValueOnce({ matchedCount: 0 });
+        const result = await salesService.processSale(
+          makeSaleData({
+            partial_check: 'true',
+            partial_balance: '200',
+            wallet_check: 'true',
+            customer_current_balance: '300',
+          }),
+          '',
+          'Add',
+          makeContext({ branchSettings: { currency: 'INR' } })
+        );
+        expect(result).toMatchObject({
+          status: false,
+          stockUncertain: true,
+          message: expect.stringContaining('Do not take payment again'),
+        });
+        expect(salesRepository.create).toHaveBeenCalledTimes(1);
+        expect(transaction.insertOne).toHaveBeenCalledTimes(1);
+        if (failure === 'entry') expect(customers.updateOne).not.toHaveBeenCalled();
+      }
+    );
 
     test('holding a basket never spends a selected wallet', async () => {
       const { transaction, customers } = walletFixture();
-      const result = await salesService.processSale(makeSaleData({
-        partial_check: 'true', partial_balance: '200', wallet_check: 'true', customer_current_balance: '300',
-      }), '', 'Hold', makeContext({ branchSettings: { currency: 'INR' } }));
+      const result = await salesService.processSale(
+        makeSaleData({
+          partial_check: 'true',
+          partial_balance: '200',
+          wallet_check: 'true',
+          customer_current_balance: '300',
+        }),
+        '',
+        'Hold',
+        makeContext({ branchSettings: { currency: 'INR' } })
+      );
       expect(result.status).toBe(true);
       expect(transaction.insertOne).not.toHaveBeenCalled();
       expect(customers.updateOne).not.toHaveBeenCalled();
@@ -3241,15 +3488,27 @@ describe('SalesService', () => {
         wallet_check: 'true',
         customer_current_balance: '300',
       });
-      const result = await salesService.processSale(data, '', 'Add', makeContext({ branchSettings: { currency: 'INR' } }));
+      const result = await salesService.processSale(
+        data,
+        '',
+        'Add',
+        makeContext({ branchSettings: { currency: 'INR' } })
+      );
       expect(result.status).toBe(true);
       expect(salesRepository.create.mock.calls[0][0].wallet_amount).toBe(200);
       expect(result.data.customer_balance).toBe(100);
-      expect(transaction.insertOne).toHaveBeenCalledWith(expect.objectContaining({
-        currencyCode: 'INR', currencyDigits: 2, amount: 200, type: 'out',
-      }));
-      expect(customers.updateOne).toHaveBeenCalledWith(expect.objectContaining({ balance: 300 }),
-        expect.objectContaining({ $set: expect.objectContaining({ balance: 100 }) }));
+      expect(transaction.insertOne).toHaveBeenCalledWith(
+        expect.objectContaining({
+          currencyCode: 'INR',
+          currencyDigits: 2,
+          amount: 200,
+          type: 'out',
+        })
+      );
+      expect(customers.updateOne).toHaveBeenCalledWith(
+        expect.objectContaining({ balance: 300 }),
+        expect.objectContaining({ $set: expect.objectContaining({ balance: 100 }) })
+      );
     });
   });
 
@@ -3440,26 +3699,42 @@ describe('SalesService', () => {
       [{ currencyCode: 'USD', currencyDigits: 8 }, 'USD', 2],
       [{ currencyCode: 'invalid', currencyDigits: -1 }, '', undefined],
       [{}, '', undefined],
-    ])('keeps the recorded denomination on the parked list and review %j', async (fields, code, digits) => {
-      salesRepository.aggregate.mockResolvedValue([{ _id: BRANCH_ID, ...fields, sales_total: 15.005 }]);
-      const options = { branchId: BRANCH_ID, licenseId: LICENSE_ID, holdOnly: true };
-      for (const query of [{ holdBefore: '' }, { holdId: String(BRANCH_ID) }]) {
-        const [row] = await salesService.getLatestSales({ ...options, ...query });
-        expect(row.currencyCode).toBe(code);
-        expect(row.currencyDigits).toBe(digits);
-        expect(row.total_amount).toBe(15.005);
+    ])(
+      'keeps the recorded denomination on the parked list and review %j',
+      async (fields, code, digits) => {
+        salesRepository.aggregate.mockResolvedValue([
+          { _id: BRANCH_ID, ...fields, sales_total: 15.005 },
+        ]);
+        const options = { branchId: BRANCH_ID, licenseId: LICENSE_ID, holdOnly: true };
+        for (const query of [{ holdBefore: '' }, { holdId: String(BRANCH_ID) }]) {
+          const [row] = await salesService.getLatestSales({ ...options, ...query });
+          expect(row.currencyCode).toBe(code);
+          expect(row.currencyDigits).toBe(digits);
+          expect(row.total_amount).toBe(15.005);
+        }
+        const [recent] = await salesService.getLatestSales(options);
+        expect(recent).not.toHaveProperty('currencyCode');
+        expect(recent).not.toHaveProperty('currencyDigits');
       }
-      const [recent] = await salesService.getLatestSales(options);
-      expect(recent).not.toHaveProperty('currencyCode');
-      expect(recent).not.toHaveProperty('currencyDigits');
-    });
+    );
 
     test('seller attribution is name only on an enabled exact hold preview', async () => {
-      const options = { branchId: BRANCH_ID, licenseId: LICENSE_ID, holdOnly: true, showSeller: true };
+      const options = {
+        branchId: BRANCH_ID,
+        licenseId: LICENSE_ID,
+        holdOnly: true,
+        showSeller: true,
+      };
       const preview = { ...options, holdId: BRANCH_ID };
       const sale = {
-        _id: BRANCH_ID, sellerBranch: [{ _id: BRANCH_ID }],
-        salesperson_credit: { id: 'private-id', code: 'private-code', name: '  Mei 林  ', cashier: 'private-cashier' },
+        _id: BRANCH_ID,
+        sellerBranch: [{ _id: BRANCH_ID }],
+        salesperson_credit: {
+          id: 'private-id',
+          code: 'private-code',
+          name: '  Mei 林  ',
+          cashier: 'private-cashier',
+        },
       };
       salesRepository.aggregate.mockResolvedValue([sale]);
       const [result] = await salesService.getLatestSales(preview);
@@ -3469,26 +3744,46 @@ describe('SalesService', () => {
       const lookup = stages().at(-1).$lookup;
       expect(lookup.from).toBe('branches');
       expect(lookup.pipeline[0].$match).toEqual({
-        _id: expect.anything(), license: LICENSE_ID, sales_team_enable: true,
+        _id: expect.anything(),
+        license: LICENSE_ID,
+        sales_team_enable: true,
       });
       expect(String(lookup.pipeline[0].$match._id)).toBe(BRANCH_ID);
-      for (const request of [options, { ...options, holdBefore: '' }, { ...preview, showSeller: false }]) {
+      for (const request of [
+        options,
+        { ...options, holdBefore: '' },
+        { ...preview, showSeller: false },
+      ]) {
         const [row] = await salesService.getLatestSales(request);
         expect(row).not.toHaveProperty('seller_name');
-        expect(stages().some(stage => stage.$lookup?.from === 'branches')).toBe(false);
+        expect(stages().some((stage) => stage.$lookup?.from === 'branches')).toBe(false);
       }
       await salesService.getLatestSales(preview, { forCash: true });
-      expect(stages().some(stage => stage.$lookup?.from === 'branches')).toBe(false);
-      for (const change of [{ sellerBranch: [] }, { salesperson_credit: { id: '', name: 'Unassigned' } }]) {
+      expect(stages().some((stage) => stage.$lookup?.from === 'branches')).toBe(false);
+      for (const change of [
+        { sellerBranch: [] },
+        { salesperson_credit: { id: '', name: 'Unassigned' } },
+      ]) {
         salesRepository.aggregate.mockResolvedValue([{ ...sale, ...change }]);
         expect((await salesService.getLatestSales(preview))[0]).not.toHaveProperty('seller_name');
       }
     });
 
     test('only a scoped exact hold preview includes display fields for each line', async () => {
-      const item = { item_name: 'Tea', item_unit: 'Pc', item_quantity: '2', total_amount: 18, cost: 3 };
+      const item = {
+        item_name: 'Tea',
+        item_unit: 'Pc',
+        item_quantity: '2',
+        total_amount: 18,
+        cost: 3,
+      };
       salesRepository.aggregate.mockResolvedValue([
-        { _id: BRANCH_ID, items: [item], sales_description: '  Collect Friday ', payment_description: 'Private' },
+        {
+          _id: BRANCH_ID,
+          items: [item],
+          sales_description: '  Collect Friday ',
+          payment_description: 'Private',
+        },
       ]);
       const options = { branchId: BRANCH_ID, licenseId: LICENSE_ID, holdOnly: true };
       const [summary] = await salesService.getLatestSales(options);
@@ -3504,8 +3799,15 @@ describe('SalesService', () => {
       expect(pipeline[0].$match.$or).toHaveLength(2);
       expect(preview.sale_note).toBe('Collect Friday');
       expect(preview).not.toHaveProperty('payment_description');
-      expect(preview.items).toEqual([{ item_name: 'Tea', item_unit: 'Pc', item_quantity: 2, total_amount: 18 }]);
-      for (const override of [{ holdId: '' }, { holdId: [] }, { branchId: null }, { licenseId: null }]) {
+      expect(preview.items).toEqual([
+        { item_name: 'Tea', item_unit: 'Pc', item_quantity: 2, total_amount: 18 },
+      ]);
+      for (const override of [
+        { holdId: '' },
+        { holdId: [] },
+        { branchId: null },
+        { licenseId: null },
+      ]) {
         expect(await salesService.getLatestSales({ ...options, holdId, ...override })).toEqual([]);
       }
       expect(salesRepository.aggregate).toHaveBeenCalledTimes(2);
@@ -3556,12 +3858,28 @@ describe('SalesService', () => {
       const sale = {
         sales_id: 'H-105',
         items: [
-          { item_name: 'Tea', item_sku: '0001250', sale_inline_discount_value: 1.25, sale_inline_discount_pervalue: 8 },
-          { item_name: 'Tea', item_sku: 'Tea+B.', barcode_id: '000125', sale_inline_discount_pervalue: 20, supplier_id: 'private' },
+          {
+            item_name: 'Tea',
+            item_sku: '0001250',
+            sale_inline_discount_value: 1.25,
+            sale_inline_discount_pervalue: 8,
+          },
+          {
+            item_name: 'Tea',
+            item_sku: 'Tea+B.',
+            barcode_id: '000125',
+            sale_inline_discount_pervalue: 20,
+            supplier_id: 'private',
+          },
         ],
       };
       salesRepository.aggregate.mockResolvedValue([sale]);
-      const options = { branchId: BRANCH_ID, licenseId: LICENSE_ID, holdOnly: true, holdBefore: '' };
+      const options = {
+        branchId: BRANCH_ID,
+        licenseId: LICENSE_ID,
+        holdOnly: true,
+        holdBefore: '',
+      };
       const [hit] = await salesService.getLatestSales({ ...options, holdSearch: '000125' });
       expect(hit).toMatchObject({ matched_item: 'Tea', matched_code: '000125' });
       expect(hit).not.toHaveProperty('items');
@@ -3579,7 +3897,11 @@ describe('SalesService', () => {
       expect(detail.items[1].discountPercent).toBe(20);
       expect(JSON.stringify(hit)).not.toContain('discount');
       expect(JSON.stringify(detail)).not.toContain('private');
-      const [classic] = await salesService.getLatestSales({ ...options, holdBefore: undefined, holdSearch: '000125' });
+      const [classic] = await salesService.getLatestSales({
+        ...options,
+        holdBefore: undefined,
+        holdSearch: '000125',
+      });
       expect(classic).not.toHaveProperty('matched_code');
       expect(classic).not.toHaveProperty('items');
     });
@@ -3591,8 +3913,16 @@ describe('SalesService', () => {
         sales_description: 'Private note',
       };
       salesRepository.aggregate.mockResolvedValue([sale, { ...sale, customer_name: 'A+B.' }]);
-      const options = { branchId: BRANCH_ID, licenseId: LICENSE_ID, holdOnly: true, holdBefore: '' };
-      const [item, customer] = await salesService.getLatestSales({ ...options, holdSearch: ' A+B. ' });
+      const options = {
+        branchId: BRANCH_ID,
+        licenseId: LICENSE_ID,
+        holdOnly: true,
+        holdBefore: '',
+      };
+      const [item, customer] = await salesService.getLatestSales({
+        ...options,
+        holdSearch: ' A+B. ',
+      });
       const [first] = salesRepository.aggregate.mock.calls[0][0];
       expect(first.$match.$and[0].$or).toContainEqual({
         'items.item_name': { $regex: 'A\\+B\\.', $options: 'i' },

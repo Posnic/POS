@@ -134,8 +134,17 @@ class QuoteRepository extends BaseModel {
       if (!wall) return { status: false, data: null, message: 'Branch ID not found' };
 
       // A Classic create never inherits the counter's trusted pricing fields.
-      if (!id && !context.counterQuote && !context.askPosnicAction && Object.hasOwn(data, 'idempotencyKey')) {
-        requestId = require('../services/classic-document-request').requestId(wall, context.userId, data.idempotencyKey);
+      if (
+        !id &&
+        !context.counterQuote &&
+        !context.askPosnicAction &&
+        Object.hasOwn(data, 'idempotencyKey')
+      ) {
+        requestId = require('../services/classic-document-request').requestId(
+          wall,
+          context.userId,
+          data.idempotencyKey
+        );
         if (!requestId) return { status: false, data: null, message: 'Invalid quotation request.' };
         revision = require('../utils/order-request-fingerprint')(data);
         const ledger = await this.getCollection(this.collectionName);
@@ -147,12 +156,16 @@ class QuoteRepository extends BaseModel {
           if (!saved) return null;
           if (saved.counter_removed || saved.classic_revision !== revision)
             return {
-              status: false, data: null, message: 'Check the original quotation before saving again.',
+              status: false,
+              data: null,
+              message: 'Check the original quotation before saving again.',
               code: saved.counter_removed ? 'QUOTE_REQUEST_REMOVED' : 'QUOTE_REQUEST_CONFLICT',
               number: saved.counter_removed ? undefined : saved.quote_id,
             };
           return {
-            status: true, data: { id: String(requestId), quote_id: saved.quote_id }, message: 'Quote saved',
+            status: true,
+            data: { id: String(requestId), quote_id: saved.quote_id },
+            message: 'Quote saved',
           };
         };
         const previous = await recover();
@@ -173,16 +186,20 @@ class QuoteRepository extends BaseModel {
       /* Money authority (QUOTATION_MODULE_DESIGN rule 4) lives in
          document-math.computeTotals, shared with invoices. */
       const basket = requestId && Object.hasOwn(data, 'basket_line_totals');
-      const money = basket ? docMath.basketTotals(parsed.lines, data) : docMath.computeTotals({
-        lines: parsed.lines,
-        charges: this._normalizeCharges(data.charges),
-        discount: markup ? null : data.discount,
-        clientTotal: data.total,
-        clientTaxTotal: data.tax_total,
-      });
+      const money = basket
+        ? docMath.basketTotals(parsed.lines, data)
+        : docMath.computeTotals({
+            lines: parsed.lines,
+            charges: this._normalizeCharges(data.charges),
+            discount: markup ? null : data.discount,
+            clientTotal: data.total,
+            clientTaxTotal: data.tax_total,
+          });
       if (!money || (basket && markup)) {
         return {
-          status: false, code: 'QUOTE_BASKET_MISMATCH', data: null,
+          status: false,
+          code: 'QUOTE_BASKET_MISMATCH',
+          data: null,
           message: 'The quotation cannot match this cart. Your cart is unchanged.',
         };
       }
@@ -272,8 +289,13 @@ class QuoteRepository extends BaseModel {
             { _id: wall.branch_id, ...(wall.license ? { license: wall.license } : {}) },
             {
               projection: {
-                currency: 1, currencyCode: 1, currencyDigits: 1,
-                currency_code: 1, currency_digits: 1, currency_text: 1, currency_type: 1,
+                currency: 1,
+                currencyCode: 1,
+                currencyDigits: 1,
+                currency_code: 1,
+                currency_digits: 1,
+                currency_text: 1,
+                currency_type: 1,
                 quote_default_payment_method: 1,
                 quote_default_bank_details: 1,
                 quote_default_terms: 1,
@@ -570,11 +592,21 @@ class QuoteRepository extends BaseModel {
     const branches = await this.getCollection('branches');
     const branch = await branches.findOne(
       { _id: wall.branch_id, ...(wall.license ? { license: wall.license } : {}) },
-      { projection: { currency: 1, currencyCode: 1, currencyDigits: 1, currency_code: 1,
-        currency_digits: 1, currency_text: 1, currency_type: 1 } }
+      {
+        projection: {
+          currency: 1,
+          currencyCode: 1,
+          currencyDigits: 1,
+          currency_code: 1,
+          currency_digits: 1,
+          currency_text: 1,
+          currency_type: 1,
+        },
+      }
     );
     return require('../services/quote-review').matchesCurrency(
-      doc, require('../utils/currency').counterPolicy(branch || {})
+      doc,
+      require('../utils/currency').counterPolicy(branch || {})
     );
   }
 

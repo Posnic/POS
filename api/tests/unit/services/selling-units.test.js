@@ -7,7 +7,9 @@ const pipe = {
 };
 
 test('a held box and its reversal preserve all nine stock decimals', () => {
-  const line = { unit_conversion: { unit: 'Box', base_unit: 'kg', factor: 0.45359237, whole_units: true } };
+  const line = {
+    unit_conversion: { unit: 'Box', base_unit: 'kg', factor: 0.45359237, whole_units: true },
+  };
   const change = units.stockChange(line, 1, 2);
   const forward = netChanges([{ item_id: 'a', stock_quantity: change, process: 'add' }]).get('a');
   expect(stockUnits(forward)).toBe(-0.45359237);
@@ -100,18 +102,27 @@ test('refund quantities use the purchased conversion and selected quantity', () 
   expect(units.returnUnit({ ...line, item_unit: 'Pc' })).toEqual({ unit: 'Pc' });
   expect(units.returnUnit({ item_unit: 'qty' })).toEqual({});
   expect(units.returnUnit({ item_unit: 'kg', item_quantity: 0.5 })).toEqual({ unit: 'kg' });
-  expect(units.returnUnit({ ...line, unit_conversion: { ...unit_conversion, factor: 0 } }))
-    .toEqual({ unit: 'ft' });
+  expect(units.returnUnit({ ...line, unit_conversion: { ...unit_conversion, factor: 0 } })).toEqual(
+    { unit: 'ft' }
+  );
 });
 
 test('held pack validation agrees for previews and hydrated lines and checks the current factor', () => {
-  const { validParkedLines, matchesParkedMeasurement } = require('../../../src/helpers/counter-measurement');
+  const {
+    validParkedLines,
+    matchesParkedMeasurement,
+  } = require('../../../src/helpers/counter-measurement');
   const piece = {
-    item_id: 'product', line_id: 'pack_a', item_quantity: 1, item_unit: 'Pc',
+    item_id: 'product',
+    line_id: 'pack_a',
+    item_quantity: 1,
+    item_unit: 'Pc',
     unit_conversion: { unit: 'Pc', base_unit: 'Pc', factor: 1, whole_units: true },
   };
   const box = {
-    ...piece, line_id: 'pack_b', item_unit: 'Box',
+    ...piece,
+    line_id: 'pack_b',
+    item_unit: 'Box',
     unit_conversion: { ...piece.unit_conversion, unit: 'Box', factor: 6 },
   };
   const product = { unit: 'Pc', selling_units: [{ unit: 'Box', price: 210, factor: 6 }] };
@@ -119,7 +130,9 @@ test('held pack validation agrees for previews and hydrated lines and checks the
     expect(validParkedLines([piece, line])).toBe(true);
     expect(matchesParkedMeasurement(line, product)).toBe(true);
     expect(matchesParkedMeasurement(line, { ...product, selling_units: [] })).toBe(false);
-    expect(matchesParkedMeasurement(line, { ...product, item_weight_machine_based: true })).toBe(false);
+    expect(matchesParkedMeasurement(line, { ...product, item_weight_machine_based: true })).toBe(
+      false
+    );
   }
   product.selling_units[0].factor = 5;
   expect(matchesParkedMeasurement(box, product)).toBe(false);

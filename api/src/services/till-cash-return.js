@@ -13,38 +13,75 @@ async function walletReview(db, sale, digits) {
   const { toMinor, fromMinor } = require('../utils/currency');
   const policy = { currencyDigits: digits };
   const split = sale.multi_payment;
-  if (!split || typeof split !== 'object' || Array.isArray(split) ||
-      Object.keys(split).some(method => !['Cash', 'Wallet'].includes(method)) ||
-      sale.sale_process !== 'Add' || sale.payment_status !== 'Paid' || sale.payment_pending ||
-      sale.items_return?.length || sale.return_refund_transactions?.length ||
-      sale.refund_reconciliation_pending || sale.return_refund_lock || sale.register_review_required ||
-      sale.payment_correction_pending || sale.hold_edit_pending || sale.del_status || sale.is_deleted ||
-      !['Wallet', 'Cash, Wallet', 'Wallet, Cash'].includes(sale.payment_mode)) return;
-  const exact = value => Number.isFinite(value) && value > 0 &&
-    fromMinor(toMinor(value, policy), policy) === value;
+  if (
+    !split ||
+    typeof split !== 'object' ||
+    Array.isArray(split) ||
+    Object.keys(split).some((method) => !['Cash', 'Wallet'].includes(method)) ||
+    sale.sale_process !== 'Add' ||
+    sale.payment_status !== 'Paid' ||
+    sale.payment_pending ||
+    sale.items_return?.length ||
+    sale.return_refund_transactions?.length ||
+    sale.refund_reconciliation_pending ||
+    sale.return_refund_lock ||
+    sale.register_review_required ||
+    sale.payment_correction_pending ||
+    sale.hold_edit_pending ||
+    sale.del_status ||
+    sale.is_deleted ||
+    !['Wallet', 'Cash, Wallet', 'Wallet, Cash'].includes(sale.payment_mode)
+  )
+    return;
+  const exact = (value) =>
+    Number.isFinite(value) && value > 0 && fromMinor(toMinor(value, policy), policy) === value;
   try {
-    if (!exact(sale.sales_total) || !exact(split.Wallet) || split.Wallet !== sale.wallet_amount) return;
+    if (!exact(sale.sales_total) || !exact(split.Wallet) || split.Wallet !== sale.wallet_amount)
+      return;
     const mixed = Object.hasOwn(split, 'Cash');
     if (mixed !== (sale.payment_mode !== 'Wallet') || (mixed && !exact(split.Cash))) return;
-    if (toMinor(split.Wallet, policy) + toMinor(mixed ? split.Cash : 0, policy) !== toMinor(sale.sales_total, policy))
+    if (
+      toMinor(split.Wallet, policy) + toMinor(mixed ? split.Cash : 0, policy) !==
+      toMinor(sale.sales_total, policy)
+    )
       return;
   } catch {
     return;
   }
   // Never infer the original unit from the current branch or count a second
   // sale-linked entry as independent credit. A missing stamp needs review.
-  const entries = await db.collection('transaction').find(
-    { license: sale.license, branch_id: sale.branch_id, sale_id: sale._id },
-    { projection: { customer_id: 1, type: 1, amount: 1, pending: 1, sale_total: 1,
-      wallet_unit_v1: 1, currencyCode: 1, currencyDigits: 1 } }
-  ).limit(2).toArray();
+  const entries = await db
+    .collection('transaction')
+    .find(
+      { license: sale.license, branch_id: sale.branch_id, sale_id: sale._id },
+      {
+        projection: {
+          customer_id: 1,
+          type: 1,
+          amount: 1,
+          pending: 1,
+          sale_total: 1,
+          wallet_unit_v1: 1,
+          currencyCode: 1,
+          currencyDigits: 1,
+        },
+      }
+    )
+    .limit(2)
+    .toArray();
   if (!entries.length) return { walletCheck: 'missing' };
   const [debit] = entries;
-  if (entries.length !== 1 || debit.type !== 'out' || debit.amount !== split.Wallet ||
-      String(debit.customer_id) !== String(sale.customer_id) ||
-      debit.sale_total !== sale.sales_total || debit.wallet_unit_v1 !== true ||
-      debit.currencyCode !== (sale.currencyCode || sale.currency_code) ||
-      debit.currencyDigits !== digits) return;
+  if (
+    entries.length !== 1 ||
+    debit.type !== 'out' ||
+    debit.amount !== split.Wallet ||
+    String(debit.customer_id) !== String(sale.customer_id) ||
+    debit.sale_total !== sale.sales_total ||
+    debit.wallet_unit_v1 !== true ||
+    debit.currencyCode !== (sale.currencyCode || sale.currency_code) ||
+    debit.currencyDigits !== digits
+  )
+    return;
   if (debit.pending === 1) return { walletCheck: 'pending' };
   if (debit.pending !== 0) return;
   const methods = [{ method: 'Wallet', amount: split.Wallet }];
@@ -115,42 +152,77 @@ module.exports = async function tillCashReturn(req, res, context) {
     (await db
       .collection('loyalty_ledger')
       .findOne({ license, sale_id: sale._id }, { projection: { _id: 1 } }));
-  const wallet = !points && sale.customer_id && sale.wallet_amount > 0 &&
+  const wallet =
+    !points &&
+    sale.customer_id &&
+    sale.wallet_amount > 0 &&
     sales.canReviewCounterWallet(req.user, context.branch);
   async function verifyWalletAccess() {
-    const user = await db.collection('users').findOne({
-      _id: sale.user_id, license, activate: true, is_deleted: { $ne: true },
-    }, { projection: { usertype: 1, access: 1, branch_id: 1, branch_access: 1 } });
-    if (!user || !(String(user.branch_id) === String(branchId) ||
-        user.branch_access?.some(entry => String(entry.branch_id) === String(branchId))) ||
-        !sales.canReviewCounterWallet(user, context.branch) || user.access?.sales?.write !== true ||
-        user.access?.customer?.read === false || Number(user.access?.pos?.refund_max_amount) > 0 ||
-        !require('../utils/pos-permission.util').canPos(user, 'refund'))
+    const user = await db.collection('users').findOne(
+      {
+        _id: sale.user_id,
+        license,
+        activate: true,
+        is_deleted: { $ne: true },
+      },
+      { projection: { usertype: 1, access: 1, branch_id: 1, branch_access: 1 } }
+    );
+    if (
+      !user ||
+      !(
+        String(user.branch_id) === String(branchId) ||
+        user.branch_access?.some((entry) => String(entry.branch_id) === String(branchId))
+      ) ||
+      !sales.canReviewCounterWallet(user, context.branch) ||
+      user.access?.sales?.write !== true ||
+      user.access?.customer?.read === false ||
+      Number(user.access?.pos?.refund_max_amount) > 0 ||
+      !require('../utils/pos-permission.util').canPos(user, 'refund')
+    )
       throw Object.assign(new Error('Review refund access.'), { statusCode: 403 });
   }
   const pending = sale.refund_reconciliation_pending;
   const last = sale.return_refund_transactions?.at(-1);
-  const originalActor = wallet && pending?.wallet_ready === true &&
+  const originalActor =
+    wallet &&
+    pending?.wallet_ready === true &&
     require('./credit-return').canResume(sale, sale.user_id) &&
-    last?.return_id === pending.return_id && validId(last.till_request_id) &&
+    last?.return_id === pending.return_id &&
+    validId(last.till_request_id) &&
     String(last.created_by) === input.expectedUser;
-  const sameShift = row => String(row.cashregister_id || '') === String(register?._id || '');
-  const earlier = row => require('./credit-return').earlierShift(db, sale, row, register?._id, context.deviceId);
-  const priorShift = originalActor && !sameShift(last) && await earlier(last);
+  const sameShift = (row) => String(row.cashregister_id || '') === String(register?._id || '');
+  const earlier = (row) =>
+    require('./credit-return').earlierShift(db, sale, row, register?._id, context.deviceId);
+  const priorShift = originalActor && !sameShift(last) && (await earlier(last));
   const recoverable = originalActor && (sameShift(last) || priorShift);
   if (input.finishWallet !== undefined) {
-    if (operation !== 'record' || byNumber || !recoverable || input.finishWallet !== last.till_request_id ||
-        input.revision !== revision || input.lines !== undefined ||
-        (input.earlierShift === true) !== priorShift ||
-        (priorShift && input.walletAmount !== last.refund_allocation.Wallet)) return res.sendStatus(409);
+    if (
+      operation !== 'record' ||
+      byNumber ||
+      !recoverable ||
+      input.finishWallet !== last.till_request_id ||
+      input.revision !== revision ||
+      input.lines !== undefined ||
+      (input.earlierShift === true) !== priorShift ||
+      (priorShift && input.walletAmount !== last.refund_allocation.Wallet)
+    )
+      return res.sendStatus(409);
     try {
       await verifyWalletAccess();
-      const data = await require('../helpers/customer-wallet').withWalletWrite(license, sale.customer_id, () =>
-        require('./credit-return').finishReturn(db, {
-          saleId: sale._id, license, branchId, requestId: input.finishWallet,
-          actor: sale.user_id, registerId: register?._id,
-          ...(priorShift && { earlierDevice: context.deviceId }),
-        }));
+      const data = await require('../helpers/customer-wallet').withWalletWrite(
+        license,
+        sale.customer_id,
+        () =>
+          require('./credit-return').finishReturn(db, {
+            saleId: sale._id,
+            license,
+            branchId,
+            requestId: input.finishWallet,
+            actor: sale.user_id,
+            registerId: register?._id,
+            ...(priorShift && { earlierDevice: context.deviceId }),
+          })
+      );
       await sales.auditRecoveredWalletReturn(req, info.id, data);
       return res.json({ data });
     } catch (error) {
@@ -159,35 +231,63 @@ module.exports = async function tillCashReturn(req, res, context) {
       throw error;
     }
   }
-  if (operation === 'review' && recoverable && input.lines === undefined &&
-      (input.checkRequest === undefined || input.checkRequest === last.till_request_id)) {
-    return res.json({ ...info, unavailable: true, wallet: true, walletRecovery: {
-      requestId: last.till_request_id, reference: last.return_id, amount: last.amount,
-      ...(priorShift && { earlierShift: true, walletAmount: last.refund_allocation.Wallet }),
-    } });
+  if (
+    operation === 'review' &&
+    recoverable &&
+    input.lines === undefined &&
+    (input.checkRequest === undefined || input.checkRequest === last.till_request_id)
+  ) {
+    return res.json({
+      ...info,
+      unavailable: true,
+      wallet: true,
+      walletRecovery: {
+        requestId: last.till_request_id,
+        reference: last.return_id,
+        amount: last.amount,
+        ...(priorShift && { earlierShift: true, walletAmount: last.refund_allocation.Wallet }),
+      },
+    });
   }
-  const allocate = wallet && !sale.return_refund_lock && !sale.refund_reconciliation_pending &&
-    !sale.loyalty_redeem_value && !sale.loyalty_redeem_points && !sale.coupon_code &&
-    !sale.coupon_discount_value && !sale.external_sale &&
-    await require('./credit-return').reviewReturn(db, sale);
+  const allocate =
+    wallet &&
+    !sale.return_refund_lock &&
+    !sale.refund_reconciliation_pending &&
+    !sale.loyalty_redeem_value &&
+    !sale.loyalty_redeem_points &&
+    !sale.coupon_code &&
+    !sale.coupon_discount_value &&
+    !sale.external_sale &&
+    (await require('./credit-return').reviewReturn(db, sale));
   if (allocate) {
     info.wallet = true;
     history.forEach((entry, i) => {
       entry.allocation = sale.return_refund_transactions[i].refund_allocation;
     });
   }
-  const cash = sale.payment_mode === 'Cash' && !sale.wallet_amount &&
-    sale.multi_payment?.Cash === sale.sales_total && Object.keys(sale.multi_payment).length === 1;
+  const cash =
+    sale.payment_mode === 'Cash' &&
+    !sale.wallet_amount &&
+    sale.multi_payment?.Cash === sale.sales_total &&
+    Object.keys(sale.multi_payment).length === 1;
   // Settling a parked sale writes Edit. Only allow that first refund
   // after matching the cashier, unchanged receipt and exact cash posting.
   let processMatches = sale.sale_process === (prior ? 'PartialReturn' : 'Add');
-  const paidHold = sale.counter_hold_paid_at instanceof Date
-    ? +sale.counter_hold_paid_at === +sale.updated_date
-    : register && validId(sale.parked_checkout_attempt);
-  if (!prior && sale.sale_process === 'Edit' && cash && paidHold && sale.idempotency_key &&
-      !sale.parked_checkout_locks?.length &&
-      String(sale.created_by_id) === input.expectedUser && service.plainCashBasket(sale) &&
-      context.settledCounterCash) {
+  const paidHold =
+    sale.counter_hold_paid_at instanceof Date
+      ? +sale.counter_hold_paid_at === +sale.updated_date
+      : register && validId(sale.parked_checkout_attempt);
+  if (
+    !prior &&
+    sale.sale_process === 'Edit' &&
+    cash &&
+    paidHold &&
+    sale.idempotency_key &&
+    !sale.parked_checkout_locks?.length &&
+    String(sale.created_by_id) === input.expectedUser &&
+    service.plainCashBasket(sale) &&
+    context.settledCounterCash
+  ) {
     const settled = await context.settledCounterCash(info.id, true);
     processMatches = !!settled && version(settled) === revision;
   }
@@ -225,11 +325,12 @@ module.exports = async function tillCashReturn(req, res, context) {
     );
     const hit = hits.length === 1 && hits[0];
     const verified =
-      hit && (!sale.wallet_amount || allocate) &&
+      hit &&
+      (!sale.wallet_amount || allocate) &&
       !sale.refund_reconciliation_pending &&
       !sale.return_refund_lock &&
       !sale.register_review_required &&
-      (sameShift(hit) || (allocate && await earlier(hit))) &&
+      (sameShift(hit) || (allocate && (await earlier(hit)))) &&
       sale.items_return?.some((block) => block.returnArray?.returnId === hit.return_id);
     // Allow a new selection only against the same unchanged receipt. A
     // late first attempt still races under the native version/count guard.
@@ -238,19 +339,31 @@ module.exports = async function tillCashReturn(req, res, context) {
     return res.json({
       ...info,
       unavailable: true,
-      ...(verified ? { recorded: { return_id: hit.return_id, return_amount: hit.amount,
-        ...(allocate && { allocation: hit.refund_allocation }),
-        ...(!sameShift(hit) && { earlierShift: true }) } } : {}),
+      ...(verified
+        ? {
+            recorded: {
+              return_id: hit.return_id,
+              return_amount: hit.amount,
+              ...(allocate && { allocation: hit.refund_allocation }),
+              ...(!sameShift(hit) && { earlierShift: true }),
+            },
+          }
+        : {}),
     });
   }
   if (operation === 'review' && input.lines === undefined) {
     if (!eligible) {
       // Paired tills may inspect a verified receipt without gaining write authority.
-      const pairedReceipt = !wallet && !points && sale.customer_id && sale.wallet_amount > 0 &&
-        process.env.POSNIC_SYNC_PAIRED === '1' && sales.canReadCounterWalletReceipt(req.user, context.branch);
+      const pairedReceipt =
+        !wallet &&
+        !points &&
+        sale.customer_id &&
+        sale.wallet_amount > 0 &&
+        process.env.POSNIC_SYNC_PAIRED === '1' &&
+        sales.canReadCounterWalletReceipt(req.user, context.branch);
       const readOnly = syncedCustomer || sale._syncMeta?.src || pairedReceipt;
-      const { payment, walletCheck } = (wallet || pairedReceipt)
-        ? await walletReview(db, sale, sale.currencyDigits) || {} : {};
+      const { payment, walletCheck } =
+        wallet || pairedReceipt ? (await walletReview(db, sale, sale.currencyDigits)) || {} : {};
       return res.json({
         ...((wallet || pairedReceipt) && { walletRestricted: true }),
         ...(payment && readOnly && { walletReadOnly: true }),
@@ -339,8 +452,9 @@ module.exports = async function tillCashReturn(req, res, context) {
   req.body = payload;
   req.assistExpectedRefund = quote.return_amount;
   req.assistRefundVersion = revision;
-  if (allocation) return require('../helpers/customer-wallet').withWalletWrite(
-    license, sale.customer_id, () => sales.returnSales(req, res)
-  );
+  if (allocation)
+    return require('../helpers/customer-wallet').withWalletWrite(license, sale.customer_id, () =>
+      sales.returnSales(req, res)
+    );
   return sales.returnSales(req, res);
 };

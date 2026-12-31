@@ -139,7 +139,7 @@ router.post(
   '/transaction',
   (req, res, next) => {
     if (!req.is('multipart/form-data')) return next();
-    walletImage(req, res, error => {
+    walletImage(req, res, (error) => {
       if (error || !req.file) {
         return res.status(400).json({ type: 'error', message: 'Choose a JPEG or PNG under 5 MB.' });
       }

@@ -83,19 +83,24 @@ async function reserveRefund(
   if (invoice.wallet_amount > 0) {
     // Replacing an inconsistent row could silently move money between cash
     // and wallet. Stop before reserving stock or changing the drawer.
-    if (!allocation || !Object.hasOwn(allocation, 'Wallet') ||
-        invoice.multi_payment.Wallet !== invoice.wallet_amount ||
-        Object.values(allocation).some(value => value < 0) ||
-        Object.values(allocation).reduce((sum, value) => sum + minor(value), 0) !== current)
+    if (
+      !allocation ||
+      !Object.hasOwn(allocation, 'Wallet') ||
+      invoice.multi_payment.Wallet !== invoice.wallet_amount ||
+      Object.values(allocation).some((value) => value < 0) ||
+      Object.values(allocation).reduce((sum, value) => sum + minor(value), 0) !== current
+    )
       throw unavailable();
     if (original) {
       const { tally } = require('../helpers/register-tally');
-      const totals = row => tally({ register_sales: [row] }, money);
+      const totals = (row) => tally({ register_sales: [row] }, money);
       try {
         const posted = totals(original);
         const expected = totals(before);
-        if (posted.size !== expected.size ||
-            [...expected].some(([key, value]) => posted.get(key) !== value))
+        if (
+          posted.size !== expected.size ||
+          [...expected].some(([key, value]) => posted.get(key) !== value)
+        )
           throw unavailable();
       } catch {
         throw unavailable();
@@ -113,9 +118,11 @@ async function reserveRefund(
     !before.multi_payment
   )
     throw unavailable();
-  const split = allocation && Object.fromEntries(
-    Object.entries(allocation).map(([method, value]) => [method, major(-minor(value))])
-  );
+  const split =
+    allocation &&
+    Object.fromEntries(
+      Object.entries(allocation).map(([method, value]) => [method, major(-minor(value))])
+    );
   const pending = {
     invoice_id: invoice._id,
     refund_id: returnId,
@@ -267,8 +274,10 @@ async function recoverRefund({ registers, sales }, session, pending, actor, reas
       branch_id: session.branch_id,
       $or: [
         { refund_reconciliation_pending: { $exists: false } },
-        { 'refund_reconciliation_pending.wallet_ready': true,
-          'refund_reconciliation_pending.return_id': pending.refund_id },
+        {
+          'refund_reconciliation_pending.wallet_ready': true,
+          'refund_reconciliation_pending.return_id': pending.refund_id,
+        },
       ],
       return_refund_transactions: { $elemMatch: match },
     },
@@ -293,13 +302,16 @@ async function recoverRefund({ registers, sales }, session, pending, actor, reas
 async function pendingWalletReturn(sales, session) {
   const postings = session.refund_postings;
   if (!postings?.length) return null;
-  return sales.findOne({
-    _id: { $in: postings.map(row => row.invoice_id) },
-    license: session.license,
-    branch_id: session.branch_id,
-    'refund_reconciliation_pending.wallet_ready': true,
-    'refund_reconciliation_pending.return_id': { $in: postings.map(row => row.refund_id) },
-  }, { projection: { _id: 1, sales_id: 1, user_id: 1 } });
+  return sales.findOne(
+    {
+      _id: { $in: postings.map((row) => row.invoice_id) },
+      license: session.license,
+      branch_id: session.branch_id,
+      'refund_reconciliation_pending.wallet_ready': true,
+      'refund_reconciliation_pending.return_id': { $in: postings.map((row) => row.refund_id) },
+    },
+    { projection: { _id: 1, sales_id: 1, user_id: 1 } }
+  );
 }
 
 module.exports = { verifiedReturnRegister, reserveRefund, recoverRefund, pendingWalletReturn };

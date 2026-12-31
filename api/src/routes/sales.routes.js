@@ -504,8 +504,14 @@ router.post(
   prepareUpdateSalePayload,
   bindController(salesController.update)
 );
-router.post('/keyboard-credit-minimum', require('../controllers/keyboard-sale.controller').creditMinimum);
-router.post('/keyboard-credit-review', require('../controllers/keyboard-sale.controller').creditReview);
+router.post(
+  '/keyboard-credit-minimum',
+  require('../controllers/keyboard-sale.controller').creditMinimum
+);
+router.post(
+  '/keyboard-credit-review',
+  require('../controllers/keyboard-sale.controller').creditReview
+);
 router.post('/keyboard-credit-cash', require('../controllers/keyboard-sale.controller').creditCash);
 router.post('/keyboard-receipt', require('../controllers/keyboard-sale.controller').receipt);
 router.post('/keyboard-return-review', require('../controllers/keyboard-sale.controller').review);

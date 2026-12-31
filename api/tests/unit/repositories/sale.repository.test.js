@@ -140,45 +140,100 @@ describe('wallet settlement', () => {
     ['INR', 2, 9, 3, 3, { currencyDigits: 3 }],
     ['JPY', 0, 500, 250, 251],
     ['KWD', 3, 1.001, 0.501, 0.501],
-  ])('checks the full %s selection before posting a debit', async (currencyCode, currencyDigits, balance, a, b, mismatch = null) => {
-    const customers = { findOne: jest.fn().mockResolvedValue({ _id: FAKE_CUSTOMER, balance }), updateOne: jest.fn() };
-    const sale = (_id, due) => ({
-      _id, customer_id: FAKE_CUSTOMER, currencyCode, currencyDigits, payment_status: 'Unpaid',
-      sale_process: 'Add', payment_pending: due,
-    });
-    const sales = {
-      findOne: jest.fn().mockResolvedValueOnce(sale(FAKE_ID, a)).mockResolvedValueOnce({ ...sale(FAKE_ITEM, b), ...mismatch }),
-      updateOne: jest.fn(),
-    };
-    const transaction = { findOne: async () => null, aggregate: () => ({ toArray: async () => [{ balance }] }), updateOne: jest.fn() };
-    const branches = { findOne: jest.fn().mockResolvedValue({ currency_code: currencyCode, currency_digits: currencyDigits }) };
-    BaseModel.getDb.mockResolvedValueOnce({ collection: name => ({ sales, transaction, customers, branches })[name] });
-    const result = await salesRepository.salesPaymentCloseModel({
-      id: FAKE_CUSTOMER, license: FAKE_LICENSE, branch_id: FAKE_BRANCH,
-      sales: [{ id: FAKE_ID, amount: a }, { id: FAKE_ITEM, amount: b }],
-    });
-    expect(result.message).toBe(mismatch ? 'WALLET_CURRENCY_CHANGED' : 'WALLET_FUNDS_CHANGED');
-    expect(branches.findOne).toHaveBeenCalledTimes(1);
-    expect(sales.updateOne).not.toHaveBeenCalled();
-    expect(transaction.updateOne).not.toHaveBeenCalled();
-    expect(customers.updateOne).not.toHaveBeenCalled();
-  });
+  ])(
+    'checks the full %s selection before posting a debit',
+    async (currencyCode, currencyDigits, balance, a, b, mismatch = null) => {
+      const customers = {
+        findOne: jest.fn().mockResolvedValue({ _id: FAKE_CUSTOMER, balance }),
+        updateOne: jest.fn(),
+      };
+      const sale = (_id, due) => ({
+        _id,
+        customer_id: FAKE_CUSTOMER,
+        currencyCode,
+        currencyDigits,
+        payment_status: 'Unpaid',
+        sale_process: 'Add',
+        payment_pending: due,
+      });
+      const sales = {
+        findOne: jest
+          .fn()
+          .mockResolvedValueOnce(sale(FAKE_ID, a))
+          .mockResolvedValueOnce({ ...sale(FAKE_ITEM, b), ...mismatch }),
+        updateOne: jest.fn(),
+      };
+      const transaction = {
+        findOne: async () => null,
+        aggregate: () => ({ toArray: async () => [{ balance }] }),
+        updateOne: jest.fn(),
+      };
+      const branches = {
+        findOne: jest
+          .fn()
+          .mockResolvedValue({ currency_code: currencyCode, currency_digits: currencyDigits }),
+      };
+      BaseModel.getDb.mockResolvedValueOnce({
+        collection: (name) => ({ sales, transaction, customers, branches })[name],
+      });
+      const result = await salesRepository.salesPaymentCloseModel({
+        id: FAKE_CUSTOMER,
+        license: FAKE_LICENSE,
+        branch_id: FAKE_BRANCH,
+        sales: [
+          { id: FAKE_ID, amount: a },
+          { id: FAKE_ITEM, amount: b },
+        ],
+      });
+      expect(result.message).toBe(mismatch ? 'WALLET_CURRENCY_CHANGED' : 'WALLET_FUNDS_CHANGED');
+      expect(branches.findOne).toHaveBeenCalledTimes(1);
+      expect(sales.updateOne).not.toHaveBeenCalled();
+      expect(transaction.updateOne).not.toHaveBeenCalled();
+      expect(customers.updateOne).not.toHaveBeenCalled();
+    }
+  );
 
   test.each(['missing', 'duplicate', 'wrong amount', 'different customer'])(
-    'refuses settlement if the previous wallet debit is %s', async problem => {
-      const customers = { findOne: async () => ({ _id: FAKE_CUSTOMER, balance: 3 }), updateOne: jest.fn() };
+    'refuses settlement if the previous wallet debit is %s',
+    async (problem) => {
+      const customers = {
+        findOne: async () => ({ _id: FAKE_CUSTOMER, balance: 3 }),
+        updateOne: jest.fn(),
+      };
       const branches = { findOne: async () => ({ currency: 'INR' }) };
-      const sales = { findOne: async () => ({
-        _id: FAKE_ID, customer_id: FAKE_CUSTOMER, payment_status: 'Partialy Paid', sale_process: 'Add',
-        currencyCode: 'INR', currencyDigits: 2, partial_balance: 2, wallet_amount: 2, payment_pending: 3,
-      }), updateOne: jest.fn() };
-      const entry = { _id: FAKE_ITEM, type: 'out', amount: problem === 'wrong amount' ? 1 : 2,
-        customer_id: problem === 'different customer' ? FAKE_ITEM : FAKE_CUSTOMER };
-      const entries = problem === 'missing' ? [] : problem === 'duplicate' ? [entry, entry] : [entry];
-      const transaction = { find: () => ({ limit: () => ({ toArray: async () => entries }) }), updateOne: jest.fn() };
-      BaseModel.getDb.mockResolvedValueOnce({ collection: name => ({ sales, transaction, customers, branches })[name] });
+      const sales = {
+        findOne: async () => ({
+          _id: FAKE_ID,
+          customer_id: FAKE_CUSTOMER,
+          payment_status: 'Partialy Paid',
+          sale_process: 'Add',
+          currencyCode: 'INR',
+          currencyDigits: 2,
+          partial_balance: 2,
+          wallet_amount: 2,
+          payment_pending: 3,
+        }),
+        updateOne: jest.fn(),
+      };
+      const entry = {
+        _id: FAKE_ITEM,
+        type: 'out',
+        amount: problem === 'wrong amount' ? 1 : 2,
+        customer_id: problem === 'different customer' ? FAKE_ITEM : FAKE_CUSTOMER,
+      };
+      const entries =
+        problem === 'missing' ? [] : problem === 'duplicate' ? [entry, entry] : [entry];
+      const transaction = {
+        find: () => ({ limit: () => ({ toArray: async () => entries }) }),
+        updateOne: jest.fn(),
+      };
+      BaseModel.getDb.mockResolvedValueOnce({
+        collection: (name) => ({ sales, transaction, customers, branches })[name],
+      });
       const result = await salesRepository.salesPaymentCloseModel({
-        id: FAKE_CUSTOMER, license: FAKE_LICENSE, branch_id: FAKE_BRANCH,
+        id: FAKE_CUSTOMER,
+        license: FAKE_LICENSE,
+        branch_id: FAKE_BRANCH,
         sales: [{ id: FAKE_ID, amount: 3, paidamount: 2 }],
       });
       expect(result.message).toBe('order_changed');
@@ -192,13 +247,17 @@ describe('wallet settlement', () => {
     const { withWalletWrite } = require('../../../src/helpers/customer-wallet');
     const events = [];
     let finish;
-    const gate = new Promise(resolve => { finish = resolve; });
+    const gate = new Promise((resolve) => {
+      finish = resolve;
+    });
     const first = withWalletWrite(FAKE_LICENSE, FAKE_CUSTOMER, async () => {
       events.push('first');
       await gate;
       throw new Error('cancelled');
     });
-    const second = withWalletWrite(FAKE_LICENSE, FAKE_CUSTOMER.toUpperCase(), async () => events.push('second'));
+    const second = withWalletWrite(FAKE_LICENSE, FAKE_CUSTOMER.toUpperCase(), async () =>
+      events.push('second')
+    );
     await withWalletWrite(FAKE_LICENSE, FAKE_ITEM, async () => events.push('other'));
     expect(events).toEqual(['first', 'other']);
     finish();
@@ -208,14 +267,23 @@ describe('wallet settlement', () => {
   });
 
   test('refuses an incomplete replicated wallet before touching any sale or debit', async () => {
-    const customers = { findOne: jest.fn().mockResolvedValue({
-      _id: FAKE_CUSTOMER, balance: 5, _syncMeta: { src: 'remote' },
-    }), updateOne: jest.fn() };
+    const customers = {
+      findOne: jest.fn().mockResolvedValue({
+        _id: FAKE_CUSTOMER,
+        balance: 5,
+        _syncMeta: { src: 'remote' },
+      }),
+      updateOne: jest.fn(),
+    };
     const sales = { findOne: jest.fn(), updateOne: jest.fn() };
     const transaction = { aggregate: () => ({ toArray: async () => [] }), updateOne: jest.fn() };
-    BaseModel.getDb.mockResolvedValueOnce({ collection: name => ({ sales, transaction, customers })[name] });
+    BaseModel.getDb.mockResolvedValueOnce({
+      collection: (name) => ({ sales, transaction, customers })[name],
+    });
     const result = await salesRepository.salesPaymentCloseModel({
-      id: FAKE_CUSTOMER, license: FAKE_LICENSE, branch_id: FAKE_BRANCH,
+      id: FAKE_CUSTOMER,
+      license: FAKE_LICENSE,
+      branch_id: FAKE_BRANCH,
       sales: [{ id: FAKE_ID, amount: 3, paidamount: 0 }],
     });
     expect(result).toMatchObject({ status: false, message: 'WALLET_HISTORY_MISMATCH' });
@@ -1062,28 +1130,40 @@ describe('SalesRepository', () => {
       ['Hold', 'Unpaid', 'INR', 2, false],
       ['Hold', 'Unpaid', undefined, undefined, false],
       ['Edit', 'Paid', 'KWD', 3, false],
-    ])('checks parked currency on direct reads of %s %s %s %s', async (
-      sale_process, payment_status, currencyCode, currencyDigits, conflict
-    ) => {
-      collections.sales.findOne.mockResolvedValueOnce({
-        _id: FAKE_ID, branch_id: FAKE_BRANCH, items: [], created_date: new Date(),
-        sale_process, payment_status, currencyCode, currencyDigits,
-        parked_currency_conflict: { parkedCurrency: 'OLD' },
-      });
-      collections.branches.findOne.mockResolvedValueOnce({
-        _id: FAKE_BRANCH, currencyCode: 'INR', currencyDigits: 2,
-      });
-      const result = await salesRepository.getLegacyDetails(FAKE_ID);
-      expect(result.status).toBe(true);
-      if (conflict) {
-        expect(result.data.parked_currency_conflict).toEqual({
-          currencyChanged: true, parkedCurrency: currencyCode, parkedDigits: currencyDigits,
-          outletCurrency: 'INR', outletDigits: 2,
+    ])(
+      'checks parked currency on direct reads of %s %s %s %s',
+      async (sale_process, payment_status, currencyCode, currencyDigits, conflict) => {
+        collections.sales.findOne.mockResolvedValueOnce({
+          _id: FAKE_ID,
+          branch_id: FAKE_BRANCH,
+          items: [],
+          created_date: new Date(),
+          sale_process,
+          payment_status,
+          currencyCode,
+          currencyDigits,
+          parked_currency_conflict: { parkedCurrency: 'OLD' },
         });
-      } else {
-        expect(result.data).not.toHaveProperty('parked_currency_conflict');
+        collections.branches.findOne.mockResolvedValueOnce({
+          _id: FAKE_BRANCH,
+          currencyCode: 'INR',
+          currencyDigits: 2,
+        });
+        const result = await salesRepository.getLegacyDetails(FAKE_ID);
+        expect(result.status).toBe(true);
+        if (conflict) {
+          expect(result.data.parked_currency_conflict).toEqual({
+            currencyChanged: true,
+            parkedCurrency: currencyCode,
+            parkedDigits: currencyDigits,
+            outletCurrency: 'INR',
+            outletDigits: 2,
+          });
+        } else {
+          expect(result.data).not.toHaveProperty('parked_currency_conflict');
+        }
       }
-    });
+    );
 
     test.each([
       ['Paid', '2026-10-14T03:35:00Z', '2026-10-14T03:20:00Z', '09:05 am'],

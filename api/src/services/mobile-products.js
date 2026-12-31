@@ -40,7 +40,12 @@ async function options(req, { sale = false, categoryAfter, taxAfter } = {}) {
       mobile.fail('Invalid product reference.', 400);
     const query = sale && after ? { ...filter, _id: { $gt: new ObjectId(after) } } : filter;
     const projection = sale ? { name: 1, category_name: 1, rate: 1, tax_value: 1 } : undefined;
-    return req.db.collection(collection).find(query, { projection }).sort({ _id: 1 }).limit(1001).toArray();
+    return req.db
+      .collection(collection)
+      .find(query, { projection })
+      .sort({ _id: 1 })
+      .limit(1001)
+      .toArray();
   };
   const [categories, suppliers, taxes, units] = await Promise.all([
     rows('categories', categoryAfter),
@@ -57,10 +62,12 @@ async function options(req, { sale = false, categoryAfter, taxAfter } = {}) {
     shopId: c.shopId,
     branchId: String(c.branchId),
     staffId: String(c.userId),
-    ...(sale ? {
-      categoryAfter: categories.length > 1000 ? String(categories[999]._id) : 'end',
-      taxAfter: taxes.length > 1000 ? String(taxes[999]._id) : 'end',
-    } : {}),
+    ...(sale
+      ? {
+          categoryAfter: categories.length > 1000 ? String(categories[999]._id) : 'end',
+          taxAfter: taxes.length > 1000 ? String(taxes[999]._id) : 'end',
+        }
+      : {}),
     categories: map(categories),
     suppliers: map(suppliers),
     units: map(units),
@@ -166,7 +173,10 @@ async function create(req, deps = {}) {
         // Only a scoped lookup inside the write lock can confirm that this
         // creation ID has no item and was rejected before any opening stock.
         if (deps.reviewedTax !== undefined)
-          throw Object.assign(new Error(clash.message), { status: 409, rejectedBarcodeRequest: b.id });
+          throw Object.assign(new Error(clash.message), {
+            status: 409,
+            rejectedBarcodeRequest: b.id,
+          });
         mobile.fail(clash.message, 409);
       }
       const reference = async (kind, id) => {

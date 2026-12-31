@@ -61,7 +61,10 @@ module.exports = {
     if (!can(req, 'read') || !can(req, 'write')) return fail(res, 'Unauthorized access', 403);
     try {
       res.set('Cache-Control', 'private, no-store');
-      const data = await repository.creationStatus(req.headers?.['idempotency-key'], contextOf(req));
+      const data = await repository.creationStatus(
+        req.headers?.['idempotency-key'],
+        contextOf(req)
+      );
       return ok(res, data, data ? 'Quote saved' : 'Quotation not confirmed');
     } catch {
       return fail(res, 'Could not check quotation', 503);
@@ -73,14 +76,21 @@ module.exports = {
       if (!can(req, 'write')) return fail(res, 'Unauthorized access', 403);
       const r = await repository.upsertQuote(req.body || {}, '', contextOf(req));
       if (r.code === 'QUOTE_REQUEST_REMOVED')
-        return res.status(410).json({ type: 'error', code: r.code, message: r.message, data: null });
+        return res
+          .status(410)
+          .json({ type: 'error', code: r.code, message: r.message, data: null });
       if (r.code === 'QUOTE_REQUEST_CONFLICT')
         return res.status(409).json({
-          type: 'error', code: r.code, message: r.message, data: null,
+          type: 'error',
+          code: r.code,
+          message: r.message,
+          data: null,
           ...(can(req, 'read') ? { number: r.number } : {}),
         });
       if (r.code === 'QUOTE_CURRENCY_UNAVAILABLE' || r.code === 'QUOTE_BASKET_MISMATCH')
-        return res.status(409).json({ type: 'error', code: r.code, message: r.message, data: null });
+        return res
+          .status(409)
+          .json({ type: 'error', code: r.code, message: r.message, data: null });
       return r.status ? ok(res, r.data, r.message) : fail(res, r.message);
     } catch (error) {
       console.error('Error in quotes create:', error);
@@ -181,7 +191,9 @@ module.exports = {
       const r = await repository.getQuote(req.params.id, context);
       if (!r.status) return fail(res, r.message, 404);
       if (can(req, 'write') && ['draft', 'sent', 'open', 'accepted'].includes(r.data.status)) {
-        const verified = await repository.conversionCurrencyMatches(r.data, context).catch(() => false);
+        const verified = await repository
+          .conversionCurrencyMatches(r.data, context)
+          .catch(() => false);
         if (!verified) return ok(res, { ...r.data, currencyReview: true }, r.message);
       }
       return ok(res, r.data, r.message);

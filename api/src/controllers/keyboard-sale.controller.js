@@ -25,7 +25,10 @@ function productPhoto(stored, tenant) {
   const key = url.slice('/uploads/'.length);
   if (imageStore.isValidKey(key)) {
     if (!key.startsWith(String(tenant) + '/items/')) return {};
-  } else if (!imageStore.isLegacyFile(key) || (key.includes('/') && !/^item_images\/[^/]+$/.test(key))) {
+  } else if (
+    !imageStore.isLegacyFile(key) ||
+    (key.includes('/') && !/^item_images\/[^/]+$/.test(key))
+  ) {
     return {};
   }
   return { image: url };
@@ -40,7 +43,12 @@ const SettingsRepository = require('../repositories/settings.repository');
 const validId = (value) => typeof value === 'string' && /^[a-f0-9]{24}$/.test(value);
 const amount = (value) => Number.isFinite(value) && value >= 0;
 const {
-  weighed, measured, validQuantity, validPackLines, matchesMeasurement, measurementReview,
+  weighed,
+  measured,
+  validQuantity,
+  validPackLines,
+  matchesMeasurement,
+  measurementReview,
 } = require('../helpers/counter-measurement');
 
 // Read only the identifiers needed to open an existing kitchen ticket.
@@ -271,21 +279,48 @@ async function keyboardSale(req, res, next, operation) {
       const filter = await sessions.applySessionFilterToSalesFilters(req, {});
       const { SALE_STATUS } = require('../constants');
       const sale = await db.collection('sales').findOne(
-        { $and: [filter, {
-          _id: id, license, branch_id: branchId, updated_by_id: new ObjectId(scope.userId),
-          cashregister_id: { $in: register ? [register._id, String(register._id)] : [null, ''] },
-          sale_process: 'Edit', payment_status: 'Paid', payment_mode: 'Cash', payment_pending: { $in: [0, null] },
-          currencyCode, currencyDigits: money.currencyDigits,
-          is_deleted: { $ne: true },
-          status: { $nin: [SALE_STATUS.CANCELLED, SALE_STATUS.REFUNDED, SALE_STATUS.PARTIALLY_REFUNDED] },
-          payment_correction_pending: { $exists: false },
-          return_refund_lock: { $exists: false },
-          'return_refund_transactions.0': { $exists: false },
-          'paid_bill_corrections.0': { $exists: false },
-          'payment_corrections.0': { $exists: false },
-        }] },
-        allowReceipt ? {} : { projection: { sales_id: 1, sales_total: 1, cash_received: 1, change_due: 1,
-          multi_payment: 1, payment_mode: 1, '_syncMeta.src': 1 } }
+        {
+          $and: [
+            filter,
+            {
+              _id: id,
+              license,
+              branch_id: branchId,
+              updated_by_id: new ObjectId(scope.userId),
+              cashregister_id: {
+                $in: register ? [register._id, String(register._id)] : [null, ''],
+              },
+              sale_process: 'Edit',
+              payment_status: 'Paid',
+              payment_mode: 'Cash',
+              payment_pending: { $in: [0, null] },
+              currencyCode,
+              currencyDigits: money.currencyDigits,
+              is_deleted: { $ne: true },
+              status: {
+                $nin: [SALE_STATUS.CANCELLED, SALE_STATUS.REFUNDED, SALE_STATUS.PARTIALLY_REFUNDED],
+              },
+              payment_correction_pending: { $exists: false },
+              return_refund_lock: { $exists: false },
+              'return_refund_transactions.0': { $exists: false },
+              'paid_bill_corrections.0': { $exists: false },
+              'payment_corrections.0': { $exists: false },
+            },
+          ],
+        },
+        allowReceipt
+          ? {}
+          : {
+              projection: {
+                sales_id: 1,
+                sales_total: 1,
+                cash_received: 1,
+                change_due: 1,
+                multi_payment: 1,
+                payment_mode: 1,
+                '_syncMeta.src': 1,
+              },
+            }
       );
       if (!sale || require('../utils/register-authority').isReplica(sale)) return null;
       const rows = require('../helpers/sale-payment-summary').rows(sale);
@@ -295,27 +330,46 @@ async function keyboardSale(req, res, next, operation) {
         const ids = [id, saleId];
         const matching = {
           $filter: {
-            input: { $ifNull: ['$register_sales', []] }, as: 'row',
+            input: { $ifNull: ['$register_sales', []] },
+            as: 'row',
             cond: { $or: [{ $in: ['$$row.sales_id', ids] }, { $in: ['$$row.sale_id', ids] }] },
           },
         };
         const matched = await db.collection('cashregister').findOne(
-          { _id: register._id, license, branch_id: branchId, ...localRegister,
-            register_status: 'Opened', lock_device_id: scope.deviceId,
+          {
+            _id: register._id,
+            license,
+            branch_id: branchId,
+            ...localRegister,
+            register_status: 'Opened',
+            lock_device_id: scope.deviceId,
             current_user_id: { $in: [new ObjectId(scope.userId), String(scope.userId)] },
             'parked_checkout_locks.sale': { $nin: ids },
           },
-          { projection: { currencyCode: 1, currencyDigits: 1, currency_digits: 1,
-            rows: { $slice: [matching, 2] } } }
+          {
+            projection: {
+              currencyCode: 1,
+              currencyDigits: 1,
+              currency_digits: 1,
+              rows: { $slice: [matching, 2] },
+            },
+          }
         );
-        if (matched?.rows?.length !== 1 ||
-            (matched.currencyCode && matched.currencyCode !== currencyCode) ||
-            (matched.currencyDigits ?? matched.currency_digits ?? 2) !== money.currencyDigits)
+        if (
+          matched?.rows?.length !== 1 ||
+          (matched.currencyCode && matched.currencyCode !== currencyCode) ||
+          (matched.currencyDigits ?? matched.currency_digits ?? 2) !== money.currencyDigits
+        )
           return null;
         const [row] = matched.rows;
-        if (!(row.sales_id instanceof ObjectId) || !id.equals(row.sales_id) || (row.sale_id != null && !id.equals(row.sale_id)) ||
-            (row.sale_no != null && row.sale_no !== sale.sales_id) ||
-            row.register_paymentmode !== 'Cash' || row.register_amount !== sale.sales_total)
+        if (
+          !(row.sales_id instanceof ObjectId) ||
+          !id.equals(row.sales_id) ||
+          (row.sale_id != null && !id.equals(row.sale_id)) ||
+          (row.sale_no != null && row.sale_no !== sale.sales_id) ||
+          row.register_paymentmode !== 'Cash' ||
+          row.register_amount !== sale.sales_total
+        )
           return null;
         // The close tally uses the split before the tender label. Both must
         // agree before a lost payment acknowledgement can be cleared.
@@ -341,14 +395,29 @@ async function keyboardSale(req, res, next, operation) {
       if (!sale) return res.sendStatus(409);
       // Match the receipt reader's creator restriction. Never replay the settlement
       // or send the full sale, customer fields or internal notes to the client.
-      const lines = allowReceipt && String(sale.created_by_id) === String(scope.userId) &&
-        service.plainCashBasket(sale) && sale.items.every(line => typeof line.item_name === 'string' && line.item_name)
-        ? sale.items.map(({ item_name, item_quantity, item_unit, total_amount }) =>
-          ({ item_name, item_quantity, item_unit, total_amount }))
-        : undefined;
-      return res.json({ saleId, bill: sale.sales_id, total: sale.sales_total, lines,
-        currency: currencyCode, digits: money.currencyDigits, paid: true,
-        received: sale.cash_received, change: sale.change_due });
+      const lines =
+        allowReceipt &&
+        String(sale.created_by_id) === String(scope.userId) &&
+        service.plainCashBasket(sale) &&
+        sale.items.every((line) => typeof line.item_name === 'string' && line.item_name)
+          ? sale.items.map(({ item_name, item_quantity, item_unit, total_amount }) => ({
+              item_name,
+              item_quantity,
+              item_unit,
+              total_amount,
+            }))
+          : undefined;
+      return res.json({
+        saleId,
+        bill: sale.sales_id,
+        total: sale.sales_total,
+        lines,
+        currency: currencyCode,
+        digits: money.currencyDigits,
+        paid: true,
+        received: sale.cash_received,
+        change: sale.change_due,
+      });
     }
     const canReturn =
       sales.checkPermission('sales', 'read', req.user) &&
@@ -366,16 +435,28 @@ async function keyboardSale(req, res, next, operation) {
       )
         return res.sendStatus(409);
       const { pendingWalletReturn } = require('../services/business-return-register');
-      const pending = register.refund_postings?.length && await pendingWalletReturn(
-        db.collection('sales'), { ...register, branch_id: branchId, license }
-      );
+      const pending =
+        register.refund_postings?.length &&
+        (await pendingWalletReturn(db.collection('sales'), {
+          ...register,
+          branch_id: branchId,
+          license,
+        }));
       if (pending) {
-        if (!canReturn || !sales.checkPermission('customer', 'read', req.user) ||
-            !sales.canReviewCounterWallet(req.user, branch) || String(pending.user_id) !== String(scope.userId))
+        if (
+          !canReturn ||
+          !sales.checkPermission('customer', 'read', req.user) ||
+          !sales.canReviewCounterWallet(req.user, branch) ||
+          String(pending.user_id) !== String(scope.userId)
+        )
           return res.sendStatus(409);
         return res.json({
-          registerId: register._id, registerName: register.register_name, branch: String(branchId),
-          user: String(scope.userId), currency: currencyCode, digits: money.currencyDigits,
+          registerId: register._id,
+          registerName: register.register_name,
+          branch: String(branchId),
+          user: String(scope.userId),
+          currency: currencyCode,
+          digits: money.currencyDigits,
           walletReturn: { _id: String(pending._id), sale_number: pending.sales_id },
         });
       }
@@ -407,8 +488,10 @@ async function keyboardSale(req, res, next, operation) {
         collections: summary.collections || 0,
         previouslyBilled: summary.previouslyBilled || 0,
         outstanding: fromMinor(
-          toMinor(summary.total, money) - toMinor(summary.net, money) +
-            toMinor(summary.collections || 0, money) + toMinor(summary.previouslyBilled || 0, money),
+          toMinor(summary.total, money) -
+            toMinor(summary.net, money) +
+            toMinor(summary.collections || 0, money) +
+            toMinor(summary.previouslyBilled || 0, money),
           money
         ),
         invoiceOnly: !summary.transactions && summary.collections > 0,
@@ -471,7 +554,12 @@ async function keyboardSale(req, res, next, operation) {
     }
     if (operation === 'sale' && req.method === 'GET' && req.query.kind === 'quotes') {
       return await require('../helpers/counter-quotes').read(
-        req.query, res, scope, quoteAccess(), false, canPreview
+        req.query,
+        res,
+        scope,
+        quoteAccess(),
+        false,
+        canPreview
       );
     }
     const listPoints = operation === 'pendingPoints';
@@ -483,7 +571,8 @@ async function keyboardSale(req, res, next, operation) {
       const copy = receipt && req.body?.receiptCopy === true;
       const audit = receipt && req.body?.paymentAudit === true;
       const credit = receipt && req.body?.creditCustomer !== undefined;
-      if (credit && (!validId(req.body.creditCustomer) || audit || copy)) return res.sendStatus(400);
+      if (credit && (!validId(req.body.creditCustomer) || audit || copy))
+        return res.sendStatus(400);
       if (credit && !sales.canReviewCounterCredit(req.user, branch)) return res.sendStatus(403);
       if (audit && copy) return res.sendStatus(400);
       const canAudit = receipt && require('../utils/branch-access').allowed(req.user, 'sales');
@@ -493,7 +582,10 @@ async function keyboardSale(req, res, next, operation) {
       if (
         (listPoints ? saleId !== undefined : !validId(saleId)) ||
         Object.keys(req.body).some(
-          (key) => !(credit && key === 'creditCustomer') && !(copy && key === 'receiptCopy') && !(audit && key === 'paymentAudit') &&
+          (key) =>
+            !(credit && key === 'creditCustomer') &&
+            !(copy && key === 'receiptCopy') &&
+            !(audit && key === 'paymentAudit') &&
             !['expectedUser', 'expectedBranch', 'saleId', 'register_id'].includes(key)
         )
       )
@@ -520,12 +612,14 @@ async function keyboardSale(req, res, next, operation) {
               eligible,
               {
                 _id: new ObjectId(saleId),
-                ...(credit ? {
-                  customer_id: new ObjectId(req.body.creditCustomer),
-                  sale_process: 'Add',
-                  payment_status: { $in: ['Partialy Paid', 'Unpaid'] },
-                  'payment_corrections.0': { $exists: false },
-                } : { payment_status: 'Paid' }),
+                ...(credit
+                  ? {
+                      customer_id: new ObjectId(req.body.creditCustomer),
+                      sale_process: 'Add',
+                      payment_status: { $in: ['Partialy Paid', 'Unpaid'] },
+                      'payment_corrections.0': { $exists: false },
+                    }
+                  : { payment_status: 'Paid' }),
                 payment_correction_pending: { $exists: false },
                 return_refund_lock: { $exists: false },
                 'return_refund_transactions.0': { $exists: false },
@@ -534,25 +628,27 @@ async function keyboardSale(req, res, next, operation) {
             ],
           },
           {
-            projection: copy ? {} : {
-              sales_id: 1,
-              sales_total: 1,
-              sale_process: 1,
-              payment_status: 1,
-              payment_pending: 1,
-              partial_balance: 1,
-              captain_edit_until: 1,
-              currencyCode: 1,
-              currencyDigits: 1,
-              captain_transfer_allocation: 1,
-              '_syncMeta.src': 1,
-              payment_corrections: audit ? 1 : { $slice: -1 },
-              multi_payment: 1,
-              payment_mode: 1,
-              paid_amount: 1,
-              cash_received: 1,
-              change_due: 1,
-            },
+            projection: copy
+              ? {}
+              : {
+                  sales_id: 1,
+                  sales_total: 1,
+                  sale_process: 1,
+                  payment_status: 1,
+                  payment_pending: 1,
+                  partial_balance: 1,
+                  captain_edit_until: 1,
+                  currencyCode: 1,
+                  currencyDigits: 1,
+                  captain_transfer_allocation: 1,
+                  '_syncMeta.src': 1,
+                  payment_corrections: audit ? 1 : { $slice: -1 },
+                  multi_payment: 1,
+                  payment_mode: 1,
+                  paid_amount: 1,
+                  cash_received: 1,
+                  change_due: 1,
+                },
           }
         );
         if (!sale) return res.sendStatus(409);
@@ -564,20 +660,30 @@ async function keyboardSale(req, res, next, operation) {
           const paid = sale.partial_balance;
           const due = sale.payment_pending;
           if (
-            sale.currencyCode !== currencyCode || sale.currencyDigits !== money.currencyDigits ||
-            sale.captain_transfer_allocation || !Number.isFinite(paid) || paid < 0 ||
-            !Number.isFinite(due) || due <= 0 || !Number.isFinite(sale.sales_total) ||
+            sale.currencyCode !== currencyCode ||
+            sale.currencyDigits !== money.currencyDigits ||
+            sale.captain_transfer_allocation ||
+            !Number.isFinite(paid) ||
+            paid < 0 ||
+            !Number.isFinite(due) ||
+            due <= 0 ||
+            !Number.isFinite(sale.sales_total) ||
             toMinor(paid, money) + toMinor(due, money) !== toMinor(sale.sales_total, money) ||
             (sale.payment_status === 'Unpaid'
               ? paid !== 0 || payments.length !== 0
-              : paid <= 0 || payments.length !== 1 || payments[0].method !== 'Cash' ||
+              : paid <= 0 ||
+                payments.length !== 1 ||
+                payments[0].method !== 'Cash' ||
                 payments[0].amount !== paid)
-          ) return res.sendStatus(409);
+          )
+            return res.sendStatus(409);
           return res.json({ bill: sale.sales_id, payments, balanceDue: due });
         }
         if (!payments.length && sale.sales_total !== 0) return res.sendStatus(409);
-        const copyAvailable = ['Add', 'Edit'].includes(sale.sale_process) &&
-          !sale.captain_transfer_allocation && sale.currencyCode === currencyCode &&
+        const copyAvailable =
+          ['Add', 'Edit'].includes(sale.sale_process) &&
+          !sale.captain_transfer_allocation &&
+          sale.currencyCode === currencyCode &&
           sale.currencyDigits === money.currencyDigits;
         if (copy) {
           if (!copyAvailable) return res.sendStatus(409);
@@ -604,14 +710,17 @@ async function keyboardSale(req, res, next, operation) {
             .correctionMethods(db, { branchId, license, branch }, sale)
             .catch(() => []);
           canCorrect = methods.some(
-            (method) => payments.length > 1 || method.toLowerCase() !== payments[0].method.toLowerCase()
+            (method) =>
+              payments.length > 1 || method.toLowerCase() !== payments[0].method.toLowerCase()
           );
         }
         return res.json({
           copyAvailable,
           bill: sale.sales_id,
           corrected: !!sale.payment_corrections?.length,
-          ...(canAudit && copyAvailable && sale.payment_corrections?.length && { auditAvailable: true }),
+          ...(canAudit &&
+            copyAvailable &&
+            sale.payment_corrections?.length && { auditAvailable: true }),
           canCorrect,
           payments,
           received: sale.cash_received,
@@ -665,17 +774,30 @@ async function keyboardSale(req, res, next, operation) {
         message: 'Cash is unavailable. Use Classic.',
       });
     res.set('Cache-Control', 'no-store');
-    const canReadMinimum = Boolean(canReviewShift && req.user.access?.sale?.write !== false &&
-      req.user.access?.sales?.write !== false && sales.canReviewCounterCredit(req.user, branch));
+    const canReadMinimum = Boolean(
+      canReviewShift &&
+      req.user.access?.sale?.write !== false &&
+      req.user.access?.sales?.write !== false &&
+      sales.canReviewCounterCredit(req.user, branch)
+    );
     const canCollectCredit = Boolean(register && canReadMinimum);
     if (operation === 'creditMinimum') {
       if (!canReadMinimum) return res.sendStatus(403);
       const { customer, total, currency, digits, expectedBranch, expectedUser } = req.body;
-      if (!validId(customer) || expectedBranch !== String(branchId) || expectedUser !== String(scope.userId) ||
-          currency !== currencyCode || digits !== money.currencyDigits || !Number.isSafeInteger(total) || total <= 0)
+      if (
+        !validId(customer) ||
+        expectedBranch !== String(branchId) ||
+        expectedUser !== String(scope.userId) ||
+        currency !== currencyCode ||
+        digits !== money.currencyDigits ||
+        !Number.isSafeInteger(total) ||
+        total <= 0
+      )
         return res.sendStatus(409);
       const check = await sales.checkCustomerCreditLimit(req, {
-        customer_id: customer, sales_total: total / money.factor, unpaid: true,
+        customer_id: customer,
+        sales_total: total / money.factor,
+        unpaid: true,
       });
       // Return only the minimum for this sale, never the customer's ledger or limit.
       if (!check.blocked) return res.json({ data: { minimum: 0 } });
@@ -686,15 +808,29 @@ async function keyboardSale(req, res, next, operation) {
     if (operation === 'creditReview' || operation === 'creditCash') {
       if (!canCollectCredit) return res.sendStatus(403);
       const { expectedUser, expectedBranch, number, currency, digits } = req.body;
-      if (typeof number !== 'string' || !number.trim() || number.length > 128 ||
-          expectedUser !== String(scope.userId) || expectedBranch !== String(branchId) ||
-          currency !== currencyCode || digits !== money.currencyDigits) return res.sendStatus(409);
+      if (
+        typeof number !== 'string' ||
+        !number.trim() ||
+        number.length > 128 ||
+        expectedUser !== String(scope.userId) ||
+        expectedBranch !== String(branchId) ||
+        currency !== currencyCode ||
+        digits !== money.currencyDigits
+      )
+        return res.sendStatus(409);
       const sessions = require('../utils/session-filter.util');
       const Credit = require('../services/credit.service');
       const result = await Credit.counterReceipt({
-        db, license, branchId, userId: new ObjectId(scope.userId), deviceId: scope.deviceId,
+        db,
+        license,
+        branchId,
+        userId: new ObjectId(scope.userId),
+        deviceId: scope.deviceId,
         session: await sessions.applySessionFilterToSalesFilters(req, {}),
-        registerId: String(register._id), number, currency, digits,
+        registerId: String(register._id),
+        number,
+        currency,
+        digits,
         confirmation: operation === 'creditCash' ? req.body : null,
       });
       if (!result) return res.status(409).json({ submission_outcome: 'not_saved' });
@@ -704,16 +840,28 @@ async function keyboardSale(req, res, next, operation) {
       if (!canReviewShift) return res.sendStatus(403);
       const { expectedUser, expectedBranch, currency, digits, revision, total } = req.body;
       const { id } = req.params;
-      if (!validId(id) || expectedUser !== String(scope.userId) ||
-          expectedBranch !== String(branchId) || currency !== currencyCode ||
-          digits !== money.currencyDigits || (register_id && !register)) return res.sendStatus(409);
+      if (
+        !validId(id) ||
+        expectedUser !== String(scope.userId) ||
+        expectedBranch !== String(branchId) ||
+        currency !== currencyCode ||
+        digits !== money.currencyDigits ||
+        (register_id && !register)
+      )
+        return res.sendStatus(409);
       const [held] = await service.getLatestSales(
-        { branchId, licenseId: license, holdOnly: true, holdId: id }, { forCash: true }
+        { branchId, licenseId: license, holdOnly: true, holdId: id },
+        { forCash: true }
       );
-      if (!held || String(held.branch_id) !== expectedBranch ||
-          held.updated_date.toISOString() !== revision ||
-          held.currencyCode !== currency || held.currencyDigits !== digits ||
-          (held.salesperson_credit && branch.sales_team_enable !== true)) return res.sendStatus(409);
+      if (
+        !held ||
+        String(held.branch_id) !== expectedBranch ||
+        held.updated_date.toISOString() !== revision ||
+        held.currencyCode !== currency ||
+        held.currencyDigits !== digits ||
+        (held.salesperson_credit && branch.sales_team_enable !== true)
+      )
+        return res.sendStatus(409);
       const counts = req.body.quantities;
       if (counts !== undefined && held.cashregister_id && !register) return res.sendStatus(409);
       const revised = counts === undefined ? null : service.parkedCounts(held, counts);
@@ -721,12 +869,16 @@ async function keyboardSale(req, res, next, operation) {
         if (!revised || held.sales_total !== total) return res.sendStatus(409);
         res.set('Cache-Control', 'no-store');
         const index = await require('../services/parked-sale-stock').shortageIndex(
-          db, { license, branch_id: branchId }, held.items, counts
+          db,
+          { license, branch_id: branchId },
+          held.items,
+          counts
         );
         if (index >= 0) return res.status(409).json({ data: { issue: 'stock', index } });
         return res.json({ type: 'success', data: { id, revision, ...revised } });
       }
-      if (counts !== undefined && (!revised || req.body.received === undefined)) return res.sendStatus(409);
+      if (counts !== undefined && (!revised || req.body.received === undefined))
+        return res.sendStatus(409);
       if ((revised ? revised.total : held.sales_total) !== total) return res.sendStatus(409);
       if (revised) req.parkedCounts = counts;
       const received = req.body.received;
@@ -744,14 +896,29 @@ async function keyboardSale(req, res, next, operation) {
       }
       req.exactParkedCash = true;
       req.body = {
-        expected_hold_revision: revision, sales_total: total, payment_mode: 'Cash',
-        multi_payment: { Cash: total }, register_id: register_id || '',
+        expected_hold_revision: revision,
+        sales_total: total,
+        payment_mode: 'Cash',
+        multi_payment: { Cash: total },
+        register_id: register_id || '',
         // Explicitly preserve counter service. A missing value defaults to Dine-in on edit.
         dine_type: held.dine_type || '',
-        sales_description: held.sales_description, customer_name: held.customer_name,
+        sales_description: held.sales_description,
+        customer_name: held.customer_name,
         salesperson_code: held.salesperson_credit?.code || '',
-        items: held.items.map(({ item_id, item_name, item_quantity, item_unit, sale_inline_item_price, line_id }, i) =>
-          ({ item_id, item_name, ...(line_id ? { line_id } : {}), item_quantity: revised ? counts[i] : item_quantity, item_unit, sale_inline_item_price })),
+        items: held.items.map(
+          (
+            { item_id, item_name, item_quantity, item_unit, sale_inline_item_price, line_id },
+            i
+          ) => ({
+            item_id,
+            item_name,
+            ...(line_id ? { line_id } : {}),
+            item_quantity: revised ? counts[i] : item_quantity,
+            item_unit,
+            sale_inline_item_price,
+          })
+        ),
       };
       return next();
     }
@@ -848,18 +1015,24 @@ async function keyboardSale(req, res, next, operation) {
         canFind,
       });
     }
-    if (operation === 'sale' && req.method === 'GET' && ['basket-details', 'sale-guides'].includes(req.query.kind)) {
+    if (
+      operation === 'sale' &&
+      req.method === 'GET' &&
+      ['basket-details', 'sale-guides'].includes(req.query.kind)
+    ) {
       res.set('Cache-Control', 'no-store');
       if (
         req.query.expectedBranch !== String(branchId) ||
         req.query.expectedUser !== String(scope.userId) ||
         String(req.tenantContext?.branchId) !== String(branchId) ||
         String(req.tenantContext?.licenseId) !== String(license)
-      ) return res.sendStatus(409);
+      )
+        return res.sendStatus(409);
       if (req.query.kind === 'sale-guides') {
         const guides = await require('../services/extension-directory').saleGuidesFor(req);
         return res.json({
-          branch: String(branchId), user: String(scope.userId),
+          branch: String(branchId),
+          user: String(scope.userId),
           ...(req.query.availability === 'true' ? { available: guides.length > 0 } : { guides }),
         });
       }
@@ -897,33 +1070,48 @@ async function keyboardSale(req, res, next, operation) {
         register_id: register?._id?.toString() || '',
         extra_discount,
         extra_discount_type,
-        items: reviewedQuote ? items : items.map(
-          ({
-            item_id,
-            item_quantity,
-            item_unit, line_id, counter_pack,
-            counter_quick,
-            sale_inline_discount_value,
-            sale_inline_discount_pervalue,
-          }) => ({
-            ...(item_unit !== undefined ? { item_unit } : {}),
-            ...(counter_pack !== undefined ? { counter_pack, line_id } : {}),
-            ...(counter_quick !== undefined ? { counter_quick } : {}),
-            item_id,
-            item_quantity,
-            sale_inline_discount_value,
-            sale_inline_discount_pervalue,
-          })
-        ),
+        items: reviewedQuote
+          ? items
+          : items.map(
+              ({
+                item_id,
+                item_quantity,
+                item_unit,
+                line_id,
+                counter_pack,
+                counter_quick,
+                sale_inline_discount_value,
+                sale_inline_discount_pervalue,
+              }) => ({
+                ...(item_unit !== undefined ? { item_unit } : {}),
+                ...(counter_pack !== undefined ? { counter_pack, line_id } : {}),
+                ...(counter_quick !== undefined ? { counter_quick } : {}),
+                item_id,
+                item_quantity,
+                sale_inline_discount_value,
+                sale_inline_discount_pervalue,
+              })
+            ),
       };
       // Preview the same catalogue-relative limits as save, without accepting
       // proofs here. Saving independently enforces approval on the final basket.
       let discountPolicy;
-      const context = { ...scope, checkMeasurement: !reviewedQuote, reviewDocumentUnits: cartDocument };
-      if (!reviewedQuote && items.some(line => line.counter_quick !== undefined))
+      const context = {
+        ...scope,
+        checkMeasurement: !reviewedQuote,
+        reviewDocumentUnits: cartDocument,
+      };
+      if (!reviewedQuote && items.some((line) => line.counter_quick !== undefined))
         context.quickSaleAllowed = require('../services/quick-sale').allowed(req.user);
-      if (customer_id && operation === 'sale' && !reviewedQuote && !tip && !req.body.redeem_points &&
-          !req.body.sales_id && sales.canReviewCounterWallet(req.user, branch)) {
+      if (
+        customer_id &&
+        operation === 'sale' &&
+        !reviewedQuote &&
+        !tip &&
+        !req.body.redeem_points &&
+        !req.body.sales_id &&
+        sales.canReviewCounterWallet(req.user, branch)
+      ) {
         context.counterWalletPreview = req.body.review_wallet === true ? 'review' : 'available';
       }
       if (reviewedQuote) {
@@ -997,13 +1185,17 @@ async function keyboardSale(req, res, next, operation) {
       };
       if (kind === 'created') {
         // Only return a sellable row from this shop and branch after a confirmed creation.
-        if (!validId(query) || !require('../services/quick-stock').canCreateAtTill(req.user, branch))
+        if (
+          !validId(query) ||
+          !require('../services/quick-stock').canCreateAtTill(req.user, branch)
+        )
           return res.sendStatus(403);
         filter._id = new ObjectId(query);
       } else if (kind === 'barcode') {
         filter.$or = exactNumericCodes(query.trim(), ['sku', 'barcode']);
       } else if (kind === 'search') {
-        const { sales_search_fields: fields, sales_exact_numeric_codes: exact } = await searchPreferences();
+        const { sales_search_fields: fields, sales_exact_numeric_codes: exact } =
+          await searchPreferences();
         const term = query.trim();
         const pattern = new RegExp(searchPattern(term), 'i');
         const numeric = exact === true && /^\d+$/.test(term);
@@ -1014,8 +1206,11 @@ async function keyboardSale(req, res, next, operation) {
         // Only clients that require an explicit choice can request near matches.
         // Keep codes, configured exclusions and the first letter exact. One
         // substitution or missing/extra letter in a bounded name prefix.
-        if (req.query.suggest === 'true' && (!fields || fields.includes('name')) &&
-            /^\p{L}{5,18}$/u.test(term)) {
+        if (
+          req.query.suggest === 'true' &&
+          (!fields || fields.includes('name')) &&
+          /^\p{L}{5,18}$/u.test(term)
+        ) {
           const letters = Array.from(term);
           const prefixes = letters.slice(1).flatMap((letter, i) => {
             const left = letters.slice(0, i + 1).join('');
@@ -1026,37 +1221,54 @@ async function keyboardSale(req, res, next, operation) {
         }
         filter.$or = matches.length ? matches : [{ _id: { $in: [] } }];
       }
-      const findItems = (criteria) => db
-        .collection('items')
-        .find(criteria, {
-          projection: {
-            item_name: 1,
-            name: 1,
-            selling_price: 1,
-            item_weight_machine_based: 1,
-            unit: 1,
-            itemid: 1,
-            item_code: 1,
-            selling_units: 1, track_inventory: 1, negative_stock: 1, available_quantity: 1,
-            ...(kind === 'tiles' || (kind === 'search' && (!displayFields || displayFields.includes('image')))
-              ? { image: 1 } : {}),
-            ...(kind === 'search' || kind === 'barcode' ? {
-              category_name: 1, supplier_name: 1, stock_locations: 1,
-              item_kind: 1,
-            } : {}),
-            barcode_id: 1,
-            barcodes: 1,
-          },
-        })
-        .sort({ name: 1, _id: 1 });
-      let rows = await findItems(filter).skip(start).limit(size + 1).toArray();
+      const findItems = (criteria) =>
+        db
+          .collection('items')
+          .find(criteria, {
+            projection: {
+              item_name: 1,
+              name: 1,
+              selling_price: 1,
+              item_weight_machine_based: 1,
+              unit: 1,
+              itemid: 1,
+              item_code: 1,
+              selling_units: 1,
+              track_inventory: 1,
+              negative_stock: 1,
+              available_quantity: 1,
+              ...(kind === 'tiles' ||
+              (kind === 'search' && (!displayFields || displayFields.includes('image')))
+                ? { image: 1 }
+                : {}),
+              ...(kind === 'search' || kind === 'barcode'
+                ? {
+                    category_name: 1,
+                    supplier_name: 1,
+                    stock_locations: 1,
+                    item_kind: 1,
+                  }
+                : {}),
+              barcode_id: 1,
+              barcodes: 1,
+            },
+          })
+          .sort({ name: 1, _id: 1 });
+      let rows = await findItems(filter)
+        .skip(start)
+        .limit(size + 1)
+        .toArray();
       let suggested = false;
       if (!rows.length && spelling) {
         const alternatives = { ...filter, $or: [{ name: spelling }, { item_name: spelling }] };
-        rows = await findItems(alternatives).limit(5).maxTimeMS(250).toArray().catch(error => {
-          if (error.code === 50) return [];
-          throw error;
-        });
+        rows = await findItems(alternatives)
+          .limit(5)
+          .maxTimeMS(250)
+          .toArray()
+          .catch((error) => {
+            if (error.code === 50) return [];
+            throw error;
+          });
         suggested = rows.length > 0;
       }
       if (paged && kind === 'barcode' && rows.length > size)
@@ -1076,25 +1288,38 @@ async function keyboardSale(req, res, next, operation) {
           units = [];
         }
         return {
-          baseUnit, units, pickPack: true,
-          ...(!displayFields && Array.isArray(branch.sales_search_display_fields) ? { fields: branch.sales_search_display_fields } : {}),
-          ...(branch.stock_management !== false && item.track_inventory === true &&
-            !item.negative_stock && Number.isFinite(item.available_quantity)
-            ? { available: item.available_quantity } : {}),
+          baseUnit,
+          units,
+          pickPack: true,
+          ...(!displayFields && Array.isArray(branch.sales_search_display_fields)
+            ? { fields: branch.sales_search_display_fields }
+            : {}),
+          ...(branch.stock_management !== false &&
+          item.track_inventory === true &&
+          !item.negative_stock &&
+          Number.isFinite(item.available_quantity)
+            ? { available: item.available_quantity }
+            : {}),
         };
       }
       function details(item) {
         if (!displayFields) return {};
-        const show = field => displayFields.includes(field);
+        const show = (field) => displayFields.includes(field);
         return {
           fields: displayFields,
           ...(show('barcode') ? { barcode: codes(item)[0] } : {}),
           ...(show('category') ? { category: item.category_name } : {}),
           ...(show('supplier') ? { supplier: item.supplier_name } : {}),
-          ...(show('location') ? { locations: require('../helpers/stock-locations').read(item) } : {}),
+          ...(show('location')
+            ? { locations: require('../helpers/stock-locations').read(item) }
+            : {}),
           // Display only. Never use this search snapshot to approve or deny a sale.
-          ...(show('stock') && item.item_kind !== 'service' && item.track_inventory !== false &&
-            Number.isFinite(item.available_quantity) ? { stockSnapshot: item.available_quantity } : {}),
+          ...(show('stock') &&
+          item.item_kind !== 'service' &&
+          item.track_inventory !== false &&
+          Number.isFinite(item.available_quantity)
+            ? { stockSnapshot: item.available_quantity }
+            : {}),
         };
       }
       let canCreate = canFind && sales.checkPermission('customer', 'write', req.user);
@@ -1112,7 +1337,13 @@ async function keyboardSale(req, res, next, operation) {
       // The exact lookup has already applied the item, shop and branch filters.
       // Only a unique match can price one ordinary walk-in unit. No writes.
       let firstPricing;
-      if (kind === 'barcode' && req.query.firstUnit === 'true' && rows.length === 1 && !weighed(rows[0]) && !rows[0].selling_units?.length) {
+      if (
+        kind === 'barcode' &&
+        req.query.firstUnit === 'true' &&
+        rows.length === 1 &&
+        !weighed(rows[0]) &&
+        !rows[0].selling_units?.length
+      ) {
         const preview = await price({
           items: [{ item_id: String(rows[0]._id), item_quantity: 1 }],
           customer_id: '',
@@ -1125,12 +1356,16 @@ async function keyboardSale(req, res, next, operation) {
       return res.json({
         ...(suggested ? { suggested } : {}),
         ...(firstPricing ? { firstPricing } : {}),
-        ...(kind === 'tiles' && start === 0 &&
-          require('../services/extension-directory').supportsSaleGuides(req)
-          ? { saleGuidesAvailable: true } : {}),
-        ...(kind === 'tiles' && start === 0 &&
-          require('../services/extension-directory').supportsBasketDetails(req)
-          ? { basketDetailsAvailable: true } : {}),
+        ...(kind === 'tiles' &&
+        start === 0 &&
+        require('../services/extension-directory').supportsSaleGuides(req)
+          ? { saleGuidesAvailable: true }
+          : {}),
+        ...(kind === 'tiles' &&
+        start === 0 &&
+        require('../services/extension-directory').supportsBasketDetails(req)
+          ? { basketDetailsAvailable: true }
+          : {}),
         branch: String(branchId),
         user: String(scope.userId),
         shop: branch.branch_name,
@@ -1143,9 +1378,11 @@ async function keyboardSale(req, res, next, operation) {
         checkoutApproval:
           Array.isArray(req.user.access?.pos_manager_approval) &&
           req.user.access.pos_manager_approval.includes('discount_apply'),
-        ...(kind === 'tiles' && start === 0 &&
-          require('../services/quick-stock').canCreateAtTill(req.user, branch)
-          ? { canAddStockItem: true } : {}),
+        ...(kind === 'tiles' &&
+        start === 0 &&
+        require('../services/quick-stock').canCreateAtTill(req.user, branch)
+          ? { canAddStockItem: true }
+          : {}),
         quickSaleEnabled:
           branch.quick_sale_enable === true && require('../services/quick-sale').allowed(req.user),
         quickEdit:
@@ -1194,17 +1431,26 @@ async function keyboardSale(req, res, next, operation) {
           price: Number(item.selling_price),
           ...details(item),
           ...packChoices(item),
-          ...(item.image ? productPhoto(item.image, req.tenant?._id || req.tenant?.id || req.tenantId || 'local') : {}),
+          ...(item.image
+            ? productPhoto(item.image, req.tenant?._id || req.tenant?.id || req.tenantId || 'local')
+            : {}),
           sku: String(item.itemid || item.item_code || codes(item)[0] || ''),
           barcodes: codes(item),
         })),
       });
     }
-    if (operation === 'sale' && req.body.counter_money !== undefined &&
-        !require('../utils/currency').matchesCounterMoney(req.body.counter_money, branch)) {
+    if (
+      operation === 'sale' &&
+      req.body.counter_money !== undefined &&
+      !require('../utils/currency').matchesCounterMoney(req.body.counter_money, branch)
+    ) {
       return res.status(409).json({
-        data: { code: 'currency_review', current: { currency: currencyCode, digits: money.currencyDigits } },
-        message: 'Outlet currency changed. Payment paused.' });
+        data: {
+          code: 'currency_review',
+          current: { currency: currencyCode, digits: money.currencyDigits },
+        },
+        message: 'Outlet currency changed. Payment paused.',
+      });
     }
     if (operation === 'sale' && req.body.fromQuotation) {
       const review = require('../services/quote-review');
@@ -1221,8 +1467,10 @@ async function keyboardSale(req, res, next, operation) {
       )
         return res.status(409).json({ data: { code: 'quote_amount' } });
       const result = await price({ ...draft, reviewedQuote: true });
-      if (result.data?.code === 'quote_unit' ||
-          (result.status && !review.matchesUnits(source.doc, result.data.items)))
+      if (
+        result.data?.code === 'quote_unit' ||
+        (result.status && !review.matchesUnits(source.doc, result.data.items))
+      )
         return res.status(409).json({ data: { code: 'quote_unit' } });
       if (!result.status || !review.matches(source, result.data))
         return res.status(409).json({ data: { code: 'quote_amount' } });
@@ -1259,18 +1507,24 @@ async function keyboardSale(req, res, next, operation) {
     // customers explicitly shared with this till after the picker found them.
     // Receipt-only lines are checked against the branch and operator in processSale.
     // Never relax the catalogue filter for an ordinary item or barcode search.
-    const catalogue = items.filter(line => line.counter_quick === undefined);
+    const catalogue = items.filter((line) => line.counter_quick === undefined);
     const ids = catalogue.map((line) => new ObjectId(line.item_id));
     // One scoped catalogue read. Only an actual weighed item may use a
     // fractional quantity, and only in its current base unit.
-    const products = await db.collection('items').find(
-      { ...filter, _id: { $in: ids } },
-      { projection: { item_weight_machine_based: 1, unit: 1, selling_units: 1 } }
-    ).toArray();
+    const products = await db
+      .collection('items')
+      .find(
+        { ...filter, _id: { $in: ids } },
+        { projection: { item_weight_machine_based: 1, unit: 1, selling_units: 1 } }
+      )
+      .toArray();
     const byId = new Map(products.map((item) => [String(item._id), item]));
-    const packed = catalogue.some(line => line.counter_pack);
+    const packed = catalogue.some((line) => line.counter_pack);
     if (packed && !validPackLines(items)) return res.sendStatus(422);
-    if ((!packed && products.length !== ids.length) || catalogue.some(line => !byId.has(line.item_id)))
+    if (
+      (!packed && products.length !== ids.length) ||
+      catalogue.some((line) => !byId.has(line.item_id))
+    )
       return res.status(422).json({ message: 'Check item availability.' });
     const stale = catalogue.find((line) => !matchesMeasurement(line, byId.get(line.item_id)));
     if (stale) return res.status(422).json(measurementReview(stale.item_id, undefined, stale));
@@ -1373,9 +1627,13 @@ async function keyboardSale(req, res, next, operation) {
       return await quotes.save(db, scope, documentId, proposal, res, invoice);
     }
     if (
-      customer_id && !hasTip && !req.body.redeem_points && !req.body.sales_id &&
+      customer_id &&
+      !hasTip &&
+      !req.body.redeem_points &&
+      !req.body.sales_id &&
       sales.canReviewCounterCredit(req.user, branch)
-    ) result.data.customerCredit = true;
+    )
+      result.data.customerCredit = true;
     return res.json(result.data);
   } catch (err) {
     return next(err);

@@ -29,8 +29,12 @@ class CreditController extends BaseController {
   async replaceCustomerLimit(req, res) {
     if (!CreditService.canReviewLimit(req.user)) return this.error(res, 'Unauthorized', 403);
     try {
-      const result = await this.service.replaceCustomerLimit(req.params.customerId,
-        this._ctx(req).branchId, req.user, req.body);
+      const result = await this.service.replaceCustomerLimit(
+        req.params.customerId,
+        this._ctx(req).branchId,
+        req.user,
+        req.body
+      );
       return this.success(res, result, 'Customer credit limit saved');
     } catch (error) {
       if (['CREDIT_POLICY_REVIEW', 'CUSTOMER_LIMIT_REVIEW'].includes(error.code))
@@ -66,7 +70,8 @@ class CreditController extends BaseController {
       const data = await this.service.saveSettings(ctx.branchId, req.body || {}, ctx);
       return this.success(res, data, 'Credit settings saved');
     } catch (e) {
-      if (e.code === 'CREDIT_POLICY_REVIEW') return this.error(res, e.message, 409, { code: e.code });
+      if (e.code === 'CREDIT_POLICY_REVIEW')
+        return this.error(res, e.message, 409, { code: e.code });
       console.error('Error in credit.saveSettings:', e);
       return this.error(res, e.message, 500);
     }
@@ -132,7 +137,11 @@ class CreditController extends BaseController {
       )
         return this.error(res, 'Messaging permission required.', 403);
       const dryRun = (req.body || {}).dryRun === true || (req.body || {}).dryRun === 'true';
-      const r = await this.service.runReminders(ctx.branchId, { ctx, dryRun, reviewed: req.body?.reviewed_outlet ?? null });
+      const r = await this.service.runReminders(ctx.branchId, {
+        ctx,
+        dryRun,
+        reviewed: req.body?.reviewed_outlet ?? null,
+      });
       if (r.status === false) return this.error(res, r.message, 409, r.data);
       return this.success(res, r.data, r.message);
     } catch (e) {

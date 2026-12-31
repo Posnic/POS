@@ -330,9 +330,17 @@ async function issueInvoice(invoiceId, context = {}, { payment, checkOnly, revie
   saleContext = await salesService.enrichSaleContext(saleContext);
   // A reviewed counter invoice and its new sale must use the same denomination,
   // including older branches that store only the rupee symbol.
-  if (invoice.classic_revision && (!invoice.currencyCode ||
-      (invoice.classic_round_off !== undefined && invoice.classic_round_off !== saleContext.roundOff)))
-    return { status: false, code: 'INVOICE_TOTAL', message: 'Review the invoice currency and rounding.' };
+  if (
+    invoice.classic_revision &&
+    (!invoice.currencyCode ||
+      (invoice.classic_round_off !== undefined &&
+        invoice.classic_round_off !== saleContext.roundOff))
+  )
+    return {
+      status: false,
+      code: 'INVOICE_TOTAL',
+      message: 'Review the invoice currency and rounding.',
+    };
   if ((review || invoice.classic_revision) && invoice.currencyCode) {
     const money = require('../utils/currency').counterPolicy(saleContext.branchSettings);
     if (
@@ -347,14 +355,22 @@ async function issueInvoice(invoiceId, context = {}, { payment, checkOnly, revie
   }
   saleContext.invoiceBookingId = invoice._id;
   if (invoice.counter_units !== undefined) {
-    if (!Array.isArray(invoice.counter_units) ||
-        invoice.counter_units.some(entry => !entry?.item_id || typeof entry.unit !== 'string' || !entry.unit))
+    if (
+      !Array.isArray(invoice.counter_units) ||
+      invoice.counter_units.some(
+        (entry) => !entry?.item_id || typeof entry.unit !== 'string' || !entry.unit
+      )
+    )
       return { status: false, code: 'INVOICE_UNIT', message: 'Review the invoice selling units.' };
-    saleContext.invoiceUnits = new Map(invoice.counter_units.map(entry => [entry.item_id, entry.unit]));
+    saleContext.invoiceUnits = new Map(
+      invoice.counter_units.map((entry) => [entry.item_id, entry.unit])
+    );
   }
   const last = invoice.charges?.at(-1);
-  if ((invoice.counter_revision && (last?.source === 'rounding' || review?.rounding)) ||
-      (invoice.classic_revision && last?.source === 'rounding' && last.computed !== 0)) {
+  if (
+    (invoice.counter_revision && (last?.source === 'rounding' || review?.rounding)) ||
+    (invoice.classic_revision && last?.source === 'rounding' && last.computed !== 0)
+  ) {
     const rounding = last?.sign * last?.computed;
     if (
       !saleContext.roundOff ||
@@ -368,8 +384,12 @@ async function issueInvoice(invoiceId, context = {}, { payment, checkOnly, revie
   const { roundSaleTotal } = require('./sale-header');
   const { currencyDigits } = require('../utils/currency').policy(saleContext.branchSettings);
   const estimate = roundSaleTotal(invoice.total, saleContext.roundOff, currencyDigits).total;
-  if (!Number.isFinite(estimate) || estimate < 0 ||
-      (invoice.classic_revision && estimate !== invoice.total) || (review && estimate !== review.total)) {
+  if (
+    !Number.isFinite(estimate) ||
+    estimate < 0 ||
+    (invoice.classic_revision && estimate !== invoice.total) ||
+    (review && estimate !== review.total)
+  ) {
     return { status: false, code: 'INVOICE_TOTAL', message: 'Review the rounded invoice total.' };
   }
   if (payment) {
@@ -407,7 +427,11 @@ async function issueInvoice(invoiceId, context = {}, { payment, checkOnly, revie
     } catch {
       throw new Error('Customer credit could not be verified. Retry the invoice.');
     }
-    if (['CREDIT_CURRENCY_REVIEW', 'CREDIT_POLICY_REVIEW', 'CUSTOMER_LIMIT_REVIEW'].includes(limit?.code))
+    if (
+      ['CREDIT_CURRENCY_REVIEW', 'CREDIT_POLICY_REVIEW', 'CUSTOMER_LIMIT_REVIEW'].includes(
+        limit?.code
+      )
+    )
       throw Object.assign(new Error(limit.error), { code: limit.code });
     if (limit?.allowed === false)
       throw Object.assign(new Error('Credit limit exceeded. Review the customer account.'), {
@@ -457,7 +481,14 @@ async function issueInvoice(invoiceId, context = {}, { payment, checkOnly, revie
     await repo.releaseIssue(invoice, attempt, context);
     return {
       status: false,
-      ...(['CREDIT_LIMIT', 'CREDIT_CURRENCY_REVIEW', 'CREDIT_POLICY_REVIEW', 'CUSTOMER_LIMIT_REVIEW'].includes(e.code) ? { code: e.code } : {}),
+      ...([
+        'CREDIT_LIMIT',
+        'CREDIT_CURRENCY_REVIEW',
+        'CREDIT_POLICY_REVIEW',
+        'CUSTOMER_LIMIT_REVIEW',
+      ].includes(e.code)
+        ? { code: e.code }
+        : {}),
       data: null,
       message: e.message,
     };

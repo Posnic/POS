@@ -15,7 +15,8 @@ async function shortageIndex(db, scope, items, counts) {
     if (!delta) continue;
     const id = String(line.item_id);
     changes.push({
-      item_id: id, process: delta > 0 ? 'add' : 'cancel',
+      item_id: id,
+      process: delta > 0 ? 'add' : 'cancel',
       stock_quantity: stockChange(line, line.item_quantity, counts[index]),
     });
     if (delta > 0 && !increased.has(id)) increased.set(id, index);
@@ -23,11 +24,23 @@ async function shortageIndex(db, scope, items, counts) {
   const net = netChanges(changes);
   const ids = [...net].filter(([, milli]) => milli < 0).map(([id]) => new ObjectId(id));
   if (!ids.length) return -1;
-  const tracked = await db.collection('items').find({
-    ...scope, _id: { $in: ids }, track_inventory: { $in: [true, 'true'] }, negative_stock: { $ne: true },
-  }, { projection: { available_quantity: 1 } }).toArray();
-  const short = new Set(tracked.filter(item =>
-    item.available_quantity < -stockUnits(net.get(String(item._id)))).map(item => String(item._id)));
+  const tracked = await db
+    .collection('items')
+    .find(
+      {
+        ...scope,
+        _id: { $in: ids },
+        track_inventory: { $in: [true, 'true'] },
+        negative_stock: { $ne: true },
+      },
+      { projection: { available_quantity: 1 } }
+    )
+    .toArray();
+  const short = new Set(
+    tracked
+      .filter((item) => item.available_quantity < -stockUnits(net.get(String(item._id))))
+      .map((item) => String(item._id))
+  );
   for (const [id, index] of increased) if (short.has(id)) return index;
   return -1;
 }

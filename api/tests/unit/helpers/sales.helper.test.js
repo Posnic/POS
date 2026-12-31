@@ -47,7 +47,9 @@ test('table counts exclude cancellations without changing receipt rows or ordina
     ],
   };
   expect(helper.formatSaleListEntry(ticket).table_quantity).toBe(2);
-  expect(helper.formatSaleListEntry(ticket, { receipt: true })).not.toHaveProperty('table_quantity');
+  expect(helper.formatSaleListEntry(ticket, { receipt: true })).not.toHaveProperty(
+    'table_quantity'
+  );
   const retail = { ...ticket, sale_process: 'Add' };
   expect(helper.formatSaleListEntry(retail)).not.toHaveProperty('table_quantity');
   expect(helper.formatSaleListEntry({ ...retail, floor_lifecycle: true }).table_quantity).toBe(2);

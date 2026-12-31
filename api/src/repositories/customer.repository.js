@@ -10,10 +10,18 @@ const dataSharing = require('../services/data-sharing');
 // Keep literal name/email search intact. Phone-only input can also match
 // numbers entered on other keyboards or stored with display punctuation.
 // Only these fixed characters reach the pattern, never a raw search term.
-const phoneDigits = ['0123456789', '٠١٢٣٤٥٦٧٨٩', '۰۱۲۳۴۵۶۷۸۹', '０１２３４５６７８９', '०१२३४५६७८९', '০১২৩৪৫৬৭৮৯', '௦௧௨௩௪௫௬௭௮௯'];
+const phoneDigits = [
+  '0123456789',
+  '٠١٢٣٤٥٦٧٨٩',
+  '۰۱۲۳۴۵۶۷۸۹',
+  '０１２３４５６７８９',
+  '०१२३४५६७८९',
+  '০১২৩৪৫৬৭৮৯',
+  '௦௧௨௩௪௫௬௭௮௯',
+];
 const phoneClasses = new Map();
 for (let i = 0; i < 10; i++) {
-  const equivalents = phoneDigits.map(row => row[i]).join('');
+  const equivalents = phoneDigits.map((row) => row[i]).join('');
   for (const digit of equivalents) phoneClasses.set(digit, '[' + equivalents + ']');
 }
 function phonePattern(value, exact = false) {
@@ -22,16 +30,28 @@ function phonePattern(value, exact = false) {
   const compact = value.replace(new RegExp(separator, 'g'), '');
   const plus = compact.startsWith('+') || compact.startsWith('＋');
   const digits = Array.from(plus ? compact.slice(1) : compact);
-  if (digits.length < (exact ? 10 : 3) || digits.length > 15 || !digits.every(d => phoneClasses.has(d))) return null;
+  if (
+    digits.length < (exact ? 10 : 3) ||
+    digits.length > 15 ||
+    !digits.every((d) => phoneClasses.has(d))
+  )
+    return null;
   const gap = separator + '*';
-  const pattern = (plus ? '[+＋]' + gap : '') + digits.map(d => phoneClasses.get(d)).join(gap);
+  const pattern = (plus ? '[+＋]' + gap : '') + digits.map((d) => phoneClasses.get(d)).join(gap);
   return new RegExp(exact ? '^' + gap + pattern + gap + '$' : pattern);
 }
 
 // The transaction controller derives this from the ledger. Contact edits and
 // imports must not replace it with a stale copy or individual dotted fields.
 function contactData(input) {
-  return Object.fromEntries(Object.entries(input).filter(([key]) => !['wallet_history', 'creditLimit', 'creditLimitUnit', 'limitReview'].includes(key.split('.')[0])));
+  return Object.fromEntries(
+    Object.entries(input).filter(
+      ([key]) =>
+        !['wallet_history', 'creditLimit', 'creditLimitUnit', 'limitReview'].includes(
+          key.split('.')[0]
+        )
+    )
+  );
 }
 
 /**
@@ -158,7 +178,7 @@ class CustomerRepository extends BaseModel {
     };
     if (searchTerm || !options.picker) {
       const term = options.picker ? searchTerm.replace(/[.*+?^${}()|[\]\\]/g, '\\$&') : searchTerm;
-      query.$or = ['name', 'email', 'phone'].map(field => ({ [field]: new RegExp(term, 'i') }));
+      query.$or = ['name', 'email', 'phone'].map((field) => ({ [field]: new RegExp(term, 'i') }));
       const formatted = options.picker && phonePattern(searchTerm);
       if (formatted) query.$or.push({ phone: formatted });
     }
@@ -190,14 +210,22 @@ class CustomerRepository extends BaseModel {
         .limit(limit + before + 1)
         .toArray();
       const visible = rows.slice(before, before + limit);
-      const name = row => String(row.name || '').trim().replace(/\s+/gu, ' ').normalize().toLowerCase();
-      const tail = row => Array.from(String(row.phone || '').replace(/[^\p{Decimal_Number}]/gu, '')).slice(-4)
-        .map(d => phoneClasses.get(d) || d).join('');
+      const name = (row) =>
+        String(row.name || '')
+          .trim()
+          .replace(/\s+/gu, ' ')
+          .normalize()
+          .toLowerCase();
+      const tail = (row) =>
+        Array.from(String(row.phone || '').replace(/[^\p{Decimal_Number}]/gu, ''))
+          .slice(-4)
+          .map((d) => phoneClasses.get(d) || d)
+          .join('');
       const neighbours = [before && rows[0], rows[before + limit]].filter(Boolean);
-      const data = visible.map(row => {
-        const peers = neighbours.filter(other => name(row) && name(other) === name(row));
+      const data = visible.map((row) => {
+        const peers = neighbours.filter((other) => name(row) && name(other) === name(row));
         if (!peers.length) return row;
-        const ambiguous = peers.some(other => tail(other) === tail(row));
+        const ambiguous = peers.some((other) => tail(other) === tail(row));
         return { ...row, nameMatch: ambiguous ? 'check' : 'phone' };
       });
       return { data, more: rows.length > before + limit };
@@ -613,17 +641,25 @@ class CustomerRepository extends BaseModel {
     const collection = await this.getCollection(this.collectionName);
 
     // Get customer details to verify existence
-    const customer = options.browse ? await this.findById(customerId) : await collection.findOne({
-      _id: new ObjectId(customerId),
-      license: BaseModel.license,
-      is_deleted: { $ne: true },
-    });
+    const customer = options.browse
+      ? await this.findById(customerId)
+      : await collection.findOne({
+          _id: new ObjectId(customerId),
+          license: BaseModel.license,
+          is_deleted: { $ne: true },
+        });
 
     if (!customer) {
       return { wallet: 0, sales: [] };
     }
 
-    const { needsWalletCheck, walletMismatch, walletCurrency, walletBillCurrency, walletUnitConflict } = require('../helpers/customer-wallet');
+    const {
+      needsWalletCheck,
+      walletMismatch,
+      walletCurrency,
+      walletBillCurrency,
+      walletUnitConflict,
+    } = require('../helpers/customer-wallet');
     if (needsWalletCheck(customer)) {
       const transactions = await this.getCollection('transaction');
       if (await walletMismatch(customer, transactions, BaseModel.license)) {
@@ -639,9 +675,18 @@ class CustomerRepository extends BaseModel {
 
     const branchId = options.branchId || BaseModel.currentBranch;
     const outlet = branchId
-      ? await walletCurrency(await this.getCollection('branches'), branchId, BaseModel.license) : null;
-    if (branchId && await walletUnitConflict(await this.getCollection('transaction'), customerId,
-      BaseModel.license, branchId, outlet)) {
+      ? await walletCurrency(await this.getCollection('branches'), branchId, BaseModel.license)
+      : null;
+    if (
+      branchId &&
+      (await walletUnitConflict(
+        await this.getCollection('transaction'),
+        customerId,
+        BaseModel.license,
+        branchId,
+        outlet
+      ))
+    ) {
       return { wallet: null, sales: [], wallet_unit_conflict: true };
     }
     const salesQuery = {
@@ -658,11 +703,28 @@ class CustomerRepository extends BaseModel {
       const literal = options.search.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
       salesQuery.sales_id = new RegExp(literal, 'i');
     }
-    const sales = await salesCollection.find(salesQuery, {
-      projection: { sales_id: 1, date: 1, sale_date: 1, created_date: 1, updated_date: 1,
-        payment_pending: 1, partial_balance: 1, currency: 1, currencyCode: 1, currency_code: 1,
-        currencySymbol: 1, currency_symbol: 1, currencyDigits: 1, currency_digits: 1 },
-    }).sort({ _id: 1 }).limit(options.browse ? limit + 1 : limit).toArray();
+    const sales = await salesCollection
+      .find(salesQuery, {
+        projection: {
+          sales_id: 1,
+          date: 1,
+          sale_date: 1,
+          created_date: 1,
+          updated_date: 1,
+          payment_pending: 1,
+          partial_balance: 1,
+          currency: 1,
+          currencyCode: 1,
+          currency_code: 1,
+          currencySymbol: 1,
+          currency_symbol: 1,
+          currencyDigits: 1,
+          currency_digits: 1,
+        },
+      })
+      .sort({ _id: 1 })
+      .limit(options.browse ? limit + 1 : limit)
+      .toArray();
     const more = sales.length > limit;
     if (more) sales.length = limit;
 
@@ -695,7 +757,9 @@ class CustomerRepository extends BaseModel {
     return {
       wallet: walletBalance,
       sales: salesData,
-      ...(options.browse ? { walletCurrency: outlet, next: more ? salesData[limit - 1]._id : null } : {}),
+      ...(options.browse
+        ? { walletCurrency: outlet, next: more ? salesData[limit - 1]._id : null }
+        : {}),
     };
   }
 

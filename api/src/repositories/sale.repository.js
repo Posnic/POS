@@ -1,6 +1,11 @@
 const { recordedUserName } = require('../utils/recorded-user-name');
 const { reportableSales, reportSaleTotal } = require('../helpers/reportable-sales');
-const { stockBalance, stockBalanceExpression, stockChange, stockQuantity } = require('../helpers/selling-units');
+const {
+  stockBalance,
+  stockBalanceExpression,
+  stockChange,
+  stockQuantity,
+} = require('../helpers/selling-units');
 const pricingAuthority = require('../services/pricing-authority');
 const Money = require('../utils/currency');
 const serviceLine = require('../utils/service-line');
@@ -1781,7 +1786,10 @@ class SalesRepository {
       // Reuse the scoped outlet already read for this receipt. Never trust
       // conflict metadata from a saved bill or a previous branch session.
       delete normalized.parked_currency_conflict;
-      const conflict = require('../helpers/parked-currency').parkedCurrencyConflict(saleDoc, branchDoc);
+      const conflict = require('../helpers/parked-currency').parkedCurrencyConflict(
+        saleDoc,
+        branchDoc
+      );
       if (conflict) normalized.parked_currency_conflict = conflict;
       normalized.restaurant_details = require('../helpers/restaurant-sale-details')(
         saleDoc,
@@ -2025,7 +2033,11 @@ class SalesRepository {
         const partialCheck = doc.partial_check === 'true' || doc.partial_check === true;
 
         if (walletDebits.has(doc)) {
-          await require('../helpers/customer-wallet').reverseSettlement(db, doc, walletDebits.get(doc));
+          await require('../helpers/customer-wallet').reverseSettlement(
+            db,
+            doc,
+            walletDebits.get(doc)
+          );
         } else if (partialCheck && customerId) {
           try {
             const txFilter = {
@@ -2250,11 +2262,24 @@ class SalesRepository {
       // A retained backup alone is not proof of a successful reversal.
       for (const [sale, entry] of walletDebits) {
         const marked = await db.collection('recycle_bin').updateOne(
-          { _id: sale._id, document_name: 'sales', license: sale.license, branch_id: sale.branch_id },
-          [{ $set: {
-            wallet_reversal: { entry_id: entry._id, customer_id: entry.customer_id, debit_at: entry.updated_date },
-            updated_date: { $max: ['$$NOW', { $add: ['$updated_date', 1] }] },
-          } }]
+          {
+            _id: sale._id,
+            document_name: 'sales',
+            license: sale.license,
+            branch_id: sale.branch_id,
+          },
+          [
+            {
+              $set: {
+                wallet_reversal: {
+                  entry_id: entry._id,
+                  customer_id: entry.customer_id,
+                  debit_at: entry.updated_date,
+                },
+                updated_date: { $max: ['$$NOW', { $add: ['$updated_date', 1] }] },
+              },
+            },
+          ]
         );
         if (!marked.matchedCount) throw Error('Wallet reversal needs review.');
       }
@@ -2268,7 +2293,8 @@ class SalesRepository {
     } catch (error) {
       console.error('Error in deleteSaleCollectionData:', error);
       const needsReview =
-        deletionStarted && (walletDebits.size || strictCleanup || captainEdits.some((entry) => entry.filter));
+        deletionStarted &&
+        (walletDebits.size || strictCleanup || captainEdits.some((entry) => entry.filter));
       return {
         status: false,
         statusCode: needsReview ? 409 : error.statusCode || error.status || 500,
@@ -5508,15 +5534,20 @@ class SalesRepository {
         // Damaged and untracked items also follow the receipt's whole-unit rule.
         if (originalLine?.unit_conversion?.whole_units === true && !Number.isSafeInteger(qty)) {
           await releaseReturnLock();
-          return { status: false, statusCode: 400, data: { whole: true },
-            message: 'Choose an available quantity for each receipt line.' };
+          return {
+            status: false,
+            statusCode: 400,
+            data: { whole: true },
+            message: 'Choose an available quantity for each receipt line.',
+          };
         }
         const originalQty = toNumberSafe(originalLine?.item_quantity);
         // Receipt lines retain the remaining count. Use its before/after
         // difference so successive refunds restore the original conversion.
-        const converted = originalLine?.unit_conversion?.whole_units === true && originalQty >= qty
-          ? stockChange(originalLine, originalQty, originalQty - qty)
-          : stockQuantity(originalLine || {}, qty);
+        const converted =
+          originalLine?.unit_conversion?.whole_units === true && originalQty >= qty
+            ? stockChange(originalLine, originalQty, originalQty - qty)
+            : stockQuantity(originalLine || {}, qty);
         convertedReturns.set(normalizeReturnItemKey(item), converted);
         const price = toNumberSafe(originalLine?.item_price ?? item.item_price);
         // Paid line totals include line-level discounts and tax. Allocate the
@@ -5562,8 +5593,12 @@ class SalesRepository {
         if (restock > 0 && typeof base === 'string' && base) {
           if (base !== String(itemDoc.unit || 'qty')) {
             await releaseReturnLock();
-            return { status: false, statusCode: 409, data: { measurementChanged: true },
-              message: 'The refund changed. Preview it again before confirming.' };
+            return {
+              status: false,
+              statusCode: 409,
+              data: { measurementChanged: true },
+              message: 'The refund changed. Preview it again before confirming.',
+            };
           }
           restockUnits.set(String(rawItemId), itemDoc.unit ?? null);
         }
@@ -5808,7 +5843,10 @@ class SalesRepository {
             items: itemsReturn.map((line) => ({
               name: line.item_name,
               quantity: line.item_quantity,
-              ...require('../helpers/selling-units').returnUnit(line, convertedReturns.get(normalizeReturnItemKey(line))),
+              ...require('../helpers/selling-units').returnUnit(
+                line,
+                convertedReturns.get(normalizeReturnItemKey(line))
+              ),
             })),
           },
         };
@@ -5861,16 +5899,27 @@ class SalesRepository {
       const refundOptions = refundSession ? { session: refundSession } : {};
       let refundAllocation;
       if (walletReview !== undefined) {
-        if (!expectedVersion || expectedRefund === undefined || !beforeRefund ||
-            !BaseModel.loggedUser || String(BaseModel.currentBranch) !== String(branchId) ||
-            String(BaseModel.license) !== String(licenseId)) {
+        if (
+          !expectedVersion ||
+          expectedRefund === undefined ||
+          !beforeRefund ||
+          !BaseModel.loggedUser ||
+          String(BaseModel.currentBranch) !== String(branchId) ||
+          String(BaseModel.license) !== String(licenseId)
+        ) {
           throw Object.assign(new Error('Review this wallet refund again.'), { status: 409 });
         }
         const wallet = require('../services/credit-return');
         if (!refundSession && !tillReturnRequestId)
           throw Object.assign(new Error('Review this wallet refund again.'), { status: 409 });
         refundAllocation = refundSession
-          ? await wallet.creditReturn(db, saleDocument, itemsReturnData.returnArray, walletReview, refundOptions)
+          ? await wallet.creditReturn(
+              db,
+              saleDocument,
+              itemsReturnData.returnArray,
+              walletReview,
+              refundOptions
+            )
           : await wallet.prepareReturn(db, saleDocument, itemsReturnData.returnArray, walletReview);
         itemsReturnData.returnArray.refund_allocation = refundAllocation;
       }
@@ -6444,11 +6493,16 @@ class SalesRepository {
             : {}),
         },
         {
-          ...(refundAllocation && !refundSession ? {} : { $unset: { refund_reconciliation_pending: '' } }),
+          ...(refundAllocation && !refundSession
+            ? {}
+            : { $unset: { refund_reconciliation_pending: '' } }),
           ...((drawer || refundAllocation) && !refundSession
             ? {
                 $set: {
-                  ...(drawer && { 'return_refund_transactions.$.drawer_settlement': drawer.settlement(drawerTotals) }),
+                  ...(drawer && {
+                    'return_refund_transactions.$.drawer_settlement':
+                      drawer.settlement(drawerTotals),
+                  }),
                   ...(refundAllocation && { 'refund_reconciliation_pending.wallet_ready': true }),
                 },
               }
@@ -6472,8 +6526,13 @@ class SalesRepository {
 
       if (refundAllocation && !refundSession) {
         await require('../services/credit-return').finishReturn(db, {
-          saleId: saleObjectId, license: licenseId, branchId, requestId: tillReturnRequestId,
-          actor: BaseModel.loggedUser, registerId: returnRegisterId, token: lockToken,
+          saleId: saleObjectId,
+          license: licenseId,
+          branchId,
+          requestId: tillReturnRequestId,
+          actor: BaseModel.loggedUser,
+          registerId: returnRegisterId,
+          token: lockToken,
         });
       }
 
@@ -6541,9 +6600,14 @@ class SalesRepository {
         status: false,
         // A standalone till may already have posted the refund. Preserve
         // its recovery reference until the operator verifies the outcome.
-        ...(standaloneWalletStarted || (tillReturnRequestId && !refundSession && error.message === incompleteRefund)
+        ...(standaloneWalletStarted ||
+        (tillReturnRequestId && !refundSession && error.message === incompleteRefund)
           ? { statusCode: 503 }
-          : error.status === 409 ? { statusCode: 409 } : refundSession ? { statusCode: 503 } : {}),
+          : error.status === 409
+            ? { statusCode: 409 }
+            : refundSession
+              ? { statusCode: 503 }
+              : {}),
         data: null,
         message:
           refundSession && error.message === incompleteRefund
@@ -7996,7 +8060,12 @@ class SalesRepository {
 
       // Validate the full selection before the first write. A later stale bill
       // must not leave earlier bills paid. Replays only repair prior postings.
-      const { walletSnapshot, walletCurrency, walletBillCurrency, walletUnitConflict } = require('../helpers/customer-wallet');
+      const {
+        walletSnapshot,
+        walletCurrency,
+        walletBillCurrency,
+        walletUnitConflict,
+      } = require('../helpers/customer-wallet');
       const money = require('../utils/currency');
       const walletBranch = branch_id && ObjectId.isValid(branch_id) ? branch_id : null;
       const plans = [];
@@ -8070,18 +8139,32 @@ class SalesRepository {
           required += due;
           if (!Number.isSafeInteger(required)) throw new Error('order_changed');
           const wallet = money.toMinor(saleDetails.wallet_amount ?? 0, currency);
-          if (wallet < 0 || wallet > paid || !Number.isSafeInteger(wallet + due)) throw new Error('order_changed');
+          if (wallet < 0 || wallet > paid || !Number.isSafeInteger(wallet + due))
+            throw new Error('order_changed');
           let priorDebit;
           if (wallet > 0) {
-            const entries = await transactionCollection.find({
-              sale_id: saleDetails._id, license, branch_id: saleDetails.branch_id,
-            }, { projection: { customer_id: 1, amount: 1, type: 1, wallet_unit_v1: 1 } }).limit(2).toArray();
+            const entries = await transactionCollection
+              .find(
+                {
+                  sale_id: saleDetails._id,
+                  license,
+                  branch_id: saleDetails.branch_id,
+                },
+                { projection: { customer_id: 1, amount: 1, type: 1, wallet_unit_v1: 1 } }
+              )
+              .limit(2)
+              .toArray();
             const [entry] = entries;
-            if (entries.length !== 1 || entry.type !== 'out' ||
-                String(entry.customer_id) !== String(saleDetails.customer_id) ||
-                entry.amount !== money.fromMinor(wallet, currency)) throw new Error('order_changed');
+            if (
+              entries.length !== 1 ||
+              entry.type !== 'out' ||
+              String(entry.customer_id) !== String(saleDetails.customer_id) ||
+              entry.amount !== money.fromMinor(wallet, currency)
+            )
+              throw new Error('order_changed');
             // Combining a new payment with an unknown debit would relabel the old amount.
-            if (entry.wallet_unit_v1 !== true) return { status: false, data: null, message: 'WALLET_UNIT_CONFLICT' };
+            if (entry.wallet_unit_v1 !== true)
+              return { status: false, data: null, message: 'WALLET_UNIT_CONFLICT' };
             priorDebit = entry._id;
           }
           plans.push({ saleDetails, saleQuery, currency, amount, paid, due, wallet, priorDebit });
@@ -8092,7 +8175,9 @@ class SalesRepository {
       }
 
       if (data.id && required > 0) {
-        if (await walletUnitConflict(transactionCollection, data.id, license, walletBranch, outlet)) {
+        if (
+          await walletUnitConflict(transactionCollection, data.id, license, walletBranch, outlet)
+        ) {
           return { status: false, data: null, message: 'WALLET_UNIT_CONFLICT' };
         }
         const ledger = await walletSnapshot(transactionCollection, data.id, license, walletBranch);
@@ -8107,9 +8192,17 @@ class SalesRepository {
         if (!settlement) {
           // The submitted amount identifies this retry. The linked ledger
           // row represents the entire bill, including any earlier wallet use.
-          settlement = { amount, at: new Date(), unit: outlet, ...(plan.priorDebit ? {
-            debit_id: plan.priorDebit, total_debit: money.fromMinor(wallet + due, currency),
-          } : {}) };
+          settlement = {
+            amount,
+            at: new Date(),
+            unit: outlet,
+            ...(plan.priorDebit
+              ? {
+                  debit_id: plan.priorDebit,
+                  total_debit: money.fromMinor(wallet + due, currency),
+                }
+              : {}),
+          };
           const changed = await saleCollection.updateOne(
             {
               ...saleQuery,
@@ -8185,14 +8278,21 @@ class SalesRepository {
         });
         if (settlement.debit_id && own && String(own._id) !== String(settlement.debit_id))
           throw new Error('order_changed');
-        const debitKey = { ...transactionFilter, _id: settlement.debit_id ?? own?._id ?? saleDetails._id };
+        const debitKey = {
+          ...transactionFilter,
+          _id: settlement.debit_id ?? own?._id ?? saleDetails._id,
+        };
         const debit = {
           // A retry may run after a currency change, even on a different till.
           // Old paid bills without a snapshot must not acquire today's unit.
-          ...(settlement.unit ? {
-            wallet_unit_v1: true, currencyCode: settlement.unit.currencyCode,
-            currencyDigits: settlement.unit.currencyDigits, currencySymbol: settlement.unit.currencySymbol,
-          } : {}),
+          ...(settlement.unit
+            ? {
+                wallet_unit_v1: true,
+                currencyCode: settlement.unit.currencyCode,
+                currencyDigits: settlement.unit.currencyDigits,
+                currencySymbol: settlement.unit.currencySymbol,
+              }
+            : {}),
           description: 'Edit sale',
           amount: settlement.total_debit ?? settlement.amount,
           type: 'out',
@@ -8237,7 +8337,10 @@ class SalesRepository {
       }
 
       const { balance: totalWalletAmount } = await walletSnapshot(
-        transactionCollection, data.id, license, walletBranch
+        transactionCollection,
+        data.id,
+        license,
+        walletBranch
       );
 
       // Build customer update filter
@@ -9877,12 +9980,13 @@ class SalesRepository {
           return {
             status: false,
             message: 'Choose a table with enough seats.',
-            data: staffOrder && data.client?.app === 'desktop-kot-v2' && !seatingClaim && idempotencyKey
-              ? {
-                  state: 'table_capacity_exceeded',
-                  capacity: require('../utils/table-details').view(configuredTable).max_capacity,
-                }
-              : null,
+            data:
+              staffOrder && data.client?.app === 'desktop-kot-v2' && !seatingClaim && idempotencyKey
+                ? {
+                    state: 'table_capacity_exceeded',
+                    capacity: require('../utils/table-details').view(configuredTable).max_capacity,
+                  }
+                : null,
           };
       }
 
@@ -12540,11 +12644,16 @@ class SalesRepository {
       };
 
       if (explicitDiscount) {
-        updateFields.extra_discount_type = String(extraDiscountType ?? orderDoc.extra_discount_type ?? 'amount');
+        updateFields.extra_discount_type = String(
+          extraDiscountType ?? orderDoc.extra_discount_type ?? 'amount'
+        );
         updateFields.extra_discount = discountVal;
       }
-      if (explicitDiscount || (!orderDoc.captain_transfer_allocation &&
-          (discountVal || orderDoc.sale_extra_discount != null)))
+      if (
+        explicitDiscount ||
+        (!orderDoc.captain_transfer_allocation &&
+          (discountVal || orderDoc.sale_extra_discount != null))
+      )
         updateFields.sale_extra_discount = extraDiscountAmount;
       if (discountDescription != null)
         updateFields.discount_description = String(discountDescription);
@@ -15469,7 +15578,8 @@ class SalesRepository {
     } else if (!this.constructor._countersIndexEnsured) {
       this.constructor._countersIndexEnsured = true;
       try {
-        await createCounterIndex(counters,
+        await createCounterIndex(
+          counters,
           { kind: 1, branch_key: 1, license_key: 1 },
           { unique: true, name: 'one_counter_per_scope' }
         );

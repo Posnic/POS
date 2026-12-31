@@ -21,7 +21,10 @@ function parkedCurrencyConflict(sale, branch) {
   const original = parkedDenomination(sale);
   if (!original.currencyCode) return null;
   const outlet = Money.counterPolicy(branch || {});
-  if (original.currencyCode === outlet.currencyCode && original.currencyDigits === outlet.currencyDigits) {
+  if (
+    original.currencyCode === outlet.currencyCode &&
+    original.currencyDigits === outlet.currencyDigits
+  ) {
     return null;
   }
   return {

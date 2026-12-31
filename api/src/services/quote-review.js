@@ -23,9 +23,15 @@ function revision(doc, zone, now = new Date()) {
 // A historical price needs both its original unit and decimal precision.
 // Neither today's outlet settings nor a symbol alone establishes those.
 function matchesCurrency(doc, policy) {
-  return typeof doc?.currencyCode === 'string' && /^[A-Z]{3}$/.test(doc.currencyCode) &&
-    doc.currencyCode === policy?.currencyCode && Number.isInteger(doc.currencyDigits) &&
-    doc.currencyDigits >= 0 && doc.currencyDigits <= 4 && doc.currencyDigits === policy.currencyDigits;
+  return (
+    typeof doc?.currencyCode === 'string' &&
+    /^[A-Z]{3}$/.test(doc.currencyCode) &&
+    doc.currencyCode === policy?.currencyCode &&
+    Number.isInteger(doc.currencyDigits) &&
+    doc.currencyDigits >= 0 &&
+    doc.currencyDigits <= 4 &&
+    doc.currencyDigits === policy.currencyDigits
+  );
 }
 
 function available(doc, access) {
@@ -134,9 +140,17 @@ function decision(pricing) {
 function matchesUnits(doc, lines) {
   const units = doc.counter_units;
   if (units === undefined) return true;
-  return Array.isArray(units) && units.length === lines.length &&
-    lines.every((line, i) => units[i]?.item_id === String(line.itemId) &&
-      typeof line.unit === 'string' && line.unit && units[i].unit === line.unit);
+  return (
+    Array.isArray(units) &&
+    units.length === lines.length &&
+    lines.every(
+      (line, i) =>
+        units[i]?.item_id === String(line.itemId) &&
+        typeof line.unit === 'string' &&
+        line.unit &&
+        units[i].unit === line.unit
+    )
+  );
 }
 
 function matches({ doc, draft, rounding = 0 }, pricing) {

@@ -592,21 +592,34 @@ describe('RegisterRepository', () => {
 
     test('a later partial payment carries the old bill once and counts only the price change', () => {
       const { reconciliation, rangeSummary } = require('../../../src/helpers/register-tally');
-      const first = { opening_float: 0, register_sales: [
-        { sales_id: FAKE_ID, register_paymentmode: 'Pending', register_amount: 40 },
-      ] };
-      const next = { opening_float: 0, register_sales: [
-        { sales_id: String(FAKE_ID), register_paymentmode: 'Cash', register_amount: 15,
-          prior_register_total: 40, register_pending: 27 },
-      ] };
+      const first = {
+        opening_float: 0,
+        register_sales: [
+          { sales_id: FAKE_ID, register_paymentmode: 'Pending', register_amount: 40 },
+        ],
+      };
+      const next = {
+        opening_float: 0,
+        register_sales: [
+          {
+            sales_id: String(FAKE_ID),
+            register_paymentmode: 'Cash',
+            register_amount: 15,
+            prior_register_total: 40,
+            register_pending: 27,
+          },
+        ],
+      };
       expect(reconciliation(next)).toMatchObject({ total: 2, received: 15, previouslyBilled: 40 });
       for (const shifts of [[first, next], [next, first], [next]]) {
         const report = rangeSummary(shifts);
         expect(report.common_details.billedTotal).toBe(shifts.length === 2 ? 42 : 2);
-        expect(report.sale_details).toEqual(expect.arrayContaining([
-          { payment_mode: 'Cash', sale_total: 15 },
-          { payment_mode: 'Pending', sale_total: 27 },
-        ]));
+        expect(report.sale_details).toEqual(
+          expect.arrayContaining([
+            { payment_mode: 'Cash', sale_total: 15 },
+            { payment_mode: 'Pending', sale_total: 27 },
+          ])
+        );
       }
     });
 
@@ -617,7 +630,12 @@ describe('RegisterRepository', () => {
         register_status: REGISTER_STATUS.OPENED,
         opening_float: 100,
         register_sales: [
-          { register_paymentmode: 'Cash', register_amount: 75, multi_payment: { Cash: 75 }, register_pending: 5 },
+          {
+            register_paymentmode: 'Cash',
+            register_amount: 75,
+            multi_payment: { Cash: 75 },
+            register_pending: 5,
+          },
           { register_paymentmode: 'Pending', register_amount: 40 },
         ],
         countedAmount: [{ paymenttype: 'Cash', value: '175' }],
@@ -626,13 +644,19 @@ describe('RegisterRepository', () => {
       modelMock.getCollection = jest.fn().mockResolvedValue(col);
       const closed = await repo.registercloseUpdate({ cash_register_id: FAKE_ID });
       expect(closed.status).toBe(true);
-      expect(closed.data).toMatchObject({ closing_expected: 175, closing_counted: 175, over_short: 0 });
+      expect(closed.data).toMatchObject({
+        closing_expected: 175,
+        closing_counted: 175,
+        over_short: 0,
+      });
       for (const shift of [session, { ...session, ...closed.data }]) {
         expect(reconciliation(shift)).toMatchObject({ total: 120, received: 75, transactions: 2 });
-        expect(rangeSummary([shift]).sale_details).toEqual(expect.arrayContaining([
-          { payment_mode: 'Cash', sale_total: 75 },
-          { payment_mode: 'Pending', sale_total: 45 },
-        ]));
+        expect(rangeSummary([shift]).sale_details).toEqual(
+          expect.arrayContaining([
+            { payment_mode: 'Cash', sale_total: 75 },
+            { payment_mode: 'Pending', sale_total: 45 },
+          ])
+        );
       }
     });
 
@@ -694,11 +718,12 @@ describe('RegisterRepository', () => {
       modelMock.getCollection = jest.fn().mockResolvedValue(col);
       const card = { method: 'card', expected: 55, counted: 0 };
       const gift = { method: 'gift / 店', expected: 4, counted: null };
-      const close = (review) => repo.registercloseUpdate({
-        cash_register_id: FAKE_ID,
-        reviewed_cash: { expected: 100, counted: null },
-        reviewed_tenders: review,
-      });
+      const close = (review) =>
+        repo.registercloseUpdate({
+          cash_register_id: FAKE_ID,
+          reviewed_cash: { expected: 100, counted: null },
+          reviewed_tenders: review,
+        });
       for (const stale of [
         [gift, { ...card, counted: null }],
         [card, { ...gift, expected: 3 }],

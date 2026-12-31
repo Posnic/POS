@@ -204,27 +204,45 @@ describe('recordPayment', () => {
     ['unknown sale', {}, {}, { currencyCode: '' }],
   ])('refuses inconsistent %s even without a cash drawer', async (_, branch, document, bill) => {
     const money = { currencyCode: 'INR', currencyDigits: 2 };
-    collections.branches = { findOne: jest.fn().mockResolvedValue({
-      cash_register_enable: false, ...money, ...branch,
-    }) };
+    collections.branches = {
+      findOne: jest.fn().mockResolvedValue({
+        cash_register_enable: false,
+        ...money,
+        ...branch,
+      }),
+    };
     collections.sales.findOne.mockResolvedValue(sale({ ...money, ...bill }));
-    await expect(sync.recordPayment({ ...invoice(), ...money, ...document },
-      { method: 'Card', amount: 50 }, { ...scope, counterPayment: true }))
-      .rejects.toMatchObject({ statusCode: 409 });
+    await expect(
+      sync.recordPayment(
+        { ...invoice(), ...money, ...document },
+        { method: 'Card', amount: 50 },
+        { ...scope, counterPayment: true }
+      )
+    ).rejects.toMatchObject({ statusCode: 409 });
     expect(collections.sales.updateOne).not.toHaveBeenCalled();
     expect(collections.transaction.insertOne).not.toHaveBeenCalled();
     expect(mockRecordPayment).not.toHaveBeenCalled();
   });
 
-  test.each([['JPY', 0, 1.2], ['USD', 2, 1.005], ['KWD', 3, 1.005]])(
+  test.each([
+    ['JPY', 0, 1.2],
+    ['USD', 2, 1.005],
+    ['KWD', 3, 1.005],
+  ])(
     'does not round a %s counter payment silently when a drawer is disabled',
     async (currencyCode, currencyDigits, amount) => {
       const money = { currencyCode, currencyDigits };
-      collections.branches = { findOne: jest.fn().mockResolvedValue({ cash_register_enable: false, ...money }) };
+      collections.branches = {
+        findOne: jest.fn().mockResolvedValue({ cash_register_enable: false, ...money }),
+      };
       collections.sales.findOne.mockResolvedValue(sale(money));
-      await expect(sync.recordPayment({ ...invoice(), ...money },
-        { method: 'Cash', amount }, { ...scope, counterPayment: true }))
-        .rejects.toMatchObject({ statusCode: 409 });
+      await expect(
+        sync.recordPayment(
+          { ...invoice(), ...money },
+          { method: 'Cash', amount },
+          { ...scope, counterPayment: true }
+        )
+      ).rejects.toMatchObject({ statusCode: 409 });
       expect(collections.sales.updateOne).not.toHaveBeenCalled();
     }
   );

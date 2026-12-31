@@ -454,10 +454,16 @@ describe('InvoiceRepository', () => {
 
   test('a quote becomes a draft invoice at the quoted numbers, remembering where it came from', async () => {
     mockCollection.insertOne.mockResolvedValue({ insertedId: new ObjectId(INVOICE) });
-    mockCollection.findOne.mockResolvedValue({ invoice_terms: 'Pay in 30 days.', currencyCode: 'USD', currencyDigits: 2 });
+    mockCollection.findOne.mockResolvedValue({
+      invoice_terms: 'Pay in 30 days.',
+      currencyCode: 'USD',
+      currencyDigits: 2,
+    });
     const quote = {
       _id: new ObjectId(QUOTE),
-      quote_id: 'QUO-000012', currencyCode: 'USD', currencyDigits: 2,
+      quote_id: 'QUO-000012',
+      currencyCode: 'USD',
+      currencyDigits: 2,
       customer_id: new ObjectId(ITEM),
       customer_name: 'Acme Traders',
       payment_method: 'NEFT',
@@ -557,18 +563,29 @@ describe('InvoiceRepository', () => {
 
   test('a historical offer without currency cannot create an invoice in the current currency', async () => {
     mockCollection.findOne.mockResolvedValue({ currencyCode: 'USD', currencyDigits: 2 });
-    const result = await repo.createFromQuote({
-      _id: new ObjectId(QUOTE), items: [{ item_id: ITEM, item_name: 'Tea', qty: 1, unit_price: 5 }],
-    }, ctx);
+    const result = await repo.createFromQuote(
+      {
+        _id: new ObjectId(QUOTE),
+        items: [{ item_id: ITEM, item_name: 'Tea', qty: 1, unit_price: 5 }],
+      },
+      ctx
+    );
     expect(writes()).toBe(0);
     expect(result.status).toBe(false);
     expect(result.message).toMatch(/currency/);
   });
 
   test('different currency or precision cannot turn a quoted price into invoice debt', async () => {
-    const quote = { _id: new ObjectId(QUOTE), currencyCode: 'KWD', currencyDigits: 3,
-      items: [{ item_id: ITEM, item_name: 'Rice', qty: 2, unit_price: 50 }] };
-    for (const [currencyCode, currencyDigits] of [['USD', 3], ['KWD', 2]]) {
+    const quote = {
+      _id: new ObjectId(QUOTE),
+      currencyCode: 'KWD',
+      currencyDigits: 3,
+      items: [{ item_id: ITEM, item_name: 'Rice', qty: 2, unit_price: 50 }],
+    };
+    for (const [currencyCode, currencyDigits] of [
+      ['USD', 3],
+      ['KWD', 2],
+    ]) {
       mockCollection.findOne.mockResolvedValue({ currencyCode, currencyDigits });
       const result = await repo.createFromQuote(quote, ctx);
       expect(result.status).toBe(false);

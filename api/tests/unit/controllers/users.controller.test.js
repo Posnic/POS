@@ -490,7 +490,9 @@ describe('legacyVerifyLogin', () => {
     const chain = buildUserChain(fakeUser);
     mockUserModel.findOne.mockReturnValue(chain);
     mockBcrypt.compare.mockResolvedValue(true);
-    const branchChain = { lean: jest.fn().mockResolvedValue({ ...fakeBranch, currency_type: [], currency: '₹' }) };
+    const branchChain = {
+      lean: jest.fn().mockResolvedValue({ ...fakeBranch, currency_type: [], currency: '₹' }),
+    };
     mockBranchModel.findOne.mockReturnValue(branchChain);
     const req = mockReq({
       body: { username: 'admin', password: 'pass' },
@@ -507,7 +509,10 @@ describe('legacyVerifyLogin', () => {
     );
     expect(res.json.mock.calls[0][0].data).toHaveProperty('jwt_token');
     expect(res.json.mock.calls[0][0].data).toHaveProperty('sid');
-    expect(res.json.mock.calls[0][0].data).toMatchObject({ currency_type: '₹', checkout_currency_digits: 2 });
+    expect(res.json.mock.calls[0][0].data).toMatchObject({
+      currency_type: '₹',
+      checkout_currency_digits: 2,
+    });
   });
 
   test('saved session uses the verified branch even when the final assignment has been removed', async () => {
@@ -2296,7 +2301,11 @@ describe('ssoAuth', () => {
     userChain.select.mockReturnValue(userChain);
     mockUserModel.findOne.mockReturnValue(userChain);
 
-    const branchChain = { lean: jest.fn().mockResolvedValue({ ...fakeBranch, currency_type: '', currency: 'Japan Yen / JPY or ¥' }) };
+    const branchChain = {
+      lean: jest
+        .fn()
+        .mockResolvedValue({ ...fakeBranch, currency_type: '', currency: 'Japan Yen / JPY or ¥' }),
+    };
     mockBranchModel.findOne.mockReturnValue(branchChain);
 
     process.env.JWT_SECRET = 'test-secret';
@@ -2306,7 +2315,10 @@ describe('ssoAuth', () => {
     await ctrl.ssoAuth(mockReq({ query: { token: 'tok1' } }), res);
     expect(res.status).toHaveBeenCalledWith(200);
     expect(res.json.mock.calls[0][0].type).toBe('success');
-    expect(res.json.mock.calls[0][0].data).toMatchObject({ currency_type: '¥', checkout_currency_digits: 0 });
+    expect(res.json.mock.calls[0][0].data).toMatchObject({
+      currency_type: '¥',
+      checkout_currency_digits: 0,
+    });
     expect(res.json.mock.calls[0][0].data).toHaveProperty('jwt_token');
   });
 });

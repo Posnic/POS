@@ -11,14 +11,18 @@ jest.mock(
 );
 const mockUpsert = jest.fn();
 const mockStatus = jest.fn();
-jest.mock('../../../src/repositories/quote.repository', () => class {
-  creationStatus(...args) {
-    return mockStatus(...args);
-  }
-  upsertQuote(...args) {
-    return mockUpsert(...args);
-  }
-});
+jest.mock(
+  '../../../src/repositories/quote.repository',
+  () =>
+    class {
+      creationStatus(...args) {
+        return mockStatus(...args);
+      }
+      upsertQuote(...args) {
+        return mockUpsert(...args);
+      }
+    }
+);
 const controller = require('../../../src/controllers/quotes.controller');
 const req = {
   user: {
@@ -34,7 +38,10 @@ const response = () => {
 };
 beforeEach(() => jest.clearAllMocks());
 test('checking a quotation creation requires both sale permissions', async () => {
-  for (const sale of [{ read: true, write: false }, { read: false, write: true }]) {
+  for (const sale of [
+    { read: true, write: false },
+    { read: false, write: true },
+  ]) {
     const res = response();
     await controller.creationStatus({ user: { access: { sale } } }, res);
     expect(res.status).toHaveBeenCalledWith(403);
@@ -43,23 +50,37 @@ test('checking a quotation creation requires both sale permissions', async () =>
 test('a read uses only the header reference and prevents caching across cashiers', async () => {
   const res = { ...response(), set: jest.fn() };
   mockStatus.mockResolvedValue({ id: 'saved', quote_id: 'QUO-000123' });
-  await controller.creationStatus({
-    ...req, headers: { 'idempotency-key': 'ticket' }, body: { idempotencyKey: 'ignored' },
-  }, res);
-  expect(mockStatus).toHaveBeenCalledWith('ticket', expect.objectContaining({ branchId: req.user.branch_id }));
+  await controller.creationStatus(
+    {
+      ...req,
+      headers: { 'idempotency-key': 'ticket' },
+      body: { idempotencyKey: 'ignored' },
+    },
+    res
+  );
+  expect(mockStatus).toHaveBeenCalledWith(
+    'ticket',
+    expect.objectContaining({ branchId: req.user.branch_id })
+  );
   expect(res.set).toHaveBeenCalledWith('Cache-Control', 'private, no-store');
   expect(res.json.mock.calls[0][0].data.quote_id).toBe('QUO-000123');
 });
 test('a retry cannot expose the saved number without sale read or create without write', async () => {
   mockUpsert.mockResolvedValue({
-    status: false, code: 'QUOTE_REQUEST_CONFLICT', number: 'QUO-000123', message: 'Review quotation',
+    status: false,
+    code: 'QUOTE_REQUEST_CONFLICT',
+    number: 'QUO-000123',
+    message: 'Review quotation',
   });
   for (const read of [true, false]) {
     const res = response();
     await controller.create({ user: { access: { sale: { read, write: true } } } }, res);
     expect(res.status).toHaveBeenCalledWith(409);
     expect(res.json.mock.calls[0][0]).toEqual({
-      type: 'error', code: 'QUOTE_REQUEST_CONFLICT', message: 'Review quotation', data: null,
+      type: 'error',
+      code: 'QUOTE_REQUEST_CONFLICT',
+      message: 'Review quotation',
+      data: null,
       ...(read ? { number: 'QUO-000123' } : {}),
     });
   }

@@ -17,12 +17,22 @@ async function target(db, context, payment, sale, invoice) {
   if (!context.counterPayment) return null;
   const branch_id = new ObjectId(String(context.branchId));
   const license = new ObjectId(String(context.licenseId));
-  const branch = await db
-    .collection('branches')
-    .findOne({ _id: branch_id, license }, { projection: {
-      cash_register_enable: 1, register: 1, currency: 1, currencyCode: 1, currency_code: 1,
-      currency_type: 1, currency_text: 1, currencyDigits: 1, currency_digits: 1,
-    } });
+  const branch = await db.collection('branches').findOne(
+    { _id: branch_id, license },
+    {
+      projection: {
+        cash_register_enable: 1,
+        register: 1,
+        currency: 1,
+        currencyCode: 1,
+        currency_code: 1,
+        currency_type: 1,
+        currency_text: 1,
+        currencyDigits: 1,
+        currency_digits: 1,
+      },
+    }
+  );
   if (!branch) changed();
   // Only new counter collections reach reserve. An existing receipt may still
   // need reconciliation after the outlet changes currency. Never reprice it.
@@ -30,11 +40,15 @@ async function target(db, context, payment, sale, invoice) {
   if (sale) {
     const bill = snapshot(sale);
     const draft = snapshot(invoice);
-    if (!bill.currencyCode || bill.currencyCode !== outlet.currencyCode ||
-        bill.currencyDigits !== outlet.currencyDigits ||
-        (draft.currencyCode && (draft.currencyCode !== bill.currencyCode ||
+    if (
+      !bill.currencyCode ||
+      bill.currencyCode !== outlet.currencyCode ||
+      bill.currencyDigits !== outlet.currencyDigits ||
+      (draft.currencyCode &&
+        (draft.currencyCode !== bill.currencyCode ||
           draft.currencyDigits !== bill.currencyDigits)) ||
-        (!draft.currencyCode && (invoice.classic_revision || invoice.counter_revision))) {
+      (!draft.currencyCode && (invoice.classic_revision || invoice.counter_revision))
+    ) {
       changed({ message: 'Check the invoice and outlet currency before collecting payment.' });
     }
   }
@@ -82,10 +96,22 @@ async function target(db, context, payment, sale, invoice) {
   if (!['cash', 'bank transfer', 'upi', 'card', 'cheque', 'other'].includes(method))
     changed({ message: 'Choose a single payment method.' });
   const money = snapshot(row);
-  if (sale && (money.currencyCode !== outlet.currencyCode || money.currencyDigits !== outlet.currencyDigits))
+  if (
+    sale &&
+    (money.currencyCode !== outlet.currencyCode || money.currencyDigits !== outlet.currencyDigits)
+  )
     changed({ message: 'Check the invoice amount and register currency.' });
-  return { query: { ...query, register_id: row.register_id, currencyCode: row.currencyCode ?? null,
-    currencyDigits: row.currencyDigits ?? null, currency_digits: row.currency_digits ?? null }, money, method };
+  return {
+    query: {
+      ...query,
+      register_id: row.register_id,
+      currencyCode: row.currencyCode ?? null,
+      currencyDigits: row.currencyDigits ?? null,
+      currency_digits: row.currency_digits ?? null,
+    },
+    money,
+    method,
+  };
 }
 
 async function reserve(db, context, payment, sale, invoice, entry) {
@@ -98,7 +124,10 @@ async function reserve(db, context, payment, sale, invoice, entry) {
     } catch {
       exact = null;
     }
-    if ((entry.input.amount !== null && entry.input.amount !== entry.amount) || exact !== entry.amount)
+    if (
+      (entry.input.amount !== null && entry.input.amount !== entry.amount) ||
+      exact !== entry.amount
+    )
       changed({ message: 'Check the invoice amount and currency precision.' });
   }
   const till = await target(db, context, payment, sale, invoice);

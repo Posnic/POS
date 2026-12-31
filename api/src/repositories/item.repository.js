@@ -240,7 +240,13 @@ function catalogueMatch(text) {
 
 // Pricing and movement logging require the complete product. Only the fresh
 // availability check between them uses this small projection.
-const saleStockFields = { _id: 1, name: 1, track_inventory: 1, negative_stock: 1, available_quantity: 1 };
+const saleStockFields = {
+  _id: 1,
+  name: 1,
+  track_inventory: 1,
+  negative_stock: 1,
+  available_quantity: 1,
+};
 
 class ItemRepository extends BaseModel {
   constructor() {
@@ -3836,10 +3842,13 @@ class ItemRepository extends BaseModel {
           _id: document._id,
           license: licenseObjectId,
           [identityField]: lineIdentity,
-          ...(context.counterLineIdentity ? {
-            item_status: ITEM_STATUS.INSTANT, 'branch_access.branch_id': branchObjectId,
-            del_status: { $nin: [true, 1, '1'] },
-          } : {}),
+          ...(context.counterLineIdentity
+            ? {
+                item_status: ITEM_STATUS.INSTANT,
+                'branch_access.branch_id': branchObjectId,
+                del_status: { $nin: [true, 1, '1'] },
+              }
+            : {}),
         });
         if (!inserted) throw error;
       }
@@ -9346,13 +9355,16 @@ class ItemRepository extends BaseModel {
    * @param {string|ObjectId} id
    */
   async findItemById(id, { stockOnly = false } = {}) {
-    return this.findOne({ _id: this.toObjectId(id) }, stockOnly ? { projection: saleStockFields } : {});
+    return this.findOne(
+      { _id: this.toObjectId(id) },
+      stockOnly ? { projection: saleStockFields } : {}
+    );
   }
 
   // Use BaseModel.find for the same license and tombstone filters as findOne.
   // Match by ID, since MongoDB need not return the items in basket order.
   async findStockForSale(ids) {
-    const keys = new Map(ids.map(id => [id, this.toObjectId(id)]));
+    const keys = new Map(ids.map((id) => [id, this.toObjectId(id)]));
     const unique = new Map();
     for (const key of keys.values()) {
       if (key) unique.set(String(key), key);
@@ -9362,7 +9374,7 @@ class ItemRepository extends BaseModel {
       { _id: { $in: [...unique.values()] } },
       { projection: saleStockFields }
     );
-    const byId = new Map(rows.map(row => [String(row._id), row]));
+    const byId = new Map(rows.map((row) => [String(row._id), row]));
     return new Map([...keys].map(([id, key]) => [id, key && byId.get(String(key))]));
   }
 }

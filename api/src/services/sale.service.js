@@ -1,4 +1,10 @@
-const { validParkedLines, matchesParkedMeasurement, weighed, matchesMeasurement, measurementReview } = require('../helpers/counter-measurement');
+const {
+  validParkedLines,
+  matchesParkedMeasurement,
+  weighed,
+  matchesMeasurement,
+  measurementReview,
+} = require('../helpers/counter-measurement');
 const { stockBalance } = require('../helpers/selling-units');
 const { parkedDenomination, parkedCurrencyConflict } = require('../helpers/parked-currency');
 const { saleFinancialStages, lineFinancialExpressions } = require('../helpers/report-profit');
@@ -208,7 +214,11 @@ const enrichSaleContext = async (context = {}) => {
 const processSale = (data, id, process, context, options) => {
   const submit = () => processSaleWithWalletAccess(data, id, process, context, options);
   if (options?.preview || (!id && String(data?.wallet_check) !== 'true')) return submit();
-  return require('../helpers/customer-wallet').withWalletWrite(context?.licenseId, data.customer_id, submit);
+  return require('../helpers/customer-wallet').withWalletWrite(
+    context?.licenseId,
+    data.customer_id,
+    submit
+  );
 };
 
 const processSaleWithWalletAccess = async (
@@ -383,8 +393,12 @@ const processSaleWithWalletAccess = async (
     const counter = context.counterCheckout && id === '' && process === 'Add';
     // Keep an already accepted submission replayable. Never reinterpret a
     // new till payment or hold in the currency of a later outlet setup.
-    if (context.counterCheckout && id === '' && (data.counter_money !== undefined || data.counter_credit !== undefined) &&
-        !require('../utils/currency').matchesCounterMoney(data.counter_money, context.branchSettings)) {
+    if (
+      context.counterCheckout &&
+      id === '' &&
+      (data.counter_money !== undefined || data.counter_credit !== undefined) &&
+      !require('../utils/currency').matchesCounterMoney(data.counter_money, context.branchSettings)
+    ) {
       return {
         status: false,
         message: 'Outlet currency changed. Payment paused.',
@@ -418,7 +432,8 @@ const processSaleWithWalletAccess = async (
         };
     }
     const quoteCheckout = !!sourceReview || (preview && context.reviewQuoteBuyer);
-    const classicQuoteUnits = !preview && !sourceReview && id === '' && data.source_quote_id ? [] : null;
+    const classicQuoteUnits =
+      !preview && !sourceReview && id === '' && data.source_quote_id ? [] : null;
     // Only a definite pre-write refusal of this identified till submission
     // may leave recovery and request a fresh review of the amount due.
     const amountReview =
@@ -498,7 +513,8 @@ const processSaleWithWalletAccess = async (
           status: false,
           data: {
             code: 'hold_changed',
-            stillParked: existingSale?.sale_process === 'Hold' && existingSale.payment_status === 'Unpaid',
+            stillParked:
+              existingSale?.sale_process === 'Hold' && existingSale.payment_status === 'Unpaid',
           },
           message: 'This parked sale changed. Reopen it and check any payment before continuing.',
         };
@@ -509,7 +525,8 @@ const processSaleWithWalletAccess = async (
       return {
         status: false,
         data: { code: 'hold_changed', stillParked: true, ...conflict },
-        message: 'The parked currency differs from this outlet. Check the currency settings before editing.',
+        message:
+          'The parked currency differs from this outlet. Check the currency settings before editing.',
       };
     }
     const paymentBranch = existingSale
@@ -553,27 +570,40 @@ const processSaleWithWalletAccess = async (
     // 3. Process Items & Calculations
     let items = data.items || [];
     let quickLines;
-    if (Array.isArray(items) && items.some(line => line?.counter_quick !== undefined)) {
+    if (Array.isArray(items) && items.some((line) => line?.counter_quick !== undefined)) {
       if (
-        (counter || counterHold) && context.quickSaleAllowed === true && !quickDocument &&
-        !extensionStock && !reviewedQuote && !context.invoiceBookingId &&
+        (counter || counterHold) &&
+        context.quickSaleAllowed === true &&
+        !quickDocument &&
+        !extensionStock &&
+        !reviewedQuote &&
+        !context.invoiceBookingId &&
         (preview || (missingItemOutcome && data.counter_money)) &&
-        String(counterBranch?._id) === String(branchId) && String(counterBranch.license) === String(licenseId)
+        String(counterBranch?._id) === String(branchId) &&
+        String(counterBranch.license) === String(licenseId)
       ) {
         quickLines = await require('./counter-quick-lines').prepare(
-          await BaseModel.getDb(), counterBranch, userId, items
+          await BaseModel.getDb(),
+          counterBranch,
+          userId,
+          items
         );
       }
-      if (!quickLines) return {
-        status: false, data: missingItemOutcome,
-        message: 'Check Quick sale permissions and settings before recording this sale.',
-      };
+      if (!quickLines)
+        return {
+          status: false,
+          data: missingItemOutcome,
+          message: 'Check Quick sale permissions and settings before recording this sale.',
+        };
     }
     // Product stock is shared, but edits and conversion snapshots belong to a line.
     const orderLine = require('../utils/order-line');
-    if ((context.checkMeasurement || ((counter || counterHold) && data.counter_money !== undefined)) &&
-        items.some(line => line.counter_pack !== undefined) &&
-        !require('../helpers/counter-measurement').validPackLines(items))
+    if (
+      (context.checkMeasurement ||
+        ((counter || counterHold) && data.counter_money !== undefined)) &&
+      items.some((line) => line.counter_pack !== undefined) &&
+      !require('../helpers/counter-measurement').validPackLines(items)
+    )
       return { status: false, data: missingItemOutcome, message: 'Check selling units.' };
     const unitsByProduct = new Map();
     for (const line of items) {
@@ -808,7 +838,8 @@ const processSaleWithWalletAccess = async (
           itemId === require('./quick-sale').identity(licenseId)
       );
       const document =
-        quickDocument || quickLines?.get(itemId)?.doc ||
+        quickDocument ||
+        quickLines?.get(itemId)?.doc ||
         (savedQuick
           ? require('./quick-sale').documentFor(pricingBranch, savedQuick, {
               name: savedQuick.tax_name,
@@ -837,8 +868,10 @@ const processSaleWithWalletAccess = async (
       // Compare the actual product used to book stock, including a change
       // after invoice review. Custom fees do not represent catalogue stock.
       const invoiceUnit = context.invoiceUnits?.get(String(itemId));
-      if (invoiceUnit !== undefined &&
-          (weighed(document) || invoiceUnit !== String(document.unit || 'qty'))) {
+      if (
+        invoiceUnit !== undefined &&
+        (weighed(document) || invoiceUnit !== String(document.unit || 'qty'))
+      ) {
         return { status: false, code: 'INVOICE_UNIT', message: 'Review the invoice selling unit.' };
       }
       // Reviewed quotations carry counted quantities without a weight snapshot.
@@ -859,7 +892,8 @@ const processSaleWithWalletAccess = async (
         (context.checkMeasurement ||
           ((counter || counterHold) && data.counter_money !== undefined && !reviewedQuote)) &&
         !matchesMeasurement(item, document)
-      ) return measurementReview(itemId, missingItemOutcome, item);
+      )
+        return measurementReview(itemId, missingItemOutcome, item);
 
       // Determine Values (Logic from PHP)
       // Prefer numeric overrides from payload, then per-item discount fields,
@@ -879,9 +913,15 @@ const processSaleWithWalletAccess = async (
       const previousLine = existingSale?.items?.find(
         (line) => String(line.line_id || line.item_id) === String(item.line_id || itemId)
       );
-      if (context.exactParkedCash && (!previousLine || !matchesParkedMeasurement(previousLine, document)))
-        return { status: false, message: 'Review the parked sale in Classic.',
-          data: { code: 'hold_changed', stillParked: true, measurementChanged: true } };
+      if (
+        context.exactParkedCash &&
+        (!previousLine || !matchesParkedMeasurement(previousLine, document))
+      )
+        return {
+          status: false,
+          message: 'Review the parked sale in Classic.',
+          data: { code: 'hold_changed', stillParked: true, measurementChanged: true },
+        };
       let unitConversion;
       try {
         unitConversion = require('../helpers/selling-units').resolve(
@@ -894,11 +934,16 @@ const processSaleWithWalletAccess = async (
       }
       // Classic has no counter review token. Check the resolved catalogue units
       // against the quote on the same read that reserves its conversion.
-      if (classicQuoteUnits) classicQuoteUnits.push({
-        id: String(itemId),
-        unit: weighed(document) || unitConversion.factor !== 1 ||
-          unitConversion.unit !== unitConversion.base_unit ? null : unitConversion.unit,
-      });
+      if (classicQuoteUnits)
+        classicQuoteUnits.push({
+          id: String(itemId),
+          unit:
+            weighed(document) ||
+            unitConversion.factor !== 1 ||
+            unitConversion.unit !== unitConversion.base_unit
+              ? null
+              : unitConversion.unit,
+        });
       // Preserve the validated counter rule for later returns. An integer
       // weight is still measured, and the current catalogue can change.
       if ((counter || counterHold) && data.counter_money !== undefined && !reviewedQuote) {
@@ -1157,9 +1202,14 @@ const processSaleWithWalletAccess = async (
           item_name: document.name,
           ...require('../utils/item-localization').snapshot(document),
           item_quantity: changeQty,
-          stock_quantity: id === '' ? stockQuantity : require('../helpers/selling-units').stockChange(
-            { unit_conversion: unitConversion }, oldQty, itemQuantity
-          ),
+          stock_quantity:
+            id === ''
+              ? stockQuantity
+              : require('../helpers/selling-units').stockChange(
+                  { unit_conversion: unitConversion },
+                  oldQty,
+                  itemQuantity
+                ),
           process: changeProcess,
           item_code: document.itemid,
           unit: item.item_unit || 'qty',
@@ -1611,7 +1661,9 @@ const processSaleWithWalletAccess = async (
               itemId: String(item.item_id),
               name: item.item_name,
               // Bind a counted unit change between review and settlement to the decision.
-              ...(quoteCheckout || (preview && context.reviewDocumentUnits) ? { unit: item.item_unit } : {}),
+              ...(quoteCheckout || (preview && context.reviewDocumentUnits)
+                ? { unit: item.item_unit }
+                : {}),
               quantity: item.item_quantity,
               unitPrice: item.item_price,
               discountAmount: item.item_discount,
@@ -1649,7 +1701,13 @@ const processSaleWithWalletAccess = async (
       const revision = require('node:crypto')
         .createHash('sha256')
         .update(
-          JSON.stringify([licenseId, branchId, data.customer_id || '', decisionPricing, manualCharges])
+          JSON.stringify([
+            licenseId,
+            branchId,
+            data.customer_id || '',
+            decisionPricing,
+            manualCharges,
+          ])
         )
         .digest('hex');
       if (preview) decisionPricing.zeroDueReview = revision;
@@ -1680,16 +1738,28 @@ const processSaleWithWalletAccess = async (
     if (preview && context.reviewQuoteBuyer) decisionPricing.quoteBuyerName = data.customer_name;
     if (preview && pointsOffer) decisionPricing.pointsOffer = pointsOffer;
     if (preview && loyalty) decisionPricing.loyalty = loyalty;
-    if (preview && counter && context.counterWalletPreview && pricingCustomer?.balance > 0 &&
-        decisionPricing.header.salesTotalForDoc > 0) {
+    if (
+      preview &&
+      counter &&
+      context.counterWalletPreview &&
+      pricingCustomer?.balance > 0 &&
+      decisionPricing.header.salesTotalForDoc > 0
+    ) {
       // A product scan never queries the wallet ledger.
       decisionPricing.walletReview = true;
       if (context.counterWalletPreview === 'review') {
         decisionPricing.wallet = await require('../helpers/customer-wallet').counterWalletOffer(
-          await BaseModel.getDb(), { license: licenseId, branchId, customer: pricingCustomer,
+          await BaseModel.getDb(),
+          {
+            license: licenseId,
+            branchId,
+            customer: pricingCustomer,
             currency: require('../utils/currency').counterPolicy(counterBranch),
             total: decisionPricing.header.salesTotalForDoc,
-            onHold: reason => { decisionPricing.walletIssue = reason; } }
+            onHold: (reason) => {
+              decisionPricing.walletIssue = reason;
+            },
+          }
         );
       }
     }
@@ -1697,7 +1767,8 @@ const processSaleWithWalletAccess = async (
 
     // Do not post a different debt than the one authorized under the customer claim.
     const invoiceHeader =
-      context.invoiceBookingId && (context.invoiceCreditTotal !== undefined || context.invoiceRounding)
+      context.invoiceBookingId &&
+      (context.invoiceCreditTotal !== undefined || context.invoiceRounding)
         ? calculateSaleHeader(data, sale_tot_amount, context)
         : null;
     if (
@@ -1770,9 +1841,10 @@ const processSaleWithWalletAccess = async (
       };
 
     const currency = require('../utils/currency');
-    const currencyPolicy = counter || counterHold || context.exactParkedCash
-      ? currency.counterPolicy(context.branchSettings)
-      : currency.policy(context.branchSettings);
+    const currencyPolicy =
+      counter || counterHold || context.exactParkedCash
+        ? currency.counterPolicy(context.branchSettings)
+        : currency.policy(context.branchSettings);
     // Use the same amount for cash change, shortfall and tender validation.
     // A tip paid separately leaves the payable and merchandise total unchanged.
     // An edit may omit either field. Resolve both once for the saved bill and tender.
@@ -1867,34 +1939,48 @@ const processSaleWithWalletAccess = async (
       paymentPending = effectiveDue;
     }
 
-    const revised = context.exactParkedCash && context.parkedCounts
-      ? parkedCounts(existingSale, context.parkedCounts) : null;
-    if (context.exactParkedCash && (
-      (context.parkedCounts && (!revised || revised.total !== salesTotalForDoc)) ||
-      !plainCashHold(existingSale) || paymentStatus !== 'Paid' ||
-      currencyPolicy.currencyCode !== existingSale.currencyCode ||
-      currencyPolicy.currencyDigits !== existingSale.currencyDigits ||
-      itemsale.length !== existingSale.items.length ||
-      itemsale.some((line, index) => {
-        const saved = existingSale.items[index];
-        const expected = revised?.lines[index];
-        return ['item_id', 'item_name', 'item_unit', 'item_quantity', 'unit_price',
-          'total_amount', 'tax', 'track_inventory'].some(field => line[field] !== (expected?.[field] ?? saved[field])) ||
-          line.line_id !== saved.line_id ||
-          line.unit_conversion?.factor !== saved.unit_conversion.factor ||
-          line.unit_conversion.base_unit !== saved.unit_conversion.base_unit;
-      })
-    )) return { status: false, message: 'Review the parked sale in Classic.',
-      data: { code: 'hold_changed', stillParked: true } };
+    const revised =
+      context.exactParkedCash && context.parkedCounts
+        ? parkedCounts(existingSale, context.parkedCounts)
+        : null;
+    if (
+      context.exactParkedCash &&
+      ((context.parkedCounts && (!revised || revised.total !== salesTotalForDoc)) ||
+        !plainCashHold(existingSale) ||
+        paymentStatus !== 'Paid' ||
+        currencyPolicy.currencyCode !== existingSale.currencyCode ||
+        currencyPolicy.currencyDigits !== existingSale.currencyDigits ||
+        itemsale.length !== existingSale.items.length ||
+        itemsale.some((line, index) => {
+          const saved = existingSale.items[index];
+          const expected = revised?.lines[index];
+          return (
+            [
+              'item_id',
+              'item_name',
+              'item_unit',
+              'item_quantity',
+              'unit_price',
+              'total_amount',
+              'tax',
+              'track_inventory',
+            ].some((field) => line[field] !== (expected?.[field] ?? saved[field])) ||
+            line.line_id !== saved.line_id ||
+            line.unit_conversion?.factor !== saved.unit_conversion.factor ||
+            line.unit_conversion.base_unit !== saved.unit_conversion.base_unit
+          );
+        }))
+    )
+      return {
+        status: false,
+        message: 'Review the parked sale in Classic.',
+        data: { code: 'hold_changed', stillParked: true },
+      };
 
     // A hold revision protects the stored order, not the amount displayed
     // at the till. Single-method checkouts may have no split to validate.
     // Bind the displayed bill to the same recalculated total we will persist.
-    if (
-      id &&
-      submittedPayload.expected_hold_revision !== undefined &&
-      paymentStatus !== 'Unpaid'
-    ) {
+    if (id && submittedPayload.expected_hold_revision !== undefined && paymentStatus !== 'Unpaid') {
       const displayed = submittedPayload.sales_total;
       let previousMinor, currentMinor;
       try {
@@ -2025,36 +2111,75 @@ const processSaleWithWalletAccess = async (
     let walletPlan;
     const preservingWallet = existingSale?.wallet_amount > 0;
     if (preservingWallet || (String(data.wallet_check) === 'true' && process !== 'Hold')) {
-      if ((preservingWallet || partialCheck) && process !== 'Hold' && paymentStatus !== 'Unpaid' && (!id || existingSale)) {
-        walletPlan = await require('../helpers/customer-wallet').checkoutWallet(await BaseModel.getDb(), {
-          license: licenseId, branchId, customerId: data.customer_id, displayed: data.customer_current_balance,
-          currency: currencyPolicy, sale: existingSale, total: finalSaleTotAmount, paid: partialBalance,
-        });
+      if (
+        (preservingWallet || partialCheck) &&
+        process !== 'Hold' &&
+        paymentStatus !== 'Unpaid' &&
+        (!id || existingSale)
+      ) {
+        walletPlan = await require('../helpers/customer-wallet').checkoutWallet(
+          await BaseModel.getDb(),
+          {
+            license: licenseId,
+            branchId,
+            customerId: data.customer_id,
+            displayed: data.customer_current_balance,
+            currency: currencyPolicy,
+            sale: existingSale,
+            total: finalSaleTotAmount,
+            paid: partialBalance,
+          }
+        );
       }
-      if (!walletPlan) return {
-        status: false, data: missingItemOutcome, code: 'WALLET_REVIEW_REQUIRED',
-        message: 'Check the wallet balance and currency before continuing.',
-      };
+      if (!walletPlan)
+        return {
+          status: false,
+          data: missingItemOutcome,
+          code: 'WALLET_REVIEW_REQUIRED',
+          message: 'Check the wallet balance and currency before continuing.',
+        };
     }
 
     const reviewedWallet = data.counter_wallet !== undefined;
     if (reviewedWallet) {
       const reviewed = data.counter_wallet;
       const tender = data.multi_payment;
-      const remaining = walletPlan && currency.fromMinor(
-        currency.toMinor(effectiveDue, currencyPolicy) - currency.toMinor(walletPlan.amount, currencyPolicy), currencyPolicy
-      );
-      if (!counter || !context.reviewCounterWallet || !walletPlan || !reviewed ||
-          effectiveDue !== data.sales_total || effectiveDue !== data.partial_balance || paymentStatus !== 'Paid' ||
-          reviewed.currency !== currencyPolicy.currencyCode || reviewed.digits !== currencyPolicy.currencyDigits ||
-          reviewed.amount !== walletPlan.amount || reviewed.remaining !== remaining ||
-          reviewed.available !== data.customer_current_balance ||
-          (data.cash_received !== undefined && (!remaining || !Number.isFinite(data.cash_received) ||
-            receivedMinor !== undefined || data.sale_method === 'Table-Order')) ||
-          !tender || tender.Wallet !== walletPlan.amount ||
-          Object.keys(tender).length !== (remaining ? 2 : 1) ||
-          (remaining && tender.Cash !== remaining) || data.payment_mode !== (remaining ? 'Wallet, Cash' : 'Wallet')) {
-        return { status: false, data: amountReview, message: 'Review the wallet and cash amounts again.' };
+      const remaining =
+        walletPlan &&
+        currency.fromMinor(
+          currency.toMinor(effectiveDue, currencyPolicy) -
+            currency.toMinor(walletPlan.amount, currencyPolicy),
+          currencyPolicy
+        );
+      if (
+        !counter ||
+        !context.reviewCounterWallet ||
+        !walletPlan ||
+        !reviewed ||
+        effectiveDue !== data.sales_total ||
+        effectiveDue !== data.partial_balance ||
+        paymentStatus !== 'Paid' ||
+        reviewed.currency !== currencyPolicy.currencyCode ||
+        reviewed.digits !== currencyPolicy.currencyDigits ||
+        reviewed.amount !== walletPlan.amount ||
+        reviewed.remaining !== remaining ||
+        reviewed.available !== data.customer_current_balance ||
+        (data.cash_received !== undefined &&
+          (!remaining ||
+            !Number.isFinite(data.cash_received) ||
+            receivedMinor !== undefined ||
+            data.sale_method === 'Table-Order')) ||
+        !tender ||
+        tender.Wallet !== walletPlan.amount ||
+        Object.keys(tender).length !== (remaining ? 2 : 1) ||
+        (remaining && tender.Cash !== remaining) ||
+        data.payment_mode !== (remaining ? 'Wallet, Cash' : 'Wallet')
+      ) {
+        return {
+          status: false,
+          data: amountReview,
+          message: 'Review the wallet and cash amounts again.',
+        };
       }
     }
 
@@ -2443,7 +2568,12 @@ const processSaleWithWalletAccess = async (
             return {
               status: false,
               message: error.message,
-              data: { code: 'hold_changed', issue: 'seller', stillParked: true, submission_outcome: 'not_saved' },
+              data: {
+                code: 'hold_changed',
+                issue: 'seller',
+                stillParked: true,
+                submission_outcome: 'not_saved',
+              },
             };
           }
           return {
@@ -2454,10 +2584,20 @@ const processSaleWithWalletAccess = async (
         }
       } else if (existingSale?.salesperson_credit) updateData.salesperson_credit = null;
     }
-    if (context.exactParkedCash &&
-        updateData.salesperson_credit?.id !== existingSale.salesperson_credit?.id)
-      return { status: false, message: 'Review the salesperson in Classic.',
-        data: { code: 'hold_changed', issue: 'seller', stillParked: true, submission_outcome: 'not_saved' } };
+    if (
+      context.exactParkedCash &&
+      updateData.salesperson_credit?.id !== existingSale.salesperson_credit?.id
+    )
+      return {
+        status: false,
+        message: 'Review the salesperson in Classic.',
+        data: {
+          code: 'hold_changed',
+          issue: 'seller',
+          stillParked: true,
+          submission_outcome: 'not_saved',
+        },
+      };
     let finalSaleData = id === '' ? { ...insertData, ...updateData } : updateData;
     if (
       id === '' &&
@@ -2531,10 +2671,13 @@ const processSaleWithWalletAccess = async (
     const stockRequests = new Map();
     if (id === '' && !extensionStock && !quickDocument) {
       const insufficientItems = [];
-      const catalogItems = quickLines ? items.filter(item => !quickLines.has(item.item_id)) : items;
-      const stock = catalogItems.length > 1
-        ? await itemRepository.findStockForSale(catalogItems.map(item => item.item_id))
-        : null;
+      const catalogItems = quickLines
+        ? items.filter((item) => !quickLines.has(item.item_id))
+        : items;
+      const stock =
+        catalogItems.length > 1
+          ? await itemRepository.findStockForSale(catalogItems.map((item) => item.item_id))
+          : null;
       for (const item of catalogItems) {
         const doc = stock
           ? stock.get(item.item_id)
@@ -2575,9 +2718,15 @@ const processSaleWithWalletAccess = async (
       }
     }
 
-    if (quickLines && !(await require('./counter-quick-lines').persist(
-      itemRepository, { branchId, licenseId, userId, userName: context.userName }, quickLines
-    ))) return { status: false, data: missingItemOutcome, message: 'Check Quick sale items.' };
+    if (
+      quickLines &&
+      !(await require('./counter-quick-lines').persist(
+        itemRepository,
+        { branchId, licenseId, userId, userName: context.userName },
+        quickLines
+      ))
+    )
+      return { status: false, data: missingItemOutcome, message: 'Check Quick sale items.' };
 
     // Reserve tracked stock atomically before creating the sale. A normal
     // read-then-update allows two counters to sell the same final quantity.
@@ -3063,7 +3212,9 @@ const processSaleWithWalletAccess = async (
             sale_no: existingSale.sales_id,
             date: mongo_date,
             register_amount: registerEntry.register_amount,
-            ...(registerEntry.register_pending && { register_pending: registerEntry.register_pending }),
+            ...(registerEntry.register_pending && {
+              register_pending: registerEntry.register_pending,
+            }),
             register_discount: sale_discount_amount,
             register_tax: sale_tax_amount,
             registerItems_return_total: 0,
@@ -3300,16 +3451,33 @@ const processSaleWithWalletAccess = async (
       // amount, tender description and payment timestamp on note edits.
       if (paymentPending !== walletPlan.pending || finalSaleTotAmount !== walletPlan.saleTotal) {
         const review = {
-          status: false, stockUncertain: true, savedNumber: salePrefixedId,
+          status: false,
+          stockUncertain: true,
+          savedNumber: salePrefixedId,
           message: 'Sale saved. Check wallet history before continuing. Do not take payment again.',
         };
         try {
           const db = await BaseModel.getDb();
-          const changed = await db.collection('transaction').updateOne({
-            _id: walletPlan.entryId, sale_id: saleId, branch_id: branchId, license: licenseId,
-            customer_id: new ObjectId(data.customer_id), type: 'out', amount: walletPlan.amount,
-            pending: walletPlan.pending ?? null, sale_total: walletPlan.saleTotal ?? null,
-          }, { $set: { pending: paymentPending, sale_total: finalSaleTotAmount, updated_date: new Date() } });
+          const changed = await db.collection('transaction').updateOne(
+            {
+              _id: walletPlan.entryId,
+              sale_id: saleId,
+              branch_id: branchId,
+              license: licenseId,
+              customer_id: new ObjectId(data.customer_id),
+              type: 'out',
+              amount: walletPlan.amount,
+              pending: walletPlan.pending ?? null,
+              sale_total: walletPlan.saleTotal ?? null,
+            },
+            {
+              $set: {
+                pending: paymentPending,
+                sale_total: finalSaleTotAmount,
+                updated_date: new Date(),
+              },
+            }
+          );
           if (changed.matchedCount !== 1) return review;
         } catch {
           return review;
@@ -3319,26 +3487,37 @@ const processSaleWithWalletAccess = async (
       const db = await BaseModel.getDb();
       const transactions = db.collection('transaction');
       const key = {
-        sale_id: saleId, customer_id: new ObjectId(data.customer_id),
-        license: licenseId, branch_id: branchId,
+        sale_id: saleId,
+        customer_id: new ObjectId(data.customer_id),
+        license: licenseId,
+        branch_id: branchId,
       };
       const debit = {
         ...(walletPlan ? { ...walletPlan.outlet, wallet_unit_v1: true } : {}),
         amount: walletPlan?.amount ?? 0,
-        type: 'out', updated_date: mongo_date,
+        type: 'out',
+        updated_date: mongo_date,
         pending: finalSaleTotAmount - partialBalance,
         sale_total: finalSaleTotAmount,
-        description: id ? 'Edit sale' :
-          walletPlan?.amount === finalSaleTotAmount ? 'Add sale wallet' : 'Add sale',
+        description: id
+          ? 'Edit sale'
+          : walletPlan?.amount === finalSaleTotAmount
+            ? 'Add sale wallet'
+            : 'Add sale',
       };
       const review = {
-        status: false, stockUncertain: true, savedNumber: salePrefixedId,
+        status: false,
+        stockUncertain: true,
+        savedNumber: salePrefixedId,
         message: 'Sale saved. Check wallet history before continuing. Do not take payment again.',
       };
       try {
         if (!id) {
           await transactions.insertOne({
-            ...key, ...debit, customer_name: (data.customer_name || '').trim(), transaction_image: 'category.svg',
+            ...key,
+            ...debit,
+            customer_name: (data.customer_name || '').trim(),
+            transaction_image: 'category.svg',
           });
         } else {
           const updated = await transactions.updateOne(
@@ -3348,8 +3527,9 @@ const processSaleWithWalletAccess = async (
           if (walletPlan && updated.matchedCount !== 1) return review;
         }
         if (walletPlan) {
-          const posted = await db.collection('customers').updateOne(walletPlan.filter,
-            { $set: { balance: walletPlan.remaining, updated_date: new Date() } });
+          const posted = await db.collection('customers').updateOne(walletPlan.filter, {
+            $set: { balance: walletPlan.remaining, updated_date: new Date() },
+          });
           if (posted.matchedCount !== 1) return review;
           customer.balance = walletPlan.remaining;
         }
@@ -3481,13 +3661,22 @@ const processSaleWithWalletAccess = async (
     return answer;
   } catch (error) {
     if (!savedRegisterBill && heldLines && error.parkedShortItem) {
-      const index = heldLines.findIndex((line, i) => String(line.item_id) === error.parkedShortItem &&
-        context.parkedCounts[i] > line.item_quantity);
+      const index = heldLines.findIndex(
+        (line, i) =>
+          String(line.item_id) === error.parkedShortItem &&
+          context.parkedCounts[i] > line.item_quantity
+      );
       return {
         status: false,
         message: error.message,
-        data: { code: 'hold_changed', issue: 'stock', index, refresh: !data.register_id,
-          stillParked: true, submission_outcome: 'not_saved' },
+        data: {
+          code: 'hold_changed',
+          issue: 'stock',
+          index,
+          refresh: !data.register_id,
+          stillParked: true,
+          submission_outcome: 'not_saved',
+        },
       };
     }
     console.error('processSale Error:', error);
@@ -4010,52 +4199,112 @@ const getSalesByProduct = async ({ branchId, startDate, endDate }, { SaleModel }
 // Reprice only whole units of the same saved catalogue lines. The normal
 // edit path still checks live measurements, pricing, stock and sale revision.
 function parkedCounts(sale, quantities) {
-  if (!plainCashHold(sale) || sale.sale_extra_discount ||
-      !Array.isArray(quantities) || quantities.length !== sale.items.length ||
-      quantities.length > 100 || !Number.isInteger(sale.currencyDigits) ||
-      sale.currencyDigits < 0 || sale.currencyDigits > 3) return null;
+  if (
+    !plainCashHold(sale) ||
+    sale.sale_extra_discount ||
+    !Array.isArray(quantities) ||
+    quantities.length !== sale.items.length ||
+    quantities.length > 100 ||
+    !Number.isInteger(sale.currencyDigits) ||
+    sale.currencyDigits < 0 ||
+    sale.currencyDigits > 3
+  )
+    return null;
   const factor = 10 ** sale.currencyDigits;
-  let total = 0, original = 0;
+  let total = 0,
+    original = 0;
   const lines = [];
   for (const [i, line] of sale.items.entries()) {
     const qty = quantities[i];
     const unit = Math.round(line.unit_price * factor);
-    if (line.unit_conversion.measured || !Number.isSafeInteger(qty) || qty < 1 || qty > 100000 ||
-        !Number.isSafeInteger(unit) || unit / factor !== line.unit_price ||
-        unit * line.item_quantity / factor !== line.total_amount) return null;
+    if (
+      line.unit_conversion.measured ||
+      !Number.isSafeInteger(qty) ||
+      qty < 1 ||
+      qty > 100000 ||
+      !Number.isSafeInteger(unit) ||
+      unit / factor !== line.unit_price ||
+      (unit * line.item_quantity) / factor !== line.total_amount
+    )
+      return null;
     original += unit * line.item_quantity;
     total += unit * qty;
-    lines.push({ item_quantity: qty, total_amount: unit * qty / factor });
+    lines.push({ item_quantity: qty, total_amount: (unit * qty) / factor });
   }
-  if (!Number.isSafeInteger(original) || original / factor !== sale.sales_total ||
-      !Number.isSafeInteger(total)) return null;
+  if (
+    !Number.isSafeInteger(original) ||
+    original / factor !== sale.sales_total ||
+    !Number.isSafeInteger(total)
+  )
+    return null;
   return { total: total / factor, lines };
 }
 
 function plainCashHold(sale) {
-  return sale.sale_process === 'Hold' && sale.payment_status === 'Unpaid' &&
-    sale.payment_pending === sale.sales_total && !sale.payment_mode && !sale.multi_payment?.length &&
-    sale.idempotency_key && plainCashBasket(sale);
+  return (
+    sale.sale_process === 'Hold' &&
+    sale.payment_status === 'Unpaid' &&
+    sale.payment_pending === sale.sales_total &&
+    !sale.payment_mode &&
+    !sale.multi_payment?.length &&
+    sale.idempotency_key &&
+    plainCashBasket(sale)
+  );
 }
 
 function plainCashBasket(sale) {
-  return sale.channel === 'pos' && sale.sale_method === 'Live-Order' &&
-    sale.updated_date instanceof Date && Number.isFinite(+sale.updated_date) &&
-    sale.currencyCode && Number.isFinite(sale.sales_total) && sale.sales_total > 0 &&
-    !sale.customer_id && sale.customer_name === 'Walk-In-Customer' && !sale.customer_phone &&
-    !sale.customer_creation_pending && !sale.customer_email && !sale.customer_address &&
-    !sale.partial_check && !sale.wallet_amount && !sale.tip_amount && !sale.charges?.length &&
-    !sale.table_id && !sale.dine_type && !sale.kitchen_required && !sale.was_kot_proceeded &&
-    !sale.fulfilment && !sale.channel_partner && !sale.venue && !sale.delivery_fee &&
-    !sale.coupon_code && !sale.loyalty_redeem_points && !sale.discount && !sale.extra_discount &&
-    !sale.tax && !sale.sales_round_off && !sale.items_return?.length &&
-    Array.isArray(sale.items) && sale.items.length > 0 &&
+  return (
+    sale.channel === 'pos' &&
+    sale.sale_method === 'Live-Order' &&
+    sale.updated_date instanceof Date &&
+    Number.isFinite(+sale.updated_date) &&
+    sale.currencyCode &&
+    Number.isFinite(sale.sales_total) &&
+    sale.sales_total > 0 &&
+    !sale.customer_id &&
+    sale.customer_name === 'Walk-In-Customer' &&
+    !sale.customer_phone &&
+    !sale.customer_creation_pending &&
+    !sale.customer_email &&
+    !sale.customer_address &&
+    !sale.partial_check &&
+    !sale.wallet_amount &&
+    !sale.tip_amount &&
+    !sale.charges?.length &&
+    !sale.table_id &&
+    !sale.dine_type &&
+    !sale.kitchen_required &&
+    !sale.was_kot_proceeded &&
+    !sale.fulfilment &&
+    !sale.channel_partner &&
+    !sale.venue &&
+    !sale.delivery_fee &&
+    !sale.coupon_code &&
+    !sale.loyalty_redeem_points &&
+    !sale.discount &&
+    !sale.extra_discount &&
+    !sale.tax &&
+    !sale.sales_round_off &&
+    !sale.items_return?.length &&
+    Array.isArray(sale.items) &&
+    sale.items.length > 0 &&
     validParkedLines(sale.items) &&
-    sale.items.every(line => line?.pricing?.source === 'catalogue' &&
-      !line.pricing.modifier_delta && !line.item_description && !line.item_status &&
-      !line.return && !line.tax && !line.sale_inline_discount_value && !line.item_discount &&
-      line.unit_price > 0 && line.item_price === line.unit_price &&
-      line.sale_inline_item_price === line.unit_price && Number.isFinite(line.total_amount));
+    sale.items.every(
+      (line) =>
+        line?.pricing?.source === 'catalogue' &&
+        !line.pricing.modifier_delta &&
+        !line.item_description &&
+        !line.item_status &&
+        !line.return &&
+        !line.tax &&
+        !line.sale_inline_discount_value &&
+        !line.item_discount &&
+        line.unit_price > 0 &&
+        line.item_price === line.unit_price &&
+        line.sale_inline_item_price === line.unit_price &&
+        Number.isFinite(line.total_amount)
+    )
+  );
 }
 
 /**
@@ -4108,7 +4357,12 @@ const getLatestSales = async (
   // to offer another page without counting every hold or skipping new arrivals.
   const preview = holdOnly && holdId !== undefined;
   if (preview) {
-    if (!branchMatch.length || !licenseId || typeof holdId !== 'string' || !/^[a-f0-9]{24}$/i.test(holdId)) {
+    if (
+      !branchMatch.length ||
+      !licenseId ||
+      typeof holdId !== 'string' ||
+      !/^[a-f0-9]{24}$/i.test(holdId)
+    ) {
       return [];
     }
     baseFilter._id = new mongoose.Types.ObjectId(holdId);
@@ -4159,7 +4413,9 @@ const getLatestSales = async (
       $lookup: {
         from: 'branches',
         pipeline: [
-          { $match: { _id: branchMatch[0].branch_id, license: licenseId, sales_team_enable: true } },
+          {
+            $match: { _id: branchMatch[0].branch_id, license: licenseId, sales_team_enable: true },
+          },
           { $project: { _id: 1 } },
         ],
         as: 'sellerBranch',
@@ -4210,22 +4466,34 @@ const getLatestSales = async (
             // Saved absolute reduction, including percent discounts. Never infer it from
             // the line sum because rounding and tax can also change the total.
             ...(Number.isFinite(sale.sale_extra_discount) && sale.sale_extra_discount > 0
-              ? { order_discount: sale.sale_extra_discount } : {}),
-            ...(plainCashHold(sale) ? {
-              cashReview: {
-                ...(parkedCounts(sale, sale.items.map(line => line.item_quantity)) ? { editCounts: true } : {}),
-                revision: sale.updated_date.toISOString(),
-                currency: sale.currencyCode,
-                digits: sale.currencyDigits,
-              },
-            } : {}),
-            ...(sellerPreview && sale.sellerBranch?.length && sale.salesperson_credit?.id &&
-              typeof sale.salesperson_credit.name === 'string' && sale.salesperson_credit.name.trim()
+              ? { order_discount: sale.sale_extra_discount }
+              : {}),
+            ...(plainCashHold(sale)
+              ? {
+                  cashReview: {
+                    ...(parkedCounts(
+                      sale,
+                      sale.items.map((line) => line.item_quantity)
+                    )
+                      ? { editCounts: true }
+                      : {}),
+                    revision: sale.updated_date.toISOString(),
+                    currency: sale.currencyCode,
+                    digits: sale.currencyDigits,
+                  },
+                }
+              : {}),
+            ...(sellerPreview &&
+            sale.sellerBranch?.length &&
+            sale.salesperson_credit?.id &&
+            typeof sale.salesperson_credit.name === 'string' &&
+            sale.salesperson_credit.name.trim()
               ? { seller_name: sale.salesperson_credit.name.trim() }
               : {}),
             // Only the scoped item preview needs the cashier's sale note.
             // Keep payment references and free text out of the list response.
-            sale_note: typeof sale.sales_description === 'string' ? sale.sales_description.trim() : '',
+            sale_note:
+              typeof sale.sales_description === 'string' ? sale.sales_description.trim() : '',
             items: (Array.isArray(sale.items) ? sale.items : []).map((line) => ({
               item_name: typeof line?.item_name === 'string' ? line.item_name : '',
               ...savedCodes(line),

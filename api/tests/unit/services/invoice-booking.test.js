@@ -345,9 +345,12 @@ test.each(['busy', 'declined', 'currency', 'unknown', 'displaced', 'unavailable'
   async (reason) => {
     if (reason === 'busy') mockClaim.mockResolvedValue(null);
     if (reason === 'declined') mockLimit.mockResolvedValue({ allowed: false });
-    if (reason === 'currency') mockLimit.mockResolvedValue({
-      allowed: false, code: 'CREDIT_CURRENCY_REVIEW', error: 'Check outstanding bills.',
-    });
+    if (reason === 'currency')
+      mockLimit.mockResolvedValue({
+        allowed: false,
+        code: 'CREDIT_CURRENCY_REVIEW',
+        error: 'Check outstanding bills.',
+      });
     if (reason === 'unknown') mockLimit.mockResolvedValue(null);
     if (reason === 'displaced') mockPosting.mockResolvedValue(false);
     if (reason === 'unavailable') mockLimit.mockRejectedValue(new Error('offline'));
@@ -362,27 +365,34 @@ test.each(['busy', 'declined', 'currency', 'unknown', 'displaced', 'unavailable'
   }
 );
 
-test.each([-0.2, 0.2])('counter rounding %s remains separate from items and discounts', async (amount) => {
-  const at = '2026-01-01T00:00:00Z';
-  const adjustment = {
-    name: 'Rounding', source: 'rounding', computed: Math.abs(amount), sign: Math.sign(amount),
-  };
-  const doc = invoice({
-    counter_revision: 'reviewed', updated_date: new Date(at),
-    charges: [...invoice().charges, adjustment],
-  });
-  mockGetInvoice.mockResolvedValue({ status: true, data: doc });
-  const review = { at, total: doc.total, rounding: amount };
-  const disabled = await booking.issueInvoice(INVOICE, ctx, { review });
-  expect(disabled.code).toBe('INVOICE_TOTAL');
-  expect(mockClaim).not.toHaveBeenCalled();
-  mockEnrich.mockImplementation(async (c) => ({ ...c, roundOff: true }));
-  await booking.issueInvoice(INVOICE, ctx, { review });
-  const [payload, , , context] = mockProcessSale.mock.calls[0];
-  expect(context.invoiceRounding).toBe(amount);
-  expect(payload.extra_discount).toBe(20);
-  expect(payload.items).toHaveLength(3);
-});
+test.each([-0.2, 0.2])(
+  'counter rounding %s remains separate from items and discounts',
+  async (amount) => {
+    const at = '2026-01-01T00:00:00Z';
+    const adjustment = {
+      name: 'Rounding',
+      source: 'rounding',
+      computed: Math.abs(amount),
+      sign: Math.sign(amount),
+    };
+    const doc = invoice({
+      counter_revision: 'reviewed',
+      updated_date: new Date(at),
+      charges: [...invoice().charges, adjustment],
+    });
+    mockGetInvoice.mockResolvedValue({ status: true, data: doc });
+    const review = { at, total: doc.total, rounding: amount };
+    const disabled = await booking.issueInvoice(INVOICE, ctx, { review });
+    expect(disabled.code).toBe('INVOICE_TOTAL');
+    expect(mockClaim).not.toHaveBeenCalled();
+    mockEnrich.mockImplementation(async (c) => ({ ...c, roundOff: true }));
+    await booking.issueInvoice(INVOICE, ctx, { review });
+    const [payload, , , context] = mockProcessSale.mock.calls[0];
+    expect(context.invoiceRounding).toBe(amount);
+    expect(payload.extra_discount).toBe(20);
+    expect(payload.items).toHaveLength(3);
+  }
+);
 
 test.each([
   ['currency', 'USD', 2, true, 188],
@@ -390,17 +400,31 @@ test.each([
   ['rounding setting', 'INR', 2, false, 188],
   ['unrounded total', 'INR', 2, true, 188.2],
   ['unknown currency', '', 2, true, 188],
-])('Classic issue refuses a change in %s before credit, stock or instant items', async (_, currencyCode, currencyDigits, classic_round_off, total) => {
-  mockEnrich.mockImplementation(async c => ({ ...c, roundOff: true, branchSettings: { currency: '₹' } }));
-  mockGetInvoice.mockResolvedValue({ status: true, data: invoice({
-    classic_revision: 'original', currencyCode, currencyDigits, classic_round_off, total,
-  }) });
-  const result = await booking.issueInvoice(INVOICE, ctx);
-  expect(result.code).toBe('INVOICE_TOTAL');
-  expect(mockClaim).not.toHaveBeenCalled();
-  expect(mockCreateInstant).not.toHaveBeenCalled();
-  expect(mockProcessSale).not.toHaveBeenCalled();
-});
+])(
+  'Classic issue refuses a change in %s before credit, stock or instant items',
+  async (_, currencyCode, currencyDigits, classic_round_off, total) => {
+    mockEnrich.mockImplementation(async (c) => ({
+      ...c,
+      roundOff: true,
+      branchSettings: { currency: '₹' },
+    }));
+    mockGetInvoice.mockResolvedValue({
+      status: true,
+      data: invoice({
+        classic_revision: 'original',
+        currencyCode,
+        currencyDigits,
+        classic_round_off,
+        total,
+      }),
+    });
+    const result = await booking.issueInvoice(INVOICE, ctx);
+    expect(result.code).toBe('INVOICE_TOTAL');
+    expect(mockClaim).not.toHaveBeenCalled();
+    expect(mockCreateInstant).not.toHaveBeenCalled();
+    expect(mockProcessSale).not.toHaveBeenCalled();
+  }
+);
 
 test('a reviewed total cannot silently change with branch rounding', async () => {
   const at = '2026-01-01T00:00:00Z';

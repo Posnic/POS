@@ -28,7 +28,9 @@ const quickAction = (fn) => async (req, res) => {
     res.status(error.status || 500).json({
       type: 'error',
       message: error.status ? error.message : 'Check stock history and retry the same request.',
-      ...(error.rejectedBarcodeRequest ? { rejectedBarcodeRequest: error.rejectedBarcodeRequest } : {}),
+      ...(error.rejectedBarcodeRequest
+        ? { rejectedBarcodeRequest: error.rejectedBarcodeRequest }
+        : {}),
     });
   }
 };

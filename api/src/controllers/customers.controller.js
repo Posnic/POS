@@ -14,21 +14,31 @@ const sessionFilterUtil = require('../utils/session-filter.util');
 
 const BaseModel = require('../models/base.model');
 
-const { walletSnapshot, walletMismatch, walletCurrency, walletUnitDifference, walletUnitConflict, withWalletWrite } = require('../helpers/customer-wallet');
+const {
+  walletSnapshot,
+  walletMismatch,
+  walletCurrency,
+  walletUnitDifference,
+  walletUnitConflict,
+  withWalletWrite,
+} = require('../helpers/customer-wallet');
 
 function walletHandler(customerField, write) {
-  return asyncHandler((req, res) => withWalletWrite(
-    req.tenantContext?.licenseId || req.user?.license || BaseModel.license,
-    req.body?.[customerField],
-    () => write(req, res)
-  ));
+  return asyncHandler((req, res) =>
+    withWalletWrite(
+      req.tenantContext?.licenseId || req.user?.license || BaseModel.license,
+      req.body?.[customerField],
+      () => write(req, res)
+    )
+  );
 }
 
 // Expose only a permission-checked review, never the raw approval record.
 function contactView(row) {
   if (!row || typeof row !== 'object') return row;
   const visible = { ...row };
-  for (const key of ['creditLimitUnit', 'creditLimit', 'limitReview', 'savedLimit']) delete visible[key];
+  for (const key of ['creditLimitUnit', 'creditLimit', 'limitReview', 'savedLimit'])
+    delete visible[key];
   return visible;
 }
 
@@ -37,25 +47,37 @@ function contactView(row) {
 async function withDues(req, rows) {
   if (req.query?.includeDues !== '1' || !rows.length) return rows;
   const { canSeeFinancials, moduleAccessAllowed } = require('../utils/access-resolver');
-  if (!canSeeFinancials(req.user) || !moduleAccessAllowed(req.user, 'customer', 'read')) return rows;
-  const branchId = req.tenantContext?.branchId || req.session?.selectedBranchId ||
-    req.session?.branch_id || req.user?.branch_id || req.user?.branch?._id;
-  const customerIds = rows.map(row => row._id).filter(Boolean);
+  if (!canSeeFinancials(req.user) || !moduleAccessAllowed(req.user, 'customer', 'read'))
+    return rows;
+  const branchId =
+    req.tenantContext?.branchId ||
+    req.session?.selectedBranchId ||
+    req.session?.branch_id ||
+    req.user?.branch_id ||
+    req.user?.branch?._id;
+  const customerIds = rows.map((row) => row._id).filter(Boolean);
   if (!branchId || !customerIds.length) return rows;
   const Credit = require('../services/credit.service');
   const balances = await new Credit().balanceRows({ branchId, customerIds });
-  const due = new Map(balances.map(row => [String(row._id), row]));
-  return rows.map(row => {
+  const due = new Map(balances.map((row) => [String(row._id), row]));
+  return rows.map((row) => {
     const balance = due.get(String(row._id));
     if (balance?.currencyReview) return { ...row, credit_due: null, credit_currency_review: true };
-    return { ...row, credit_due: balance?.due ?? 0,
-      ...(balance?.currencyCode && { credit_currency: balance.currencyCode, credit_digits: balance.currencyDigits }) };
+    return {
+      ...row,
+      credit_due: balance?.due ?? 0,
+      ...(balance?.currencyCode && {
+        credit_currency: balance.currencyCode,
+        credit_digits: balance.currencyDigits,
+      }),
+    };
   });
 }
 
 function currencyConflict(res, difference) {
   return res.status(409).json({
-    type: 'error', code: 'WALLET_UNIT_CONFLICT',
+    type: 'error',
+    code: 'WALLET_UNIT_CONFLICT',
     message: 'Check the currency of the wallet and the outlet before continuing.',
     data: difference?.entry ? { walletCurrencyConflict: difference } : null,
   });
@@ -101,9 +123,10 @@ class CustomerController extends BaseController {
       BaseModel.license = req.tenantContext?.licenseId || req.license || req.user.license;
 
       // Checkout follows the signed-in till even when the lookup supplies a filter.
-      const filterBranch = req.query?.picker === '1'
-        ? undefined
-        : req.query?.branch_id || req.query?.branch || req.body?.branch_id;
+      const filterBranch =
+        req.query?.picker === '1'
+          ? undefined
+          : req.query?.branch_id || req.query?.branch || req.body?.branch_id;
       const branchId =
         req.tenantContext?.branchId ||
         filterBranch ||
@@ -219,14 +242,27 @@ class CustomerController extends BaseController {
       const [customer] = await withDues(req, [result.data]);
       if (req.query?.includeDues === '1') {
         const Credit = require('../services/credit.service');
-        const branch = req.tenantContext?.branchId || req.session?.selectedBranchId ||
-          req.session?.branch_id || req.user?.branch_id || req.user?.branch?._id;
-        const limit = await new Credit().customerLimitReview(customer, branch, req.user, { includeSaved: true });
-        return this.sendResponse(res, {
-          ...contactView(customer), limitReview: limit?.saved ? null : limit, savedLimit: limit?.saved ? limit : null,
-          can_view_sales_report: this.checkPermission('report', 'read', req.user),
-          can_view_recent_sales: this.checkPermission('sales', 'read', req.user),
-        }, result.message, 200);
+        const branch =
+          req.tenantContext?.branchId ||
+          req.session?.selectedBranchId ||
+          req.session?.branch_id ||
+          req.user?.branch_id ||
+          req.user?.branch?._id;
+        const limit = await new Credit().customerLimitReview(customer, branch, req.user, {
+          includeSaved: true,
+        });
+        return this.sendResponse(
+          res,
+          {
+            ...contactView(customer),
+            limitReview: limit?.saved ? null : limit,
+            savedLimit: limit?.saved ? limit : null,
+            can_view_sales_report: this.checkPermission('report', 'read', req.user),
+            can_view_recent_sales: this.checkPermission('sales', 'read', req.user),
+          },
+          result.message,
+          200
+        );
       }
       return this.sendResponse(res, contactView(customer), result.message, 200);
     } else {
@@ -581,12 +617,17 @@ class CustomerController extends BaseController {
       if (typeof term !== 'string' || !Number.isSafeInteger(page) || !branchId)
         return this.sendError(res, 'Invalid customer lookup', 400, null);
       const result = await this.service.searchCustomers(term.trim(), {
-        page, limit: 12, branchId, picker: true,
+        page,
+        limit: 12,
+        branchId,
+        picker: true,
       });
       if (!result.status) return this.sendError(res, result.message, 400, null);
       return res.json({
         suggestions: result.data.data.map(({ _id, name, phone, nameMatch }) => ({
-          id: String(_id), name: name || '', phone: phone || '',
+          id: String(_id),
+          name: name || '',
+          phone: phone || '',
           ...(['check', 'phone'].includes(nameMatch) ? { nameMatch } : {}),
         })),
         more: result.data.more,
@@ -1020,15 +1061,27 @@ class CustomerController extends BaseController {
       const { assignedBranches, includesBranch } = require('../utils/assigned-branches');
       const { branch_id } = require('../utils/record-scope').requestScope(req);
       const allowed = assignedBranches(req.user, { validated: true, branchId: branch_id });
-      if (!canSeeFinancials(req.user) || !moduleAccessAllowed(req.user, 'customer', 'read') ||
-          !includesBranch(allowed, branch_id)) return this.sendError(res, 'History unavailable', 403);
+      if (
+        !canSeeFinancials(req.user) ||
+        !moduleAccessAllowed(req.user, 'customer', 'read') ||
+        !includesBranch(allowed, branch_id)
+      )
+        return this.sendError(res, 'History unavailable', 403);
       const { search = '', after = '' } = req.query;
-      if (!ObjectId.isValid(customer_id) || typeof search !== 'string' || search.length > 128 ||
-          typeof after !== 'string' || (after && !ObjectId.isValid(after))) {
+      if (
+        !ObjectId.isValid(customer_id) ||
+        typeof search !== 'string' ||
+        search.length > 128 ||
+        typeof after !== 'string' ||
+        (after && !ObjectId.isValid(after))
+      ) {
         return this.sendError(res, 'Invalid bill search', 400);
       }
       result = await this.service.getPaymentDetails(customer_id, {
-        browse: true, search: search.trim(), after, branchId: branch_id,
+        browse: true,
+        search: search.trim(),
+        after,
+        branchId: branch_id,
       });
     } else {
       result = await this.service.getPaymentDetails(customer_id);
@@ -1101,26 +1154,42 @@ class CustomerController extends BaseController {
       let reportBranch, reviewScope, checkoutScope, checkoutBalance, checkoutUnit;
       const access = {};
       if (history) {
-        const { canSeeFinancials, moduleAccessAllowed, isShopAdmin } = require('../utils/access-resolver');
+        const {
+          canSeeFinancials,
+          moduleAccessAllowed,
+          isShopAdmin,
+        } = require('../utils/access-resolver');
         const { assignedBranches, includesBranch } = require('../utils/assigned-branches');
         const { requestScope } = require('../utils/record-scope');
-        const forbidden = () => res.status(403).json({ type: 'error', message: 'History unavailable' });
-        if (!moduleAccessAllowed(req.user, 'customer', 'read') || !canSeeFinancials(req.user)) return forbidden();
+        const forbidden = () =>
+          res.status(403).json({ type: 'error', message: 'History unavailable' });
+        if (!moduleAccessAllowed(req.user, 'customer', 'read') || !canSeeFinancials(req.user))
+          return forbidden();
         const report = moduleAccessAllowed(req.user, 'report', 'read');
         if (history === 'csv' && !report) return forbidden();
         const { branch_id, license } = requestScope(req);
         const allowed = assignedBranches(req.user, { validated: true, branchId: branch_id });
         const selected = [branchid].flat().filter(Boolean);
-        if (selected.some(id => !ObjectId.isValid(id) || !includesBranch(allowed, id))) return forbidden();
+        if (selected.some((id) => !ObjectId.isValid(id) || !includesBranch(allowed, id)))
+          return forbidden();
         // Inspect only the active outlet. A multi-outlet report can include
         // historical rows that have no known branch or currency.
-        if (report && isShopAdmin(req.user) && selected.length === 1 &&
-            String(selected[0]) === String(branch_id)) {
-          reviewScope = { license: { $in: [license, String(license)] }, branch_id, customer_id: new ObjectId(data.customer_id) };
+        if (
+          report &&
+          isShopAdmin(req.user) &&
+          selected.length === 1 &&
+          String(selected[0]) === String(branch_id)
+        ) {
+          reviewScope = {
+            license: { $in: [license, String(license)] },
+            branch_id,
+            customer_id: new ObjectId(data.customer_id),
+          };
         }
         if (['review', 'reference'].includes(history) && !reviewScope) return forbidden();
         if (checkout) {
-          if (selected.length !== 1 || String(selected[0]) !== String(branch_id)) return forbidden();
+          if (selected.length !== 1 || String(selected[0]) !== String(branch_id))
+            return forbidden();
           checkoutScope = { license, branch_id, customer_id: new ObjectId(data.customer_id) };
           res.set('Cache-Control', 'private, no-store');
         }
@@ -1132,7 +1201,8 @@ class CustomerController extends BaseController {
         reportBranch = branch_id;
         access.wallet_mismatch = await walletMismatch(customer, transactionCollection, license);
         if (checkout) checkoutBalance = customer.balance;
-        if (['csv', 'review', 'checkout', 'reference'].includes(history) && access.wallet_mismatch) return walletConflict(res);
+        if (['csv', 'review', 'checkout', 'reference'].includes(history) && access.wallet_mismatch)
+          return walletConflict(res);
         access.can_export = report && !access.wallet_mismatch;
       }
 
@@ -1161,12 +1231,22 @@ class CustomerController extends BaseController {
       }
 
       if (history && !access.wallet_mismatch && reportBranch) {
-        const outlet = await walletCurrency(await new BaseModel('branches').getCollection('branches'),
-          reportBranch, BaseModel.license);
-        const difference = await walletUnitDifference(transactionCollection, data.customer_id, BaseModel.license,
-          reportBranch, outlet, checkoutScope || filters);
+        const outlet = await walletCurrency(
+          await new BaseModel('branches').getCollection('branches'),
+          reportBranch,
+          BaseModel.license
+        );
+        const difference = await walletUnitDifference(
+          transactionCollection,
+          data.customer_id,
+          BaseModel.license,
+          reportBranch,
+          outlet,
+          checkoutScope || filters
+        );
         if (checkout) {
-          if (difference || !(outlet?.currencyCode || outlet?.currencySymbol)) return currencyConflict(res);
+          if (difference || !(outlet?.currencyCode || outlet?.currencySymbol))
+            return currencyConflict(res);
           checkoutUnit = outlet;
         }
         const from = difference?.entry?.code;
@@ -1174,7 +1254,8 @@ class CustomerController extends BaseController {
         const compare = reviewScope && from && to && from !== to && !difference.unverified;
         if (history === 'reference') {
           res.set('Cache-Control', 'private, no-store');
-          if (!compare || req.query.from !== from || req.query.to !== to) return currencyConflict(res);
+          if (!compare || req.query.from !== from || req.query.to !== to)
+            return currencyConflict(res);
           const reference = await require('../helpers/currency-reference').compare(from, to);
           return res.status(200).json({ type: 'success', data: { reference } });
         }
@@ -1186,19 +1267,37 @@ class CustomerController extends BaseController {
           if (!difference?.unverified || !reviewScope) return currencyConflict(res, difference);
           const size = 5;
           if (!Number.isSafeInteger(page * size)) return res.sendStatus(400);
-          const rows = await transactionCollection.find({
-            ...reviewScope, wallet_unit_v1: { $ne: true }, amount: { $ne: 0 }, is_deleted: { $ne: true },
-          }, { projection: { _id: 0, date: 1, created_date: 1, type: 1, amount: 1 } })
-            .sort({ _id: -1 }).skip((page - 1) * size).limit(size + 1).toArray();
-          const entries = rows.slice(0, size).map(row => ({
-            date: row.date instanceof Date ? row.date : row.created_date instanceof Date ? row.created_date : null,
+          const rows = await transactionCollection
+            .find(
+              {
+                ...reviewScope,
+                wallet_unit_v1: { $ne: true },
+                amount: { $ne: 0 },
+                is_deleted: { $ne: true },
+              },
+              { projection: { _id: 0, date: 1, created_date: 1, type: 1, amount: 1 } }
+            )
+            .sort({ _id: -1 })
+            .skip((page - 1) * size)
+            .limit(size + 1)
+            .toArray();
+          const entries = rows.slice(0, size).map((row) => ({
+            date:
+              row.date instanceof Date
+                ? row.date
+                : row.created_date instanceof Date
+                  ? row.created_date
+                  : null,
             type: ['in', 'out'].includes(row.type) ? row.type : null,
             amount: Number.isFinite(row.amount) ? row.amount : null,
           }));
-          return res.status(200).json({ type: 'success', data: { entries, page, more: rows.length > size } });
+          return res
+            .status(200)
+            .json({ type: 'success', data: { entries, page, more: rows.length > size } });
         }
         if (difference) {
-          if (history === 'view' && difference.unverified && reviewScope) difference.canReview = true;
+          if (history === 'view' && difference.unverified && reviewScope)
+            difference.canReview = true;
           return currencyConflict(res, difference);
         }
       }
@@ -1206,12 +1305,14 @@ class CustomerController extends BaseController {
       // Get paginated transactions
       const skip = (page - 1) * limit;
 
-      const transactions = checkout ? [] : await transactionCollection
-        .find(filters, { projection: { 'wallet_attachment.content': 0, wallet_parent_v1: 0 } })
-        .sort({ _id: -1 })
-        .skip(skip)
-        .limit(limit)
-        .toArray();
+      const transactions = checkout
+        ? []
+        : await transactionCollection
+            .find(filters, { projection: { 'wallet_attachment.content': 0, wallet_parent_v1: 0 } })
+            .sort({ _id: -1 })
+            .skip(skip)
+            .limit(limit)
+            .toArray();
 
       // Format transactions with string_date for frontend
       const formattedTransactions = transactions.map((txn) => {
@@ -1232,8 +1333,11 @@ class CustomerController extends BaseController {
         const { wallet_attachment, ...details } = txn;
         return {
           ...details,
-          ...(wallet_attachment && String(txn.branch_id) === String(req.user?.branch_id) &&
-            this.checkPermission('customer', 'read', req.user) ? { has_wallet_image: true } : {}),
+          ...(wallet_attachment &&
+          String(txn.branch_id) === String(req.user?.branch_id) &&
+          this.checkPermission('customer', 'read', req.user)
+            ? { has_wallet_image: true }
+            : {}),
           string_date,
         };
       });
@@ -1279,15 +1383,25 @@ class CustomerController extends BaseController {
         const wallet = totals.totalAmountDue;
         const pending = totals.totalPendingAmount;
         const money = require('../utils/currency');
-        if (!Number.isFinite(wallet) || !Number.isFinite(pending) ||
-            (wallet > 0 && (!Number.isFinite(checkoutBalance) ||
-              money.toMinor(wallet, checkoutUnit) !== money.toMinor(checkoutBalance, checkoutUnit)))) {
+        if (
+          !Number.isFinite(wallet) ||
+          !Number.isFinite(pending) ||
+          (wallet > 0 &&
+            (!Number.isFinite(checkoutBalance) ||
+              money.toMinor(wallet, checkoutUnit) !== money.toMinor(checkoutBalance, checkoutUnit)))
+        ) {
           return walletConflict(res);
         }
-        return res.status(200).json({ type: 'success', data: {
-          wallet, pending, currencyDigits: checkoutUnit.currencyDigits, currencyCode: checkoutUnit.currencyCode,
-          currencySymbol: checkoutUnit.currencySymbol,
-        } });
+        return res.status(200).json({
+          type: 'success',
+          data: {
+            wallet,
+            pending,
+            currencyDigits: checkoutUnit.currencyDigits,
+            currencyCode: checkoutUnit.currencyCode,
+            currencySymbol: checkoutUnit.currencySymbol,
+          },
+        });
       }
 
       const responseData = {
@@ -1348,7 +1462,10 @@ class CustomerController extends BaseController {
         BaseModel.license = req.user.license;
       }
 
-      if (req.file && (!this.checkPermission('customer', 'write', req.user) || !req.user?.branch_id)) {
+      if (
+        req.file &&
+        (!this.checkPermission('customer', 'write', req.user) || !req.user?.branch_id)
+      ) {
         return res.sendStatus(403);
       }
       const customerCollection = await new BaseModel('customers').getCollection('customers');
@@ -1368,7 +1485,8 @@ class CustomerController extends BaseController {
       // Get transaction collection
       const transactionCollection = await new BaseModel('transaction').getCollection('transaction');
 
-      if (await walletMismatch(customer, transactionCollection, BaseModel.license)) return walletConflict(res);
+      if (await walletMismatch(customer, transactionCollection, BaseModel.license))
+        return walletConflict(res);
 
       // Create transaction document
       const transactionDate = date ? new Date(date) : new Date();
@@ -1408,15 +1526,28 @@ class CustomerController extends BaseController {
       }
 
       if (!userBranchId) return res.sendStatus(403);
-      const outlet = await walletCurrency(await new BaseModel('branches').getCollection('branches'),
-        userBranchId, BaseModel.license);
-      if (!outlet || !(outlet.currencyCode || outlet.currencySymbol) ||
-          await walletUnitConflict(transactionCollection, id, BaseModel.license, userBranchId, outlet)) {
+      const outlet = await walletCurrency(
+        await new BaseModel('branches').getCollection('branches'),
+        userBranchId,
+        BaseModel.license
+      );
+      if (
+        !outlet ||
+        !(outlet.currencyCode || outlet.currencySymbol) ||
+        (await walletUnitConflict(
+          transactionCollection,
+          id,
+          BaseModel.license,
+          userBranchId,
+          outlet
+        ))
+      ) {
         return currencyConflict(res);
       }
 
       const transactionDoc = {
-        ...outlet, wallet_unit_v1: true,
+        ...outlet,
+        wallet_unit_v1: true,
         sale_id: sale_id || '',
         customer_id: new ObjectId(id),
         customer_name: customer.name || '',
@@ -1439,9 +1570,15 @@ class CustomerController extends BaseController {
       // The reference is derived from the stored customer, never the request.
       // A missing or legacy history provides no evidence for reconciliation.
       const parent = customer.wallet_history?.manual_v1;
-      if (!transactionDoc.sale_id && transactionDoc.type === 'in' && transactionDoc.amount > 0 &&
-          transactionDoc.branch_id && String(transactionDoc.branch_id) === String(customer.branch_id) &&
-          typeof parent === 'string' && /^[a-f0-9]{64}$/.test(parent)) {
+      if (
+        !transactionDoc.sale_id &&
+        transactionDoc.type === 'in' &&
+        transactionDoc.amount > 0 &&
+        transactionDoc.branch_id &&
+        String(transactionDoc.branch_id) === String(customer.branch_id) &&
+        typeof parent === 'string' &&
+        /^[a-f0-9]{64}$/.test(parent)
+      ) {
         transactionDoc.wallet_parent_v1 = parent;
       }
 
@@ -1507,7 +1644,12 @@ class CustomerController extends BaseController {
         return this.sendError(res, 'Permission denied', 403);
       }
       const { license, branch_id } = require('../utils/record-scope').requestScope(req);
-      const scope = { _id: new ObjectId(id), customer_id: new ObjectId(customer_id), license, branch_id };
+      const scope = {
+        _id: new ObjectId(id),
+        customer_id: new ObjectId(customer_id),
+        license,
+        branch_id,
+      };
       const transactionCollection = await new BaseModel('transaction').getCollection('transaction');
       const existing = await transactionCollection.findOne(scope);
       if (existing?.sale_id) {
@@ -1523,43 +1665,83 @@ class CustomerController extends BaseController {
       // An unfinished local removal has no target collection. It cannot
       // command a deletion on a peer or carry a copy of the customer's data.
       const pending = {
-        ...scope, wallet_removal_pending: true, document_name: { $exists: false },
+        ...scope,
+        wallet_removal_pending: true,
+        document_name: { $exists: false },
         '_syncMeta.src': { $exists: false },
       };
       if (!existing && !(await removals.findOne(pending))) {
-        return res.status(404).json({ type: 'error', message: 'Transaction not found', data: null });
+        return res
+          .status(404)
+          .json({ type: 'error', message: 'Transaction not found', data: null });
       }
       const owner = { _id: scope.customer_id, license };
-      const customer = await customerCollection.findOne(owner,
-        { projection: { balance: 1, wallet_history: 1, '_syncMeta.src': 1 } }
-      );
-      if (!customer) return res.status(404).json({ type: 'error', message: 'Customer not found', data: null });
-      if (await walletMismatch(customer, transactionCollection, license)) return walletConflict(res);
+      const customer = await customerCollection.findOne(owner, {
+        projection: { balance: 1, wallet_history: 1, '_syncMeta.src': 1 },
+      });
+      if (!customer)
+        return res.status(404).json({ type: 'error', message: 'Customer not found', data: null });
+      if (await walletMismatch(customer, transactionCollection, license))
+        return walletConflict(res);
 
       const writeTogether = require('../utils/write-stock-movement');
-      const snapshot = await writeTogether(async options => {
+      const snapshot = await writeTogether(async (options) => {
         if (existing) {
           const now = new Date();
-          if (existing.updated_date instanceof Date && existing.updated_date > now) throw Error('order_changed');
-          await removals.updateOne(pending, { $setOnInsert: {
-            ...scope, body_discarded: true, wallet_removal_pending: true, updated_date: now,
-          } }, { ...options, upsert: true });
-          const deleted = await transactionCollection.deleteOne({
-            ...scope, sale_id: { $in: ['', null] }, updated_date: existing.updated_date ?? null,
-          }, options);
+          if (existing.updated_date instanceof Date && existing.updated_date > now)
+            throw Error('order_changed');
+          await removals.updateOne(
+            pending,
+            {
+              $setOnInsert: {
+                ...scope,
+                body_discarded: true,
+                wallet_removal_pending: true,
+                updated_date: now,
+              },
+            },
+            { ...options, upsert: true }
+          );
+          const deleted = await transactionCollection.deleteOne(
+            {
+              ...scope,
+              sale_id: { $in: ['', null] },
+              updated_date: existing.updated_date ?? null,
+            },
+            options
+          );
           if (deleted.deletedCount !== 1) throw Error('order_changed');
         }
-        const fresh = await walletSnapshot(transactionCollection, customer_id, license, null, options);
-        const updated = await customerCollection.updateOne(owner, {
-          $set: { ...fresh, updated_date: new Date() },
-        }, options);
+        const fresh = await walletSnapshot(
+          transactionCollection,
+          customer_id,
+          license,
+          null,
+          options
+        );
+        const updated = await customerCollection.updateOne(
+          owner,
+          {
+            $set: { ...fresh, updated_date: new Date() },
+          },
+          options
+        );
         if (!updated.matchedCount) throw Error('order_changed');
         // Advance the incremental cursor even when both writes share a millisecond.
-        const final = await removals.updateOne(pending, [
-          { $set: { document_name: 'transaction', document_backup_date: '$$NOW',
-            updated_date: { $max: ['$$NOW', { $add: ['$updated_date', 1] }] } } },
-          { $unset: 'wallet_removal_pending' },
-        ], options);
+        const final = await removals.updateOne(
+          pending,
+          [
+            {
+              $set: {
+                document_name: 'transaction',
+                document_backup_date: '$$NOW',
+                updated_date: { $max: ['$$NOW', { $add: ['$updated_date', 1] }] },
+              },
+            },
+            { $unset: 'wallet_removal_pending' },
+          ],
+          options
+        );
         if (!final.matchedCount) throw Error('order_changed');
         return fresh;
       });

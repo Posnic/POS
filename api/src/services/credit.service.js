@@ -26,18 +26,28 @@ const DEFAULTS = {
  * Reminder recipients continue to come from the transaction ledger.
  */
 function policyMatches(settings, outlet) {
-  return !!outlet?.currencyCode && settings.currencyCode === outlet.currencyCode &&
-    settings.currencyDigits === outlet.currencyDigits;
+  return (
+    !!outlet?.currencyCode &&
+    settings.currencyCode === outlet.currencyCode &&
+    settings.currencyDigits === outlet.currencyDigits
+  );
 }
 
 function reviewedPolicy(current, reviewed) {
-  return !!current && current.branch === reviewed?.branch && current.code === reviewed.code &&
-    current.digits === reviewed.digits && current.revision === (reviewed.revision ?? null);
+  return (
+    !!current &&
+    current.branch === reviewed?.branch &&
+    current.code === reviewed.code &&
+    current.digits === reviewed.digits &&
+    current.revision === (reviewed.revision ?? null)
+  );
 }
 
 function policyError() {
-  return Object.assign(new Error('Review the credit rules in the current outlet currency before continuing.'),
-    { code: 'CREDIT_POLICY_REVIEW' });
+  return Object.assign(
+    new Error('Review the credit rules in the current outlet currency before continuing.'),
+    { code: 'CREDIT_POLICY_REVIEW' }
+  );
 }
 
 function policyAmount(value, outlet) {
@@ -45,8 +55,12 @@ function policyAmount(value, outlet) {
   if (!['number', 'string'].includes(typeof value) || !/^\d+(?:\.\d+)?$/.test(String(value)))
     throw policyError();
   const amount = Number(value);
-  if (!Number.isFinite(amount) || !Number.isSafeInteger(Math.ceil(amount * 10 ** outlet.currencyDigits)) ||
-      fromMinor(toMinor(value, outlet), outlet) !== amount) throw policyError();
+  if (
+    !Number.isFinite(amount) ||
+    !Number.isSafeInteger(Math.ceil(amount * 10 ** outlet.currencyDigits)) ||
+    fromMinor(toMinor(value, outlet), outlet) !== amount
+  )
+    throw policyError();
   return amount;
 }
 
@@ -56,64 +70,134 @@ function customerLimitMatches(customer, outlet) {
 }
 
 function customerLimitError() {
-  return Object.assign(new Error('Ask the owner to review the credit limit on the customer record.'),
-    { code: 'CUSTOMER_LIMIT_REVIEW' });
+  return Object.assign(
+    new Error('Ask the owner to review the credit limit on the customer record.'),
+    { code: 'CUSTOMER_LIMIT_REVIEW' }
+  );
 }
 
 class CreditService {
   // Only the owning outlet can replace an existing, unverified override.
   // Keep this separate from ordinary contact updates and sales.
   static canReviewLimit(user) {
-    const { isShopAdmin, canSeeFinancials, moduleAccessAllowed } = require('../utils/access-resolver');
-    return isShopAdmin(user) && canSeeFinancials(user) &&
-      moduleAccessAllowed(user, 'customer', 'read') && moduleAccessAllowed(user, 'customer', 'write') &&
-      moduleAccessAllowed(user, 'branch', 'write') && user.access?.customers?.write !== false &&
-      user.access?.customers?.read !== false && require('./loyalty-checkout').localCounterPoints();
+    const {
+      isShopAdmin,
+      canSeeFinancials,
+      moduleAccessAllowed,
+    } = require('../utils/access-resolver');
+    return (
+      isShopAdmin(user) &&
+      canSeeFinancials(user) &&
+      moduleAccessAllowed(user, 'customer', 'read') &&
+      moduleAccessAllowed(user, 'customer', 'write') &&
+      moduleAccessAllowed(user, 'branch', 'write') &&
+      user.access?.customers?.write !== false &&
+      user.access?.customers?.read !== false &&
+      require('./loyalty-checkout').localCounterPoints()
+    );
   }
 
   async customerLimitReview(customer, branchId, user, { includeSaved = false } = {}) {
-    if (!(customer?.creditLimit > 0) || !branchId || String(customer.branch_id) !== String(branchId) ||
-        !CreditService.canReviewLimit(user)) return null;
+    if (
+      !(customer?.creditLimit > 0) ||
+      !branchId ||
+      String(customer.branch_id) !== String(branchId) ||
+      !CreditService.canReviewLimit(user)
+    )
+      return null;
     const db = await BaseModel.getDb();
     const branches = db.collection('branches');
-    const branch = await branches.findOne({ license: BaseModel.license, _id: oid(branchId),
-      module_credit_enable: true, is_deleted: { $ne: true } }, { projection: { branch_name: 1 } });
+    const branch = await branches.findOne(
+      {
+        license: BaseModel.license,
+        _id: oid(branchId),
+        module_credit_enable: true,
+        is_deleted: { $ne: true },
+      },
+      { projection: { branch_name: 1 } }
+    );
     if (!branch) return null;
-    const outlet = await require('../helpers/customer-wallet').walletCurrency(branches, branchId, BaseModel.license);
+    const outlet = await require('../helpers/customer-wallet').walletCurrency(
+      branches,
+      branchId,
+      BaseModel.license
+    );
     if (!outlet?.currencyCode) return null;
     if (customerLimitMatches(customer, outlet)) {
-      return includeSaved ? { saved: true, amount: customer.creditLimit, code: outlet.currencyCode,
-        digits: outlet.currencyDigits } : null;
+      return includeSaved
+        ? {
+            saved: true,
+            amount: customer.creditLimit,
+            code: outlet.currencyCode,
+            digits: outlet.currencyDigits,
+          }
+        : null;
     }
-    return { customer: String(customer._id), branch: String(branchId), branchName: branch.branch_name || '',
-      code: outlet.currencyCode, digits: outlet.currencyDigits,
-      revision: customer.creditLimitUnit?.revision ?? null, previous: Number(customer.creditLimit),
-      previousCode: customer.creditLimitUnit?.currencyCode || '' };
+    return {
+      customer: String(customer._id),
+      branch: String(branchId),
+      branchName: branch.branch_name || '',
+      code: outlet.currencyCode,
+      digits: outlet.currencyDigits,
+      revision: customer.creditLimitUnit?.revision ?? null,
+      previous: Number(customer.creditLimit),
+      previousCode: customer.creditLimitUnit?.currencyCode || '',
+    };
   }
 
   async replaceCustomerLimit(customerId, branchId, user, data) {
-    if (!CreditService.canReviewLimit(user) || !ObjectId.isValid(customerId) ||
-        !ObjectId.isValid(String(user._id)) || !branchId) throw customerLimitError();
+    if (
+      !CreditService.canReviewLimit(user) ||
+      !ObjectId.isValid(customerId) ||
+      !ObjectId.isValid(String(user._id)) ||
+      !branchId
+    )
+      throw customerLimitError();
     const db = await BaseModel.getDb();
     const customers = db.collection('customers');
-    const key = { _id: oid(customerId), branch_id: oid(branchId), license: BaseModel.license,
-      is_deleted: { $ne: true } };
+    const key = {
+      _id: oid(customerId),
+      branch_id: oid(branchId),
+      license: BaseModel.license,
+      is_deleted: { $ne: true },
+    };
     const customer = await customers.findOne(key);
     const current = await this.customerLimitReview(customer, branchId, user);
     const reviewed = data?.reviewed;
-    if (!reviewedPolicy(current, reviewed) || reviewed.customer !== current.customer ||
-        reviewed.previous !== current.previous || reviewed.previousCode !== current.previousCode)
+    if (
+      !reviewedPolicy(current, reviewed) ||
+      reviewed.customer !== current.customer ||
+      reviewed.previous !== current.previous ||
+      reviewed.previousCode !== current.previousCode
+    )
       throw customerLimitError();
     const unit = { currencyCode: current.code, currencyDigits: current.digits };
     const amount = policyAmount(data.amount, unit);
     if (amount <= 0) throw customerLimitError();
     const now = new Date();
-    const result = await customers.updateOne({ ...key, creditLimit: customer.creditLimit,
-      creditLimitUnit: customer.creditLimitUnit ?? null }, { $set: {
-      creditLimit: amount, creditLimitUnit: { ...unit, amount, revision: String(new ObjectId()),
-        reviewedBy: oid(user._id), reviewedAt: now, previous: current.previous, previousCode: current.previousCode },
-      updated_date: now, updated_by_id: oid(user._id),
-    } });
+    const result = await customers.updateOne(
+      {
+        ...key,
+        creditLimit: customer.creditLimit,
+        creditLimitUnit: customer.creditLimitUnit ?? null,
+      },
+      {
+        $set: {
+          creditLimit: amount,
+          creditLimitUnit: {
+            ...unit,
+            amount,
+            revision: String(new ObjectId()),
+            reviewedBy: oid(user._id),
+            reviewedAt: now,
+            previous: current.previous,
+            previousCode: current.previousCode,
+          },
+          updated_date: now,
+          updated_by_id: oid(user._id),
+        },
+      }
+    );
     if (result.matchedCount !== 1) throw customerLimitError();
     return { ...unit, amount };
   }
@@ -121,12 +205,25 @@ class CreditService {
   // Fully unpaid till receipts have no partial-payment ledger to post to.
   // Freeze the original basket, prices, stock and business date during collection.
   static async counterReceipt({
-    db, license, branchId, userId, deviceId, session, registerId, number, currency, digits, confirmation,
+    db,
+    license,
+    branchId,
+    userId,
+    deviceId,
+    session,
+    registerId,
+    number,
+    currency,
+    digits,
+    confirmation,
   }) {
     const { localRegister } = require('../utils/register-authority');
     const sales = db.collection('sales');
     const identity = { license, branch_id: branchId, sales_id: number, created_by_id: userId };
-    const records = await sales.find({ $and: [session, identity] }).limit(2).toArray();
+    const records = await sales
+      .find({ $and: [session, identity] })
+      .limit(2)
+      .toArray();
     if (records.length !== 1) return null;
     const [bill] = records;
     const { SALE_STATUS } = require('../constants');
@@ -143,34 +240,78 @@ class CreditService {
     if (partial) {
       // The original cash receipt and customer ledger are two separate records.
       // Never settle either through the fully unpaid cash path.
-      if (confirmation || !Number.isFinite(paid) || paid <= 0 || !Number.isFinite(due) || due <= 0 ||
-          Math.round(paid * factor) / factor !== paid || Math.round(due * factor) / factor !== due ||
-          Math.round(paid * factor) + Math.round(due * factor) !== Math.round(total * factor) ||
-          payments.length !== 1 || payments[0].method !== 'Cash' || payments[0].amount !== paid) return null;
+      if (
+        confirmation ||
+        !Number.isFinite(paid) ||
+        paid <= 0 ||
+        !Number.isFinite(due) ||
+        due <= 0 ||
+        Math.round(paid * factor) / factor !== paid ||
+        Math.round(due * factor) / factor !== due ||
+        Math.round(paid * factor) + Math.round(due * factor) !== Math.round(total * factor) ||
+        payments.length !== 1 ||
+        payments[0].method !== 'Cash' ||
+        payments[0].amount !== paid
+      )
+        return null;
     } else if (payments.length) return null;
-    if (!Number.isSafeInteger(Math.round(total * factor)) || total <= 0 ||
-        Math.round(total * factor) / factor !== total || !bill.cashregister_id ||
-        !bill.customer_name || !ObjectId.isValid(bill.customer_id) ||
-        !bill.items?.length || bill.items.some(row => row.return || !row.item_name || !(row.item_quantity > 0))) return null;
+    if (
+      !Number.isSafeInteger(Math.round(total * factor)) ||
+      total <= 0 ||
+      Math.round(total * factor) / factor !== total ||
+      !bill.cashregister_id ||
+      !bill.customer_name ||
+      !ObjectId.isValid(bill.customer_id) ||
+      !bill.items?.length ||
+      bill.items.some((row) => row.return || !row.item_name || !(row.item_quantity > 0))
+    )
+      return null;
     const filter = {
-      ...identity, ...localRegister, _id: bill._id, customer_id: bill.customer_id,
-      currencyCode: currency, currencyDigits: digits, updated_date: bill.updated_date,
-      cashregister_id: bill.cashregister_id, payment_pending: due, sales_total: total,
-      payment_status: partial ? 'Partialy Paid' : 'Unpaid', partial_balance: paid,
-      partial_check: partial ? { $in: [true, 'true'] } : false, payment_mode: partial ? 'Cash' : '',
-      sale_process: 'Add', sale_method: 'Live-Order', channel: 'pos', wallet_amount: 0,
-      kitchen_required: false, was_kot_proceeded: false, table_id: { $in: ['', null] },
-      items_return_total: 0, is_deleted: { $ne: true }, external_sale: null,
-      status: { $nin: [SALE_STATUS.CANCELLED, SALE_STATUS.REFUNDED, SALE_STATUS.PARTIALLY_REFUNDED] },
-      idempotency_key: /^desktop-sale-/, captain_payment_plan: null, captain_edit_token: null,
-      parked_checkout_attempt: bill.parked_checkout_attempt || null, payment_correction_pending: null, return_refund_lock: null,
-      'return_refund_transactions.0': { $exists: false }, 'payment_corrections.0': { $exists: false },
-      'paid_bill_corrections.0': { $exists: false }, 'captain_payments.0': { $exists: false },
+      ...identity,
+      ...localRegister,
+      _id: bill._id,
+      customer_id: bill.customer_id,
+      currencyCode: currency,
+      currencyDigits: digits,
+      updated_date: bill.updated_date,
+      cashregister_id: bill.cashregister_id,
+      payment_pending: due,
+      sales_total: total,
+      payment_status: partial ? 'Partialy Paid' : 'Unpaid',
+      partial_balance: paid,
+      partial_check: partial ? { $in: [true, 'true'] } : false,
+      payment_mode: partial ? 'Cash' : '',
+      sale_process: 'Add',
+      sale_method: 'Live-Order',
+      channel: 'pos',
+      wallet_amount: 0,
+      kitchen_required: false,
+      was_kot_proceeded: false,
+      table_id: { $in: ['', null] },
+      items_return_total: 0,
+      is_deleted: { $ne: true },
+      external_sale: null,
+      status: {
+        $nin: [SALE_STATUS.CANCELLED, SALE_STATUS.REFUNDED, SALE_STATUS.PARTIALLY_REFUNDED],
+      },
+      idempotency_key: /^desktop-sale-/,
+      captain_payment_plan: null,
+      captain_edit_token: null,
+      parked_checkout_attempt: bill.parked_checkout_attempt || null,
+      payment_correction_pending: null,
+      return_refund_lock: null,
+      'return_refund_transactions.0': { $exists: false },
+      'payment_corrections.0': { $exists: false },
+      'paid_bill_corrections.0': { $exists: false },
+      'captain_payments.0': { $exists: false },
     };
     const eligible = { $and: [session, filter] };
     const Customer = require('../repositories/customer.repository');
-    if (!(await sales.findOne(eligible, { projection: { _id: 1 } })) ||
-        !(await new Customer().findById(bill.customer_id))) return null;
+    if (
+      !(await sales.findOne(eligible, { projection: { _id: 1 } })) ||
+      !(await new Customer().findById(bill.customer_id))
+    )
+      return null;
     const Register = require('../repositories/register.repository');
     const postingGuard = await Register.creditPosting(db, bill, registerId, paid, due);
     if (!postingGuard) return null;
@@ -179,23 +320,59 @@ class CreditService {
     if (partial) {
       const entries = await ledger.find(ref).limit(2).toArray();
       const [entry] = entries;
-      if (entries.length !== 1 || String(entry.branch_id) !== String(branchId) ||
-          String(entry.customer_id) !== String(bill.customer_id) || entry.type !== 'out' ||
-          entry.amount !== 0 || entry.sale_total !== total || entry.is_deleted ||
-          !matchesReceiptUnit(entry, unit) || entry.pending !== due)
+      if (
+        entries.length !== 1 ||
+        String(entry.branch_id) !== String(branchId) ||
+        String(entry.customer_id) !== String(bill.customer_id) ||
+        entry.type !== 'out' ||
+        entry.amount !== 0 ||
+        entry.sale_total !== total ||
+        entry.is_deleted ||
+        !matchesReceiptUnit(entry, unit) ||
+        entry.pending !== due
+      )
         return null;
       return {
-        id, number, total, paid, due, readOnly: true, customer: bill.customer_name,
-        items: bill.items.map(row => ({ name: row.item_name, quantity: row.item_quantity, unit: row.item_unit })),
+        id,
+        number,
+        total,
+        paid,
+        due,
+        readOnly: true,
+        customer: bill.customer_name,
+        items: bill.items.map((row) => ({
+          name: row.item_name,
+          quantity: row.item_quantity,
+          unit: row.item_unit,
+        })),
       };
     }
     if (await ledger.findOne(ref)) return null;
-    const revision = require('crypto').createHash('sha256').update(JSON.stringify(bill)).digest('hex');
-    if (!confirmation) return {
-      id, number, revision, total, paid: 0, due: total, cashTender: true, customer: bill.customer_name,
-      items: bill.items.map(row => ({ name: row.item_name, quantity: row.item_quantity, unit: row.item_unit })),
-    };
-    if (confirmation.id !== id || confirmation.revision !== revision || confirmation.total !== total)
+    const revision = require('crypto')
+      .createHash('sha256')
+      .update(JSON.stringify(bill))
+      .digest('hex');
+    if (!confirmation)
+      return {
+        id,
+        number,
+        revision,
+        total,
+        paid: 0,
+        due: total,
+        cashTender: true,
+        customer: bill.customer_name,
+        items: bill.items.map((row) => ({
+          name: row.item_name,
+          quantity: row.item_quantity,
+          unit: row.item_unit,
+        })),
+      };
+    if (
+      confirmation.id !== id ||
+      confirmation.revision !== revision ||
+      confirmation.total !== total
+    )
       return null;
     // Only the billed amount enters the drawer. Retain the gross tender
     // and change on the same receipt for reprint and lost-reply recovery.
@@ -207,21 +384,43 @@ class CreditService {
     const now = new Date();
     const claim = await new Register().beginParkedCheckout({
       postingGuard,
-      registerId, branchId, licenseId: license, userId, deviceId, saleId: id,
-      sourceProcess: 'Add', sourceRegisterId: bill.cashregister_id, previous: bill.parked_checkout_attempt,
+      registerId,
+      branchId,
+      licenseId: license,
+      userId,
+      deviceId,
+      saleId: id,
+      sourceProcess: 'Add',
+      sourceRegisterId: bill.cashregister_id,
+      previous: bill.parked_checkout_attempt,
       entry: {
-        sales_id: bill._id, sale_no: number, date: now, register_amount: total,
-        register_discount: bill.discount, register_tax: bill.tax, registerItems_return_total: 0,
-        register_paymentmode: 'Cash', multi_payment: { Cash: total },
+        sales_id: bill._id,
+        sale_no: number,
+        date: now,
+        register_amount: total,
+        register_discount: bill.discount,
+        register_tax: bill.tax,
+        registerItems_return_total: 0,
+        register_paymentmode: 'Cash',
+        multi_payment: { Cash: total },
       },
     });
     // A thrown write may have committed. Leave its lock for register recovery.
-    const result = await sales.updateOne(eligible, { $set: {
-      payment_status: 'Paid', payment_pending: 0, payment_mode: 'Cash', multi_payment: { Cash: total },
-      cash_received: received, change_due: change,
-      updated_date: now, updated_by_id: userId, sale_process: 'Edit', cashregister_id: registerId,
-      parked_checkout_attempt: claim.attempt,
-    } });
+    const result = await sales.updateOne(eligible, {
+      $set: {
+        payment_status: 'Paid',
+        payment_pending: 0,
+        payment_mode: 'Cash',
+        multi_payment: { Cash: total },
+        cash_received: received,
+        change_due: change,
+        updated_date: now,
+        updated_by_id: userId,
+        sale_process: 'Edit',
+        cashregister_id: registerId,
+        parked_checkout_attempt: claim.attempt,
+      },
+    });
     if (result.matchedCount === 0) {
       await claim.cancel();
       return null;
@@ -267,17 +466,32 @@ class CreditService {
     const q = { license: BaseModel.license };
     if (branchId) q.branch_id = oid(branchId);
     const row = await db.collection('credit_settings').findOne(q);
-    const current = review && branchId && await require('../helpers/customer-wallet').walletCurrency(
-      db.collection('branches'), branchId, BaseModel.license
-    );
+    const current =
+      review &&
+      branchId &&
+      (await require('../helpers/customer-wallet').walletCurrency(
+        db.collection('branches'),
+        branchId,
+        BaseModel.license
+      ));
     return {
       ...DEFAULTS,
       ...(row || {}),
       branch_id: branchId ? oid(branchId) : row && row.branch_id,
       ...(review && {
-        current_outlet: current?.currencyCode ? { branch: String(branchId), code: current.currencyCode,
-          digits: current.currencyDigits, revision: row?.updated_date instanceof Date ? row.updated_date.toISOString() : row?.updated_date ?? null } : null,
-        policy_review: !!(row?.default_credit_limit || row?.reminder_min_due) && !policyMatches(row, current),
+        current_outlet: current?.currencyCode
+          ? {
+              branch: String(branchId),
+              code: current.currencyCode,
+              digits: current.currencyDigits,
+              revision:
+                row?.updated_date instanceof Date
+                  ? row.updated_date.toISOString()
+                  : (row?.updated_date ?? null),
+            }
+          : null,
+        policy_review:
+          !!(row?.default_credit_limit || row?.reminder_min_due) && !policyMatches(row, current),
       }),
     };
   }
@@ -289,7 +503,10 @@ class CreditService {
     const previous = await this.getSettings(branchId, { review: true });
     const current = previous.current_outlet;
     const reviewed = data.reviewed_outlet;
-    if (!reviewedPolicy(current, reviewed) || (previous.policy_review && data.replace_policy !== true))
+    if (
+      !reviewedPolicy(current, reviewed) ||
+      (previous.policy_review && data.replace_policy !== true)
+    )
       throw policyError();
     const outlet = { currencyCode: current.code, currencyDigits: current.digits };
     const set = {
@@ -310,14 +527,15 @@ class CreditService {
       updated_by: ctx.userName || '',
       license: BaseModel.license,
     };
-    const result = await db
-      .collection('credit_settings')
-      .updateOne(
-        { license: BaseModel.license, branch_id: oid(branchId),
-          ...(previous._id && { _id: previous._id, updated_date: previous.updated_date ?? null }) },
-        { $set: set, $setOnInsert: { created_date: now, created_by: ctx.userName || '' } },
-        { upsert: !previous._id }
-      );
+    const result = await db.collection('credit_settings').updateOne(
+      {
+        license: BaseModel.license,
+        branch_id: oid(branchId),
+        ...(previous._id && { _id: previous._id, updated_date: previous.updated_date ?? null }),
+      },
+      { $set: set, $setOnInsert: { created_date: now, created_by: ctx.userName || '' } },
+      { upsert: !previous._id }
+    );
     if (!result.matchedCount && !result.upsertedCount) throw policyError();
     return this.getSettings(branchId, { review: true });
   }
@@ -506,7 +724,11 @@ class CreditService {
     const db = await BaseModel.getDb();
     const scope = {
       license: BaseModel.license,
-      customer_id: customerId ? oid(customerId) : customerIds ? { $in: customerIds.map(oid) } : { $ne: null },
+      customer_id: customerId
+        ? oid(customerId)
+        : customerIds
+          ? { $in: customerIds.map(oid) }
+          : { $ne: null },
       ...(branchId ? { branch_id: oid(branchId) } : {}),
     };
     const local = { $eq: [{ $type: '$_syncMeta.src' }, 'missing'] };
@@ -521,124 +743,226 @@ class CreditService {
     const digits = { $ifNull: ['$currencyDigits', '$currency_digits', null] };
     // Validate each stored value before aggregation. Rounding the final sum
     // can hide an impossible receipt or a pair of offsetting fractions.
-    const unit = amount => ({ $cond: [
-      { $and: [
-        aliasesAgree('$currencyCode', '$currency_code'),
-        aliasesAgree('$currencyDigits', '$currency_digits'),
-        { $cond: [
-          { $and: [{ $isNumber: amount }, { $in: [digits, [0, 1, 2, 3, 4]] }] },
-          { $eq: [amount, { $round: [amount, digits] }] },
-          { $eq: [digits, null] },
-        ] },
-      ] },
-      { code: { $ifNull: ['$currencyCode', '$currency_code', null] }, digits },
-      { conflict: true },
-    ] });
+    const unit = (amount) => ({
+      $cond: [
+        {
+          $and: [
+            aliasesAgree('$currencyCode', '$currency_code'),
+            aliasesAgree('$currencyDigits', '$currency_digits'),
+            {
+              $cond: [
+                { $and: [{ $isNumber: amount }, { $in: [digits, [0, 1, 2, 3, 4]] }] },
+                { $eq: [amount, { $round: [amount, digits] }] },
+                { $eq: [digits, null] },
+              ],
+            },
+          ],
+        },
+        { code: { $ifNull: ['$currencyCode', '$currency_code', null] }, digits },
+        { conflict: true },
+      ],
+    });
     // Company-wide limits combine balances only after matching each
     // ledger to a real receipt in its own outlet.
     const posted = {
-      ...scope, sale_process: { $in: ['Add', 'Edit', 'PartialReturn'] },
+      ...scope,
+      sale_process: { $in: ['Add', 'Edit', 'PartialReturn'] },
       status: { $nin: ['cancelled', 'Cancelled', 'void', 'voided'] },
-      deleted: { $ne: true }, is_deleted: { $ne: true },
-      training: { $ne: true }, is_training: { $ne: true },
+      deleted: { $ne: true },
+      is_deleted: { $ne: true },
+      training: { $ne: true },
+      is_training: { $ne: true },
     };
-    const rows = await db.collection('transaction').aggregate([
-      { $match: { ...scope, pending: { $ne: 0 } } },
-      { $project: {
-        customer_id: 1, branch_id: 1, name: '$customer_name', pending: 1, local,
-        ledgerUnit: unit('$pending'),
-        linked: { $ne: [{ $ifNull: ['$sale_id', null] }, null] },
-        receipt: { $convert: { input: '$sale_id', to: 'objectId', onError: '$sale_id', onNull: '$_id' } },
-      } },
-      // A settlement can reach this till before the ledger catches up.
-      // Older ledger rows may have no unit. A conflicting unit or an
-      // ambiguous settlement cannot erase outstanding debt.
-      { $lookup: {
-        from: 'sales', localField: 'receipt', foreignField: '_id', as: 'settled',
-        let: { customer: '$customer_id', outlet: '$branch_id', original: '$ledgerUnit' },
-        pipeline: [
-          { $match: { ...posted, payment_status: 'Paid', payment_pending: 0,
-            $expr: { $and: [
-              { $eq: ['$customer_id', '$$customer'] },
-              { $eq: ['$branch_id', '$$outlet'] },
-            ] } } },
-          { $project: { paidUnit: unit('$payment_pending') } },
-          { $match: {
-            'paidUnit.code': { $type: 'string', $ne: '' },
-            'paidUnit.digits': { $in: [0, 1, 2, 3, 4] },
-            $expr: { $in: ['$$original', ['$paidUnit', { code: null, digits: null }]] },
-          } },
-        ],
-      } },
-      { $match: { $or: [{ linked: false }, { 'settled.0': { $exists: false } }] } },
-      { $unionWith: {
-        coll: 'sales',
-        pipeline: [
-          { $match: {
-            ...posted,
-            payment_status: /^(unpaid|pending|partial|partial[l]?y paid)$/i,
-            payment_pending: { $gt: 0 },
-          } },
-          { $project: { customer_id: 1, branch_id: 1, name: '$customer_name', receipt: '$_id', unpaid: '$payment_pending', local,
-            receiptUnit: unit('$payment_pending') } },
-        ],
-      } },
-      { $group: {
-        // Standalone ledger IDs are not receipt IDs, even if their values coincide.
-        _id: { customer: '$customer_id', outlet: '$branch_id', receipt: '$receipt',
-          standalone: { $eq: [{ $ifNull: ['$linked', true] }, false] } },
-        name: { $first: '$name' },
-        ledger: { $sum: '$pending' }, unpaid: { $max: '$unpaid' },
-        receiptUnit: { $max: '$receiptUnit' },
-        ledgerUnits: { $addToSet: '$ledgerUnit' },
-        local: { $min: '$local' }, linked: { $max: '$linked' },
-      } },
-      { $group: {
-        _id: { customer: '$_id.customer', unit: { $ifNull: [
-          '$receiptUnit',
-          { $cond: [
-            { $eq: [{ $size: '$ledgerUnits' }, 1] }, { $first: '$ledgerUnits' }, null,
-          ] },
-        ] } }, name: { $first: '$name' },
-        due: { $sum: { $ifNull: ['$unpaid', '$ledger'] } },
-        canRemind: { $min: { $and: [
-          '$local',
-          { $cond: [
-            { $gt: ['$unpaid', 0] },
-            { $and: [
-              { $eq: ['$unpaid', '$ledger'] },
-              // Older linked rows have no unit. An explicit disagreement
-              // with the receipt must never authorize a reminder.
-              { $setIsSubset: ['$ledgerUnits', ['$receiptUnit', { code: null, digits: null }]] },
-            ] },
-            { $not: ['$linked'] },
-          ] },
-        ] } },
-      } },
-      { $sort: { due: -1, _id: 1 } },
-    ]).toArray();
+    const rows = await db
+      .collection('transaction')
+      .aggregate([
+        { $match: { ...scope, pending: { $ne: 0 } } },
+        {
+          $project: {
+            customer_id: 1,
+            branch_id: 1,
+            name: '$customer_name',
+            pending: 1,
+            local,
+            ledgerUnit: unit('$pending'),
+            linked: { $ne: [{ $ifNull: ['$sale_id', null] }, null] },
+            receipt: {
+              $convert: { input: '$sale_id', to: 'objectId', onError: '$sale_id', onNull: '$_id' },
+            },
+          },
+        },
+        // A settlement can reach this till before the ledger catches up.
+        // Older ledger rows may have no unit. A conflicting unit or an
+        // ambiguous settlement cannot erase outstanding debt.
+        {
+          $lookup: {
+            from: 'sales',
+            localField: 'receipt',
+            foreignField: '_id',
+            as: 'settled',
+            let: { customer: '$customer_id', outlet: '$branch_id', original: '$ledgerUnit' },
+            pipeline: [
+              {
+                $match: {
+                  ...posted,
+                  payment_status: 'Paid',
+                  payment_pending: 0,
+                  $expr: {
+                    $and: [
+                      { $eq: ['$customer_id', '$$customer'] },
+                      { $eq: ['$branch_id', '$$outlet'] },
+                    ],
+                  },
+                },
+              },
+              { $project: { paidUnit: unit('$payment_pending') } },
+              {
+                $match: {
+                  'paidUnit.code': { $type: 'string', $ne: '' },
+                  'paidUnit.digits': { $in: [0, 1, 2, 3, 4] },
+                  $expr: { $in: ['$$original', ['$paidUnit', { code: null, digits: null }]] },
+                },
+              },
+            ],
+          },
+        },
+        { $match: { $or: [{ linked: false }, { 'settled.0': { $exists: false } }] } },
+        {
+          $unionWith: {
+            coll: 'sales',
+            pipeline: [
+              {
+                $match: {
+                  ...posted,
+                  payment_status: /^(unpaid|pending|partial|partial[l]?y paid)$/i,
+                  payment_pending: { $gt: 0 },
+                },
+              },
+              {
+                $project: {
+                  customer_id: 1,
+                  branch_id: 1,
+                  name: '$customer_name',
+                  receipt: '$_id',
+                  unpaid: '$payment_pending',
+                  local,
+                  receiptUnit: unit('$payment_pending'),
+                },
+              },
+            ],
+          },
+        },
+        {
+          $group: {
+            // Standalone ledger IDs are not receipt IDs, even if their values coincide.
+            _id: {
+              customer: '$customer_id',
+              outlet: '$branch_id',
+              receipt: '$receipt',
+              standalone: { $eq: [{ $ifNull: ['$linked', true] }, false] },
+            },
+            name: { $first: '$name' },
+            ledger: { $sum: '$pending' },
+            unpaid: { $max: '$unpaid' },
+            receiptUnit: { $max: '$receiptUnit' },
+            ledgerUnits: { $addToSet: '$ledgerUnit' },
+            local: { $min: '$local' },
+            linked: { $max: '$linked' },
+          },
+        },
+        {
+          $group: {
+            _id: {
+              customer: '$_id.customer',
+              unit: {
+                $ifNull: [
+                  '$receiptUnit',
+                  {
+                    $cond: [
+                      { $eq: [{ $size: '$ledgerUnits' }, 1] },
+                      { $first: '$ledgerUnits' },
+                      null,
+                    ],
+                  },
+                ],
+              },
+            },
+            name: { $first: '$name' },
+            due: { $sum: { $ifNull: ['$unpaid', '$ledger'] } },
+            canRemind: {
+              $min: {
+                $and: [
+                  '$local',
+                  {
+                    $cond: [
+                      { $gt: ['$unpaid', 0] },
+                      {
+                        $and: [
+                          { $eq: ['$unpaid', '$ledger'] },
+                          // Older linked rows have no unit. An explicit disagreement
+                          // with the receipt must never authorize a reminder.
+                          {
+                            $setIsSubset: [
+                              '$ledgerUnits',
+                              ['$receiptUnit', { code: null, digits: null }],
+                            ],
+                          },
+                        ],
+                      },
+                      { $not: ['$linked'] },
+                    ],
+                  },
+                ],
+              },
+            },
+          },
+        },
+        { $sort: { due: -1, _id: 1 } },
+      ])
+      .toArray();
     if (byCurrency || !rows.length) return rows;
-    const outlet = branchId && await require('../helpers/customer-wallet').walletCurrency(
-      db.collection('branches'), branchId, BaseModel.license
-    );
+    const outlet =
+      branchId &&
+      (await require('../helpers/customer-wallet').walletCurrency(
+        db.collection('branches'),
+        branchId,
+        BaseModel.license
+      ));
     const { toMinor, fromMinor } = require('../utils/currency');
     const balances = new Map();
     for (const row of rows) {
       if (row.due === 0) continue;
       const { customer, unit } = row._id;
       const key = typeof customer + ':' + String(customer);
-      const entry = { _id: customer, name: row.name, canRemind: false, due: null, currencyReview: true };
+      const entry = {
+        _id: customer,
+        name: row.name,
+        canRemind: false,
+        due: null,
+        currencyReview: true,
+      };
       // Never substitute zero or a partial sum for an unresolved customer.
-      if (balances.has(key) || !unit?.code || !Number.isInteger(unit.digits) ||
-          unit.digits < 0 || unit.digits > 4 || !Number.isFinite(row.due) ||
-          (branchId && (outlet?.currencyCode !== unit.code || outlet.currencyDigits !== unit.digits))) {
+      if (
+        balances.has(key) ||
+        !unit?.code ||
+        !Number.isInteger(unit.digits) ||
+        unit.digits < 0 ||
+        unit.digits > 4 ||
+        !Number.isFinite(row.due) ||
+        (branchId && (outlet?.currencyCode !== unit.code || outlet.currencyDigits !== unit.digits))
+      ) {
         balances.set(key, entry);
         continue;
       }
       const money = { currencyCode: unit.code, currencyDigits: unit.digits };
       const due = fromMinor(toMinor(row.due, money), money);
-      balances.set(key, { _id: customer, name: row.name, due, ...money,
-        canRemind: !!branchId && row.canRemind === true });
+      balances.set(key, {
+        _id: customer,
+        name: row.name,
+        due,
+        ...money,
+        canRemind: !!branchId && row.canRemind === true,
+      });
     }
     return [...balances.values()];
   }
@@ -661,17 +985,19 @@ class CreditService {
     const custCol = db.collection('customers');
     // The balance query determines membership and order. Only fetch contact
     // fields for the customers above the threshold, in bounded batches.
-    const eligible = grouped.filter(row => row.currencyReview || row.due > minimum);
+    const eligible = grouped.filter((row) => row.currencyReview || row.due > minimum);
     const list = [];
     const batchSize = 500;
-    const key = id => typeof id + ':' + String(id);
+    const key = (id) => typeof id + ':' + String(id);
     for (let offset = 0; offset < eligible.length; offset += batchSize) {
       const batch = eligible.slice(offset, offset + batchSize);
-      const contacts = await custCol.find(
-        { license: BaseModel.license, _id: { $in: batch.map(row => row._id) } },
-        { projection: { name: 1, phone: 1, creditLimit: 1, creditLimitUnit: 1 } }
-      ).toArray();
-      const byId = new Map(contacts.map(cust => [key(cust._id), cust]));
+      const contacts = await custCol
+        .find(
+          { license: BaseModel.license, _id: { $in: batch.map((row) => row._id) } },
+          { projection: { name: 1, phone: 1, creditLimit: 1, creditLimitUnit: 1 } }
+        )
+        .toArray();
+      const byId = new Map(contacts.map((cust) => [key(cust._id), cust]));
       for (const row of batch) {
         const cust = byId.get(key(row._id));
         list.push({
@@ -679,10 +1005,14 @@ class CreditService {
           name: cust?.name || row.name || '',
           phone: cust?.phone || '',
           due: row.due,
-          ...(row.currencyReview ? { currencyReview: true } :
-            { currencyCode: row.currencyCode, currencyDigits: row.currencyDigits }),
+          ...(row.currencyReview
+            ? { currencyReview: true }
+            : { currencyCode: row.currencyCode, currencyDigits: row.currencyDigits }),
           canRemind: !!cust && row.canRemind === true,
-          credit_limit: cust?.creditLimit > 0 && !customerLimitMatches(cust, row) ? null : Number(cust?.creditLimit) || 0,
+          credit_limit:
+            cust?.creditLimit > 0 && !customerLimitMatches(cust, row)
+              ? null
+              : Number(cust?.creditLimit) || 0,
         });
       }
     }
@@ -703,20 +1033,33 @@ class CreditService {
     const custLimit = cust && Number(cust.creditLimit) > 0 ? Number(cust.creditLimit) : 0;
     const limit = custLimit > 0 ? custLimit : Number(settings.default_credit_limit) || 0;
     const rows = await this.balanceRows({ customerId, byCurrency: true });
-    const open = rows.filter(row => row.due !== 0);
+    const open = rows.filter((row) => row.due !== 0);
     if (open.length || limit > 0) {
-      const outlet = branchId && await require('../helpers/customer-wallet').walletCurrency(
-        db.collection('branches'), branchId, BaseModel.license
-      );
+      const outlet =
+        branchId &&
+        (await require('../helpers/customer-wallet').walletCurrency(
+          db.collection('branches'),
+          branchId,
+          BaseModel.license
+        ));
       if (!custLimit && limit > 0 && !policyMatches(settings, outlet)) {
         const error = policyError();
         return { allowed: false, code: error.code, error: error.message };
       }
       const unit = open[0]?._id?.unit;
-      if (open.length && (open.length !== 1 || !outlet?.currencyCode || unit?.code !== outlet.currencyCode ||
-          unit.digits !== outlet.currencyDigits || !Number.isFinite(open[0].due))) {
-        return { allowed: false, code: 'CREDIT_CURRENCY_REVIEW',
-          error: 'Check the currency of outstanding bills before adding credit.' };
+      if (
+        open.length &&
+        (open.length !== 1 ||
+          !outlet?.currencyCode ||
+          unit?.code !== outlet.currencyCode ||
+          unit.digits !== outlet.currencyDigits ||
+          !Number.isFinite(open[0].due))
+      ) {
+        return {
+          allowed: false,
+          code: 'CREDIT_CURRENCY_REVIEW',
+          error: 'Check the currency of outstanding bills before adding credit.',
+        };
       }
       if (custLimit && !customerLimitMatches(cust, outlet)) {
         const error = customerLimitError();
@@ -729,8 +1072,13 @@ class CreditService {
       const next = due + toMinor(addAmount, outlet);
       if (!Number.isSafeInteger(next)) throw new Error('Invalid credit total');
       const allowed = limit <= 0 || next <= toMinor(limit, outlet);
-      return { allowed, limit, outstanding: fromMinor(due, outlet), wouldBe: fromMinor(next, outlet),
-        error: allowed ? null : 'Credit limit exceeded' };
+      return {
+        allowed,
+        limit,
+        outstanding: fromMinor(due, outlet),
+        wouldBe: fromMinor(next, outlet),
+        error: allowed ? null : 'Credit limit exceeded',
+      };
     }
     const r = CreditService.withinLimit(limit, 0, addAmount);
     return { ...r, error: r.allowed ? null : 'Credit limit exceeded' };
@@ -772,13 +1120,20 @@ class CreditService {
     if (!cust) return { status: false, message: 'Customer not found' };
     const [balance] = await this.balanceRows({ customerId, branchId });
     if (balance?.currencyReview)
-      return { status: false, data: { status: 'skipped_currency' },
-        message: 'Check the currency of outstanding bills before sending a reminder.' };
+      return {
+        status: false,
+        data: { status: 'skipped_currency' },
+        message: 'Check the currency of outstanding bills before sending a reminder.',
+      };
     const due = balance ? balance.due : 0;
     if (due <= 0) return { status: true, data: { sent: 0 }, message: 'Nothing outstanding' };
 
     if (balance.canRemind !== true)
-      return { status: false, data: { status: 'skipped_unverified', due }, message: 'Check the original credit ledger before sending a reminder.' };
+      return {
+        status: false,
+        data: { status: 'skipped_unverified', due },
+        message: 'Check the original credit ledger before sending a reminder.',
+      };
 
     const settings = await this.getSettings(branchId);
     const channel = settings.reminder_channel || 'sms';
@@ -834,17 +1189,29 @@ class CreditService {
   async runReminders(branchId, { ctx = {}, dryRun = false, now = null, reviewed } = {}) {
     const settings = await this.getSettings(branchId, { review: reviewed !== undefined });
     if (reviewed !== undefined && !reviewedPolicy(settings.current_outlet, reviewed))
-      return { status: false, message: policyError().message, data: { status: 'skipped_currency', sent: 0 } };
+      return {
+        status: false,
+        message: policyError().message,
+        data: { status: 'skipped_currency', sent: 0 },
+      };
     if (!settings.reminder_enabled) {
       return { status: true, data: { sent: 0, skipped: 0 }, message: 'Reminders are off' };
     }
     const db = await BaseModel.getDb();
     if (settings.reminder_min_due > 0) {
-      const outlet = branchId && await require('../helpers/customer-wallet').walletCurrency(
-        db.collection('branches'), branchId, BaseModel.license
-      );
+      const outlet =
+        branchId &&
+        (await require('../helpers/customer-wallet').walletCurrency(
+          db.collection('branches'),
+          branchId,
+          BaseModel.license
+        ));
       if (!policyMatches(settings, outlet))
-        return { status: false, message: policyError().message, data: { status: 'skipped_currency', sent: 0 } };
+        return {
+          status: false,
+          message: policyError().message,
+          data: { status: 'skipped_currency', sent: 0 },
+        };
     }
     const remCol = db.collection('reminder_sends');
     const dayKey = (now ? new Date(now) : new Date()).toISOString().slice(0, 10);

@@ -7,8 +7,12 @@ const day = 86400000;
 
 function recent(date, now) {
   const time = Date.parse(date + 'T00:00:00Z');
-  return Number.isFinite(time) && new Date(time).toISOString().slice(0, 10) === date &&
-    time <= now && now - time < 5 * day;
+  return (
+    Number.isFinite(time) &&
+    new Date(time).toISOString().slice(0, 10) === date &&
+    time <= now &&
+    now - time < 5 * day
+  );
 }
 
 async function download() {
@@ -38,16 +42,23 @@ async function download() {
 
 // Share one public snapshot across concurrent requests. Briefly back off on
 // failure, expire at UTC midnight, and never substitute yesterday's cache on error.
-let pending, expires = 0;
+let pending,
+  expires = 0;
 async function compare(from, to) {
-  if (![from, to].every(code => typeof code === 'string' && /^[A-Z]{3}$/.test(code)) || from === to) return null;
+  if (
+    ![from, to].every((code) => typeof code === 'string' && /^[A-Z]{3}$/.test(code)) ||
+    from === to
+  )
+    return null;
   const now = Date.now();
   if (!pending || now >= expires) {
     expires = now + 60000;
-    pending = download().catch(() => null).then(snapshot => {
-      if (snapshot) expires = Math.min(now + 6 * 3600000, (Math.floor(now / day) + 1) * day);
-      return snapshot;
-    });
+    pending = download()
+      .catch(() => null)
+      .then((snapshot) => {
+        if (snapshot) expires = Math.min(now + 6 * 3600000, (Math.floor(now / day) + 1) * day);
+        return snapshot;
+      });
   }
   const snapshot = await pending;
   if (!snapshot || !recent(snapshot.date, Date.now())) return null;

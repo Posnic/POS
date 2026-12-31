@@ -1195,10 +1195,13 @@ describe('getTaxGroup', () => {
 describe('getTaxAjaxList', () => {
   test('charge defaults reject a mismatched branch before querying tax records', async () => {
     const res = { ...mockRes(), sendStatus: jest.fn() };
-    await ctrl.getTaxAjaxList({
-      tenantContext: { branchId: 'A', licenseId: 'shop' },
-      query: { chargeDefault: '1', expectedBranch: 'B' },
-    }, res);
+    await ctrl.getTaxAjaxList(
+      {
+        tenantContext: { branchId: 'A', licenseId: 'shop' },
+        query: { chargeDefault: '1', expectedBranch: 'B' },
+      },
+      res
+    );
     expect(res.sendStatus).toHaveBeenCalledWith(409);
     expect(mockModel.getSelectTaxAjaxList).not.toHaveBeenCalled();
   });

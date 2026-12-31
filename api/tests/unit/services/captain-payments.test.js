@@ -1327,7 +1327,10 @@ test.each([
 test('desktop ticket collection leaves the adjacent bill at the same table untouched across retry', async () => {
   const other = { ...sale, _id: new ObjectId(), sales_id: 'K-302' };
   await db.collection('sales').insertOne(other);
-  const input = { ...req({ table_number: undefined, ticketId: String(other._id) }), captainPaymentDesktop: true };
+  const input = {
+    ...req({ table_number: undefined, ticketId: String(other._id) }),
+    captainPaymentDesktop: true,
+  };
   const original = await db.collection('sales').findOne({ _id: sale._id });
   const plan = await service.prepare(input);
   expect(plan.table).toBe('T1 · K-302');
@@ -1348,17 +1351,27 @@ test('ticket selection rejects ambiguous, mobile, cancelled and cross-branch tar
   const ticketId = String(sale._id);
   const input = { ...req({ table_number: undefined, ticketId }), captainPaymentDesktop: true };
   await expect(service.prepare(req({ ticketId }))).rejects.toMatchObject({ status: 403 });
-  await expect(service.prepare({ ...req({ ticketId }), captainPaymentDesktop: true })).rejects.toMatchObject({ status: 404 });
+  await expect(
+    service.prepare({ ...req({ ticketId }), captainPaymentDesktop: true })
+  ).rejects.toMatchObject({ status: 404 });
   await db.collection('sales').updateOne({ _id: sale._id }, { $set: { order_state: 'cancelled' } });
   await expect(service.prepare(input)).rejects.toMatchObject({ status: 409 });
-  await db.collection('sales').updateOne({ _id: sale._id }, { $unset: { order_state: '' }, $set: { branch_id: new ObjectId() } });
+  await db
+    .collection('sales')
+    .updateOne(
+      { _id: sale._id },
+      { $unset: { order_state: '' }, $set: { branch_id: new ObjectId() } }
+    );
   await expect(service.prepare(input)).rejects.toMatchObject({ status: 409 });
 });
 
 test('competing table and single-ticket collections cannot reserve the same bill twice', async () => {
-  const input = { ...req({ table_number: undefined, ticketId: String(sale._id) }), captainPaymentDesktop: true };
+  const input = {
+    ...req({ table_number: undefined, ticketId: String(sale._id) }),
+    captainPaymentDesktop: true,
+  };
   const results = await Promise.allSettled([service.prepare(input), service.prepare(req())]);
-  const winners = results.filter(result => result.status === 'fulfilled');
+  const winners = results.filter((result) => result.status === 'fulfilled');
   expect(winners).toHaveLength(1);
   const planId = winners[0].value.id;
   const stored = await db.collection('sales').findOne({ _id: sale._id });
@@ -1372,10 +1385,12 @@ test('competing table and single-ticket collections cannot reserve the same bill
 test('a pending correction or an externally managed ticket cannot be taken over from history', async () => {
   const ticketId = String(sale._id);
   const input = { ...req({ table_number: undefined, ticketId }), captainPaymentDesktop: true };
-  await expect(service.prepare({ ...req(), query: { ticketId } })).rejects.toMatchObject({status:404});
+  await expect(service.prepare({ ...req(), query: { ticketId } })).rejects.toMatchObject({
+    status: 404,
+  });
   for (const field of ['external_sale', 'payment_correction_pending']) {
     await db.collection('sales').updateOne({ _id: sale._id }, { $set: { [field]: true } });
-    await expect(service.prepare(input)).rejects.toMatchObject({status:409});
+    await expect(service.prepare(input)).rejects.toMatchObject({ status: 409 });
     await db.collection('sales').updateOne({ _id: sale._id }, { $unset: { [field]: '' } });
   }
   expect(await db.collection('captain_payment_plans').countDocuments()).toBe(0);

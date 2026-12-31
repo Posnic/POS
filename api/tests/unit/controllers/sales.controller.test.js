@@ -396,17 +396,28 @@ describe('SalesController', () => {
 
   test('counter wallet requires local authority, financial visibility and customer and sales access', () => {
     const branch = { module_credit_enable: true, currencyDigits: 3 };
-    const local = jest.spyOn(require('../../../src/services/loyalty-checkout'), 'localCounterPoints');
+    const local = jest.spyOn(
+      require('../../../src/services/loyalty-checkout'),
+      'localCounterPoints'
+    );
     try {
       local.mockReturnValue(true);
       expect(ctrl.canReviewCounterWallet(adminUser(), branch)).toBe(true);
       expect(ctrl.canReviewCounterWallet(adminUser(), {})).toBe(false);
-      const staff = { role: 'staff', access: {
-        customer: { read: true }, sales: { read: true, write: true }, dashboard: { financials: true },
-      } };
+      const staff = {
+        role: 'staff',
+        access: {
+          customer: { read: true },
+          sales: { read: true, write: true },
+          dashboard: { financials: true },
+        },
+      };
       expect(ctrl.canReviewCounterWallet(staff, branch)).toBe(true);
       for (const key of ['customer', 'sales', 'sale', 'customers', 'dashboard']) {
-        const denied = { ...staff, access: { ...staff.access, [key]: { financials: false, read: false } } };
+        const denied = {
+          ...staff,
+          access: { ...staff.access, [key]: { financials: false, read: false } },
+        };
         expect(ctrl.canReadCounterWalletReceipt(denied, branch)).toBe(false);
         expect(ctrl.canReviewCounterWallet(denied, branch)).toBe(false);
       }
@@ -414,17 +425,24 @@ describe('SalesController', () => {
       expect(ctrl.canReadCounterWalletReceipt(adminUser(), branch)).toBe(true);
       expect(ctrl.canReadCounterWalletReceipt(staff, {})).toBe(false);
       expect(ctrl.canReviewCounterWallet(adminUser(), branch)).toBe(false);
-    } finally { local.mockRestore(); }
+    } finally {
+      local.mockRestore();
+    }
   });
 
   test('counter credit requires an explicit branch choice, readable customer and authoritative ledger', () => {
     const branch = { module_credit_enable: true, currencyDigits: 2 };
-    const local = jest.spyOn(require('../../../src/services/loyalty-checkout'), 'localCounterPoints');
+    const local = jest.spyOn(
+      require('../../../src/services/loyalty-checkout'),
+      'localCounterPoints'
+    );
     try {
       local.mockReturnValue(true);
       expect(ctrl.canReviewCounterCredit(adminUser(), branch)).toBe(true);
       expect(ctrl.canReviewCounterCredit(adminUser(), {})).toBe(false);
-      expect(ctrl.canReviewCounterCredit(adminUser(), { ...branch, currencyDigits: 3 })).toBe(false);
+      expect(ctrl.canReviewCounterCredit(adminUser(), { ...branch, currencyDigits: 3 })).toBe(
+        false
+      );
       for (const key of ['customer', 'sale']) {
         const user = adminUser({ access: { [key]: { read: false } } });
         expect(ctrl.canReviewCounterCredit(user, branch)).toBe(false);
@@ -628,30 +646,33 @@ describe('SalesController', () => {
       });
     });
 
-    test.each([true, false])('discount refusal identifies only the exact attempt (%s)', async (same) => {
-      const key = 'c58afd49-659c-46da-991b-0ef7cbbda640';
-      const res = mockRes();
-      await ctrl.create(
-        mockReq({
-          user: cashier(),
-          headers: { 'idempotency-key': same ? key : 'other-attempt' },
-          body: discountedBody({ approval_token: 'expired', idempotencyKey: key }),
-        }),
-        res,
-        mockNext()
-      );
-      expect(res.status).toHaveBeenCalledWith(403);
-      const response = res.json.mock.calls[0][0];
-      if (same) {
-        expect(response.data).toEqual({
-          code: 'discount_review',
-          submission_outcome: 'not_saved',
-          request_id: key,
-        });
-      } else {
-        expect(response.data?.submission_outcome).toBeUndefined();
+    test.each([true, false])(
+      'discount refusal identifies only the exact attempt (%s)',
+      async (same) => {
+        const key = 'c58afd49-659c-46da-991b-0ef7cbbda640';
+        const res = mockRes();
+        await ctrl.create(
+          mockReq({
+            user: cashier(),
+            headers: { 'idempotency-key': same ? key : 'other-attempt' },
+            body: discountedBody({ approval_token: 'expired', idempotencyKey: key }),
+          }),
+          res,
+          mockNext()
+        );
+        expect(res.status).toHaveBeenCalledWith(403);
+        const response = res.json.mock.calls[0][0];
+        if (same) {
+          expect(response.data).toEqual({
+            code: 'discount_review',
+            submission_outcome: 'not_saved',
+            request_id: key,
+          });
+        } else {
+          expect(response.data?.submission_outcome).toBeUndefined();
+        }
       }
-    });
+    );
 
     test('a supplied remote decision cannot bypass the verified checkout gate', async () => {
       const {
@@ -1005,14 +1026,28 @@ describe('SalesController', () => {
       expect(data.receiptItemFiltered).toBe(true);
       expect(filter.$and).toContainEqual({
         $or: [
-          ...['items.name', 'items.item_name', 'items.product_name', 'items.item_sku', 'items.barcode_id', 'items.sku', 'items.barcode', 'items.barcode_aliases'].map((field) => ({
+          ...[
+            'items.name',
+            'items.item_name',
+            'items.product_name',
+            'items.item_sku',
+            'items.barcode_id',
+            'items.sku',
+            'items.barcode',
+            'items.barcode_aliases',
+          ].map((field) => ({
             [field]: { $regex: 'a\\+b\\.', $options: 'i' },
           })),
           {
             sale_process: { $in: ['PartialReturn', 'FullReturn'] },
-            $or: ['item_name', 'item_sku', 'barcode_id', 'sku', 'barcode', 'barcode_aliases'].map((field) => ({
-              ['items_return.returnArray.returnValue.' + field]: { $regex: 'a\\+b\\.', $options: 'i' },
-            })),
+            $or: ['item_name', 'item_sku', 'barcode_id', 'sku', 'barcode', 'barcode_aliases'].map(
+              (field) => ({
+                ['items_return.returnArray.returnValue.' + field]: {
+                  $regex: 'a\\+b\\.',
+                  $options: 'i',
+                },
+              })
+            ),
           },
         ],
       });
@@ -1026,8 +1061,11 @@ describe('SalesController', () => {
       salesService.getBranchById.mockResolvedValue({ time_zone: 'UTC' });
       const user = adminUser({ _id: VALID_ID });
       const sale = {
-        _id: VALID_ID, cashregister_id: VALID_BRANCH, created_by_id: VALID_ID,
-        sale_process: 'Add', payment_status: 'Paid',
+        _id: VALID_ID,
+        cashregister_id: VALID_BRANCH,
+        created_by_id: VALID_ID,
+        sale_process: 'Add',
+        payment_status: 'Paid',
       };
       for (const [patch, register, expected] of [
         [{}, VALID_BRANCH, true],
@@ -1052,10 +1090,20 @@ describe('SalesController', () => {
     });
 
     test('receipt picker exposes only a link indicator for a customer without a name', async () => {
-      require('../../../src/services/sales-history-summary').mockResolvedValue({ count: 1, currencies: [] });
+      require('../../../src/services/sales-history-summary').mockResolvedValue({
+        count: 1,
+        currencies: [],
+      });
       salesService.getBranchById.mockResolvedValue({ time_zone: 'UTC' });
       salesService.listSales.mockResolvedValue({
-        results: [{ _id: VALID_ID, customer_id: VALID_BRANCH, customer_name: '', customer_phone: 'private' }],
+        results: [
+          {
+            _id: VALID_ID,
+            customer_id: VALID_BRANCH,
+            customer_name: '',
+            customer_phone: 'private',
+          },
+        ],
       });
       const res = mockRes();
       await ctrl.getAll(mockReq({ query: pickerQuery }), res, mockNext());
@@ -1100,11 +1148,32 @@ describe('SalesController', () => {
             _id: VALID_ID,
             sales_id: 'A.10',
             items: [
-              { item_name: 'Tea', item_quantity: 1.25, cost_price: 12, item_price: 20, total_amount: 21.125 },
-              { name: 'Rice', quantity: 3, sale_inline_discount_value: 1.25, sale_inline_discount_pervalue: 5 },
-              { item_name: 'Sample', item_quantity: 1, total_amount: 0, sale_inline_discount_pervalue: 100 },
+              {
+                item_name: 'Tea',
+                item_quantity: 1.25,
+                cost_price: 12,
+                item_price: 20,
+                total_amount: 21.125,
+              },
+              {
+                name: 'Rice',
+                quantity: 3,
+                sale_inline_discount_value: 1.25,
+                sale_inline_discount_pervalue: 5,
+              },
+              {
+                item_name: 'Sample',
+                item_quantity: 1,
+                total_amount: 0,
+                sale_inline_discount_pervalue: 100,
+              },
               { name: 'No guess', quantity: 1, discount: 12, sale_inline_discount_pervalue: 105 },
-              { name: 'Invalid', quantity: 1, sale_inline_discount_value: -1, sale_inline_discount_pervalue: 20 },
+              {
+                name: 'Invalid',
+                quantity: 1,
+                sale_inline_discount_value: -1,
+                sale_inline_discount_pervalue: 20,
+              },
               { name: 'Old', quantity: 2, total_amount: null, item_price: 30 },
             ],
           },
@@ -1132,7 +1201,11 @@ describe('SalesController', () => {
       async (value) => {
         salesService.getBranchById.mockResolvedValue({ time_zone: 'UTC' });
         const res = mockRes();
-        await ctrl.getAll(mockReq({ query: { ...pickerQuery, receipt_item: value } }), res, mockNext());
+        await ctrl.getAll(
+          mockReq({ query: { ...pickerQuery, receipt_item: value } }),
+          res,
+          mockNext()
+        );
         expect(res.status).toHaveBeenCalledWith(400);
         expect(salesService.listSales).not.toHaveBeenCalled();
       }
@@ -1141,15 +1214,31 @@ describe('SalesController', () => {
     test('receipt detail scopes returned lines to a filter or explicit history request', async () => {
       salesService.getBranchById.mockResolvedValue({ time_zone: 'UTC' });
       salesService.listSales.mockResolvedValue({
-        results: [{
-          _id: VALID_ID, sale_process: 'FullReturn', items: [],
-          items_return: [
-            { returnArray: { returnDate: '2026-05-11', returnValue: [{ item_name: 'Rice', item_quantity: 2 }] } },
-            { returnArray: { returnId: 'private', returnDate: new Date('2026-05-12T00:15:06Z'), returnValue: [
-            { item_name: 'Tea + cake', item_quantity: 1.25, cost_price: 45 },
-            { item_name: 'Tea cake', item_quantity: 1 },
-          ] } }],
-        }],
+        results: [
+          {
+            _id: VALID_ID,
+            sale_process: 'FullReturn',
+            items: [],
+            items_return: [
+              {
+                returnArray: {
+                  returnDate: '2026-05-11',
+                  returnValue: [{ item_name: 'Rice', item_quantity: 2 }],
+                },
+              },
+              {
+                returnArray: {
+                  returnId: 'private',
+                  returnDate: new Date('2026-05-12T00:15:06Z'),
+                  returnValue: [
+                    { item_name: 'Tea + cake', item_quantity: 1.25, cost_price: 45 },
+                    { item_name: 'Tea cake', item_quantity: 1 },
+                  ],
+                },
+              },
+            ],
+          },
+        ],
       });
       const read = async (filters) => {
         const res = mockRes();
@@ -1169,7 +1258,9 @@ describe('SalesController', () => {
       expect(await read(history)).not.toHaveProperty('return_history');
       expect(await read({ ...history, ...detail, ...item })).not.toHaveProperty('return_history');
       expect((await read({ ...history, ...detail })).return_history).toEqual([
-        { name: 'Rice', quantity: 2, event: 1 }, tea, { name: 'Tea cake', quantity: 1, ...event },
+        { name: 'Rice', quantity: 2, event: 1 },
+        tea,
+        { name: 'Tea cake', quantity: 1, ...event },
       ]);
       expect(hit).not.toHaveProperty('items_return');
     });
@@ -1519,7 +1610,10 @@ describe('SalesController', () => {
       const data = Array.from({ length: 21 }, (_, i) => ({ sales_document_id: String(i) }));
       salesService.getLatestSales.mockResolvedValue(data);
       const res = mockRes();
-      await ctrl.getLatestSales(mockReq({ query: { ...query, expectedBranch: VALID_BRANCH } }), res);
+      await ctrl.getLatestSales(
+        mockReq({ query: { ...query, expectedBranch: VALID_BRANCH } }),
+        res
+      );
       const payload = res.json.mock.calls[0][0];
       expect(JSON.parse(payload.data)).toEqual(data.slice(0, 20));
       expect(payload.nextBefore).toBe('19');

@@ -114,8 +114,9 @@ function moduleAccessAllowed(user, module, verb) {
 }
 
 function canChooseOrderCustomer(user) {
-  return moduleAccessAllowed(user, 'customer', 'read') &&
-    resolveAccess(user).customers?.read !== false;
+  return (
+    moduleAccessAllowed(user, 'customer', 'read') && resolveAccess(user).customers?.read !== false
+  );
 }
 
 function canSeeFinancials(user) {

@@ -62,8 +62,15 @@ function tableOf(req) {
   if (Object.hasOwn(req.body || {}, 'ticketId')) {
     const { ticketId, saleId, table_number, plan } = req.body;
     if (!req.captainPaymentDesktop) fail('Sales permission is required.', 403);
-    if (typeof ticketId !== 'string' || !/^[a-f0-9]{24}$/i.test(ticketId) || saleId ||
-        table_number || plan || req.query?.saleId || req.query?.table_number)
+    if (
+      typeof ticketId !== 'string' ||
+      !/^[a-f0-9]{24}$/i.test(ticketId) ||
+      saleId ||
+      table_number ||
+      plan ||
+      req.query?.saleId ||
+      req.query?.table_number
+    )
       fail('Open order not found.', 404);
     return ticketPrefix + ticketId.toLowerCase();
   }
@@ -639,7 +646,10 @@ async function prepare(req) {
       const match = {
         ...baseFilter(c),
         ...(table.startsWith(ticketPrefix)
-          ? { ...ticketFilter(table.slice(ticketPrefix.length)), table_number: sale.table_number ?? null }
+          ? {
+              ...ticketFilter(table.slice(ticketPrefix.length)),
+              table_number: sale.table_number ?? null,
+            }
           : { _id: sale._id }),
         payment_status: 'Unpaid',
         sale_process: 'KOT',
@@ -702,7 +712,10 @@ async function release(req) {
 function checkCollector(payment, user) {
   const actor = user._id || user.id;
   if (!actor || !payment.staffId || String(payment.staffId) !== String(actor))
-    fail('Ask the original cashier to confirm this payment at the original branch. Do not collect the money again.', 423);
+    fail(
+      'Ask the original cashier to confirm this payment at the original branch. Do not collect the money again.',
+      423
+    );
 }
 async function record(req) {
   const c = await scope(req, false),

@@ -43,7 +43,14 @@ async function reserve(db, scope, quoteId, review, classicUnits, currencyPolicy)
     review
       ? {}
       : {
-          projection: { updated_date: 1, sale_pending: 1, status: 1, counter_units: 1, currencyCode: 1, currencyDigits: 1 },
+          projection: {
+            updated_date: 1,
+            sale_pending: 1,
+            status: 1,
+            counter_units: 1,
+            currencyCode: 1,
+            currencyDigits: 1,
+          },
         }
   );
   if (!quote) return null;
@@ -63,7 +70,7 @@ async function reserve(db, scope, quoteId, review, classicUnits, currencyPolicy)
       saved.set(entry.item_id, entry.unit);
     }
     // Classic permits adding and removing lines. Only compare retained products.
-    if (classicUnits.some(line => saved.has(line.id) && saved.get(line.id) !== line.unit))
+    if (classicUnits.some((line) => saved.has(line.id) && saved.get(line.id) !== line.unit))
       return null;
   }
   // Older clients could save the bill but lose the browser's follow-up stamp.

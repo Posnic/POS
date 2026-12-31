@@ -791,10 +791,16 @@ describe('BranchesController — getOneStore', () => {
       ['br001', '', '', 2],
     ]) {
       branchesService.normalizeBranchId.mockReturnValue(id);
-      bm.getBranchDetails.mockResolvedValue({ status: true, data: { currency, currency_type: [] } });
+      bm.getBranchDetails.mockResolvedValue({
+        status: true,
+        data: { currency, currency_type: [] },
+      });
       const res = mockRes();
       await ctrl.getOneStore(mockReq({ query: { id } }), res);
-      expect(res.json.mock.calls[0][0].data).toMatchObject({ currency_type: sign, checkout_currency_digits: digits });
+      expect(res.json.mock.calls[0][0].data).toMatchObject({
+        currency_type: sign,
+        checkout_currency_digits: digits,
+      });
     }
   });
 

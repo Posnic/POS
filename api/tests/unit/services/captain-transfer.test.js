@@ -123,7 +123,9 @@ test('the paged sales list reads both transferred bills without inserting model 
   const { results } = await page();
   expect(results).toHaveLength(2);
   const entries = results.map((doc) => formatSaleListEntry(doc));
-  expect(entries.map((row) => row.id).sort()).toEqual([result.sourceId, result.destinationId].sort());
+  expect(entries.map((row) => row.id).sort()).toEqual(
+    [result.sourceId, result.destinationId].sort()
+  );
   expect(entries.reduce((sum, row) => sum + Number(row.sales_total), 0)).toBe(105);
   await db.collection('sales').updateOne({ _id: sale._id }, { $inc: { sales_total: 1 } });
   const changed = await page();

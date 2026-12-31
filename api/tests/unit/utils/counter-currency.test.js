@@ -1,6 +1,11 @@
 'use strict';
 
-const { counterPolicy, matchesCounterMoney, policy, snapshot } = require('../../../src/utils/currency');
+const {
+  counterPolicy,
+  matchesCounterMoney,
+  policy,
+  snapshot,
+} = require('../../../src/utils/currency');
 
 describe('currency recorded on new counter receipts', () => {
   test('a legacy rupee shop records INR without changing the original settings', () => {

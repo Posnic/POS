@@ -37,7 +37,7 @@ function makeCollection(seed = [], aggResult = null) {
   return {
     _docs: docs,
     find(q) {
-      return { toArray: async () => docs.filter(d => matches(d, q)) };
+      return { toArray: async () => docs.filter((d) => matches(d, q)) };
     },
     async findOne(q) {
       return docs.find((d) => matches(d, q)) || null;
@@ -85,8 +85,14 @@ describe('CreditService settings + limit', () => {
 
   test('saveSettings then getSettings round-trips', async () => {
     const cs = makeCollection([]);
-    BaseModel.getDb = jest.fn().mockResolvedValue(makeDb({ credit_settings: cs,
-      branches: makeCollection([{ _id: new ObjectId(BRANCH), license: 'lic-test', currency: 'INR' }]) }));
+    BaseModel.getDb = jest.fn().mockResolvedValue(
+      makeDb({
+        credit_settings: cs,
+        branches: makeCollection([
+          { _id: new ObjectId(BRANCH), license: 'lic-test', currency: 'INR' },
+        ]),
+      })
+    );
     await svc.saveSettings(BRANCH, {
       reviewed_outlet: { branch: BRANCH, code: 'INR', digits: 2 },
       default_credit_limit: 5000,
@@ -101,12 +107,18 @@ describe('CreditService settings + limit', () => {
     expect(out.reminder_enabled).toBe(true);
   });
 
-  const creditDb = (customers, transaction) => makeDb({
-    customers, transaction, credit_settings: makeCollection([]),
-    branches: makeCollection([{ _id: new ObjectId(BRANCH), license: 'lic-test', currency: 'INR' }]),
-  });
+  const creditDb = (customers, transaction) =>
+    makeDb({
+      customers,
+      transaction,
+      credit_settings: makeCollection([]),
+      branches: makeCollection([
+        { _id: new ObjectId(BRANCH), license: 'lic-test', currency: 'INR' },
+      ]),
+    });
   const debt = (due, code = 'INR', digits = 2) => ({
-    _id: { customer: new ObjectId(CUST), unit: { code, digits } }, due,
+    _id: { customer: new ObjectId(CUST), unit: { code, digits } },
+    due,
   });
 
   test.each([
@@ -115,7 +127,9 @@ describe('CreditService settings + limit', () => {
     [debt(150, 'INR', 0)],
     [debt(150, null, null)],
   ])('never reports a combined credit amount for unverifiable debt %#', async (...rows) => {
-    const customers = makeCollection([{ _id: new ObjectId(CUST), license: 'lic-test', creditLimit: 500 }]);
+    const customers = makeCollection([
+      { _id: new ObjectId(CUST), license: 'lic-test', creditLimit: 500 },
+    ]);
     BaseModel.getDb = jest.fn().mockResolvedValue(creditDb(customers, makeCollection([], rows)));
     const result = await svc.checkCreditLimit(CUST, 200, BRANCH);
     expect(result).toMatchObject({ allowed: false, code: 'CREDIT_CURRENCY_REVIEW' });
@@ -125,14 +139,16 @@ describe('CreditService settings + limit', () => {
 
   test('checkCreditLimit blocks over the customer limit, allows under', async () => {
     const customers = makeCollection([
-      { _id: new ObjectId(CUST), license: 'lic-test', name: 'Asha', creditLimit: 10000, creditLimitUnit: { amount: 10000, currencyCode: 'INR', currencyDigits: 2 } },
+      {
+        _id: new ObjectId(CUST),
+        license: 'lic-test',
+        name: 'Asha',
+        creditLimit: 10000,
+        creditLimitUnit: { amount: 10000, currencyCode: 'INR', currencyDigits: 2 },
+      },
     ]);
     const txn = makeCollection([], [debt(6000)]); // outstanding 6000
-    BaseModel.getDb = jest
-      .fn()
-      .mockResolvedValue(
-        creditDb(customers, txn)
-      );
+    BaseModel.getDb = jest.fn().mockResolvedValue(creditDb(customers, txn));
 
     const over = await svc.checkCreditLimit(CUST, 5000, BRANCH); // 6000+5000 > 10000
     expect(over.allowed).toBe(false);
@@ -145,11 +161,7 @@ describe('CreditService settings + limit', () => {
       { _id: new ObjectId(CUST), license: 'lic-test', creditLimit: 0 },
     ]);
     const txn = makeCollection([], [debt(99999)]);
-    BaseModel.getDb = jest
-      .fn()
-      .mockResolvedValue(
-        creditDb(customers, txn)
-      );
+    BaseModel.getDb = jest.fn().mockResolvedValue(creditDb(customers, txn));
     const r = await svc.checkCreditLimit(CUST, 100000, BRANCH);
     expect(r.allowed).toBe(true);
   });
@@ -175,7 +187,17 @@ describe('CreditService reminders', () => {
         ...over,
       },
     ]);
-    const txn = makeCollection([], [{ _id: { customer: new ObjectId(CUST), unit: { code: 'INR', digits: 2 } }, name: 'Asha', due: 500, canRemind: true }]);
+    const txn = makeCollection(
+      [],
+      [
+        {
+          _id: { customer: new ObjectId(CUST), unit: { code: 'INR', digits: 2 } },
+          name: 'Asha',
+          due: 500,
+          canRemind: true,
+        },
+      ]
+    );
     const settings = makeCollection([
       {
         license: 'lic-test',
@@ -194,7 +216,9 @@ describe('CreditService reminders', () => {
     const db = reminderDb();
     BaseModel.getDb = jest.fn().mockResolvedValue(
       makeDb({
-        branches: makeCollection([{ _id: new ObjectId(BRANCH), license: 'lic-test', currency: 'INR' }]),
+        branches: makeCollection([
+          { _id: new ObjectId(BRANCH), license: 'lic-test', currency: 'INR' },
+        ]),
         customers: db.customers,
         transaction: db.txn,
         credit_settings: db.settings,
@@ -212,7 +236,9 @@ describe('CreditService reminders', () => {
     const db = reminderDb();
     BaseModel.getDb = jest.fn().mockResolvedValue(
       makeDb({
-        branches: makeCollection([{ _id: new ObjectId(BRANCH), license: 'lic-test', currency: 'INR' }]),
+        branches: makeCollection([
+          { _id: new ObjectId(BRANCH), license: 'lic-test', currency: 'INR' },
+        ]),
         customers: db.customers,
         transaction: db.txn,
         credit_settings: db.settings,
@@ -227,7 +253,9 @@ describe('CreditService reminders', () => {
     const db = reminderDb({ phone: '' });
     BaseModel.getDb = jest.fn().mockResolvedValue(
       makeDb({
-        branches: makeCollection([{ _id: new ObjectId(BRANCH), license: 'lic-test', currency: 'INR' }]),
+        branches: makeCollection([
+          { _id: new ObjectId(BRANCH), license: 'lic-test', currency: 'INR' },
+        ]),
         customers: db.customers,
         transaction: db.txn,
         credit_settings: db.settings,
@@ -242,7 +270,9 @@ describe('CreditService reminders', () => {
     const db = reminderDb();
     BaseModel.getDb = jest.fn().mockResolvedValue(
       makeDb({
-        branches: makeCollection([{ _id: new ObjectId(BRANCH), license: 'lic-test', currency: 'INR' }]),
+        branches: makeCollection([
+          { _id: new ObjectId(BRANCH), license: 'lic-test', currency: 'INR' },
+        ]),
         customers: db.customers,
         transaction: db.txn,
         credit_settings: db.settings,
@@ -260,7 +290,9 @@ describe('CreditService reminders', () => {
   test('bulk reminders skip read-only balances before any send attempt', async () => {
     const db = reminderDb();
     BaseModel.getDb = jest.fn().mockResolvedValue(makeDb({ credit_settings: db.settings }));
-    svc.outstanding = jest.fn().mockResolvedValue({ data: [{ customer_id: CUST, canRemind: false }] });
+    svc.outstanding = jest
+      .fn()
+      .mockResolvedValue({ data: [{ customer_id: CUST, canRemind: false }] });
     const send = jest.spyOn(svc, 'sendReminder');
     const result = await svc.runReminders(BRANCH, { dryRun: true });
     expect(send).not.toHaveBeenCalled();
@@ -272,7 +304,9 @@ describe('CreditService reminders', () => {
     db.settings._docs[0].reminder_enabled = false;
     BaseModel.getDb = jest.fn().mockResolvedValue(
       makeDb({
-        branches: makeCollection([{ _id: new ObjectId(BRANCH), license: 'lic-test', currency: 'INR' }]),
+        branches: makeCollection([
+          { _id: new ObjectId(BRANCH), license: 'lic-test', currency: 'INR' },
+        ]),
         customers: db.customers,
         transaction: db.txn,
         credit_settings: db.settings,

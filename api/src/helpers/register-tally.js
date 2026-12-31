@@ -16,8 +16,14 @@ function tender(value) {
 // Historical postings can omit a unit. Never let conflicting aliases
 // override the explicit unit on the original receipt.
 function matchesReceiptUnit(row, money) {
-  return [row.currencyCode, row.currency_code].every(code => code == null || code === money.currencyCode) &&
-    [row.currencyDigits, row.currency_digits].every(digits => digits == null || digits === money.currencyDigits);
+  return (
+    [row.currencyCode, row.currency_code].every(
+      (code) => code == null || code === money.currencyCode
+    ) &&
+    [row.currencyDigits, row.currency_digits].every(
+      (digits) => digits == null || digits === money.currencyDigits
+    )
+  );
 }
 
 // Amounts remain signed integer minor units until display or persistence.
@@ -205,11 +211,17 @@ function rangeSummary(sessions) {
     for (const row of summary.rows) add(row.method, units(row.expected));
     collections += units(summary.collections || 0);
     billed += units(summary.total);
-    let pending = units(summary.total) - units(summary.net) + units(summary.collections || 0) +
+    let pending =
+      units(summary.total) -
+      units(summary.net) +
+      units(summary.collections || 0) +
       units(summary.previouslyBilled || 0);
     if (settled.size) {
       for (const row of session.register_sales || []) {
-        if (row.register_paymentmode === 'Pending' && settled.has(String(row.sales_id || row.sale_id)))
+        if (
+          row.register_paymentmode === 'Pending' &&
+          settled.has(String(row.sales_id || row.sale_id))
+        )
           pending -= units(row.register_amount);
       }
     }

@@ -187,7 +187,8 @@ describe('CustomerRepository (class, extends BaseModel)', () => {
     repository.getCollection = jest.fn().mockImplementation((name) => {
       if (name === 'customers') return Promise.resolve(mockCollection);
       if (name === 'customers_recycle_bin') return Promise.resolve(mockRecycleCollection);
-      if (name === 'branches') return Promise.resolve({ findOne: async () => ({ currency: 'INR' }) });
+      if (name === 'branches')
+        return Promise.resolve({ findOne: async () => ({ currency: 'INR' }) });
       if (name === 'sales') return Promise.resolve(mockSalesCollection);
       if (name === 'transaction') return Promise.resolve(mockTransactionCollection);
       return Promise.resolve(mockCollection);
@@ -346,13 +347,18 @@ describe('CustomerRepository (class, extends BaseModel)', () => {
       mockCollection.findOne.mockResolvedValueOnce(null).mockResolvedValueOnce(FAKE_CUSTOMER);
       const id = '507f1f77bcf86cd799439011';
       expect(await repository.findByPhone('+12025550136', id)).toBe(FAKE_CUSTOMER);
-      const [exact, fallback] = mockCollection.findOne.mock.calls.map(args => args[0]);
+      const [exact, fallback] = mockCollection.findOne.mock.calls.map((args) => args[0]);
       expect(fallback).toEqual({ ...exact, phone: expect.any(RegExp) });
       expect(exact.phone).toBe('+12025550136');
       for (const text of ['+1 (202) 555-0136', '+١ ٢٠٢ ٥٥٥ ٠١٣٦', '＋１２０２５５５０１３６']) {
         expect(fallback.phone.test(text)).toBe(true);
       }
-      for (const other of ['12025550136', '+120255501360', '+12025550137', '+1 202 555 0136 ext 2']) {
+      for (const other of [
+        '12025550136',
+        '+120255501360',
+        '+12025550137',
+        '+1 202 555 0136 ext 2',
+      ]) {
         expect(fallback.phone.test(other)).toBe(false);
       }
     });
@@ -418,7 +424,10 @@ describe('CustomerRepository (class, extends BaseModel)', () => {
       mockCollection.find.mockReturnValueOnce(cursor);
       const result = await repository.search('', { picker: true, page: 2, limit: 2 });
       expect(result).toEqual({
-        data: [{ ...rows[1], nameMatch: 'check' }, { ...rows[2], nameMatch: 'phone' }],
+        data: [
+          { ...rows[1], nameMatch: 'check' },
+          { ...rows[2], nameMatch: 'phone' },
+        ],
         more: true,
       });
       expect(mockCollection.find).toHaveBeenCalledTimes(1);
@@ -427,7 +436,8 @@ describe('CustomerRepository (class, extends BaseModel)', () => {
       cursor.toArray.mockResolvedValueOnce(rows.slice(2));
       mockCollection.find.mockReturnValueOnce(cursor);
       expect(await repository.search('', { picker: true, page: 3, limit: 2 })).toEqual({
-        data: [{ ...rows[3], nameMatch: 'phone' }], more: false,
+        data: [{ ...rows[3], nameMatch: 'phone' }],
+        more: false,
       });
     });
 
@@ -606,8 +616,15 @@ describe('CustomerRepository (class, extends BaseModel)', () => {
 
   describe('update', () => {
     test('contact edits cannot change wallet history or reviewed credit limits', async () => {
-      await repository.update(FAKE_ID, { name: 'Cafe', wallet_history: {}, 'wallet_history.entries': 0,
-        creditLimit: 5000, creditLimitUnit: {}, 'creditLimitUnit.amount': 1, limitReview: {} });
+      await repository.update(FAKE_ID, {
+        name: 'Cafe',
+        wallet_history: {},
+        'wallet_history.entries': 0,
+        creditLimit: 5000,
+        creditLimitUnit: {},
+        'creditLimitUnit.amount': 1,
+        limitReview: {},
+      });
       const patch = mockCollection.findOneAndUpdate.mock.calls[0][1].$set;
       expect(Object.keys(patch).sort()).toEqual(['name', 'updated_date']);
     });
@@ -1121,7 +1138,11 @@ describe('CustomerRepository (class, extends BaseModel)', () => {
       const previous = BaseModel.currentBranch;
       try {
         BaseModel.currentBranch = FAKE_BRANCH_ID;
-        mockCollection.findOne.mockResolvedValueOnce({ ...FAKE_CUSTOMER, balance: 0, wallet_balance: 75 });
+        mockCollection.findOne.mockResolvedValueOnce({
+          ...FAKE_CUSTOMER,
+          balance: 0,
+          wallet_balance: 75,
+        });
         const details = await repository.getPaymentDetails(FAKE_ID);
         expect(details.wallet).toBe(0);
         expect(String(mockSalesCollection.find.mock.calls[0][0].branch_id)).toBe(FAKE_BRANCH_ID);
@@ -1149,13 +1170,18 @@ describe('CustomerRepository (class, extends BaseModel)', () => {
       const cursor = {
         sort: jest.fn().mockReturnThis(),
         limit: jest.fn().mockReturnThis(),
-        toArray: jest.fn().mockResolvedValue(Array.from({ length: 26 }, (_, i) => ({
-          _id: String(i + 1).padStart(24, '0'), sales_id: 'ABC[1.]',
-        }))),
+        toArray: jest.fn().mockResolvedValue(
+          Array.from({ length: 26 }, (_, i) => ({
+            _id: String(i + 1).padStart(24, '0'),
+            sales_id: 'ABC[1.]',
+          }))
+        ),
       };
       mockSalesCollection.find.mockReturnValue(cursor);
       const result = await repository.getPaymentDetails(FAKE_ID, {
-        browse: true, after: FAKE_ID, search: 'bc[1.]',
+        browse: true,
+        after: FAKE_ID,
+        search: 'bc[1.]',
       });
       const query = mockSalesCollection.find.mock.calls[0][0];
       expect(query.sales_id.test('ABC[1.]')).toBe(true);
