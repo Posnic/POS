@@ -2717,8 +2717,33 @@ function itemTaxQuestion(question) {
   );
 }
 
+function manualQuoteQuantity(text) {
+  const request = basket(text);
+  if (!request || /[,;+\n&]|\b(?:and|or|plus|with|each|per|discount|off)\b/i.test(request)) return;
+  const line = countedItem(request.toLowerCase());
+  if (line && validQuantity(line.quantity) && !namedMeasure(text) && !measuredQuantity(request))
+    return line.quantity;
+}
+
 async function manualPriceFollowUp(req, text) {
   if (!req.body.conversation_id) return;
+  const adjust =
+    !req.body.checkout_draft && !req.body.cart_review && relativeCount(text.toLowerCase());
+  if (adjust) {
+    const prior = await platform.previousAnswer(req, req.body.conversation_id, {
+      requireLastMessage: true,
+    });
+    if (
+      prior?.intent !== 'help' ||
+      !prior.manualPriceGuide ||
+      prior.manualPriceBranch !== String(req.tenantContext.branchId)
+    )
+      return;
+    const qty = validQuantity(prior.manualQuantity) && adjust(prior.manualQuantity);
+    if (!validQuantity(qty))
+      return 'In an empty New Sale, enter the revised quantity for each item and check the total with tax.\nRemove the items after checking.';
+    return { manualQuantity: qty, answer: await manualQuantityGuide(qty) };
+  }
   const tax = productPrice.contextualTax(text) || productPrice.taxFollowUp(text);
   const count = /^(?:and for|what about|how about) (.+)$/i.exec(text);
   const qty = count && standaloneQuantity(count[1].toLowerCase());
@@ -4172,7 +4197,7 @@ async function fromChat(req, question, prefs, selected, previousTurn, comparison
     if (estimate) {
       data.answer =
         'Open Items and check each selling price and tax.\nMultiply by the requested quantities and add the line totals. No bill was started.';
-    } else if (explicitBasket) {
+    } else if (explicitBasket && !target) {
       data.answer =
         'Open Inventory → Items for this branch.\nSearch for each product and compare its quantity on hand with the amount requested.';
     } else if (coverage) {
@@ -4241,7 +4266,7 @@ async function fromChat(req, question, prefs, selected, previousTurn, comparison
     } else if (check?.reach && check?.threshold) {
       data.answer =
         'Open Low Stock for this branch.\nSubtract the quantity on hand from the alert level. A result of zero or less means there is no shortfall.';
-    } else if (guide) data.answer = guide.clarify || guide;
+    } else if (guide) data.answer = guide.clarify || guide.answer || guide;
     if (combinedQuote)
       data.answer =
         'Check the item quantity in Inventory → Items.\nIn New Sale, enter ' +
@@ -4260,6 +4285,8 @@ async function fromChat(req, question, prefs, selected, previousTurn, comparison
           ? {
               ...data,
               manualPriceGuide,
+              manualQuantity:
+                guide?.manualQuantity ?? (guide ? undefined : manualQuoteQuantity(originalText)),
               manualPriceBranch: String(req.tenantContext.branchId),
               ...(itemTaxQuestion(originalText)
                 ? { manualTaxBranch: String(req.tenantContext.branchId) }

@@ -7063,6 +7063,22 @@ test('relative price questions preserve discounts and avoid guessing across bask
   assert.equal(await db.collection('sales').countDocuments(scope),0);
 });
 
+test('Community relative price instructions track the requested quantity without inventing a price',async()=>{
+  cloud=false;subscriptionState='community';
+  const {conversation_id}=await ask('How much for three Coke including tax?');
+  const chat=question=>post('ask',{question,conversation_id});
+  for(const [q,n] of [['what if he takes two more?',5],['one less?',4],['double that?',8]]){
+    const guide=await chat(q);
+    assert.ok(guide.answer.includes('quantity to '+n+' '),guide.answer);
+    assert.ok(!guide.presentation&&!guide.action&&!guide.cash_review);
+    assert.doesNotMatch(guide.answer,/INR|USD/);
+  }
+  await chat('How much for 3 Coke and 2 Pepsi including tax?');
+  const mixed=await chat('one more?');
+  assert.doesNotMatch(mixed.answer,/quantity to \d/);
+  assert.equal(await db.collection('sales').countDocuments(scope),0);
+});
+
 test('customer payable keeps natural quantity revisions on the current taxed item without starting a sale',async()=>{
   const {read,items}=await taxCorrectionFixture();
   const {conversation_id}=await ask('add coke to the items price 40rs plus tax');
