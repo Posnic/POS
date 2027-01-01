@@ -1723,6 +1723,7 @@ async function receipts(req) {
       ...(row.cashStatus ? { cashStatus: row.cashStatus } : {}),
       ...(row.refundReviewRequired ? { refundReviewRequired: true } : {}),
       ...(row.recordedCash ? { recordedCash: row.recordedCash } : {}),
+      ...(row.recordedExchanges ? { recordedExchanges: row.recordedExchanges } : {}),
       ...(row.recordedIds ? { returnIds: row.recordedIds } : {}),
       ...(pending.has(row._id) ? { pendingRefund: pending.get(row._id) } : {}),
       ...(!pending.has(row._id) &&

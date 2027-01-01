@@ -3819,6 +3819,65 @@ test('linked exchange validates the replacement, recovers lost stock response an
   assert.equal(replaced.length, 1);
   assert.equal(replaced[0].exchangeReturn, outcome.returnId);
   assert.equal(replaced[0].exchangeFor, paid.receipt);
+  const history = async () => (await mobile.receipts({
+    ...actor,
+    query: { q: paid.receipt, digital: '1', cashRecovery: '1' },
+  })).receipts[0];
+  const linked = await history();
+  assert.deepEqual(linked.recordedExchanges, [
+    { returnId: outcome.returnId, amount: 1050, replacementTotal: 2100 },
+  ]);
+  assert.equal(linked.recordedCash, undefined);
+  assert.equal(linked.refundReviewRequired, undefined);
+  assert.equal(linked.lines[0].returnableQuantity, 1);
+  assert.equal(exchanged.recordedExchanges, undefined);
+  const journals = db.collection('mobile_sales');
+  const bills = db.collection('sales');
+  const replacementJournal = await journals.findOne({ exchangeReturn: outcome.returnId });
+  const replacementBill = await bills.findOne({ _id: replacementJournal.serverId });
+  const beforeHistory = await stock();
+  const beforeHistoryLogs = await db.collection('stocklogs').countDocuments();
+  const checkConflict = async (collection, saved, changes) => {
+    const filter = { _id: saved._id };
+    try {
+      await collection.updateOne(filter, { $set: changes });
+      const conflict = await history();
+      assert.equal(conflict.refundReviewRequired, true, Object.keys(changes).join());
+      assert.equal(conflict.recordedExchanges, undefined);
+      assert.equal(conflict.recordedCash, undefined);
+      assert.equal(conflict.returnJournal, undefined);
+      assert.equal(conflict.pendingRefund, undefined);
+    } finally {
+      await collection.replaceOne(filter, saved);
+    }
+  };
+  for (const changes of [
+    { paid_amount: 20.99 },
+    { 'items.0.item_quantity': 1 },
+    { 'items.0.item_id': new ObjectId() },
+    { 'items.0.item_price': 20 },
+    { sales_total: 21.01 },
+    { branch_id: new ObjectId() },
+    { user_id: new ObjectId() },
+    { license: new ObjectId() },
+    { billing_transaction_id: 'mobile:unrelated' },
+    { payment_correction_pending: { started_at: new Date() } },
+    { cashregister_id: String(new ObjectId()) },
+  ]) await checkConflict(bills, replacementBill, changes);
+  for (const changes of [
+    { exchangeReturn: 'RFS' + new ObjectId() },
+    { exchangeFor: 'unrelated' },
+    { 'lines.0.price': 999 },
+    { 'lines.0.quantity': 1 },
+    { 'lines.0': null },
+    { state: 'processing' },
+    { 'sale.total': 2099 },
+    { 'sale.currency': 'USD' },
+    { policyReview: true },
+  ]) await checkConflict(journals, replacementJournal, changes);
+  assert.deepEqual(await history(), linked);
+  assert.equal(await stock(), beforeHistory);
+  assert.equal(await db.collection('stocklogs').countDocuments(), beforeHistoryLogs);
   const byReturn = async (q) => (await mobile.receipts({ ...actor, query: { q } })).receipts;
   const [returnId] = exchanged.returnIds;
   assert.equal(returnId, outcome.returnId);
