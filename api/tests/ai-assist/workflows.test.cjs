@@ -71927,7 +71927,7 @@ test('purchase budget preserves minor units, rejects unclear caps and maximises 
   }
 });
 
-test('replenishment watch sends only newly eligible shortages to the owner for review',async t=>{
+test('replenishment watch reports new shortages and eligibility changes only to the owner',async t=>{
   const runner=require('../../src/services/ask-posnic-runner.service');
   const col=db.collection('ask_posnic_schedules'),orders=db.collection('purchase_orders'),items=db.collection('items');
   const email='purchase-watch@example.invalid';
@@ -71936,7 +71936,7 @@ test('replenishment watch sends only newly eligible shortages to the owner for r
   const branches=db.collection('branches'),old=await branches.findOneAndUpdate({_id:branch},{$set:{stock_management:true}});
   t.after(()=>branches.replaceOne({_id:branch},old));
   await db.collection('ask_posnic_preferences').updateOne({license:String(license)},{$addToSet:{allowed_actions:'purchase_order'}},{upsert:true});
-  const question='Prepare purchase orders whenever stock runs low';
+  const question='Prepare purchase orders whenever stock runs low with a limit of INR 30';
   const timed=await ask('Prepare purchase orders daily whenever stock runs low');
   assert.equal(timed.schedule_setup?.frequency,'daily',timed.answer);
   const reply=await ask(question);
@@ -71987,14 +71987,15 @@ test('replenishment watch sends only newly eligible shortages to the owner for r
   }
   const supplier={supplier_id:new ObjectId(),supplier_name:'Test supplier',available_quantity:15,reorder_point:12,company_price:2};
   const tea=await item('TEA-WATCH',supplier),milk=await item('MILK-WATCH',supplier);
-  const sent=[];
+  assert.equal((await col.findOne({_id:id})).proposal_limit,'INR 30.00');
+  const sent=[],answers=[];
   const incoming={...scope,status:'ordered',items:[{item_id:tea,qty_ordered:4,qty_received:0}]};
   async function tick(expected){
     const row=await col.findOne({_id:id});
     const at=row.next_run_at;
     const [outcome]=await runner.sweep({db,context:{licenseId:String(license),branchId:String(branch)},at,send:async(job,report)=>{
       assert.equal(job.destination,email);
-      sent.push(report.tables);
+      sent.push(report.tables);answers.push(report.answer);
       return {status:'sent',provider:'smtp',reference:'isolated'};
     }});
     assert.equal(outcome?.status,expected,JSON.stringify(outcome));
@@ -72019,6 +72020,33 @@ test('replenishment watch sends only newly eligible shortages to the owner for r
   await tick('sent');
   await tick('no_changes');
   assert.equal(sent.length,3);
+  await stock(tea,15);
+  await stock(milk,15);
+  await tick('no_changes');
+  const oats=await item('OATS-WATCH',{...supplier,available_quantity:2,company_price:4});
+  await tick('sent');
+  assert.equal(sent[3][0].title,'Deferred products');
+  assert.equal(sent[3][0].rows[0][2],'Over remaining limit');
+  assert.doesNotMatch(answers[3],/approve drafts/i);
+  await tick('no_changes');
+  await stock(oats,5);
+  await tick('sent');
+  assert.match(answers[4],/1 proposed order .*INR 28[.]00/);
+  await stock(oats,15);
+  await tick('no_changes');
+  const rice=await item('RICE-WATCH',{available_quantity:3,reorder_point:5,company_price:2});
+  await tick('sent');
+  assert.equal(sent[5][0].title,'Supplier needed');
+  await tick('no_changes');
+  await items.updateOne({_id:rice},{$set:{supplier_id:supplier.supplier_id,supplier_name:supplier.supplier_name}});
+  await tick('sent');
+  assert.match(answers[6],/1 proposed order .*INR 4[.]00/);
+  await tick('no_changes');
+  await items.updateOne({_id:rice},{$set:{company_price:0}});
+  await tick('sent');
+  assert.equal(sent[7][0].rows[0][2],'Check cost');
+  await tick('no_changes');
+  assert.equal(sent.length,8);
   assert.equal(await orders.countDocuments(scope),1);
   const [visible]=await call(assistant+'schedules?mine=1');
   assert.equal(visible.proposal_items,undefined);

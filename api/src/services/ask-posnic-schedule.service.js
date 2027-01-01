@@ -2302,7 +2302,13 @@ async function runDue(context, buildReport, deliver, at = new Date(), beforeDeli
         // removes the product so a later shortfall can notify the owner again.
         const previous = new Set(claim.proposal_items || []);
         const current = report.proposalItems;
-        if (!Array.isArray(current) || current.some((id) => !/^[a-f0-9]{24}$/.test(id)))
+        if (
+          !Array.isArray(current) ||
+          current.some(
+            (id) =>
+              typeof id !== 'string' || !/^(?:(?:supplier|cost|limit):)?[a-f0-9]{24}$/.test(id)
+          )
+        )
           throw new Error('Missing purchase proposal items.');
         checkpoint.proposal_items = current;
         quiet = quiet || (!manual && !current.some((id) => !previous.has(id)));

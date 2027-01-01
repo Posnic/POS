@@ -1189,7 +1189,7 @@ PosnicPro.askposnic = {
             $('#ask_schedule_limit_window').prop('hidden',this.value!=='replenishment');
             $('#ask_schedule_proposal_limit').prop('disabled',this.value!=='replenishment');
             if (this.value === 'replenishment') $('#ask_schedule_monitor_note').prop('hidden',false).text(
-                'Every check emails you when a new shortage qualifies. Timed summaries include ongoing shortages. Review before saving. Suppliers are never contacted.');
+                'Every check alerts you to new shortages and changes in order eligibility. Timed summaries include ongoing shortages. Suppliers are never contacted.');
             if (this.value === 'business_alerts') $('#ask_schedule_monitor_note').prop('hidden',false).text('Checks sales declines of at least 20%, supplier price increases and unusual till differences for the last complete period. Only findings and incomplete records go to your account email.');
             if (this.value === 'business_health') $('#ask_schedule_monitor_note').prop('hidden',false).text(PosnicPro.i18n.t('lang_completed_period_results_and_current_inven', 'Completed period results and current inventory and balances go only to your account email.'));
             if (this.value === 'business_review') $('#ask_schedule_monitor_note').prop('hidden',false).text(

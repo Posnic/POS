@@ -180,7 +180,7 @@ async function fromReport(model, previous, request) {
   return { payload };
 }
 
-async function lowStock(model, { allowEmpty = false, selection } = {}) {
+async function lowStock(model, { allowEmpty = false, selection, onMissingSupplier } = {}) {
   requireScope(model);
   const items = await model.getCollection('items');
   const fallback = await outletReorderLevel(model);
@@ -236,6 +236,7 @@ async function lowStock(model, { allowEmpty = false, selection } = {}) {
       throw new Error('Check item stock quantities before preparing this draft.');
     if (!quantity) continue;
     if (!item.supplier_name) {
+      onMissingSupplier?.(String(item._id));
       skipped.push(item.name);
       continue;
     }
