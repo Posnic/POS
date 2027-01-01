@@ -93,11 +93,30 @@ async function status(req) {
   return { journal, returnId, amount };
 }
 
+// Legacy cash-only reviews predate the recovery plan. If one exists,
+// require an exact cash allocation before offering or acknowledging status.
+function cashPlanMatches(row) {
+  if (!Object.hasOwn(row, 'recovery')) return true;
+  const amount = Math.round(row.amount * 100);
+  return isDeepStrictEqual(row.recovery, {
+    review: String(row._id),
+    amount,
+    cash: amount,
+    digital: 0,
+  });
+}
+
 async function reconcile(req, c, review, expected) {
   const filter = { ...identity(c), device: req.handsetDevice, _id: new ObjectId(review) };
   const reviews = req.db.collection('mobile_return_reviews');
   const row = await reviews.findOne(filter);
-  if (!row || row.transfer || row.replacement || !['processing', 'complete'].includes(row.state))
+  if (
+    !row ||
+    !cashPlanMatches(row) ||
+    row.transfer ||
+    row.replacement ||
+    !['processing', 'complete'].includes(row.state)
+  )
     blocked();
   // Checking an existing posting never grants the right to create another.
   // A catalogue grant may have expired while the handset was disconnected.
@@ -122,17 +141,6 @@ async function reconcile(req, c, review, expected) {
   const scope = receiptScope(c, entry);
   // A lost reply must never run the refund again. Only reconcile against the exact posting.
   const bill = await sales.findOne({ ...scope, return_refund_lock: { $exists: false } });
-  const plan = row.recovery;
-  if (
-    Object.hasOwn(row, 'recovery') &&
-    (!plan ||
-      plan.replacement ||
-      plan.digital !== 0 ||
-      plan.review !== review ||
-      plan.amount !== amount ||
-      plan.cash !== amount)
-  )
-    blocked();
   const outcome = recordedRefund(bill, c, review, amount, archived ? null : row.payload, entry);
   if (
     !outcome ||
@@ -147,8 +155,8 @@ async function reconcile(req, c, review, expected) {
     journal: row.journal,
     amount: row.amount,
     version: row.version,
+    recovery: Object.hasOwn(row, 'recovery') ? { $eq: row.recovery } : { $exists: false },
     payload: archived ? { $exists: false } : { $eq: row.payload },
-    recovery: Object.hasOwn(row, 'recovery') ? { $eq: plan } : { $exists: false },
     transfer: null,
     replacement: null,
   };
@@ -160,6 +168,12 @@ async function reconcile(req, c, review, expected) {
   const persisted = await reviews.findOne({ ...exact, state: 'complete' });
   if (!isDeepStrictEqual(persisted?.outcome, outcome)) blocked();
   return outcome;
+}
+// The original posting must explicitly record zero restock for damaged units.
+function stockProof(line) {
+  return line.refund_condition === 'damaged'
+    ? line.restocked_quantity === 0
+    : line.refund_condition == null && !Object.hasOwn(line, 'restocked_quantity');
 }
 // Compare persisted line identities, never array positions or display names.
 // Archived completed reviews may no longer have a draft. A processing review must.
@@ -178,8 +192,8 @@ function sameSelection(expected, posted) {
     const selected = keys.get(key);
     if (
       !selected ||
-      (selected.refund_condition === 'damaged') !== (line.refund_condition === 'damaged') ||
-      (line.refund_condition === 'damaged' && line.restocked_quantity !== 0) ||
+      !stockProof(line) ||
+      (selected.refund_condition ?? null) !== (line.refund_condition ?? null) ||
       orderLine.id(selected) !== orderLine.id(line) ||
       !orderLine.product(line) ||
       orderLine.product(selected) !== orderLine.product(line) ||
@@ -221,18 +235,17 @@ function archivedSelection(entry, bill, posted) {
       !source ||
       !key ||
       !Number.isSafeInteger(source.quantity) ||
+      !stockProof(line) ||
       !Number.isSafeInteger(line.item_quantity) ||
       line.item_quantity <= 0 ||
       accounted.get(key) !== source.quantity
     )
       return false;
     if (source.itemId) {
-      const damaged = line.refund_condition === 'damaged';
       if (
         orderLine.product(line) !== source.itemId ||
         (source.modifiers || source.savings || source.details ? source.id : '') !==
-          orderLine.id(line) ||
-        (damaged ? line.restocked_quantity !== 0 : Object.hasOwn(line, 'restocked_quantity'))
+          orderLine.id(line)
       )
         return false;
     } else if (
@@ -364,4 +377,4 @@ async function offerRecovery(req, c, page, pending) {
     }
   }
 }
-module.exports = { offerRecovery, confirm, status, recordedRefund };
+module.exports = { offerRecovery, confirm, status, recordedRefund, cashPlanMatches };

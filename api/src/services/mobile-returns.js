@@ -216,6 +216,10 @@ async function confirm(req, deps = {}) {
     fail('Review replacement before exchanging.', 409);
   if (req.body.replacement !== undefined || (!row.transfer && req.body.destination !== undefined))
     fail('Review the original payment before refunding.', 409);
+  // The newer confirmation path must not finalize an incompatible recovery
+  // plan as ordinary cash, even if the receipt contains a matching amount.
+  if (!row.transfer && !row.replacement && !require('./mobile-cash-recovery').cashPlanMatches(row))
+    fail('Check refund history at the till before retrying.', 409);
   // A retired cash draft can be checked only against the original posting.
   // Never fall through to the new-claim path on a missing selection.
   if (
@@ -469,10 +473,50 @@ async function finalize(req, row, deps, outcome) {
     if (!result.modifiedCount) return confirm(req, deps);
     return amount ? digital.settle(req, { ...row, outcome: saved }, deps) : saved;
   }
-  await db.updateOne(identity, {
-    $set: { state: 'complete', outcome },
-    $unset: { payload: 1, recovery: 1 },
-  });
+  const recovery = row.recovery ?? {
+    review: String(row._id),
+    amount: outcome.amount,
+    cash: outcome.amount,
+    digital: 0,
+  };
+  const saved = await db.updateOne(
+    {
+      ...identity,
+      license: row.license,
+      branchId: row.branchId,
+      userId: row.userId,
+      device: row.device,
+      journal: row.journal,
+      amount: row.amount,
+      version: row.version,
+      payload: { $eq: row.payload },
+      recovery: { $eq: recovery },
+      transfer: null,
+      replacement: null,
+    },
+    { $set: { state: 'complete', outcome }, $unset: { payload: 1, recovery: 1 } }
+  );
+  if (!saved.modifiedCount) {
+    const stored = await db.findOne({
+      ...identity,
+      state: 'complete',
+      license: row.license,
+      branchId: row.branchId,
+      userId: row.userId,
+      version: row.version,
+      device: row.device,
+      journal: row.journal,
+      amount: row.amount,
+      transfer: null,
+      replacement: null,
+    });
+    if (
+      !stored ||
+      !require('./mobile-cash-recovery').cashPlanMatches(stored) ||
+      !require('node:util').isDeepStrictEqual(stored.outcome, outcome)
+    )
+      fail('Check refund history at the till before retrying.', 409);
+  }
   return outcome;
 }
 module.exports = { eligible, billAvailable, ownsPayment, preview, confirm };

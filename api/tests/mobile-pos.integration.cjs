@@ -2309,6 +2309,22 @@ test('damaged cash return refuses a changed receipt before claim and recovers an
     await bills.replaceOne(id, posted);
   }
   const saved = await state();
+  // A competing writer changes the recovery amount between proof and completion.
+  // Preserve that claim for reconciliation instead of acknowledging stale cash.
+  const exactClaim = await reviews.findOne(interruptedReview);
+  const changedPlan = t.mock.method(proto, 'updateOne', async function (query, change, ...rest) {
+    if (this.collectionName === 'mobile_return_reviews' && change.$set?.state === 'complete') {
+      await update.call(reviews, interruptedReview, { $set: { 'recovery.cash': 1049 } });
+    }
+    return update.call(this, query, change, ...rest);
+  });
+  await assert.rejects(callConfirm(), { status: 409 });
+  changedPlan.mock.restore();
+  const held = await reviews.findOne(interruptedReview);
+  assert.equal(held.state, 'processing');
+  assert.equal(held.recovery.cash, 1049);
+  assert.equal(await state(), saved);
+  await reviews.replaceOne(interruptedReview, exactClaim);
   const [first, second] = await Promise.all([callConfirm(), callConfirm()]);
   assert.deepEqual(first, second);
   const completed = await reviews.findOne(interruptedReview);
@@ -4194,6 +4210,51 @@ test('authenticated handset only reconciles a committed cash refund once after a
     assert.deepEqual(await bills.findOne(key), recorded);
     await reviews.replaceOne({ _id: claim._id }, claim);
   }
+  // Recreate a historical handset posting. Recovery must only observe the
+  // existing ledger. These fixtures do not submit another return.
+  const plan = { review, amount: 1050, digital: 0, cash: 1050 };
+  const claimKey = { _id: claim._id };
+  for (const recovery of [
+    null,
+    { ...plan, digital: 1, cash: 1049 },
+    { ...plan, replacement: { receipt: 'EX-other' } },
+    { ...plan, cash: 1049 },
+    { ...plan, amount: 1051 },
+    { ...plan, review: String(new ObjectId()) },
+  ]) {
+    await reviews.updateOne(claimKey, { $set: { recovery } });
+    assert.equal((await status()).cashStatus, undefined);
+    assert.equal((await check()).status, 409);
+    assert.equal((await confirm()).status, 409);
+    assert.equal((await reviews.findOne(claimKey)).state, 'processing');
+  }
+  await reviews.updateOne(claimKey, {
+    $set: { recovery: plan, 'payload.items_return.0.refund_condition': 'damaged' },
+  });
+  const condition = 'items_return.0.returnArray.returnValue.0.refund_condition';
+  const units = 'items_return.0.returnArray.returnValue.0.restocked_quantity';
+  for (const restocked of [1, null, '0', -1]) {
+    await bills.updateOne(key, { $set: { [condition]: 'damaged', [units]: restocked } });
+    assert.equal((await status()).cashStatus, undefined);
+    assert.equal((await check()).status, 409);
+    assert.equal((await reviews.findOne(claimKey)).state, 'processing');
+  }
+  await bills.updateOne(key, { $set: { [units]: 0 } });
+  const damagedBill = await bills.findOne(key);
+  assert.deepEqual((await status()).cashStatus, recoverable.cashStatus);
+  const replies = await Promise.all([check(), check()]);
+  assert.equal(replies[0].status, 200);
+  assert.deepEqual(replies[0], replies[1]);
+  assert.deepEqual((await status()).recordedCash, [recoverable.cashStatus]);
+  await reviews.updateOne(claimKey, { $unset: { payload: 1, recovery: 1 } });
+  assert.deepEqual(await check(), replies[0]);
+  assert.deepEqual((await status()).recordedCash, [recoverable.cashStatus]);
+  assert.deepEqual(await bills.findOne(key), damagedBill);
+  assert.equal(await stock(), opening);
+  assert.equal(await db.collection('stocklogs').countDocuments(), logs);
+  assert.deepEqual(await db.collection('cashregister').find().toArray(), drawers);
+  await bills.replaceOne(key, recorded);
+  await reviews.replaceOne(claimKey, claim);
   const [verified, again] = await Promise.all([check(), check()]);
   assert.equal(verified.status, 200);
   assert.deepEqual(verified, again);

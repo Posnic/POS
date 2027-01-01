@@ -1381,6 +1381,7 @@ async function pendingCashReviews(req, c, page) {
                 'payload.items_return.refund_condition': 1,
               }
             : {}),
+          recovery: 1,
           payloadType: { $type: '$payload' },
         },
       }
@@ -1388,9 +1389,12 @@ async function pendingCashReviews(req, c, page) {
     .toArray();
   for (const row of owned) {
     const matches = claims.filter((claim) => claim.journal === row._id);
-    row.cashHistory = matches.filter((claim) => claim.state === 'complete');
+    const { cashPlanMatches } = require('./mobile-cash-recovery');
+    row.cashHistory = matches.filter(
+      (claim) => claim.state === 'complete' && cashPlanMatches(claim)
+    );
     const active = matches.filter((claim) => claim.state === 'processing');
-    if (active.length !== 1) continue;
+    if (active.length !== 1 || !cashPlanMatches(active[0])) continue;
     const [claim] = active;
     const amount = Math.round(claim.amount * 100);
     if (
