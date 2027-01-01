@@ -71982,6 +71982,21 @@ test('automatic low-stock proposals stay private, recheck incoming stock and req
   const after=await orders.countDocuments(scope);
   assert.equal(after,before);
   const row=await col.findOne({_id:id});
+  // Six units at KWD 1.001 would display 6.006 but persist as 6.01.
+  const outlet=await branches.findOneAndUpdate({_id:branch},{$set:{currency:'KWD',currencyCode:'KWD',currencyDigits:3}});
+  try {
+    await items.updateOne({_id:tea},{$set:{company_price:1.001}});
+    for(const proposal_limit of [undefined,'KWD 200.000']){
+      await assert.rejects(runner.buildReport({...row,proposal_limit},at,db),/Check order rounding/);
+    }
+    assert.equal(await orders.countDocuments(scope),before);
+    await items.updateOne({_id:tea},{$set:{company_price:1.005}});
+    const valid=await runner.buildReport(row,at,db);
+    assert.match(valid.answer,/KWD 96\.030/);
+  } finally {
+    await branches.replaceOne({_id:branch},outlet);
+    await items.updateOne({_id:tea},{$set:{company_price:15.75}});
+  }
   const prepared=await runner.buildReport(row,at,db);
   await orders.updateOne({_id:incoming._id},{$set:{'items.0.qty_received':3}});
   await assert.rejects(runner.authorize(db,row,prepared),/changed before delivery/);
