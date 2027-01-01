@@ -23,6 +23,39 @@ function eligible(user, branch) {
     branch.cash_register_enable === false
   );
 }
+function mayMarkDamaged(user) {
+  return allowed(user, 'item', 'read') && allowed(user, 'item', 'write');
+}
+// A pending review can outlive both the role and the handset assignment.
+// Re-read them under the receipt lock before permitting any posting.
+async function stillAuthorized(req, filter, row, approval) {
+  const phone = await req.db.collection('handsets').findOne(
+    {
+      device_id: req.handsetDevice,
+      user_id: String(filter.userId),
+      branch_id: String(filter.branchId),
+    },
+    { projection: { revoked: 1 } }
+  );
+  if (!phone || phone.revoked) return false;
+  const user = await req.db
+    .collection('users')
+    .findOne(
+      { _id: filter.userId, license: filter.license, activate: true },
+      { projection: { password: 0 } }
+    );
+  if (
+    !user ||
+    (String(user.branch_id) !== String(filter.branchId) &&
+      !user.branch_access?.some((b) => String(b.branch_id) === String(filter.branchId))) ||
+    (!approval && needsApproval(user, row.amount)) ||
+    (row.payload.items_return.some((line) => line.refund_condition === 'damaged') &&
+      !mayMarkDamaged(user))
+  )
+    return false;
+  const current = await mobile.context(req);
+  return eligible(user, current.branch);
+}
 function billAvailable(sale) {
   if (!sale || sale.payment_status !== 'Paid') return false;
   if (
@@ -141,7 +174,7 @@ async function preview(req) {
       typeof input.damaged !== 'boolean'
     )
       fail('Invalid return quantity or item.', 400);
-    if (input.damaged && !allowed(req.user, 'item')) fail('Stock permission required.', 403);
+    if (input.damaged && !mayMarkDamaged(req.user)) fail('Stock permission required.', 403);
     byKey.delete(input.key);
     return {
       ...line,
@@ -323,7 +356,7 @@ async function confirm(req, deps = {}) {
     fail('Check refund history at the till before retrying.', 409);
   if (
     row.payload.items_return.some((l) => l.refund_condition === 'damaged') &&
-    !allowed(req.user, 'item')
+    !mayMarkDamaged(req.user)
   )
     fail('Stock permission required.', 403);
   // Match the original preview even if the replacement is repriced below.
@@ -473,7 +506,8 @@ async function confirm(req, deps = {}) {
           (await sourceAvailable()) &&
           !(await hasUnresolvedReturn(req, filter, row.journal, row._id)) &&
           row.expires > new Date() &&
-          !!(await db.findOne(processing, { projection: { _id: 1 } }));
+          !!(await db.findOne(processing, { projection: { _id: 1 } })) &&
+          (await stillAuthorized(req, filter, row, approval));
       } finally {
         if (!permitted && !postingPossible) {
           await db.updateOne(processing, { $set: { state: 'rejected' }, $unset: { recovery: 1 } });
@@ -628,4 +662,4 @@ async function finalize(req, row, deps, outcome) {
   }
   return outcome;
 }
-module.exports = { eligible, billAvailable, ownsPayment, preview, confirm };
+module.exports = { eligible, billAvailable, ownsPayment, mayMarkDamaged, preview, confirm };
