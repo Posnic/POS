@@ -94140,6 +94140,28 @@ for(const [zone,expectedUTC] of [
  await assert.rejects(service.save(ctx,{...input,weekday:1}),{status:409});
  assert.equal(await db.collection('ask_posnic_schedules').countDocuments({}),1);
 });
+test('report preview clock reads the first weekly request without silently choosing Monday',async()=>{
+  for(const [when,weekday,hour,minute] of [
+    ['every Fri at 6pm',5,18,0],['every Friday 6 pm',5,18,0],['every Fri, 6:30 p.m.',5,18,30],
+    ['every Mon at noon',1,12,0],['each Tues 18:30',2,18,30],['weekly on Wed. at midnight',3,0,0],
+    ['weekly on Thurs at 2 pm',4,14,0],['every Sat at 7am',6,7,0],['each week on Sun 09:15',0,9,15]
+  ]){
+    const r=await ask('Email me a low stock report '+when);
+    assert.ok(r.schedule_request_id,when+' '+r.answer);
+    const s=r.schedule_setup;
+    assert.deepEqual([s.report,s.frequency,s.weekday,s.hour,s.minute],['low_stock','weekly',weekday,hour,minute],when);
+  }
+  for(const [when,reason] of [
+    ['every Fri 6',/local delivery time/i],['every Fri and Sat at 6pm',/one weekday/i],
+    ['every Fri at 6pm to sam@example.com',/outlet|account email/i],['every Fri at 25:00',/local delivery time/i]
+  ]){
+    const r=await ask('Email me a low stock report '+when);
+    assert.ok(!r.schedule_setup && !r.schedule_request_id,when);
+    assert.match(r.answer,reason);
+  }
+  assert.equal(await db.collection('ask_posnic_schedules').countDocuments({}),0);
+});
+
 test('report preview clock understands short weekday edits without creating or sending a report',async()=>{
   const service=require('../../src/services/ask-posnic-schedule.service');
   const first=await ask('Email me a low stock report every Monday at 8 am');

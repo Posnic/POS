@@ -1435,7 +1435,40 @@ function scheduledReviewScope(question) {
   };
 }
 
+function weekdayIndex(label) {
+  const word = label
+    .toLowerCase()
+    .replace(/^tues$/, 'tue')
+    .replace(/^thurs?$/, 'thu');
+  return days.findIndex(
+    (name) => name === word || name + 's' === word || name.slice(0, 3) === word
+  );
+}
+
+// Only expand a weekday in a recurrence clause. A product name or recipient
+// elsewhere in the request must keep its original spelling.
+function normalizeWeeklyTiming(question) {
+  return question
+    .replace(
+      /\b((?:every|each)(?: week)?|weekly)((?: on)?\s+)([a-z]+)\b\.?((?:\s*(?:,|&|\/|-|and\b|or\b|to\b)\s*[a-z]+\b\.?)*)/gi,
+      (match, cadence, gap, label, rest) => {
+        const index = weekdayIndex(label);
+        if (index < 0) return match;
+        const more = rest.replace(
+          /\b[a-z]+\b\.?/gi,
+          (word) => days[weekdayIndex(word.replace(/\.$/, ''))] || word
+        );
+        return cadence + gap + days[index] + more;
+      }
+    )
+    .replace(
+      /\b(sunday|monday|tuesday|wednesday|thursday|friday|saturday)s?,?\s+(?:at\s+)?(\d{1,2}(?::\d\d)?\s*[ap]\.?\s*m\b\.?|\d{1,2}:\d\d\b|noon\b|midnight\b)/gi,
+      (_, day, clock) => day + ' at ' + clock.replace(/([ap])\.?\s*m\.?$/i, '$1m')
+    );
+}
+
 function setupFromQuestion(question) {
+  question = normalizeWeeklyTiming(question);
   const scopeIssue = scheduledReviewScope(question);
   if (scopeIssue) return { ...scopeIssue, reviewScopeIssue: true };
   const recurring = recurringTask(question);
@@ -1623,6 +1656,13 @@ function setupFromQuestion(question) {
   if (!frequency && (monitor || businessAlerts)) frequency = 'daily';
   if (!frequency) return null;
   let cap;
+  if (
+    frequency === 'weekly' &&
+    /\b(?:sunday|monday|tuesday|wednesday|thursday|friday|saturday)s?,?\s+\d{1,2}[.!?]*$/i.test(
+      question.trim()
+    )
+  )
+    return chooseDeliveryTime();
   let clockQuestion = question;
   if (replenishment) {
     const budget = proposalBudget(question);
@@ -1814,10 +1854,7 @@ function clockReply(question) {
       text
     );
   if (day && (day[1] || day[4] || day[5])) {
-    const label = day[2].toLowerCase();
-    const weekday = days.findIndex(
-      (name) => name === label || name + 's' === label || name.slice(0, 3) === label
-    );
+    const weekday = weekdayIndex(day[2]);
     if (weekday >= 0) {
       if (!day[4]) return { weekday };
       // “Fri 6” may be a date. Without “at”, require a clock or meridiem.
