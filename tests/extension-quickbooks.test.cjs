@@ -928,6 +928,54 @@ test('a changed earlier refund blocks the second till after a lost local acknowl
   assert.deepEqual((await f.open().reconcile(other)).map(row => row.status), ['matched', 'matched', 'matched']);
 });
 
+test('a restored journal cannot hide a refund recorded on the till', async () => {
+  const f = await delayedTransport();
+  for (const event of [source, credit]) {
+    assert.equal(await f.open().replay(f.till, event.eventId), 'uncertain');
+    assert.equal(await f.open().replay(f.till, event.eventId), 'posted');
+  }
+  const complete = structuredClone(f.row);
+  f.row.jobs.pop();
+  const restored = structuredClone(f.row);
+  const read = f.till.read;
+  const next = { ...credit, eventId: 'demo-after-restore', amountMinor: source.amountMinor };
+  f.extraEvent = next;
+  const queued = { jobId: company + ':' + next.eventId, status: 'queued',
+    document: { ...refund.document, amountMinor: next.amountMinor } };
+  f.till.read = async () => {
+    const local = await read();
+    local.state.jobs.push(structuredClone(queued));
+    return local;
+  };
+  const replay = () => f.open().replay(f.till, next.eventId);
+  await assert.rejects(replay(), /Receipt conflict/);
+  assert.deepEqual(f.writes, [request.requestId, reversal.requestId]);
+  assert.deepEqual(f.row, restored);
+  assert.deepEqual(await f.open().reconcile(f.till), [
+    { jobId: job.jobId, status: 'matched' },
+    { jobId: refund.jobId, status: 'orphan' },
+  ]);
+  for (const missing of ['jobs', 'receipts']) {
+    f.till.read = async () => {
+      const local = await read();
+      local.state[missing].pop();
+      return local;
+    };
+    assert.equal((await f.open().reconcile(f.till)).at(-1).status, 'orphan');
+  }
+  f.till.read = async () => {
+    const local = await read();
+    local.state.jobs.push(queued, { ...queued, jobId: 'demo-other:demo-sale', status: 'posted' });
+    local.state.receipts.push({ jobId: 'demo-other:demo-sale', receiptId: 'other' });
+    return local;
+  };
+  f.row = complete;
+  await assert.rejects(replay(), /Refund exceeds the shared balance/);
+  assert.deepEqual((await f.open().reconcile(f.till)).map(r => r.status), ['matched', 'matched']);
+  assert.deepEqual(f.writes, [request.requestId, reversal.requestId]);
+  assert.deepEqual(f.acknowledgements, ['101', '102']);
+});
+
 test('correction to the original settlement during refund access check prevents the credit', async () => {
   const f = await delayedTransport();
   assert.equal(await f.open().replay(f.till, source.eventId), 'uncertain');
@@ -1150,7 +1198,35 @@ test('sale and refund claims survive database restart before provider visibility
   assert.deepEqual(f.acknowledgements, ['101', '102']);
   assert.deepEqual(await f.open().reconcile(f.till),
     [job, refund].map(j => ({ jobId: j.jobId, status: 'matched' })));
+  // Replace the journal with a same-revision copy missing its last credit
+  // while the final remote receipts are being checked.
+  const ledger = () => database().collection('sandbox_export_journal');
+  const complete = await ledger().findOne();
+  const partial = { ...complete, jobs: complete.jobs.slice(0, 1) };
+  const restore = row => ledger().replaceOne({ _id: complete._id }, row,
+    { writeConcern: { w: 'majority', j: true } });
+  let scans = 0;
+  f.onReceipt = async () => {
+    if (++scans === 4) await restore(partial);
+  };
+  await assert.rejects(f.open().reconcile(f.till), /journal changed/);
+  assert.equal(scans, 4);
+  delete f.onReceipt;
+  await client.close();
+  await mongo.stop({ doCleanup: false });
+  await mongo.start();
+  await connect();
+  assert.deepEqual(await f.open().reconcile(f.till), [
+    { jobId: job.jobId, status: 'matched' },
+    { jobId: refund.jobId, status: 'orphan' },
+  ]);
+  await assert.rejects(f.open().replay(f.till, credit.eventId), /Receipt conflict/);
+  assert.deepEqual(await ledger().findOne(), partial);
+  await restore(complete);
+  assert.deepEqual((await f.open().reconcile(f.till)).map(r => r.status), ['matched', 'matched']);
+  assert.deepEqual(f.writes, [request.requestId, reversal.requestId]);
+  assert.deepEqual(f.acknowledgements, ['101', '102']);
   await f.open().disconnect();
-  assert.equal(concerns.length, 6);
+  assert.equal(concerns.length, 8);
   for (const concern of concerns) assert.deepEqual(concern, { w: 'majority', j: true });
 });

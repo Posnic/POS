@@ -92,6 +92,20 @@ function practiceOutbox(db, shop, company, readEvent, sandbox) {
       'Receipt conflict'
     );
   }
+  // Restoring an older company journal can remove a confirmed sale or refund.
+  // A till can prove a posting is missing, but must never reconstruct it by
+  // sending the payment again. Ignore previews and other companies on this till.
+  function missingClaims(state, claims) {
+    if (!sandbox || !state) return [];
+    requireDemo(Array.isArray(state.jobs) && Array.isArray(state.receipts), 'Receipt conflict');
+    const missing = new Set();
+    for (const row of [...state.jobs.filter(j => j.status === 'posted'), ...state.receipts]) {
+      if (typeof row.jobId !== 'string' || !row.jobId.startsWith(company + ':')) continue;
+      requireDemo(demo(row.jobId.slice(company.length + 1)), 'Receipt conflict');
+      if (!claims.has(row.jobId)) missing.add(row.jobId);
+    }
+    return [...missing];
+  }
   async function reconcile(till) {
     const current = await journal.findOne(scope);
     requireDemo(current?.connected, 'Company disconnected');
@@ -131,7 +145,9 @@ function practiceOutbox(db, shop, company, readEvent, sandbox) {
     const evidence = new Map();
     requireDemo(records.length <= 200, 'Check the practice receipt volume');
     const claims = new Map(current.jobs.map((entry) => [entry.jobId, entry]));
-    const ids = new Set([...claims.keys(), ...records.map((row) => row.jobId)]);
+    const ids = new Set([
+      ...claims.keys(), ...records.map((row) => row.jobId), ...missingClaims(snapshot, claims),
+    ]);
     const duplicateJobs = new Set();
     const owners = new Map();
     for (const record of records) {
@@ -191,11 +207,13 @@ function practiceOutbox(db, shop, company, readEvent, sandbox) {
     for (const [eventId, source] of evidence) {
       requireDemo(same(source, await readEvent(eventId)), 'Practice events changed during reconciliation');
     }
-    const unchanged = await journal.findOne(
+    // A restored copy can reuse the revision number with different claims.
+    const latest = await journal.findOne(
       { ...scope, connected: true, revision: current.revision },
-      { projection: { _id: 1 } }
+      sandbox ? {} : { projection: { _id: 1 } }
     );
-    requireDemo(unchanged, 'Practice journal changed during reconciliation');
+    requireDemo(latest && (!sandbox || same(latest, current)),
+      'Practice journal changed during reconciliation');
     return report;
   }
   async function replay(till, eventId, simulation = {}) {
@@ -247,6 +265,10 @@ function practiceOutbox(db, shop, company, readEvent, sandbox) {
           current.connectionRevision === connectionRevision,
         'Company disconnected or mapping changed'
       );
+      if (sandbox) {
+        const claims = new Set(current.jobs.map(entry => entry.jobId));
+        requireDemo(!missingClaims(state, claims).length, 'Receipt conflict');
+      }
       const source = await readEvent(eventId);
       const expected = { ...scope, revision: current.revision, connectionRevision, connected: true };
       const prior = current.jobs.find((j) => j.jobId === jobId);

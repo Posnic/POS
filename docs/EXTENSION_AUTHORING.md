@@ -295,6 +295,8 @@ After provider readback, the adapter checks the connected company, mapping, conn
 
 The deployed supervisor, live OAuth lifecycle, provider-specific mapping and installed desktop workflow still require validation before enabling this pilot.
 
+After restoring the shared journal, reconcile each till with the same sandbox company before resuming exports. An `orphan` means a receipt or posted job on that till has no corresponding journal claim. Pause exports for that company across all tills, compare the original settlement, provider receipt and journal backup, then restore verified records and repeat reconciliation. Never resend a payment to rebuild the journal. A single till cannot detect a missing posting known only to another offline till.
+
 ### Before the QuickBooks Online sandbox
 
 The exercise uses synthetic records only. A real connector still needs a supervised shared service, authenticated till and company binding, Intuit authorization and revocation, protected token storage, verified source events, provider-specific mappings, remote receipt matching, and checks for tax, rounding and expired consent. Keep production endpoints disabled.
